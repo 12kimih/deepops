@@ -193,6 +193,33 @@ class Changes(unittest.TestCase):
         self.assertNotIn("    uv run ansible-playbook -K playbooks/s.yml", lines)
         self.assertIn("    slurm: the template window", lines)
 
+    def test_a_shared_role_takes_the_fewest_of_its_playbooks_that_reach_its_hosts(self):
+        """The package's own playbook runs on slurm-cluster; journald.yml, which pulls it in
+        too, on every host: a host outside slurm-cluster is named the one that reaches it."""
+        inventory = INVENTORY + "[kube]\nk1\n"
+        path = config_dir(self)
+        (path / "inventory").write_text(inventory)
+        config = settings.Config(settings.site_tree(path))
+        candidates = {"lib": [("playbooks/all.yml", ["{{ hostlist | default('all') }}"]),
+                              ("playbooks/own.yml", ["{{ hostlist | default('slurm-cluster') }}"])]}  # fmt: skip
+        rows, _ = component_expected.host_playbooks(
+            config, settings.owners(private=True), {"lib": "playbooks/own.yml"}, shared=candidates
+        )  # fmt: skip
+        self.assertEqual({r["lib"] for r in rows.values()}, {"playbooks/all.yml"}, "one reaches them all")
+        self.assertEqual(component_expected.cover({"a": {"h1", "h2"}, "own": {"h1", "h2"}, "k": {"h3"}}, "own"),
+                         {"h1": "own", "h2": "own", "h3": "k"})  # fmt: skip
+        hosts = {h for h in config.hosts}
+        self.assertEqual(
+            component_expected.targets(config, "slurm-cluster:!slurm-master", {}), {"node1", "node2"}
+        )
+        self.assertEqual(component_expected.targets(config, "all:&kube", {}), {"k1"})
+        self.assertEqual(component_expected.targets(config, "{{ hostlist | default('all') }}", {}), hosts)
+        lines = component_expected.describe(
+            {}, {h: ["lib"] for h in rows}, {"lib": "playbooks/own.yml"}, per_host=rows
+        )
+        runs = [line for line in lines if " -K " in line]
+        self.assertEqual(runs, ["    uv run ansible-playbook -K playbooks/all.yml"])
+
     def test_the_peoples_playbook_follows_the_directory(self):
         for service, want in (
             ("none", "playbooks/generic/people.yml"),

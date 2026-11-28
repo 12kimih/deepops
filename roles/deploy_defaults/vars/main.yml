@@ -318,6 +318,11 @@ deepops_component_registry:
 #   policy     a value the role keeps (an enum or a mode): no absent, another value instead
 #   oneshot    a migration or a setting made once (hosts, home directories, secrets)
 #   permanent  converged on every run, with no removal path yet
+#   shared     a role many roles pull in whole (a meta dependency), whose run is the same
+#              on a host whichever runs it: its own digest, left out of theirs, recorded
+#              by every play that pulls it in; its playbook is one that reaches it on
+#              every host a play of any of them does (component_expected.py names another
+#              where that one does not reach a host)
 #   operation  a step run on request (a drain, a window, a firmware update): registered,
 #              never recorded, since its run is no desired state
 deepops_managed_roles:
@@ -327,6 +332,8 @@ deepops_managed_roles:
   # Records its boot files through component_record (owner sets), with no absent path.
   bmc: {kind: permanent, playbook: playbooks/utilities/bmc.yml}
   cachefilesd: {kind: permanent, playbook: playbooks/generic/cachefilesd.yml}
+  # The cluster_tools package (files/cluster_tools), one release per host, by any tool's play.
+  cluster_tools_lib: {kind: shared, playbook: playbooks/slurm-cluster/cluster-tools.yml}
   cluster_sudoers: {kind: permanent, playbook: playbooks/generic/cluster-sudoers.yml}
   deepops_hosts: {kind: oneshot, playbook: playbooks/generic/hosts.yml}
   default_target: {kind: policy, playbook: playbooks/generic/default-target.yml}

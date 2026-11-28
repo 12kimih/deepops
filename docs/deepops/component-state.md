@@ -109,14 +109,18 @@ or a run from another operator's machine.
   deploy record looks current. Each whole deploy records on the host a source digest
   (`scripts/deepops/component_source.py`) for every managed role its plays applied, a
   component or not (next section): its role's files; of the roles it pulls in, what of
-  them runs (the tasks files reached, their handlers, templates, files and modules) and
+  them runs from any of its own tasks files (most pick theirs by state at run time, so
+  each counts; the tasks files reached, their handlers, templates, files and modules) and
   the defaults that code reads, of the component map only the entries it names; the
   playbook that applies it; the in-tree plugins and repository files those name; and the
   config values of the settings its code reads (another role's too, and through hostvars
   every host's), of the settings those values name, and the config files they name.
   Files count by git blob id, so an unrelated commit changes nothing and a working tree
   with uncommitted changes counts as it is. component_record itself is left out of every
-  closure and has its own digest (`record_source`). `ComponentNotDeployed` names each
+  closure and has its own digest (`record_source`). So is a shared role's whole run (kind
+  `shared`, next section, the cluster_tools package): a fix to the package is one
+  playbook for the package, not one for every tool that pulls it in, while the parts a
+  tool includes with `tasks_from` (its config, its command) stay that tool's. `ComponentNotDeployed` names each
   host, after three days, whose recorded digest is not what the checkouts give now, with
   the playbook; a host with no digest yet is not compared. A shared plugin is code of
   every component that uses it, so a change there flags them all at once (one
@@ -169,6 +173,7 @@ file), with its kind and the one playbook that brings its hosts level:
 | policy | a value the role keeps (an enum, a mode); another value instead of absent | os_updates, node_user_policy, ai_agent_rules, nvidia_ecc |
 | oneshot | a migration or a setting made once | deepops_hosts, move-home-dirs, site_secrets |
 | permanent | converged on every run, no removal path yet | slurm (with MUNGE), sshd, people, host_baseline, mofed |
+| shared | a role many roles pull in whole (a meta dependency), whose run is the same on a host whichever of them runs it: its own digest, left out of theirs | cluster_tools_lib |
 | operation | a step run on request; registered, never recorded | maintenance, maintenance_window, nvidia-dgx-firmware |
 
 Only components enter the present/absent map: the other kinds are never removed by a
@@ -185,7 +190,11 @@ the digest of every entry the play applied: a host that failed a task or a handl
 was unreachable, left the play and records nothing; `--limit` records the hosts it ran;
 `--tags`, `--skip-tags` and `--check` record nothing, keeping what was recorded before. A
 component's digest is written only while its record says present (an absent one is
-never brought back); the other kinds' go beside the components (`managed`). No role
+never brought back); the other kinds' go beside the components (`managed`). A shared
+role's digest is recorded by every play whose roles pull it in whole
+(`ansible_play_role_names` never names a dependency), so any tool's play records the
+package it installed. `sync.py` and `component_expected.py changes` name for it as few of
+those playbooks as reach every host one of them does, its own entry's first. No role
 records its own digest. `tests/component-state/test_sources.py` fails a play that
 applies an entry without the step as its last post_task, a whole role a play applies
 that has no entry, and an entry whose playbook does not apply it.

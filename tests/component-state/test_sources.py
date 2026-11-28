@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import component_source as cs  # noqa: E402
 import settings  # noqa: E402
 
-KINDS = ("policy", "oneshot", "permanent", "operation")
+KINDS = ("policy", "oneshot", "permanent", "shared", "operation")
 # Roles that are the record itself: component_record has its own digest, deploy_record is
 # the deploys' own bookkeeping.
 BOOKKEEPING = ("component_record", "deploy_record")
@@ -81,6 +81,10 @@ class Sources(unittest.TestCase):
                 self.assertIn(entry.get("kind"), KINDS)
                 if entry["kind"] == "operation":
                     self.assertNotIn("playbook", entry, "an operation records nothing")
+                elif entry["kind"] == "shared":
+                    pulling = [p for p, _ in self.closure.shared_playbooks(name)]
+                    self.assertIn(entry.get("playbook"), pulling, "its playbook pulls it in whole")
+                    self.assertGreater(len(pulling), 1, "pulled in by one role only, it is that role's own")
                 else:
                     import component_playbooks
 
@@ -88,6 +92,29 @@ class Sources(unittest.TestCase):
                         self.assertIn(
                             playbook, applied.get(name, ()), "every playbook it names applies it whole"
                         )
+
+    def test_a_play_records_the_shared_roles_its_roles_pull_in(self):
+        """ansible_play_role_names never names a dependency: a shared role's digest is added
+        by what the play's roles pull in whole, so any tool's play records the package."""
+        shared = cs.shared_roles(self.tree)
+        self.assertIn("cluster_tools_lib", shared)
+        digests = {"h": {n: "d" for n in cs.recorded(self.tree)} | {cs.RECORD: "r"}}
+        got = cs.applied(digests, {"scratch_space"})
+        self.assertIn("cluster_tools_lib", got["hosts"]["h"])
+        self.assertIn("cluster_tools_lib", got["managed"])
+        self.assertNotIn("cluster_tools_lib", cs.applied(digests, {"lmod"})["hosts"]["h"])
+
+    def test_no_role_counts_a_shared_roles_whole_run(self):
+        """The package's files count for the package alone; a tool's own config part stays its."""
+        for shared_role in cs.shared_roles(self.tree):
+            for name, role in cs.recorded(self.tree).items():
+                if role == shared_role:
+                    continue
+                with self.subTest(component=name):
+                    self.assertNotIn(
+                        f"roles/{shared_role}/tasks/main.yml",
+                        self.closure.reached(role).get(shared_role, set()),
+                    )
 
     def test_everything_recorded_has_its_playbook(self):
         """A digest the alert and sync.py compare names the playbook that brings its hosts

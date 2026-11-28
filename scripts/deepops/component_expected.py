@@ -110,12 +110,45 @@ class State:
         self.playbooks, self.holds = playbooks or {}, holds or {}
 
 
-def host_playbooks(config, owner_map, playbooks, hosts=None):
+def targets(config, pattern, values):
+    """The inventory hosts a play's hosts PATTERN names, its expression resolved with
+    VALUES (hostlist unset: the play's default): groups, hosts and all, joined by ':' or
+    ',', with '!' and '&' as Ansible reads them; an empty set for one that cannot be read."""
+    got = render(pattern, values) if "{{" in pattern else pattern
+    if isinstance(got, Unchecked):
+        return set()
+    every = set(config.hosts)
+    found = set()
+    for term in [t.strip() for t in str(got).replace(",", ":").split(":") if t.strip()]:
+        op, name = (term[0], term[1:]) if term[0] in "!&" else ("", term)
+        hosts = every if name in ("all", "*") else set(config.group_hosts.get(name, ())) | ({name} & every)
+        found = found - hosts if op == "!" else found & hosts if op == "&" else found | hosts
+    return found
+
+
+def cover(reach, own=None):
+    """{host: playbook} for every host some playbook of REACH ({playbook: hosts}) reaches,
+    with as few playbooks as it takes: each time the one reaching the most hosts left,
+    OWN first among equals, then by name."""
+    left, out = set().union(*reach.values()) if reach else set(), {}
+    while left:
+        best = max(sorted(reach), key=lambda p: (len(reach[p] & left), p == own))
+        for host in reach[best] & left:
+            out[host] = best
+        left -= reach[best]
+    return out
+
+
+def host_playbooks(config, owner_map, playbooks, hosts=None, shared=None):
     """({host: {component: playbook}}, holds): each playbook expression resolved for each
-    host as its settings give it (left out where it cannot be), and the site's holds."""
-    out, holds = {}, {}
+    host as its settings give it (left out where it cannot be), and the site's holds. A
+    shared role ({name: [(playbook, host patterns)]}: the playbooks that pull it in whole)
+    takes as few of them as reach every host any of them does (cover()), its own first."""
+    out, holds, values_of = {}, {}, {}
     for host in sorted(hosts if hosts is not None else config.hosts):
-        values = {name: value for name, (value, _) in config.resolve(host, owner_map).items()}
+        values = values_of[host] = {
+            name: value for name, (value, _) in config.resolve(host, owner_map).items()
+        }
         row = {}
         for component, playbook in playbooks.items():
             got = render(playbook, values) if "{{" in str(playbook) else playbook
@@ -125,6 +158,14 @@ def host_playbooks(config, owner_map, playbooks, hosts=None):
         held = values.get("deepops_deploy_holds")
         if isinstance(held, dict):
             holds.update({str(k): str(v) for k, v in held.items()})
+    for name, candidates in (shared or {}).items():
+        reach = {
+            p: {h for h, values in values_of.items() if any(h in targets(config, t, values) for t in patterns)}
+            for p, patterns in candidates
+        }  # fmt: skip
+        own = next((row.get(name) for row in out.values() if row.get(name)), None)
+        for host, playbook in cover({p: hs for p, hs in reach.items() if hs}, own).items():
+            out[host][name] = playbook
     return out, holds
 
 
@@ -136,7 +177,11 @@ def state(config_dir, rev=None, config_rev=None):
     owner_map = settings.owners(tree, private=True)
     import component_playbooks
 
-    playbooks, holds = host_playbooks(config, owner_map, component_playbooks.playbooks(tree.root))
+    closure = component_source.Closure(tree)
+    shared = {name: closure.shared_playbooks(name) for name in sorted(closure.shared)}
+    playbooks, holds = host_playbooks(
+        config, owner_map, component_playbooks.playbooks(tree.root), shared=shared
+    )
     return State(
         expected(config, owner_map, expressions(tree)),
         component_source.Sources(tree, config, owner_map).all(),
