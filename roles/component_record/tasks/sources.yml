@@ -35,7 +35,10 @@
   become: false
   when:
     - component_record_whole_run
-    - inventory_dir is string  # a run from a config directory (not -i host,)
+    # A host of an inventory read from a config directory: not -i host, and not the implicit
+    # localhost, which has no inventory_dir at all (an undefined name fails a condition since
+    # ansible-core 2.19; ara-server.yml's play stopped on it, 2026-11-29).
+    - inventory_dir | default(none) is string
 
 - name: Say why what this play deployed was not worked out
   ansible.builtin.debug:

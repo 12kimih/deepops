@@ -160,8 +160,10 @@ refused a longer one, and the run went unrecorded). The records live in `~/.ara/
 link to `/var/lib/deepops-ara-<user>` on the deploy host's own disk: a home is shared
 storage (an NFS mount, or disks every user's jobs read), and there a checkpoint of the
 database once waited behind users' reads until results went unrecorded (2026-11-29). The
-role copies an existing database there once (sqlite's online backup) and keeps the old
-directory aside as `~/.ara/server.moved-<time>`. Each playbook records only the warnings
+server's unit makes the link before every start, while nothing records: an existing
+database is copied there (sqlite's online backup) and the old directory kept aside as
+`~/.ara/server.moved-<time>`. The unit is ready only once gunicorn says so (`Type=notify`),
+so a restart never leaves a run recording into a server still starting. Each playbook records only the warnings
 shown while it ran, also when one command runs several. Ad-hoc commands are recorded too
 (`bin_ansible_callbacks` in `ansible.cfg`), listed as `Ad-Hoc: <module>: <arguments>`,
 shortened when long; the whole command stays in the run's arguments.

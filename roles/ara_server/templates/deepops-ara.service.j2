@@ -6,6 +6,9 @@ Description=ARA run history API server for {{ ara_server_user }} (deepops)
 After=network.target
 
 [Service]
+# Ready when gunicorn says so (sd_notify), not when it is forked: a restart returns once the
+# socket answers, so a run recording through it never meets a server still starting.
+Type=notify
 User={{ ara_server_user }}
 Environment=ARA_BASE_DIR={{ ara_server_data_dir }}
 Environment=ARA_SETTINGS={{ ara_server_data_dir }}/settings.yaml
@@ -13,6 +16,9 @@ Environment='ARA_DATABASE_OPTIONS=@json {{ ara_server_database_options | to_json
 RuntimeDirectory={{ ara_server_runtime_dir }}
 RuntimeDirectoryMode=0700
 UMask=0077
+# Before every start, while nothing records: ~/.ara/server becomes a link to the database's
+# directory, the history moved along from a directory of its own.
+ExecStartPre={{ ara_server_venv }}/bin/python -I {{ role_path }}/files/adopt_database.py {{ ara_server_base_dir }} {{ ara_server_data_dir }}
 # No control socket: nothing here uses gunicorn's control interface, and without a
 # per-user runtime directory gunicorn 27 put one in the home.
 ExecStart={{ ara_server_venv }}/bin/gunicorn --workers {{ ara_server_workers }} --timeout {{ ara_server_worker_timeout }} --no-control-socket --bind unix:{{ ara_server_socket }} ara.server.wsgi
@@ -23,6 +29,8 @@ PrivateTmp=yes
 ProtectSystem=strict
 StateDirectory={{ ara_server_state_dir }}
 StateDirectoryMode=0700
+# Only where the link to it goes (the prefix: not an error before the role made it).
+ReadWritePaths=-{{ ara_server_base_dir | dirname }}
 
 [Install]
 WantedBy=multi-user.target

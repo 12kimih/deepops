@@ -16,7 +16,8 @@ ara_server_base_dir: "{{ ara_server_home }}/.ara/server"
 # filesystems) or disks every user's jobs read: under 1 GB/s of their reads a checkpoint of
 # the database waited past every timeout and results went unrecorded (ARA 446-451,
 # 2026-11-29). ~/.ara/server, the one path every client uses (the server, the offline
-# recorder, `ara`), becomes a link to it; tasks/data_dir.yml moves an existing database.
+# recorder, `ara`), becomes a link to it; the unit moves an existing database before it
+# starts (files/adopt_database.py).
 ara_server_state_dir: "deepops-ara-{{ ara_server_user }}"
 ara_server_data_dir: "/var/lib/{{ ara_server_state_dir }}"
 ara_server_venv: "{{ playbook_dir | dirname | dirname }}/.venv"
