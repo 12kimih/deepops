@@ -1,9 +1,17 @@
 """A cluster tool's config file, read whole and checked before the tool acts: one way.
 
 A tool that reads a JSON config its role writes defines CONFIG_KEYS (each key it needs,
-with its type), CONFIG_OPTIONAL (the keys it may read, with theirs) and
-load_config(path), which starts from require() and adds its own checks. A mistake is one
-ConfigError line naming the file and the key, never a traceback part-way through a run.
+with its type), CONFIG_OPTIONAL (the keys it may read, with theirs), CONFIG_RETIRED (the
+keys it no longer reads, with the day each was retired) and load_config(path), which
+starts from require() and adds its own checks. A mistake is one ConfigError line naming
+the file and the key, never a traceback part-way through a run.
+
+A key leaves a tool through CONFIG_RETIRED, never by deletion: configs written before
+keep it until their roles run again, and the package reaches every host first. A tool
+that refused it stopped every deploy of its package on the hosts with an older config
+(burst_*, scratch_space, 2026-11-29). A retired key is accepted and read by nothing for
+RETIRED_KEEP_DAYS, after which it may go; tests/cluster-tools-lib/test_config_keys.py
+fails a key that leaves any other way.
 
 The package and the configs deploy apart: cluster_tools_lib, a dependency of every role
 that ships a tool, publishes the whole package wherever any of them runs, so a tool can
@@ -33,6 +41,9 @@ from pathlib import Path
 from .exits import CannotRun
 
 RECORDS = Path("/etc/cluster-tools/configs.d")
+# How long a retired key stays accepted: the cluster's stale period, long past the time a
+# change takes to reach every host's config.
+RETIRED_KEEP_DAYS = 60
 
 
 class ConfigError(CannotRun, ValueError):
@@ -61,21 +72,23 @@ def read(path):
     return cfg
 
 
-def require(path, keys, optional=None):
+def require(path, keys, optional=None, retired=None):
     """The config in PATH with every one of KEYS, and each of OPTIONAL it has, of its
-    type; a key in neither is refused, since a setting nothing reads does nothing."""
+    type, without the RETIRED keys ({key: day retired}: accepted, never read); any other
+    key is refused, since a setting nothing reads does nothing."""
     cfg = read(path)
     optional = optional or {}
+    retired = retired or {}
     for key, kind in keys.items():
         if not _fits(cfg.get(key), kind):
             raise ConfigError(f"{path}: {key} is missing or not a {_kind_name(kind)}")
     for key, kind in optional.items():
         if key in cfg and not _fits(cfg[key], kind):
             raise ConfigError(f"{path}: {key} is not a {_kind_name(kind)}")
-    unknown = sorted(set(cfg) - set(keys) - set(optional) - {"_comment"})
+    unknown = sorted(set(cfg) - set(keys) - set(optional) - set(retired) - {"_comment"})
     if unknown:
         raise ConfigError(f"{path}: {', '.join(unknown)}: not a setting of this tool")
-    return cfg
+    return {k: v for k, v in cfg.items() if k not in retired}
 
 
 def check(module, path):

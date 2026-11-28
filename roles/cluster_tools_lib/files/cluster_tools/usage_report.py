@@ -599,18 +599,18 @@ CONFIG_KEYS = {
 # No io_mounts, no I/O notices.
 # No dm_log_channel: the DMs are not logged for the administrators (cluster_tools.slack).
 # No dm_metrics: they are not counted.
-# disk_top is retired (the disk report lists every person), and holds_from (each limit
-# has its own day, disk_quota_limit_from_timestamp_seconds): accepted, read by nothing,
-# until every config is rewritten by its role. So are notify and disk_notify (a person is
-# told by DM, never mentioned: decision 12) and disk_fill_mentions (now disk_fill_top).
 CONFIG_DEFAULTS = {"disk_fill_top": 5,
                    "io_mounts": {}, "io_share": 0.4, "io_minutes": 15, "io_top_jobs": 3, "io_repeat_hours": 6,
                    "io_advice": "", "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False,
                    "ssh_repeat_hours": 24}  # fmt: skip
 CONFIG_OPTIONAL = {"io_mounts": dict, "io_share": (int, float), "io_minutes": int, "io_top_jobs": int,
                    "io_repeat_hours": (int, float), "io_advice": str, "dm_log_channel": str, "dm_metrics": str,
-                   "disk_top": int, "holds_from": (int, float), "notify": list, "disk_notify": list,
-                   "disk_fill_mentions": int, "disk_fill_top": int, "ssh_rate": bool, "ssh_repeat_hours": (int, float)}  # fmt: skip
+                   "disk_fill_top": int, "ssh_rate": bool, "ssh_repeat_hours": (int, float)}  # fmt: skip
+# disk_top: the disk report lists every person. holds_from: each limit has its own day
+# (disk_quota_limit_from_timestamp_seconds). notify, disk_notify: a person is told by DM,
+# never mentioned (decision 12). disk_fill_mentions: now disk_fill_top.
+CONFIG_RETIRED = {"disk_top": "2026-11-26", "holds_from": "2026-11-28", "notify": "2026-11-28",
+                  "disk_notify": "2026-11-28", "disk_fill_mentions": "2026-11-28"}  # fmt: skip
 
 
 def _positive(value):
@@ -621,7 +621,7 @@ def load_config(path):
     """The config, checked whole before anything runs: a mistake in it is one line naming
     it, at deploy time (the role validates the file, cluster_tools.config) and never a
     traceback part-way through notifying owners."""
-    cfg = {**CONFIG_DEFAULTS, **config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)}
+    cfg = {**CONFIG_DEFAULTS, **config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)}
     if not 0 < cfg["disk_fill"] <= 1:
         raise ConfigError(f"{path}: disk_fill is a fraction above 0, at most 1")
     if cfg["disk_repeat_days"] < 0:

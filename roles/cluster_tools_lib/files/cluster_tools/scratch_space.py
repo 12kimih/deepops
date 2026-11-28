@@ -83,11 +83,13 @@ CONFIG_KEYS = {
     "state": str,
     "textfile": str,
 }
+# The refresh watch, gone with the owner's decision (refreshing access times is allowed).
+CONFIG_RETIRED = {"burst_files": "2026-11-29", "burst_share": "2026-11-29", "burst_window": "2026-11-29"}
 
 
 def load_config(path):
     """The config roles/scratch_space writes (cluster_tools.config)."""
-    cfg = config.require(path, CONFIG_KEYS)
+    cfg = config.require(path, CONFIG_KEYS, retired=CONFIG_RETIRED)
     if cfg["stale_days"] < 1 or cfg["grace_days"] < 1:
         raise config.ConfigError(f"{path}: stale_days and grace_days are 1 or more")
     if not (cfg["root"].startswith("/") and cfg["projects"].startswith("/")):
