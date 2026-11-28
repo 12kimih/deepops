@@ -16,7 +16,13 @@ What decides a component, read from the tree, never listed apart:
     files those files and values name under inventory_dir; a setting read of other
     hosts (through hostvars) by every host's value.
 component_record is left out of every other closure and has its own digest: every
-component calls it, and a fix there would otherwise flag every component at once.
+component calls it, and a fix there would otherwise flag every component at once. A
+shared role (deepops_managed_roles, kind shared: a role many roles pull in whole, whose run
+is the same on a host whichever of them runs it, as the cluster_tools package's release)
+has its own digest too, recorded by every play that pulls it in whole: its whole run is
+left out of the roles that pull it in, and only its parts they include with tasks_from
+(a tool's config, a command) count for them. So a package fix is one playbook, not every
+tool's.
 Files are compared by git blob id, so an unrelated commit moves no digest, and a working
 tree with uncommitted changes hashes what is on disk.
 
@@ -154,6 +160,12 @@ def managed_roles(tree):
     return {str(n): str((e or {}).get("kind")) for n, e in (data.get(MANAGED) or {}).items()}
 
 
+def shared_roles(tree):
+    """The roles of kind shared (deepops_managed_roles): own digest, left out of the
+    whole runs of the roles that pull them in."""
+    return {n for n, kind in managed_roles(tree).items() if kind == "shared"}
+
+
 def recorded(tree):
     """{name: role} of everything whose source is recorded: the components and the
     managed roles that are no operation."""
@@ -172,6 +184,8 @@ class Closure:
         self._texts, self._parsed, self._refs, self._direct_refs = {}, {}, {}, {}
         self._playbook_roles = None
         self._inert = {}
+        self.shared = shared_roles(tree)
+        self._reached, self._pulls = {}, {}
         self.filters = self._filter_names()
         self.actions = {
             PurePosixPath(p).stem for p in self.files if p.startswith(ACTIONS + "/") and p.endswith(".py")
@@ -256,23 +270,54 @@ class Closure:
         return out
 
     def reached(self, role):
-        """{role: its tasks files that run} when ROLE runs whole: ROLE's main and every
-        role and tasks file that pulls in, to any depth; SELF left out of others'. A role
-        run by any entry runs its meta dependencies whole."""
-        found, todo = {}, [(role, "main")]
+        """{role: its tasks files that run} when ROLE runs whole: ROLE's tasks files and
+        every role and tasks file they pull in, to any depth; SELF left out of others'. A role
+        run by any entry runs its meta dependencies whole. A shared role another runs counts
+        by the parts it includes (tasks_from) alone: its whole run, and the meta
+        dependencies that go with any run of it, are its own digest's (pulls())."""
+        if role in self._reached:
+            return self._reached[role]
+        found, pulls, todo = {}, set(), [(role, e) for e in self.own_entries(role)]
         while todo:
             name, entry = todo.pop()
             if name in SELF and name != role:
                 continue
+            shared = name in self.shared and name != role
+            if shared and entry == "main":
+                pulls.add(name)
+                continue
             if name not in found:
                 found[name] = set()
-                todo += [(dep, "main") for dep in sorted(self.meta_deps(name))]
+                if not shared:
+                    todo += [(dep, "main") for dep in sorted(self.meta_deps(name))]
             rel = self.task_file(name, entry)
             if rel is None or rel in found[name]:
                 continue
             found[name].add(rel)
             todo += self.steps(rel)
+        self._reached[role], self._pulls[role] = found, pulls
         return found
+
+    def own_entries(self, role):
+        """Where ROLE's own run starts: main, and for a role that is not shared every
+        tasks file of its own as well. Most pick theirs by state (include_tasks:
+        "{{ x_state }}.yml"), which no static reading follows, and each runs in some state,
+        so what they include counts as main's does (2026-11-29: the cluster_tools_lib parts
+        present.yml includes never counted). A shared role's whole run is its main; its other
+        tasks files are the parts the roles that include them own."""
+        if role in self.shared:
+            return ["main"]
+        stems = {
+            os.path.splitext(PurePosixPath(p).name)[0]
+            for p in self.role_files(role)
+            if len(PurePosixPath(p).parts) == 4 and PurePosixPath(p).parts[2] == "tasks" and p.endswith((".yml", ".yaml"))
+        }  # fmt: skip
+        return sorted(stems - {"main"}) + ["main"]
+
+    def pulls(self, role):
+        """The shared roles ROLE's run pulls in whole (a meta dependency, a plain include)."""
+        self.reached(role)
+        return self._pulls[role]
 
     def _applied(self):
         """{playbook: the role names its plays apply}, outside the two deploys."""
@@ -297,6 +342,19 @@ class Closure:
                                     names.add(task[inc].get("name"))
                 self._playbook_roles[rel] = {n for n in names if _static(n)}
         return self._playbook_roles
+
+    def shared_playbooks(self, name):
+        """[(playbook, its plays' host patterns)] of every playbook (outside the two
+        deploys) whose plays apply a role that pulls NAME in whole."""
+        out = []
+        for rel, names in sorted(self._applied().items()):
+            if any(name in self.pulls(n) for n in sorted(names) if self.role_files(n)):
+                plays = self.parsed(rel)
+                patterns = [
+                    str(p["hosts"]) for p in plays if isinstance(p, dict) and "hosts" in p
+                ] if isinstance(plays, list) else []  # fmt: skip
+                out.append((rel, patterns))
+        return out
 
     def playbooks(self, roles):
         """The playbooks (outside the two deploys) that apply one of ROLES, and what they
@@ -396,8 +454,13 @@ class Closure:
         (deepops_component_registry), only the entries the code names."""
         reached = self.reached(role)
         roles = {r for r in reached if r == role or not self.inert(r)}
-        files = set(self.role_files(role))
-        for r in sorted(roles - {role}):
+        # A shared role is its whole run, like a role it pulls in: the parts only others
+        # include (tasks_from) are theirs.
+        own = role not in self.shared
+        files = set(self.role_files(role)) if own else {
+            p for p in self.role_files(role) if PurePosixPath(p).parts[2] in ("defaults", "vars", "meta")
+        }  # fmt: skip
+        for r in sorted(roles - {role} if own else roles):
             run = set(reached[r])
             run |= {p for p in self.role_files(r) if PurePosixPath(p).parts[2] == "handlers"}
             said = "\n".join(self.text(p) for p in sorted(run))
@@ -669,8 +732,12 @@ def cached(config_dir, hosts):
 def applied(digests, roles):
     """Of DIGESTS ({host: {name: digest}}), what a play that applied ROLES whole records:
     {hosts: {host: {name: digest}}, managed: [names that are no component]}, with
-    component_record's own digest kept for every host."""
+    component_record's own digest kept for every host, and the digest of every shared role
+    those roles pull in whole (ansible_play_role_names never names a dependency)."""
     tree = settings.Tree(ROOT)
+    if shared_roles(tree):
+        closure = Closure(tree)
+        roles = set(roles).union(*(closure.pulls(r) for r in sorted(roles)))
     names = {n for n, r in recorded(tree).items() if r in roles} | {RECORD}
     managed = sorted(set(managed_roles(tree)) & names)
     return {

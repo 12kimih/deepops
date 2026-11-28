@@ -76,8 +76,38 @@
     not (cluster_tools_lib_live.stat.islnk | default(false))
     or cluster_tools_lib_live.stat.lnk_target != _cluster_tools_lib_release_dir ~ '/cluster_tools'
 
-# For a service that imports the package and so runs the old one until restarted
-# (roles/cluster_bot).
-- name: Record whether the package changed
-  ansible.builtin.set_fact:
-    cluster_tools_lib_changed: "{{ cluster_tools_lib_switched is changed }}"
+# A service that imports the package keeps the modules it loaded: each one running since
+# before the live package last switched is restarted, whichever play switched it (an
+# earlier playbook of the same run did, 2026-11-29). Each says so in its unit file
+# (X-Imports-Cluster-Tools=yes; files/release.py, stale).
+- name: Find the services that import the cluster_tools package
+  ansible.builtin.command:
+    argv: ["{{ cluster_tools_lib_python }}", -I, "{{ _cluster_tools_lib_release_tool }}", consumers, /etc/systemd/system]
+  register: cluster_tools_lib_consumers
+  changed_when: false
+  check_mode: false  # read-only
+
+- name: Read when each service that imports the package started
+  ansible.builtin.command:
+    argv: "{{ ['systemctl', 'show', '--timestamp=unix', '-p', 'Id,ActiveState,ActiveEnterTimestamp']
+              + cluster_tools_lib_consumers.stdout_lines }}"
+  register: cluster_tools_lib_consumer_states
+  changed_when: false
+  check_mode: false  # read-only
+  when: cluster_tools_lib_consumers.stdout_lines | length > 0
+
+- name: Find the services still running an older cluster_tools package
+  ansible.builtin.command:
+    argv: ["{{ cluster_tools_lib_python }}", -I, "{{ _cluster_tools_lib_release_tool }}", stale,
+           "{{ cluster_tools_lib_dir }}/cluster_tools"]
+    stdin: "{{ cluster_tools_lib_consumer_states.stdout }}"
+  register: cluster_tools_lib_stale
+  changed_when: false
+  check_mode: false  # read-only
+  when: cluster_tools_lib_consumer_states is not skipped
+
+- name: Restart each service still running an older cluster_tools package
+  systemd_unit:
+    name: "{{ item }}"
+    state: restarted
+  loop: "{{ cluster_tools_lib_stale.stdout_lines | default([]) }}"

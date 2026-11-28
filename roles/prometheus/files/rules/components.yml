@@ -36,6 +36,9 @@ groups:
         labels: {component: cluster_tools, playbook: playbooks/slurm-cluster/cluster-tools.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: cluster_tools_lib, playbook: playbooks/slurm-cluster/cluster-tools.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: container_storage_gc, playbook: playbooks/container/container-storage-gc.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

@@ -180,6 +180,53 @@ class Digest(unittest.TestCase):
             self.moved(before, self.digests()), {("n1", "component_record"), ("n2", "component_record")}
         )
 
+    def test_a_shared_role_has_its_own_digest_and_its_parts_count_for_who_includes_them(self):
+        """2026-11-29: the cluster_tools package (pulled in whole by eighteen roles) moved
+        all eighteen digests at every fix, and the owner was told to run eighteen
+        playbooks where any one of them installs the release. A shared role's whole run is
+        its own digest; a part a role includes with tasks_from still counts for that role."""
+        (self.repo / "roles/globs/tasks/part.yml").write_text(
+            "- ansible.builtin.copy:\n    src: part.txt\n    dest: /tmp/p\n"
+        )
+        (self.repo / "roles/globs/files/part.txt").write_text("p\n")
+        self.edit(
+            "roles/app/tasks/main.yml",
+            "- ansible.builtin.template:",
+            "- ansible.builtin.include_role:\n    name: globs\n    tasks_from: part\n- ansible.builtin.template:",
+        )
+        managed = self.repo / component_source.MANAGED_FILE
+        managed.parent.mkdir(parents=True, exist_ok=True)
+        managed.write_text("deepops_managed_roles:\n  globs: {kind: shared, playbook: playbooks/app.yml}\n")
+        git(self.repo, "add", "-A")  # the tree reads tracked files
+        self.assertIn("globs", set(self.digests()["n1"]))
+        cases = [
+            ("roles/globs/files/mods/a.py", "A = 1", "A = 2", {"globs"}),  # its whole run: its own
+            ("roles/globs/files/part.txt", "p", "p2", {"app"}),  # a part app includes: app's
+        ]
+        for rel, old, new, names in cases:
+            with self.subTest(rel=rel):
+                before = self.digests()
+                self.edit(rel, old, new)
+                self.assertEqual({c for _, c in self.moved(before, self.digests())}, names)
+                self.edit(rel, new, old)
+        closure = component_source.Closure(settings.Tree(self.repo))
+        self.assertEqual(closure.pulls("app"), {"globs"})
+        self.assertEqual([p for p, _ in closure.shared_playbooks("globs")], ["playbooks/app.yml"])
+
+    def test_what_a_state_file_picked_at_run_time_includes_counts(self):
+        """65 roles pick their tasks file by state (include_tasks: "{{ x_state }}.yml");
+        what those files included never counted (2026-11-29: the cluster_tools_lib command
+        and config parts every tool's present.yml includes)."""
+        (self.repo / "roles/app/tasks/present.yml").write_text(
+            "- ansible.builtin.include_role:\n    name: helper\n    tasks_from: other\n"
+        )
+        self.edit("roles/app/tasks/main.yml", "- ansible.builtin.template:",
+                  '- ansible.builtin.include_tasks: "{{ app_state }}.yml"\n- ansible.builtin.template:')  # fmt: skip
+        git(self.repo, "add", "-A")
+        before = self.digests()
+        self.edit("roles/helper/files/other.txt", "other", "other2")
+        self.assertIn(("n1", "app"), self.moved(before, self.digests()))
+
     def test_the_config_counts_per_host(self):
         before = self.digests()
         self.assertNotEqual(before["n1"]["app"], before["n2"]["app"], "n1's group sets app_setting")

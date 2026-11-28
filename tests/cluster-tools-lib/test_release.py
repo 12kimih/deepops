@@ -1,6 +1,8 @@
 """roles/cluster_tools_lib/files/release.py: the package as one release. The archive is
 the same bytes for the same modules (its hash names the release), an unpack is whole or
 absent, and a switch replaces the live path in one step and keeps one earlier release.
+stale names the services that import the package and run since before its last switch,
+and every long-running service of a role that pulls the package in says whether it does.
 Temporary directories only."""
 
 import os
@@ -12,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import in_tree  # noqa: E402
+from repo_scan import tracked  # noqa: E402
 
 release = in_tree.load("roles/cluster_tools_lib/files/release.py")
 
@@ -77,6 +80,56 @@ class Release(unittest.TestCase):
         with self.assertRaises(SystemExit):
             release.unpack(str(bad), str(self.d / "r"))
         self.assertFalse((self.d / "r").exists())
+
+
+class Stale(unittest.TestCase):
+    """A package switched by one play leaves a service that imports it on the old modules
+    until something restarts it (the bot, 2026-11-29): every run of the release does."""
+
+    SHOW = (
+        "Id=bot.service\nActiveState=active\nActiveEnterTimestamp=@999\n\n"
+        "Id=fresh.service\nActiveState=active\nActiveEnterTimestamp=@1001\n\n"
+        "Id=down.service\nActiveState=inactive\nActiveEnterTimestamp=\n\n"
+        "Id=failed.service\nActiveState=failed\nActiveEnterTimestamp=@10\n"
+    )
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        d = Path(self.dir.name)
+        self.units = d / "units"
+        self.units.mkdir()
+        for name, extra in (("bot.service", release.CONSUMER + "\n"), ("other.service", ""),
+                            ("x.timer", release.CONSUMER + "\n")):  # fmt: skip
+            (self.units / name).write_text(f"[Unit]\nDescription=t\n{extra}[Service]\nExecStart=/bin/true\n")
+        self.live = d / "live"
+        os.symlink(d, self.live)
+        os.utime(self.live, (1000, 1000), follow_symlinks=False)
+
+    def test_consumers_are_the_services_that_declare_it(self):
+        self.assertEqual(release.consumers([str(self.units), str(self.units / "missing")]), ["bot.service"])
+
+    def test_only_an_active_one_started_before_the_switch_is_stale(self):
+        states = release.show_states(self.SHOW)
+        self.assertEqual(states["down.service"], ("inactive", None))
+        self.assertEqual(release.stale(str(self.live), states), ["bot.service"])
+        self.assertEqual(release.stale(str(self.live) + ".none", states), [], "never published: nothing")
+
+    def test_every_long_running_service_of_a_package_role_says_whether_it_imports_it(self):
+        """A role that pulls the package in (meta dependency) and runs a service that is no
+        oneshot: that service is a consumer and declares it, or it would keep the old package."""
+        undeclared = []
+        for meta in tracked("roles/*/meta/main.yml"):
+            role = meta.parent.parent
+            if role.name == "cluster_tools_lib" or "cluster_tools_lib" not in meta.read_text():
+                continue
+            for unit in tracked(
+                f"roles/{role.name}/templates/*.service*", f"roles/{role.name}/files/*.service"
+            ):
+                text = unit.read_text()
+                if "Type=oneshot" not in text and release.CONSUMER not in text:
+                    undeclared.append(str(unit.relative_to(ROOT)))
+        self.assertEqual(undeclared, [], f"add {release.CONSUMER} under [Unit]")
 
 
 if __name__ == "__main__":

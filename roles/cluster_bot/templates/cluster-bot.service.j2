@@ -4,6 +4,8 @@
 Description=Cluster Slack bot (Socket Mode)
 Wants=network-online.target
 After=network-online.target
+# It imports cluster_tools (its DMs): a new package restarts it (roles/cluster_tools_lib, release.py stale).
+X-Imports-Cluster-Tools=yes
 
 [Service]
 User={{ cluster_bot_user }}

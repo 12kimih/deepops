@@ -5,6 +5,8 @@ and switched to on each host (roles/cluster_tools_lib, tasks/release.yml).
     release.py build OUT_DIR MODULE...       the archive; prints {"path", "hash"}
     release.py unpack ARCHIVE RELEASE_DIR    RELEASE_DIR/cluster_tools, compiled
     release.py switch LIVE RELEASE_DIR KEEP  LIVE -> RELEASE_DIR/cluster_tools, atomically
+    release.py consumers UNIT_DIR...         the services that import the package
+    release.py stale LIVE < SHOW             of those, the active ones on an older package
 
 Copying the package's modules one by one cost every run minutes on nine hosts even
 when nothing changed (ARA 285: 3m28s for the config check's copy, 2m14s for the
@@ -20,6 +22,14 @@ first time a real directory, then a symbolic link) in one renameat2(RENAME_EXCHA
 a command importing the package at that instant finds the old or the new one, never
 none. It then removes every release in its directory but the new one and KEEP, the
 one LIVE held before, for a rollback. Python 3.9 or newer, standard library only.
+
+stale names each service that imports the package and has run since before LIVE last
+switched: a long-running process keeps the modules it loaded, and would load the rest
+from the new release. A service says it imports the package in its own unit file
+(X-Imports-Cluster-Tools=yes, which systemd ignores; consumers finds them), so no list of
+them is kept apart, and whichever play switched the package, the next run of the
+release restarts them. SHOW is what `systemctl show --timestamp=unix -p
+Id,ActiveState,ActiveEnterTimestamp UNIT...` prints for them (tasks/release.yml asks).
 """
 
 import compileall
@@ -34,6 +44,7 @@ import sys
 import tarfile
 
 PACKAGE = "cluster_tools"
+CONSUMER = "X-Imports-Cluster-Tools=yes"
 AT_FDCWD = -100
 RENAME_EXCHANGE = 2
 
@@ -118,6 +129,50 @@ def switch(live, release_dir, keep):
     return 0
 
 
+def consumers(unit_dirs):
+    """The services whose unit file in UNIT_DIRS declares CONSUMER, by unit name."""
+    found = set()
+    for unit_dir in unit_dirs:
+        try:
+            names = os.listdir(unit_dir)
+        except OSError:
+            continue
+        for name in names:
+            path = os.path.join(unit_dir, name)
+            if not name.endswith(".service") or not os.path.isfile(path):
+                continue
+            with open(path, encoding="utf-8", errors="replace") as f:
+                if any(line.strip() == CONSUMER for line in f):
+                    found.add(name)
+    return sorted(found)
+
+
+def show_states(text):
+    """{unit: (ActiveState, ActiveEnterTimestamp as a Unix time or None)} of TEXT, the
+    blocks `systemctl show --timestamp=unix -p Id,ActiveState,ActiveEnterTimestamp`
+    prints, one per unit, separated by blank lines."""
+    out = {}
+    for block in text.strip().split("\n\n"):
+        props = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+        if props.get("Id"):
+            since = props.get("ActiveEnterTimestamp", "").lstrip("@")
+            out[props["Id"]] = (props.get("ActiveState", ""), int(since) if since.isdigit() else None)
+    return out
+
+
+def stale(live, states):
+    """Of STATES (show_states()), the active units that entered that state before LIVE
+    last switched; none before the package was ever published (a first run's preview)."""
+    if not os.path.lexists(live):
+        return []
+    switched = os.lstat(live).st_mtime
+    return sorted(
+        u
+        for u, (state, since) in states.items()
+        if state == "active" and since is not None and since < switched
+    )
+
+
 def main(argv):
     if len(argv) >= 3 and argv[0] == "build":
         return build(argv[1], argv[2:])
@@ -125,6 +180,12 @@ def main(argv):
         return unpack(argv[1], argv[2])
     if len(argv) == 4 and argv[0] == "switch":
         return switch(argv[1], argv[2], argv[3])
+    if len(argv) >= 2 and argv[0] == "consumers":
+        print("\n".join(consumers(argv[1:])))
+        return 0
+    if len(argv) == 2 and argv[0] == "stale":
+        print("\n".join(stale(argv[1], show_states(sys.stdin.read()))))
+        return 0
     print(__doc__.split("\n\n")[1], file=sys.stderr)
     return 2
 
