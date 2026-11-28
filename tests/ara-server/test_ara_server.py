@@ -128,7 +128,7 @@ class HostDisk(unittest.TestCase):
         unit = (ROOT / "roles/ara_server/templates/deepops-ara.service.j2").read_text()
         self.assertIn("StateDirectory={{ ara_server_state_dir }}", unit)
         self.assertIn("Environment=ARA_BASE_DIR={{ ara_server_data_dir }}", unit)
-        self.assertNotIn("ara_server_base_dir", unit, "the home's path only links there")
+        self.assertNotIn("ARA_BASE_DIR={{ ara_server_base_dir", unit, "the server opens the disk's directory")
 
 
 class Warnings(unittest.TestCase):

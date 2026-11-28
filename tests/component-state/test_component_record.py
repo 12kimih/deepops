@@ -403,6 +403,18 @@ class RunSources(unittest.TestCase):
         self.play("-e", json.dumps({"fail_hosts": ["a"]}), ok=False)
         self.assertNotEqual(self.recorded("a"), self.expected("a"), "a task failed: not deployed")
 
+    def test_the_implicit_localhost_records_nothing_and_stops_nothing(self):
+        # 2026-11-29: ara-server.yml (hosts: localhost, not in the inventory) failed here,
+        # its host having no inventory_dir
+        local = self.base / "local.yml"
+        local.write_text(SOURCE_PLAY.replace("- hosts: all", "- hosts: localhost", 1))
+        argv = ["ansible-playbook", "-i", str(self.config / "inventory"), str(local),
+                "-e", json.dumps({"record": str(self.record)})]  # fmt: skip
+        done = subprocess.run(argv, cwd=ROOT, capture_output=True, text=True, env=unrecorded.env(),
+                              timeout=unrecorded.TIMEOUT)  # fmt: skip
+        self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
+        self.assertIsNone(self.recorded("localhost"), "no source digests for a host outside the inventory")
+
     def readers(self, *units, ok=True):
         """A run whose record is the host's own (deepops_component_record), with UNITS as
         what exports it."""

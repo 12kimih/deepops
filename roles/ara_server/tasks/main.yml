@@ -28,8 +28,15 @@
     state: absent
   loop: "{{ ara_server_retired_units }}"
 
-- name: Keep the run history on this host's own disk
-  ansible.builtin.include_tasks: data_dir.yml
+# The directory ~/.ara/server, the link to the database, goes in: the unit moves the
+# history and makes the link before every start (files/adopt_database.py), but its
+# sandbox may write only here, which must exist for that.
+- name: Create the directory of the link to the run history
+  ansible.builtin.file:
+    path: "{{ ara_server_base_dir | dirname }}"
+    state: directory
+    owner: "{{ ara_server_user }}"
+    mode: "0700"
   when: ara_server_state == 'present'
 
 - name: Write the ARA server unit
