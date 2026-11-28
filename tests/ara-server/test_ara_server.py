@@ -98,6 +98,58 @@ class Concurrency(unittest.TestCase):
                 self.assertEqual(db.execute("PRAGMA journal_mode").fetchone()[0], "wal")
 
 
+class Timeouts(unittest.TestCase):
+    """2026-11-29: sqlite's lock wait, the worker's and the recorder's were all 30 s; with
+    the disks saturated the workers were killed mid-request and each lost a result."""
+
+    def test_each_timeout_outlasts_the_one_inside_it(self):
+        defaults = role_defaults("ara_server")
+        lock = defaults["ara_server_database_options"]["timeout"]
+        worker = defaults["ara_server_worker_timeout"]
+        self.assertEqual(worker, ara_server.WORKER_TIMEOUT, "the role's worker timeout is the module's")
+        self.assertLess(lock, worker, "a worker outlasts sqlite's wait for its lock")
+        self.assertLess(worker, ara_server.RECORDER_TIMEOUT, "the recorder outlasts the worker")
+
+    def test_the_unit_takes_the_worker_timeout_and_no_control_socket(self):
+        unit = (ROOT / "roles/ara_server/templates/deepops-ara.service.j2").read_text()
+        self.assertIn("--timeout {{ ara_server_worker_timeout }}", unit)
+        self.assertIn("--no-control-socket", unit, "gunicorn 27 put its socket in the home")
+
+    def test_the_recorder_waits_as_long_as_its_option_says(self):
+        client = recorder.unix_client("/nonexistent/ara.sock", 123)
+        self.assertEqual(client.timeout, 123)
+
+
+class HostDisk(unittest.TestCase):
+    def test_the_server_keeps_its_database_on_the_hosts_disk(self):
+        defaults = role_defaults("ara_server")
+        self.assertTrue(defaults["ara_server_data_dir"].startswith("/var/lib/"))
+        self.assertEqual(defaults["ara_server_data_dir"], "/var/lib/{{ ara_server_state_dir }}")
+        unit = (ROOT / "roles/ara_server/templates/deepops-ara.service.j2").read_text()
+        self.assertIn("StateDirectory={{ ara_server_state_dir }}", unit)
+        self.assertIn("Environment=ARA_BASE_DIR={{ ara_server_data_dir }}", unit)
+        self.assertNotIn("ara_server_base_dir", unit, "the home's path only links there")
+
+
+class Warnings(unittest.TestCase):
+    """2026-11-29: with several playbooks in one command, each later playbook recorded
+    every earlier one's warnings (the display is the process's) and took their label."""
+
+    def test_a_playbook_records_only_what_was_shown_while_it_ran(self):
+        before = {"warnings": ["a", "b"], "deprecations": ["d"]}
+        now = {"warnings": ["a", "b", "c"], "deprecations": ["d"]}
+        self.assertEqual(recorder.since(before, now), {"warnings": ["c"], "deprecations": []})
+        self.assertEqual(recorder.since(None, now), now, "nothing taken at the start: all of it")
+
+    def test_the_recorder_takes_what_was_shown_when_each_playbook_starts(self):
+        import inspect
+
+        self.assertIn(
+            "_shown_before = displayed()", inspect.getsource(recorder.CallbackModule.v2_playbook_on_start)
+        )
+        self.assertIn("since(", inspect.getsource(recorder.CallbackModule.v2_playbook_on_stats))
+
+
 class Hello(BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802
         body = b'{"path": "%s", "host": "%s"}' % (self.path.encode(), self.headers["Host"].encode())
@@ -164,7 +216,7 @@ class Socket(unittest.TestCase):
         with mock.patch.dict(
             os.environ, {"http_proxy": "http://203.0.113.1:9", "HTTP_PROXY": "http://203.0.113.1:9"}
         ):
-            got = recorder.unix_client(self.path).get("/api/v1/playbooks", limit=1)
+            got = recorder.unix_client(self.path, 30).get("/api/v1/playbooks", limit=1)
         self.assertEqual(got, {"path": "/api/v1/playbooks?limit=1", "host": "localhost"})
 
     def test_the_socket_path_names_the_person(self):

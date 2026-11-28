@@ -28,6 +28,10 @@
     state: absent
   loop: "{{ ara_server_retired_units }}"
 
+- name: Keep the run history on this host's own disk
+  ansible.builtin.include_tasks: data_dir.yml
+  when: ara_server_state == 'present'
+
 - name: Write the ARA server unit
   ansible.builtin.template:
     src: deepops-ara.service.j2
