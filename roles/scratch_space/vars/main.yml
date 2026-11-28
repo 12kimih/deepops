@@ -13,9 +13,6 @@ _scratch_space_cfg:
   stale_days: "{{ scratch_space_stale_days | int }}"
   grace_days: "{{ scratch_space_grace_days | int }}"
   max_entries: "{{ scratch_space_purge_max_entries | int }}"
-  burst_files: "{{ scratch_space_purge_burst_files | int }}"
-  burst_share: "{{ scratch_space_purge_burst_share | float }}"
-  burst_window: "{{ scratch_space_purge_burst_window | int }}"
   cleanup_top: "{{ cluster_cleanup_top | int }}"
   state: /var/lib/scratch-space/state.json
   textfile: "{{ _scratch_space_textfile }}"

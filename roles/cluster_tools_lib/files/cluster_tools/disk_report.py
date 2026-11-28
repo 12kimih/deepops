@@ -9,7 +9,7 @@
     over_warn(data)                        -> the people past a warn level, with figures
     row_key(row)                           -> the key of a person's notices (cluster_tools.notices)
     purge = collect_purge(prometheus)      -> each person's files the scratch cleanup lists
-    purge_key(user, entry), purge_dm_text(user, entry), burst_text(host, user, files)
+    purge_key(user, entry), purge_dm_text(user, entry)
 
 For each filesystem whose users' space is counted (roles/disk_quota, its textfile
 metrics), the disk: how full, how much is free and how that changed in a day; its
@@ -450,13 +450,12 @@ def dm_text(row, note=""):
 
 
 # The scratch space's cleanup (cluster_tools.scratch_space): each person's files listed for
-# removal, told once per removal date, and the mass access-time refreshes an
-# administrator sees.
+# removal, told once per removal date.
 PURGE_HOW = f"`{rules.BY_ID['scratch-purge'].check}`로 정리될 파일과, 그사이 쓰셔서 정리 대상에서 빠진 파일을 보실 수 있습니다."
 
 
 def collect_purge(prom):
-    """{"due": {(host, user): {files, bytes, next, stale_days}}, "bursts": {(host, user): files}}."""
+    """{"due": {(host, user): {files, bytes, next, stale_days, deferred}}}."""
     files = series(prom, "scratch_space_purge_due_files", ("user",))
     nbytes = series(prom, "scratch_space_purge_due_bytes", ("user",))
     nxt = series(prom, "scratch_space_purge_next_timestamp_seconds", ("user",))
@@ -473,10 +472,7 @@ def collect_purge(prom):
         for k, v in files.items()
         if v > 0 and nxt.get(k)
     }
-    bursts = {
-        k: int(v) for k, v in series(prom, "scratch_space_purge_burst_files", ("user",)).items() if v > 0
-    }
-    return {"due": due, "bursts": bursts}
+    return {"due": due}
 
 
 def purge_key(k, entry):
@@ -496,12 +492,4 @@ def purge_dm_text(k, entry):
             else ""
         )
         + f" 스크래치 공간은 지금 쓰는 데이터를 위한 곳이니, 오래 남길 것은 홈에 두세요.\n{PURGE_HOW}"
-    )
-
-
-def burst_text(k, files):
-    return (
-        f"Scratch space on {k[0]}: {files} old files of {k[1]} were all used within minutes,"
-        " as a mass access-time refresh would (to escape the cleanup, against the rules). Nothing"
-        " is done automatically; a look is up to you."
     )

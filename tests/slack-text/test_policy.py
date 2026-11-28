@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 from cluster_bot import bans, bans_blocks, data_blocks, remove, scopes  # noqa: E402
 from cluster_bot import blocks as bot_blocks  # noqa: E402
 from cluster_bot.requests import Failed, Outcome  # noqa: E402
-from cluster_tools import cards, disk_report, emoji, rich, slack  # noqa: E402
+from cluster_tools import cards, emoji, rich, slack  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
 
 HANGUL = re.compile(r"[가-힣]")
@@ -74,7 +74,6 @@ def admin_messages():
         [{"label": "1", "user": "bob", "gpus": [("n1", 0)]}],
         {"repeat_weeks": 2, "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5},
     )  # fmt: skip
-    yield "scratch refresh", disk_report.burst_text(("n1", "alice"), 300)
     yield "data log", data_blocks.log_title("2026-11-28", 1)
     yield "data log entry", data_blocks.removed_admin("/home/shared/datasets/x", 60, 14)
     yield "data not removed", data_blocks.failed_removal_admin("/home/shared/datasets/x", "SSH failed")

@@ -39,9 +39,3 @@ scratch_space_purge_on_calendar: "*-*-* 03:30:00"
 # The most entries one run looks at (a bound on time and memory); files past it keep
 # their dates and are reached the next day.
 scratch_space_purge_max_entries: 50000000
-# Old files (unchanged for the stale period) all used within one burst_window seconds,
-# at least burst_files of them and burst_share of the person's files: counted for an
-# administrator (a mass access-time refresh), never acted on.
-scratch_space_purge_burst_files: 1000
-scratch_space_purge_burst_share: 0.5
-scratch_space_purge_burst_window: 600
