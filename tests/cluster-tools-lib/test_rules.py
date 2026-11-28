@@ -122,7 +122,7 @@ class Agreement(unittest.TestCase):
         due = {"/s/kim/a": {"user": "kim", "due": NOW + 9 * 86400, "bytes": 100},
                "/s/kim/b": {"user": "kim", "due": NOW + 2 * 86400, "bytes": 50},
                "/s/lee/c": {"user": "lee", "due": NOW + 86400, "bytes": 7}}  # fmt: skip
-        text = scratch_space.metrics({"root": "/s", "stale_days": 60}, due, {}, (0, 0), 3, False, NOW, None)
+        text = scratch_space.metrics({"root": "/s", "stale_days": 60}, due, (0, 0), 3, False, NOW, None)
         prom = FakeProm(text)
         row = rules.scratch("kim", cfg, prom, NOW)
         first = time.strftime("%Y-%m-%d", time.localtime(NOW + 2 * 86400))
@@ -253,7 +253,7 @@ class Overview(unittest.TestCase):
                 "ssh_rate_refuse_sessions 100\nssh_rate_warn_sessions 90\nssh_rate_window_seconds 600\n"
             )
             answers = FakeProm(
-                scratch_space.metrics({"root": d, "stale_days": 60}, {}, {}, (0, 0), 0, False, NOW, None)
+                scratch_space.metrics({"root": d, "stale_days": 60}, {}, (0, 0), 0, False, NOW, None)
                 + login_node
             )
             with mock.patch.object(io_report, "collect", return_value=[]):  # its rates: beyond FakeProm

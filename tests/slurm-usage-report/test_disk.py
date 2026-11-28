@@ -380,14 +380,13 @@ class RunTests(unittest.TestCase):
         self.assertIsNone(error)
         self.assertIsNone(saved)
 
-    def test_scratch_cleanup_tells_each_person_once_per_date_and_admins_of_a_burst(self):
+    def test_scratch_cleanup_tells_each_person_once_per_date(self):
         prom = site()
         prom.now.update({
             "scratch_space_purge_due_files": [row(3, host="gpu8", user="alice")],
             "scratch_space_purge_due_bytes": [row(2 * G, host="gpu8", user="alice")],
             "scratch_space_purge_next_timestamp_seconds": [row(NOW + 14 * disk_report.DAY, host="gpu8", user="alice")],
             "scratch_space_purge_stale_days": [row(60, host="gpu8")],
-            "scratch_space_purge_burst_files": [row(5000, host="gpu8", user="carol")],
         })  # fmt: skip
         with tempfile.TemporaryDirectory() as d:
             posted, _, saved = self.run_disk(prom, state=d)
@@ -395,10 +394,9 @@ class RunTests(unittest.TestCase):
             self.assertEqual(len(dm), 1)
             self.assertIn("스크래치 공간의 파일 3개(2G)", dm[0][1])
             self.assertIn("`usage disk`", dm[0][1])
-            admin = [p for p in posted if p[0] == self.CFG["admin_channel"] and "carol" in p[1]]
-            self.assertEqual(len(admin), 1)
-            self.assertTrue(admin[0][1].startswith("<!subteam^SADMINS> "), "the administrators are mentioned")
-            self.assertEqual(len(saved["purge_told"]), 2)
+            self.assertFalse([p for p in posted if p[0] == self.CFG["admin_channel"] and "스크래치" in p[1]],
+                             "the cleanup is the person's business, never an administrator's")  # fmt: skip
+            self.assertEqual(len(saved["purge_told"]), 1)
             # The next day, the same date: told already.
             posted, _, _ = self.run_disk(prom, state=d, now=NOW + disk_report.DAY)
             self.assertFalse([p for p in posted if "스크래치 공간" in p[1] and p[0] == "UALICE"])

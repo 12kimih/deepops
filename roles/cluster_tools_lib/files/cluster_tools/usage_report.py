@@ -1072,36 +1072,22 @@ def ssh(cfg, args):
 
 def purge_notices(cfg, slack, cache, state, now, preview):
     """Tell each person once per removal date of the scratch cleanup (cluster_tools.
-    scratch_space) in a DM (it is their files going, not a disk card), and the
-    administrators of a mass access-time refresh once a day (an action); the failures,
-    as text."""
+    scratch_space) in a DM (it is their files going, not a disk card); the failures, as
+    text."""
     purge = disk_report.collect_purge(Prometheus(cfg["prometheus_url"]))
     told = state.setdefault("purge_told", {})
     entries = {disk_report.purge_key(k, e): (k, e) for k, e in purge["due"].items()}
-    day = time.strftime("%Y-%m-%d", time.localtime(now))
-    bursts = {f"burst {k[0]} {k[1]} {day}": (k, n) for k, n in purge["bursts"].items()}
-    keys = notices.due(list(entries) + list(bursts), told, now, 10**9)
+    keys = notices.due(list(entries), told, now, 10**9)
     failures = []
     for key in keys:
         if preview:
             continue
         try:
-            if key in entries:
-                k, entry = entries[key]
-                member = slack_id(k[1], cfg, slack, cache)
-                if member:
-                    text = disk_report.purge_dm_text(k, entry)
-                    slack.dm(member, *cards.notice("scratch-purge", text), kind="scratch-purge", login=k[1])
-                    told[key] = int(now)
-            elif key in bursts and cfg["admin_channel"]:
-                k, n = bursts[key]
-                slack.post(
-                    cfg["admin_channel"],
-                    *mentioning(cfg["admin_mention"], disk_report.burst_text(k, n)),
-                    cls="action",
-                    key=key,
-                    repeat=disk_report.DAY,
-                )
+            k, entry = entries[key]
+            member = slack_id(k[1], cfg, slack, cache)
+            if member:
+                text = disk_report.purge_dm_text(k, entry)
+                slack.dm(member, *cards.notice("scratch-purge", text), kind="scratch-purge", login=k[1])
                 told[key] = int(now)
         except (RuntimeError, OSError) as e:
             failures.append(f"scratch cleanup notice {key}: {e}")

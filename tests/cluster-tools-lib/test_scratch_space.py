@@ -1,10 +1,11 @@
 """cluster_tools.scratch_space: files unused for stale_days are listed for their owner and
 removed grace_days after they were first listed, unless used before; nothing is
 followed through a link or across a filesystem; each person sees their list, files used
-since shown as spared; a mass access-time refresh is counted for an administrator."""
+since shown as spared; a folder all due on one date is one line of the list."""
 
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -48,7 +49,7 @@ class Base(unittest.TestCase):
         self.cfg = {
             "root": self.root, "projects": self.projects, "people": {"alice": ME},
             "list_name": ".purge-list", "stale_days": 60, "grace_days": 14, "max_entries": 100000,
-            "burst_files": 3, "burst_share": 0.5, "burst_window": 600, "cleanup_top": 5,
+            "cleanup_top": 5,
             "state": os.path.join(self.tmp.name, "state.json"), "textfile": os.path.join(self.tmp.name, "s.prom"),
             "textfile_kept": os.path.join(self.tmp.name, "keep", "s.prom"),
         }  # fmt: skip
@@ -231,6 +232,7 @@ class Cleanup(Base):
     def test_names_with_any_bytes(self):
         name = os.fsdecode(b"alice/odd\tname\nwith\xff")
         old = self.file(name, 70)
+        self.file("alice/live", 1)  # so the due file is its own line
         self.run_at(NOW)
         text, _ = ss.show(Host(), self.root, "alice", NOW)
         self.assertIn(ss.escape(old), text)
@@ -271,34 +273,100 @@ class Cleanup(Base):
         self.assertIn(old, self.due())
 
 
-class Burst(Base):
-    def test_old_files_all_used_at_once_are_counted(self):
-        for i in range(4):
-            self.file(f"alice/old{i}", 100, atime=NOW - 60)  # unchanged for 100 days, read a minute ago
-        self.file("alice/new", 1)
-        self.run_at(NOW)
-        values = prom.parse(Path(self.cfg["textfile"]).read_text())
-        self.assertEqual(values[prom.key("scratch_space_purge_burst_files", user="alice")], "4")
+class Listing(Base):
+    """The list file stays small: a folder whose every file is due on one date is one line."""
 
-    def test_ordinary_use_is_not(self):
-        for i in range(4):
-            self.file(f"alice/f{i}", 1)
+    def rows(self, login="alice"):
+        with open(os.path.join(self.root, login, ss.LIST_NAME), encoding="utf-8") as f:
+            return ss.read_list(f.read())[1]
+
+    def test_a_folder_all_due_on_one_date_is_one_line(self):
+        for n in range(1000):
+            self.file(f"alice/runs/old/r{n % 7}/f{n}", 70, b"ab")
+        self.file("alice/live.txt", 1)
         self.run_at(NOW)
-        values = prom.parse(Path(self.cfg["textfile"]).read_text())
-        self.assertNotIn(prom.key("scratch_space_purge_burst_files", user="alice"), values)
+        when = ss.time.strftime("%Y-%m-%d", ss.time.localtime(NOW + 14 * DAY))
+        self.assertEqual(self.rows(), [(when, 2000, 1000, os.path.join(self.root, "alice", "runs") + os.sep)],
+                         "the highest folder that holds only due files")  # fmt: skip
+        self.assertEqual(len(self.due()), 1000, "the cleanup still keeps each file")
+
+    def test_a_folder_with_a_file_in_use_lists_its_due_files_apart(self):
+        a = self.file("alice/d/a", 70)
+        self.file("alice/d/b", 1)
+        sub = self.file("alice/d/old/c", 70)
+        self.run_at(NOW)
+        paths = [r[3] for r in self.rows()]
+        self.assertEqual(sorted(paths), sorted([a, os.path.dirname(sub) + os.sep]))
+
+    def test_different_dates_split_the_folder(self):
+        first = self.file("alice/d/x/a", 70)
+        self.run_at(NOW)
+        second = self.file("alice/d/y/b", 70)
+        self.run_at(NOW + DAY)
+        self.assertEqual(
+            [r[3] for r in self.rows()], [os.path.dirname(first) + os.sep, os.path.dirname(second) + os.sep]
+        )
+
+    def test_a_whole_personal_directory_is_one_line(self):
+        self.file("alice/a", 70)
+        self.file("alice/b/c", 70)
+        self.run_at(NOW)
+        self.assertEqual(
+            [(r[2], r[3]) for r in self.rows()], [(2, os.path.join(self.root, "alice") + os.sep)]
+        )
+
+    def test_a_folder_shared_with_someone_else_is_not_one_persons_line(self):
+        self.cfg["people"] = {"alice": ME, "bob": ME + 1}
+        os.makedirs(os.path.join(self.root, "bob"))
+        mine = self.file("projects/p/mine", 70)
+        theirs = self.file("projects/p/theirs", 70)
+        host = Host()
+        real = host.lstat
+
+        def lstat(path):
+            st = real(path)
+            if path == theirs:
+                return os.stat_result((st.st_mode, st.st_ino, st.st_dev, 1, ME + 1, *st[5:]))
+            return st
+
+        host.lstat = lstat
+        with mock.patch.object(ss, "walk", side_effect=lambda h, top, dev, skip, budget: (
+                (p, h.lstat(p)) for p in [mine, theirs] if p.startswith(top + os.sep))):  # fmt: skip
+            self.run_at(NOW, host=host)
+        self.assertEqual([r[3] for r in self.rows()], [mine])
+
+    def test_a_cut_short_walk_lists_each_file(self):
+        a = self.file("alice/d/a", 70)
+        self.run_at(NOW)
+        self.cfg["max_entries"] = 0
+        self.run_at(NOW + DAY)
+        self.assertEqual([r[3] for r in self.rows()], [a], "files it did not reach are unknown")
+
+    def test_a_folder_entry_shows_whole_and_gone_once_removed(self):
+        for n in range(3):
+            self.file(f"alice/d/f{n}", 70, b"x" * 1024)
+        self.file("alice/live", 1)
+        self.run_at(NOW)
+        text, _ = ss.show(Host(), self.root, "alice", NOW)
+        self.assertRegex(text, r"goes \d{4}-\d\d-\d\d +3K +3  " + os.path.join(self.root, "alice", "d") + "/")
+        self.assertIn("3 due", text)
+        shutil.rmtree(os.path.join(self.root, "alice", "d"))
+        text, _ = ss.show(Host(), self.root, "alice", NOW)
+        self.assertIn("gone", text)
 
 
 class Show(Base):
     def test_a_person_sees_what_goes_and_what_was_used_since(self):
         a = self.file("alice/a", 70, b"x" * 2048)
         b = self.file("alice/b", 80)
+        self.file("alice/live", 1)  # so each due file is its own line
         self.run_at(NOW)
         os.utime(b, (NOW + DAY, os.lstat(b).st_mtime))
         text, status = ss.show(Host(), self.root, "alice", NOW + DAY)
         self.assertEqual(status, 0)
         self.assertIn("1 due", text)
         self.assertIn("1 spared", text)
-        self.assertRegex(text, r"goes \d{4}-\d\d-\d\d +2K  " + a)
+        self.assertRegex(text, r"goes \d{4}-\d\d-\d\d +2K +1  " + a)
         self.assertIn("spared (used", text)
 
     def test_nothing_due(self):
@@ -327,6 +395,7 @@ class Cli(Base):
     def test_a_person_sees_their_files_and_a_long_list_is_cut(self):
         for n in range(3):
             self.file(f"alice/a{n}", 70)
+        self.file("alice/live", 1)  # so each due file is its own line
         self.run_at(NOW)
         text, status = ss.show(ss.Host(), self.root, "alice", NOW)
         self.assertEqual(status, 0)

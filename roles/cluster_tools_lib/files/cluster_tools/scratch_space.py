@@ -26,18 +26,19 @@ own directory, a collaboration folder itself and the list files are never remove
 a directory is removed only when this run emptied it. Names may hold any bytes.
 
 The list file, <root>/<login>/<list_name>, is rewritten each run (gone when nothing is
-due): one line per file, its removal date, its size and its path. `usage disk` reads
-it, and looks at each file again, so a file used since the list was written shows as
-spared at once. The daily disk report (cluster_tools.usage_report --disk) tells each
+due): one line per entry, its removal date, its size, its file count and its path. A
+folder whose every file the walk saw is the person's, due on one date, is one entry (its
+path ends in /), the highest such folder; other files are one entry each. So a person's
+list stays small however many files they hold (a list of millions of lines was 600 MB).
+A walk cut short writes every file on its own line: what it did not reach is unknown.
+`usage disk` reads it, and looks at each file entry again, so a file used since the list
+was written shows as spared at once. The daily disk report (cluster_tools.usage_report --disk) tells each
 person once per new removal date, from this run's textfile metrics:
 
   scratch_space_purge_due_files{user}               files listed
   scratch_space_purge_deferred_files{user}          of them, deferred once for running jobs
   scratch_space_purge_due_bytes{user}               their size
   scratch_space_purge_next_timestamp_seconds{user}  the earliest removal date
-  scratch_space_purge_burst_files{user}             old files all used within one
-                                                    burst_window: a mass access-time
-                                                    refresh, for an administrator to see
   scratch_space_purge_removed_files, scratch_space_purge_removed_bytes   this run
   scratch_space_purge_scanned_files, scratch_space_purge_truncated
   scratch_space_purge_stale_days
@@ -45,8 +46,6 @@ person once per new removal date, from this run's textfile metrics:
   disk_cleanup_candidate_bytes, disk_cleanup_candidate_unused_days (the cleanup_top
   folders most worth cleaning, cluster_tools.cleanup, from the same walk)
 
-Refreshing access times only to escape the cleanup is against the cluster's rules;
-the burst figure makes it visible, and nothing is done about it automatically.
 Python 3.9 or newer, standard library only.
 """
 
@@ -80,9 +79,6 @@ CONFIG_KEYS = {
     "stale_days": int,
     "grace_days": int,
     "max_entries": int,
-    "burst_files": int,
-    "burst_share": float,
-    "burst_window": int,
     "cleanup_top": int,
     "state": str,
     "textfile": str,
@@ -267,17 +263,14 @@ def tops(host, cfg):
 
 
 def scan(host, cfg, now):
-    """What the filesystem holds: ({path: (login, size, last_use, (dev, ino, uid))} of the files with an
-    owner in the roster, {login: files} of everyone's, {login: burst files}, entries
-    looked at, whether the budget ran out)."""
+    """What the filesystem holds: ({path: (login, size, last_use, (dev, ino, uid))} of the
+    files with an owner in the roster, entries looked at, whether the budget ran out)."""
     root_st = host.lstat(cfg["root"])
     dev = root_st.st_dev
     host.root = cfg["root"]
     login_of = {int(uid): login for login, uid in cfg["people"].items()}
-    files, totals, bursts = {}, defaultdict(int), {}
-    buckets = defaultdict(lambda: defaultdict(int))
+    files = {}
     budget = [cfg["max_entries"]]
-    stale = cfg["stale_days"] * DAY
     for top, login, own in tops(host, cfg):
         try:
             st = host.lstat(top)
@@ -290,17 +283,8 @@ def scan(host, cfg, now):
             owner = login_of.get(fst.st_uid, login if own else None)
             if owner is None:
                 continue
-            totals[owner] += 1
             files[path] = (owner, fst.st_size, last_use(fst), (fst.st_dev, fst.st_ino, fst.st_uid))
-            # An old file (unchanged for stale_days) used in the last two days: the
-            # bucket of its access time, for the burst figure.
-            if fst.st_atime >= now - 2 * DAY and fst.st_atime - fst.st_mtime > stale:
-                buckets[owner][int(fst.st_atime) // cfg["burst_window"]] += 1
-    for owner, by in buckets.items():
-        top_count = max(by.values())
-        if top_count >= cfg["burst_files"] and top_count >= cfg["burst_share"] * totals[owner]:
-            bursts[owner] = top_count
-    return files, dict(totals), bursts, cfg["max_entries"] - budget[0], budget[0] <= 0
+    return files, cfg["max_entries"] - budget[0], budget[0] <= 0
 
 
 def load_state(path):
@@ -423,44 +407,93 @@ def remove(host, cfg, due, now, check, say):
     return removed, nbytes
 
 
-def list_text(cfg, entries, now):
-    """A person's list file: a header, then one line per due file, earliest first."""
+def folders_up(cfg, path):
+    """PATH's folders a list entry may stand for, nearest first: up to and including the
+    person's own directory or the collaboration folder it is in, never above."""
+    stops = (cfg["root"], cfg["projects"])
+    d = os.path.dirname(path)
+    while d not in stops and os.path.dirname(d) != d:
+        yield d
+        if os.path.dirname(d) in stops:
+            return
+        d = os.path.dirname(d)
+
+
+def list_entries(cfg, files, due, truncated):
+    """{login: [(due, bytes, files, path)]}: each person's list entries. A folder is one
+    entry when every file the walk saw under it is due, the same person's, on one date;
+    the highest such folder stands for its files (its path ends in /). A walk cut short
+    did not see every file, so then each due file is its own entry."""
+    seen = defaultdict(int)  # folder -> files the walk saw under it, anyone's
+    one = {}  # folder -> (user, due) of its due files, None once they differ
+    count = defaultdict(int)  # folder -> its due files
+    if not truncated:
+        for path in files:
+            for d in folders_up(cfg, path):
+                seen[d] += 1
+        for path, entry in due.items():
+            mark = (entry["user"], entry["due"])
+            for d in folders_up(cfg, path):
+                count[d] += 1
+                if one.setdefault(d, mark) != mark:
+                    one[d] = None
+    whole = {d for d, n in count.items() if one[d] is not None and n == seen[d]}
+    grouped = {}
+    for path, entry in due.items():
+        top = None
+        for d in folders_up(cfg, path):
+            if d in whole:
+                top = d
+        key = (entry["user"], top + os.sep if top else path)
+        e = grouped.setdefault(key, [entry["due"], 0, 0])
+        e[1] += entry.get("bytes", 0)
+        e[2] += 1
+    out = defaultdict(list)
+    for (user, path), (when, nbytes, n) in grouped.items():
+        out[user].append((when, nbytes, n, path))
+    return out
+
+
+def list_text(cfg, entries, held, now):
+    """A person's list file: a header, then one line per entry, earliest first."""
     head = [
         f"{HEADER}, written {time.strftime('%Y-%m-%d %H:%M', time.localtime(now))}",
         f"# stale_days={cfg['stale_days']} grace_days={cfg['grace_days']}",
         "# Each file goes on its date unless it is used before (read or written); `usage disk`",
-        "# shows the list with what was used since. DATE<TAB>BYTES<TAB>PATH",
+        "# shows the list with what was used since. A PATH ending in / is a folder: all FILES",
+        "# files under it, all going on DATE. DATE<TAB>BYTES<TAB>FILES<TAB>PATH",
     ]
-    held = sum(1 for _, e in entries if e.get("deferred"))
     if held:
         head.append(f"# {held} were deferred once because you had running jobs: they go on their date"
                     " even if jobs still run then, unless used.")  # fmt: skip
     lines = [
-        f"{time.strftime('%Y-%m-%d', time.localtime(e['due']))}\t{e.get('bytes', 0)}\t{escape(p)}"
-        for p, e in sorted(entries, key=lambda pe: (pe[1]["due"], pe[0]))
+        f"{time.strftime('%Y-%m-%d', time.localtime(when))}\t{nbytes}\t{n}\t{escape(p)}"
+        for when, nbytes, n, p in sorted(entries, key=lambda e: (e[0], e[3]))
     ]
     return "\n".join(head + lines) + "\n"
 
 
-def write_lists(host, cfg, due, now, say):
+def write_lists(host, cfg, files, due, truncated, now, say):
     """Each active person's list file, or none where nothing of theirs is due."""
-    mine = defaultdict(list)
-    for path, entry in due.items():
-        mine[entry["user"]].append((path, entry))
+    mine = list_entries(cfg, files, due, truncated)
+    held = defaultdict(int)
+    for entry in due.values():
+        held[entry["user"]] += 1 if entry.get("deferred") else 0
     for login, uid in sorted(cfg["people"].items()):
         directory = os.path.join(cfg["root"], login)
         try:
             if not stat.S_ISDIR(host.lstat(directory).st_mode):
                 continue
             if mine.get(login):
-                host.write_list(directory, cfg["list_name"], list_text(cfg, mine[login], now), int(uid))
+                text = list_text(cfg, mine[login], held[login], now)
+                host.write_list(directory, cfg["list_name"], text, int(uid))
             else:
                 host.remove_list(directory, cfg["list_name"])
         except OSError as e:
             say(f"could not write the list of {login}: {e}")
 
 
-def metrics(cfg, due, bursts, removed, scanned, truncated, now, candidates=()):
+def metrics(cfg, due, removed, scanned, truncated, now, candidates=()):
     values = cleanup.values(cfg["root"], candidates, now) if candidates is not None else {}
     per = defaultdict(lambda: [0, 0, None, 0])
     for entry in due.values():
@@ -474,8 +507,6 @@ def metrics(cfg, due, bursts, removed, scanned, truncated, now, candidates=()):
         values[key("scratch_space_purge_deferred_files", user=user)] = held
         values[key("scratch_space_purge_due_bytes", user=user)] = nbytes
         values[key("scratch_space_purge_next_timestamp_seconds", user=user)] = int(nxt)
-    for user, n in sorted(bursts.items()):
-        values[key("scratch_space_purge_burst_files", user=user)] = n
     values[key("scratch_space_purge_removed_files")] = removed[0]
     values[key("scratch_space_purge_removed_bytes")] = removed[1]
     values[key("scratch_space_purge_scanned_files")] = scanned
@@ -488,7 +519,7 @@ def metrics(cfg, due, bursts, removed, scanned, truncated, now, candidates=()):
 def purge(host, cfg, now, check=False, say=print):
     """One daily run; with CHECK, says what it would remove and changes nothing."""
     state = load_state(cfg["state"])
-    files, _, bursts, scanned, truncated = scan(host, cfg, now)
+    files, scanned, truncated = scan(host, cfg, now)
     # The folders worth cleaning, from the same walk (cluster_tools.cleanup).
     folders = cleanup.Folders([os.path.join(cfg["root"], login) for login in cfg["people"]]
                               + [os.path.join(cfg["projects"], d) for d in projects_of(host, cfg)])  # fmt: skip
@@ -502,10 +533,10 @@ def purge(host, cfg, now, check=False, say=print):
     if check:
         return
     write_atomic(cfg["state"], json.dumps({"due": due}), mode=0o600)
-    write_lists(host, cfg, due, now, say)
+    write_lists(host, cfg, files, due, truncated, now, say)
     write_textfile(
         cfg["textfile"],
-        metrics(cfg, due, bursts, removed, scanned, truncated, now, candidates),
+        metrics(cfg, due, removed, scanned, truncated, now, candidates),
         cfg["textfile_kept"],
     )
 
@@ -513,8 +544,19 @@ def purge(host, cfg, now, check=False, say=print):
 # What a person sees.
 
 
+def list_row(line):
+    """(due date, bytes, files, path) of one entry line of a list file, or None for a
+    comment. A path ending in / is a folder of FILES files."""
+    if line.startswith("#"):
+        return None
+    parts = line.rstrip("\n").split("\t", 3)
+    if len(parts) != 4:
+        return None
+    return parts[0], int(parts[1]), int(parts[2]), unescape(parts[3])
+
+
 def read_list(text):
-    """(stale_days, [(due date, bytes, path)]) of a list file's TEXT."""
+    """(stale_days, [(due date, bytes, files, path)]) of a list file's TEXT."""
     stale, rows = None, []
     for line in text.splitlines():
         if line.startswith("#"):
@@ -522,30 +564,28 @@ def read_list(text):
                 if word.startswith("stale_days="):
                     stale = int(word.split("=", 1)[1])
             continue
-        parts = line.split("\t", 2)
-        if len(parts) == 3:
-            rows.append((parts[0], int(parts[1]), unescape(parts[2])))
+        row = list_row(line)
+        if row:
+            rows.append(row)
     return stale, rows
 
 
 def summarize_list(lines):
-    """(files, bytes, first due date or None) of a list file's LINES, without reading the
-    paths: what the overview of the rules shows (cluster_tools.rules), fast on a list of
-    millions."""
+    """(files, bytes, first due date or None) of a list file's LINES: the totals `usage
+    disk` gives for the entries past the ones it shows."""
     n, total, first = 0, 0, None
     for line in lines:
-        if line.startswith("#"):
-            continue
-        parts = line.split("\t", 2)
-        if len(parts) == 3:
-            n, total = n + 1, total + int(parts[1])
-            first = parts[0] if first is None or parts[0] < first else first
+        row = list_row(line)
+        if row:
+            n, total = n + row[2], total + row[1]
+            first = row[0] if first is None or row[0] < first else first
     return n, total, first
 
 
 def show(host, root, login, now, list_name=LIST_NAME, top=None):
-    """What of LOGIN's is due to go, each file looked at again: (text, exit status). With
-    TOP, only the first TOP files are looked at and listed (the counts say the rest)."""
+    """What of LOGIN's is due to go, each file entry looked at again (a folder entry: whether
+    it is still there): (text, exit status). With TOP, only the first TOP entries are
+    looked at and listed (the counts say the rest)."""
     path = os.path.join(root, login, list_name)
     try:
         with open(path, encoding="utf-8", errors="surrogateescape") as f:
@@ -560,36 +600,41 @@ def show(host, root, login, now, list_name=LIST_NAME, top=None):
                         break
                 stale, rows = read_list("".join(head_lines))
                 rest_n, rest_b, _ = summarize_list(f)
-                listed = (len(rows) + rest_n, sum(n for _, n, _ in rows) + rest_b)
+                listed = (
+                    (sum(r[2] for r in rows) + rest_n, sum(r[1] for r in rows) + rest_b) if rest_n else None
+                )
     except FileNotFoundError:
         return f"Nothing of yours on {root} is due for removal.\n", 0
     stale = stale or 60
     cutoff = now - stale * DAY
     out, due_n, due_b, spared = [], 0, 0, 0
-    for date, nbytes, p in rows:
+    for date, nbytes, n, p in rows:
+        folder = p.endswith(os.sep)
         try:
-            st = host.lstat(p)
+            st = host.lstat(p.rstrip(os.sep) if folder else p)
         except OSError:
             status = "gone"
         else:
-            if last_use(st) >= cutoff:
+            if not folder and last_use(st) >= cutoff:
                 status = f"spared (used {time.strftime('%Y-%m-%d', time.localtime(last_use(st)))})"
                 spared += 1
             else:
                 status = f"goes {date}"
-                due_n += 1
+                due_n += n
                 due_b += nbytes
-        out.append(f"{status:<26} {size(nbytes):>8}  {escape(p)}")
+        out.append(f"{status:<26} {size(nbytes):>8} {n:>9,}  {escape(p)}")
     head = (
         f"Files of yours on {root} unused for {stale} days: each goes on its date unless you use it"
-        f" (read or write) before. {due_n} due ({size(due_b)}), {spared} spared since the list was written."
+        f" (read or write) before. {due_n:,} due ({size(due_b)}), {spared} spared since the list was written."
+        " A folder (ending in /) goes whole: a file in it you use is kept."
     )
-    if listed and listed[0] > len(rows):
+    if listed:
         head = (
             f"Files of yours on {root} unused for {stale} days: {listed[0]:,} listed ({size(listed[1])}),"
-            f" each going on its date unless you use it (read or write) before. The first {len(rows)}:"
+            f" each going on its date unless you use it (read or write) before. The first {len(rows)} entries"
+            " (a folder, ending in /, goes whole: a file in it you use is kept):"
         )
-    return "\n".join([head, "", f"{'STATUS':<26} {'SIZE':>8}  PATH", *out]) + "\n", 0
+    return "\n".join([head, "", f"{'STATUS':<26} {'SIZE':>8} {'FILES':>9}  PATH", *out]) + "\n", 0
 
 
 USAGE = "python3 -m cluster_tools.scratch_space CONFIG.json purge [--check]"
