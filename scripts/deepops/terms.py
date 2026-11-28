@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Korean glossary (terms_ko.yml): the word to use, its title form, and the variants
+"""The Korean glossary (terms_ko.yml): the one word for each thing, and the variants
 refused.
 
     terms.py [PATH ...]    print each line using a refused variant: this repository's
@@ -15,10 +15,12 @@ deepops, the site config's commit hook (scripts/deepops/config-pre-commit.sh) ru
 user docs, whose own test applies it. A refused variant is a phrase, never a lone
 common word, so a verb in its own sense passes.
 
-Titles are nouns, sentences stay descriptive (owner, 2026-11-27): an entry with a title
-form (GPU 유휴 잡 beside 할당받은 GPU를 쓰지 않는 잡) wants the title in every title
-position and the sentence form everywhere else, and no title ends a sentence (titles:
-endings) unless its file is exempt (titles: exempt, each with why). The title positions
+One word per thing, in titles and sentences alike (owner, 2026-11-29): an entry has no
+second form, since two names for one thing (중단 노드 in titles beside 쓸 수 없는 노드
+in sentences, 2026-11-27) read as a broken promise of one word; the other name goes
+under not. Titles are nouns: a title idiom (title_not) is refused in titles only, and no
+title ends a sentence (titles: endings) unless its file is exempt (titles: exempt, each
+with why). The title positions
 (titles()): Markdown headings, bold-only lines and a list item's bold lead, table header
 rows, a Slack guide's title, table and bookmark (slack/*.md front matter); in Python a
 Slack header block, a modal title, a **bold** lead in a string, a form field's label, a
@@ -47,7 +49,7 @@ QUOTING = {
     "docs/deepops/terms.md",
     "tests/slack-text/test_terms.py",
 }
-FIELDS = ("use", "title", "not", "title_not", "why", "scope", "id", "code")
+FIELDS = ("use", "not", "title_not", "why", "scope", "id", "code")
 KOREAN = re.compile("[\uac00-\ud7a3]")
 
 
@@ -58,16 +60,18 @@ class Glossary(list):
 
 
 def load(path=GLOSSARY):
-    """The entries [{use, title, not, title_not, why, scope, id, code}], each variant
-    compiled once (`patterns`, and `title_patterns` for title_not: refused in a title
-    only), and the title rules; an entry needs a word (use or title), something it
-    refuses or a title form beside its word, and a reason."""
+    """The entries [{use, not, title_not, why, scope, id, code}], each variant compiled
+    once (`patterns`, and `title_patterns` for title_not: refused in a title only), and
+    the title rules; an entry needs its one word (use), something it refuses, and a
+    reason, and has no second form (title, retired 2026-11-29)."""
     data = yaml_load.load(Path(path).read_text()) or {}
     entries = Glossary(data.get("terms") or [])
     for e in entries:
-        word = e.get("use") or e.get("title")
-        refuses = e.get("not") or e.get("title_not") or (e.get("use") and e.get("title"))
-        if not (word and refuses and e.get("why")):
+        if "title" in e:
+            raise ValueError(
+                f"{path}: one word per thing (owner, 2026-11-29): put the other name under not: {e!r}"
+            )
+        if not (e.get("use") and (e.get("not") or e.get("title_not")) and e.get("why")):
             raise ValueError(f"{path}: every entry needs a word, what it refuses, and why: {e!r}")
         e.setdefault("scope", [])
         e.setdefault("not", [])
@@ -171,36 +175,19 @@ def _bare(title):
 
 
 def title_violations(entries, rel, lines):
-    """What breaks the titles rule in LINES of REL: a sentence form (or its constant) in a
-    title, a title form (or its constant) outside one, a title ending a sentence."""
-    out, found = [], titles(rel, lines)
+    """What breaks the titles rule in LINES of REL: a title idiom (title_not) in a title,
+    a title ending a sentence."""
+    out = []
     exempt = any(rel.startswith(x["path"]) for x in entries.titles["exempt"])
     here = [e for e in entries if not e["scope"] or rel.startswith(tuple(e["scope"]))]
-    formed = [e for e in here if e.get("title") and e.get("use") and e["title"] != e["use"]]
-    by_line = {}
-    for n, t in found:
-        by_line.setdefault(n, []).append(t)
-        for e in formed:
-            code = e.get("code") or {}
-            if e["use"] in t or (code.get("use") and "{" + code["use"] + "}" in t):
-                out.append(f"{rel}:{n}: title {t!r} -> {e['title']}")
+    for n, t in titles(rel, lines):
         for e in here:
             for p in e["title_patterns"]:
                 m = p.search(_bare(t))
                 if m:
-                    out.append(f"{rel}:{n}: title {t!r}: {m.group(0)!r} -> {e['title']}")
+                    out.append(f"{rel}:{n}: title {t!r}: {m.group(0)!r} -> {e['use']}")
         if entries.endings and not exempt and KOREAN.search(t) and entries.endings.search(_bare(t)):
             out.append(f"{rel}:{n}: title {t!r} ends a sentence -> a noun")
-    for n, line in enumerate(lines, 1):
-        rest = line
-        for t in by_line.get(n, []):
-            rest = rest.replace(t, "")
-        for e in formed:
-            code = e.get("code") or {}
-            if code.get("title") and re.match(rf"\s*{code['title']}\s*=", line):
-                continue  # the constant's one definition (the glossary names it)
-            if e["title"] in rest or (code.get("title") and "{" + code["title"] + "}" in rest):
-                out.append(f"{rel}:{n}: {e['title']!r} outside a title -> {e['use']}")
     return out
 
 
@@ -235,7 +222,7 @@ def check_texts(entries, texts):
                 for p in e["patterns"]:
                     m = p.search(line)
                     if m:
-                        out.append(f"{rel}:{n}: {m.group(0)!r} -> {e.get('use') or e['title']}")
+                        out.append(f"{rel}:{n}: {m.group(0)!r} -> {e['use']}")
         out += title_violations(entries, rel, lines)
     return out
 

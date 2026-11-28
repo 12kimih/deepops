@@ -5,14 +5,15 @@ usage and disk reports, alerts, comments, the admin docs and the user docs) uses
 for each thing. The list is `scripts/deepops/terms_ko.yml`. Under `terms`, each entry
 names:
 
-- `use`: the word in a sentence, and `not`: the variants refused anywhere (regular
-  expressions over a line, always phrases, so a common verb in its own sense passes);
-- `title`: its form in a title, where that differs (titles are nouns: `중단 노드` in a
-  heading, `쓸 수 없는 노드` in a sentence), and `title_not`: phrases refused in titles
-  only (`하는 일` is `역할` in a table header);
-- `code`: the constants code sends the forms through (`usage_report.IDLE_JOB`,
-  `DOWN_TITLE`), so a title may not interpolate a sentence constant, nor a sentence a
-  title one;
+- `use`: its one word, the same in titles and sentences, and `not`: the variants
+  refused anywhere (regular expressions over a line, always phrases, so a common verb
+  in its own sense passes). An entry has no second form: two names for one thing
+  (`중단 노드` in headings beside `쓸 수 없는 노드` in sentences, 2026-11-27) read as a
+  broken promise of one word (owner, 2026-11-29), so the other name goes under `not`,
+  and the loader refuses a `title` field;
+- `title_not`: phrases refused in titles only (`하는 일` is `역할` in a table header);
+- `code`: the constant code sends the word through (`usage_report.IDLE_JOB`,
+  `DOWN_TITLE`), which must hold that word;
 - `why`, and optionally `scope`: path prefixes the entry applies to (the bot's
   `roles/cluster_bot/`).
 

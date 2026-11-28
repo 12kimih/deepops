@@ -23,8 +23,8 @@ Facts:
   messages  how the submit holds' refusals begin (cluster_tools.submit_holds): hold_ended
             (past the membership's end), hold_disk (at a disk hard limit)
   terms     the Korean glossary (scripts/deepops/terms_ko.yml, scripts/deepops/terms.py):
-            each entry's word to use, its title form, the variants refused (anywhere, or
-            in titles only), why, and its scope; titles, the title rules (the sentence
+            each entry's one word (titles and sentences alike), the variants refused
+            (anywhere, or in titles only), why, and its scope; titles, the title rules (the sentence
             endings a title may not have, the files exempt), so the user docs' own test
             applies the same list
   storage   each measured filesystem's speeds (io_fairness_models, its model): read_bps
@@ -179,7 +179,7 @@ PUBLIC = {
     "schedules": {"scratch_purge"},
     "messages": {"hold_ended", "hold_disk", "ssh_rate"},
     "storage": None,  # each measured mount, its fields STORAGE_FIELDS
-    "terms": {"use", "title", "not", "title_not", "why", "scope", "id", "code"},  # every glossary entry
+    "terms": {"use", "not", "title_not", "why", "scope", "id", "code"},  # every glossary entry
     "titles": {"endings", "exempt"},  # the glossary's title rules
     "rules": {"id", "title", "action", "check", "anchor", "active", "values"},  # cluster_tools.rules, each
     # {old: new} of the retired commands (cluster_tools_retired_builtin), for the docs' and

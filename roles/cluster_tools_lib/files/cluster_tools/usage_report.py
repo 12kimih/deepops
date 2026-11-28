@@ -399,8 +399,7 @@ def status_card(report, cfg):
             for u, js in owners.items()
         ]
         blocks += cards.part(IDLE_JOB, "\n".join(lines), "warn")
-    more = (f"{now:%H:%M} 기준이며 매시간 고칩니다. 시간별 기록과 지금의 자세한 내용(잡, 쓸 수 없는 노드, 대기 중인 잡, "
-            "사람별 GPU)은 이 메시지의 스레드에 있습니다.")  # fmt: skip
+    more = f"{now:%H:%M} 기준이며 매시간 갱신됩니다. 시간별 자세한 기록은 스레드에서 볼 수 있습니다."
     if report.get("dashboard_url"):
         more += f" <{report['dashboard_url']}|Grafana>"
     blocks.append(cards.note(more))
@@ -456,7 +455,7 @@ def day_summary(date, samples, dashboard_url=""):
             ("최대 GPU 할당", f"{peak} / {total}장 ({100 * peak / total:.0f}%)", ""),
             ("평균 GPU 할당", f"{mean:.0f} / {total}장 ({100 * mean / total:.0f}%)", ""),
             ("평균 사용률", util, ""),
-            ("최대 대기 중인 잡", f"{max(s['pending'] for s in samples)}개", ""),
+            ("대기 중인 잡 (최대)", f"{max(s['pending'] for s in samples)}개", ""),
             (IDLE_JOB, f"{len(jobs)}개", "warn" if jobs else "ok"),
             ("자동 취소", f"{len(cancelled)}개", "act" if cancelled else "ok"),
         ]),
@@ -466,7 +465,7 @@ def day_summary(date, samples, dashboard_url=""):
             f"- {escape(u)}: {h:,.0f} GPU시간"
             for u, h in sorted(idle_hours.items(), key=lambda r: (-r[1], r[0]))
         ]
-        blocks += cards.part("GPU 유휴 시간 (사람별)", "\n".join(lines))
+        blocks += cards.part("GPU 유휴 시간 (사용자별)", "\n".join(lines))
     if cancelled:
         lines = [f"- {escape(u)}: `{escape(j)}`" for u, j in cancelled]
         blocks += cards.part("자동 취소", "\n".join(lines), "act")
@@ -543,7 +542,7 @@ def people_section(jobs, total):
                 bar(avg_util(ujobs)),
             )
         )
-    return cards.part("사람별 실행 중인 GPU 잡", table(("사용자", "GPU", "잡", "유휴", "사용률"), rows))
+    return cards.part("사용자별 실행 중인 GPU 잡", table(("사용자", "GPU", "잡", "유휴", "사용률"), rows))
 
 
 # --- Slack ----------------------------------------------------------------------

@@ -302,7 +302,7 @@ class RenderTests(unittest.TestCase):
         data = {"jobs": jobs, "idle": [jobs[1]], "total_gpus": 8, "reasons": [], "now": 0, "pending": {}}
         cfg = {"idle_util_threshold": 0, "idle_hours": 2, "dashboard_url": ""}
         body = "\n".join(rich.read(blocks) for _, blocks in report.details(data, cfg))
-        people = body[body.index("사람별 실행 중인 GPU 잡") :]
+        people = body[body.index("사용자별 실행 중인 GPU 잡") :]
         rows = [
             line.split()[0]
             for line in people.splitlines()

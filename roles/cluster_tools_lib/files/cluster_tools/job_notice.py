@@ -61,7 +61,7 @@ def render(lines):
     shown = "\n".join(f"- {ln}" for ln in lines[-SHOWN:])
     more = f"\n(앞의 {len(lines) - SHOWN}개 생략)" if len(lines) > SHOWN else ""
     count = f" {len(lines)}건" if len(lines) > 1 else ""
-    return f"**Slurm 잡 알림**{count}\n{shown}{more}"
+    return f"**잡 알림**{count}\n{shown}{more}"
 
 
 @contextmanager
