@@ -2,18 +2,19 @@
 # The one Korean glossary of everything people read from this cluster: Slack messages,
 # DMs, the bot, reports, alerts, comments and docs, in deepops, the site config and the
 # user docs (cluster-docs reads it from data/site.json, written by
-# scripts/docs/site_facts.py). Under terms, each entry names the word to use in a
-# sentence (use), its title form (title: titles are nouns), the variants refused
-# anywhere (not) or in titles only (title_not), regular expressions over a line that
-# match phrases, never a lone common word, the code constants of the two forms (code),
-# and why; scope limits an entry to deepops paths starting with one of its prefixes.
+# scripts/docs/site_facts.py). Under terms, each entry names its one word (use), the
+# same in titles and sentences (owner, 2026-11-29: two names for one thing break the
+# promise of one word, so an entry has no second form), the variants refused anywhere
+# (not) or in titles only (title_not), regular expressions over a line that match
+# phrases, never a lone common word, the code constant that sends the word (code), and
+# why; scope limits an entry to deepops paths starting with one of its prefixes.
 # Under titles, the sentence endings no title may have and the files exempt.
 # scripts/deepops/terms.py applies it; each repository checks its own files.
 # Docs: docs/deepops/terms.md.
 terms:
   - use: GPU 유휴 잡
     id: idle_job
-    code: {use: IDLE_JOB}
+    code: IDLE_JOB
     not:
       - (?<!할당받은 )GPU를 (?:\S+ ){0,2}쓰지 않
       - 할당받은 GPU를 쓰지 않는 잡
@@ -93,6 +94,33 @@ terms:
     not:
       - 공유 저장소
     why: The docs' word for the shared filesystems.
+  # One name per thing, 2026-11-29 sweep (owner: "one term per concept").
+  - use: 갱신
+    not:
+      - (?:매시간|매일|봇이|자동으로|최신으로|늘) 고(?:치|칩|쳐|친)
+      - 고쳐 (?:두|씁|쓰|씀)
+    why: A message, record or pin the bot refreshes is 갱신됩니다 (owner, 2026-11-29);
+      고치다 is to correct a mistake, so "매시간 고칩니다" read as hourly errors. Editing a
+      file stays 고칩니다.
+  - use: 사용자별
+    not:
+      - 사람별
+    why: The reports' tables head their column 사용자, and sq's USERS column was both
+      사람별 점유 and 사용자별 점유 (2026-11-29).
+  - use: 잡 알림
+    not:
+      - Slurm 잡 알림
+    why: The DM of --mail-type, as the Home tab and the docs name it.
+  - use: 아이디
+    not:
+      - 계정 이름
+      - 사용자 이름
+    why: A person's login is 아이디 in the bot, the forms and the docs; the connect page
+      called it 계정 이름 and 사용자 이름 too.
+  - use: 사용자별 자원 한도
+    not:
+      - 사용자별 자원 제한
+    why: The login node's per-person limits are 한도, as 로그인 노드 한도.
   - use: 질문 채널
     not:
       - 도움 채널
@@ -115,11 +143,15 @@ terms:
       - 함께 관리할 사람
     why: A shared folder's owners were 관리자, the cluster administrators' word, so
       "관리자가 승인합니다" meant two people.
-  - use: 쓸 수 없는 노드
-    title: 중단 노드
-    code: {title: DOWN_TITLE}
-    why: A drained or down node in a title is 중단 노드 (owner, 2026-11-27); not 장애 노드,
-      since a drain is no failure. Sentences say what it means.
+  - use: 중단 노드
+    code: DOWN_TITLE
+    not:
+      - 쓸 수 없는 노드
+      - 사용 불가(?:능한)? 노드
+      - 장애 노드
+    why: A drained or down node, in titles and sentences alike (owner, 2026-11-29; the
+      2026-11-27 split with 쓸 수 없는 노드 in sentences is retired); not 장애 노드,
+      since a drain is no failure.
   # Wording a native reader trips on (sweep of every Korean text, 2026-11-27): each
   # pattern seen in several places, refused so it cannot come back.
   - use: 실행 중인 잡, 실행됩니다
@@ -217,65 +249,70 @@ terms:
       found the long phrase awkward (2026-11-27).
   # The rules that act on a person (usage, the bot, the docs): each title is the
   # glossary's word (owner, 2026-11-27); GPU 유휴 잡 and 디스크 한도 are above.
-  - title: /scratch 정리
+  - use: /scratch 정리
     title_not:
       - 스크래치 정리
     why: The scratch purge, named by the path people type.
-  - title: 공유 스토리지 부하
+  - use: 공유 스토리지 부하
     title_not:
       - ^공유 스토리지 I/O$
     why: The rule is about the load one person's I/O puts on everyone's storage.
-  - title: 로그인 노드 한도
+  - use: 로그인 노드 한도
     not:
       - 로그인 노드 (?:제한|상한)
     why: A limit is 한도, as the disk's (상한 is the GPU power cap's word).
-  - title: SSH 접속 빈도
+  - use: SSH 접속 빈도
     title_not:
       - 접속 횟수 제한
       - SSH 접속 제한
       - 세션 제한
     why: The rule counts how often new SSH connections are opened, not whether one may log in.
-  - title: 제출 잡 한도
+  - use: 제출 잡 한도
     title_not:
       - 낼 수 있는 잡 수
     why: The cap counts queued and running jobs together, as a 한도.
-  - title: 소속 기간 종료
+  - use: 소속 기간 종료
     title_not:
       - 구성원 기간
     why: What acts on a person is the end of their membership, not the period itself.
   # The reports' titles (owner, 2026-11-28): fixed nouns the docs name too.
-  - title: 주간 GPU 사용
+  - use: 주간 GPU 사용
     title_not:
       - 지난 \{?\w*\}?일 GPU 사용
     why: The weekly summary's card, one fixed name in Slack and the docs; its period goes
       in the header's date.
-  # The disk report's titles (owner, 2026-11-28): nouns, the sentences keep their verbs.
-  - use: 경고 수준을 넘은 사용량
-    title: 경고 수준 초과 사용량
-    code: {title: PAST_TITLE}
-    why: A part of the disk card; in a sentence the verb reads naturally.
-  - use: 경고 수준을 넘은 프로젝트
-    title: 경고 수준 초과 프로젝트
-    code: {title: PROJECTS_TITLE}
+  # The disk report's parts (owner, 2026-11-28: nouns; 2026-11-29: the same noun in
+  # sentences, the clause forms refused).
+  - use: 경고 수준 초과 사용량
+    code: PAST_TITLE
+    not:
+      - 경고 수준을 넘은 사용량
+    why: A part of the disk card.
+  - use: 경고 수준 초과 프로젝트
+    code: PROJECTS_TITLE
+    not:
+      - 경고 수준을 넘은 프로젝트
     why: As the people's part, for the projects.
-  - title: 여유 공간 부족
-    code: {title: FILL_TITLE}
+  - use: 여유 공간 부족
+    code: FILL_TITLE
     title_not:
       - 가득 차 가는
     why: A filesystem near full, as a part's title (owner, 2026-11-28, on "가득 차 가는 공간").
-  - use: 정리하면 좋을 폴더
-    title: 정리 후보 폴더
-    code: {title: CLEANUP_TITLE}
+  - use: 정리 후보 폴더
+    code: CLEANUP_TITLE
+    not:
+      - 정리하면 좋을 폴더
     why: The folders unused past the stale period, largest and oldest first.
-  - use: 명부에 없는 계정
-    title: 명부 외 계정
-    code: {title: OTHERS_TITLE}
+  - use: 명부 외 계정
+    code: OTHERS_TITLE
+    not:
+      - 명부에 없는 계정
     why: root, the services and people who left, on a disk.
   # A title of a Slack message names a thing, never describes it with a clause (owner,
   # 2026-11-28: "섹션 헤더/타이틀은 모두 명사형"; 대기 중인 잡 and 실행 중인 잡 are allowed,
   # 2026-11-27). Scoped to the code that writes Slack messages: the site's admin guides
   # keep their own headings.
-  - title: 명사형 제목 (관형절 대신 명사 - 경고 수준 초과, 여유 공간 부족)
+  - use: 명사형 제목 (관형절 대신 명사 - 경고 수준 초과, 여유 공간 부족)
     title_not:
       - "[가-힣](?:는|은|을|던|된|될|(?<![역분])할) "
     scope: [roles/cluster_tools_lib/, roles/cluster_bot/, roles/slurm_usage_report/]
@@ -283,23 +320,23 @@ terms:
       cut short; its noun says it.
   # Title idioms (owner, 2026-11-27): a verb phrase that names a thing has a noun for
   # it in a title; refused in titles only, sentences keep them.
-  - title: 역할
+  - use: 역할
     title_not:
       - (?<![가-힣])하는 일
     why: A table's or heading's "하는 일" is the thing's role.
-  - title: 사용법, 확인 방법, 변경 방법 (동작의 명사 + 방법)
+  - use: 사용법, 확인 방법, 변경 방법 (동작의 명사 + 방법)
     title_not:
       - "[가-힣]+는 법"
     why: '"쓰는 법", "보는 법", "바꾸는 법" are sentences cut short; the noun says it.'
-  - title: 내용
+  - use: 내용
     title_not:
       - 보여 주는 것
     why: What a command shows, as a table header.
-  - title: 용도
+  - use: 용도
     title_not:
       - 두는 것
     why: What a place is for, as a table header.
-  - title: 대상 노드
+  - use: 대상 노드
     title_not:
       - 받는 노드
     why: The nodes a step applies to, as a table header.

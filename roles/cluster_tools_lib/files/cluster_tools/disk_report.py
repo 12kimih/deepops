@@ -370,7 +370,7 @@ def render(data, *, people=(), holds=False, fill=None, stale_days=0):
     if stale:
         notes.append(f"최근 보고가 없어 예전 수치입니다: {', '.join(stale)}.")
     card.append(cards.note(" ".join(notes)))
-    card += cards.step(f"{HOW} 사람별 사용량과 정리하면 좋을 폴더는 이 메시지의 스레드에 있습니다.")
+    card += cards.step(f"{HOW} 사용자별 사용량과 {CLEANUP_TITLE}는 이 메시지의 스레드에 있습니다.")
 
     detail = []
     for key in data["disks"]:
@@ -399,7 +399,7 @@ def render(data, *, people=(), holds=False, fill=None, stale_days=0):
                 f"{where(*key)} {OTHERS_TITLE} ({len(others)}개, 합계 {total})",
                 table(("계정", "사용량", "하루"), body),
             )
-            detail.append(cards.note("명부에 없는 계정: root, 서비스 계정, 떠난 분의 계정입니다."))
+            detail.append(cards.note(f"{OTHERS_TITLE}: root, 서비스 계정, 떠난 분의 계정입니다."))
     if data["projects"]:
         body = [
             (

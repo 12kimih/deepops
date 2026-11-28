@@ -67,14 +67,8 @@ class Glossary(unittest.TestCase):
             for other in ENTRIES:
                 if other["scope"] and other["scope"] != e["scope"]:
                     continue  # a scoped rule refuses a word only on its paths
-                for word in filter(None, (e.get("use"), e.get("title"))):
-                    for p in other["patterns"]:
-                        self.assertIsNone(p.search(word), f"{word!r} refused by {p.pattern!r}")
-                if e.get("title"):
-                    for p in other["title_patterns"]:
-                        self.assertIsNone(
-                            p.search(e["title"]), f"title {e['title']!r} refused by {p.pattern!r}"
-                        )
+                for p in other["patterns"] + other["title_patterns"]:
+                    self.assertIsNone(p.search(e["use"]), f"{e['use']!r} refused by {p.pattern!r}")
 
     def test_the_variants_are_caught_and_their_words_pass(self):
         caught = {
@@ -98,8 +92,29 @@ class Glossary(unittest.TestCase):
             "2/4 쉬는 중": "2/4 유휴",
             "쉼: 사용률이 0%였던 시간": "GPU 유휴 시간: 사용률이 0%였던 시간",
             "확인 없이 진행하는 모드에서도": "자동 승인 모드에서도",
+            "쓸 수 없는 노드 3대": "중단 노드 3대",
+            "사용 불가 노드": "중단 노드",
+            "경고 수준을 넘은 사용량": "경고 수준 초과 사용량",
+            "정리하면 좋을 폴더": "정리 후보 폴더",
+            "명부에 없는 계정": "명부 외 계정",
+            "매시간 고칩니다": "매시간 갱신됩니다",
+            "봇이 늘 최신으로 고쳐 두는 글": "봇이 늘 최신으로 갱신하는 글",
+            "하루 한 메시지를 매시간 고쳐 쓰고": "하루 한 메시지를 매시간 갱신하고",
+            "사람별 점유": "사용자별 점유",
+            "**Slurm 잡 알림**": "**잡 알림**",
+            "| 계정 이름 |": "| 아이디 |",
+            "사용자별 자원 제한": "사용자별 자원 한도",
         }
         for old, new in caught.items():
+            self.assertFalse(
+                any(
+                    p.search(f"`config/` 안의 파일을 {verb}")
+                    for e in ENTRIES
+                    for p in e["patterns"]
+                    for verb in ("고칩니다", "고쳐 주세요")
+                ),  # fmt: skip
+                "editing a file stays 고치다",
+            )
             self.assertTrue(any(p.search(old) for e in ENTRIES if not e["scope"] for p in e["patterns"]), old)
             self.assertFalse(
                 any(p.search(new) for e in ENTRIES if not e["scope"] for p in e["patterns"]), new
@@ -118,32 +133,28 @@ class Glossary(unittest.TestCase):
     def titled(self, rel, text):
         return terms.title_violations(ENTRIES, rel, text.split("\n"))
 
-    def test_titles_are_nouns_and_sentences_stay_descriptive(self):
-        """Owner, 2026-11-27: 중단 노드 in a title, 쓸 수 없는 노드 in a sentence."""
-        self.assertTrue(self.titled("a.md", "## 쓸 수 없는 노드\n"))
-        self.assertFalse(self.titled("a.md", "## 중단 노드\n\n쓸 수 없는 노드는 잡을 받지 않습니다.\n"))
-        self.assertTrue(
-            self.titled("a.md", "중단 노드는 잡을 받지 않습니다.\n"), "the title form in a sentence"
-        )
-        self.assertFalse(
-            self.titled("a.py", 'x = f"**{DOWN_TITLE} (drain)**\\n{n}"\nDOWN_TITLE = "중단 노드"\n')
-        )
-        self.assertTrue(
-            self.titled("a.py", 'x = f"평균 {DOWN_TITLE} {n}대"\n'), "the title constant in a sentence"
-        )
+    def test_one_thing_has_one_name_in_titles_and_sentences(self):
+        """Owner, 2026-11-29: the 2026-11-27 split (중단 노드 in a title, 쓸 수 없는 노드 in
+        a sentence) is retired; the word is the same in both, the other name refused."""
+        for text in ("## 중단 노드\n\n중단 노드는 잡을 받지 않습니다.\n", 'x = f"평균 {DOWN_TITLE} {n}대"\n'):
+            path = "a.py" if text.startswith("x") else "a.md"
+            self.assertEqual(terms.check_texts(ENTRIES, [(path, text)]), [], text)
+        for text in ("## 쓸 수 없는 노드\n", "쓸 수 없는 노드는 잡을 받지 않습니다.\n"):
+            self.assertTrue(terms.check_texts(ENTRIES, [("a.md", text)]), text)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "t.yml"
+            path.write_text("terms:\n  - use: a b\n    title: c\n    not: [d]\n    why: x\n")
+            with self.assertRaisesRegex(ValueError, "one word per thing"):
+                terms.load(path)
 
     def test_the_cards_labels_are_titles(self):
         """cluster_tools.cards builds every report (2026-11-27): its header, part label and
         fact label are titles, also when the label sits on the call's next line."""
-        self.assertTrue(self.titled("a.py", 'b = cards.part("쓸 수 없는 노드", x)\n'))
-        self.assertTrue(self.titled("a.py", 'b = cards.part(\n    "쓸 수 없는 노드",\n    x,\n)\n'))
-        self.assertTrue(self.titled("a.py", '        ("쓸 수 없는 노드", "3대", "warn"),\n'))
+        self.assertTrue(self.titled("a.py", 'b = cards.part("설정 바꾸는 법", x)\n'))
+        self.assertTrue(self.titled("a.py", 'b = cards.part(\n    "설정 바꾸는 법",\n    x,\n)\n'))
+        self.assertTrue(self.titled("a.py", '        ("설정 바꾸는 법", "3대", "warn"),\n'))
         self.assertTrue(self.titled("a.py", 'b = cards.title("규정이 바뀝니다")\n'))
-        self.assertFalse(
-            self.titled(
-                "a.py", 'b = cards.part(f"{DOWN_TITLE} (drain)", x, "warn")\nDOWN_TITLE = "중단 노드"\n'
-            )
-        )
+        self.assertFalse(self.titled("a.py", 'b = cards.part(f"{DOWN_TITLE} (drain)", x, "warn")\n'))
 
     def test_a_title_ends_no_sentence_unless_its_file_is_exempt(self):
         self.assertTrue(self.titled("a.md", "# 사용 규정이 바뀝니다\n"))
@@ -176,7 +187,7 @@ class Glossary(unittest.TestCase):
         old = ("쉬는 GPU", "스크래치 정리", "공유 스토리지 I/O", "낼 수 있는 잡 수", "구성원 기간")
         for title in old:
             self.assertTrue(found(title), title)
-        words = {w for e in ENTRIES for w in (e.get("use"), e.get("title"))}
+        words = {e["use"] for e in ENTRIES}
         for title in (r.title for r in rules.RULES):
             self.assertIn(title, words)
             self.assertFalse(found(title), title)
@@ -191,10 +202,9 @@ class Glossary(unittest.TestCase):
 
     def test_the_reports_name_is_the_glossarys(self):
         self.assertEqual(usage_report.IDLE_JOB, terms.term(ENTRIES, "idle_job"))
-        for e in ENTRIES:
-            for form, name in (e.get("code") or {}).items():
-                module = next(m for m in (usage_report, disk_report) if hasattr(m, name))
-                self.assertEqual(getattr(module, name), e[form], f"{module.__name__}.{name}")
+        for e in filter(lambda e: e.get("code"), ENTRIES):
+            module = next(m for m in (usage_report, disk_report) if hasattr(m, e["code"]))
+            self.assertEqual(getattr(module, e["code"]), e["use"], f"{module.__name__}.{e['code']}")
 
     def test_the_user_docs_get_the_same_list(self):
         spec = importlib.util.spec_from_file_location("site_facts", ROOT / "scripts/docs/site_facts.py")

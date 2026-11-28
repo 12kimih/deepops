@@ -229,7 +229,7 @@ class RenderTests(unittest.TestCase):
         people, others = details.split(f"login:/ {disk_report.OTHERS_TITLE}")
         self.assertNotIn("root", people, "root is not ranked with the people")
         self.assertIn(" (2개, 합계 176G)", others)
-        self.assertIn("명부에 없는 계정: root, 서비스 계정, 떠난 분의 계정입니다.", others)
+        self.assertIn("명부 외 계정: root, 서비스 계정, 떠난 분의 계정입니다.", others)
         self.assertIn("root   160G", others)
         self.assertIn("mysql  16G", others)
         _, thread = disk_report.render(data)
