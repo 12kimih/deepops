@@ -32,7 +32,7 @@ from ara.clients.http import AraHttpClient
 sys.path.insert(
     0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "scripts", "deepops")
 )
-from ara_server import offline_note, serves_this_run, usable  # noqa: E402
+from ara_server import RECORDER_TIMEOUT, offline_note, serves_this_run, usable  # noqa: E402
 
 # ara.api.models: CharField(max_length=255) for Playbook.path, File.path, Play.name, Task.name
 LIMIT = 255
@@ -123,10 +123,19 @@ def displayed():
     return {"warnings": sorted(display._warns), "deprecations": sorted(display._deprecations)}
 
 
-def unix_client(path):
+def since(before, now):
+    """Of NOW ({kind: [messages]}), the messages not in BEFORE (None: all of them)."""
+    before = before or {}
+    return {
+        kind: [m for m in messages if m not in set(before.get(kind, ()))] for kind, messages in now.items()
+    }
+
+
+def unix_client(path, timeout):
     """ARA's HTTP client, its every request sent over the unix socket PATH and never
-    through a proxy from the environment (a site's http_proxy)."""
-    client = AraHttpClient(endpoint="http://localhost")
+    through a proxy from the environment (a site's http_proxy), waiting TIMEOUT seconds
+    for an answer."""
+    client = AraHttpClient(endpoint="http://localhost", timeout=timeout)
     session = client.client.http
     session.trust_env = False
     session.mount("http://localhost", UnixAdapter(path))
@@ -144,7 +153,9 @@ class CallbackModule(AraCallbackModule):
         if self.client is not None and self.get_option("api_client") == "offline" and serves_this_run():
             path = usable()
             if path:
-                self.client = unix_client(path)
+                # Never shorter than the server's worker (ara_server.RECORDER_TIMEOUT); a longer
+                # api_timeout someone set is kept.
+                self.client = unix_client(path, max(self.get_option("api_timeout"), RECORDER_TIMEOUT))
             else:
                 Display().display(offline_note())
         if self.client is not None:
@@ -156,9 +167,16 @@ class CallbackModule(AraCallbackModule):
     # (ansible-core 2.19 and newer, deduplicated), so they are recorded with the playbook,
     # as the records "warnings" and "deprecations", and the playbook is labelled
     # "warnings" so a list finds it (2026-11-25: a run's warning was seen on screen only).
+    # Only those shown while this playbook ran: the display is the process's, and with
+    # several playbooks in one command each later one took every earlier one's warnings
+    # and label too (ARA 447-451, 2026-11-29).
+    def v2_playbook_on_start(self, playbook):
+        self._shown_before = displayed()
+        super().v2_playbook_on_start(playbook)
+
     def v2_playbook_on_stats(self, stats):
         if self.client is not None and self.playbook is not None:
-            shown = displayed()
+            shown = since(getattr(self, "_shown_before", None), displayed())
             for key, messages in shown.items():
                 if messages:
                     self.client.post(

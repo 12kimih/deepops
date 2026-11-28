@@ -156,7 +156,13 @@ and the recap. Nobody has to copy terminal output to show what a run did, and th
 history stays. `ansible.cfg` loads `plugins/callback/ara_default.py`: ARA's own callback,
 with the names and paths it sends kept within the 255 characters the server stores (it
 refused a longer one, and the run went unrecorded). The records live in `~/.ara/server`
-(owner-only), one database per operator. Ad-hoc commands are recorded too
+(owner-only), one database per operator. Where the server is installed, that path is a
+link to `/var/lib/deepops-ara-<user>` on the deploy host's own disk: a home is shared
+storage (an NFS mount, or disks every user's jobs read), and there a checkpoint of the
+database once waited behind users' reads until results went unrecorded (2026-11-29). The
+role copies an existing database there once (sqlite's online backup) and keeps the old
+directory aside as `~/.ara/server.moved-<time>`. Each playbook records only the warnings
+shown while it ran, also when one command runs several. Ad-hoc commands are recorded too
 (`bin_ansible_callbacks` in `ansible.cfg`), listed as `Ad-Hoc: <module>: <arguments>`,
 shortened when long; the whole command stays in the run's arguments.
 
@@ -165,7 +171,10 @@ one answers (`roles/ara_server`): a gunicorn service per operator, run as them o
 their own `~/.ara/server`, started once with `playbooks/utilities/ara-server.yml`. It
 listens on a unix socket in `/run/deepops-ara-<user>/` (0700, theirs alone), never on
 a TCP port, which every account of a shared login node could read, write and take over;
-a run uses only a socket owned by the person running it. Its web view is reached from
+a run uses only a socket owned by the person running it. One request's timeouts nest, so
+a slow request is answered rather than dropped: sqlite's wait for its lock, then the
+worker's, then the recorder's (`WORKER_TIMEOUT` and `RECORDER_TIMEOUT` in
+`scripts/deepops/ara_server.py`); a test keeps the order. Its web view is reached from
 your own machine through SSH, which forwards a local port to the socket:
 `ssh -L 8000:/run/deepops-ara-<user>/ara.sock <deepops host>`, then
 `http://127.0.0.1:8000` there. ARA's offline client, which starts its database

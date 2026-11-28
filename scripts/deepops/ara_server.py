@@ -31,6 +31,15 @@ DATABASE_SETTINGS = ("ARA_BASE_DIR", "ARA_DATABASE_NAME", "ARA_DATABASE_ENGINE",
 # Where each person's server listens; roles/ara_server's ara_server_socket (a test keeps
 # the two equal).
 SOCKET = "/run/deepops-ara-{user}/ara.sock"
+# One request's timeouts, nested, shortest first, so a slow request ends with an answer
+# rather than cut off where nothing records it: sqlite's wait for its lock (roles/ara_server,
+# ara_server_database_options.timeout), the server's worker (ara_server_worker_timeout, a
+# test keeps it equal to WORKER_TIMEOUT), the recorder waiting for the answer
+# (RECORDER_TIMEOUT). At gunicorn's default 30 s, equal to the other two, workers were
+# killed mid-request while the disks were saturated, and each took a result with it
+# (ARA 446-451, 2026-11-29).
+WORKER_TIMEOUT = 90
+RECORDER_TIMEOUT = 120
 
 
 def serves_this_run(environ=os.environ):

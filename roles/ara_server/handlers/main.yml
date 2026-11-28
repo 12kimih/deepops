@@ -4,3 +4,21 @@
     name: "{{ ara_server_unit }}"
     state: restarted
     daemon_reload: true
+  notify: Remove the control socket gunicorn left in the home
+
+# gunicorn 27 made a control socket in ~/.gunicorn while the unit had no runtime directory
+# of the user's; it runs with --no-control-socket now. Its directory goes when nothing else is in it.
+- name: Find what gunicorn left in the home
+  find_present:
+    paths: "{{ ara_server_home }}/.gunicorn"
+    file_type: any
+    hidden: true
+  register: ara_server_gunicorn_left
+  listen: Remove the control socket gunicorn left in the home
+
+- name: Remove gunicorn's directory from the home
+  ansible.builtin.file:
+    path: "{{ ara_server_home }}/.gunicorn"
+    state: absent
+  when: ara_server_gunicorn_left.files | map(attribute='path') | map('basename') | list == ['gunicorn.ctl']
+  listen: Remove the control socket gunicorn left in the home

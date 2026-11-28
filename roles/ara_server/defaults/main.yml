@@ -9,10 +9,22 @@ ara_server_state: present
 # Whose history it serves: the person running the playbook (their ~/.ara/server, the one
 # the offline client writes too), with the checkout's own .venv.
 ara_server_user: "{{ lookup('ansible.builtin.env', 'USER') }}"
-ara_server_base_dir: "{{ lookup('ansible.builtin.env', 'HOME') }}/.ara/server"
+ara_server_home: "{{ lookup('ansible.builtin.env', 'HOME') }}"
+ara_server_base_dir: "{{ ara_server_home }}/.ara/server"
+# Where the database lives: this host's own disk (systemd's StateDirectory, /var/lib/<dir>),
+# never the home. A home is shared storage, an NFS mount (sqlite is not for network
+# filesystems) or disks every user's jobs read: under 1 GB/s of their reads a checkpoint of
+# the database waited past every timeout and results went unrecorded (ARA 446-451,
+# 2026-11-29). ~/.ara/server, the one path every client uses (the server, the offline
+# recorder, `ara`), becomes a link to it; tasks/data_dir.yml moves an existing database.
+ara_server_state_dir: "deepops-ara-{{ ara_server_user }}"
+ara_server_data_dir: "/var/lib/{{ ara_server_state_dir }}"
 ara_server_venv: "{{ playbook_dir | dirname | dirname }}/.venv"
 # sqlite takes one writer at a time: workers beyond a couple only wait on its lock.
 ara_server_workers: 2
+# The worker's timeout (gunicorn --timeout), the middle one of a request's nested timeouts:
+# scripts/deepops/ara_server.py WORKER_TIMEOUT says why (a test keeps the two equal).
+ara_server_worker_timeout: 90
 # How the server opens its sqlite database (Django's sqlite OPTIONS, ARA's
 # DATABASE_OPTIONS): write-ahead logging, so reading the history (ara playbook list, the
 # web view, the offline client) never blocks a run recording, and a write that takes
