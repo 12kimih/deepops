@@ -36,7 +36,8 @@
         fail_msg: >-
           The cluster tools this run would publish refuse these configs, each written by
           another playbook: {{ cluster_tools_lib_configs.stderr_lines | join('; ') }}.
-          The live package is unchanged. A key a new tool requires belongs in its
-          optional keys (cluster_tools.config.require) while older configs lack it; or
-          run the named playbooks first, or -e cluster_tools_lib_publish_refused=true to
-          publish anyway and run them right after.
+          The live package is unchanged. In the tool (cluster_tools.config): a key it
+          newly requires belongs in CONFIG_OPTIONAL while older configs lack it, and a key
+          it dropped in CONFIG_RETIRED while older configs hold it. Or run the named
+          playbooks first, or -e cluster_tools_lib_publish_refused=true to publish anyway
+          and run them right after.
