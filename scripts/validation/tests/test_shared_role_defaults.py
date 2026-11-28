@@ -53,8 +53,25 @@ EMPTY = {"omit", "none", "None", "", "''", '""', "[]", "{}"}
 GUARDED = re.compile(
     r"(?<![\w.])([a-z_][a-z0-9_]*)\s*(?:\|\s*(?:default|d)\(|is\s+(?:not\s+)?(?:defined|undefined)\b)"
 )
-# Ansible's own names.
-IMPLICIT = {"item", "hostvars", "groups", "omit", "inventory_hostname", "group_names", "playbook_dir"}
+# Ansible's own names: its magic variables without the ansible_ prefix (every ansible_* is
+# exempt below), as its special variables page lists them, and a loop's item. A hand-picked
+# few left out inventory_dir, which the implicit localhost lacks (2026-11-29).
+IMPLICIT = {
+    "item",
+    "group_names",
+    "groups",
+    "hostvars",
+    "inventory_dir",
+    "inventory_file",
+    "inventory_hostname",
+    "inventory_hostname_short",
+    "omit",
+    "play_hosts",
+    "playbook_dir",
+    "role_name",
+    "role_names",
+    "role_path",
+}
 # Kubespray's variables our plays set for it (ansible_become, its own switches).
 KUBESPRAY_READS = set(
     subprocess.run(
