@@ -951,16 +951,21 @@ def message(slack, channel, ts, thread_ts=None):
 def revise(slack, channel, ts, text, blocks=None, metadata=None, *, label, key):
     """Edit the message TS in CHANNEL (an ID) to TEXT and BLOCKS (METADATA its mark), its
     body the latest: what it showed until now first appended to its own thread as a record
-    (append(), KEY), under LABEL (the channel's language: when, and that it was the earlier
-    text), so the thread holds every earlier version. The caller edits only what changed;
-    a message gone raises as Slack says."""
+    (append()), under LABEL (the channel's language: when, and that it was the earlier
+    text), so the thread holds every earlier version. Each version is recorded as KEY and
+    the time it was written (its last edit, else its post), once: an edit that failed
+    after its record went up, tried again, records nothing twice. The caller edits only
+    what changed; a message gone raises as Slack says."""
     before = message(slack, channel, ts)
     if before is not None:
-        shown = before.get("blocks") or rich.blocks(escape(before.get("text") or ""))
-        entry = pages(label, [*rich.blocks(f"_{label}_"), *shown])
-        if before.get("attachments"):
-            entry[0] = (*entry[0], before["attachments"])
-        append(slack, channel, ts, entry, key)
+        version = f"{key} {(before.get('edited') or {}).get('ts') or before['ts']}"
+        kept = before.get("reply_count") and any(recorded(r) == version for r in replies(slack, channel, ts))
+        if not kept:
+            shown = before.get("blocks") or rich.blocks(escape(before.get("text") or ""))
+            entry = pages(label, [*rich.blocks(f"_{label}_"), *shown])
+            if before.get("attachments"):
+                entry[0] = (*entry[0], before["attachments"])
+            append(slack, channel, ts, entry, version)
     slack.update(channel, ts, text, blocks, metadata=metadata)
 
 

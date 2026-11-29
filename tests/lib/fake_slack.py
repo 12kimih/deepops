@@ -82,6 +82,11 @@ class FakeChannel:
                               **({"metadata": metadata} if metadata else {})})  # fmt: skip
         return ts
 
+    def _edit(self):
+        """What Slack stamps on an edited message: who edited it and when (a fresh ts)."""
+        self.n += 1
+        return {"user": self.USER, "ts": f"{1000 + self.n}.0"}
+
     def at(self, ts):
         return next(m for m in self.messages if m["ts"] == ts)
 
@@ -143,7 +148,7 @@ class FakeChannel:
             if not any(m["ts"] == p["ts"] for m in self.messages):
                 raise Error("Slack chat.update failed: message_not_found")
             refuse_foreign(method, self.at(p["ts"]), self.BOT[0])
-            self.at(p["ts"]).update(text=p.get("text", ""))
+            self.at(p["ts"]).update(text=p.get("text", ""), edited=self._edit())
         elif method in ("pins.add", "pins.remove"):
             return pins_call(self.pins, method, p)
         elif method == "chat.postMessage":  # the DM log's day message
@@ -175,7 +180,8 @@ class FakeChannel:
         if not any(m["ts"] == ts for m in self.messages):
             raise Error("Slack chat.update failed: message_not_found")
         refuse_foreign("chat.update", self.at(ts), self.BOT[0])
-        self.at(ts).update(text=text, blocks=blocks or [], **({"metadata": metadata} if metadata else {}))
+        self.at(ts).update(text=text, blocks=blocks or [], edited=self._edit(),
+                           **({"metadata": metadata} if metadata else {}))  # fmt: skip
         self.log.append(("update", text))
 
 
