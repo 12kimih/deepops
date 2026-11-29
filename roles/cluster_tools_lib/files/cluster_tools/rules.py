@@ -172,12 +172,12 @@ def gpu_idle(user, cfg, jobs_data, prom, now):
     if not mine:
         return row("gpu-idle", "GPU 잡 없음", limit, "ok")
     idle = usage_report.analyze(mine, usage_report.collect_gpus(prom, int(window)), int(window), threshold)
-    text = f"GPU 잡 {len(mine)}개 중 {IDLE_JOB} {len(idle)}개"
+    text = f"GPU 잡 {len(mine)}개 중 유휴 {len(idle)}개"
     if not idle:
         return row("gpu-idle", text, limit, "ok")
     ids = ", ".join(j["label"] for j in idle)
     if cancel:
-        when = f"유휴 상태로 {cancel:g}시간 더 지나면 취소 ({ids})"
+        when = f"GPU 유휴가 {cancel:g}시간 이어지면 취소 ({ids})"
         return row("gpu-idle", text, limit, "act", when, jobs=[j["id"] for j in idle])
     return row("gpu-idle", text, limit, "warn", f"알림 ({ids})", jobs=[j["id"] for j in idle])
 
@@ -196,7 +196,7 @@ def disk(user, cfg, prom, now):
     rows = [r for r in disk_report.over_warn(data) if r[2] == user] if data else []
     mine = {k: e for k, e in (data or {}).get("users", {}).items() if k[2] == user}
     if not mine:
-        return row("disk", "세는 파일시스템 없음", "", "ok")
+        return row("disk", "한도가 있는 파일시스템 없음", "", "ok")
     if not rows:
         (host, fs, _), e = max(
             mine.items(),
@@ -204,7 +204,7 @@ def disk(user, cfg, prom, now):
         )
         limit = disk_report.size(e["hard"]) if e["hard"] else "-"
         if e["hard"] and not disk_report.enforced(e):
-            limit += f" ({disk_report.starts_text(e)})"
+            limit += f", {disk_report.starts_text(e)}"
         return row("disk", f"{disk_report.where(host, fs)} {disk_report.size(e['used'])}", limit, "ok")
     place, used, state, at_hard = disk_report.describe(rows[0])
     _, what, _, level, kind, hard = disk_report.amounts(rows[0])
@@ -215,8 +215,10 @@ def disk(user, cfg, prom, now):
             "disk", f"{place} {used}", limit, "warn", f"{disk_report.starts_text(rows[0][3])} 쓰기 거부"
         )
     if at_hard:
-        when = "새 잡 제출 보류 (줄일 때까지)" if rule.get("holds_on") else "쓰기 거부"
+        when = "새 잡 제출 보류 (공간을 비울 때까지)" if rule.get("holds_on") else "쓰기 거부"
         return row("disk", f"{place} {used}", limit, "act", when)
+    if hard and not disk_report.enforced(rows[0][3]):  # past warn: when the limit starts, as above
+        limit += f", {disk_report.starts_text(rows[0][3])}"
     return row("disk", f"{place} {used}", limit, "warn", state)
 
 
@@ -233,23 +235,23 @@ def scratch(user, cfg, prom, now):
         return row("scratch-purge", "", "", "off")
     if prom is None:
         return unknown("scratch-purge", NO_PROMETHEUS)
-    limit = f"{rule['stale_days']}일 안 씀 + {rule['grace_days']}일"
+    limit = f"{rule['stale_days']}일 동안 읽거나 쓰지 않으면, 알림 {rule['grace_days']}일 뒤 정리"
     runs = series(prom, "scratch_space_last_success_timestamp_seconds", ())
     if not runs:
-        return unknown("scratch-purge", "정리가 아직 한 번도 돌지 않았습니다")
+        return unknown("scratch-purge", "정리 작업이 아직 한 번도 실행되지 않았습니다")
     if now - max(runs.values()) > 2 * DAY:
-        return unknown("scratch-purge", "정리가 이틀 넘게 돌지 않았습니다")
+        return unknown("scratch-purge", "정리 작업이 이틀 넘게 실행되지 않았습니다")
     who = "{user=" + quoted(user) + "}"
     files = sum(series(prom, "scratch_space_purge_due_files" + who, ()).values())
     if not files:
-        return row("scratch-purge", "지울 파일 없음", limit, "ok")
+        return row("scratch-purge", "정리될 파일 없음", limit, "ok")
     from .render import size
 
     total = sum(series(prom, "scratch_space_purge_due_bytes" + who, ()).values())
     first = min(series(prom, "scratch_space_purge_next_timestamp_seconds" + who, ()).values(), default=now)
     day = time.strftime("%Y-%m-%d", time.localtime(first))
     return row(
-        "scratch-purge", f"파일 {int(files):,}개 {size(total)}", limit, "act", f"{day}부터 삭제", first=day
+        "scratch-purge", f"파일 {int(files):,}개 {size(total)}", limit, "act", f"{day}부터 정리", first=day
     )
 
 
@@ -264,7 +266,7 @@ def io(user, cfg, prom):
         return unknown("io-heavy", NO_PROMETHEUS)
     share, minutes = float(rule["share"]), int(rule["minutes"])
     hot = io_report.collect(prom, rule["mounts"], share, minutes, int(rule.get("top") or 3))
-    limit = f"노드 NFS가 디스크의 {share:.0%} 넘게 {minutes}분"
+    limit = f"노드의 공유 스토리지 I/O가 디스크 처리량의 {share:.0%} 넘게 {minutes}분"
     named = [(item, job) for item in hot for job in item["jobs"] if job[1] == user]
     if not named:
         return row("io-heavy", "알림 대상 잡 없음", limit, "ok")
@@ -415,7 +417,7 @@ def membership(user, cfg, now, ends=None):
             f"{ends}에 끝남",
             "",
             "act",
-            f"새 잡 제출 보류, 로그인 {entry['login_expires']}까지",
+            f"새 잡 제출 보류, {entry['login_expires']}부터 로그인 차단",
         )
     soon = date.fromisoformat(ends) - date.fromtimestamp(now) <= timedelta(days=14)
     return row("membership-end", f"{ends}에 끝남", "", "warn" if soon else "ok",
@@ -472,9 +474,9 @@ def lines(rows):
     for r in rows:
         rest = []  # an empty figure is left out, never a bare "-"
         if r.mine:
-            rest.append(r.mine + (f" (한도: {r.limit})" if r.limit else ""))
+            rest.append(r.mine + (f" (기준: {r.limit})" if r.limit else ""))
         elif r.limit:
-            rest.append(f"한도: {r.limit}")
+            rest.append(f"기준: {r.limit}")
         if r.when:
             rest.append(r.when)
         text = f"{emoji.mark(r.state)}{STATE_KO[r.state]} **{r.title}**" + (

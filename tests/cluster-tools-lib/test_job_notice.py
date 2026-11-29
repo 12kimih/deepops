@@ -111,7 +111,7 @@ class JobNotice(unittest.TestCase):
         self.assertIn("40건", text)
         self.assertIn("line 39", text)
         self.assertNotIn("line 0\n", text)
-        self.assertIn("앞의 25개 생략", text)
+        self.assertIn("앞의 25건 생략", text)
 
 
 if __name__ == "__main__":

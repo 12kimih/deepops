@@ -59,7 +59,7 @@ def line(env):
 def render(lines):
     """The message for one or more notices: a bold title, a bullet per job."""
     shown = "\n".join(f"- {ln}" for ln in lines[-SHOWN:])
-    more = f"\n(앞의 {len(lines) - SHOWN}개 생략)" if len(lines) > SHOWN else ""
+    more = f"\n(앞의 {len(lines) - SHOWN}건 생략)" if len(lines) > SHOWN else ""
     count = f" {len(lines)}건" if len(lines) > 1 else ""
     return f"**잡 알림**{count}\n{shown}{more}"
 

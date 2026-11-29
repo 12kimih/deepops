@@ -128,8 +128,8 @@ POST_BUDGET = 20
 # it was sent. The tests hold every message to its place's language.
 LANGUAGE = {"admin": "en", "status": "ko", "help": "ko", "announce": "ko", "dm": "ko"}
 FOLD_TEXT = {
-    "en": "More than {n} messages within the hour: the rest of this hour's are in this thread.",
-    "ko": "한 시간에 메시지가 {n}개를 넘어, 이번 시간의 나머지는 이 스레드에 있습니다.",
+    "en": "More than {n} messages within the hour: the rest until {until} are in this thread.",
+    "ko": "최근 한 시간 동안 메시지가 {n}개를 넘어, {until}까지 올라오는 메시지는 이 스레드에 모읍니다.",
 }
 
 
@@ -406,7 +406,8 @@ class Slack:
             found = [m["ts"] for m in recent if _key(m) == (key, 0)]
             if found:
                 return found[0]
-            text = FOLD_TEXT[LANGUAGE.get(self._role(channel), "en")].format(n=POST_BUDGET)
+            until = time.strftime("%H:00", time.localtime(now + 3600))  # the key's hour ends
+            text = FOLD_TEXT[LANGUAGE.get(self._role(channel), "en")].format(n=POST_BUDGET, until=until)
             ts = self._send(cid, rich.message(text), None, marked(key))
         except Error as e:
             print(f"slack: {channel}: posts not folded: {e}", file=sys.stderr)

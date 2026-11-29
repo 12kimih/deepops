@@ -155,7 +155,7 @@ class RenderTests(unittest.TestCase):
         # Owner 2026-11-28: a part per filesystem, its gauge, then its people as bullets,
         # named as text (the status channel mentions no one: decision 12).
         login = body[body.index("login:/\n") : body.index("nfs:/home\n")]
-        self.assertIn("`████████░░  75%` 100G 남음 (크기 400G), 하루 사이 +10G", login)
+        self.assertIn("`████████░░  75%` 100G 남음 (크기 400G), 어제보다 +10G", login)
         self.assertIn(
             f"{disk_report.PAST_TITLE}\n- :small_red_triangle: bob: 21G, 한도(20G)에 닿았습니다", login
         )
@@ -199,7 +199,7 @@ class RenderTests(unittest.TestCase):
         body = text_of(card)
         self.assertIn(disk_report.PROJECTS_TITLE, body)
         self.assertIn(
-            ":small_orange_diamond: shared-data nfs:/home에서: 19G, 경고 수준(18G)을 넘었습니다 (한도 20G)",
+            ":small_orange_diamond: shared-data (nfs:/home): 19G, 경고 수준(18G)을 넘었습니다 (한도 20G)",
             body,
         )
         self.assertNotIn("/home/shared/datasets*", body, "7G of a 10G limit is past nothing")
@@ -235,19 +235,23 @@ class RenderTests(unittest.TestCase):
         _, thread = disk_report.render(data)
         self.assertIn("사용자별 사용량 (계정 5개)", text_of(thread[0][1]), "no roster: everyone is ranked")
 
-    def test_a_hard_limit_says_what_it_means_for_slurm(self):
+    def test_a_hard_limit_says_what_it_means_for_slurm_by_dm_only(self):
+        """The card is a public record of where each person stands; what a limit means
+        for their jobs is the DM's (owner 2026-11-29: the line repeated on every row)."""
         data = disk_report.collect(site(), NOW)
-        (_, card), _ = disk_report.render(data, holds=True)
-        self.assertIn(". 공간을 비우실 때까지 새 Slurm 잡을 제출할 수 없습니다", text_of(card))
         (_, card), _ = disk_report.render(data)
-        self.assertNotIn("Slurm", text_of(card), "no holds: nothing said")
+        self.assertNotIn("Slurm", text_of(card))
+        self.assertIn("bob: 21G, 한도(20G)에 닿았습니다\n", rich.plain(text_of(card)))
         bob = disk_report.over_warn(data)[0]
-        self.assertIn("지금은 그곳에 쓸 수 없습니다. 공간을 비우실 때까지 새 Slurm 잡을 제출할 수 없습니다.",
-                      disk_report.dm_text(bob, disk_report.hold_note(True, bob[3])))  # fmt: skip
+        self.assertIn("지금은 그곳에 쓸 수 없습니다. 공간을 비우실 때까지 새 Slurm 잡도 제출할 수 없습니다.",
+                      disk_report.dm_text(bob, True))  # fmt: skip
+        self.assertNotIn("Slurm", disk_report.dm_text(bob), "no holds: nothing said")
 
-    def test_an_announced_limit_is_told_now_with_its_day(self):
+    def test_an_announced_limit_is_told_now_its_day_said_once(self):
         """Owner 2026-11-28: people are told against the announced limits at once; writes
-        are refused and jobs held only from the limit's day (disk_quota "from")."""
+        are refused and jobs held only from the limit's day (disk_quota "from"). The card
+        says the day once, for its filesystems, never on each person's row (owner
+        2026-11-29); the DM says it and what it will mean."""
         prom = site()
         day = NOW + 2 * disk_report.DAY
         prom.now["disk_quota_limit_from_timestamp_seconds"] = [
@@ -258,17 +262,23 @@ class RenderTests(unittest.TestCase):
         bob, alice = disk_report.over_warn(data)
         self.assertEqual(bob[4][0][3], "hard", "past the announced hard: told daily, as at a hard limit")
         self.assertFalse(disk_report.enforced(bob[3]))
-        (_, card), _ = disk_report.render(data, holds=True)
+        (_, card), _ = disk_report.render(data)
         text = text_of(card)
-        self.assertIn(
-            f"{start} 적용되는 한도(20G)를 넘었습니다. {start}는 한도에 닿아 있는 동안 새 Slurm 잡을", text
-        )
-        self.assertIn(f"경고 수준(15G)을 넘었습니다 (한도 20G). 한도는 {start} 적용됩니다", text)
-        self.assertIn(f"아직 적용되지 않은 한도는 {start} 적용되니", text)
+        self.assertIn("bob: 21G, 한도(20G)를 넘었습니다\n", rich.plain(text))
+        self.assertIn("alice: 18G, 경고 수준(15G)을 넘었습니다 (한도 20G)\n", rich.plain(text))
+        self.assertEqual(text.count(start), 1, "the day once, in the note")
+        self.assertIn(f"login:/의 한도는 {start} 적용됩니다.", text)
         self.assertNotIn("닿았습니다", text, "nothing is refused yet")
-        dm = disk_report.dm_text(bob, disk_report.hold_note(True, bob[3]))
-        self.assertIn("아직 막힌 것은 없습니다. 한도가 적용되기 전에 공간을 비워 주세요.", dm)
-        self.assertNotIn("쓸 수 없습니다.", dm)
+        dm = disk_report.dm_text(bob, True)
+        self.assertIn(
+            f"한도(20G)를 넘었습니다. 아직 막힌 것은 없습니다. 한도는 {start} 적용되며, 그때부터는 한도에 닿으면"
+            " 그곳에 쓸 수 없고 새 Slurm 잡도 제출할 수 없습니다. 그전에 공간을 비워 주세요.",
+            dm,
+        )
+        self.assertIn(
+            f"아직 막힌 것은 없습니다. 한도는 {start} 적용됩니다. 한도에 닿기 전에",
+            disk_report.dm_text(alice),
+        )
 
     def test_change(self):
         self.assertEqual(disk_report.change(5 * G, None), "신규")
@@ -412,8 +422,8 @@ class RunTests(unittest.TestCase):
         })  # fmt: skip
         posted, _, _ = self.run_disk(prom)
         dm = [p for p in posted if p[0] == "UALICE" and "스크래치 공간" in p[1]]
-        self.assertIn("그중 2개는 실행 중인 잡이 있어 미뤄졌습니다", dm[0][1])
-        self.assertIn("잡이 계속 실행 중이어도 미뤄진 날짜에는 정리되니", dm[0][1])
+        self.assertIn("그중 2개는 실행 중인 잡이 있어 정리가 60일 미뤄졌고", dm[0][1])
+        self.assertIn("미뤄진 날에는 잡이 실행 중이어도 정리됩니다", dm[0][1])
 
     def test_nothing_counted_posts_nothing(self):
         posted, error, _ = self.run_disk(Prom({}))

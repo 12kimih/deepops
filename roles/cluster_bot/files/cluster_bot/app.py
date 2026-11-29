@@ -11,7 +11,7 @@ requests of every feature, cluster_bot.requests), reminders (what went out,
 cluster_bot.reminders), ssh {key, user, known_hosts} (cluster_bot.remote, to the hosts
 it acts on), bans
 {hosts {name: address}, seen} (no hosts leaves unban requests and the ban watch off),
-leave {remind_days, leaving (people_leaving)}, command (the one slash command, its
+leave {remind_days, leaving (people_leaving), grace_days, keep_days}, command (the one slash command, its
 subcommands cluster_bot.commands'), data {host, kinds, root, stale_days, grace_days,
 seen} (shared data requests, cluster_bot.data; no host leaves them off), connect
 {login_host, ssh_port, portal_url, dashboard_url, docs_url} and welcomed (cluster_bot.onboarding: how to
@@ -80,6 +80,8 @@ GUIDES_EVERY = 900
 # key is the request's own), a removal that failed for one reason once a week.
 HELD_REPEAT = 30 * 86400
 DATA_FAILED_REPEAT = 7 * 86400
+# The answer to a command from a Slack member the roster lacks: an administrator adds them.
+NOT_IN_ROSTER = "명부에 이 Slack 계정이 없습니다. 관리자에게 알려 주세요."
 
 
 def load(path):
@@ -200,7 +202,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
 
     def join_command(body, client):
         if join is None or user_of(body["user_id"]):
-            text = "이 클러스터는 Slack 계정 신청을 받지 않습니다."
+            text = "이 클러스터는 Slack으로 계정 신청을 받지 않습니다."
             if join:
                 text = "이미 계정이 있습니다.\n" + onboarding.connect_text(connect, user_of(body["user_id"]))
             client.chat_postEphemeral(channel=body["channel_id"], user=body["user_id"], **rich.message(text))
@@ -224,7 +226,14 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
                 channel=body["channel_id"], user=body["user_id"], **rich.message("정리할 계정이 없습니다.")
             )
             return
-        view = accounts_blocks.leave_form(user, body["user_id"] in admins, time.strftime("%Y-%m-%d"))
+        leave = cfg.get("leave") or {}
+        view = accounts_blocks.leave_form(
+            user,
+            body["user_id"] in admins,
+            time.strftime("%Y-%m-%d"),
+            leave.get("grace_days"),
+            leave.get("keep_days"),
+        )
         client.views_open(trigger_id=body["trigger_id"], view=view)
 
     @app.view("leave.submit")
@@ -242,7 +251,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
 
     def unban_command(body, client):
         if unban is None or not user_of(body["user_id"]):
-            text = ("명부에 이 Slack 계정이 없습니다. 관리자에게 알려 주세요." if unban
+            text = (NOT_IN_ROSTER if unban
                     else "이 클러스터는 Slack으로 차단 해제 신청을 받지 않습니다.")  # fmt: skip
             client.chat_postEphemeral(channel=body["channel_id"], user=body["user_id"], **rich.message(text))
             return
@@ -278,11 +287,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
 
     def project_command(body, client):
         if project is None or not user_of(body["user_id"]):
-            text = (
-                "명부에 이 Slack 계정이 없습니다."
-                if project
-                else "이 클러스터는 공동작업 폴더 신청을 받지 않습니다."
-            )
+            text = NOT_IN_ROSTER if project else "이 클러스터는 Slack으로 공동작업 폴더 신청을 받지 않습니다."
             client.chat_postEphemeral(channel=body["channel_id"], user=body["user_id"], **rich.message(text))
             return
         client.views_open(
@@ -292,7 +297,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
     # Shared data (cluster_bot.data): the request form.
     def data_command(body, client):
         if data is None or not user_of(body["user_id"]):
-            text = ("명부에 이 Slack 계정이 없습니다." if data
+            text = (NOT_IN_ROSTER if data
                     else "이 클러스터는 Slack으로 공유 데이터 신청을 받지 않습니다.")  # fmt: skip
             client.chat_postEphemeral(channel=body["channel_id"], user=body["user_id"], **rich.message(text))
             return
@@ -331,7 +336,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
         login = user_of(body["user_id"])
         text = ("\n".join([f"**{login}님의 {home_blocks.USAGE_TITLE}**", *usage_lines(login, cfg), "",
                            home_blocks.USAGE_NOTE])
-                if login else "명부에 이 Slack 계정이 없습니다.")  # fmt: skip
+                if login else NOT_IN_ROSTER)  # fmt: skip
         client.chat_postEphemeral(channel=body["channel_id"], user=body["user_id"], **rich.message(text))
 
     # The one slash command (cfg command, /cluster): every request is a subcommand, the

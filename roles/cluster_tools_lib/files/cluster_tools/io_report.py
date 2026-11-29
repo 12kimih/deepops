@@ -75,18 +75,19 @@ def share_of(item):
 
 
 # The DM's words for each direction: (what the node did, what the job did most of).
-DIRECTIONS_KO = {"read": ("에서 읽고", "읽은"), "write": ("에 쓰고", "쓴")}
+# (particle, what the node did, the job that did most of it)
+DIRECTIONS_KO = {"read": ("에서", "읽었습니다", "읽은"), "write": ("에", "썼습니다", "쓴")}
 
 
 def dm_text(item, rank, advice):
     """The DM to the user of ITEM's jobs[RANK]."""
     job, _, job_rate = item["jobs"][rank]
-    did, what = DIRECTIONS_KO[item["direction"]]
+    at, did, what = DIRECTIONS_KO[item["direction"]]
     lead = "가장 많이" if rank == 0 else f"{rank + 1}번째로 많이"
     return (
-        f"지난 {item['minutes']}분 동안 `{item['host']}` 노드가 `{item['mount']}`{did} 있습니다. "
-        f"{rate(item['rate'])}로, `{item['mount']}` 디스크가 클러스터 전체에 낼 수 있는 속도의 {share_of(item)}%를 "
-        f"차지해 모두의 `{item['mount']}` 작업이 느려집니다. 그 노드에서 {lead} {what} 잡이 `{job}`입니다 "
-        f"({rate(job_rate)}: 그 노드가 공유 스토리지와 주고받은 양을 노드 안 잡들의 읽기, 쓰기 호출 양에 비례해 나눈 추정치입니다)."
+        f"`{item['host']}` 노드가 지난 {item['minutes']}분 동안 `{item['mount']}`{at} 평균 {rate(item['rate'])}로 "
+        f"{did}. `{item['mount']}` 디스크 처리량의 {share_of(item)}%에 해당해, 모두의 `{item['mount']}` 작업이 "
+        f"느려집니다. 그 노드에서 {lead} {what} 잡은 `{job}`입니다 (약 {rate(job_rate)}, 노드 전체 I/O를 잡별 읽기, "
+        "쓰기 호출 양에 비례해 나눈 추정치)."
         f"\n{advice}\n{rules.check_note('io-heavy')}"
     )

@@ -48,7 +48,7 @@ SUBCOMMANDS = (
     Sub(
         "usage",
         None,
-        "규칙마다 내 현황 (로그인 노드의 usage 명령과 같은 숫자, 로그인 노드 한도만 빼고)",
+        "규칙별 내 현황 (로그인 노드의 `usage`와 같은 내용, 로그인 노드 한도 제외)",
         "where you stand against every rule, as the usage command shows it",
     ),
     Sub("help", None, "이 안내", "this list"),

@@ -91,7 +91,7 @@ class Posts(unittest.TestCase):
     def test_the_fold_speaks_its_channels_language(self):
         for i in range(slack.POST_BUDGET + 1):
             self.slack.post("#status", f"report {i}", cls="report")
-        self.assertIn("한 시간에", self.ch.posts("CSTATUS")[-1]["text"])
+        self.assertRegex(self.ch.posts("CSTATUS")[-1]["text"], r"최근 한 시간 동안 .* \d\d:00까지")
 
     def test_a_day_log_is_never_folded_and_no_history_never_stops_a_post(self):
         for i in range(slack.POST_BUDGET):
@@ -107,7 +107,7 @@ class Posts(unittest.TestCase):
         self.assertEqual(set(slack.CLASSES), {"kept", "log", "report", "action", "answer"})
         self.assertEqual(set(slack.FOLD_TEXT), set(slack.LANGUAGE.values()))
         for text in slack.FOLD_TEXT.values():
-            self.assertEqual(rich.problems(rich.blocks(text.format(n=1))), [])
+            self.assertEqual(rich.problems(rich.blocks(text.format(n=1, until="10:00"))), [])
 
 
 # A post sent around Slack.post: Bolt's client method, or the API method called by name

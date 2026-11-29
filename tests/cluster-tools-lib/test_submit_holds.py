@@ -107,7 +107,7 @@ class EndsTests(unittest.TestCase):
         held = submit_holds.holds(None, cfg, self.at("2026-11-22"), UIDS.get)
         self.assertEqual(list(held), [1003])
         self.assertIn("Your membership ended on 2026-11-21", held[1003])
-        self.assertIn("until 2026-12-21", held[1003])
+        self.assertIn("stops on 2026-12-21", held[1003])
 
     def test_without_disk_the_disk_metrics_hold_no_one(self):
         data = disk_report.collect(site(), NOW)

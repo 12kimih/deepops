@@ -84,6 +84,8 @@ DAY_SUMMARY_TITLE = "일간 GPU 사용"
 DAY_KEY = "gpu-day"
 # The fields a DM text may use: the person's jobs, one line each, how many, the hours.
 DM_FIELDS = {"jobs": "- `1234_5` (GPU 8장, 1:00:00 실행 중)", "count": 1, "hours": "2"}
+# The cancel warning's: the same, {hours} the warning's lead, and {at} the cancel's clock time.
+WARN_FIELDS = {**DM_FIELDS, "at": "15:00"}
 # An hourly run starts a few seconds later some hours: a notice due every N hours may
 # go this much early, so it never slips to the next run.
 RUN_LEEWAY = 300
@@ -221,8 +223,9 @@ def render_week(rows, threshold, days=WEEK_DAYS, top=WEEK_TOP, now=None):
     idle = sum(r["idle"] for r in rows)
     share = idle / held if held else 0
     end = time.time() if now is None else now
-    period = f"{datetime.fromtimestamp(end - days * 86400):%m-%d} ~ {datetime.fromtimestamp(end):%m-%d}"
-    head = f"{WEEK_TITLE} {period}: {held:,.0f} GPU시간 중 GPU 유휴 시간 {idle:,.0f} ({share:.0%})"
+    # From and to the run's own minute: a week of 7 x 24 hours, not 8 calendar days.
+    period = f"{datetime.fromtimestamp(end - days * 86400):%m-%d %H:%M} ~ {datetime.fromtimestamp(end):%m-%d %H:%M}"
+    head = f"{WEEK_TITLE} {period}: GPU 할당 {held:,.0f} GPU시간, GPU 유휴 시간 {idle:,.0f} GPU시간 ({share:.0%})"
 
     def part(r):
         return f"{r['idle'] / r['held']:.0%}" if r["held"] else "0%"
@@ -244,7 +247,7 @@ def render_week(rows, threshold, days=WEEK_DAYS, top=WEEK_TOP, now=None):
                 ("GPU 잡 사용자", f"{sum(1 for r in rows if r['held'] >= 1)}명", ""),
             ]
         ),
-        *cards.part("GPU시간 상위", "\n".join(held_lines) or "GPU 잡이 없었습니다."),
+        *cards.part("GPU 할당 시간 상위", "\n".join(held_lines) or "GPU 잡이 없었습니다."),
         *cards.part("GPU 유휴 시간 상위", "\n".join(idle_lines) or "GPU 유휴 시간이 없었습니다."),
         cards.note(note),
         *cards.step(f"쓰지 않는 GPU는 `scancel <JOBID>`로 반납해 주세요. {rules.check_note('gpu-idle')}"),
@@ -308,11 +311,19 @@ def by_owner(jobs):
     return dict(out)
 
 
-def job_lines(jobs):
-    """One line per job for a person's notice."""
+def job_lines(jobs, ran="실행 중"):
+    """One line per job for a person's notice; RAN words the run time ("실행 중" while it
+    runs, "실행 후 취소" once cancelled)."""
     return "\n".join(
-        f"- `{escape(j['label'])}` (GPU {len(j['gpus'])}장, {duration(j['runtime'])} 실행 중)" for j in jobs
+        f"- `{escape(j['label'])}` (GPU {len(j['gpus'])}장, {duration(j['runtime'])} {ran})" for j in jobs
     )
+
+
+def cancel_note(cfg):
+    """The idle DM's line on the automatic cancel, "" when nothing is cancelled."""
+    if cfg["cancel_after_hours"] <= 0:
+        return ""
+    return f"할당받은 GPU를 {cfg['cancel_after_hours']:g}시간 동안 쓰지 않으면 잡이 자동으로 취소됩니다.\n"
 
 
 # --- Rendering ------------------------------------------------------------------
@@ -354,8 +365,8 @@ def hour_line(report, cancelled=(), hot=()):
         parts.append(f"자동 취소 {len(cancelled)}개 ({owners_text(cancelled)})")
     if hot:
         # A hot node with no job counted (io-usage broken there, IoUsageJobsMissing) is said.
-        parts.append("I/O 과다 " + ", ".join(
-            f"`{escape(h)}` ({', '.join(map(escape, users)) or '잡 집계 없음'})" for h, users in hot))  # fmt: skip
+        parts.append("공유 스토리지 부하 " + ", ".join(
+            f"`{escape(h)}` ({', '.join(map(escape, users)) or '해당 잡 없음'})" for h, users in hot))  # fmt: skip
     return ", ".join(parts)
 
 
@@ -399,11 +410,11 @@ def status_card(report, cfg):
             for u, js in owners.items()
         ]
         blocks += cards.part(IDLE_JOB, "\n".join(lines), "warn")
-    more = f"{now:%H:%M} 기준이며 매시간 갱신됩니다. 시간별 자세한 기록은 스레드에서 볼 수 있습니다."
+    more = f"{now:%H:%M} 기준이며 매시간 갱신됩니다. 시간별 기록은 이 메시지의 스레드에 있습니다."
     if report.get("dashboard_url"):
         more += f" <{report['dashboard_url']}|Grafana>"
     blocks.append(cards.note(more))
-    blocks += cards.step(f"내 잡의 GPU 사용은 `{rules.BY_ID['gpu-idle'].check}`로 봅니다.")
+    blocks += cards.step(rules.check_note("gpu-idle"))
     return text, blocks
 
 
@@ -465,11 +476,14 @@ def day_summary(date, samples, dashboard_url=""):
             f"- {escape(u)}: {h:,.0f} GPU시간"
             for u, h in sorted(idle_hours.items(), key=lambda r: (-r[1], r[0]))
         ]
-        blocks += cards.part("GPU 유휴 시간 (사용자별)", "\n".join(lines))
+        blocks += cards.part(f"{IDLE_JOB}의 GPU시간 (사용자별)", "\n".join(lines))
     if cancelled:
         lines = [f"- {escape(u)}: `{escape(j)}`" for u, j in cancelled]
         blocks += cards.part("자동 취소", "\n".join(lines), "act")
-    more = f"{len(samples)}번의 시간별 기록에서 셌습니다 (GPU 유휴 시간은 1시간 단위). 시간별 기록은 이 메시지의 스레드에 있습니다."
+    more = (
+        f"시간별 기록 {len(samples)}건으로 셌습니다 (기록 1건마다 {IDLE_JOB}의 GPU를 1시간으로 계산)."
+        " 시간별 기록은 이 메시지의 스레드에 있습니다."
+    )
     if dashboard_url:
         more += f" <{dashboard_url}|Grafana>"
     blocks.append(cards.note(more))
@@ -499,7 +513,7 @@ def nodes_section(reasons):
     if not reasons:
         return []
     rows = [(n, st, since.replace("T", " ")[:16], u, why) for n, st, since, u, why in reasons]
-    down = table(("노드", "상태", "언제부터", "누가", "사유"), rows)
+    down = table(("노드", "상태", "시작 시각", "설정한 사람", "사유"), rows)
     return cards.part(f"{DOWN_TITLE} (drain, down)", down, "warn")
 
 
@@ -649,10 +663,10 @@ def load_config(path):
         if not 0 <= cfg["cancel_warn_hours"] < cfg["cancel_after_hours"] - cfg["idle_hours"]:
             raise ConfigError(f"{path}: cancel_warn_hours must be under cancel_after_hours minus idle_hours")
         try:
-            cfg["cancel_warn_text"].format(**DM_FIELDS)
+            cfg["cancel_warn_text"].format(**WARN_FIELDS)
         except (KeyError, IndexError, ValueError) as e:
             raise ConfigError(
-                f"{path}: cancel_warn_text: {e!r}; it may use only {{{'}, {'.join(DM_FIELDS)}}}"
+                f"{path}: cancel_warn_text: {e!r}; it may use only {{{'}, {'.join(WARN_FIELDS)}}}"
             ) from None
     return cfg
 
@@ -904,7 +918,7 @@ def disk(cfg, args):
         )
     )  # fmt: skip
     card, thread = disk_report.render(
-        data, people=set(cfg["people"]), holds=cfg["holds_on"], fill=fill, stale_days=cfg["stale_days"]
+        data, people=set(cfg["people"]), fill=fill, stale_days=cfg["stale_days"]
     )
     post_thread(slack, preview_channel(slack, args.to) or cfg["channel"], card, thread)
     failures = []
@@ -915,7 +929,7 @@ def disk(cfg, args):
             try:
                 member = slack_id(row[2], cfg, slack, cache)
                 if member:
-                    text = disk_report.dm_text(row, disk_report.hold_note(cfg["holds_on"], row[3]))
+                    text = disk_report.dm_text(row, cfg["holds_on"])
                     slack.dm(member, *cards.notice("disk", text), kind="disk", login=row[2])
                     told[disk_report.row_key(row)] = int(now)
             except (RuntimeError, OSError) as e:
@@ -997,7 +1011,8 @@ def io(cfg, args):
 def ssh_text(login, host, n, warn, refuse, window, until=None):
     """The DM of a person at the warning level, or (UNTIL) whose new logins are refused."""
     head = (
-        f"{until}까지 {host}에 새 SSH 접속이 막혔습니다: 최근 {window}분 동안 새 접속을 {n}번 열었습니다 (한도 {refuse}번)."
+        f"{host}의 새 SSH 접속이 막혔습니다: 최근 {window}분 동안 새 접속이 한도({refuse}번)에 닿았습니다."
+        f" {until}에 다시 열리며, 막힌 동안 계속 접속하면 더 길어집니다."
         if until
         else f"{host}에 새 SSH 접속을 최근 {window}분 동안 {n}번 열었습니다. {refuse}번에 이르면 새 접속이 잠시 막힙니다."
     )
@@ -1155,7 +1170,7 @@ def act(report, cfg, slack, cache, now, failures):
             continue  # so never cancelled either
         try:
             text = cfg["dm_text"].format(jobs=job_lines(jobs), count=len(jobs), hours=hours)
-            text = f"{text}\n{rules.check_note('gpu-idle')}"
+            text = f"{text}\n{cancel_note(cfg)}{rules.check_note('gpu-idle')}"
             slack.dm(member, *cards.notice("gpu-idle", text), kind="idle", login=user)
         except (RuntimeError, OSError) as e:
             failures.append(f"notifying {user}: {e}")
@@ -1181,8 +1196,12 @@ def act(report, cfg, slack, cache, now, failures):
         try:
             member = slack_id(user, cfg, slack, cache)
             if member:
+                at = min(j["state"]["since"] for j in ahead) + limit
                 text = cfg["cancel_warn_text"].format(
-                    jobs=job_lines(ahead), count=len(ahead), hours=f"{cfg['cancel_warn_hours']:g}"
+                    jobs=job_lines(ahead),
+                    count=len(ahead),
+                    hours=f"{cfg['cancel_warn_hours']:g}",
+                    at=time.strftime("%H:%M", time.localtime(at)),
                 )
                 text = f"{text}\n{rules.check_note('gpu-idle')}"
                 slack.dm(member, *cards.notice("gpu-idle", text), kind="idle-cancel-warning", login=user)
@@ -1223,7 +1242,7 @@ def cancelled_text(jobs, cfg):
     """The DM to an owner whose JOBS were cancelled for leaving their GPUs idle."""
     return (
         f"할당받은 GPU를 {cfg['cancel_after_hours']:g}시간 동안 쓰지 않은 잡을 취소했습니다.\n"
-        f"{job_lines(jobs)}\n{rules.check_note('gpu-idle')}"
+        f"{job_lines(jobs, '실행 후 취소')}\n{rules.check_note('gpu-idle')}"
     )
 
 

@@ -126,7 +126,7 @@ class LogicTests(unittest.TestCase):
         text = rich.read(client.sent[0]["blocks"][:1])
         self.assertIn("내일이", text)
         self.assertIn("2027-02-28", text)
-        self.assertIn("2027-03-30부터는 로그인이 막힙니다", text)
+        self.assertIn("2027-03-01부터 새 잡을 제출할 수 없고, 2027-03-30부터 로그인이 막힙니다", text)
         self.assertEqual(accounts_blocks.leave_reminder(item, 14)[0], "클러스터 사용 종료 안내")
 
     def test_state_is_replaced_whole_with_its_mode(self):

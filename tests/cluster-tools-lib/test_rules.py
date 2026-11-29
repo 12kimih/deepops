@@ -102,7 +102,7 @@ class Agreement(unittest.TestCase):
         with mock.patch.object(disk_report, "collect", return_value=data):
             self.assertEqual(disk_report.past(entry)[0][3], "hard")
             row = rules.disk("kim", {"disk": {"holds_on": True}}, object(), NOW)
-            self.assertEqual((row.state, row.when), ("act", "새 잡 제출 보류 (줄일 때까지)"))
+            self.assertEqual((row.state, row.when), ("act", "새 잡 제출 보류 (공간을 비울 때까지)"))
             entry["used"] = 4.5
             self.assertEqual(disk_report.past(entry)[0][3], "warn")
             self.assertEqual(rules.disk("kim", {"disk": {"holds_on": True}}, object(), NOW).state, "warn")
@@ -113,6 +113,10 @@ class Agreement(unittest.TestCase):
             row = rules.disk("kim", {"disk": {"holds_on": True}}, object(), NOW)
             self.assertEqual(row.state, "warn", "past an announced hard limit: told, nothing refused")
             self.assertTrue(row.when.endswith("부터 쓰기 거부"), row.when)
+            entry["used"] = 4.5  # past warn only: the state says where, the limit when it starts
+            row = rules.disk("kim", {"disk": {"holds_on": True}}, object(), NOW)
+            self.assertNotIn("부터", row.when)
+            self.assertTrue(row.limit.endswith("부터"), row.limit)
 
     def test_scratch_is_the_purge_runs_own_figures(self):
         """What the purge run published for each person (scratch_space.metrics, from the

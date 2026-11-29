@@ -6,7 +6,7 @@
 Held, their new jobs refused with the reason while running jobs go on:
 - a person past their membership's end (`ends`: login -> {ends, login_expires}, the
   roster's people_leaving): from the day after `ends`, local time, with no deploy; their
-  login lasts until login_expires to move their files. Needs no Prometheus.
+  login stops on login_expires; they move their files before then. Needs no Prometheus.
 - with `disk`, a person at a disk hard limit the kernel enforces (cluster_tools.disk_report:
   the disk quota metrics, as the daily disk report reads them), until they free space
   there. A limit announced and not enforced yet (its "from" day, roles/disk_quota) holds
@@ -83,8 +83,8 @@ def ends_holds(ends, now):
     today = time.strftime("%Y-%m-%d", time.localtime(now))
     return {
         login: (
-            f"{ENDED} {e['ends']}. New jobs are refused; your login lasts until"
-            f" {e['login_expires']} to move your files away."
+            f"{ENDED} {e['ends']}. New jobs are refused; your login stops on"
+            f" {e['login_expires']}: move your files away before then."
         )
         for login, e in sorted(ends.items())
         if str(e.get("ends", "")) and today > str(e["ends"])

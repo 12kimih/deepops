@@ -574,10 +574,10 @@ class WeeklyTests(unittest.TestCase):
         rows = report.collect_week(self.Prom(), 0)
         self.assertEqual([r["user"] for r in rows], ["bob", "alice", "carol"])
         text, blocks = report.render_week(rows, 5, top=2, now=7 * 86400)
-        self.assertIn("250 GPU시간 중 GPU 유휴 시간 130 (52%)", text)
-        self.assertEqual(blocks[0]["text"]["text"], ":bar_chart: 주간 GPU 사용  01-01 ~ 01-08")
+        self.assertIn("GPU 할당 250 GPU시간, GPU 유휴 시간 130 GPU시간 (52%)", text)
+        self.assertEqual(blocks[0]["text"]["text"], ":bar_chart: 주간 GPU 사용  01-01 09:00 ~ 01-08 09:00")
         body = rich.read([b for b in blocks if b["type"] not in ("header", "context")])
-        top = body[body.index("GPU시간 상위") : body.index("GPU 유휴 시간 상위")]
+        top = body[body.index("GPU 할당 시간 상위") : body.index("GPU 유휴 시간 상위")]
         self.assertEqual(
             top.splitlines()[1:], ["- bob: 120 GPU시간 (유휴 75%)", "- alice: 100 GPU시간 (유휴 40%)"]
         )
