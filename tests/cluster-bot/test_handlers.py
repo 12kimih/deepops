@@ -346,6 +346,33 @@ class Handlers(unittest.TestCase):
         self.assertEqual([(t, k, who, log) for _, t, _, k, who, log in self.dms.to("UALICE")],
                          [("done", "request", "alice", True)])  # fmt: skip
 
+    def test_a_decided_message_keeps_the_request_and_a_late_click_edits_nothing(self):
+        """Deciding edited the held message into "Approved by boss: ..." without who asked,
+        and a second click turned it into "Already decided." (owner 2026-11-29: an edit never
+        takes a record away)."""
+        self.engine.describe_en.return_value = "unban 192.0.2.1"
+        self.engine.describe.return_value = "차단 해제 192.0.2.1"
+        self.engine.deny.return_value = mock.Mock(status="refused", text="거절되었습니다", data={},
+                                                  request={"slack_id": "UALICE"})  # fmt: skip
+        body = {"user": {"id": "UBOSS"}, "channel": {"id": "CADMIN"}, "message": {"ts": "1"}}
+        self.call("action", "request.deny", body=body, action={"action_id": "request.deny", "value": "k1"})
+        self.assertEqual(self.client.chat_update.call_args.kwargs["text"],
+                         "Denied by boss: unban 192.0.2.1 (asked by alice)")  # fmt: skip
+        body["channel"]["id"] = "DBOSS"  # held for an owner, by DM
+        self.call("action", "request.deny", body=body, action={"action_id": "request.deny", "value": "k1"})
+        self.assertEqual(
+            self.client.chat_update.call_args.kwargs["text"], "alice: 차단 해제 192.0.2.1: 거절되었습니다"
+        )
+        self.client.chat_update.reset_mock()
+        self.engine.deny.return_value = mock.Mock(text="이미 처리된 요청입니다.", request=None)
+        for channel, said in (("CADMIN", "Already decided."), ("DBOSS", "이미 처리된 요청입니다.")):
+            body["channel"]["id"] = channel
+            self.call(
+                "action", "request.deny", body=body, action={"action_id": "request.deny", "value": "k1"}
+            )
+            self.client.chat_update.assert_not_called()
+            self.assertEqual(self.client.chat_postEphemeral.call_args.kwargs["text"], said)
+
     def test_the_home_tab_turns_job_notices_off_and_job_notice_obeys(self):
         self.call("event", "app_home_opened", event={"tab": "home", "user": "UALICE"})
         view = self.client.views_publish.call_args.kwargs["view"]

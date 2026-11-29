@@ -110,6 +110,22 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(set(data["disks"]), {("login", "/"), ("nfs", "/home")})
         self.assertEqual(data["projects"][("nfs", "/home", "/home/shared/datasets")]["hard"], 10 * G)
 
+    def test_the_disks_in_the_inventorys_order(self):
+        """The card, its thread and `usage disk` list the hosts in the inventory's order
+        (cluster_tools.site hosts: the login node first), not by name (owner 2026-11-29)."""
+        from cluster_tools import site as site_facts
+
+        self.assertEqual(list(disk_report.collect(site(), NOW)["disks"]), [("login", "/"), ("nfs", "/home")])
+        with tempfile.TemporaryDirectory() as d:
+            facts = Path(d) / "cluster.json"
+            facts.write_text(json.dumps({"hosts": ["nfs", "login"]}))
+            with mock.patch.object(site_facts, "PATH", str(facts)):
+                data = disk_report.collect(site(), NOW)
+                self.assertEqual(list(data["disks"]), [("nfs", "/home"), ("login", "/")])
+                (_, card), _ = disk_report.render(data)
+                shown = rich.read(card)
+                self.assertLess(shown.index("nfs:/home"), shown.index("login:/"))
+
     def test_the_disks_are_only_those_counted(self):
         prom = site()
         disk_report.collect(prom, NOW)

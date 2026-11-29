@@ -50,12 +50,14 @@ def held_admin(who, what, key):
     ]  # fmt: skip
 
 
-def decided_admin(outcome, approved, by, what):
+def decided_admin(outcome, approved, by, what, who):
     """The administrators' held message once decided: approved or denied BY (a login, as
-    text), WHAT was asked, and how it went (OUTCOME, cluster_bot.requests)."""
+    text), WHAT was asked and by WHO (held_admin's), and how it went (OUTCOME,
+    cluster_bot.requests); for a request decided already, the answer to the late click."""
     if not outcome.request:
         return "Already decided."
+    asked = f"{what} (asked by {who})"
     if not approved:
-        return f"Denied by {by}: {what}"
+        return f"Denied by {by}: {asked}"
     error = outcome.data.get("error")
-    return f"Approved by {by}: {what}. " + (f"Failed: {error}" if error else "Done.")
+    return f"Approved by {by}: {asked}. " + (f"Failed: {error}" if error else "Done.")

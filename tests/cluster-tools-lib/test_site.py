@@ -35,6 +35,20 @@ class SiteTests(unittest.TestCase):
             site.info(str(path))["name"] = "changed"
             self.assertEqual(site.info(str(path))["name"], "x")
 
+    def test_hosts_in_the_inventorys_order_then_natural(self):
+        """Every list of hosts (the disk report, usage disk, sq, the GPU report) in one order:
+        the inventory's, where a login node usually comes first; a host it does not name
+        after them, gpu2 before gpu10."""
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "c.json"
+            path.write_text(json.dumps({"hosts": ["master", "gpu1", "gpu2", "gpu10"]}))
+            names = ["gpu10", "nfs", "gpu2", "x10", "master", "x9", "gpu1"]
+            self.assertEqual(
+                sorted(names, key=lambda h: site.host_key(h, str(path))),
+                ["master", "gpu1", "gpu2", "gpu10", "nfs", "x9", "x10"],
+            )
+            self.assertEqual(sorted(["gpu10", "gpu2", "a"], key=site.natural), ["a", "gpu2", "gpu10"])
+
     def test_the_role_writes_where_the_module_reads(self):
         defaults = load(ROOT / "roles/cluster_tools_lib/defaults/main.yml")
         info_file = defaults["cluster_tools_lib_info_file"].replace(
@@ -47,7 +61,7 @@ class SiteTests(unittest.TestCase):
         )
         self.assertEqual(
             set(defaults["cluster_tools_lib_derived_info"]),
-            {"dashboard_url", "prometheus_url", "gpu_allocation_interval", "scratch_root"},
+            {"dashboard_url", "prometheus_url", "gpu_allocation_interval", "scratch_root", "hosts"},
         )
 
     def test_every_fact_a_program_reads_is_published(self):

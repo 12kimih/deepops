@@ -24,7 +24,7 @@ from . import rules
 from .usage import JSON_NOTE
 from .cli import Command, Opt, opt_json, opt_user, run_main
 from .exits import CANNOT_RUN, UNKNOWN
-from .disk_report import USAGE, host_of, where
+from .disk_report import USAGE, host_of, place_key, where
 from .io_report import quoted
 from .render import Grid, size, width
 
@@ -115,7 +115,7 @@ def collect(api, user, top):
     starts = _series(api, f"max by (host, filesystem) ({STARTS}{{{selector}}})", ("filesystem",))
     rows = [
         {"where": where(*k), **f, **({"from": int(starts[k])} if starts.get(k) else {})}
-        for k, f in sorted(figures.items())
+        for k, f in sorted(figures.items(), key=lambda r: place_key(r[0]))
         if f["used"] is not None
     ]
     found = {}
@@ -134,7 +134,9 @@ def collect(api, user, top):
     kept.sort(key=lambda c: (-(c["bytes"] * c["unused_days"]), c["path"]))
     scans = [
         {"where": where(h, fs), "time": int(v)}
-        for (h, fs), v in sorted(_series(api, SCANNED, ("filesystem",)).items())
+        for (h, fs), v in sorted(
+            _series(api, SCANNED, ("filesystem",)).items(), key=lambda r: place_key(r[0])
+        )
     ]
     return {"user": user, "space": rows, "folders": kept[:top], "scans": scans}
 

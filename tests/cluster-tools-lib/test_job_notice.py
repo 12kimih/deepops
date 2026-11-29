@@ -28,8 +28,9 @@ class FakeSlack(FakeDM):
         return "D" + member
 
     def post(self, channel, text, blocks=None, thread_ts=None, cls=None):
-        FakeSlack.calls.append(("post", channel, text))
-        return f"ts{len(FakeSlack.calls)}"
+        ts = f"ts{len(FakeSlack.calls)}"
+        FakeSlack.calls.append(("post", channel, text, thread_ts, ts))
+        return ts
 
     def update(self, channel, ts, text, blocks=None):
         FakeSlack.calls.append(("update", channel, ts, text))
@@ -106,12 +107,21 @@ class JobNotice(unittest.TestCase):
         self.assertEqual(self.run_notice("alice"), 0)
         self.assertEqual(FakeSlack.calls, [])
 
-    def test_a_long_burst_lists_the_latest_and_counts_the_rest(self):
-        text = jn.render([f"line {i}" for i in range(40)])
-        self.assertIn("40건", text)
-        self.assertIn("line 39", text)
-        self.assertNotIn("line 0\n", text)
-        self.assertIn("앞의 25건 생략", text)
+    def test_a_long_burst_keeps_every_job_the_rest_in_the_thread(self):
+        """Past 15 jobs the oldest were cut ("앞의 N건 생략"): every job stays, the first 15
+        in the DM, each next 15 a reply in its thread (owner 2026-11-29)."""
+        for i in range(32):
+            self.run_notice("alice", env=dict(ENV, SLURM_JOB_ID=str(i)), now=1000 + i)
+        posts = [c for c in FakeSlack.calls if c[0] == "post"]
+        self.assertEqual(len(posts), 3, "the DM and two replies")
+        self.assertEqual([p[3] for p in posts], [None, posts[0][4], posts[0][4]], "the replies in its thread")
+        parent = [c for c in FakeSlack.calls if c[0] == "update" and c[2] == posts[0][4]][-1][3]
+        self.assertIn("32건", parent)
+        self.assertIn("나머지 17건은 스레드에 있습니다.", parent)
+        shown = parent + "".join(c[3] for c in FakeSlack.calls if c[0] == "update" and c[2] != posts[0][4])
+        shown += "".join(p[2] for p in posts[1:])
+        for i in range(32):
+            self.assertIn(f"`{i}` train", shown)
 
 
 if __name__ == "__main__":

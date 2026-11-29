@@ -94,8 +94,7 @@ class Language(unittest.TestCase):
                 "dashboard_url": "https://grafana.example/"}  # fmt: skip
         cfg = {"idle_util_threshold": 5, "idle_hours": 2, "cancel_after_hours": 6}
         text, summary = report.status_card(data, cfg)
-        line = report.hour_line(data, jobs[:1], [("n1", ["carol"]), ("n2", [])])
-        thread = [(rich.plain(line), rich.blocks(line)), *report.details(data, cfg)]
+        thread = report.hour_record(data, cfg, jobs[:1], [("n1", ["carol"]), ("n2", [])])
         sample = report.day_sample(data, jobs[:1])
         day = report.day_summary("2026-11-28", [sample, sample], "https://grafana.example/")
         self.assertShown("card", (text, summary))

@@ -62,7 +62,10 @@ def admin_messages():
     done = Outcome("done", "x", request={"kind": "join"})
     failed = Outcome("refused", "x", {"error": "GitHub PUT /x: 409 conflict"}, request={"kind": "join"})
     for outcome, approved in ((done, True), (failed, True), (done, False), (Outcome("refused", "x"), True)):
-        yield "decided", bot_blocks.decided_admin(outcome, approved, "carol", "new account bob (team-a)")
+        yield (
+            "decided",
+            bot_blocks.decided_admin(outcome, approved, "carol", "new account bob (team-a)", "bob"),
+        )
     yield "scopes lacking", scopes.message(["bookmarks:read", "pins:write"], [], "/etc/cluster-bot/m.json")
     yield "scopes whole", scopes.message([], ["pins:write"], "/etc/cluster-bot/m.json")
     yield "delete log", remove.log_title("2026-11-28", 1)
@@ -86,7 +89,7 @@ def korean_messages():
     data = {"jobs": [], "idle": [], "total_gpus": 8, "now": 0, "reasons": [], "pending": {}}
     yield "hourly", report.status_card(data, cfg)
     yield "hourly line", report.hour_line(data, hot=[("n1", ["alice"])])
-    yield "hourly details", report.details(data, cfg)
+    yield "hourly record", report.hour_record(data, cfg, hot=[("n1", ["alice"])])
     yield "day summary", report.day_summary("2026-11-28", [report.day_sample(data)])
     for name, message in bot_messages.messages():
         if not name.startswith(ADMIN_SHOWN):

@@ -34,6 +34,7 @@ from datetime import datetime
 
 from . import cards, rules
 from .render import size
+from .site import host_key
 from .slack import bar, escape, pages, table
 
 DAY = 86400
@@ -63,6 +64,11 @@ _COUNTED = (
 
 def disk_query(metric):
     return f"max by (instance, host, mountpoint) ({metric}) and on (instance, mountpoint) {_COUNTED}"
+
+
+def place_key(key):
+    """The order of a (host, filesystem, ...) key: the hosts in the inventory's order."""
+    return (host_key(key[0]), *key[1:])
 
 
 def host_of(metric):
@@ -121,7 +127,7 @@ def collect(prom, now):
     counted = {k[:2] for k in users} | {k[:2] for k in projects}
     disks = {
         k: {"size": sizes.get(k), "avail": avail.get(k), "avail_before": avail_before.get(k)}
-        for k in sorted(counted)
+        for k in sorted(counted, key=place_key)
     }
     reported = {k[0]: v for k, v in series(prom, "disk_quota_last_success_timestamp_seconds", ()).items()}
     return {"now": now, "disks": disks, "users": users, "projects": projects, "reported": reported,
@@ -296,9 +302,10 @@ def announced_note(data):
     days = {}
     for (host, filesystem, _), e in data["users"].items():
         if (e["hard"] or e["inode_hard"]) and not enforced(e):
-            days.setdefault(starts_text(e), set()).add(where(host, filesystem))
+            days.setdefault(starts_text(e), set()).add((host, filesystem))
     return " ".join(
-        f"{', '.join(sorted(places))}의 한도는 {day} 적용됩니다." for day, places in sorted(days.items())
+        f"{', '.join(where(*k) for k in sorted(places, key=place_key))}의 한도는 {day} 적용됩니다."
+        for day, places in sorted(days.items())
     )
 
 
@@ -354,11 +361,11 @@ def render(data, *, people=(), fill=None, stale_days=0):
     shared = projects_past(data)
     if shared:
         card += cards.part(PROJECTS_TITLE, "\n".join(shared))
-    stale = sorted(
+    stale = [
         f"{h} (마지막 {datetime.fromtimestamp(t).strftime('%m-%d %H:%M')})"
-        for h, t in data["reported"].items()
+        for h, t in sorted(data["reported"].items(), key=lambda r: host_key(r[0]))
         if data["now"] - t > STALE
-    )
+    ]
     notes = [announced_note(data)] if announced_note(data) else []
     if stale:
         notes.append(f"최근 보고가 없어 예전 수치입니다: {', '.join(stale)}.")
@@ -404,11 +411,11 @@ def render(data, *, people=(), fill=None, stale_days=0):
                 _level(e, "warn"),
                 _level(e, "hard"),
             )
-            for (h, f, p), e in sorted(data["projects"].items())
+            for (h, f, p), e in sorted(data["projects"].items(), key=lambda r: place_key(r[0]))
         ]
         detail += cards.part("프로젝트", table(("프로젝트", "위치", "사용량", "하루", "경고", "한도"), body))
         detail.append(cards.note("프로젝트: 한도 하나를 함께 쓰는 디렉터리"))
-    for key, rows_ in sorted((data.get("cleanup") or {}).items()):
+    for key, rows_ in sorted((data.get("cleanup") or {}).items(), key=lambda r: place_key(r[0])):
         body = [(c["path"], c["user"], size(c["bytes"]), f"{c['unused_days']}일") for c in rows_]
         detail += cards.part(
             f"{where(*key)} {CLEANUP_TITLE}", table(("폴더", "주인", "크기", "안 쓴 기간"), body)
