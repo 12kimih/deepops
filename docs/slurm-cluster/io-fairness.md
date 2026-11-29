@@ -32,7 +32,7 @@ When a node's NFS traffic to a measured export stays above `slurm_usage_report_i
 (0.4) of what the disk serves (the model's `rbps` or `wbps`) for
 `slurm_usage_report_io_minutes` (15), `slurm-usage-report-io.timer` (every 5 minutes)
 sends the users of that node's `slurm_usage_report_io_top_jobs` (3) jobs by NFS traffic a DM
-ending in `slurm_usage_report_io_advice`, and the administrators' channel one line per
+(the node, its share of the disk and the job), and the administrators' channel one line per
 node, at once and every `slurm_usage_report_io_repeat_hours` (6) while it lasts. A root
 job is named to the administrators only. Preview what it would say with
 `sudo /usr/local/libexec/slurm-usage-report --io --to <your Slack member ID>`.

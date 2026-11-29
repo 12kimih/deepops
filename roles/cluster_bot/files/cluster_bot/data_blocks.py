@@ -26,9 +26,8 @@ def form(kinds):
         "submit": {"type": "plain_text", "text": "신청"},
         "close": {"type": "plain_text", "text": "취소"},
         "blocks": [
-            rich.context("여러 사람이 쓰는 공개 데이터를 한 곳에 한 번만 받아 둡니다. 관리자가 승인하면 공유 계정이 "
-                "공개된 https 주소에서 내려받아 두고, 누구나 읽을 수 있습니다. 받은 파일은 출처에 올라온 그대로 둡니다 "
-                "(압축 파일은 풀지 않습니다: 작은 파일이 많으면 공유 스토리지가 느려집니다)."),
+            rich.context("관리자가 승인하면 공개된 https 주소에서 한 번 내려받아, 누구나 읽을 수 있게 둡니다. "
+                "압축 파일은 풀지 않고 받은 그대로 둡니다."),
             field("category", "종류", {"type": "static_select", "options": [_option(k) for k in kinds]}),
             field("name", "이름 (폴더 이름: 영문 소문자, 숫자, . _ -)", {"type": "plain_text_input", "max_length": 64}),
             field("url", "공개 https 주소", text),
@@ -43,9 +42,7 @@ def ended(state, path, entry):
     """The requester's DM when a download ended."""
     if state == "done":
         return f"{path}에 받아 두었습니다 ({entry.get('file')}, {size(entry.get('bytes', 0))}). 모두 읽을 수 있습니다."
-    return (
-        f"{path}을(를) 받지 못했습니다: {entry.get('error') or '알 수 없는 이유'}. 질문 채널에 알려 주세요."
-    )
+    return f"{path}을(를) 받지 못했습니다: {entry.get('error') or '알 수 없는 이유'}."
 
 
 def _date(ts):
@@ -55,8 +52,7 @@ def _date(ts):
 def notice_dm(path, stale_days, removal):
     """The requester's notice: (text, blocks). Use is read from the files themselves, so
     there is nothing to press: using it keeps it, and asking again brings it back."""
-    text = (f"공유 데이터 {path}을(를) {stale_days}일 동안 아무도 읽지 않아 {_date(removal)}에 정리합니다. "
-            f"{_date(removal)} 전에 한 번이라도 읽으면 남겨 둡니다. 정리한 뒤에도 필요하면 다시 신청해 주세요. 같은 주소에서 같은 파일을 다시 받습니다.")  # fmt: skip
+    text = f"공유 데이터 {path}을(를) {stale_days}일 동안 아무도 읽지 않아 {_date(removal)}에 정리합니다."
     return text, [rich.section(text)]
 
 

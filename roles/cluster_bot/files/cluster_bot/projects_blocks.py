@@ -140,7 +140,7 @@ def purpose_form(name, purpose):
 def notice(name, before, after, root):
     """The DM to someone whose role in project NAME changed in the deployed roster."""
     if after is None:
-        return f"공동작업 폴더 {name}에서 빠졌습니다 (이전: {role_name(before)}). 새로 로그인하면 더는 접근할 수 없습니다."
+        return f"공동작업 폴더 {name}에서 빠졌습니다 (이전: {role_name(before)}). 새로 로그인하면 적용됩니다."
     access = "읽기만" if after == "viewers" else "읽고 쓰기"
     verb = (
         f"에서 역할이 {role_name(before)}에서 {as_role(after)} 바뀌었습니다"

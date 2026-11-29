@@ -32,7 +32,7 @@ from .commands import SHORTCUT  # noqa: F401 - the app registers its handler by 
 
 NOT_ADMIN = "관리자 그룹의 사람만 봇의 글을 지울 수 있습니다."
 NO_GROUP = "관리자 그룹이 정해지지 않아 아무도 봇의 글을 지울 수 없습니다."
-KEPT_TEXT = "이 글은 봇이 계속 갱신하는 글이라, 지워도 다음 갱신 때 다시 올라옵니다. 없애려면 그 기능의 설정을 바꾸세요."
+KEPT_TEXT = "봇이 계속 갱신하는 글이라 지우지 않았습니다. 지워도 다음 갱신 때 다시 올라옵니다."
 GONE = "이 글은 이미 없습니다."
 DONE = "지웠습니다."
 # The delete log's replies' metadata event_type (cluster_tools.slack.DailyLog).

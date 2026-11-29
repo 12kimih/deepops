@@ -81,7 +81,7 @@ GUIDES_EVERY = 900
 HELD_REPEAT = 30 * 86400
 DATA_FAILED_REPEAT = 7 * 86400
 # The answer to a command from a Slack member the roster lacks: an administrator adds them.
-NOT_IN_ROSTER = "명부에 이 Slack 계정이 없습니다. 관리자에게 알려 주세요."
+NOT_IN_ROSTER = "명부에 이 Slack 계정이 없습니다."
 
 
 def load(path):

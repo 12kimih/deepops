@@ -83,7 +83,7 @@ class Requests(unittest.TestCase):
         out = self.ask("dave", "join", role="members")
         self.assertEqual(out.status, "held")
         self.assertEqual(self.engine.approvers(out.key), ["alice"])
-        self.assertIn("alice 중 한 명의 승인", out.text)
+        self.assertIn("승인 대기 (alice): vision 참여 (멤버)", out.text)
         done = self.engine.approve(out.key, "alice")
         self.assertEqual(done.status, "done", done.text)
         self.assertEqual(self.roster()["vision"]["members"], ["bob", "dave"])

@@ -65,8 +65,7 @@ class Decide(unittest.TestCase):
         self.assertTrue(text.startswith(ssh_rate.REFUSED))
         for part in (
             "한도(5번)에 닿았습니다",
-            "더 길어집니다",
-            "ControlMaster와 ControlPersist를 켜세요",
+            "17:10에 다시 열립니다",
             "https://d/",
         ):
             self.assertIn(part, text)

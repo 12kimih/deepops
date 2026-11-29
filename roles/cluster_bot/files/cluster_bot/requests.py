@@ -96,10 +96,9 @@ class Engine:
             if any(all(p.get(k) == v for k, v in req.items()) for p in pending.values()):
                 return Outcome("refused", "같은 요청이 이미 승인을 기다리고 있습니다.", request=req)
             pending[key] = {**req, "why": why, "asked": int(time.time()), "approvers": approvers}
-        whom = f"{', '.join(approvers)} 중 한 명의" if approvers else "관리자"
-        return Outcome(
-            "held", f"{whom} 승인을 기다립니다 ({why}): {feature.describe(req)}", request=req, key=key
-        )
+        whom = ", ".join(approvers) + (" 중 한 명" if len(approvers) > 1 else "") if approvers else "관리자"
+        extra = f" ({why})" if why else ""
+        return Outcome("held", f"승인 대기 ({whom}): {feature.describe(req)}{extra}", request=req, key=key)
 
     def approvers(self, key):
         """Who may approve the held request KEY besides an administrator: logins, [] for

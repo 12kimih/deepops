@@ -74,27 +74,27 @@ class Collect(unittest.TestCase):
 
     def test_texts_say_what_the_ranking_is(self):
         item = io_report.collect(Prom(), MOUNTS, 0.4, 15, 3)[0]
-        dm = io_report.dm_text(item, 0, "Use /scratch.")
+        dm = io_report.dm_text(item, 0)
         self.assertIn(
-            "`n1` 노드가 지난 15분 동안 `/home`에 평균 400M/s로 썼습니다. `/home` 디스크 처리량의 50%에 해당해",
+            "`n1` 노드가 지난 15분 동안 `/home`에 평균 400M/s로 썼습니다 (`/home` 디스크 처리량의 50%).",
             dm,
         )
         self.assertIn("그 노드에서 가장 많이 쓴 잡은 `10`입니다 (약 300M/s", dm)
         self.assertIn(
-            "노드 전체 I/O를 잡별 읽기, 쓰기 호출 양에 비례해 나눈 추정치",
+            "잡별 읽기, 쓰기 호출 양으로 나눈 추정치",
             dm,
         )
         self.assertTrue(
-            dm.endswith("Use /scratch.\n`usage io`로 내 현황을 보실 수 있습니다."),
+            dm.endswith("추정치).\n`usage io`로 내 현황을 보실 수 있습니다."),
             "the rule's own check, last",
         )
-        self.assertIn("2번째로 많이 쓴 잡은 `11`", io_report.dm_text(item, 1, ""))
+        self.assertIn("2번째로 많이 쓴 잡은 `11`", io_report.dm_text(item, 1))
 
 
 class Run(unittest.TestCase):
     CFG = dict(prometheus_url="", dm_log_channel="", slack_token="t", email_domain="", user_map={"alice": "UALICE", "bob": "UBOB"},
                admin_channel="#admins", admin_mention="", io_mounts=MOUNTS, io_share=0.4, io_minutes=15,
-               io_top_jobs=3, io_repeat_hours=6, io_advice="Use /scratch.")  # fmt: skip
+               io_top_jobs=3, io_repeat_hours=6)  # fmt: skip
 
     def run_io(self, prom, state, now=NOW, to=None, fail=()):
         posted = []
