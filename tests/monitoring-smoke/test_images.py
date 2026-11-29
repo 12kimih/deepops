@@ -231,26 +231,35 @@ class MonitoringImages(unittest.TestCase):
         ) as am:  # fmt: skip
             wait_http(am.url + "/-/ready")
 
-    def test_a_slack_message_lists_what_fires_and_a_resolved_one_is_short(self):
+    def test_a_slack_message_says_every_alert_it_carries_and_when(self):
         """roles/alertmanager/files/slack.tmpl rendered by this amtool on alert data: one
-        message per kind of alert (group_by alertname), only what still fires listed, a
-        description they share once, and a resolved group one struck line per host."""
+        message per kind of alert (group_by alertname), a description they share once, and
+        every alert the notice carries, firing with when it started, resolved with when it
+        fired and ended: Alertmanager edits the first message into each later notice, so
+        no notice may leave out what an earlier one said (owner 2026-11-29)."""
         image = default("alertmanager", "alertmanager_container")
         data = self.tmp / "slack-cases"
         data.mkdir()
         shutil.copy(ROOT / "roles/alertmanager/files/slack.tmpl", data)
+        start, end = "2026-11-29T01:00:00Z", "2026-11-29T01:20:00Z"
+        since = "<!date^1795914000^{date_short_pretty} {time}|2026-11-29 01:00 UTC>"
+        until = "<!date^1795915200^{date_short_pretty} {time}|2026-11-29 01:20 UTC>"
 
         def alert(host, status):
             return {"status": status, "labels": {"alertname": "HostDown", "severity": "critical", "host": host},
-                    "annotations": {"summary": f"{host} is down", "description": "No scrape for 5 minutes."}}  # fmt: skip
+                    "annotations": {"summary": f"{host} is down", "description": "No scrape for 5 minutes."},
+                    "startsAt": start, "endsAt": end if status == "resolved" else "0001-01-01T00:00:00Z"}  # fmt: skip
 
         cases = {
-            "firing": ("firing", [alert(h, "firing") for h in ("n1", "n2", "n3")],
-                       ":small_red_triangle: Critical: HostDown (3) || *n1 is down*\n*n2 is down*\n*n3 is down*\nNo scrape for 5 minutes."),
-            "mixed": ("firing", [alert("n1", "firing"), alert("n2", "resolved"), alert("n3", "resolved")],
-                      ":small_red_triangle: Critical: HostDown on n1 || *n1 is down*\nNo scrape for 5 minutes.\n_2 resolved since_"),
-            "resolved": ("resolved", [alert(h, "resolved") for h in ("n1", "n2", "n3")],
-                         ":heavy_check_mark: Resolved: HostDown (3) || ~n1 is down~\n~n2 is down~\n~n3 is down~"),
+            "firing": ("firing", [alert(h, "firing") for h in ("n1", "n2")],
+                       f":small_red_triangle: Critical: HostDown (2) || *n1 is down* (since {since})\n"
+                       f"*n2 is down* (since {since})\nNo scrape for 5 minutes."),
+            "mixed": ("firing", [alert("n1", "firing"), alert("n2", "resolved")],
+                      f":small_red_triangle: Critical: HostDown on n1 || *n1 is down* (since {since})\n"
+                      f"~n2 is down~ ({since} to {until})\nNo scrape for 5 minutes."),
+            "resolved": ("resolved", [alert(h, "resolved") for h in ("n1", "n2")],
+                         f":heavy_check_mark: Resolved: HostDown (2) || ~n1 is down~ ({since} to {until})\n"
+                         f"~n2 is down~ ({since} to {until})\nNo scrape for 5 minutes."),
         }  # fmt: skip
         for name, (status, alerts, expected) in cases.items():
             (data / f"{name}.json").write_text(json.dumps({

@@ -5,6 +5,7 @@ Python 3.9 or newer, standard library only.
 """
 
 import json
+import re
 from functools import lru_cache
 
 PATH = "/etc/cluster-tools/cluster.json"  # cluster_tools_lib_info_file
@@ -24,3 +25,16 @@ def info(path=PATH):
     """The site facts as a dict; {} when the file is absent or unreadable. Keys with no
     value are absent, so `info().get("docs_url")` is the whole test."""
     return dict(_read(path))
+
+
+def natural(name):
+    """A sort key that reads the numbers in NAME as numbers: gpu2 before gpu10."""
+    return [(0, int(t), "") if t.isdigit() else (1, 0, t) for t in re.split(r"(\d+)", str(name)) if t]
+
+
+def host_key(name, path=None):
+    """A sort key that lists hosts in the inventory's order (the site facts' hosts), so
+    every message and command shows them alike; a host it does not name comes after them,
+    in natural order."""
+    order = info(path or PATH).get("hosts") or []
+    return (0, order.index(name), []) if name in order else (1, 0, natural(name))

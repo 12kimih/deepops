@@ -232,7 +232,11 @@ mention no one.
 With `alertmanager_slack_bot: true` alerts go through the cluster's Slack bot
 (`slack_bot_token`, scope `chat:write`, invited to the channel) instead of the webhook:
 a group's one message is edited as it changes, so a resolved alert turns it green
-instead of posting a second message, and later notices go into its thread.
+instead of posting a second message, and later notices go into its thread. Each notice
+lists every alert it carries, firing ones with when they started and resolved ones with
+when they fired and ended (Slack date tokens, in each reader's time zone): the edit
+replaces the first notice, which Alertmanager posts nowhere else, so what fired, where
+and when stays in the message and its thread.
 
 The config is checked with `amtool` before it is written. Visit
 http://\<slurm-metric ip\>:9093 to view and silence alerts.
@@ -270,12 +274,14 @@ as text and never mentions anyone; a person is told only by DM (owner decision 1
 day has one message ("GPU 사용 현황", kept by `cluster_tools.slack.keep`), edited every
 hour with the state now: GPUs allocated, average utilisation, the jobs leaving their GPUs
 idle by owner, drained and down nodes with reasons, pending jobs per user, each person's
-running GPUs, and a link to `grafana_root_url`. Each run adds one line to its thread:
-the hour, GPUs allocated and used, waiting jobs, and by name the owners of jobs leaving
-their GPUs idle, the jobs cancelled for it and the users of nodes whose I/O was heavy.
-The first run after midnight edits the last day's message once more into the day's
-summary ("일간 GPU 사용": peak and mean GPUs allocated, mean use, the jobs leaving their GPUs
-idle and each owner's idle GPU-hours, the cancellations).
+running GPUs, and a link to `grafana_root_url`. Each run adds its full record to the
+thread, never edited after: a line with the hour, GPUs allocated and used, waiting jobs,
+and by name the owners of jobs leaving their GPUs idle, the jobs cancelled for it and the
+users of nodes whose I/O was heavy, then that hour's jobs leaving their GPUs idle, nodes
+that cannot run jobs, waiting jobs and each person's GPUs. The first run after midnight
+edits the last day's message once more into the day's summary ("일간 GPU 사용": peak and
+mean GPUs allocated, mean use, the jobs leaving their GPUs idle and each owner's idle
+GPU-hours, the cancellations); its thread stays as it was.
 
 A job leaves its GPUs idle (named in Slack by `IDLE_JOB` in `cluster_tools.usage_report`)
 when it has run for `slurm_usage_report_idle_hours` and every GPU it holds stayed at or
@@ -305,7 +311,8 @@ keeps its own state file (`weekly.json` beside the hourly one's); `--weekly` wit
 
 Every morning (`slurm_usage_report_disk_schedule`) it posts the day's disk usage, from
 the disk quota metrics ([disk-quota.md](../deepops/disk-quota.md); without them it posts
-nothing). The card has a part per counted filesystem: its gauge (how full, what is
+nothing). The card has a part per counted filesystem, the hosts in the inventory's order
+(the site facts' `hosts`, as in every list of hosts the tools show): its gauge (how full, what is
 free, how the use changed in a day), everyone past a warn level or at a hard limit there,
 worst first, and, when it is at least `cluster_disk_fill_fraction` full, its
 `slurm_usage_report_disk_fill_top` largest people, each named as text.

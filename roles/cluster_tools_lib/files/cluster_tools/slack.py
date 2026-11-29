@@ -431,8 +431,9 @@ class Slack:
         a run goes (cluster_tools.usage_report --to), which tells no one anything."""
         return self.call("conversations.open", users=member)["channel"]["id"]
 
-    def dm(self, member, text, blocks=None, *, kind, login, log=True):
-        """A direct message to MEMBER (a member ID) about KIND for LOGIN; (channel, ts).
+    def dm(self, member, text, blocks=None, *, kind, login, log=True, thread_ts=None):
+        """A direct message to MEMBER (a member ID) about KIND for LOGIN, in the thread of
+        an earlier one with THREAD_TS; (channel, ts).
         With log and a dm_log (DmLog), the log gets the message as sent, under a line
         naming the kind, the login and a link (dm_log_entry). The log failing is said on
         stderr, never undoes or repeats the sent DM. With counts (DmCounts), each DM counts
@@ -441,7 +442,7 @@ class Slack:
         msg = rich.message(text, blocks or None)
         try:
             channel = self.dm_channel(member)
-            ts = self._send(channel, msg)
+            ts = self._send(channel, msg, thread_ts)
         except Error:
             self._count(kind, "failed")
             raise

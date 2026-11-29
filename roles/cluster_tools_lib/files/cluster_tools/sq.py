@@ -21,6 +21,7 @@ from . import cli
 from .exits import OK, UNKNOWN
 from .cli import Command, Opt, opt_all, opt_json, opt_me, opt_user, run_main
 from .render import Grid, width
+from .site import host_key, natural
 
 MIN_INTERVAL = 2  # slurmctld's per-user rate limit enforces; this only guards
 MAX_BACKOFF = 60  # the longest wait while Slurm fails or does not answer
@@ -138,10 +139,6 @@ def _any(values, patterns):
     return any(fnmatchcase(v, p) for v in values for p in patterns)
 
 
-def _natural(name):
-    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", name)]
-
-
 def _int(value):
     try:
         return int(value)
@@ -228,7 +225,7 @@ def _read_nodes(data, gres):
         n["gres_types"] = _typed(n["_tres"], gres)
         n["gres_total"] = _int(n.pop("_tres").get(f"gres/{gres}"))
         n["gres_used"] = _int(n.pop("_used").get(f"gres/{gres}"))
-    nodes.sort(key=lambda n: _natural(n["name"]))
+    nodes.sort(key=lambda n: host_key(n["name"]))
     return nodes, gres
 
 
@@ -239,7 +236,7 @@ def _typed(tres, gres):
 
 
 def _parts(text):
-    return sorted({p for p in (text or "").split(",") if p}, key=_natural)
+    return sorted({p for p in (text or "").split(",") if p}, key=natural)
 
 
 def _read_jobs(data, gres, now):
@@ -322,7 +319,7 @@ def _user_teams(assoc_data, classes):
     for a in rows:
         if a.get("user") and in_team(a["account"]):
             out.setdefault(a["user"], set()).add(a["account"])
-    return {u: sorted(accounts, key=_natural) for u, accounts in out.items()}
+    return {u: sorted(accounts, key=natural) for u, accounts in out.items()}
 
 
 def _team_quotas(assoc_data, classes, jobs_data):
@@ -343,13 +340,13 @@ def _team_quotas(assoc_data, classes, jobs_data):
         for q in own - grants.get(parent.get(account, ""), set()):
             team_of.setdefault(q, account)
     used = quota.gpu_used(jobs_data)
-    columns = sorted({k for q in high for k in classes[q]["limits"]}, key=_natural)
+    columns = sorted({k for q in high for k in classes[q]["limits"]}, key=natural)
     rows = [
         {"team": team_of.get(q, ""), "qos": q,
          "gpu": {k: {"used": used.get((q, k), 0), "limit": classes[q]["limits"].get(k)} for k in columns}}
         for q in high if q in team_of
     ]  # fmt: skip
-    return sorted(rows, key=lambda r: (_natural(r["team"]), r["qos"])), columns
+    return sorted(rows, key=lambda r: (natural(r["team"]), r["qos"])), columns
 
 
 def _gpu_split(held, classes):
@@ -431,7 +428,7 @@ def build(
         u["nodes"] = len(u["nodes"])
         u["teams"] = teams.get(u["user"], [])
         u["gpus"] = split.get(u["user"]) or {"high": {}, "low": {}}
-    gpu_types = sorted({k for n in nodes for k in n["gres_types"]}, key=_natural)
+    gpu_types = sorted({k for n in nodes for k in n["gres_types"]}, key=natural)
 
     why, details = {}, {}
     for j in chosen:
@@ -481,7 +478,7 @@ def build(
         families.setdefault(_family(p), []).append(p)
     family_members = {}
     for fam, parts in families.items():
-        names = sorted({n for p in parts for n in members[p]}, key=_natural)
+        names = sorted({n for p in parts for n in members[p]}, key=host_key)
         family_members[fam] = names
         exclusive[f"f/{fam}"] = all(_family(q) == fam for n in names for q in by_name[n]["partitions"])
         for n in names:
@@ -526,7 +523,7 @@ def build(
             "name": fam, "parts": shown,
             "row": pool_row("family", fam, f"f/{fam}", parts, "", None) if len(parts) > 1 else None,
             "part_rows": [pool_row("part", p, f"p/{p}", [p], fam if len(parts) > 1 else "", p) for p in shown],
-            "nodes": {p: [node_row(by_name[n], p) for n in sorted(members[p], key=_natural)] for p in shown},
+            "nodes": {p: [node_row(by_name[n], p) for n in sorted(members[p], key=host_key)] for p in shown},
             "family_nodes": [node_row(by_name[n], fam) for n in family_members[fam]],
         }  # fmt: skip
         pool_tree["families"].append(entry)

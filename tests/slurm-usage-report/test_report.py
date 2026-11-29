@@ -263,7 +263,7 @@ class RenderTests(unittest.TestCase):
         data["idle"] = jobs[:200]
         cfg = {"idle_util_threshold": 0, "idle_hours": 2, "dashboard_url": ""}
         text, summary = report.status_card(data, cfg)
-        thread = report.details(data, cfg)
+        thread = report.hour_record(data, cfg)
         self.assertTrue(text)
         for blocks in [summary] + [b for _, b in thread]:
             self.assertLessEqual(len(blocks), 50)
@@ -301,7 +301,7 @@ class RenderTests(unittest.TestCase):
         jobs = [gpu_job("1", "alice", False), gpu_job("2", "bob", True), gpu_job("3", "carol", False)]
         data = {"jobs": jobs, "idle": [jobs[1]], "total_gpus": 8, "reasons": [], "now": 0, "pending": {}}
         cfg = {"idle_util_threshold": 0, "idle_hours": 2, "dashboard_url": ""}
-        body = "\n".join(rich.read(blocks) for _, blocks in report.details(data, cfg))
+        body = "\n".join(rich.read(blocks) for _, blocks in report.hour_record(data, cfg))
         people = body[body.index("사용자별 실행 중인 GPU 잡") :]
         rows = [
             line.split()[0]
@@ -334,7 +334,7 @@ class RunTests(unittest.TestCase):
 
     def run_hours(self, d, hours, idle=(), fail=()):
         """Run report_once at each of HOURS (Unix times); (DMs [(member, text)], the day
-        messages kept {key: [(card text, [reply texts], record)]}, exit codes)."""
+        messages kept {key: [(card text, [replies as shown], record)]}, exit codes)."""
         dms, kept = [], {}
 
         class Slack(FakeDM):
@@ -354,7 +354,7 @@ class RunTests(unittest.TestCase):
             self.assertEqual(slack.mentions(rich.message(*card)), (False, False), "the card mentions no one")
             for t, b in thread:
                 self.assertEqual(slack.mentions(rich.message(t, b)), (False, False), "nor its thread")
-            kept.setdefault(key, []).append((card[0], [t for t, _ in thread], record))
+            kept.setdefault(key, []).append((card[0], [rich.read(b) for _, b in thread], record))
             return {"channel": "C", "ts": key}
 
         Path(f"{d}/config.json").write_text(json.dumps(dict(CONFIG, state_file=f"{d}/state.json")))
@@ -399,13 +399,27 @@ class RunTests(unittest.TestCase):
             self.assertEqual(record, {"channel": "C", "ts": key}, "edited by its record")
             self.assertTrue(card.startswith(report.DAY_TITLE))
             lines = [r for r in replies if "할당" in r and "(alice)" in r]
-            self.assertEqual(len(lines), 3, "a line an hour, the owner named as text")
+            self.assertEqual(len(lines), 3, "a record an hour, the owner named as text")
+            self.assertEqual(
+                len([r for r in replies if "`1`" in r]), 3, "each hour's jobs leaving their GPUs idle, kept"
+            )
             self.assertEqual([m for m, _ in dms], ["UALICE"], "told by DM, once (notify_repeat_hours)")
             dms, kept2, _ = self.run_hours(d, [midnight + 86400 + 600], [idle_job("1", "alice")])
             summary = kept2[key][0]
             self.assertTrue(summary[0].startswith(report.DAY_SUMMARY_TITLE), summary[0])
-            self.assertEqual(len(summary[1]), 3, "the hours' lines stay, the details go")
+            self.assertEqual(summary[1], replies, "the hours' records stay as they were")
             self.assertEqual(len([k for k in kept2 if k != key]), 1, "the new day's message")
+
+    def test_a_day_recorded_before_the_full_records_keeps_its_lines(self):
+        """A state written when the thread held one line an hour (before 2026-11-29): its
+        lines become that day's records, so the update loses none of them."""
+        with tempfile.TemporaryDirectory() as d:
+            Path(f"{d}/s.json").write_text(json.dumps({"day": {
+                "date": "2026-11-29", "lines": ["**01:00** GPU 1/8장 할당"], "samples": [], "kept": None}}))  # fmt: skip
+            day = report.load_state(f"{d}/s.json")["day"]
+            self.assertNotIn("lines", day)
+            [(text, blocks)] = report.thread_of(day)
+            self.assertEqual((text, rich.read(blocks)), ("01:00 GPU 1/8장 할당", "01:00 GPU 1/8장 할당"))
 
 
 class GpuIndexTests(unittest.TestCase):

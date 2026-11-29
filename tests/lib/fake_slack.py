@@ -8,9 +8,9 @@ class FakeDM:
     def dm_channel(self, member):
         return member
 
-    def dm(self, member, text, blocks=None, *, kind, login, log=True):
+    def dm(self, member, text, blocks=None, *, kind, login, log=True, thread_ts=None):
         channel = self.dm_channel(member)
-        ts = self.post(channel, text, blocks)
+        ts = self.post(channel, text, blocks, thread_ts=thread_ts)
         if not hasattr(self, "dms"):
             self.dms = []
         self.dms.append((kind, login, log))

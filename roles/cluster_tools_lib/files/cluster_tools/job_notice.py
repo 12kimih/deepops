@@ -12,8 +12,10 @@ The job's name is shown as text (Slack's control characters escaped).
 
 A person's notices close together become one message: within `coalesce_seconds` of
 the first, each later one is added to it (chat.update), so a burst of jobs ending
-is one DM, not hundreds. Anyone may turn them off without touching their jobs: a
-login listed under `muted` in the preferences file gets none.
+is one DM, not hundreds. A message lists SHOWN jobs; the rest go in its thread, SHOWN a
+reply, so none is ever dropped (owner 2026-11-29: a message is a record). Anyone may
+turn them off without touching their jobs: a login listed under `muted` in the
+preferences file gets none.
 
 CONFIG: token_file, members {login: Slack ID or email}, email_domain, state_file,
 coalesce_seconds, prefs_file (optional; {"muted": [login, ...]}), dry_run.
@@ -33,7 +35,7 @@ from .files import write_atomic
 from .slack import Error as SlackError
 from .slack import DmCounts, Slack, escape, member
 
-SHOWN = 15  # lines listed in a coalesced message; the rest are counted
+SHOWN = 15  # jobs in a message: the first in the DM, each next SHOWN in a reply
 USAGE = "usage: job-notice CONFIG.json -s SUBJECT RECIPIENT"
 
 
@@ -56,12 +58,23 @@ def line(env):
     return f"{head}: {rest}" if rest else head
 
 
+def bullets(lines):
+    return "\n".join(f"- {ln}" for ln in lines)
+
+
 def render(lines):
-    """The message for one or more notices: a bold title, a bullet per job."""
-    shown = "\n".join(f"- {ln}" for ln in lines[-SHOWN:])
-    more = f"\n(앞의 {len(lines) - SHOWN}건 생략)" if len(lines) > SHOWN else ""
+    """The message for one or more notices: a bold title, a bullet for each of the first
+    SHOWN jobs, and how many more its thread lists (replies())."""
     count = f" {len(lines)}건" if len(lines) > 1 else ""
-    return f"**잡 알림**{count}\n{shown}{more}"
+    more = f"\n나머지 {len(lines) - SHOWN}건은 스레드에 있습니다." if len(lines) > SHOWN else ""
+    return f"**잡 알림**{count}\n{bullets(lines[:SHOWN])}{more}"
+
+
+def replies(lines):
+    """The thread's replies of the message for LINES: every job past the first SHOWN, in
+    order, SHOWN a reply."""
+    rest = lines[SHOWN:]
+    return [bullets(rest[i : i + SHOWN]) for i in range(0, len(rest), SHOWN)]
 
 
 @contextmanager
@@ -83,6 +96,12 @@ def deliver(slack, state, slack_id, login, text_line, now, window):
     if open_ and now - open_["first"] < window:
         open_["lines"].append(text_line)
         slack.update(open_["channel"], open_["ts"], render(open_["lines"]))
+        thread, posted = replies(open_["lines"]), open_.setdefault("replies", [])
+        if len(thread) > len(posted):
+            _, ts = slack.dm(slack_id, thread[-1], kind="job", login=login, log=False, thread_ts=open_["ts"])
+            posted.append(ts)
+        elif thread:
+            slack.update(open_["channel"], posted[-1], thread[-1])
         return open_
     # A job's start and end are the person's own business: in the journal, not logged
     # for the administrators (owner 2026-11-24).

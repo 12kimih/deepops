@@ -1,7 +1,12 @@
 {{/* Written by roles/alertmanager; edits are overwritten. One message per kind of alert
-(group_by alertname): the title says whether anything still fires and where, a firing
-message lists only what fires (a description they share, once), and a resolved one is one
-struck-through line per alert. Its marks are cluster_tools.emoji.ALERT's. */}}
+(group_by alertname): the title says whether anything still fires and where; the text
+lists every alert the notice carries, each firing one in bold with when it started, each
+resolved one struck through with when it fired and when it ended, their descriptions (one
+they share, once). Alertmanager edits the group's first message into each later notice
+and posts a copy in its thread (update_message, post_updates_to_thread), so the first
+notice's text exists only until the next: every notice says it all, and what fired, where
+and when stays in the message and the thread (owner 2026-11-29). The times are Slack's
+date tokens, shown in each reader's time zone. Its marks are cluster_tools.emoji.ALERT's. */}}
 {{ define "slack.color" -}}
 {{ if eq .Status "resolved" }}good{{ else if eq .CommonLabels.severity "critical" }}danger{{ else }}warning{{ end }}
 {{- end }}
@@ -13,17 +18,17 @@ struck-through line per alert. Its marks are cluster_tools.emoji.ALERT's. */}}
 {{- if eq (len $shown) 1 }}{{ with (index $shown 0).Labels.host }} on {{ . }}{{ end }}{{ else if gt (len $shown) 1 }} ({{ len $shown }}){{ end }}
 {{- end }}
 
+{{ define "slack.when" -}}
+<!date^{{ .Unix }}^{date_short_pretty} {time}|{{ .UTC.Format "2006-01-02 15:04 UTC" }}>
+{{- end }}
+
 {{ define "slack.text" -}}
-{{ if eq .Status "resolved" -}}
-{{ range .Alerts.Resolved }}~{{ .Annotations.summary }}~
-{{ end -}}
-{{ else -}}
-{{ range .Alerts.Firing }}*{{ .Annotations.summary }}*
+{{ range .Alerts.Firing }}*{{ .Annotations.summary }}* (since {{ template "slack.when" .StartsAt }})
+{{ if not $.CommonAnnotations.description }}{{ with .Annotations.description }}{{ . }}
+{{ end }}{{ end }}{{ end -}}
+{{ range .Alerts.Resolved }}~{{ .Annotations.summary }}~ ({{ template "slack.when" .StartsAt }} to {{ template "slack.when" .EndsAt }})
 {{ if not $.CommonAnnotations.description }}{{ with .Annotations.description }}{{ . }}
 {{ end }}{{ end }}{{ end -}}
 {{ with .CommonAnnotations.description }}{{ . }}
-{{ end -}}
-{{ with .Alerts.Resolved }}_{{ len . }} resolved since_
-{{ end -}}
 {{ end -}}
 {{- end }}

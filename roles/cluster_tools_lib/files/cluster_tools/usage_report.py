@@ -52,6 +52,7 @@ from .config import ConfigError
 from .files import write_atomic
 from .prometheus import Prometheus
 from .render import duration
+from .site import host_key
 from .site import info as site_info
 from .slack import MEMBER, DmCounts, DmLog, Slack, bar, escape, keep, mentioning, pages, table
 from .slack import member as slack_member
@@ -152,7 +153,7 @@ def parse_nodes(data):
             unavailable.append(
                 (node["name"], state, since, node.get("reason_set_by_user") or "", node.get("reason") or "")
             )
-    return gpus, sorted(unavailable)
+    return gpus, sorted(unavailable, key=lambda r: host_key(r[0]))
 
 
 def collect_slurm(now):
@@ -380,7 +381,7 @@ def status_card(report, cfg):
     """The day message while its day runs, edited every hour: (text, blocks): the state
     now and the owners of jobs leaving their GPUs idle, as text, a bullet each, then the
     Grafana link. Its size is bounded (one bullet a person), so it is always one message;
-    the details (details()) are its thread's last replies."""
+    each hour's full record (hour_record()) is in its thread."""
     alloc, total = allocated(report)
     avg = avg_util(report["jobs"])
     avg_text = f"{avg:.0f}%" if avg is not None else "알 수 없음"
@@ -411,21 +412,20 @@ def status_card(report, cfg):
     return text, blocks
 
 
-def details(report, cfg):
-    """The state now in full, for the day message's thread after the hours' lines: the
-    jobs leaving their GPUs idle, the nodes that cannot run jobs, the waiting jobs and
-    each person's GPUs, in as many replies as Slack's limits need."""
+def hour_record(report, cfg, cancelled=(), hot=()):
+    """The hour's record in the day message's thread, in full and never edited after (owner
+    2026-11-29: the thread is the record): the hour's line (hour_line), then the jobs
+    leaving their GPUs idle, the nodes that cannot run jobs, the waiting jobs and each
+    person's GPUs, in as many replies as Slack's limits need."""
+    line = hour_line(report, cancelled, hot)
     blocks = [
+        rich.section(line),
         *idle_section(report["idle"], cfg),
         *nodes_section(report["reasons"]),
         *pending_section(report["pending"]),
         *people_section(report["jobs"], allocated(report)[1]),
     ]
-    stamp = datetime.fromtimestamp(report["now"]).strftime("%H:%M")
-    return pages(
-        f"{DAY_TITLE} 자세히 ({stamp} 기준)",
-        blocks or [rich.section(f"{stamp} 기준: 실행 중인 GPU 잡이 없습니다.")],
-    )
+    return pages(rich.plain(line), blocks)
 
 
 def day_summary(date, samples, dashboard_url=""):
@@ -490,7 +490,7 @@ def idle_section(idle, cfg):
     for user in sorted(owners, key=lambda u: (-sum(len(j["gpus"]) for j in owners[u]), u)):
         lines.append(f"- {escape(user)}  잡 {len(owners[user])}개")
         for j in owners[user]:
-            hosts = ",".join(sorted({h for h, _ in j["gpus"]}))
+            hosts = ",".join(sorted({h for h, _ in j["gpus"]}, key=host_key))
             lines.append(
                 f"  - `{escape(j['label'])}`  {j['gpu_type'] or 'GPU'} {len(j['gpus'])}장, {hosts}  "
                 f"{duration(j['runtime'])} 실행 중"
@@ -665,7 +665,7 @@ def load_config(path):
 def load_state(path):
     """What earlier runs recorded, {"idle": {job: {since, notified}}, "told": {user: when
     they were last told}, "users": {...}, "day": the day message's (record_day: date,
-    lines, samples, kept)}. A missing or damaged file, or a damaged entry, is a fresh
+    records, samples, kept)}. A missing or damaged file, or a damaged entry, is a fresh
     start for what it held."""
     try:
         with open(path) as f:
@@ -677,7 +677,10 @@ def load_state(path):
     number = (int, float)
     told = told if isinstance(told, dict) else {}
     day = state.get("day")
-    whole = (isinstance(day, dict) and isinstance(day.get("date"), str) and isinstance(day.get("lines"), list)
+    if isinstance(day, dict) and isinstance(day.get("lines"), list) and "records" not in day:
+        # Written before each hour's record was kept whole (2026-11-29): its lines are its records.
+        day["records"] = [pages(rich.plain(t), rich.blocks(t)) for t in day.pop("lines")]
+    whole = (isinstance(day, dict) and isinstance(day.get("date"), str) and isinstance(day.get("records"), list)
              and isinstance(day.get("samples"), list) and isinstance(day.get("kept"), (dict, type(None))))  # fmt: skip
     return {
         "day": day if whole else {},
@@ -759,8 +762,7 @@ def report_once():
     if preview:  # a preview notifies, cancels and records nothing
         channel = preview_channel(slack, args.to) or cfg["channel"]
         ts = slack.post(channel, *status_card(report, cfg), cls="report")
-        line = hour_line(report, hot=hot)
-        for text, blocks in [(rich.plain(line), rich.blocks(line)), *details(report, cfg)]:
+        for text, blocks in hour_record(report, cfg, hot=hot):
             slack.post(channel, text, blocks, thread_ts=ts)
         return
     # From here the state is saved whatever fails: when each job turned idle and whom
@@ -1097,30 +1099,33 @@ def purge_notices(cfg, slack, cache, state, now, preview):
     return failures
 
 
+def thread_of(day):
+    """The day message's replies: every hour's record, oldest first, each as it was."""
+    return [tuple(page) for record in day["records"] for page in record]
+
+
 def record_day(slack, cfg, state, report, cancelled, hot, failures):
     """The day's one message in the status channel (cluster_tools.slack.keep, kept as
-    DAY_KEY and its date): its card the state now, edited every run, and this run's line
-    added to its thread. The first run of a new day edits the last day's message once
-    more into that day's summary (day_summary) and starts the new day's."""
+    DAY_KEY and its date): its card the state now, edited every run, and this run's full
+    record (hour_record) added to its thread, where every earlier one stays as it was.
+    The first run of a new day edits the last day's message once more into that day's
+    summary (day_summary), its thread untouched, and starts the new day's."""
     today = datetime.fromtimestamp(report["now"]).strftime("%Y-%m-%d")
     day = state["day"]
     if day.get("date") and day["date"] != today:
         try:
             keep(slack, cfg["channel"], f"{DAY_KEY} {day['date']}",
                  day_summary(day["date"], day["samples"], report.get("dashboard_url", "")),
-                 [(rich.plain(t), rich.blocks(t)) for t in day["lines"]], day.get("kept"))  # fmt: skip
+                 thread_of(day), day.get("kept"))  # fmt: skip
         except (RuntimeError, OSError) as e:
             failures.append(f"the summary of {day['date']}: {e}")
         day.clear()
     if not day:
-        day.update(date=today, lines=[], samples=[], kept=None)
-    day["lines"].append(hour_line(report, cancelled, hot))
+        day.update(date=today, records=[], samples=[], kept=None)
+    day["records"].append(hour_record(report, cfg, cancelled, hot))
     day["samples"].append(day_sample(report, cancelled))
-    # The hours' lines first, oldest first, then the state now in full: Slack shows a thread's
-    # last replies first, so the newest is where a reader looks.
-    thread = [(rich.plain(t), rich.blocks(t)) for t in day["lines"]] + details(report, cfg)
     day["kept"] = keep(
-        slack, cfg["channel"], f"{DAY_KEY} {today}", status_card(report, cfg), thread, day["kept"]
+        slack, cfg["channel"], f"{DAY_KEY} {today}", status_card(report, cfg), thread_of(day), day["kept"]
     )
 
 
@@ -1132,7 +1137,7 @@ def io_recent(cfg, since):
     for item in (state.get("recent") or {}).values():
         if isinstance(item, dict) and item.get("t", 0) >= since:
             nodes.setdefault(item.get("host", "?"), set()).update(item.get("users") or [])
-    return [(h, sorted(u)) for h, u in sorted(nodes.items())]
+    return [(h, sorted(u)) for h, u in sorted(nodes.items(), key=lambda r: host_key(r[0]))]
 
 
 def act(report, cfg, slack, cache, now, failures):
