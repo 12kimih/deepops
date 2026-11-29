@@ -231,12 +231,15 @@ mention no one.
 
 With `alertmanager_slack_bot: true` alerts go through the cluster's Slack bot
 (`slack_bot_token`, scope `chat:write`, invited to the channel) instead of the webhook:
-a group's first notice is its one message in the channel, and every later notice (new
-alerts, repeats, the resolution) is a reply in its thread, each as sent and none edited:
-Alertmanager posts the first notice nowhere else, so editing it would lose it. A group
-that fires again after it resolved starts a new message. Each notice lists every alert it
+a group's one message is edited as it changes, so a resolved alert turns it green
+instead of posting a second message, and every later notice goes into its thread as sent.
+The first notice, which the edit replaces and Alertmanager posts nowhere else, the cluster
+bot copies into the thread before Alertmanager's first edit (`cluster_bot.alerts`, every
+minute, well within `group_interval`), so the thread holds every notice. A group that
+fires again after it resolved starts a new message. Each notice lists every alert it
 carries, firing ones with when they started and resolved ones with when they fired and
-ended (Slack date tokens, in each reader's time zone).
+ended (Slack date tokens, in each reader's time zone). The channel is
+`slack_alert_channel` (`roles/slack_defaults`), read by both.
 
 The config is checked with `amtool` before it is written. Visit
 http://\<slurm-metric ip\>:9093 to view and silence alerts.

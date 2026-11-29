@@ -25,6 +25,11 @@ slack_channels:
   help: "#help"
   announce: "#announcements"
 
+# Where Alertmanager posts the alerts (roles/alertmanager) and where the cluster bot keeps
+# each alert group's first notice in its thread (cluster_bot.alerts): one setting, read by
+# both.
+slack_alert_channel: "{{ slack_channels.admin }}"
+
 # Where every notice a tool or the cluster bot sends a person by DM is also logged, so the administrators
 # see what people were told and can help them (cluster_tools.slack.dm): one message a
 # day in this channel, each DM whole in a reply in its thread, mentioning no one. A person's own

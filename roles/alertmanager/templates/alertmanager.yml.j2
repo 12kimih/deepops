@@ -56,11 +56,13 @@ receivers:
   - name: {{ name }}
 {% if alertmanager_slack_api_url or alertmanager_slack_bot | bool %}
     slack_configs:
-      - channel: '{{ alertmanager_slack_channel }}'
+      - channel: '{{ slack_alert_channel }}'
         send_resolved: true
 {% if alertmanager_slack_bot | bool %}
-        # Every later notice of the group in the first one's thread, none edited: Alertmanager
-        # posts the first notice nowhere else, so an edit would lose it (owner 2026-11-29).
+        # The group's message edited as it changes (green once resolved), each later
+        # notice in its thread; the first, which the edit replaces, the cluster bot keeps
+        # there (cluster_bot.alerts).
+        update_message: true
         post_updates_to_thread: true
 {% endif %}
 {%- raw %}

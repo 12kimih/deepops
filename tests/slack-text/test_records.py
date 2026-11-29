@@ -44,12 +44,24 @@ class Records(unittest.TestCase):
         self.assertEqual(found, {k: n for k, (n, _) in REVIEWED.items()},
                          "an edit or delete changed: list it in REVIEWED with how no record goes")  # fmt: skip
 
-    def test_alertmanager_never_edits_a_notice(self):
-        """update_message edited an alert group's first notice into the next, and
-        Alertmanager posts the first nowhere else."""
+    def test_the_first_alert_notice_is_kept_before_alertmanager_edits_it(self):
+        """Alertmanager edits an alert group's first notice into the next (update_message:
+        the message turns green once resolved) and posts the first nowhere else: the
+        cluster bot copies it into the thread first (cluster_bot.alerts), knowing the
+        notices by the footer the receiver gives them, in the channel they go to (its
+        rounds against the routes' group_interval: tests/monitoring)."""
+        import sys
+
+        sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "roles/cluster_bot/files")]
+        from cluster_bot import alerts
+
         template = (ROOT / "roles/alertmanager/templates/alertmanager.yml.j2").read_text()
-        self.assertNotIn("update_message", template)
+        self.assertIn("update_message: true", template)
         self.assertIn("post_updates_to_thread: true", template)
+        self.assertIn(f"footer: '{alerts.FOOTER}'", template)
+        self.assertIn("channel: '{{ slack_alert_channel }}'", template)
+        bot = (ROOT / "roles/cluster_bot/vars/main.yml").read_text()
+        self.assertIn('alerts: {channel: "{{ slack_alert_channel }}"}', bot)
 
 
 if __name__ == "__main__":

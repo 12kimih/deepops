@@ -155,16 +155,17 @@ class FakeChannel:
             return {"ok": True, "ts": ts, "channel": self.cid(p["channel"])}
         return {"ok": True}
 
-    def post(self, channel, text, blocks=None, thread_ts=None, metadata=None, *, cls=None):
+    def post(self, channel, text, blocks=None, thread_ts=None, metadata=None, *, cls=None, attachments=None):
         from cluster_tools.slack import CLASSES, Error
 
         if not thread_ts and cls not in CLASSES:  # as cluster_tools.slack.Slack.post refuses
             raise Error(f"Slack chat.postMessage to {channel}: a top-level post says what it is")
-        return self.wire(channel, text, blocks, thread_ts, metadata)
+        return self.wire(channel, text, blocks, thread_ts, metadata, attachments)
 
-    def wire(self, channel, text, blocks=None, thread_ts=None, metadata=None):
+    def wire(self, channel, text, blocks=None, thread_ts=None, metadata=None, attachments=None):
         """chat.postMessage itself, below Slack.post's rule: what Slack._send sends."""
-        ts = self.add(text, channel, metadata=metadata, thread_ts=thread_ts, blocks=blocks)
+        extra = {"attachments": attachments} if attachments else {}
+        ts = self.add(text, channel, metadata=metadata, thread_ts=thread_ts, blocks=blocks, **extra)
         self.log.append(("post", text))
         return ts
 
@@ -176,3 +177,18 @@ class FakeChannel:
         refuse_foreign("chat.update", self.at(ts), self.BOT[0])
         self.at(ts).update(text=text, blocks=blocks or [], **({"metadata": metadata} if metadata else {}))
         self.log.append(("update", text))
+
+
+def poster(channel, **kw):
+    """The real cluster_tools.slack.Slack, its rules and counts, over CHANNEL (a
+    FakeChannel): its Web API calls and its posts go there."""
+    from cluster_tools import slack
+
+    class Poster(slack.Slack):
+        def call(self, method, **params):
+            return channel.call(method, **params)
+
+        def _send(self, to, msg, thread_ts=None, metadata=None):
+            return channel.wire(to, msg["text"], msg["blocks"], thread_ts, metadata, msg.get("attachments"))
+
+    return Poster("xoxb-test", **kw)

@@ -43,9 +43,9 @@ class Transport(unittest.TestCase):
             with self.subTest(receiver=name):
                 self.assertNotIn("update_message", configs[0])
 
-    def test_the_bot_threads_every_later_notice_and_edits_none(self):
-        """update_message edited the group's first notice into the next, and Alertmanager
-        posts the first nowhere else: it was lost (owner 2026-11-29)."""
+    def test_the_bot_edits_its_message_and_threads_the_rest(self):
+        """The message turns green once resolved (owner 2026-11-29); the first notice the
+        edit replaces, the cluster bot keeps in the thread (cluster_bot.alerts)."""
         cfg = config(alertmanager_slack_bot=True, slack_bot_token="xoxb-example",
                      alertmanager_slack_api_url="https://hooks.slack.example/x")  # fmt: skip
         self.assertEqual(cfg["global"]["slack_app_token"], "xoxb-example")
@@ -53,9 +53,29 @@ class Transport(unittest.TestCase):
         self.assertNotIn("slack_api_url", cfg["global"], "one transport, not both")
         for name, configs in slack(cfg).items():
             with self.subTest(receiver=name):
-                self.assertNotIn("update_message", configs[0])
+                self.assertTrue(configs[0]["update_message"])
                 self.assertTrue(configs[0]["post_updates_to_thread"])
                 self.assertTrue(configs[0]["send_resolved"])
+
+    def test_the_bot_keeps_each_first_notice_before_the_first_edit(self):
+        """Alertmanager edits a group's message no sooner than its route's group_interval;
+        the cluster bot copies the first notice into the thread before (cluster_bot.alerts,
+        every ALERTS_EVERY seconds): two of its rounds fit in every route that posts to
+        Slack."""
+        sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "roles/cluster_bot/files")]
+        from cluster_bot import app
+
+        cfg = config(alertmanager_slack_bot=True, slack_bot_token="xoxb-example")
+        root, receivers = cfg["route"], set(slack(cfg))
+        unit = {"s": 1, "m": 60, "h": 3600}
+        intervals = [
+            int(r.get("group_interval", root["group_interval"])[:-1])
+            * unit[r.get("group_interval", root["group_interval"])[-1]]
+            for r in [root, *root.get("routes", [])]
+            if r["receiver"] in receivers
+        ]
+        self.assertEqual(len(intervals), 2, "the default and the critical route")
+        self.assertLessEqual(2 * app.ALERTS_EVERY, min(intervals))
 
     def test_neither_leaves_slack_out(self):
         self.assertEqual(set(slack(config()).values()), {None})
