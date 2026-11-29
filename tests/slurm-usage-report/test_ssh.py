@@ -86,7 +86,7 @@ class Run(unittest.TestCase):
             self.assertEqual(to, ["UKIM", "ULEE"], "park is below the warning; the DM log has them, no line")
             lee = next(t for m, t in posted if m == "ULEE")
             self.assertIn("막혔습니다", lee)
-            self.assertIn("ControlMaster", lee)
+            self.assertIn("에 다시 열립니다", lee)
             self.assertIn("`usage login-node`", lee, "every warning ends with its check")
             self.assertEqual(self.run_ssh(text, d, NOW + 300), [], "told already: nothing again")
             later = counts({"kim": 95, "lee": 120, "park": 12}, blocked=("lee",), start=NOW + 3600)

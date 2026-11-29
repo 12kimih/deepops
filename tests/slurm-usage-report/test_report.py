@@ -319,7 +319,7 @@ CONFIG = {"channel": "#gpu", "idle_hours": 2, "idle_util_threshold": 1,
           "cancel_warn_hours": 1, "cancel_warn_text": "{jobs} {hours}", "disk_repeat_days": 7,
           "people": [], "holds_on": False, "disk_fill": 0.8, "stale_days": 60,
           "io_mounts": {"/home": {"read_bps": 100, "write_bps": 80}}, "io_share": 0.4, "io_minutes": 15,
-          "io_top_jobs": 3, "io_repeat_hours": 6, "io_advice": "x"}  # fmt: skip
+          "io_top_jobs": 3, "io_repeat_hours": 6}  # fmt: skip
 
 
 def idle_job(jid, user):
@@ -432,7 +432,7 @@ class ConfigTests(unittest.TestCase):
             "disk_repeat_days": 7,
             "people": ["alice"], "holds_on": False, "disk_fill": 0.8, "stale_days": 60,
             "io_mounts": {"/home": {"read_bps": 100, "write_bps": 80}}, "io_share": 0.4, "io_minutes": 15,
-            "io_top_jobs": 3, "io_repeat_hours": 6, "io_advice": "x"}  # fmt: skip
+            "io_top_jobs": 3, "io_repeat_hours": 6}  # fmt: skip
 
     def load(self, **change):
         with tempfile.TemporaryDirectory() as d:

@@ -26,7 +26,7 @@ def connect_text(connect, login="<아이디>"):
     if connect.get("portal_url"):
         lines.append(f"**웹 포털**: {connect['portal_url']}")
     if connect.get("docs_url"):
-        lines.append(f"**사용 안내**: {connect['docs_url']} (처음이라면 시작하기부터)")
+        lines.append(f"**사용 안내**: {connect['docs_url']}")
     return "\n".join(lines)
 
 

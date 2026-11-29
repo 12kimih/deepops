@@ -85,7 +85,7 @@ class DataFeature(Feature):
             )
         return (
             "admin",
-            f"공유 데이터는 관리자가 승인합니다 (예산 {human(now['budget'])} 중 {human(now['used'])} 사용)",
+            f"예산 {human(now['budget'])} 중 {human(now['used'])} 사용",
         )
 
     def apply(self, req):

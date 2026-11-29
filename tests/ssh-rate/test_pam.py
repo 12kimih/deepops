@@ -116,9 +116,7 @@ class Pam(unittest.TestCase):
                 ["sshpass", "-p", "pw-kim-1", "ssh", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
                  "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password", "-p", str(PORT),
                  "kim@127.0.0.1", "true"], capture_output=True, text=True, timeout=bounds.CHILD)  # fmt: skip
-            self.assertIn(
-                "새 SSH 접속이 잠시 막혔습니다", password.stderr, "a password login sees the message"
-            )
+            self.assertIn("새 SSH 접속이 막혔습니다", password.stderr, "a password login sees the message")
 
     def test_2_exempt_accounts_and_other_services_are_never_refused(self):
         self.reset("kim", block=True)

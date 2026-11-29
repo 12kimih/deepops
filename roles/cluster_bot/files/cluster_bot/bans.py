@@ -67,11 +67,11 @@ class UnbanFeature(Feature):
             raise Refused(f"{req['ip']}은(는) IP 주소가 아닙니다")
         found = self.where(ip)
         if not found:
-            raise Refused(f"{ip}은(는) 지금 차단되어 있지 않습니다. 접속이 안 되면 질문 채널에 알려 주세요")
+            raise Refused(f"{ip}은(는) 지금 차단되어 있지 않습니다")
         since = min(b["since"] for bans in found.values() for b in bans)
         return (
             "admin",
-            f"{ip} 차단 해제는 관리자가 승인합니다 ({bans_blocks.hostlist(found)}, {since}부터 차단)",
+            f"{bans_blocks.hostlist(found)}, {since}부터 차단",
         )
 
     def apply(self, req):
@@ -85,7 +85,7 @@ class UnbanFeature(Feature):
         if errors:
             raise Failed(f"could not lift every ban of {req['ip']} ({bans_blocks.by_reason(errors)})")
         where = f" ({bans_blocks.hostlist(lifted)})" if lifted else ""
-        return f"{req['ip']} 차단을 풀었습니다{where}. 다시 접속해 보세요.", {"hosts": lifted}
+        return f"{req['ip']} 차단을 풀었습니다{where}.", {"hosts": lifted}
 
     def describe(self, req):
         return f"IP {req['ip']} 차단 해제 ({req.get('reason') or '사유 없음'})"

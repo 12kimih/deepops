@@ -90,7 +90,7 @@ class JoinFeature(RosterFeature):
         accounts = self._accounts()
         if req["account"] not in accounts:
             raise Refused(f"{req['account']} 팀이 없습니다")
-        return "admin", "새 계정은 관리자가 승인합니다"
+        return "admin", ""
 
     def apply(self, req):
         text, sha = self._read(self.s["roster"])
@@ -106,7 +106,7 @@ class JoinFeature(RosterFeature):
                 f"- SSH key: {key.kind} {key.fingerprint}\n\n"
                 "Merge, then run `slurm-cluster.yml --tags people`.")  # fmt: skip
         url = self._propose(f"join/{req['user']}", new, sha, f"people: add {req['user']}", body)
-        return f"계정 신청 PR을 열었습니다: {url} (관리자가 PR을 병합하면 계정이 생기고 안내 DM이 갑니다)", {
+        return f"계정 신청 PR을 열었습니다: {url}", {
             "url": url,
             "uid": uid,
         }
@@ -128,7 +128,7 @@ class LeaveFeature(RosterFeature):
             raise Refused(f"{req['user']}은(는) 명부에 없습니다")
         if (person or {}).get("status") == "left":
             raise Refused(f"{req['user']}은(는) 이미 정리된 계정입니다")
-        return "admin", "계정 정리는 관리자가 승인합니다"
+        return "admin", ""
 
     def apply(self, req):
         text, sha = self._read(self.s["roster"])

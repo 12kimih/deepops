@@ -61,7 +61,7 @@ class ProjectFeature(RosterFeature):
                 raise Refused("이름은 영문 소문자로 시작하고 영문 소문자, 숫자, - 만 쓸 수 있습니다 (2~27자)")
             if name in (self._document().get("projects") or {}):
                 raise Refused(f"{name} 공동작업 폴더가 이미 있습니다")
-            return "admin", "새 공동작업 폴더는 관리자가 승인합니다"
+            return "admin", ""
         proj = self._project(name)
         mine = self._role(proj, who)
         if op == "join":
@@ -69,7 +69,7 @@ class ProjectFeature(RosterFeature):
                 raise Refused(f"이미 {name}의 {role_name(mine)}입니다")
             if req["role"] not in ("members", "viewers"):
                 raise Refused("참여 요청은 멤버나 열람자로만 할 수 있습니다")
-            return ("people", list(proj["owners"])), "공동작업 폴더 소유자가 승인합니다"
+            return ("people", list(proj["owners"])), ""
         if op == "leave":
             if not mine:
                 raise Refused(f"{name}에 속해 있지 않습니다")
@@ -77,7 +77,7 @@ class ProjectFeature(RosterFeature):
         if mine != "owners":
             raise Refused(f"{name}의 소유자만 할 수 있습니다")
         if op == "close":
-            return "admin", "공동작업 폴더 닫기는 관리자가 승인합니다"
+            return "admin", ""
         if op not in ("set", "purpose"):
             raise Refused(f"알 수 없는 요청입니다: {op}")
         return "auto", ""
@@ -111,7 +111,7 @@ class ProjectFeature(RosterFeature):
             "Merge, then run `slurm-cluster.yml --tags people` (groups, then the folder)."
         )
         url = self._propose(f"project/{name}-{op}-{secrets.token_hex(2)}", new, sha, title, body)
-        return f"PR을 열었습니다: {url} (관리자가 PR을 병합하면 알려 드립니다)", {"url": url}
+        return f"PR을 열었습니다: {url}", {"url": url}
 
     def describe_en(self, req):
         op, name = req["op"], req["project"]

@@ -51,7 +51,7 @@ REFUSE = 77  # the gate's one refusal; any other exit allows
 MODES = ("refuse", "warn")
 MINUTE = 60
 # The first words of the refusal, quoted by the user docs (site.json messages.ssh_rate).
-REFUSED = "새 SSH 접속이 잠시 막혔습니다"
+REFUSED = "새 SSH 접속이 막혔습니다"
 
 
 def load_config(path):
@@ -147,9 +147,8 @@ def message(data, cfg):
     """The refusal, in Korean, as sshd shows it to the person."""
     until = time.strftime("%H:%M", time.localtime(data["blocked_until"]))
     return (
-        f"{REFUSED}: 최근 {cfg['window_minutes']}분 동안 새 SSH 접속이 한도({cfg['refuse_sessions']}번)에 "
-        f"닿았습니다. {until}에 다시 열리며, 막힌 동안 계속 접속하면 더 길어집니다. 명령마다 새로 접속하지 말고 "
-        f"접속 하나를 다시 쓰세요: ~/.ssh/config에서 ControlMaster와 ControlPersist를 켜세요. {cfg['docs_url']}"
+        f"{REFUSED}: 최근 {cfg['window_minutes']}분 동안 새 접속이 한도({cfg['refuse_sessions']}번)에 닿았습니다."
+        f" {until}에 다시 열립니다. {cfg['docs_url']}"
     )
 
 

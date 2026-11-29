@@ -359,16 +359,12 @@ def render(data, *, people=(), fill=None, stale_days=0):
         for h, t in data["reported"].items()
         if data["now"] - t > STALE
     )
-    notes = ["경고 수준을 넘으면 알려 드리기만 하고, 한도에 닿으면 바로 쓰기가 막힙니다."]
-    announced = announced_note(data)
-    if announced:
-        notes.append(announced)
-    if fill:
-        notes.append("여유 공간이 부족한 곳은 가장 많이 쓰시는 분들께 DM으로 부탁드립니다.")
+    notes = [announced_note(data)] if announced_note(data) else []
     if stale:
         notes.append(f"최근 보고가 없어 예전 수치입니다: {', '.join(stale)}.")
-    card.append(cards.note(" ".join(notes)))
-    card += cards.step(f"{HOW} 사용자별 사용량과 {CLEANUP_TITLE}는 이 메시지의 스레드에 있습니다.")
+    if notes:
+        card.append(cards.note(" ".join(notes)))
+    card += cards.step(f"{HOW} 사용자별 사용량과 {CLEANUP_TITLE}는 스레드에 있습니다.")
 
     detail = []
     for key in data["disks"]:
@@ -425,41 +421,27 @@ def render(data, *, people=(), fill=None, stale_days=0):
 def fill_dm_text(key, frac, used):
     """The DM to one of the largest people of a filesystem at least the fill fraction full."""
     return (
-        f"{where(*key)} 공간이 {100 * frac:.0f}% 찼습니다. 이곳을 가장 많이 쓰시는 분 가운데 한 분(지금 {size(used)})이라"
-        f" 알려 드립니다. 필요 없는 파일을 정리해 주세요.\n{HOW}"
+        f"{where(*key)} 공간이 {100 * frac:.0f}% 찼습니다. 이곳 사용량 상위에 드십니다 ({size(used)}).\n{HOW}"
     )
 
 
 def dm_text(row, holds=False):
-    """The note to someone past a level: where, how much, what it means and what to do.
-    HOLDS: a hard limit also holds new Slurm jobs (cluster_tools.submit_holds), while it
-    is enforced, and from its day while it is announced."""
+    """The note to someone past a level, facts only (owner 2026-11-29): where, how much,
+    the level passed, the day an announced limit starts and, with HOLDS at an enforced
+    hard limit, the hold on new Slurm jobs (cluster_tools.submit_holds)."""
     place, amount, state, hard = describe(row)
     entry, limit = row[3], amounts(row)[5]
-    if hard and enforced(entry):
-        act = "지금은 그곳에 쓸 수 없습니다. " + (
-            "공간을 비우실 때까지 새 Slurm 잡도 제출할 수 없습니다."
-            if holds
-            else "공간을 비우시면 다시 쓰실 수 있습니다."
-        )
-    elif hard:
-        act = (
-            f"아직 막힌 것은 없습니다. 한도는 {starts_text(entry)} 적용되며, 그때부터는 한도에 닿으면 그곳에 쓸 수"
-            + (" 없고 새 Slurm 잡도 제출할 수 없습니다." if holds else " 없습니다.")
-            + " 그전에 공간을 비워 주세요."
-        )
-    else:
-        act = (
-            "아직 막힌 것은 없습니다. "
-            + (f"한도는 {starts_text(entry)} 적용됩니다. " if limit and not enforced(entry) else "")
-            + "한도에 닿기 전에 공간을 비워 주세요."
-        )
-    return f"{place}의 디스크 사용량이 {amount}입니다. {state}. {act}\n{HOW}"
+    facts = [f"{place}의 디스크 사용량이 {amount}로, {state}."]
+    if limit and not enforced(entry):
+        facts.append(f"한도는 {starts_text(entry)} 적용됩니다.")
+    elif hard and holds:
+        facts.append("새 Slurm 잡 제출이 보류되었습니다.")
+    return f"{' '.join(facts)}\n{HOW}"
 
 
 # The scratch space's cleanup (cluster_tools.scratch_space): each person's files listed for
 # removal, told once per removal date.
-PURGE_HOW = f"`{rules.BY_ID['scratch-purge'].check}`로 정리될 파일과, 그사이 쓰셔서 정리 대상에서 빠진 파일을 보실 수 있습니다."
+PURGE_HOW = f"`{rules.BY_ID['scratch-purge'].check}`로 정리될 파일을 보실 수 있습니다."
 
 
 def collect_purge(prom):
@@ -491,13 +473,12 @@ def purge_key(k, entry):
 def purge_dm_text(k, entry):
     when = datetime.fromtimestamp(entry["next"]).strftime("%Y-%m-%d")
     return (
-        f"스크래치 공간의 파일 {entry['files']}개({size(entry['bytes'])})를 {entry['stale_days']}일 동안"
-        f" 읽거나 쓰지 않으셨습니다. {when}부터 차례로 정리되니, 남겨 두실 파일은 {when} 전에 한 번 읽거나 써 주세요."
+        f"{entry['stale_days']}일 동안 읽거나 쓰지 않은 스크래치 공간의 파일 {entry['files']}개({size(entry['bytes'])})가"
+        f" {when}부터 차례로 정리됩니다."
         + (
-            f" 그중 {entry['deferred']}개는 실행 중인 잡이 있어 정리가 {entry['stale_days']}일 미뤄졌고, 미뤄진 날에는"
-            " 잡이 실행 중이어도 정리됩니다."
+            f" 그중 {entry['deferred']}개는 실행 중인 잡이 있어 정리가 {entry['stale_days']}일 미뤄졌습니다."
             if entry.get("deferred")
             else ""
         )
-        + f" 스크래치 공간은 지금 쓰는 데이터를 위한 곳이니, 오래 남길 것은 홈에 두세요.\n{PURGE_HOW}"
+        + f"\n{PURGE_HOW}"
     )

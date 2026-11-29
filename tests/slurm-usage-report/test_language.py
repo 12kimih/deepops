@@ -157,17 +157,15 @@ class Language(unittest.TestCase):
         item = {"host": "n1", "mount": "/home", "direction": "write", "rate": 4e8, "capacity": 8e8, "minutes": 15,
                 "jobs": [("10", "alice", 3e8), ("11", "bob", 5e7)]}  # fmt: skip
         for rank in (0, 1):
-            self.assertKorean("I/O DM", io_report.dm_text(item, rank, ""))
-            self.assertShown("I/O DM", io_report.dm_text(item, rank, ""))
+            self.assertKorean("I/O DM", io_report.dm_text(item, rank))
+            self.assertShown("I/O DM", io_report.dm_text(item, rank))
         defaults = yaml.safe_load((ROOT / "roles/slurm_usage_report/defaults/main.yml").read_text())
         jobs = report.job_lines([a_job("1", "alice", True)])
         for key in ("slurm_usage_report_dm_text", "slurm_usage_report_cancel_warn_text"):
             text = defaults[key].format(jobs=jobs, count=1, hours="2", at="15:00")
             self.assertKorean(key, text)
             self.assertShown(key, text)
-        self.assertKorean("cancel note", report.cancel_note({"cancel_after_hours": 6}))
         self.assertKorean("cancelled", report.job_lines([a_job("1", "alice", True)], "실행 후 취소"))
-        self.assertKorean("io_advice", defaults["slurm_usage_report_io_advice"])
 
 
 if __name__ == "__main__":

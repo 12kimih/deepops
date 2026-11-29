@@ -29,7 +29,7 @@ cluster_tools.cleanup).
 
 With --io it tells the users of the jobs doing most I/O on a node whose NFS traffic to
 an export stayed above io_share of what the disk behind it serves for io_minutes
-(cluster_tools.io_report), in a DM with io_advice, again every io_repeat_hours while it
+(cluster_tools.io_report), in a DM, again every io_repeat_hours while it
 lasts, and records the node for the hour's line.
 
 With --ssh it tells each person who opens new SSH sessions on a login node at the
@@ -250,7 +250,7 @@ def render_week(rows, threshold, days=WEEK_DAYS, top=WEEK_TOP, now=None):
         *cards.part("GPU 할당 시간 상위", "\n".join(held_lines) or "GPU 잡이 없었습니다."),
         *cards.part("GPU 유휴 시간 상위", "\n".join(idle_lines) or "GPU 유휴 시간이 없었습니다."),
         cards.note(note),
-        *cards.step(f"쓰지 않는 GPU는 `scancel <JOBID>`로 반납해 주세요. {rules.check_note('gpu-idle')}"),
+        *cards.step(rules.check_note("gpu-idle")),
     ]
 
 
@@ -317,13 +317,6 @@ def job_lines(jobs, ran="실행 중"):
     return "\n".join(
         f"- `{escape(j['label'])}` (GPU {len(j['gpus'])}장, {duration(j['runtime'])} {ran})" for j in jobs
     )
-
-
-def cancel_note(cfg):
-    """The idle DM's line on the automatic cancel, "" when nothing is cancelled."""
-    if cfg["cancel_after_hours"] <= 0:
-        return ""
-    return f"할당받은 GPU를 {cfg['cancel_after_hours']:g}시간 동안 쓰지 않으면 잡이 자동으로 취소됩니다.\n"
 
 
 # --- Rendering ------------------------------------------------------------------
@@ -410,7 +403,7 @@ def status_card(report, cfg):
             for u, js in owners.items()
         ]
         blocks += cards.part(IDLE_JOB, "\n".join(lines), "warn")
-    more = f"{now:%H:%M} 기준이며 매시간 갱신됩니다. 시간별 기록은 이 메시지의 스레드에 있습니다."
+    more = f"{now:%H:%M} 기준, 매시간 갱신됩니다. 시간별 기록은 스레드에 있습니다."
     if report.get("dashboard_url"):
         more += f" <{report['dashboard_url']}|Grafana>"
     blocks.append(cards.note(more))
@@ -480,10 +473,7 @@ def day_summary(date, samples, dashboard_url=""):
     if cancelled:
         lines = [f"- {escape(u)}: `{escape(j)}`" for u, j in cancelled]
         blocks += cards.part("자동 취소", "\n".join(lines), "act")
-    more = (
-        f"시간별 기록 {len(samples)}건으로 셌습니다 (기록 1건마다 {IDLE_JOB}의 GPU를 1시간으로 계산)."
-        " 시간별 기록은 이 메시지의 스레드에 있습니다."
-    )
+    more = f"스레드의 시간별 기록 {len(samples)}건에서 셌습니다 (1건 = 1시간)."
     if dashboard_url:
         more += f" <{dashboard_url}|Grafana>"
     blocks.append(cards.note(more))
@@ -615,16 +605,17 @@ CONFIG_KEYS = {
 # No dm_metrics: they are not counted.
 CONFIG_DEFAULTS = {"disk_fill_top": 5,
                    "io_mounts": {}, "io_share": 0.4, "io_minutes": 15, "io_top_jobs": 3, "io_repeat_hours": 6,
-                   "io_advice": "", "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False,
+                   "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False,
                    "ssh_repeat_hours": 24}  # fmt: skip
 CONFIG_OPTIONAL = {"io_mounts": dict, "io_share": (int, float), "io_minutes": int, "io_top_jobs": int,
-                   "io_repeat_hours": (int, float), "io_advice": str, "dm_log_channel": str, "dm_metrics": str,
+                   "io_repeat_hours": (int, float), "dm_log_channel": str, "dm_metrics": str,
                    "disk_fill_top": int, "ssh_rate": bool, "ssh_repeat_hours": (int, float)}  # fmt: skip
 # disk_top: the disk report lists every person. holds_from: each limit has its own day
 # (disk_quota_limit_from_timestamp_seconds). notify, disk_notify: a person is told by DM,
-# never mentioned (decision 12). disk_fill_mentions: now disk_fill_top.
+# never mentioned (decision 12). disk_fill_mentions: now disk_fill_top. io_advice: the
+# I/O DM states facts only (owner 2026-11-29).
 CONFIG_RETIRED = {"disk_top": "2026-11-26", "holds_from": "2026-11-28", "notify": "2026-11-28",
-                  "disk_notify": "2026-11-28", "disk_fill_mentions": "2026-11-28"}  # fmt: skip
+                  "disk_notify": "2026-11-28", "disk_fill_mentions": "2026-11-28", "io_advice": "2026-11-29"}  # fmt: skip
 
 
 def _positive(value):
@@ -982,7 +973,7 @@ def io(cfg, args):
                            cfg["io_repeat_hours"] * 3600, leeway=RUN_LEEWAY))  # fmt: skip
     if args.to:
         for item, rank, _ in people:
-            to_channel(slack, args.to, "", io_report.dm_text(item, rank, cfg["io_advice"]), cls="report")
+            to_channel(slack, args.to, "", io_report.dm_text(item, rank), cls="report")
         return
     failures = []
     for item, rank, user in people:
@@ -992,7 +983,7 @@ def io(cfg, args):
         try:
             member = slack_id(user, cfg, slack, cache)
             if member:
-                text = io_report.dm_text(item, rank, cfg["io_advice"])
+                text = io_report.dm_text(item, rank)
                 slack.dm(member, *cards.notice("io-heavy", text), kind="io", login=user)
                 told[key] = int(now)
         except (RuntimeError, OSError) as e:
@@ -1012,14 +1003,11 @@ def ssh_text(login, host, n, warn, refuse, window, until=None):
     """The DM of a person at the warning level, or (UNTIL) whose new logins are refused."""
     head = (
         f"{host}의 새 SSH 접속이 막혔습니다: 최근 {window}분 동안 새 접속이 한도({refuse}번)에 닿았습니다."
-        f" {until}에 다시 열리며, 막힌 동안 계속 접속하면 더 길어집니다."
+        f" {until}에 다시 열립니다."
         if until
-        else f"{host}에 새 SSH 접속을 최근 {window}분 동안 {n}번 열었습니다. {refuse}번에 이르면 새 접속이 잠시 막힙니다."
+        else f"{host}에 최근 {window}분 동안 새 SSH 접속을 {n}번 열었습니다 (한도 {refuse}번)."
     )
-    return (
-        f"{head} 명령마다 새로 접속하지 말고 접속 하나를 다시 쓰세요: ~/.ssh/config에서 "
-        f"ControlMaster와 ControlPersist를 켜면 접속 한 번으로 명령을 몇 개든 보냅니다. {rules.check_note('ssh-rate')}"
-    )
+    return f"{head}\n{rules.check_note('ssh-rate')}"
 
 
 def ssh(cfg, args):
@@ -1170,7 +1158,7 @@ def act(report, cfg, slack, cache, now, failures):
             continue  # so never cancelled either
         try:
             text = cfg["dm_text"].format(jobs=job_lines(jobs), count=len(jobs), hours=hours)
-            text = f"{text}\n{cancel_note(cfg)}{rules.check_note('gpu-idle')}"
+            text = f"{text}\n{rules.check_note('gpu-idle')}"
             slack.dm(member, *cards.notice("gpu-idle", text), kind="idle", login=user)
         except (RuntimeError, OSError) as e:
             failures.append(f"notifying {user}: {e}")

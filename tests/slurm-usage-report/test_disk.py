@@ -183,7 +183,7 @@ class RenderTests(unittest.TestCase):
         (_, card), _ = disk_report.render(data, fill=fill)
         self.assertIn("여유 공간 부족 (75% 사용, 가장 많이 쓰는 분)\n- bob: 21G\n- alice: 18G", text_of(card),
                       "a bullet each, named as text, never a comma run")  # fmt: skip
-        self.assertIn("DM으로", text_of(card), "the card says how they are told")
+        self.assertNotIn("DM", text_of(card), "facts only: how people are told is not the card's")
 
     def test_a_project_past_its_warn_level_is_on_the_card(self):
         # The shared data's budget (cluster_tools.shared_data): 20G hard, warned at 90%.
@@ -243,8 +243,8 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn("Slurm", text_of(card))
         self.assertIn("bob: 21G, 한도(20G)에 닿았습니다\n", rich.plain(text_of(card)))
         bob = disk_report.over_warn(data)[0]
-        self.assertIn("지금은 그곳에 쓸 수 없습니다. 공간을 비우실 때까지 새 Slurm 잡도 제출할 수 없습니다.",
-                      disk_report.dm_text(bob, True))  # fmt: skip
+        self.assertEqual(disk_report.dm_text(bob, True).split("\n")[0],
+                         "login:/의 디스크 사용량이 21G로, 한도(20G)에 닿았습니다. 새 Slurm 잡 제출이 보류되었습니다.")  # fmt: skip
         self.assertNotIn("Slurm", disk_report.dm_text(bob), "no holds: nothing said")
 
     def test_an_announced_limit_is_told_now_its_day_said_once(self):
@@ -269,15 +269,14 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(text.count(start), 1, "the day once, in the note")
         self.assertIn(f"login:/의 한도는 {start} 적용됩니다.", text)
         self.assertNotIn("닿았습니다", text, "nothing is refused yet")
-        dm = disk_report.dm_text(bob, True)
-        self.assertIn(
-            f"한도(20G)를 넘었습니다. 아직 막힌 것은 없습니다. 한도는 {start} 적용되며, 그때부터는 한도에 닿으면"
-            " 그곳에 쓸 수 없고 새 Slurm 잡도 제출할 수 없습니다. 그전에 공간을 비워 주세요.",
-            dm,
+        self.assertEqual(
+            disk_report.dm_text(bob, True).split("\n")[0],
+            f"login:/의 디스크 사용량이 21G로, 한도(20G)를 넘었습니다. 한도는 {start} 적용됩니다.",
+            "facts only: no hold before the day, no advice",
         )
-        self.assertIn(
-            f"아직 막힌 것은 없습니다. 한도는 {start} 적용됩니다. 한도에 닿기 전에",
-            disk_report.dm_text(alice),
+        self.assertEqual(
+            disk_report.dm_text(alice).split("\n")[0],
+            f"login:/의 디스크 사용량이 18G로, 경고 수준(15G)을 넘었습니다 (한도 20G). 한도는 {start} 적용됩니다.",
         )
 
     def test_change(self):
@@ -290,12 +289,12 @@ class RenderTests(unittest.TestCase):
         rows = disk_report.over_warn(data)
         self.assertEqual(
             disk_report.dm_text(rows[1]),
-            "login:/의 디스크 사용량이 18G입니다. 경고 수준(15G)을 넘었습니다 (한도 20G). 아직 막힌 것은"
-            " 없습니다. 한도에 닿기 전에 공간을 비워 주세요.\n내 사용량은 `usage disk`로 보실 수 있습니다.",
+            "login:/의 디스크 사용량이 18G로, 경고 수준(15G)을 넘었습니다 (한도 20G).\n"
+            "내 사용량은 `usage disk`로 보실 수 있습니다.",
         )
-        self.assertIn(
-            "지금은 그곳에 쓸 수 없습니다. 공간을 비우시면 다시 쓰실 수 있습니다.",
-            disk_report.dm_text(rows[0]),
+        self.assertEqual(
+            disk_report.dm_text(rows[0]).split("\n")[0],
+            "login:/의 디스크 사용량이 21G로, 한도(20G)에 닿았습니다.",
         )
 
 
@@ -422,8 +421,7 @@ class RunTests(unittest.TestCase):
         })  # fmt: skip
         posted, _, _ = self.run_disk(prom)
         dm = [p for p in posted if p[0] == "UALICE" and "스크래치 공간" in p[1]]
-        self.assertIn("그중 2개는 실행 중인 잡이 있어 정리가 60일 미뤄졌고", dm[0][1])
-        self.assertIn("미뤄진 날에는 잡이 실행 중이어도 정리됩니다", dm[0][1])
+        self.assertIn("그중 2개는 실행 중인 잡이 있어 정리가 60일 미뤄졌습니다.", dm[0][1])
 
     def test_nothing_counted_posts_nothing(self):
         posted, error, _ = self.run_disk(Prom({}))
