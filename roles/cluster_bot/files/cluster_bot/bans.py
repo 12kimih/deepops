@@ -12,8 +12,9 @@ req: user, ip (as address() writes it), reason.
 
 import ipaddress
 import sys
+import time
 
-from cluster_tools.slack import DailyLog, Error, keep  # the cluster's library (PYTHONPATH)
+from cluster_tools.slack import Error, append, keep  # the cluster's library (PYTHONPATH)
 
 from . import bans_blocks
 from .requests import Failed, Feature, Refused
@@ -22,13 +23,9 @@ from .requests import Failed, Feature, Refused
 SERVICE = "bans"
 # The ban list's key among the messages the bot keeps (cluster_tools.slack.keep).
 LIST = "bans"
-# The new bans' day log (cluster_tools.slack.DailyLog): its key and its replies' event_type.
-LOG, LOGGED = "ban-log", "cluster_ban_logged"
-
-
-def log_title(day, count):
-    """The new bans' day message (English: the administrators' channel)."""
-    return f"Ban log {day}: {count} rounds with new bans (each in the thread)"
+# What a round's changes are recorded as under the list (cluster_tools.slack.append),
+# with the round's time.
+CHANGES = "ban-changes"
 
 
 def address(text):
@@ -106,12 +103,13 @@ def _old_list(message):
 
 def watch(feature, slack, channel, seen, log=None):
     """One round of the ban watch in CHANNEL through SLACK (cluster_tools.slack.Slack).
-    The bans new since the last round, and those gone since, go in the day's ban log (a
-    DailyLog: one message a day, each round's new and lifted bans in its thread,
-    mentioning no one: a ban needs nobody to act, an unban comes as a request to approve),
-    so the list, which shows only the bans now, takes no record away. The bans now are one message kept up to
-    date (cluster_tools.slack.keep: found in the channel, never posted twice, pinned): a
-    summary, and every ban in its thread. SEEN ({"bans": {key: ban}, "list": the kept
+    The bans now are one message kept up to date (cluster_tools.slack.keep: found in the
+    channel, never posted twice, pinned): a summary, every ban in its thread; and the bans
+    new since the last round, and those gone since, are appended to that thread as records
+    (cluster_tools.slack.append), mentioning no one (a ban needs nobody to act, an unban
+    comes as a request to approve): the body the latest, the thread every change (owner
+    2026-11-29). A round whose list or changes could not be posted records nothing, so the
+    next tells the same changes again. SEEN ({"bans": {key: ban}, "list": the kept
     record, "read": the hosts read once}, the caller keeps it) is updated. A host's first
     read only learns what it bans already: nothing of it is new then, whether that is the
     watch's first round or the first since the host could be reached (a round that read no
@@ -128,21 +126,18 @@ def watch(feature, slack, channel, seen, log=None):
     # A host that cannot be read keeps its bans in NOW: what is gone was read gone.
     lifted = sorted(set(before) - set(now), key=lambda k: before[k]["since"])
     seen["read"] = sorted(read | set(found))
-    for what, entry in (("new", new and bans_blocks.new_bans([now[k] for k in new])),
-                        ("lifted", lifted and bans_blocks.lifted_bans([before[k] for k in lifted]))):  # fmt: skip
-        if not entry:
-            continue
-        try:
-            DailyLog(channel, LOG, log_title, LOGGED).record(slack, entry)
-        except Error as e:  # the bans are seen all the same: the list below holds them
-            log(f"the {what} bans were not logged: {e}")
-    seen["bans"] = now
+    changes = [*(bans_blocks.new_bans([now[k] for k in new]) if new else []),
+               *(bans_blocks.lifted_bans([before[k] for k in lifted]) if lifted else [])]  # fmt: skip
     card, thread = bans_blocks.ban_list(
         list(now.values()), errors, getattr(feature, "command", "/cluster"), read=bool(found)
     )
     try:
-        seen["list"] = keep(
+        listed = seen["list"] = keep(
             slack, channel, LIST, card, thread, seen.get("list"), legacy=_old_list, pin=True, log=log
         )
-    except Error as e:  # the bans seen are kept: the next round tells nothing twice
-        log(f"the list was not brought up to date: {e}")
+        if changes:
+            append(slack, listed["channel"], listed["ts"], changes, f"{CHANGES} {int(time.time())}")
+    except Error as e:  # nothing recorded: the next round tells the same changes again
+        log(f"the list or its changes were not posted: {e}")
+        return
+    seen["bans"] = now

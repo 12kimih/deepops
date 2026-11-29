@@ -144,6 +144,19 @@ class Keep(unittest.TestCase):
         self.assertEqual(self.slack.at(record["ts"])["text"], "2 items")
 
 
+class Revise(unittest.TestCase):
+    def test_the_body_is_the_latest_and_the_thread_every_earlier_version(self):
+        """Owner 2026-11-29: a message edited in place keeps what it said in its thread."""
+        ch = FakeChannel()
+        ts = ch.add("first", blocks=rich.blocks("**first**"))
+        slack.revise(ch, "CADMIN", ts, "second", rich.blocks("second"), label="until 10:00", key="n1")
+        slack.revise(ch, "CADMIN", ts, "third", rich.blocks("third"), label="until 11:00", key="n1")
+        self.assertEqual(ch.at(ts)["text"], "third")
+        earlier = [rich.read(r["blocks"]) for r in ch.thread(ts)]
+        self.assertEqual(earlier, ["until 10:00\nfirst", "until 11:00\nsecond"], "oldest first, each whole")
+        self.assertTrue(all(slack.recorded(r) == "n1" for r in ch.thread(ts)))
+
+
 class Pages(unittest.TestCase):
     def test_nothing_is_cut_and_each_page_fits(self):
         blocks = rich.blocks("\n".join("y" * 100 for _ in range(1000)))

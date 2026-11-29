@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
-from cluster_bot import bans, bans_blocks, data_blocks, remove, scopes  # noqa: E402
+from cluster_bot import bans_blocks, data_blocks, remove, scopes  # noqa: E402
 from cluster_bot import blocks as bot_blocks  # noqa: E402
 from cluster_bot.requests import Failed, Outcome  # noqa: E402
 from cluster_tools import cards, emoji, rich, slack  # noqa: E402
@@ -57,7 +57,6 @@ def admin_messages():
     yield "ban list, none", bans_blocks.ban_list([], {})
     yield "ban list, unread", bans_blocks.ban_list([], errors, read=False)
     yield "new bans", bans_blocks.new_bans([BAN] * 2)
-    yield "ban log", bans.log_title("2026-11-28", 2)
     yield "held", bot_blocks.held_admin("alice", "new account bob (team-a)", "k1")
     done = Outcome("done", "x", request={"kind": "join"})
     failed = Outcome("refused", "x", {"error": "GitHub PUT /x: 409 conflict"}, request={"kind": "join"})

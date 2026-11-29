@@ -678,6 +678,7 @@ def main(argv=None):
                 docs["pinned"],
                 date.today().isoformat(),
                 lambda line: print(f"cluster-bot: docs notices: {line}", file=sys.stderr),
+                remove.log(channels["admin"]),
             )
 
         every(NOTICES_EVERY, "docs notices", notices_round)

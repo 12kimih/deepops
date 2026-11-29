@@ -25,6 +25,7 @@ from cluster_tools.slack import (
     delete,
     escape,
     is_own,
+    message,
     own,
     pages,
     replies,
@@ -36,6 +37,7 @@ NOT_ADMIN = "관리자 그룹의 사람만 봇의 글을 지울 수 있습니다
 NO_GROUP = "관리자 그룹이 정해지지 않아 아무도 봇의 글을 지울 수 없습니다."
 KEPT_TEXT = "봇이 계속 갱신하는 글이라 지우지 않았습니다. 지워도 다음 갱신 때 다시 올라옵니다."
 GONE = "이 글은 이미 없습니다."
+NO_LOG = "삭제 기록을 남길 채널이 정해지지 않아 지우지 않았습니다."
 DONE = "지웠습니다."
 # The delete log's replies' metadata event_type (cluster_tools.slack.DailyLog).
 LOGGED = "cluster_delete_logged"
@@ -60,10 +62,8 @@ def log_entry(name, channel, messages):
         f" with {n} of its replies" if n else ""
     )
     shown = []
-    for message in messages:
-        shown += rich.quiet(
-            list(message.get("blocks") or rich.blocks(escape(message.get("text") or "(empty)")))
-        )
+    for m in messages:
+        shown += rich.quiet(list(m.get("blocks") or rich.blocks(escape(m.get("text") or "(empty)"))))
     return pages(rich.plain(head), rich.blocks(head) + shown)
 
 
@@ -92,45 +92,51 @@ def admin(slack, group_id, user):
     return user in (slack.call("usergroups.users.list", usergroup=group_id).get("users") or [])
 
 
-def message_at(slack, channel, ts, thread_ts=None):
-    """The message TS in CHANNEL as Slack holds it, with its metadata (a shortcut's
-    payload carries none), or None when it is gone."""
-    params = {"channel": channel, "limit": 1, "inclusive": "true", "include_all_metadata": "true"}
-    if thread_ts and thread_ts != ts:
-        found = slack.call("conversations.replies", ts=thread_ts, **params, latest=ts).get("messages", [])
-    else:
-        found = slack.call("conversations.history", latest=ts, oldest=ts, **params).get("messages", [])
-    return next((m for m in found if m.get("ts") == ts), None)
+def delete_logged(slack, channel, found, ids, name, deletes):
+    """Delete the bot's message FOUND (as Slack holds it) in CHANNEL (an ID) with the
+    bot's replies under it, logged whole first in DELETES (log()) as done by NAME: the one
+    way the bot deletes a message that is not its own page (owner 2026-11-29: a delete
+    takes nothing away unlogged). A log that fails deletes nothing; a delete Slack
+    refuses is logged as refused and raised."""
+    ts = found["ts"]
+    under = []
+    if found.get("thread_ts") in (None, ts):  # a message, not a reply: the bot's replies go with it
+        under = [r for r in replies(slack, channel, ts) if is_own(r, ids)]
+    deletes.record(slack, log_entry(name, channel, [found, *under]))
+    try:
+        delete(slack, channel, ts, ids)
+    except Error as e:
+        deletes.record(
+            slack,
+            pages(
+                f"The delete of {ts} failed", rich.blocks(f"Slack refused the delete of {ts}: {e}; it stands")
+            ),
+        )
+        raise
 
 
 def run(slack, *, user, name, channel, ts, thread_ts, group_id, known, deletes):
     """What the shortcut USER (NAME: their login, as the log names them) used on the
     message TS in CHANNEL comes to: the text to tell them (only they see it). Deletes,
-    and records it in DELETES (log(); None records nothing), when allowed."""
+    logged whole first in DELETES (log(); with none, deletes nothing), when allowed."""
     if not group_id:
         return NO_GROUP
     if not admin(slack, group_id, user):
         return NOT_ADMIN
     ids = own(slack)
     try:
-        message = message_at(slack, channel, ts, thread_ts)
+        found = message(slack, channel, ts, thread_ts)
     except Error as e:
         return f"이 글을 읽지 못했습니다: {e}"
-    if message is None:
+    if found is None:
         return GONE
-    why = decide(message, ids, known)
+    why = decide(found, ids, known)
     if why:
         return why
-    under = []
-    if thread_ts in (None, ts):  # a message, not a reply: the bot's replies go with it
-        try:
-            under = [r for r in replies(slack, channel, ts) if is_own(r, ids)]
-        except Error as e:
-            return f"이 글의 스레드를 읽지 못했습니다: {e}"
-    delete(slack, channel, ts, ids)
-    if deletes is not None:
-        try:
-            deletes.record(slack, log_entry(name, channel, [message, *under]))
-        except (Error, OSError) as e:  # deleted all the same: say the log missed it
-            return f"{DONE} 다만 삭제 기록을 남기지 못했습니다: {e}"
+    if deletes is None:
+        return NO_LOG
+    try:
+        delete_logged(slack, channel, found, ids, name, deletes)
+    except (Error, OSError) as e:
+        return f"지우지 못했습니다: {e}"
     return DONE

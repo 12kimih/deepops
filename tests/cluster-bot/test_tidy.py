@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))  # cluster_tools, which the bot imports
-from cluster_bot import notices, tidy  # noqa: E402
+from cluster_bot import notices, remove, tidy  # noqa: E402
 from cluster_tools.slack import mentioning, unmentioning  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tests/lib"))
@@ -64,7 +64,8 @@ def run(slack, dry_run, known=KNOWN, seen=None, posted=("a", "b"), seen_path=Non
                        {f"{SITE}{n}/": {"date": "2026-11-19"} for n in posted} if seen is None else seen,
                        seen_path)  # fmt: skip
     lines, pauses = [], []
-    actions = tidy.tidy(slack, CHANNELS, ctx, lines.append, dry_run=dry_run, pause=pauses.append)
+    actions = tidy.tidy(slack, CHANNELS, ctx, lines.append, remove.log("CADMIN"), dry_run=dry_run,
+                        pause=pauses.append)  # fmt: skip
     return actions, lines, pauses
 
 
@@ -130,6 +131,11 @@ class Tidy(unittest.TestCase):
             self.assertIn(ts, kept)
         self.assertEqual(pauses, [tidy.PAUSE] * 2)
         self.assertTrue(next(a for a in actions if a["ts"] == self.bans).get("done"))
+        # Logged whole first, with the reply it took (owner 2026-11-29).
+        [day] = [m for m in self.slack.posts("CADMIN") if m["text"].startswith("Deleted bot messages ")]
+        [entry] = self.slack.thread(day["ts"])
+        self.assertIn(f"{tidy.TIDY} deleted a bot message in <#", entry["text"])
+        self.assertIn("with 1 of its replies", entry["text"])
 
     def test_an_integrations_messages_are_listed_once_with_a_link_each(self):
         actions, lines, _ = run(self.slack, dry_run=False)

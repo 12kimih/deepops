@@ -65,7 +65,7 @@ once per its key within its repeat, read from the channel (owner decision 12,
 Past 20 top-level posts of the bot in one channel within the hour (`POST_BUDGET`, read
 from Slack, every sender together), the rest of the hour go in the thread of one message
 saying so, and `SlackChannelPostsHigh` names the channel; what the administrators need
-not act on (new and lifted bans, deletes, removed shared entries, the DMs) goes in day logs, one
+not act on (deletes, removed shared entries, the DMs) goes in day logs, one
 message a day each, mentioning no one.
 
 What a newcomer needs before the first login (`cluster_bot_connect`: the SSH host and
@@ -104,13 +104,13 @@ lifted on every such host (`fail2ban-client unban`, which also drops it from fai
 database). The form refuses what is not an IP address before anything is asked.
 
 The administrators see the bans in their channel without asking: every five minutes the
-bot reads each such host's list, records the bans made and the bans lifted since its last
-look in the day's ban log (one message a day, each round's new and lifted bans in its
-thread, mentioning no one: a ban needs no one to act, and a person locked out asks with
-`/cluster unban`), so the list of the bans now takes no record away, and keeps
-one pinned message of the bans now: the count, each host's count and the newest ban, with every ban,
-newest first, in its thread, as many replies as Slack's limits need, edited in place.
-Nothing is cut. Its first look only learns the bans made before it; a host it cannot
+bot reads each such host's list and keeps one pinned message of the bans now: the count,
+each host's count and the newest ban, with every ban, newest first, in its thread, as many
+replies as Slack's limits need, edited in place. The bans made and the bans lifted since
+its last look are appended to the same thread as records, never edited (mentioning no
+one: a ban needs no one to act, and a person locked out asks with `/cluster unban`): the
+message shows the bans now, its thread every change. A round that could not post them
+records nothing, so the next tells the same changes. Nothing is cut. Its first look only learns the bans made before it; a host it cannot
 read keeps its bans on the list as last seen and is named there.
 
 Alertmanager's notices (`slack_alert_channel`) are kept whole: Alertmanager edits an
@@ -144,10 +144,12 @@ credential; the announcement goes through this app.
 
 The bot keeps the announcement channel like `notices.json` (`cluster_bot.notices`):
 each notice due has one post, showing it as today's code renders it. A notice reworded
-on the site, or rendered differently by a newer `rich`, edits its post in place
-(`chat.update`), once. A notice the site dropped has its post deleted, with the bot's own
-replies under it (a person's reply stays, under Slack's "deleted" mark), and so does a
-second post of one notice. The newest post is the one pinned. Each post carries Slack
+on the site, or rendered differently by a newer `rich`, edits its post in place, once,
+what it said before appended to its thread first (`cluster_tools.slack.revise`): the post
+shows the latest, its thread every earlier version. A notice the site dropped has its
+post deleted, with the bot's own replies under it (a person's reply stays, under Slack's
+"deleted" mark), and so does a second post of one notice; each is logged whole first in
+the delete log below. The newest post is the one pinned. Each post carries Slack
 message metadata (`event_type` `cluster_notice`, the notice's id), so the bot finds its
 posts exactly. Its first look posts nothing: every notice already due counts as
 announced, so a new deploy never repeats one. A notice dated later still goes out on its
@@ -196,7 +198,10 @@ or admin. So the bot has a message shortcut, "클러스터 봇 글 지우기" (a
 read from Slack each time) deletes one of the bot's own messages with it, with the bot's
 replies under it, and the delete is logged in `slack_channels.admin` like the DMs: one
 message a day, each delete in its thread with who (as text, no mention), where, and
-every message it deleted (the bot's replies under it too) as it was. It refuses what
+every message it deleted (the bot's replies under it too) as it was, logged before the
+delete (`cluster_bot.remove.delete_logged`, the one way the bot deletes a message; the
+notices round and `cluster-bot tidy` log theirs there too, so no delete goes unlogged).
+It refuses what
 Slack would not let the bot delete (an integration's or a person's message, naming who
 posted it) and what a feature keeps up to date (the ban list, the DM log's day message),
 which would come back. A notice post may go: the notices round keeps it as announced.
