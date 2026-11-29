@@ -41,6 +41,7 @@ from cluster_tools.slack import DailyLog, DmCounts, DmLog, Slack, escape, mentio
 
 from . import (
     accounts_blocks,
+    alerts,
     bans_blocks,
     commands,
     data_blocks,
@@ -75,6 +76,9 @@ BAN_WATCH_EVERY = 300
 DATA_WATCH_EVERY = 600
 NOTICES_EVERY = 900
 GUIDES_EVERY = 900
+# Alertmanager's notices kept whole (cluster_bot.alerts): well within its group_interval,
+# the soonest it edits one (tests/slack-text/test_records.py).
+ALERTS_EVERY = 60
 # How long an administrators' action stands before the same one may be posted again
 # (cluster_tools.slack.Slack.post, cls "action"): a held request until it is decided (its
 # key is the request's own), a removal that failed for one reason once a week.
@@ -631,6 +635,16 @@ def main(argv=None):
             reminders.remind(sources, dms, slack_of, sent, time.time())
 
     every(REMIND_EVERY, "reminders", remind_round)
+
+    alert_channel = (cfg.get("alerts") or {}).get("channel")
+    if alert_channel:
+        settled = set()  # the notices kept or found kept: each read once in this process
+
+        def alerts_round():
+            alerts.round_(dms, alert_channel, time.time(), settled,
+                          lambda line: print(f"cluster-bot: alert notices: {line}", file=sys.stderr))  # fmt: skip
+
+        every(ALERTS_EVERY, "alert notices", alerts_round)
 
     if join is not None:  # the account notice: once the roster's account exists here
 

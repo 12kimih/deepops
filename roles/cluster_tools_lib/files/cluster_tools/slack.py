@@ -321,10 +321,22 @@ class Slack:
         print()
 
     def post(
-        self, channel, text, blocks=None, thread_ts=None, metadata=None, *, cls=None, key=None, repeat=None
+        self,
+        channel,
+        text,
+        blocks=None,
+        thread_ts=None,
+        metadata=None,
+        *,
+        cls=None,
+        key=None,
+        repeat=None,
+        attachments=None,
     ):
         """The message's ts. METADATA ({"event_type", "event_payload"}, Slack's message
-        metadata) marks what the message is, so the bot finds it again exactly. A top-level
+        metadata) marks what the message is, so the bot finds it again exactly.
+        ATTACHMENTS (Slack's legacy attachments) go as they are: only a copy of a message
+        another sender posted with them (cluster_bot.alerts) carries any. A top-level
         post says what it is (CLS, one of CLASSES) and past POST_BUDGET in the channel this
         hour goes in the fold's thread; a reply (THREAD_TS) needs no class. No post mentions
         a person; only an action (cls "action", with its KEY and REPEAT in seconds) may
@@ -336,7 +348,7 @@ class Slack:
             raise Error(
                 f"Slack chat.postMessage to {channel}: a top-level post says what it is ({', '.join(CLASSES)})"
             )
-        msg = rich.message(text, blocks or None)
+        msg = {**rich.message(text, blocks or None), **({"attachments": attachments} if attachments else {})}
         person, group = mentions(msg)
         if person:
             raise Error(
@@ -425,9 +437,12 @@ class Slack:
         return ts
 
     def _send(self, channel, msg, thread_ts=None, metadata=None):
-        """Post MSG (rich.message: {"text", "blocks"}) as it is; its ts."""
+        """Post MSG (rich.message: {"text", "blocks"}, and "attachments" when it has any) as
+        it is; its ts."""
         params = {"channel": channel, "text": msg["text"], "blocks": json.dumps(msg["blocks"]),
                   "unfurl_links": "false", "unfurl_media": "false"}  # fmt: skip
+        if msg.get("attachments"):
+            params["attachments"] = json.dumps(msg["attachments"])
         if thread_ts:
             params["thread_ts"] = thread_ts
         if metadata:
@@ -478,7 +493,8 @@ class Slack:
 
 
 def mentions(msg):
-    """(a person, a group or everyone) mentioned in MSG (rich.message: text and blocks)."""
+    """(a person, a group or everyone) mentioned in MSG (rich.message: text and blocks, and
+    attachments when it has any)."""
     found = {"person": False, "group": False}
 
     def walk(node):
@@ -496,7 +512,7 @@ def mentions(msg):
                 if isinstance(v, (list, dict)):
                     walk(v)
 
-    walk([{"text": msg["text"]}, msg["blocks"]])
+    walk([{"text": msg["text"]}, msg["blocks"], msg.get("attachments") or []])
     return found["person"], found["group"]
 
 
@@ -899,11 +915,18 @@ def keep(slack, channel, key, card, thread=(), record=None, *, legacy=None, pin=
 
 
 def append(slack, channel, ts, entry, key):
-    """ENTRY [(text, blocks)] as replies under TS in CHANNEL (an ID), in order, each marked
-    RECORD with KEY and its part: posted once, never edited or deleted after, by keep()
-    either (is_page). The ts of the replies."""
+    """ENTRY [(text, blocks)] (or (text, blocks, attachments) for a copy of a message that
+    has them) as replies under TS in CHANNEL (an ID), in order, each marked RECORD with KEY
+    and its part: posted once, never edited or deleted after, by keep() either (is_page).
+    The ts of the replies."""
     return [
-        slack.post(channel, text, blocks, thread_ts=ts,
+        slack.post(channel, text, blocks, thread_ts=ts, attachments=rest[0] if rest else None,
                    metadata={"event_type": RECORD, "event_payload": {"key": key, "part": part}})
-        for part, (text, blocks) in enumerate(entry)
+        for part, (text, blocks, *rest) in enumerate(entry)
     ]  # fmt: skip
+
+
+def recorded(message):
+    """The key of a record MESSAGE is (append()), else None."""
+    meta = message.get("metadata") or {}
+    return (meta.get("event_payload") or {}).get("key") if meta.get("event_type") == RECORD else None

@@ -4,6 +4,7 @@
 # this role and a deploy stops on it; scripts/deepops/config_lint.py reports a document
 # or config that still names one. Add a name here when a setting is renamed or removed.
 retired_settings:
+  alertmanager_slack_channel: slack_alert_channel in roles/slack_defaults (owner 2026-11-29), read by Alertmanager and by the cluster bot, which keeps each alert group's first notice in its thread
   scratch_space_purge_burst_files: nothing (owner 2026-11-29); the cleanup removes only what nobody read or wrote for the stale period, and each person's space is bounded by their quota (disk_quota_filesystems)
   scratch_space_purge_burst_share: nothing (owner 2026-11-29); the cleanup removes only what nobody read or wrote for the stale period, and each person's space is bounded by their quota (disk_quota_filesystems)
   scratch_space_purge_burst_window: nothing (owner 2026-11-29); the cleanup removes only what nobody read or wrote for the stale period, and each person's space is bounded by their quota (disk_quota_filesystems)

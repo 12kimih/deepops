@@ -113,6 +113,15 @@ newest first, in its thread, as many replies as Slack's limits need, edited in p
 Nothing is cut. Its first look only learns the bans made before it; a host it cannot
 read keeps its bans on the list as last seen and is named there.
 
+Alertmanager's notices (`slack_alert_channel`) are kept whole: Alertmanager edits an
+alert group's message into each later notice, so it turns green once resolved, and posts
+the later ones in its thread, but the first notice it posts nowhere else. Every minute the
+bot reads the channel's recent messages and copies each notice Alertmanager has not
+edited yet into its own thread, as it showed (its mention left out), marked a record
+(`cluster_bot.alerts`): never edited or deleted, found again after a restart, so each is
+copied once. One edited before the bot reached it (the bot down meanwhile) is said in the
+bot's journal. Alerts reach Slack without the bot.
+
 Every message the bot keeps up to date (the ban list, the DM log's day message) carries
 Slack's message metadata and is found in the channel's history, not only through the ts
 in its state file (`cluster_tools.slack.keep`): a lost or older state never posts a

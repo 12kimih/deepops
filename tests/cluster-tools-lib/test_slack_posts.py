@@ -17,24 +17,10 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
 from cluster_tools import prom, rich, slack  # noqa: E402
-from fake_slack import FakeChannel  # noqa: E402
+from fake_slack import FakeChannel, poster  # noqa: E402
 from repo_scan import tracked  # noqa: E402
 
 CODE = [p for p in tracked("roles/*/files/**/*.py", "scripts/**/*.py") if p.suffix == ".py"]
-
-
-class Poster(slack.Slack):
-    """The real Slack.post over a FakeChannel."""
-
-    def __init__(self, channel, **kw):
-        super().__init__("xoxb-test", **kw)
-        self.ch = channel
-
-    def call(self, method, **params):
-        return self.ch.call(method, **params)
-
-    def _send(self, channel, msg, thread_ts=None, metadata=None):
-        return self.ch.wire(channel, msg["text"], msg["blocks"], thread_ts, metadata)
 
 
 class Posts(unittest.TestCase):
@@ -43,7 +29,7 @@ class Posts(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.textfile = os.path.join(tmp.name, "slack.prom")
-        self.slack = Poster(self.ch, counts=slack.DmCounts(self.textfile, "test"),
+        self.slack = poster(self.ch, counts=slack.DmCounts(self.textfile, "test"),
                             places={"#admin": "admin", "#status": "status"})  # fmt: skip
 
     def counted(self):
@@ -98,10 +84,11 @@ class Posts(unittest.TestCase):
             self.slack.post("#admin", f"notice {i}", cls="answer")
         self.slack.post("#admin", "DM log", cls="log")
         self.assertEqual(self.ch.posts("CADMIN")[-1]["text"], "DM log")
-        blind = Poster(FakeChannel(no_history=True))
+        dark = FakeChannel(no_history=True)
+        blind = poster(dark)
         for i in range(slack.POST_BUDGET + 2):
             blind.post("#admin", f"notice {i}", cls="answer")
-        self.assertEqual(len(blind.ch.posts("CADMIN")), slack.POST_BUDGET + 2, "counted, not folded")
+        self.assertEqual(len(dark.posts("CADMIN")), slack.POST_BUDGET + 2, "counted, not folded")
 
     def test_every_class_and_the_folds_text_are_named(self):
         self.assertEqual(set(slack.CLASSES), {"kept", "log", "report", "action", "answer"})
@@ -121,7 +108,7 @@ class Mentions(unittest.TestCase):
 
     def setUp(self):
         self.ch = FakeChannel()
-        self.slack = Poster(self.ch)
+        self.slack = poster(self.ch)
 
     def test_no_post_mentions_a_person_in_any_class_or_a_reply(self):
         ts = self.slack.post("#admin", "x", cls="report")
@@ -143,7 +130,7 @@ class Mentions(unittest.TestCase):
 
     def test_an_action_is_posted_once_within_its_repeat_by_any_sender(self):
         a = self.slack.post("#admin", "<!subteam^S1> scopes", cls="action", key="scopes x", repeat=3600)
-        b = Poster(self.ch).post("#admin", "<!subteam^S1> scopes", cls="action", key="scopes x", repeat=3600)
+        b = poster(self.ch).post("#admin", "<!subteam^S1> scopes", cls="action", key="scopes x", repeat=3600)
         self.assertEqual(a, b)
         self.slack.post("#admin", "<!subteam^S1> other", cls="action", key="scopes y", repeat=3600)
         self.assertEqual(len(self.ch.posts("CADMIN")), 2)
