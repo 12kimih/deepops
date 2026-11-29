@@ -334,8 +334,9 @@ class RunTests(unittest.TestCase):
 
     def run_hours(self, d, hours, idle=(), fail=()):
         """Run report_once at each of HOURS (Unix times); (DMs [(member, text)], the day
-        messages kept {key: [(card text, [replies as shown], record)]}, exit codes)."""
-        dms, kept = [], {}
+        messages kept {key: [(card text, thread, record)]} with their records appended
+        {key: [(record key, [replies as shown])]} under "appended", exit codes)."""
+        dms, kept = [], {"appended": {}}
 
         class Slack(FakeDM):
             token = "t"
@@ -352,10 +353,13 @@ class RunTests(unittest.TestCase):
 
         def keep(slack_, channel, key, card, thread=(), record=None, **_):
             self.assertEqual(slack.mentions(rich.message(*card)), (False, False), "the card mentions no one")
-            for t, b in thread:
-                self.assertEqual(slack.mentions(rich.message(t, b)), (False, False), "nor its thread")
-            kept.setdefault(key, []).append((card[0], [rich.read(b) for _, b in thread], record))
+            kept.setdefault(key, []).append((card[0], thread, record))
             return {"channel": "C", "ts": key}
+
+        def append(slack_, channel, ts, entry, key):
+            for t, b in entry:
+                self.assertEqual(slack.mentions(rich.message(t, b)), (False, False), "nor its records")
+            kept["appended"].setdefault(ts, []).append((key, [rich.read(b) for _, b in entry]))
 
         Path(f"{d}/config.json").write_text(json.dumps(dict(CONFIG, state_file=f"{d}/state.json")))
         slurm = {"jobs": list(idle), "nodes": {"gpu1": 8}, "reasons": [], "pending": {}}
@@ -367,6 +371,7 @@ class RunTests(unittest.TestCase):
                     mock.patch.object(report, "analyze", lambda jobs, *_: jobs), \
                     mock.patch.object(report, "site_info", lambda: {}), \
                     mock.patch.object(report, "keep", keep), \
+                    mock.patch.object(report, "append", append), \
                     mock.patch.object(report.time, "time", lambda: now), \
                     mock.patch.object(report, "Slack", Slack):  # fmt: skip
                 codes.append(report.main())
@@ -386,40 +391,47 @@ class RunTests(unittest.TestCase):
             self.assertNotIn("UALICE", [m for m, _ in dms])
             self.assertEqual(Path(f"{d}/state.json").stat().st_mode & 0o777, 0o600)
 
-    def test_one_message_a_day_a_line_an_hour_and_the_days_summary_after_midnight(self):
-        """Decision 12 (2026-11-28): 24 posts a day became one message, edited hourly."""
+    def test_one_message_a_day_a_record_an_hour_and_the_days_summary_after_midnight(self):
+        """Decision 12 (2026-11-28): 24 posts a day became one message, edited hourly; each
+        hour's full record is appended under it once and never touched again, the summary
+        included (owner 2026-11-29: an edit never takes a record away)."""
         midnight = report.datetime.fromtimestamp(NOW).replace(hour=0, minute=0, second=0).timestamp()
         hours = [midnight + 3600 * h for h in (2, 3, 4)]
         with tempfile.TemporaryDirectory() as d:
             dms, kept, codes = self.run_hours(d, hours, [idle_job("1", "alice")])
             self.assertEqual(codes, [0, 0, 0])
+            appended = kept.pop("appended")
             [key] = kept
             self.assertEqual(len(kept[key]), 3, "the same message, kept three times")
-            card, replies, record = kept[key][-1]
+            card, thread, record = kept[key][-1]
             self.assertEqual(record, {"channel": "C", "ts": key}, "edited by its record")
+            self.assertIsNone(thread, "its replies are records, not pages to keep")
             self.assertTrue(card.startswith(report.DAY_TITLE))
-            lines = [r for r in replies if "할당" in r and "(alice)" in r]
-            self.assertEqual(len(lines), 3, "a record an hour, the owner named as text")
-            self.assertEqual(
-                len([r for r in replies if "`1`" in r]), 3, "each hour's jobs leaving their GPUs idle, kept"
-            )
+            records = appended[key]
+            self.assertEqual([k for k, _ in records], [f"{key} 02:00", f"{key} 03:00", f"{key} 04:00"])
+            for _, replies in records:
+                shown = "\n".join(replies)
+                self.assertIn("(alice)", shown, "the owner named as text")
+                self.assertIn("`1`", shown, "the hour's jobs leaving their GPUs idle, in full")
             self.assertEqual([m for m, _ in dms], ["UALICE"], "told by DM, once (notify_repeat_hours)")
             dms, kept2, _ = self.run_hours(d, [midnight + 86400 + 600], [idle_job("1", "alice")])
             summary = kept2[key][0]
             self.assertTrue(summary[0].startswith(report.DAY_SUMMARY_TITLE), summary[0])
-            self.assertEqual(summary[1], replies, "the hours' records stay as they were")
-            self.assertEqual(len([k for k in kept2 if k != key]), 1, "the new day's message")
+            self.assertIsNone(summary[1], "the summary leaves the hours' records as they are")
+            self.assertNotIn(key, kept2["appended"], "nothing added to the last day")
+            self.assertEqual(
+                len([k for k in kept2 if k not in (key, "appended")]), 1, "the new day's message"
+            )
 
-    def test_a_day_recorded_before_the_full_records_keeps_its_lines(self):
-        """A state written when the thread held one line an hour (before 2026-11-29): its
-        lines become that day's records, so the update loses none of them."""
+    def test_a_day_recorded_before_keeps_its_date_and_samples(self):
+        """A state written when the thread's lines were kept in it (before 2026-11-29) is
+        read as the day it was; its lines are in Slack already, left as posted."""
         with tempfile.TemporaryDirectory() as d:
             Path(f"{d}/s.json").write_text(json.dumps({"day": {
                 "date": "2026-11-29", "lines": ["**01:00** GPU 1/8장 할당"], "samples": [], "kept": None}}))  # fmt: skip
-            day = report.load_state(f"{d}/s.json")["day"]
-            self.assertNotIn("lines", day)
-            [(text, blocks)] = report.thread_of(day)
-            self.assertEqual((text, rich.read(blocks)), ("01:00 GPU 1/8장 할당", "01:00 GPU 1/8장 할당"))
+            self.assertEqual(
+                report.load_state(f"{d}/s.json")["day"], {"date": "2026-11-29", "samples": [], "kept": None}
+            )
 
 
 class GpuIndexTests(unittest.TestCase):

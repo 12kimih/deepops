@@ -1,7 +1,8 @@
 """cluster_tools.slack.keep: a message the bot keeps up to date stands once in its channel,
 whatever happened to the record of it (lost, from before a restart, from before the
 mark), and its thread holds every page of the full text, edited in place, the extra
-pages deleted. pages() splits blocks within Slack's limits and cuts nothing."""
+pages deleted. A record appended under it (append()) is never edited or deleted.
+pages() splits blocks within Slack's limits and cuts nothing."""
 
 import sys
 import unittest
@@ -107,6 +108,40 @@ class Keep(unittest.TestCase):
         self.assertEqual(len(self.slack.posts()), 1)
         self.assertEqual(len(self.slack.thread(record["ts"])), 1)
         self.assertIn("Import the app manifest", self.said[0])
+
+    def test_records_are_never_edited_or_deleted_whatever_happens_to_the_message(self):
+        """Owner 2026-11-29: an edit never takes a record away. keep() edits and deletes its
+        own pages only: a record appended under the message (append()) or a day log's entry
+        stays when the pages shrink, when a second copy goes, and when the message must be
+        posted again."""
+        record = self.keep(1, ["a", "b"])
+        [stamped] = slack.append(
+            self.slack, record["channel"], record["ts"], [("at 01:00", [])], "items 01:00"
+        )
+        self.assertEqual(self.slack.at(stamped)["metadata"],
+                         {"event_type": slack.RECORD, "event_payload": {"key": "items 01:00", "part": 0}})  # fmt: skip
+        logged = self.slack.add("an entry", thread_ts=record["ts"], metadata={"event_type": "x_logged"})
+        record = self.keep(2, record=record)  # its pages gone: the records stay
+        self.assertEqual([m["ts"] for m in self.slack.thread(record["ts"])], [stamped, logged])
+        self.assertEqual(self.slack.at(stamped)["text"], "at 01:00", "never edited")
+        # A second copy goes, its records stay under the deleted parent.
+        mark = slack.marked("items")
+        copy = self.slack.add("2 items", metadata=mark)
+        kept_record = self.slack.add("at 02:00", thread_ts=copy, metadata={"event_type": slack.RECORD})
+        page = self.slack.add("page", thread_ts=copy, metadata=slack.marked("items", 1))
+        del self.slack._kept_scanned  # a new process reads the channel again
+        slack.keep(self.slack, "#admin", "items", card(2), None, {"channel": "CADMIN", "ts": record["ts"]},
+                   log=self.said.append)  # fmt: skip
+        self.assertNotIn(copy, [m["ts"] for m in self.slack.posts()])
+        self.assertIn(kept_record, [m["ts"] for m in self.slack.messages])
+        self.assertNotIn(page, [m["ts"] for m in self.slack.messages])
+
+    def test_none_leaves_the_replies_alone(self):
+        record = self.keep(1, ["a"])
+        [page] = [m["ts"] for m in self.slack.thread(record["ts"])]
+        slack.keep(self.slack, "#admin", "items", card(2), None, record, log=self.said.append)
+        self.assertEqual([m["ts"] for m in self.slack.thread(record["ts"])], [page])
+        self.assertEqual(self.slack.at(record["ts"])["text"], "2 items")
 
 
 class Pages(unittest.TestCase):

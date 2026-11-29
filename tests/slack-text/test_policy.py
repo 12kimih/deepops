@@ -29,7 +29,7 @@ CODE = (ROOT / "roles/cluster_tools_lib/files/cluster_tools", ROOT / "roles/clus
 TEMPLATE = ROOT / "roles/alertmanager/files/slack.tmpl"
 # The bot's messages (tests/cluster-bot/test_messages.py) shown in the administrators'
 # channel, checked as English below; the rest are read by people.
-ADMIN_SHOWN = ("ban list", "new bans", "held, administrators")
+ADMIN_SHOWN = ("ban list", "new bans", "lifted bans", "held, administrators")
 BAN = {"ip": "203.0.113.7", "host": "gpu1", "jail": "sshd", "since": "2026-11-25 10:00"}
 
 _spec = importlib.util.spec_from_file_location("bot_messages", ROOT / "tests/cluster-bot/test_messages.py")
@@ -64,12 +64,15 @@ def admin_messages():
     for outcome, approved in ((done, True), (failed, True), (done, False), (Outcome("refused", "x"), True)):
         yield (
             "decided",
-            bot_blocks.decided_admin(outcome, approved, "carol", "new account bob (team-a)", "bob"),
+            bot_blocks.decided_admin(outcome, approved, "carol"),
         )
     yield "scopes lacking", scopes.message(["bookmarks:read", "pins:write"], [], "/etc/cluster-bot/m.json")
     yield "scopes whole", scopes.message([], ["pins:write"], "/etc/cluster-bot/m.json")
     yield "delete log", remove.log_title("2026-11-28", 1)
-    yield "delete entry", remove.log_entry("alice", "C1", {"text": "x", "blocks": rich.blocks("x")})
+    yield (
+        "delete entry",
+        remove.log_entry("alice", "C1", [{"text": "x", "blocks": rich.blocks("x")}, {"text": "y"}]),
+    )
     yield "dm log", slack.dm_log_title("2026-11-28", 3)
     yield "dm log line", slack.dm_log_line("disk", "alice", "https://slack.example/p1")
     yield "repeaters", report.render_repeaters(

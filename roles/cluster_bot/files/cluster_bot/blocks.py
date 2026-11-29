@@ -50,14 +50,21 @@ def held_admin(who, what, key):
     ]  # fmt: skip
 
 
-def decided_admin(outcome, approved, by, what, who):
-    """The administrators' held message once decided: approved or denied BY (a login, as
-    text), WHAT was asked and by WHO (held_admin's), and how it went (OUTCOME,
-    cluster_bot.requests); for a request decided already, the answer to the late click."""
+def decided_admin(outcome, approved, by):
+    """The administrators' line on a held request once decided: approved or denied BY (a
+    login, as text) and how it went (OUTCOME, cluster_bot.requests); for a request decided
+    already, the answer to the late click."""
     if not outcome.request:
         return "Already decided."
-    asked = f"{what} (asked by {who})"
     if not approved:
-        return f"Denied by {by}: {asked}"
+        return f"Denied by {by}."
     error = outcome.data.get("error")
-    return f"Approved by {by}: {asked}. " + (f"Failed: {error}" if error else "Done.")
+    return f"Approved by {by}. " + (f"Failed: {error}" if error else "Done.")
+
+
+def decided(message, line):
+    """(text, blocks) of a held MESSAGE (Slack's, as the button's payload carries it) once
+    decided: all it said, as it said it, its buttons gone, and LINE below (owner
+    2026-11-29: an edit never takes a record away)."""
+    kept = [b for b in message.get("blocks") or [] if b.get("type") != "actions"]
+    return f"{message.get('text', '')}\n{line}", kept + [rich.section(line)]

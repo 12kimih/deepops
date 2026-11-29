@@ -65,7 +65,7 @@ once per its key within its repeat, read from the channel (owner decision 12,
 Past 20 top-level posts of the bot in one channel within the hour (`POST_BUDGET`, read
 from Slack, every sender together), the rest of the hour go in the thread of one message
 saying so, and `SlackChannelPostsHigh` names the channel; what the administrators need
-not act on (new bans, deletes, removed shared entries, the DMs) goes in day logs, one
+not act on (new and lifted bans, deletes, removed shared entries, the DMs) goes in day logs, one
 message a day each, mentioning no one.
 
 What a newcomer needs before the first login (`cluster_bot_connect`: the SSH host and
@@ -104,9 +104,10 @@ lifted on every such host (`fail2ban-client unban`, which also drops it from fai
 database). The form refuses what is not an IP address before anything is asked.
 
 The administrators see the bans in their channel without asking: every five minutes the
-bot reads each such host's list, records the bans made since its last look in the day's
-ban log (one message a day, each round's new bans in its thread, mentioning no one: a
-ban needs no one to act, and a person locked out asks with `/cluster unban`), and keeps
+bot reads each such host's list, records the bans made and the bans lifted since its last
+look in the day's ban log (one message a day, each round's new and lifted bans in its
+thread, mentioning no one: a ban needs no one to act, and a person locked out asks with
+`/cluster unban`), so the list of the bans now takes no record away, and keeps
 one pinned message of the bans now: the count, each host's count and the newest ban, with every ban,
 newest first, in its thread, as many replies as Slack's limits need, edited in place.
 Nothing is cut. Its first look only learns the bans made before it; a host it cannot
@@ -185,8 +186,8 @@ or admin. So the bot has a message shortcut, "클러스터 봇 글 지우기" (a
 `cluster_bot.remove`): a member of the administrators' user group (`slack_admin_group_id`,
 read from Slack each time) deletes one of the bot's own messages with it, with the bot's
 replies under it, and the delete is logged in `slack_channels.admin` like the DMs: one
-message a day, each delete in its thread with who (as text, no mention), where, and the
-message as it was. It refuses what
+message a day, each delete in its thread with who (as text, no mention), where, and
+every message it deleted (the bot's replies under it too) as it was. It refuses what
 Slack would not let the bot delete (an integration's or a person's message, naming who
 posted it) and what a feature keeps up to date (the ban list, the DM log's day message),
 which would come back. A notice post may go: the notices round keeps it as announced.

@@ -2,11 +2,10 @@
 (group_by alertname): the title says whether anything still fires and where; the text
 lists every alert the notice carries, each firing one in bold with when it started, each
 resolved one struck through with when it fired and when it ended, their descriptions (one
-they share, once). Alertmanager edits the group's first message into each later notice
-and posts a copy in its thread (update_message, post_updates_to_thread), so the first
-notice's text exists only until the next: every notice says it all, and what fired, where
-and when stays in the message and the thread (owner 2026-11-29). The times are Slack's
-date tokens, shown in each reader's time zone. Its marks are cluster_tools.emoji.ALERT's. */}}
+they share, once), so each notice reads whole on its own: the group's first is its message,
+each later one a reply in its thread, none edited (post_updates_to_thread). The times are
+Slack's date tokens, shown in each reader's time zone. Its marks are
+cluster_tools.emoji.ALERT's. */}}
 {{ define "slack.color" -}}
 {{ if eq .Status "resolved" }}good{{ else if eq .CommonLabels.severity "critical" }}danger{{ else }}warning{{ end }}
 {{- end }}

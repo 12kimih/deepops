@@ -231,12 +231,12 @@ mention no one.
 
 With `alertmanager_slack_bot: true` alerts go through the cluster's Slack bot
 (`slack_bot_token`, scope `chat:write`, invited to the channel) instead of the webhook:
-a group's one message is edited as it changes, so a resolved alert turns it green
-instead of posting a second message, and later notices go into its thread. Each notice
-lists every alert it carries, firing ones with when they started and resolved ones with
-when they fired and ended (Slack date tokens, in each reader's time zone): the edit
-replaces the first notice, which Alertmanager posts nowhere else, so what fired, where
-and when stays in the message and its thread.
+a group's first notice is its one message in the channel, and every later notice (new
+alerts, repeats, the resolution) is a reply in its thread, each as sent and none edited:
+Alertmanager posts the first notice nowhere else, so editing it would lose it. A group
+that fires again after it resolved starts a new message. Each notice lists every alert it
+carries, firing ones with when they started and resolved ones with when they fired and
+ended (Slack date tokens, in each reader's time zone).
 
 The config is checked with `amtool` before it is written. Visit
 http://\<slurm-metric ip\>:9093 to view and silence alerts.
@@ -274,8 +274,9 @@ as text and never mentions anyone; a person is told only by DM (owner decision 1
 day has one message ("GPU 사용 현황", kept by `cluster_tools.slack.keep`), edited every
 hour with the state now: GPUs allocated, average utilisation, the jobs leaving their GPUs
 idle by owner, drained and down nodes with reasons, pending jobs per user, each person's
-running GPUs, and a link to `grafana_root_url`. Each run adds its full record to the
-thread, never edited after: a line with the hour, GPUs allocated and used, waiting jobs,
+running GPUs, and a link to `grafana_root_url`. Each run appends its full record to the
+thread once (`cluster_tools.slack.append`), never edited or deleted after, so Slack holds
+every hour as it was even if the report's state is lost: a line with the hour, GPUs allocated and used, waiting jobs,
 and by name the owners of jobs leaving their GPUs idle, the jobs cancelled for it and the
 users of nodes whose I/O was heavy, then that hour's jobs leaving their GPUs idle, nodes
 that cannot run jobs, waiting jobs and each person's GPUs. The first run after midnight

@@ -106,9 +106,10 @@ def _old_list(message):
 
 def watch(feature, slack, channel, seen, log=None):
     """One round of the ban watch in CHANNEL through SLACK (cluster_tools.slack.Slack).
-    The bans new since the last round go in the day's ban log (a DailyLog: one message a
-    day, each round's new bans in its thread, mentioning no one: a ban needs nobody to
-    act, an unban comes as a request to approve). The bans now are one message kept up to
+    The bans new since the last round, and those gone since, go in the day's ban log (a
+    DailyLog: one message a day, each round's new and lifted bans in its thread,
+    mentioning no one: a ban needs nobody to act, an unban comes as a request to approve),
+    so the list, which shows only the bans now, takes no record away. The bans now are one message kept up to
     date (cluster_tools.slack.keep: found in the channel, never posted twice, pinned): a
     summary, and every ban in its thread. SEEN ({"bans": {key: ban}, "list": the kept
     record, "read": the hosts read once}, the caller keeps it) is updated. A host's first
@@ -124,14 +125,17 @@ def watch(feature, slack, channel, seen, log=None):
     now = {f"{h} {b['jail']} {b['ip']}": {**b, "host": h} for h, bans in found.items() for b in bans}
     now.update({k: b for k, b in before.items() if b["host"] in errors})
     new = sorted((k for k in set(now) - set(before) if now[k]["host"] in read), key=lambda k: now[k]["since"])
+    # A host that cannot be read keeps its bans in NOW: what is gone was read gone.
+    lifted = sorted(set(before) - set(now), key=lambda k: before[k]["since"])
     seen["read"] = sorted(read | set(found))
-    if new:
+    for what, entry in (("new", new and bans_blocks.new_bans([now[k] for k in new])),
+                        ("lifted", lifted and bans_blocks.lifted_bans([before[k] for k in lifted]))):  # fmt: skip
+        if not entry:
+            continue
         try:
-            DailyLog(channel, LOG, log_title, LOGGED).record(
-                slack, bans_blocks.new_bans([now[k] for k in new])
-            )
+            DailyLog(channel, LOG, log_title, LOGGED).record(slack, entry)
         except Error as e:  # the bans are seen all the same: the list below holds them
-            log(f"the new bans were not logged: {e}")
+            log(f"the {what} bans were not logged: {e}")
     seen["bans"] = now
     card, thread = bans_blocks.ban_list(
         list(now.values()), errors, getattr(feature, "command", "/cluster"), read=bool(found)

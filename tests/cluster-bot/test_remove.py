@@ -52,8 +52,9 @@ class Shortcut(unittest.TestCase):
         self.assertTrue(day["text"].startswith("Deleted bot messages "), day["text"])
         [entry] = self.slack.thread(day["ts"])
         shown = rich.read(entry["blocks"])
-        self.assertIn("admin1 deleted a bot message in <#CNEWS>", shown)
+        self.assertIn("admin1 deleted a bot message in <#CNEWS> with 1 of its replies", shown)
         self.assertIn("이번 주 사용량", shown, "the message as it was")
+        self.assertIn("자세히", shown, "and the bot's reply that went with it")
         self.assertNotIn("<@", entry["text"] + shown + day["text"], "a log mentions no one")
 
     def test_deletes_of_one_day_share_one_message_and_its_count(self):

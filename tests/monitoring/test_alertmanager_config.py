@@ -43,7 +43,9 @@ class Transport(unittest.TestCase):
             with self.subTest(receiver=name):
                 self.assertNotIn("update_message", configs[0])
 
-    def test_the_bot_edits_its_message_and_threads_the_rest(self):
+    def test_the_bot_threads_every_later_notice_and_edits_none(self):
+        """update_message edited the group's first notice into the next, and Alertmanager
+        posts the first nowhere else: it was lost (owner 2026-11-29)."""
         cfg = config(alertmanager_slack_bot=True, slack_bot_token="xoxb-example",
                      alertmanager_slack_api_url="https://hooks.slack.example/x")  # fmt: skip
         self.assertEqual(cfg["global"]["slack_app_token"], "xoxb-example")
@@ -51,7 +53,7 @@ class Transport(unittest.TestCase):
         self.assertNotIn("slack_api_url", cfg["global"], "one transport, not both")
         for name, configs in slack(cfg).items():
             with self.subTest(receiver=name):
-                self.assertTrue(configs[0]["update_message"])
+                self.assertNotIn("update_message", configs[0])
                 self.assertTrue(configs[0]["post_updates_to_thread"])
                 self.assertTrue(configs[0]["send_resolved"])
 
