@@ -6,6 +6,7 @@ pages() splits blocks within Slack's limits and cuts nothing."""
 
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -154,7 +155,19 @@ class Revise(unittest.TestCase):
         self.assertEqual(ch.at(ts)["text"], "third")
         earlier = [rich.read(r["blocks"]) for r in ch.thread(ts)]
         self.assertEqual(earlier, ["until 10:00\nfirst", "until 11:00\nsecond"], "oldest first, each whole")
-        self.assertTrue(all(slack.recorded(r) == "n1" for r in ch.thread(ts)))
+        self.assertTrue(all(slack.recorded(r).startswith("n1 ") for r in ch.thread(ts)))
+
+    def test_an_edit_tried_again_records_its_earlier_version_once(self):
+        ch = FakeChannel()
+        ts = ch.add("first")
+        with mock.patch.object(
+            ch, "update", side_effect=slack.Error("Slack chat.update failed: ratelimited")
+        ):
+            with self.assertRaises(slack.Error):
+                slack.revise(ch, "CADMIN", ts, "second", label="until 10:00", key="n1")
+        slack.revise(ch, "CADMIN", ts, "second", label="until 10:00", key="n1")
+        self.assertEqual(len(ch.thread(ts)), 1, "the same version, recorded once")
+        self.assertEqual(ch.at(ts)["text"], "second")
 
 
 class Pages(unittest.TestCase):

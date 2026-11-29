@@ -90,7 +90,9 @@ class FakeSlack:
     def update(self, channel, ts, text, blocks=None, metadata=None):
         m = next(m for m in self.messages if m["ts"] == ts)
         refuse_foreign("chat.update", m, "B1")
-        m.update(text=text, blocks=blocks, **({"metadata": metadata} if metadata else {}))
+        self.n += 1  # Slack stamps an edit with who and when
+        m.update(text=text, blocks=blocks, edited={"user": "UBOT", "ts": f"{1000 + self.n}.0"},
+                 **({"metadata": metadata} if metadata else {}))  # fmt: skip
         self.log.append(("update", text))
 
     def posts(self):
