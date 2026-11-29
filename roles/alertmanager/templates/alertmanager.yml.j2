@@ -59,7 +59,8 @@ receivers:
       - channel: '{{ alertmanager_slack_channel }}'
         send_resolved: true
 {% if alertmanager_slack_bot | bool %}
-        update_message: true
+        # Every later notice of the group in the first one's thread, none edited: Alertmanager
+        # posts the first notice nowhere else, so an edit would lose it (owner 2026-11-29).
         post_updates_to_thread: true
 {% endif %}
 {%- raw %}

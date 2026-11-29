@@ -16,7 +16,9 @@
     pages(title, blocks)                    -> thread replies [(text, blocks)] holding
                                                every block, each within Slack's limits
     keep(slack, channel, key, card, thread, record) -> one message kept up to date, with
-                                               its replies (below); the record to keep
+                                               its pages (below); the record to keep
+    append(slack, channel, ts, entry, key)  -> ENTRY's replies under TS, posted once and
+                                               never edited or deleted
     find(slack, channel, key, legacy) -> the bot's own messages marked KEY, newest first
     DailyLog(channel, key, title, logged).record(slack, entry) -> ENTRY's replies under
                                                the day's one message (DmLog: the DMs')
@@ -29,7 +31,10 @@ keep() reads the history before it posts and on its first round in a process, ad
 one copy (the recorded one, else the newest), deletes the others with their replies,
 and keeps the full text in the thread, one reply per page, edited in place and the
 extra ones deleted. Without the history scopes (the app manifest not imported yet) it
-works from the record alone and says so.
+works from the record alone and says so. Its pages are the only replies it edits or
+deletes: a reply marked otherwise (append(), a day log's entry) is a record, left as
+posted whatever happens to the message (owner 2026-11-29: an edit never takes a record
+away).
 
 Every message in a channel goes through post(), and a top-level one says what it is
 (CLASSES): a message kept up to date (keep()), a day log's message (DailyLog), a
@@ -93,8 +98,11 @@ MAX_SECTION = 2900  # and 3000 characters per section text
 # The characters of shown text one thread reply holds: Slack refuses a message far
 # longer (msg_too_long), and a reply this size is still read at a glance.
 MAX_PAGE = 12000
-# The metadata event_type of a message kept up to date (keep()).
+# The metadata event_type of a message kept up to date (keep()) and of its pages.
 KEPT = "cluster_kept"
+# The metadata event_type of a record appended under a message (append()): never edited
+# or deleted once posted (owner 2026-11-29: an edit never takes a record away).
+RECORD = "cluster_record"
 # What Slack says of a message that is not there any more, or that it will not edit.
 GONE = ("message_not_found", "thread_not_found", "cant_update_message")
 BAR_WIDTH = 10
@@ -698,14 +706,21 @@ def gone(error):
     return any(code in str(error) for code in GONE)
 
 
-def delete(slack, channel, ts, ids=None):
+def is_page(message):
+    """MESSAGE, a reply of the bot's, is a page of what it keeps up to date (marked KEPT, or
+    from before the marks), not a record (any other mark: append(), a day log's entry)."""
+    return (message.get("metadata") or {}).get("event_type") in (None, KEPT)
+
+
+def delete(slack, channel, ts, ids=None, *, records=True):
     """Delete the message TS and, given IDS (own()), the bot's own replies under it first
-    (Slack keeps a thread whose parent is deleted, showing it as deleted); one already
-    gone is no error."""
+    (Slack keeps a thread whose parent is deleted, showing it as deleted), without
+    RECORDS only its pages (is_page): the records stay under the deleted parent. One
+    already gone is no error."""
     try:
         if ids is not None:
             for r in replies(slack, channel, ts):
-                if is_own(r, ids):
+                if is_own(r, ids) and (records or is_page(r)):
                     delete(slack, channel, r["ts"])
         slack.call("chat.delete", channel=channel, ts=ts)
     except Error as e:
@@ -785,7 +800,7 @@ def _adopt(slack, cid, key, legacy, record, ids, log):
     kept = record.get("ts") if record.get("ts") in found else (found[0] if found else "")
     for ts in found:
         if ts != kept:
-            delete(slack, cid, ts, ids)
+            delete(slack, cid, ts, ids, records=False)
             log(f"{key}: deleted a second copy ({ts}), kept {kept}")
     if kept == record.get("ts"):
         return record
@@ -797,7 +812,8 @@ def _adopt(slack, cid, key, legacy, record, ids, log):
 
 def keep(slack, channel, key, card, thread=(), record=None, *, legacy=None, pin=False, log=None):
     """Keep one message in CHANNEL as KEY: CARD (text, blocks) the message, THREAD
-    [(text, blocks)] its replies (pages()), in order. RECORD (what the last call
+    [(text, blocks)] its pages (pages()), in order, or None: its replies are not this
+    call's (records appended by append()), left as they are. RECORD (what the last call
     returned, or None) saves edits that change nothing; the returned record is the
     caller's to keep. The history is read on a first call in this client and whenever the
     record has no message: of the copies found (find(); LEGACY matches the unmarked ones
@@ -847,12 +863,14 @@ def keep(slack, channel, key, card, thread=(), record=None, *, legacy=None, pin=
             except Error as e:
                 if not gone(e):
                     raise
-                delete(slack, cid, record["ts"], ids)
+                delete(slack, cid, record["ts"], ids, records=False)
                 record, fresh = post_card(f"could not be edited ({e})"), True
+    if thread is None:
+        return {"channel": cid, "ts": record["ts"], "replies": [], "sums": {"card": shown, "replies": []}}
     have = [] if fresh else list(record.get("replies") or [])
     if readable and not fresh:
         try:
-            have = [r["ts"] for r in replies(slack, cid, record["ts"]) if is_own(r, ids)]
+            have = [r["ts"] for r in replies(slack, cid, record["ts"]) if is_own(r, ids) and is_page(r)]
         except Error as e:
             if not gone(e):
                 if not _no_history(e):
@@ -878,3 +896,14 @@ def keep(slack, channel, key, card, thread=(), record=None, *, legacy=None, pin=
     for ts in have[len(done) :]:
         delete(slack, cid, ts)
     return {"channel": cid, "ts": record["ts"], "replies": done, "sums": sums}
+
+
+def append(slack, channel, ts, entry, key):
+    """ENTRY [(text, blocks)] as replies under TS in CHANNEL (an ID), in order, each marked
+    RECORD with KEY and its part: posted once, never edited or deleted after, by keep()
+    either (is_page). The ts of the replies."""
+    return [
+        slack.post(channel, text, blocks, thread_ts=ts,
+                   metadata={"event_type": RECORD, "event_payload": {"key": key, "part": part}})
+        for part, (text, blocks) in enumerate(entry)
+    ]  # fmt: skip

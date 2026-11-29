@@ -478,21 +478,18 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
         channel, req = body["channel"]["id"], outcome.request
         # Held for the administrators in their channel (English, no mention); for an owner, in a DM (D...).
         admin_channel = not channel.startswith("D")
+        line = (
+            shared.decided_admin(outcome, approved, user_of(admin) or admin)
+            if admin_channel
+            else outcome.text
+        )
         if not req:
             # Decided already: the message says how, and stays; only this clicker is told.
-            text = shared.decided_admin(outcome, approved, "", "", "") if admin_channel else outcome.text
-            client.chat_postEphemeral(channel=channel, user=admin, **rich.message(text))
+            client.chat_postEphemeral(channel=channel, user=admin, **rich.message(line))
             return
-        # The held message once decided keeps what was asked and by whom (owner
-        # 2026-11-29: an edit never takes a record away).
-        asker = name_of(req.get("slack_id", ""), req)
-        if admin_channel:
-            text = shared.decided_admin(
-                outcome, approved, user_of(admin) or admin, engine.describe_en(req), asker
-            )
-        else:
-            text = f"{asker}: {engine.describe(req)}: {outcome.text}"
-        client.chat_update(channel=channel, ts=body["message"]["ts"], **rich.message(text))
+        # The held message keeps all it said, its buttons gone, the decision below it.
+        text, blocks = shared.decided(body["message"], line)
+        client.chat_update(channel=channel, ts=body["message"]["ts"], **rich.message(text, blocks))
         if req.get("slack_id"):
             tell(client, outcome.request["slack_id"], outcome, log=True)
 

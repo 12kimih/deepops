@@ -54,7 +54,7 @@ from .prometheus import Prometheus
 from .render import duration
 from .site import host_key
 from .site import info as site_info
-from .slack import MEMBER, DmCounts, DmLog, Slack, bar, escape, keep, mentioning, pages, table
+from .slack import MEMBER, DmCounts, DmLog, Slack, append, bar, escape, keep, mentioning, pages, table
 from .slack import member as slack_member
 from .slurm import (
     Error,
@@ -665,7 +665,7 @@ def load_config(path):
 def load_state(path):
     """What earlier runs recorded, {"idle": {job: {since, notified}}, "told": {user: when
     they were last told}, "users": {...}, "day": the day message's (record_day: date,
-    records, samples, kept)}. A missing or damaged file, or a damaged entry, is a fresh
+    samples, kept)}. A missing or damaged file, or a damaged entry, is a fresh
     start for what it held."""
     try:
         with open(path) as f:
@@ -677,13 +677,10 @@ def load_state(path):
     number = (int, float)
     told = told if isinstance(told, dict) else {}
     day = state.get("day")
-    if isinstance(day, dict) and isinstance(day.get("lines"), list) and "records" not in day:
-        # Written before each hour's record was kept whole (2026-11-29): its lines are its records.
-        day["records"] = [pages(rich.plain(t), rich.blocks(t)) for t in day.pop("lines")]
-    whole = (isinstance(day, dict) and isinstance(day.get("date"), str) and isinstance(day.get("records"), list)
+    whole = (isinstance(day, dict) and isinstance(day.get("date"), str)
              and isinstance(day.get("samples"), list) and isinstance(day.get("kept"), (dict, type(None))))  # fmt: skip
     return {
-        "day": day if whole else {},
+        "day": {k: day[k] for k in ("date", "samples", "kept")} if whole else {},
         "told": {k: v for k, v in told.items() if notices.told_at(told, k) is not None},
         "idle": {
             k: v
@@ -1099,34 +1096,30 @@ def purge_notices(cfg, slack, cache, state, now, preview):
     return failures
 
 
-def thread_of(day):
-    """The day message's replies: every hour's record, oldest first, each as it was."""
-    return [tuple(page) for record in day["records"] for page in record]
-
-
 def record_day(slack, cfg, state, report, cancelled, hot, failures):
     """The day's one message in the status channel (cluster_tools.slack.keep, kept as
     DAY_KEY and its date): its card the state now, edited every run, and this run's full
-    record (hour_record) added to its thread, where every earlier one stays as it was.
-    The first run of a new day edits the last day's message once more into that day's
-    summary (day_summary), its thread untouched, and starts the new day's."""
+    record (hour_record) appended to its thread once (cluster_tools.slack.append): Slack
+    holds the records, never edited or deleted, so a lost state loses none. The first run
+    of a new day edits the last day's message once more into that day's summary
+    (day_summary), its thread untouched, and starts the new day's."""
     today = datetime.fromtimestamp(report["now"]).strftime("%Y-%m-%d")
     day = state["day"]
     if day.get("date") and day["date"] != today:
         try:
             keep(slack, cfg["channel"], f"{DAY_KEY} {day['date']}",
                  day_summary(day["date"], day["samples"], report.get("dashboard_url", "")),
-                 thread_of(day), day.get("kept"))  # fmt: skip
+                 None, day.get("kept"))  # fmt: skip
         except (RuntimeError, OSError) as e:
             failures.append(f"the summary of {day['date']}: {e}")
         day.clear()
     if not day:
-        day.update(date=today, records=[], samples=[], kept=None)
-    day["records"].append(hour_record(report, cfg, cancelled, hot))
+        day.update(date=today, samples=[], kept=None)
     day["samples"].append(day_sample(report, cancelled))
-    day["kept"] = keep(
-        slack, cfg["channel"], f"{DAY_KEY} {today}", status_card(report, cfg), thread_of(day), day["kept"]
-    )
+    key = f"{DAY_KEY} {today}"
+    day["kept"] = keep(slack, cfg["channel"], key, status_card(report, cfg), None, day["kept"])
+    append(slack, day["kept"]["channel"], day["kept"]["ts"], hour_record(report, cfg, cancelled, hot),
+           f"{key} {datetime.fromtimestamp(report['now']):%H:%M}")  # fmt: skip
 
 
 def io_recent(cfg, since):

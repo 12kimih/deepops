@@ -48,6 +48,8 @@ def messages():
             yield f"{name}, reply {i + 1}", page
     for i, page in enumerate(bans_blocks.new_bans([BAN] * 2)):
         yield f"new bans, reply {i + 1}", page
+    for i, page in enumerate(bans_blocks.lifted_bans([BAN])):
+        yield f"lifted bans, reply {i + 1}", page
     yield "unban form", bans_blocks.unban_form()
     yield "join form", accounts_blocks.join_form(["team-a"])
     yield "leave form", accounts_blocks.leave_form("alice", True, "2026-11-25")

@@ -13,7 +13,8 @@ its notice as announced (cluster_bot.notices SEEN_PATH) and, the post gone, says
 "missing" and never posts or pins it again. Every delete is logged for the
 administrators like the DMs (cluster_tools.slack.DailyLog, log()): one message a day in
 their channel, each delete in its thread, in English, naming who as text (no mention),
-where, and the message as it was.
+where, and every message it deleted (the bot's replies under it too) as it was: a
+delete takes nothing away unrecorded (owner 2026-11-29).
 """
 
 from cluster_tools import rich  # the cluster's library (PYTHONPATH)
@@ -26,6 +27,7 @@ from cluster_tools.slack import (
     is_own,
     own,
     pages,
+    replies,
 )  # the cluster's library
 
 from .commands import SHORTCUT  # noqa: F401 - the app registers its handler by it
@@ -49,12 +51,20 @@ def log(channel):
     return DailyLog(channel, "delete-log", log_title, LOGGED) if channel else None
 
 
-def log_entry(name, channel, message):
+def log_entry(name, channel, messages):
     """The log's replies [(text, blocks)]: a line naming who (NAME, as text), where, and
-    the deleted MESSAGE whole, as it showed."""
-    head = f"**{escape(name)}** deleted a bot message in <#{channel}>"
-    shown = message.get("blocks") or rich.blocks(escape(message.get("text") or "(empty)"))
-    return pages(rich.plain(head), rich.blocks(head) + rich.quiet(list(shown)))
+    each deleted message of MESSAGES (the message, then the bot's replies under it) whole,
+    as it showed."""
+    n = len(messages) - 1
+    head = f"**{escape(name)}** deleted a bot message in <#{channel}>" + (
+        f" with {n} of its replies" if n else ""
+    )
+    shown = []
+    for message in messages:
+        shown += rich.quiet(
+            list(message.get("blocks") or rich.blocks(escape(message.get("text") or "(empty)")))
+        )
+    return pages(rich.plain(head), rich.blocks(head) + shown)
 
 
 def whose(message, ids, known):
@@ -111,10 +121,16 @@ def run(slack, *, user, name, channel, ts, thread_ts, group_id, known, deletes):
     why = decide(message, ids, known)
     if why:
         return why
+    under = []
+    if thread_ts in (None, ts):  # a message, not a reply: the bot's replies go with it
+        try:
+            under = [r for r in replies(slack, channel, ts) if is_own(r, ids)]
+        except Error as e:
+            return f"이 글의 스레드를 읽지 못했습니다: {e}"
     delete(slack, channel, ts, ids)
     if deletes is not None:
         try:
-            deletes.record(slack, log_entry(name, channel, message))
+            deletes.record(slack, log_entry(name, channel, [message, *under]))
         except (Error, OSError) as e:  # deleted all the same: say the log missed it
             return f"{DONE} 다만 삭제 기록을 남기지 못했습니다: {e}"
     return DONE

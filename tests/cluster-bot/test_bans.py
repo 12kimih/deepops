@@ -126,6 +126,21 @@ class Watch(unittest.TestCase):
         self.assertEqual(len(self.day_logs()), 1, "one message a day")
         self.assertIn(": 2 rounds", self.day_logs()[0]["text"])
 
+    def test_a_lifted_ban_leaves_the_list_and_goes_in_the_log(self):
+        """The list shows the bans now; one gone (an unban, by hand, its ban time over) left
+        no trace (owner 2026-11-29): the day's log keeps it. A host that cannot be read
+        lifts nothing."""
+        self.round()
+        self.hosts["node1"].banned = [{**BAN, "ip": "198.51.100.9"}]
+        self.round()
+        self.hosts["node1"].down = True  # unread: its ban is not lifted
+        self.hosts["login"].banned = []
+        self.round()
+        self.assertIn("Lifted bans: 1", self.logged())
+        self.assertNotIn("198.51.100.9", self.logged().split("Lifted bans")[1])
+        self.assertIn(BAN["ip"], self.logged())
+        self.assertEqual(self.lists()[0]["text"], "Banned addresses: 1")
+
     def test_the_list_is_a_summary_and_its_thread_every_ban(self):
         """2026-11-26: "외 17개 (가장 최근 40개만 보입니다)", and a body far too long."""
         many = [{"ip": f"203.0.113.{i}", "jail": "sshd", "since": f"2026-11-{1 + i // 10:02d} 00:00:{i % 60:02d}"}

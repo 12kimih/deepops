@@ -57,12 +57,21 @@ def _listing(title, bans):
     return (title, blocks), pages(f"{title}: every ban", lines)
 
 
-def new_bans(bans):
-    """The day log's entry ([(text, blocks)]) of the bans made since the last look
-    (cluster_bot.bans.watch): how many, and every one."""
-    title = f"New bans: {len(bans)}"
+def _logged(title, bans):
+    """A day log's entry ([(text, blocks)]): TITLE and every one of BANS, oldest first."""
     lines = "\n".join(f"- {_line(b)}" for b in sorted(bans, key=lambda b: b["since"]))
     return pages(title, rich.blocks(f"**{title}**\n{lines}"))
+
+
+def new_bans(bans):
+    """The day log's entry of the bans made since the last look (cluster_bot.bans.watch)."""
+    return _logged(f"New bans: {len(bans)}", bans)
+
+
+def lifted_bans(bans):
+    """The day log's entry of the bans gone since the last look, lifted by a request, by
+    hand or by their ban time: the list drops them, the log keeps them (owner 2026-11-29)."""
+    return _logged(f"Lifted bans: {len(bans)}", bans)
 
 
 def unread(errors):
