@@ -5,7 +5,7 @@ from cluster_tools import rich  # the cluster's library (PYTHONPATH, roles/clust
 from cluster_tools.slack import escape  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 
 from .blocks import button, field
-from .projects import ROLE_NAMES, role_name
+from .projects import ROLE_NAMES, as_role, role_name
 
 ROLES = ("owners", "members", "viewers")
 MENU = {
@@ -143,8 +143,8 @@ def notice(name, before, after, root):
         return f"공동작업 폴더 {name}에서 빠졌습니다 (이전: {role_name(before)}). 새로 로그인하면 더는 접근할 수 없습니다."
     access = "읽기만" if after == "viewers" else "읽고 쓰기"
     verb = (
-        f"{role_name(before)}에서 {role_name(after)}(으)로 바뀌었습니다"
+        f"에서 역할이 {role_name(before)}에서 {as_role(after)} 바뀌었습니다"
         if before
-        else f"{role_name(after)}(으)로 추가되었습니다"
+        else f"에 {as_role(after)} 추가되었습니다"
     )
-    return f"공동작업 폴더 {name}의 {verb}: `{root}/{name}` ({access}). 새로 로그인하면 적용됩니다."
+    return f"공동작업 폴더 {name}{verb}: `{root}/{name}` ({access}). 새로 로그인하면 적용됩니다."

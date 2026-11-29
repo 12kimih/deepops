@@ -3,6 +3,7 @@
 import time
 
 from cluster_tools import rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools.render import size
 
 from .blocks import field
 
@@ -41,7 +42,7 @@ def form(kinds):
 def ended(state, path, entry):
     """The requester's DM when a download ended."""
     if state == "done":
-        return f"{path}에 받아 두었습니다 ({entry.get('file')}, {entry.get('bytes', 0)} bytes). 모두 읽을 수 있습니다."
+        return f"{path}에 받아 두었습니다 ({entry.get('file')}, {size(entry.get('bytes', 0))}). 모두 읽을 수 있습니다."
     return (
         f"{path}을(를) 받지 못했습니다: {entry.get('error') or '알 수 없는 이유'}. 질문 채널에 알려 주세요."
     )
@@ -54,8 +55,8 @@ def _date(ts):
 def notice_dm(path, stale_days, removal):
     """The requester's notice: (text, blocks). Use is read from the files themselves, so
     there is nothing to press: using it keeps it, and asking again brings it back."""
-    text = (f"공유 데이터 {path}을(를) {stale_days}일 동안 아무도 쓰지 않아 {_date(removal)}에 정리합니다. "
-            "그 전에 쓰면 그대로 둡니다. 정리한 뒤에도 필요하면 다시 신청해 주세요. 같은 주소에서 같은 파일을 다시 받습니다.")  # fmt: skip
+    text = (f"공유 데이터 {path}을(를) {stale_days}일 동안 아무도 읽지 않아 {_date(removal)}에 정리합니다. "
+            f"{_date(removal)} 전에 한 번이라도 읽으면 남겨 둡니다. 정리한 뒤에도 필요하면 다시 신청해 주세요. 같은 주소에서 같은 파일을 다시 받습니다.")  # fmt: skip
     return text, [rich.section(text)]
 
 
@@ -80,5 +81,5 @@ def failed_removal_admin(path, error):
 
 
 def removed(path, stale_days, grace_days):
-    return (f"{path}을(를) 정리했습니다: {stale_days}일 동안 아무도 쓰지 않았고, "
-            f"알림 뒤 {grace_days}일 안에도 쓰지 않았습니다.")  # fmt: skip
+    return (f"{path}을(를) 정리했습니다: {stale_days}일 동안 아무도 읽지 않았고, "
+            f"알림 뒤 {grace_days}일 안에도 읽지 않았습니다.")  # fmt: skip

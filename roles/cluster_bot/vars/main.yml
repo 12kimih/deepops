@@ -117,6 +117,8 @@ _cluster_bot_cfg:
   leave:
     remind_days: "{{ cluster_bot_leave_remind_days }}"
     leaving: "{{ people | people_leaving(people_leave_grace_days) }}"
+    grace_days: "{{ people_leave_grace_days | int }}"
+    keep_days: "{{ people_leave_keep_days | int }}"
   # Collaboration folders (roles/shared_space): the projects as deployed (the Home tab, and
   # whom to tell of a change), and what a new project's GIDs avoid.
   projects:

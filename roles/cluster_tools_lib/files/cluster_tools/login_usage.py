@@ -20,7 +20,7 @@ COMMAND = Command(
     usage="usage login-node [OPTIONS]",
     machine="--json",
     notes=[JSON_NOTE],
-    summary_ko="이 로그인 노드에서 내 CPU, 메모리, 프로세스 수와 한 사람당 한도",
+    summary_ko="이 로그인 노드에서 내 CPU, 메모리, 프로세스 수와 사용자별 자원 한도",
     judges=True,
 )
 

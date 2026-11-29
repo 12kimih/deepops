@@ -34,6 +34,13 @@ def role_name(role):
     return ROLE_NAMES.get(role, "없음") if role else "없음"
 
 
+def as_role(role):
+    """ROLE's name with the particle "(으)로" it takes: "멤버로", "없음으로"."""
+    name = role_name(role)
+    final = (ord(name[-1]) - 0xAC00) % 28 if "가" <= name[-1] <= "힣" else 0
+    return name + ("으로" if final not in (0, 8) else "로")  # 8: a final ㄹ takes 로
+
+
 class ProjectFeature(RosterFeature):
     def _project(self, name):
         proj = (self._document().get("projects") or {}).get(name)
@@ -121,7 +128,7 @@ class ProjectFeature(RosterFeature):
         op, name = req["op"], req["project"]
         return {
             "new": f"새 공동작업 폴더 {name} ({'/scratch' if req.get('place') == 'scratch' else '/home'})",
-            "set": f"{name}: {req.get('login')}을(를) {role_name(req.get('role'))}(으)로",
+            "set": f"{name}: {req.get('login')}을(를) {as_role(req.get('role'))}",
             "join": f"{name} 참여 ({role_name(req.get('role'))})",
             "leave": f"{name}에서 나가기",
             "purpose": f"{name} 설명 바꾸기",

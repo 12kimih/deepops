@@ -122,11 +122,10 @@ class Language(unittest.TestCase):
             disk_fixture.row(disk_fixture.NOW + disk_report.DAY, host="login", filesystem="/", user=u)
             for u in ("alice", "bob", "carol")
         ]
-        for prom, holds in ((disk_fixture.site(), False), (disk_fixture.site(), True), (announced, True)):
+        for prom in (disk_fixture.site(), announced):
             data = disk_report.collect(prom, disk_fixture.NOW)
             fill = disk_report.fill_rows(data, 0.7)
-            (text, card), thread = disk_report.render(data, people={"alice", "bob"}, holds=holds, fill=fill,
-                                                      stale_days=60)  # fmt: skip
+            (text, card), thread = disk_report.render(data, people={"alice", "bob"}, fill=fill, stale_days=60)
             for key, frac, users in fill:
                 self.assertKorean("fill DM", disk_report.fill_dm_text(key, frac, users[0][1]))
             self.assertShown("disk card", (text, card))
@@ -138,11 +137,20 @@ class Language(unittest.TestCase):
                 self.assertKorean("thread", strings(blocks))
 
     def test_the_dms(self):
-        data = disk_report.collect(disk_fixture.site(), disk_fixture.NOW)
-        for row in disk_report.over_warn(data):
-            self.assertKorean("disk DM", disk_report.dm_text(row, disk_report.hold_note(True, row[3])))
-            self.assertKorean("disk DM", disk_report.dm_text(row))
-            self.assertShown("disk DM", disk_report.dm_text(row, disk_report.hold_note(0, disk_fixture.NOW)))
+        announced = disk_fixture.site()
+        announced.now["disk_quota_limit_from_timestamp_seconds"] = [
+            disk_fixture.row(disk_fixture.NOW + disk_report.DAY, host="login", filesystem="/", user=u)
+            for u in ("alice", "bob")
+        ]
+        rows = [
+            r
+            for p in (disk_fixture.site(), announced)
+            for r in disk_report.over_warn(disk_report.collect(p, disk_fixture.NOW))
+        ]
+        for row in rows:
+            for holds in (False, True):
+                self.assertKorean("disk DM", disk_report.dm_text(row, holds))
+                self.assertShown("disk DM", disk_report.dm_text(row, holds))
         entry = {"files": 3, "bytes": 2**31, "next": disk_fixture.NOW, "stale_days": 60, "deferred": 2}
         self.assertKorean("purge DM", disk_report.purge_dm_text(("n1", "alice"), entry))
         self.assertShown("purge DM", disk_report.purge_dm_text(("n1", "alice"), entry))
@@ -154,8 +162,11 @@ class Language(unittest.TestCase):
         defaults = yaml.safe_load((ROOT / "roles/slurm_usage_report/defaults/main.yml").read_text())
         jobs = report.job_lines([a_job("1", "alice", True)])
         for key in ("slurm_usage_report_dm_text", "slurm_usage_report_cancel_warn_text"):
-            self.assertKorean(key, defaults[key].format(jobs=jobs, count=1, hours="2"))
-            self.assertShown(key, defaults[key].format(jobs=jobs, count=1, hours="2"))
+            text = defaults[key].format(jobs=jobs, count=1, hours="2", at="15:00")
+            self.assertKorean(key, text)
+            self.assertShown(key, text)
+        self.assertKorean("cancel note", report.cancel_note({"cancel_after_hours": 6}))
+        self.assertKorean("cancelled", report.job_lines([a_job("1", "alice", True)], "실행 후 취소"))
         self.assertKorean("io_advice", defaults["slurm_usage_report_io_advice"])
 
 

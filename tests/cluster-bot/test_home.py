@@ -74,7 +74,7 @@ class Home(unittest.TestCase):
                                              "`usage login-node`"])  # fmt: skip
         self.assertEqual(
             rules.lines([rules.row("disk", "", "5 TB", "ok")]),
-            ["괜찮음 **디스크 한도**: 한도: 5 TB"],
+            ["괜찮음 **디스크 한도**: 기준: 5 TB"],
         )
         self.assertNotIn(": -", "\n".join(rules.lines([rules.row("disk", "", "", "off")])))
 

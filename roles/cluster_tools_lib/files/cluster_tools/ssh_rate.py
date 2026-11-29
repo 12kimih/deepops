@@ -147,10 +147,9 @@ def message(data, cfg):
     """The refusal, in Korean, as sshd shows it to the person."""
     until = time.strftime("%H:%M", time.localtime(data["blocked_until"]))
     return (
-        f"{REFUSED}: 최근 {cfg['window_minutes']}분 동안 새 SSH 접속을 "
-        f"{len(data['sessions'])}번 열었습니다 (한도 {cfg['refuse_sessions']}번). "
-        f"{until}에 다시 열립니다. 명령마다 새로 접속하지 말고 접속 하나를 다시 쓰세요: "
-        f"~/.ssh/config에서 ControlMaster/ControlPersist를 켜세요. {cfg['docs_url']}"
+        f"{REFUSED}: 최근 {cfg['window_minutes']}분 동안 새 SSH 접속이 한도({cfg['refuse_sessions']}번)에 "
+        f"닿았습니다. {until}에 다시 열리며, 막힌 동안 계속 접속하면 더 길어집니다. 명령마다 새로 접속하지 말고 "
+        f"접속 하나를 다시 쓰세요: ~/.ssh/config에서 ControlMaster와 ControlPersist를 켜세요. {cfg['docs_url']}"
     )
 
 

@@ -64,8 +64,10 @@ class Collect(unittest.TestCase):
         IoUsageJobsMissing names it to the administrators)."""
         data = {"jobs": [], "idle": [], "total_gpus": 8, "now": NOW, "pending": {}}
         line = report.hour_line(data, hot=[("n1", [])])
-        self.assertIn("I/O 과다 `n1` (잡 집계 없음)", line)
-        self.assertIn("I/O 과다 `n1` (alice, bob)", report.hour_line(data, hot=[("n1", ["alice", "bob"])]))
+        self.assertIn("공유 스토리지 부하 `n1` (해당 잡 없음)", line)
+        self.assertIn(
+            "공유 스토리지 부하 `n1` (alice, bob)", report.hour_line(data, hot=[("n1", ["alice", "bob"])])
+        )
 
     def test_below_the_share_is_nothing(self):
         self.assertEqual(io_report.collect(Prom(), MOUNTS, 0.6, 15, 3), [])
@@ -74,19 +76,19 @@ class Collect(unittest.TestCase):
         item = io_report.collect(Prom(), MOUNTS, 0.4, 15, 3)[0]
         dm = io_report.dm_text(item, 0, "Use /scratch.")
         self.assertIn(
-            "`n1` 노드가 `/home`에 쓰고 있습니다. 400M/s로, `/home` 디스크가 클러스터 전체에 낼 수 있는 속도의 50%를",
+            "`n1` 노드가 지난 15분 동안 `/home`에 평균 400M/s로 썼습니다. `/home` 디스크 처리량의 50%에 해당해",
             dm,
         )
-        self.assertIn("그 노드에서 가장 많이 쓴 잡이 `10`입니다 (300M/s", dm)
+        self.assertIn("그 노드에서 가장 많이 쓴 잡은 `10`입니다 (약 300M/s", dm)
         self.assertIn(
-            "그 노드가 공유 스토리지와 주고받은 양을 노드 안 잡들의 읽기, 쓰기 호출 양에 비례해 나눈 추정치",
+            "노드 전체 I/O를 잡별 읽기, 쓰기 호출 양에 비례해 나눈 추정치",
             dm,
         )
         self.assertTrue(
             dm.endswith("Use /scratch.\n`usage io`로 내 현황을 보실 수 있습니다."),
             "the rule's own check, last",
         )
-        self.assertIn("2번째로 많이 쓴 잡이 `11`", io_report.dm_text(item, 1, ""))
+        self.assertIn("2번째로 많이 쓴 잡은 `11`", io_report.dm_text(item, 1, ""))
 
 
 class Run(unittest.TestCase):

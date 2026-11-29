@@ -1,7 +1,7 @@
 """disk_report: the daily disk usage report, from the disk quota metrics.
 
     data = collect(prometheus, now)        -> what every counted filesystem holds, or None
-    (text, blocks), thread = render(data, people=..., holds=..., fill=...)
+    (text, blocks), thread = render(data, people=..., fill=...)
     fill_rows(data, fraction, people, n)   -> [(disk key, fill, [(user, used)])] of the
                                               filesystems at least FRACTION full
     fill_key(disk key)                     -> the key of a filesystem's fill notice
@@ -213,14 +213,12 @@ def projects_past(data):
     lines = []
     for (host, fs, project), entry, (_, used, level, kind) in rows:
         if kind == "hard":
-            state = f"한도({size(level)})에 닿아 쓰기가 막혀 있습니다"
+            state = f"한도({size(level)})에 닿았습니다"
         else:
             state = f"경고 수준({size(level)})을 넘었습니다" + (
                 f" (한도 {size(entry['hard'])})" if entry["hard"] else ""
             )
-        lines.append(
-            f"{cards.mark(state_of(kind))}**{project}** {where(host, fs)}에서: {size(used)}, {state}"
-        )
+        lines.append(f"{cards.mark(state_of(kind))}**{project}** ({where(host, fs)}): {size(used)}, {state}")
     return lines
 
 
@@ -271,37 +269,37 @@ def amounts(row):
 def describe(row):
     """(where, how much, how it stands, at the hard limit) for a row of over_warn: the
     state a sentence ("한도(5T)에 닿았습니다"), the level in parentheses so the particle
-    follows the word, not the figure. An announced limit says when it starts."""
+    follows the word, not the figure. An announced limit is past ("넘었습니다"), not
+    reached: nothing stops at it yet. The state is only where the person stands: when a
+    limit starts and what it means are said once, by the card's note and the DM."""
     place, what, used, level, kind, hard = amounts(row)
     figure = size if what == "space" else (lambda n: f"파일 {n:,.0f}개")
-    entry = row[3]
-    if kind == "hard" and enforced(entry):
+    if kind == "hard" and enforced(row[3]):
         state = f"한도({figure(level)})에 닿았습니다"
     elif kind == "hard":
-        state = f"{starts_text(entry)} 적용되는 한도({figure(level)})를 넘었습니다"
+        state = f"한도({figure(level)})를 넘었습니다"
     else:
         state = f"경고 수준({figure(level)})을 넘었습니다" + (f" (한도 {figure(hard)})" if hard else "")
-        if hard and not enforced(entry):
-            state += f". 한도는 {starts_text(entry)} 적용됩니다"
     return place, figure(used), state, kind == "hard"
 
 
-def hold_note(holds, entry):
-    """What a hard limit means for Slurm (cluster_tools.submit_holds, with HOLDS on): held
-    while the limit is enforced, from its day while it is announced."""
-    if not holds:
-        return ""
-    if enforced(entry):
-        return "공간을 비우실 때까지 새 Slurm 잡을 제출할 수 없습니다"
-    return f"{starts_text(entry)}는 한도에 닿아 있는 동안 새 Slurm 잡을 제출할 수 없습니다"
-
-
-def past_line(row, note=""):
+def past_line(row):
     """A person past a level on the card, named as text (a record never mentions)."""
     _, amount, state, hard = describe(row)
-    if hard and note:
-        state += f". {note}"
     return f"- {cards.mark('act' if hard else 'warn')}{escape(row[2])}: {amount}, {state}"
+
+
+def announced_note(data):
+    """The card's one line on limits announced but not yet enforced: which filesystems'
+    limits start on which day ("login:/의 한도는 2026-12-09부터 적용됩니다."), "" when
+    none is. Said once for the card, never per person (owner 2026-11-29)."""
+    days = {}
+    for (host, filesystem, _), e in data["users"].items():
+        if (e["hard"] or e["inode_hard"]) and not enforced(e):
+            days.setdefault(starts_text(e), set()).add(where(host, filesystem))
+    return " ".join(
+        f"{', '.join(sorted(places))}의 한도는 {day} 적용됩니다." for day, places in sorted(days.items())
+    )
 
 
 def disk_line(disk):
@@ -312,7 +310,7 @@ def disk_line(disk):
     used = disk["size"] - disk["avail"]
     line = f"`{bar(100 * used / disk['size'])}` {size(disk['avail'])} 남음 (크기 {size(disk['size'])})"
     if disk["avail_before"] is not None:
-        line += f", 하루 사이 {change(used, disk['size'] - disk['avail_before'])}"
+        line += f", 어제보다 {change(used, disk['size'] - disk['avail_before'])}"
     return line
 
 
@@ -323,13 +321,13 @@ def fill_of(disk):
     return (disk["size"] - disk["avail"]) / disk["size"]
 
 
-def render(data, *, people=(), holds=False, fill=None, stale_days=0):
+def render(data, *, people=(), fill=None, stale_days=0):
     """The summary card (text, blocks) and the thread [(text, blocks)]. The card has a
     part per filesystem: its gauge, everyone past a level there and, when it is at least
     the fill fraction full, its largest people (FILL: fill_rows), each a bullet named as
     text: the status channel is a public record and never mentions anyone (decision 12,
-    2026-11-28; the people are told by DM). Then the projects past a level. HOLDS
-    (hold_note) says what a hard limit means for Slurm jobs. The thread holds each
+    2026-11-28; the people are told by DM, and the DM alone says what a limit means for
+    their jobs). Then the projects past a level. The thread holds each
     filesystem's people, every one, everyone else, the projects and the folders worth
     cleaning. With no PEOPLE (no roster) every user is ranked."""
     stamp = datetime.fromtimestamp(data["now"]).strftime("%Y-%m-%d")
@@ -345,7 +343,7 @@ def render(data, *, people=(), holds=False, fill=None, stale_days=0):
         frac = fill_of(disk)
         lines = [disk_line(disk)]
         if mine:
-            lines += [f"**{PAST_TITLE}**", *(past_line(r, hold_note(holds, r[3])) for r in mine)]
+            lines += [f"**{PAST_TITLE}**", *(past_line(r) for r in mine)]
         if key in filling:
             lines += [f"**{FILL_TITLE}** ({100 * frac:.0f}% 사용, 가장 많이 쓰는 분)"]
             lines += [f"- {escape(u)}: {size(used)}" for u, used in filling[key]]
@@ -362,9 +360,9 @@ def render(data, *, people=(), holds=False, fill=None, stale_days=0):
         if data["now"] - t > STALE
     )
     notes = ["경고 수준을 넘으면 알려 드리기만 하고, 한도에 닿으면 바로 쓰기가 막힙니다."]
-    announced = sorted({starts_text(e) for e in data["users"].values() if e["hard"] and not enforced(e)})
+    announced = announced_note(data)
     if announced:
-        notes.append(f"아직 적용되지 않은 한도는 {', '.join(announced)} 적용되니, 그전에 공간을 비워 주세요.")
+        notes.append(announced)
     if fill:
         notes.append("여유 공간이 부족한 곳은 가장 많이 쓰시는 분들께 DM으로 부탁드립니다.")
     if stale:
@@ -427,25 +425,35 @@ def render(data, *, people=(), holds=False, fill=None, stale_days=0):
 def fill_dm_text(key, frac, used):
     """The DM to one of the largest people of a filesystem at least the fill fraction full."""
     return (
-        f"{where(*key)} 공간이 {100 * frac:.0f}% 찼습니다. 이곳을 가장 많이 쓰시는 분 가운데 한 분이라 알려 드립니다"
-        f" (지금 {size(used)}). 비울 수 있는 것을 비워 주세요.\n{HOW}"
+        f"{where(*key)} 공간이 {100 * frac:.0f}% 찼습니다. 이곳을 가장 많이 쓰시는 분 가운데 한 분(지금 {size(used)})이라"
+        f" 알려 드립니다. 필요 없는 파일을 정리해 주세요.\n{HOW}"
     )
 
 
-def dm_text(row, note=""):
-    """The note to someone past a level: where, how much, what it means (NOTE, hold_note,
-    at a hard limit) and what to do."""
+def dm_text(row, holds=False):
+    """The note to someone past a level: where, how much, what it means and what to do.
+    HOLDS: a hard limit also holds new Slurm jobs (cluster_tools.submit_holds), while it
+    is enforced, and from its day while it is announced."""
     place, amount, state, hard = describe(row)
-    if hard and not enforced(row[3]):
-        act = "아직 막힌 것은 없습니다. 한도가 적용되기 전에 공간을 비워 주세요." + (
-            f" {note}." if note else ""
+    entry, limit = row[3], amounts(row)[5]
+    if hard and enforced(entry):
+        act = "지금은 그곳에 쓸 수 없습니다. " + (
+            "공간을 비우실 때까지 새 Slurm 잡도 제출할 수 없습니다."
+            if holds
+            else "공간을 비우시면 다시 쓰실 수 있습니다."
         )
     elif hard:
-        act = "지금은 그곳에 쓸 수 없습니다. " + (
-            f"{note}." if note else "공간을 비우시면 다시 쓰실 수 있습니다."
+        act = (
+            f"아직 막힌 것은 없습니다. 한도는 {starts_text(entry)} 적용되며, 그때부터는 한도에 닿으면 그곳에 쓸 수"
+            + (" 없고 새 Slurm 잡도 제출할 수 없습니다." if holds else " 없습니다.")
+            + " 그전에 공간을 비워 주세요."
         )
     else:
-        act = "아직 막힌 것은 없습니다. 한도에 닿기 전에 공간을 비워 주세요."
+        act = (
+            "아직 막힌 것은 없습니다. "
+            + (f"한도는 {starts_text(entry)} 적용됩니다. " if limit and not enforced(entry) else "")
+            + "한도에 닿기 전에 공간을 비워 주세요."
+        )
     return f"{place}의 디스크 사용량이 {amount}입니다. {state}. {act}\n{HOW}"
 
 
@@ -484,10 +492,10 @@ def purge_dm_text(k, entry):
     when = datetime.fromtimestamp(entry["next"]).strftime("%Y-%m-%d")
     return (
         f"스크래치 공간의 파일 {entry['files']}개({size(entry['bytes'])})를 {entry['stale_days']}일 동안"
-        f" 쓰지 않으셨습니다. {when}부터 차례로 정리되니, 남겨 두실 파일은 그전에 한 번 읽거나 써 주세요."
+        f" 읽거나 쓰지 않으셨습니다. {when}부터 차례로 정리되니, 남겨 두실 파일은 {when} 전에 한 번 읽거나 써 주세요."
         + (
-            f" 그중 {entry['deferred']}개는 실행 중인 잡이 있어 미뤄졌습니다. 잡이 계속 실행 중이어도 미뤄진 날짜에는"
-            " 정리되니, 남겨 두실 파일은 그전에 써 주세요."
+            f" 그중 {entry['deferred']}개는 실행 중인 잡이 있어 정리가 {entry['stale_days']}일 미뤄졌고, 미뤄진 날에는"
+            " 잡이 실행 중이어도 정리됩니다."
             if entry.get("deferred")
             else ""
         )
