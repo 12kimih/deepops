@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 from cluster_bot import bans, remote, requests  # noqa: E402
-from cluster_tools import rich  # noqa: E402
+from cluster_tools import rich, slack  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tests/lib"))
 from fake_slack import FakeChannel  # noqa: E402
@@ -90,12 +90,13 @@ class Watch(unittest.TestCase):
     def lists(self):
         return [m for m in self.slack.posts() if m["text"].startswith(("Banned addresses", "현재"))]
 
-    def day_logs(self):
-        return [m for m in self.slack.posts() if m["text"].startswith("Ban log ")]
+    def records(self):
+        """The change records under the list (cluster_tools.slack.append), oldest first."""
+        return [r for m in self.lists() for r in self.slack.thread(m["ts"]) if slack.recorded(r)]
 
     def logged(self):
-        """What the day logs' threads show."""
-        return "\n".join(rich.read(r["blocks"]) for d in self.day_logs() for r in self.slack.thread(d["ts"]))
+        """What the change records show."""
+        return "\n".join(rich.read(r["blocks"]) for r in self.records())
 
     def test_the_first_look_learns_what_is_banned_and_lists_it_once(self):
         self.round()
@@ -108,23 +109,26 @@ class Watch(unittest.TestCase):
         self.round()
         self.assertEqual(len(self.slack.posts()), 1, "the list is edited in place")
 
-    def test_new_bans_go_in_the_days_log_every_one_mentioning_no_one(self):
+    def test_new_bans_go_in_the_lists_thread_every_one_mentioning_no_one(self):
+        """The list's body shows the bans now, its thread every change (owner 2026-11-29)."""
         self.round()
         wave = [{"ip": f"198.51.100.{i}", "jail": "sshd", "since": f"2026-11-22 10:{i // 60:02d}:{i % 60:02d}"}
                 for i in range(200)]  # fmt: skip
         self.hosts["node1"].banned = wave
         self.round()
-        (day,) = self.day_logs()
         shown = self.logged()
         self.assertIn("New bans: 200", shown)
         self.assertTrue(all(b["ip"] in shown for b in wave), "every new ban, none cut")
-        self.assertNotIn("<!", shown + day["text"], "a log mentions no one")
+        self.assertNotIn("<!", shown, "a record mentions no one")
         (listed,) = self.lists()
         self.assertEqual(listed["text"], "Banned addresses: 201")
+        self.assertEqual(len(self.slack.posts()), 1, "no other message in the channel")
         self.hosts["node1"].banned = wave + [{**BAN, "ip": "198.51.100.250"}]
         self.round()
-        self.assertEqual(len(self.day_logs()), 1, "one message a day")
-        self.assertIn(": 2 rounds", self.day_logs()[0]["text"])
+        self.assertEqual([rich.read(r["blocks"]).splitlines()[0] for r in self.records()][-1], "New bans: 1")
+        self.round()
+        self.assertEqual(len([r for r in self.records() if "New bans: 1" in rich.read(r["blocks"])]), 1,
+                         "a round with no change records nothing")  # fmt: skip
 
     def test_a_lifted_ban_leaves_the_list_and_goes_in_the_log(self):
         """The list shows the bans now; one gone (an unban, by hand, its ban time over) left
@@ -161,7 +165,9 @@ class Watch(unittest.TestCase):
         self.hosts["login"].banned = many[:3]
         self.round()
         replies = self.slack.thread(listed["ts"])
-        self.assertEqual(len(replies), 1, "the extra replies are deleted")
+        pages = [r for r in replies if not slack.recorded(r)]
+        self.assertEqual(len(pages), 1, "the extra pages are deleted")
+        self.assertIn("Lifted bans: 247", self.logged(), "the 247 gone from the list are in its thread")
         self.assertEqual(rich.read(replies[0]["blocks"]).count("`203.0.113."), 3)
 
     def test_a_lost_record_finds_the_list_and_posts_no_second(self):
@@ -216,7 +222,7 @@ class Watch(unittest.TestCase):
         self.round()
         self.hosts["node1"].down, self.hosts["node1"].banned = False, [{**BAN, "ip": "198.51.100.9"}]
         self.round()
-        self.assertEqual(self.day_logs(), [], "what it banned before is not new")
+        self.assertEqual(self.records(), [], "what it banned before is not new")
 
     def test_a_record_from_before_read_keeps_telling_new_bans(self):
         self.round()

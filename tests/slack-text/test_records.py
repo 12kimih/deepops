@@ -9,25 +9,33 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CODE = (ROOT / "roles/cluster_tools_lib/files/cluster_tools", ROOT / "roles/cluster_bot/files/cluster_bot")
 # A call that changes or removes a posted message: Slack.update, the Bolt client's
-# chat_update, cluster_tools.slack.delete, and the Web API methods named outright.
-EDIT = re.compile(r"slack_?\.update\(|\.chat_update\(|\bdelete\((?:slack|self)|\"chat\.(?:update|delete)\"")
-# Where each is, how many, and why no record goes with it.
+# chat_update, the Web API methods named outright, and the library's verbs that do it
+# (cluster_tools.slack delete and revise, cluster_bot.remove delete_logged).
+EDIT = re.compile(
+    r"slack_?\.update\(|\.chat_update\(|\"chat\.(?:update|delete)\"|(?<!def )\b(?:delete|revise|delete_logged)\((?:slack|self)"
+)
+# Where each is, how many, and why no record goes with it (owner 2026-11-29: a message's
+# body the latest, its thread every record before; a delete logged whole).
 REVIEWED = {
     "cluster_tools/slack.py": (
-        12,
+        13,
         "the wire calls; DailyLog's title (its count) and a second day message posted with no "
-        "reply yet; keep(): its card (a view whose history is a log or append()'s records) and "
-        "its own pages; a second copy or a message reposted goes with its pages only "
-        "(records=False), a record (append(), a day log's entry) never",
+        "reply yet; keep(): its card (a view whose records its owner appends: the GPU day's "
+        "hours, the ban list's changes) and its own pages; a second copy or a message "
+        "reposted goes with its pages only (records=False), a record never; revise(): what "
+        "the message said appended to its thread first",
     ),
     "cluster_tools/job_notice.py": (2, "a coalesced DM and its last reply only grow: every job stays"),
     "cluster_bot/app.py": (
         1,
         "a decided request keeps every block it showed, its buttons gone, the decision below",
     ),
-    "cluster_bot/notices.py": (3, "a docs notice follows its page: what it said is in the docs' git history"),
-    "cluster_bot/remove.py": (1, "an administrator's delete, logged whole with the replies it took"),
-    "cluster_bot/tidy.py": (1, "the owner's tidy of messages no code manages, after its dry run lists each"),
+    "cluster_bot/notices.py": (2, "an edit through revise(), a delete through delete_logged()"),
+    "cluster_bot/remove.py": (
+        2,
+        "delete_logged(): logged whole with the replies it takes before it deletes; the shortcut uses it",
+    ),
+    "cluster_bot/tidy.py": (1, "each delete logged whole with its replies first (remove.log_entry)"),
 }
 
 

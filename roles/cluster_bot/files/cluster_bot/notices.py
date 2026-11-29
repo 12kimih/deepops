@@ -43,6 +43,7 @@ import hashlib
 import json
 import os
 import sys
+import time
 import urllib.request
 from contextlib import contextmanager
 from datetime import date
@@ -53,16 +54,20 @@ from cluster_tools.slack import (
     Error,
     Slack,
     channel_id,
-    delete,
     history,
     is_own,
+    message,
     pin_message,
     replies,
+    revise,
     unpin_message,
 )
 from cluster_tools.slack import own as own_ids
 
-from . import state
+from . import remove, state
+
+# Who the delete log names for a post this round deleted (cluster_bot.remove).
+ROUND = "the docs notices round"
 
 FETCH_TIMEOUT = 30
 
@@ -307,27 +312,34 @@ def describe(action, extra=""):
     return f"{a['do']}{where} {a['id']} {a.get('title', '')!r}{how}{by}{why}{extra}"
 
 
-def apply(actions, slack, channel, notes, seen_path, pinned_path, ids, log):
+def earlier(when):
+    """The label of a notice's text before an edit, in its thread (the announcement
+    channel's language)."""
+    return f"{when}까지의 이전 내용"
+
+
+def apply(actions, slack, channel, notes, seen_path, pinned_path, ids, log, deletes):
     """Do ACTIONS (plan) in CHANNEL, recording each in SEEN_PATH as it goes: a failure
-    later in the round never repeats what went out. A delete takes the bot's own replies
-    under the post first; someone else's reply stays, under Slack's "deleted" mark. A post
-    the bot may not change (cant_update_message, cant_delete_message) is said and left."""
+    later in the round never repeats what went out. An edit keeps what the post said in
+    its thread (cluster_tools.slack.revise); a delete takes the bot's own replies under the
+    post with it, all logged whole first in DELETES (cluster_bot.remove.delete_logged);
+    someone else's reply stays, under Slack's "deleted" mark. A post the bot may not
+    change (cant_update_message, cant_delete_message) is said and left."""
     for a in actions:
         nid, n = a["id"], notes.get(a["id"])
         try:
             if a["do"] == "delete":
-                theirs = 0
-                if a.get("replies"):
-                    own, theirs = own_replies(slack, channel, a["ts"], ids)
-                    for ts in own:
-                        delete(slack, channel, ts)
-                delete(slack, channel, a["ts"])
+                theirs = own_replies(slack, channel, a["ts"], ids)[1] if a.get("replies") else 0
+                found = message(slack, channel, a["ts"])
+                if found is not None:
+                    remove.delete_logged(slack, channel, found, ids, ROUND, deletes)
                 log(describe(a, f", {theirs} replies of others left" if theirs else ""))
                 with state.locked(seen_path, {}) as seen:
                     if n is None and (seen.get(nid) or {}).get("ts") in (a["ts"], None):
                         seen.pop(nid, None)
             elif a["do"] == "update":
-                slack.update(channel, a["ts"], n["text"], n["blocks"], metadata=metadata(nid))
+                revise(slack, channel, a["ts"], n["text"], n["blocks"], metadata(nid),
+                       label=earlier(time.strftime("%Y-%m-%d %H:%M")), key=f"notice-earlier {nid}")  # fmt: skip
                 log(describe(a))
                 with state.locked(seen_path, {}) as seen:
                     seen[nid] = {"date": n["date"], "ts": a["ts"], "digest": n["digest"]}
@@ -354,7 +366,7 @@ def apply(actions, slack, channel, notes, seen_path, pinned_path, ids, log):
             log(describe(a, f": not allowed ({e})"))
 
 
-def round_(fetch, slack, channel, seen_path, pinned_path, today, log, dry_run=False, adopt=False):
+def round_(fetch, slack, channel, seen_path, pinned_path, today, log, deletes, dry_run=False, adopt=False):
     """One round: the channel made what notices.json says (plan, apply). The first round
     (no SEEN_PATH yet) counts every notice already due as announced, so a new deploy posts
     none again. DRY_RUN says each action (LOG) and changes nothing, the record neither. A
@@ -394,7 +406,7 @@ def round_(fetch, slack, channel, seen_path, pinned_path, today, log, dry_run=Fa
                     theirs = f", with {len(own)} bot replies; {others} replies of others left"
                 log(describe(a, theirs))
             return actions
-        apply(actions, slack, channel, notes, seen_path, pinned_path, ids, log)
+        apply(actions, slack, channel, notes, seen_path, pinned_path, ids, log, deletes)
         return actions
 
 
@@ -468,7 +480,8 @@ def main(argv=None):
         print(f"notices: {line}")
 
     actions = round_(lambda: fetch_json(docs["url"]), slack, docs["channel"], docs["seen"], docs["pinned"],
-                     date.today().isoformat(), say, dry_run=args.dry_run, adopt=True)  # fmt: skip
+                     date.today().isoformat(), say, remove.log(cfg["channels"]["admin"]),
+                     dry_run=args.dry_run, adopt=True)  # fmt: skip
     if not args.dry_run:  # the owner's run also says what it left, as the dry run does
         changed = bool(said)
         for a in actions:

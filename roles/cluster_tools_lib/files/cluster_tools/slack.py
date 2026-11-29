@@ -19,6 +19,9 @@
                                                its pages (below); the record to keep
     append(slack, channel, ts, entry, key)  -> ENTRY's replies under TS, posted once and
                                                never edited or deleted
+    revise(slack, channel, ts, text, blocks, label=..., key=...) -> TS edited, what it
+                                               said before appended to its thread first
+    message(slack, channel, ts, thread_ts)  -> one message as Slack holds it
     find(slack, channel, key, legacy) -> the bot's own messages marked KEY, newest first
     DailyLog(channel, key, title, logged).record(slack, entry) -> ENTRY's replies under
                                                the day's one message (DmLog: the DMs')
@@ -33,8 +36,15 @@ and keeps the full text in the thread, one reply per page, edited in place and t
 extra ones deleted. Without the history scopes (the app manifest not imported yet) it
 works from the record alone and says so. Its pages are the only replies it edits or
 deletes: a reply marked otherwise (append(), a day log's entry) is a record, left as
-posted whatever happens to the message (owner 2026-11-29: an edit never takes a record
-away).
+posted whatever happens to the message.
+
+The one rule of a message edited in place (owner 2026-11-29): its body shows the latest,
+its thread every record before. A message whose state its own records tell (the GPU day
+message's hours, the ban list's changes, an alert group's notices) appends those
+(append()); one whose text is simply replaced (a docs notice) is edited with revise(),
+which appends what it said first. A delete takes nothing away unlogged
+(cluster_bot.remove.delete_logged). tests/slack-text/test_records.py reviews every edit
+and delete.
 
 Every message in a channel goes through post(), and a top-level one says what it is
 (CLASSES): a message kept up to date (keep()), a day log's message (DailyLog), a
@@ -924,6 +934,34 @@ def append(slack, channel, ts, entry, key):
                    metadata={"event_type": RECORD, "event_payload": {"key": key, "part": part}})
         for part, (text, blocks, *rest) in enumerate(entry)
     ]  # fmt: skip
+
+
+def message(slack, channel, ts, thread_ts=None):
+    """The message TS in CHANNEL (an ID) as Slack holds it, with its metadata (a
+    shortcut's payload carries none), a reply when THREAD_TS names another; None when it
+    is gone."""
+    params = {"channel": channel, "limit": 1, "inclusive": "true", "include_all_metadata": "true"}
+    if thread_ts and thread_ts != ts:
+        found = slack.call("conversations.replies", ts=thread_ts, **params, latest=ts).get("messages", [])
+    else:
+        found = slack.call("conversations.history", latest=ts, oldest=ts, **params).get("messages", [])
+    return next((m for m in found if m.get("ts") == ts), None)
+
+
+def revise(slack, channel, ts, text, blocks=None, metadata=None, *, label, key):
+    """Edit the message TS in CHANNEL (an ID) to TEXT and BLOCKS (METADATA its mark), its
+    body the latest: what it showed until now first appended to its own thread as a record
+    (append(), KEY), under LABEL (the channel's language: when, and that it was the earlier
+    text), so the thread holds every earlier version. The caller edits only what changed;
+    a message gone raises as Slack says."""
+    before = message(slack, channel, ts)
+    if before is not None:
+        shown = before.get("blocks") or rich.blocks(escape(before.get("text") or ""))
+        entry = pages(label, [*rich.blocks(f"_{label}_"), *shown])
+        if before.get("attachments"):
+            entry[0] = (*entry[0], before["attachments"])
+        append(slack, channel, ts, entry, key)
+    slack.update(channel, ts, text, blocks, metadata=metadata)
 
 
 def recorded(message):

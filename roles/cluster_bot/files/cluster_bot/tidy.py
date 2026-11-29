@@ -49,12 +49,14 @@ from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cl
     unmentioning,
 )
 
-from . import notices, state
+from . import notices, remove, state
 
 DELETE, BY_HAND, LEFT = "delete", "by hand", "left"
 
 # Slack's chat.delete is a Tier 3 method (about 50 a minute): one call this often.
 PAUSE = 1.2
+# Who the delete log names for what a tidy deleted (cluster_bot.remove).
+TIDY = "the owner's tidy (cluster-bot tidy)"
 REFUSED = ("cant_delete_message",)
 
 # Alertmanager's own title for Slack ([FIRING:2] ...), before the footer was set.
@@ -199,7 +201,7 @@ def plan(role, messages, ctx):
             continue
         a = {"do": ctx.fate(m), "ts": m["ts"], "what": rule.what, "why": rule.why, "by": poster(m),
              "whose": ctx.whose(m), "replies": m.get("reply_count") or 0, "day": day(m["ts"]),
-             "text": title(m)[:80]}  # fmt: skip
+             "text": title(m)[:80], "message": m}  # fmt: skip
         if a["do"] == BY_HAND:
             a["why"] += "; Slack lets only an admin delete it, in the Slack client"
         elif a["do"] == LEFT:
@@ -248,11 +250,11 @@ def thread_of(slack, channel, a, ctx):
     if not a["replies"]:
         return [], 0
     found = replies(slack, channel, a["ts"])
-    mine = [r["ts"] for r in found if ctx.ours(r)]
+    mine = [r for r in found if ctx.ours(r)]
     return mine, len(found) - len(mine)
 
 
-def remove(slack, channel, ts, log, pause, a):
+def drop(slack, channel, ts, log, pause, a):
     """Delete TS; a refusal is said and False."""
     try:
         delete(slack, channel, ts)
@@ -266,9 +268,11 @@ def remove(slack, channel, ts, log, pause, a):
     return True
 
 
-def tidy(slack, channels, ctx, log, dry_run=True, pause=time.sleep):
+def tidy(slack, channels, ctx, log, deletes, dry_run=True, pause=time.sleep):
     """Survey and tidy CHANNELS ({role: name or ID}), each line to LOG; DRY_RUN changes
-    nothing. Returns the actions, "done" set on each delete carried out."""
+    nothing. Each delete, with the bot's replies it takes, is logged whole in DELETES first
+    (cluster_bot.remove.log_entry): a tidy takes nothing away unlogged. Returns the
+    actions, "done" set on each delete carried out."""
     out, roles_of = [], {}
     for role, name in sorted(channels.items()):
         if name:  # two roles may name one channel: it is read once, with the rules of both
@@ -296,9 +300,10 @@ def tidy(slack, channels, ctx, log, dry_run=True, pause=time.sleep):
             if dry_run or a["do"] != DELETE:
                 log(f"  {describe(a, extra)}")
                 continue
-            if remove(slack, cid, a["ts"], log, pause, a):
-                for ts in mine:
-                    remove(slack, cid, ts, log, pause, {**a, "ts": ts, "what": "its reply"})
+            deletes.record(slack, remove.log_entry(TIDY, cid, [a["message"], *mine]))
+            if drop(slack, cid, a["ts"], log, pause, a):
+                for r in mine:
+                    drop(slack, cid, r["ts"], log, pause, {**a, "ts": r["ts"], "what": "its reply"})
                 a["done"] = True
                 log(f"  {describe(a, extra).replace('delete', 'deleted', 1)}")
         by_hand = [a for a in actions if a["do"] == BY_HAND]
@@ -338,7 +343,8 @@ def main(argv=None):
         parser.error(f"{args.config}: no tidy channels")
     slack = Slack(Path(cfg["bot_token_file"]).read_text().strip())
     log = lambda line: print(f"tidy: {line}")  # noqa: E731
-    actions = tidy(slack, channels, context(slack, cfg, log), log, dry_run=args.dry_run)
+    actions = tidy(slack, channels, context(slack, cfg, log), log, remove.log(cfg["channels"]["admin"]),
+                   dry_run=args.dry_run)  # fmt: skip
     log(summary(actions, args.dry_run))
     return 0
 

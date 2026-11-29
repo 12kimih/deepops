@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))  # cluster_tools, which the bot imports
 from cluster_bot import notices  # noqa: E402
+from cluster_tools import rich  # noqa: E402
+from cluster_tools import slack as slack_lib  # noqa: E402
 from cluster_tools.slack import Error  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tests/lib"))
@@ -71,11 +73,16 @@ class FakeSlack:
             return pins_call(self.pins, method, p)
         return {"ok": True}
 
-    def post(self, channel, text, blocks=None, metadata=None, cls=None):
+    def post(self, channel, text, blocks=None, metadata=None, cls=None, thread_ts=None, attachments=None):
         if text in self.fail:
             raise RuntimeError("slack down")
         self.n += 1
         ts = f"{1000 + self.n}.0"
+        if thread_ts:  # a reply: in its thread, not the channel
+            self.replies.setdefault(thread_ts, []).append({"ts": ts, "bot_id": "B1", "app_id": "A1", "text": text,
+                                                           "blocks": blocks or [], "metadata": metadata})  # fmt: skip
+            self.log.append(("reply", text))
+            return ts
         self.add(ts, text, blocks, metadata=metadata)
         self.log.append(("post", text))
         return ts
@@ -93,6 +100,16 @@ class FakeSlack:
         return [e for e in self.log if e[0] in kinds]
 
 
+class DeleteLog:
+    """cluster_bot.remove.log()'s DailyLog, its entries kept here."""
+
+    def __init__(self):
+        self.entries = []
+
+    def record(self, slack, entry):
+        self.entries.append(entry)
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -100,14 +117,14 @@ class Base(unittest.TestCase):
         self.pinned = os.path.join(self.dir.name, "notices-pinned.json")
         self.doc = {"pins_max": 1, "notices": [notice("old", "2026-01-01"), notice("today", "2026-02-01"),
                                                notice("later", "2026-03-01")]}  # fmt: skip
-        self.slack, self.said = FakeSlack(), []
+        self.slack, self.said, self.deletes = FakeSlack(), [], DeleteLog()
 
     def tearDown(self):
         self.dir.cleanup()
 
     def run_round(self, today="2026-03-01", **kw):
         return notices.round_(lambda: self.doc, self.slack, CHANNEL, self.seen, self.pinned, today,
-                              self.said.append, **kw)  # fmt: skip
+                              self.said.append, self.deletes, **kw)  # fmt: skip
 
     def record(self):
         return json.loads(Path(self.seen).read_text())
@@ -190,7 +207,8 @@ class Round(Base):
             raise OSError("no route")
 
         with self.assertRaises(OSError):
-            notices.round_(down, self.slack, CHANNEL, self.seen, self.pinned, "2026-02-01", self.said.append)
+            notices.round_(down, self.slack, CHANNEL, self.seen, self.pinned, "2026-02-01", self.said.append,
+                           self.deletes)  # fmt: skip
         self.assertFalse(os.path.exists(self.seen))
 
     def test_an_empty_export_deletes_nothing(self):
@@ -222,6 +240,12 @@ class Reconcile(Base):
         self.run_round()
         self.assertEqual(self.slack.did("update"), [("update", "later, reworded")])
         self.assertEqual(self.slack.posts(), ["later, reworded", "today"], "edited, never posted again")
+        # Its body the latest, what it said before in its thread (owner 2026-11-29).
+        post = next(m for m in self.slack.messages if m["text"] == "later, reworded")
+        [earlier] = self.slack.replies[post["ts"]]
+        self.assertIn("까지의 이전 내용", earlier["text"])
+        self.assertIn("later", rich.read(earlier["blocks"]))
+        self.assertEqual(earlier["metadata"]["event_type"], slack_lib.RECORD)
 
     def test_a_new_renderer_edits_every_post_once(self):
         self.doc = {"notices": [md_notice("qos", "2026-02-01")]}
@@ -250,6 +274,9 @@ class Reconcile(Base):
         self.assertEqual(self.slack.posts(), ["later"])
         self.assertNotIn(notice("today", "")["id"], self.record())
         self.assertIn("1 replies of others left", self.said[-1])
+        [entry] = self.deletes.entries  # logged whole first, the bot's reply with it
+        self.assertIn(f"{notices.ROUND} deleted a bot message in <#", entry[0][0])
+        self.assertIn("with 1 of its replies", entry[0][0])
 
     def test_a_post_is_found_by_its_metadata_when_the_record_is_lost(self):
         self.run_round("2026-01-01")
@@ -465,7 +492,7 @@ class Main(Base):
         token = os.path.join(self.dir.name, "bot.token")
         Path(token).write_text("xoxb-test")
         cfg = os.path.join(self.dir.name, "config.json")
-        Path(cfg).write_text(json.dumps({"bot_token_file": token, "notices": {
+        Path(cfg).write_text(json.dumps({"bot_token_file": token, "channels": {"admin": "#admin"}, "notices": {
             "url": "https://docs.example.org/notices.json", "channel": CHANNEL,
             "seen": self.seen, "pinned": self.pinned}}))  # fmt: skip
         out = []
