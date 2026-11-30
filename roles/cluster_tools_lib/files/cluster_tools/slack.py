@@ -81,6 +81,7 @@ Python 3.9 or newer, standard library only.
 """
 
 import hashlib
+import http.client
 import json
 import re
 import sys
@@ -98,6 +99,19 @@ API = "https://slack.com/api/"
 TIMEOUT = 30
 # The longest Retry-After a rate-limited call waits before its one retry (seconds).
 RETRY_MAX = 60
+# A call that failed in transit (a reset, a timeout, an answer cut short: 2026-11-30, an
+# IncompleteRead of conversations.list) or that Slack failed (5xx) is sent again, this many
+# tries in all, after TRANSIENT_WAIT seconds, doubling, when sending it twice does nothing
+# twice (REPEATABLE).
+TRANSIENT_TRIES = 4
+TRANSIENT_WAIT = 2
+# The methods sent again after such a failure: every read, and the writes whose second
+# sending changes nothing (the same edit, a delete or a pin Slack then answers as done:
+# GONE, PINNED, UNPINNED). Never a post: Slack may have taken the first.
+REPEATABLE = re.compile(
+    r"[a-zA-Z.]+\.(?:list|history|replies|info|test|lookupByEmail|getPermalink)"
+    r"|chat\.(?:update|delete)|pins\.(?:add|remove)|views\.publish"
+)
 # A Slack member ID (users, and workspace-wide W... IDs).
 MEMBER = re.compile(r"[UW][A-Z0-9]+")
 # A mention mentioning() puts first: a member, a user group or a special one (<!here>).
@@ -281,7 +295,8 @@ class Slack:
             self._print(method, params)
             return {"ok": True, "ts": "dry-run", "channel": {"id": "dry-run"}}
         data = urllib.parse.urlencode(params).encode()
-        for attempt in (1, 2):
+        repeatable, limited, tries = bool(REPEATABLE.fullmatch(method)), False, 0
+        while True:
             req = urllib.request.Request(
                 API + method, data=data, headers={"Authorization": f"Bearer {self.token}"}
             )
@@ -291,12 +306,20 @@ class Slack:
                 break
             except urllib.error.HTTPError as e:
                 with e:
-                    wait = _retry_after(e) if e.code == 429 and attempt == 1 else None
-                    if wait is None:
-                        raise Error(f"Slack {method} failed: {e}") from None
-                time.sleep(wait)
-            except (OSError, ValueError) as e:
-                raise Error(f"Slack {method} failed: {e}") from e
+                    wait = _retry_after(e) if e.code == 429 and not limited else None
+                    failed = e
+                if wait is not None:
+                    limited = True
+                    time.sleep(wait)
+                    continue
+                if e.code < 500:
+                    raise Error(f"Slack {method} failed: {failed}") from None
+            except (OSError, ValueError, http.client.HTTPException) as e:
+                failed = e
+            tries += 1
+            if not repeatable or tries >= TRANSIENT_TRIES:
+                raise Error(f"Slack {method} failed: {failed or type(failed).__name__}") from failed
+            time.sleep(TRANSIENT_WAIT * 2 ** (tries - 1))
         if not isinstance(body, dict):
             raise Error(f"Slack {method} failed: the answer is not a JSON object")
         if not body.get("ok") and body.get("error") != "users_not_found":
@@ -316,8 +339,8 @@ class Slack:
         except urllib.error.HTTPError as e:
             with e:
                 raise Error(f"Slack auth.test failed: {e}") from None
-        except (OSError, ValueError) as e:
-            raise Error(f"Slack auth.test failed: {e}") from e
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            raise Error(f"Slack auth.test failed: {e!r}") from e
         if not isinstance(body, dict) or not body.get("ok"):
             raise Error(f"Slack auth.test failed: {body.get('error') if isinstance(body, dict) else body}")
         if header is None:
@@ -673,9 +696,17 @@ def pages(title, blocks):
 
 
 def channel_id(slack, channel):
-    """CHANNEL as an ID: a name (#...) is looked up; history, edits and pins take an ID."""
+    """CHANNEL as an ID: a name (#...) is looked up, once per client (the workspace's list
+    is long); history, edits and pins take an ID."""
     if not channel.startswith("#"):
         return channel
+    known = slack.__dict__.setdefault("_channel_ids", {})
+    if channel not in known:
+        known[channel] = _look_up(slack, channel)
+    return known[channel]
+
+
+def _look_up(slack, channel):
     cursor = ""
     while True:
         params = {"types": "public_channel,private_channel", "exclude_archived": "true", "limit": 1000}

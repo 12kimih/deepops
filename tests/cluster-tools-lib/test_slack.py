@@ -3,6 +3,7 @@ not at all, and an answer is reused for a day; every DM goes through dm(),
 logged for the administrators unless asked not to; a dry run prints instead of posting; a refusal names the method and Slack's reason."""
 
 import email.message
+import http.client
 import io
 import json
 import sys
@@ -133,6 +134,38 @@ class SlackTests(unittest.TestCase):
                     self.assertRaisesRegex(slack.Error, "chat.postMessage failed: HTTP Error"),
                 ):
                     slack.Slack("xoxb-test").post("#c", "x", thread_ts="1.0")
+
+    def test_a_read_cut_short_is_sent_again_a_post_never(self):
+        """2026-11-30: conversations.list's answer was cut short (IncompleteRead) and the
+        restyle stopped with a traceback. A read, or a write whose second sending changes
+        nothing, is sent again; a post is not (Slack may have taken it); each failure
+        is an Error, never a traceback."""
+        cut = http.client.IncompleteRead(b"{", 10)
+        ok = io.BytesIO(json.dumps({"ok": True, "channels": []}).encode())
+        with (
+            mock.patch("urllib.request.urlopen", side_effect=[cut, ConnectionResetError(), ok]) as urlopen,
+            mock.patch("time.sleep") as sleep,
+        ):
+            self.assertTrue(slack.Slack("xoxb-test").call("conversations.list")["ok"])
+        self.assertEqual(urlopen.call_count, 3)
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [2, 4])
+        for method, side_effect, calls in (
+            ("chat.postMessage", [cut], 1),
+            ("conversations.history", [cut] * slack.TRANSIENT_TRIES, slack.TRANSIENT_TRIES),
+            (
+                "chat.update",
+                [self.http_error(503) for _ in range(slack.TRANSIENT_TRIES)],
+                slack.TRANSIENT_TRIES,
+            ),
+        ):
+            with self.subTest(method=method):
+                with (
+                    mock.patch("urllib.request.urlopen", side_effect=side_effect) as urlopen,
+                    mock.patch("time.sleep"),
+                    self.assertRaisesRegex(slack.Error, f"{method} failed"),
+                ):
+                    slack.Slack("xoxb-test").call(method)
+                self.assertEqual(urlopen.call_count, calls)
 
     def test_an_answer_that_is_not_an_object_fails(self):
         with mock.patch("urllib.request.urlopen", return_value=io.BytesIO(b"[1]")):

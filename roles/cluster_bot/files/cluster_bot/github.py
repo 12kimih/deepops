@@ -13,6 +13,7 @@ change is a branch and a pull request: the bot never writes the base branch.
 
 import base64
 import calendar
+import http.client
 import json
 import subprocess
 import time
@@ -68,8 +69,8 @@ def call(method, path, bearer, payload=None):
         with e:  # the error is the response: closed once read
             why = e.read().decode(errors="replace")[:300]
         raise Error(f"GitHub {method} {path}: {e.code} {why}") from None
-    except OSError as e:
-        raise Error(f"GitHub {method} {path}: {e}") from None
+    except (OSError, http.client.HTTPException) as e:  # an answer cut short too
+        raise Error(f"GitHub {method} {path}: {e or type(e).__name__}") from None
     try:
         return json.loads(body) if body else {}
     except ValueError:
