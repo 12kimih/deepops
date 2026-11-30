@@ -124,9 +124,9 @@ class LogicTests(unittest.TestCase):
         day_before = time.mktime(datetime.datetime(2027, 2, 28, 9).timetuple())
         reminders.remind(sources, client, SLACK_OF, sent, day_before)
         text = rich.read(client.sent[0]["blocks"][:1])
-        self.assertIn("내일이", text)
+        self.assertIn("(내일)", text)
         self.assertIn("2027-02-28", text)
-        self.assertIn("2027-03-01부터 새 잡을 제출할 수 없고, 2027-03-30부터 로그인이 막힙니다", text)
+        self.assertIn("새 잡 제출 중단: 2027-03-01부터\n- 로그인 차단: 2027-03-30부터", text)
         self.assertEqual(accounts_blocks.leave_reminder(item, 14)[0], "클러스터 사용 종료 안내")
 
     def test_state_is_replaced_whole_with_its_mode(self):

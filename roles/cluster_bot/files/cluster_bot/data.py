@@ -91,7 +91,7 @@ class DataFeature(Feature):
     def apply(self, req):
         self.run("fetch", req["category"], req["name"], req["url"], req.get("sha256") or "-",
                  int(req["size"] * SLACK), req["user"])  # fmt: skip
-        return (f"{self.path(req)}에 내려받기를 시작했습니다. 끝나면 DM으로 알려 드립니다.",
+        return (f"내려받기 시작: {self.path(req)}. 끝나면 DM 알림.",
                 {"path": self.path(req)})  # fmt: skip
 
     def describe(self, req):

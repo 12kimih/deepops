@@ -58,14 +58,14 @@ class EngineTests(unittest.TestCase):
         again = requests.Engine({"echo": self.echo}, self.path)
         self.assertEqual(again.approve(held.key, "boss").status, "done")
         self.assertEqual(self.echo.applied, [3, 30])
-        self.assertEqual(again.approve(held.key, "boss").text, "이미 처리된 요청입니다.")
+        self.assertEqual(again.approve(held.key, "boss").text, "이미 처리된 요청")
 
     def test_the_same_request_asked_again_while_held_is_held_once(self):
         """A person pressing submit twice posted two approval messages."""
         first = self.engine.submit({"kind": "echo", "user": "a", "n": 30})
         again = self.engine.submit({"kind": "echo", "user": "a", "n": 30})
         self.assertEqual((first.status, again.status), ("held", "refused"))
-        self.assertIn("이미 승인을 기다리고", again.text)
+        self.assertIn("이미 승인 대기 중", again.text)
         self.assertEqual(len(state.read(self.path, {})), 1)
         self.assertEqual(self.engine.submit({"kind": "echo", "user": "a", "n": 31}).status, "held", "another")
 

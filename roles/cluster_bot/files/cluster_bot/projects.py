@@ -79,7 +79,7 @@ class ProjectFeature(RosterFeature):
         if op == "close":
             return "admin", ""
         if op not in ("set", "purpose"):
-            raise Refused(f"알 수 없는 요청입니다: {op}")
+            raise Refused(f"알 수 없는 요청: {op}")
         return "auto", ""
 
     def apply(self, req):
@@ -111,7 +111,7 @@ class ProjectFeature(RosterFeature):
             "Merge, then run `slurm-cluster.yml --tags people` (groups, then the folder)."
         )
         url = self._propose(f"project/{name}-{op}-{secrets.token_hex(2)}", new, sha, title, body)
-        return f"PR을 열었습니다: {url}", {"url": url}
+        return f"공동작업 폴더 PR: {url}", {"url": url}
 
     def describe_en(self, req):
         op, name = req["op"], req["project"]

@@ -367,8 +367,8 @@ class Handlers(unittest.TestCase):
         self.call("action", "request.deny", body=body, action={"action_id": "request.deny", "value": "k1"})
         self.assertTrue(self.client.chat_update.call_args.kwargs["text"].endswith("\n거절되었습니다 (boss)"))
         self.client.chat_update.reset_mock()
-        self.engine.deny.return_value = mock.Mock(text="이미 처리된 요청입니다.", request=None)
-        for channel, said in (("CADMIN", "Already decided."), ("DBOSS", "이미 처리된 요청입니다.")):
+        self.engine.deny.return_value = mock.Mock(text="이미 처리된 요청", request=None)
+        for channel, said in (("CADMIN", "Already decided."), ("DBOSS", "이미 처리된 요청")):
             body["channel"]["id"] = channel
             self.call(
                 "action", "request.deny", body=body, action={"action_id": "request.deny", "value": "k1"}

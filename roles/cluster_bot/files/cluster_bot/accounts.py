@@ -106,7 +106,7 @@ class JoinFeature(RosterFeature):
                 f"- SSH key: {key.kind} {key.fingerprint}\n\n"
                 "Merge, then run `slurm-cluster.yml --tags people`.")  # fmt: skip
         url = self._propose(f"join/{req['user']}", new, sha, f"people: add {req['user']}", body)
-        return f"계정 신청 PR을 열었습니다: {url}", {
+        return f"계정 신청 PR: {url}", {
             "url": url,
             "uid": uid,
         }
@@ -139,7 +139,7 @@ class LeaveFeature(RosterFeature):
         body = (f"Leave request from Slack (asked by {req.get('asked_by', req['user'])}): last day {req['ends']}.\n\n"
                 "Merge, then run `slurm-cluster.yml --tags people`.")  # fmt: skip
         url = self._propose(f"leave/{req['user']}", new, sha, f"people: {req['user']} leaves", body)
-        return f"계정 정리 PR을 열었습니다: {url}", {"url": url}
+        return f"계정 정리 PR: {url}", {"url": url}
 
     def describe(self, req):
         return f"계정 정리 {req['user']} (마지막 날 {req['ends']})"
