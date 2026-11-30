@@ -412,7 +412,9 @@ def status_card(report, cfg):
         ("대기 중인 잡", f"{pend_jobs}개, GPU {pend_gpus}장", ""),
         (f"{DOWN_TITLE} (drain, down)", f"{len(report['reasons'])}대", "warn" if report["reasons"] else "ok"),
     ]
-    blocks = [cards.title(DAY_TITLE, f"{now:%Y-%m-%d}", report=True), cards.facts(facts)]
+    # The time the card stands for in its header, where it is read first (owner 2026-11-30:
+    # small print went unseen).
+    blocks = [cards.title(DAY_TITLE, f"{now:%Y-%m-%d %H:%M} 기준", report=True), cards.facts(facts)]
     owners = by_owner(report["idle"])
     if owners:
         lines = [
@@ -420,7 +422,7 @@ def status_card(report, cfg):
             for u, js in owners.items()
         ]
         blocks += cards.part(IDLE_JOB, "\n".join(lines))
-    more = f"{now:%H:%M} 기준, 매시간 갱신. 시간별 기록: 스레드."
+    more = "매시간 갱신. 시간별 기록: 스레드."
     if report.get("dashboard_url"):
         more += f" <{report['dashboard_url']}|Grafana>"
     blocks.append(cards.note(more))

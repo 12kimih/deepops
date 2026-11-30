@@ -1,6 +1,6 @@
 """The owner's restyle of the bot's earlier messages to today's look, after a dry run:
 
-    python -m cluster_bot.restyle CONFIG --dry-run   each message it would change, and how
+    python -m cluster_bot.restyle CONFIG --dry-run   what it would change, by kind, and each
     python -m cluster_bot.restyle CONFIG             the same, and the edits made
 
 A message keeps the look and the words of the code that posted it. RULES bring the bot's
@@ -10,20 +10,28 @@ alerts' attachments too), the sections (a divider before each part, a blank line
 each group within one: cluster_tools.cards), and the words (WORDING: each earlier phrase
 the code wrote and what it writes now). The words are rewritten in the Markdown the
 message was written in (cluster_tools.rich.markdown, the inverse of rich.blocks), so a
-phrase is found whole whatever styles split it. Each run reads the channels the bot posts
-in (slack_channels) and edits every message of the bot's a rule changes: its messages and
-the pages of what it keeps up to date, never a record (cluster_tools.slack.append, a day
-log's entry), which stays as posted. An edit goes through cluster_tools.slack.revise, so
-the message's thread keeps what it showed before (owner 2026-11-29). An integration's
-message (an incoming webhook's) is not the bot's to edit and is never tried. A later
-change of the code's words or look adds its rule here, so no message is left behind.
+phrase is found whole whatever styles split it. A later change of the code's words or
+look adds its rule here, so no message is left behind.
+
+Each run reads the channels the bot posts in (slack_channels): every message there and
+every reply in every thread, the threads of a deleted message too, and edits each of the
+bot's that a rule changes, in place (KINDS: a message, a page of what it keeps up to date,
+a record). A look is no record: a rule changes how a message reads, never what it says, so
+a record (an hour of the GPU day message, an alert's first notice, an earlier version, a
+log's entry) takes today's look too, with its facts and its mark, and no copy of the
+earlier look is kept (owner 2026-11-30: the thread shows the facts once, in today's
+look). The copies of an earlier look that the first restyle put in threads (COPY: each
+copied a message that stands, every fact in it) are deleted, the delete logged. A
+message another app or an incoming webhook posted is not the bot's to edit: it is counted
+by poster, never tried; an admin deletes it in the Slack client (cluster_bot.tidy).
 """
 
 import argparse
 import json
 import re
 import sys
-from collections import namedtuple
+import time
+from collections import Counter, namedtuple
 from pathlib import Path
 
 from cluster_tools import emoji, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
@@ -31,14 +39,18 @@ from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cl
     Error,
     Slack,
     channel_id,
+    delete,
     history,
     is_own,
     is_page,
     own,
+    pages,
+    recorded,
     replies,
-    revise,
 )
 from cluster_tools.usage_report import DAY_TITLE  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+
+from . import remove
 
 Rule = namedtuple("Rule", "name since apply")
 
@@ -209,23 +221,60 @@ def restyled(message):
     return m, applied
 
 
-def candidates(slack, cid, ids):
-    """[(message, parent ts or None)]: the bot's messages in channel CID and the pages
-    under them, never a record."""
+# What each message found is (kind()): the bot's message in the channel, a page of what it
+# keeps up to date, a record in a thread, or a copy of an earlier look the first restyle
+# posted; OTHERS, a message the bot did not post.
+MESSAGE, PAGE, RECORD, COPY, OTHERS = "message", "page", "record", "earlier-look copy", "others'"
+KINDS = (MESSAGE, PAGE, RECORD, COPY)
+# The key the first restyle (2026-11-30) recorded its copies under (slack.revise): its
+# own, then the ts of the message it edited.
+COPY_KEY = "restyle "
+# Slack's chat.update and chat.delete are Tier 3 methods (about 50 a minute): one call this often.
+PAUSE = 1.2
+# Who the delete log names for the copies a restyle deleted (cluster_bot.remove).
+RESTYLE = "the owner's restyle (cluster-bot restyle)"
+
+
+def kind(m, parent, ids):
+    """What M is (KINDS, or OTHERS): PARENT the ts of the message it replies to, or None."""
+    if not is_own(m, ids):
+        return OTHERS
+    if parent is None:
+        return MESSAGE
+    if (recorded(m) or "").startswith(COPY_KEY):
+        return COPY
+    return PAGE if is_page(m) else RECORD
+
+
+def found(slack, cid):
+    """[(message, parent ts or None)]: every message in channel CID, and every reply under
+    each with a thread, a deleted message's (Slack's tombstone) too: the bot's replies
+    stand under whoever began the thread."""
     out = []
     for m in history(slack, cid):
-        if not is_own(m, ids):
-            continue
         out.append((m, None))
         if m.get("reply_count"):
-            out += [(r, m["ts"]) for r in replies(slack, cid, m["ts"]) if is_own(r, ids) and is_page(r)]
+            out += [(r, m["ts"]) for r in replies(slack, cid, m["ts"])]
     return out
 
 
-def restyle(slack, channels, log, dry_run=True):
-    """Restyle the bot's messages in CHANNELS ({role: name or ID}); each line to LOG;
-    DRY_RUN changes nothing. The number of messages a rule changes (changed, or to change)."""
+def _delete_log(cid, copies):
+    """The delete log's entry for the earlier-look COPIES deleted in channel CID: one line
+    each, which message it copied (that message stands, restyled, every fact in it)."""
+    head = (f"**{RESTYLE}** deleted {len(copies)} copies of an earlier look in <#{cid}>: "
+            "each copied a message that stands, restyled, with every fact in it")  # fmt: skip
+    lines = "\n".join(f"- `{m['ts']}`, of `{(recorded(m) or '').split()[1]}`" for m in copies)
+    return pages(rich.plain(head), rich.blocks(f"{head}\n{lines}"))
+
+
+def restyle(slack, channels, log, deletes=None, dry_run=True, pause=time.sleep, known=None):
+    """Restyle the bot's messages in CHANNELS ({role: name or ID}) and delete the copies
+    of an earlier look, each line to LOG, the deletes logged in DELETES first
+    (remove.log(); with none, no copy is deleted); DRY_RUN changes nothing. KNOWN
+    names the integrations ({bot_id: what it is}, tidy.known). The number of
+    messages changed or deleted (to change, to delete)."""
     ids, done, n = own(slack), set(), 0
+    verb = (lambda now, later: later) if dry_run else (lambda now, later: now)
     for role, name in sorted(channels.items()):
         if not name:
             continue
@@ -234,23 +283,51 @@ def restyle(slack, channels, log, dry_run=True):
             continue
         done.add(cid)
         try:
-            found = candidates(slack, cid, ids)
+            messages = found(slack, cid)
         except Error as e:
             if "missing_scope" not in str(e):
                 raise
             log(f"{name}: the history is not readable ({e}): import the app manifest")
             continue
-        for m, parent in found:
+        seen, changed, others, copies = Counter(), Counter(), Counter(), []
+        for m, parent in messages:
+            what = kind(m, parent, ids)
+            seen[what] += 1
+            where = f"{name} {m['ts']}" + (f" (a {what} under {parent})" if parent else "")
+            if what == COPY:
+                copies.append(m)
+                continue
             new, applied = restyled(m)
             if not applied:
                 continue
-            n += 1
-            where = f"{name} {m['ts']}" + (f" (a page under {parent})" if parent else "")
-            log(f"{'would restyle' if dry_run else 'restyled'} {where}: {', '.join(applied)}")
+            if what == OTHERS:
+                others[remove.whose(m, ids, known or {})] += 1
+                continue
+            changed[what] += 1
+            log(f"{verb('restyled', 'would restyle')} {where}: {', '.join(applied)}")
             if not dry_run:
-                # Its own mark kept: what finds it again (keep(), the notices round) reads it.
-                revise(slack, cid, m["ts"], new["text"], new["blocks"], m.get("metadata"),
-                       key=f"restyle {m['ts']}", thread_ts=parent, attachments=new["attachments"] or None)  # fmt: skip
+                # Its own mark kept: what finds it again (keep(), a log's count) reads it.
+                slack.update(cid, m["ts"], new["text"], new["blocks"], m.get("metadata"),
+                             attachments=new["attachments"] if m.get("attachments") else None)  # fmt: skip
+                pause(PAUSE)
+        if copies and not dry_run:
+            if deletes is None:
+                log(f"{name}: no delete log (slack_channels admin): {len(copies)} {COPY}s left")
+                copies = []
+            else:  # logged first, then deleted (cluster_bot.remove: no delete unlogged)
+                deletes.record(slack, _delete_log(cid, copies))
+                for m in copies:
+                    delete(slack, cid, m["ts"])
+                    pause(PAUSE)
+        for m in copies:
+            log(f"{verb('deleted', 'would delete')} {name} {m['ts']} (an {COPY} under {m.get('thread_ts')})")
+        n += sum(changed.values()) + len(copies)
+        log(f"{name}: read " + ", ".join(f"{k} {seen[k]}" for k in (*KINDS, OTHERS))
+            + "; " + verb("restyled ", "to restyle ") + ", ".join(f"{k} {changed[k]}" for k in (MESSAGE, PAGE, RECORD))
+            + "; " + verb("deleted ", "to delete ") + f"{COPY} {len(copies)}")  # fmt: skip
+        for poster, count in sorted(others.items()):
+            log(f"{name}: {count} in an earlier look posted by {poster}: not the bot's to edit "
+                "(cluster-bot tidy --by-hand lists them, for an admin to delete)")  # fmt: skip
     return n
 
 
@@ -266,7 +343,15 @@ def main(argv=None):
         parser.error(f"{args.config}: no channels (tidy.channels)")
     slack = Slack(Path(cfg["bot_token_file"]).read_text().strip(),
                   places={name: role for role, name in channels.items() if name})  # fmt: skip
-    n = restyle(slack, channels, lambda line: print(f"restyle: {line}"), dry_run=args.dry_run)
+    admin = (cfg.get("channels") or {}).get("admin")
+    n = restyle(
+        slack,
+        channels,
+        lambda line: print(f"restyle: {line}"),
+        remove.log(admin),
+        dry_run=args.dry_run,
+        known=(cfg.get("tidy") or {}).get("known"),
+    )
     print(f"restyle: {'would change' if args.dry_run else 'changed'} {n} messages"
           + ("; nothing changed" if args.dry_run else ""))  # fmt: skip
     return 0

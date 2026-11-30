@@ -10,10 +10,9 @@
 #                                   of the app no round manages any more, to delete; nothing changed
 #   cluster-bot tidy                delete them (cluster_bot.tidy); --by-hand also lists
 #                                   each message only an admin can delete, with its link
-#   cluster-bot restyle --dry-run   each of the bot's messages a later look changed only in
-#                                   form, and how; nothing changed
-#   cluster-bot restyle             edit them, the earlier look kept in each thread
-#                                   (cluster_bot.restyle)
+#   cluster-bot restyle --dry-run   each of the bot's messages and replies a later look
+#                                   changed only in form, and how; nothing changed
+#   cluster-bot restyle             edit them in place, records too (cluster_bot.restyle)
 set -eu
 usage() { echo "usage: cluster-bot notices|tidy|restyle [--dry-run]" >&2; exit 2; }
 [ "$#" -ge 1 ] || usage

@@ -60,6 +60,12 @@ def pins_call(pins, method, p):
     return {"ok": True}
 
 
+# Slack's stand-in for a deleted message whose thread stands (conversations.history and
+# conversations.replies show it).
+TOMBSTONE = {"type": "message", "subtype": "tombstone", "text": "This message was deleted.",
+             "user": "USLACKBOT", "hidden": True}  # fmt: skip
+
+
 class FakeChannel:
     """A fake cluster_tools.slack.Slack over channels of messages, for what the bot keeps
     up to date (cluster_tools.slack.keep): posts, replies, edits, deletes and pins, with
@@ -67,7 +73,8 @@ class FakeChannel:
     x upper-cased. NO_HISTORY: the history scopes are missing (the manifest not imported).
     The bot's posts carry its user (USER), as Slack's do; another poster's carry the USER
     given (none: an incoming webhook's) and what else Slack shows (EXTRA: attachments,
-    subtype, username). A post with replies shows reply_count in the history.
+    subtype, username). A post with replies shows reply_count in the history; a deleted
+    one whose replies stand shows as Slack's tombstone (TOMBSTONE), there and in its thread.
     chat.delete and chat.update act on the bot's own messages alone, as Slack's do: any
     other (an incoming webhook's, another app's, a person's) is cant_delete_message or
     cant_update_message. REFUSE: more ts chat.delete refuses (cant_delete_message)."""
@@ -118,6 +125,13 @@ class FakeChannel:
     def thread(self, ts):
         return [m for m in self.messages if m["thread_ts"] == ts and m["ts"] != ts]
 
+    def tombstones(self, channel):
+        """What Slack shows for each deleted message of CHANNEL whose replies stand."""
+        gone = {m["thread_ts"] for m in self.messages if m["channel"] == channel} - {
+            m["ts"] for m in self.messages
+        }
+        return [{**TOMBSTONE, "ts": ts, "thread_ts": ts, "channel": channel} for ts in gone]
+
     def did(self, *kinds):
         return [e for e in self.log if e[0] in kinds]
 
@@ -148,14 +162,18 @@ class FakeChannel:
             return {"ok": True, "channels": [{"name": c[1:].lower(), "id": c} for c in names]}
         if method == "conversations.history":
             self._scope()
-            shown = sorted(self.posts(p["channel"]), key=lambda m: -float(m["ts"]))
+            shown = sorted(
+                self.posts(p["channel"]) + self.tombstones(p["channel"]), key=lambda m: -float(m["ts"])
+            )
             return {"ok": True, "messages": [{**m, **({"pinned_to": [m["channel"]]} if m["ts"] in self.pins else {}),
                                               **({"reply_count": n} if (n := len(self.thread(m["ts"]))) else {})}
                                              for m in shown]}  # fmt: skip
         if method == "conversations.replies":
             self._scope()
             if not any(m["ts"] == p["ts"] for m in self.messages):
-                raise Error("Slack conversations.replies failed: thread_not_found")
+                if not self.thread(p["ts"]):
+                    raise Error("Slack conversations.replies failed: thread_not_found")
+                return {"ok": True, "messages": [{**TOMBSTONE, "ts": p["ts"]}, *self.thread(p["ts"])]}
             return {"ok": True, "messages": [self.at(p["ts"]), *self.thread(p["ts"])]}
         self.log.append((method, p.get("ts") or p.get("timestamp")))
         if method == "chat.delete":

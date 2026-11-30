@@ -36,8 +36,9 @@ REVIEWED = {
         "delete_logged(): logged whole with the replies it takes before it deletes; the shortcut uses it",
     ),
     "cluster_bot/restyle.py": (
-        1,
-        "the owner's restyle: through revise(), the earlier look kept in the thread",
+        2,
+        "the owner's restyle: a look changed in place, every fact kept (a look is no record); "
+        "the copies of an earlier look the first restyle posted deleted, the delete logged first",
     ),
     "cluster_bot/tidy.py": (1, "each delete logged whole with its replies first (remove.log_entry)"),
 }
