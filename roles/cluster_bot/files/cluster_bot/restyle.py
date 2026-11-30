@@ -8,7 +8,8 @@ earlier messages to today's, each a dated change of the code's own output: the m
 (EARLIER_MARKS: the small diamond, triangle and heavy check of 2026-11-28 to 2026-11-30,
 alerts' attachments too), the sections (a divider before each part, a blank line before
 each group within one: cluster_tools.cards), and the words (WORDING: each earlier phrase
-the code wrote and what it writes now). The words are rewritten in the Markdown the
+the code wrote and what it writes now) and the parts (DROPPED: each part the code no
+longer writes, gone from the earlier messages too). The words are rewritten in the Markdown the
 message was written in (cluster_tools.rich.markdown, the inverse of rich.blocks), so a
 phrase is found whole whatever styles split it. A later change of the code's words or
 look adds its rule here, so no message is left behind.
@@ -16,7 +17,9 @@ look adds its rule here, so no message is left behind.
 Each run reads the channels the bot posts in (slack_channels): every message there and
 every reply in every thread, the threads of a deleted message too, and edits each of the
 bot's that a rule changes, in place (KINDS: a message, a page of what it keeps up to date,
-a record). A look is no record: a rule changes how a message reads, never what it says, so
+a record). A look is no record: a rule changes how a message reads, and a part the owner
+had the code stop writing goes from every message (owner 2026-12-01: an earlier message
+reads as today's, whole), so
 a record (an hour of the GPU day message, an alert's first notice, an earlier version, a
 log's entry) takes today's look too, with its facts and its mark, and no copy of the
 earlier look is kept (owner 2026-11-30: the thread shows the facts once, in today's
@@ -104,7 +107,14 @@ WORDING = (
     (r"(\d+)일 동안 읽거나 쓰지 않은 파일", r"\1일 미사용 파일"),
     (r"잡별 읽기, 쓰기 호출 양으로 나눈 추정치\)", "잡별 읽기, 쓰기 호출량 기준 추정)"),
     (r"내려받기 시작: (.+?)\. 끝나면 DM 알림\.", r"내려받기 시작: \1. 완료 시 DM 알림."),
+    # The weekly GPU summary of 2026-11-28 and 29 (cluster_tools.usage_report.render_week).
+    (r"\*\*GPU시간 상위\*\*", "**GPU 할당 시간 상위**"),
+    (r": ([\d,]+) GPU시간 중 GPU 유휴 시간 ([\d,]+) \((\d+%)\)", r": GPU 할당 \1 GPU시간, GPU 유휴 시간 \2 GPU시간 (\3)"),
+    (r"쓰지 않는 GPU는 `scancel <JOBID>`로 반납해 주세요\. ", ""),
 )  # fmt: skip
+# Each part's name the code no longer writes, and since when (owner 2026-12-01: the weekly
+# summary ranks no one by idle hours): the part goes from every earlier message.
+DROPPED = {"GPU 유휴 시간 상위": "2026-12-01"}
 # Each earlier header of a table the code writes and today's (cluster_tools.slack.table):
 # the table is drawn again, so its columns line up.
 TABLE_HEADERS = {("폴더", "주인", "크기", "안 쓴 기간"): CLEANUP_HEADER}
@@ -221,6 +231,25 @@ def _sections(m):
     return {**m, "blocks": out}
 
 
+def _part_name(block):
+    """The name of a card's part (cluster_tools.cards.part), or None for another block."""
+    if not _is_part(block):
+        return None
+    return re.match(r"\*\*([^*\n]+)\*\*", rich.markdown(block))[1]
+
+
+def _dropped(m):
+    """Each part named in DROPPED gone, with the divider above it."""
+    out = []
+    for block in m["blocks"]:
+        if _part_name(block) in DROPPED:
+            if out and out[-1].get("type") == "divider":
+                out.pop()
+            continue
+        out.append(block)
+    return {**m, "blocks": out}
+
+
 # What a later look changed, oldest first: (name, since, apply(message) -> message), a
 # message {"text", "blocks", "attachments"}.
 RULES = (
@@ -228,6 +257,7 @@ RULES = (
     Rule("today's marks", "2026-11-30", _todays_marks),
     Rule("today's words", "2026-11-30", _todays_words),
     Rule("sections divided", "2026-11-30", _sections),
+    Rule("parts dropped", min(DROPPED.values()), _dropped),
 )
 
 

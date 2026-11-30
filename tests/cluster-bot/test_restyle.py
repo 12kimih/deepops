@@ -3,8 +3,11 @@ takes on a later look that changed only its form, in place; the copies of an ear
 the first restyle kept go, logged; integrations' messages are never touched (owner
 2026-11-30)."""
 
+import contextlib
 import json
+import os
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -17,6 +20,26 @@ from fake_slack import FakeChannel  # noqa: E402
 
 # A disk card part as cards.part wrote it before 2026-11-30: the mark before the name.
 OLD = ":small_red_triangle: **master:/home**\n`bar` 21T\n- :small_red_triangle: alice: 21T, 한도를 넘었습니다"
+
+
+# What the code posted at earlier commits, as it posted it (tests/cluster-bot/fixtures/restyle).
+FIXTURES = Path(__file__).parent / "fixtures/restyle"
+
+
+@contextlib.contextmanager
+def kst():
+    """The time zone the fixtures were written in (a card's period is local time)."""
+    before = os.environ.get("TZ")
+    os.environ["TZ"] = "Asia/Seoul"
+    time.tzset()
+    try:
+        yield
+    finally:
+        if before is None:
+            os.environ.pop("TZ")
+        else:
+            os.environ["TZ"] = before
+        time.tzset()
 
 
 def restyled(text, blocks, attachments=()):
@@ -93,6 +116,33 @@ class Rules(unittest.TestCase):
         old = "최근 한 시간 동안 메시지가 20개를 넘어, 22:00까지 올라오는 메시지는 이 스레드에 모읍니다."
         m, _ = restyled(old, rich.blocks(old))
         self.assertEqual(rich.read(m["blocks"]), slack.FOLD_TEXT["ko"].format(n=20, until="22:00"))
+
+    def test_every_weekly_summary_the_code_posted_reads_as_todays_whole(self):
+        """Owner 2026-12-01: the list ranked by idle hours goes from the earlier weekly
+        summaries too. Each fixture is what render_week wrote at that commit, for the rows
+        below (generated from the commit's own code); restyled, it is today's card for the
+        same rows, every block and the fallback."""
+        from cluster_tools import usage_report
+
+        rows = [{"user": "bob", "held": 120.0, "idle": 90.0}, {"user": "alice", "held": 100.0, "idle": 40.0},
+                {"user": "carol", "held": 30.0, "idle": 0.0}]  # fmt: skip
+        with kst():
+            text, blocks = usage_report.render_week(rows, 5, top=2, now=7 * 86400)
+        fixtures = sorted(FIXTURES.glob("weekly-*.json"))
+        self.assertGreaterEqual(len(fixtures), 3)
+        for path in fixtures:
+            old = json.loads(path.read_text())
+            with self.subTest(path.name):
+                m, applied = restyled(old["text"], old["blocks"])
+                self.assertIn("parts dropped", applied)
+                # The period is what the card said (to the minute from 2026-11-29): a fact,
+                # never restyled; everything after it is today's.
+                self.assertEqual(
+                    m["blocks"][0]["text"]["text"].split("  ")[0], blocks[0]["text"]["text"].split("  ")[0]
+                )
+                self.assertEqual(m["blocks"][1:], blocks[1:])
+                self.assertEqual(m["text"].split(": ", 1)[1], text.split(": ", 1)[1])
+                self.assertEqual(restyled(m["text"], m["blocks"])[1], [], "today's look: nothing more")
 
     def test_todays_look_is_left(self):
         part = cards.part("master:/home", "`bar` 21T")
