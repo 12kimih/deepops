@@ -319,7 +319,7 @@ class StatusChannel(unittest.TestCase):
         kept = report(DAY_TITLE, "2026-11-29 00:10", slack.marked("gpu-day 2026-11-29"))
         yesterday = report(disk_report.TITLE, "2026-11-29 09:00")
         weekly = report("주간 GPU 사용", "2026-11-23 09:00")
-        today = report(disk_report.TITLE, "2026-11-30 09:00", slack.reported("disk-day 2026-11-30"))
+        today = report(disk_report.TITLE, "2026-11-30 09:00", slack.marked("disk-day 2026-11-30"))
         ctx = tidy.Context(FakeChannel.BOT, FakeChannel.USER, today="2026-11-30")
         actions = tidy.tidy(s, {"status": "#status"}, ctx, [].append, remove.log("CADMIN"), dry_run=False,
                             pause=lambda _: None)  # fmt: skip

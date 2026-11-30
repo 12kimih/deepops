@@ -196,7 +196,7 @@ class FakeChannel:
         self.log.append(("post", text))
         return ts
 
-    def update(self, channel, ts, text, blocks=None, metadata=None):
+    def update(self, channel, ts, text, blocks=None, metadata=None, attachments=None):
         from cluster_tools.slack import Error
 
         refuse_blocks(blocks)
@@ -204,7 +204,8 @@ class FakeChannel:
             raise Error("Slack chat.update failed: message_not_found")
         refuse_foreign("chat.update", self.at(ts), self.BOT[0])
         self.at(ts).update(text=text, blocks=blocks or [], edited=self._edit(),
-                           **({"metadata": metadata} if metadata else {}))  # fmt: skip
+                           **({"metadata": metadata} if metadata else {}),
+                           **({"attachments": attachments} if attachments is not None else {}))  # fmt: skip
         self.log.append(("update", text))
 
 

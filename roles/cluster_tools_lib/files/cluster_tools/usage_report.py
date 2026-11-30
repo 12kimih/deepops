@@ -61,13 +61,11 @@ from .slack import (
     Slack,
     append,
     bar,
-    channel_id,
     escape,
     keep,
     mentioning,
     pages,
     pin_only,
-    reported,
     table,
 )
 from .slack import member as slack_member
@@ -96,7 +94,6 @@ DOWN_TITLE = "중단 노드"
 # its title while the day runs, and once the first run after midnight makes it the day's
 # summary; the key it is kept by (cluster_tools.slack.keep), with its date.
 DAY_TITLE = "GPU 사용 현황"
-DAY_SUMMARY_TITLE = "일간 GPU 사용"
 DAY_KEY = "gpu-day"
 # The daily disk report's key (its date follows), what pin_only() and the tidy know it by.
 DISK_KEY = "disk-day"
@@ -453,9 +450,9 @@ def day_summary(date, samples, dashboard_url=""):
     jobs at most, the jobs leaving their GPUs idle and each owner's idle GPU-hours (as
     text), the jobs cancelled. SAMPLES: day_sample's, one per hourly run."""
     if not samples:
-        text = f"{DAY_SUMMARY_TITLE} {date}: 기록 없음"
+        text = f"{DAY_TITLE} {date}: 기록 없음"
         return text, [
-            cards.title(DAY_SUMMARY_TITLE, date, report=True),
+            cards.title(DAY_TITLE, date, report=True),
             cards.note("기록 없음"),
         ]
     total = max(s["total"] for s in samples)
@@ -469,11 +466,9 @@ def day_summary(date, samples, dashboard_url=""):
             idle_hours[user] += gpus
     jobs = {j for s in samples for j in s["idle_jobs"]}
     cancelled = [c for s in samples for c in s["cancelled"]]
-    text = (
-        f"{DAY_SUMMARY_TITLE} {date}: GPU 최대 {peak}/{total}장, 평균 {mean:.0f}장 할당, 평균 사용률 {util}"
-    )
+    text = f"{DAY_TITLE} {date}: GPU 최대 {peak}/{total}장, 평균 {mean:.0f}장 할당, 평균 사용률 {util}"
     blocks = [
-        cards.title(DAY_SUMMARY_TITLE, date, report=True),
+        cards.title(DAY_TITLE, date, report=True),
         cards.facts([
             ("최대 GPU 할당", f"{peak} / {total}장 ({100 * peak / total:.0f}%)", ""),
             ("평균 GPU 할당", f"{mean:.0f} / {total}장 ({100 * mean / total:.0f}%)", ""),
@@ -890,10 +885,9 @@ def side_state(cfg, name):
     return path, {k: v for k, v in state.items() if isinstance(v, dict)}
 
 
-def post_thread(slack, channel, card, thread, metadata=None):
-    """Post the card (text, blocks), marked METADATA, and its thread [(text, blocks)]; the
-    card's ts."""
-    ts = slack.post(channel, *card, metadata=metadata, cls="report")
+def post_thread(slack, channel, card, thread):
+    """Post the card (text, blocks) and its thread [(text, blocks)]; the card's ts."""
+    ts = slack.post(channel, *card, cls="report")
     for t, blocks in thread:
         slack.post(channel, t, blocks, thread_ts=ts)
     return ts
@@ -931,15 +925,20 @@ def disk(cfg, args):
         data, people=set(cfg["people"]), fill=fill, stale_days=cfg["stale_days"]
     )
     stamp = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
-    to = preview_channel(slack, args.to) or cfg["channel"]
-    ts = post_thread(slack, to, card, thread, reported(f"{DISK_KEY} {stamp}"))
     failures = []
-    if not preview:
-        # Today's card stands pinned in the status channel, the earlier ones not (owner 2026-11-30).
+    if preview:
+        post_thread(slack, preview_channel(slack, args.to) or cfg["channel"], card, thread)
+    else:
+        # The day's one card, kept as DISK_KEY and its date (cluster_tools.slack.keep): a
+        # second run that day draws it again in place, the one posted before the key
+        # (its fallback, TITLE and the day) taken over; pinned, the earlier days' not
+        # (owner 2026-11-30).
         try:
-            pin_only(slack, channel_id(slack, cfg["channel"]), ts, DISK_KEY, now - PIN_LOOKBACK)
+            kept = keep(slack, cfg["channel"], f"{DISK_KEY} {stamp}", card, thread,
+                        legacy=lambda m: (m.get("text") or "").startswith(f"{disk_report.TITLE} {stamp}"))  # fmt: skip
+            pin_only(slack, kept["channel"], kept["ts"], DISK_KEY, now - PIN_LOOKBACK)
         except (RuntimeError, OSError) as e:
-            failures.append(f"pinning the disk report: {e}")
+            failures.append(f"posting the disk report: {e}")
     if not preview:
         for row in rows:
             if disk_report.row_key(row) not in keys:

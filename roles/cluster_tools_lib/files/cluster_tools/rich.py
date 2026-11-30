@@ -15,6 +15,7 @@ set explicitly; nothing is left for Slack to parse.
     problems(message) -> what a message would show raw (a marker Slack or this module
                        did not read), empty when it shows as written
     quiet_text(t)   -> a text with every mention turned into its text, as quiet() does
+    markdown(block) -> the Markdown a rich_text block reads back as (blocks()'s inverse)
     quiet(blocks)   -> blocks with every mention turned into its text, as a log copies
                        a message
 
@@ -225,6 +226,65 @@ def blocks(text):
         if block["elements"]:
             out.append(block)
     return out
+
+
+# What a plain text must escape to read back as itself (inline(), _block()).
+_PLAIN_ESCAPE = re.compile(r"([\\*`\[<])|(_)|(:)(?=[a-z0-9_+-]*[a-z][a-z0-9_+-]*:)")
+
+
+def _plain_md(text):
+    out = _PLAIN_ESCAPE.sub(lambda m: "\\" + m.group(0), text)
+    return out.replace("&", "&amp;") if ENTITY.search(text) else out
+
+
+def _inline_md(elements):
+    """The Markdown of rich text ELEMENTS (inline()'s inverse)."""
+    out = []
+    for e in elements:
+        kind, style = e.get("type"), e.get("style") or {}
+        if kind == "text":
+            text = e.get("text", "")
+            if style.get("code"):
+                piece = "`" + re.sub(r"([\\`])", r"\\\1", text) + "`"
+            else:
+                piece = _plain_md(text)
+                if style.get("italic"):
+                    piece = f"_{piece}_"
+            if style.get("bold"):
+                piece = f"**{piece}**"
+            out.append(piece)
+        elif kind == "link":
+            out.append(f"[{_plain_md(e['text'])}]({e['url']})" if e.get("text") else f"<{e['url']}>")
+        elif kind == "emoji":
+            out.append(f":{e['name']}:")
+        elif kind == "user":
+            out.append(f"<@{e['user_id']}>")
+        elif kind == "usergroup":
+            out.append(f"<!subteam^{e['usergroup_id']}>")
+        elif kind == "broadcast":
+            out.append(f"<!{e['range']}>")
+        elif kind == "channel":
+            out.append(f"<#{e['channel_id']}>")
+    return "".join(out)
+
+
+def markdown(block):
+    """The Markdown a rich_text BLOCK reads back as (blocks()'s inverse: blocks(markdown(b))
+    gives b again), so a message the cluster posted can be rewritten in the words it was
+    written in (cluster_bot.restyle)."""
+    lines = []
+    for e in block.get("elements") or []:
+        kind = e.get("type")
+        if kind == "rich_text_section":
+            lines.append(_inline_md(e.get("elements") or []))
+        elif kind == "rich_text_list":
+            pad = "  " * int(e.get("indent") or 0)
+            lines += [f"{pad}- {_inline_md(item.get('elements') or [])}" for item in e.get("elements") or []]
+        elif kind == "rich_text_preformatted":
+            lines.append("```\n" + "".join(x.get("text", "") for x in e.get("elements") or []) + "\n```")
+        elif kind == "rich_text_quote":
+            lines += ["> " + line for line in _inline_md(e.get("elements") or []).split("\n")]
+    return "\n".join(lines)
 
 
 def _flat(elements, style_marks):

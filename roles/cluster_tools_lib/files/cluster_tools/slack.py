@@ -111,9 +111,6 @@ MAX_SECTION = 2900  # and 3000 characters per section text
 MAX_PAGE = 12000
 # The metadata event_type of a message kept up to date (keep()) and of its pages.
 KEPT = "cluster_kept"
-# The metadata event_type of a scheduled report (the daily disk report): its payload's key
-# ("disk-day <date>") is what pin_only() and the owner's tidy know it by.
-REPORT = "cluster_report"
 # The metadata event_type of a record appended under a message (append()): never edited
 # or deleted once posted (owner 2026-11-29: an edit never takes a record away).
 RECORD = "cluster_record"
@@ -504,11 +501,15 @@ class Slack:
         if self.counts is not None and not self.dry_run:
             self.counts.add(kind, result)
 
-    def update(self, channel, ts, text, blocks=None, metadata=None):
+    def update(self, channel, ts, text, blocks=None, metadata=None, attachments=None):
+        """Edit the message TS in CHANNEL to TEXT and BLOCKS; METADATA its mark,
+        ATTACHMENTS its legacy attachments (an alert's), each left as it is when None."""
         msg = rich.message(text, blocks or None)
         params = {"channel": channel, "ts": ts, "text": msg["text"], "blocks": json.dumps(msg["blocks"])}
         if metadata:
             params["metadata"] = json.dumps(metadata)
+        if attachments is not None:
+            params["attachments"] = json.dumps(attachments)
         return self.call("chat.update", **params)
 
 
@@ -971,7 +972,7 @@ def message(slack, channel, ts, thread_ts=None):
     return next((m for m in found if m.get("ts") == ts), None)
 
 
-def revise(slack, channel, ts, text, blocks=None, metadata=None, *, key, thread_ts=None):
+def revise(slack, channel, ts, text, blocks=None, metadata=None, *, key, thread_ts=None, attachments=None):
     """Edit the message TS in CHANNEL (an ID; a reply under THREAD_TS) to TEXT and BLOCKS
     (METADATA its mark), its body the latest: what it showed until now first appended to
     its thread as a record (append()), labelled in the channel's language with when it
@@ -990,22 +991,17 @@ def revise(slack, channel, ts, text, blocks=None, metadata=None, *, key, thread_
             if before.get("attachments"):
                 entry[1] = (*entry[1], before["attachments"])
             append(slack, channel, parent, entry, version)
-    slack.update(channel, ts, text, blocks, metadata=metadata)
-
-
-def reported(key):
-    """The metadata of a scheduled report posted as KEY (REPORT)."""
-    return {"event_type": REPORT, "event_payload": {"key": key}}
+    if attachments is None:
+        slack.update(channel, ts, text, blocks, metadata=metadata)
+    else:
+        slack.update(channel, ts, text, blocks, metadata=metadata, attachments=attachments)
 
 
 def key_of(message):
-    """The key a message of the bot's carries: a message kept up to date (KEPT, not its
-    pages) or a scheduled report (REPORT); None otherwise."""
+    """The key of a message kept up to date (KEPT, not one of its pages); None otherwise."""
     meta = message.get("metadata") or {}
     payload = meta.get("event_payload") or {}
-    if meta.get("event_type") == REPORT or (meta.get("event_type") == KEPT and not payload.get("part")):
-        return payload.get("key")
-    return None
+    return payload.get("key") if meta.get("event_type") == KEPT and not payload.get("part") else None
 
 
 def pin_only(slack, channel, ts, family, oldest):

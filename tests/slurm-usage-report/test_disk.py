@@ -363,6 +363,15 @@ class RunTests(unittest.TestCase):
 
         self_ = self
 
+        def keep(slack_, channel, key, card, thread=(), record=None, **kw):
+            """The day's card, kept: posted as the card was, its key and its adoption of a
+            card from before the key noted."""
+            self_.marks.append((key, kw.get("legacy")))
+            posted.append((channel, card[0], rich.read(card[1])))
+            for t, b in thread:
+                posted.append((channel, t, rich.read(b)))
+            return {"channel": "C" + channel[1:].upper(), "ts": "ts"}
+
         with tempfile.TemporaryDirectory() as fresh:
             d = state or fresh
             cfg = dict(self.CFG, state_file=f"{d}/state.json")
@@ -372,7 +381,7 @@ class RunTests(unittest.TestCase):
             with (
                 mock.patch.object(report, "Prometheus", lambda url: prom),
                 mock.patch.object(report, "Slack", Slack),
-                mock.patch.object(report, "channel_id", lambda slack, name: "C" + name[1:].upper()),
+                mock.patch.object(report, "keep", keep),
                 mock.patch.object(report, "pin_only", lambda *a: self.pinned.append(a[1:])),
                 mock.patch.object(report.time, "time", lambda: now),
             ):
@@ -391,13 +400,16 @@ class RunTests(unittest.TestCase):
         self.assertIn("notifying bob", error)
         self.assertEqual(saved["users"]["alice"]["id"], "UALICE")
 
-    def test_todays_card_is_marked_and_pinned_the_earlier_unpinned(self):
-        """Owner 2026-11-30: the status channel's pins show today's disk report."""
+    def test_the_days_card_is_kept_drawn_again_in_place_and_pinned(self):
+        """Owner 2026-11-30: the status channel's pins show today's disk report, and a second
+        run the same day draws the day's card again instead of posting another; the card
+        posted before the key (its fallback: the title and the day) is taken over."""
         self.run_disk(site())  # bob's DM fails in this fake; the card goes all the same
         day = datetime.fromtimestamp(NOW).strftime("%Y-%m-%d")
-        self.assertEqual(
-            self.marks, [{"event_type": "cluster_report", "event_payload": {"key": f"disk-day {day}"}}]
-        )
+        [(key, legacy)] = self.marks
+        self.assertEqual(key, f"disk-day {day}")
+        self.assertTrue(legacy({"text": f"{disk_report.TITLE} {day}: login:/ 75%"}))
+        self.assertFalse(legacy({"text": f"{disk_report.TITLE} 2026-01-01: login:/ 75%"}))
         self.assertEqual(self.pinned, [("CSTATUS", "ts", "disk-day", NOW - report.PIN_LOOKBACK)])
         self.run_disk(site(), ("to", "UME"))
         self.assertEqual(self.pinned, [], "a preview pins nothing")
