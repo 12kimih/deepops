@@ -232,10 +232,10 @@ def collect_week(prom, threshold, days=WEEK_DAYS):
 
 
 def render_week(rows, threshold, days=WEEK_DAYS, top=WEEK_TOP, now=None):
-    """(text, blocks): the totals, then the TOP people by GPU-hours allocated and by GPU
-    idle hours, as plain names: the weekly summary mentions no one (owner, 2026-11-28).
-    THRESHOLD is collect_week's, in percent; NOW ends the period in the header (default:
-    now)."""
+    """(text, blocks): the totals, then the TOP people by GPU-hours allocated, each with
+    their idle share, as plain names: the weekly summary mentions no one (owner,
+    2026-11-28) and ranks no one by idle hours (owner 2026-12-01). THRESHOLD is
+    collect_week's, in percent; NOW ends the period in the header (default: now)."""
     held = sum(r["held"] for r in rows)
     idle = sum(r["idle"] for r in rows)
     share = idle / held if held else 0
@@ -248,9 +248,7 @@ def render_week(rows, threshold, days=WEEK_DAYS, top=WEEK_TOP, now=None):
         return f"{r['idle'] / r['held']:.0%}" if r["held"] else "0%"
 
     by_held = sorted((r for r in rows if r["held"] >= 1), key=lambda r: (-r["held"], r["user"]))[:top]
-    by_idle = sorted((r for r in rows if r["idle"] >= 1), key=lambda r: (-r["idle"], r["user"]))[:top]
     held_lines = [f"- {escape(r['user'])}: {r['held']:,.0f} GPU시간 (유휴 {part(r)})" for r in by_held]
-    idle_lines = [f"- {escape(r['user'])}: {r['idle']:,.0f} GPU시간 (할당 시간의 {part(r)})" for r in by_idle]
     note = (
         f"GPU 유휴 시간: 할당 GPU 사용률 {util_at_most(threshold)}인 시간 (1분 단위 집계). "
         f"상위 {top}명, 1 GPU시간 이상만 표시."
@@ -265,7 +263,6 @@ def render_week(rows, threshold, days=WEEK_DAYS, top=WEEK_TOP, now=None):
             ]
         ),
         *cards.part("GPU 할당 시간 상위", "\n".join(held_lines) or "GPU 잡 없음"),
-        *cards.part("GPU 유휴 시간 상위", "\n".join(idle_lines) or "GPU 유휴 시간 없음"),
         cards.note(note),
         *cards.step(rules.check_note("gpu-idle")),
     ]

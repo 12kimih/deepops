@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))  # cluster_tools, which the bot imports
 from cluster_bot import commands, home_blocks, projects_blocks  # noqa: E402
-from cluster_tools import emoji, rich, rules  # noqa: E402
+from cluster_tools import disk_usage, emoji, rich, rules  # noqa: E402
 
 # Slack's limits (Block Kit reference: views, blocks): a Home tab of at most 100 blocks, a
 # section's text of 3000 characters and 10 fields, a header's text of 150.
@@ -106,6 +106,11 @@ class Home(unittest.TestCase):
         lists = [b for b in view["blocks"] if b["type"] == "rich_text"
                  for e in b["elements"] if e["type"] == "rich_text_list"]  # fmt: skip
         self.assertGreaterEqual(len(lists), 2, "each group a list")
+        flat = commands.cluster_lines(["usage"])
+        self.assertIn("- `usage disk`: " + disk_usage.COMMAND.summary_ko, flat)
+        self.assertFalse([line for line in flat if line.startswith(" ")],
+                         "a subcommand an item of the same list, as /cluster's (owner 2026-12-01)")  # fmt: skip
+        self.assertIn("- `usage disk`: ", commands.help_lines("/cluster", (), cluster=["usage"]))
 
 
 if __name__ == "__main__":

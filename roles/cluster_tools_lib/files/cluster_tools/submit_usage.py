@@ -6,6 +6,7 @@ membership's end (the holds from the day after it). Each from its enforcer's own
 """
 
 import sys
+from dataclasses import replace
 import time
 
 from . import rules, slurm
@@ -35,8 +36,8 @@ def rows(user, cfg, prom, now, load=slurm.load):
     except slurm.Error as e:
         out.append(rules.unknown("queued-jobs", str(e)))
     disk = rules.disk(user, cfg, prom, now) if prom else rules.unknown("disk", "no prometheus_url")
-    if disk.state == "warn":  # past a warning level only: no hold
-        disk = rules.row("disk", disk.mine, disk.limit, "ok", disk.when)
+    if disk.state == "warn":  # past a warning level only: no hold, at any place
+        disk = replace(disk, state="ok", parts=[replace(p, state="ok") for p in disk.parts])
     out += [disk, rules.membership(user, cfg, now)]
     return out
 

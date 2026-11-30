@@ -304,8 +304,8 @@ config and stops on a mistake.
 
 Every Monday (`slurm_usage_report_weekly_schedule`) it also posts the week ("주간 GPU
 사용"): the GPU-hours jobs held and how many sat idle (at or under the idle threshold
-for the minute), then the five people with the most GPU-hours and the five with the
-most idle hours, as plain names: it mentions no one. It touches no job; seeing the
+for the minute), then the five people with the most GPU-hours, each with the share
+of it idle, as plain names: it mentions no one and ranks no one by idle hours. It touches no job; seeing the
 numbers is the point. Someone over both `slurm_usage_report_repeat_idle_gpu_hours`
 and `slurm_usage_report_repeat_idle_share` in each of `slurm_usage_report_repeat_weeks`
 weeks running is an administrators' action in their channel (`slack_channels.admin`, the

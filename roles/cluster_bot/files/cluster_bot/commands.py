@@ -134,9 +134,10 @@ def offered(features):
 
 def cluster_lines(names):
     """One line per cluster command a login has (NAMES: cluster_tools_commands), with
-    what its definition says (cluster_tools.<name, - as _>.COMMAND.summary_ko), under a
-    heading, a command of subcommands (usage) with each of them; none, no lines. The
-    bot's help listed only its own subcommands, never the cluster commands (2026-11-27)."""
+    what its definition says (cluster_tools.<name, - as _>.COMMAND.summary_ko), a command
+    of subcommands (usage) followed by each of them, every one an item of the same list
+    as the bot's own commands (owner 2026-12-01); none, no lines. The bot's help listed
+    only its own subcommands, never the cluster commands (2026-11-27)."""
     if not names:
         return []
     import importlib
@@ -147,7 +148,7 @@ def cluster_lines(names):
         lines.append(f"- `{name}`: {module.COMMAND.summary_ko or module.COMMAND.summary}")
         group = getattr(module, "GROUP", None)
         for sub, sub_command in group.commands()[1:] if group else ():
-            lines.append(f"  - `{name} {sub}`: {sub_command.summary_ko or sub_command.summary}")
+            lines.append(f"- `{name} {sub}`: {sub_command.summary_ko or sub_command.summary}")
     return lines
 
 

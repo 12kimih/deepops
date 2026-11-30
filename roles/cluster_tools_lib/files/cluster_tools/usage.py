@@ -34,7 +34,8 @@ from .site import info as site_info
 JSON_NOTE = (
     "--json: one object, schema 1: schema (1), command (usage, usage disk, ...), user, at\n"
     "(Unix time), status (the exit status below), rules (one object per rule shown:\n"
-    "rule, title, mine, limit, state, when, check, detail) and the subcommand's own figures\n"
+    "rule, title, mine, limit, state, when, check, detail, parts: each place a rule is\n"
+    "measured at, as name, mine, limit, state, when) and the subcommand's own figures\n"
     "under its own keys. A key is only ever added within a schema."
 )
 
@@ -101,8 +102,16 @@ def table(rows, theme, title):
     """The rules' rows as a table under TITLE."""
     grid = Grid(theme, ["RULE", "MINE", "LIMIT", "STATE", "WHEN", "CHECK"], align=["l"] * 6)
     for r in rows:
+        check = r.check if r.state != "off" else ""
+        if r.parts:  # a rule measured at places: the rule, then every place under it
+            grid.row([(r.title, "text"), ("", "text"), ("", "muted"), (r.state, STYLE[r.state]), ("", "muted"),
+                      (check, "muted")])  # fmt: skip
+            for p in r.parts:
+                grid.row([(f"  {p.name}", "text"), (p.mine, "text"), (p.limit, "muted"), (p.state, STYLE[p.state]),
+                          (p.when, STYLE[p.state] if p.state != "ok" else "muted"), ("", "muted")])  # fmt: skip
+            continue
         grid.row([(r.title, "text"), (r.mine, "text"), (r.limit, "muted"), (r.state, STYLE[r.state]),
-                  (r.when, STYLE[r.state] if r.state != "ok" else "muted"), (r.check if r.state != "off" else "", "muted")])  # fmt: skip
+                  (r.when, STYLE[r.state] if r.state != "ok" else "muted"), (check, "muted")])  # fmt: skip
     return grid.render(title, [("the numbers the rules act on", "sub")]) + "\n"
 
 
