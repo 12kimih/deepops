@@ -57,6 +57,9 @@ DELETE, BY_HAND, LEFT = "delete", "by hand", "left"
 
 # Slack's chat.delete is a Tier 3 method (about 50 a minute): one call this often.
 PAUSE = 1.2
+# The deleted messages one entry of the delete log holds: its pages split it within
+# Slack's limits, and the day log is read once an entry.
+LOG_BATCH = 25
 # Who the delete log names for what a tidy deleted (cluster_bot.remove).
 TIDY = "the owner's tidy (cluster-bot tidy)"
 REFUSED = ("cant_delete_message",)
@@ -292,11 +295,20 @@ def drop(slack, channel, ts, log, pause, a):
     return True
 
 
-def tidy(slack, channels, ctx, log, deletes, dry_run=True, pause=time.sleep):
+def _by_poster(actions):
+    """ACTIONS grouped by who posted them, oldest first in each group."""
+    out = {}
+    for a in sorted(actions, key=lambda a: float(a["ts"])):
+        out.setdefault(a["whose"], []).append(a)
+    return out
+
+
+def tidy(slack, channels, ctx, log, deletes, dry_run=True, pause=time.sleep, every_link=False):
     """Survey and tidy CHANNELS ({role: name or ID}), each line to LOG; DRY_RUN changes
     nothing. Each delete, with the bot's replies it takes, is logged whole in DELETES first
-    (cluster_bot.remove.log_entry): a tidy takes nothing away unlogged. Returns the
-    actions, "done" set on each delete carried out."""
+    (cluster_bot.remove.log_entry, LOG_BATCH messages an entry): a tidy takes nothing away
+    unlogged. The messages only an admin may delete are counted by poster; EVERY_LINK
+    lists each with its link. Returns the actions, "done" set on each delete carried out."""
     out, roles_of = [], {}
     for role, name in sorted(channels.items()):
         if name:  # two roles may name one channel: it is read once, with the rules of both
@@ -314,6 +326,7 @@ def tidy(slack, channels, ctx, log, deletes, dry_run=True, pause=time.sleep):
         for line in survey(messages, ctx):
             log(f"  {line}")
         actions = [a for r in roles for a in plan(r, messages, ctx)]
+        due = []  # (action, the bot's replies under it, what to say) of each delete, in order
         for a in actions:
             a["channel"] = name
             if a["do"] == BY_HAND:
@@ -324,18 +337,28 @@ def tidy(slack, channels, ctx, log, deletes, dry_run=True, pause=time.sleep):
             if dry_run or a["do"] != DELETE:
                 log(f"  {describe(a, extra)}")
                 continue
-            deletes.record(slack, remove.log_entry(TIDY, cid, [a["message"], *mine]))
-            if drop(slack, cid, a["ts"], log, pause, a):
-                for r in mine:
-                    drop(slack, cid, r["ts"], log, pause, {**a, "ts": r["ts"], "what": "its reply"})
-                a["done"] = True
-                log(f"  {describe(a, extra).replace('delete', 'deleted', 1)}")
+            due.append((a, mine, extra))
+        # Logged whole a batch at a time, then deleted: the record goes first, and the day
+        # log is read once a batch, not once a message (2026-11-30: 250 deletes took minutes).
+        for i in range(0, len(due), LOG_BATCH):
+            batch = due[i : i + LOG_BATCH]
+            deletes.record(slack, remove.log_entry(TIDY, cid, [(a["message"], mine) for a, mine, _ in batch]))
+            for a, mine, extra in batch:
+                if drop(slack, cid, a["ts"], log, pause, a):
+                    for r in mine:
+                        drop(slack, cid, r["ts"], log, pause, {**a, "ts": r["ts"], "what": "its reply"})
+                    a["done"] = True
+                    log(f"  {describe(a, extra).replace('delete', 'deleted', 1)}")
         by_hand = [a for a in actions if a["do"] == BY_HAND]
         if by_hand:
-            log(f"  by hand in the Slack client (an admin), {len(by_hand)} messages:")
-            for a in by_hand:
-                a["link"] = permalink(slack, cid, a["ts"])
-                log(f"    {a['link'] or a['ts']}  {describe(a)}")
+            log(f"  by hand in the Slack client (an admin), {len(by_hand)} messages"
+                + ("" if every_link else " (each with its link: --by-hand)"))  # fmt: skip
+            for poster, items in sorted(_by_poster(by_hand).items()):
+                log(f"    {len(items)} by {poster}, {items[0]['day']} to {items[-1]['day']}")
+            if every_link:
+                for a in by_hand:
+                    a["link"] = permalink(slack, cid, a["ts"])
+                    log(f"    {a['link'] or a['ts']}  {describe(a)}")
         record_notices(ctx, actions, log, dry_run)
         out += actions
     return out
@@ -360,6 +383,8 @@ def main(argv=None):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)  # fmt: skip
     parser.add_argument("config", help="the bot's config.json")
     parser.add_argument("--dry-run", action="store_true", help="the survey and each delete; change nothing")
+    parser.add_argument("--by-hand", action="store_true",
+                        help="list each message only an admin can delete, with its link")  # fmt: skip
     args = parser.parse_args(argv)
     cfg = json.loads(Path(args.config).read_text())
     channels = (cfg.get("tidy") or {}).get("channels") or {}
@@ -368,7 +393,7 @@ def main(argv=None):
     slack = Slack(Path(cfg["bot_token_file"]).read_text().strip())
     log = lambda line: print(f"tidy: {line}")  # noqa: E731
     actions = tidy(slack, channels, context(slack, cfg, log), log, remove.log(cfg["channels"]["admin"]),
-                   dry_run=args.dry_run)  # fmt: skip
+                   dry_run=args.dry_run, every_link=args.by_hand)  # fmt: skip
     log(summary(actions, args.dry_run))
     return 0
 
