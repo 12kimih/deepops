@@ -284,7 +284,7 @@ every hour as it was even if the report's state is lost: a line with the hour, G
 and by name the owners of jobs leaving their GPUs idle, the jobs cancelled for it and the
 users of nodes whose I/O was heavy, then that hour's jobs leaving their GPUs idle, nodes
 that cannot run jobs, waiting jobs and each person's GPUs. The first run after midnight
-edits the last day's message once more into the day's summary ("일간 GPU 사용": peak and
+edits the last day's message once more into the day's summary (under the same title: peak and
 mean GPUs allocated, mean use, the jobs leaving their GPUs idle and each owner's idle
 GPU-hours, the cancellations); its thread stays as it was.
 
@@ -314,8 +314,9 @@ steps to take. The weekly run is its own timer and
 keeps its own state file (`weekly.json` beside the hourly one's); `--weekly` with
 `--dry-run` or `--to` previews it.
 
-Every morning (`slurm_usage_report_disk_schedule`) it posts the day's disk usage, pinned
-in place of the day before's (marked `disk-day <date>`), from
+Every morning (`slurm_usage_report_disk_schedule`) it posts the day's disk usage, one
+message a day kept as `disk-day <date>` (a second run that day draws it again in place)
+and pinned in place of the day before's, from
 the disk quota metrics ([disk-quota.md](../deepops/disk-quota.md); without them it posts
 nothing). The card has a part per counted filesystem, the hosts in the inventory's order
 (the site facts' `hosts`, as in every list of hosts the tools show): its gauge (how full, what is

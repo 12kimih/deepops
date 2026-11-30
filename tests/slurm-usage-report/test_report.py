@@ -419,7 +419,8 @@ class RunTests(unittest.TestCase):
             self.assertEqual([m for m, _ in dms], ["UALICE"], "told by DM, once (notify_repeat_hours)")
             dms, kept2, _ = self.run_hours(d, [midnight + 86400 + 600], [idle_job("1", "alice")])
             summary = kept2[key][0]
-            self.assertTrue(summary[0].startswith(report.DAY_SUMMARY_TITLE), summary[0])
+            self.assertTrue(summary[0].startswith(f"{report.DAY_TITLE} "), summary[0])
+            self.assertIn("GPU 최대", summary[0], "the day's summary, under the day message's own title")
             self.assertIsNone(summary[1], "the summary leaves the hours' records as they are")
             self.assertNotIn(key, kept2["appended"], "nothing added to the last day")
             self.assertEqual(
