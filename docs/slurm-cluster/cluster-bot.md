@@ -172,7 +172,8 @@ metadata. A post the app may not change (`cant_update_message`) is said and left
 
 Messages no round of today's code manages (an alert the app's old incoming webhook
 posted and never edited when it resolved, a ban notice of the old format whose list was
-cut, a notice of a retired integration) stay until you tidy the channels
+cut, a notice of a retired integration, the hourly GPU posts of before the day's one
+message, an earlier day's disk report) stay until you tidy the channels
 (`cluster_bot.tidy`), after reading what it would do:
 
     sudo cluster-bot tidy --dry-run

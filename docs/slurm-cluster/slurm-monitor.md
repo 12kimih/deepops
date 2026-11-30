@@ -274,7 +274,8 @@ pass with `sudo gpu-diag-idle run /etc/gpu-diag-idle.json --dry-run`; run one wi
 monitoring host that reports GPU usage to the status channel every hour
 (`slurm_usage_report_schedule`). The status channel is a public record that names people
 as text and never mentions anyone; a person is told only by DM (owner decision 12). Each
-day has one message ("GPU 사용 현황", kept by `cluster_tools.slack.keep`), edited every
+day has one message ("GPU 사용 현황", kept by `cluster_tools.slack.keep`, pinned while its
+day runs: `cluster_tools.slack.pin_only` takes the earlier days' pins off), edited every
 hour with the state now: GPUs allocated, average utilisation, the jobs leaving their GPUs
 idle by owner, drained and down nodes with reasons, pending jobs per user, each person's
 running GPUs, and a link to `grafana_root_url`. Each run appends its full record to the
@@ -313,7 +314,8 @@ steps to take. The weekly run is its own timer and
 keeps its own state file (`weekly.json` beside the hourly one's); `--weekly` with
 `--dry-run` or `--to` previews it.
 
-Every morning (`slurm_usage_report_disk_schedule`) it posts the day's disk usage, from
+Every morning (`slurm_usage_report_disk_schedule`) it posts the day's disk usage, pinned
+in place of the day before's (marked `disk-day <date>`), from
 the disk quota metrics ([disk-quota.md](../deepops/disk-quota.md); without them it posts
 nothing). The card has a part per counted filesystem, the hosts in the inventory's order
 (the site facts' `hosts`, as in every list of hosts the tools show): its gauge (how full, what is
