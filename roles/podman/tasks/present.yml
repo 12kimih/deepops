@@ -7,12 +7,6 @@
     component_record_action: begin
     component_record_items: "{{ podman_items }}"
 
-- name: Install rootless Podman
-  ansible.builtin.package:
-    name: "{{ podman_packages[ansible_facts.os_family] }}"
-    state: present
-    install_recommends: "{{ false if ansible_facts.os_family == 'Debian' else omit }}"
-
 # Owned whole: a range outside the roster (useradd adds one for each new local user)
 # could overlap a roster range, and container root of two users would then share IDs.
 - name: Write the subordinate UID and GID ranges
@@ -23,6 +17,19 @@
     group: root
     mode: "0644"
   loop: [subuid, subgid]
+
+# The settings go in before the package: the package's own units start at once (its
+# auto-update timer ran root's podman within the install, 2026-11-29), and root's podman
+# records the storage driver it first starts with in its database, refusing any other
+# after ("database configuration mismatch"). Written first, no podman ever runs under the
+# package's defaults; dpkg keeps a settings file that is already there.
+- name: Create the containers settings directory
+  ansible.builtin.file:
+    path: /etc/containers
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
 
 # Rootless podman reads /etc/containers/storage.conf unless the user has their own.
 - name: Keep rootless image storage on local disk
@@ -48,6 +55,30 @@
     owner: root
     group: root
     mode: "0644"
+
+- name: Install rootless Podman
+  ansible.builtin.package:
+    name: "{{ podman_packages[ansible_facts.os_family] }}"
+    state: present
+    install_recommends: "{{ false if ansible_facts.os_family == 'Debian' else omit }}"
+
+- name: Repair root's podman database made under the package's defaults
+  ansible.builtin.include_tasks: root-store.yml
+
+# The package enables a daily `podman auto-update` as root, which pulls newer images for
+# containers labelled for it: a change no deploy made. The cluster runs no such
+# container; podman_auto_update turns it on. Stopped, a failed run it left is cleared.
+- name: Keep podman's auto-update timer as podman_auto_update says
+  systemd_unit:
+    name: podman-auto-update.timer
+    state: "{{ 'started' if podman_auto_update | bool else 'stopped' }}"
+    enabled: "{{ podman_auto_update | bool }}"
+
+- name: Clear a failed auto-update run
+  ansible.builtin.command: systemctl reset-failed podman-auto-update.service
+  changed_when: false
+  failed_when: false
+  when: not podman_auto_update | bool
 
 - name: Create the storage root
   ansible.builtin.file:

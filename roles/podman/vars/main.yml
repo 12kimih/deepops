@@ -1,6 +1,11 @@
 ---
 # The users' subordinate ranges, computed from the roster alone.
 podman_subids: "{{ podman_people | people_subids(podman_subid_base, podman_subid_count) }}"
+# Root's podman storage (storage.conf runroot, graphroot): podman's defaults, kept.
+_podman_runroot: /run/containers/storage
+_podman_graphroot: /var/lib/containers/storage
+# Root's podman database under the graph root: sqlite (podman 4.8 and newer) or BoltDB.
+_podman_root_databases: [db.sql, libpod/bolt_state.db]
 # The apparmor package's profiles that grant rootless podman user namespaces.
 podman_apparmor_profiles: [podman, crun, slirp4netns]
 # Where the retired docker-rootless role installed (its rootlessdocker_install_dir default).

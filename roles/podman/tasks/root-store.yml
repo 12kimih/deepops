@@ -1,0 +1,45 @@
+---
+# Root's podman keeps the storage driver it was first started with in its database and
+# refuses any other ("database configuration mismatch"). One made while the package's
+# defaults were in force (an install that ran before this role wrote storage.conf first,
+# 2026-11-29) stops every root podman, the package's auto-update among them. Root runs no
+# container on the cluster, so such a store holds nothing: its database alone is made
+# again, by podman's next start. A store that holds anything stops the run instead.
+- name: Ask root's podman whether it starts under storage.conf
+  ansible.builtin.command:
+    argv: [podman, info, --format, json]
+  register: podman_root_info
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Make root's empty podman database again
+  when: "'database configuration mismatch' in podman_root_info.stderr"
+  block:
+    - name: Look for what root's podman holds
+      ansible.builtin.command:
+        argv: [python3, -I, -c, "{{ lookup('ansible.builtin.file', 'root-store-held.py') }}", "{{ _podman_graphroot }}"]
+      register: podman_root_held
+      changed_when: false
+      check_mode: false  # read-only
+
+    - name: Stop when root's podman holds anything
+      ansible.builtin.assert:
+        that: podman_root_held.stdout | from_json | length == 0
+        fail_msg: >-
+          Root's podman refuses to start ({{ podman_root_info.stderr | trim }}) and its store
+          {{ _podman_graphroot }} holds {{ podman_root_held.stdout | from_json | join(', ') }}.
+          Save what is needed, then `podman system reset` as root, and run this again.
+        quiet: true
+
+    - name: Remove the database made under another storage driver
+      ansible.builtin.file:
+        path: "{{ _podman_graphroot }}/{{ item }}"
+        state: absent
+      loop: "{{ _podman_root_databases }}"
+
+    - name: Check that root's podman starts now
+      ansible.builtin.command:
+        argv: [podman, info, --format, json]
+      changed_when: false
+      when: not ansible_check_mode

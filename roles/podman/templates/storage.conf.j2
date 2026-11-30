@@ -3,6 +3,6 @@
 # The rootful values are podman's defaults.
 [storage]
 driver = "overlay"
-runroot = "/run/containers/storage"
-graphroot = "/var/lib/containers/storage"
+runroot = "{{ _podman_runroot }}"
+graphroot = "{{ _podman_graphroot }}"
 rootless_storage_path = "{{ podman_storage_root }}/$UID"

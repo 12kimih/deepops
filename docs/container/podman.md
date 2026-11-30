@@ -150,7 +150,16 @@ Ubuntu 24.04):
   `rootless_storage_path = "<podman_storage_root>/$UID"`. The role creates each
   person's directory, owned by them and mode 0700, so no user can claim another's
   name first. Kernel 6.8 supports native overlay in a user namespace, so
-  fuse-overlayfs is not needed. The storage root must be on local disk.
+  fuse-overlayfs is not needed. The storage root must be on local disk. The role
+  writes the settings before it installs the package: the package starts root's
+  podman at once (its auto-update timer), and root's podman keeps the storage driver it
+  first ran with in its database, refusing any other after ("database configuration
+  mismatch", 2026-11-29). A database made that way earlier, in a store that holds
+  nothing, is made again by the deploy; one in a store that holds anything stops it.
+- **Auto-update.** The package's daily `podman auto-update` as root
+  (`podman-auto-update.timer`) pulls newer images for containers labelled for it, a
+  change no deploy makes; the cluster runs no such container, so the role keeps it off
+  (`podman_auto_update: false`) and clears a failed run it left.
 - **No systemd user instance.** Users have none on the nodes, so
   `/etc/containers/containers.conf.d/50-deepops-rootless.conf` sets
   `cgroup_manager = "cgroupfs"`, `events_logger = "file"` and the `k8s-file` log
