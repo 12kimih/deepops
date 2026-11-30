@@ -86,6 +86,6 @@ def dm_text(item, rank):
     return (
         f"공유 스토리지 부하: `{item['host']}` 노드, 최근 {item['minutes']}분 `{item['mount']}` {op} 평균"
         f" {rate(item['rate'])} (`{item['mount']}` 디스크 처리량의 {share_of(item)}%)."
-        f"\n그 노드 {op} {rank + 1}위 잡: `{job}` (약 {rate(job_rate)}, 잡별 읽기, 쓰기 호출 양으로 나눈 추정치)."
+        f"\n그 노드 {op} {rank + 1}위 잡: `{job}` (약 {rate(job_rate)}, 잡별 읽기, 쓰기 호출량 기준 추정)."
         f"\n{rules.check_note('io-heavy')}"
     )

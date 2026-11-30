@@ -21,7 +21,10 @@ PROJECT = {"owners": ["alice"], "members": ["bob"], "viewers": [], "purpose": "�
 
 
 def full():
-    rows = [rules.row(r.id, "3개", "10개", state) for r, state in zip(rules.RULES, rules.STATES * 2)]
+    rows = [
+        rules.row(r.id, "3개", "10개", state, where="로그인 노드")
+        for r, state in zip(rules.RULES, rules.STATES * 2)
+    ]
     view = home_blocks.home("alice", False, {s.feature for s in commands.SUBCOMMANDS if s.feature}, "/cluster", "<#C1>", "<!subteam^S1>", web=[("웹 포털", "https://portal.example/")],
                             cluster=["sq", "qos", "usage"], usage=rules.lines(rows))  # fmt: skip
     view["blocks"] += projects_blocks.home("alice", {f"p{i}": PROJECT for i in range(5)}, "/home/shared")
@@ -63,23 +66,33 @@ class Home(unittest.TestCase):
         limit and command a level below."""
         shown = rich.read(full()["blocks"])
         for r, state in zip(rules.RULES, rules.STATES * 2):
+            if state == "off":  # a rule not run here is left out
+                self.assertNotIn(f"{r.title}: 3개", shown)
+                continue
             mark = emoji.mark(state)
-            stand = "확인 불가" if state == "?" else "3개"
+            stand = rules.UNKNOWN_KO if state == "?" else "3개"
             self.assertIn(f"- {mark}{r.title}: {stand}", shown)
-            self.assertNotIn(f"{rules.STATE_KO['ok']} {r.title}", shown)
+            self.assertNotIn(f"괜찮음 {r.title}", shown)
         self.assertIn("  - 기준: 10개", shown)
         lists = [e for b in full()["blocks"] if b["type"] == "rich_text" for e in b["elements"]
                  if e["type"] == "rich_text_list"]  # fmt: skip
         self.assertTrue(any(e.get("indent") == 1 for e in lists), "the limit and command a level below")
 
     def test_an_empty_figure_is_left_out(self):
-        bot = rules.row("login-limits", "", "", "?", "로그인 노드에서만 측정 가능")
+        """Owner 2026-11-30: "확인 불가 (로그인 노드 집계 없음)" told nothing. A rule measured
+        only on another host shows its limit and where to look; one not run is left out."""
+        bot = rules.elsewhere("login-limits", "메모리 64G", "로그인 노드")
         self.assertEqual(rules.lines([bot]),
-                         ["- **로그인 노드 한도**: 확인 불가 (로그인 노드에서만 측정 가능)\n  - 자세히: `usage login-node`"])  # fmt: skip
+                         ["- **로그인 노드 한도**\n  - 기준: 메모리 64G\n  - 내 현황: 로그인 노드에서 `usage login-node`"])  # fmt: skip
+        down = rules.unknown("disk", "Prometheus 응답 없음")
+        self.assertEqual(
+            rules.lines([down]),
+            ["- **디스크 한도**: 확인 불가 (Prometheus 응답 없음)\n  - 자세히: `usage disk`"],
+        )
         self.assertEqual(
             rules.lines([rules.row("disk", "", "5 TB", "ok")]), ["- **디스크 한도**\n  - 기준: 5 TB"]
         )
-        self.assertEqual(rules.lines([rules.row("disk", "", "", "off")]), ["- **디스크 한도**: 해당 없음"])
+        self.assertEqual(rules.lines([rules.row("disk", "", "", "off")]), [])
 
     def test_the_commands_are_lists_not_small_print(self):
         view = full()

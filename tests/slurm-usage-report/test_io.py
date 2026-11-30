@@ -81,11 +81,11 @@ class Collect(unittest.TestCase):
         )
         self.assertIn("그 노드 쓰기 1위 잡: `10` (약 300M/s", dm)
         self.assertIn(
-            "잡별 읽기, 쓰기 호출 양으로 나눈 추정치",
+            "잡별 읽기, 쓰기 호출량 기준 추정",
             dm,
         )
         self.assertTrue(
-            dm.endswith("추정치).\n내 현황: `usage io`"),
+            dm.endswith("기준 추정).\n내 현황: `usage io`"),
             "the rule's own check, last",
         )
         self.assertIn("쓰기 2위 잡: `11`", io_report.dm_text(item, 1))

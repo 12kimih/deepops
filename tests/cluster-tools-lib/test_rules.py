@@ -60,6 +60,23 @@ class Registry(unittest.TestCase):
                 self.assertTrue(len(words) == 1 or words[1] in usage.GROUP.subs, r.check)
                 self.assertTrue(r.settings and r.title)
 
+    def test_every_text_a_row_shows_is_a_noun_phrase(self):
+        """Owner 2026-11-30: "끝나는 날 없음" and "GPU 유휴가 2시간 이어지면 취소" read as
+        clauses. Every Korean text rules.py writes into a row (mine, limit, when, a
+        reason) is a noun phrase: no clause before a noun ("끝나는 날"), no condition
+        ("이어지면", "이르면") and no sentence end ("없습니다")."""
+        import ast
+
+        clause = re.compile(
+            r"[가-힣](?:면|니다|어요|아요)(?![가-힣])|[가-힣]는 [가-힣]+ (?:없음|있음)|끝나는|이어지"
+        )
+        tree = ast.parse((LIB / "cluster_tools/rules.py").read_text())
+        docs = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)}  # docstrings: English
+        found = [f"{n.lineno}: {n.value!r}" for n in ast.walk(tree)
+                 if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs
+                 and re.search("[가-힣]", n.value) and clause.search(n.value)]  # fmt: skip
+        self.assertEqual(found, [])
+
     def test_the_json_keys_are_pinned(self):
         doc = rules.document("usage", "kim", [rules.row("disk", "a", "b", "ok")], NOW, extra=1)
         self.assertEqual(list(doc)[: len(rules.JSON_KEYS)], list(rules.JSON_KEYS))
@@ -134,7 +151,9 @@ class Agreement(unittest.TestCase):
         self.assertIn("2개", row.mine)
         self.assertEqual(rules.scratch("park", cfg, prom, NOW).state, "ok", "nothing of theirs due")
         self.assertEqual(rules.scratch("kim", cfg, prom, NOW + 3 * 86400).state, "?", "the run stopped")
-        self.assertEqual(rules.scratch("kim", cfg, FakeProm(""), NOW).state, "?", "never ran")
+        self.assertEqual(
+            rules.scratch("kim", cfg, FakeProm(""), NOW).state, "off", "never ran: not in effect"
+        )
         self.assertEqual(rules.scratch("kim", cfg, None, NOW).state, "?")
 
     def test_ssh_rate_is_the_login_nodes_own_counts(self):
@@ -159,7 +178,9 @@ class Agreement(unittest.TestCase):
         self.assertEqual(states, {"kim": "warn", "lee": "act", "park": "ok", "nobody": "ok"})
         self.assertIn("새 접속 거부", rules.ssh("lee", on, prom, NOW).when)
         self.assertEqual(rules.ssh("kim", {}, prom, NOW).state, "off")
-        self.assertEqual(rules.ssh("kim", on, FakeProm(""), NOW).state, "?", "no login node reports yet")
+        self.assertEqual(
+            rules.ssh("kim", on, FakeProm(""), NOW).state, "off", "no login node runs it: not in effect"
+        )
 
     def test_io_is_the_hot_nodes_jobs(self):
         hot = [{"host": "gpu1", "mount": "/home", "jobs": [("12", "kim", 1.0), ("13", "lee", 2.0)]}]
@@ -243,10 +264,16 @@ class Overview(unittest.TestCase):
                 self.skipTest("root reads every file")
             cfg = {"gpu_idle": {"idle_hours": 2, "idle_util_threshold": 0},
                    "disk": {"holds_on": False}, "scratch": {"root": d, "stale_days": 60, "grace_days": 14},
-                   "io": {"share": 0.4, "minutes": 15, "mounts": {"/home": {}}}, "ssh": {"on": True}, "ends_dir": d}  # fmt: skip
+                   "io": {"share": 0.4, "minutes": 15, "mounts": {"/home": {}}}, "ssh": {"on": True}, "ends_dir": d,
+                   "login": {"MemoryMax": "64G", "CPUQuota": "800%", "TasksMax": 4096}}  # fmt: skip
             rows = rules.overview("kim", cfg, prom=Down(), load=load, now=NOW, here=False)
             for r in rows:
                 with self.subTest(rule=r.rule):
+                    if r.rule == "login-limits":  # measured on the login node only: its limit
+                        self.assertEqual(
+                            (r.state, r.limit), ("elsewhere", "메모리 64G, CPU 8개, 프로세스 4,096개")
+                        )
+                        continue
                     self.assertEqual(r.state, "?")
                     said = f"{r.mine} {r.limit} {r.when}"
                     self.assertNotRegex(said, r"Errno|/|https?:|\.invalid", "a reason, not the error")
@@ -263,7 +290,7 @@ class Overview(unittest.TestCase):
             with mock.patch.object(io_report, "collect", return_value=[]):  # its rates: beyond FakeProm
                 rows = rules.overview("kim", cfg, prom=answers, load=lambda kind: jobs, now=NOW, here=False)
             states = {r.rule: r.state for r in rows}
-            self.assertEqual(states.pop("login-limits"), "?", "measured on the login node only")
+            self.assertEqual(states.pop("login-limits"), "elsewhere", "measured on the login node only")
             self.assertNotIn("?", states.values(), states)
             self.assertEqual(states["membership-end"], "act", "readable: read")
 

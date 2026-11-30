@@ -496,12 +496,17 @@ def day_summary(date, samples, dashboard_url=""):
     return text, blocks
 
 
+def idle_rule(cfg):
+    """What makes a job a GPU 유휴 잡, as the hourly record and usage say it: every GPU
+    at or under the threshold for the rule's hours."""
+    return f"모든 GPU 사용률 {util_at_most(cfg['idle_util_threshold'])}, {cfg['idle_hours']:g}시간 넘게 지속"
+
+
 def idle_section(idle, cfg):
     """The jobs leaving their GPUs idle, per owner, named as text."""
     if not idle:
         return []
-    rule = f"기준: 모든 GPU 사용률 {util_at_most(cfg['idle_util_threshold'])}, {cfg['idle_hours']:g}시간 넘게 지속"
-    lines = [f"_{rule}_"]
+    lines = [f"_기준: {idle_rule(cfg)}_"]
     owners = by_owner(idle)
     for user in sorted(owners, key=lambda u: (-sum(len(j["gpus"]) for j in owners[u]), u)):
         lines.append(f"- {escape(user)}  잡 {len(owners[user])}개")

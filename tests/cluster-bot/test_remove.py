@@ -86,7 +86,7 @@ class Shortcut(unittest.TestCase):
         for ts, who in ((webhook, "봇이 아닌 연동"), (known, "the retired notice webhook"), (person, "사람")):
             with self.subTest(who=who):
                 said = self.run_on(ts)
-                self.assertIn("봇이 지울 수 없습니다", said)
+                self.assertIn("봇이 삭제할 수 없는 메시지", said)
                 self.assertIn(who, said)
         self.assertEqual(self.slack.did("chat.delete"), [], "never tried: Slack would refuse")
 

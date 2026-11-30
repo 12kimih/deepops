@@ -34,12 +34,12 @@ from cluster_tools.slack import (
 
 from .commands import SHORTCUT  # noqa: F401 - the app registers its handler by it
 
-NOT_ADMIN = "관리자 그룹의 사람만 봇의 글을 지울 수 있습니다."
-NO_GROUP = "관리자 그룹이 정해지지 않아 아무도 봇의 글을 지울 수 없습니다."
-KEPT_TEXT = "봇이 계속 갱신하는 글이라 지우지 않았습니다. 지워도 다음 갱신 때 다시 올라옵니다."
-GONE = "이 글은 이미 없습니다."
-NO_LOG = "삭제 기록을 남길 채널이 정해지지 않아 지우지 않았습니다."
-DONE = "지웠습니다."
+NOT_ADMIN = "봇 메시지는 관리자 그룹만 삭제할 수 있습니다."
+NO_GROUP = "관리자 그룹이 설정되지 않아 아무도 봇 메시지를 삭제할 수 없습니다."
+KEPT_TEXT = "봇이 계속 갱신하는 메시지라 삭제하지 않았습니다. 삭제해도 다음 갱신 때 다시 올라옵니다."
+GONE = "이미 삭제된 메시지입니다."
+NO_LOG = "삭제 기록 채널이 설정되지 않아 삭제하지 않았습니다."
+DONE = "삭제했습니다."
 # The delete log's replies' metadata event_type (cluster_tools.slack.DailyLog).
 LOGGED = "cluster_delete_logged"
 
@@ -79,7 +79,7 @@ def whose(message, ids, known):
 def decide(message, ids, known):
     """None when the bot may delete MESSAGE, else why not (to say to the person)."""
     if not is_own(message, ids):
-        return f"이 글은 봇이 지울 수 없습니다 (작성: {whose(message, ids, known)}). Slack에서는 워크스페이스 관리자만 지울 수 있습니다."
+        return f"봇이 삭제할 수 없는 메시지입니다 (작성: {whose(message, ids, known)}). Slack에서는 워크스페이스 관리자만 삭제할 수 있습니다."
     if (message.get("metadata") or {}).get("event_type") == KEPT:
         return KEPT_TEXT
     return None
@@ -127,7 +127,7 @@ def run(slack, *, user, name, channel, ts, thread_ts, group_id, known, deletes):
     try:
         found = message(slack, channel, ts, thread_ts)
     except Error as e:
-        return f"이 글을 읽지 못했습니다: {e}"
+        return f"메시지를 읽지 못했습니다: {e}"
     if found is None:
         return GONE
     why = decide(found, ids, known)
@@ -138,5 +138,5 @@ def run(slack, *, user, name, channel, ts, thread_ts, group_id, known, deletes):
     try:
         delete_logged(slack, channel, found, ids, name, deletes)
     except (Error, OSError) as e:
-        return f"지우지 못했습니다: {e}"
+        return f"삭제하지 못했습니다: {e}"
     return DONE

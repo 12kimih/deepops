@@ -214,7 +214,7 @@ posted: those are not the bot's to edit (`cluster-bot tidy --by-hand` lists them
 admin to delete). A second run changes nothing.
 
 Slack lets a member delete only their own messages, and an app's only a workspace owner
-or admin. So the bot has a message shortcut, "클러스터 봇 글 지우기" (a message's "..." menu,
+or admin. So the bot has a message shortcut, "봇 메시지 삭제" (a message's "..." menu,
 `cluster_bot.remove`): a member of the administrators' user group (`slack_admin_group_id`,
 read from Slack each time) deletes one of the bot's own messages with it, with the bot's
 replies under it, and the delete is logged in `slack_channels.admin` like the DMs: one

@@ -142,7 +142,7 @@ class LeaveFeature(RosterFeature):
         return f"계정 정리 PR: {url}", {"url": url}
 
     def describe(self, req):
-        return f"계정 정리 {req['user']} (마지막 날 {req['ends']})"
+        return f"계정 정리 {req['user']} (종료일 {req['ends']})"
 
     def describe_en(self, req):
         return f"account {req['user']} leaves (last day {req['ends']})"

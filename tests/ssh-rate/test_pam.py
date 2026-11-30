@@ -22,7 +22,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/lib"))
+sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 import bounds  # noqa: E402
+from cluster_tools.ssh_rate import REFUSED as ssh_rate_REFUSED  # noqa: E402  the message's one source
 
 NAME = "deepops-ssh-rate-test"
 PORT = 22922
@@ -116,7 +118,7 @@ class Pam(unittest.TestCase):
                 ["sshpass", "-p", "pw-kim-1", "ssh", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
                  "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password", "-p", str(PORT),
                  "kim@127.0.0.1", "true"], capture_output=True, text=True, timeout=bounds.CHILD)  # fmt: skip
-            self.assertIn("새 SSH 접속이 막혔습니다", password.stderr, "a password login sees the message")
+            self.assertIn(ssh_rate_REFUSED, password.stderr, "a password login sees the message")
 
     def test_2_exempt_accounts_and_other_services_are_never_refused(self):
         self.reset("kim", block=True)

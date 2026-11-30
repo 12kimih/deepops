@@ -137,6 +137,11 @@ terms:
     why: The bot's buttons and messages called one folder both 공동작업 폴더 and 프로젝트;
       elsewhere 프로젝트 is a uv project.
   - use: 소유자
+    not:
+      - (?:폴더|잡의?) 주인
+    why: A folder's or a job's owner, as the disk report's table and the bot name it
+      (owner, 2026-11-30); 주인 is spoken.
+  - use: 소유자
     scope: [roles/cluster_bot/]
     not:
       - 관리자(?:와 멤버| \(|만 할 수|가 됩니다| 중 한 명)
@@ -161,6 +166,14 @@ terms:
       - 도는 (?:모든|긴) 잡
       - (?:[가이]|계속|다시|그대로|자동으로|까지|에서) 돕니다
       - 처음부터 (?:다시 )?돌
+      - 처음부터\*\* 돌
+      - 그대로 돌고
+      - 계속 (?:돌 수|돎)
+      - 이어(?:서)? 돌
+      - 잡이 안 돌
+      - 연산이 도는
+      - (?:코드|작업|컨테이너|스크립트)(?:를|을|로) 돌리
+      - 잡 돌리기
       - 배포가 돈
     why: 돌다 is spoken Korean, and its 돕니다 reads first as 돕다 (to help); the
       reports and the glossary say 실행.
@@ -171,6 +184,7 @@ terms:
   - use: 할당
     not:
       - 배정(?:된|받아|됩니다|해)
+      - 배정(?:한| 노드|-->)
       - 독점 배정
     why: Slurm's allocation is 할당 everywhere else; 배정 crept in beside it.
   - use: 환경 변수
@@ -256,6 +270,8 @@ terms:
   - use: 공유 스토리지 부하
     title_not:
       - ^공유 스토리지 I/O$
+    not:
+      - I/O 과다
     why: The rule is about the load one person's I/O puts on everyone's storage.
   - use: 로그인 노드 한도
     not:
@@ -287,6 +303,7 @@ terms:
     code: PAST_TITLE
     not:
       - 경고 수준을 넘은 사용량
+      - 경고 수준을 넘은 (?:사람|사용자)
     why: A part of the disk card.
   - use: 경고 수준 초과 프로젝트
     code: PROJECTS_TITLE
@@ -340,6 +357,67 @@ terms:
     title_not:
       - 받는 노드
     why: The nodes a step applies to, as a table header.
+  # Owner 2026-11-30: wording that reads as a translation or as a clause where a common
+  # noun says it ("끝나는 날 없음", "글 하나, 이어지는 이야기는 그 글의 스레드에").
+  - use: 종료일
+    not:
+      - 끝나는 날(?!짜)
+      - (?:사용|계정)[^\n]{0,6}마지막 날(?!짜)
+      - 마지막 날(?:로부터| 다음 날|을 미리)
+      - \d에 끝남
+    why: The day a membership ends (the roster's ends), as the leave form, the DM and
+      usage say it.
+  - use: 메시지
+    not:
+      - 봇(?:의|이 올린) 글
+      - 글 하나
+      - 이어지는 이야기
+      - (?:채널|이 채널)의 글
+      - 같은 글을
+      - 글은 자동으로
+      - 글자로만 적
+      - 에 글을 올리
+      - 그 글의 스레드
+    why: A Slack message is a 메시지, its discussion the thread; 글 and 이야기 read as a
+      translation.
+  - use: 미사용 기간
+    not:
+      - 안 쓴 기간
+    why: A folder's or a file's time since it was last used, as a noun.
+  - use: 한도 근접
+    not:
+      - 한도 가까움
+    why: A status, as a noun (한도 도달, 한도 초과).
+  - use: 사용량 상위
+    not:
+      - (?:가장 )?많이 쓰는 (?:분|사람|사용자)
+    why: The people using the most of something (owner, 2026-11-30).
+  - use: 규칙별
+    not:
+      - 규칙마다(?:의| 내 현황)
+    why: '"~마다의" reads as a translation; the usage command says 규칙별.'
+  - use: 셸을 열다
+    not:
+      - 셸을 받(?:으|겠|는)
+      - 셸 받기
+    why: '"get a shell", translated word for word.'
+  - use: 차단
+    not:
+      - 밴 해제
+      - 접속이 (?:잠시 )?막(?:힙|혔|힌)
+    why: The bot, the unban form and the docs call a refused address or login 차단.
+  - use: 도달
+    not:
+      - 한도에 닿
+    why: '"reach a limit", translated word for word; the statuses say 한도 도달.'
+  - use: 점유
+    not:
+      - GPU를 (?:붙잡고|잡아 두는|계속 잡고|한 번만 잡고)
+    why: Holding GPUs is 점유, as the GPU session rules say it.
+  - use: 표준 출력
+    not:
+      - 표준출력
+    why: Spaced, as 표준 오류.
 titles:
   # A title ends no sentence: no -다, -요, -까, -죠 at its end (titles are nouns).
   endings: (?:다|요|까|죠)$

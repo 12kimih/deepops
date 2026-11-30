@@ -29,12 +29,12 @@ def leave_form(login, may_choose, today, grace_days=None, keep_days=None):
     """The leave form: the last day, and whose account (an administrator may name anyone).
     GRACE_DAYS, KEEP_DAYS (people_leave_grace_days, people_leave_keep_days): how long the
     login and the files stay after the last day, named when known."""
-    grace = f"마지막 날로부터 {grace_days}일 뒤" if grace_days else "유예 기간이 지나면"
-    keep = f"마지막 날로부터 {keep_days}일 동안" if keep_days else "보관 기간 동안"
+    grace = f"종료일로부터 {grace_days}일 뒤" if grace_days else "유예 기간이 지나면"
+    keep = f"종료일로부터 {keep_days}일 동안" if keep_days else "보관 기간 동안"
     blocks = [
-        rich.section(f"마지막 날 다음 날부터 새 잡을 제출할 수 없고, {grace} 로그인이 막힙니다. 파일은 {keep} "
+        rich.section(f"종료일 다음 날부터 새 잡을 제출할 수 없고, {grace} 로그인이 막힙니다. 파일은 {keep} "
             "보관됩니다."),
-        field("ends", "마지막 날", {"type": "datepicker", "initial_date": today}),
+        field("ends", "종료일 (마지막 사용일)", {"type": "datepicker", "initial_date": today}),
     ]  # fmt: skip
     if may_choose:
         blocks.append(
@@ -54,7 +54,7 @@ def leave_reminder(person, days_left):
     when = "내일" if days_left <= 1 else f"{days_left}일 뒤"
     held = date.fromisoformat(person["ends"]) + timedelta(days=1)
     text = (
-        f"클러스터 사용 마지막 날: {person['ends']} ({when})\n"
+        f"클러스터 사용 종료일: {person['ends']} ({when})\n"
         f"- 새 잡 제출 중단: {held}부터\n- 로그인 차단: {person['login_expires']}부터"
     )
     return "클러스터 사용 종료 안내", [rich.section(text)]

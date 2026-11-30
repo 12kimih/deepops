@@ -20,23 +20,23 @@ COMMANDS_TITLE = "명령"
 # Where a person stands against the rules: the Home tab's part and the /cluster usage
 # reply (cluster_bot.app usage_lines), one wording for both.
 USAGE_TITLE = "내 현황"
-USAGE_NOTE = "자세히 보기: 로그인 노드에서 `usage`"
+USAGE_NOTE = "자세히: 로그인 노드에서 `usage`"
 
 
 def help_text(channel, group):
-    """How to ask for help: in CHANNEL, one post and its thread, tagging GROUP (the
+    """How to ask for help: in CHANNEL, one message and its thread, tagging GROUP (the
     administrators' Slack user group), with a ready-made example; under HELP_TITLE (the
     Home tab's header, help_footer's bold line)."""
     # Without an administrators' group there is no one to tag: the line and the tag go.
     tag = f"- 관리자 호출: {group} 태그\n" if group else ""
     lead = f"{group} " if group else ""
     return (
-        f"- 질문: {channel}에 글 하나, 이어지는 이야기는 **그 글의 스레드**에\n" + tag + "\n예시\n```\n"
+        f"- 질문: {channel}에 메시지로\n- 추가 설명과 답변: **그 메시지의 스레드**\n" + tag + "\n예시\n```\n"
         f"{lead}잡이 시작하자마자 끝납니다.\n"
         "- 잡 ID: 123456\n"
         "- 시각: 오늘 14:05\n"
         "- 오류: (메시지를 그대로 붙여넣기)\n"
-        "- 해 본 것: --mem을 늘려 다시 제출\n"
+        "- 시도한 방법: --mem을 늘려 다시 제출\n"
         "```"
     )
 
@@ -74,7 +74,7 @@ def home(
         # particle: the state goes there, the explanation in rich text of its own.
         rich.section(f"상태: **{state}**", accessory=button("알림 켜기" if muted else "알림 끄기", "home.notices",
                                                              "on" if muted else "off")),
-        *rich.blocks("- 대상: `--mail-type=END,FAIL`을 적은 잡이 끝날 때\n- 짧은 사이의 여러 알림: 한 메시지로 묶음"),
+        *rich.blocks("- 대상: `--mail-type=END,FAIL` 지정 잡의 종료\n- 짧은 시간 안의 여러 알림: 한 메시지로 묶음"),
     ]  # fmt: skip
     if commands_text:
         blocks += [{"type": "divider"}, rich.header(COMMANDS_TITLE), *rich.blocks(commands_text)]

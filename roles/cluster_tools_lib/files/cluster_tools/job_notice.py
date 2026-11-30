@@ -66,7 +66,7 @@ def render(lines):
     """The message for one or more notices: a bold title, a bullet for each of the first
     SHOWN jobs, and how many more its thread lists (replies())."""
     count = f" {len(lines)}건" if len(lines) > 1 else ""
-    more = f"\n나머지 {len(lines) - SHOWN}건은 스레드에 있습니다." if len(lines) > SHOWN else ""
+    more = f"\n나머지 {len(lines) - SHOWN}건: 스레드" if len(lines) > SHOWN else ""
     return f"**잡 알림**{count}\n{bullets(lines[:SHOWN])}{more}"
 
 
