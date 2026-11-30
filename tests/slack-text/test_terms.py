@@ -154,7 +154,7 @@ class Glossary(unittest.TestCase):
         self.assertTrue(self.titled("a.py", 'b = cards.part(\n    "설정 바꾸는 법",\n    x,\n)\n'))
         self.assertTrue(self.titled("a.py", '        ("설정 바꾸는 법", "3대", "warn"),\n'))
         self.assertTrue(self.titled("a.py", 'b = cards.title("규정이 바뀝니다")\n'))
-        self.assertFalse(self.titled("a.py", 'b = cards.part(f"{DOWN_TITLE} (drain)", x, "warn")\n'))
+        self.assertFalse(self.titled("a.py", 'b = cards.part(f"{DOWN_TITLE} (drain)", x)\n'))
 
     def test_a_title_ends_no_sentence_unless_its_file_is_exempt(self):
         self.assertTrue(self.titled("a.md", "# 사용 규정이 바뀝니다\n"))

@@ -403,7 +403,7 @@ def status_card(report, cfg):
             f"- {escape(u)}: 잡 {len(js)}개, GPU {sum(len(j['gpus']) for j in js)}장"
             for u, js in owners.items()
         ]
-        blocks += cards.part(IDLE_JOB, "\n".join(lines), "warn")
+        blocks += cards.part(IDLE_JOB, "\n".join(lines))
     more = f"{now:%H:%M} 기준, 매시간 갱신됩니다. 시간별 기록은 스레드에 있습니다."
     if report.get("dashboard_url"):
         more += f" <{report['dashboard_url']}|Grafana>"
@@ -472,7 +472,7 @@ def day_summary(date, samples, dashboard_url=""):
         blocks += cards.part(f"{IDLE_JOB}의 GPU시간 (사용자별)", "\n".join(lines))
     if cancelled:
         lines = [f"- {escape(u)}: `{escape(j)}`" for u, j in cancelled]
-        blocks += cards.part("자동 취소", "\n".join(lines), "act")
+        blocks += cards.part("자동 취소", "\n".join(lines))
     more = f"스레드의 시간별 기록 {len(samples)}건에서 셌습니다 (1건 = 1시간)."
     if dashboard_url:
         more += f" <{dashboard_url}|Grafana>"
@@ -495,7 +495,7 @@ def idle_section(idle, cfg):
                 f"  - `{escape(j['label'])}`  {j['gpu_type'] or 'GPU'} {len(j['gpus'])}장, {hosts}  "
                 f"{duration(j['runtime'])} 실행 중"
             )
-    return cards.part(IDLE_JOB, "\n".join(lines), "warn")
+    return cards.part(IDLE_JOB, "\n".join(lines))
 
 
 def nodes_section(reasons):
@@ -504,7 +504,7 @@ def nodes_section(reasons):
         return []
     rows = [(n, st, since.replace("T", " ")[:16], u, why) for n, st, since, u, why in reasons]
     down = table(("노드", "상태", "시작 시각", "설정한 사람", "사유"), rows)
-    return cards.part(f"{DOWN_TITLE} (drain, down)", down, "warn")
+    return cards.part(f"{DOWN_TITLE} (drain, down)", down)
 
 
 def pending_section(pending):

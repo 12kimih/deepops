@@ -354,10 +354,7 @@ def render(data, *, people=(), fill=None, stale_days=0):
         if key in filling:
             lines += [f"**{FILL_TITLE}** ({100 * frac:.0f}% 사용, 가장 많이 쓰는 분)"]
             lines += [f"- {escape(u)}: {size(used)}" for u, used in filling[key]]
-        state = (
-            "act" if any(r[4][0][3] == "hard" for r in mine) else ("warn" if mine or key in filling else "")
-        )
-        card += cards.part(where(*key), "\n".join(lines), state)
+        card += cards.part(where(*key), "\n".join(lines))
     shared = projects_past(data)
     if shared:
         card += cards.part(PROJECTS_TITLE, "\n".join(shared))

@@ -3,6 +3,7 @@ a header with the message's noun and time, parts under short bold labels with th
 state marks, aligned tables, small print only for notes, and the step last with the rule's
 own command. The reports and the rule DMs are built from it, never laid out by hand."""
 
+import inspect
 import re
 import sys
 import unittest
@@ -22,11 +23,13 @@ class Cards(unittest.TestCase):
             cards.title("디스크 사용량", "2026-11-28")["text"]["text"], "디스크 사용량  2026-11-28"
         )
 
-    def test_a_part_leads_with_its_state_mark_and_bold_label(self):
-        (block,) = cards.part("디스크", "본문", "warn")
+    def test_a_part_is_its_bold_name_with_no_mark(self):
+        """Marks before section names hid where a section begins (owner 2026-11-30)."""
+        (block,) = cards.part("디스크", "본문")
         first = block["elements"][0]["elements"]
-        self.assertEqual(first[0], {"type": "emoji", "name": "small_orange_diamond"})
-        self.assertIn({"type": "text", "text": "디스크", "style": {"bold": True}}, first)
+        self.assertEqual(first[0], {"type": "text", "text": "디스크", "style": {"bold": True}})
+        self.assertNotIn("emoji", str(block))
+        self.assertNotIn("state", inspect.signature(cards.part).parameters)
 
     def test_facts_stay_within_a_section(self):
         self.assertEqual(len(cards.facts([("a", "1", "ok")] * 10)["fields"]), 10)

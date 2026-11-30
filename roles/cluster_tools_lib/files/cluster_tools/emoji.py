@@ -5,7 +5,8 @@ An emoji earns its place where it helps the reader, nowhere else (owner, 2026-11
   daily disk report), so the reports stand out in the status channel.
 - STATE, before a rule's state or a row that needs a look: small marks, as large circles
   stand taller than the text beside them. A state that needs nothing (ok, off, unknown)
-  shows its word alone.
+  shows its word alone. Never before a section's name (cluster_tools.cards.part), which
+  marks would hide among its rows (owner 2026-11-30).
 - ALERT, before an alert's title (roles/alertmanager/files/slack.tmpl, which states them
   too: Go cannot import this).
 Nothing else: no pointer before a step, no icon before a log's title. The tests hold every

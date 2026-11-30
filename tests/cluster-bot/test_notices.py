@@ -95,6 +95,9 @@ class FakeSlack:
                  **({"metadata": metadata} if metadata else {}))  # fmt: skip
         self.log.append(("update", text))
 
+    def language(self, channel):
+        return "ko"  # the announcement channel's
+
     def posts(self):
         return sorted(m["text"] for m in self.messages)
 

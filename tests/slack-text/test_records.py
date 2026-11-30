@@ -12,7 +12,7 @@ CODE = (ROOT / "roles/cluster_tools_lib/files/cluster_tools", ROOT / "roles/clus
 # chat_update, the Web API methods named outright, and the library's verbs that do it
 # (cluster_tools.slack delete and revise, cluster_bot.remove delete_logged).
 EDIT = re.compile(
-    r"slack_?\.update\(|\.chat_update\(|\"chat\.(?:update|delete)\"|(?<!def )\b(?:delete|revise|delete_logged)\((?:slack|self)"
+    r"slack_?\.update\(|\.chat_update\(|\"chat\.(?:update|delete)\"|(?<!def )\b(?:delete|revise|delete_logged)\(\s*(?:slack|self)"
 )
 # Where each is, how many, and why no record goes with it (owner 2026-11-29: a message's
 # body the latest, its thread every record before; a delete logged whole).
@@ -34,6 +34,10 @@ REVIEWED = {
     "cluster_bot/remove.py": (
         2,
         "delete_logged(): logged whole with the replies it takes before it deletes; the shortcut uses it",
+    ),
+    "cluster_bot/restyle.py": (
+        1,
+        "the owner's restyle: through revise(), the earlier look kept in the thread",
     ),
     "cluster_bot/tidy.py": (1, "each delete logged whole with its replies first (remove.log_entry)"),
 }

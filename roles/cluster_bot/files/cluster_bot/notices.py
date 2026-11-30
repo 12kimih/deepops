@@ -43,7 +43,6 @@ import hashlib
 import json
 import os
 import sys
-import time
 import urllib.request
 from contextlib import contextmanager
 from datetime import date
@@ -312,12 +311,6 @@ def describe(action, extra=""):
     return f"{a['do']}{where} {a['id']} {a.get('title', '')!r}{how}{by}{why}{extra}"
 
 
-def earlier(when):
-    """The label of a notice's text before an edit, in its thread (the announcement
-    channel's language)."""
-    return f"{when}까지의 이전 내용"
-
-
 def apply(actions, slack, channel, notes, seen_path, pinned_path, ids, log, deletes):
     """Do ACTIONS (plan) in CHANNEL, recording each in SEEN_PATH as it goes: a failure
     later in the round never repeats what went out. An edit keeps what the post said in
@@ -338,8 +331,15 @@ def apply(actions, slack, channel, notes, seen_path, pinned_path, ids, log, dele
                     if n is None and (seen.get(nid) or {}).get("ts") in (a["ts"], None):
                         seen.pop(nid, None)
             elif a["do"] == "update":
-                revise(slack, channel, a["ts"], n["text"], n["blocks"], metadata(nid),
-                       label=earlier(time.strftime("%Y-%m-%d %H:%M")), key=f"notice-earlier {nid}")  # fmt: skip
+                revise(
+                    slack,
+                    channel,
+                    a["ts"],
+                    n["text"],
+                    n["blocks"],
+                    metadata(nid),
+                    key=f"notice-earlier {nid}",
+                )
                 log(describe(a))
                 with state.locked(seen_path, {}) as seen:
                     seen[nid] = {"date": n["date"], "ts": a["ts"], "digest": n["digest"]}
