@@ -308,14 +308,17 @@ class StatusChannel(unittest.TestCase):
 
         s = FakeChannel()
 
-        def report(title, posted, metadata=None):
-            ts = s.add(title, "#status", blocks=[cards.title(title, posted, report=True), *rich.blocks("x")],
-                       metadata=metadata)  # fmt: skip
+        def report(title, posted, metadata=None, head=None):
+            head = head or cards.title(title, posted, report=True)
+            ts = s.add(title, "#status", blocks=[head, *rich.blocks("x")], metadata=metadata)
             m = s.at(ts)
             m["ts"] = m["thread_ts"] = f"{datetime.fromisoformat(posted).timestamp():.1f}"
             return m["ts"]
 
         hourly = report(DAY_TITLE, "2026-11-27 10:00")
+        # As the code wrote them before 2026-11-27: the mark itself, English before 11-25.
+        english = report("", "2026-11-24 10:00", head=rich.header("\U0001f4ca GPU usage  2026-11-24 10:00"))
+        korean = report("", "2026-11-26 10:00", head=rich.header(f"\U0001f4ca {DAY_TITLE}  2026-11-26 10:00"))
         kept = report(DAY_TITLE, "2026-11-29 00:10", slack.marked("gpu-day 2026-11-29"))
         yesterday = report(disk_report.TITLE, "2026-11-29 09:00")
         weekly = report("주간 GPU 사용", "2026-11-23 09:00")
@@ -323,7 +326,7 @@ class StatusChannel(unittest.TestCase):
         ctx = tidy.Context(FakeChannel.BOT, FakeChannel.USER, today="2026-11-30")
         actions = tidy.tidy(s, {"status": "#status"}, ctx, [].append, remove.log("CADMIN"), dry_run=False,
                             pause=lambda _: None)  # fmt: skip
-        self.assertEqual({a["ts"] for a in actions if a.get("done")}, {hourly, yesterday})
+        self.assertEqual({a["ts"] for a in actions if a.get("done")}, {hourly, english, korean, yesterday})
         self.assertEqual({m["ts"] for m in s.posts("CSTATUS")}, {kept, weekly, today})
 
     def test_a_batch_of_copies_with_the_same_block_ids_is_logged_once(self):

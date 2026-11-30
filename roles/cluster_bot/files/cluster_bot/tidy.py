@@ -95,16 +95,24 @@ def _integration_notice(m, ctx):
     return ctx.notice(m) is not None and not is_own(m, ctx.ids)
 
 
+# A report's mark before its title: emoji.REPORT, or the character itself as the code
+# wrote it before 2026-11-27 ("\U0001f4ca").
+_REPORT_MARK = re.compile(rf"^(?:{re.escape(emoji.REPORT)}|\U0001f4ca) ")
+# The hourly GPU report's title before the day's one message (decision 12): today's word,
+# and the English of before 2026-11-25; the stamp follows two spaces (cards.title).
+HOURLY_TITLES = re.compile(rf"(?:{re.escape(DAY_TITLE)}|GPU usage)  ")
+
+
 def _report_title(m):
     """M's title with the usage reports' mark before it left out (cluster_tools.cards)."""
-    shown = title(m)
-    return shown[len(emoji.REPORT) + 1 :] if shown.startswith(f"{emoji.REPORT} ") else shown
+    return _REPORT_MARK.sub("", title(m))
 
 
 def _hourly_gpu_report(m, ctx):
     """A GPU report of the hourly posts before the day's one message (decision 12,
-    2026-11-28): titled as the day message, but not the kept one (no key)."""
-    return _report_title(m).startswith(DAY_TITLE) and key_of(m) is None
+    2026-11-28): titled as the day message, or in English before 2026-11-25, but not the
+    kept one (no key)."""
+    return bool(HOURLY_TITLES.match(_report_title(m))) and key_of(m) is None
 
 
 def _earlier_disk_report(m, ctx):
