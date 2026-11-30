@@ -1,0 +1,51 @@
+{
+ "text": "Approval needed: a project folder `p1` for bob (asked by bob)\nApproved by alice. Done.",
+ "blocks": [
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "Approval needed",
+       "style": {
+        "bold": true
+       }
+      },
+      {
+       "type": "text",
+       "text": ": a project folder "
+      },
+      {
+       "type": "text",
+       "text": "p1",
+       "style": {
+        "code": true
+       }
+      },
+      {
+       "type": "text",
+       "text": " for bob\nAsked by bob"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "Approved by alice. Done."
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

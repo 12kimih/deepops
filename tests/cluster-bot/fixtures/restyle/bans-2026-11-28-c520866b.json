@@ -1,0 +1,136 @@
+{
+ "messages": [
+  {
+   "text": "Banned addresses: 2",
+   "blocks": [
+    {
+     "type": "header",
+     "text": {
+      "type": "plain_text",
+      "text": "Banned addresses: 2",
+      "emoji": true
+     }
+    },
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "By host",
+         "style": {
+          "bold": true
+         }
+        }
+       ]
+      },
+      {
+       "type": "rich_text_list",
+       "style": "bullet",
+       "indent": 0,
+       "elements": [
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "login1: 2"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "Newest",
+         "style": {
+          "bold": true
+         }
+        },
+        {
+         "type": "text",
+         "text": ": "
+        },
+        {
+         "type": "text",
+         "text": "198.51.100.9",
+         "style": {
+          "code": true
+         }
+        },
+        {
+         "type": "text",
+         "text": " on login1 (sshd) since 1970-01-08 13:00"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "context",
+     "elements": [
+      {
+       "type": "mrkdwn",
+       "text": "Every ban is in this message's thread. An unban is asked with `/cluster unban` and approved here."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "text": "Banned addresses: 2: every ban",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_list",
+       "style": "bullet",
+       "indent": 0,
+       "elements": [
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "198.51.100.9",
+           "style": {
+            "code": true
+           }
+          },
+          {
+           "type": "text",
+           "text": " on login1 (sshd) since 1970-01-08 13:00"
+          }
+         ]
+        },
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "192.0.2.7",
+           "style": {
+            "code": true
+           }
+          },
+          {
+           "type": "text",
+           "text": " on login1 (sshd) since 1970-01-08 12:00"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "thread": true
+  }
+ ]
+}

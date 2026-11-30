@@ -1,0 +1,94 @@
+{
+ "messages": [
+  {
+   "text": "New bans: 1",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "New bans: 1",
+         "style": {
+          "bold": true
+         }
+        }
+       ]
+      },
+      {
+       "type": "rich_text_list",
+       "style": "bullet",
+       "indent": 0,
+       "elements": [
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "192.0.2.7",
+           "style": {
+            "code": true
+           }
+          },
+          {
+           "type": "text",
+           "text": " on login1 (sshd) since 1970-01-08 12:00"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "text": "Lifted bans: 1",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "Lifted bans: 1",
+         "style": {
+          "bold": true
+         }
+        }
+       ]
+      },
+      {
+       "type": "rich_text_list",
+       "style": "bullet",
+       "indent": 0,
+       "elements": [
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "198.51.100.9",
+           "style": {
+            "code": true
+           }
+          },
+          {
+           "type": "text",
+           "text": " on login1 (sshd) since 1970-01-08 13:00"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

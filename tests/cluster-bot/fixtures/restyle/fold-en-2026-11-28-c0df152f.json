@@ -1,0 +1,26 @@
+{
+ "text": "More than 20 messages within the hour: the rest of this hour's are in this thread.",
+ "blocks": [
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "More than 20 messages within the hour: the rest of this hour's are in this thread."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "metadata": {
+  "event_type": "cluster_kept",
+  "event_payload": {
+   "key": "fold 1970-01-08 14",
+   "part": 0
+  }
+ }
+}

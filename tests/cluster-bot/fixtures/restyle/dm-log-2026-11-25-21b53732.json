@@ -1,0 +1,23 @@
+{
+ "text": ":envelope: Notices sent to people by DM on 1970-01-08: 2 (each in the thread)",
+ "blocks": [
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "emoji",
+       "name": "envelope"
+      },
+      {
+       "type": "text",
+       "text": " Notices sent to people by DM on 1970-01-08: 2 (each in the thread)"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

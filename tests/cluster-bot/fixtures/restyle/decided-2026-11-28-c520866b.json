@@ -1,0 +1,30 @@
+{
+ "text": "Approved by alice: a project folder p1 for bob. Done.",
+ "blocks": [
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "Approved by alice: a project folder "
+      },
+      {
+       "type": "text",
+       "text": "p1",
+       "style": {
+        "code": true
+       }
+      },
+      {
+       "type": "text",
+       "text": " for bob. Done."
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

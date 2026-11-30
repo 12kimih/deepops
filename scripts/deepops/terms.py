@@ -54,6 +54,9 @@ QUOTING = {
     "tests/cluster-bot/test_restyle.py",
     "tests/cluster-tools-lib/test_rules.py",
 }
+# The directories whose every file quotes them: what the code posted at earlier commits,
+# as it posted it (the restyle's fixtures, 2026-12-01).
+QUOTING_DIRS = ("tests/cluster-bot/fixtures/restyle/",)
 FIELDS = ("use", "not", "title_not", "why", "scope", "id", "code")
 KOREAN = re.compile("[\uac00-\ud7a3]")
 
@@ -218,7 +221,7 @@ def check_texts(entries, texts):
     """violations() over [(path, text)]."""
     out = []
     for rel, text in texts:
-        if rel in QUOTING:
+        if rel in QUOTING or rel.startswith(QUOTING_DIRS):
             continue
         lines = text.splitlines()
         rules = [e for e in entries if not e["scope"] or rel.startswith(tuple(e["scope"]))]

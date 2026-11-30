@@ -1,0 +1,62 @@
+{
+ "text": "Approval needed: a project folder `p1` for bob (asked by bob)",
+ "blocks": [
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "Approval needed",
+       "style": {
+        "bold": true
+       }
+      },
+      {
+       "type": "text",
+       "text": ": a project folder "
+      },
+      {
+       "type": "text",
+       "text": "p1",
+       "style": {
+        "code": true
+       }
+      },
+      {
+       "type": "text",
+       "text": " for bob\nAsked by bob"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "actions",
+   "elements": [
+    {
+     "type": "button",
+     "text": {
+      "type": "plain_text",
+      "text": "Approve"
+     },
+     "action_id": "request.approve",
+     "value": "k1",
+     "style": "primary"
+    },
+    {
+     "type": "button",
+     "text": {
+      "type": "plain_text",
+      "text": "Deny"
+     },
+     "action_id": "request.deny",
+     "value": "k1",
+     "style": "danger"
+    }
+   ]
+  }
+ ]
+}

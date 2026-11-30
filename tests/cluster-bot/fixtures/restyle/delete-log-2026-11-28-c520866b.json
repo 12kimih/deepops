@@ -1,0 +1,19 @@
+{
+ "text": "Deleted bot messages 1970-01-08: 1 (each in the thread)",
+ "blocks": [
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "Deleted bot messages 1970-01-08: 1 (each in the thread)"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

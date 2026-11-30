@@ -1,0 +1,104 @@
+{
+ "text": "14:00, GPU 4/12장 할당 (33%), 평균 사용률 40%, 대기 중인 잡 5개",
+ "blocks": [
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "14:00",
+       "style": {
+        "bold": true
+       }
+      },
+      {
+       "type": "text",
+       "text": ", GPU 4/12장 할당 (33%), 평균 사용률 40%, 대기 중인 잡 5개"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "중단 노드 (drain, down)",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_preformatted",
+     "elements": [
+      {
+       "type": "text",
+       "text": "노드  상태     시작 시각         설정한 사람  사유\nn3    drained  1970-01-07 12:00  root         maintenance"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "대기 중인 잡",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_preformatted",
+     "elements": [
+      {
+       "type": "text",
+       "text": "사용자  잡  GPU  최장 대기  사유\ndave    5   6    3:00:00    Priority (4), Resources (1)"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "사용자별 실행 중인 GPU 잡",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_preformatted",
+     "elements": [
+      {
+       "type": "text",
+       "text": "사용자  GPU          잡  유휴  사용률\nbob     2장 (16.7%)  1   -     ████░░░░░░  40%\nalice   1장 (8.3%)   1   -     ████░░░░░░  40%\ncarol   1장 (8.3%)   1   -     ████░░░░░░  40%"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

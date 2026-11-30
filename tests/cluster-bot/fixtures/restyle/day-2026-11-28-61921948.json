@@ -1,11 +1,11 @@
 {
- "text": "주간 GPU 사용 01-01 09:00 ~ 01-08 09:00: GPU 할당 250 GPU시간, GPU 유휴 시간 130 GPU시간 (52%)",
+ "text": "일간 GPU 사용 1970-01-08: GPU 최대 4/12장, 평균 4장 할당, 평균 사용률 10%",
  "blocks": [
   {
    "type": "header",
    "text": {
     "type": "plain_text",
-    "text": ":bar_chart: 주간 GPU 사용  01-01 09:00 ~ 01-08 09:00",
+    "text": ":bar_chart: 일간 GPU 사용  1970-01-08",
     "emoji": true
    }
   },
@@ -14,20 +14,29 @@
    "fields": [
     {
      "type": "mrkdwn",
-     "text": "*GPU 할당 시간*\n250 GPU시간"
+     "text": "*최대 GPU 할당*\n4 / 12장 (33%)"
     },
     {
      "type": "mrkdwn",
-     "text": "*GPU 유휴 시간*\n130 GPU시간 (52%)"
+     "text": "*평균 GPU 할당*\n4 / 12장 (33%)"
     },
     {
      "type": "mrkdwn",
-     "text": "*GPU 잡 사용자*\n3명"
+     "text": "*평균 사용률*\n10%"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*최대 대기 중인 잡*\n5개"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*GPU 유휴 잡*\n:small_orange_diamond: 2개"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*자동 취소*\n:small_red_triangle: 1개"
     }
    ]
-  },
-  {
-   "type": "divider"
   },
   {
    "type": "rich_text",
@@ -37,7 +46,7 @@
      "elements": [
       {
        "type": "text",
-       "text": "GPU 할당 시간 상위",
+       "text": "GPU 유휴 시간 (사람별)",
        "style": {
         "bold": true
        }
@@ -54,7 +63,7 @@
        "elements": [
         {
          "type": "text",
-         "text": "bob: 120 GPU시간 (유휴 75%)"
+         "text": "bob: 4 GPU시간"
         }
        ]
       },
@@ -63,7 +72,7 @@
        "elements": [
         {
          "type": "text",
-         "text": "alice: 100 GPU시간 (유휴 40%)"
+         "text": "carol: 3 GPU시간"
         }
        ]
       }
@@ -72,17 +81,22 @@
    ]
   },
   {
-   "type": "divider"
-  },
-  {
    "type": "rich_text",
    "elements": [
     {
      "type": "rich_text_section",
      "elements": [
       {
+       "type": "emoji",
+       "name": "small_red_triangle"
+      },
+      {
        "type": "text",
-       "text": "GPU 유휴 시간 상위",
+       "text": " "
+      },
+      {
+       "type": "text",
+       "text": "자동 취소",
        "style": {
         "bold": true
        }
@@ -99,16 +113,14 @@
        "elements": [
         {
          "type": "text",
-         "text": "bob: 90 GPU시간 (할당 시간의 75%)"
-        }
-       ]
-      },
-      {
-       "type": "rich_text_section",
-       "elements": [
+         "text": "carol: "
+        },
         {
          "type": "text",
-         "text": "alice: 40 GPU시간 (할당 시간의 40%)"
+         "text": "300",
+         "style": {
+          "code": true
+         }
         }
        ]
       }
@@ -121,28 +133,7 @@
    "elements": [
     {
      "type": "mrkdwn",
-     "text": "GPU 유휴 시간: 할당 GPU 사용률 5% 이하인 시간 (1분 단위 집계). 상위 2명, 1 GPU시간 이상만 표시."
-    }
-   ]
-  },
-  {
-   "type": "rich_text",
-   "elements": [
-    {
-     "type": "rich_text_section",
-     "elements": [
-      {
-       "type": "text",
-       "text": "내 현황: "
-      },
-      {
-       "type": "text",
-       "text": "usage gpu",
-       "style": {
-        "code": true
-       }
-      }
-     ]
+     "text": "3번의 시간별 기록에서 셌습니다 (GPU 유휴 시간은 1시간 단위). 시간별 기록은 이 메시지의 스레드에 있습니다. <https://grafana.example/d/gpu|Grafana>"
     }
    ]
   }

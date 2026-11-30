@@ -1,0 +1,37 @@
+{
+ "text": "14:00, GPU 4/12장 할당 (33%), 평균 사용률 10%, 대기 중인 잡 5개, GPU 유휴 잡 2개 (bob, carol), 자동 취소 1개 (carol), 공유 스토리지 부하 n1 (bob)",
+ "blocks": [
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "14:00",
+       "style": {
+        "bold": true
+       }
+      },
+      {
+       "type": "text",
+       "text": ", GPU 4/12장 할당 (33%), 평균 사용률 10%, 대기 중인 잡 5개, GPU 유휴 잡 2개 (bob, carol), 자동 취소 1개 (carol), 공유 스토리지 부하 "
+      },
+      {
+       "type": "text",
+       "text": "n1",
+       "style": {
+        "code": true
+       }
+      },
+      {
+       "type": "text",
+       "text": " (bob)"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

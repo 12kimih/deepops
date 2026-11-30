@@ -1,0 +1,26 @@
+{
+ "text": "최근 한 시간 동안 메시지가 20개를 넘어, 15:00까지 올라오는 메시지는 이 스레드에 모읍니다.",
+ "blocks": [
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "최근 한 시간 동안 메시지가 20개를 넘어, 15:00까지 올라오는 메시지는 이 스레드에 모읍니다."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "metadata": {
+  "event_type": "cluster_kept",
+  "event_payload": {
+   "key": "fold 1970-01-08 14",
+   "part": 0
+  }
+ }
+}

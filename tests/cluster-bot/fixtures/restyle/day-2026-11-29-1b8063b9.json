@@ -1,0 +1,141 @@
+{
+ "text": "일간 GPU 사용 1970-01-08: GPU 최대 4/12장, 평균 4장 할당, 평균 사용률 10%",
+ "blocks": [
+  {
+   "type": "header",
+   "text": {
+    "type": "plain_text",
+    "text": ":bar_chart: 일간 GPU 사용  1970-01-08",
+    "emoji": true
+   }
+  },
+  {
+   "type": "section",
+   "fields": [
+    {
+     "type": "mrkdwn",
+     "text": "*최대 GPU 할당*\n4 / 12장 (33%)"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*평균 GPU 할당*\n4 / 12장 (33%)"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*평균 사용률*\n10%"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*대기 중인 잡 (최대)*\n5개"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*GPU 유휴 잡*\n:small_orange_diamond: 2개"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*자동 취소*\n:small_red_triangle: 1개"
+    }
+   ]
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "GPU 유휴 잡의 GPU시간 (사용자별)",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 0,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "bob: 4 GPU시간"
+        }
+       ]
+      },
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "carol: 3 GPU시간"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "emoji",
+       "name": "small_red_triangle"
+      },
+      {
+       "type": "text",
+       "text": " "
+      },
+      {
+       "type": "text",
+       "text": "자동 취소",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 0,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "carol: "
+        },
+        {
+         "type": "text",
+         "text": "300",
+         "style": {
+          "code": true
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "context",
+   "elements": [
+    {
+     "type": "mrkdwn",
+     "text": "시간별 기록 3건으로 셌습니다 (기록 1건마다 GPU 유휴 잡의 GPU를 1시간으로 계산). 시간별 기록은 이 메시지의 스레드에 있습니다. <https://grafana.example/d/gpu|Grafana>"
+    }
+   ]
+  }
+ ]
+}

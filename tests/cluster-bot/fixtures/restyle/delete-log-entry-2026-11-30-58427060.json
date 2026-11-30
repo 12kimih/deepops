@@ -1,0 +1,53 @@
+{
+ "messages": [
+  {
+   "text": "alice deleted a bot message in <#C0STATUS>",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "alice",
+         "style": {
+          "bold": true
+         }
+        },
+        {
+         "type": "text",
+         "text": " deleted a bot message in "
+        },
+        {
+         "type": "channel",
+         "channel_id": "C0STATUS"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "text": "x",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "x"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
