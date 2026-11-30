@@ -35,8 +35,10 @@ import time
 from collections import namedtuple
 from pathlib import Path
 
-from cluster_tools import rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import disk_report, emoji, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools.usage_report import DAY_TITLE  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+    key_of,
     Error,
     Slack,
     channel_id,
@@ -90,6 +92,23 @@ def _integration_notice(m, ctx):
     return ctx.notice(m) is not None and not is_own(m, ctx.ids)
 
 
+def _report_title(m):
+    """M's title with the usage reports' mark before it left out (cluster_tools.cards)."""
+    shown = title(m)
+    return shown[len(emoji.REPORT) + 1 :] if shown.startswith(f"{emoji.REPORT} ") else shown
+
+
+def _hourly_gpu_report(m, ctx):
+    """A GPU report of the hourly posts before the day's one message (decision 12,
+    2026-11-28): titled as the day message, but not the kept one (no key)."""
+    return _report_title(m).startswith(DAY_TITLE) and key_of(m) is None
+
+
+def _earlier_disk_report(m, ctx):
+    """A daily disk report from before today: today's stands pinned (owner 2026-11-30)."""
+    return _report_title(m).startswith(disk_report.TITLE) and day(m["ts"]) < ctx.today
+
+
 Rule = namedtuple("Rule", "channel what match why")
 RULES = (
     Rule("admin", "an alert", _alert_by_webhook,
@@ -99,16 +118,21 @@ RULES = (
          "the old format, its list cut; the kept ban list and its thread hold every ban"),
     Rule("announce", "a notice", _integration_notice,
          "posted by an integration, not the bot; the notices round keeps the bot's own posts"),
+    Rule("status", "an hourly GPU report", _hourly_gpu_report,
+         "the hourly posts of before the day's one message (decision 12); cleared at the owner's word, 2026-11-30"),
+    Rule("status", "a disk report", _earlier_disk_report,
+         "an earlier day's; today's stands pinned (owner 2026-11-30)"),
 )  # fmt: skip
 
 
 class Context:
     """What the matchers read: the bot's IDS (own()) and USER (own_user()), the KNOWN
-    integrations ({bot_id: what it is}), and the notices (notices.notices_of) with the
-    round's record SEEN, kept at SEEN_PATH."""
+    integrations ({bot_id: what it is}), the notices (notices.notices_of) with the
+    round's record SEEN, kept at SEEN_PATH, and TODAY (YYYY-MM-DD, the run's day)."""
 
-    def __init__(self, ids, user, known=None, notes=None, seen=None, seen_path=None):
+    def __init__(self, ids, user, known=None, notes=None, seen=None, seen_path=None, today=None):
         self.ids, self.user, self.known = ids, user, dict(known or {})
+        self.today = today or time.strftime("%Y-%m-%d")  # the day the run's dates compare with
         self.notes, self.seen, self.seen_path = notes or {}, seen or {}, seen_path
         self._recorded = {e["ts"]: nid for nid, e in self.seen.items() if isinstance(e, dict) and e.get("ts")}
         self._sites = {n[: n.index("/news/") + len("/news/")] for n in self.notes if "/news/" in n}

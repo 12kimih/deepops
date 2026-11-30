@@ -336,7 +336,7 @@ class RunTests(unittest.TestCase):
         """Run report_once at each of HOURS (Unix times); (DMs [(member, text)], the day
         messages kept {key: [(card text, thread, record)]} with their records appended
         {key: [(record key, [replies as shown])]} under "appended", exit codes)."""
-        dms, kept = [], {"appended": {}}
+        dms, kept = [], {"appended": {}, "pinned": []}
 
         class Slack(FakeDM):
             token = "t"
@@ -371,6 +371,7 @@ class RunTests(unittest.TestCase):
                     mock.patch.object(report, "analyze", lambda jobs, *_: jobs), \
                     mock.patch.object(report, "site_info", lambda: {}), \
                     mock.patch.object(report, "keep", keep), \
+                    mock.patch.object(report, "pin_only", lambda *a: kept["pinned"].append(a[1:])), \
                     mock.patch.object(report, "append", append), \
                     mock.patch.object(report.time, "time", lambda: now), \
                     mock.patch.object(report, "Slack", Slack):  # fmt: skip
@@ -400,7 +401,9 @@ class RunTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             dms, kept, codes = self.run_hours(d, hours, [idle_job("1", "alice")])
             self.assertEqual(codes, [0, 0, 0])
-            appended = kept.pop("appended")
+            appended, pinned = kept.pop("appended"), kept.pop("pinned")
+            self.assertEqual({p[:3] for p in pinned}, {("C", key, report.DAY_KEY) for key in kept},
+                             "today's message pinned every run, the earlier days' pins taken off")  # fmt: skip
             [key] = kept
             self.assertEqual(len(kept[key]), 3, "the same message, kept three times")
             card, thread, record = kept[key][-1]
@@ -420,7 +423,7 @@ class RunTests(unittest.TestCase):
             self.assertIsNone(summary[1], "the summary leaves the hours' records as they are")
             self.assertNotIn(key, kept2["appended"], "nothing added to the last day")
             self.assertEqual(
-                len([k for k in kept2 if k not in (key, "appended")]), 1, "the new day's message"
+                len([k for k in kept2 if k not in (key, "appended", "pinned")]), 1, "the new day's message"
             )
 
     def test_a_day_recorded_before_keeps_its_date_and_samples(self):

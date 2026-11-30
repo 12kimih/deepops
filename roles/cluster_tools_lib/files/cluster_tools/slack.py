@@ -23,6 +23,7 @@
                                                appended to its thread first
     message(slack, channel, ts, thread_ts)  -> one message as Slack holds it
     find(slack, channel, key, legacy) -> the bot's own messages marked KEY, newest first
+    pin_only(slack, channel, ts, family, oldest) -> TS pinned, the bot's others of FAMILY not
     DailyLog(channel, key, title, logged).record(slack, entry) -> ENTRY's replies under
                                                the day's one message (DmLog: the DMs')
 
@@ -110,6 +111,9 @@ MAX_SECTION = 2900  # and 3000 characters per section text
 MAX_PAGE = 12000
 # The metadata event_type of a message kept up to date (keep()) and of its pages.
 KEPT = "cluster_kept"
+# The metadata event_type of a scheduled report (the daily disk report): its payload's key
+# ("disk-day <date>") is what pin_only() and the owner's tidy know it by.
+REPORT = "cluster_report"
 # The metadata event_type of a record appended under a message (append()): never edited
 # or deleted once posted (owner 2026-11-29: an edit never takes a record away).
 RECORD = "cluster_record"
@@ -975,6 +979,34 @@ def revise(slack, channel, ts, text, blocks=None, metadata=None, *, key, thread_
                 entry[0] = (*entry[0], before["attachments"])
             append(slack, channel, parent, entry, version)
     slack.update(channel, ts, text, blocks, metadata=metadata)
+
+
+def reported(key):
+    """The metadata of a scheduled report posted as KEY (REPORT)."""
+    return {"event_type": REPORT, "event_payload": {"key": key}}
+
+
+def key_of(message):
+    """The key a message of the bot's carries: a message kept up to date (KEPT, not its
+    pages) or a scheduled report (REPORT); None otherwise."""
+    meta = message.get("metadata") or {}
+    payload = meta.get("event_payload") or {}
+    if meta.get("event_type") == REPORT or (meta.get("event_type") == KEPT and not payload.get("part")):
+        return payload.get("key")
+    return None
+
+
+def pin_only(slack, channel, ts, family, oldest):
+    """TS pinned in CHANNEL (an ID) as the one standing of FAMILY (a key's first word:
+    "gpu-day", "disk-day"): every other of the bot's messages of that family pinned since
+    OLDEST (a Unix time) is unpinned, so the channel's pins show today's (owner
+    2026-11-30)."""
+    pin_message(slack, channel, ts)
+    ids = own(slack)
+    for m in history(slack, channel, oldest):
+        key = key_of(m) or ""
+        if m["ts"] != ts and m.get("pinned_to") and is_own(m, ids) and key.split(" ", 1)[0] == family:
+            unpin_message(slack, channel, m["ts"])
 
 
 def recorded(message):

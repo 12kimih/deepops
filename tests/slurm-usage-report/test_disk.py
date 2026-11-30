@@ -344,7 +344,7 @@ class RunTests(unittest.TestCase):
     def run_disk(self, prom, *extra, state=None, now=NOW):
         """(posts [(channel, text, blocks as text)], the failure, disk.json): one run at
         NOW, keeping its state in the directory STATE (a fresh one when None)."""
-        posted = []
+        posted, self.pinned, self.marks = [], [], []
 
         class Slack(FakeDM):
             token = "t"
@@ -352,11 +352,16 @@ class RunTests(unittest.TestCase):
             def __init__(self, *_, **__):
                 pass
 
-            def post(self, channel, text, blocks=None, thread_ts=None, cls=None, key=None, repeat=None):
+            def post(self, channel, text, blocks=None, thread_ts=None, cls=None, key=None, repeat=None,
+                     metadata=None):  # fmt: skip
                 if channel == "UBOB":
                     raise RuntimeError("Slack chat.postMessage failed: channel_not_found")
                 posted.append((channel, text, rich.read(blocks)))
+                if metadata:
+                    self_.marks.append(metadata)
                 return "ts"
+
+        self_ = self
 
         with tempfile.TemporaryDirectory() as fresh:
             d = state or fresh
@@ -367,6 +372,8 @@ class RunTests(unittest.TestCase):
             with (
                 mock.patch.object(report, "Prometheus", lambda url: prom),
                 mock.patch.object(report, "Slack", Slack),
+                mock.patch.object(report, "channel_id", lambda slack, name: "C" + name[1:].upper()),
+                mock.patch.object(report, "pin_only", lambda *a: self.pinned.append(a[1:])),
                 mock.patch.object(report.time, "time", lambda: now),
             ):
                 try:
@@ -383,6 +390,17 @@ class RunTests(unittest.TestCase):
         self.assertEqual([p[0] for p in posted if p[0].startswith("U")], ["UALICE"])
         self.assertIn("notifying bob", error)
         self.assertEqual(saved["users"]["alice"]["id"], "UALICE")
+
+    def test_todays_card_is_marked_and_pinned_the_earlier_unpinned(self):
+        """Owner 2026-11-30: the status channel's pins show today's disk report."""
+        self.run_disk(site())  # bob's DM fails in this fake; the card goes all the same
+        day = datetime.fromtimestamp(NOW).strftime("%Y-%m-%d")
+        self.assertEqual(
+            self.marks, [{"event_type": "cluster_report", "event_payload": {"key": f"disk-day {day}"}}]
+        )
+        self.assertEqual(self.pinned, [("CSTATUS", "ts", "disk-day", NOW - report.PIN_LOOKBACK)])
+        self.run_disk(site(), ("to", "UME"))
+        self.assertEqual(self.pinned, [], "a preview pins nothing")
 
     def test_told_by_dm_once_then_again_when_due_and_named_on_the_card_every_day(self):
         with tempfile.TemporaryDirectory() as d:

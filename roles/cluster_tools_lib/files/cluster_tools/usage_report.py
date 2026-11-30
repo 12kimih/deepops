@@ -54,7 +54,22 @@ from .prometheus import Prometheus
 from .render import duration
 from .site import host_key
 from .site import info as site_info
-from .slack import MEMBER, DmCounts, DmLog, Slack, append, bar, escape, keep, mentioning, pages, table
+from .slack import (
+    MEMBER,
+    DmCounts,
+    DmLog,
+    Slack,
+    append,
+    bar,
+    channel_id,
+    escape,
+    keep,
+    mentioning,
+    pages,
+    pin_only,
+    reported,
+    table,
+)
 from .slack import member as slack_member
 from .slurm import (
     Error,
@@ -83,6 +98,10 @@ DOWN_TITLE = "중단 노드"
 DAY_TITLE = "GPU 사용 현황"
 DAY_SUMMARY_TITLE = "일간 GPU 사용"
 DAY_KEY = "gpu-day"
+# The daily disk report's key (its date follows), what pin_only() and the tidy know it by.
+DISK_KEY = "disk-day"
+# How far back the reports look for an earlier pin of theirs to take off (pin_only).
+PIN_LOOKBACK = 31 * 86400
 # The fields a DM text may use: the person's jobs, one line each, how many, the hours.
 DM_FIELDS = {"jobs": "- `1234_5` (GPU 8장, 1:00:00 실행 중)", "count": 1, "hours": "2"}
 # The cancel warning's: the same, {hours} the warning's lead, and {at} the cancel's clock time.
@@ -871,9 +890,10 @@ def side_state(cfg, name):
     return path, {k: v for k, v in state.items() if isinstance(v, dict)}
 
 
-def post_thread(slack, channel, card, thread):
-    """Post the card (text, blocks) and its thread [(text, blocks)]; the card's ts."""
-    ts = slack.post(channel, *card, cls="report")
+def post_thread(slack, channel, card, thread, metadata=None):
+    """Post the card (text, blocks), marked METADATA, and its thread [(text, blocks)]; the
+    card's ts."""
+    ts = slack.post(channel, *card, metadata=metadata, cls="report")
     for t, blocks in thread:
         slack.post(channel, t, blocks, thread_ts=ts)
     return ts
@@ -910,8 +930,16 @@ def disk(cfg, args):
     card, thread = disk_report.render(
         data, people=set(cfg["people"]), fill=fill, stale_days=cfg["stale_days"]
     )
-    post_thread(slack, preview_channel(slack, args.to) or cfg["channel"], card, thread)
+    stamp = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+    to = preview_channel(slack, args.to) or cfg["channel"]
+    ts = post_thread(slack, to, card, thread, reported(f"{DISK_KEY} {stamp}"))
     failures = []
+    if not preview:
+        # Today's card stands pinned in the status channel, the earlier ones not (owner 2026-11-30).
+        try:
+            pin_only(slack, channel_id(slack, cfg["channel"]), ts, DISK_KEY, now - PIN_LOOKBACK)
+        except (RuntimeError, OSError) as e:
+            failures.append(f"pinning the disk report: {e}")
     if not preview:
         for row in rows:
             if disk_report.row_key(row) not in keys:
@@ -1117,6 +1145,12 @@ def record_day(slack, cfg, state, report, cancelled, hot, failures):
     day["samples"].append(day_sample(report, cancelled))
     key = f"{DAY_KEY} {today}"
     day["kept"] = keep(slack, cfg["channel"], key, status_card(report, cfg), None, day["kept"])
+    # Today's message stands pinned, the earlier days' not (owner 2026-11-30); every run,
+    # so a pin taken off by hand comes back.
+    try:
+        pin_only(slack, day["kept"]["channel"], day["kept"]["ts"], DAY_KEY, report["now"] - PIN_LOOKBACK)
+    except (RuntimeError, OSError) as e:
+        failures.append(f"pinning the day message: {e}")
     append(slack, day["kept"]["channel"], day["kept"]["ts"], hour_record(report, cfg, cancelled, hot),
            f"{key} {datetime.fromtimestamp(report['now']):%H:%M}")  # fmt: skip
 
