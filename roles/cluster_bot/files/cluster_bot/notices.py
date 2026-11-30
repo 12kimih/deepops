@@ -40,9 +40,11 @@ never touched, only said.
 import argparse
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 import sys
+import urllib.error
 import urllib.request
 from contextlib import contextmanager
 from datetime import date
@@ -72,8 +74,16 @@ FETCH_TIMEOUT = 30
 
 
 def fetch_json(url):
-    with urllib.request.urlopen(url, timeout=FETCH_TIMEOUT) as resp:
-        return json.load(resp)
+    """The JSON document at URL; a failure in transit (an answer cut short too) is an
+    OSError, which every caller handles."""
+    try:
+        with urllib.request.urlopen(url, timeout=FETCH_TIMEOUT) as resp:
+            return json.load(resp)
+    except urllib.error.HTTPError as e:
+        with e:  # the error is the response: closed once caught
+            raise OSError(f"{url}: HTTP {e.code} {e.reason}") from None
+    except http.client.HTTPException as e:
+        raise OSError(f"{url}: {e or type(e).__name__}") from e
 
 
 HEADER_MAX = 150  # characters Slack shows in a header

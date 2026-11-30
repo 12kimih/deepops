@@ -21,7 +21,12 @@ BROAD = ("URLError", "OSError", "ConnectionError", "IOError", "Exception", "Base
 
 
 def _names(handler):
-    return ast.unparse(handler.type) if handler.type else "BaseException"
+    """The exception classes HANDLER names, each by its last name (urllib.error.URLError:
+    URLError), so http.client.HTTPException is no Exception."""
+    if handler.type is None:
+        return {"BaseException"}
+    kinds = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+    return {ast.unparse(k).rsplit(".", 1)[-1] for k in kinds}
 
 
 def _closes(handler):
@@ -59,8 +64,10 @@ def offenders(source, rel):
                 if not _closes(handler):
                     found.append(f"{rel}:{handler.lineno}: an HTTPError handler that does not close it")
                 closed = True
-            elif any(b in names for b in BROAD) and not closed:
-                found.append(f"{rel}:{handler.lineno}: {names} catches an HTTPError it never closes")
+            elif names & set(BROAD) and not closed:
+                found.append(
+                    f"{rel}:{handler.lineno}: {', '.join(sorted(names))} catches an HTTPError it never closes"
+                )
     return found
 
 
@@ -83,6 +90,12 @@ class HttpErrors(unittest.TestCase):
         self.assertEqual(len(offenders(leak, "a.py")), 1)
         self.assertEqual(offenders(closed, "b.py"), [])
         self.assertEqual(len(offenders(unclosed, "c.py")), 1)
+        # http.client's HTTPException (an answer cut short) is no HTTPError's base.
+        cut = "try:\n    urlopen(r)\nexcept http.client.HTTPException:\n    pass\n"
+        self.assertEqual(offenders(cut, "d.py"), [])
+        self.assertEqual(
+            len(offenders(cut.replace("http.client.HTTPException", "(ValueError, OSError)"), "e.py")), 1
+        )
 
 
 if __name__ == "__main__":

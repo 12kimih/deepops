@@ -12,6 +12,7 @@ text format node_exporter's textfile collector reads is cluster_tools.prom. Pyth
 or newer, standard library only.
 """
 
+import http.client
 import json
 import urllib.error
 import urllib.parse
@@ -44,8 +45,8 @@ class Prometheus:
                 except (ValueError, AttributeError, OSError):
                     why = e.reason
             raise Error(f"{self.url}{path}: HTTP {e.code}: {why}") from None
-        except (urllib.error.URLError, OSError) as e:
-            raise Error(f"{self.url}: {getattr(e, 'reason', None) or e}") from None
+        except (OSError, http.client.HTTPException) as e:  # an answer cut short too
+            raise Error(f"{self.url}: {getattr(e, 'reason', None) or e or type(e).__name__}") from None
         if not body.strip().startswith(b"{"):
             return body.decode(errors="replace")
         try:
