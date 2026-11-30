@@ -44,6 +44,8 @@ PAST_TITLE = "경고 수준 초과 사용량"
 PROJECTS_TITLE = "경고 수준 초과 프로젝트"
 FILL_TITLE = "여유 공간 부족"
 CLEANUP_TITLE = "정리 후보 폴더"
+# Its table's header (cluster_bot.restyle carries an earlier one to it).
+CLEANUP_HEADER = ("폴더", "소유자", "크기", "미사용 기간")
 OTHERS_TITLE = "명부 외 계정"
 # When a host's usage is older than this, the report says so (the alert fires at an hour).
 STALE = 3600
@@ -417,9 +419,7 @@ def render(data, *, people=(), fill=None, stale_days=0):
         detail.append(cards.note("프로젝트: 한도 하나를 함께 쓰는 디렉터리"))
     for key, rows_ in sorted((data.get("cleanup") or {}).items(), key=lambda r: place_key(r[0])):
         body = [(c["path"], c["user"], size(c["bytes"]), f"{c['unused_days']}일") for c in rows_]
-        detail += cards.part(
-            f"{where(*key)} {CLEANUP_TITLE}", table(("폴더", "주인", "크기", "안 쓴 기간"), body)
-        )
+        detail += cards.part(f"{where(*key)} {CLEANUP_TITLE}", table(CLEANUP_HEADER, body))
         detail.append(cards.note(f"{stale_days}일 넘게 미사용 폴더, 크고 오래된 순"))
     thread = pages(f"{TITLE} 자세히", detail)
     return (text, card), thread
@@ -478,7 +478,7 @@ def purge_key(k, entry):
 def purge_dm_text(k, entry):
     when = datetime.fromtimestamp(entry["next"]).strftime("%Y-%m-%d")
     return (
-        f"스크래치 공간 정리 예정: {entry['stale_days']}일 동안 읽거나 쓰지 않은 파일 {entry['files']}개"
+        f"스크래치 공간 정리 예정: {entry['stale_days']}일 미사용 파일 {entry['files']}개"
         f" ({size(entry['bytes'])}), {when}부터."
         + (
             f" 그중 {entry['deferred']}개: 실행 중인 잡 때문에 {entry['stale_days']}일 연기."

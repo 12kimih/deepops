@@ -16,7 +16,14 @@ Python 3.9 or newer, standard library only.
 """
 
 REPORT = ":bar_chart:"
-STATE = {"ok": "", "warn": ":large_orange_circle:", "act": ":red_circle:", "off": "", "?": ""}
+STATE = {
+    "ok": "",
+    "warn": ":large_orange_circle:",
+    "act": ":red_circle:",
+    "off": "",
+    "elsewhere": "",
+    "?": "",
+}
 # An alert's severity marked as the state it means; resolved, the white check mark.
 ALERT = {"critical": STATE["act"], "warning": STATE["warn"], "resolved": ":white_check_mark:"}
 

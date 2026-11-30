@@ -17,8 +17,11 @@ them for every node (CONFIG, /etc/cluster-tools/usage.json): gpu_idle, disk, scr
 io, login, ends_dir. A part the site does not run is empty and its rule says "off".
 
 Each Row: rule (id), title (Korean, the glossary's word), mine, limit, state (ok, warn,
-act: the enforcer acts, off: not run here, ?: its source did not answer), when (what
-happens next and when, Korean), check (the command that shows the detail).
+act: the enforcer acts, off: not run here, elsewhere: measured only on another host, ?:
+its source did not answer), when (what happens next and when, Korean), check (the command
+that shows the detail). A rule whose enforcer has published nothing is not in effect:
+off, as a rule the site does not run. Every text is a noun phrase (owner 2026-11-30: no
+clause before a noun, no condition; tests/cluster-tools-lib/test_rules.py).
 Python 3.9 or newer, standard library only.
 """
 
@@ -47,7 +50,7 @@ CONFIG_OPTIONAL = {
     "ends_dir": str,
     "warn_fraction": (int, float),
 }
-STATES = ("ok", "warn", "act", "off", "?")
+STATES = ("ok", "warn", "act", "off", "elsewhere", "?")
 RISKY = ("warn", "act")
 # How full a limit is a warning (the queue, a login's tasks and memory, its new SSH
 # sessions): the rules file's warn_fraction, cluster_user_warn_fraction, the level every
@@ -142,7 +145,7 @@ def reason(error):
     if isinstance(error, PermissionError):
         return "이 계정으로 읽기 불가"
     if isinstance(error, FileNotFoundError):
-        return "이 노드에 읽을 파일 없음"
+        return "이 노드에 파일 없음"
     from .prometheus import Error as PrometheusError
 
     if isinstance(error, PrometheusError):
@@ -168,7 +171,7 @@ def gpu_idle(user, cfg, jobs_data, prom, now):
     cancel = float(rule.get("cancel_after_hours") or 0)
     running, _ = usage_report.parse_jobs(jobs_data, now)
     mine = [j for j in running if j["user"] == user and j["gpus"]]
-    limit = f"{rule['idle_hours']:g}시간 사용률 {usage_report.util_at_most(threshold)}"
+    limit = usage_report.idle_rule(rule)
     if not mine:
         return row("gpu-idle", "GPU 잡 없음", limit, "ok")
     idle = usage_report.analyze(mine, usage_report.collect_gpus(prom, int(window)), int(window), threshold)
@@ -177,7 +180,7 @@ def gpu_idle(user, cfg, jobs_data, prom, now):
         return row("gpu-idle", text, limit, "ok")
     ids = ", ".join(j["label"] for j in idle)
     if cancel:
-        when = f"GPU 유휴가 {cancel:g}시간 이어지면 취소 ({ids})"
+        when = f"GPU 유휴 {cancel:g}시간에 자동 취소 ({ids})"
         return row("gpu-idle", text, limit, "act", when, jobs=[j["id"] for j in idle])
     return row("gpu-idle", text, limit, "warn", f"알림 ({ids})", jobs=[j["id"] for j in idle])
 
@@ -196,7 +199,7 @@ def disk(user, cfg, prom, now):
     rows = [r for r in disk_report.over_warn(data) if r[2] == user] if data else []
     mine = {k: e for k, e in (data or {}).get("users", {}).items() if k[2] == user}
     if not mine:
-        return row("disk", "한도가 있는 파일시스템 없음", "", "ok")
+        return row("disk", "한도 적용 파일시스템 없음", "", "ok")
     if not rows:
         (host, fs, _), e = max(
             mine.items(),
@@ -235,16 +238,16 @@ def scratch(user, cfg, prom, now):
         return row("scratch-purge", "", "", "off")
     if prom is None:
         return unknown("scratch-purge", NO_PROMETHEUS)
-    limit = f"{rule['stale_days']}일 동안 읽거나 쓰지 않으면, 알림 {rule['grace_days']}일 뒤 정리"
+    limit = f"{rule['stale_days']}일 미사용 파일, 알림 {rule['grace_days']}일 뒤 정리"
     runs = series(prom, "scratch_space_last_success_timestamp_seconds", ())
-    if not runs:
-        return unknown("scratch-purge", "정리 작업 실행 기록 없음")
+    if not runs:  # the purge has never run: nothing is purged
+        return row("scratch-purge", "", "", "off")
     if now - max(runs.values()) > 2 * DAY:
         return unknown("scratch-purge", "정리 작업 이틀 넘게 미실행")
     who = "{user=" + quoted(user) + "}"
     files = sum(series(prom, "scratch_space_purge_due_files" + who, ()).values())
     if not files:
-        return row("scratch-purge", "정리될 파일 없음", limit, "ok")
+        return row("scratch-purge", "정리 예정 파일 없음", limit, "ok")
     from .render import size
 
     total = sum(series(prom, "scratch_space_purge_due_bytes" + who, ()).values())
@@ -266,7 +269,7 @@ def io(user, cfg, prom):
         return unknown("io-heavy", NO_PROMETHEUS)
     share, minutes = float(rule["share"]), int(rule["minutes"])
     hot = io_report.collect(prom, rule["mounts"], share, minutes, int(rule.get("top") or 3))
-    limit = f"노드의 공유 스토리지 I/O가 디스크 처리량의 {share:.0%} 넘게 {minutes}분"
+    limit = f"노드의 공유 스토리지 I/O, 디스크 처리량의 {share:.0%} 초과 {minutes}분 지속"
     named = [(item, job) for item in hot for job in item["jobs"] if job[1] == user]
     if not named:
         return row("io-heavy", "알림 대상 잡 없음", limit, "ok")
@@ -294,9 +297,10 @@ def login(user, cfg, uid, cgroup_root="/sys/fs/cgroup", sample=1.0, sleep=time.s
     limits = cfg.get("login")
     if not limits:
         return row("login-limits", "", "", "off")
+    limit = login_limits(limits)
     base = os.path.join(cgroup_root, "user.slice", f"user-{uid}.slice")
     if not os.path.isdir(base):
-        return row("login-limits", "이 노드에 세션 없음", "", "ok")
+        return row("login-limits", "이 노드에 세션 없음", limit, "ok")
     parts, states = [], []
     mem, mem_max = _read(f"{base}/memory.current"), _read(f"{base}/memory.max")
     if mem and mem_max and mem_max != "max":
@@ -330,8 +334,38 @@ def login(user, cfg, uid, cgroup_root="/sys/fs/cgroup", sample=1.0, sleep=time.s
         parts.append(f"CPU {used:.1f}/{quota:g}")
         states.append("warn" if used >= near(cfg) * quota else "ok")
     state = "act" if "act" in states else "warn" if "warn" in states else "ok"
-    when = {"act": "한도 도달: 속도 저하, 새 프로세스 거부", "warn": "한도 가까움"}.get(state, "")
-    return row("login-limits", ", ".join(parts) or "한도 없음", "", state, when)
+    when = {"act": "한도 도달: 속도 저하, 새 프로세스 거부", "warn": "한도 근접"}.get(state, "")
+    return row("login-limits", ", ".join(parts) or "한도 없음", limit, state, when)
+
+
+# The user slice's settings (cluster_tools_user_slice_limits, systemd.resource-control)
+# as a person reads them; another setting shows as systemd names it.
+LOGIN_LIMITS = {
+    "MemoryMax": "메모리",
+    "MemoryHigh": "메모리 (속도 저하)",
+    "TasksMax": "프로세스",
+    "CPUQuota": "CPU",
+}
+
+
+def login_limits(limits):
+    """LIMITS (cluster_tools_user_slice_limits) as text: "메모리 64G, CPU 8개, 프로세스 4,096개"."""
+    out = []
+    for key, value in limits.items():
+        name, text = LOGIN_LIMITS.get(key, key), str(value)
+        if key == "CPUQuota" and text.endswith("%"):
+            text = f"{float(text[:-1]) / 100:g}개"
+        elif key == "TasksMax" and text.isdigit():
+            text = f"{int(text):,}개"
+        out.append(f"{name} {text}")
+    return ", ".join(out)
+
+
+def elsewhere(rule_id, limit, where):
+    """RULE_ID, measured only on WHERE, the hosts it limits (the bot reads no login node's
+    user slice): its limit and where to look, no state (owner 2026-11-30: a row that is
+    always unknown told nothing)."""
+    return row(rule_id, "", limit, "elsewhere", where=where)
 
 
 def ssh(user, cfg, prom, now):
@@ -346,8 +380,8 @@ def ssh(user, cfg, prom, now):
     if prom is None:
         return unknown("ssh-rate", NO_PROMETHEUS)
     refuse = series(prom, "ssh_rate_refuse_sessions", ())
-    if not refuse:
-        return unknown("ssh-rate", "로그인 노드 집계 없음")
+    if not refuse:  # no login node runs the limit (cluster_tools.ssh_rate publishes it)
+        return row("ssh-rate", "", "", "off")
     window = series(prom, "ssh_rate_window_seconds", ())
     who = "{user=" + quoted(user) + "}"
     counts = series(prom, "ssh_rate_new_sessions" + who, ())
@@ -361,7 +395,7 @@ def ssh(user, cfg, prom, now):
         return row("ssh-rate", mine, limit, "act", when)
     warn = series(prom, "ssh_rate_warn_sessions", ())
     if n >= warn.get(host, cap):
-        return row("ssh-rate", mine, limit, "warn", f"{cap}번에 이르면 새 접속 거부")
+        return row("ssh-rate", mine, limit, "warn", f"{cap}번 도달 시 새 접속 거부")
     return row("ssh-rate", mine, limit, "ok")
 
 
@@ -389,7 +423,7 @@ def queued(user, jobs_data, assoc_data, fraction=NEAR):
     account = max(limits, key=lambda acct: counts.get(acct, 0) / limits[acct])
     n, cap = counts.get(account, 0), limits[account]
     state = "act" if n >= cap else "warn" if n >= fraction * cap else "ok"
-    when = {"act": "새 잡 제출 거부", "warn": "한도 가까움"}.get(state, "")
+    when = {"act": "새 잡 제출 거부", "warn": "한도 근접"}.get(state, "")
     return row("queued-jobs", f"{n}개 ({account})", f"{cap}개", state, when)
 
 
@@ -408,19 +442,19 @@ def membership(user, cfg, now, ends=None):
         text = _read(os.path.join(directory, user))
         entry = json.loads(text) if text else None
     if not entry:
-        return row("membership-end", "끝나는 날 없음", "", "ok")
+        return row("membership-end", "종료일 없음", "", "ok")
     held = submit_holds.ends_holds({user: entry}, now)
     ends = entry["ends"]
     if held:
         return row(
             "membership-end",
-            f"{ends}에 끝남",
+            f"종료일 {ends}",
             "",
             "act",
             f"새 잡 제출 보류, {entry['login_expires']}부터 로그인 차단",
         )
     soon = date.fromisoformat(ends) - date.fromtimestamp(now) <= timedelta(days=14)
-    return row("membership-end", f"{ends}에 끝남", "", "warn" if soon else "ok",
+    return row("membership-end", f"종료일 {ends}", "", "warn" if soon else "ok",
                f"{date.fromisoformat(ends) + timedelta(days=1)}부터 새 잡 제출 보류")  # fmt: skip
 
 
@@ -436,9 +470,12 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
         jobs = None
         slurm_error = reason(e)
     # The login limits first: their CPU sample must not count this run's own work.
-    # Measured on the login node itself (its user slice): elsewhere unknown, never off,
-    # and the row's check (usage login-node) says where to look.
-    first = login(user, cfg, uid) if here else unknown("login-limits", "로그인 노드에서만 측정 가능")
+    # Measured on the login node itself (its user slice): elsewhere its limit, and the
+    # row's check (usage login-node) says where to look.
+    if here or not cfg.get("login"):
+        first = login(user, cfg, uid)
+    else:
+        first = elsewhere("login-limits", login_limits(cfg["login"]), "로그인 노드")
     for rule_id, fn in (
         ("gpu-idle", lambda: gpu_idle(user, cfg, jobs, prom, now)),
         ("disk", lambda: disk(user, cfg, prom, now)),
@@ -464,7 +501,8 @@ def as_dict(rows):
     return [asdict(r) for r in rows]
 
 
-STATE_KO = {"ok": "괜찮음", "warn": "주의", "act": "조치 대상", "off": "해당 없음", "?": "확인 불가"}
+# The one state a row says in words, in Slack: its source did not answer.
+UNKNOWN_KO = "확인 불가"
 
 
 def lines(rows):
@@ -472,18 +510,24 @@ def lines(rows):
     warning or what needs acting on; none when nothing does), the rule's name in bold and
     where the person stands, then, a level below, the rule's limit and, unless all is
     well, the command that shows more (owner 2026-11-30: a state word before every rule
-    read as noise). The cluster bot's /cluster usage and Home tab show these, from the
-    rows the CLI prints."""
+    read as noise). A rule not run here is left out; one measured elsewhere shows its
+    limit and where to look (owner 2026-11-30: a row that is always unknown told nothing).
+    The cluster bot's /cluster usage and Home tab show these, from the rows the CLI
+    prints."""
     out = []
     for r in rows:
+        if r.state == "off":
+            continue
         if r.state == "?":
-            facts = [STATE_KO["?"] + (f" ({r.when})" if r.when else "")]
+            facts = [UNKNOWN_KO + (f" ({r.when})" if r.when else "")]
         else:
-            facts = [x for x in (r.mine or (STATE_KO["off"] if r.state == "off" else ""), r.when) if x]
+            facts = [x for x in (r.mine, r.when) if x]
         line = f"- {emoji.mark(r.state)}**{r.title}**" + (": " + ", ".join(facts) if facts else "")
         if r.limit:
             line += f"\n  - 기준: {r.limit}"
-        if r.state not in ("ok", "off"):
+        if r.state == "elsewhere":
+            line += f"\n  - 내 현황: {r.detail['where']}에서 `{r.check}`"
+        elif r.state != "ok":
             line += f"\n  - 자세히: `{r.check}`"
         out.append(line)
     return out

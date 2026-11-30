@@ -48,6 +48,11 @@ QUOTING = {
     "scripts/deepops/terms.py",
     "docs/deepops/terms.md",
     "tests/slack-text/test_terms.py",
+    # The restyle's table of each earlier phrase and today's, and the tests that hold
+    # the code to refusing the earlier ones.
+    "roles/cluster_bot/files/cluster_bot/restyle.py",
+    "tests/cluster-bot/test_restyle.py",
+    "tests/cluster-tools-lib/test_rules.py",
 }
 FIELDS = ("use", "not", "title_not", "why", "scope", "id", "code")
 KOREAN = re.compile("[\uac00-\ud7a3]")

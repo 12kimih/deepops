@@ -250,7 +250,7 @@ class RenderTests(unittest.TestCase):
         details = text_of(thread[0][1])
         self.assertIn(f"nfs:/home {disk_report.CLEANUP_TITLE}", details)
         self.assertIn("60일 넘게 미사용 폴더, 크고 오래된 순", details)
-        self.assertIn("/home/alice/old  alice  300G  120일", details)
+        self.assertIn("/home/alice/old  alice   300G  120일", details)
 
     def test_people_ranked_everyone_else_in_a_table_of_their_own(self):
         data = disk_report.collect(site(), NOW)
@@ -463,7 +463,7 @@ class RunTests(unittest.TestCase):
             posted, _, saved = self.run_disk(prom, state=d)
             dm = [p for p in posted if p[0] == "UALICE" and "스크래치 공간" in p[1]]
             self.assertEqual(len(dm), 1)
-            self.assertIn("60일 동안 읽거나 쓰지 않은 파일 3개 (2G)", dm[0][1])
+            self.assertIn("60일 미사용 파일 3개 (2G)", dm[0][1])
             self.assertIn("`usage disk`", dm[0][1])
             self.assertFalse([p for p in posted if p[0] == self.CFG["admin_channel"] and "스크래치" in p[1]],
                              "the cleanup is the person's business, never an administrator's")  # fmt: skip

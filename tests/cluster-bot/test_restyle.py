@@ -75,6 +75,25 @@ class Rules(unittest.TestCase):
         self.assertIn("GPU 사용 현황  2026-11-29", rich.read(m["blocks"]))
         self.assertIn("집계: 스레드의 시간별 기록 24건 (1건 = 1시간).", rich.read(m["blocks"]))
 
+    def test_an_earlier_table_header_is_drawn_again_aligned(self):
+        """Owner 2026-11-30: "주인" and "안 쓴 기간" as nouns; the table is drawn again so
+        its columns line up under the new header, the cells as they were."""
+        from cluster_tools import disk_report
+
+        old = "**x 정리 후보 폴더**\n" + slack.table(
+            ("폴더", "주인", "크기", "안 쓴 기간"), [("/home/a_b*c", "kim", "1G", "70일")]
+        )
+        m, applied = restyled("x", rich.blocks(old))
+        self.assertIn("today's words", applied)
+        now = slack.table(disk_report.CLEANUP_HEADER, [("/home/a_b*c", "kim", "1G", "70일")])
+        self.assertIn(rich.read(rich.blocks(now)), rich.read(m["blocks"]))
+        self.assertEqual(restyled(m["text"], m["blocks"])[1], [], "today's look: nothing more")
+
+    def test_a_fold_notice_reads_as_todays(self):
+        old = "최근 한 시간 동안 메시지가 20개를 넘어, 22:00까지 올라오는 메시지는 이 스레드에 모읍니다."
+        m, _ = restyled(old, rich.blocks(old))
+        self.assertEqual(rich.read(m["blocks"]), slack.FOLD_TEXT["ko"].format(n=20, until="22:00"))
+
     def test_todays_look_is_left(self):
         part = cards.part("master:/home", "`bar` 21T")
         self.assertEqual(restyled("x", part)[1], [])

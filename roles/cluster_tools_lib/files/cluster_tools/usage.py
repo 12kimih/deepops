@@ -82,7 +82,7 @@ COMMAND = Command(
     judges=True,
 )
 
-STYLE = {"ok": "text", "warn": "warn", "act": "crit", "off": "muted", "?": "warn"}
+STYLE = {"ok": "text", "warn": "warn", "act": "crit", "off": "muted", "elsewhere": "muted", "?": "warn"}
 
 
 def context(user=None):

@@ -47,7 +47,9 @@ from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cl
     pages,
     recorded,
     replies,
+    table,
 )
+from cluster_tools.disk_report import CLEANUP_HEADER  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.usage_report import DAY_TITLE  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 
 from . import remove
@@ -94,7 +96,20 @@ WORDING = (
     (r"떠난 분의 계정입니다\.", "떠난 분의 계정"),
     (r"(\d+)일 넘게 쓰지 않은 폴더", r"\1일 넘게 미사용 폴더"),
     (r"일간 GPU 사용", DAY_TITLE),
+    # 2026-11-30, later: clauses as nouns, 글 as 메시지 (owner).
+    (r"최근 한 시간 동안 메시지가 (\d+)개를 넘어, (\S+)까지 올라오는 메시지는 이 스레드에 모읍니다\.",
+     r"최근 1시간 메시지 \1개 초과: \2까지의 메시지는 이 스레드에."),
+    (r"나머지 (\d+)건은 스레드에 있습니다\.", r"나머지 \1건: 스레드"),
+    (r"GPU 유휴 (\S+)시간 넘은 잡", r"GPU 유휴 \1시간 초과 잡"),
+    (r"(\d+)일 동안 읽거나 쓰지 않은 파일", r"\1일 미사용 파일"),
+    (r"잡별 읽기, 쓰기 호출 양으로 나눈 추정치\)", "잡별 읽기, 쓰기 호출량 기준 추정)"),
+    (r"내려받기 시작: (.+?)\. 끝나면 DM 알림\.", r"내려받기 시작: \1. 완료 시 DM 알림."),
 )  # fmt: skip
+# Each earlier header of a table the code writes and today's (cluster_tools.slack.table):
+# the table is drawn again, so its columns line up.
+TABLE_HEADERS = {("폴더", "주인", "크기", "안 쓴 기간"): CLEANUP_HEADER}
+_CODE = re.compile(r"```\n(.*?)\n```", re.S)
+_CELLS = re.compile(r" {2,}")
 
 
 def _bold(element):
@@ -144,10 +159,19 @@ def _todays_marks(m):
     }
 
 
+def _retable(match):
+    """A code block (MATCH) that is a table under an earlier header, drawn with today's."""
+    header, *rows = (_CELLS.split(line.rstrip()) for line in match[1].split("\n"))
+    new = TABLE_HEADERS.get(tuple(header))
+    if new is None or any(len(r) != len(header) for r in rows):
+        return match[0]
+    return table(new, rows)
+
+
 def _reword(text):
     for old, new in WORDING:
         text = re.sub(old, new, text)
-    return text
+    return _CODE.sub(_retable, text)
 
 
 def _todays_words(m):

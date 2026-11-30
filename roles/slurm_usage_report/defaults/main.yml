@@ -58,7 +58,7 @@ slurm_usage_report_notify_repeat_hours: 0
 # The DM: {jobs} (one line each), {count}, {hours} (idle_hours). Facts only (owner
 # 2026-11-29): what is so, never what to do about it.
 slurm_usage_report_dm_text: |-
-  GPU 유휴 {hours}시간 넘은 잡 {count}개:
+  GPU 유휴 {hours}시간 초과 잡 {count}개:
   {jobs}
 # The DM before a cancel (cancel_warn_hours ahead): {jobs}, {count}, {hours}, {at} (the
 # cancel's clock time, HH:MM).

@@ -68,7 +68,7 @@ def place_names(places):
     files count to each writer's quota on that filesystem."""
     return {
         "home": f"{places['home']}: 오래 보관할 데이터",
-        "scratch": f"{places['scratch']}: 빠른 작업 공간, {places['scratch_stale_days']}일 동안 쓰지 않은 파일은 정리됩니다",
+        "scratch": f"{places['scratch']}: 빠른 작업 공간, {places['scratch_stale_days']}일 미사용 파일 정리",
     }
 
 

@@ -38,7 +38,7 @@ SUBCOMMANDS = (
         "로그인 실패로 차단된 IP 주소의 차단 해제 신청",
         "ask to lift a ban after failed logins",
     ),
-    Sub("project", "project", "공동작업 폴더 만들기 (홈 탭에서 관리)", "start a collaboration folder"),
+    Sub("project", "project", "공동작업 폴더 생성 (관리: 홈 탭)", "start a collaboration folder"),
     Sub(
         "data",
         "data",
@@ -48,10 +48,10 @@ SUBCOMMANDS = (
     Sub(
         "usage",
         None,
-        "규칙별 내 현황 (로그인 노드의 `usage`와 같은 내용, 로그인 노드 한도 제외)",
+        "규칙별 내 현황 (로그인 노드의 `usage`와 같은 내용)",
         "where you stand against every rule, as the usage command shows it",
     ),
-    Sub("help", None, "이 안내", "this list"),
+    Sub("help", None, "명령 목록", "this list"),
 )
 NAMES = tuple(s.name for s in SUBCOMMANDS)
 
@@ -183,8 +183,8 @@ def help_lines(command, features, footer="", cluster=()):
 # The message shortcut that deletes one of the bot's messages (cluster_bot.remove): its
 # callback_id, the name in a message's menu and the description under it.
 SHORTCUT = "message.delete"
-SHORTCUT_NAME = "클러스터 봇 글 지우기"
-SHORTCUT_DESCRIPTION = "봇이 올린 글을 지웁니다 (관리자만)"
+SHORTCUT_NAME = "봇 메시지 삭제"
+SHORTCUT_DESCRIPTION = "봇이 올린 메시지 삭제 (관리자 전용)"
 
 
 def manifest(command, name="cluster-bot", extra_scopes=()):

@@ -117,7 +117,7 @@ class JobNotice(unittest.TestCase):
         self.assertEqual([p[3] for p in posts], [None, posts[0][4], posts[0][4]], "the replies in its thread")
         parent = [c for c in FakeSlack.calls if c[0] == "update" and c[2] == posts[0][4]][-1][3]
         self.assertIn("32건", parent)
-        self.assertIn("나머지 17건은 스레드에 있습니다.", parent)
+        self.assertIn("나머지 17건: 스레드", parent)
         shown = parent + "".join(c[3] for c in FakeSlack.calls if c[0] == "update" and c[2] != posts[0][4])
         shown += "".join(p[2] for p in posts[1:])
         for i in range(32):
