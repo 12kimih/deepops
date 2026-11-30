@@ -50,8 +50,10 @@ class Shortcut(unittest.TestCase):
         self.assertIn(self.person_reply, self.kept(), "a person's reply stays")
         [day] = self.day_messages()
         self.assertTrue(day["text"].startswith("Deleted bot messages "), day["text"])
-        [entry] = self.slack.thread(day["ts"])
-        shown = rich.read(entry["blocks"])
+        replies = self.slack.thread(day["ts"])
+        self.assertEqual(len(replies), 3, "the line naming it, then each message as it was, a reply each")
+        entry = replies[0]
+        shown = "\n".join(rich.read(r["blocks"]) for r in replies)
         self.assertIn("admin1 deleted a bot message in <#CNEWS> with 1 of its replies", shown)
         self.assertIn("이번 주 사용량", shown, "the message as it was")
         self.assertIn("자세히", shown, "and the bot's reply that went with it")
@@ -62,7 +64,9 @@ class Shortcut(unittest.TestCase):
         self.run_on(self.mine)
         self.run_on(other)
         [day] = self.day_messages()
-        self.assertEqual(len(self.slack.thread(day["ts"])), 2)
+        self.assertEqual(
+            len(self.slack.thread(day["ts"])), 5, "3 replies for the one with a reply, 2 for the other"
+        )
         self.assertIn(": 2 ", day["text"])
 
     def test_one_reply_of_the_bot_goes_alone(self):

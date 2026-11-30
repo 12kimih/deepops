@@ -153,11 +153,11 @@ class Revise(unittest.TestCase):
         slack.revise(ch, "CADMIN", ts, "second", rich.blocks("second"), key="n1")
         slack.revise(ch, "CADMIN", ts, "third", rich.blocks("third"), key="n1")
         self.assertEqual(ch.at(ts)["text"], "third")
-        earlier = [rich.read(r["blocks"]).split("\n", 1) for r in ch.thread(ts)]
-        self.assertEqual([body for _, body in earlier], ["first", "second"], "oldest first, each whole")
+        shown = [rich.read(r["blocks"]) for r in ch.thread(ts)]
+        labels, bodies = shown[0::2], shown[1::2]
+        self.assertEqual(bodies, ["first", "second"], "oldest first, each whole, a reply of its own")
         self.assertTrue(
-            all(head.startswith("Earlier version, until ") for head, _ in earlier),
-            "the admin channel: English",
+            all(label.startswith("Earlier version, until ") for label in labels), "the admin channel: English"
         )
         self.assertTrue(all(slack.recorded(r).startswith("n1 ") for r in ch.thread(ts)))
 
@@ -170,7 +170,7 @@ class Revise(unittest.TestCase):
             with self.assertRaises(slack.Error):
                 slack.revise(ch, "CADMIN", ts, "second", key="n1")
         slack.revise(ch, "CADMIN", ts, "second", key="n1")
-        self.assertEqual(len(ch.thread(ts)), 1, "the same version, recorded once")
+        self.assertEqual(len(ch.thread(ts)), 2, "the same version, recorded once (its label and its copy)")
         self.assertEqual(ch.at(ts)["text"], "second")
 
 

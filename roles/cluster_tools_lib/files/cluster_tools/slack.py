@@ -546,12 +546,25 @@ def dm_log_line(kind, login, link=""):
     return f"`{escape(kind)}` to **{escape(login)}**" + (f"  <{link}|open>" if link else "")
 
 
+def copies(head, messages):
+    """A record's replies [(text, blocks)]: HEAD (Markdown) as its own, then a copy of each
+    of MESSAGES ({"text", "blocks"}, as Slack holds or dm() sent it) as one of its own,
+    through rich.quiet (no mention rings, no block_id). A copy is never merged with
+    another or with HEAD: Slack took the original as it was, so it takes the copy, whatever
+    its limits (2026-11-30: merged copies were msg_blocks_too_long)."""
+    out = [(rich.plain(head), rich.blocks(head))]
+    for m in messages:
+        text = rich.quiet_text(m.get("text")) or rich.plain(head)
+        out.append(
+            (text, rich.quiet(list(m.get("blocks") or rich.blocks(escape(m.get("text") or "(empty)")))))
+        )
+    return out
+
+
 def dm_log_entry(kind, login, msg, link=""):
     """The log's replies [(text, blocks)] for the DM MSG (rich.message, as dm() sent it):
-    dm_log_line first, then every block of the DM unchanged, split only where Slack's
-    limits force it (pages())."""
-    head = dm_log_line(kind, login, link)
-    return pages(rich.plain(head), rich.blocks(head) + rich.quiet(list(msg["blocks"])))
+    dm_log_line, then the DM as it was (copies())."""
+    return copies(dm_log_line(kind, login, link), [msg])
 
 
 def _retry_after(error):
@@ -973,10 +986,9 @@ def revise(slack, channel, ts, text, blocks=None, metadata=None, *, key, thread_
         thread = replies(slack, channel, parent) if thread_ts or before.get("reply_count") else []
         if not any(recorded(r) == version for r in thread):
             label = EARLIER_TEXT[slack.language(channel)].format(when=time.strftime("%Y-%m-%d %H:%M"))
-            shown = rich.quiet(before.get("blocks") or rich.blocks(escape(before.get("text") or "")))
-            entry = pages(label, [*rich.blocks(f"_{label}_"), *shown])
+            entry = copies(f"_{label}_", [before])
             if before.get("attachments"):
-                entry[0] = (*entry[0], before["attachments"])
+                entry[1] = (*entry[1], before["attachments"])
             append(slack, channel, parent, entry, version)
     slack.update(channel, ts, text, blocks, metadata=metadata)
 

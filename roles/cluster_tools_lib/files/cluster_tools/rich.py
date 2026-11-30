@@ -14,6 +14,7 @@ set explicitly; nothing is left for Slack to parse.
     header(text)    -> a header block: a part's title
     problems(message) -> what a message would show raw (a marker Slack or this module
                        did not read), empty when it shows as written
+    quiet_text(t)   -> a text with every mention turned into its text, as quiet() does
     quiet(blocks)   -> blocks with every mention turned into its text, as a log copies
                        a message
 
@@ -407,8 +408,14 @@ def quiet(blocks):
         return {"type": "text", "text": f"@{blocks['range']}"}
     out = {k: quiet(v) if isinstance(v, (list, dict)) else v for k, v in blocks.items() if k != "block_id"}
     if kind == "mrkdwn" and isinstance(out.get("text"), str):
-        out["text"] = re.sub(r"<([@!])(?:subteam\^)?([A-Za-z0-9]+)(?:\|[^>]*)?>", r"@\2", out["text"])
+        out["text"] = quiet_text(out["text"])
     return out
+
+
+def quiet_text(text):
+    """TEXT (mrkdwn: a message's fallback, a section's) with every mention turned into its
+    text, as quiet() does for blocks."""
+    return re.sub(r"<([@!])(?:subteam\^)?([A-Za-z0-9]+)(?:\|[^>]*)?>", r"@\2", text or "")
 
 
 def read(blocks_):

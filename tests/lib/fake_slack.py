@@ -29,7 +29,8 @@ def refuse_foreign(method, message, bot_id):
 
 
 def refuse_blocks(blocks):
-    """Slack's answer to a message whose BLOCKS give one block_id twice: invalid_blocks.
+    """Slack's answer to a message whose BLOCKS give one block_id twice (invalid_blocks) or
+    are more than 50 (msg_blocks_too_long).
     The one rule of every fake, so no test's Slack is kinder (2026-11-30: a copy of two
     messages kept their ids)."""
     from cluster_tools.slack import Error
@@ -37,6 +38,8 @@ def refuse_blocks(blocks):
     ids = [b["block_id"] for b in blocks or [] if isinstance(b, dict) and "block_id" in b]
     if len(ids) != len(set(ids)):
         raise Error("Slack chat.postMessage failed: invalid_blocks (a block_id already exists)")
+    if len(blocks or []) > 50:
+        raise Error("Slack chat.postMessage failed: msg_blocks_too_long (more than 50 blocks)")
 
 
 def pins_call(pins, method, p):
