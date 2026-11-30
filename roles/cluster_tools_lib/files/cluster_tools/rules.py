@@ -19,7 +19,8 @@ io, login, ends_dir. A part the site does not run is empty and its rule says "of
 Each Row: rule (id), title (Korean, the glossary's word), mine, limit, state (ok, warn,
 act: the enforcer acts, off: not run here, elsewhere: measured only on another host, ?:
 its source did not answer), when (what happens next and when, Korean), check (the command
-that shows the detail). A rule whose enforcer has published nothing is not in effect:
+that shows the detail), parts (a rule measured at several places, places(): each place
+as a Part, every one shown; the row's own fields are its worst). A rule whose enforcer has published nothing is not in effect:
 off, as a rule the site does not run. Every text is a noun phrase (owner 2026-11-30: no
 clause before a noun, no condition; tests/cluster-tools-lib/test_rules.py).
 Python 3.9 or newer, standard library only.
@@ -86,6 +87,19 @@ class Row:
     when: str = ""
     check: str = ""
     detail: dict = field(default_factory=dict)
+    parts: list = field(default_factory=list)
+
+
+@dataclass
+class Part:
+    """One place a rule measures a person at (a filesystem, a login node, an account, a
+    node's mount): its name, then the person there as a Row says it."""
+
+    name: str
+    mine: str
+    limit: str
+    state: str
+    when: str = ""
 
 
 RULES = (
@@ -128,6 +142,20 @@ def load_config(path=PATH):
 def row(rule_id, mine, limit, state, when="", **detail):
     r = BY_ID[rule_id]
     return Row(r.id, r.title, mine, limit, state, when, r.check, detail)
+
+
+# The states from the most to the least pressing: a row of places takes its worst.
+PRESSING = ("act", "warn", "?", "ok")
+
+
+def places(rule_id, parts, **detail):
+    """RULE_ID measured at several places, every one a Part in PARTS (owner 2026-12-01:
+    the worst place alone hid the others, /home behind /scratch). The row's own fields
+    are its worst part's, the place named, for a reader of schema 1."""
+    worst = min(parts, key=lambda p: PRESSING.index(p.state))
+    r = row(rule_id, f"{worst.name} {worst.mine}".strip(), worst.limit, worst.state, worst.when, **detail)
+    r.parts = list(parts)
+    return r
 
 
 def unknown(rule_id, why):
@@ -186,8 +214,9 @@ def gpu_idle(user, cfg, jobs_data, prom, now):
 
 
 def disk(user, cfg, prom, now):
-    """The caller's worst filesystem against its levels, as disk_report's notices and
-    the submit hold judge it (past, amounts)."""
+    """The caller on every filesystem they are counted on, in the inventory's order,
+    against its levels, as disk_report's notices and the submit hold judge it (past,
+    amounts)."""
     from . import disk_report
 
     rule = cfg.get("disk")
@@ -195,34 +224,47 @@ def disk(user, cfg, prom, now):
         return row("disk", "", "", "off")
     if prom is None:
         return unknown("disk", NO_PROMETHEUS)
-    data = disk_report.collect(prom, now)
-    rows = [r for r in disk_report.over_warn(data) if r[2] == user] if data else []
-    mine = {k: e for k, e in (data or {}).get("users", {}).items() if k[2] == user}
+    users = (disk_report.collect(prom, now) or {}).get("users", {})
+    # A filesystem only counted (no level: disk_quota_filesystems {}) limits no one: usage disk shows it.
+    mine = sorted(
+        (k for k in users if k[2] == user and disk_report.limited(users[k])), key=disk_report.place_key
+    )
     if not mine:
         return row("disk", "한도 적용 파일시스템 없음", "", "ok")
-    if not rows:
-        (host, fs, _), e = max(
-            mine.items(),
-            key=lambda kv: ((kv[1]["used"] / kv[1]["hard"]) if kv[1]["hard"] else 0, kv[1]["used"]),
-        )
-        limit = disk_report.size(e["hard"]) if e["hard"] else "-"
-        if e["hard"] and not disk_report.enforced(e):
-            limit += f", {disk_report.starts_text(e)}"
-        return row("disk", f"{disk_report.where(host, fs)} {disk_report.size(e['used'])}", limit, "ok")
-    place, used, state, at_hard = disk_report.describe(rows[0])
-    _, what, _, level, kind, hard = disk_report.amounts(rows[0])
-    limit = disk_report.size(hard) if what == "space" and hard else (f"{hard:,.0f}" if hard else "-")
-    if at_hard and not disk_report.enforced(rows[0][3]):
+    return places("disk", [_disk_part(rule, key, users[key]) for key in mine])
+
+
+def _disk_part(rule, key, entry):
+    """KEY (host, filesystem, user) and its ENTRY as a Part."""
+    from . import disk_report
+
+    name = disk_report.where(*key[:2])
+    levels = disk_report.past(entry)
+    if not levels:
+        return Part(name, disk_report.size(entry["used"]), _disk_limit(entry, entry["hard"], True), "ok")
+    found = (*key, entry, levels)
+    _, used, state, at_hard = disk_report.describe(found)
+    _, what, _, _, _, hard = disk_report.amounts(found)
+    figure = disk_report.size(hard) if what == "space" else f"파일 {hard:,.0f}개"
+    if at_hard and not disk_report.enforced(entry):
         # Announced: told now, refused and held from its day (disk_quota "from").
-        return row(
-            "disk", f"{place} {used}", limit, "warn", f"{disk_report.starts_text(rows[0][3])} 쓰기 거부"
-        )
+        return Part(name, used, _disk_limit(entry, hard and figure, False), "warn",
+                    f"{disk_report.starts_text(entry)} 쓰기 거부")  # fmt: skip
     if at_hard:
         when = "새 잡 제출 보류 (공간 확보까지)" if rule.get("holds_on") else "쓰기 거부"
-        return row("disk", f"{place} {used}", limit, "act", when)
-    if hard and not disk_report.enforced(rows[0][3]):  # past warn: when the limit starts, as above
-        limit += f", {disk_report.starts_text(rows[0][3])}"
-    return row("disk", f"{place} {used}", limit, "warn", state)
+        return Part(name, used, figure, "act", when)
+    return Part(name, used, _disk_limit(entry, hard and figure, True), "warn", state)
+
+
+def _disk_limit(entry, hard, dated):
+    """A filesystem's limit as text ("" without one): "10T", "10T (2026-12-09부터)" while
+    it is announced and DATED (the when does not say the day already)."""
+    from . import disk_report
+
+    if not hard:
+        return ""
+    text = hard if isinstance(hard, str) else disk_report.size(hard)
+    return f"{text} ({disk_report.starts_text(entry)})" if dated and not disk_report.enforced(entry) else text
 
 
 def scratch(user, cfg, prom, now):
@@ -259,8 +301,9 @@ def scratch(user, cfg, prom, now):
 
 
 def io(user, cfg, prom):
-    """Whether a job of the caller's is among the jobs io_report names on a hot node."""
+    """Every hot node's mount where io_report names a job of the caller's."""
     from . import io_report
+    from .disk_report import where
 
     rule = cfg.get("io")
     if not rule or not rule.get("mounts"):
@@ -270,13 +313,14 @@ def io(user, cfg, prom):
     share, minutes = float(rule["share"]), int(rule["minutes"])
     hot = io_report.collect(prom, rule["mounts"], share, minutes, int(rule.get("top") or 3))
     limit = f"노드의 공유 스토리지 I/O, 디스크 처리량의 {share:.0%} 초과 {minutes}분 지속"
-    named = [(item, job) for item in hot for job in item["jobs"] if job[1] == user]
-    if not named:
+    parts = [
+        Part(where(item["host"], item["mount"]), "", limit, "warn", f"알림 (잡 {', '.join(sorted(jobs))})")
+        for item in hot
+        if (jobs := {job[0] for job in item["jobs"] if job[1] == user})
+    ]
+    if not parts:
         return row("io-heavy", "알림 대상 잡 없음", limit, "ok")
-    jobs = ", ".join(sorted({job[0] for _, job in named}))
-    return row(
-        "io-heavy", f"{named[0][0]['host']} {named[0][0]['mount']}", limit, "warn", f"알림 (잡 {jobs})"
-    )
+    return places("io-heavy", parts)
 
 
 def _read(path):
@@ -310,7 +354,7 @@ def login(user, cfg, uid, cgroup_root="/sys/fs/cgroup", sample=1.0, sleep=time.s
         )
     pids, pids_max = _read(f"{base}/pids.current"), _read(f"{base}/pids.max")
     if pids and pids_max and pids_max != "max":
-        parts.append(f"프로세스 {pids}/{pids_max}")
+        parts.append(f"프로세스 {int(pids):,}/{int(pids_max):,}")
         states.append(
             "act"
             if int(pids) >= int(pids_max)
@@ -349,9 +393,12 @@ LOGIN_LIMITS = {
 
 
 def login_limits(limits):
-    """LIMITS (cluster_tools_user_slice_limits) as text: "메모리 64G, CPU 8개, 프로세스 4,096개"."""
+    """LIMITS (cluster_tools_user_slice_limits) as text: "메모리 64G, CPU 8개, 프로세스 4,096개".
+    A switch that only turns counting on (IOAccounting, ...) limits nothing: left out."""
     out = []
     for key, value in limits.items():
+        if key.endswith("Accounting"):
+            continue
         name, text = LOGIN_LIMITS.get(key, key), str(value)
         if key == "CPUQuota" and text.endswith("%"):
             text = f"{float(text[:-1]) / 100:g}개"
@@ -372,7 +419,7 @@ def ssh(user, cfg, prom, now):
     """The caller's new SSH sessions on each login node against its limit, and any
     refusal now: what cluster_tools.ssh_rate publishes from the counts it decides by,
     which every caller can read (the bot too)."""
-    from .disk_report import series
+    from .disk_report import place_key, series
     from .io_report import quoted
 
     if not cfg.get("ssh"):
@@ -383,20 +430,22 @@ def ssh(user, cfg, prom, now):
     if not refuse:  # no login node runs the limit (cluster_tools.ssh_rate publishes it)
         return row("ssh-rate", "", "", "off")
     window = series(prom, "ssh_rate_window_seconds", ())
+    warn = series(prom, "ssh_rate_warn_sessions", ())
     who = "{user=" + quoted(user) + "}"
     counts = series(prom, "ssh_rate_new_sessions" + who, ())
-    until = {h: v for h, v in series(prom, "ssh_rate_blocked_until_seconds" + who, ()).items() if v > now}
-    host = max(refuse, key=lambda h: (h in until, counts.get(h, 0) / refuse[h]))
-    n, cap = int(counts.get(host, 0)), int(refuse[host])
-    limit = f"{int(window.get(host, 600) // 60)}분에 {cap}번"
-    mine = f"{host[0]} {n}번" if len(refuse) > 1 else f"{n}번"
-    if host in until:
-        when = time.strftime("%H:%M", time.localtime(until[host])) + "까지 새 접속 거부"
-        return row("ssh-rate", mine, limit, "act", when)
-    warn = series(prom, "ssh_rate_warn_sessions", ())
-    if n >= warn.get(host, cap):
-        return row("ssh-rate", mine, limit, "warn", f"{cap}번 도달 시 새 접속 거부")
-    return row("ssh-rate", mine, limit, "ok")
+    until = series(prom, "ssh_rate_blocked_until_seconds" + who, ())
+    parts = []
+    for host in sorted(refuse, key=place_key):
+        n, cap = int(counts.get(host, 0)), int(refuse[host])
+        limit = f"{int(window.get(host, 600) // 60)}분에 {cap}번"
+        if until.get(host, 0) > now:
+            when = time.strftime("%H:%M", time.localtime(until[host])) + "까지 새 접속 거부"
+            parts.append(Part(host[0], f"{n}번", limit, "act", when))
+        elif n >= warn.get(host, cap):
+            parts.append(Part(host[0], f"{n}번", limit, "warn", f"{cap}번 도달 시 새 접속 거부"))
+        else:
+            parts.append(Part(host[0], f"{n}번", limit, "ok"))
+    return places("ssh-rate", parts)
 
 
 def queued(user, jobs_data, assoc_data, fraction=NEAR):
@@ -420,11 +469,13 @@ def queued(user, jobs_data, assoc_data, fraction=NEAR):
             )
     if not limits:
         return row("queued-jobs", f"{sum(counts.values())}개", "제한 없음", "ok")
-    account = max(limits, key=lambda acct: counts.get(acct, 0) / limits[acct])
-    n, cap = counts.get(account, 0), limits[account]
-    state = "act" if n >= cap else "warn" if n >= fraction * cap else "ok"
-    when = {"act": "새 잡 제출 거부", "warn": "한도 근접"}.get(state, "")
-    return row("queued-jobs", f"{n}개 ({account})", f"{cap}개", state, when)
+    parts = []
+    for account in sorted(limits):
+        n, cap = counts.get(account, 0), limits[account]
+        state = "act" if n >= cap else "warn" if n >= fraction * cap else "ok"
+        when = {"act": "새 잡 제출 거부", "warn": "한도 근접"}.get(state, "")
+        parts.append(Part(account, f"{n}개", f"{cap}개", state, when))
+    return places("queued-jobs", parts)
 
 
 def membership(user, cfg, now, ends=None):
@@ -512,19 +563,30 @@ def lines(rows):
     well, the command that shows more (owner 2026-11-30: a state word before every rule
     read as noise). A rule not run here is left out; one measured elsewhere shows its
     limit and where to look (owner 2026-11-30: a row that is always unknown told nothing).
+    A rule measured at places shows every place a level below, each with its own mark
+    (the disk card's way: no mark before a name), the limit once when all share it.
     The cluster bot's /cluster usage and Home tab show these, from the rows the CLI
     prints."""
     out = []
     for r in rows:
         if r.state == "off":
             continue
-        if r.state == "?":
-            facts = [UNKNOWN_KO + (f" ({r.when})" if r.when else "")]
+        if r.parts:
+            limits = {p.limit for p in r.parts}
+            shared = limits.pop() if len(limits) == 1 else ""
+            line = f"- **{r.title}**" + "".join(
+                f"\n  - {_place(p, '' if shared else p.limit)}" for p in r.parts
+            )
+            if shared:
+                line += f"\n  - 기준: {shared}"
         else:
-            facts = [x for x in (r.mine, r.when) if x]
-        line = f"- {emoji.mark(r.state)}**{r.title}**" + (": " + ", ".join(facts) if facts else "")
-        if r.limit:
-            line += f"\n  - 기준: {r.limit}"
+            if r.state == "?":
+                facts = [UNKNOWN_KO + (f" ({r.when})" if r.when else "")]
+            else:
+                facts = [x for x in (r.mine, r.when) if x]
+            line = f"- {emoji.mark(r.state)}**{r.title}**" + (": " + ", ".join(facts) if facts else "")
+            if r.limit:
+                line += f"\n  - 기준: {r.limit}"
         if r.state == "elsewhere":
             line += f"\n  - 내 현황: {r.detail['where']}에서 `{r.check}`"
         elif r.state != "ok":
@@ -533,11 +595,18 @@ def lines(rows):
     return out
 
 
+def _place(part, limit):
+    """A Part as a line of lines(): its mark, name, where the person stands there and
+    LIMIT, unless the row says it once."""
+    facts = [x for x in (part.mine, part.when, limit and f"기준 {limit}") if x]
+    return f"{emoji.mark(part.state)}{part.name}" + (": " + ", ".join(facts) if facts else "")
+
+
 # The JSON every usage subcommand prints (--json), versioned: a key is only added within a
 # schema; one renamed or removed is the next schema. tests/cluster-tools pins the keys.
 SCHEMA = 1
 JSON_KEYS = ("schema", "command", "user", "at", "status", "rules")
-ROW_KEYS = ("rule", "title", "mine", "limit", "state", "when", "check", "detail")
+ROW_KEYS = ("rule", "title", "mine", "limit", "state", "when", "check", "detail", "parts")
 
 
 def exit_status(rows):

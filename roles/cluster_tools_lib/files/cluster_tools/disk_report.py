@@ -194,6 +194,11 @@ def past(entry):
     return out
 
 
+def limited(entry):
+    """Whether ENTRY has any level (a filesystem disk_quota only counts has none)."""
+    return any(entry.get(k) for k in ("warn", "hard", "inode_warn", "inode_hard"))
+
+
 def enforced(entry):
     """Whether ENTRY's hard limit is the kernel's now: else it is announced (its "from"),
     told about as if it were, and refuses nothing and holds no one yet."""

@@ -133,7 +133,51 @@ class Agreement(unittest.TestCase):
             entry["used"] = 4.5  # past warn only: the state says where, the limit when it starts
             row = rules.disk("kim", {"disk": {"holds_on": True}}, object(), NOW)
             self.assertNotIn("부터", row.when)
-            self.assertTrue(row.limit.endswith("부터"), row.limit)
+            self.assertTrue(row.limit.endswith("부터)"), row.limit)
+
+    def test_every_filesystem_is_shown_not_only_the_worst(self):
+        """Owner 2026-12-01: the Home tab showed /scratch alone, /home hidden behind it.
+        Every filesystem the person is counted on is a part, in the inventory's order,
+        each with its own limit; the row's own fields are the worst part's."""
+        home = {"used": 1, "hard": 10, "warn": 9, "inodes": 1, "inode_hard": 0, "inode_warn": 0}
+        scratch = {"used": 4.6, "hard": 5, "warn": 4.5, "inodes": 1, "inode_hard": 0, "inode_warn": 0}
+        data = {"users": {("s1", "/scratch", "kim"): scratch, ("nfs1", "/home", "kim"): home,
+                          ("nfs1", "/home", "lee"): home}}  # fmt: skip
+        with mock.patch.object(disk_report, "collect", return_value=data), \
+                mock.patch.object(disk_report, "host_key", side_effect=lambda h: ("nfs1", "s1").index(h)):  # fmt: skip
+            row = rules.disk("kim", {"disk": {"holds_on": False}}, object(), NOW)
+        self.assertEqual([p.name for p in row.parts], ["nfs1:/home", "s1:/scratch"])
+        self.assertEqual([p.state for p in row.parts], ["ok", "warn"])
+        self.assertEqual((row.state, row.mine), ("warn", "s1:/scratch 5B"))
+        lines = rules.lines([row])[0].splitlines()
+        self.assertEqual(lines[0], "- **디스크 한도**", "no mark before the rule's name")
+        self.assertEqual(lines[1], "  - nfs1:/home: 1B, 기준 10B")
+        self.assertTrue(lines[2].startswith("  - :large_orange_circle: s1:/scratch: 5B, 경고 수준"), lines[2])
+        self.assertTrue(lines[2].endswith(", 기준 5B"), lines[2])
+        self.assertEqual(lines[3], "  - 자세히: `usage disk`")
+        self.assertEqual(
+            tuple(rules.as_dict([row])[0]["parts"][0]), ("name", "mine", "limit", "state", "when")
+        )
+
+    def test_a_filesystem_only_counted_is_no_limit(self):
+        counted = {"used": 7, "hard": 0, "warn": 0, "inodes": 1, "inode_hard": 0, "inode_warn": 0}
+        with mock.patch.object(disk_report, "collect", return_value={"users": {("n1", "/", "kim"): counted}}):
+            row = rules.disk("kim", {"disk": {"holds_on": False}}, object(), NOW)
+        self.assertEqual((row.mine, row.parts), ("한도 적용 파일시스템 없음", []))
+
+    def test_the_login_limits_are_limits_not_switches(self):
+        text = rules.login_limits(
+            {"CPUQuota": "800%", "IOAccounting": "yes", "MemoryMax": "64G", "TasksMax": 4096}
+        )
+        self.assertEqual(text, "CPU 8개, 메모리 64G, 프로세스 4,096개")
+
+    def test_a_limit_every_place_shares_is_said_once(self):
+        parts = [
+            rules.Part("login1", "3번", "10분에 100번", "ok"),
+            rules.Part("login2", "0번", "10분에 100번", "ok"),
+        ]
+        self.assertEqual(rules.lines([rules.places("ssh-rate", parts)]),
+                         ["- **SSH 접속 빈도**\n  - login1: 3번\n  - login2: 0번\n  - 기준: 10분에 100번"])  # fmt: skip
 
     def test_scratch_is_the_purge_runs_own_figures(self):
         """What the purge run published for each person (scratch_space.metrics, from the

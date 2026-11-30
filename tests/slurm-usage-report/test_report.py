@@ -590,8 +590,8 @@ class CancelTests(unittest.TestCase):
 
 
 class WeeklyTests(unittest.TestCase):
-    """The weekly summary: GPU-hours held and idle per person, idlest first and the
-    idlest mentioned; a person over both thresholds for repeat_weeks weeks running is
+    """The weekly summary: GPU-hours held and idle per person, the top by
+    GPU-hours named as text; a person over both thresholds for repeat_weeks weeks running is
     reported to the administrators, with their numbers and what to do."""
 
     CFG = {"repeat_weeks": 2, "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5}
@@ -602,25 +602,21 @@ class WeeklyTests(unittest.TestCase):
             values = {"alice": 40 if idle else 100, "bob": 90 if idle else 120, "carol": 0 if idle else 30}
             return [{"metric": {"user": u}, "value": [0, str(v)]} for u, v in values.items()]
 
-    def test_the_summary_lists_the_top_by_gpu_hours_and_by_idle_hours_mentioning_no_one(self):
+    def test_the_summary_lists_the_top_by_gpu_hours_mentioning_no_one(self):
         """Owner, 2026-11-28: the weekly summary mentions no one; it names the top people
-        by GPU-hours and by idle hours, as plain names."""
+        by GPU-hours, as plain names, each with their idle share. Owner 2026-12-01: no
+        list ranked by idle hours."""
         rows = report.collect_week(self.Prom(), 0)
         self.assertEqual([r["user"] for r in rows], ["bob", "alice", "carol"])
         text, blocks = report.render_week(rows, 5, top=2, now=7 * 86400)
         self.assertIn("GPU 할당 250 GPU시간, GPU 유휴 시간 130 GPU시간 (52%)", text)
         self.assertEqual(blocks[0]["text"]["text"], ":bar_chart: 주간 GPU 사용  01-01 09:00 ~ 01-08 09:00")
         body = rich.read([b for b in blocks if b["type"] not in ("header", "context")])
-        top = body[body.index("GPU 할당 시간 상위") : body.index("GPU 유휴 시간 상위")]
+        top = body[body.index("GPU 할당 시간 상위") :]
         self.assertEqual(
-            top.splitlines()[1:], ["- bob: 120 GPU시간 (유휴 75%)", "- alice: 100 GPU시간 (유휴 40%)"]
+            top.splitlines()[1:3], ["- bob: 120 GPU시간 (유휴 75%)", "- alice: 100 GPU시간 (유휴 40%)"]
         )
-        idle = body[body.index("GPU 유휴 시간 상위") :]
-        self.assertEqual(
-            idle.splitlines()[1:3],
-            ["- bob: 90 GPU시간 (할당 시간의 75%)", "- alice: 40 GPU시간 (할당 시간의 40%)"],
-        )
-        self.assertNotIn("carol", idle, "no idle hours, not on the idle list")
+        self.assertNotIn("유휴 시간 상위", body)
         self.assertNotIn("<@", str(blocks) + text, "no mention")
         note = rich.read([b for b in blocks if b["type"] == "context"])
         self.assertIn("5% 이하", note, "the threshold the hours were counted at, not a fixed 0%")
