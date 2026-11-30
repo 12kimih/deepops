@@ -57,26 +57,29 @@ class Home(unittest.TestCase):
                     self.assertLessEqual(len(b.get("fields") or []), MAX_FIELDS, name)
             self.assertEqual(rich.problems(view["blocks"], name), [], "nothing shows raw")
 
-    def test_each_rule_row_leads_with_its_state(self):
+    def test_each_rule_is_a_bullet_marked_by_its_state_not_a_word(self):
+        """Owner 2026-11-30: "괜찮음" before every rule read as noise. A bullet each, its mark
+        (orange or red) only when something needs a look, the rule's name in bold, then its
+        limit and command a level below."""
         shown = rich.read(full()["blocks"])
         for r, state in zip(rules.RULES, rules.STATES * 2):
-            self.assertIn(f"{rules.STATE_KO[state]} {r.title}: 3개", shown)
-        marks = [e["name"] for b in full()["blocks"] if b["type"] == "rich_text" for s in b["elements"]
-                 for e in s.get("elements", []) if e.get("type") == "emoji"]  # fmt: skip
-        self.assertEqual(
-            marks[: len(rules.RULES)],
-            [emoji.STATE[s].strip(":") for s in (rules.STATES * 2)[: len(rules.RULES)] if emoji.STATE[s]],
-        )
+            mark = emoji.mark(state)
+            stand = "확인 불가" if state == "?" else "3개"
+            self.assertIn(f"- {mark}{r.title}: {stand}", shown)
+            self.assertNotIn(f"{rules.STATE_KO['ok']} {r.title}", shown)
+        self.assertIn("  - 기준: 10개", shown)
+        lists = [e for b in full()["blocks"] if b["type"] == "rich_text" for e in b["elements"]
+                 if e["type"] == "rich_text_list"]  # fmt: skip
+        self.assertTrue(any(e.get("indent") == 1 for e in lists), "the limit and command a level below")
 
     def test_an_empty_figure_is_left_out(self):
-        bot = rules.row("login-limits", "", "", "?", "로그인 노드에서만 잴 수 있습니다")
-        self.assertEqual(rules.lines([bot]), ["알 수 없음 **로그인 노드 한도**: 로그인 노드에서만 잴 수 있습니다 "
-                                             "`usage login-node`"])  # fmt: skip
+        bot = rules.row("login-limits", "", "", "?", "로그인 노드에서만 측정 가능")
+        self.assertEqual(rules.lines([bot]),
+                         ["- **로그인 노드 한도**: 확인 불가 (로그인 노드에서만 측정 가능)\n  - 자세히: `usage login-node`"])  # fmt: skip
         self.assertEqual(
-            rules.lines([rules.row("disk", "", "5 TB", "ok")]),
-            ["괜찮음 **디스크 한도**: 기준: 5 TB"],
+            rules.lines([rules.row("disk", "", "5 TB", "ok")]), ["- **디스크 한도**\n  - 기준: 5 TB"]
         )
-        self.assertNotIn(": -", "\n".join(rules.lines([rules.row("disk", "", "", "off")])))
+        self.assertEqual(rules.lines([rules.row("disk", "", "", "off")]), ["- **디스크 한도**: 해당 없음"])
 
     def test_the_commands_are_lists_not_small_print(self):
         view = full()

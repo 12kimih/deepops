@@ -155,7 +155,7 @@ def cluster_lines(names):
 # Slack, and the cluster's, in a login node's shell.
 BOT_GROUP = "Slack 명령"
 LOGIN_GROUP = "로그인 노드 명령"
-LOGIN_NOTE = "각 명령의 `--help`에 자세한 사용법이 있습니다."
+LOGIN_NOTE = "자세한 사용법: 각 명령의 `--help`"
 
 
 def bot_lines(command, features):
