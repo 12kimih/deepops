@@ -31,3 +31,8 @@ podman_subid_count: 65536
 # never NFS, where overlay does not work and small-file I/O is slow. Each user's
 # directory is created here, owned by them; the root itself is root-owned.
 podman_storage_root: /var/lib/podman-storage
+
+# The package's daily `podman auto-update` as root (podman-auto-update.timer), which
+# pulls newer images for containers labelled for it: a change no deploy made. The cluster
+# runs no such container, so it is off; true turns it on.
+podman_auto_update: false
