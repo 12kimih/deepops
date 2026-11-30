@@ -464,27 +464,28 @@ def as_dict(rows):
     return [asdict(r) for r in rows]
 
 
-STATE_KO = {"ok": "괜찮음", "warn": "주의", "act": "조치 대상", "off": "해당 없음", "?": "알 수 없음"}
+STATE_KO = {"ok": "괜찮음", "warn": "주의", "act": "조치 대상", "off": "해당 없음", "?": "확인 불가"}
 
 
 def lines(rows):
-    """ROWS in Korean, one line each, for Slack (cluster_tools.rich Markdown): the cluster
-    bot's /cluster usage and Home tab say what the command prints, from the same rows."""
+    """ROWS for Slack (cluster_tools.rich Markdown), a bullet each: the state's mark (a
+    warning or what needs acting on; none when nothing does), the rule's name in bold and
+    where the person stands, then, a level below, the rule's limit and, unless all is
+    well, the command that shows more (owner 2026-11-30: a state word before every rule
+    read as noise). The cluster bot's /cluster usage and Home tab show these, from the
+    rows the CLI prints."""
     out = []
     for r in rows:
-        rest = []  # an empty figure is left out, never a bare "-"
-        if r.mine:
-            rest.append(r.mine + (f" (기준: {r.limit})" if r.limit else ""))
-        elif r.limit:
-            rest.append(f"기준: {r.limit}")
-        if r.when:
-            rest.append(r.when)
-        text = f"{emoji.mark(r.state)}{STATE_KO[r.state]} **{r.title}**" + (
-            ": " + ", ".join(rest) if rest else ""
-        )
+        if r.state == "?":
+            facts = [STATE_KO["?"] + (f" ({r.when})" if r.when else "")]
+        else:
+            facts = [x for x in (r.mine or (STATE_KO["off"] if r.state == "off" else ""), r.when) if x]
+        line = f"- {emoji.mark(r.state)}**{r.title}**" + (": " + ", ".join(facts) if facts else "")
+        if r.limit:
+            line += f"\n  - 기준: {r.limit}"
         if r.state not in ("ok", "off"):
-            text += f" `{r.check}`"
-        out.append(text)
+            line += f"\n  - 자세히: `{r.check}`"
+        out.append(line)
     return out
 
 

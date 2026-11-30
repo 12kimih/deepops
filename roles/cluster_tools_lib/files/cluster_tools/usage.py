@@ -78,7 +78,7 @@ COMMAND = Command(
     usage="usage [gpu|disk|io|submit|login-node] [OPTIONS]",
     machine="--json",
     notes=NOTES,
-    summary_ko="경고, 한도, 취소가 있는 규칙마다 내 현황",
+    summary_ko="규칙별 내 현황 (경고, 한도, 취소)",
     judges=True,
 )
 

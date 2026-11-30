@@ -46,13 +46,13 @@ def home(login, projects, root):
         blocks.append(rich.section(text, accessory={"type": "overflow", "action_id": "project.menu",
                                      "options": [_option(MENU[op], f"{op}:{name}") for op in ops]}))  # fmt: skip
     if not mine:
-        blocks.append(rich.context("참여 중인 공동작업 폴더가 없습니다."))
+        blocks.append(rich.context("참여 중인 공동작업 폴더 없음"))
     blocks.append({"type": "actions", "elements": [
         button("새 공동작업 폴더", "project.new", "new", style="primary"),
         button("참여 요청", "project.join", "join"),
     ]})  # fmt: skip
-    blocks.append(rich.context("소유자와 멤버는 읽고 쓰고, 열람자는 읽기만 합니다. 바뀐 권한은 새로 로그인해야 적용됩니다. "
-        "파일은 만든 사람의 디스크 사용량으로 셉니다."))  # fmt: skip
+    blocks.append(rich.context("권한: 소유자와 멤버는 읽기와 쓰기, 열람자는 읽기만. 권한 변경: 새 로그인부터 적용. "
+        "디스크 사용량: 파일을 만든 사람 기준."))  # fmt: skip
     return blocks
 
 

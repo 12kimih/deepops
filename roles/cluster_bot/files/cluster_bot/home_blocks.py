@@ -28,12 +28,10 @@ def help_text(channel, group):
     administrators' Slack user group), with a ready-made example; under HELP_TITLE (the
     Home tab's header, help_footer's bold line)."""
     # Without an administrators' group there is no one to tag: the line and the tag go.
-    tag = f"관리자를 부를 때는 {group}을(를) 태그해 주세요.\n" if group else "\n"
+    tag = f"- 관리자 호출: {group} 태그\n" if group else ""
     lead = f"{group} " if group else ""
     return (
-        f"{channel}에 글을 하나 올리고, 이어지는 이야기는 **그 글의 스레드** 안에 적어 주세요. "
-        + tag
-        + "```\n"
+        f"- 질문: {channel}에 글 하나, 이어지는 이야기는 **그 글의 스레드**에\n" + tag + "\n예시\n```\n"
         f"{lead}잡이 시작하자마자 끝납니다.\n"
         "- 잡 ID: 123456\n"
         "- 시각: 오늘 14:05\n"
@@ -66,20 +64,20 @@ def home(
         blocks += [{"type": "divider"}, rich.header(USAGE_TITLE), *rich.blocks("\n".join(usage)),
                    rich.context(USAGE_NOTE)]  # fmt: skip
     state = "받지 않음" if muted else "받음"
+    commands_text = "\n\n".join(
+        f"**{title}**\n{text}" for title, text in commands.groups(command, features, cluster)
+    )
     blocks += [
         {"type": "divider"},
         rich.header(NOTICES_TITLE),
         # Beside a button Slack takes only mrkdwn, which cannot show a command before a
         # particle: the state goes there, the explanation in rich text of its own.
-        rich.section(f"지금 **{state}**", accessory=button("알림 켜기" if muted else "알림 끄기", "home.notices",
-                                                           "on" if muted else "off")),
-        *rich.blocks("`--mail-type=END,FAIL`을 적은 잡이 끝나면 DM이 옵니다. 잠깐 사이에 생긴 알림은 한 메시지로 묶어 보냅니다."),
+        rich.section(f"상태: **{state}**", accessory=button("알림 켜기" if muted else "알림 끄기", "home.notices",
+                                                             "on" if muted else "off")),
+        *rich.blocks("- 대상: `--mail-type=END,FAIL`을 적은 잡이 끝날 때\n- 짧은 사이의 여러 알림: 한 메시지로 묶음"),
     ]  # fmt: skip
-    parts = commands.groups(command, features, cluster)
-    if parts:
-        blocks += [{"type": "divider"}, rich.header(COMMANDS_TITLE)]
-        for title, text in parts:
-            blocks += rich.blocks(f"**{title}**\n{text}")
+    if commands_text:
+        blocks += [{"type": "divider"}, rich.header(COMMANDS_TITLE), *rich.blocks(commands_text)]
     if help_channel:
         blocks += [
             {"type": "divider"},
