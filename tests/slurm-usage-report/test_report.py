@@ -279,6 +279,10 @@ class RenderTests(unittest.TestCase):
             self.assertIn(report.IDLE_JOB, shown)
         self.assertIn(f"*{report.DOWN_TITLE} (drain, down)*", rich.read(summary))
         self.assertNotIn("<@", str(summary) + str(thread), "a record names, never mentions")
+        # The time the card stands for, in its header (owner 2026-11-30: small print went unseen).
+        when = report.datetime.fromtimestamp(data["now"])
+        self.assertTrue(summary[0]["text"]["text"].endswith(f"{when:%Y-%m-%d %H:%M} 기준"), summary[0])
+        self.assertNotIn("기준", rich.read(summary[1:]))
 
     def test_every_pending_reason_is_shown(self):
         """The waiting jobs' reasons were cut to the two most common."""

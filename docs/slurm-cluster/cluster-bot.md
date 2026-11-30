@@ -196,19 +196,22 @@ round's record (the real run only), so the round never posts or pins it again on
 deleted by hand.
 
 A message keeps the look of the code that posted it. What a later look changed only in
-form, with every fact kept (`RULES` in `cluster_bot.restyle`, each found by the shape of
-a message's blocks: the state mark before a section's name, gone 2026-11-30), the bot's
-earlier messages take on after a deploy:
+form, with every fact kept (`RULES` in `cluster_bot.restyle`: the marks, the words, the
+sections), the bot's earlier messages take on after a deploy:
 
     sudo cluster-bot restyle --dry-run
     sudo cluster-bot restyle
 
-It edits the bot's messages and the pages of what it keeps up to date in the channels
-`slack_channels` names, each through `cluster_tools.slack.revise`, so the thread keeps the
-earlier look; never a record (an hour of the GPU message, a ban change, a day log's
-entry), never an integration's message. What a round keeps up to date it re-renders
-itself after the deploy, so those show nothing left. A change in words is no rule: the
-facts behind an old message are gone, and none is rewritten from guesses.
+It reads every message in the channels `slack_channels` names and every reply in every
+thread, a deleted message's thread too, and edits each of the bot's a rule changes in
+place: its messages, the pages of what it keeps up to date, and its records (an hour of
+the GPU message, an alert's first notice, an earlier version, a log's entry). A look is no
+record: a rule changes how a message reads, never what it says, so no copy of the earlier
+look is kept. The copies the first restyle kept in threads (2026-11-30) are deleted, the
+delete logged first. Each channel's line says how many of each kind it read, changed and
+deleted, and how many messages in an earlier look another app or an incoming webhook
+posted: those are not the bot's to edit (`cluster-bot tidy --by-hand` lists them, for an
+admin to delete). A second run changes nothing.
 
 Slack lets a member delete only their own messages, and an app's only a workspace owner
 or admin. So the bot has a message shortcut, "클러스터 봇 글 지우기" (a message's "..." menu,

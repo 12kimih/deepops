@@ -1,7 +1,9 @@
-"""cluster_bot.restyle: the bot's earlier messages take on a later look that changed only
-their form, each edit keeping the earlier look in the thread; records and integrations'
-messages are never touched (owner 2026-11-30)."""
+"""cluster_bot.restyle: every message of the bot's, in a channel or a thread, records too,
+takes on a later look that changed only its form, in place; the copies of an earlier look
+the first restyle kept go, logged; integrations' messages are never touched (owner
+2026-11-30)."""
 
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -9,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "roles/cluster_bot/files"),
                 str(ROOT / "tests/lib")]  # fmt: skip
-from cluster_bot import restyle  # noqa: E402
+from cluster_bot import remove, restyle  # noqa: E402
 from cluster_tools import cards, rich, slack  # noqa: E402
 from fake_slack import FakeChannel  # noqa: E402
 
@@ -94,35 +96,63 @@ class Run(unittest.TestCase):
     def setUp(self):
         self.ch, self.said = FakeChannel(), []
         self.ch.places = {"CSTATUS": "status"}
+        self.deletes = remove.log("#admin")
 
     def run_restyle(self, dry_run):
-        return restyle.restyle(self.ch, {"status": "#status"}, self.said.append, dry_run=dry_run)
+        return restyle.restyle(self.ch, {"status": "#status"}, self.said.append, self.deletes,
+                               dry_run=dry_run, pause=lambda s: None)  # fmt: skip
 
-    def test_the_bots_messages_and_pages_change_records_and_others_stay(self):
+    def old(self, ts):
+        return rich.read(self.ch.at(ts)["blocks"]).startswith(":small_red_triangle:")
+
+    def test_every_message_of_the_bots_in_every_thread_takes_todays_look(self):
+        """Owner 2026-11-30: thread replies in an earlier look stood; a look is no record,
+        so a record takes it too, its facts and its mark kept, under a deleted message
+        too; an integration's message is counted, never tried."""
         card = self.ch.add(
             "x", "#status", blocks=rich.blocks(OLD), metadata=slack.marked("gpu-day 2026-11-28")
         )
         page = self.ch.add("p", "#status", thread_ts=card, blocks=rich.blocks(OLD),
                            metadata=slack.marked("gpu-day 2026-11-28", 1))  # fmt: skip
-        record = self.ch.add("r", "#status", thread_ts=card, blocks=rich.blocks(OLD),
-                             metadata={"event_type": slack.RECORD, "event_payload": {"key": "k", "part": 0}})  # fmt: skip
+        mark = {"event_type": slack.RECORD, "event_payload": {"key": "gpu-day 2026-11-28 12:00", "part": 0}}
+        record = self.ch.add("r", "#status", thread_ts=card, blocks=rich.blocks(OLD), metadata=mark)
+        gone = self.ch.add("g", "#status", blocks=rich.blocks(OLD))
+        orphan = self.ch.add("o", "#status", thread_ts=gone, blocks=rich.blocks(OLD), metadata=mark)
+        self.ch.messages = [m for m in self.ch.messages if m["ts"] != gone]  # deleted, its thread stands
         webhook = self.ch.add("w", "#status", bot=("B9", "A9"), blocks=rich.blocks(OLD))
-        self.assertEqual(self.run_restyle(dry_run=True), 2)
-        self.assertEqual(self.ch.did("update", "post"), [], "a dry run changes nothing")
-        self.assertEqual(self.run_restyle(dry_run=False), 2)
-        for ts in (card, page):
-            self.assertFalse(rich.read(self.ch.at(ts)["blocks"]).startswith(":small_red_triangle:"))
-            self.assertEqual(self.ch.at(ts)["metadata"]["event_type"], slack.KEPT, "its mark kept")
-        for ts in (record, webhook):
-            self.assertTrue(rich.read(self.ch.at(ts)["blocks"]).startswith(":small_red_triangle:"))
-        earlier = [
-            m for m in self.ch.thread(card) if slack.recorded(m) and slack.recorded(m).startswith("restyle ")
-        ]
-        self.assertEqual(len(earlier), 4, "the card's and the page's earlier look, each a label and a copy")
-        self.assertIn(
-            "까지의 이전 내용", rich.read(earlier[0]["blocks"]).splitlines()[0], "the status channel: Korean"
-        )
+        self.assertEqual(self.run_restyle(dry_run=True), 4)
+        self.assertEqual(self.ch.did("update", "post", "chat.delete"), [], "a dry run changes nothing")
+        self.assertEqual(self.run_restyle(dry_run=False), 4)
+        for ts in (card, page, record, orphan):
+            self.assertFalse(self.old(ts), ts)
+            self.assertIn(":red_circle: alice", rich.read(self.ch.at(ts)["blocks"]), "a row keeps its mark")
+        self.assertEqual(self.ch.at(card)["metadata"]["event_type"], slack.KEPT, "its mark kept")
+        self.assertEqual(self.ch.at(record)["metadata"], mark, "a record stays a record")
+        self.assertEqual(self.ch.thread(card), [self.ch.at(page), self.ch.at(record)], "no copy of a look")
+        self.assertTrue(self.old(webhook))
+        self.assertTrue(any("1 in an earlier look posted by" in line for line in self.said), self.said)
         self.assertEqual(self.run_restyle(dry_run=False), 0, "nothing left the second time")
+
+    def test_the_copies_of_an_earlier_look_go_logged(self):
+        """The first restyle (2026-11-30) kept each earlier look in the thread: a copy of
+        a message that stands, deleted, the delete logged first."""
+        card = self.ch.add(
+            "x", "#status", blocks=cards.part("a", "b"), metadata=slack.marked("disk-day 2026-11-30")
+        )
+        version = f"restyle {card} {card}"
+        copies = slack.append(self.ch, "CSTATUS", card, slack.copies("_이전 내용_", [{"blocks": rich.blocks(OLD)}]),
+                              version)  # fmt: skip
+        self.assertEqual(self.run_restyle(dry_run=True), 2)
+        self.assertEqual(len(self.ch.thread(card)), 2, "a dry run deletes nothing")
+        self.assertEqual(self.run_restyle(dry_run=False), 2)
+        self.assertEqual(self.ch.thread(card), [])
+        log = [m for m in self.ch.messages if m["channel"] == "CADMIN" and m["ts"] != m["thread_ts"]]
+        self.assertIn("deleted 2 copies of an earlier look in <#CSTATUS>", log[0]["text"])
+        self.assertTrue(all(ts in json.dumps(log, ensure_ascii=False) for ts in copies))
+        kinds = [e[0] for e in self.ch.log]
+        self.assertLess(
+            max(i for i, k in enumerate(kinds) if k == "post"), kinds.index("chat.delete"), "logged first"
+        )
 
 
 if __name__ == "__main__":

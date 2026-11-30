@@ -951,8 +951,9 @@ def keep(slack, channel, key, card, thread=(), record=None, *, legacy=None, pin=
 def append(slack, channel, ts, entry, key):
     """ENTRY [(text, blocks)] (or (text, blocks, attachments) for a copy of a message that
     has them) as replies under TS in CHANNEL (an ID), in order, each marked RECORD with KEY
-    and its part: posted once, never edited or deleted after, by keep() either (is_page).
-    The ts of the replies."""
+    and its part: posted once, what it says never edited or deleted after, by keep() either
+    (is_page); only its look follows a later one (cluster_bot.restyle). The ts of the
+    replies."""
     return [
         slack.post(channel, text, blocks, thread_ts=ts, attachments=rest[0] if rest else None,
                    metadata={"event_type": RECORD, "event_payload": {"key": key, "part": part}})
