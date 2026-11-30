@@ -25,7 +25,7 @@ import sys
 from collections import namedtuple
 from pathlib import Path
 
-from cluster_tools import emoji  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import disk_report, emoji  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
     Error,
     Slack,
@@ -38,27 +38,18 @@ from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cl
     revise,
 )
 
-Rule = namedtuple("Rule", "name since blocks text")
+Rule = namedtuple("Rule", "name since apply")
 
 # The state marks (cluster_tools.emoji.STATE), by the name Slack gives an emoji element.
 MARKS = frozenset(m.strip(":") for m in emoji.STATE.values() if m)
-_MARK_LINE = re.compile(r"(?m)^:(?:" + "|".join(sorted(map(re.escape, MARKS))) + r"): (?=\S)")
+_NAMES = "|".join(sorted(map(re.escape, MARKS)))
+_MARK_LINE = re.compile(rf"(?m)^:(?:{_NAMES}): (?=\S)")
+_MARK_ANY = re.compile(rf":(?:{_NAMES}): ?")
+_DISK_HEADER = re.compile(rf"^(?:{re.escape(emoji.REPORT)} )?{re.escape(disk_report.TITLE)}(?:\s|$)")
 
 
 def _bold(element):
     return element.get("type") == "text" and (element.get("style") or {}).get("bold")
-
-
-def _unmarked_heads(blocks):
-    """BLOCKS with no state mark before a section's name: a rich text section that starts
-    with a mark, a space and bold text (cluster_tools.cards.part before 2026-11-30); a row
-    (a list item: a mark then plain text) keeps its mark."""
-    out = []
-    for block in blocks:
-        if block.get("type") == "rich_text":
-            block = {**block, "elements": [_unmark_section(e) for e in block.get("elements") or []]}
-        out.append(block)
-    return out
 
 
 def _unmark_section(section):
@@ -68,24 +59,71 @@ def _unmark_section(section):
     return {**section, "elements": els[2:]} if head else section
 
 
-def _unmarked_text(text):
-    """The fallback TEXT with no mark before a line that starts a section (a row's line
-    starts with its bullet)."""
-    return _MARK_LINE.sub("", text)
+def _unmarked_heads(text, blocks):
+    """No state mark before a section's name: a rich text section that starts with a mark,
+    a space and bold text (cluster_tools.cards.part before 2026-11-30), and the fallback
+    line that starts with one; a row (a list item: a mark then plain text) keeps its mark."""
+    out = []
+    for block in blocks:
+        if block.get("type") == "rich_text":
+            block = {**block, "elements": [_unmark_section(e) for e in block.get("elements") or []]}
+        out.append(block)
+    return _MARK_LINE.sub("", text), out
 
 
-# What a later look changed in form only, oldest first: (name, since, blocks, text).
-RULES = (Rule("no mark before a section's name", "2026-11-30", _unmarked_heads, _unmarked_text),)
+def _drop_marks(node):
+    """NODE (rich text, any depth) with no state mark element, and no space one left
+    leading the text after it."""
+    if isinstance(node, dict):
+        return {k: _drop_marks(v) for k, v in node.items()}
+    if not isinstance(node, list):
+        return node
+    out, after_mark = [], False
+    for n in node:
+        if isinstance(n, dict) and n.get("type") == "emoji" and n.get("name") in MARKS:
+            after_mark = True
+            continue
+        if (
+            after_mark
+            and isinstance(n, dict)
+            and n.get("type") == "text"
+            and n.get("text", "").startswith(" ")
+        ):
+            n = {**n, "text": n["text"][1:]}
+        after_mark = False
+        if not (isinstance(n, dict) and n.get("type") == "text" and n.get("text") == ""):
+            out.append(_drop_marks(n))
+    return out
+
+
+def _disk_card(blocks):
+    return any(b.get("type") == "header" and _DISK_HEADER.match((b.get("text") or {}).get("text", ""))
+               for b in blocks)  # fmt: skip
+
+
+def _unmarked_disk_card(text, blocks):
+    """No state mark anywhere on the disk report's card (cluster_tools.disk_report, known
+    by its header, TITLE): its people and projects lost theirs 2026-11-30."""
+    if not _disk_card(blocks):
+        return text, blocks
+    return _MARK_ANY.sub("", text), _drop_marks(blocks)
+
+
+# What a later look changed in form only, oldest first: (name, since, apply(text, blocks)).
+RULES = (
+    Rule("no mark before a section's name", "2026-11-30", _unmarked_heads),
+    Rule("no state mark on the disk card", "2026-11-30", _unmarked_disk_card),
+)
 
 
 def restyled(message):
     """(text, blocks, [rule names]) of MESSAGE under RULES; no names when none applies."""
     text, blocks, applied = message.get("text") or "", message.get("blocks") or [], []
     for rule in RULES:
-        new_blocks, new_text = rule.blocks(blocks), rule.text(text)
-        if (new_blocks, new_text) != (blocks, text):
+        new_text, new_blocks = rule.apply(text, blocks)
+        if (new_text, new_blocks) != (text, blocks):
             applied.append(rule.name)
-            blocks, text = new_blocks, new_text
+            text, blocks = new_text, new_blocks
     return text, blocks, applied
 
 
