@@ -51,10 +51,10 @@ def leave_form(login, may_choose, today, grace_days=None, keep_days=None):
 def leave_reminder(person, days_left):
     """The DM before someone's last day: what stops when, and to move their files away
     while they still can log in. (text, blocks)"""
-    when = "내일이" if days_left <= 1 else f"{days_left}일 뒤가"
+    when = "내일" if days_left <= 1 else f"{days_left}일 뒤"
     held = date.fromisoformat(person["ends"]) + timedelta(days=1)
     text = (
-        f"{when} 클러스터 사용 마지막 날입니다 ({person['ends']}). {held}부터 새 잡을 제출할 수 없고, "
-        f"{person['login_expires']}부터 로그인이 막힙니다."
+        f"클러스터 사용 마지막 날: {person['ends']} ({when})\n"
+        f"- 새 잡 제출 중단: {held}부터\n- 로그인 차단: {person['login_expires']}부터"
     )
     return "클러스터 사용 종료 안내", [rich.section(text)]

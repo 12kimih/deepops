@@ -162,7 +162,7 @@ class Deployed(unittest.TestCase):
             )
             self.assertEqual([w for w, _ in sent], ["UBOB", "UDAVE"], "carol has no Slack member: not told")
             self.assertEqual(post.dms, [("project", "bob", True), ("project", "dave", True)], "logged")
-            self.assertIn("vision에서 역할이 멤버에서 소유자로 바뀌었습니다", sent[0][1])
+            self.assertIn("vision: 역할 변경 (멤버에서 소유자)", sent[0][1])
             self.assertIn("`/home/shared/projects/vision` (읽기만)", sent[1][1])
             self.assertEqual(json.loads(Path(seen).read_text()), self.AFTER)
 

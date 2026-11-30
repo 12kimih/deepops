@@ -73,19 +73,19 @@ class Engine:
         try:
             text, data = self.features[req["kind"]].apply(req)
         except (Failed, Refused) as e:
-            return Outcome("refused", f"처리하지 못했습니다: {e}", {"error": str(e)}, request=req)
+            return Outcome("refused", f"처리 실패: {e}", {"error": str(e)}, request=req)
         return Outcome("done", text, data, req)
 
     def submit(self, req):
         feature = self.features.get(req.get("kind"))
         if feature is None:
-            return Outcome("refused", f"알 수 없는 요청입니다: {req.get('kind')}", request=req)
+            return Outcome("refused", f"알 수 없는 요청: {req.get('kind')}", request=req)
         try:
             verdict, why = feature.decide(req)
         except Refused as e:
-            return Outcome("refused", f"요청할 수 없습니다: {e}", request=req)
+            return Outcome("refused", f"요청 불가: {e}", request=req)
         except Failed as e:
-            return Outcome("refused", f"처리할 시스템에 연결하지 못했습니다: {e}", request=req)
+            return Outcome("refused", f"처리 시스템 연결 실패: {e}", request=req)
         if verdict == "auto":
             return self._apply(req)
         # Who approves: the administrators, or any of some people (an administrator may too).
@@ -94,7 +94,7 @@ class Engine:
         with state.locked(self.pending_path, {}) as pending:
             # The same request asked again while held is that one: no second approval post.
             if any(all(p.get(k) == v for k, v in req.items()) for p in pending.values()):
-                return Outcome("refused", "같은 요청이 이미 승인을 기다리고 있습니다.", request=req)
+                return Outcome("refused", "같은 요청이 이미 승인 대기 중", request=req)
             pending[key] = {**req, "why": why, "asked": int(time.time()), "approvers": approvers}
         whom = ", ".join(approvers) + (" 중 한 명" if len(approvers) > 1 else "") if approvers else "관리자"
         extra = f" ({why})" if why else ""
@@ -119,7 +119,7 @@ class Engine:
     def approve(self, key, admin):
         req = self._take(key)
         if req is None:
-            return Outcome("refused", "이미 처리된 요청입니다.")
+            return Outcome("refused", "이미 처리된 요청")
         out = self._apply(req)
         out.text += f" (승인: {admin})"
         return out
@@ -127,9 +127,9 @@ class Engine:
     def deny(self, key, admin, why=""):
         req = self._take(key)
         if req is None:
-            return Outcome("refused", "이미 처리된 요청입니다.")
+            return Outcome("refused", "이미 처리된 요청")
         return Outcome(
             "refused",
-            f"거절되었습니다: {self.describe(req)} ({admin}{', ' + why if why else ''})",
+            f"거절: {self.describe(req)} ({admin}{', ' + why if why else ''})",
             request=req,
         )

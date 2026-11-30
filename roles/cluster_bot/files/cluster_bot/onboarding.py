@@ -44,8 +44,8 @@ def join_text(connect, command):
 
 def welcome(connect, command, login):
     text = connect_text(connect, login)
-    return (f"{login} 계정이 만들어졌습니다.\n" + (text + "\n" if text else "")
-            + f"도움이 필요하면 `{command} help`를 보세요.")  # fmt: skip
+    return (f"계정 생성 완료: {login}\n" + (text + "\n" if text else "")
+            + f"도움말: `{command} help`")  # fmt: skip
 
 
 def welcome_round(members, seen_path, exists, dms, connect, command):

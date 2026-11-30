@@ -5,7 +5,7 @@ from cluster_tools import rich  # the cluster's library (PYTHONPATH, roles/clust
 from cluster_tools.slack import escape  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 
 from .blocks import button, field
-from .projects import ROLE_NAMES, as_role, role_name
+from .projects import ROLE_NAMES, role_name
 
 ROLES = ("owners", "members", "viewers")
 MENU = {
@@ -140,11 +140,9 @@ def purpose_form(name, purpose):
 def notice(name, before, after, root):
     """The DM to someone whose role in project NAME changed in the deployed roster."""
     if after is None:
-        return f"공동작업 폴더 {name}에서 빠졌습니다 (이전: {role_name(before)}). 새로 로그인하면 적용됩니다."
+        return f"공동작업 폴더 {name}: 제외 (이전 역할 {role_name(before)}). 새 로그인부터 적용."
     access = "읽기만" if after == "viewers" else "읽고 쓰기"
-    verb = (
-        f"에서 역할이 {role_name(before)}에서 {as_role(after)} 바뀌었습니다"
-        if before
-        else f"에 {as_role(after)} 추가되었습니다"
+    change = (
+        f"역할 변경 ({role_name(before)}에서 {role_name(after)})" if before else f"추가 ({role_name(after)})"
     )
-    return f"공동작업 폴더 {name}{verb}: `{root}/{name}` ({access}). 새로 로그인하면 적용됩니다."
+    return f"공동작업 폴더 {name}: {change}, `{root}/{name}` ({access}). 새 로그인부터 적용."

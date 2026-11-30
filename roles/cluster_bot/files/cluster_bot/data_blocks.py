@@ -41,8 +41,8 @@ def form(kinds):
 def ended(state, path, entry):
     """The requester's DM when a download ended."""
     if state == "done":
-        return f"{path}에 받아 두었습니다 ({entry.get('file')}, {size(entry.get('bytes', 0))}). 모두 읽을 수 있습니다."
-    return f"{path}을(를) 받지 못했습니다: {entry.get('error') or '알 수 없는 이유'}."
+        return f"내려받기 완료: {path} ({entry.get('file')}, {size(entry.get('bytes', 0))}), 모든 사용자 읽기 가능."
+    return f"내려받기 실패: {path} ({entry.get('error') or '알 수 없는 이유'})."
 
 
 def _date(ts):
@@ -52,7 +52,7 @@ def _date(ts):
 def notice_dm(path, stale_days, removal):
     """The requester's notice: (text, blocks). Use is read from the files themselves, so
     there is nothing to press: using it keeps it, and asking again brings it back."""
-    text = f"공유 데이터 {path}을(를) {stale_days}일 동안 아무도 읽지 않아 {_date(removal)}에 정리합니다."
+    text = f"공유 데이터 정리 예정: {path}, {_date(removal)} ({stale_days}일 동안 읽기 없음)."
     return text, [rich.section(text)]
 
 
@@ -77,5 +77,5 @@ def failed_removal_admin(path, error):
 
 
 def removed(path, stale_days, grace_days):
-    return (f"{path}을(를) 정리했습니다: {stale_days}일 동안 아무도 읽지 않았고, "
-            f"알림 뒤 {grace_days}일 안에도 읽지 않았습니다.")  # fmt: skip
+    return (f"공유 데이터 정리 완료: {path} ({stale_days}일 동안 읽기 없음, "
+            f"알림 후 {grace_days}일 동안도 읽기 없음).")  # fmt: skip
