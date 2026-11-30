@@ -389,8 +389,11 @@ def section(text, accessory=None):
 
 
 def quiet(blocks):
-    """BLOCKS with every mention (a person, a group, everyone) turned into its text, as a
-    log copies a message: the copy shows who was named, and rings no one."""
+    """BLOCKS as a copy of a message shows them (a log, an earlier version, a delete
+    record): every mention (a person, a group, everyone) turned into its text, so the copy
+    shows who was named and rings no one, and no block_id, which Slack gives each block
+    of a message and refuses twice in one: two messages copied together may share one
+    (2026-11-30, a tidy's record of a report and its reply)."""
     if isinstance(blocks, list):
         return [quiet(b) for b in blocks]
     if not isinstance(blocks, dict):
@@ -402,7 +405,7 @@ def quiet(blocks):
         return {"type": "text", "text": f"@{blocks['usergroup_id']}"}
     if kind == "broadcast":
         return {"type": "text", "text": f"@{blocks['range']}"}
-    out = {k: quiet(v) if isinstance(v, (list, dict)) else v for k, v in blocks.items()}
+    out = {k: quiet(v) if isinstance(v, (list, dict)) else v for k, v in blocks.items() if k != "block_id"}
     if kind == "mrkdwn" and isinstance(out.get("text"), str):
         out["text"] = re.sub(r"<([@!])(?:subteam\^)?([A-Za-z0-9]+)(?:\|[^>]*)?>", r"@\2", out["text"])
     return out

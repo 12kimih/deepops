@@ -28,6 +28,17 @@ def refuse_foreign(method, message, bot_id):
         raise Error(f"Slack {method} failed: cant_{method.split('.')[1]}_message")
 
 
+def refuse_blocks(blocks):
+    """Slack's answer to a message whose BLOCKS give one block_id twice: invalid_blocks.
+    The one rule of every fake, so no test's Slack is kinder (2026-11-30: a copy of two
+    messages kept their ids)."""
+    from cluster_tools.slack import Error
+
+    ids = [b["block_id"] for b in blocks or [] if isinstance(b, dict) and "block_id" in b]
+    if len(ids) != len(set(ids)):
+        raise Error("Slack chat.postMessage failed: invalid_blocks (a block_id already exists)")
+
+
 def pins_call(pins, method, p):
     """pins.add and pins.remove on PINS (the set of pinned ts) as Slack answers them: a
     message pinned twice is already_pinned, one not pinned no_pin. The one pin board of
@@ -176,6 +187,7 @@ class FakeChannel:
 
     def wire(self, channel, text, blocks=None, thread_ts=None, metadata=None, attachments=None):
         """chat.postMessage itself, below Slack.post's rule: what Slack._send sends."""
+        refuse_blocks(blocks)
         extra = {"attachments": attachments} if attachments else {}
         ts = self.add(text, channel, metadata=metadata, thread_ts=thread_ts, blocks=blocks, **extra)
         self.log.append(("post", text))
@@ -184,6 +196,7 @@ class FakeChannel:
     def update(self, channel, ts, text, blocks=None, metadata=None):
         from cluster_tools.slack import Error
 
+        refuse_blocks(blocks)
         if not any(m["ts"] == ts for m in self.messages):
             raise Error("Slack chat.update failed: message_not_found")
         refuse_foreign("chat.update", self.at(ts), self.BOT[0])

@@ -187,8 +187,10 @@ to what it is) by that name. Then it lists what becomes of each message a rule m
 recognized), decided before anything is tried and the same in both runs. Slack's
 `chat.delete` acts on the token's bot's own messages alone, so only the bot's go, its
 replies after them; someone else's reply stays. An integration's message (the app's old
-incoming webhook, another app) is listed once per channel as "by hand", with a link to
-each, for an admin to delete in the Slack client; tidy never tries it. A person's
+incoming webhook, another app) is counted per channel as "by hand", by poster, for an
+admin to delete in the Slack client (`--by-hand` lists each with its link); tidy never
+tries it. The bot's deletes are logged whole in the delete log first, 25 to an entry,
+then made at Slack's rate for `chat.delete`. A person's
 message is left. A notice an integration posted is recorded as announced in the notices
 round's record (the real run only), so the round never posts or pins it again once it is
 deleted by hand.

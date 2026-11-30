@@ -973,7 +973,7 @@ def revise(slack, channel, ts, text, blocks=None, metadata=None, *, key, thread_
         thread = replies(slack, channel, parent) if thread_ts or before.get("reply_count") else []
         if not any(recorded(r) == version for r in thread):
             label = EARLIER_TEXT[slack.language(channel)].format(when=time.strftime("%Y-%m-%d %H:%M"))
-            shown = before.get("blocks") or rich.blocks(escape(before.get("text") or ""))
+            shown = rich.quiet(before.get("blocks") or rich.blocks(escape(before.get("text") or "")))
             entry = pages(label, [*rich.blocks(f"_{label}_"), *shown])
             if before.get("attachments"):
                 entry[0] = (*entry[0], before["attachments"])

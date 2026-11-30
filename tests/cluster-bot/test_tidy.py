@@ -7,6 +7,7 @@ refuses the rest as Slack does, tests/lib/fake_slack.py), and an integration's n
 is recorded as announced so the notices round never posts it again."""
 
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -137,15 +138,28 @@ class Tidy(unittest.TestCase):
         self.assertIn(f"{tidy.TIDY} deleted a bot message in <#", entry["text"])
         self.assertIn("with 1 of its replies", entry["text"])
 
-    def test_an_integrations_messages_are_listed_once_with_a_link_each(self):
-        actions, lines, _ = run(self.slack, dry_run=False)
+    def test_an_integrations_messages_are_counted_and_with_by_hand_each_linked(self):
+        """2026-11-30: 173 links a run made the output unreadable; a count per poster by
+        default, each link with --by-hand."""
+        _, lines, _ = run(self.slack, dry_run=False)
         heads = [line for line in lines if "by hand in the Slack client" in line]
-        self.assertEqual(heads, ["  by hand in the Slack client (an admin), 3 messages:",
-                                 "  by hand in the Slack client (an admin), 3 messages:"])  # fmt: skip
+        self.assertEqual(
+            heads,
+            ["  by hand in the Slack client (an admin), 3 messages (each with its link: --by-hand)"] * 2,
+        )
+        self.assertFalse([line for line in lines if "slack.example/archives" in line], "no link by default")
+        self.assertTrue(
+            [line for line in lines if line.startswith("    ") and " by " in line and " to " in line]
+        )
+        ctx = tidy.Context(FakeChannel.BOT, FakeChannel.USER, KNOWN, notes("a", "b"),
+                           {f"{SITE}{n}/": {"date": "2026-11-19"} for n in ("a", "b")})  # fmt: skip
+        out = []
+        actions = tidy.tidy(self.slack, CHANNELS, ctx, out.append, remove.log("CADMIN"), dry_run=True,
+                            pause=lambda _: None, every_link=True)  # fmt: skip
         for a in actions:
             if a["do"] == "by hand":
                 self.assertTrue(a["link"].endswith(f"p{a['ts']}"), a)
-                self.assertTrue(any(line.startswith(f"    {a['link']}  by hand {a['ts']}") for line in lines))
+                self.assertTrue(any(line.startswith(f"    {a['link']}  by hand {a['ts']}") for line in out))
 
     def test_a_refused_delete_is_said_and_left_and_its_replies_stay(self):
         self.slack.refuse.add(self.bans)
@@ -310,6 +324,32 @@ class StatusChannel(unittest.TestCase):
                             pause=lambda _: None)  # fmt: skip
         self.assertEqual({a["ts"] for a in actions if a.get("done")}, {hourly, yesterday})
         self.assertEqual({m["ts"] for m in s.posts("CSTATUS")}, {kept, weekly, today})
+
+    def test_a_batch_of_copies_with_the_same_block_ids_is_logged_once(self):
+        """2026-11-30: a report and its reply carried the same block_id; their copies in one
+        log entry were refused (invalid_blocks), and a record per delete took minutes."""
+        from cluster_tools import cards, rich
+        from cluster_tools.usage_report import DAY_TITLE
+
+        s = FakeChannel()
+        same = [
+            {**b, "block_id": f"b{i}"}
+            for i, b in enumerate([cards.title(DAY_TITLE, "2026-11-27 10:00"), *rich.blocks("x")])
+        ]
+        for _ in range(30):
+            ts = s.add(DAY_TITLE, "#status", blocks=same)
+            s.add("p", "#status", thread_ts=ts, blocks=same)
+        ctx = tidy.Context(FakeChannel.BOT, FakeChannel.USER, today="2026-11-30")
+        actions = tidy.tidy(s, {"status": "#status"}, ctx, [].append, remove.log("CADMIN"), dry_run=False,
+                            pause=lambda _: None)  # fmt: skip
+        self.assertEqual(sum(1 for a in actions if a.get("done")), 30)
+        [day] = [m for m in s.posts("CADMIN") if m["text"].startswith("Deleted bot messages ")]
+        heads = {
+            re.sub(r" \(\d+/\d+\)$", "", m["text"]) for m in s.thread(day["ts"]) if " deleted " in m["text"]
+        }
+        self.assertEqual(len(heads), 2, "30 deletes in two entries of at most LOG_BATCH")
+        heads = sorted(heads)
+        self.assertIn("deleted 25 bot messages in <#", heads[0])
 
 
 if __name__ == "__main__":

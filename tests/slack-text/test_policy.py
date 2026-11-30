@@ -70,7 +70,7 @@ def admin_messages():
     yield "delete log", remove.log_title("2026-11-28", 1)
     yield (
         "delete entry",
-        remove.log_entry("alice", "C1", [{"text": "x", "blocks": rich.blocks("x")}, {"text": "y"}]),
+        remove.log_entry("alice", "C1", [({"text": "x", "blocks": rich.blocks("x")}, [{"text": "y"}])]),
     )
     yield "dm log", slack.dm_log_title("2026-11-28", 3)
     yield "dm log line", slack.dm_log_line("disk", "alice", "https://slack.example/p1")

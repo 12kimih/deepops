@@ -53,17 +53,22 @@ def log(channel):
     return DailyLog(channel, "delete-log", log_title, LOGGED) if channel else None
 
 
-def log_entry(name, channel, messages):
-    """The log's replies [(text, blocks)]: a line naming who (NAME, as text), where, and
-    each deleted message of MESSAGES (the message, then the bot's replies under it) whole,
-    as it showed."""
-    n = len(messages) - 1
-    head = f"**{escape(name)}** deleted a bot message in <#{channel}>" + (
-        f" with {n} of its replies" if n else ""
+def log_entry(name, channel, deleted):
+    """The log's replies [(text, blocks)]: a line naming who (NAME, as text), where and how
+    many, then each deleted message of DELETED [(message, [the bot's replies under it])]
+    whole, as it showed (a copy: rich.quiet), a divider before each; as many replies as
+    Slack's limits need (pages)."""
+    n, replies_n = len(deleted), sum(len(under) for _, under in deleted)
+    what = "a bot message" if n == 1 else f"{n} bot messages"
+    their = "its" if n == 1 else "their"
+    head = f"**{escape(name)}** deleted {what} in <#{channel}>" + (
+        f" with {replies_n} of {their} replies" if replies_n else ""
     )
     shown = []
-    for m in messages:
-        shown += rich.quiet(list(m.get("blocks") or rich.blocks(escape(m.get("text") or "(empty)"))))
+    for top, under in deleted:
+        shown.append({"type": "divider"})
+        for m in (top, *under):
+            shown += rich.quiet(list(m.get("blocks") or rich.blocks(escape(m.get("text") or "(empty)"))))
     return pages(rich.plain(head), rich.blocks(head) + shown)
 
 
@@ -102,7 +107,7 @@ def delete_logged(slack, channel, found, ids, name, deletes):
     under = []
     if found.get("thread_ts") in (None, ts):  # a message, not a reply: the bot's replies go with it
         under = [r for r in replies(slack, channel, ts) if is_own(r, ids)]
-    deletes.record(slack, log_entry(name, channel, [found, *under]))
+    deletes.record(slack, log_entry(name, channel, [(found, under)]))
     try:
         delete(slack, channel, ts, ids)
     except Error as e:
