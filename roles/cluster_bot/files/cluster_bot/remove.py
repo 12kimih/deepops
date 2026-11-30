@@ -27,6 +27,7 @@ from cluster_tools.slack import (
     is_own,
     message,
     own,
+    copies,
     pages,
     replies,
 )  # the cluster's library
@@ -56,20 +57,14 @@ def log(channel):
 def log_entry(name, channel, deleted):
     """The log's replies [(text, blocks)]: a line naming who (NAME, as text), where and how
     many, then each deleted message of DELETED [(message, [the bot's replies under it])]
-    whole, as it showed (a copy: rich.quiet), a divider before each; as many replies as
-    Slack's limits need (pages)."""
+    as it showed, each a reply of its own (cluster_tools.slack.copies)."""
     n, replies_n = len(deleted), sum(len(under) for _, under in deleted)
     what = "a bot message" if n == 1 else f"{n} bot messages"
     their = "its" if n == 1 else "their"
     head = f"**{escape(name)}** deleted {what} in <#{channel}>" + (
         f" with {replies_n} of {their} replies" if replies_n else ""
     )
-    shown = []
-    for top, under in deleted:
-        shown.append({"type": "divider"})
-        for m in (top, *under):
-            shown += rich.quiet(list(m.get("blocks") or rich.blocks(escape(m.get("text") or "(empty)"))))
-    return pages(rich.plain(head), rich.blocks(head) + shown)
+    return copies(head, [m for top, under in deleted for m in (top, *under)])
 
 
 def whose(message, ids, known):

@@ -247,10 +247,10 @@ class Reconcile(Base):
         self.assertEqual(self.slack.posts(), ["later, reworded", "today"], "edited, never posted again")
         # Its body the latest, what it said before in its thread (owner 2026-11-29).
         post = next(m for m in self.slack.messages if m["text"] == "later, reworded")
-        [earlier] = self.slack.replies[post["ts"]]
-        self.assertIn("까지의 이전 내용", earlier["text"])
+        label, earlier = self.slack.replies[post["ts"]]
+        self.assertIn("까지의 이전 내용", label["text"])
         self.assertIn("later", rich.read(earlier["blocks"]))
-        self.assertEqual(earlier["metadata"]["event_type"], slack_lib.RECORD)
+        self.assertEqual({r["metadata"]["event_type"] for r in (label, earlier)}, {slack_lib.RECORD})
 
     def test_a_new_renderer_edits_every_post_once(self):
         self.doc = {"notices": [md_notice("qos", "2026-02-01")]}

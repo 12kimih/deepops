@@ -75,7 +75,7 @@ class Run(unittest.TestCase):
         earlier = [
             m for m in self.ch.thread(card) if slack.recorded(m) and slack.recorded(m).startswith("restyle ")
         ]
-        self.assertEqual(len(earlier), 2, "the card's and the page's earlier look, in the thread")
+        self.assertEqual(len(earlier), 4, "the card's and the page's earlier look, each a label and a copy")
         self.assertIn(
             "까지의 이전 내용", rich.read(earlier[0]["blocks"]).splitlines()[0], "the status channel: Korean"
         )

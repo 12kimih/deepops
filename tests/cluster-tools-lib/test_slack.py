@@ -180,27 +180,26 @@ class DmLogTests(unittest.TestCase):
         ]
 
     def test_the_dm_is_logged_whole_under_a_line_naming_it(self):
+        """The line naming it, then the DM as it was, a reply of its own (slack.copies)."""
         text = "Your disk use is high.\n" + "y" * 500 + "\nMore."
         channel, ts = Sender(self.ch).dm("U1", text, kind="disk", login="kim")
         sent = self.ch.at(ts)
         [day] = self.days()
-        [reply] = self.ch.thread(day["ts"])
-        head = rich.blocks(
-            slack.dm_log_line("disk", "kim", f"https://slack.example/archives/{channel}/p{ts}")
-        )
-        self.assertEqual(reply["blocks"], head + sent["blocks"], "the DM's own blocks, nothing cut")
-        self.assertIn("y" * 500, rich.read(reply["blocks"]))
+        head, copy = self.ch.thread(day["ts"])
+        line = slack.dm_log_line("disk", "kim", f"https://slack.example/archives/{channel}/p{ts}")
+        self.assertEqual(head["blocks"], rich.blocks(line))
+        self.assertEqual(copy["blocks"], sent["blocks"], "the DM's own blocks, nothing cut")
+        self.assertEqual([r["metadata"]["event_payload"]["part"] for r in (head, copy)], [0, 1])
         self.assertEqual(day["text"], slack.dm_log_title(time.strftime("%Y-%m-%d"), 1))
 
-    def test_a_dm_past_slacks_limits_is_split_in_order(self):
-        blocks = [rich.section(f"line {i}") for i in range(70)]
+    def test_a_dm_at_slacks_limit_is_copied_as_it_went(self):
+        """Merged with the line naming it, a DM of 50 blocks was past Slack's limit
+        (2026-11-30, msg_blocks_too_long): its copy is a reply of its own, as Slack took it."""
+        blocks = [rich.section(f"line {i}") for i in range(50)]
         Sender(self.ch).dm("U1", "many", blocks, kind="io", login="kim")
         [day] = self.days()
-        parts = self.ch.thread(day["ts"])
-        self.assertEqual(len(parts), 2)
-        self.assertTrue(all(len(p["blocks"]) <= slack.MAX_BLOCKS for p in parts))
-        self.assertEqual([b for p in parts for b in p["blocks"]][-70:], blocks)
-        self.assertEqual([p["metadata"]["event_payload"]["part"] for p in parts], [0, 1])
+        head, copy = self.ch.thread(day["ts"])
+        self.assertEqual(copy["blocks"], blocks)
         self.assertEqual(day["text"], slack.dm_log_title(time.strftime("%Y-%m-%d"), 1), "one DM, two replies")
 
     def test_two_senders_interleaving_share_one_day_message_and_its_count(self):
@@ -210,7 +209,7 @@ class DmLogTests(unittest.TestCase):
         report.dm("U2", "idle GPUs", kind="idle", login="lee")
         bot.dm("U3", "reminder", kind="data-reminder", login="park")
         [day] = self.days()
-        self.assertEqual(len(self.ch.thread(day["ts"])), 3)
+        self.assertEqual(len(self.ch.thread(day["ts"])), 6, "each DM: its line and its copy")
         self.assertEqual(day["text"], slack.dm_log_title(time.strftime("%Y-%m-%d"), 3))
 
     def test_a_count_written_over_by_another_sender_is_set_right(self):

@@ -134,7 +134,8 @@ class Tidy(unittest.TestCase):
         self.assertTrue(next(a for a in actions if a["ts"] == self.bans).get("done"))
         # Logged whole first, with the reply it took (owner 2026-11-29).
         [day] = [m for m in self.slack.posts("CADMIN") if m["text"].startswith("Deleted bot messages ")]
-        [entry] = self.slack.thread(day["ts"])
+        entry, *copied = self.slack.thread(day["ts"])
+        self.assertEqual(len(copied), 2, "the message and its reply, a copy each")
         self.assertIn(f"{tidy.TIDY} deleted a bot message in <#", entry["text"])
         self.assertIn("with 1 of its replies", entry["text"])
 
