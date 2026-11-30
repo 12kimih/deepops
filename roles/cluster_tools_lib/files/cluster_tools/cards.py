@@ -4,7 +4,7 @@ read the same way (owner, 2026-11-27: "structured, eye-catching, easy to read").
 
     title(name, when, report)  -> a header block: the message's noun and its time (REPORT:
                                   a usage report, emoji.REPORT first)
-    part(label, body, state)   -> rich text: a short bold label (its state's mark first), the body
+    part(label, body)          -> rich text: a short bold label, the body
     facts(pairs)               -> a section of up to ten (label, value, state) side by side
     note(text)                 -> small print: an explanation, never a list or a step
     step(text)                 -> the "what you can do" line, last; its command from cluster_tools.rules
@@ -33,9 +33,12 @@ def title(name, when="", report=False):
     return rich.header(f"{emoji.REPORT} {text}" if report else text)
 
 
-def part(label, body="", state=""):
-    """One part of a message: LABEL in bold (STATE's mark first), BODY (Markdown) below it."""
-    head = f"{mark(state)}**{label}**"
+def part(label, body=""):
+    """One part of a message: LABEL in bold, BODY (Markdown) below it. A label is a
+    section's name and carries no mark: marks before section names hid where one section
+    ends and the next begins (owner 2026-11-30); a state shows on the rows and values that
+    have it."""
+    head = f"**{label}**"
     return rich.blocks(f"{head}\n{body}" if body else head)
 
 

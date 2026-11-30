@@ -19,8 +19,8 @@
                                                its pages (below); the record to keep
     append(slack, channel, ts, entry, key)  -> ENTRY's replies under TS, posted once and
                                                never edited or deleted
-    revise(slack, channel, ts, text, blocks, label=..., key=...) -> TS edited, what it
-                                               said before appended to its thread first
+    revise(slack, channel, ts, text, blocks, key=...) -> TS edited, what it said before
+                                               appended to its thread first
     message(slack, channel, ts, thread_ts)  -> one message as Slack holds it
     find(slack, channel, key, legacy) -> the bot's own messages marked KEY, newest first
     DailyLog(channel, key, title, logged).record(slack, entry) -> ENTRY's replies under
@@ -145,6 +145,8 @@ POST_BUDGET = 20
 # place people read, Korean. A text copied into a log (a DM, a deleted message) stays as
 # it was sent. The tests hold every message to its place's language.
 LANGUAGE = {"admin": "en", "status": "ko", "help": "ko", "announce": "ko", "dm": "ko"}
+# The label of a message's earlier version in its thread (revise()), per language.
+EARLIER_TEXT = {"en": "Earlier version, until {when}", "ko": "{when}까지의 이전 내용"}
 FOLD_TEXT = {
     "en": "More than {n} messages within the hour: the rest until {until} are in this thread.",
     "ko": "최근 한 시간 동안 메시지가 {n}개를 넘어, {until}까지 올라오는 메시지는 이 스레드에 모읍니다.",
@@ -402,6 +404,10 @@ class Slack:
             print(f"slack: {channel}: earlier actions not read: {e}", file=sys.stderr)
         return None
 
+    def language(self, channel):
+        """The language CHANNEL is written in (LANGUAGE, by its role; English unknown)."""
+        return LANGUAGE.get(self._role(channel), "en")
+
     def _role(self, channel):
         """CHANNEL's role (PLACES), its ID looked up by the names once; "other" unknown."""
         if channel in self.places:
@@ -437,7 +443,7 @@ class Slack:
             if found:
                 return found[0]
             until = time.strftime("%H:00", time.localtime(now + 3600))  # the key's hour ends
-            text = FOLD_TEXT[LANGUAGE.get(self._role(channel), "en")].format(n=POST_BUDGET, until=until)
+            text = FOLD_TEXT[self.language(channel)].format(n=POST_BUDGET, until=until)
             ts = self._send(cid, rich.message(text), None, marked(key))
         except Error as e:
             print(f"slack: {channel}: posts not folded: {e}", file=sys.stderr)
@@ -948,24 +954,26 @@ def message(slack, channel, ts, thread_ts=None):
     return next((m for m in found if m.get("ts") == ts), None)
 
 
-def revise(slack, channel, ts, text, blocks=None, metadata=None, *, label, key):
-    """Edit the message TS in CHANNEL (an ID) to TEXT and BLOCKS (METADATA its mark), its
-    body the latest: what it showed until now first appended to its own thread as a record
-    (append()), under LABEL (the channel's language: when, and that it was the earlier
-    text), so the thread holds every earlier version. Each version is recorded as KEY and
+def revise(slack, channel, ts, text, blocks=None, metadata=None, *, key, thread_ts=None):
+    """Edit the message TS in CHANNEL (an ID; a reply under THREAD_TS) to TEXT and BLOCKS
+    (METADATA its mark), its body the latest: what it showed until now first appended to
+    its thread as a record (append()), labelled in the channel's language with when it
+    was replaced (EARLIER_TEXT), so the thread holds every earlier version. Each version is recorded as KEY and
     the time it was written (its last edit, else its post), once: an edit that failed
     after its record went up, tried again, records nothing twice. The caller edits only
     what changed; a message gone raises as Slack says."""
-    before = message(slack, channel, ts)
+    before = message(slack, channel, ts, thread_ts)
+    parent = thread_ts or ts
     if before is not None:
         version = f"{key} {(before.get('edited') or {}).get('ts') or before['ts']}"
-        kept = before.get("reply_count") and any(recorded(r) == version for r in replies(slack, channel, ts))
-        if not kept:
+        thread = replies(slack, channel, parent) if thread_ts or before.get("reply_count") else []
+        if not any(recorded(r) == version for r in thread):
+            label = EARLIER_TEXT[slack.language(channel)].format(when=time.strftime("%Y-%m-%d %H:%M"))
             shown = before.get("blocks") or rich.blocks(escape(before.get("text") or ""))
             entry = pages(label, [*rich.blocks(f"_{label}_"), *shown])
             if before.get("attachments"):
                 entry[0] = (*entry[0], before["attachments"])
-            append(slack, channel, ts, entry, version)
+            append(slack, channel, parent, entry, version)
     slack.update(channel, ts, text, blocks, metadata=metadata)
 
 

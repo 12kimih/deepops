@@ -192,6 +192,21 @@ message is left. A notice an integration posted is recorded as announced in the 
 round's record (the real run only), so the round never posts or pins it again once it is
 deleted by hand.
 
+A message keeps the look of the code that posted it. What a later look changed only in
+form, with every fact kept (`RULES` in `cluster_bot.restyle`, each found by the shape of
+a message's blocks: the state mark before a section's name, gone 2026-11-30), the bot's
+earlier messages take on after a deploy:
+
+    sudo cluster-bot restyle --dry-run
+    sudo cluster-bot restyle
+
+It edits the bot's messages and the pages of what it keeps up to date in the channels
+`slack_channels` names, each through `cluster_tools.slack.revise`, so the thread keeps the
+earlier look; never a record (an hour of the GPU message, a ban change, a day log's
+entry), never an integration's message. What a round keeps up to date it re-renders
+itself after the deploy, so those show nothing left. A change in words is no rule: the
+facts behind an old message are gone, and none is rewritten from guesses.
+
 Slack lets a member delete only their own messages, and an app's only a workspace owner
 or admin. So the bot has a message shortcut, "클러스터 봇 글 지우기" (a message's "..." menu,
 `cluster_bot.remove`): a member of the administrators' user group (`slack_admin_group_id`,

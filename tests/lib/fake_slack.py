@@ -65,6 +65,7 @@ class FakeChannel:
         self.messages, self.pins, self.log, self.no_history, self.n = [], set(), [], no_history, 0
         self.refuse = set()
         self.usergroups = {}  # usergroup ID -> its members, as usergroups.users.list answers
+        self.places = {}  # channel ID -> its role, as Slack(places=...) knows them
 
     @staticmethod
     def cid(channel):
@@ -81,6 +82,12 @@ class FakeChannel:
                               **({"user": user} if user else {}), **extra,
                               **({"metadata": metadata} if metadata else {})})  # fmt: skip
         return ts
+
+    def language(self, channel):
+        """As cluster_tools.slack.Slack.language: the channel's role's language (LANGUAGE)."""
+        from cluster_tools.slack import LANGUAGE
+
+        return LANGUAGE.get(self.places.get(channel, ""), "en")
 
     def _edit(self):
         """What Slack stamps on an edited message: who edited it and when (a fresh ts)."""
