@@ -115,7 +115,7 @@ BY_ID = {r.id: r for r in RULES}
 def check_note(rule_id):
     """The line a warning about RULE_ID ends with: the command that shows the person
     where they stand (every notice names it from here, so none names a command gone)."""
-    return f"`{BY_ID[rule_id].check}`로 내 현황을 보실 수 있습니다."
+    return f"내 현황: `{BY_ID[rule_id].check}`"
 
 
 def load_config(path=PATH):
@@ -131,23 +131,23 @@ def unknown(rule_id, why):
     return row(rule_id, "?", "", "?", why)
 
 
-NO_PROMETHEUS = "Prometheus 주소가 없습니다"
+NO_PROMETHEUS = "Prometheus 주소 없음"
 
 
 def reason(error):
     """A short Korean reason for a source that failed, for the person reading it: never
     the exception itself (an errno, a path, a URL)."""
     if isinstance(error, slurm.Error):
-        return "Slurm이 답하지 않습니다"
+        return "Slurm 응답 없음"
     if isinstance(error, PermissionError):
-        return "이 계정으로는 읽을 수 없습니다"
+        return "이 계정으로 읽기 불가"
     if isinstance(error, FileNotFoundError):
-        return "읽을 파일이 이 노드에 없습니다"
+        return "이 노드에 읽을 파일 없음"
     from .prometheus import Error as PrometheusError
 
     if isinstance(error, PrometheusError):
-        return "Prometheus가 답하지 않습니다"
-    return "확인하지 못했습니다"
+        return "Prometheus 응답 없음"
+    return "확인 실패"
 
 
 # --- each rule, by its enforcer's own decision ------------------------------------
@@ -215,7 +215,7 @@ def disk(user, cfg, prom, now):
             "disk", f"{place} {used}", limit, "warn", f"{disk_report.starts_text(rows[0][3])} 쓰기 거부"
         )
     if at_hard:
-        when = "새 잡 제출 보류 (공간을 비울 때까지)" if rule.get("holds_on") else "쓰기 거부"
+        when = "새 잡 제출 보류 (공간 확보까지)" if rule.get("holds_on") else "쓰기 거부"
         return row("disk", f"{place} {used}", limit, "act", when)
     if hard and not disk_report.enforced(rows[0][3]):  # past warn: when the limit starts, as above
         limit += f", {disk_report.starts_text(rows[0][3])}"
@@ -238,9 +238,9 @@ def scratch(user, cfg, prom, now):
     limit = f"{rule['stale_days']}일 동안 읽거나 쓰지 않으면, 알림 {rule['grace_days']}일 뒤 정리"
     runs = series(prom, "scratch_space_last_success_timestamp_seconds", ())
     if not runs:
-        return unknown("scratch-purge", "정리 작업이 아직 한 번도 실행되지 않았습니다")
+        return unknown("scratch-purge", "정리 작업 실행 기록 없음")
     if now - max(runs.values()) > 2 * DAY:
-        return unknown("scratch-purge", "정리 작업이 이틀 넘게 실행되지 않았습니다")
+        return unknown("scratch-purge", "정리 작업 이틀 넘게 미실행")
     who = "{user=" + quoted(user) + "}"
     files = sum(series(prom, "scratch_space_purge_due_files" + who, ()).values())
     if not files:
@@ -330,7 +330,7 @@ def login(user, cfg, uid, cgroup_root="/sys/fs/cgroup", sample=1.0, sleep=time.s
         parts.append(f"CPU {used:.1f}/{quota:g}")
         states.append("warn" if used >= near(cfg) * quota else "ok")
     state = "act" if "act" in states else "warn" if "warn" in states else "ok"
-    when = {"act": "한도에 닿음: 느려지거나 새 프로세스가 거부됩니다", "warn": "한도 가까움"}.get(state, "")
+    when = {"act": "한도 도달: 속도 저하, 새 프로세스 거부", "warn": "한도 가까움"}.get(state, "")
     return row("login-limits", ", ".join(parts) or "한도 없음", "", state, when)
 
 
@@ -347,7 +347,7 @@ def ssh(user, cfg, prom, now):
         return unknown("ssh-rate", NO_PROMETHEUS)
     refuse = series(prom, "ssh_rate_refuse_sessions", ())
     if not refuse:
-        return unknown("ssh-rate", "로그인 노드의 집계가 아직 없습니다")
+        return unknown("ssh-rate", "로그인 노드 집계 없음")
     window = series(prom, "ssh_rate_window_seconds", ())
     who = "{user=" + quoted(user) + "}"
     counts = series(prom, "ssh_rate_new_sessions" + who, ())
@@ -438,7 +438,7 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
     # The login limits first: their CPU sample must not count this run's own work.
     # Measured on the login node itself (its user slice): elsewhere unknown, never off,
     # and the row's check (usage login-node) says where to look.
-    first = login(user, cfg, uid) if here else unknown("login-limits", "로그인 노드에서만 잴 수 있습니다")
+    first = login(user, cfg, uid) if here else unknown("login-limits", "로그인 노드에서만 측정 가능")
     for rule_id, fn in (
         ("gpu-idle", lambda: gpu_idle(user, cfg, jobs, prom, now)),
         ("disk", lambda: disk(user, cfg, prom, now)),

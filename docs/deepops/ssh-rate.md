@@ -46,7 +46,7 @@ pam_exec has no timeout of its own: the gate, the decision and its interpreter m
 on local disk, and the role refuses to deploy when one is on NFS or another network
 filesystem. A refusal is logged (`journalctl -t ssh-rate`).
 
-What a refused person sees: sshd shows the message (`새 SSH 접속이 막혔습니다: ...`,
+What a refused person sees: sshd shows the message (`새 SSH 접속 차단: ...`,
 with the limit, when it opens again and the docs link) to a password
 login only; a key login sees "Connection closed". So a refusal is never silent:
 

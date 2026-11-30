@@ -25,11 +25,16 @@ class Cards(unittest.TestCase):
 
     def test_a_part_is_its_bold_name_with_no_mark(self):
         """Marks before section names hid where a section begins (owner 2026-11-30)."""
-        (block,) = cards.part("디스크", "본문")
+        divider, block = cards.part("디스크", "본문")
+        self.assertEqual(divider, cards.DIVIDER, "a part begins with a divider")
         first = block["elements"][0]["elements"]
         self.assertEqual(first[0], {"type": "text", "text": "디스크", "style": {"bold": True}})
         self.assertNotIn("emoji", str(block))
         self.assertNotIn("state", inspect.signature(cards.part).parameters)
+
+    def test_groups_within_a_part_have_a_blank_line_between(self):
+        _, block = cards.part("master:/home", "게이지", cards.sub("경고 수준 초과 사용량", "- a"), "")
+        self.assertEqual(rich.read([block]), "master:/home\n게이지\n\n경고 수준 초과 사용량\n- a")
 
     def test_facts_stay_within_a_section(self):
         self.assertEqual(len(cards.facts([("a", "1", "ok")] * 10)["fields"]), 10)

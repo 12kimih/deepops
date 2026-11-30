@@ -252,13 +252,13 @@ class MonitoringImages(unittest.TestCase):
 
         cases = {
             "firing": ("firing", [alert(h, "firing") for h in ("n1", "n2")],
-                       f":small_red_triangle: Critical: HostDown (2) || *n1 is down* (since {since})\n"
+                       f":red_circle: Critical: HostDown (2) || *n1 is down* (since {since})\n"
                        f"*n2 is down* (since {since})\nNo scrape for 5 minutes."),
             "mixed": ("firing", [alert("n1", "firing"), alert("n2", "resolved")],
-                      f":small_red_triangle: Critical: HostDown on n1 || *n1 is down* (since {since})\n"
+                      f":red_circle: Critical: HostDown on n1 || *n1 is down* (since {since})\n"
                       f"~n2 is down~ ({since} to {until})\nNo scrape for 5 minutes."),
             "resolved": ("resolved", [alert(h, "resolved") for h in ("n1", "n2")],
-                         f":heavy_check_mark: Resolved: HostDown (2) || ~n1 is down~ ({since} to {until})\n"
+                         f":white_check_mark: Resolved: HostDown (2) || ~n1 is down~ ({since} to {until})\n"
                          f"~n2 is down~ ({since} to {until})\nNo scrape for 5 minutes."),
         }  # fmt: skip
         for name, (status, alerts, expected) in cases.items():

@@ -25,7 +25,7 @@ import sys
 from collections import namedtuple
 from pathlib import Path
 
-from cluster_tools import disk_report, emoji  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import emoji  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
     Error,
     Slack,
@@ -40,12 +40,15 @@ from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cl
 
 Rule = namedtuple("Rule", "name since apply")
 
-# The state marks (cluster_tools.emoji.STATE), by the name Slack gives an emoji element.
-MARKS = frozenset(m.strip(":") for m in emoji.STATE.values() if m)
+# The state marks a message may carry, by the name Slack gives an emoji element: today's
+# (cluster_tools.emoji.STATE), and the earlier ones with the state each meant (the small
+# diamond and triangle, 2026-11-28 to 2026-11-30).
+EARLIER_MARKS = {"small_orange_diamond": "warn", "small_red_triangle": "act"}
+TODAY = {state: mark.strip(":") for state, mark in emoji.STATE.items() if mark}
+MARKS = frozenset(TODAY.values()) | frozenset(EARLIER_MARKS)
 _NAMES = "|".join(sorted(map(re.escape, MARKS)))
 _MARK_LINE = re.compile(rf"(?m)^:(?:{_NAMES}): (?=\S)")
-_MARK_ANY = re.compile(rf":(?:{_NAMES}): ?")
-_DISK_HEADER = re.compile(rf"^(?:{re.escape(emoji.REPORT)} )?{re.escape(disk_report.TITLE)}(?:\s|$)")
+_EARLIER = re.compile(r":(" + "|".join(sorted(map(re.escape, EARLIER_MARKS))) + r"):")
 
 
 def _bold(element):
@@ -71,48 +74,26 @@ def _unmarked_heads(text, blocks):
     return _MARK_LINE.sub("", text), out
 
 
-def _drop_marks(node):
-    """NODE (rich text, any depth) with no state mark element, and no space one left
-    leading the text after it."""
+def _today(node):
+    """NODE (blocks, any depth) with each earlier mark as today's for the same state."""
+    if isinstance(node, list):
+        return [_today(n) for n in node]
     if isinstance(node, dict):
-        return {k: _drop_marks(v) for k, v in node.items()}
-    if not isinstance(node, list):
-        return node
-    out, after_mark = [], False
-    for n in node:
-        if isinstance(n, dict) and n.get("type") == "emoji" and n.get("name") in MARKS:
-            after_mark = True
-            continue
-        if (
-            after_mark
-            and isinstance(n, dict)
-            and n.get("type") == "text"
-            and n.get("text", "").startswith(" ")
-        ):
-            n = {**n, "text": n["text"][1:]}
-        after_mark = False
-        if not (isinstance(n, dict) and n.get("type") == "text" and n.get("text") == ""):
-            out.append(_drop_marks(n))
-    return out
+        if node.get("type") == "emoji" and node.get("name") in EARLIER_MARKS:
+            return {**node, "name": TODAY[EARLIER_MARKS[node["name"]]]}
+        return {k: _today(v) for k, v in node.items()}
+    return node
 
 
-def _disk_card(blocks):
-    return any(b.get("type") == "header" and _DISK_HEADER.match((b.get("text") or {}).get("text", ""))
-               for b in blocks)  # fmt: skip
-
-
-def _unmarked_disk_card(text, blocks):
-    """No state mark anywhere on the disk report's card (cluster_tools.disk_report, known
-    by its header, TITLE): its people and projects lost theirs 2026-11-30."""
-    if not _disk_card(blocks):
-        return text, blocks
-    return _MARK_ANY.sub("", text), _drop_marks(blocks)
+def _todays_marks(text, blocks):
+    """Each state mark as today's: the circles came back 2026-11-30 (cluster_tools.emoji)."""
+    return _EARLIER.sub(lambda m: f":{TODAY[EARLIER_MARKS[m[1]]]}:", text), _today(blocks)
 
 
 # What a later look changed in form only, oldest first: (name, since, apply(text, blocks)).
 RULES = (
     Rule("no mark before a section's name", "2026-11-30", _unmarked_heads),
-    Rule("no state mark on the disk card", "2026-11-30", _unmarked_disk_card),
+    Rule("today's state marks", "2026-11-30", _todays_marks),
 )
 
 

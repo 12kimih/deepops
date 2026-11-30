@@ -22,22 +22,25 @@ class Rules(unittest.TestCase):
         text, blocks, applied = restyle.restyled(
             {"text": rich.message(OLD)["text"], "blocks": rich.blocks(OLD)}
         )
-        self.assertEqual(applied, ["no mark before a section's name"])
-        self.assertEqual(blocks, rich.blocks(OLD.replace(":small_red_triangle: **", "**", 1)))
+        self.assertEqual(applied, ["no mark before a section's name", "today's state marks"])
+        self.assertEqual(
+            blocks,
+            rich.blocks(
+                OLD.replace(":small_red_triangle: **", "**", 1).replace("small_red_triangle", "red_circle")
+            ),
+        )
         self.assertTrue(text.startswith("master:/home"), text)
-        self.assertIn(":small_red_triangle: alice", rich.read(blocks), "a row keeps its mark")
+        self.assertIn(":red_circle: alice", rich.read(blocks), "a row keeps its mark, as today's")
 
-    def test_the_disk_card_loses_every_state_mark_other_messages_keep_theirs(self):
-        """Owner 2026-11-30: no state mark on the disk report at all."""
-        from cluster_tools import disk_report
-
-        card = [cards.title(disk_report.TITLE, "2026-11-29", report=True), *rich.blocks(OLD)]
-        text, blocks, applied = restyle.restyled({"text": rich.message(OLD)["text"], "blocks": card})
-        self.assertIn("no state mark on the disk card", applied)
+    def test_the_earlier_marks_become_todays(self):
+        """Owner 2026-11-30: the circles back, the small diamond and triangle gone."""
+        text, blocks, applied = restyle.restyled(
+            {"text": rich.message(OLD)["text"], "blocks": rich.blocks(OLD)}
+        )
+        self.assertIn("today's state marks", applied)
+        shown = rich.read(blocks) + text
+        self.assertIn(":red_circle: alice", shown)
         self.assertNotIn("small_red_triangle", str(blocks) + text)
-        self.assertIn("- alice: 21T", rich.read(blocks), "the row's text left whole")
-        other = [cards.title("GPU 사용 현황", "2026-11-29", report=True), *rich.blocks(OLD)]
-        self.assertIn("small_red_triangle", str(restyle.restyled({"text": "x", "blocks": other})[1]))
 
     def test_todays_look_is_left(self):
         part = cards.part("master:/home", "`bar` 21T")

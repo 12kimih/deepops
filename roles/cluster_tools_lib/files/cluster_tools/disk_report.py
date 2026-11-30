@@ -53,7 +53,7 @@ LEEWAY = 3600
 # The command that shows a person their own use, on any host (cluster_tools.disk_usage):
 # every notice and refusal about disk use names it.
 USAGE = rules.BY_ID["disk"].check
-HOW = f"내 사용량은 `{USAGE}`로 보실 수 있습니다."
+HOW = rules.check_note("disk")
 
 # The disks behind the counted filesystems: node_exporter's mount point is the quota
 # metrics' filesystem.
@@ -198,10 +198,24 @@ def enforced(entry):
     return not entry.get("from")
 
 
-def starts_text(entry):
-    """When an announced limit starts: "2026-12-09부터" (on the day, until the metrics run
+def starts_day(entry):
+    """The day an announced limit starts: "2026-12-09" (on the day, until the metrics run
     sets it, a few minutes)."""
-    return f"{datetime.fromtimestamp(entry['from']):%Y-%m-%d}부터"
+    return f"{datetime.fromtimestamp(entry['from']):%Y-%m-%d}"
+
+
+def starts_text(entry):
+    """When an announced limit starts: "2026-12-09부터"."""
+    return f"{starts_day(entry)}부터"
+
+
+def level_text(kind, level, hard, figure, enforced_now=True):
+    """Where a person or project stands, as a noun phrase (owner 2026-11-30): "한도(10T)
+    도달" at an enforced hard limit, "한도(10T) 초과" past one announced (nothing stops at it
+    yet), "경고 수준(9T) 초과 (한도 10T)" past a warning level; FIGURE writes the amounts."""
+    if kind == "hard":
+        return f"한도({figure(level)}) {'도달' if enforced_now else '초과'}"
+    return f"경고 수준({figure(level)}) 초과" + (f" (한도 {figure(hard)})" if hard else "")
 
 
 def over_warn(data):
@@ -219,14 +233,15 @@ def projects_past(data):
     )
     lines = []
     for (host, fs, project), entry, (_, used, level, kind) in rows:
-        if kind == "hard":
-            state = f"한도({size(level)})에 닿았습니다"
-        else:
-            state = f"경고 수준({size(level)})을 넘었습니다" + (
-                f" (한도 {size(entry['hard'])})" if entry["hard"] else ""
-            )
-        lines.append(f"- **{project}** ({where(host, fs)}): {size(used)}, {state}")
+        state = level_text(kind, level, entry["hard"], size, enforced(entry))
+        lines.append(f"- {cards.mark(state_of(kind))}{project} ({where(host, fs)}): {size(used)}, {state}")
     return lines
+
+
+def state_of(kind):
+    """The mark of a level reached (cluster_tools.rules states): a hard limit acts, a
+    warning level warns."""
+    return "act" if kind == "hard" else "warn"
 
 
 def row_key(row):
@@ -268,40 +283,31 @@ def amounts(row):
 
 
 def describe(row):
-    """(where, how much, how it stands, at the hard limit) for a row of over_warn: the
-    state a sentence ("한도(5T)에 닿았습니다"), the level in parentheses so the particle
-    follows the word, not the figure. An announced limit is past ("넘었습니다"), not
-    reached: nothing stops at it yet. The state is only where the person stands: when a
-    limit starts and what it means are said once, by the card's note and the DM."""
+    """(where, how much, how it stands, at the hard limit) for a row of over_warn, the
+    state as level_text writes it. The state is only where the person stands: when a
+    limit starts is said once, by the card's note and the DM."""
     place, what, used, level, kind, hard = amounts(row)
     figure = size if what == "space" else (lambda n: f"파일 {n:,.0f}개")
-    if kind == "hard" and enforced(row[3]):
-        state = f"한도({figure(level)})에 닿았습니다"
-    elif kind == "hard":
-        state = f"한도({figure(level)})를 넘었습니다"
-    else:
-        state = f"경고 수준({figure(level)})을 넘었습니다" + (f" (한도 {figure(hard)})" if hard else "")
-    return place, figure(used), state, kind == "hard"
+    return place, figure(used), level_text(kind, level, hard, figure, enforced(row[3])), kind == "hard"
 
 
 def past_line(row):
-    """A person past a level on the card, named as text (a record never mentions). No
-    state mark: the words say which level, and marks down the card only cluttered it
-    (owner 2026-11-30)."""
-    _, amount, state, _ = describe(row)
-    return f"- {escape(row[2])}: {amount}, {state}"
+    """A person past a level on the card, named as text (a record never mentions), its
+    state's mark first: an orange circle past a warning level, a red one at a limit."""
+    _, amount, state, hard = describe(row)
+    return f"- {cards.mark(state_of('hard' if hard else 'warn'))}{escape(row[2])}: {amount}, {state}"
 
 
 def announced_note(data):
-    """The card's one line on limits announced but not yet enforced: which filesystems'
-    limits start on which day ("login:/의 한도는 2026-12-09부터 적용됩니다."), "" when
-    none is. Said once for the card, never per person (owner 2026-11-29)."""
+    """The card's one line on limits announced but not yet enforced: on which day which
+    filesystems' limits start ("한도 적용 시작: 2026-12-09 (login:/)"), "" when none is.
+    Said once for the card, never per person (owner 2026-11-29)."""
     days = {}
     for (host, filesystem, _), e in data["users"].items():
         if (e["hard"] or e["inode_hard"]) and not enforced(e):
-            days.setdefault(starts_text(e), set()).add((host, filesystem))
+            days.setdefault(starts_day(e), set()).add((host, filesystem))
     return " ".join(
-        f"{', '.join(where(*k) for k in sorted(places, key=place_key))}의 한도는 {day} 적용됩니다."
+        f"한도 적용 시작: {day} ({', '.join(where(*k) for k in sorted(places, key=place_key))})."
         for day, places in sorted(days.items())
     )
 
@@ -345,13 +351,13 @@ def render(data, *, people=(), fill=None, stale_days=0):
     for key, disk in data["disks"].items():
         mine = [r for r in rows if tuple(r[:2]) == tuple(key)]
         frac = fill_of(disk)
-        lines = [disk_line(disk)]
-        if mine:
-            lines += [f"**{PAST_TITLE}**", *(past_line(r) for r in mine)]
-        if key in filling:
-            lines += [f"**{FILL_TITLE}** ({100 * frac:.0f}% 사용, 가장 많이 쓰는 분)"]
-            lines += [f"- {escape(u)}: {size(used)}" for u, used in filling[key]]
-        card += cards.part(where(*key), "\n".join(lines))
+        past_rows = cards.sub(PAST_TITLE, "\n".join(past_line(r) for r in mine)) if mine else ""
+        fill_rows_ = (
+            cards.sub(f"{FILL_TITLE} ({100 * frac:.0f}% 사용, 사용량 상위)",
+                      "\n".join(f"- {escape(u)}: {size(used)}" for u, used in filling[key]))
+            if key in filling else ""
+        )  # fmt: skip
+        card += cards.part(where(*key), disk_line(disk), past_rows, fill_rows_)
     shared = projects_past(data)
     if shared:
         card += cards.part(PROJECTS_TITLE, "\n".join(shared))
@@ -362,10 +368,10 @@ def render(data, *, people=(), fill=None, stale_days=0):
     ]
     notes = [announced_note(data)] if announced_note(data) else []
     if stale:
-        notes.append(f"최근 보고가 없어 예전 수치입니다: {', '.join(stale)}.")
-    if notes:
-        card.append(cards.note(" ".join(notes)))
-    card += cards.step(f"{HOW} 사용자별 사용량과 {CLEANUP_TITLE}는 스레드에 있습니다.")
+        notes.append(f"예전 수치 (최근 보고 없음): {', '.join(stale)}.")
+    notes.append(f"사용자별 사용량, {CLEANUP_TITLE}: 스레드.")
+    card.append(cards.note(" ".join(notes)))
+    card += cards.step(HOW)
 
     detail = []
     for key in data["disks"]:
@@ -394,7 +400,7 @@ def render(data, *, people=(), fill=None, stale_days=0):
                 f"{where(*key)} {OTHERS_TITLE} ({len(others)}개, 합계 {total})",
                 table(("계정", "사용량", "하루"), body),
             )
-            detail.append(cards.note(f"{OTHERS_TITLE}: root, 서비스 계정, 떠난 분의 계정입니다."))
+            detail.append(cards.note(f"{OTHERS_TITLE}: root, 서비스 계정, 떠난 분의 계정"))
     if data["projects"]:
         body = [
             (
@@ -414,16 +420,14 @@ def render(data, *, people=(), fill=None, stale_days=0):
         detail += cards.part(
             f"{where(*key)} {CLEANUP_TITLE}", table(("폴더", "주인", "크기", "안 쓴 기간"), body)
         )
-        detail.append(cards.note(f"{stale_days}일 넘게 쓰지 않은 폴더, 크고 오래된 순"))
+        detail.append(cards.note(f"{stale_days}일 넘게 미사용 폴더, 크고 오래된 순"))
     thread = pages(f"{TITLE} 자세히", detail)
     return (text, card), thread
 
 
 def fill_dm_text(key, frac, used):
     """The DM to one of the largest people of a filesystem at least the fill fraction full."""
-    return (
-        f"{where(*key)} 공간이 {100 * frac:.0f}% 찼습니다. 이곳 사용량 상위에 드십니다 ({size(used)}).\n{HOW}"
-    )
+    return f"{where(*key)} {100 * frac:.0f}% 사용, 내 사용량 {size(used)} (사용량 상위).\n{HOW}"
 
 
 def dm_text(row, holds=False):
@@ -432,17 +436,17 @@ def dm_text(row, holds=False):
     hard limit, the hold on new Slurm jobs (cluster_tools.submit_holds)."""
     place, amount, state, hard = describe(row)
     entry, limit = row[3], amounts(row)[5]
-    facts = [f"{place}의 디스크 사용량이 {amount}로, {state}."]
+    facts = [f"{place} 디스크 사용량: {amount}, {state}."]
     if limit and not enforced(entry):
-        facts.append(f"한도는 {starts_text(entry)} 적용됩니다.")
+        facts.append(f"한도 적용 시작: {starts_day(entry)}.")
     elif hard and holds:
-        facts.append("새 Slurm 잡 제출이 보류되었습니다.")
+        facts.append("새 Slurm 잡 제출 보류.")
     return f"{' '.join(facts)}\n{HOW}"
 
 
 # The scratch space's cleanup (cluster_tools.scratch_space): each person's files listed for
 # removal, told once per removal date.
-PURGE_HOW = f"`{rules.BY_ID['scratch-purge'].check}`로 정리될 파일을 보실 수 있습니다."
+PURGE_HOW = f"정리 예정 파일: `{rules.BY_ID['scratch-purge'].check}`"
 
 
 def collect_purge(prom):
@@ -474,10 +478,10 @@ def purge_key(k, entry):
 def purge_dm_text(k, entry):
     when = datetime.fromtimestamp(entry["next"]).strftime("%Y-%m-%d")
     return (
-        f"{entry['stale_days']}일 동안 읽거나 쓰지 않은 스크래치 공간의 파일 {entry['files']}개({size(entry['bytes'])})가"
-        f" {when}부터 차례로 정리됩니다."
+        f"스크래치 공간 정리 예정: {entry['stale_days']}일 동안 읽거나 쓰지 않은 파일 {entry['files']}개"
+        f" ({size(entry['bytes'])}), {when}부터."
         + (
-            f" 그중 {entry['deferred']}개는 실행 중인 잡이 있어 정리가 {entry['stale_days']}일 미뤄졌습니다."
+            f" 그중 {entry['deferred']}개: 실행 중인 잡 때문에 {entry['stale_days']}일 연기."
             if entry.get("deferred")
             else ""
         )

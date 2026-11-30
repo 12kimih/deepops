@@ -76,19 +76,19 @@ class Collect(unittest.TestCase):
         item = io_report.collect(Prom(), MOUNTS, 0.4, 15, 3)[0]
         dm = io_report.dm_text(item, 0)
         self.assertIn(
-            "`n1` 노드가 지난 15분 동안 `/home`에 평균 400M/s로 썼습니다 (`/home` 디스크 처리량의 50%).",
+            "공유 스토리지 부하: `n1` 노드, 최근 15분 `/home` 쓰기 평균 400M/s (`/home` 디스크 처리량의 50%).",
             dm,
         )
-        self.assertIn("그 노드에서 가장 많이 쓴 잡은 `10`입니다 (약 300M/s", dm)
+        self.assertIn("그 노드 쓰기 1위 잡: `10` (약 300M/s", dm)
         self.assertIn(
             "잡별 읽기, 쓰기 호출 양으로 나눈 추정치",
             dm,
         )
         self.assertTrue(
-            dm.endswith("추정치).\n`usage io`로 내 현황을 보실 수 있습니다."),
+            dm.endswith("추정치).\n내 현황: `usage io`"),
             "the rule's own check, last",
         )
-        self.assertIn("2번째로 많이 쓴 잡은 `11`", io_report.dm_text(item, 1))
+        self.assertIn("쓰기 2위 잡: `11`", io_report.dm_text(item, 1))
 
 
 class Run(unittest.TestCase):
@@ -134,7 +134,7 @@ class Run(unittest.TestCase):
             posted, error, saved = self.run_io(Prom(), d)
             self.assertIsNone(error)
             self.assertEqual(sorted(p[0] for p in posted), ["UALICE", "UBOB"], "root's job: no DM")
-            self.assertIn("가장 많이 쓴 잡", dict(posted)["UALICE"])
+            self.assertIn("쓰기 1위 잡", dict(posted)["UALICE"])
             self.assertEqual(len(saved["told"]), 2)
             [node] = saved["recent"].values()
             self.assertEqual((node["host"], node["users"], node["t"]), ("n1", ["alice", "bob", "root"], NOW))

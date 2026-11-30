@@ -58,12 +58,12 @@ slurm_usage_report_notify_repeat_hours: 0
 # The DM: {jobs} (one line each), {count}, {hours} (idle_hours). Facts only (owner
 # 2026-11-29): what is so, never what to do about it.
 slurm_usage_report_dm_text: |-
-  잡 {count}개가 할당받은 GPU를 {hours}시간 넘게 쓰지 않고 있습니다:
+  GPU 유휴 {hours}시간 넘은 잡 {count}개:
   {jobs}
 # The DM before a cancel (cancel_warn_hours ahead): {jobs}, {count}, {hours}, {at} (the
 # cancel's clock time, HH:MM).
 slurm_usage_report_cancel_warn_text: |-
-  아래 잡은 할당받은 GPU를 계속 쓰지 않아 {at}쯤({hours}시간 뒤) 자동으로 취소됩니다:
+  자동 취소 예정: {at}쯤 ({hours}시간 뒤), GPU 유휴 잡 {count}개:
   {jobs}
 
 # The I/O notices (systemd OnCalendar, every 5 minutes): a node whose NFS traffic to a

@@ -47,7 +47,7 @@ import time
 from collections import Counter, defaultdict
 from datetime import datetime
 
-from . import cards, config, disk_report, io_report, notices, rich, rules
+from . import cards, config, disk_report, io_report, notices, rich, rules, ssh_rate
 from .config import ConfigError
 from .files import write_atomic
 from .prometheus import Prometheus
@@ -236,8 +236,8 @@ def render_week(rows, threshold, days=WEEK_DAYS, top=WEEK_TOP, now=None):
     held_lines = [f"- {escape(r['user'])}: {r['held']:,.0f} GPU시간 (유휴 {part(r)})" for r in by_held]
     idle_lines = [f"- {escape(r['user'])}: {r['idle']:,.0f} GPU시간 (할당 시간의 {part(r)})" for r in by_idle]
     note = (
-        f"GPU 유휴 시간: 잡이 할당받은 GPU의 사용률이 {util_at_most(threshold)}였던 시간입니다 (1분 단위로 셉니다). "
-        f"상위 {top}명까지, 1 GPU시간 이상인 분만 보입니다."
+        f"GPU 유휴 시간: 할당 GPU 사용률 {util_at_most(threshold)}인 시간 (1분 단위 집계). "
+        f"상위 {top}명, 1 GPU시간 이상만 표시."
     )
     return head, [
         cards.title(WEEK_TITLE, period, report=True),
@@ -248,8 +248,8 @@ def render_week(rows, threshold, days=WEEK_DAYS, top=WEEK_TOP, now=None):
                 ("GPU 잡 사용자", f"{sum(1 for r in rows if r['held'] >= 1)}명", ""),
             ]
         ),
-        *cards.part("GPU 할당 시간 상위", "\n".join(held_lines) or "GPU 잡이 없었습니다."),
-        *cards.part("GPU 유휴 시간 상위", "\n".join(idle_lines) or "GPU 유휴 시간이 없었습니다."),
+        *cards.part("GPU 할당 시간 상위", "\n".join(held_lines) or "GPU 잡 없음"),
+        *cards.part("GPU 유휴 시간 상위", "\n".join(idle_lines) or "GPU 유휴 시간 없음"),
         cards.note(note),
         *cards.step(rules.check_note("gpu-idle")),
     ]
@@ -404,7 +404,7 @@ def status_card(report, cfg):
             for u, js in owners.items()
         ]
         blocks += cards.part(IDLE_JOB, "\n".join(lines))
-    more = f"{now:%H:%M} 기준, 매시간 갱신됩니다. 시간별 기록은 스레드에 있습니다."
+    more = f"{now:%H:%M} 기준, 매시간 갱신. 시간별 기록: 스레드."
     if report.get("dashboard_url"):
         more += f" <{report['dashboard_url']}|Grafana>"
     blocks.append(cards.note(more))
@@ -437,7 +437,7 @@ def day_summary(date, samples, dashboard_url=""):
         text = f"{DAY_SUMMARY_TITLE} {date}: 기록 없음"
         return text, [
             cards.title(DAY_SUMMARY_TITLE, date, report=True),
-            cards.note("이날의 기록이 없습니다."),
+            cards.note("기록 없음"),
         ]
     total = max(s["total"] for s in samples)
     peak = max(s["alloc"] for s in samples)
@@ -473,7 +473,7 @@ def day_summary(date, samples, dashboard_url=""):
     if cancelled:
         lines = [f"- {escape(u)}: `{escape(j)}`" for u, j in cancelled]
         blocks += cards.part("자동 취소", "\n".join(lines))
-    more = f"스레드의 시간별 기록 {len(samples)}건에서 셌습니다 (1건 = 1시간)."
+    more = f"집계: 스레드의 시간별 기록 {len(samples)}건 (1건 = 1시간)."
     if dashboard_url:
         more += f" <{dashboard_url}|Grafana>"
     blocks.append(cards.note(more))
@@ -484,7 +484,7 @@ def idle_section(idle, cfg):
     """The jobs leaving their GPUs idle, per owner, named as text."""
     if not idle:
         return []
-    rule = f"모든 GPU의 사용률이 {util_at_most(cfg['idle_util_threshold'])}로 {cfg['idle_hours']:g}시간 넘게 이어진 잡"
+    rule = f"기준: 모든 GPU 사용률 {util_at_most(cfg['idle_util_threshold'])}, {cfg['idle_hours']:g}시간 넘게 지속"
     lines = [f"_{rule}_"]
     owners = by_owner(idle)
     for user in sorted(owners, key=lambda u: (-sum(len(j["gpus"]) for j in owners[u]), u)):
@@ -503,7 +503,7 @@ def nodes_section(reasons):
     if not reasons:
         return []
     rows = [(n, st, since.replace("T", " ")[:16], u, why) for n, st, since, u, why in reasons]
-    down = table(("노드", "상태", "시작 시각", "설정한 사람", "사유"), rows)
+    down = table(("노드", "상태", "시작 시각", "설정자", "사유"), rows)
     return cards.part(f"{DOWN_TITLE} (drain, down)", down)
 
 
@@ -546,7 +546,7 @@ def people_section(jobs, total):
                 bar(avg_util(ujobs)),
             )
         )
-    return cards.part("사용자별 실행 중인 GPU 잡", table(("사용자", "GPU", "잡", "유휴", "사용률"), rows))
+    return cards.part("사용자별 GPU 잡 (실행 중)", table(("사용자", "GPU", "잡", "유휴", "사용률"), rows))
 
 
 # --- Slack ----------------------------------------------------------------------
@@ -1001,10 +1001,9 @@ def io(cfg, args):
 def ssh_text(login, host, n, warn, refuse, window, until=None):
     """The DM of a person at the warning level, or (UNTIL) whose new logins are refused."""
     head = (
-        f"{host}의 새 SSH 접속이 막혔습니다: 최근 {window}분 동안 새 접속이 한도({refuse}번)에 닿았습니다."
-        f" {until}에 다시 열립니다."
+        f"{host} {ssh_rate.refused_text(window, refuse, until)}"
         if until
-        else f"{host}에 최근 {window}분 동안 새 SSH 접속을 {n}번 열었습니다 (한도 {refuse}번)."
+        else f"{host} 새 SSH 접속: 최근 {window}분 {n}번 (한도 {refuse}번)."
     )
     return f"{head}\n{rules.check_note('ssh-rate')}"
 
@@ -1227,7 +1226,7 @@ def act(report, cfg, slack, cache, now, failures):
 def cancelled_text(jobs, cfg):
     """The DM to an owner whose JOBS were cancelled for leaving their GPUs idle."""
     return (
-        f"할당받은 GPU를 {cfg['cancel_after_hours']:g}시간 동안 쓰지 않은 잡을 취소했습니다.\n"
+        f"자동 취소: GPU 유휴 {cfg['cancel_after_hours']:g}시간 잡\n"
         f"{job_lines(jobs, '실행 후 취소')}\n{rules.check_note('gpu-idle')}"
     )
 

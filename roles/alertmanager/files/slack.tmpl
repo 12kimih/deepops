@@ -12,7 +12,7 @@ time zone. Its marks are cluster_tools.emoji.ALERT's. */}}
 {{- end }}
 
 {{ define "slack.title" -}}
-{{ if eq .Status "resolved" }}:heavy_check_mark: Resolved{{ else if eq .CommonLabels.severity "critical" }}:small_red_triangle: Critical{{ else }}:small_orange_diamond: Warning{{ end -}}
+{{ if eq .Status "resolved" }}:white_check_mark: Resolved{{ else if eq .CommonLabels.severity "critical" }}:red_circle: Critical{{ else }}:large_orange_circle: Warning{{ end -}}
 : {{ .CommonLabels.alertname }}
 {{- $shown := .Alerts.Firing }}{{ if eq .Status "resolved" }}{{ $shown = .Alerts.Resolved }}{{ end }}
 {{- if eq (len $shown) 1 }}{{ with (index $shown 0).Labels.host }} on {{ . }}{{ end }}{{ else if gt (len $shown) 1 }} ({{ len $shown }}){{ end }}
