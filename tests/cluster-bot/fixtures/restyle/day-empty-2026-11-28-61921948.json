@@ -1,0 +1,22 @@
+{
+ "text": "일간 GPU 사용 1970-01-08: 기록 없음",
+ "blocks": [
+  {
+   "type": "header",
+   "text": {
+    "type": "plain_text",
+    "text": ":bar_chart: 일간 GPU 사용  1970-01-08",
+    "emoji": true
+   }
+  },
+  {
+   "type": "context",
+   "elements": [
+    {
+     "type": "mrkdwn",
+     "text": "이날의 기록이 없습니다."
+    }
+   ]
+  }
+ ]
+}

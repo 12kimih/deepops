@@ -6,14 +6,18 @@ the first restyle kept go, logged; integrations' messages are never touched (own
 import contextlib
 import json
 import os
+import re
 import sys
 import time
 import unittest
+from fnmatch import fnmatch
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "roles/cluster_bot/files"),
-                str(ROOT / "tests/lib")]  # fmt: skip
+                str(ROOT / "tests/lib"), str(Path(__file__).parent)]  # fmt: skip
+import restyle_cases  # noqa: E402
 from cluster_bot import remove, restyle  # noqa: E402
 from cluster_tools import cards, rich, slack  # noqa: E402
 from fake_slack import FakeChannel  # noqa: E402
@@ -40,6 +44,35 @@ def kst():
         else:
             os.environ["TZ"] = before
         time.tzset()
+
+
+# What an earlier message never said, so its restyle cannot say it (fixture name pattern:
+# why, the substitutions [(pattern, replacement)] that leave it out of today's message
+# (on its JSON), whether the fallbacks compare).
+LACKING = {
+    "weekly*-2026-11-28-c520866b.json": (
+        "the period without its minutes (render_week wrote them from 2026-11-29)",
+        [(r"(\d\d-\d\d) \d\d:\d\d", r"\1")], True),
+    "details-*.json": (
+        "the hour's line: the state's page had none, the line was a page of its own (hour-line); "
+        "its fallback named the page", [], False),
+    "decided-2026-11-28-c520866b.json": (
+        "who asked: the decided line took the request's place", [(r" \(asked by bob\)|\\nAsked by bob", "")], True),
+}  # fmt: skip
+
+
+def comparable(messages, subs=(), texts=True, expected=True):
+    """MESSAGES as JSON to compare, each its text (when TEXTS) and blocks; SUBS applied to
+    an EXPECTED (today's) message, the facts an earlier one lacked left out."""
+    out = []
+    for m in messages:
+        shown = json.dumps(
+            {"text": m["text"] if texts else "", "blocks": m["blocks"]}, ensure_ascii=False, indent=1
+        )
+        for pattern, new in subs if expected else ():
+            shown = re.sub(pattern, new, shown)
+        out.append(shown)
+    return out
 
 
 def restyled(text, blocks, attachments=()):
@@ -77,7 +110,7 @@ class Rules(unittest.TestCase):
                   rich.context("master:/home, gpu8:/scratch의 한도는 2026-12-09부터 적용됩니다."),
                   *rich.blocks("내 사용량은 `usage disk`로 보실 수 있습니다. 사용자별 사용량과 정리 후보 폴더는 스레드에 있습니다.")]  # fmt: skip
         m, applied = restyled("디스크 사용량 2026-11-30: master:/home 90%", blocks)
-        self.assertEqual(applied, ["today's words", "sections divided"])
+        self.assertEqual(applied, ["today's words", "the thread's lists in the note", "sections divided"])
         self.assertEqual(m["blocks"][1], cards.DIVIDER, "a divider before the filesystem")
         shown = rich.read(m["blocks"])
         for now in ("한도(10T) 초과", "경고 수준(9T) 초과 (한도 10T)", "+1.82T\n\n경고 수준 초과 사용량",
@@ -117,32 +150,31 @@ class Rules(unittest.TestCase):
         m, _ = restyled(old, rich.blocks(old))
         self.assertEqual(rich.read(m["blocks"]), slack.FOLD_TEXT["ko"].format(n=20, until="22:00"))
 
-    def test_every_weekly_summary_the_code_posted_reads_as_todays_whole(self):
-        """Owner 2026-12-01: the list ranked by idle hours goes from the earlier weekly
-        summaries too. Each fixture is what render_week wrote at that commit, for the rows
-        below (generated from the commit's own code); restyled, it is today's card for the
-        same rows, every block and the fallback."""
-        from cluster_tools import usage_report
+    def test_every_message_the_code_posted_reads_as_todays_whole(self):
+        """Owner 2026-12-01: an earlier message reads as today's, whole, no part the code
+        dropped left. Each fixture is what one renderer posted in a channel at a commit,
+        made by that commit's own code from restyle_cases' data (restyle_fixtures.py);
+        restyled, it is what today's code posts for the same data, every message, block
+        and fallback, but for what the earlier message never said (LACKING)."""
+        from cluster_tools import site, usage_report
 
-        rows = [{"user": "bob", "held": 120.0, "idle": 90.0}, {"user": "alice", "held": 100.0, "idle": 40.0},
-                {"user": "carol", "held": 30.0, "idle": 0.0}]  # fmt: skip
-        with kst():
-            text, blocks = usage_report.render_week(rows, 5, top=2, now=7 * 86400)
-        fixtures = sorted(FIXTURES.glob("weekly-*.json"))
-        self.assertGreaterEqual(len(fixtures), 3)
-        for path in fixtures:
+        cases = sorted({restyle_cases.case_of(p) for p in FIXTURES.glob("*.json")})
+        self.assertGreaterEqual(set(cases), {"status", "hour", "day", "weekly", "disk", "fold", "bans"})
+        with kst(), mock.patch.object(site, "info", lambda path=None: {}), \
+                mock.patch.object(usage_report, "load", usage_report.load):  # fmt: skip
+            pkg = restyle_cases.Package("cluster_tools")
+            today = {
+                case: (restyle_cases.TODAY.get(case) or restyle_cases.CASES[case])(pkg) for case in cases
+            }
+        for path in sorted(FIXTURES.glob("*.json")):
             old = json.loads(path.read_text())
             with self.subTest(path.name):
-                m, applied = restyled(old["text"], old["blocks"])
-                self.assertIn("parts dropped", applied)
-                # The period is what the card said (to the minute from 2026-11-29): a fact,
-                # never restyled; everything after it is today's.
-                self.assertEqual(
-                    m["blocks"][0]["text"]["text"].split("  ")[0], blocks[0]["text"]["text"].split("  ")[0]
-                )
-                self.assertEqual(m["blocks"][1:], blocks[1:])
-                self.assertEqual(m["text"].split(": ", 1)[1], text.split(": ", 1)[1])
-                self.assertEqual(restyled(m["text"], m["blocks"])[1], [], "today's look: nothing more")
+                lacking = next((v for k, v in LACKING.items() if fnmatch(path.name, k)), ("", (), True))
+                got = [restyle.restyled(m)[0] for m in old.get("messages") or [old]]
+                self.assertEqual(comparable(got, *lacking[1:], expected=False),
+                                 comparable(today[restyle_cases.case_of(path)], *lacking[1:]))  # fmt: skip
+                again = [restyle.restyled(m)[1] for m in got]
+                self.assertEqual(again, [[]] * len(got), "today's look: nothing more")
 
     def test_todays_look_is_left(self):
         part = cards.part("master:/home", "`bar` 21T")

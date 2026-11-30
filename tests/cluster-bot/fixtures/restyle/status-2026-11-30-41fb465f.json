@@ -1,0 +1,110 @@
+{
+ "text": "GPU 사용 현황 1970-01-08 14:00: GPU 4/12장 할당 (33%), 평균 사용률 10%, GPU 유휴 잡 2개",
+ "blocks": [
+  {
+   "type": "header",
+   "text": {
+    "type": "plain_text",
+    "text": ":bar_chart: GPU 사용 현황  1970-01-08",
+    "emoji": true
+   }
+  },
+  {
+   "type": "section",
+   "fields": [
+    {
+     "type": "mrkdwn",
+     "text": "*GPU 할당*\n4 / 12장 (33%)"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*평균 사용률*\n10%"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*GPU 유휴 잡*\n:small_orange_diamond: 2개"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*대기 중인 잡*\n5개, GPU 6장"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*중단 노드 (drain, down)*\n:small_orange_diamond: 1대"
+    }
+   ]
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "GPU 유휴 잡",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 0,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "bob: 잡 1개, GPU 2장"
+        }
+       ]
+      },
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "carol: 잡 1개, GPU 1장"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "context",
+   "elements": [
+    {
+     "type": "mrkdwn",
+     "text": "14:00 기준, 매시간 갱신됩니다. 시간별 기록은 스레드에 있습니다. <https://grafana.example/d/gpu|Grafana>"
+    }
+   ]
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "usage gpu",
+       "style": {
+        "code": true
+       }
+      },
+      {
+       "type": "text",
+       "text": "로 내 현황을 보실 수 있습니다."
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

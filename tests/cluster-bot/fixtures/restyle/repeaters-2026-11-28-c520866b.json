@@ -1,0 +1,177 @@
+{
+ "text": "Idle GPU use 2 weeks running: bob",
+ "blocks": [
+  {
+   "type": "header",
+   "text": {
+    "type": "plain_text",
+    "text": "Idle GPU use 2 weeks running",
+    "emoji": true
+   }
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "People",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 0,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "bob",
+         "style": {
+          "bold": true
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 1,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "week 1: 80 idle of 100 GPU-hours"
+        }
+       ]
+      },
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "week 2: 90 idle of 120 GPU-hours"
+        }
+       ]
+      },
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "running now: 1 jobs"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 2,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "101",
+         "style": {
+          "code": true
+         }
+        },
+        {
+         "type": "text",
+         "text": " (2 GPU)"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "What to do",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 0,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "Message them with these numbers and ask what the jobs wait on."
+        }
+       ]
+      },
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "Check their jobs ("
+        },
+        {
+         "type": "text",
+         "text": "sq",
+         "style": {
+          "code": true
+         }
+        },
+        {
+         "type": "text",
+         "text": ", the Grafana job panels) for GPUs held while the work runs on CPU or waits for input; suggest splitting CPU and GPU stages (--dependency) or fewer GPUs."
+        }
+       ]
+      },
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "If it goes on, agree a limit with them (their QoS) or cancel the jobs that hold GPUs idle."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "context",
+   "elements": [
+    {
+     "type": "mrkdwn",
+     "text": "Thresholds: 50 idle GPU-hours and 50% of the hours held, each week."
+    }
+   ]
+  }
+ ]
+}

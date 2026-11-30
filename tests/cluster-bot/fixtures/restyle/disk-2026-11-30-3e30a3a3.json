@@ -1,0 +1,391 @@
+{
+ "messages": [
+  {
+   "text": "디스크 사용량 1970-01-08: m1:/home 90%, m2:/scratch 20%, 경고 수준 초과 2건",
+   "blocks": [
+    {
+     "type": "header",
+     "text": {
+      "type": "plain_text",
+      "text": ":bar_chart: 디스크 사용량  1970-01-08",
+      "emoji": true
+     }
+    },
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "m1:/home",
+         "style": {
+          "bold": true
+         }
+        },
+        {
+         "type": "text",
+         "text": "\n"
+        },
+        {
+         "type": "text",
+         "text": "█████████░  90%",
+         "style": {
+          "code": true
+         }
+        },
+        {
+         "type": "text",
+         "text": " 10T 남음 (크기 100T), 어제보다 +2T\n"
+        },
+        {
+         "type": "text",
+         "text": "경고 수준 초과 사용량",
+         "style": {
+          "bold": true
+         }
+        }
+       ]
+      },
+      {
+       "type": "rich_text_list",
+       "style": "bullet",
+       "indent": 0,
+       "elements": [
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "bob: 12T, 한도(10T)를 넘었습니다"
+          }
+         ]
+        },
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "alice: 9.5T, 경고 수준(9T)을 넘었습니다 (한도 10T)"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "여유 공간 부족",
+         "style": {
+          "bold": true
+         }
+        },
+        {
+         "type": "text",
+         "text": " (90% 사용, 가장 많이 쓰는 분)"
+        }
+       ]
+      },
+      {
+       "type": "rich_text_list",
+       "style": "bullet",
+       "indent": 0,
+       "elements": [
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "bob: 12T"
+          }
+         ]
+        },
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "alice: 9.5T"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "m2:/scratch",
+         "style": {
+          "bold": true
+         }
+        },
+        {
+         "type": "text",
+         "text": "\n"
+        },
+        {
+         "type": "text",
+         "text": "██░░░░░░░░  20%",
+         "style": {
+          "code": true
+         }
+        },
+        {
+         "type": "text",
+         "text": " 40T 남음 (크기 50T), 어제보다 0"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "경고 수준 초과 프로젝트",
+         "style": {
+          "bold": true
+         }
+        }
+       ]
+      },
+      {
+       "type": "rich_text_list",
+       "style": "bullet",
+       "indent": 0,
+       "elements": [
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "shared",
+           "style": {
+            "bold": true
+           }
+          },
+          {
+           "type": "text",
+           "text": " (m1:/home): 5T, 경고 수준(4T)을 넘었습니다 (한도 6T)"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "context",
+     "elements": [
+      {
+       "type": "mrkdwn",
+       "text": "m1:/home의 한도는 1970-01-17부터 적용됩니다. 최근 보고가 없어 예전 수치입니다: m2 (마지막 01-08 12:00)."
+      }
+     ]
+    },
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "내 사용량은 "
+        },
+        {
+         "type": "text",
+         "text": "usage disk",
+         "style": {
+          "code": true
+         }
+        },
+        {
+         "type": "text",
+         "text": "로 보실 수 있습니다. 사용자별 사용량과 정리 후보 폴더는 스레드에 있습니다."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "text": "디스크 사용량 자세히",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "m1:/home 사용자별 사용량 (2명)",
+         "style": {
+          "bold": true
+         }
+        }
+       ]
+      },
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": "사용자  사용량  하루  경고  한도\nbob     12T     +1T   9T    10T\nalice   9.5T    0     9T    10T"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "m1:/home 명부 외 계정 (1개, 합계 1T)",
+         "style": {
+          "bold": true
+         }
+        }
+       ]
+      },
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": "계정  사용량  하루\nroot  1T      0"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "context",
+     "elements": [
+      {
+       "type": "mrkdwn",
+       "text": "명부 외 계정: root, 서비스 계정, 떠난 분의 계정입니다."
+      }
+     ]
+    },
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "m2:/scratch 사용자별 사용량 (1명)",
+         "style": {
+          "bold": true
+         }
+        }
+       ]
+      },
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": "사용자  사용량  하루  경고  한도\ncarol   2T      신규  -     -"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "프로젝트",
+         "style": {
+          "bold": true
+         }
+        }
+       ]
+      },
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": "프로젝트  위치      사용량  하루  경고  한도\nshared    m1:/home  5T      +1T   4T    6T"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "context",
+     "elements": [
+      {
+       "type": "mrkdwn",
+       "text": "프로젝트: 한도 하나를 함께 쓰는 디렉터리"
+      }
+     ]
+    },
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "m1:/home 정리 후보 폴더",
+         "style": {
+          "bold": true
+         }
+        }
+       ]
+      },
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": "폴더           주인  크기  안 쓴 기간\n/home/bob/old  bob   800G  90일"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "context",
+     "elements": [
+      {
+       "type": "mrkdwn",
+       "text": "60일 넘게 쓰지 않은 폴더, 크고 오래된 순"
+      }
+     ]
+    }
+   ],
+   "thread": true
+  }
+ ]
+}

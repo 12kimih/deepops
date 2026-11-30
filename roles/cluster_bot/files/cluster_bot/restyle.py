@@ -11,8 +11,12 @@ each group within one: cluster_tools.cards), and the words (WORDING: each earlie
 the code wrote and what it writes now) and the parts (DROPPED: each part the code no
 longer writes, gone from the earlier messages too). The words are rewritten in the Markdown the
 message was written in (cluster_tools.rich.markdown, the inverse of rich.blocks), so a
-phrase is found whole whatever styles split it. A later change of the code's words or
-look adds its rule here, so no message is left behind.
+phrase is found whole whatever styles split it; a table whose header changed is drawn
+again (TABLE_HEADERS), and a fact the code now says in another block moves there (the
+day message's time, a limit's start, the fold's hour). A later change of the code's words
+or look adds its rule here, so no message is left behind: every renderer that posts in a
+channel has its earlier outputs as fixtures (tests/cluster-bot/restyle_fixtures.py), each
+of which, restyled, must be today's.
 
 Each run reads the channels the bot posts in (slack_channels): every message there and
 every reply in every thread, the threads of a deleted message too, and edits each of the
@@ -39,6 +43,7 @@ from pathlib import Path
 
 from cluster_tools import emoji, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+    FOLD_TEXT,
     Error,
     Slack,
     channel_id,
@@ -46,14 +51,19 @@ from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cl
     history,
     is_own,
     is_page,
+    key_of,
     own,
     pages,
     recorded,
     replies,
     table,
 )
+from cluster_tools.render import width  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.disk_report import CLEANUP_HEADER  # the cluster's library (PYTHONPATH, roles/cluster_bot)
-from cluster_tools.usage_report import DAY_TITLE  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools.usage_report import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+    DAY_TITLE,
+    IDLE_JOB,
+)
 
 from . import remove
 
@@ -75,6 +85,10 @@ _HEAD = re.compile(r"^\*\*[^*\n]+\*\*(?: \([^\n]*\))?$")
 # Each earlier phrase the code wrote and what it writes now (owner 2026-11-30: noun
 # phrases), as patterns on the Markdown of a message, in order.
 WORDING = (
+    # The disk card's advice of 2026-11-28 and 29, gone 2026-11-29 (owner: a card states
+    # facts), before the phrases it ran into.
+    (r"경고 수준을 넘으면 알려 드리기만 하고, 한도에 닿으면 바로 쓰기가 막힙니다\. ?", ""),
+    (r"여유 공간이 부족한 곳은 가장 많이 쓰시는 분들께 DM으로 부탁드립니다\. ?", ""),
     (r"\*\*여유 공간 부족\*\* \((\d+)% 사용, 가장 많이 쓰는 분\)", r"**여유 공간 부족 (\1% 사용, 사용량 상위)**"),
     (r"가장 많이 쓰는 분", "사용량 상위"),
     (r"한도\(([^()]*)\)에 닿았습니다", r"한도(\1) 도달"),
@@ -85,7 +99,8 @@ WORDING = (
     (r"내 사용량은 (`[^`]+`)로 보실 수 있습니다\.", r"내 현황: \1"),
     (r"(`[^`]+`)로 내 현황을 보실 수 있습니다\.", r"내 현황: \1"),
     (r"(`[^`]+`)로 정리될 파일을 보실 수 있습니다\.", r"정리 예정 파일: \1"),
-    (r" ?사용자별 사용량과 정리 후보 폴더는 스레드에 있습니다\.", "\n사용자별 사용량, 정리 후보 폴더: 스레드."),
+    (r" ?(?:사용자별|사람별) 사용량과 (?:정리 후보 폴더|정리하면 좋을 폴더)는 (?:이 메시지의 )?스레드에 있습니다\.",
+     "\n사용자별 사용량, 정리 후보 폴더: 스레드."),
     (r"(\d\d:\d\d) 기준, 매시간 갱신됩니다\. 시간별 기록은 스레드에 있습니다\.", r"\1 기준, 매시간 갱신. 시간별 기록: 스레드."),
     (r"스레드의 시간별 기록 (\d+)건에서 셌습니다 \(1건 = 1시간\)\.", r"집계: 스레드의 시간별 기록 \1건 (1건 = 1시간)."),
     (r"이날의 기록이 없습니다\.", "기록 없음"),
@@ -111,13 +126,44 @@ WORDING = (
     (r"\*\*GPU시간 상위\*\*", "**GPU 할당 시간 상위**"),
     (r": ([\d,]+) GPU시간 중 GPU 유휴 시간 ([\d,]+) \((\d+%)\)", r": GPU 할당 \1 GPU시간, GPU 유휴 시간 \2 GPU시간 (\3)"),
     (r"쓰지 않는 GPU는 `scancel <JOBID>`로 반납해 주세요\. ", ""),
+    # The GPU day message of 2026-11-28 and 29 (cluster_tools.usage_report: status_card,
+    # hour_line, details, day_summary), each fixture under tests/cluster-bot/fixtures/restyle.
+    (r"(\d\d:\d\d) 기준이며 매시간 (?:고칩니다|갱신됩니다)\. 시간별 (?:기록과 지금의 자세한 내용\([^()]*\)은 이 메시지의 스레드에 있습니다"
+     r"|기록은 이 메시지의 스레드에 있습니다|자세한 기록은 스레드에서 볼 수 있습니다)\.", r"\1 기준, 매시간 갱신. 시간별 기록: 스레드."),
+    (r"내 잡의 GPU 사용은 (`[^`]+`)로 봅니다\.", r"내 현황: \1"),
+    (r", I/O 과다 ", ", 공유 스토리지 부하 "),
+    (r"사람별 실행 중인 GPU 잡", "사용자별 GPU 잡 (실행 중)"),
+    (r"최대 대기 중인 잡", "대기 중인 잡 (최대)"),
+    (r"GPU 유휴 시간 \((?:사람별|사용자별)\)", f"{IDLE_JOB}의 GPU시간 (사용자별)"),
+    (r"(\d+)번의 시간별 기록에서 셌습니다 \(GPU 유휴 시간은 1시간 단위\)\. 시간별 기록은 이 메시지의 스레드에 있습니다\.",
+     r"집계: 스레드의 시간별 기록 \1건 (1건 = 1시간)."),
+    (r"시간별 기록 (\d+)건으로 셌습니다 \(기록 1건마다 GPU 유휴 잡의 GPU를 1시간으로 계산\)\. 시간별 기록은 이 메시지의 스레드에 있습니다\.",
+     r"집계: 스레드의 시간별 기록 \1건 (1건 = 1시간)."),
+    # The disk card of 2026-11-28 to 30 (cluster_tools.disk_report.render): the day's
+    # change, a limit's start said once in the note (_announced), a project a bullet, the
+    # rows' marks (none from 2026-11-30 10:39 to 14:43).
+    (r"(\(크기 [^()\n]*\)), 하루 사이 ", r"\1, 어제보다 "),
+    (r"\d{4}-\d\d-\d\d부터 적용되는 (한도\([^()]*\) 초과)", r"\1"),
+    (r"(경고 수준\([^()]*\) 초과(?: \(한도 [^()]*\))?)\. 한도는 \d{4}-\d\d-\d\d부터 적용됩니다", r"\1"),
+    (r"(?m)^((?::[a-z_]+: )?)\*\*([^*\n]+)\*\* ([^\s()]+:[^\s()]+)에서: ", r"- \1\2 (\3): "),
+    (r"(?m)^(?:- )?((?::[a-z_]+: )?)\*\*([^*\n]+)\*\* \(([^\s()]+:[^\s()]+)\): ", r"- \1\2 (\3): "),
+    (r"(?m)^- (?!:)([^\n]+, 한도\([^()]*\) (?:초과|도달))$", rf"- {emoji.STATE['act']} \1"),
+    (r"(?m)^- (?!:)([^\n]+, 경고 수준\([^()]*\) 초과(?: \(한도 [^()]*\))?)$", rf"- {emoji.STATE['warn']} \1"),
+    (r"명부에 없는 계정", "명부 외 계정"),
+    # The DM log's day message of 2026-11-28 (cluster_tools.slack.dm_log_title).
+    (r":\w+: Notices sent to people by DM on (\d{4}-\d\d-\d\d): (\d+) \(each in the thread\)",
+     r"DM log \1: \2 sent to people (each in the thread)"),
 )  # fmt: skip
 # Each part's name the code no longer writes, and since when (owner 2026-12-01: the weekly
 # summary ranks no one by idle hours): the part goes from every earlier message.
 DROPPED = {"GPU 유휴 시간 상위": "2026-12-01"}
 # Each earlier header of a table the code writes and today's (cluster_tools.slack.table):
 # the table is drawn again, so its columns line up.
-TABLE_HEADERS = {("폴더", "주인", "크기", "안 쓴 기간"): CLEANUP_HEADER}
+TABLE_HEADERS = {
+    ("폴더", "주인", "크기", "안 쓴 기간"): CLEANUP_HEADER,
+    # The nodes that cannot run jobs, 2026-11-28 (usage_report.nodes_section).
+    ("노드", "상태", "언제부터", "누가", "사유"): ("노드", "상태", "시작 시각", "설정자", "사유"),
+}
 _CODE = re.compile(r"```\n(.*?)\n```", re.S)
 _CELLS = re.compile(r" {2,}")
 
@@ -169,19 +215,54 @@ def _todays_marks(m):
     }
 
 
+def _shown(line):
+    """LINE of a table as Slack shows it: its escapes (cluster_tools.slack.escape) undone."""
+    line = re.sub(r"\\([\\*_`\[\]:])", r"\1", line)
+    return line.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+
+
+def _columns(lines):
+    """The cells of a table slack.table drew (LINES, as shown), cut where its header's
+    cells start (in display columns: a Korean character takes two); None when a row does
+    not line up so (not such a table)."""
+    starts = [0] + [width(m.string[: m.end()]) for m in _CELLS.finditer(lines[0])]
+    out = []
+    for line in lines:
+        cols, at = [], 0
+        for c in line:
+            cols.append(at)
+            at += width(c)
+        cells = []
+        for a, b in zip(starts, [*starts[1:], None]):
+            if a and a <= at and (a not in cols or line[: cols.index(a)][-2:] != "  "):
+                return None
+            i = cols.index(a) if a in cols else len(line)
+            j = cols.index(b) if b is not None and b in cols else len(line)
+            cells.append(line[i:j].rstrip())
+        out.append(cells)
+    return out
+
+
 def _retable(match):
-    """A code block (MATCH) that is a table under an earlier header, drawn with today's."""
-    header, *rows = (_CELLS.split(line.rstrip()) for line in match[1].split("\n"))
-    new = TABLE_HEADERS.get(tuple(header))
-    if new is None or any(len(r) != len(header) for r in rows):
+    """A code block (MATCH) that is a table whose header the code words otherwise now
+    (TABLE_HEADERS, or a cell's WORDING), drawn again with today's: the columns line up
+    under it, the cells as they were."""
+    cells = _columns([_shown(line.rstrip()) for line in match[1].split("\n")])
+    if not cells:
         return match[0]
-    return table(new, rows)
+    header, *rows = cells
+    new = TABLE_HEADERS.get(tuple(header)) or tuple(_words(c) for c in header)
+    return match[0] if tuple(new) == tuple(header) else table(new, rows)
+
+
+def _words(text):
+    for old, new in WORDING:
+        text = re.sub(old, new, text)
+    return text
 
 
 def _reword(text):
-    for old, new in WORDING:
-        text = re.sub(old, new, text)
-    return _CODE.sub(_retable, text)
+    return _words(_CODE.sub(_retable, text))
 
 
 def _todays_words(m):
@@ -199,6 +280,15 @@ def _todays_words(m):
         elif kind == "context":
             out.append({**block, "elements": [{**e, "text": _reword(e["text"])} if isinstance(e.get("text"), str) else e
                                               for e in block.get("elements") or []]})  # fmt: skip
+        elif kind == "section":  # a card's facts (cluster_tools.cards.facts): each field's text
+            new = (
+                {**block, "fields": [{**f, "text": _reword(f["text"])} for f in block["fields"]]}
+                if block.get("fields")
+                else block
+            )
+            if isinstance((new.get("text") or {}).get("text"), str):
+                new = {**new, "text": {**new["text"], "text": _reword(new["text"]["text"])}}
+            out.append(new)
         else:
             out.append(block)
     return {**m, "text": _reword(m["text"]), "blocks": out}
@@ -210,12 +300,17 @@ def _is_part(block):
     return block.get("type") == "rich_text" and bool(_HEAD.match(rich.markdown(block).split("\n", 1)[0]))
 
 
+# Bold names that start a block but name no part (cards.part), so no divider: the ban
+# list's summary and the ban log's entries (cluster_bot.bans_blocks).
+NOT_PARTS = re.compile(r"By host|(?:New|Lifted) bans: \d+")
+
+
 def _sections(m):
     """A divider before each part and a blank line before each group within one
     (cluster_tools.cards, 2026-11-30: one section ran into the next)."""
     out = []
     for block in m["blocks"]:
-        if _is_part(block):
+        if _is_part(block) and not NOT_PARTS.fullmatch(_part_name(block)):
             if not out or out[-1].get("type") != "divider":
                 out.append({"type": "divider"})
             first, *rest = rich.markdown(block).split("\n")
@@ -250,22 +345,144 @@ def _dropped(m):
     return {**m, "blocks": out}
 
 
+_STAND = re.compile(r"(\d\d:\d\d) 기준, (매시간 갱신\..*)", re.S)
+
+
+def _time_in_header(m):
+    """The time the GPU day message stands for in its header, not its note
+    (cluster_tools.usage_report.status_card, owner 2026-11-30: small print went unseen)."""
+    head = next((b for b in m["blocks"] if b.get("type") == "header"), None)
+    note = next((e for b in m["blocks"] if b.get("type") == "context" for e in b.get("elements") or []
+                 if _STAND.fullmatch(e.get("text") or "")), None)  # fmt: skip
+    if not head or not note or not re.fullmatch(rf".*{DAY_TITLE}  \d{{4}}-\d\d-\d\d", head["text"]["text"]):
+        return m
+    at, rest = _STAND.fullmatch(note["text"]).groups()
+
+    def moved(b):
+        if b is head:
+            return {**b, "text": {**b["text"], "text": f"{b['text']['text']} {at} 기준"}}
+        if b.get("type") == "context" and any(e is note for e in b.get("elements") or []):
+            return {**b, "elements": [{**e, "text": rest} if e is note else e for e in b["elements"]]}
+        return b
+
+    return {**m, "blocks": [moved(b) for b in m["blocks"]]}
+
+
+_UNTIL = re.compile(r"아직 적용되지 않은 한도는 (\d{4}-\d\d-\d\d)부터 적용되니, 그전에 공간을 비워 주세요\.")
+
+
+def _notes(m, change):
+    """M with CHANGE(text) applied to each note's (context element's) text."""
+
+    def note(b):
+        if b.get("type") != "context":
+            return b
+        return {**b, "elements": [{**e, "text": change(e["text"])} if isinstance(e.get("text"), str) else e
+                                  for e in b.get("elements") or []]}  # fmt: skip
+
+    return {**m, "blocks": [note(b) for b in m["blocks"]]}
+
+
+def _announced(m):
+    """A limit's start said once, in the disk card's note, with the filesystems whose rows
+    gave it (cluster_tools.disk_report.announced_note, 2026-11-29: the rows said it each).
+    A filesystem the card showed no row of had its start unsaid: it cannot be named."""
+    texts = [rich.markdown(b) for b in m["blocks"] if _is_part(b)]
+
+    def said(match):
+        day = match[1]
+        places = [re.match(r"\*\*([^*\n]+)\*\*", t)[1] for t in texts
+                  if f"{day}부터 적용되는 한도" in t or f"한도는 {day}부터 적용됩니다" in t]  # fmt: skip
+        return f"한도 적용 시작: {day}" + (f" ({', '.join(places)})." if places else ".")
+
+    return _notes(m, lambda text: _UNTIL.sub(said, text))
+
+
+# Each line a card's step once ended with that today's note ends with (cluster_tools.
+# disk_report, 2026-11-30: where the thread's lists are is small print).
+TO_NOTE = ("사용자별 사용량, 정리 후보 폴더: 스레드.",)
+
+
+def _pointer_in_note(m):
+    """Each TO_NOTE line moved from the step after a note to that note's end."""
+    out = list(m["blocks"])
+    for i, block in enumerate(out):
+        if i == 0 or block.get("type") != "rich_text" or out[i - 1].get("type") != "context":
+            continue
+        lines = rich.markdown(block).split("\n")
+        moved = [line for line in lines[1:] if line in TO_NOTE]
+        if not moved:
+            continue
+        note = out[i - 1]
+        *keep, last = note["elements"]
+        out[i - 1] = {**note, "elements": [*keep, {**last, "text": " ".join([last["text"], *moved])}]}
+        out[i : i + 1] = rich.blocks(
+            "\n".join([lines[0], *(line for line in lines[1:] if line not in moved)])
+        )
+    return {**m, "blocks": out}
+
+
+# A held request's line once decided, in its place (cluster_bot.blocks.decided_admin,
+# 2026-11-28 to 29): who, what was asked, how it went.
+_DECIDED = re.compile(r"(Approved|Denied) by (\S+): (.+?)(?:\. (Done\.|Failed: .*))?")
+
+
+def _request_kept(m):
+    """A decided request reads as the request, its line below (cluster_bot.blocks.decided,
+    2026-11-29: an edit never takes a record away). Who asked was no longer in it: it
+    cannot be said again."""
+    rt = [b for b in m["blocks"] if b.get("type") == "rich_text"]
+    found = _DECIDED.fullmatch(rich.markdown(rt[0])) if len(rt) == 1 == len(m["blocks"]) else None
+    if not found:
+        return m
+    verb, by, what, how = found.groups()
+    line = f"{verb} by {by}." + (f" {how}" if how else "")
+    return {**m, "text": f"Approval needed: {what}\n{line}",
+            "blocks": [rich.section(f"**Approval needed**: {what}"), rich.section(line)]}  # fmt: skip
+
+
+# The fold notice before it named the hour's end (slack.FOLD_TEXT, 2026-11-28), by
+# language: the hour is its key's (slack.marked: "fold YYYY-MM-DD HH").
+EARLIER_FOLDS = {
+    "ko": r"한 시간에 메시지가 (\d+)개를 넘어, 이번 시간의 나머지는 이 스레드에 있습니다\.",
+    "en": r"More than (\d+) messages within the hour: the rest of this hour's are in this thread\.",
+}
+
+
+def _fold_until(m):
+    """A fold notice naming the hour's end (slack.FOLD_TEXT), from its key's hour."""
+    key = key_of(m) or ""
+    if not key.startswith("fold "):
+        return m
+    for language, earlier in EARLIER_FOLDS.items():
+        found = re.fullmatch(earlier, m["text"])
+        if found:
+            until = f"{(int(key[-2:]) + 1) % 24:02d}:00"
+            return {**m, **rich.message(FOLD_TEXT[language].format(n=found[1], until=until))}
+    return m
+
+
 # What a later look changed, oldest first: (name, since, apply(message) -> message), a
-# message {"text", "blocks", "attachments"}.
+# message {"text", "blocks", "attachments", "metadata"} (the metadata only read).
 RULES = (
     Rule("no mark before a section's name", "2026-11-30", _unmarked_heads),
     Rule("today's marks", "2026-11-30", _todays_marks),
+    Rule("the fold's hour", "2026-11-29", _fold_until),
+    Rule("a limit's start in the note", "2026-11-29", _announced),
+    Rule("a decided request kept", "2026-11-29", _request_kept),
     Rule("today's words", "2026-11-30", _todays_words),
+    Rule("the time in the header", "2026-11-30", _time_in_header),
+    Rule("the thread's lists in the note", "2026-11-30", _pointer_in_note),
     Rule("sections divided", "2026-11-30", _sections),
     Rule("parts dropped", min(DROPPED.values()), _dropped),
 )
 
 
 def restyled(message):
-    """(message {"text", "blocks", "attachments"}, [rule names]) of MESSAGE under RULES;
-    no names when none applies."""
+    """(message {"text", "blocks", "attachments", "metadata"}, [rule names]) of MESSAGE
+    under RULES; no names when none applies."""
     m = {"text": message.get("text") or "", "blocks": message.get("blocks") or [],
-         "attachments": message.get("attachments") or []}  # fmt: skip
+         "attachments": message.get("attachments") or [], "metadata": message.get("metadata")}  # fmt: skip
     applied = []
     for rule in RULES:
         new = rule.apply(m)

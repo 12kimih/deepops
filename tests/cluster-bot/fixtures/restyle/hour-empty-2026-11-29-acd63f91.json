@@ -1,0 +1,26 @@
+{
+ "text": "14:00, GPU 0/8장 할당 (0%), 평균 사용률 알 수 없음, 대기 중인 잡 0개",
+ "blocks": [
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "14:00",
+       "style": {
+        "bold": true
+       }
+      },
+      {
+       "type": "text",
+       "text": ", GPU 0/8장 할당 (0%), 평균 사용률 알 수 없음, 대기 중인 잡 0개"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,19 @@
+{
+ "text": "DM log 1970-01-08: 2 sent to people (each in the thread)",
+ "blocks": [
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "DM log 1970-01-08: 2 sent to people (each in the thread)"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

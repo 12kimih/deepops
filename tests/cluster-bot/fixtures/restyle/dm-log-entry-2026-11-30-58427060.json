@@ -1,0 +1,56 @@
+{
+ "messages": [
+  {
+   "text": "idle to bob",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "idle",
+         "style": {
+          "code": true
+         }
+        },
+        {
+         "type": "text",
+         "text": " to "
+        },
+        {
+         "type": "text",
+         "text": "bob",
+         "style": {
+          "bold": true
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "text": "y",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "y"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
