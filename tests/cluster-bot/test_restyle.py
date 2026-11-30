@@ -27,6 +27,18 @@ class Rules(unittest.TestCase):
         self.assertTrue(text.startswith("master:/home"), text)
         self.assertIn(":small_red_triangle: alice", rich.read(blocks), "a row keeps its mark")
 
+    def test_the_disk_card_loses_every_state_mark_other_messages_keep_theirs(self):
+        """Owner 2026-11-30: no state mark on the disk report at all."""
+        from cluster_tools import disk_report
+
+        card = [cards.title(disk_report.TITLE, "2026-11-29", report=True), *rich.blocks(OLD)]
+        text, blocks, applied = restyle.restyled({"text": rich.message(OLD)["text"], "blocks": card})
+        self.assertIn("no state mark on the disk card", applied)
+        self.assertNotIn("small_red_triangle", str(blocks) + text)
+        self.assertIn("- alice: 21T", rich.read(blocks), "the row's text left whole")
+        other = [cards.title("GPU 사용 현황", "2026-11-29", report=True), *rich.blocks(OLD)]
+        self.assertIn("small_red_triangle", str(restyle.restyled({"text": "x", "blocks": other})[1]))
+
     def test_todays_look_is_left(self):
         part = cards.part("master:/home", "`bar` 21T")
         self.assertEqual(restyle.restyled({"text": "x", "blocks": part})[2], [])

@@ -39,6 +39,7 @@ from .slack import bar, escape, pages, table
 
 DAY = 86400
 # The card's and the thread's titles, nouns (the glossary's title forms; owner 2026-11-28).
+TITLE = "디스크 사용량"  # the card's header (cluster_bot.restyle knows the card by it)
 PAST_TITLE = "경고 수준 초과 사용량"
 PROJECTS_TITLE = "경고 수준 초과 프로젝트"
 FILL_TITLE = "여유 공간 부족"
@@ -224,14 +225,8 @@ def projects_past(data):
             state = f"경고 수준({size(level)})을 넘었습니다" + (
                 f" (한도 {size(entry['hard'])})" if entry["hard"] else ""
             )
-        lines.append(f"{cards.mark(state_of(kind))}**{project}** ({where(host, fs)}): {size(used)}, {state}")
+        lines.append(f"- **{project}** ({where(host, fs)}): {size(used)}, {state}")
     return lines
-
-
-def state_of(kind):
-    """The rules state of a level reached (cluster_tools.rules): a hard limit acts, a
-    warning level warns."""
-    return "act" if kind == "hard" else "warn"
 
 
 def row_key(row):
@@ -290,9 +285,11 @@ def describe(row):
 
 
 def past_line(row):
-    """A person past a level on the card, named as text (a record never mentions)."""
-    _, amount, state, hard = describe(row)
-    return f"- {cards.mark('act' if hard else 'warn')}{escape(row[2])}: {amount}, {state}"
+    """A person past a level on the card, named as text (a record never mentions). No
+    state mark: the words say which level, and marks down the card only cluttered it
+    (owner 2026-11-30)."""
+    _, amount, state, _ = describe(row)
+    return f"- {escape(row[2])}: {amount}, {state}"
 
 
 def announced_note(data):
@@ -341,10 +338,10 @@ def render(data, *, people=(), fill=None, stale_days=0):
     rows = over_warn(data)
     filling = {key: users for key, _, users in fill or ()}
     full = [f"{where(*k)} {100 * f:.0f}%" for k, d in data["disks"].items() if (f := fill_of(d)) is not None]
-    text = f"디스크 사용량 {stamp}: " + (", ".join(full) or "디스크 수치 없음")
+    text = f"{TITLE} {stamp}: " + (", ".join(full) or "디스크 수치 없음")
     if rows:
         text += f", 경고 수준 초과 {len(rows)}건"
-    card = [cards.title("디스크 사용량", stamp, report=True)]
+    card = [cards.title(TITLE, stamp, report=True)]
     for key, disk in data["disks"].items():
         mine = [r for r in rows if tuple(r[:2]) == tuple(key)]
         frac = fill_of(disk)
@@ -418,7 +415,7 @@ def render(data, *, people=(), fill=None, stale_days=0):
             f"{where(*key)} {CLEANUP_TITLE}", table(("폴더", "주인", "크기", "안 쓴 기간"), body)
         )
         detail.append(cards.note(f"{stale_days}일 넘게 쓰지 않은 폴더, 크고 오래된 순"))
-    thread = pages("디스크 사용량 자세히", detail)
+    thread = pages(f"{TITLE} 자세히", detail)
     return (text, card), thread
 
 

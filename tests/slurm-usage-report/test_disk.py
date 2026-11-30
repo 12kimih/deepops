@@ -172,10 +172,8 @@ class RenderTests(unittest.TestCase):
         # named as text (the status channel mentions no one: decision 12).
         login = body[body.index("login:/\n") : body.index("nfs:/home\n")]
         self.assertIn("`████████░░  75%` 100G 남음 (크기 400G), 어제보다 +10G", login)
-        self.assertIn(
-            f"{disk_report.PAST_TITLE}\n- :small_red_triangle: bob: 21G, 한도(20G)에 닿았습니다", login
-        )
-        self.assertIn("- :small_orange_diamond: alice: 18G, 경고 수준(15G)을 넘었습니다 (한도 20G)", login)
+        self.assertIn(f"{disk_report.PAST_TITLE}\n- bob: 21G, 한도(20G)에 닿았습니다", login)
+        self.assertIn("- alice: 18G, 경고 수준(15G)을 넘었습니다 (한도 20G)", login)
         self.assertNotIn("carol", body)
         self.assertNotIn("<@", str(card), "a record never mentions")
         self.assertIn("nfs (마지막", body, "a host not reported lately is named")
@@ -201,6 +199,17 @@ class RenderTests(unittest.TestCase):
                       "a bullet each, named as text, never a comma run")  # fmt: skip
         self.assertNotIn("DM", text_of(card), "facts only: how people are told is not the card's")
 
+    def test_the_card_and_its_thread_show_no_state_mark(self):
+        """Owner 2026-11-30: the marks down the card (each filesystem, each person, each
+        project) only cluttered it; the words say which level."""
+        from cluster_tools import emoji
+
+        data = disk_report.collect(site(), NOW)
+        (text, card), thread = disk_report.render(data)
+        shown = text + str(card) + str(thread)
+        for mark in filter(None, emoji.STATE.values()):
+            self.assertNotIn(mark.strip(":"), shown)
+
     def test_a_project_past_its_warn_level_is_on_the_card(self):
         # The shared data's budget (cluster_tools.shared_data): 20G hard, warned at 90%.
         prom = site()
@@ -215,7 +224,7 @@ class RenderTests(unittest.TestCase):
         body = text_of(card)
         self.assertIn(disk_report.PROJECTS_TITLE, body)
         self.assertIn(
-            ":small_orange_diamond: shared-data (nfs:/home): 19G, 경고 수준(18G)을 넘었습니다 (한도 20G)",
+            "- shared-data (nfs:/home): 19G, 경고 수준(18G)을 넘었습니다 (한도 20G)",
             body,
         )
         self.assertNotIn("/home/shared/datasets*", body, "7G of a 10G limit is past nothing")
@@ -379,8 +388,8 @@ class RunTests(unittest.TestCase):
             posted, error, _ = self.run_disk(site(), state=d, now=NOW + disk_report.DAY)
             self.assertIn("notifying bob", error)
             self.assertEqual([p[0] for p in posted if p[0].startswith("U")], [])
-            self.assertIn(":small_orange_diamond: alice:", posted[0][2])
-            self.assertIn(":small_red_triangle: bob:", posted[0][2])
+            self.assertIn("- alice:", posted[0][2])
+            self.assertIn("- bob:", posted[0][2])
 
     def test_a_filling_filesystems_largest_people_get_a_dm_at_most_weekly(self):
         with tempfile.TemporaryDirectory() as d:
