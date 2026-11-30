@@ -74,19 +74,18 @@ def share_of(item):
     return round(100 * item["rate"] / item["capacity"])
 
 
-# The DM's words for each direction: (what the node did, what the job did most of).
-# (particle, what the node did, the job that did most of it)
-DIRECTIONS_KO = {"read": ("에서", "읽었습니다", "읽은"), "write": ("에", "썼습니다", "쓴")}
+# The DM's word for each direction.
+DIRECTIONS_KO = {"read": "읽기", "write": "쓰기"}
 
 
 def dm_text(item, rank):
-    """The DM to the user of ITEM's jobs[RANK]."""
+    """The DM to the user of ITEM's jobs[RANK], as noun phrases (owner 2026-11-30): the node,
+    the mount, its rate and share of the disk, then the job's rank and its estimated rate."""
     job, _, job_rate = item["jobs"][rank]
-    at, did, what = DIRECTIONS_KO[item["direction"]]
-    lead = "가장 많이" if rank == 0 else f"{rank + 1}번째로 많이"
+    op = DIRECTIONS_KO[item["direction"]]
     return (
-        f"`{item['host']}` 노드가 지난 {item['minutes']}분 동안 `{item['mount']}`{at} 평균 {rate(item['rate'])}로 "
-        f"{did} (`{item['mount']}` 디스크 처리량의 {share_of(item)}%). 그 노드에서 {lead} {what} 잡은 `{job}`입니다"
-        f" (약 {rate(job_rate)}, 잡별 읽기, 쓰기 호출 양으로 나눈 추정치)."
+        f"공유 스토리지 부하: `{item['host']}` 노드, 최근 {item['minutes']}분 `{item['mount']}` {op} 평균"
+        f" {rate(item['rate'])} (`{item['mount']}` 디스크 처리량의 {share_of(item)}%)."
+        f"\n그 노드 {op} {rank + 1}위 잡: `{job}` (약 {rate(job_rate)}, 잡별 읽기, 쓰기 호출 양으로 나눈 추정치)."
         f"\n{rules.check_note('io-heavy')}"
     )

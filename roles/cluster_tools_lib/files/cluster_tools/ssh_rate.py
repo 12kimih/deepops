@@ -51,7 +51,7 @@ REFUSE = 77  # the gate's one refusal; any other exit allows
 MODES = ("refuse", "warn")
 MINUTE = 60
 # The first words of the refusal, quoted by the user docs (site.json messages.ssh_rate).
-REFUSED = "새 SSH 접속이 막혔습니다"
+REFUSED = "새 SSH 접속 차단"
 
 
 def load_config(path):
@@ -143,13 +143,17 @@ def decide(data, cfg, now):
     return True, data
 
 
+def refused_text(window, refuse, until):
+    """The refusal's facts, as a noun phrase (owner 2026-11-30): what was refused, the
+    count that reached the limit within WINDOW minutes, and when it opens again (UNTIL,
+    HH:MM). The one wording of it, sshd's and the DM's (cluster_tools.usage_report)."""
+    return f"{REFUSED}: 최근 {window}분 새 접속 {refuse}번 (한도 {refuse}번), {until}에 해제."
+
+
 def message(data, cfg):
     """The refusal, in Korean, as sshd shows it to the person."""
     until = time.strftime("%H:%M", time.localtime(data["blocked_until"]))
-    return (
-        f"{REFUSED}: 최근 {cfg['window_minutes']}분 동안 새 접속이 한도({cfg['refuse_sessions']}번)에 닿았습니다."
-        f" {until}에 다시 열립니다. {cfg['docs_url']}"
-    )
+    return f"{refused_text(cfg['window_minutes'], cfg['refuse_sessions'], until)} {cfg['docs_url']}"
 
 
 def account(cfg, login, now):

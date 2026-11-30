@@ -4,7 +4,9 @@ read the same way (owner, 2026-11-27: "structured, eye-catching, easy to read").
 
     title(name, when, report)  -> a header block: the message's noun and its time (REPORT:
                                   a usage report, emoji.REPORT first)
-    part(label, body)          -> rich text: a short bold label, the body
+    part(label, *pieces)       -> a divider, then a short bold label and its pieces, a blank
+                                  line between them (a sub() each, or plain Markdown)
+    sub(label, body)           -> one piece of a part: its own bold label and body
     facts(pairs)               -> a section of up to ten (label, value, state) side by side
     note(text)                 -> small print: an explanation, never a list or a step
     step(text)                 -> the "what you can do" line, last; its command from cluster_tools.rules
@@ -19,6 +21,7 @@ Python 3.9 or newer, standard library only.
 from . import emoji, rich, rules
 
 MAX_FACTS = 10  # fields of one section (Slack)
+DIVIDER = {"type": "divider"}
 
 
 def mark(state):
@@ -33,13 +36,20 @@ def title(name, when="", report=False):
     return rich.header(f"{emoji.REPORT} {text}" if report else text)
 
 
-def part(label, body=""):
-    """One part of a message: LABEL in bold, BODY (Markdown) below it. A label is a
-    section's name and carries no mark: marks before section names hid where one section
-    ends and the next begins (owner 2026-11-30); a state shows on the rows and values that
-    have it."""
-    head = f"**{label}**"
-    return rich.blocks(f"{head}\n{body}" if body else head)
+def part(label, *pieces):
+    """One part of a message: a divider above it, LABEL in bold, then PIECES (Markdown:
+    plain text, or a sub()), a blank line between each, so a reader sees where a part
+    begins and where each group within it does (owner 2026-11-30: one section ran into the
+    next). A label is a section's name and carries no mark; a state shows on the rows and
+    values that have it."""
+    body = "\n\n".join(p for p in pieces if p)
+    return [DIVIDER, *rich.blocks(f"**{label}**\n{body}" if body else f"**{label}**")]
+
+
+def sub(label, body):
+    """A group within a part: LABEL in bold, BODY below it (a part keeps a blank line
+    before it)."""
+    return f"**{label}**\n{body}" if body else f"**{label}**"
 
 
 def facts(pairs):

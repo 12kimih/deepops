@@ -30,7 +30,7 @@ class Round(unittest.TestCase):
         alerts.round_(self.slack, "#admin", NOW, self.done, self.said.append)
 
     def test_the_first_notice_goes_in_its_thread_once_as_it_showed(self):
-        ts = self.ch.add("", attachments=notice(":small_red_triangle: Critical: HostDown on n1",
+        ts = self.ch.add("", attachments=notice(":red_circle: Critical: HostDown on n1",
                                                 "<!subteam^S1> *n1 is down* (since ...)"))  # fmt: skip
         self.round()
         self.round()
@@ -38,7 +38,7 @@ class Round(unittest.TestCase):
         self.assertEqual(slack.recorded(copy), f"{alerts.KEY} {ts}")
         [shown] = copy["attachments"]
         self.assertEqual(
-            (shown["color"], shown["title"]), ("danger", ":small_red_triangle: Critical: HostDown on n1")
+            (shown["color"], shown["title"]), ("danger", ":red_circle: Critical: HostDown on n1")
         )
         self.assertEqual(
             shown["text"], "*n1 is down* (since ...)", "its mention left out: no one notified twice"

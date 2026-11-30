@@ -147,9 +147,13 @@ class Emoji(unittest.TestCase):
                 used = {f":{m}:" for m in EMOJI.findall(shown(message))}
                 self.assertLessEqual(used, emoji.ALLOWED, name)
 
-    def test_no_large_mark_and_no_pointer(self):
+    def test_the_marks_are_the_circles_and_no_pointer(self):
+        """Owner 2026-11-30: an orange circle warns, a red one is at its limit, a white
+        check mark is resolved; no pointer anywhere."""
+        self.assertEqual((emoji.STATE["warn"], emoji.STATE["act"]), (":large_orange_circle:", ":red_circle:"))
+        self.assertEqual(emoji.ALERT["resolved"], ":white_check_mark:")
         for e in emoji.ALLOWED:
-            self.assertNotRegex(e, r"large_|_circle|point_")
+            self.assertNotRegex(e, r"point_")
 
     def test_a_report_title_has_the_report_mark_and_a_step_none(self):
         self.assertEqual(

@@ -172,8 +172,8 @@ class RenderTests(unittest.TestCase):
         # named as text (the status channel mentions no one: decision 12).
         login = body[body.index("login:/\n") : body.index("nfs:/home\n")]
         self.assertIn("`████████░░  75%` 100G 남음 (크기 400G), 어제보다 +10G", login)
-        self.assertIn(f"{disk_report.PAST_TITLE}\n- bob: 21G, 한도(20G)에 닿았습니다", login)
-        self.assertIn("- alice: 18G, 경고 수준(15G)을 넘었습니다 (한도 20G)", login)
+        self.assertIn(f"{disk_report.PAST_TITLE}\n- :red_circle: bob: 21G, 한도(20G) 도달", login)
+        self.assertIn("- :large_orange_circle: alice: 18G, 경고 수준(15G) 초과 (한도 20G)", login)
         self.assertNotIn("carol", body)
         self.assertNotIn("<@", str(card), "a record never mentions")
         self.assertIn("nfs (마지막", body, "a host not reported lately is named")
@@ -195,20 +195,28 @@ class RenderTests(unittest.TestCase):
             [(k, u) for k, _, u in fill], [(("login", "/"), [("bob", 21 * G), ("alice", 18 * G)])]
         )
         (_, card), _ = disk_report.render(data, fill=fill)
-        self.assertIn("여유 공간 부족 (75% 사용, 가장 많이 쓰는 분)\n- bob: 21G\n- alice: 18G", text_of(card),
+        self.assertIn("여유 공간 부족 (75% 사용, 사용량 상위)\n- bob: 21G\n- alice: 18G", text_of(card),
                       "a bullet each, named as text, never a comma run")  # fmt: skip
         self.assertNotIn("DM", text_of(card), "facts only: how people are told is not the card's")
 
-    def test_the_card_and_its_thread_show_no_state_mark(self):
-        """Owner 2026-11-30: the marks down the card (each filesystem, each person, each
-        project) only cluttered it; the words say which level."""
-        from cluster_tools import emoji
+    def test_rows_carry_the_circles_section_names_none(self):
+        """Owner 2026-11-30: an orange circle before a person or project past a warning
+        level, a red one at a limit; none before a section's name; a divider between the
+        filesystems and a blank line between the groups within one."""
+        from cluster_tools import cards
 
         data = disk_report.collect(site(), NOW)
-        (text, card), thread = disk_report.render(data)
-        shown = text + str(card) + str(thread)
-        for mark in filter(None, emoji.STATE.values()):
-            self.assertNotIn(mark.strip(":"), shown)
+        (_, card), _ = disk_report.render(data)
+        shown = rich.read(card)
+        self.assertIn("- :red_circle: bob:", shown)
+        self.assertIn("- :large_orange_circle: alice:", shown)
+        for name in ("login:/", "nfs:/home", disk_report.PAST_TITLE):
+            self.assertIn(f"\n{name}", "\n" + shown.replace(":bar_chart: ", ""))
+            self.assertNotIn(f"circle: {name}", shown)
+        self.assertEqual(
+            sum(b == cards.DIVIDER for b in card), len(data["disks"]), "a divider before each filesystem"
+        )
+        self.assertIn("어제보다 +10G\n\n" + disk_report.PAST_TITLE, shown, "a blank line before a group")
 
     def test_a_project_past_its_warn_level_is_on_the_card(self):
         # The shared data's budget (cluster_tools.shared_data): 20G hard, warned at 90%.
@@ -224,7 +232,7 @@ class RenderTests(unittest.TestCase):
         body = text_of(card)
         self.assertIn(disk_report.PROJECTS_TITLE, body)
         self.assertIn(
-            "- shared-data (nfs:/home): 19G, 경고 수준(18G)을 넘었습니다 (한도 20G)",
+            "- :large_orange_circle: shared-data (nfs:/home): 19G, 경고 수준(18G) 초과 (한도 20G)",
             body,
         )
         self.assertNotIn("/home/shared/datasets*", body, "7G of a 10G limit is past nothing")
@@ -241,7 +249,7 @@ class RenderTests(unittest.TestCase):
         _, thread = disk_report.render(data, stale_days=60)
         details = text_of(thread[0][1])
         self.assertIn(f"nfs:/home {disk_report.CLEANUP_TITLE}", details)
-        self.assertIn("60일 넘게 쓰지 않은 폴더, 크고 오래된 순", details)
+        self.assertIn("60일 넘게 미사용 폴더, 크고 오래된 순", details)
         self.assertIn("/home/alice/old  alice  300G  120일", details)
 
     def test_people_ranked_everyone_else_in_a_table_of_their_own(self):
@@ -254,7 +262,7 @@ class RenderTests(unittest.TestCase):
         people, others = details.split(f"login:/ {disk_report.OTHERS_TITLE}")
         self.assertNotIn("root", people, "root is not ranked with the people")
         self.assertIn(" (2개, 합계 176G)", others)
-        self.assertIn("명부 외 계정: root, 서비스 계정, 떠난 분의 계정입니다.", others)
+        self.assertIn("명부 외 계정: root, 서비스 계정, 떠난 분의 계정", others)
         self.assertIn("root   160G", others)
         self.assertIn("mysql  16G", others)
         _, thread = disk_report.render(data)
@@ -266,10 +274,10 @@ class RenderTests(unittest.TestCase):
         data = disk_report.collect(site(), NOW)
         (_, card), _ = disk_report.render(data)
         self.assertNotIn("Slurm", text_of(card))
-        self.assertIn("bob: 21G, 한도(20G)에 닿았습니다\n", rich.plain(text_of(card)))
+        self.assertIn("bob: 21G, 한도(20G) 도달\n", rich.plain(text_of(card)))
         bob = disk_report.over_warn(data)[0]
         self.assertEqual(disk_report.dm_text(bob, True).split("\n")[0],
-                         "login:/의 디스크 사용량이 21G로, 한도(20G)에 닿았습니다. 새 Slurm 잡 제출이 보류되었습니다.")  # fmt: skip
+                         "login:/ 디스크 사용량: 21G, 한도(20G) 도달. 새 Slurm 잡 제출 보류.")  # fmt: skip
         self.assertNotIn("Slurm", disk_report.dm_text(bob), "no holds: nothing said")
 
     def test_an_announced_limit_is_told_now_its_day_said_once(self):
@@ -283,25 +291,25 @@ class RenderTests(unittest.TestCase):
             row(day, host="login", filesystem="/", user=u) for u in ("alice", "bob", "carol")
         ]
         data = disk_report.collect(prom, NOW)
-        start = f"{datetime.fromtimestamp(day):%Y-%m-%d}부터"
+        start = f"{datetime.fromtimestamp(day):%Y-%m-%d}"
         bob, alice = disk_report.over_warn(data)
         self.assertEqual(bob[4][0][3], "hard", "past the announced hard: told daily, as at a hard limit")
         self.assertFalse(disk_report.enforced(bob[3]))
         (_, card), _ = disk_report.render(data)
         text = text_of(card)
-        self.assertIn("bob: 21G, 한도(20G)를 넘었습니다\n", rich.plain(text))
-        self.assertIn("alice: 18G, 경고 수준(15G)을 넘었습니다 (한도 20G)\n", rich.plain(text))
+        self.assertIn("bob: 21G, 한도(20G) 초과\n", rich.plain(text))
+        self.assertIn("alice: 18G, 경고 수준(15G) 초과 (한도 20G)\n", rich.plain(text))
         self.assertEqual(text.count(start), 1, "the day once, in the note")
-        self.assertIn(f"login:/의 한도는 {start} 적용됩니다.", text)
-        self.assertNotIn("닿았습니다", text, "nothing is refused yet")
+        self.assertIn(f"한도 적용 시작: {start} (login:/).", text)
+        self.assertNotIn("도달", text, "nothing is refused yet")
         self.assertEqual(
             disk_report.dm_text(bob, True).split("\n")[0],
-            f"login:/의 디스크 사용량이 21G로, 한도(20G)를 넘었습니다. 한도는 {start} 적용됩니다.",
+            f"login:/ 디스크 사용량: 21G, 한도(20G) 초과. 한도 적용 시작: {start}.",
             "facts only: no hold before the day, no advice",
         )
         self.assertEqual(
             disk_report.dm_text(alice).split("\n")[0],
-            f"login:/의 디스크 사용량이 18G로, 경고 수준(15G)을 넘었습니다 (한도 20G). 한도는 {start} 적용됩니다.",
+            f"login:/ 디스크 사용량: 18G, 경고 수준(15G) 초과 (한도 20G). 한도 적용 시작: {start}.",
         )
 
     def test_change(self):
@@ -314,12 +322,11 @@ class RenderTests(unittest.TestCase):
         rows = disk_report.over_warn(data)
         self.assertEqual(
             disk_report.dm_text(rows[1]),
-            "login:/의 디스크 사용량이 18G로, 경고 수준(15G)을 넘었습니다 (한도 20G).\n"
-            "내 사용량은 `usage disk`로 보실 수 있습니다.",
+            "login:/ 디스크 사용량: 18G, 경고 수준(15G) 초과 (한도 20G).\n내 현황: `usage disk`",
         )
         self.assertEqual(
             disk_report.dm_text(rows[0]).split("\n")[0],
-            "login:/의 디스크 사용량이 21G로, 한도(20G)에 닿았습니다.",
+            "login:/ 디스크 사용량: 21G, 한도(20G) 도달.",
         )
 
 
@@ -388,24 +395,24 @@ class RunTests(unittest.TestCase):
             posted, error, _ = self.run_disk(site(), state=d, now=NOW + disk_report.DAY)
             self.assertIn("notifying bob", error)
             self.assertEqual([p[0] for p in posted if p[0].startswith("U")], [])
-            self.assertIn("- alice:", posted[0][2])
-            self.assertIn("- bob:", posted[0][2])
+            self.assertIn("- :large_orange_circle: alice:", posted[0][2])
+            self.assertIn("- :red_circle: bob:", posted[0][2])
 
     def test_a_filling_filesystems_largest_people_get_a_dm_at_most_weekly(self):
         with tempfile.TemporaryDirectory() as d:
             self.CFG = dict(RunTests.CFG, disk_fill=0.7, user_map={"alice": "UALICE", "carol": "UCAROL"})
             posted, _, saved = self.run_disk(site(), state=d)
             self.assertEqual(saved["told"]["fill login /"], NOW)
-            fill_dms = [p for p in posted if "공간이 75% 찼습니다" in p[1]]
+            fill_dms = [p for p in posted if "75% 사용, 내 사용량" in p[1]]
             self.assertEqual(
                 {p[0] for p in fill_dms}, {"UALICE", "UCAROL"}, "every largest person with a member"
             )
             self.assertIn("- bob: 21G", posted[0][2], "named on the card")
             posted, _, _ = self.run_disk(site(), state=d, now=NOW + disk_report.DAY)
-            self.assertFalse([p for p in posted if "찼습니다" in p[1]], "not again the next day")
+            self.assertFalse([p for p in posted if "(사용량 상위)" in p[1]], "not again the next day")
             self.assertIn("- bob: 21G", posted[0][2], "named every day")
             posted, _, _ = self.run_disk(site(), state=d, now=NOW + 7 * disk_report.DAY)
-            self.assertTrue([p for p in posted if "찼습니다" in p[1]], "again a week on")
+            self.assertTrue([p for p in posted if "(사용량 상위)" in p[1]], "again a week on")
             self.CFG = RunTests.CFG
 
     def test_a_preview_sends_and_records_nothing(self):
@@ -426,7 +433,7 @@ class RunTests(unittest.TestCase):
             posted, _, saved = self.run_disk(prom, state=d)
             dm = [p for p in posted if p[0] == "UALICE" and "스크래치 공간" in p[1]]
             self.assertEqual(len(dm), 1)
-            self.assertIn("스크래치 공간의 파일 3개(2G)", dm[0][1])
+            self.assertIn("60일 동안 읽거나 쓰지 않은 파일 3개 (2G)", dm[0][1])
             self.assertIn("`usage disk`", dm[0][1])
             self.assertFalse([p for p in posted if p[0] == self.CFG["admin_channel"] and "스크래치" in p[1]],
                              "the cleanup is the person's business, never an administrator's")  # fmt: skip
@@ -446,7 +453,7 @@ class RunTests(unittest.TestCase):
         })  # fmt: skip
         posted, _, _ = self.run_disk(prom)
         dm = [p for p in posted if p[0] == "UALICE" and "스크래치 공간" in p[1]]
-        self.assertIn("그중 2개는 실행 중인 잡이 있어 정리가 60일 미뤄졌습니다.", dm[0][1])
+        self.assertIn("그중 2개: 실행 중인 잡 때문에 60일 연기.", dm[0][1])
 
     def test_nothing_counted_posts_nothing(self):
         posted, error, _ = self.run_disk(Prom({}))
