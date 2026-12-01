@@ -91,7 +91,9 @@ class Posts(unittest.TestCase):
         self.assertEqual(len(dark.posts("CADMIN")), slack.POST_BUDGET + 2, "counted, not folded")
 
     def test_every_class_and_the_folds_text_are_named(self):
-        self.assertEqual(set(slack.CLASSES), {"kept", "log", "report", "action", "answer", "restored"})
+        self.assertEqual(
+            set(slack.CLASSES), {"kept", "notice", "log", "report", "action", "answer", "restored"}
+        )
         self.assertEqual(set(slack.FOLD_TEXT), set(slack.LANGUAGE.values()))
         for text in slack.FOLD_TEXT.values():
             self.assertEqual(rich.problems(rich.blocks(text.format(n=1, until="10:00"))), [])
@@ -104,7 +106,8 @@ AROUND = re.compile(r"\bchat_postMessage\(|\bcall\(\s*\"chat\.postMessage\"")
 
 class Mentions(unittest.TestCase):
     """Decision 12 (2026-11-28): a person is told only by DM; only an administrators'
-    action mentions their group, once per its key within its repeat."""
+    action mentions their group, once per its key within its repeat; an announcement in
+    the announce channel alone besides leads with everyone's mention (owner 2026-12-01)."""
 
     def setUp(self):
         self.ch = FakeChannel()
@@ -127,6 +130,22 @@ class Mentions(unittest.TestCase):
         with self.assertRaisesRegex(slack.Error, "key and repeat"):
             self.slack.post("#admin", "<!subteam^S1> look", cls="action")
         self.slack.post("#admin", "<!subteam^S1> look", cls="action", key="k", repeat=3600)
+
+    def test_an_announcement_leads_with_its_mention_in_the_announce_channel_only(self):
+        news = poster(self.ch, places={"#admin": "admin", "CNEWS": "announce"})
+        news.post("CNEWS", *slack.mentioning("<!here>", "공지", rich.blocks("공지")), cls="notice")
+        self.assertEqual(self.ch.posts("CNEWS")[0]["text"], "<!here> 공지")
+        with self.assertRaisesRegex(slack.Error, "announce channel"):
+            news.post("#admin", "<!here> 공지", cls="notice")
+        with self.assertRaisesRegex(slack.Error, "told by DM"):
+            news.post("CNEWS", "<@U1> 공지", cls="notice")
+
+    def test_an_edit_that_changes_only_the_mention_records_no_earlier_version(self):
+        """An earlier notice gaining the channel's mention (owner 2026-12-01: "이전 공지들에도
+        모두 적용") lost nothing it said: no "이전 내용" reply under each."""
+        said = slack.said("공지", rich.blocks("**공지** 본문"))
+        self.assertEqual(slack.said(*slack.mentioning("<!here>", "공지", rich.blocks("**공지** 본문"))), said)
+        self.assertNotEqual(slack.said("공지", rich.blocks("**공지** 바뀐 본문")), said)
 
     def test_an_action_is_posted_once_within_its_repeat_by_any_sender(self):
         a = self.slack.post("#admin", "<!subteam^S1> scopes", cls="action", key="scopes x", repeat=3600)

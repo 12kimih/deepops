@@ -17,7 +17,7 @@ seen} (shared data requests, cluster_bot.data; no host leaves them off), connect
 {login_host, ssh_port, portal_url, dashboard_url, docs_url} and welcomed (cluster_bot.onboarding: how to
 log in, the account notice), dm_log {channel, metrics} (where the notices the bot sends a
 person by DM are logged for the administrators, cluster_tools.slack.DmLog; no channel
-logs none), notices {url, channel, seen, pinned} (the announcement channel kept like
+logs none), notices {url, channel, mention, seen, pinned} (the announcement channel kept like
 the user docs' notices: each posted on its date, edited when reworded, deleted when
 dropped, the newest pinned, cluster_bot.notices; no url posts none), guides {url, channels {role: name}, state} (each channel's purpose, topic,
 canvas and bookmarks, cluster_bot.channels; no url keeps none).
@@ -102,6 +102,8 @@ def messenger(cfg):
     log = cfg["dm_log"]
     places = {name: role for role, name in ((cfg.get("guides") or {}).get("channels") or {}).items() if name}
     places.update({name: role for role, name in cfg["channels"].items() if name})
+    if (cfg.get("notices") or {}).get("channel"):  # the announcements' channel, kept by docs notices
+        places[cfg["notices"]["channel"]] = "announce"
     return Slack(cfg["bot_token"], dm_log=DmLog(log["channel"]) if log["channel"] else None,
                  counts=DmCounts(log["metrics"], "cluster-bot") if log.get("metrics") else None,
                  places=places)  # fmt: skip
@@ -679,6 +681,7 @@ def main(argv=None):
                 date.today().isoformat(),
                 lambda line: print(f"cluster-bot: docs notices: {line}", file=sys.stderr),
                 remove.log(channels["admin"]),
+                mention=docs.get("mention", ""),
             )
 
         every(NOTICES_EVERY, "docs notices", notices_round)

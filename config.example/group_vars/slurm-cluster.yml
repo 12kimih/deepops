@@ -73,6 +73,9 @@ slurm_ha_state_save_location: "/sw/slurm"
 #  admin: "#alerts"
 #  help: "#help"
 #  announce: "#announcements"
+# Who each announcement in the announce channel notifies, its first word as Slack's API
+# writes it (@here, @channel, a user group by its S... ID, or "" for no one).
+#slack_announce_mention: "<!here>"
 # Where the tools' and the cluster bot's DMs to people are logged for the administrators:
 # a daily thread, mentioning no one (cluster_tools.slack.dm); "" logs none.
 #slack_dm_log_channel: "{{ slack_channels.admin }}"

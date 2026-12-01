@@ -8,11 +8,16 @@ repository holds no Slack credential.
                    "pin_until" (YYYY-MM-DD, absent: not pinned)}]}
 
 The notice is Markdown, rendered here by cluster_tools.rich, the one renderer of Slack
-text: render(notice) is the message, a header (TITLE), the lead (MARKDOWN), a button to
+text: render(notice) is what it says, a header (TITLE), the lead (MARKDOWN), a button to
 the page (LINK) and a line of small print (CONTEXT, Markdown too). check(document) says
 what of a notices.json the bot could not show as written; the docs run it on every
 commit (scripts/deepops/notice_render.py, the notice-render hook). A notice published
-before the docs sent Markdown carries its own "blocks", posted as they are.
+before the docs sent Markdown carries its own "blocks", posted as they are. Every post
+leads with the channel's mention (MENTION, the config's notices.mention, which
+slack_announce_mention sets: <!here>, owner 2026-12-01), so a notice reaches everyone
+there; an earlier post gains it by the same edit as a reworded one, which notifies no
+one again (Slack notifies only on posting) and records no earlier version (nothing
+said changed: cluster_tools.slack.revise).
 
 The channel is kept like notices.json, every round (round_, plan): each notice due (its
 date today or before) has one post, and each post shows the notice as today's code
@@ -57,6 +62,7 @@ from cluster_tools.slack import (
     channel_id,
     history,
     is_own,
+    mentioning,
     message,
     pin_message,
     replies,
@@ -130,8 +136,8 @@ def check(document):
         header = msg["blocks"][0]["text"]["text"] if msg["blocks"][0].get("type") == "header" else ""
         if len(header) > HEADER_MAX:
             out.append(f"{where}: the title is {len(header)} characters, Slack shows {HEADER_MAX}")
-        if len(msg["blocks"]) > MAX_BLOCKS:
-            out.append(f"{where}: {len(msg['blocks'])} blocks, Slack takes {MAX_BLOCKS}")
+        if len(msg["blocks"]) + 1 > MAX_BLOCKS:  # and the mention leading it (posted())
+            out.append(f"{where}: {len(msg['blocks'])} blocks and the mention, Slack takes {MAX_BLOCKS}")
         out += rich.problems((msg["text"], msg["blocks"]), where)
     return out
 
@@ -148,13 +154,22 @@ def _day(value):
         return None
 
 
-def notices_of(document):
-    """{id: notice as the bot posts it} of DOCUMENT: {"id", "date", "text", "blocks",
-    "digest", "pin_until" (a day, or None)}; one missing what it needs is left out."""
+def posted(notice, mention=""):
+    """NOTICE as the bot posts it: {"text", "blocks"}, what it says (render()) led by the
+    channel's MENTION (none: as it is)."""
+    msg = render(notice)
+    text, blocks = mentioning(mention, msg["text"], msg["blocks"])
+    return {"text": text, "blocks": blocks}
+
+
+def notices_of(document, mention=""):
+    """{id: notice as the bot posts it (posted(), led by MENTION)} of DOCUMENT: {"id",
+    "date", "text", "blocks", "digest", "pin_until" (a day, or None)}; one missing what it
+    needs is left out."""
     out = {}
     for n in (document or {}).get("notices", []):
         if isinstance(n, dict) and _complete(n):
-            msg = render(n)
+            msg = posted(n, mention)
             out[n["id"]] = {"id": n["id"], "date": n["date"], **msg, "digest": digest(n["id"], msg),
                             "pin_until": _day(n.get("pin_until"))}  # fmt: skip
     return out
@@ -178,8 +193,9 @@ def pinned_notices(notes, shown, today, most):
 
 
 def digest(nid, msg):
-    """The post as today's code renders notice NID (MSG, render()), hashed: a reworded
-    notice and a renderer that shows it differently both edit the post, once."""
+    """The post as today's code renders notice NID (MSG, posted()), hashed: a reworded
+    notice, a renderer that shows it differently and another mention each edit the post,
+    once."""
     said = [nid, msg["text"], msg["blocks"]]
     return hashlib.sha256(json.dumps(said, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
@@ -354,7 +370,7 @@ def apply(actions, slack, channel, notes, seen_path, pinned_path, ids, log, dele
                 with state.locked(seen_path, {}) as seen:
                     seen[nid] = {"date": n["date"], "ts": a["ts"], "digest": n["digest"]}
             elif a["do"] == "post":
-                ts = slack.post(channel, n["text"], n["blocks"], metadata=metadata(nid), cls="kept")
+                ts = slack.post(channel, n["text"], n["blocks"], metadata=metadata(nid), cls="notice")
                 log(describe(a))
                 with state.locked(seen_path, {}) as seen:
                     seen[nid] = {"date": n["date"], "ts": ts, "digest": n["digest"]}
@@ -376,14 +392,16 @@ def apply(actions, slack, channel, notes, seen_path, pinned_path, ids, log, dele
             log(describe(a, f": not allowed ({e})"))
 
 
-def round_(fetch, slack, channel, seen_path, pinned_path, today, log, deletes, dry_run=False, adopt=False):
-    """One round: the channel made what notices.json says (plan, apply). The first round
+def round_(fetch, slack, channel, seen_path, pinned_path, today, log, deletes, dry_run=False, adopt=False,
+           mention=""):  # fmt: skip
+    """One round: the channel made what notices.json says (plan, apply), each post led by
+    MENTION (posted()). The first round
     (no SEEN_PATH yet) counts every notice already due as announced, so a new deploy posts
     none again. DRY_RUN says each action (LOG) and changes nothing, the record neither. A
     notices.json with no notice changes nothing: an empty export is a broken one, never
     "delete every post"."""
     document = fetch()
-    notes = notices_of(document)
+    notes = notices_of(document, mention)
     if not notes:
         log("notices.json lists no notice: nothing changed")
         return []
@@ -491,7 +509,7 @@ def main(argv=None):
 
     actions = round_(lambda: fetch_json(docs["url"]), slack, docs["channel"], docs["seen"], docs["pinned"],
                      date.today().isoformat(), say, remove.log(cfg["channels"]["admin"]),
-                     dry_run=args.dry_run, adopt=True)  # fmt: skip
+                     dry_run=args.dry_run, adopt=True, mention=docs.get("mention", ""))  # fmt: skip
     if not args.dry_run:  # the owner's run also says what it left, as the dry run does
         changed = bool(said)
         for a in actions:

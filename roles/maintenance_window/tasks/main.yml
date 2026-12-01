@@ -45,7 +45,7 @@
     body_format: json
     body:
       channel: "{{ slack_channels.announce }}"
-      text: "{{ maintenance_window_text }}"
+      text: "{{ (slack_announce_mention ~ ' ' if slack_announce_mention | length > 0 else '') ~ maintenance_window_text }}"
     status_code: 200
   register: maintenance_window_post
   failed_when: not (maintenance_window_post.json.ok | default(false))

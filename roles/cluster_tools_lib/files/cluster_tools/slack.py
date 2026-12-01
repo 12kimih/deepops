@@ -138,7 +138,9 @@ DM_LOGGED = "cluster_dm_logged"
 DM_LOG_RECOUNT = 3
 # What a top-level post in a channel is (post(cls=...)); a reply needs none.
 CLASSES = {
-    "kept": "a message kept up to date (keep(), a docs notice)",
+    "kept": "a message kept up to date (keep())",
+    "notice": "an announcement in the announcement channel (a docs notice): besides an action, the "
+    "only post that may mention a group or everyone, as its channel's mention leads it",
     "log": "a day log's message (DailyLog)",
     "report": "a scheduled report (the GPU and disk reports)",
     "action": "what an administrator must act on: the only post that may mention their group, "
@@ -379,8 +381,9 @@ class Slack:
         another sender posted with them (cluster_bot.alerts) carries any. A top-level
         post says what it is (CLS, one of CLASSES) and past POST_BUDGET in the channel this
         hour goes in the fold's thread; a reply (THREAD_TS) needs no class. No post mentions
-        a person; only an action (cls "action", with its KEY and REPEAT in seconds) may
-        mention a group, and an action whose KEY the bot posted in CHANNEL within REPEAT is
+        a person; only an action (cls "action", with its KEY and REPEAT in seconds) and an
+        announcement (cls "notice", in the announce channel only) may mention a group or
+        everyone, and an action whose KEY the bot posted in CHANNEL within REPEAT is
         not posted again: its ts is returned."""
         if MEMBER.fullmatch(channel):
             raise Error(f"Slack chat.postMessage: {channel} is a person; a message to a person is a dm()")
@@ -394,9 +397,12 @@ class Slack:
             raise Error(
                 f"Slack chat.postMessage to {channel}: a person is told by DM, never mentioned in a channel"
             )
-        if group and cls != "action":
+        if cls == "notice" and self._role(channel) != "announce":
+            raise Error(f"Slack chat.postMessage to {channel}: an announcement goes to the announce channel")
+        if group and cls not in ("action", "notice"):
             raise Error(
-                f"Slack chat.postMessage to {channel}: only an administrators' action mentions a group"
+                f"Slack chat.postMessage to {channel}: only an administrators' action or an "
+                "announcement mentions a group"
             )
         if cls == "action":
             if not key or repeat is None or metadata:
@@ -667,6 +673,22 @@ def unmentioning(text):
     is none. A message read back (tidy, a match on what it says) compares what it says."""
     match = MENTIONED.match(text or "")
     return (match[1], text[match.end() :]) if match else ("", text or "")
+
+
+def _mention_only(block):
+    """Whether BLOCK is only a mention, as mentioning() puts first in blocks."""
+    if block.get("type") != "rich_text":
+        return False
+    parts = [e for s in block.get("elements", []) for e in s.get("elements", [])]
+    return bool(parts) and all(e.get("type") in ("broadcast", "usergroup", "user") for e in parts)
+
+
+def said(text, blocks=None):
+    """What a message says, whoever it mentions first (mentioning()): its fallback TEXT
+    and what its BLOCKS show (rich.read), the leading mention dropped from both. Two
+    versions that say the same differ in whom they notify only."""
+    shown = [b for i, b in enumerate(blocks or []) if i or not _mention_only(b)]
+    return unmentioning(text)[1].strip(), rich.read(shown)
 
 
 def sections(text):
@@ -1012,13 +1034,15 @@ def revise(slack, channel, ts, text, blocks=None, metadata=None, *, key, thread_
     """Edit the message TS in CHANNEL (an ID; a reply under THREAD_TS) to TEXT and BLOCKS
     (METADATA its mark), its body the latest: what it showed until now first appended to
     its thread as a record (append()), labelled in the channel's language with when it
-    was replaced (EARLIER_TEXT), so the thread holds every earlier version. Each version is recorded as KEY and
+    was replaced (EARLIER_TEXT), so the thread holds every earlier version; an edit that
+    changes only the mention leading it (said()) records nothing, nothing said being
+    taken away. Each version is recorded as KEY and
     the time it was written (its last edit, else its post), once: an edit that failed
     after its record went up, tried again, records nothing twice. The caller edits only
     what changed; a message gone raises as Slack says."""
     before = message(slack, channel, ts, thread_ts)
     parent = thread_ts or ts
-    if before is not None:
+    if before is not None and said(before.get("text"), before.get("blocks")) != said(text, blocks):
         version = f"{key} {(before.get('edited') or {}).get('ts') or before['ts']}"
         thread = replies(slack, channel, parent) if thread_ts or before.get("reply_count") else []
         if not any(recorded(r) == version for r in thread):

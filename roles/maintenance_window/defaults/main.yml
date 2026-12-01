@@ -4,7 +4,7 @@
 # the nodes (flags MAINT and IGNORE_JOBS, root only) from start to end: no job starts
 # that would still run at start, and none runs inside it but root's. Times are the
 # controller's local time, YYYY-MM-DDTHH:MM. A change posts the notice to
-# slack_channels.announce.
+# slack_channels.announce, led by slack_announce_mention.
 
 # The reservation's name: one window at a time, so moving it updates it.
 maintenance_window_name: maintenance
@@ -17,8 +17,9 @@ maintenance_window_nodes: ALL
 maintenance_window_reason: ""
 # Post the notice when the window is created, moved or cancelled.
 maintenance_window_notify: true
-# The notices; {start}, {end} and {reason} are filled in.
+# The notices, in the announce channel's language (Korean, cluster_tools.slack.LANGUAGE),
+# led by slack_announce_mention; {start}, {end} and {reason} are filled in.
 maintenance_window_text_present: >-
-  Cluster maintenance from {start} to {end}: {reason}. Jobs that would still run at
-  {start} wait until after it; running jobs are not stopped before then.
-maintenance_window_text_absent: "The cluster maintenance from {start} to {end} is cancelled."
+  클러스터 점검: {start}부터 {end}까지 ({reason}). {start}까지 끝나지 않을 잡은 점검이
+  끝난 뒤에 시작합니다. 실행 중인 잡은 {start} 전에는 중단되지 않습니다.
+maintenance_window_text_absent: "{start}부터 {end}까지의 클러스터 점검은 취소되었습니다."

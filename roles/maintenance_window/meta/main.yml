@@ -1,7 +1,7 @@
 ---
 dependencies:
   - role: slurm_paths  # slurm_install_prefix
-  - role: slack_defaults  # slack_bot_token, slack_channels
+  - role: slack_defaults  # slack_bot_token, slack_channels, slack_announce_mention
 
 galaxy_info:
   namespace: deepops

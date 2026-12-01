@@ -21,6 +21,9 @@ LOOKUP = next(t for t in TASKS if "block" in t)
 ID_CHECK = next(t for t in TASKS if "assert" in t)
 # A Slack mention of everyone in a channel.
 BROADCAST = re.compile(r"<!(?:channel|here|everyone)\b")
+# The one other mention a site sets: who an announcement notifies (owner 2026-12-01:
+# <!here>), its default in slack_defaults and its commented copy in config.example.
+ANNOUNCE = re.compile(r"#?slack_announce_mention: ")
 GROUPS = {"ok": True, "usergroups": [{"id": "S1", "handle": "gpu"}, {"id": "S2", "handle": "sysadmin"}]}
 
 
@@ -114,7 +117,8 @@ class OneMention(unittest.TestCase):
         self.assertTrue(files)
         for path in files:
             for line in path.read_text().splitlines():
-                self.assertFalse(re.match(r"#?\w*_mention:", line), f"{path.relative_to(ROOT)}: {line}")
+                if not ANNOUNCE.match(line):
+                    self.assertFalse(re.match(r"#?\w*_mention:", line), f"{path.relative_to(ROOT)}: {line}")
 
     def test_no_role_play_or_example_mentions_a_whole_channel(self):
         files = [
@@ -124,7 +128,14 @@ class OneMention(unittest.TestCase):
         ]
         self.assertTrue(files)
         for path in files:
-            self.assertIsNone(BROADCAST.search(path.read_text()), path.relative_to(ROOT))
+            for line in path.read_text().splitlines():
+                if not ANNOUNCE.match(line):
+                    self.assertIsNone(BROADCAST.search(line), f"{path.relative_to(ROOT)}: {line}")
+
+    def test_the_announcements_mention_is_set_once_and_read_by_each_poster(self):
+        self.assertEqual(load("roles/slack_defaults/defaults/main.yml")["slack_announce_mention"], "<!here>")
+        for path in ("roles/cluster_bot/vars/main.yml", "roles/maintenance_window/tasks/main.yml"):
+            self.assertIn("slack_announce_mention", (ROOT / path).read_text(), path)
 
     def test_the_id_is_an_id_or_empty(self):
         that = ID_CHECK["assert"]["that"]

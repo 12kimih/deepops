@@ -424,7 +424,7 @@ def context(slack, cfg, log, fetch=notices.fetch_json):
     notes = {}
     if docs.get("url"):
         try:
-            notes = notices.notices_of(fetch(docs["url"]))
+            notes = notices.notices_of(fetch(docs["url"]), docs.get("mention", ""))
         except (OSError, ValueError) as e:
             log(f"notices.json not read ({e}): no notice post is deleted")
     seen = state.read(docs["seen"], {}) if docs.get("seen") else {}
