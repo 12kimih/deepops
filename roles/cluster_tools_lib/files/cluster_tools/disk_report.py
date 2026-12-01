@@ -1,11 +1,7 @@
 """disk_report: the daily disk usage report, from the disk quota metrics.
 
     data = collect(prometheus, now)        -> what every counted filesystem holds, or None
-    (text, blocks), thread = render(data, people=..., fill=...)
-    fill_rows(data, fraction, people, n)   -> [(disk key, fill, [(user, used)])] of the
-                                              filesystems at least FRACTION full
-    fill_key(disk key)                     -> the key of a filesystem's fill notice
-    fill_dm_text(disk key, fill, used)     -> its DM to one of the largest people
+    (text, blocks), thread = render(data, people=...)
     over_warn(data)                        -> the people past a warn level, with figures
     row_key(row)                           -> the key of a person's notices (cluster_tools.notices)
     purge = collect_purge(prometheus)      -> each person's files the scratch cleanup lists
@@ -20,9 +16,9 @@ projects (directory trees with one limit). Everyone past a warn level is named: 
 warn level only notifies, and the hard limit is the one the kernel enforces, at once.
 A person is told by DM when they first pass a level, every day at a hard limit, and
 again every repeat_days while past the same warn level; the card names everyone past a
-level every day, as text, never a mention. A filesystem at least the fill fraction full
-names its largest people on the card every day, each told by DM when its fill notice is
-due (cluster_tools.notices: at most every repeat_days). The thread lists each
+level every day, as text, never a mention. How full a filesystem is shows on its gauge
+alone: nobody is told of it, a person being told of their own levels (owner 2026-12-01:
+a second notice of the same people, retired). The thread lists each
 filesystem's folders worth cleaning (cluster_tools.cleanup's metrics: unused past the
 stale period, the largest and longest unused first). It reads
 Prometheus and changes nothing;
@@ -42,7 +38,6 @@ DAY = 86400
 TITLE = "디스크 사용량"  # the card's header (cluster_bot.restyle knows the card by it)
 PAST_TITLE = "경고 수준 초과 사용량"
 PROJECTS_TITLE = "경고 수준 초과 프로젝트"
-FILL_TITLE = "여유 공간 부족"
 CLEANUP_TITLE = "정리 후보 폴더"
 # Its table's header (cluster_bot.restyle carries an earlier one to it).
 CLEANUP_HEADER = ("폴더", "소유자", "크기", "미사용 기간")
@@ -154,33 +149,6 @@ def collect_cleanup(prom, at=None):
     for rows in out.values():
         rows.sort(key=lambda c: (-(c["bytes"] * c["unused_days"]), c["path"]))
     return out
-
-
-def fill_rows(data, fraction, people=(), n=5):
-    """[(disk key, fill (0-1), [(user, used)])]: each filesystem at least FRACTION full,
-    with its N largest users among PEOPLE (everyone without a roster)."""
-    out = []
-    for key, disk in data["disks"].items():
-        if not disk["size"] or disk["avail"] is None:
-            continue
-        fill = (disk["size"] - disk["avail"]) / disk["size"]
-        if fill < fraction:
-            continue
-        users = sorted(
-            (
-                (u, e["used"])
-                for (h, f, u), e in data["users"].items()
-                if (h, f) == key and (not people or u in people)
-            ),
-            key=lambda r: (-r[1], r[0]),
-        )
-        out.append((key, fill, users[:n]))
-    return out
-
-
-def fill_key(key):
-    """A filesystem's fill notice in the notices' record: "fill host filesystem"."""
-    return "fill " + " ".join(key)
 
 
 def past(entry):
@@ -342,10 +310,9 @@ def fill_of(disk):
     return (disk["size"] - disk["avail"]) / disk["size"]
 
 
-def render(data, *, people=(), fill=None, stale_days=0):
+def render(data, *, people=(), stale_days=0):
     """The summary card (text, blocks) and the thread [(text, blocks)]. The card has a
-    part per filesystem: its gauge, everyone past a level there and, when it is at least
-    the fill fraction full, its largest people (FILL: fill_rows), each a bullet named as
+    part per filesystem: its gauge and everyone past a level there, each a bullet named as
     text: the status channel is a public record and never mentions anyone (decision 12,
     2026-11-28; the people are told by DM, and the DM alone says what a limit means for
     their jobs). Then the projects past a level. The thread holds each
@@ -353,7 +320,6 @@ def render(data, *, people=(), fill=None, stale_days=0):
     cleaning. With no PEOPLE (no roster) every user is ranked."""
     stamp = datetime.fromtimestamp(data["now"]).strftime("%Y-%m-%d")
     rows = over_warn(data)
-    filling = {key: users for key, _, users in fill or ()}
     full = [f"{where(*k)} {100 * f:.0f}%" for k, d in data["disks"].items() if (f := fill_of(d)) is not None]
     text = f"{TITLE} {stamp}: " + (", ".join(full) or "디스크 수치 없음")
     if rows:
@@ -361,14 +327,8 @@ def render(data, *, people=(), fill=None, stale_days=0):
     card = [cards.title(TITLE, stamp, report=True)]
     for key, disk in data["disks"].items():
         mine = [r for r in rows if tuple(r[:2]) == tuple(key)]
-        frac = fill_of(disk)
         past_rows = cards.sub(PAST_TITLE, "\n".join(past_line(r) for r in mine)) if mine else ""
-        fill_rows_ = (
-            cards.sub(f"{FILL_TITLE} ({100 * frac:.0f}% 사용, 사용량 상위)",
-                      "\n".join(f"- {escape(u)}: {size(used)}" for u, used in filling[key]))
-            if key in filling else ""
-        )  # fmt: skip
-        card += cards.part(where(*key), disk_line(disk), past_rows, fill_rows_)
+        card += cards.part(where(*key), disk_line(disk), past_rows)
     shared = projects_past(data)
     if shared:
         card += cards.part(PROJECTS_TITLE, "\n".join(shared))
@@ -432,11 +392,6 @@ def render(data, *, people=(), fill=None, stale_days=0):
         detail.append(cards.note(f"{stale_days}일 넘게 미사용 폴더, 크고 오래된 순"))
     thread = pages(f"{TITLE} 자세히", detail)
     return (text, card), thread
-
-
-def fill_dm_text(key, frac, used):
-    """The DM to one of the largest people of a filesystem at least the fill fraction full."""
-    return f"{where(*key)} {100 * frac:.0f}% 사용, 내 사용량 {size(used)} (사용량 상위).\n{HOW}"
 
 
 def dm_text(row, holds=False):

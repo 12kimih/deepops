@@ -187,17 +187,15 @@ class RenderTests(unittest.TestCase):
         for blocks in [card] + [b for _, b in thread]:
             self.assertLessEqual(len(blocks), 50)
 
-    def test_a_filling_filesystem_names_its_largest_people_as_bullets(self):
+    def test_how_full_a_filesystem_is_shows_on_its_gauge_alone(self):
+        """Owner 2026-12-01: the "disk nearly full" part and its DM told the same people
+        what their own levels do, twice; a fuller filesystem names nobody."""
         data = disk_report.collect(site(), NOW)
-        self.assertEqual(disk_report.fill_rows(data, 0.8), [], "75% full is below 80%")
-        fill = disk_report.fill_rows(data, 0.7, n=2)
-        self.assertEqual(
-            [(k, u) for k, _, u in fill], [(("login", "/"), [("bob", 21 * G), ("alice", 18 * G)])]
-        )
-        (_, card), _ = disk_report.render(data, fill=fill)
-        self.assertIn("여유 공간 부족 (75% 사용, 사용량 상위)\n- bob: 21G\n- alice: 18G", text_of(card),
-                      "a bullet each, named as text, never a comma run")  # fmt: skip
-        self.assertNotIn("DM", text_of(card), "facts only: how people are told is not the card's")
+        (text, card), _ = disk_report.render(data)
+        self.assertIn("`████████░░  75%`", text_of(card))
+        self.assertNotIn("여유 공간 부족", text_of(card))
+        self.assertNotIn("사용량 상위", text_of(card))
+        self.assertFalse(hasattr(disk_report, "fill_rows"), "retired whole")
 
     def test_rows_carry_the_circles_section_names_none(self):
         """Owner 2026-11-30: an orange circle before a person or project past a warning
@@ -337,7 +335,7 @@ class RunTests(unittest.TestCase):
 
     CFG = dict(channel="#status", dm_log_channel="", prometheus_url="", slack_token="t", email_domain="",
                user_map={"alice": "UALICE", "bob": "UBOB"},
-               disk_repeat_days=7, people=["alice", "bob", "carol"], holds_on=False, disk_fill=0.8, disk_fill_top=5,
+               disk_repeat_days=7, people=["alice", "bob", "carol"], holds_on=False,
                stale_days=60,
                admin_channel="#admins", admin_mention="<!subteam^SADMINS>")  # fmt: skip
 
@@ -428,21 +426,12 @@ class RunTests(unittest.TestCase):
             self.assertIn("- :large_orange_circle: alice:", posted[0][2])
             self.assertIn("- :red_circle: bob:", posted[0][2])
 
-    def test_a_filling_filesystems_largest_people_get_a_dm_at_most_weekly(self):
+    def test_the_largest_people_of_a_fuller_filesystem_get_no_dm(self):
         with tempfile.TemporaryDirectory() as d:
-            self.CFG = dict(RunTests.CFG, disk_fill=0.7, user_map={"alice": "UALICE", "carol": "UCAROL"})
+            self.CFG = dict(RunTests.CFG, user_map={"alice": "UALICE", "carol": "UCAROL"})
             posted, _, saved = self.run_disk(site(), state=d)
-            self.assertEqual(saved["told"]["fill login /"], NOW)
-            fill_dms = [p for p in posted if "75% 사용, 내 사용량" in p[1]]
-            self.assertEqual(
-                {p[0] for p in fill_dms}, {"UALICE", "UCAROL"}, "every largest person with a member"
-            )
-            self.assertIn("- bob: 21G", posted[0][2], "named on the card")
-            posted, _, _ = self.run_disk(site(), state=d, now=NOW + disk_report.DAY)
-            self.assertFalse([p for p in posted if "(사용량 상위)" in p[1]], "not again the next day")
-            self.assertIn("- bob: 21G", posted[0][2], "named every day")
-            posted, _, _ = self.run_disk(site(), state=d, now=NOW + 7 * disk_report.DAY)
-            self.assertTrue([p for p in posted if "(사용량 상위)" in p[1]], "again a week on")
+            self.assertFalse([k for k in saved["told"] if k.startswith("fill ")])
+            self.assertEqual([p[0] for p in posted if p[0] == "UCAROL"], [], "carol is past no level")
             self.CFG = RunTests.CFG
 
     def test_an_earlier_days_report_drawn_again_as_its_own_message(self):

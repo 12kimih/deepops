@@ -299,7 +299,8 @@ report); the day message names them either way.
 sat idle that long (0 = never), tells the owner by DM and names it in the hour's line. A
 job is cancelled only after its owner was told of it by DM in an earlier report and
 warned `slurm_usage_report_cancel_warn_hours` ahead (one DM for all their jobs about to
-go), so the setting must exceed `slurm_usage_report_idle_hours`; the deploy checks the
+go; a job warned in a run is not in that run's reminder too: one fact, one DM), so the
+setting must exceed `slurm_usage_report_idle_hours`; the deploy checks the
 config and stops on a mistake.
 
 Every Monday (`slurm_usage_report_weekly_schedule`) it also posts the week ("주간 GPU
@@ -321,17 +322,17 @@ place of the day before's, from
 the disk quota metrics ([disk-quota.md](../deepops/disk-quota.md); without them it posts
 nothing). The card has a part per counted filesystem, the hosts in the inventory's order
 (the site facts' `hosts`, as in every list of hosts the tools show): its gauge (how full, what is
-free, how the use changed in a day), everyone past a warn level or at a hard limit there,
-worst first, and, when it is at least `cluster_disk_fill_fraction` full, its
-`slurm_usage_report_disk_fill_top` largest people, each named as text.
+free, how the use changed in a day) and everyone past a warn level or at a hard limit
+there, worst first, each named as text.
 The thread lists each filesystem's people, every one, largest first (the roster's active
 logins, `slurm_usage_report_people`), with their day's growth and levels; everyone else
 there (root, the services, people who left) in a table of their own; and the projects.
 The thread takes as many replies as Slack's limits need: no list is cut. The people past
 a level get a DM when they first pass it, every day while at a hard limit (their writes
 fail), and again every `slurm_usage_report_disk_repeat_days` while past the same warn
-level (0: every day); a fuller filesystem's largest people get one at most every
-`slurm_usage_report_disk_repeat_days`. The card names everyone past a level every day. Who was told when is kept in `disk.json` beside the hourly state.
+level (0: every day). Nobody is told how full a filesystem is: its gauge shows it, and
+each person is told of their own levels alone (owner 2026-12-01). The card names
+everyone past a level every day. Who was told when is kept in `disk.json` beside the hourly state.
 A host whose usage was not reported in the last hour is named, since its figures are
 older. `--disk` with `--dry-run` or `--to` previews it. `--disk --at 'YYYY-MM-DD HH:MM'`
 draws that day's report again as of that local time from what Prometheus held then (its

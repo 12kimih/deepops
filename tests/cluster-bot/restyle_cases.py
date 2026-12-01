@@ -283,14 +283,22 @@ def repeaters(pkg):
 def disk(pkg):
     dr = pkg.disk_report
     data = dr.collect(Prom(), NOW)
-    fill = attempt(lambda: dr.fill_rows(data, CFG["disk_fill"], set(CFG["people"]), CFG["disk_fill_top"]),
-                   lambda: dr.fill_rows(data, CFG["disk_fill"]))  # fmt: skip
+    # The fuller filesystem's largest people, until the owner retired them (2026-12-01).
+    fill = (
+        {"fill": attempt(lambda: dr.fill_rows(data, CFG["disk_fill"], set(CFG["people"]), CFG["disk_fill_top"]),
+                         lambda: dr.fill_rows(data, CFG["disk_fill"]))}
+        if hasattr(dr, "fill_rows") else {}
+    )  # fmt: skip
     out = attempt(
-        lambda: dr.render(data, people=set(CFG["people"]), fill=fill, stale_days=CFG["stale_days"]),
-        lambda: dr.render(data, people=set(CFG["people"]), fill=fill),
-        lambda: dr.render(data, who, people=set(CFG["people"]), fill=fill, stale_days=CFG["stale_days"]),
-        lambda: dr.render(data, who, people=set(CFG["people"]), fill=fill),
+        lambda: dr.render(data, people=set(CFG["people"]), stale_days=CFG["stale_days"], **fill),
+        lambda: dr.render(data, people=set(CFG["people"]), **fill),
+        lambda: dr.render(data, who, people=set(CFG["people"]), stale_days=CFG["stale_days"], **fill),
+        lambda: dr.render(data, who, people=set(CFG["people"]), **fill),
         lambda: dr.render(data, who, people=set(CFG["people"])),
+        # Before 2026-11-27: the thread's top people a number, the people mentioned.
+        lambda: dr.render(data, who, 5, people=set(CFG["people"]), stale_days=CFG["stale_days"], **fill),
+        lambda: dr.render(data, who, 5, people=set(CFG["people"]), **fill),
+        lambda: dr.render(data, who, 5, people=set(CFG["people"])),
     )
     card, thread = out
     return messages(card) + [{**m, "thread": True} for m in messages(thread)]

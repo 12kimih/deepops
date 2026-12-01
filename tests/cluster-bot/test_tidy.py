@@ -7,6 +7,7 @@ refuses the rest as Slack does, tests/lib/fake_slack.py), and an integration's n
 is recorded as announced so the notices round never posts it again."""
 
 import json
+from datetime import datetime
 import re
 import sys
 import tempfile
@@ -333,6 +334,65 @@ class StatusChannel(unittest.TestCase):
         self.assertEqual({m["ts"] for m in s.posts("CSTATUS")}, {kept, before_key, yesterday, weekly, today})
 
 
+class Clearances(unittest.TestCase):
+    """What the owner ordered cleared (tidy.CLEARANCES) goes through its day and no later:
+    owner 2026-12-01, the disk reports of 11-26 and before go, those of 11-27 on stay; the
+    hourly GPU posts went through the day's one message (decision 12, 2026-11-28)."""
+
+    def posted(self, s, m, when):
+        ts = s.add(m["text"], "#status", blocks=m.get("blocks"), metadata=m.get("metadata"))
+        found = s.at(ts)
+        found["ts"] = found["thread_ts"] = f"{datetime.fromisoformat(when).timestamp():.1f}"
+        return found
+
+    def planned(self, found):
+        ctx = tidy.Context(FakeChannel.BOT, FakeChannel.USER, today="2026-12-01")
+        return [a["what"] for a in tidy.plan("status", [found], ctx)]
+
+    def test_the_old_disk_reports_go_through_11_26_and_no_later(self):
+        olds = sorted(FIXTURES.parent.joinpath("tidy").glob("disk-*.json"))
+        looks = {
+            json.loads(p.read_text())["messages"][0]["blocks"][0]["text"]["text"].split(" 1970")[0]
+            for p in olds
+        }
+        self.assertEqual(looks, {"Disk usage", "디스크 사용량"}, "the English look and the Korean one")
+        for path in olds:
+            card = json.loads(path.read_text())["messages"][0]
+            s = FakeChannel()
+            self.assertEqual(self.planned(self.posted(s, card, "2026-11-26 09:00")),
+                             ["a disk report of the old look"], path.name)  # fmt: skip
+            self.assertEqual(self.planned(self.posted(s, card, "2026-11-27 09:00")), [], path.name)
+            kept = {
+                **card,
+                "metadata": __import__("cluster_tools.slack", fromlist=["x"]).marked("disk-day 2026-11-26"),
+            }
+            self.assertEqual(self.planned(self.posted(s, kept, "2026-11-26 09:00")), [], "a kept one stays")
+
+    def test_the_hourly_posts_go_through_the_day_message_and_no_later(self):
+        from cluster_tools import cards, rich
+        from cluster_tools.usage_report import DAY_TITLE
+
+        hourly = {"text": DAY_TITLE, "blocks": [cards.title(DAY_TITLE, "2026-11-28 10:00", report=True),
+                                                *rich.blocks("x")]}  # fmt: skip
+        s = FakeChannel()
+        self.assertEqual(self.planned(self.posted(s, hourly, "2026-11-28 10:00")), ["an hourly GPU report"])
+        self.assertEqual(self.planned(self.posted(s, hourly, "2026-11-29 10:00")), [])
+
+    def test_todays_disk_report_is_no_old_look(self):
+        """Today's card (two spaces after the title, the report's mark) is never the old
+        look, whatever its day: the day alone would not be enough of a guard."""
+        sys.path.insert(0, str(ROOT / "tests/cluster-bot"))
+        from restyle_cases import case_of
+
+        for path in sorted(FIXTURES.glob("disk-*.json")):
+            if case_of(path) != "disk":
+                continue
+            card = json.loads(path.read_text())["messages"][0]
+            self.assertEqual(
+                self.planned(self.posted(FakeChannel(), card, "2026-11-26 09:00")), [], path.name
+            )
+
+
 class Records(unittest.TestCase):
     """A tidy never takes the only copy of a record (owner 2026-12-01, after c5d372cc's rule
     took three days' disk reports): each rule says where what it deletes survives, a
@@ -342,6 +402,11 @@ class Records(unittest.TestCase):
     def test_each_rule_says_where_what_it_deletes_survives(self):
         for rule in tidy.RULES:
             self.assertTrue(rule.kept_in and rule.kept_in.strip(), rule.what)
+        from datetime import date
+
+        for c in tidy.CLEARANCES:
+            date.fromisoformat(c.through)  # the last day it covers, a real date
+            self.assertRegex(c.word, r"owner \d{4}-\d{2}-\d{2}", c.what)
 
     def test_a_kept_message_is_never_planned(self):
         """Whatever a rule says: a rule matching everything plans no message with a key."""
@@ -377,6 +442,7 @@ class Records(unittest.TestCase):
         dated = [p for p in fixtures if case_of(p) not in hourly]
         self.assertTrue({"disk", "weekly", "dm-log", "delete-log"} <= {case_of(p) for p in dated})
         ctx = tidy.Context(FakeChannel.BOT, FakeChannel.USER, today="2099-01-01")
+        after = f"{datetime(2026, 12, 1, 9).timestamp():.1f}"  # after every clearance's day
         for path in dated:
             data = json.loads(path.read_text())
             for m in data.get("messages", [data]):
@@ -384,6 +450,7 @@ class Records(unittest.TestCase):
                 for role, name in CHANNELS.items() | {("status", "#status")}:
                     ts = s.add(m["text"], name, blocks=m.get("blocks"))
                     found = s.at(ts)
+                    found["ts"] = found["thread_ts"] = after
                     planned = tidy.plan(role, [found], ctx)
                     self.assertEqual(planned, [], f"{path.name} in {role}: {[a['what'] for a in planned]}")
 

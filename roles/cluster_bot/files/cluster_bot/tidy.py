@@ -11,8 +11,10 @@ an integration the config knows by its name (tidy.known: bot_id -> what it is). 
 goes is what RULES name, one row each: the channel (by its role in slack_channels), what
 the message is, a matcher, why it no longer belongs, and where what it said survives
 (kept_in): a tidy never takes the only copy of a record. A message the bot keeps (a
-key: each day's GPU and disk report, a day log, the ban list) is never deleted, whatever
-a rule says; each dated report is a message of its own, only the pin moving to today's.
+key: each day's GPU and disk report, a day log, the ban list) is never a rule's; each
+dated report is a message of its own, only the pin moving to today's. What the owner
+ordered cleared is CLEARANCES, a table with the last day each covers and the owner's
+word: nothing of a later day goes, and what goes is in the delete log, whole.
 
 What happens to a matched message is decided before anything is tried, in the dry run
 as in the real one, by Slack's rule: chat.delete acts on the token's bot's own messages
@@ -118,13 +120,24 @@ def _hourly_gpu_report(m, ctx):
     return bool(HOURLY_TITLES.match(_report_title(m))) and key_of(m) is None
 
 
+# The daily disk report's title as the code wrote it until 2026-11-27, posted with no key:
+# in English until 2026-11-25, then in Korean, the day after one space
+# (tests/cluster-bot/fixtures/tidy: each look from its commit's own code).
+OLD_DISK_TITLE = re.compile(r"(?:Disk usage|디스크 사용량) \d{4}-\d{2}-\d{2}")
+
+
+def _old_disk_report(m, ctx):
+    """A daily disk report of the look before its key (2026-11-30), no key."""
+    return bool(OLD_DISK_TITLE.fullmatch(_report_title(m))) and key_of(m) is None
+
+
 Rule = namedtuple("Rule", "channel what match why kept_in")
 # What each rule deletes, and where its facts survive (KEPT_IN): a tidy never takes the only
 # copy of a record away. A message the bot keeps (key_of: a dated report, a day log, the
-# ban list) is never planned whatever a rule says (plan()): each day's GPU and disk report
-# and each week's summary is a message of its own, kept, only the pin moving to today's
-# (owner 2026-12-01: c5d372cc's rule deleting earlier days' disk reports was never the
-# owner's, and took three days' reports away).
+# ban list) is never a rule's (plan()): each day's GPU and disk report and each week's
+# summary is a message of its own, kept, only the pin moving to today's (owner
+# 2026-12-01: c5d372cc's rule deleting earlier days' disk reports was never the owner's,
+# and took three days' reports away).
 RULES = (
     Rule("admin", "an alert", _alert_by_webhook,
          "posted through an incoming webhook, never edited when it resolved; "
@@ -136,10 +149,37 @@ RULES = (
     Rule("announce", "a notice", _integration_notice,
          "posted by an integration, not the bot; the notices round keeps the bot's own posts",
          "the notice page on the docs site and its git history"),
-    Rule("status", "an hourly GPU report", _hourly_gpu_report,
-         "the hourly posts of before the day's one message (decision 12); cleared at the owner's word, 2026-11-30",
-         "the delete log only: the owner dropped them, 2026-11-30"),
 )  # fmt: skip
+
+# What the owner ordered cleared, one row each: the channel, what, how it is recognized,
+# the last day it covers (THROUGH, inclusive: a message of a later day is never cleared,
+# whatever it looks like) and the owner's word with its date. Nothing else deletes a
+# record, and a clearance only what is dated on or before its day; what it deletes
+# survives in the delete log, whole (cluster_bot.remove), from where `cluster-bot
+# restore` posts it back.
+Clearance = namedtuple("Clearance", "channel what match through word")
+CLEARED_KEPT_IN = "the delete log, whole (cluster-bot restore posts it back)"
+CLEARANCES = (
+    Clearance("status", "an hourly GPU report", _hourly_gpu_report, "2026-11-28",
+              "the hourly posts of before the day's one message (decision 12): owner 2026-11-30, "
+              "confirmed 2026-12-01"),
+    Clearance("status", "a disk report of the old look", _old_disk_report, "2026-11-26",
+              "the disk reports of 2026-11-26 and before, for a tidy channel: owner 2026-12-01; "
+              "those of 2026-11-27 on are kept"),
+)  # fmt: skip
+
+
+def rule_of(role, m, ctx):
+    """The Rule that takes M in the channel of ROLE, or None: a RULES row for a message the
+    bot does not keep, else a CLEARANCES row whose day M is on or before."""
+    if key_of(m) is None:
+        rule = next((r for r in RULES if r.channel == role and r.match(m, ctx)), None)
+        if rule is not None:
+            return rule
+    for c in CLEARANCES:
+        if c.channel == role and day(m["ts"]) <= c.through and c.match(m, ctx):
+            return Rule(c.channel, c.what, c.match, c.word, CLEARED_KEPT_IN)
+    return None
 
 
 class Context:
@@ -237,9 +277,7 @@ def plan(role, messages, ctx):
     for m in sorted(messages, key=lambda m: float(m["ts"])):
         if m.get("thread_ts", m["ts"]) != m["ts"]:
             continue  # a reply goes with its parent
-        if key_of(m) is not None:
-            continue  # a message the bot keeps (a dated report, a day log): never the tidy's
-        rule = next((r for r in RULES if r.channel == role and r.match(m, ctx)), None)
+        rule = rule_of(role, m, ctx)
         if rule is None:
             continue
         a = {"do": ctx.fate(m), "ts": m["ts"], "what": rule.what, "why": rule.why, "by": poster(m),

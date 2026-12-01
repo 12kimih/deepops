@@ -1,0 +1,80 @@
+{
+ "messages": [
+  {
+   "text": "Disk usage 1970-01-08: m1:/home 90%, m2:/scratch 20%; 2 past their level",
+   "blocks": [
+    {
+     "type": "header",
+     "text": {
+      "type": "plain_text",
+      "text": "Disk usage 1970-01-08"
+     }
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "*m1:/home*  `█████████░  90%`  10T free of 100T, +2T used in a day\n*m2:/scratch*  `██░░░░░░░░  20%`  40T free of 50T, 0 used in a day"
+     }
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "*Past a level*\n:no_entry: <@U0BOB> (bob) on m1:/home: 12T, at the hard limit 10T: writes there fail now\n:warning: <@U0ALICE> (alice) on m1:/home: 9.5T, past the warn level 9T, hard limit 10T"
+     }
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "*Filling up*: the largest users, please free what you can\n:large_orange_circle: *m1:/home* 90% full: bob 12T, alice 9.5T"
+     }
+    },
+    {
+     "type": "context",
+     "elements": [
+      {
+       "type": "mrkdwn",
+       "text": "The warn level only notifies; the hard limit refuses writes at once. `quota -s` on the host shows your own usage there. Not reported lately, so older figures: m2 (last 01-08 12:00)."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "text": "Disk usage details",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": ":file_cabinet: *m1:/home*, the largest of 2 people\n```\nUSER   USED  DAY  WARN  HARD\nbob    12T   +1T  9T    10T\nalice  9.5T  0    9T    10T\n```\nNot in the roster (root, services, people who left): root 1T; 1T together"
+     }
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": ":file_cabinet: *m2:/scratch*, the largest of 1 people\n```\nUSER   USED  DAY  WARN  HARD\ncarol  2T    new  -     -\n```"
+     }
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": ":open_file_folder: *Projects* (a directory tree with one limit)\n```\nPROJECT  ON        USED  DAY  WARN  HARD\nshared   m1:/home  5T    +1T  4T    6T\n```"
+     }
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": ":broom: *m1:/home*, folders worth cleaning (unused over 60 days, the largest and longest unused first)\n```\nFOLDER         OWNER  SIZE  UNUSED\n/home/bob/old  bob    800G  90d\n```"
+     }
+    }
+   ],
+   "thread": true
+  }
+ ]
+}

@@ -21,11 +21,9 @@ row is an administrators' action in their channel with the weeks' numbers, their
 now and what to do.
 
 With --disk it posts the day's disk usage instead (cluster_tools.disk_report, from
-the disk quota metrics): every counted filesystem, everyone past a warn level and the
-largest people of a filesystem at least disk_fill full, as text; the people past a level
-get a DM when due and the disk_fill_top largest people of a fuller filesystem at most
-every disk_repeat_days; and the folders worth cleaning (unused past stale_days,
-cluster_tools.cleanup).
+the disk quota metrics): every counted filesystem and everyone past a warn level, as
+text; the people past a level get a DM when due; and the folders worth cleaning (unused
+past stale_days, cluster_tools.cleanup).
 
 With --io it tells each person whose share of the disk time behind a measured export
 was io_share or more over the last io_minutes, their jobs on every node and their
@@ -616,27 +614,29 @@ CONFIG_KEYS = {
     "cancel_warn_hours": (int, float), "cancel_warn_text": str,
     "disk_repeat_days": (int, float), "people": list,
     "holds_on": bool,
-    "disk_fill": (int, float), "stale_days": int,
+    "stale_days": int,
 }  # fmt: skip
 # Keys added after configs were written: optional, with these defaults, so the package
 # (which every host gets first) never refuses a config its role has not rewritten yet.
 # No io_mounts, no I/O notices.
 # No dm_log_channel: the DMs are not logged for the administrators (cluster_tools.slack).
 # No dm_metrics: they are not counted.
-CONFIG_DEFAULTS = {"disk_fill_top": 5,
-                   "io_mounts": [], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9, "io_repeat_hours": 6,
+CONFIG_DEFAULTS = {"io_mounts": [], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9, "io_repeat_hours": 6,
                    "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False,
                    "ssh_repeat_hours": 24}  # fmt: skip
 CONFIG_OPTIONAL = {"io_mounts": (list, dict), "io_share": (int, float), "io_minutes": int, "io_busy": (int, float),
                    "io_repeat_hours": (int, float), "dm_log_channel": str, "dm_metrics": str,
-                   "disk_fill_top": int, "ssh_rate": bool, "ssh_repeat_hours": (int, float)}  # fmt: skip
+                   "ssh_rate": bool, "ssh_repeat_hours": (int, float)}  # fmt: skip
 # disk_top: the disk report lists every person. holds_from: each limit has its own day
 # (disk_quota_limit_from_timestamp_seconds). notify, disk_notify: a person is told by DM,
-# never mentioned (decision 12). disk_fill_mentions: now disk_fill_top. io_advice: the
+# never mentioned (decision 12). disk_fill_mentions, disk_fill, disk_fill_top: a fuller
+# filesystem's largest people are told nothing (owner 2026-12-01: a second notice of the
+# people their own levels already tell). io_advice: the
 # I/O DM states facts only (owner 2026-11-29). io_top_jobs: a person is told by their own
 # share of the disk time, not as one of a hot node's top jobs (owner 2026-12-01).
 CONFIG_RETIRED = {"disk_top": "2026-11-26", "holds_from": "2026-11-28", "notify": "2026-11-28",
                   "disk_notify": "2026-11-28", "disk_fill_mentions": "2026-11-28", "io_advice": "2026-11-29",
+                  "disk_fill": "2026-12-01", "disk_fill_top": "2026-12-01",
                   "io_top_jobs": "2026-12-01"}  # fmt: skip
 
 
@@ -645,8 +645,6 @@ def load_config(path):
     it, at deploy time (the role validates the file, cluster_tools.config) and never a
     traceback part-way through notifying owners."""
     cfg = {**CONFIG_DEFAULTS, **config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)}
-    if not 0 < cfg["disk_fill"] <= 1:
-        raise ConfigError(f"{path}: disk_fill is a fraction above 0, at most 1")
     if cfg["disk_repeat_days"] < 0:
         raise ConfigError(f"{path}: disk_repeat_days must be 0 (every day) or more")
     if cfg["idle_hours"] <= 0:
@@ -915,12 +913,11 @@ def local_time(text):
 
 
 def disk(cfg, args):
-    """The daily disk usage report: the card names everyone past a level and each fuller
-    filesystem's largest people, as text (decision 12). The people past a level who are
-    due a notice (cluster_tools.notices: a first crossing, a hard limit every day, the
-    same warn level every disk_repeat_days) are sent a DM, and so are a fuller
-    filesystem's disk_fill_top largest people at most every disk_repeat_days; each is
-    recorded once it reached them. A preview posts to --to and sends and records nothing;
+    """The daily disk usage report: the card names everyone past a level, as text
+    (decision 12). The people past a level who are due a notice (cluster_tools.notices: a
+    first crossing, a hard limit every day, the same warn level every disk_repeat_days)
+    are sent a DM, each recorded once it reached them; nobody is told how full a
+    filesystem is (owner 2026-12-01). A preview posts to --to and sends and records nothing;
     one failed DM does not stop the others, and the run fails at the end naming them.
     With --at (ARGS.at), the report of that time's day as Prometheus held it then: posted
     as that day's own message (its key and date), told to no one, recorded nowhere, and
@@ -938,19 +935,17 @@ def disk(cfg, args):
     preview = args.dry_run or bool(args.to)
     quiet = preview or again  # nothing told or recorded
     rows = disk_report.over_warn(data)
-    fill = disk_report.fill_rows(data, cfg["disk_fill"], set(cfg["people"]), cfg["disk_fill_top"])
     # One call over every key of this record: notices.due forgets the keys it is not
-    # given, so a second call on the same record would erase the first's.
+    # given, so a second call on the same record would erase the first's (and a key no
+    # notice has any more, a retired fill notice's, leaves it).
     keys = set(
         notices.due(
-            [disk_report.row_key(r) for r in rows] + [disk_report.fill_key(k) for k, _, _ in fill],
+            [disk_report.row_key(r) for r in rows],
             told, now, cfg["disk_repeat_days"] * disk_report.DAY,
             urgent={disk_report.row_key(r) for r in rows if r[4][0][3] == "hard"}, leeway=disk_report.LEEWAY,
         )
     )  # fmt: skip
-    card, thread = disk_report.render(
-        data, people=set(cfg["people"]), fill=fill, stale_days=cfg["stale_days"]
-    )
+    card, thread = disk_report.render(data, people=set(cfg["people"]), stale_days=cfg["stale_days"])
     stamp = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
     failures = []
     if preview:
@@ -979,18 +974,6 @@ def disk(cfg, args):
                     told[disk_report.row_key(row)] = int(now)
             except (RuntimeError, OSError) as e:
                 failures.append(f"notifying {row[2]}: {e}")
-        for key, frac, users in fill:
-            if disk_report.fill_key(key) not in keys:
-                continue
-            for user, used in users:
-                try:
-                    member = slack_id(user, cfg, slack, cache)
-                    if member:
-                        text = f"{disk_report.fill_dm_text(key, frac, used)}"
-                        slack.dm(member, *cards.notice("disk", text), kind="disk-fill", login=user)
-                except (RuntimeError, OSError) as e:
-                    failures.append(f"notifying {user} of a full {disk_report.where(*key)}: {e}")
-            told[disk_report.fill_key(key)] = int(now)
     if not again:  # the scratch cleanup's notices are of now, not of that day
         failures += purge_notices(cfg, slack, cache, state, now, preview)
     if not quiet:
@@ -1206,11 +1189,23 @@ def act(report, cfg, slack, cache, now, failures):
     """Tell the people due a notice (report["due"]) about all their jobs leaving their GPUs
     idle at once, by DM, and cancel those idle too long, warning each person once ahead for all their jobs
     about to go and telling them once they went, by DM. One failed notice or cancellation
-    does not stop the rest (FAILURES collects them). The jobs cancelled."""
+    does not stop the rest (FAILURES collects them). A job whose warning goes out this run
+    is not in the same run's reminder: the warning says it is idle and when it goes, and
+    one fact is told once (owner 2026-12-01: no notice twice through two paths). The jobs
+    cancelled."""
     owners = by_owner(report["idle"])
     hours = f"{cfg['idle_hours']:g}"
+    limit, warn = cfg["cancel_after_hours"] * 3600, cfg["cancel_warn_hours"] * 3600
+
+    def to_warn(j):
+        """J is due its last word before a cancel this run (the warning below)."""
+        return bool(cfg["cancel_after_hours"] > 0 and warn and now - j["state"]["since"] >= limit - warn
+                    and not j["state"].get("warned"))  # fmt: skip
+
     for user in report["due"]:
-        jobs = owners[user]
+        jobs = [j for j in owners[user] if not to_warn(j)]
+        if not jobs:
+            continue  # the warning tells them, below
         # Told means a DM reached them; only then may cancelling follow.
         try:
             member = slack_id(user, cfg, slack, cache)
@@ -1237,15 +1232,10 @@ def act(report, cfg, slack, cache, now, failures):
     cancelled = []
     if cfg["cancel_after_hours"] <= 0:
         return cancelled
-    limit, warn = cfg["cancel_after_hours"] * 3600, cfg["cancel_warn_hours"] * 3600
     # The last word before a cancel: one DM per person, cancel_warn_hours ahead, for all
     # their jobs about to go, once each.
     for user, jobs in owners.items():
-        ahead = [
-            j
-            for j in jobs
-            if warn and now - j["state"]["since"] >= limit - warn and not j["state"].get("warned")
-        ]
+        ahead = [j for j in jobs if to_warn(j)]
         if not ahead:
             continue
         try:

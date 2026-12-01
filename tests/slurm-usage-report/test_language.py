@@ -123,10 +123,7 @@ class Language(unittest.TestCase):
         ]
         for prom in (disk_fixture.site(), announced):
             data = disk_report.collect(prom, disk_fixture.NOW)
-            fill = disk_report.fill_rows(data, 0.7)
-            (text, card), thread = disk_report.render(data, people={"alice", "bob"}, fill=fill, stale_days=60)
-            for key, frac, users in fill:
-                self.assertKorean("fill DM", disk_report.fill_dm_text(key, frac, users[0][1]))
+            (text, card), thread = disk_report.render(data, people={"alice", "bob"}, stale_days=60)
             self.assertShown("disk card", (text, card))
             for _, blocks in thread:
                 self.assertShown("disk thread", blocks)

@@ -321,7 +321,7 @@ CONFIG = {"channel": "#gpu", "idle_hours": 2, "idle_util_threshold": 1,
           "dm_text": "{jobs}", "admin_channel": "#admin", "admin_mention": "",
           "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5, "repeat_weeks": 2,
           "cancel_warn_hours": 1, "cancel_warn_text": "{jobs} {hours}", "disk_repeat_days": 7,
-          "people": [], "holds_on": False, "disk_fill": 0.8, "stale_days": 60,
+          "people": [], "holds_on": False, "stale_days": 60,
           "io_mounts": ["/home"], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9, "io_repeat_hours": 6}  # fmt: skip
 
 
@@ -463,7 +463,7 @@ class ConfigTests(unittest.TestCase):
             "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5, "repeat_weeks": 2,
             "cancel_warn_hours": 1, "cancel_warn_text": "{jobs} {hours}",
             "disk_repeat_days": 7,
-            "people": ["alice"], "holds_on": False, "disk_fill": 0.8, "stale_days": 60,
+            "people": ["alice"], "holds_on": False, "stale_days": 60,
             "io_mounts": ["/home"], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9, "io_repeat_hours": 6}  # fmt: skip
 
     def load(self, **change):
@@ -487,10 +487,13 @@ class ConfigTests(unittest.TestCase):
         self.assertNotIn("io_top_jobs", cfg)
 
     def test_a_config_with_the_retired_ways_to_tell_still_loads_and_ignores_them(self):
-        """notify, disk_notify and disk_fill_mentions retired (decision 12): a host gets the
-        package before its role rewrites the config."""
-        cfg = self.load(notify=["mention"], disk_notify=["mention"], disk_fill_mentions=3)
-        self.assertEqual(cfg["disk_fill_top"], 5, "the new setting's default, not the old one's value")
+        """notify, disk_notify and disk_fill_mentions retired (decision 12), disk_fill and
+        disk_fill_top (owner 2026-12-01): a host gets the package before its role rewrites
+        the config."""
+        cfg = self.load(notify=["mention"], disk_notify=["mention"], disk_fill_mentions=3, disk_fill=0.8,
+                        disk_fill_top=5)  # fmt: skip
+        self.assertNotIn("disk_fill", cfg)
+        self.assertNotIn("disk_fill_top", cfg)
 
     def test_a_good_config_loads(self):
         self.assertEqual(self.load()["channel"], "#c")
@@ -519,6 +522,11 @@ class ConfigTests(unittest.TestCase):
                 self.assertEqual(set(state), {"idle", "told", "users", "day"})
                 self.assertEqual(state["day"], {})
                 self.assertEqual(set(state["idle"]) - {"2"}, set())
+
+
+def rich_text(call):
+    """What a DM call (slack.dm(member, text, blocks, ...)) shows: its text and blocks."""
+    return " ".join([str(a) for a in call.args[1:]])
 
 
 class CancelTests(unittest.TestCase):
@@ -559,6 +567,21 @@ class CancelTests(unittest.TestCase):
         texts = [c.args[1] for c in self.slack.dm.call_args_list]
         self.assertEqual(len(texts), 2, "one DM to u, one to v")
         self.assertTrue(texts[0].startswith("2: - `7`"), texts[0])
+
+    def test_a_job_warned_this_run_is_not_in_its_reminder_too(self):
+        """Owner 2026-12-01: no fact twice through two paths. A job due its warning and its
+        owner due a reminder in the same run: the warning alone tells of it; a job of
+        theirs not near its cancel is still in the reminder."""
+        near = self.job("7", NOW - 3600)
+        young = dict(self.job("8", NOW - 3600), state={"since": NOW - 3 * 3600, "notified": NOW - 3600})
+        self.run_act([near, young], due=["u"])
+        kinds = [c.kwargs["kind"] for c in self.slack.dm.call_args_list]
+        self.assertEqual(sorted(kinds), ["idle", "idle-cancel-warning"])
+        reminder = next(c for c in self.slack.dm.call_args_list if c.kwargs["kind"] == "idle")
+        self.assertIn("`8`", rich_text(reminder))
+        self.assertNotIn("`7`", rich_text(reminder))
+        self.run_act([self.job("9", NOW - 3600)], due=["u"])
+        self.assertEqual([c.kwargs["kind"] for c in self.slack.dm.call_args_list], ["idle-cancel-warning"])
 
     def test_batch_and_interactive_alike(self):
         batch = dict(self.job("7", NOW - 3600, warned=NOW - 600), interactive=False)

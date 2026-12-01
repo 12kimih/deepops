@@ -172,9 +172,8 @@ metadata. A post the app may not change (`cant_update_message`) is said and left
 
 Messages no round of today's code manages (an alert the app's old incoming webhook
 posted and never edited when it resolved, a ban notice of the old format whose list was
-cut, a notice of a retired integration, the hourly GPU posts of before the day's one
-message) stay until you tidy the channels (`cluster_bot.tidy`), after reading what it
-would do:
+cut, a notice of a retired integration) and what the owner ordered cleared stay until
+you tidy the channels (`cluster_bot.tidy`), after reading what it would do:
 
     sudo cluster-bot tidy --dry-run
     sudo cluster-bot tidy
@@ -186,8 +185,12 @@ to what it is) by that name. Then it lists what becomes of each message a rule m
 (`RULES` in `cluster_bot.tidy`: the channel's role, what the message is, how it is
 recognized, and where what it said survives), decided before anything is tried and the
 same in both runs. A message the bot keeps (a key: each day's GPU and disk report, a day
-log, the ban list) is never tidied: each dated report is a message of its own, kept, and
-only the pin moves to today's. Slack's
+log, the ban list) is never a rule's: each dated report is a message of its own, kept,
+and only the pin moves to today's. What the owner ordered cleared is a table of its own
+(`CLEARANCES`: the channel, what, how it is recognized, the last day it covers and the
+owner's word with its date): nothing dated after that day goes, whatever it looks like
+(the hourly GPU posts through 2026-11-28; the disk reports of the old look through
+2026-11-26). Slack's
 `chat.delete` acts on the token's bot's own messages alone, so only the bot's go, its
 replies after them; someone else's reply stays. An integration's message (the app's old
 incoming webhook, another app) is counted per channel as "by hand", by poster, for an
