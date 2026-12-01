@@ -142,7 +142,7 @@ def build():
             calcs=("lastNotNull", "max", "mean"),
             description=(
                 "Each job's disk time on the measured disks (job:nfs_disk_seconds:rate5m): its node's split by "
-                "its jobs' system-call I/O (roles/io_usage), so an estimate."
+                "its jobs' system-call I/O, calls and bytes costed by the model (roles/io_usage), so an estimate."
             ),
             links=[*job_links("${__field.labels.job_id}"), *host_links("${__field.labels.host}")],
         ),

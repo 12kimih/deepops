@@ -1420,11 +1420,17 @@ tests:
         values: '1000x10'
       - series: 'host_mount:nfs_read_ios:rate5m{host="n1", mountpoint="/scratch"}'
         values: '10x10'
-      # alice reads 3/4 of the node's job reads; bob the rest and all its writes
+      # alice streams 125 MiB/s in 128 KiB calls (sequential); bob reads 4 KiB a call, a
+      # thousand a second (random): fewer bytes, far more of the disk. bob alone writes,
+      # counted before io-usage counted calls (its bytes alone weigh).
       - series: 'io_usage_job_read_bytes_total{host="n1", instance="n1:9100", job_id="7", cgroup="s7", user="alice"}'
-        values: '0+18000x10'
+        values: '0+7864320000x10'
+      - series: 'io_usage_job_read_syscalls_total{host="n1", instance="n1:9100", job_id="7", cgroup="s7", user="alice"}'
+        values: '0+60000x10'
       - series: 'io_usage_job_read_bytes_total{host="n1", instance="n1:9100", job_id="8", cgroup="s8", user="bob"}'
-        values: '0+6000x10'
+        values: '0+245760000x10'
+      - series: 'io_usage_job_read_syscalls_total{host="n1", instance="n1:9100", job_id="8", cgroup="s8", user="bob"}'
+        values: '0+60000x10'
       - series: 'io_usage_job_written_bytes_total{host="n1", instance="n1:9100", job_id="8", cgroup="s8", user="bob"}'
         values: '0+600x10'
       # the server: its /home disk sdb, 90% busy; carol scans small files on it at the
@@ -1456,10 +1462,11 @@ tests:
       - expr: job:nfs_disk_seconds:rate5m
         eval_time: 10m
         exp_samples:
+          # read weights 0.131072 + 1000 x 10 us and 0.004096 + 1000 x 1 ms of n1's reads
           - labels: 'job:nfs_disk_seconds:rate5m{host="n1", job_id="7", cgroup="s7", user="alice"}'
-            value: 0.00793932
+            value: 0.0013040482573037318
           - labels: 'job:nfs_disk_seconds:rate5m{host="n1", job_id="8", cgroup="s8", user="bob"}'
-            value: 0.30946564
+            value: 0.3161009117426963
       - expr: host_user_mount:login_disk_seconds:rate5m
         eval_time: 10m
         exp_samples:

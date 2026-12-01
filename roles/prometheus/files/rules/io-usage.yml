@@ -163,30 +163,51 @@ groups:
           )
       - record: host_mount:nfs_disk_seconds:rate5m
         expr: sum without (direction) (host_mount_direction:nfs_disk_seconds:rate5m)
+      # Each job's weight in its node's disk time, by direction: its syscall I/O costed by
+      # the measured model, calls as well as bytes (io_usage_job_*_syscalls_total), so a
+      # job reading many small files weighs what it costs a hard disk, not its few bytes.
+      # The model is the dearest measured disk's (a job's counts do not say which mount they
+      # went to); calls averaging deepops_io_sequential_bytes or more are sequential. A
+      # job counted before its node's io-usage counted calls weighs its bytes alone.
+      - record: job_direction:io_weight:rate5m
+        expr: |
+          label_replace(
+              sum by (host, job_id, cgroup, user) (rate(io_usage_job_read_bytes_total[5m])) * scalar(max(deepops_io_cost_seconds{direction="read", per="byte"}))
+              + on (host, job_id, cgroup, user) (
+                (sum by (host, job_id, cgroup, user) (rate(io_usage_job_read_syscalls_total[5m])) * scalar(max(deepops_io_cost_seconds{direction="read", per="seqio"})))
+                and on (host, job_id, cgroup, user) (sum by (host, job_id, cgroup, user) (rate(io_usage_job_read_bytes_total[5m])) / sum by (host, job_id, cgroup, user) (rate(io_usage_job_read_syscalls_total[5m])) >= scalar(max(deepops_io_sequential_bytes)))
+                or on (host, job_id, cgroup, user)
+                sum by (host, job_id, cgroup, user) (rate(io_usage_job_read_syscalls_total[5m])) * scalar(max(deepops_io_cost_seconds{direction="read", per="randio"}))
+              )
+              or
+              sum by (host, job_id, cgroup, user) (rate(io_usage_job_read_bytes_total[5m])) * scalar(max(deepops_io_cost_seconds{direction="read", per="byte"})),
+              "direction", "read", "", ""
+            )
+          or
+          label_replace(
+              sum by (host, job_id, cgroup, user) (rate(io_usage_job_written_bytes_total[5m])) * scalar(max(deepops_io_cost_seconds{direction="write", per="byte"}))
+              + on (host, job_id, cgroup, user) (
+                (sum by (host, job_id, cgroup, user) (rate(io_usage_job_written_syscalls_total[5m])) * scalar(max(deepops_io_cost_seconds{direction="write", per="seqio"})))
+                and on (host, job_id, cgroup, user) (sum by (host, job_id, cgroup, user) (rate(io_usage_job_written_bytes_total[5m])) / sum by (host, job_id, cgroup, user) (rate(io_usage_job_written_syscalls_total[5m])) >= scalar(max(deepops_io_sequential_bytes)))
+                or on (host, job_id, cgroup, user)
+                sum by (host, job_id, cgroup, user) (rate(io_usage_job_written_syscalls_total[5m])) * scalar(max(deepops_io_cost_seconds{direction="write", per="randio"}))
+              )
+              or
+              sum by (host, job_id, cgroup, user) (rate(io_usage_job_written_bytes_total[5m])) * scalar(max(deepops_io_cost_seconds{direction="write", per="byte"})),
+              "direction", "write", "", ""
+            )
       # Each job's estimated disk time, every measured mount together: its node's disk
-      # time in each direction split across the node's jobs by their share of its jobs'
-      # syscall I/O (io_usage_job_*). An estimate: syscall I/O counts local files, page
-      # cache and pipes too, the traffic of processes outside jobs is put on the jobs,
-      # and a job's syscall counts do not say which mount they went to
-      # (cluster_tools.io_report splits it by its node's mounts' disk time).
+      # time in each direction split across the node's jobs by their weight. An estimate:
+      # syscall I/O counts local files, page cache and pipes too, the traffic of processes
+      # outside jobs is put on the jobs, and calls are not the disk's I/Os one for one (a
+      # file read in 64 KiB chunks is sequential on the disk, random here)
+      # (cluster_tools.io_report splits it across mounts by its node's own disk time there).
       - record: job:nfs_disk_seconds:rate5m
         expr: |
           sum by (host, job_id, cgroup, user) (
-            label_replace(
-              sum by (host, job_id, cgroup, user) (rate(io_usage_job_read_bytes_total[5m]))
-              / on (host) group_left ()
-              (sum by (host) (rate(io_usage_job_read_bytes_total[5m])) > 0),
-              "direction", "read", "", ""
-            )
-            * on (host, direction) group_left ()
-            sum by (host, direction) (host_mount_direction:nfs_disk_seconds:rate5m)
-            or
-            label_replace(
-              sum by (host, job_id, cgroup, user) (rate(io_usage_job_written_bytes_total[5m]))
-              / on (host) group_left ()
-              (sum by (host) (rate(io_usage_job_written_bytes_total[5m])) > 0),
-              "direction", "write", "", ""
-            )
+            job_direction:io_weight:rate5m
+            / on (host, direction) group_left ()
+            (sum by (host, direction) (job_direction:io_weight:rate5m) > 0)
             * on (host, direction) group_left ()
             sum by (host, direction) (host_mount_direction:nfs_disk_seconds:rate5m)
           )

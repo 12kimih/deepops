@@ -4,8 +4,10 @@
 
 Node_exporter textfile series:
 
-  io_usage_job_read_bytes_total, io_usage_job_written_bytes_total {job_id, cgroup, user}
-      Each running job's syscall I/O: rchar and wchar of /proc/<pid>/io summed over
+  io_usage_job_read_bytes_total, io_usage_job_written_bytes_total,
+  io_usage_job_read_syscalls_total, io_usage_job_written_syscalls_total {job_id, cgroup, user}
+      Each running job's syscall I/O: rchar and wchar (and the calls, syscr and
+      syscw: many small reads load a hard disk as few large ones do not) of /proc/<pid>/io summed over
       the processes under its job cgroup (cluster_tools.job_cgroup, from the cgroup
       structure: Slurm 26.05 names the directory by the job's SLUID, older Slurm
       job_<id>). cgroup is that directory; job_id is what Slurm says the processes'
@@ -63,6 +65,14 @@ CONFIG_OPTIONAL = {"scontrol": str, "mounts": list}
 # take the run (TimeoutStartSec=50s) with it.
 LISTPIDS_TIMEOUT = 15
 USER_SLICE = re.compile(r"^user-(\d+)\.slice$")
+# /proc/<pid>/io's counts a job sums, in the order a process's entry keeps them, around
+# its parent's pid: [rchar, wchar, ppid, syscr, syscw] (the order of a state file of before
+# 2026-12-01, which kept the first three).
+PROC_IO = ("rchar", "wchar", "syscr", "syscw")
+PPID = 2
+# Each count a job reports, and where a process's entry holds it.
+COUNTS = ("read", "written", "read_calls", "written_calls")
+AT = (0, 1, 3, 4)
 
 
 def load_config(path):
@@ -88,7 +98,7 @@ def name_of(uid):
 
 
 def process(proc_root, pid):
-    """(job cgroup, key, ppid, uid, rchar, wchar) of PID, or None when it is in no job or
+    """(job cgroup, key, ppid, uid, [rchar, wchar, syscr, syscw]) of PID, or None when it is in no job or
     gone. A key is "pid:start time", so a reused pid is another process."""
     kind, cgroups = job_cgroup.classify(read(os.path.join(proc_root, pid, "cgroup")))
     if kind != "job":
@@ -102,11 +112,11 @@ def process(proc_root, pid):
     uid = int(status_fields.get("Uid", "0").split()[0])
     ppid = status_fields.get("PPid", "0").strip()
     start = stat.rsplit(")", 1)[-1].split()[19]  # field 22, after the command's parentheses
-    return cgroups[0], f"{pid}:{start}", ppid, uid, int(fields.get("rchar", 0)), int(fields.get("wchar", 0))
+    return cgroups[0], f"{pid}:{start}", ppid, uid, [int(fields.get(k, 0)) for k in PROC_IO]
 
 
 def jobs(proc_root):
-    """{job cgroup: {"procs": {key: [rchar, wchar, ppid]}, "uid"}}: the job's live
+    """{job cgroup: {"procs": {key: [rchar, wchar, ppid, syscr, syscw]}, "uid"}}: the job's live
     processes, and its user, the most common uid among them other than root (root's:
     slurmstepd)."""
     out, uids = {}, {}
@@ -116,8 +126,8 @@ def jobs(proc_root):
         row = process(proc_root, pid)
         if row is None:
             continue
-        job, key, ppid, uid, rchar, wchar = row
-        out.setdefault(job, {"procs": {}})["procs"][key] = [rchar, wchar, ppid]
+        job, key, ppid, uid, (rchar, wchar, syscr, syscw) = row
+        out.setdefault(job, {"procs": {}})["procs"][key] = [rchar, wchar, ppid, syscr, syscw]
         uids.setdefault(job, Counter())[uid] += 1
     for job, counts in uids.items():
         people = [uid for uid, _ in counts.most_common() if uid != 0]
@@ -163,15 +173,17 @@ def carry(now, state):
     they are kept as lost. STATE ({job: {"procs", "lost"}}) is updated; jobs gone leave it."""
     out = {}
     for job, seen in now.items():
-        prev = state.get(job, {"procs": {}, "lost": [0, 0]})
-        lost = list(prev.get("lost", [0, 0]))
+        prev = state.get(job, {"procs": {}})
+        # A state written before 2026-12-01 kept bytes only: its calls start at 0.
+        lost = (list(prev.get("lost") or []) + [0] * len(COUNTS))[: len(COUNTS)]
         live_pids = {key.split(":")[0] for key in seen["procs"]}
-        for key, (rchar, wchar, ppid) in prev.get("procs", {}).items():
-            if key not in seen["procs"] and ppid not in live_pids:
-                lost[0] += rchar
-                lost[1] += wchar
-        sums = [sum(p[0] for p in seen["procs"].values()), sum(p[1] for p in seen["procs"].values())]
-        out[job] = {"read": sums[0] + lost[0], "written": sums[1] + lost[1], "uid": seen["uid"]}
+        for key, kept in prev.get("procs", {}).items():
+            if key not in seen["procs"] and kept[PPID] not in live_pids:
+                for i, at in enumerate(AT):
+                    lost[i] += kept[at] if at < len(kept) else 0
+        out[job] = {name: sum(p[at] for p in seen["procs"].values()) + lost[i]
+                    for i, (name, at) in enumerate(zip(COUNTS, AT))}  # fmt: skip
+        out[job]["uid"] = seen["uid"]
         state[job] = {"procs": seen["procs"], "lost": lost}
     for job in set(state) - set(now):
         del state[job]
@@ -273,6 +285,11 @@ def textfile(job_rows, login_rows, pressure_rows, now, ids=None, mount_rows=()):
         family(f"io_usage_job_{side}_bytes_total", "counter",
                f"Bytes the job's processes {verb} through system calls (rchar/wchar; page cache and pipes included).",
                [({"job_id": ids.get(job, ""), "cgroup": job, "user": name_of(v["uid"])}, v[side])
+                for job, v in sorted(job_rows.items())])  # fmt: skip
+    for side, counter in (("read", "syscr"), ("written", "syscw")):
+        family(f"io_usage_job_{side}_syscalls_total", "counter",
+               f"The job's processes' {side.replace('written', 'write')} system calls ({counter}): with the bytes, how small its I/Os are.",
+               [({"job_id": ids.get(job, ""), "cgroup": job, "user": name_of(v["uid"])}, v[f"{side}_calls"])
                 for job, v in sorted(job_rows.items())])  # fmt: skip
     family("io_usage_job_unmapped", "gauge", "Job cgroups counted whose job id Slurm did not give (scontrol listpids).",
            [({}, sum(1 for job in job_rows if not ids.get(job)))])  # fmt: skip

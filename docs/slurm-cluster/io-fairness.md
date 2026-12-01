@@ -17,9 +17,11 @@ Two sources, on every node, with the monitoring stack:
   Prometheus records them per node and mount point (`host_mount:nfs_read_bytes:rate5m`,
   `host_mount:nfs_write_bytes:rate5m`, `host_mount:nfs_{read,write,commit}_ios:rate5m`).
 - `roles/io_usage` counts, every minute, each Slurm job's reads and writes through
-  system calls (`io_usage_job_read_bytes_total`, `io_usage_job_written_bytes_total`,
-  `{job_id, cgroup, user}`), each login's disk I/O, in bytes and in I/Os
-  (`io_usage_login_{read,written}_{bytes,ios}_total`, `{user, device}`), the disk time
+  system calls, bytes and calls (`io_usage_job_{read,written}_bytes_total`,
+  `io_usage_job_{read,written}_syscalls_total`, `{job_id, cgroup, user}`), each
+  login's disk I/O, in bytes and in I/Os (`io_usage_login_{read,written}_{bytes,ios}_total`,
+  `{user, device}`), the local disk under each measured mount
+  (`io_usage_device_mount{device, mountpoint}`), the disk time
   iocost charged each login while it is on (`io_usage_login_cost_seconds_total`, from
   `cost.usage` in `io.stat`), and how long each slice waited for I/O
   (`io_usage_slice_pressure_seconds_total`).
@@ -37,10 +39,14 @@ derives them) and the mean I/O size from which a source's I/Os count as sequenti
 - `host_mount:nfs_disk_seconds:rate5m`: each node's NFS I/O on each measured mount,
   bytes and requests costed, a COMMIT as one random write;
 - `job:nfs_disk_seconds:rate5m`: each job's share of its node's, split by the jobs'
-  system-call I/O. An estimate: those counters include page cache, pipes and local
-  files, traffic outside jobs is put on the jobs, and a job's counters do not say which
-  mount they went to (the notice splits a node's jobs across mounts by the node's own
-  disk time there);
+  system-call I/O costed by the same model, calls as well as bytes
+  (`io_usage_job_*_syscalls_total`; `job_direction:io_weight:rate5m`), so a job reading
+  many small files weighs what it costs the disk. An estimate: those counters include
+  page cache, pipes and local files, a call is not a disk I/O (a file read in 64 KiB
+  chunks is sequential on the disk, counted random here), traffic outside jobs is put
+  on the jobs, and a job's counters do not say which mount they went to (the model is
+  the dearest measured disk's; the notice splits a node's jobs across mounts by the
+  node's own disk time there);
 - `host_user_mount:login_disk_seconds:rate5m`: each login on the NFS server, what iocost
   charged it while it is on, else the model's estimate from its bytes and I/Os;
 - `mount:disk_seconds:rate5m`, everyone's together, and `mount:disk_busy:ratio5m`, how

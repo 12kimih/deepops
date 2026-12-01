@@ -113,7 +113,7 @@ def build():
             calcs=("lastNotNull", "max", "mean"),
             w=24,
             description=(
-                "The disk time each job (its node's, split by its jobs' system-call I/O: an estimate) and "
+                "The disk time each job (its node's, split by its jobs' system-call I/O, calls and bytes: an estimate) and "
                 "each login on the NFS server costs the measured disks, I/Os as well as bytes, by the "
                 "disks' model (roles/prometheus rules io-usage.yml); 100% is all of a disk's time. The I/O "
                 "notice judges the sum on each disk (usage io)."
