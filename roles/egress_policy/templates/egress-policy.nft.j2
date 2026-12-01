@@ -5,16 +5,34 @@
 {% macro elements(items) -%}
 {%- if items | length > 0 %} elements = { {{ items | join(', ') }} };{% endif -%}
 {%- endmacro %}
+{# Where the policy refuses a connection (one chain per reason): reject mode rejects and
+   counts it; audit mode counts it per user, protocol and port in audit_<reason> and lets
+   it through. #}
+{% set reasons = ['port', 'ssh_user', 'ssh_node'] + (['dns'] if egress_policy_dns_local_only else []) %}
+{% macro refuse(reason) %}
+	chain {{ reason }}_reject {
+		limit rate {{ egress_policy_log_rate }} log prefix "egress-policy {{ 'audit ' if egress_policy_mode == 'audit' else '' }}{{ reason | replace('_', ' ') }}: " flags skuid
+{% if egress_policy_mode == 'audit' %}
+		meta l4proto { tcp, udp, sctp, dccp, udplite } update @audit_{{ reason }} { meta skuid . meta l4proto . th dport counter } accept
+		update @audit_{{ reason }} { meta skuid . meta l4proto . 0 counter } accept
+{% else %}
+		counter name "rejected_{{ reason }}" reject with icmpx admin-prohibited
+{% endif %}
+	}
+{% endmacro %}
 {% set v4 = cluster_networks | networks_of_version(4) %}
 {% set v6 = cluster_networks | networks_of_version(6) %}
 table inet egress_policy {}
 delete table inet egress_policy
 
 table inet egress_policy {
-	counter rejected_port {}
-	counter rejected_ssh_user {}
-	counter rejected_ssh_node {}
-	counter rejected_dns {}
+{% for reason in reasons %}
+{% if egress_policy_mode == 'audit' %}
+	set audit_{{ reason }} { typeof meta skuid . meta l4proto . th dport; size 65535; flags dynamic,timeout; timeout {{ egress_policy_audit_timeout }}; }
+{% else %}
+	counter rejected_{{ reason }} {}
+{% endif %}
+{% endfor %}
 
 	set internal4 { type ipv4_addr; flags interval; auto-merge;{{ elements(v4) }} }
 	set internal6 { type ipv6_addr; flags interval; auto-merge;{{ elements(v6) }} }
@@ -54,8 +72,7 @@ table inet egress_policy {
 {% if egress_policy_ssh_ports | length > 0 %}
 		tcp dport { {{ egress_policy_ssh_ports | join(', ') }} } jump ssh
 {% endif %}
-		limit rate {{ egress_policy_log_rate }} log prefix "egress-policy port: " flags skuid
-		counter name "rejected_port" reject with icmpx admin-prohibited
+		jump port_reject
 	}
 
 	chain ssh {
@@ -65,18 +82,9 @@ table inet egress_policy {
 		accept
 	}
 
-	chain ssh_user_reject {
-		limit rate {{ egress_policy_log_rate }} log prefix "egress-policy ssh user: " flags skuid
-		counter name "rejected_ssh_user" reject with icmpx admin-prohibited
-	}
+{% for reason in reasons %}
+{% if not loop.first %}
 
-	chain dns_reject {
-		limit rate {{ egress_policy_log_rate }} log prefix "egress-policy dns: " flags skuid
-		counter name "rejected_dns" reject with icmpx admin-prohibited
-	}
-
-	chain ssh_node_reject {
-		limit rate {{ egress_policy_log_rate }} log prefix "egress-policy ssh node: " flags skuid
-		counter name "rejected_ssh_node" reject with icmpx admin-prohibited
-	}
+{% endif %}
+{{ refuse(reason) }}{% endfor %}
 }

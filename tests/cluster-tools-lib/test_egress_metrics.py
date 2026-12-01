@@ -3,7 +3,9 @@
 A user's listener on a non-loopback address is reported, with whether the inbound
 filter keeps it from the outside; system accounts, loopback and UDP client sockets are
 not. Tunnel programs are found by executable, script or subcommand name. The counters
-come from the egress table, exposure from the ingress table (roles/ingress_policy).
+come from the egress table, exposure from the ingress table (roles/ingress_policy). In
+audit mode the audit sets' elements (as `nft -j` printed them in a container,
+2026-12-01) are counted per rule, user, protocol and port.
 """
 
 import ipaddress
@@ -26,6 +28,29 @@ TABLE = {
         {"table": {"family": "inet", "name": "egress_policy"}},
         {"counter": {"family": "inet", "name": "rejected_port", "table": "egress_policy", "packets": 4, "bytes": 240}},
         {"counter": {"family": "inet", "name": "rejected_ssh_node", "table": "egress_policy", "packets": 2, "bytes": 1}},
+    ]
+}  # fmt: skip
+# roles/egress_policy in audit mode, as nft 1.0.9 printed it after a user (2001) tried
+# TCP 9, UDP 5000, DNS elsewhere and SSH past the bucket.
+AUDIT = {
+    "nftables": [
+        {"metainfo": {"version": "1.0.9"}},
+        {"table": {"family": "inet", "name": "egress_policy"}},
+        {"set": {"family": "inet", "name": "audit_port", "table": "egress_policy",
+                 "type": ["uid", "inet_proto", "inet_service"], "size": 65535, "flags": ["timeout", "dynamic"],
+                 "timeout": 604800, "elem": [
+                     {"elem": {"val": {"concat": [2001, "tcp", 9]}, "timeout": 604800, "expires": 604779,
+                               "counter": {"packets": 1, "bytes": 60}}},
+                     {"elem": {"val": {"concat": [2001, "udp", 5000]}, "timeout": 604800, "expires": 604799,
+                               "counter": {"packets": 1, "bytes": 29}}},
+                     {"elem": {"val": {"concat": ["carol", "gre", 0]}, "counter": {"packets": 3, "bytes": 9}}}]}},
+        {"set": {"family": "inet", "name": "audit_ssh_user", "table": "egress_policy",
+                 "type": ["uid", "inet_proto", "inet_service"], "elem": [
+                     {"elem": {"val": {"concat": [2001, "tcp", 22]}, "counter": {"packets": 4, "bytes": 240}}}]}},
+        {"set": {"family": "inet", "name": "audit_ssh_node", "table": "egress_policy",
+                 "type": ["uid", "inet_proto", "inet_service"]}},
+        {"set": {"family": "inet", "name": "internal4", "table": "egress_policy", "type": "ipv4_addr",
+                 "elem": [{"prefix": {"addr": "10.0.0.0", "len": 16}}]}},
     ]
 }  # fmt: skip
 INBOUND = {
@@ -162,6 +187,18 @@ class EgressMetricsTests(unittest.TestCase):
         self.assertEqual(values[prom.key("egress_policy_rejected_packets_total", reason="port")], "4")
         self.assertEqual(values[prom.key("egress_policy_rejected_packets_total", reason="ssh_node")], "2")
         self.assertNotIn(prom.key("egress_policy_rejected_packets_total", reason="dropped_inbound"), values)
+
+    def test_audit_counts_per_rule_user_protocol_and_port(self):
+        values = self.metrics(AUDIT)
+        audit = {tuple(dict(labels)[k] for k in ("reason", "user", "proto", "port")): v
+                 for (name, labels), v in values.items() if name == "egress_policy_audit_packets_total"}  # fmt: skip
+        self.assertEqual(audit, {("port", "dave", "tcp", "9"): "1", ("port", "dave", "udp", "5000"): "1",
+                                 ("port", "carol", "gre", "0"): "3", ("ssh_user", "dave", "tcp", "22"): "4"})  # fmt: skip
+        self.assertFalse(
+            [k for k in values if k[0] == "egress_policy_rejected_packets_total"], "audit rejects none"
+        )
+        self.assertTrue(em.in_set(em.policy(AUDIT), "internal4", ipaddress.ip_address("10.0.0.1")))
+        self.assertFalse([k for k in self.metrics(TABLE) if k[0] == "egress_policy_audit_packets_total"])
 
     def test_tunnels_by_name_script_and_subcommand_not_root(self):
         values = self.metrics(TABLE)

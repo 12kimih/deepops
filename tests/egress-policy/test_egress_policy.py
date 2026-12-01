@@ -140,6 +140,32 @@ class Ruleset(unittest.TestCase):
     def test_no_inbound_chain(self):
         self.assertNotIn("hook input", self.nft())
 
+    def test_audit_counts_where_reject_rejects(self):
+        """Owner 2026-12-01: a week of what the limits would stop before they stop it. Every
+        place reject mode rejects, audit mode counts per user, protocol and port, and lets
+        the packet through; nothing else in the table differs."""
+        reject, audit = self.nft(), self.nft(egress_policy_mode="audit")
+        reasons = ["port", "ssh_user", "ssh_node", "dns"]
+        for reason in reasons:
+            self.assertIn(f'counter name "rejected_{reason}" reject with icmpx admin-prohibited', reject)
+            self.assertIn(f"set audit_{reason} {{ typeof meta skuid . meta l4proto . th dport; size 65535;"
+                          " flags dynamic,timeout; timeout 7d; }", audit)  # fmt: skip
+            self.assertIn(
+                f"update @audit_{reason} {{ meta skuid . meta l4proto . th dport counter }} accept", audit
+            )
+            self.assertIn(f"update @audit_{reason} {{ meta skuid . meta l4proto . 0 counter }} accept", audit)
+        self.assertNotIn("reject with", audit)
+        self.assertNotIn("audit_", reject)
+
+        def rules(text):
+            chains = text[text.index("chain output") : text.index("chain port_reject")]
+            return [line for line in chains.splitlines() if line.strip()]
+
+        self.assertEqual(rules(reject), rules(audit), "only the refusing chains differ")
+        self.assertNotIn(
+            "dns_reject", self.nft(egress_policy_mode="audit", egress_policy_dns_local_only=False)
+        )
+
 
 class Ingress(unittest.TestCase):
     def nft(self, **overrides):
