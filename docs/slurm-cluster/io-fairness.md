@@ -1,19 +1,12 @@
-# I/O sharing on the NFS server
+# Shared storage load and I/O sharing
 
-`roles/io_fairness` turns on the kernel's iocost controller for the disks behind the
-NFS server's mounts, so that disk time is shared by cgroup weight: system services
-first (`system.slice`, IOWeight 100), people's logins on the server after them
-(`user.slice`, 50), each person equal inside it. Without it, one login unpacking an
-archive in `/home` on the server can starve everything else on that disk.
+The disk behind an NFS export is shared by every job and every login. This page covers
+how its load is measured and attributed (disk time, by person: the I/O notice, `usage
+io`, the dashboards), the disk's measured model that measure rests on, and iocost
+(`roles/io_fairness`), an optional kernel controller that is off by default.
 
-## What it does not do
-
-iocost never throttles I/O issued from the root cgroup. The NFS server's threads
-(`nfsd`) run there, so what NFS clients send is never held back by it: iocost
-cannot share one NFS export between the jobs of different users. What it does is keep
-the server's own logins from crowding out the exports, because a saturated disk raises
-latency, iocost slows its vrate, and the weighted slices wait while `nfsd` does not.
-Which node and which jobs drive the NFS traffic is attributed instead (next section).
+The measure needs the model (`io_fairness_models`, "Measure the disk" below) and
+roles/io_usage with the monitoring stack; it never needs iocost.
 
 ## Who does the I/O
 
@@ -101,7 +94,8 @@ process takes with it when it leaves the job are kept.
 
 ## Measure the disk
 
-iocost charges each I/O what a cost model says the device pays for it. `ctrl=auto`
+The disk-time measure (and iocost, where it is on) charges each I/O what a cost model
+says the device pays for it: the linear model of blk-iocost. `ctrl=auto`
 gives a rotational disk the kernel's generic single-HDD model, which caps a RAID at a
 fraction of what it does, and the kernel's own tools (`iocost_coef_gen.py`,
 `resctl-bench`) write to the raw device, which destroys the filesystem on it. So the
@@ -123,11 +117,38 @@ scripts/deepops/io_model.py /root/io-model-result.json /home --command "<the fio
 ```
 
 prints the `io_fairness_models` entry, with when it was measured and how, to paste into
-`config/group_vars/`. `model` is the linear cost model; `qos` asks iocost to keep 95 %
-of reads and writes within twice the random-I/O p95 the run measured, scaling the
-model between 50 % and 150 % to do it.
+`config/group_vars/`. `model` is the linear cost model, which the measure reads; `qos`
+asks iocost (where it is on) to keep 95 % of reads and writes within twice the
+random-I/O p95 the run measured, scaling the model between 50 % and 150 % to do it.
+The models are keyed by mount, for the whole cluster: the Prometheus host publishes
+them for the rules, and roles/io_usage names the local disk under each on its NFS
+server (`io_usage_device_mount`), which is how a login's I/O there is charged.
 
-## Turn it on
+## iocost (optional, off by default)
+
+`roles/io_fairness` (`slurm_enable_io_fairness`, default false) turns on the kernel's
+iocost controller for the disks behind the NFS server's mounts, so that disk time is
+shared by cgroup weight: system services first (`system.slice`, IOWeight 100), people's
+logins on the server after them (`user.slice`, 50), each person equal inside it.
+
+What it cannot do decides whether it is worth turning on:
+
+- iocost never throttles I/O issued from the root cgroup. The NFS server's threads
+  (`nfsd`) run there, so what NFS clients send is never held back: it cannot share an
+  export between the jobs of different people, which is most of the load on a busy
+  export. It shares only the server's own logins against its services.
+- It acts only when the disk misses its latency targets (`qos`: twice the random-I/O
+  p95 measured). A disk whose reads and writes stay far below them, as a hard-disk RAID
+  under ordinary load does at a few tens of milliseconds, is never throttled at all.
+
+So on a cluster where the NFS server's disks keep well within their targets it does
+almost nothing, and the disk-time measure and the notice above are what attribute and
+bound the load. Turn it on where logins on the NFS server itself saturate its disk
+past the targets. Turned off (or never on), the component is absent: each disk gets the
+kernel's own model back and the slice weights go; `io_fairness_models` stays, as the
+measure's model.
+
+### Turn it on
 
 1. Set `slurm_enable_io_fairness: true` and the models, with `io_fairness_enable: false`,
    and run `playbooks/slurm-cluster/io-fairness.yml`. The model and targets are
@@ -141,8 +162,7 @@ model between 50 % and 150 % to do it.
 model and removes the slice weights. The model is written again at every boot
 (`io-fairness.service`), resolving each mount to its whole disk then.
 
-The models are keyed by mount, for the whole cluster (the I/O notices read them too);
-each NFS server (`slurm-nfs`) sets those of the mounts it exports itself
+With iocost on, each NFS server (`slurm-nfs`) sets the models of the mounts it exports itself
 (`nfs_exports`), since the same path on another server is an NFS mount of the first.
 A server with no measured export has nothing to share and goes without the component;
 the deploy names its unmeasured exports.
