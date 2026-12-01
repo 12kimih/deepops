@@ -15,7 +15,10 @@ the first, each later one is added to it (chat.update), so a burst of jobs endin
 is one DM, not hundreds. A message lists SHOWN jobs; the rest go in its thread, SHOWN a
 reply, so none is ever dropped (owner 2026-11-29: a message is a record). Anyone may
 turn them off without touching their jobs: a login listed under `muted` in the
-preferences file gets none.
+preferences file gets none. A job the cluster cancelled under one of its rules, marked
+so in its AdminComment (vocab.RULE_CANCEL_MARK), gets no notice here: the rule's own DM
+told its owner (owner 2026-12-01: one fact, one notice). The mark is read from
+slurmctld only for a cancelled job, and a read that fails sends the notice.
 
 CONFIG: token_file, members {login: Slack ID or email}, email_domain, state_file,
 coalesce_seconds, prefs_file (optional; {"muted": [login, ...]}), dry_run.
@@ -30,10 +33,11 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import config
+from . import config, slurm
 from .files import write_atomic
 from .slack import Error as SlackError
 from .slack import DmCounts, Slack, escape, member
+from .vocab import rule_cancelled
 
 SHOWN = 15  # jobs in a message: the first in the DM, each next SHOWN in a reply
 USAGE = "usage: job-notice CONFIG.json -s SUBJECT RECIPIENT"
@@ -56,6 +60,25 @@ def line(env):
         parts.append(f"exit {code}")
     rest = ", ".join(p for p in parts if p)
     return f"{head}: {rest}" if rest else head
+
+
+def told_by_a_rule(env):
+    """The job ENV names was cancelled by the cluster under a rule that told its owner
+    (vocab.rule_cancelled on its AdminComment, which only an administrator may set);
+    False for any other job, and when slurmctld cannot be read (the notice goes)."""
+    if env.get("SLURM_JOB_STATE") != "CANCELLED" or not env.get("SLURM_JOB_ID"):
+        return False
+    try:
+        jobs = (
+            json.loads(slurm.run("scontrol", "--json", "show", "job", env["SLURM_JOB_ID"])).get("jobs") or []
+        )
+    except (slurm.Missing, slurm.Failed, ValueError) as e:
+        print(
+            f"job-notice: job {env['SLURM_JOB_ID']}: its AdminComment not read ({e}); notice sent",
+            file=sys.stderr,
+        )
+        return False
+    return any(rule_cancelled(j.get("admin_comment")) for j in jobs)
 
 
 def bullets(lines):
@@ -146,7 +169,7 @@ def main(argv=None, env=None, now=None):
     token = Path(cfg["token_file"]).read_text().strip() if cfg.get("token_file") else ""
     # The job's own user: --mail-user (the recipient argument) may name anyone.
     login = env.get("SLURM_JOB_USER") or recipient_login(args[-1], cfg.get("email_domain", ""))
-    if not token or not login or muted(cfg, login):
+    if not token or not login or muted(cfg, login) or told_by_a_rule(env):
         return 0
     counts = DmCounts(cfg["dm_metrics"], "job-notice") if cfg.get("dm_metrics") else None
     slack = Slack(token, dry_run=cfg.get("dry_run", False), counts=counts)

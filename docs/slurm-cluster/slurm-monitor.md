@@ -296,7 +296,9 @@ such jobs when a job of theirs first turns idle and then every
 `slurm_usage_report_notify_repeat_hours` while any stays idle (0, the default: on every
 report); the day message names them either way.
 `slurm_usage_report_cancel_after_hours` cancels any job, batch or interactive, whose GPUs
-sat idle that long (0 = never), tells the owner by DM and names it in the hour's line. A
+sat idle that long (0 = never), tells the owner by DM and names it in the hour's line;
+it marks the job's AdminComment first (`vocab.RULE_CANCEL_MARK`, set as root, a Slurm
+administrator), so the job's own end notice (`job-notice`) is not sent as well. A
 job is cancelled only after its owner was told of it by DM in an earlier report and
 warned `slurm_usage_report_cancel_warn_hours` ahead (one DM for all their jobs about to
 go; a job warned in a run is not in that run's reminder too: one fact, one DM), so the

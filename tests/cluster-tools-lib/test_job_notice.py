@@ -57,6 +57,58 @@ class JobNotice(unittest.TestCase):
                 ["job-notice", str(self.cfg), "-s", "Slurm Job_id=42", recipient], env=env, now=now
             )
 
+    def scontrol(self, admin_comment=None, fails=False):
+        """slurm.run as slurmctld answers `scontrol --json show job ID`: the job with
+        ADMIN_COMMENT, or a failure. The calls it saw are in self.asked."""
+        from cluster_tools import slurm
+
+        self.asked = []
+
+        def run(*cmd):
+            self.asked.append(cmd)
+            if fails:
+                raise slurm.Failed("scontrol: no answer")
+            return json.dumps({"jobs": [{"job_id": 42, "admin_comment": admin_comment or ""}]})
+
+        return mock.patch.object(jn.slurm, "run", run)
+
+    def test_a_job_the_cluster_cancelled_under_a_rule_gets_no_notice_here(self):
+        """Owner 2026-12-01: the own DM of the rule on jobs leaving their GPUs idle tells of its cancel; the end notice of
+        the same job would tell it twice. The mark is the job's AdminComment, which only
+        an administrator may set (vocab.RULE_CANCEL_MARK)."""
+        from cluster_tools import vocab
+
+        cancelled = {**ENV, "SLURM_JOB_STATE": "CANCELLED"}
+        with self.scontrol(vocab.rule_cancel_comment("gpu-idle")):
+            self.assertEqual(self.run_notice("alice", env=cancelled), 0)
+        self.assertEqual(FakeSlack.calls, [])
+        self.assertEqual(self.asked, [("scontrol", "--json", "show", "job", "42")])
+
+    def test_any_other_job_is_told_and_slurmctld_is_asked_only_of_a_cancelled_one(self):
+        cancelled = {**ENV, "SLURM_JOB_STATE": "CANCELLED"}
+        with self.scontrol("a note of an admin"):
+            self.run_notice("alice", env=cancelled)
+        self.assertEqual(len(FakeSlack.calls), 1, "cancelled by a person: told")
+        FakeSlack.calls = []
+        with self.scontrol(fails=True):
+            self.run_notice("alice", env=cancelled)
+        self.assertEqual(len(FakeSlack.calls), 1, "the mark not read: told rather than lost")
+        FakeSlack.calls = []
+        with self.scontrol("cluster-rule-cancel gpu-idle"):
+            self.run_notice("alice")
+        self.assertEqual(self.asked, [], "a completed job: slurmctld not asked")
+        self.assertEqual(len(FakeSlack.calls), 1)
+
+    def test_a_skipped_job_leaves_the_open_message_and_the_others_alone(self):
+        """A burst: two jobs told, then a rule-cancelled one in the same window: the open
+        message keeps its two lines and gains none."""
+        with self.scontrol("cluster-rule-cancel gpu-idle"):
+            self.run_notice("alice", env={**ENV, "SLURM_JOB_ID": "40"})
+            self.run_notice("alice", env={**ENV, "SLURM_JOB_ID": "41"}, now=1010.0)
+            self.run_notice("alice", env={**ENV, "SLURM_JOB_STATE": "CANCELLED"}, now=1020.0)
+        self.assertEqual([c[0] for c in FakeSlack.calls], ["post", "update"])
+        self.assertNotIn("`42`", FakeSlack.calls[-1][-1])
+
     def test_a_notice_reaches_the_users_dm(self):
         self.assertEqual(self.run_notice("alice"), 0)
         self.assertEqual(FakeSlack.calls[0][:2], ("post", "DUALICE"))
