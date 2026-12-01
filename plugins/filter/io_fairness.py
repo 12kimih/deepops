@@ -1,5 +1,7 @@
 """roles/io_fairness: the devices cluster_tools.io_fairness is given, from the site's models."""
 
+import math
+
 from ansible.errors import AnsibleFilterError
 
 
@@ -21,13 +23,33 @@ def io_fairness_devices(models, enable):
     return out
 
 
-def io_notice_mounts(models):
-    """{mount: {read_bps, write_bps}}: what the disk behind each mount serves, its model's
-    sequential throughput (rbps, wbps), the I/O notices' measure of a node's share."""
-    return {dev["mount"]: {"read_bps": dev["model"]["rbps"], "write_bps": dev["model"]["wbps"]}
-            for dev in io_fairness_devices(models, False)}  # fmt: skip
+# blk-iocost's page: the unit of a transfer's cost in its linear model.
+IOC_PAGE_SIZE = 4096
+
+
+def _lcoefs(bps, seqiops, randiops):
+    """Seconds a byte, a sequential I/O and a random I/O cost, as blk-iocost's calc_lcoefs
+    derives them from the model (an I/O costs its seek part plus its pages; the seek part
+    is what an I/O of one page costs past its page), in seconds instead of vtime."""
+    page = 1 / math.ceil(bps / IOC_PAGE_SIZE) if bps else 0.0
+    return {"byte": page / IOC_PAGE_SIZE,
+            "seqio": max(1 / seqiops - page, 0.0) if seqiops else 0.0,
+            "randio": max(1 / randiops - page, 0.0) if randiops else 0.0}  # fmt: skip
+
+
+def io_cost_coefficients(models):
+    """{mount: {"read": {byte, seqio, randio}, "write": {...}}}: the seconds of the disk
+    behind each measured mount a byte and an I/O cost, from its model (io.cost.model), the
+    one measure of disk time the rules and the notices estimate everyone's load with
+    (roles/prometheus rules io-usage.yml)."""
+    out = {}
+    for dev in io_fairness_devices(models, False):
+        m = dev["model"]
+        out[dev["mount"]] = {"read": _lcoefs(m["rbps"], m["rseqiops"], m["rrandiops"]),
+                             "write": _lcoefs(m["wbps"], m["wseqiops"], m["wrandiops"])}  # fmt: skip
+    return out
 
 
 class FilterModule:
     def filters(self):
-        return {"io_fairness_devices": io_fairness_devices, "io_notice_mounts": io_notice_mounts}
+        return {"io_fairness_devices": io_fairness_devices, "io_cost_coefficients": io_cost_coefficients}

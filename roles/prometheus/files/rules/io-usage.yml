@@ -74,25 +74,196 @@ groups:
             shows which nodes and since when: all of them slow points at the server or
             its disks (Disk busy), one alone at its network or its own queue (NFS queue
             share).
-      # Each job's estimated share of its node's NFS traffic, every export together: the
-      # node's wire bytes split across its jobs by their share of its jobs' syscall I/O
-      # (io_usage_job_*). An estimate: syscall I/O counts local files, page cache and
-      # pipes too, and the traffic of processes outside jobs is put on the jobs. Not
-      # per export: a job's syscall counts do not say which mount they went to.
-      - record: job:nfs_read_bytes:rate5m
+      # NFS stalls: several nodes' reads or writes on a watched mount at once far past
+      # normal (deepops_nfs_client_stall_seconds, prometheus_nfs_client_stall_ms) for 3
+      # minutes. A stall of 10 minutes (writes of 1.5 to 8.4 s on every node) ends before
+      # NfsClientSlow's 15 and was told by nothing.
+      - alert: NfsClientStalled
         expr: |
-          sum by (host, job_id, cgroup, user) (rate(io_usage_job_read_bytes_total[5m]))
-          / on (host) group_left ()
-          (sum by (host) (rate(io_usage_job_read_bytes_total[5m])) > 0)
-          * on (host) group_left ()
-          sum by (host) (host_mount:nfs_read_bytes:rate5m)
-      - record: job:nfs_write_bytes:rate5m
+          count by (mountpoint) (
+            max by (host, mountpoint) (
+              host_mount_operation:nfs_response_seconds:mean5m{operation=~"READ|WRITE"}
+              > on (mountpoint) group_left () max by (mountpoint) (deepops_nfs_client_stall_seconds)
+            )
+          )
+          >= scalar(max(deepops_nfs_client_stall_hosts))
+        for: 3m
+        labels: {severity: critical}
+        annotations:
+          summary: "NFS on {{ $labels.mountpoint }} stalls on {{ $value }} nodes"
+          description: >-
+            Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so
+            the jobs on them wait on their files. The server or its disk is the cause:
+            the dashboard Storage / NFS and disks shows the disk's load and whose it is,
+            `usage io --user NAME` one person's.
+      # The disk time behind each measured export (io_fairness_models, roles/io_defaults):
+      # the one measure the I/O notices, `usage io` and the dashboards judge load by. A
+      # disk that saturates on seeks (the hard disks behind /home) is loaded by the count
+      # of I/Os as much as by their bytes, so bytes alone missed a scan of small files.
+      # Each I/O costs what blk-iocost's linear model gives the disk (published on the
+      # Prometheus host as deepops_io_cost_seconds{mountpoint, direction, per}, from
+      # the model: per byte, per sequential and per random I/O): a source whose I/Os
+      # average deepops_io_sequential_bytes or more is charged them as sequential, else
+      # as random. An estimate: the NFS server's cache answers some reads without the
+      # disk, and the client's requests are not the disk's I/Os one for one.
+      #
+      # The NFS I/Os each node sends to each mount: READ, WRITE, and COMMIT (a flush,
+      # charged as one random write).
+      - record: host_mount:nfs_read_ios:rate5m
         expr: |
-          sum by (host, job_id, cgroup, user) (rate(io_usage_job_written_bytes_total[5m]))
-          / on (host) group_left ()
-          (sum by (host) (rate(io_usage_job_written_bytes_total[5m])) > 0)
-          * on (host) group_left ()
-          sum by (host) (host_mount:nfs_write_bytes:rate5m)
+          sum by (host, mountpoint) (
+            rate(node_mountstats_nfs_operations_requests_total{operation="READ"}[5m])
+            * on (instance, export, mountaddr, protocol) group_left (mountpoint)
+            node_mountstats_nfs_mountpoint_info
+          )
+      - record: host_mount:nfs_write_ios:rate5m
+        expr: |
+          sum by (host, mountpoint) (
+            rate(node_mountstats_nfs_operations_requests_total{operation="WRITE"}[5m])
+            * on (instance, export, mountaddr, protocol) group_left (mountpoint)
+            node_mountstats_nfs_mountpoint_info
+          )
+      - record: host_mount:nfs_commit_ios:rate5m
+        expr: |
+          sum by (host, mountpoint) (
+            rate(node_mountstats_nfs_operations_requests_total{operation="COMMIT"}[5m])
+            * on (instance, export, mountaddr, protocol) group_left (mountpoint)
+            node_mountstats_nfs_mountpoint_info
+          )
+      # Each node's disk time on each measured mount, by direction (a mount with no
+      # model has none).
+      - record: host_mount_direction:nfs_disk_seconds:rate5m
+        expr: |
+          label_replace(
+            host_mount:nfs_read_bytes:rate5m * on (mountpoint) group_left () max by (mountpoint) (deepops_io_cost_seconds{direction="read", per="byte"})
+            + on (host, mountpoint) (
+              (
+                host_mount:nfs_read_ios:rate5m * on (mountpoint) group_left () max by (mountpoint) (deepops_io_cost_seconds{direction="read", per="seqio"})
+                and on (host, mountpoint) (host_mount:nfs_read_bytes:rate5m / host_mount:nfs_read_ios:rate5m >= scalar(max(deepops_io_sequential_bytes)))
+              )
+              or on (host, mountpoint)
+              host_mount:nfs_read_ios:rate5m * on (mountpoint) group_left () max by (mountpoint) (deepops_io_cost_seconds{direction="read", per="randio"})
+            ),
+            "direction", "read", "", ""
+          )
+          or
+          label_replace(
+            host_mount:nfs_write_bytes:rate5m * on (mountpoint) group_left () max by (mountpoint) (deepops_io_cost_seconds{direction="write", per="byte"})
+            + on (host, mountpoint) (
+              (
+                host_mount:nfs_write_ios:rate5m * on (mountpoint) group_left () max by (mountpoint) (deepops_io_cost_seconds{direction="write", per="seqio"})
+                and on (host, mountpoint) (host_mount:nfs_write_bytes:rate5m / host_mount:nfs_write_ios:rate5m >= scalar(max(deepops_io_sequential_bytes)))
+              )
+              or on (host, mountpoint)
+              host_mount:nfs_write_ios:rate5m * on (mountpoint) group_left () max by (mountpoint) (deepops_io_cost_seconds{direction="write", per="randio"})
+            )
+            + on (host, mountpoint)
+            host_mount:nfs_commit_ios:rate5m * on (mountpoint) group_left () max by (mountpoint) (deepops_io_cost_seconds{direction="write", per="randio"}),
+            "direction", "write", "", ""
+          )
+      - record: host_mount:nfs_disk_seconds:rate5m
+        expr: sum without (direction) (host_mount_direction:nfs_disk_seconds:rate5m)
+      # Each job's estimated disk time, every measured mount together: its node's disk
+      # time in each direction split across the node's jobs by their share of its jobs'
+      # syscall I/O (io_usage_job_*). An estimate: syscall I/O counts local files, page
+      # cache and pipes too, the traffic of processes outside jobs is put on the jobs,
+      # and a job's syscall counts do not say which mount they went to
+      # (cluster_tools.io_report splits it by its node's mounts' disk time).
+      - record: job:nfs_disk_seconds:rate5m
+        expr: |
+          sum by (host, job_id, cgroup, user) (
+            label_replace(
+              sum by (host, job_id, cgroup, user) (rate(io_usage_job_read_bytes_total[5m]))
+              / on (host) group_left ()
+              (sum by (host) (rate(io_usage_job_read_bytes_total[5m])) > 0),
+              "direction", "read", "", ""
+            )
+            * on (host, direction) group_left ()
+            sum by (host, direction) (host_mount_direction:nfs_disk_seconds:rate5m)
+            or
+            label_replace(
+              sum by (host, job_id, cgroup, user) (rate(io_usage_job_written_bytes_total[5m]))
+              / on (host) group_left ()
+              (sum by (host) (rate(io_usage_job_written_bytes_total[5m])) > 0),
+              "direction", "write", "", ""
+            )
+            * on (host, direction) group_left ()
+            sum by (host, direction) (host_mount_direction:nfs_disk_seconds:rate5m)
+          )
+      # Which disk of the NFS server holds each measured mount (roles/io_fairness says
+      # so, io_fairness_enabled, on or off), so the server's own logins are charged too.
+      - record: host_device:io_model_mount:info
+        expr: |
+          max by (host, device, mountpoint) (
+            label_replace(0 * io_fairness_enabled + 1, "mountpoint", "$1", "mount", "(.*)")
+          )
+      - record: host_user_mount:login_read_bytes:rate5m
+        expr: |
+          sum by (host, user, mountpoint) (
+            rate(io_usage_login_read_bytes_total[5m]) * on (host, device) group_left (mountpoint) host_device:io_model_mount:info
+          )
+      - record: host_user_mount:login_read_ios:rate5m
+        expr: |
+          sum by (host, user, mountpoint) (
+            rate(io_usage_login_read_ios_total[5m]) * on (host, device) group_left (mountpoint) host_device:io_model_mount:info
+          )
+      - record: host_user_mount:login_write_bytes:rate5m
+        expr: |
+          sum by (host, user, mountpoint) (
+            rate(io_usage_login_written_bytes_total[5m]) * on (host, device) group_left (mountpoint) host_device:io_model_mount:info
+          )
+      - record: host_user_mount:login_write_ios:rate5m
+        expr: |
+          sum by (host, user, mountpoint) (
+            rate(io_usage_login_written_ios_total[5m]) * on (host, device) group_left (mountpoint) host_device:io_model_mount:info
+          )
+      # Each login's disk time on the server's measured disks: what iocost charged it
+      # (cost.usage, exact, while iocost is on) or else the same model's estimate.
+      - record: host_user_mount:login_disk_seconds:rate5m
+        expr: |
+          sum by (host, user, mountpoint) (
+            rate(io_usage_login_cost_seconds_total[5m]) * on (host, device) group_left (mountpoint) host_device:io_model_mount:info
+          )
+          or
+          sum without (direction) (
+            label_replace(
+            host_user_mount:login_read_bytes:rate5m * on (mountpoint) group_left () max by (mountpoint) (deepops_io_cost_seconds{direction="read", per="byte"})
+            + on (host, user, mountpoint) (
+              (
+                host_user_mount:login_read_ios:rate5m * on (mountpoint) group_left () max by (mountpoint) (deepops_io_cost_seconds{direction="read", per="seqio"})
+                and on (host, user, mountpoint) (host_user_mount:login_read_bytes:rate5m / host_user_mount:login_read_ios:rate5m >= scalar(max(deepops_io_sequential_bytes)))
+              )
+              or on (host, user, mountpoint)
+              host_user_mount:login_read_ios:rate5m * on (mountpoint) group_left () max by (mountpoint) (deepops_io_cost_seconds{direction="read", per="randio"})
+            ),
+            "direction", "read", "", ""
+          )
+            or
+            label_replace(
+            host_user_mount:login_write_bytes:rate5m * on (mountpoint) group_left () max by (mountpoint) (deepops_io_cost_seconds{direction="write", per="byte"})
+            + on (host, user, mountpoint) (
+              (
+                host_user_mount:login_write_ios:rate5m * on (mountpoint) group_left () max by (mountpoint) (deepops_io_cost_seconds{direction="write", per="seqio"})
+                and on (host, user, mountpoint) (host_user_mount:login_write_bytes:rate5m / host_user_mount:login_write_ios:rate5m >= scalar(max(deepops_io_sequential_bytes)))
+              )
+              or on (host, user, mountpoint)
+              host_user_mount:login_write_ios:rate5m * on (mountpoint) group_left () max by (mountpoint) (deepops_io_cost_seconds{direction="write", per="randio"})
+            ),
+            "direction", "write", "", ""
+          )
+          )
+      # Every source's disk time on each measured mount, the share's denominator past
+      # one second a second (the model then overstates; shares are scaled to sum to 1),
+      # and how busy its disk is, measured.
+      - record: mount:disk_seconds:rate5m
+        expr: |
+          sum by (mountpoint) (host_mount:nfs_disk_seconds:rate5m or host_user_mount:login_disk_seconds:rate5m)
+      - record: mount:disk_busy:ratio5m
+        expr: |
+          max by (mountpoint) (
+            rate(node_disk_io_time_seconds_total[5m]) * on (host, device) group_left (mountpoint)
+            host_device:io_model_mount:info
+          )
       - alert: IoUsageStale
         expr: time() - io_usage_last_success_timestamp_seconds > 600
         labels: {severity: warning}

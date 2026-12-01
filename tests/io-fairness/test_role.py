@@ -4,6 +4,7 @@ weights and boot unit say what the defaults promise."""
 
 import json
 import sys
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -82,11 +83,23 @@ class Hosts(unittest.TestCase):
         self.assertIn("nfs_common", deps)
 
 
-class Notices(unittest.TestCase):
-    def test_the_io_notices_measure_a_node_against_the_disks_throughput(self):
-        mounts = render("{{ models | io_notice_mounts }}", {"models": {"/home": ENTRY}})
-        self.assertEqual(mounts, {"/home": {"read_bps": 1000000000, "write_bps": 800000000}})
-        self.assertEqual(render("{{ {} | io_notice_mounts }}", {}), {})
+class CostModel(unittest.TestCase):
+    def test_the_disk_time_of_a_byte_and_an_io_is_blk_iocosts_linear_model(self):
+        """calc_lcoefs: a page costs 1/ceil(bps/4096) s; an I/O its 1/iops less one page."""
+        coef = render("{{ models | io_cost_coefficients }}", {"models": {"/home": ENTRY}})["/home"]
+        page = 1 / math.ceil(1000000000 / 4096)
+        self.assertAlmostEqual(coef["read"]["byte"], page / 4096)
+        self.assertAlmostEqual(coef["read"]["seqio"], 1 / 50000 - page)
+        self.assertAlmostEqual(coef["read"]["randio"], 1 / 1500 - page)
+        wpage = 1 / math.ceil(800000000 / 4096)
+        self.assertAlmostEqual(coef["write"]["seqio"], 1 / 500 - wpage)
+        self.assertAlmostEqual(coef["write"]["randio"], 1 / 450 - wpage)
+        self.assertEqual(render("{{ {} | io_cost_coefficients }}", {}), {})
+
+    def test_an_io_no_dearer_than_its_page_costs_only_its_pages(self):
+        entry = {**ENTRY, "model": {**ENTRY["model"], "rseqiops": 10**12}}
+        coef = render("{{ models | io_cost_coefficients }}", {"models": {"/home": entry}})["/home"]
+        self.assertEqual(coef["read"]["seqio"], 0.0)
 
 
 class Weights(unittest.TestCase):

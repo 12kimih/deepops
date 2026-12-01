@@ -102,6 +102,24 @@ def build():
             "{{host}} {{device}}",
             "Each login's block I/O on the node's own disks, outside jobs (io.stat of its user slice).",
         ),
+        timeseries(
+            "Disk time on the shared storage",
+            [
+                query(io_load.disk("job", PERSON), "job {{job_id}} {{host}}"),
+                query(io_load.disk("login", PERSON), "login {{host}} {{mountpoint}}"),
+            ],
+            unit="percentunit",
+            legend="table",
+            calcs=("lastNotNull", "max", "mean"),
+            w=24,
+            description=(
+                "The disk time each job (its node's, split by its jobs' system-call I/O: an estimate) and "
+                "each login on the NFS server costs the measured disks, I/Os as well as bytes, by the "
+                "disks' model (roles/prometheus rules io-usage.yml); 100% is all of a disk's time. The I/O "
+                "notice judges the sum on each disk (usage io)."
+            ),
+            links=[*job_links("${__field.labels.job_id}"), *host_links("${__field.labels.host}")],
+        ),
     ]
     return dashboard(
         "storage-person",

@@ -1,30 +1,38 @@
-"""io_report: the nodes that drive an NFS export's load, and the jobs that do most I/O on them.
+"""io_report: each person's share of the disk time behind each measured NFS export, and
+whether it passes the notice's share.
 
-    hot = collect(prometheus, mounts, share, minutes, top)
-    user_key(item, user)   -> a person's notice key (cluster_tools.notices)
-    node_key(item)         -> a hot node's key in the record of the hour's line
-    dm_text(item, rank)
+    report = collect(prometheus, mounts, minutes)
+    heavy(report, share)   -> the people at or past SHARE, the heaviest first
+    saturated(report, busy, people) -> the mounts whose disk was busy past BUSY with nobody past the share
+    user_key(item)         -> a person's notice key (cluster_tools.notices)
+    dm_text(item, share)
 
-MOUNTS ({mountpoint: {"read_bps", "write_bps"}}) is what the disk behind each export
-serves, measured (roles/io_fairness' models). A node is hot for a mount and a direction
-when what it read from (or wrote to) that export over the wire stayed above SHARE of it
-for the whole of the last MINUTES minutes (host_mount:nfs_*_bytes:rate5m at its lowest
-over the window, node_exporter's mountstats). For each hot node, its TOP jobs by their
-estimated share of the node's NFS traffic in that direction over the window
-(job:nfs_*_bytes:rate5m, roles/prometheus rules io-usage.yml: the node's NFS bytes split
-by its jobs' syscall I/O, roles/io_usage), and the notices say it is an estimate. It
-reads Prometheus and changes nothing; cluster_tools.usage_report --io tells the people
-and records the nodes for the status channel's day message. Python 3.9 or newer, standard library only.
+Disk time is the one measure (roles/prometheus rules io-usage.yml): every source's I/O
+costed by the disk's measured model (io_fairness_models, blk-iocost's linear model), its
+I/Os as well as its bytes, so a scan of small files counts as the load it is. A person's
+disk time on a mount, averaged over the last MINUTES minutes, is
+  - each of their jobs' estimated disk time (job:nfs_disk_seconds:rate5m: its node's
+    disk time split by its jobs' syscall I/O), put on each mount by that node's share
+    of its own disk time there (host_mount:nfs_disk_seconds:rate5m), and
+  - their logins' on the NFS server itself (host_user_mount:login_disk_seconds:rate5m,
+    what iocost charged them, or the model's estimate),
+summed over every node; their share is that over the disk's time, one second a second,
+or over everyone's together where the model makes that more (mount:disk_seconds:rate5m:
+the shares then sum to 1). MOUNTS names the measured exports. It reads Prometheus and
+changes nothing; cluster_tools.usage_report --io tells the people and records them for
+the status channel's day message. Python 3.9 or newer, standard library only.
 """
 
-from . import rules
-from .render import size
+from collections import defaultdict
 
-DIRECTIONS = {
-    # direction: (recorded node rate, capacity key, recorded job rate)
-    "read": ("host_mount:nfs_read_bytes:rate5m", "read_bps", "job:nfs_read_bytes:rate5m"),
-    "write": ("host_mount:nfs_write_bytes:rate5m", "write_bps", "job:nfs_write_bytes:rate5m"),
-}
+from . import rules
+from .disk_report import host_of
+
+NODE = "host_mount:nfs_disk_seconds:rate5m"
+JOB = "job:nfs_disk_seconds:rate5m"
+LOGIN = "host_user_mount:login_disk_seconds:rate5m"
+TOTAL = "mount:disk_seconds:rate5m"
+BUSY = "mount:disk_busy:ratio5m"
 
 
 def quoted(value):
@@ -32,60 +40,98 @@ def quoted(value):
     return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def collect(prom, mounts, share, minutes, top):
-    """[{host, mount, direction, rate, capacity, jobs: [(job_id, user, rate)]}], the
-    hottest first."""
-    items = []
-    for mount, capacity in sorted(mounts.items()):
-        for direction, (recorded, cap_key, job_rate) in DIRECTIONS.items():
-            limit = share * capacity[cap_key]
-            hot = prom.query(f"min_over_time({recorded}{{mountpoint={quoted(mount)}}}[{minutes}m]) > {limit}")
-            for row in hot:
-                host = row["metric"].get("host", "")
-                ranked = prom.query(
-                    f"topk({top}, sum by (job_id, user) (avg_over_time({job_rate}{{host={quoted(host)}}}[{minutes}m])))"
+def _avg(prom, record, minutes, selector=""):
+    return prom.query(f"avg_over_time({record}{selector}[{minutes}m])")
+
+
+def collect(prom, mounts, minutes, user=None):
+    """{"minutes", "mounts": {mount: {"total", "busy"}}, "people": [{user, mount, seconds,
+    share, jobs: [(host, job_id, seconds)], logins: [(host, seconds)]}]} over the last
+    MINUTES minutes, every person with any disk time on a mount of MOUNTS (only USER's
+    when given), the heaviest share first."""
+    mounts = set(mounts)
+    node = defaultdict(dict)  # host: {mount: seconds}
+    for r in _avg(prom, NODE, minutes):
+        if r["metric"].get("mountpoint") in mounts:
+            node[host_of(r["metric"])][r["metric"]["mountpoint"]] = float(r["value"][1])
+    pick = f"{{user={quoted(user)}}}" if user else ""
+    people = defaultdict(lambda: {"jobs": [], "logins": []})
+    for r in _avg(prom, JOB, minutes, pick):
+        m, host, seconds = r["metric"], host_of(r["metric"]), float(r["value"][1])
+        whole = sum(node[host].values())
+        for mount, there in node[host].items():
+            if whole > 0 and there > 0:
+                people[(m.get("user", ""), mount)]["jobs"].append(
+                    (host, m.get("job_id", ""), seconds * there / whole)
                 )
-                jobs = sorted(
-                    (
-                        (r["metric"].get("job_id", ""), r["metric"].get("user", ""), float(r["value"][1]))
-                        for r in ranked
-                    ),
-                    key=lambda job: -job[2],
-                )
-                items.append({"host": host, "mount": mount, "direction": direction, "rate": float(row["value"][1]),
-                              "capacity": capacity[cap_key], "minutes": minutes, "jobs": jobs})  # fmt: skip
-    return sorted(items, key=lambda item: -item["rate"] / item["capacity"])
+    for r in _avg(prom, LOGIN, minutes, pick):
+        m = r["metric"]
+        if m.get("mountpoint") in mounts:
+            people[(m.get("user", ""), m["mountpoint"])]["logins"].append((host_of(m), float(r["value"][1])))
+    disks = {mount: {"total": 0.0, "busy": None} for mount in sorted(mounts)}
+    for record, key in ((TOTAL, "total"), (BUSY, "busy")):
+        for r in _avg(prom, record, minutes):
+            if r["metric"].get("mountpoint") in disks:
+                disks[r["metric"]["mountpoint"]][key] = float(r["value"][1])
+    rows = []
+    for (who, mount), got in people.items():
+        seconds = sum(s for *_, s in got["jobs"]) + sum(s for _, s in got["logins"])
+        if not who or who == "root" or seconds <= 0:
+            continue
+        rows.append({"user": who, "mount": mount, "seconds": seconds,
+                     "share": seconds / max(1.0, disks[mount]["total"]),
+                     "jobs": sorted(got["jobs"], key=lambda j: -j[2]),
+                     "logins": sorted(got["logins"], key=lambda g: -g[1])})  # fmt: skip
+    rows.sort(key=lambda r: (-r["share"], r["user"], r["mount"]))
+    return {"minutes": minutes, "mounts": disks, "people": rows}
 
 
-def user_key(item, user):
-    return f"io {user} {item['host']} {item['mount']} {item['direction']}"
+def heavy(report, share):
+    """The people whose share of a disk is SHARE or more over the window."""
+    return [p for p in report["people"] if p["share"] >= share]
 
 
-def node_key(item):
-    """A hot node's key in the record the hourly line reads (usage_report io_recent)."""
-    return f"{item['host']} {item['mount']} {item['direction']}"
+def saturated(report, busy, people):
+    """The mounts whose disk was busy BUSY or more over the window while no one of PEOPLE
+    (heavy()) was past the share there: the load of many, said in the day message only."""
+    named = {p["mount"] for p in people}
+    return [{"mount": m, "busy": d["busy"]} for m, d in report["mounts"].items()
+            if d["busy"] is not None and d["busy"] >= busy and m not in named]  # fmt: skip
 
 
-def rate(nbytes):
-    return f"{size(nbytes)}/s"
+def user_key(item):
+    return f"io {item['user']} {item['mount']}"
 
 
-def share_of(item):
-    return round(100 * item["rate"] / item["capacity"])
+def percent(fraction):
+    return f"{100 * fraction:.0f}%"
 
 
-# The DM's word for each direction.
-DIRECTIONS_KO = {"read": "읽기", "write": "쓰기"}
+def sources(item, share_of):
+    """A person's sources on a mount, a bullet each: each node's jobs, then each login, with
+    their share (SHARE_OF: seconds to a fraction of the disk)."""
+    by_host = defaultdict(lambda: [[], 0.0])
+    for host, job, seconds in item["jobs"]:
+        by_host[host][0].append(job)
+        by_host[host][1] += seconds
+    lines = [f"- `{host}` 잡 {', '.join(f'`{j}`' for j in sorted(jobs, key=str))}: {percent(share_of(s))}"
+             for host, (jobs, s) in sorted(by_host.items(), key=lambda r: -r[1][1])]  # fmt: skip
+    lines += [f"- `{host}` 로그인 세션: {percent(share_of(s))}" for host, s in item["logins"]]
+    return lines
 
 
-def dm_text(item, rank):
-    """The DM to the user of ITEM's jobs[RANK], as noun phrases (owner 2026-11-30): the node,
-    the mount, its rate and share of the disk, then the job's rank and its estimated rate."""
-    job, _, job_rate = item["jobs"][rank]
-    op = DIRECTIONS_KO[item["direction"]]
-    return (
-        f"공유 스토리지 부하: `{item['host']}` 노드, 최근 {item['minutes']}분 `{item['mount']}` {op} 평균"
-        f" {rate(item['rate'])} (`{item['mount']}` 디스크 처리량의 {share_of(item)}%)."
-        f"\n그 노드 {op} {rank + 1}위 잡: `{job}` (약 {rate(job_rate)}, 잡별 읽기, 쓰기 호출량 기준 추정)."
-        f"\n{rules.check_note('io-heavy')}"
+def dm_text(item, share, minutes):
+    """The DM of the person of ITEM, as facts (owner 2026-11-29): the mount, their share of
+    its disk time over the window against the notice's share, and where it came from."""
+    scale = item["share"] / item["seconds"] if item["seconds"] else 0.0
+    head = (
+        f"공유 스토리지 부하: `{item['mount']}` 디스크 시간의 {percent(item['share'])}"
+        f" (최근 {minutes}분 평균, 기준 {percent(share)})."
     )
+    note = (
+        "잡별 몫: 그 노드의 공유 스토리지 I/O를 잡별 읽기, 쓰기 호출량 비율로 나눈 추정."
+        if item["jobs"]
+        else ""
+    )
+    return "\n".join([head, *sources(item, lambda s: s * scale), *([note] if note else []),
+                      rules.check_note("io-heavy")])  # fmt: skip

@@ -1,14 +1,18 @@
-"""usage io: how hard you load the shared storage: your jobs' and logins' I/O lately, each
-node of yours and its share of what the disk behind each NFS export serves, and whether
-the I/O notice is due (cluster_tools.rules: io_report's own judgement of the hot nodes).
+"""usage io: how hard you load the shared storage: your share of the disk time behind each
+measured NFS export and where it comes from (the notice's measure, cluster_tools.rules:
+io_report's own judgement), your jobs' and logins' I/O lately, and each node of yours.
 
 All from Prometheus (nothing is measured here):
+  disks   your share of each measured disk's time over the notice's window: each job
+          of yours on every node (its node's disk time split by its jobs' syscall I/O)
+          and each login on the NFS server, costed by the disk's measured model, I/Os
+          as well as bytes (roles/prometheus rules io-usage.yml)
   I/O     roles/io_usage's counters: each job's reads and writes through system calls
           (page cache and pipes included: a ranking of your jobs, not their disk or NFS
           bytes) and each login's block I/O on the node's own disks, outside jobs
   nodes   each node running a job of yours: what it reads from and writes to each
-          measured export over the wire (host_mount:nfs_*_bytes:rate5m), against what
-          the disk behind it serves (roles/io_fairness' models): the notice's measure
+          measured export over the wire now (host_mount:nfs_*_bytes:rate5m), and that
+          direction's share of the disk's time
 The Grafana dashboard "Storage / per person" (scripts/dashboards/storage_person.py)
 draws the same I/O queries (io below) over time. Python 3.9 or newer, standard library only.
 """
@@ -20,7 +24,8 @@ from .usage import JSON_NOTE
 from .cli import Command, Opt, opt_json, opt_user, run_main
 from .exits import CANNOT_RUN, UNKNOWN
 from .disk_report import host_of
-from .io_report import DIRECTIONS, quoted
+from . import io_report
+from .io_report import percent, quoted
 from .render import Grid, size
 
 # (who, direction): (counter, the labels a row keeps)
@@ -32,6 +37,24 @@ IO = {
 }
 
 
+# (who): the person's disk time a second on the measured disks (io_report's records),
+# one series per job or per login's mount.
+DISK = {
+    "job": ("job:nfs_disk_seconds:rate5m", "host, job_id"),
+    "login": ("host_user_mount:login_disk_seconds:rate5m", "host, mountpoint"),
+}
+# A node's way over the wire: its bytes a second; the disk time a second they cost is
+# host_mount_direction:nfs_disk_seconds:rate5m{direction=<way>}.
+WAYS = {"read": "host_mount:nfs_read_bytes:rate5m", "write": "host_mount:nfs_write_bytes:rate5m"}
+NODE_COST = "host_mount_direction:nfs_disk_seconds:rate5m"
+
+
+def disk(who, selector):
+    """The person's jobs' or logins' disk time a second (1: all of a disk's time)."""
+    record, by = DISK[who]
+    return f"sum by ({by}) ({record}{{{selector}}})"
+
+
 def io(who, direction, selector, window, function="increase"):
     """The bytes (FUNCTION increase) or bytes a second (rate) of the person's jobs or
     logins over WINDOW, one series per job or per disk of a login."""
@@ -41,7 +64,7 @@ def io(who, direction, selector, window, function="increase"):
 
 COMMAND = Command(
     "usage io",
-    "your jobs' and logins' I/O, your nodes' share of the shared storage, whether a notice is due",
+    "your share of the shared storage's disk time, your jobs' and logins' I/O, whether a notice is due",
     [
         opt_user("someone else's figures instead of yours", metavar="NAME"),
         Opt(
@@ -53,12 +76,12 @@ COMMAND = Command(
             help="the I/O window, in hours (default 24)",
         ),
         Opt("--top", metavar="N", type=int, default=10, help="rows per table (default 10)"),
-        opt_json("one object, schema 1 (below): jobs, logins, nodes"),
+        opt_json("one object, schema 1 (below): jobs, logins, nodes, disks"),
     ],
     usage="usage io [OPTIONS]",
     machine="--json",
     notes=[__doc__.split("\n\n", 1)[1].rsplit("\n", 1)[0], JSON_NOTE],
-    summary_ko="내 잡과 로그인 노드 세션의 I/O, 내 노드의 공유 스토리지 부하, 알림 여부",
+    summary_ko="공유 스토리지 디스크 시간 중 내 몫, 내 잡과 로그인 노드 세션의 I/O, 알림 여부",
     judges=True,
 )
 
@@ -70,10 +93,11 @@ def _series(api, expr, labels):
     }
 
 
-def collect(api, user, hours, top, mounts=None, hosts=()):
-    """The person's I/O rows (jobs, logins) and their nodes' load on each measured export."""
+def collect(api, user, hours, top, mounts=None, hosts=(), minutes=15):
+    """The person's I/O rows (jobs, logins), their share of each measured disk over the
+    last MINUTES minutes (disks), and their nodes' traffic on each measured export now."""
     selector = f"user={quoted(user)}"
-    out = {"hours": hours, "jobs": [], "logins": [], "nodes": []}
+    out = {"hours": hours, "minutes": minutes, "jobs": [], "logins": [], "nodes": [], "disks": None}
     for who, label in (("job", "job_id"), ("login", "device")):
         moved = {}
         for direction in ("read", "written"):
@@ -84,15 +108,29 @@ def collect(api, user, hours, top, mounts=None, hosts=()):
         ]
         listed.sort(key=lambda r: (-(r["read"] + r["written"]), r["host"], r[label]))
         out[f"{who}s"] = listed[:top]
-    if mounts and hosts:
+    if not mounts:
+        return out
+    report = io_report.collect(api, mounts, minutes, user=user)
+    out["disks"] = []
+    for p in report["people"]:
+        scale = p["share"] / p["seconds"]
+        out["disks"].append({"mount": p["mount"], "share": p["share"],
+                             "jobs": [{"host": h, "job_id": j, "share": s * scale} for h, j, s in p["jobs"]],
+                             "logins": [{"host": h, "share": s * scale} for h, s in p["logins"]]})  # fmt: skip
+    if hosts:
         pick = "|".join(sorted(hosts))
-        for direction, (recorded, cap_key, *_) in DIRECTIONS.items():
-            for (host, mount), rate in _series(api, f'{recorded}{{host=~"{pick}"}}', ("mountpoint",)).items():
-                if mount in mounts:
-                    cap = mounts[mount][cap_key]
+        totals = {m: max(1.0, d["total"]) for m, d in report["mounts"].items()}
+        for direction, moved in WAYS.items():
+            spent = _series(
+                api, f'{NODE_COST}{{direction="{direction}",host=~{quoted(pick)}}}', ("mountpoint",)
+            )
+            for (host, mount), rate in _series(
+                api, f"{moved}{{host=~{quoted(pick)}}}", ("mountpoint",)
+            ).items():
+                if mount in totals:
                     out["nodes"].append({"host": host, "mount": mount, "direction": direction, "rate": rate,
-                                         "share": rate / cap if cap else None})  # fmt: skip
-        out["nodes"].sort(key=lambda n: (-(n["share"] or 0), n["host"]))
+                                         "share": spent.get((host, mount), 0.0) / totals[mount]})  # fmt: skip
+        out["nodes"].sort(key=lambda n: (-n["share"], n["host"]))
     return out
 
 
@@ -112,17 +150,41 @@ def render(data, theme, share):
             )
         tally = [(f"last {data['hours']}h", "sub")] + ([] if rows else [("none", "muted")])
         out.append(grid.render(title, tally))
-    if data["nodes"]:
-        grid = Grid(theme, ["NODE", "EXPORT", "WAY", "NOW", "OF THE DISK"], align=["l", "l", "l", "r", "r"])
-        for n in data["nodes"]:
-            hot = n["share"] is not None and n["share"] > share
-            grid.row([(n["host"], "text"), (n["mount"], "muted"), (n["direction"], "muted"), (f"{size(n['rate'])}/s", "text"),
-                      (f"{n['share']:.0%}" if n["share"] is not None else "-", "warn" if hot else "text")])  # fmt: skip
-        out.append(
-            grid.render(
-                "your nodes on the shared storage", [(f"a notice past {share:.0%} for its window", "sub")]
+    if data.get("disks") is not None:
+        grid = Grid(theme, ["DISK", "FROM", "HOST", "SHARE"], align=["l", "l", "l", "r"])
+        for d in data["disks"]:
+            hot = d["share"] >= share
+            grid.row(
+                [
+                    (d["mount"], "text"),
+                    ("all", "muted"),
+                    ("", "muted"),
+                    (percent(d["share"]), "warn" if hot else "text"),
+                ]
             )
+            for j in d["jobs"]:
+                grid.row(
+                    [
+                        ("", "muted"),
+                        (f"job {j['job_id']}", "text"),
+                        (j["host"], "muted"),
+                        (percent(j["share"]), "text"),
+                    ]
+                )
+            for g in d["logins"]:
+                grid.row(
+                    [("", "muted"), ("login", "text"), (g["host"], "muted"), (percent(g["share"]), "text")]
+                )
+        tally = [(f"last {data['minutes']}m, a notice at {share:.0%}", "sub")] + (
+            [] if data["disks"] else [("none", "muted")]
         )
+        out.append(grid.render("your share of the shared storage's disk time", tally))
+    if data["nodes"]:
+        grid = Grid(theme, ["NODE", "EXPORT", "WAY", "NOW", "DISK TIME"], align=["l", "l", "l", "r", "r"])
+        for n in data["nodes"]:
+            grid.row([(n["host"], "text"), (n["mount"], "muted"), (n["direction"], "muted"), (f"{size(n['rate'])}/s", "text"),
+                      (percent(n["share"]), "text")])  # fmt: skip
+        out.append(grid.render("your nodes on the shared storage", [("everyone's on them, now", "sub")]))
     return "\n".join(out) + "\n"
 
 
@@ -146,7 +208,9 @@ def main(argv=None):
             if j.get("user_name") == user and "RUNNING" in (j.get("job_state") or [])
         ]
         hosts = {h for j in running for h in slurm.hostnames(j.get("nodes") or "")}
-        data = collect(api, user, args.hours, args.top, part.get("mounts"), hosts)
+        data = collect(
+            api, user, args.hours, args.top, part.get("mounts"), hosts, int(part.get("minutes") or 15)
+        )
         row = rules.io(user, cfg, api)
         text = table([row], theme, f"shared storage load of {user}") + render(
             data, theme, float(part.get("share") or 1)

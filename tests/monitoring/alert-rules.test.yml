@@ -1386,30 +1386,97 @@ tests:
           - labels: 'host_mount:nfs_write_bytes:rate5m{host="n1", mountpoint="/home"}'
             value: 10
 
-  - name: a node's NFS traffic is split across its jobs by their syscall I/O
+  - name: disk time from the measured model, by node, job and login; sequential by size
     interval: 1m
     input_series:
+      # the model of /home: read byte 1 ns, seq 10 us, random 1 ms; write byte 2 ns, seq 2 ms, random 3 ms
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="read", per="byte"}'
+        values: '1e-9x10'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="read", per="seqio"}'
+        values: '1e-5x10'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="read", per="randio"}'
+        values: '1e-3x10'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="write", per="byte"}'
+        values: '2e-9x10'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="write", per="seqio"}'
+        values: '2e-3x10'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="write", per="randio"}'
+        values: '3e-3x10'
+      - series: 'deepops_io_sequential_bytes{host="prom", instance="prom:9100"}'
+        values: '131072x10'
+      # n1 streams reads (1 MiB each: sequential) and writes 4 KiB pieces (random), 2 flushes a second
       - series: 'host_mount:nfs_read_bytes:rate5m{host="n1", mountpoint="/home"}'
+        values: '10485760x10'
+      - series: 'host_mount:nfs_read_ios:rate5m{host="n1", mountpoint="/home"}'
+        values: '10x10'
+      - series: 'host_mount:nfs_write_bytes:rate5m{host="n1", mountpoint="/home"}'
+        values: '409600x10'
+      - series: 'host_mount:nfs_write_ios:rate5m{host="n1", mountpoint="/home"}'
         values: '100x10'
+      - series: 'host_mount:nfs_commit_ios:rate5m{host="n1", mountpoint="/home"}'
+        values: '2x10'
+      # a mount with no model costs nothing
       - series: 'host_mount:nfs_read_bytes:rate5m{host="n1", mountpoint="/scratch"}'
-        values: '60x10'
+        values: '1000x10'
+      - series: 'host_mount:nfs_read_ios:rate5m{host="n1", mountpoint="/scratch"}'
+        values: '10x10'
+      # alice reads 3/4 of the node's job reads; bob the rest and all its writes
       - series: 'io_usage_job_read_bytes_total{host="n1", instance="n1:9100", job_id="7", cgroup="s7", user="alice"}'
         values: '0+18000x10'
-      - series: 'io_usage_job_read_bytes_total{host="n1", instance="n1:9100", job_id="", cgroup="s8", user="bob"}'
+      - series: 'io_usage_job_read_bytes_total{host="n1", instance="n1:9100", job_id="8", cgroup="s8", user="bob"}'
         values: '0+6000x10'
-      # A node whose jobs do no I/O gets no share, not a division by zero.
-      - series: 'host_mount:nfs_read_bytes:rate5m{host="n2", mountpoint="/home"}'
-        values: '50x10'
-      - series: 'io_usage_job_read_bytes_total{host="n2", instance="n2:9100", job_id="9", cgroup="s9", user="carol"}'
-        values: '5x10'
+      - series: 'io_usage_job_written_bytes_total{host="n1", instance="n1:9100", job_id="8", cgroup="s8", user="bob"}'
+        values: '0+600x10'
+      # the server: its /home disk sdb, 90% busy; carol scans small files on it at the
+      # login (200 reads of 4 KiB a second: random), dave's disk time iocost counted
+      - series: 'io_fairness_enabled{host="srv", instance="srv:9100", device="sdb", mount="/home"}'
+        values: '0x10'
+      - series: 'io_usage_login_read_bytes_total{host="srv", instance="srv:9100", user="carol", device="sdb"}'
+        values: '0+49152000x10'
+      - series: 'io_usage_login_read_ios_total{host="srv", instance="srv:9100", user="carol", device="sdb"}'
+        values: '0+12000x10'
+      - series: 'io_usage_login_read_bytes_total{host="srv", instance="srv:9100", user="dave", device="sdb"}'
+        values: '0+99999999x10'
+      - series: 'io_usage_login_read_ios_total{host="srv", instance="srv:9100", user="dave", device="sdb"}'
+        values: '0+60x10'
+      - series: 'io_usage_login_cost_seconds_total{host="srv", instance="srv:9100", user="dave", device="sdb"}'
+        values: '0+30x10'
+      # a disk with no model: its logins cost nothing here
+      - series: 'io_usage_login_read_ios_total{host="srv", instance="srv:9100", user="carol", device="sda"}'
+        values: '0+12000x10'
+      - series: 'node_disk_io_time_seconds_total{host="srv", instance="srv:9100", device="sdb"}'
+        values: '0+54x10'
     promql_expr_test:
-      - expr: job:nfs_read_bytes:rate5m
+      - expr: host_mount:nfs_disk_seconds:rate5m
         eval_time: 10m
         exp_samples:
-          - labels: 'job:nfs_read_bytes:rate5m{host="n1", job_id="7", cgroup="s7", user="alice"}'
-            value: 120
-          - labels: 'job:nfs_read_bytes:rate5m{host="n1", job_id="", cgroup="s8", user="bob"}'
-            value: 40
+          # read 10485760 x 1 ns + 10 x 10 us; write 409600 x 2 ns + 100 x 3 ms + 2 x 3 ms
+          - labels: 'host_mount:nfs_disk_seconds:rate5m{host="n1", mountpoint="/home"}'
+            value: 0.31740496
+      - expr: job:nfs_disk_seconds:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'job:nfs_disk_seconds:rate5m{host="n1", job_id="7", cgroup="s7", user="alice"}'
+            value: 0.00793932
+          - labels: 'job:nfs_disk_seconds:rate5m{host="n1", job_id="8", cgroup="s8", user="bob"}'
+            value: 0.30946564
+      - expr: host_user_mount:login_disk_seconds:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'host_user_mount:login_disk_seconds:rate5m{host="srv", user="carol", mountpoint="/home"}'
+            value: 0.2008192
+          - labels: 'host_user_mount:login_disk_seconds:rate5m{host="srv", user="dave", mountpoint="/home"}'
+            value: 0.5
+      - expr: mount:disk_seconds:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'mount:disk_seconds:rate5m{mountpoint="/home"}'
+            value: 1.01822416
+      - expr: mount:disk_busy:ratio5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'mount:disk_busy:ratio5m{mountpoint="/home"}'
+            value: 0.9
 
   - name: a scope the bot token lacks warns, per scope
     interval: 1m
@@ -1461,6 +1528,35 @@ tests:
             exp_annotations:
               summary: "NFS WRITE on /home answers n1 in 200ms on average"
               description: "Past the threshold (prometheus_nfs_client_slow_ms) for 15 minutes, so every job on the node waits on its files. The dashboard Storage / NFS and disks shows which nodes and since when: all of them slow points at the server or its disks (Disk busy), one alone at its network or its own queue (NFS queue share)."
+
+  - name: NFS stalling on several nodes at once is critical after 3 minutes; one node is not
+    interval: 1m
+    input_series:
+      - series: 'deepops_nfs_client_stall_seconds{host="prom", instance="prom:9100", mountpoint="/home"}'
+        values: '1x10'
+      - series: 'deepops_nfs_client_stall_hosts{host="prom", instance="prom:9100"}'
+        values: '2x10'
+      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n1", mountpoint="/home", operation="WRITE"}'
+        values: '8x10'
+      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n1", mountpoint="/home", operation="READ"}'
+        values: '1.5x10'
+      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n2", mountpoint="/home", operation="READ"}'
+        values: '1.5x10'
+      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n3", mountpoint="/home", operation="WRITE"}'
+        values: '0.2x10'
+      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n1", mountpoint="/scratch", operation="WRITE"}'
+        values: '9x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: NfsClientStalled
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: NfsClientStalled
+        exp_alerts:
+          - exp_labels: {severity: critical, mountpoint: /home}
+            exp_annotations:
+              summary: "NFS on /home stalls on 2 nodes"
+              description: "Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so the jobs on them wait on their files. The server or its disk is the cause: the dashboard Storage / NFS and disks shows the disk's load and whose it is, `usage io --user NAME` one person's."
 
   - name: NFS client latency per node, mount and operation, and its queue share
     interval: 1m

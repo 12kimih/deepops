@@ -322,8 +322,7 @@ CONFIG = {"channel": "#gpu", "idle_hours": 2, "idle_util_threshold": 1,
           "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5, "repeat_weeks": 2,
           "cancel_warn_hours": 1, "cancel_warn_text": "{jobs} {hours}", "disk_repeat_days": 7,
           "people": [], "holds_on": False, "disk_fill": 0.8, "stale_days": 60,
-          "io_mounts": {"/home": {"read_bps": 100, "write_bps": 80}}, "io_share": 0.4, "io_minutes": 15,
-          "io_top_jobs": 3, "io_repeat_hours": 6}  # fmt: skip
+          "io_mounts": ["/home"], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9, "io_repeat_hours": 6}  # fmt: skip
 
 
 def idle_job(jid, user):
@@ -465,8 +464,7 @@ class ConfigTests(unittest.TestCase):
             "cancel_warn_hours": 1, "cancel_warn_text": "{jobs} {hours}",
             "disk_repeat_days": 7,
             "people": ["alice"], "holds_on": False, "disk_fill": 0.8, "stale_days": 60,
-            "io_mounts": {"/home": {"read_bps": 100, "write_bps": 80}}, "io_share": 0.4, "io_minutes": 15,
-            "io_top_jobs": 3, "io_repeat_hours": 6}  # fmt: skip
+            "io_mounts": ["/home"], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9, "io_repeat_hours": 6}  # fmt: skip
 
     def load(self, **change):
         with tempfile.TemporaryDirectory() as d:
@@ -478,8 +476,15 @@ class ConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             Path(f"{d}/c.json").write_text(json.dumps(old))
             cfg = report.load_config(f"{d}/c.json")
-        self.assertEqual(cfg["io_mounts"], {})
+        self.assertEqual(cfg["io_mounts"], [])
         self.assertEqual(cfg["io_share"], 0.4)
+
+    def test_a_config_written_before_disk_time_still_loads(self):
+        """Before 2026-12-01 io_mounts mapped each mount to its throughput and io_top_jobs
+        picked a node's jobs: a host gets the package before its role rewrites the config."""
+        cfg = self.load(io_mounts={"/home": {"read_bps": 100, "write_bps": 80}}, io_top_jobs=3)
+        self.assertEqual(cfg["io_mounts"], ["/home"])
+        self.assertNotIn("io_top_jobs", cfg)
 
     def test_a_config_with_the_retired_ways_to_tell_still_loads_and_ignores_them(self):
         """notify, disk_notify and disk_fill_mentions retired (decision 12): a host gets the
@@ -500,7 +505,7 @@ class ConfigTests(unittest.TestCase):
                              ({"channel": None}, "channel"),
                              ({"disk_repeat_days": -1}, "disk_repeat_days"), ({"people": "alice"}, "people"),
                              ({"io_share": 1.5}, "io_share"), ({"io_minutes": 2}, "io_minutes"),
-                             ({"io_mounts": {"/home": {"read_bps": 0, "write_bps": 1}}}, "io_mounts /home")):  # fmt: skip
+                             ({"io_busy": 0}, "io_busy"), ({"io_mounts": ["home"]}, "io_mounts")):  # fmt: skip
             with self.subTest(change=change), self.assertRaisesRegex(report.ConfigError, word):
                 self.load(**change)
 

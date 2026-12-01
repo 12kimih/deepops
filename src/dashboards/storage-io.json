@@ -443,7 +443,7 @@
     },
     {
       "type": "row",
-      "title": "Jobs and logins",
+      "title": "Disk time",
       "collapsed": false,
       "panels": [],
       "gridPos": {
@@ -456,15 +456,254 @@
     },
     {
       "type": "timeseries",
-      "title": "Top jobs by NFS traffic (estimated)",
-      "description": "Each job's share of its node's NFS reads and writes (job:nfs_*_bytes:rate5m): the node's wire bytes split by its jobs' system-call I/O (roles/io_usage), so an estimate.",
+      "title": "Disk time by node",
+      "description": "The time of each measured disk (io_fairness_models) each node's NFS I/O and each login on the server cost, by the disk's model, I/Os as well as bytes (roles/prometheus rules io-usage.yml): a scan of small files moves few bytes and still fills a hard disk. 100% is all of its time.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "Bps",
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "links": [
+            {
+              "title": "GPU node",
+              "url": "/d/gpu-nodes?var-hostname=${__field.labels.host}&${__url_time_range}"
+            },
+            {
+              "title": "Host",
+              "url": "/d/node-exporter-hosts?var-nodename=${__field.labels.host}&${__url_time_range}"
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max",
+            "mean"
+          ],
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "host_mount:nfs_disk_seconds:rate5m",
+          "legendFormat": "{{host}} {{mountpoint}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A"
+        },
+        {
+          "expr": "host_user_mount:login_disk_seconds:rate5m",
+          "legendFormat": "login {{user}} {{host}} {{mountpoint}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "B"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 12,
+        "h": 8
+      },
+      "id": 8
+    },
+    {
+      "type": "timeseries",
+      "title": "Disk time by person",
+      "description": "Each person's jobs on every node and logins together, every measured disk summed: the sum the I/O notice judges per disk (usage io --user NAME shows one person's by disk).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max",
+            "mean"
+          ],
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "topk(10, sum by (user) (job:nfs_disk_seconds:rate5m or host_user_mount:login_disk_seconds:rate5m))",
+          "legendFormat": "{{user}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A"
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 26,
+        "w": 12,
+        "h": 8
+      },
+      "id": 9
+    },
+    {
+      "type": "timeseries",
+      "title": "Measured disks: model total and busy",
+      "description": "Every source's disk time on each measured disk by the model, and how busy the disk measured: past 100% the model overstates and the shares are scaled to sum to 100%.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max",
+            "mean"
+          ],
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "mount:disk_seconds:rate5m",
+          "legendFormat": "model {{mountpoint}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A"
+        },
+        {
+          "expr": "mount:disk_busy:ratio5m",
+          "legendFormat": "busy {{mountpoint}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "B"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      },
+      "id": 10
+    },
+    {
+      "type": "row",
+      "title": "Jobs and logins",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 24,
+        "h": 1
+      },
+      "id": 11
+    },
+    {
+      "type": "timeseries",
+      "title": "Top jobs by disk time (estimated)",
+      "description": "Each job's disk time on the measured disks (job:nfs_disk_seconds:rate5m): its node's split by its jobs' system-call I/O (roles/io_usage), so an estimate.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 1,
@@ -517,7 +756,7 @@
       },
       "targets": [
         {
-          "expr": "topk(10, sum by (host, job_id, user) (job:nfs_read_bytes:rate5m + job:nfs_write_bytes:rate5m))",
+          "expr": "topk(10, job:nfs_disk_seconds:rate5m)",
           "legendFormat": "{{host}} {{job_id}} {{user}}",
           "datasource": {
             "type": "prometheus",
@@ -528,11 +767,11 @@
       ],
       "gridPos": {
         "x": 0,
-        "y": 26,
+        "y": 43,
         "w": 12,
         "h": 8
       },
-      "id": 8
+      "id": 12
     },
     {
       "type": "timeseries",
@@ -594,11 +833,77 @@
       ],
       "gridPos": {
         "x": 12,
-        "y": 26,
+        "y": 43,
         "w": 12,
         "h": 8
       },
-      "id": 9
+      "id": 13
+    },
+    {
+      "type": "timeseries",
+      "title": "Top logins by disk I/Os",
+      "description": "Each login's reads and writes issued to the node's own disks: what a scan of small files fills a hard disk with.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "iops",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max",
+            "mean"
+          ],
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "topk(10, sum by (host, user, device) (rate(io_usage_login_read_ios_total[5m]) + rate(io_usage_login_written_ios_total[5m])))",
+          "legendFormat": "{{host}} {{user}} {{device}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 51,
+        "w": 12,
+        "h": 8
+      },
+      "id": 14
     },
     {
       "type": "row",
@@ -607,11 +912,11 @@
       "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 34,
+        "y": 59,
         "w": 24,
         "h": 1
       },
-      "id": 10
+      "id": 15
     },
     {
       "type": "timeseries",
@@ -671,11 +976,11 @@
       ],
       "gridPos": {
         "x": 0,
-        "y": 35,
+        "y": 60,
         "w": 8,
         "h": 8
       },
-      "id": 11
+      "id": 16
     },
     {
       "type": "timeseries",
@@ -734,11 +1039,11 @@
       ],
       "gridPos": {
         "x": 8,
-        "y": 35,
+        "y": 60,
         "w": 8,
         "h": 8
       },
-      "id": 12
+      "id": 17
     },
     {
       "type": "timeseries",
@@ -805,11 +1110,11 @@
       ],
       "gridPos": {
         "x": 16,
-        "y": 35,
+        "y": 60,
         "w": 8,
         "h": 8
       },
-      "id": 13
+      "id": 18
     },
     {
       "type": "timeseries",
@@ -871,11 +1176,11 @@
       ],
       "gridPos": {
         "x": 0,
-        "y": 43,
+        "y": 68,
         "w": 24,
         "h": 8
       },
-      "id": 14
+      "id": 19
     }
   ]
 }

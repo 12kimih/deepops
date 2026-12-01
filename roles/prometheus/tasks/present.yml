@@ -52,8 +52,9 @@
     content: "{{ _prometheus_expected.stdout }}\n"
     mode: "0644"  # the owner as sync.py leaves it (the group of the directory)
 
-# The NFS client latency each watched mount may reach (prometheus_nfs_client_slow_ms),
-# as series NfsClientSlow compares with: a rule file holds no role default.
+# The NFS client latency each watched mount may reach (prometheus_nfs_client_slow_ms,
+# prometheus_nfs_client_stall_ms and _hosts), as series NfsClientSlow and
+# NfsClientStalled compare with: a rule file holds no role default.
 - name: Name the NFS client latency thresholds
   ansible.builtin.set_fact:
     _prometheus_nfs_slow: |
@@ -62,6 +63,14 @@
       {% for mountpoint, ms in prometheus_nfs_client_slow_ms | dictsort %}
       deepops_nfs_client_slow_seconds{mountpoint="{{ mountpoint }}"} {{ ms | float / 1000 }}
       {% endfor %}
+      # HELP deepops_nfs_client_stall_seconds The mean READ or WRITE response past which a node's NFS mount stalls (prometheus_nfs_client_stall_ms).
+      # TYPE deepops_nfs_client_stall_seconds gauge
+      {% for mountpoint, ms in prometheus_nfs_client_stall_ms | dictsort %}
+      deepops_nfs_client_stall_seconds{mountpoint="{{ mountpoint }}"} {{ ms | float / 1000 }}
+      {% endfor %}
+      # HELP deepops_nfs_client_stall_hosts How many nodes stalling at once make it the server's stall (prometheus_nfs_client_stall_hosts).
+      # TYPE deepops_nfs_client_stall_hosts gauge
+      deepops_nfs_client_stall_hosts {{ prometheus_nfs_client_stall_hosts | int }}
 
 - name: Publish the NFS client latency thresholds
   ansible.builtin.include_role:
@@ -69,6 +78,31 @@
   vars:
     textfile_keep_name: nfs-client-slow
     textfile_keep_content: "{{ _prometheus_nfs_slow }}"
+
+# What a byte and an I/O cost the disk behind each measured mount (io_fairness_models,
+# roles/io_defaults), the one model the rules estimate disk time with (io-usage.yml).
+- name: Name the disks' cost model
+  ansible.builtin.set_fact:
+    _prometheus_io_cost: |
+      # HELP deepops_io_cost_seconds Seconds of the disk behind the mount a byte, a sequential or a random I/O costs (blk-iocost's linear model from io_fairness_models).
+      # TYPE deepops_io_cost_seconds gauge
+      {% for mountpoint, ways in io_fairness_models | io_cost_coefficients | dictsort %}
+      {% for direction, coef in ways | dictsort %}
+      {% for per, seconds in coef | dictsort %}
+      deepops_io_cost_seconds{mountpoint="{{ mountpoint }}",direction="{{ direction }}",per="{{ per }}"} {{ '%.6e' | format(seconds) }}
+      {% endfor %}
+      {% endfor %}
+      {% endfor %}
+      # HELP deepops_io_sequential_bytes The mean I/O size from which a source's I/Os count as sequential (io_sequential_bytes).
+      # TYPE deepops_io_sequential_bytes gauge
+      deepops_io_sequential_bytes {{ io_sequential_bytes | int }}
+
+- name: Publish the disks' cost model
+  ansible.builtin.include_role:
+    name: textfile_keep
+  vars:
+    textfile_keep_name: io-cost-model
+    textfile_keep_content: "{{ _prometheus_io_cost }}"
 
 - name: Install python3 docker module
   ansible.builtin.package:

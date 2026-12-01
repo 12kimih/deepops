@@ -20,27 +20,75 @@ Which node and which jobs drive the NFS traffic is attributed instead (next sect
 Two sources, on every node, with the monitoring stack:
 
 - node_exporter's `mountstats` collector counts what each node reads from and writes to
-  each NFS export over the wire; Prometheus records it per node and mount point as
-  `host_mount:nfs_read_bytes:rate5m` and `host_mount:nfs_write_bytes:rate5m`.
+  each NFS export over the wire, and how many READ, WRITE and COMMIT requests it sends;
+  Prometheus records them per node and mount point (`host_mount:nfs_read_bytes:rate5m`,
+  `host_mount:nfs_write_bytes:rate5m`, `host_mount:nfs_{read,write,commit}_ios:rate5m`).
 - `roles/io_usage` counts, every minute, each Slurm job's reads and writes through
   system calls (`io_usage_job_read_bytes_total`, `io_usage_job_written_bytes_total`,
-  `{job_id, cgroup, user}`), each login's disk I/O (`io_usage_login_*_bytes_total`,
-  `{user, device}`) and how long each slice waited for I/O
+  `{job_id, cgroup, user}`), each login's disk I/O, in bytes and in I/Os
+  (`io_usage_login_{read,written}_{bytes,ios}_total`, `{user, device}`), the disk time
+  iocost charged each login while it is on (`io_usage_login_cost_seconds_total`, from
+  `cost.usage` in `io.stat`), and how long each slice waited for I/O
   (`io_usage_slice_pressure_seconds_total`).
 
-When a node's NFS traffic to a measured export stays above `slurm_usage_report_io_share`
-(0.4) of what the disk serves (the model's `rbps` or `wbps`) for
-`slurm_usage_report_io_minutes` (15), `slurm-usage-report-io.timer` (every 5 minutes)
-sends the users of that node's `slurm_usage_report_io_top_jobs` (3) jobs by NFS traffic a DM
-(the node, its share of the disk and the job), and the administrators' channel one line per
-node, at once and every `slurm_usage_report_io_repeat_hours` (6) while it lasts. A root
-job is named to the administrators only. Preview what it would say with
+## Disk time, the one measure
+
+A hard disk saturates on seeks: a scan of many small files (`du`, `rm -rf`, an
+unpacked dataset) moves few bytes and keeps it busy. So the load is measured as disk
+time, by the same model iocost uses (`io_fairness_models`, below): the Prometheus host
+publishes, per measured mount, what a byte, a sequential I/O and a random I/O cost
+(`deepops_io_cost_seconds{mountpoint, direction, per}`, as blk-iocost's `calc_lcoefs`
+derives them) and the mean I/O size from which a source's I/Os count as sequential
+(`io_sequential_bytes`, 128 KiB). The rules (roles/prometheus `io-usage.yml`) give:
+
+- `host_mount:nfs_disk_seconds:rate5m`: each node's NFS I/O on each measured mount,
+  bytes and requests costed, a COMMIT as one random write;
+- `job:nfs_disk_seconds:rate5m`: each job's share of its node's, split by the jobs'
+  system-call I/O. An estimate: those counters include page cache, pipes and local
+  files, traffic outside jobs is put on the jobs, and a job's counters do not say which
+  mount they went to (the notice splits a node's jobs across mounts by the node's own
+  disk time there);
+- `host_user_mount:login_disk_seconds:rate5m`: each login on the NFS server, what iocost
+  charged it while it is on, else the model's estimate from its bytes and I/Os;
+- `mount:disk_seconds:rate5m`, everyone's together, and `mount:disk_busy:ratio5m`, how
+  busy the disk measured.
+
+One second a second is all of a disk's time. The NFS server's cache answers some reads
+without the disk, so the estimate overstates rather than misses; where everyone's
+together passes one second a second, the shares are scaled to sum to 1.
+
+## The I/O notice
+
+A person whose share of a measured disk's time, their jobs on every node and their
+logins summed, averages `slurm_usage_report_io_share` (0.4) or more over the last
+`slurm_usage_report_io_minutes` (15) is sent a DM by `slurm-usage-report-io.timer`
+(every 5 minutes): their share, the level, and each node's jobs and each login with
+theirs, at once and every `slurm_usage_report_io_repeat_hours` (6) while it lasts. The
+day message's hourly line names them with their shares; a disk busy
+`slurm_usage_report_io_busy` (0.9) or more with nobody past the share is said there
+without a name. Nothing goes to the administrators' channel (decision 12). `usage io`
+shows one person's shares by disk; preview what the notice would say with
 `sudo /usr/local/libexec/slurm-usage-report --io --to <your Slack member ID>`.
 
+Judged per node, as before 2026-12-01, the notice missed one person's jobs reading
+1.1 GB/s from five nodes (each node under the share) and a login scanning small files
+at 5 MB/s with most of the disk's I/Os; and it told the users of a hot node's top three
+jobs however little theirs was.
+
+## NFS latency
+
+`host_mount_operation:nfs_response_seconds:mean5m` is each node's mean wait for each
+operation. NfsClientSlow warns when one node's READ or WRITE passes
+`prometheus_nfs_client_slow_ms` (100 ms) for 15 minutes; NfsClientStalled is critical
+when `prometheus_nfs_client_stall_hosts` (2) nodes or more pass
+`prometheus_nfs_client_stall_ms` (1 s) at once for 3 minutes: the server or its disk,
+in a stall too short for the first.
+
 Grafana's **Storage / NFS and disks** dashboard shows them together: each node's NFS
-reads and writes, the top jobs by NFS traffic and logins by disk I/O, and for the disks under iocost whether
-it is on, how busy they are, their latency and how long each slice waited for I/O. Set
-the time range across the moment iocost turned on to compare before and after.
+traffic, latency and disk time, the disk time by person, by job and by login, logins'
+I/Os, and for the disks under iocost whether it is on, how busy they are, their latency
+and how long each slice waited for I/O. Set the time range across the moment iocost
+turned on to compare before and after. **Storage / per person** shows one person's.
 
 The job counters are `rchar` and `wchar` of `/proc/<pid>/io` summed over the processes
 under the job's cgroup (found by the cgroup structure, since Slurm 26.05 names the
@@ -50,13 +98,6 @@ directory by the job's SLUID; the `cgroup` label), with the job id Slurm gives t
 so they rank the jobs on a busy node, they are not NFS bytes. A task that already exited
 still counts: the kernel adds a reaped child's counts to its parent, and counts a
 process takes with it when it leaves the job are kept.
-
-A job's NFS traffic is estimated, not measured: `job:nfs_read_bytes:rate5m` and
-`job:nfs_write_bytes:rate5m` (roles/prometheus rules `io-usage.yml`) split each node's NFS
-wire bytes, every export together, across its jobs by their share of the node's job
-counters. It is per node, not per export (a job's counters do not say which mount they
-went to), and traffic from processes outside jobs is put on the jobs. The notices and the
-dashboard rank jobs by it.
 
 ## Measure the disk
 

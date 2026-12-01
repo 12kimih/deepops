@@ -108,9 +108,12 @@ SOURCES = {
     # Each host's expected component versions and sources, the textfile written at each
     # prometheus.yml run and sync.py move (scripts/deepops/component_expected.py).
     "component_expected": r"deepops:component_(pin|source):info|deepops_component_expected_\w+",
-    # Each watched NFS mount's latency threshold, the textfile each prometheus.yml run
-    # writes (prometheus_nfs_client_slow_ms, rules io-usage.yml).
-    "nfs_client_slow": r"deepops_nfs_client_slow_seconds",
+    # Each watched NFS mount's latency thresholds, the textfile each prometheus.yml run
+    # writes (prometheus_nfs_client_slow_ms, _stall_ms and _stall_hosts, rules io-usage.yml).
+    "nfs_client_slow": r"deepops_nfs_client_(slow|stall)_\w+",
+    # Each measured disk's cost model, the textfile each prometheus.yml run writes from
+    # io_fairness_models (rules io-usage.yml: disk time).
+    "io_cost_model": r"deepops_io_(cost_seconds|sequential_bytes)",
     "cluster_bot": r"cluster_bot_\w+",  # the bot token's Slack scopes (roles/cluster_bot, cluster_bot.scopes)
     # Each sender's DMs and its last run, and its channel posts (cluster_tools.slack.DmCounts),
     # in node_exporter_unprivileged_dir.

@@ -9,3 +9,9 @@
 # ctrl=user, with rbps and wbps the disk's sequential throughput), qos the latency
 # targets (io.cost.qos); measured, command and latency are the record of the run.
 io_fairness_models: {}
+
+# The mean I/O size (bytes) from which the rules charge a source's I/Os as sequential
+# (the model's seqio), below it as random (randio): an NFS client streams a file in
+# requests of its rsize (often 1 MiB), a scan of small files issues 4 KiB ones
+# (roles/prometheus rules io-usage.yml).
+io_sequential_bytes: 131072

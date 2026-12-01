@@ -153,11 +153,11 @@ class Language(unittest.TestCase):
         entry = {"files": 3, "bytes": 2**31, "next": disk_fixture.NOW, "stale_days": 60, "deferred": 2}
         self.assertKorean("purge DM", disk_report.purge_dm_text(("n1", "alice"), entry))
         self.assertShown("purge DM", disk_report.purge_dm_text(("n1", "alice"), entry))
-        item = {"host": "n1", "mount": "/home", "direction": "write", "rate": 4e8, "capacity": 8e8, "minutes": 15,
-                "jobs": [("10", "alice", 3e8), ("11", "bob", 5e7)]}  # fmt: skip
-        for rank in (0, 1):
-            self.assertKorean("I/O DM", io_report.dm_text(item, rank))
-            self.assertShown("I/O DM", io_report.dm_text(item, rank))
+        jobs_and_login = {"user": "alice", "mount": "/home", "seconds": 0.6, "share": 0.6,
+                          "jobs": [("n1", "10", 0.3), ("n2", "11", 0.1)], "logins": [("srv", 0.2)]}  # fmt: skip
+        for item in (jobs_and_login, {**jobs_and_login, "jobs": []}):
+            self.assertKorean("I/O DM", io_report.dm_text(item, 0.4, 15))
+            self.assertShown("I/O DM", io_report.dm_text(item, 0.4, 15))
         defaults = yaml.safe_load((ROOT / "roles/slurm_usage_report/defaults/main.yml").read_text())
         jobs = report.job_lines([a_job("1", "alice", True)])
         for key in ("slurm_usage_report_dm_text", "slurm_usage_report_cancel_warn_text"):

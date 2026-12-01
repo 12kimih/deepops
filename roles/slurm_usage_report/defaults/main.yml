@@ -45,7 +45,7 @@ slurm_usage_report_prometheus_url: "http://localhost:{{ prometheus_port }}"
 # grafana_root_url), read on the host through cluster_tools.site; empty drops the link.
 
 # The thresholds of the rule on jobs leaving their GPUs idle (idle_hours, idle_util_threshold, cancel_after_hours,
-# cancel_warn_hours) and the I/O notices' (io_share, io_minutes, io_top_jobs):
+# cancel_warn_hours) and the I/O notices' (io_share, io_minutes, io_busy):
 # roles/slurm_usage_report_defaults, which `usage` reads too (cluster_tools.rules).
 # The owners of such jobs get a DM, once per person for all of them, when a job of
 # theirs first turns idle, then every notify_repeat_hours while any stays idle
@@ -66,11 +66,11 @@ slurm_usage_report_cancel_warn_text: |-
   자동 취소 예정: {at}쯤 ({hours}시간 뒤), GPU 유휴 잡 {count}개:
   {jobs}
 
-# The I/O notices (systemd OnCalendar, every 5 minutes): a node whose NFS traffic to a
-# measured export (io_fairness_models, roles/io_defaults) stayed above io_share of what
-# the disk serves for io_minutes; the users of its io_top_jobs jobs by I/O are sent a
-# DM, at once and every io_repeat_hours while it lasts, and the node
-# with its users is named in the day message's hourly line. No models, no notices.
+# The I/O notices (systemd OnCalendar, every 5 minutes): a person whose share of the disk
+# time behind a measured export (io_fairness_models, roles/io_defaults), their jobs on
+# every node and their logins summed, was io_share or more over the last io_minutes is
+# sent a DM, at once and every io_repeat_hours while it lasts, and named with their share
+# in the day message's hourly line. No models, no notices.
 slurm_usage_report_io_schedule: "*:0/5"
 slurm_usage_report_io_repeat_hours: 6
 
