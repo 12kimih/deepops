@@ -126,8 +126,9 @@ class Rules(unittest.TestCase):
         self.assertEqual(m["attachments"][0]["title"], ":white_check_mark: Resolved: HostDown on n1")
 
     def test_an_old_disk_card_reads_as_todays(self):
-        """The 2026-11-30 09:00 card: the words, a divider before each filesystem and a blank
-        line before each group, as cluster_tools.disk_report writes it now."""
+        """The 2026-11-30 09:00 card: the words, a divider before each filesystem, a blank
+        line before each group and no fuller-filesystem group, as cluster_tools.disk_report
+        writes it now."""
         old_part = ("**master:/home**\n`█████████░  90%` 21.1T 남음 (크기 203T), 어제보다 +1.82T\n"
                     "**경고 수준 초과 사용량**\n- user1: 21.6T, 한도(10T)를 넘었습니다\n"
                     "- user2: 9.86T, 경고 수준(9T)을 넘었습니다 (한도 10T)\n"
@@ -136,13 +137,15 @@ class Rules(unittest.TestCase):
                   rich.context("master:/home, gpu8:/scratch의 한도는 2026-12-09부터 적용됩니다."),
                   *rich.blocks("내 사용량은 `usage disk`로 보실 수 있습니다. 사용자별 사용량과 정리 후보 폴더는 스레드에 있습니다.")]  # fmt: skip
         m, applied = restyled("디스크 사용량 2026-11-30: master:/home 90%", blocks)
-        self.assertEqual(applied, ["today's words", "the thread's lists in the note", "sections divided"])
+        self.assertEqual(applied, ["today's words", "the thread's lists in the note", "sections divided",
+                                   "parts dropped"])  # fmt: skip
         self.assertEqual(m["blocks"][1], cards.DIVIDER, "a divider before the filesystem")
         shown = rich.read(m["blocks"])
         for now in ("한도(10T) 초과", "경고 수준(9T) 초과 (한도 10T)", "+1.82T\n\n경고 수준 초과 사용량",
-                    "\n\n여유 공간 부족 (90% 사용, 사용량 상위)", "한도 적용 시작: 2026-12-09 (master:/home, gpu8:/scratch).",
-                    "내 현황: `usage disk`"):  # fmt: skip
+                    "한도 적용 시작: 2026-12-09 (master:/home, gpu8:/scratch).", "내 현황: `usage disk`"):  # fmt: skip
             self.assertIn(now, shown)
+        # Owner 2026-12-01: the fuller filesystem's group goes from the earlier cards too.
+        self.assertNotIn("여유 공간 부족", shown)
         self.assertNotIn("가장 많이 쓰는 분", shown)
         self.assertEqual(restyled(m["text"], m["blocks"])[1], [], "today's look: nothing more")
 

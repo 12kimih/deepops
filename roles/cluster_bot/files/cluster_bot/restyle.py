@@ -162,9 +162,12 @@ WORDING = (
     (r":\w+: Notices sent to people by DM on (\d{4}-\d\d-\d\d): (\d+) \(each in the thread\)",
      r"DM log \1: \2 sent to people (each in the thread)"),
 )  # fmt: skip
-# Each part's name the code no longer writes, and since when (owner 2026-12-01: the weekly
-# summary ranks no one by idle hours): the part goes from every earlier message.
-DROPPED = {"GPU 유휴 시간 상위": "2026-12-01"}
+# Each part's or group's name the code no longer writes, and since when: it goes from every
+# earlier message, a part with its divider, a group (cards.sub) with its lines. A name
+# matches whole or with its figures after it in parentheses ("여유 공간 부족 (90% 사용,
+# 사용량 상위)"). Owner 2026-12-01: the weekly summary ranks no one by idle hours; the disk
+# card's fuller-filesystem group told the same people their own levels did.
+DROPPED = {"GPU 유휴 시간 상위": "2026-12-01", "여유 공간 부족": "2026-12-01"}
 # Each earlier header of a table the code writes and today's (cluster_tools.slack.table):
 # the table is drawn again, so its columns line up.
 TABLE_HEADERS = {
@@ -341,14 +344,33 @@ def _part_name(block):
     return re.match(r"\*\*([^*\n]+)\*\*", rich.markdown(block))[1]
 
 
+def _group_name(group):
+    """The name a group of a part's Markdown (cards.sub) starts with, or None."""
+    first = group.split("\n", 1)[0]
+    return re.match(r"\*\*([^*\n]+)\*\*", first)[1] if _HEAD.match(first) else None
+
+
+def _is_dropped(name):
+    """NAME (a part's or a group's) is one DROPPED names, whole or with its figures after it."""
+    return any(name == d or name.startswith(f"{d} (") for d in DROPPED)
+
+
 def _dropped(m):
-    """Each part named in DROPPED gone, with the divider above it."""
+    """Each part named in DROPPED gone, with the divider above it; each group within a part
+    (a bold name after a blank line, cards.sub) gone with its lines."""
     out = []
     for block in m["blocks"]:
-        if _part_name(block) in DROPPED:
+        name = _part_name(block)
+        if name is not None and _is_dropped(name):
             if out and out[-1].get("type") == "divider":
                 out.pop()
             continue
+        if name is not None:
+            groups = rich.markdown(block).split("\n\n")
+            kept = [groups[0]] + [g for g in groups[1:] if not _is_dropped(_group_name(g) or "")]
+            if len(kept) != len(groups):
+                out += rich.blocks("\n\n".join(kept))
+                continue
         out.append(block)
     return {**m, "blocks": out}
 

@@ -55,8 +55,8 @@ QUOTING = {
     "tests/cluster-tools-lib/test_rules.py",
 }
 # The directories whose every file quotes them: what the code posted at earlier commits,
-# as it posted it (the restyle's fixtures, 2026-12-01).
-QUOTING_DIRS = ("tests/cluster-bot/fixtures/restyle/",)
+# as it posted it (the restyle's fixtures, and the tidy's of the looks it clears, 2026-12-01).
+QUOTING_DIRS = ("tests/cluster-bot/fixtures/restyle/", "tests/cluster-bot/fixtures/tidy/")
 FIELDS = ("use", "not", "title_not", "why", "scope", "id", "code")
 KOREAN = re.compile("[\uac00-\ud7a3]")
 

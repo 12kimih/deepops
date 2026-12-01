@@ -311,10 +311,9 @@ terms:
       - 경고 수준을 넘은 프로젝트
     why: As the people's part, for the projects.
   - use: 여유 공간 부족
-    code: FILL_TITLE
     title_not:
       - 가득 차 가는
-    why: A filesystem near full, as a part's title (owner, 2026-11-28, on "가득 차 가는 공간").
+    why: A filesystem near full, as a title (owner, 2026-11-28, on "가득 차 가는 공간"); the disk card's part of it was retired 2026-12-01.
   - use: 정리 후보 폴더
     code: CLEANUP_TITLE
     not:
