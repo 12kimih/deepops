@@ -35,7 +35,7 @@ class Prom:
 
     def query(self, expr, at=None):
         self.asked.append(expr)
-        answers = self.before if at is not None else self.now
+        answers = self.before if at is not None and at < NOW else self.now
         if expr.startswith("max by (instance, host, mountpoint)"):
             if not self.disks:
                 return []
@@ -375,7 +375,7 @@ class RunTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as fresh:
             d = state or fresh
             cfg = dict(self.CFG, state_file=f"{d}/state.json")
-            args = mock.Mock(dry_run=False, to=None)
+            args = mock.Mock(dry_run=False, to=None, at=None)
             for flag in extra:
                 setattr(args, *flag)
             with (
@@ -444,6 +444,40 @@ class RunTests(unittest.TestCase):
             posted, _, _ = self.run_disk(site(), state=d, now=NOW + 7 * disk_report.DAY)
             self.assertTrue([p for p in posted if "(사용량 상위)" in p[1]], "again a week on")
             self.CFG = RunTests.CFG
+
+    def test_an_earlier_days_report_drawn_again_as_its_own_message(self):
+        """Owner 2026-12-01: each day's report is a message of its own, kept; one deleted
+        (the tidy of 2026-11-30 took three) is drawn again from what Prometheus held at
+        its time, as that day's message: told to no one, recorded nowhere, not pinned."""
+        prom = site()
+        posted, error, saved = self.run_disk(prom, ("at", NOW), now=NOW + 3 * disk_report.DAY)
+        day = datetime.fromtimestamp(NOW).strftime("%Y-%m-%d")
+        self.assertEqual([key for key, _ in self.marks], [f"disk-day {day}"])
+        self.assertIn(day, posted[0][1])
+        self.assertEqual({p[0] for p in posted}, {"#status"}, "no DM")
+        self.assertEqual(self.pinned, [], "the pin stays on today's")
+        self.assertIsNone(saved, "nothing recorded")
+        self.assertIsNone(error)
+        self.assertFalse(
+            [e for e in prom.asked if "scratch_space_purge" in e], "the cleanup's notices are of now"
+        )
+
+    def test_at_is_a_local_time_and_goes_with_disk(self):
+        self.assertEqual(report.local_time("2026-11-27 09:00"), datetime(2026, 11, 27, 9, 0).timestamp())
+        with self.assertRaises(Exception):
+            report.local_time("2026-11-27")
+
+    def test_every_query_is_asked_at_the_reports_time(self):
+        """A report as of an earlier time reads every number then, a day before it the growth."""
+        asked = []
+
+        class Prom:
+            def query(self, expr, at=None):
+                asked.append(at)
+                return []
+
+        disk_report.collect(Prom(), NOW)
+        self.assertEqual(set(asked), {NOW, NOW - disk_report.DAY})
 
     def test_a_preview_sends_and_records_nothing(self):
         posted, error, saved = self.run_disk(site(), ("to", "UME"))

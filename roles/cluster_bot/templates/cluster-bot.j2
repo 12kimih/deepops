@@ -13,11 +13,15 @@
 #   cluster-bot restyle --dry-run   each of the bot's messages and replies a later look
 #                                   changed only in form, and how; nothing changed
 #   cluster-bot restyle             edit them in place, records too (cluster_bot.restyle)
+#   cluster-bot restore --day DAY --dry-run
+#                                   the messages the delete log of DAY holds whole, to post
+#                                   back (--ts TS: those that had TS); nothing changed
+#   cluster-bot restore --day DAY   post them back in their channels (cluster_bot.restore)
 set -eu
-usage() { echo "usage: cluster-bot notices|tidy|restyle [--dry-run]" >&2; exit 2; }
+usage() { echo "usage: cluster-bot notices|tidy|restyle|restore [--dry-run]" >&2; exit 2; }
 [ "$#" -ge 1 ] || usage
 case "$1" in
-  notices|tidy|restyle) module="cluster_bot.$1"; shift ;;
+  notices|tidy|restyle|restore) module="cluster_bot.$1"; shift ;;
   *) usage ;;
 esac
 if [ "$(id -u)" -ne 0 ]; then

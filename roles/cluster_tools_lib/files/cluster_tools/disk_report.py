@@ -93,7 +93,7 @@ def _usage(prom, now, used, limits, inode_used, inode_limits, labels, starts="")
     a limit announced and not enforced yet, when it is (STARTS; 0 enforced)."""
     out = {}
     before = series(prom, used, labels, at=now - DAY)
-    for k, v in series(prom, used, labels).items():
+    for k, v in series(prom, used, labels, at=now).items():
         out[k] = {"used": v, "before": before.get(k), "warn": 0, "hard": 0,
                   "inodes": 0, "inode_warn": 0, "inode_hard": 0, "from": 0}  # fmt: skip
     for field, expr in (
@@ -105,14 +105,16 @@ def _usage(prom, now, used, limits, inode_used, inode_limits, labels, starts="")
         ("inode_hard", f'{inode_limits}{{kind="hard"}}' if inode_limits else ""),
     ):
         if expr:
-            for k, v in series(prom, expr, labels).items():
+            for k, v in series(prom, expr, labels, at=now).items():
                 if k in out:
                     out[k][field] = v
     return out
 
 
 def collect(prom, now):
-    """Everything the report shows, or None when no disk usage is counted anywhere."""
+    """Everything the report shows as of NOW (a Unix time: every query is asked at it, so
+    an earlier day's report is drawn from what Prometheus held then), or None when no disk
+    usage is counted anywhere."""
     users = _usage(
         prom, now, "disk_quota_used_bytes", "disk_quota_limit_bytes",
         "disk_quota_used_inodes", "disk_quota_limit_inodes", ("filesystem", "user"),
@@ -124,24 +126,26 @@ def collect(prom, now):
     )  # fmt: skip
     if not users and not projects:
         return None
-    sizes = series(prom, disk_query("node_filesystem_size_bytes"), ("mountpoint",))
-    avail = series(prom, disk_query("node_filesystem_avail_bytes"), ("mountpoint",))
+    sizes = series(prom, disk_query("node_filesystem_size_bytes"), ("mountpoint",), at=now)
+    avail = series(prom, disk_query("node_filesystem_avail_bytes"), ("mountpoint",), at=now)
     avail_before = series(prom, disk_query("node_filesystem_avail_bytes"), ("mountpoint",), at=now - DAY)
     counted = {k[:2] for k in users} | {k[:2] for k in projects}
     disks = {
         k: {"size": sizes.get(k), "avail": avail.get(k), "avail_before": avail_before.get(k)}
         for k in sorted(counted, key=place_key)
     }
-    reported = {k[0]: v for k, v in series(prom, "disk_quota_last_success_timestamp_seconds", ()).items()}
+    reported = {
+        k[0]: v for k, v in series(prom, "disk_quota_last_success_timestamp_seconds", (), at=now).items()
+    }
     return {"now": now, "disks": disks, "users": users, "projects": projects, "reported": reported,
-            "cleanup": collect_cleanup(prom)}  # fmt: skip
+            "cleanup": collect_cleanup(prom, now)}  # fmt: skip
 
 
-def collect_cleanup(prom):
+def collect_cleanup(prom, at=None):
     """{(host, filesystem): [{path, user, bytes, unused_days}]}, the most worth cleaning
-    first (cluster_tools.cleanup's metrics, from whichever host scanned)."""
-    nbytes = series(prom, "disk_cleanup_candidate_bytes", ("filesystem", "path", "user"))
-    unused = series(prom, "disk_cleanup_candidate_unused_days", ("filesystem", "path", "user"))
+    first (cluster_tools.cleanup's metrics, from whichever host scanned), now or AT."""
+    nbytes = series(prom, "disk_cleanup_candidate_bytes", ("filesystem", "path", "user"), at=at)
+    unused = series(prom, "disk_cleanup_candidate_unused_days", ("filesystem", "path", "user"), at=at)
     out = {}
     for k, v in nbytes.items():
         out.setdefault(k[:2], []).append(

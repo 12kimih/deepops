@@ -144,6 +144,7 @@ CLASSES = {
     "action": "what an administrator must act on: the only post that may mention their group, "
     "sent once per its key within its repeat",
     "answer": "the answer to a person's request (the cluster bot)",
+    "restored": "a deleted message posted back from the delete log (cluster-bot restore)",
 }
 # The metadata event_type of an administrators' action (post(cls="action")): its payload's
 # key is what post() finds an earlier one by, within the action's repeat.
@@ -188,16 +189,19 @@ class DailyLog:
         self._cid = None
 
     def record(self, slack, entry, now=None):
-        """ENTRY ([(text, blocks)]) under today's message, in order."""
+        """ENTRY ([(text, blocks)], or (text, blocks, extra) where EXTRA may hold "origin",
+        payload fields this reply carries, and "attachments" it shows) under today's
+        message, in order."""
         now = time.time() if now is None else now
         day = time.strftime("%Y-%m-%d", time.localtime(now))
         if self._cid is None:
             self._cid = channel_id(slack, self.channel)
         cid, start = self._cid, _day_start(now)
         ts = self._day_message(slack, cid, day, start)
-        for part, (text, blocks) in enumerate(entry):
-            meta = {"event_type": self.logged, "event_payload": {"part": part}}
-            slack.post(cid, text, blocks, thread_ts=ts, metadata=meta)
+        for part, (text, blocks, *more) in enumerate(entry):
+            extra = more[0] if more else {}
+            meta = {"event_type": self.logged, "event_payload": {"part": part, **(extra.get("origin") or {})}}
+            slack.post(cid, text, blocks, thread_ts=ts, metadata=meta, attachments=extra.get("attachments"))
         self._count(slack, cid, ts, day)
 
     def _day_message(self, slack, cid, day, start):

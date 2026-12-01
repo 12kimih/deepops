@@ -14,8 +14,11 @@ its notice as announced (cluster_bot.notices SEEN_PATH) and, the post gone, says
 administrators like the DMs (cluster_tools.slack.DailyLog, log()): one message a day in
 their channel, each delete in its thread, in English, naming who as text (no mention),
 where, and every message it deleted (the bot's replies under it too) as it was: a
-delete takes nothing away unrecorded (owner 2026-11-29).
+delete takes nothing away unrecorded (owner 2026-11-29). Each copy carries where its
+message was, so `cluster-bot restore` posts it back whole (cluster_bot.restore).
 """
+
+import json
 
 from cluster_tools import rich  # the cluster's library (PYTHONPATH)
 from cluster_tools.slack import (
@@ -55,16 +58,45 @@ def log(channel):
 
 
 def log_entry(name, channel, deleted):
-    """The log's replies [(text, blocks)]: a line naming who (NAME, as text), where and how
-    many, then each deleted message of DELETED [(message, [the bot's replies under it])]
-    as it showed, each a reply of its own (cluster_tools.slack.copies)."""
+    """The log's replies [(text, blocks, extra)]: a line naming who (NAME, as text), where
+    and how many, then each deleted message of DELETED [(message, [the bot's replies under
+    it])] as it showed, each a reply of its own (cluster_tools.slack.copies), its legacy
+    attachments too. Each copy carries where the message was (origin()), so
+    cluster_bot.restore can post it back whole."""
     n, replies_n = len(deleted), sum(len(under) for _, under in deleted)
     what = "a bot message" if n == 1 else f"{n} bot messages"
     their = "its" if n == 1 else "their"
     head = f"**{escape(name)}** deleted {what} in <#{channel}>" + (
         f" with {replies_n} of {their} replies" if replies_n else ""
     )
-    return copies(head, [m for top, under in deleted for m in (top, *under)])
+    flat = [(m, top) for top, under in deleted for m in (top, *under)]
+    shown = copies(head, [m for m, _ in flat])
+    extras = [{}] + [origin(channel, m, top) for m, top in flat]
+    return [(text, blocks, extra) for (text, blocks), extra in zip(shown, extras)]
+
+
+def origin(channel, message, top):
+    """What a copy of MESSAGE (deleted from CHANNEL, an ID; TOP the message it is a reply
+    to, or itself) carries beyond what it shows: in its metadata, the channel, its ts, the
+    ts it replied to ("" for a message), its own metadata (JSON, "" none), whether it had
+    blocks, and whether the copy shows it whole ("whole": nothing quiet() changed, so it
+    can be posted back as it was); its legacy attachments, quieted, shown with the copy."""
+    blocks = [{k: v for k, v in b.items() if k != "block_id"} for b in message.get("blocks") or []]
+    attachments = rich.quiet_attachments(message.get("attachments"))
+    whole = (rich.quiet(blocks) == blocks and rich.quiet_text(message.get("text")) == (message.get("text") or "")
+             and attachments == list(message.get("attachments") or []))  # fmt: skip
+    meta = message.get("metadata")
+    return {
+        "origin": {
+            "from_channel": channel,
+            "from_ts": message.get("ts", ""),
+            "from_thread": "" if message is top else top.get("ts", ""),
+            "from_meta": json.dumps(meta, ensure_ascii=False, sort_keys=True) if meta else "",
+            "from_blocks": bool(blocks),
+            "whole": whole,
+        },
+        "attachments": attachments or None,
+    }
 
 
 def whose(message, ids, known):
