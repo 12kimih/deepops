@@ -81,6 +81,7 @@ _cluster_bot_cfg:
   notices:
     url: "{{ (cluster_bot_connect.docs_url | regex_replace('/+$', '') ~ '/notices.json') if cluster_bot_connect.docs_url | length > 0 else '' }}"
     channel: "{{ slack_channels.announce }}"
+    mention: "{{ slack_announce_mention }}"
     seen: "{{ _cluster_bot_home }}/notices-posted.json"
     pinned: "{{ _cluster_bot_home }}/notices-pinned.json"
   # The owner's tidy of these channels (cluster_bot.tidy, `cluster-bot tidy`): who

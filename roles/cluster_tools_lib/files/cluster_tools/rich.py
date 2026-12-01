@@ -497,8 +497,8 @@ def quiet_text(text):
 
 def read(blocks_):
     """What BLOCKS_ show, as text, one line per block (their rich text, sections, fields
-    and context): code in backticks and code blocks in fences, a link as "text (url)".
-    For the tests."""
+    and context): code in backticks and code blocks in fences, a link as "text (url)":
+    what a message says, to compare and to print."""
     out = []
     for b in blocks_ or []:
         if b.get("type") == "rich_text":

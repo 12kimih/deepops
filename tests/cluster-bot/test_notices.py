@@ -252,6 +252,26 @@ class Reconcile(Base):
         self.assertIn("later", rich.read(earlier["blocks"]))
         self.assertEqual({r["metadata"]["event_type"] for r in (label, earlier)}, {slack_lib.RECORD})
 
+    def test_every_post_leads_with_the_mention_earlier_ones_gain_it_unrecorded(self):
+        """Owner 2026-12-01: each notice leads with @here, the earlier ones too. The edit
+        notifies no one again and keeps no "이전 내용" copy: nothing said changed."""
+        self.doc = {"notices": [md_notice("qos", "2026-02-01"), md_notice("ssh", "2026-02-02")]}
+        self.run_round("2026-01-01")
+        self.run_round()
+        self.run_round(mention="<!here>")
+        self.run_round(mention="<!here>")
+        self.assertEqual(self.slack.did("update"), [("update", "<!here> qos"), ("update", "<!here> ssh")])
+        for m in self.slack.messages:
+            self.assertTrue(m["text"].startswith("<!here> "), m["text"])
+            self.assertEqual(
+                m["blocks"][0]["elements"][0]["elements"], [{"type": "broadcast", "range": "here"}]
+            )
+            self.assertEqual(self.slack.replies[m["ts"]], [], "no earlier version recorded")
+        self.doc["notices"].append(md_notice("new", "2026-02-03"))
+        self.run_round(mention="<!here>")
+        self.assertIn(("post", "<!here> new"), self.slack.did("post"))
+        self.assertEqual(notices.check(self.doc), [])
+
     def test_a_new_renderer_edits_every_post_once(self):
         self.doc = {"notices": [md_notice("qos", "2026-02-01")]}
         self.run_round("2026-01-01")
