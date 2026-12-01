@@ -190,13 +190,11 @@ groups:
             * on (host, direction) group_left ()
             sum by (host, direction) (host_mount_direction:nfs_disk_seconds:rate5m)
           )
-      # Which disk of the NFS server holds each measured mount (roles/io_fairness says
-      # so, io_fairness_enabled, on or off), so the server's own logins are charged too.
+      # Which local disk holds each measured mount (io_usage_device_mount, roles/io_usage
+      # on every node: on the NFS server, the disk under the export), so the server's own
+      # logins are charged too. It does not need iocost (roles/io_fairness).
       - record: host_device:io_model_mount:info
-        expr: |
-          max by (host, device, mountpoint) (
-            label_replace(0 * io_fairness_enabled + 1, "mountpoint", "$1", "mount", "(.*)")
-          )
+        expr: max by (host, device, mountpoint) (io_usage_device_mount)
       - record: host_user_mount:login_read_bytes:rate5m
         expr: |
           sum by (host, user, mountpoint) (

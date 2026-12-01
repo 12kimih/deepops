@@ -2,7 +2,7 @@
   "uid": "storage-io",
   "title": "Storage / NFS and disks",
   "id": null,
-  "description": "Who drives the NFS exports and the server's disks, by node, job and login, before and after iocost.",
+  "description": "Who drives the NFS exports and the disks behind them, by node, job, login and person.",
   "tags": [
     "deepops",
     "storage"
@@ -921,7 +921,7 @@
     {
       "type": "timeseries",
       "title": "iocost",
-      "description": "1 while iocost shares the disk by cgroup weight (roles/io_fairness).",
+      "description": "1 while iocost shares the disk by cgroup weight, 0 while its model is written with it off; nothing where roles/io_fairness is not deployed (it is optional: docs/slurm-cluster/io-fairness.md).",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -985,7 +985,7 @@
     {
       "type": "timeseries",
       "title": "Disk busy",
-      "description": "The share of time the disks under iocost had I/O in flight.",
+      "description": "The share of time the disks under the measured mounts had I/O in flight.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1028,7 +1028,7 @@
       },
       "targets": [
         {
-          "expr": "rate(node_disk_io_time_seconds_total[5m]) and on (host, device) max by (host, device) (io_fairness_enabled)",
+          "expr": "rate(node_disk_io_time_seconds_total[5m]) and on (host, device) max by (host, device) (io_usage_device_mount)",
           "legendFormat": "{{host}} {{device}}",
           "datasource": {
             "type": "prometheus",
@@ -1048,7 +1048,7 @@
     {
       "type": "timeseries",
       "title": "Disk latency",
-      "description": "The mean time a read or a write took on the disks under iocost.",
+      "description": "The mean time a read or a write took on the disks under the measured mounts.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1090,7 +1090,7 @@
       },
       "targets": [
         {
-          "expr": "rate(node_disk_read_time_seconds_total[5m]) / rate(node_disk_reads_completed_total[5m]) and on (host, device) max by (host, device) (io_fairness_enabled)",
+          "expr": "rate(node_disk_read_time_seconds_total[5m]) / rate(node_disk_reads_completed_total[5m]) and on (host, device) max by (host, device) (io_usage_device_mount)",
           "legendFormat": "read {{host}} {{device}}",
           "datasource": {
             "type": "prometheus",
@@ -1099,7 +1099,7 @@
           "refId": "A"
         },
         {
-          "expr": "rate(node_disk_write_time_seconds_total[5m]) / rate(node_disk_writes_completed_total[5m]) and on (host, device) max by (host, device) (io_fairness_enabled)",
+          "expr": "rate(node_disk_write_time_seconds_total[5m]) / rate(node_disk_writes_completed_total[5m]) and on (host, device) max by (host, device) (io_usage_device_mount)",
           "legendFormat": "write {{host}} {{device}}",
           "datasource": {
             "type": "prometheus",
@@ -1119,7 +1119,7 @@
     {
       "type": "timeseries",
       "title": "I/O waits by slice",
-      "description": "The share of time some task of the slice waited for I/O (io.pressure): services (system.slice) should wait less than logins (user.slice) once iocost is on.",
+      "description": "The share of time some task of the slice waited for I/O (io.pressure); a single task reading file after file waits almost all the time by itself, so a high share is a slice doing I/O, not proof of others starving it.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

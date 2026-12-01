@@ -2,7 +2,7 @@
 
     io-usage CONFIG.json
 
-Three sets of node_exporter textfile counters:
+Node_exporter textfile series:
 
   io_usage_job_read_bytes_total, io_usage_job_written_bytes_total {job_id, cgroup, user}
       Each running job's syscall I/O: rchar and wchar of /proc/<pid>/io summed over
@@ -27,6 +27,10 @@ Three sets of node_exporter textfile counters:
       Where iocost is on for the disk (roles/io_fairness), the disk time the kernel
       charged the login (cost.usage of io.stat, microseconds of the disk's measured
       model): the same model the rules estimate with elsewhere, counted exactly.
+  io_usage_device_mount {device, mountpoint}
+      Which local disk holds each of the mounts named (the measured exports, on the
+      NFS server: the disk a login's io.stat names its I/O on, a partition's being its
+      disk's). A mount with no block device of its own here (an NFS client's) has none.
   io_usage_slice_pressure_seconds_total {slice, kind}
       How long tasks of each slice waited for I/O (io.pressure: some, full).
 
@@ -34,7 +38,8 @@ and io_usage_job_unmapped (the job cgroups counted with no job id: listpids fail
 did not list them) and io_usage_last_success_timestamp_seconds. The state file keeps
 each job's counter and id across runs. CONFIG: proc_root, cgroup_root, sys_root, slices
 (cgroups, relative to cgroup_root, whose pressure is reported), textfile, state_file;
-scontrol (the command, the Slurm install's; default: scontrol on PATH). Python 3.9 or
+scontrol (the command, the Slurm install's; default: scontrol on PATH); mounts (the
+measured mounts whose local disk is named; default none). Python 3.9 or
 newer, standard library only.
 """
 
@@ -47,12 +52,13 @@ import time
 from collections import Counter
 
 from . import config, job_cgroup, proc
-from .blockdev import device_name
+from .blockdev import device_name, whole_disk_of
 from .files import write_atomic, write_textfile
 
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "sys_root": str, "slices": list, "textfile": str,
                "state_file": str}  # fmt: skip
-CONFIG_OPTIONAL = {"scontrol": str}
+# mounts: added 2026-12-01; a config written before names none.
+CONFIG_OPTIONAL = {"scontrol": str, "mounts": list}
 # listpids asks each slurmstepd on the node over its socket; one that hangs must not
 # take the run (TimeoutStartSec=50s) with it.
 LISTPIDS_TIMEOUT = 15
@@ -194,6 +200,19 @@ def logins(cgroup_root, sys_root):
     return rows
 
 
+def device_mounts(mounts, sys_root):
+    """[(device name, mount)]: the whole disk under each of MOUNTS that has one here."""
+    rows = []
+    for mount in mounts:
+        try:
+            disk = whole_disk_of(mount, sys_root)
+        except OSError:  # not mounted here
+            continue
+        if disk:
+            rows.append((device_name(sys_root, disk), mount))
+    return rows
+
+
 def pressure(cgroup_root, slices):
     """[(slice, kind, seconds)] from each slice's io.pressure totals (microseconds)."""
     rows = []
@@ -241,7 +260,7 @@ def label(value):
     return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
 
-def textfile(job_rows, login_rows, pressure_rows, now, ids=None):
+def textfile(job_rows, login_rows, pressure_rows, now, ids=None, mount_rows=()):
     out, ids = [], ids or {}
 
     def family(name, kind, text, rows):
@@ -260,6 +279,8 @@ def textfile(job_rows, login_rows, pressure_rows, now, ids=None):
     for name, key, text, scale in LOGIN_FAMILIES:
         family(name, "counter", text,
                [({"user": u, "device": d}, v[key] * scale) for u, d, v in login_rows if key in v])  # fmt: skip
+    family("io_usage_device_mount", "gauge", "The local disk under a measured mount (1).",
+           [({"device": d, "mountpoint": m}, 1) for d, m in mount_rows])  # fmt: skip
     family("io_usage_slice_pressure_seconds_total", "counter", "Time the slice's tasks waited for I/O (io.pressure).",
            [({"slice": s, "kind": k}, v) for s, k, v in pressure_rows])  # fmt: skip
     family(
@@ -282,7 +303,7 @@ def run(cfg, now=None):
     for cgroup, job_id in ids.items():
         state[cgroup]["job_id"] = job_id
     text = textfile(counted, logins(cfg["cgroup_root"], cfg["sys_root"]), pressure(cfg["cgroup_root"], cfg["slices"]),
-                    now, ids)  # fmt: skip
+                    now, ids, device_mounts(cfg.get("mounts", []), cfg["sys_root"]))  # fmt: skip
     os.makedirs(os.path.dirname(os.path.abspath(cfg["state_file"])), exist_ok=True)
     write_atomic(cfg["state_file"], json.dumps(state), mode=0o600)
     write_textfile(cfg["textfile"], text)

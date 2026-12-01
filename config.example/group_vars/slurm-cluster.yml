@@ -176,12 +176,15 @@ slurm_ha_state_save_location: "/sw/slurm"
 #gpu_diag_idle_schedule: "Sun *-*-* 04:00:00"
 #gpu_diag_idle_drain_on_failure: true
 
-# --- I/O sharing on the NFS server (roles/io_fairness) ----------------------
-# iocost shares each mount's disk by cgroup weight with the disk's own measured model:
-# run scripts/deepops/io-model.fio on the mount (docs/slurm-cluster/io-fairness.md)
-# and paste what scripts/deepops/io_model.py prints. NFS traffic (nfsd, the root
-# cgroup) is never throttled; logins on the server wait behind the services and it.
-# io_fairness_enable: false writes the numbers with iocost off.
+# --- The shared disks' model; I/O sharing on the NFS server (roles/io_fairness) -----
+# io_fairness_models: each measured export's disk model: run scripts/deepops/io-model.fio
+# on the mount (docs/slurm-cluster/io-fairness.md) and paste what
+# scripts/deepops/io_model.py prints. The disk-time measure (the I/O notices, usage io,
+# the dashboards) reads it, with or without iocost. iocost (slurm_enable_io_fairness,
+# optional) shares the disk by cgroup weight with it: NFS traffic (nfsd, the root
+# cgroup) is never throttled, and nothing is below the latency targets, so it does
+# little where the disks stay within them. io_fairness_enable: false writes the numbers
+# with iocost off.
 #slurm_enable_io_fairness: false
 #io_fairness_models:  # example
 #  /home:

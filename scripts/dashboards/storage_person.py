@@ -128,5 +128,5 @@ def build():
         tags=["storage"],
         variables=[label_variable("user", "disk_quota_used_bytes", "user", label_text="User")],
         description="One person's space and files against their levels, folders worth cleaning, and "
-        "their jobs' and logins' I/O: the figures usage disk and usage io print, over time.",
+        "their jobs' and logins' I/O and disk time on the shared storage: the figures usage disk and usage io print, over time.",
     )

@@ -1429,8 +1429,8 @@ tests:
         values: '0+600x10'
       # the server: its /home disk sdb, 90% busy; carol scans small files on it at the
       # login (200 reads of 4 KiB a second: random), dave's disk time iocost counted
-      - series: 'io_fairness_enabled{host="srv", instance="srv:9100", device="sdb", mount="/home"}'
-        values: '0x10'
+      - series: 'io_usage_device_mount{host="srv", instance="srv:9100", device="sdb", mountpoint="/home"}'
+        values: '1x10'
       - series: 'io_usage_login_read_bytes_total{host="srv", instance="srv:9100", user="carol", device="sdb"}'
         values: '0+49152000x10'
       - series: 'io_usage_login_read_ios_total{host="srv", instance="srv:9100", user="carol", device="sdb"}'

@@ -66,8 +66,8 @@ fixed UID, so links survive renames:
 | GPU / Nodes | `gpu-nodes` | One GPU node: GPUs (DCGM), host resources (node-exporter) and system power (BMC). | `grafana` |
 | Node Exporter / Hosts | `node-exporter-hosts` | Every host in depth. Upstream "Node Exporter Full" (grafana.com dashboard 1860); panels for collectors or sensors a host lacks stay empty. | `grafana` |
 | Slurm / Scheduler | `slurm-scheduler` | Nodes, CPUs, GPUs, jobs and scheduler health of the Slurm cluster (slurmctld's own metrics). | `grafana` |
-| Storage / NFS and disks | `storage-io` | Who drives the NFS exports and the server's disks, by node, job and login, before and after iocost. | `grafana` |
-| Storage / per person | `storage-person` | One person's space and files against their levels, folders worth cleaning, and their jobs' and logins' I/O: the figures usage disk and usage io print, over time. | `grafana` |
+| Storage / NFS and disks | `storage-io` | Who drives the NFS exports and the disks behind them, by node, job, login and person. | `grafana` |
+| Storage / per person | `storage-person` | One person's space and files against their levels, folders worth cleaning, and their jobs' and logins' I/O and disk time on the shared storage: the figures usage disk and usage io print, over time. | `grafana` |
 | Slurm / GPU allocation | `slurm-gpu-allocation` | Who holds which GPU: Slurm allocation (roles/slurm_metrics) against usable capacity, joined with DCGM utilisation; each job's GPU use, with User and Job to pick your own. | `slurm_metrics` |
 <!-- END GENERATED: dashboards -->
 

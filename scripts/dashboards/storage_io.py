@@ -1,10 +1,10 @@
-"""Storage / NFS and disks: who drives the NFS exports and the server's disks, before and after iocost.
+"""Storage / NFS and disks: who drives the NFS exports and the disks behind them.
 
 From node_exporter's mountstats (each node's NFS traffic, recorded per node and mount
 point by roles/prometheus rules io-usage.yml), roles/io_usage's counters (each job's and
-login's I/O, each slice's waits), roles/io_fairness' io_fairness_enabled and
-node_exporter's disk counters. Set the time range across the moment io_fairness_enabled
-turns 1 to compare the same panels before and after.
+login's I/O, each slice's waits, the disk under each measured mount) and node_exporter's
+disk counters. Where iocost is on (roles/io_fairness, optional), its panel says so: set
+the time range across the moment it turned on to compare the same panels before and after.
 """
 
 from grafana import dashboard, host_links, job_links, query, row, timeseries
@@ -16,8 +16,9 @@ LOGIN_IOS = "rate(io_usage_login_read_ios_total[5m]) + rate(io_usage_login_writt
 # Each person's disk time on the measured disks, their jobs and logins together (one
 # second a second is all of a disk's time; the notice splits jobs by mount, io_report).
 PERSON_DISK = "sum by (user) (job:nfs_disk_seconds:rate5m or host_user_mount:login_disk_seconds:rate5m)"
-# The disks iocost is set on, by host and kernel name, for joining node_exporter's.
-SHARED = "max by (host, device) (io_fairness_enabled)"
+# The disks under the measured mounts (io_usage_device_mount, roles/io_usage), by host and
+# kernel name, for joining node_exporter's.
+SHARED = "max by (host, device) (io_usage_device_mount)"
 
 
 def build():
@@ -164,11 +165,14 @@ def build():
         row("Shared disks"),
         timeseries(
             "iocost",
-            [query(SHARED, "{{host}} {{device}}")],
+            [query("max by (host, device) (io_fairness_enabled)", "{{host}} {{device}}")],
             max=1,
             decimals=0,
             w=8,
-            description="1 while iocost shares the disk by cgroup weight (roles/io_fairness).",
+            description=(
+                "1 while iocost shares the disk by cgroup weight, 0 while its model is written with it off; "
+                "nothing where roles/io_fairness is not deployed (it is optional: docs/slurm-cluster/io-fairness.md)."
+            ),
         ),
         timeseries(
             "Disk busy",
@@ -181,7 +185,7 @@ def build():
             unit="percentunit",
             max=1,
             w=8,
-            description="The share of time the disks under iocost had I/O in flight.",
+            description="The share of time the disks under the measured mounts had I/O in flight.",
         ),
         timeseries(
             "Disk latency",
@@ -199,7 +203,7 @@ def build():
             ],
             unit="s",
             w=8,
-            description="The mean time a read or a write took on the disks under iocost.",
+            description="The mean time a read or a write took on the disks under the measured mounts.",
         ),
         timeseries(
             "I/O waits by slice",
@@ -209,8 +213,9 @@ def build():
             calcs=("lastNotNull", "max", "mean"),
             w=24,
             description=(
-                "The share of time some task of the slice waited for I/O (io.pressure): services "
-                "(system.slice) should wait less than logins (user.slice) once iocost is on."
+                "The share of time some task of the slice waited for I/O (io.pressure); a single task "
+                "reading file after file waits almost all the time by itself, so a high share is a "
+                "slice doing I/O, not proof of others starving it."
             ),
         ),
     ]
@@ -219,5 +224,5 @@ def build():
         "Storage / NFS and disks",
         panels,
         tags=["storage"],
-        description="Who drives the NFS exports and the server's disks, by node, job and login, before and after iocost.",
+        description="Who drives the NFS exports and the disks behind them, by node, job, login and person.",
     )

@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -278,6 +279,52 @@ class Logins(unittest.TestCase):
             (dev / "uevent").write_text("MAJOR=8\nMINOR=16\nDEVNAME=sdb\nDEVTYPE=disk\n")
             io_usage.run(h.cfg())
             self.assertIn(f'io_usage_login_cost_seconds_total{{user="{NAME}",device="sdb"}} 2.5', h.text())
+
+
+class DeviceMounts(unittest.TestCase):
+    """Which local disk holds each measured mount, so a login's io.stat lines (named by
+    disk) are charged to the mount without iocost (owner 2026-12-01: it stays off)."""
+
+    def disks(self, sys_root, mounts):
+        """A stand-in sysfs: each mount's filesystem a partition (or the whole device)."""
+        numbers = {}
+        for mount, (disk, part, major, base, minor) in mounts.items():
+            whole = sys_root / "devices" / disk
+            whole.mkdir(parents=True, exist_ok=True)
+            (whole / "dev").write_text(f"{major}:{base}\n")
+            (whole / "uevent").write_text(f"DEVNAME={disk}\n")
+            node = whole / part if part else whole
+            if part:
+                node.mkdir()
+                (node / "partition").write_text("1\n")
+                (node / "dev").write_text(f"{major}:{minor}\n")
+            (sys_root / "dev/block").mkdir(parents=True, exist_ok=True)
+            (sys_root / "dev/block" / f"{major}:{minor}").symlink_to(node)
+            if part:
+                (sys_root / "dev/block" / f"{major}:{base}").symlink_to(whole)
+            numbers[mount] = os.makedev(major, minor)
+        return numbers
+
+    def test_a_partitions_disk_by_its_kernel_name_nvme_too_and_nfs_left_out(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = Host(d)
+            numbers = self.disks(h.sys, {"/home": ("sdb", "sdb1", 8, 16, 17), "/data": ("nvme0n1", "nvme0n1p2", 259, 0, 2),
+                                         "/raw": ("sdc", "", 8, 32, 32)})  # fmt: skip
+            numbers["/scratch"] = os.makedev(0, 51)  # an NFS mount: no block device
+            with mock.patch("cluster_tools.blockdev.device_number", lambda m: numbers[m]):
+                rows = io_usage.device_mounts(["/data", "/home", "/raw", "/scratch"], str(h.sys))
+                self.assertEqual(rows, [("nvme0n1", "/data"), ("sdb", "/home"), ("sdc", "/raw")])
+                io_usage.run({**h.cfg(), "mounts": ["/home", "/scratch"]})
+            text = h.text()
+            self.assertIn('io_usage_device_mount{device="sdb",mountpoint="/home"} 1', text)
+            self.assertNotIn('mountpoint="/scratch"', text)
+
+    def test_a_mount_not_here_and_a_config_without_mounts_name_none(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = Host(d)
+            self.assertEqual(io_usage.device_mounts([str(Path(d, "gone"))], str(h.sys)), [])
+            io_usage.run(h.cfg())
+            self.assertNotIn("io_usage_device_mount{", h.text())
 
 
 if __name__ == "__main__":
