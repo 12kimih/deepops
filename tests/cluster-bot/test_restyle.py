@@ -61,6 +61,32 @@ LACKING = {
 }  # fmt: skip
 
 
+# What an earlier message said in another measure, so its restyle keeps its own facts in
+# today's wording (fixture name pattern: why, the substitutions [(pattern, replacement)]
+# that leave the figures out of both, on the Markdown each block and the fallback show).
+MEASURED = {
+    "io-dm-2026-11-30-*.json": (
+        "the byte measure: a node's share of the disk's throughput and its first jobs by bytes, "
+        "where today says the person's share of the disk's time",
+        [(r"(공유 스토리지 부하: `/home` )[^\n]*?\(최근 15분 평균, [^)\n]*\)\.", r"\1<figures>."),
+         (r"(- `n1` 잡 `101`): [^\n]*", r"\1: <share>"), (r"(잡별 몫: 그 노드의 공유 스토리지 I/O를 잡별 )[^\n]*", r"\1<split>")]),
+}  # fmt: skip
+
+
+def shown(messages, subs):
+    """MESSAGES as their fallback and each block's Markdown (a header's text), SUBS applied."""
+    out = []
+    for m in messages:
+        parts = [m["text"]] + [
+            b["text"]["text"] if b["type"] == "header" else rich.markdown(b) for b in m["blocks"]
+        ]
+        joined = "\n---\n".join(parts)
+        for pattern, new in subs:
+            joined = re.sub(pattern, new, joined)
+        out.append(joined)
+    return out
+
+
 def comparable(messages, subs=(), texts=True, expected=True):
     """MESSAGES as JSON to compare, each its text (when TEXTS) and blocks; SUBS applied to
     an EXPECTED (today's) message, the facts an earlier one lacked left out."""
@@ -169,12 +195,36 @@ class Rules(unittest.TestCase):
         for path in sorted(FIXTURES.glob("*.json")):
             old = json.loads(path.read_text())
             with self.subTest(path.name):
-                lacking = next((v for k, v in LACKING.items() if fnmatch(path.name, k)), ("", (), True))
                 got = [restyle.restyled(m)[0] for m in old.get("messages") or [old]]
+                measured = next((v for k, v in MEASURED.items() if fnmatch(path.name, k)), None)
+                if measured:
+                    today_ = today[restyle_cases.case_of(path)]
+                    self.assertEqual(shown(got, measured[1]), shown(today_, measured[1]))
+                    self.assertEqual([[b["type"] for b in m["blocks"]] for m in got],
+                                     [[b["type"] for b in m["blocks"]] for m in today_])  # fmt: skip
+                    self.assertEqual([restyle.restyled(m)[1] for m in got], [[]] * len(got))
+                    continue
+                lacking = next((v for k, v in LACKING.items() if fnmatch(path.name, k)), ("", (), True))
                 self.assertEqual(comparable(got, *lacking[1:], expected=False),
                                  comparable(today[restyle_cases.case_of(path)], *lacking[1:]))  # fmt: skip
                 again = [restyle.restyled(m)[1] for m in got]
                 self.assertEqual(again, [[]] * len(got), "today's look: nothing more")
+
+    def test_an_io_dm_of_the_byte_measure_keeps_its_facts_in_todays_wording(self):
+        """Owner 2026-12-01: an earlier I/O DM's copy in the DM log reads as today's, with
+        the figures it had (a node's bytes against the disk's throughput), never today's
+        measure it did not have."""
+        old = json.loads((FIXTURES / "io-dm-2026-11-30-80faa59d.json").read_text())
+        m, names = restyle.restyled(old)
+        self.assertEqual(names, ["today's words"])
+        self.assertEqual(
+            m["text"],
+            "공유 스토리지 부하: `/home` 쓰기 평균 400M/s, 디스크 처리량의 50% (최근 15분 평균, `n1` 노드).\n"
+            "- `n1` 잡 `101`: 약 300M/s (그 노드 쓰기 1위)\n"
+            "잡별 몫: 그 노드의 공유 스토리지 I/O를 잡별 읽기, 쓰기 바이트로 나눈 추정.\n"
+            "내 현황: `usage io`",
+        )
+        self.assertEqual(rich.markdown(m["blocks"][1]), m["text"].rsplit("\n", 1)[0], "the blocks say it too")
 
     def test_todays_look_is_left(self):
         part = cards.part("master:/home", "`bar` 21T")

@@ -1,0 +1,102 @@
+{
+ "text": "공유 스토리지 부하: `/home` 디스크 시간의 50% (최근 15분 평균, 기준 40%).\n- `n1` 잡 `101`: 50%\n잡별 몫: 그 노드의 공유 스토리지 I/O를 잡별 읽기, 쓰기 호출의 횟수와 바이트로 나눈 추정.\n내 현황: `usage io`",
+ "blocks": [
+  {
+   "type": "header",
+   "text": {
+    "type": "plain_text",
+    "text": "공유 스토리지 부하",
+    "emoji": true
+   }
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "공유 스토리지 부하: "
+      },
+      {
+       "type": "text",
+       "text": "/home",
+       "style": {
+        "code": true
+       }
+      },
+      {
+       "type": "text",
+       "text": " 디스크 시간의 50% (최근 15분 평균, 기준 40%)."
+      }
+     ]
+    },
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 0,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "n1",
+         "style": {
+          "code": true
+         }
+        },
+        {
+         "type": "text",
+         "text": " 잡 "
+        },
+        {
+         "type": "text",
+         "text": "101",
+         "style": {
+          "code": true
+         }
+        },
+        {
+         "type": "text",
+         "text": ": 50%"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "잡별 몫: 그 노드의 공유 스토리지 I/O를 잡별 읽기, 쓰기 호출의 횟수와 바이트로 나눈 추정."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "내 현황: "
+      },
+      {
+       "type": "text",
+       "text": "usage io",
+       "style": {
+        "code": true
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

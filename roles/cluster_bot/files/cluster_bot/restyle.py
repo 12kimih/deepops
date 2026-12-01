@@ -150,6 +150,14 @@ WORDING = (
     (r"(?m)^- (?!:)([^\n]+, 한도\([^()]*\) (?:초과|도달))$", rf"- {emoji.STATE['act']} \1"),
     (r"(?m)^- (?!:)([^\n]+, 경고 수준\([^()]*\) 초과(?: \(한도 [^()]*\))?)$", rf"- {emoji.STATE['warn']} \1"),
     (r"명부에 없는 계정", "명부 외 계정"),
+    # The I/O DM of the byte measure (cluster_tools.io_report.dm_text until 2026-12-01: a
+    # node over the disk's throughput, its first jobs by bytes), in the wording of the
+    # disk-time DM, its facts kept: the mount and its figures first, each job a bullet.
+    (r"공유 스토리지 부하: `([^`]+)` 노드, 최근 (\d+)분 `([^`]+)` (읽기|쓰기) 평균 ([^ (]+) \(`[^`]+` 디스크 처리량의 (\d+%)\)\.\n"
+     r"그 노드 \4 (\d+)위 잡: `([^`]+)` \(약 ([^,]+), 잡별 읽기, 쓰기 호출량 기준 추정\)\.",
+     r"공유 스토리지 부하: `\3` \4 평균 \5, 디스크 처리량의 \6 (최근 \2분 평균, `\1` 노드).\n"
+     r"- `\1` 잡 `\8`: 약 \9 (그 노드 \4 \7위)\n잡별 몫: 그 노드의 공유 스토리지 I/O를 잡별 읽기, 쓰기 바이트로 나눈 추정."),
+    (r"잡별 읽기, 쓰기 호출량 비율로 나눈 추정\.", "잡별 읽기, 쓰기 호출의 횟수와 바이트로 나눈 추정."),
     # The DM log's day message of 2026-11-28 (cluster_tools.slack.dm_log_title).
     (r":\w+: Notices sent to people by DM on (\d{4}-\d\d-\d\d): (\d+) \(each in the thread\)",
      r"DM log \1: \2 sent to people (each in the thread)"),
