@@ -116,7 +116,8 @@ its containers' traffic is forwarded, so the per-uid limits do not apply to it.
 
 ## Audit mode: what the limits would stop
 
-`egress_policy_mode: audit` loads the same table, except that where reject mode
+`egress_policy_mode: audit` (in `roles/network_defaults`, default `reject`, as the
+resolver's block follows it too) loads the same table, except that where reject mode
 rejects (a port no rule allows, DNS to another resolver, the per-user and node-wide
 SSH buckets) the packet goes through and is counted in a per-rule set keyed by user,
 protocol and destination port (`audit_port`, `audit_dns`, `audit_ssh_user`,
@@ -136,6 +137,16 @@ Prometheus or Grafana's Explore:
 sort_desc(sum by (user, reason, proto, port) (increase(egress_policy_audit_packets_total[7d])))
 # The same per host
 sort_desc(sum by (host, user, reason, port) (increase(egress_policy_audit_packets_total[7d])))
+```
+
+The resolver follows the same mode (`dns_resolver_block_action`, from
+`egress_policy_mode`): in audit unbound looks a blocked name up as usual (local-zone type
+`inform`) and logs it, so nothing is blocked by name either. Every query reaches unbound
+through systemd-resolved, so its log names 127.0.0.1, not a user; the names show which
+tunnel services were used on the host:
+
+```sh
+journalctl -u unbound --grep ' inform ' --since -7d
 ```
 
 `journalctl -k --grep 'egress-policy audit'` on a host gives the destination address
@@ -198,8 +209,7 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 | Variable | Default | Description |
 |---|---|---|
 | `egress_policy_state` | `present` | present applies the policy; absent removes the table, its unit, the SSH drop-in and the metrics (the way back); kept does nothing. A deploy sets it from slurm_enable_egress_policy (docs/deepops/component-state.md). |
-| `egress_policy_mode` | `reject` | reject: connections the policy does not allow are rejected; audit: they are let through, logged and counted per user, protocol and port (the metric egress_policy_audit_packets_total), so a site sees whom the limits would stop before they do. The client SSH settings apply in both. |
-| `egress_policy_audit_timeout` | `7d` | How long audit mode keeps a user, protocol and port it has not seen again (nft timeout units); its count starts over after that. |
+| `egress_policy_audit_timeout` | `7d` | How long audit mode (egress_policy_mode, roles/network_defaults) keeps a user, protocol and port it has not seen again (nft timeout units); its count starts over. |
 | `egress_policy_restricted_uids` | `[1000-60000, 65536-4294967294]` | Who is a user: the uids whose outside traffic is limited ("A-B" or "N"). Below 1000 are root and system accounts; 60001-65535 are systemd's DynamicUser range and nobody, which containerized services run as. Above 65535 are subordinate uids, which a rootless container's processes run as. |
 | `egress_policy_exempt_uids` | `[]` | Users exempt from the limits: the administrators' uids, from the people roster. |
 | `egress_policy_allowed_tcp_ports` | `[80, 443]` | Destination ports users may reach outside the cluster: web (TCP only: QUIC on UDP 443 is not allowed) and NTP. |
@@ -240,4 +250,5 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 | `dns_resolver_dnssec` | `true` | Validate DNSSEC (unbound's default on Ubuntu). Turn off only when the upstreams strip DNSSEC records, which makes every signed name fail. |
 | `dns_resolver_blocked_domains` | `[ngrok.io, ngrok.com, ngrok.app, ngrok.dev, ngrok-free.app, ngrok-free.dev, ngrok-agent.com, trycloudflare.com, cfargotunnel.com, argotunnel.com, devtunnels.ms, tunnels.api.visualstudio.com, loca.lt, localtunnel.me, localhost.run, lhr.life, serveo.net, serveousercontent.com, bore.pub, pinggy.io, pinggy.link, pinggy.online, zrok.io, playit.gg, localxpose.io, loclx.io, tunnelmole.com, tunnelmole.net, telebit.cloud]` | Names answered NXDOMAIN, with every name below them: tunnel and expose services (an agent's control connection and the public URLs it hands out). The tailscale control plane is not here: the administrators' tailscaled needs it, and users cannot run a tunnel through it without a tailscaled of their own, which the metrics report. |
 | `dns_resolver_blocked_domains_site` | `[]` | More names the site blocks, added to the list above. |
+| `dns_resolver_block_action` | `'{{ ''inform'' if egress_policy_mode == ''audit'' else ''always_nxdomain'' }}'` | What unbound does with a blocked name (unbound.conf(5), local-zone types): always_nxdomain answers NXDOMAIN; inform resolves it as usual and logs the name (journalctl -u unbound). It follows egress_policy_mode (roles/network_defaults), so audit blocks nothing here either: inform while it is audit, else always_nxdomain. |
 <!-- END GENERATED: role-variables:dns_resolver -->

@@ -9,3 +9,5 @@ galaxy_info:
   platforms:
     - name: Ubuntu
       versions: [jammy, noble]
+dependencies:
+  - role: network_defaults  # egress_policy_mode

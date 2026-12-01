@@ -36,8 +36,13 @@ nft_table = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(nft_table)
 
 
+NETWORK = ROOT / "roles" / "network_defaults"
+
+
 def load(role):
+    """The role's defaults and vars over the shared network defaults it depends on."""
     return {
+        **yaml.safe_load((NETWORK / "defaults" / "main.yml").read_text()),
         **yaml.safe_load((role / "defaults" / "main.yml").read_text()),
         **yaml.safe_load((role / "vars" / "main.yml").read_text()),
     }
@@ -242,6 +247,18 @@ class Resolver(unittest.TestCase):
         self.assertEqual(len(zones), len(set(zones)))
         self.assertIn("forward-addr: 192.0.2.53\n    forward-addr: 2001:db8::53", text)
         self.assertNotIn("module-config", text)
+
+    def test_the_block_follows_the_egress_mode(self):
+        """Owner 2026-12-01: audit blocks nothing for a week. While the egress policy audits,
+        a blocked name resolves and is logged (inform); otherwise it is NXDOMAIN."""
+        actions = {
+            mode: set(re.findall(r'(?m)^\s+local-zone: "\S+" (\S+)$', render(RESOLVER, "unbound.conf.j2", **mode_vars)))
+            for mode, mode_vars in (("default", {}), ("reject", {"egress_policy_mode": "reject"}),
+                                    ("audit", {"egress_policy_mode": "audit"}))
+        }  # fmt: skip
+        self.assertEqual(
+            actions, {"default": {"always_nxdomain"}, "reject": {"always_nxdomain"}, "audit": {"inform"}}
+        )
 
     def test_tailscale_stays_reachable(self):
         # The administrators' tailscaled needs its control plane.
