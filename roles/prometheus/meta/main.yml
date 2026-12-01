@@ -5,6 +5,7 @@ dependencies:
   - role: prometheus_paths
   - role: slurm_paths  # slurm_slurmctld_port
   - role: deploy_defaults
+  - role: io_defaults  # io_fairness_models, io_sequential_bytes: the disks' cost model
 
 galaxy_info:
   namespace: deepops

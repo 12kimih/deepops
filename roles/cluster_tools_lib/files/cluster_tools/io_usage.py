@@ -17,9 +17,16 @@ Three sets of node_exporter textfile counters:
       count every read and write call, page cache, pipes and sockets included: they
       rank jobs by how much they read and write, they are not bytes on a disk or on
       the NFS wire (node_exporter's mountstats counts those per mount).
-  io_usage_login_read_bytes_total, io_usage_login_written_bytes_total {user, device}
-      Each login's block I/O per disk (rbytes and wbytes of io.stat in the user's
-      user-<uid>.slice): what people do on the node itself, outside jobs.
+  io_usage_login_read_bytes_total, io_usage_login_written_bytes_total,
+  io_usage_login_read_ios_total, io_usage_login_written_ios_total {user, device}
+      Each login's block I/O per disk (rbytes, wbytes, rios and wios of io.stat in the
+      user's user-<uid>.slice): what people do on the node itself, outside jobs. A disk
+      that saturates on seeks (a hard disk) is loaded by the count of I/Os as much as
+      by their bytes: a scan of many small files moves few bytes and keeps it busy.
+  io_usage_login_cost_seconds_total {user, device}
+      Where iocost is on for the disk (roles/io_fairness), the disk time the kernel
+      charged the login (cost.usage of io.stat, microseconds of the disk's measured
+      model): the same model the rules estimate with elsewhere, counted exactly.
   io_usage_slice_pressure_seconds_total {slice, kind}
       How long tasks of each slice waited for I/O (io.pressure: some, full).
 
@@ -165,8 +172,15 @@ def carry(now, state):
     return out
 
 
+# io.stat's keys a login row keeps, in its order: bytes and I/Os each way, and the
+# disk time iocost charged (cost.usage, microseconds; only while iocost is on for the
+# disk, blk-iocost's ioc_pd_stat).
+LOGIN_KEYS = ("rbytes", "wbytes", "rios", "wios", "cost.usage")
+
+
 def logins(cgroup_root, sys_root):
-    """[(user, device name, rbytes, wbytes)] from each user-<uid>.slice's io.stat."""
+    """[(user, device name, {key: value})] from each user-<uid>.slice's io.stat, with the
+    LOGIN_KEYS it shows (cost.usage only where iocost is on)."""
     rows = []
     base = os.path.join(cgroup_root, "user.slice")
     for entry in sorted(os.listdir(base)) if os.path.isdir(base) else []:
@@ -175,8 +189,8 @@ def logins(cgroup_root, sys_root):
         for line in (stat or "").splitlines():
             device, *pairs = line.split()
             values = dict(pair.split("=", 1) for pair in pairs if "=" in pair)
-            rows.append((name_of(int(match[1])), device_name(sys_root, device), int(values.get("rbytes", 0)),
-                         int(values.get("wbytes", 0))))  # fmt: skip
+            kept = {k: int(values[k]) for k in LOGIN_KEYS if values.get(k, "").isdigit()}
+            rows.append((name_of(int(match[1])), device_name(sys_root, device), kept))
     return rows
 
 
@@ -191,6 +205,36 @@ def pressure(cgroup_root, slices):
             if total is not None:
                 rows.append((name, kind, int(total) / 1e6))
     return rows
+
+
+# (metric, io.stat key, help, scale): a login's counters, one family each.
+LOGIN_FAMILIES = (
+    (
+        "io_usage_login_read_bytes_total",
+        "rbytes",
+        "Bytes the login's processes read from the disk (io.stat).",
+        1,
+    ),
+    (
+        "io_usage_login_written_bytes_total",
+        "wbytes",
+        "Bytes the login's processes wrote to the disk (io.stat).",
+        1,
+    ),
+    ("io_usage_login_read_ios_total", "rios", "Reads the login's processes issued to the disk (io.stat).", 1),
+    (
+        "io_usage_login_written_ios_total",
+        "wios",
+        "Writes the login's processes issued to the disk (io.stat).",
+        1,
+    ),
+    (
+        "io_usage_login_cost_seconds_total",
+        "cost.usage",
+        "Disk time iocost charged the login, by the disk's measured model (io.stat cost.usage).",
+        1e-6,
+    ),
+)
 
 
 def label(value):
@@ -213,10 +257,9 @@ def textfile(job_rows, login_rows, pressure_rows, now, ids=None):
                 for job, v in sorted(job_rows.items())])  # fmt: skip
     family("io_usage_job_unmapped", "gauge", "Job cgroups counted whose job id Slurm did not give (scontrol listpids).",
            [({}, sum(1 for job in job_rows if not ids.get(job)))])  # fmt: skip
-    family("io_usage_login_read_bytes_total", "counter", "Bytes the login's processes read from the disk (io.stat).",
-           [({"user": u, "device": d}, r) for u, d, r, _ in login_rows])  # fmt: skip
-    family("io_usage_login_written_bytes_total", "counter", "Bytes the login's processes wrote to the disk (io.stat).",
-           [({"user": u, "device": d}, w) for u, d, _, w in login_rows])  # fmt: skip
+    for name, key, text, scale in LOGIN_FAMILIES:
+        family(name, "counter", text,
+               [({"user": u, "device": d}, v[key] * scale) for u, d, v in login_rows if key in v])  # fmt: skip
     family("io_usage_slice_pressure_seconds_total", "counter", "Time the slice's tasks waited for I/O (io.pressure).",
            [({"slice": s, "kind": k}, v) for s, k, v in pressure_rows])  # fmt: skip
     family(

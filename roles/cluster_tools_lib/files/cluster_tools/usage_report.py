@@ -27,10 +27,10 @@ get a DM when due and the disk_fill_top largest people of a fuller filesystem at
 every disk_repeat_days; and the folders worth cleaning (unused past stale_days,
 cluster_tools.cleanup).
 
-With --io it tells the users of the jobs doing most I/O on a node whose NFS traffic to
-an export stayed above io_share of what the disk behind it serves for io_minutes
-(cluster_tools.io_report), in a DM, again every io_repeat_hours while it
-lasts, and records the node for the hour's line.
+With --io it tells each person whose share of the disk time behind a measured export
+was io_share or more over the last io_minutes, their jobs on every node and their
+logins summed (cluster_tools.io_report), in a DM, again every io_repeat_hours while it
+lasts, and records them for the hour's line.
 
 With --ssh it tells each person who opens new SSH sessions on a login node at the
 warning level (cluster_tools.ssh_rate's own counts, roles/ssh_rate) in a DM, again every
@@ -110,7 +110,7 @@ WEEK_DAYS = 7
 WEEK_TOP = 5  # the people in each of the weekly summary's top lists
 WEEK_TITLE = "주간 GPU 사용"
 WEEKS_KEPT = 8  # weeks of each person's numbers the weekly summary remembers
-# How long the I/O notices keep a hot node for the hourly line (io.json "recent").
+# How long the I/O notices keep a heavy disk for the hourly line (io.json "recent").
 RECENT_HOURS = 2
 
 
@@ -371,7 +371,8 @@ def hour_line(report, cancelled=(), hot=()):
     if cancelled:
         parts.append(f"자동 취소 {len(cancelled)}개 ({owners_text(cancelled)})")
     if hot:
-        # A hot node with no job counted (io-usage broken there, IoUsageJobsMissing) is said.
+        # Each heavy disk with what was said of it (io_recent): the people past the share
+        # with their shares, or the disk's use when nobody was.
         parts.append("공유 스토리지 부하 " + ", ".join(
             f"`{escape(h)}` ({', '.join(map(escape, users)) or '해당 잡 없음'})" for h, users in hot))  # fmt: skip
     return ", ".join(parts)
@@ -622,22 +623,20 @@ CONFIG_KEYS = {
 # No dm_log_channel: the DMs are not logged for the administrators (cluster_tools.slack).
 # No dm_metrics: they are not counted.
 CONFIG_DEFAULTS = {"disk_fill_top": 5,
-                   "io_mounts": {}, "io_share": 0.4, "io_minutes": 15, "io_top_jobs": 3, "io_repeat_hours": 6,
+                   "io_mounts": [], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9, "io_repeat_hours": 6,
                    "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False,
                    "ssh_repeat_hours": 24}  # fmt: skip
-CONFIG_OPTIONAL = {"io_mounts": dict, "io_share": (int, float), "io_minutes": int, "io_top_jobs": int,
+CONFIG_OPTIONAL = {"io_mounts": (list, dict), "io_share": (int, float), "io_minutes": int, "io_busy": (int, float),
                    "io_repeat_hours": (int, float), "dm_log_channel": str, "dm_metrics": str,
                    "disk_fill_top": int, "ssh_rate": bool, "ssh_repeat_hours": (int, float)}  # fmt: skip
 # disk_top: the disk report lists every person. holds_from: each limit has its own day
 # (disk_quota_limit_from_timestamp_seconds). notify, disk_notify: a person is told by DM,
 # never mentioned (decision 12). disk_fill_mentions: now disk_fill_top. io_advice: the
-# I/O DM states facts only (owner 2026-11-29).
+# I/O DM states facts only (owner 2026-11-29). io_top_jobs: a person is told by their own
+# share of the disk time, not as one of a hot node's top jobs (owner 2026-12-01).
 CONFIG_RETIRED = {"disk_top": "2026-11-26", "holds_from": "2026-11-28", "notify": "2026-11-28",
-                  "disk_notify": "2026-11-28", "disk_fill_mentions": "2026-11-28", "io_advice": "2026-11-29"}  # fmt: skip
-
-
-def _positive(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+                  "disk_notify": "2026-11-28", "disk_fill_mentions": "2026-11-28", "io_advice": "2026-11-29",
+                  "io_top_jobs": "2026-12-01"}  # fmt: skip
 
 
 def load_config(path):
@@ -653,13 +652,13 @@ def load_config(path):
         raise ConfigError(f"{path}: idle_hours must be above 0")
     if not 0 < cfg["io_share"] <= 1:
         raise ConfigError(f"{path}: io_share is a fraction above 0, at most 1")
-    if cfg["io_minutes"] < 5 or cfg["io_top_jobs"] < 1 or cfg["io_repeat_hours"] < 0:
-        raise ConfigError(f"{path}: io_minutes must be 5 or more (the node rates are 5-minute rates), "
-                          "io_top_jobs 1 or more and io_repeat_hours 0 or more")  # fmt: skip
-    for mount, capacity in cfg["io_mounts"].items():
-        if (not isinstance(capacity, dict) or set(capacity) != {"read_bps", "write_bps"}
-                or not all(_positive(v) for v in capacity.values())):  # fmt: skip
-            raise ConfigError(f"{path}: io_mounts {mount}: needs read_bps and write_bps above 0")
+    if cfg["io_minutes"] < 5 or cfg["io_repeat_hours"] < 0 or not 0 < cfg["io_busy"] <= 1:
+        raise ConfigError(f"{path}: io_minutes must be 5 or more (the rates are 5-minute rates), "
+                          "io_repeat_hours 0 or more and io_busy a fraction above 0, at most 1")  # fmt: skip
+    # The measured mounts; a config written before 2026-12-01 maps each to its throughput.
+    cfg["io_mounts"] = sorted(cfg["io_mounts"])
+    if not all(isinstance(m, str) and m.startswith("/") for m in cfg["io_mounts"]):
+        raise ConfigError(f"{path}: io_mounts are the measured mounts' paths")
     try:
         cfg["dm_text"].format(**DM_FIELDS)
     except (KeyError, IndexError, ValueError) as e:
@@ -979,50 +978,53 @@ def disk(cfg, args):
 
 
 def io(cfg, args):
-    """The I/O notices. For each node whose NFS traffic to a measured export stayed hot
-    (cluster_tools.io_report), the users of its top jobs are sent a DM when due
-    (cluster_tools.notices: at once, then every io_repeat_hours while it lasts), and the
-    node with its top jobs' users is recorded (io.json "recent", RECENT_HOURS) for the
-    hour's line in the status channel's day message (record_day): a public record by
-    name, nothing in the administrators' channel (decision 12). A preview posts the DMs to
-    --to and records nothing; one failed DM does not stop the others, and the run fails at
-    the end naming them."""
+    """The I/O notices. Each person whose share of the disk time behind a measured export
+    was io_share or more over the last io_minutes (cluster_tools.io_report: their jobs on
+    every node and their logins, summed) is sent a DM when due (cluster_tools.notices: at
+    once, then every io_repeat_hours while it lasts). They, with their shares, and each
+    disk busy past io_busy with nobody past the share, are recorded (io.json "recent",
+    RECENT_HOURS) for the hour's line in the status channel's day message (record_day):
+    a public record by name, nothing in the administrators' channel (decision 12). A
+    preview posts the DMs to --to and records nothing; one failed DM does not stop the
+    others, and the run fails at the end naming them."""
     now = time.time()
     if not cfg["io_mounts"]:
         return
-    hot = io_report.collect(Prometheus(cfg["prometheus_url"]), cfg["io_mounts"], cfg["io_share"],
-                            cfg["io_minutes"], cfg["io_top_jobs"])  # fmt: skip
+    report = io_report.collect(Prometheus(cfg["prometheus_url"]), cfg["io_mounts"], cfg["io_minutes"])
+    people = io_report.heavy(report, cfg["io_share"])
     slack = client(cfg, args)
     path, state = side_state(cfg, "io.json")
     cache, told = state.get("users", {}), state.get("told", {})
     preview = args.dry_run or bool(args.to)
-    people = [
-        (item, rank, user) for item in hot for rank, (_, user, _) in enumerate(item["jobs"]) if user != "root"
-    ]
-    keys = set(notices.due([io_report.user_key(i, u) for i, _, u in people], told, now,
+    keys = set(notices.due([io_report.user_key(p) for p in people], told, now,
                            cfg["io_repeat_hours"] * 3600, leeway=RUN_LEEWAY))  # fmt: skip
     if args.to:
-        for item, rank, _ in people:
-            to_channel(slack, args.to, "", io_report.dm_text(item, rank), cls="report")
+        for item in people:
+            to_channel(
+                slack, args.to, "", io_report.dm_text(item, cfg["io_share"], cfg["io_minutes"]), cls="report"
+            )
         return
     failures = []
-    for item, rank, user in people:
-        key = io_report.user_key(item, user)
+    for item in people:
+        key = io_report.user_key(item)
         if key not in keys or preview:
             continue
         try:
-            member = slack_id(user, cfg, slack, cache)
+            member = slack_id(item["user"], cfg, slack, cache)
             if member:
-                text = io_report.dm_text(item, rank)
-                slack.dm(member, *cards.notice("io-heavy", text), kind="io", login=user)
+                text = io_report.dm_text(item, cfg["io_share"], cfg["io_minutes"])
+                slack.dm(member, *cards.notice("io-heavy", text), kind="io", login=item["user"])
                 told[key] = int(now)
         except (RuntimeError, OSError) as e:
-            failures.append(f"notifying {user}: {e}")
+            failures.append(f"notifying {item['user']}: {e}")
     recent = {k: v for k, v in (state.get("recent") or {}).items()
               if isinstance(v, dict) and now - v.get("t", 0) < RECENT_HOURS * 3600}  # fmt: skip
-    for item in hot:
-        recent[io_report.node_key(item)] = {"t": int(now), "host": item["host"],
-                                            "users": sorted({user for _, user, _ in item["jobs"]})}  # fmt: skip
+    for item in people:
+        recent[io_report.user_key(item)] = {"t": int(now), "mount": item["mount"],
+                                            "said": f"{item['user']} {io_report.percent(item['share'])}"}  # fmt: skip
+    for disk in io_report.saturated(report, cfg["io_busy"], people):
+        recent[f"busy {disk['mount']}"] = {"t": int(now), "mount": disk["mount"],
+                                           "said": f"디스크 사용률 {io_report.percent(disk['busy'])}"}  # fmt: skip
     if not preview:
         write_atomic(path, json.dumps({"users": cache, "told": told, "recent": recent}), mode=0o600)
     if failures:
@@ -1159,14 +1161,19 @@ def record_day(slack, cfg, state, report, cancelled, hot, failures):
 
 
 def io_recent(cfg, since):
-    """The nodes whose I/O was heavy since SINCE, with their top jobs' users, as the I/O
-    notices recorded them (io(), io.json "recent"): [(host, [users])], for the hour's line."""
+    """The disks whose load was heavy since SINCE, as the I/O notices recorded them (io(),
+    io.json "recent"): [(mount, [what was said: "alice 52%", or the disk's use when nobody
+    was past the share])], for the hour's line; each person once, at their latest share."""
     _, state = side_state(cfg, "io.json")
-    nodes = {}
-    for item in (state.get("recent") or {}).values():
-        if isinstance(item, dict) and item.get("t", 0) >= since:
-            nodes.setdefault(item.get("host", "?"), set()).update(item.get("users") or [])
-    return [(h, sorted(u)) for h, u in sorted(nodes.items(), key=lambda r: host_key(r[0]))]
+    latest = {}
+    for key, item in (state.get("recent") or {}).items():
+        if isinstance(item, dict) and item.get("t", 0) >= since and item.get("mount") and item.get("said"):
+            if key not in latest or item["t"] > latest[key]["t"]:
+                latest[key] = item
+    mounts = {}
+    for item in latest.values():
+        mounts.setdefault(item["mount"], set()).add(item["said"])
+    return [(m, sorted(said)) for m, said in sorted(mounts.items())]
 
 
 def act(report, cfg, slack, cache, now, failures):

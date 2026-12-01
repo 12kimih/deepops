@@ -1,5 +1,7 @@
 """The I/O notices, cluster_tools.io_report, and their run in cluster_tools.usage_report
---io (no cluster needed)."""
+--io (no cluster needed). Owner 2026-12-01: a person is judged by their own share of the
+disk time, their jobs on every node and their logins summed; bytes per node missed one
+person on five nodes and a login scanning small files."""
 
 import json
 import sys
@@ -16,87 +18,141 @@ from cluster_tools import io_report  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
 
 NOW = 1_800_000_000
-M = 2**20
-MOUNTS = {"/home": {"read_bps": 1000 * M, "write_bps": 800 * M}}
+MOUNTS = ["/data", "/home"]
+
+
+def sample(value, **labels):
+    return {"metric": labels, "value": [NOW, str(value)]}
 
 
 class Prom:
-    """n1 writes 400 MiB/s to /home (half the disk's writes); its jobs ranked by writes."""
+    """alice's jobs load /home from five nodes at 0.18 s a second each, none of them
+    past the share alone; carol scans small files at the server's login (0.3); bob's job
+    on n6 splits by n6's own disk time between /home and /data. Everyone on /home costs
+    1.26 s a second by the model, past the disk's one: the shares are scaled to sum to 1."""
 
-    def __init__(self, hot=True):
-        self.hot, self.asked = hot, []
+    def __init__(self, busy=0.95, quiet=False):
+        self.busy, self.quiet, self.asked = busy, quiet, []
 
     def query(self, expr, at=None):
         self.asked.append(expr)
-        if expr.startswith("min_over_time(host_mount:nfs_write_bytes:rate5m"):
-            limit = float(expr.rsplit(">", 1)[1])
-            return (
-                [{"metric": {"host": "n1", "mountpoint": "/home"}, "value": [NOW, str(400 * M)]}]
-                if self.hot and 400 * M > limit
-                else []
-            )
-        if expr.startswith("min_over_time("):
+        if self.quiet:
             return []
-        if expr.startswith("topk(") and "job:nfs_write_bytes:rate5m" in expr and 'host="n1"' in expr:
-            return [{"metric": {"job_id": "11", "user": "bob"}, "value": [NOW, str(50 * M)]},
-                    {"metric": {"job_id": "10", "user": "alice"}, "value": [NOW, str(300 * M)]},
-                    {"metric": {"job_id": "12", "user": "root"}, "value": [NOW, str(1 * M)]}]  # fmt: skip
+        record = expr.split("(", 1)[1].split("{", 1)[0].split("[", 1)[0]
+        if record == io_report.NODE:
+            return [sample(0.18, host=f"n{i}", mountpoint="/home") for i in range(1, 6)] + [
+                sample(0.05, host="n6", mountpoint="/home"), sample(0.05, host="n6", mountpoint="/data"),
+                sample(1.0, host="n6", mountpoint="/scratch")]  # fmt: skip
+        if record == io_report.JOB:
+            rows = [sample(0.18, host=f"n{i}", job_id=str(100 + i), user="alice") for i in range(1, 6)]
+            rows += [
+                sample(0.1, host="n6", job_id="50", user="bob"),
+                sample(0.001, host="n6", job_id="51", user="root"),
+            ]
+            return [r for r in rows if 'user="' not in expr or f'user="{r["metric"]["user"]}"' in expr]
+        if record == io_report.LOGIN:
+            rows = [sample(0.3, host="srv", user="carol", mountpoint="/home"),
+                    sample(0.01, host="srv", user="dave", mountpoint="/home"),
+                    sample(5.0, host="srv", user="erin", mountpoint="/var")]  # fmt: skip
+            return [r for r in rows if 'user="' not in expr or f'user="{r["metric"]["user"]}"' in expr]
+        if record == io_report.TOTAL:
+            return [sample(1.26, mountpoint="/home"), sample(0.05, mountpoint="/data")]
+        if record == io_report.BUSY:
+            return [sample(self.busy, mountpoint="/home"), sample(0.1, mountpoint="/data")]
         return []
 
 
+def share(rows, user, mount):
+    return next(r["share"] for r in rows if r["user"] == user and r["mount"] == mount)
+
+
 class Collect(unittest.TestCase):
-    def test_a_node_above_the_share_for_the_window_with_its_jobs_ranked(self):
+    def test_a_persons_share_sums_every_node_and_login_over_the_disks_time(self):
+        rep = io_report.collect(Prom(), MOUNTS, 15)
+        rows = rep["people"]
+        self.assertAlmostEqual(share(rows, "alice", "/home"), 0.9 / 1.26)
+        self.assertAlmostEqual(share(rows, "carol", "/home"), 0.3 / 1.26)
+        # bob's job on n6 halves between /home and /data by n6's own disk time there
+        self.assertAlmostEqual(share(rows, "bob", "/home"), 0.05 / 1.26)
+        self.assertAlmostEqual(
+            share(rows, "bob", "/data"), 0.05 / 1.0, msg="below one second: the disk's own"
+        )
+        self.assertNotIn("root", {r["user"] for r in rows}, "the system's own: no person")
+        self.assertNotIn("erin", {r["user"] for r in rows}, "an unmeasured mount")
+        self.assertEqual(rows[0]["user"], "alice", "the heaviest first")
+        self.assertEqual([j[0] for j in rows[0]["jobs"]], ["n1", "n2", "n3", "n4", "n5"])
+        self.assertEqual(rep["mounts"]["/home"], {"total": 1.26, "busy": 0.95})
         prom = Prom()
-        hot = io_report.collect(prom, MOUNTS, 0.4, 15, 3)
-        self.assertEqual(len(hot), 1)
-        item = hot[0]
-        self.assertEqual((item["host"], item["mount"], item["direction"]), ("n1", "/home", "write"))
-        self.assertEqual([j[0] for j in item["jobs"]], ["10", "11", "12"])
-        self.assertIn(
-            'min_over_time(host_mount:nfs_write_bytes:rate5m{mountpoint="/home"}[15m]) > ', prom.asked[1]
-        )
-        self.assertIn('topk(3, sum by (job_id, user) (avg_over_time(job:nfs_write_bytes:rate5m{host="n1"}[15m])))',
-                      prom.asked[2])  # fmt: skip
+        io_report.collect(prom, MOUNTS, 15)
+        for expr in prom.asked:
+            self.assertTrue(expr.startswith("avg_over_time(") and expr.endswith("[15m])"), expr)
 
-    def test_a_hot_node_with_no_job_counted_says_so_in_the_hours_line(self):
-        """Slurm 26.05's job cgroups carried no job_<id>, so io-usage counted no job for 8
-        days (2026-11-27): nobody can be told, and the record says why (the alert
-        IoUsageJobsMissing names it to the administrators)."""
-        data = {"jobs": [], "idle": [], "total_gpus": 8, "now": NOW, "pending": {}}
-        line = report.hour_line(data, hot=[("n1", [])])
-        self.assertIn("공유 스토리지 부하 `n1` (해당 잡 없음)", line)
-        self.assertIn(
-            "공유 스토리지 부하 `n1` (alice, bob)", report.hour_line(data, hot=[("n1", ["alice", "bob"])])
+    def test_the_bug_it_fixes_five_nodes_each_below_the_share(self):
+        """2026-11-29 05:22: one person's jobs read 1.1 GB/s from five nodes, each node
+        under the share, and nobody was told."""
+        heavy = io_report.heavy(io_report.collect(Prom(), MOUNTS, 15), 0.4)
+        self.assertEqual([(p["user"], p["mount"]) for p in heavy], [("alice", "/home")])
+
+    def test_a_login_scanning_small_files_is_a_person_like_any_other(self):
+        """2026-12-01: a login's du and rm -rf on /home took most of the disk's I/Os at
+        5 MB/s; the disk time counts its I/Os, and the share names it."""
+        heavy = io_report.heavy(io_report.collect(Prom(), MOUNTS, 15), 0.2)
+        self.assertEqual([p["user"] for p in heavy], ["alice", "carol"])
+        self.assertEqual(heavy[1]["logins"], [("srv", 0.3)])
+
+    def test_only_the_callers_rows_when_asked_for_one(self):
+        rep = io_report.collect(Prom(), MOUNTS, 15, user="carol")
+        self.assertEqual({r["user"] for r in rep["people"]}, {"carol"})
+        self.assertAlmostEqual(
+            rep["people"][0]["share"], 0.3 / 1.26, msg="the disk's whole total, not carol's"
         )
 
-    def test_below_the_share_is_nothing(self):
-        self.assertEqual(io_report.collect(Prom(), MOUNTS, 0.6, 15, 3), [])
+    def test_a_busy_disk_with_nobody_past_the_share_is_said_without_a_name(self):
+        rep = io_report.collect(Prom(), MOUNTS, 15)
+        self.assertEqual(
+            io_report.saturated(rep, 0.9, io_report.heavy(rep, 0.8)), [{"mount": "/home", "busy": 0.95}]
+        )
+        self.assertEqual(
+            io_report.saturated(rep, 0.9, io_report.heavy(rep, 0.4)), [], "the person is said instead"
+        )
+        self.assertEqual(io_report.saturated(io_report.collect(Prom(busy=0.5), MOUNTS, 15), 0.9, []), [])
 
-    def test_texts_say_what_the_ranking_is(self):
-        item = io_report.collect(Prom(), MOUNTS, 0.4, 15, 3)[0]
-        dm = io_report.dm_text(item, 0)
-        self.assertIn(
-            "공유 스토리지 부하: `n1` 노드, 최근 15분 `/home` 쓰기 평균 400M/s (`/home` 디스크 처리량의 50%).",
-            dm,
-        )
-        self.assertIn("그 노드 쓰기 1위 잡: `10` (약 300M/s", dm)
-        self.assertIn(
-            "잡별 읽기, 쓰기 호출량 기준 추정",
-            dm,
-        )
+    def test_nothing_measured_is_nobody(self):
+        rep = io_report.collect(Prom(quiet=True), MOUNTS, 15)
+        self.assertEqual(rep["people"], [])
+        self.assertEqual(io_report.saturated(rep, 0.9, []), [])
+
+    def test_the_dm_states_the_share_the_level_and_where_it_came_from(self):
+        rep = io_report.collect(Prom(), MOUNTS, 15)
+        alice = io_report.dm_text(io_report.heavy(rep, 0.4)[0], 0.4, 15)
         self.assertTrue(
-            dm.endswith("기준 추정).\n내 현황: `usage io`"),
-            "the rule's own check, last",
+            alice.startswith("공유 스토리지 부하: `/home` 디스크 시간의 71% (최근 15분 평균, 기준 40%)."),
+            alice,
         )
-        self.assertIn("쓰기 2위 잡: `11`", io_report.dm_text(item, 1))
+        self.assertIn("- `n1` 잡 `101`: 14%", alice)
+        self.assertIn(
+            "잡별 몫: 그 노드의 공유 스토리지 I/O를 잡별 읽기, 쓰기 호출량 비율로 나눈 추정.", alice
+        )
+        self.assertTrue(alice.endswith("내 현황: `usage io`"), "the rule's own check, last")
+        carol = io_report.dm_text(io_report.heavy(rep, 0.2)[1], 0.2, 15)
+        self.assertIn("- `srv` 로그인 세션: 24%", carol)
+        self.assertNotIn("추정", carol, "a login's disk time is its own, not split")
+
+    def test_the_hours_line_says_each_disk_with_what_was_said_of_it(self):
+        data = {"jobs": [], "idle": [], "total_gpus": 8, "now": NOW, "pending": {}}
+        line = report.hour_line(data, hot=[("/home", ["alice 71%", "carol 24%"])])
+        self.assertIn("공유 스토리지 부하 `/home` (alice 71%, carol 24%)", line)
+        self.assertIn("공유 스토리지 부하 `/home` (디스크 사용률 95%)",
+                      report.hour_line(data, hot=[("/home", ["디스크 사용률 95%"])]))  # fmt: skip
 
 
 class Run(unittest.TestCase):
-    CFG = dict(prometheus_url="", dm_log_channel="", slack_token="t", email_domain="", user_map={"alice": "UALICE", "bob": "UBOB"},
-               admin_channel="#admins", admin_mention="", io_mounts=MOUNTS, io_share=0.4, io_minutes=15,
-               io_top_jobs=3, io_repeat_hours=6)  # fmt: skip
+    CFG = dict(prometheus_url="", dm_log_channel="", slack_token="t", email_domain="",
+               user_map={"alice": "UALICE", "bob": "UBOB", "carol": "UCAROL"},
+               admin_channel="#admins", admin_mention="", io_mounts=MOUNTS, io_share=0.2, io_minutes=15,
+               io_busy=0.9, io_repeat_hours=6)  # fmt: skip
 
-    def run_io(self, prom, state, now=NOW, to=None, fail=()):
+    def run_io(self, prom, state, now=NOW, to=None, fail=(), **cfg):
         posted = []
 
         class Slack(FakeDM):
@@ -112,7 +168,7 @@ class Run(unittest.TestCase):
                 posted.append((channel, text))
                 return "ts"
 
-        cfg = dict(self.CFG, state_file=f"{state}/state.json")
+        cfg = dict(self.CFG, state_file=f"{state}/state.json", **cfg)
         args = mock.Mock(dry_run=False, to=to)
         with (
             mock.patch.object(report, "Prometheus", lambda url: prom),
@@ -127,43 +183,48 @@ class Run(unittest.TestCase):
         saved = Path(f"{state}/io.json")
         return posted, error, json.loads(saved.read_text()) if saved.exists() else None
 
-    def test_the_top_jobs_users_are_told_once_then_when_due_and_the_node_recorded(self):
-        """Decision 12 (2026-11-28): the people by DM; the node and its users go in the
+    def test_the_people_past_the_share_are_told_once_then_when_due_and_recorded(self):
+        """Decision 12 (2026-11-28): the people by DM; they and their shares go in the
         status channel's hourly line (io.json "recent"), nothing in the admin channel."""
         with tempfile.TemporaryDirectory() as d:
             posted, error, saved = self.run_io(Prom(), d)
             self.assertIsNone(error)
-            self.assertEqual(sorted(p[0] for p in posted), ["UALICE", "UBOB"], "root's job: no DM")
-            self.assertIn("쓰기 1위 잡", dict(posted)["UALICE"])
-            self.assertEqual(len(saved["told"]), 2)
-            [node] = saved["recent"].values()
-            self.assertEqual((node["host"], node["users"], node["t"]), ("n1", ["alice", "bob", "root"], NOW))
+            self.assertEqual(sorted(p[0] for p in posted), ["UALICE", "UCAROL"], "bob below the share: no DM")
+            self.assertEqual(sorted(saved["told"]), ["io alice /home", "io carol /home"])
             with mock.patch.dict(self.CFG, state_file=f"{d}/state.json"):
-                self.assertEqual(report.io_recent(self.CFG, NOW - 3600), [("n1", ["alice", "bob", "root"])])
-                self.assertEqual(report.io_recent(self.CFG, NOW + 1), [], "only what was hot since")
+                self.assertEqual(
+                    report.io_recent(self.CFG, NOW - 3600), [("/home", ["alice 71%", "carol 24%"])]
+                )
+                self.assertEqual(report.io_recent(self.CFG, NOW + 1), [], "only what was heavy since")
             again, _, _ = self.run_io(Prom(), d, now=NOW + 3600)
             self.assertEqual(again, [], "within io_repeat_hours")
             later, _, saved = self.run_io(Prom(), d, now=NOW + 7 * 3600)
             self.assertEqual(len(later), 2)
-            self.assertEqual(len(saved["recent"]), 1, "one record per hot node")
+            self.assertEqual(len(saved["recent"]), 2, "one record per person and disk")
 
-    def test_once_it_cools_the_next_hot_spell_is_told_at_once(self):
+    def test_a_busy_disk_with_nobody_past_the_share_is_recorded_without_a_dm(self):
+        with tempfile.TemporaryDirectory() as d:
+            posted, _, saved = self.run_io(Prom(), d, io_share=0.8)
+            self.assertEqual(posted, [])
+            with mock.patch.dict(self.CFG, state_file=f"{d}/state.json"):
+                self.assertEqual(report.io_recent(self.CFG, NOW - 3600), [("/home", ["디스크 사용률 95%"])])
+
+    def test_once_it_cools_the_next_heavy_spell_is_told_at_once(self):
         with tempfile.TemporaryDirectory() as d:
             self.run_io(Prom(), d)
-            _, _, saved = self.run_io(Prom(hot=False), d, now=NOW + 600)
+            _, _, saved = self.run_io(Prom(quiet=True), d, now=NOW + 600)
             self.assertEqual(saved["told"], {})
             posted, _, _ = self.run_io(Prom(), d, now=NOW + 1200)
             self.assertEqual(len(posted), 2)
 
     def test_one_failed_dm_does_not_stop_the_others(self):
         with tempfile.TemporaryDirectory() as d:
-            posted, error, saved = self.run_io(Prom(), d, fail={"UBOB"})
-            self.assertIn("notifying bob", error)
-            self.assertEqual(sorted(p[0] for p in posted), ["UALICE"])
-            self.assertNotIn(io_report.user_key({"host": "n1", "mount": "/home", "direction": "write"}, "bob"),
-                             saved["told"])  # fmt: skip
+            posted, error, saved = self.run_io(Prom(), d, fail={"UCAROL"})
+            self.assertIn("notifying carol", error)
+            self.assertEqual([p[0] for p in posted], ["UALICE"])
+            self.assertNotIn("io carol /home", saved["told"])
 
-    def test_a_preview_posts_the_summary_there_and_records_nothing(self):
+    def test_a_preview_posts_each_dm_there_and_records_nothing(self):
         with tempfile.TemporaryDirectory() as d:
             posted, _, saved = self.run_io(Prom(), d, to="UME")
             self.assertEqual([p[0] for p in posted], ["UME", "UME"], "each DM, previewed")
@@ -172,8 +233,7 @@ class Run(unittest.TestCase):
     def test_no_measured_mount_does_nothing(self):
         with tempfile.TemporaryDirectory() as d:
             prom = Prom()
-            with mock.patch.dict(self.CFG, io_mounts={}):
-                posted, _, _ = self.run_io(prom, d)
+            posted, _, _ = self.run_io(prom, d, io_mounts=[])
             self.assertEqual((posted, prom.asked), ([], []))
 
 

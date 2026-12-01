@@ -226,12 +226,22 @@ class Agreement(unittest.TestCase):
             rules.ssh("kim", on, FakeProm(""), NOW).state, "off", "no login node runs it: not in effect"
         )
 
-    def test_io_is_the_hot_nodes_jobs(self):
-        hot = [{"host": "gpu1", "mount": "/home", "jobs": [("12", "kim", 1.0), ("13", "lee", 2.0)]}]
-        cfg = {"io": {"share": 0.4, "minutes": 15, "mounts": {"/home": {}}}}
-        with mock.patch.object(io_report, "collect", return_value=hot):
-            self.assertEqual(rules.io("kim", cfg, object()).state, "warn")
-            self.assertEqual(rules.io("park", cfg, object()).state, "ok")
+    def test_io_is_the_callers_share_of_each_measured_disk(self):
+        """A part per measured mount, the caller's share of its disk time; due a notice at
+        the share (owner 2026-12-01: disk time, every node and the login summed)."""
+        report = {"minutes": 15, "mounts": {"/home": {}, "/data": {}},
+                  "people": [{"user": "kim", "mount": "/home", "share": 0.52},
+                             {"user": "lee", "mount": "/home", "share": 0.1}]}  # fmt: skip
+        cfg = {"io": {"share": 0.4, "minutes": 15, "mounts": ["/data", "/home"]}}
+        with mock.patch.object(io_report, "collect", return_value=report):
+            kim = rules.io("kim", cfg, object())
+            park = rules.io("park", cfg, object())
+        self.assertEqual(kim.state, "warn")
+        self.assertEqual(
+            [(p.name, p.mine, p.state) for p in kim.parts], [("/data", "0%", "ok"), ("/home", "52%", "warn")]
+        )
+        self.assertEqual(kim.parts[1].limit, "디스크 시간의 40%, 최근 15분 평균")
+        self.assertEqual(park.state, "ok")
 
     def test_login_reads_the_user_slice(self):
         with tempfile.TemporaryDirectory() as root:
@@ -331,7 +341,9 @@ class Overview(unittest.TestCase):
                 scratch_space.metrics({"root": d, "stale_days": 60}, {}, (0, 0), 0, False, NOW, None)
                 + login_node
             )
-            with mock.patch.object(io_report, "collect", return_value=[]):  # its rates: beyond FakeProm
+            with mock.patch.object(
+                io_report, "collect", return_value={"minutes": 15, "mounts": {}, "people": []}
+            ):  # beyond FakeProm
                 rows = rules.overview("kim", cfg, prom=answers, load=lambda kind: jobs, now=NOW, here=False)
             states = {r.rule: r.state for r in rows}
             self.assertEqual(states.pop("login-limits"), "elsewhere", "measured on the login node only")

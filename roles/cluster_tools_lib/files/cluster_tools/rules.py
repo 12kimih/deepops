@@ -300,10 +300,15 @@ def scratch(user, cfg, prom, now):
     )
 
 
+def io_limit(share, minutes):
+    """The I/O notice's level, as the rule row and the DM say it."""
+    return f"디스크 시간의 {share:.0%}, 최근 {minutes}분 평균"
+
+
 def io(user, cfg, prom):
-    """Every hot node's mount where io_report names a job of the caller's."""
+    """The caller's share of the disk time behind each measured export over the notice's
+    window (cluster_tools.io_report), a part each: due a notice at or past the share."""
     from . import io_report
-    from .disk_report import where
 
     rule = cfg.get("io")
     if not rule or not rule.get("mounts"):
@@ -311,16 +316,14 @@ def io(user, cfg, prom):
     if prom is None:
         return unknown("io-heavy", NO_PROMETHEUS)
     share, minutes = float(rule["share"]), int(rule["minutes"])
-    hot = io_report.collect(prom, rule["mounts"], share, minutes, int(rule.get("top") or 3))
-    limit = f"노드의 공유 스토리지 I/O, 디스크 처리량의 {share:.0%} 초과 {minutes}분 지속"
-    parts = [
-        Part(where(item["host"], item["mount"]), "", limit, "warn", f"알림 (잡 {', '.join(sorted(jobs))})")
-        for item in hot
-        if (jobs := {job[0] for job in item["jobs"] if job[1] == user})
-    ]
-    if not parts:
-        return row("io-heavy", "알림 대상 잡 없음", limit, "ok")
-    return places("io-heavy", parts)
+    report = io_report.collect(prom, rule["mounts"], minutes, user=user)
+    mine = {p["mount"]: p["share"] for p in report["people"] if p["user"] == user}
+    limit = io_limit(share, minutes)
+    return places("io-heavy", [
+        Part(mount, f"{io_report.percent(mine.get(mount, 0.0))}", limit,
+             "warn" if mine.get(mount, 0.0) >= share else "ok", "알림" if mine.get(mount, 0.0) >= share else "")
+        for mount in sorted(rule["mounts"])
+    ])  # fmt: skip
 
 
 def _read(path):

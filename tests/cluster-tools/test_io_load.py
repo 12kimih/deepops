@@ -3,11 +3,12 @@ the shared storage, from Prometheus."""
 
 import sys
 import unittest
+from unittest import mock
 
 from common import HERE
 from test_disk_usage import SERIES, FakePrometheus
 
-from cluster_tools import io_load, render
+from cluster_tools import io_load, io_report, render
 
 
 class IoTests(unittest.TestCase):
@@ -35,6 +36,22 @@ class IoTests(unittest.TestCase):
         self.assertRegex(text, r"12\s+gpu2\s+1M\s+5G")
         self.assertRegex(text, r"I/O of logins\s+last 24h\s+none")
 
+    def test_your_share_of_each_disk_and_where_it_comes_from(self):
+        """The notice's measure (owner 2026-12-01): disk time, jobs on every node and logins."""
+        report = {"minutes": 15, "mounts": {"/home": {"total": 2.0, "busy": 0.9}},
+                  "people": [{"user": "kim", "mount": "/home", "seconds": 1.0, "share": 0.5,
+                              "jobs": [("gpu1", "11", 0.6)], "logins": [("srv", 0.4)]}]}  # fmt: skip
+        with mock.patch.object(io_report, "collect", return_value=report) as asked:
+            data = io_load.collect(FakePrometheus(SERIES), "kim", 24, 10, ["/home"], minutes=15)
+        self.assertEqual(asked.call_args.kwargs, {"user": "kim"})
+        self.assertEqual(data["disks"], [{"mount": "/home", "share": 0.5, "jobs": [{"host": "gpu1", "job_id": "11", "share": 0.3}],
+                                          "logins": [{"host": "srv", "share": 0.2}]}])  # fmt: skip
+        text = io_load.render(data, render.Theme(color=False, cols=100), 0.4)
+        self.assertRegex(text, r"your share of the shared storage's disk time\s+last 15m, a notice at 40%")
+        self.assertRegex(text, r"/home\s+all\s+50%")
+        self.assertRegex(text, r"job 11\s+gpu1\s+30%")
+        self.assertIsNone(io_load.collect(FakePrometheus(SERIES), "kim", 24, 10)["disks"], "nothing measured")
+
     def test_the_dashboard_reads_the_same_definitions(self):
         sys.path.insert(0, str(HERE.parents[1] / "scripts/dashboards"))
         import storage_person
@@ -43,6 +60,8 @@ class IoTests(unittest.TestCase):
         for who, direction in io_load.IO:
             expr = io_load.io(who, direction, storage_person.PERSON, "5m", "rate")
             self.assertTrue(any(expr in e for e in exprs), (who, direction))
+        for who in io_load.DISK:
+            self.assertTrue(any(io_load.disk(who, storage_person.PERSON) in e for e in exprs), who)
 
 
 if __name__ == "__main__":

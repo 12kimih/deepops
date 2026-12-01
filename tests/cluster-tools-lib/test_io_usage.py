@@ -256,7 +256,28 @@ class Logins(unittest.TestCase):
             self.assertIn(f'io_usage_login_read_bytes_total{{user="{NAME}",device="sdb"}} 4096', text)
             self.assertIn(f'io_usage_login_written_bytes_total{{user="{NAME}",device="sdb"}} 8192', text)
             self.assertIn('io_usage_slice_pressure_seconds_total{slice="user.slice",kind="some"} 2.5', text)
+            self.assertIn(f'io_usage_login_read_ios_total{{user="{NAME}",device="sdb"}} 1', text)
+            self.assertIn(f'io_usage_login_written_ios_total{{user="{NAME}",device="sdb"}} 2', text)
+            self.assertNotIn(
+                "io_usage_login_cost_seconds_total{", text, "no iocost, no cost.usage, no series"
+            )
             self.assertNotIn('slice="system.slice"', text, "a slice without the file is left out")
+
+    def test_the_disk_time_iocost_charged_while_it_is_on(self):
+        """blk-iocost's ioc_pd_stat adds cost.usage (microseconds) to io.stat while iocost
+        is on for the disk; the root cgroup alone also shows cost.vrate."""
+        with tempfile.TemporaryDirectory() as d:
+            h = Host(d)
+            slice_ = h.cg / "user.slice" / f"user-{UID}.slice"
+            slice_.mkdir(parents=True)
+            (slice_ / "io.stat").write_text(
+                "8:16 rbytes=4096 wbytes=0 rios=1 wios=0 dbytes=0 dios=0 cost.usage=2500000\n"
+            )
+            dev = h.sys / "dev/block/8:16"
+            dev.mkdir(parents=True)
+            (dev / "uevent").write_text("MAJOR=8\nMINOR=16\nDEVNAME=sdb\nDEVTYPE=disk\n")
+            io_usage.run(h.cfg())
+            self.assertIn(f'io_usage_login_cost_seconds_total{{user="{NAME}",device="sdb"}} 2.5', h.text())
 
 
 if __name__ == "__main__":

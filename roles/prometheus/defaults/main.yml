@@ -37,6 +37,12 @@ prometheus_nfs_client_operations: [READ, WRITE, GETATTR, LOOKUP, ACCESS, COMMIT]
 # the Prometheus host as deepops_nfs_client_slow_seconds{mountpoint} for the alert to
 # compare with; a mountpoint not named is not watched, {} watches none.
 prometheus_nfs_client_slow_ms: {/home: 100}
+# When NFS stalls (NfsClientStalled, critical): the mean READ or WRITE response past this,
+# in milliseconds, on at least prometheus_nfs_client_stall_hosts nodes at once for 3
+# minutes, by mountpoint: the server or its disk, not one node's network. A stall of 10
+# minutes is gone before NfsClientSlow's 15; {} watches none.
+prometheus_nfs_client_stall_ms: {/home: 1000}
+prometheus_nfs_client_stall_hosts: 2
 
 # Extra rule files from the site config, e.g.
 # ["{{ inventory_dir }}/files/prometheus/rules/site.yml"]

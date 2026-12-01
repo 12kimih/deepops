@@ -11,8 +11,11 @@ from grafana import dashboard, host_links, job_links, query, row, timeseries
 
 PATH = "src/dashboards/storage-io.json"
 
-JOB_NFS = "job:nfs_read_bytes:rate5m + job:nfs_write_bytes:rate5m"
 LOGIN_IO = "rate(io_usage_login_read_bytes_total[5m]) + rate(io_usage_login_written_bytes_total[5m])"
+LOGIN_IOS = "rate(io_usage_login_read_ios_total[5m]) + rate(io_usage_login_written_ios_total[5m])"
+# Each person's disk time on the measured disks, their jobs and logins together (one
+# second a second is all of a disk's time; the notice splits jobs by mount, io_report).
+PERSON_DISK = "sum by (user) (job:nfs_disk_seconds:rate5m or host_user_mount:login_disk_seconds:rate5m)"
 # The disks iocost is set on, by host and kernel name, for joining node_exporter's.
 SHARED = "max by (host, device) (io_fairness_enabled)"
 
@@ -87,16 +90,58 @@ def build():
                 "sent: high means the node is the bottleneck (its RPC slots), not the server."
             ),
         ),
-        row("Jobs and logins"),
+        row("Disk time"),
         timeseries(
-            "Top jobs by NFS traffic (estimated)",
-            [query(f"topk(10, sum by (host, job_id, user) ({JOB_NFS}))", "{{host}} {{job_id}} {{user}}")],
-            unit="Bps",
+            "Disk time by node",
+            [
+                query("host_mount:nfs_disk_seconds:rate5m", "{{host}} {{mountpoint}}"),
+                query("host_user_mount:login_disk_seconds:rate5m", "login {{user}} {{host}} {{mountpoint}}"),
+            ],  # fmt: skip
+            unit="percentunit",
+            legend="table",
+            calcs=("lastNotNull", "max", "mean"),
+            links=host_links("${__field.labels.host}"),
+            description=(
+                "The time of each measured disk (io_fairness_models) each node's NFS I/O and each login on the "
+                "server cost, by the disk's model, I/Os as well as bytes (roles/prometheus rules io-usage.yml): "
+                "a scan of small files moves few bytes and still fills a hard disk. 100% is all of its time."
+            ),
+        ),
+        timeseries(
+            "Disk time by person",
+            [query(f"topk(10, {PERSON_DISK})", "{{user}}")],
+            unit="percentunit",
             legend="table",
             calcs=("lastNotNull", "max", "mean"),
             description=(
-                "Each job's share of its node's NFS reads and writes (job:nfs_*_bytes:rate5m): the node's "
-                "wire bytes split by its jobs' system-call I/O (roles/io_usage), so an estimate."
+                "Each person's jobs on every node and logins together, every measured disk summed: the sum "
+                "the I/O notice judges per disk (usage io --user NAME shows one person's by disk)."
+            ),
+        ),
+        timeseries(
+            "Measured disks: model total and busy",
+            [
+                query("mount:disk_seconds:rate5m", "model {{mountpoint}}"),
+                query("mount:disk_busy:ratio5m", "busy {{mountpoint}}"),
+            ],
+            unit="percentunit",
+            legend="table",
+            calcs=("lastNotNull", "max", "mean"),
+            description=(
+                "Every source's disk time on each measured disk by the model, and how busy the disk measured: "
+                "past 100% the model overstates and the shares are scaled to sum to 100%."
+            ),
+        ),
+        row("Jobs and logins"),
+        timeseries(
+            "Top jobs by disk time (estimated)",
+            [query("topk(10, job:nfs_disk_seconds:rate5m)", "{{host}} {{job_id}} {{user}}")],
+            unit="percentunit",
+            legend="table",
+            calcs=("lastNotNull", "max", "mean"),
+            description=(
+                "Each job's disk time on the measured disks (job:nfs_disk_seconds:rate5m): its node's split by "
+                "its jobs' system-call I/O (roles/io_usage), so an estimate."
             ),
             links=[*job_links("${__field.labels.job_id}"), *host_links("${__field.labels.host}")],
         ),
@@ -107,6 +152,14 @@ def build():
             legend="table",
             calcs=("lastNotNull", "max", "mean"),
             description="Each login's block I/O on the node's own disks, outside jobs (io.stat of its user slice).",
+        ),
+        timeseries(
+            "Top logins by disk I/Os",
+            [query(f"topk(10, sum by (host, user, device) ({LOGIN_IOS}))", "{{host}} {{user}} {{device}}")],
+            unit="iops",
+            legend="table",
+            calcs=("lastNotNull", "max", "mean"),
+            description="Each login's reads and writes issued to the node's own disks: what a scan of small files fills a hard disk with.",
         ),
         row("Shared disks"),
         timeseries(

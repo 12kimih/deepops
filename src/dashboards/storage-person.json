@@ -662,6 +662,95 @@
         "h": 8
       },
       "id": 9
+    },
+    {
+      "type": "timeseries",
+      "title": "Disk time on the shared storage",
+      "description": "The disk time each job (its node's, split by its jobs' system-call I/O: an estimate) and each login on the NFS server costs the measured disks, I/Os as well as bytes, by the disks' model (roles/prometheus rules io-usage.yml); 100% is all of a disk's time. The I/O notice judges the sum on each disk (usage io).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "links": [
+            {
+              "title": "This job",
+              "url": "/d/slurm-gpu-allocation?var-job_id=${__field.labels.job_id}&${__url_time_range}"
+            },
+            {
+              "title": "GPU node",
+              "url": "/d/gpu-nodes?var-hostname=${__field.labels.host}&${__url_time_range}"
+            },
+            {
+              "title": "Host",
+              "url": "/d/node-exporter-hosts?var-nodename=${__field.labels.host}&${__url_time_range}"
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max",
+            "mean"
+          ],
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum by (host, job_id) (job:nfs_disk_seconds:rate5m{user=~\"$user\"})",
+          "legendFormat": "job {{job_id}} {{host}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (host, mountpoint) (host_user_mount:login_disk_seconds:rate5m{user=~\"$user\"})",
+          "legendFormat": "login {{host}} {{mountpoint}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "B"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 24,
+        "h": 8
+      },
+      "id": 10
     }
   ]
 }
