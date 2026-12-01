@@ -4,7 +4,7 @@ io_report's own judgement), your jobs' and logins' I/O lately, and each node of 
 
 All from Prometheus (nothing is measured here):
   disks   your share of each measured disk's time over the notice's window: each job
-          of yours on every node (its node's disk time split by its jobs' syscall I/O)
+          of yours on every node (its node's disk time split by its jobs' syscall I/O, calls and bytes)
           and each login on the NFS server, costed by the disk's measured model, I/Os
           as well as bytes (roles/prometheus rules io-usage.yml)
   I/O     roles/io_usage's counters: each job's reads and writes through system calls

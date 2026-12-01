@@ -12,7 +12,7 @@ costed by the disk's measured model (io_fairness_models, blk-iocost's linear mod
 I/Os as well as its bytes, so a scan of small files counts as the load it is. A person's
 disk time on a mount, averaged over the last MINUTES minutes, is
   - each of their jobs' estimated disk time (job:nfs_disk_seconds:rate5m: its node's
-    disk time split by its jobs' syscall I/O), put on each mount by that node's share
+    disk time split by its jobs' syscall I/O, calls and bytes, costed), put on each mount by that node's share
     of its own disk time there (host_mount:nfs_disk_seconds:rate5m), and
   - their logins' on the NFS server itself (host_user_mount:login_disk_seconds:rate5m,
     what iocost charged them, or the model's estimate),
@@ -129,7 +129,7 @@ def dm_text(item, share, minutes):
         f" (최근 {minutes}분 평균, 기준 {percent(share)})."
     )
     note = (
-        "잡별 몫: 그 노드의 공유 스토리지 I/O를 잡별 읽기, 쓰기 호출량 비율로 나눈 추정."
+        "잡별 몫: 그 노드의 공유 스토리지 I/O를 잡별 읽기, 쓰기 호출의 횟수와 바이트로 나눈 추정."
         if item["jobs"]
         else ""
     )

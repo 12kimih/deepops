@@ -54,7 +54,7 @@ class Host:
         path = self.d / "calls"
         return path.read_text().splitlines() if path.exists() else []
 
-    def pid(self, pid, cgroup, rchar, wchar, uid=UID, ppid=1, start=100, job=None):
+    def pid(self, pid, cgroup, rchar, wchar, uid=UID, ppid=1, start=100, job=None, syscr=1, syscw=1):
         """A process; JOB: the job id listpids gives it."""
         if job is not None:
             self.listed[str(pid)] = str(job)
@@ -63,7 +63,7 @@ class Host:
         p.mkdir(exist_ok=True)
         (p / "stat").write_text(f"{pid} (a b) S {ppid} " + " ".join(["0"] * 17) + f" {start} 0 0\n")
         (p / "cgroup").write_text(f"0::{cgroup}\n")
-        (p / "io").write_text(f"rchar: {rchar}\nwchar: {wchar}\nsyscr: 1\n")
+        (p / "io").write_text(f"rchar: {rchar}\nwchar: {wchar}\nsyscr: {syscr}\nsyscw: {syscw}\n")
         (p / "status").write_text(f"Name:\tx\nPPid:\t{ppid}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
 
     def gone(self, pid):
@@ -124,6 +124,39 @@ class Jobs(unittest.TestCase):
             h.task(10, 7, 130, 10)
             io_usage.run(h.cfg())
             self.assertIn(f"io_usage_job_read_bytes_total{{{series(7)}}} 180", h.text())
+
+    def test_the_calls_are_counted_beside_the_bytes_and_kept_like_them(self):
+        """syscr and syscw: many small reads load a hard disk as few large ones do not
+        (the rules split a node's disk time by them with the bytes, owner 2026-12-01)."""
+        with tempfile.TemporaryDirectory() as d:
+            h = Host(d)
+            h.task(10, 7, 100, 10, syscr=25, syscw=3)
+            h.task(11, 7, 50, 5, syscr=5, syscw=2)
+            io_usage.run(h.cfg())
+            self.assertIn(f"io_usage_job_read_syscalls_total{{{series(7)}}} 30", h.text())
+            self.assertIn(f"io_usage_job_written_syscalls_total{{{series(7)}}} 5", h.text())
+            h.gone(11)
+            h.task(10, 7, 100, 10, syscr=26, syscw=3)
+            io_usage.run(h.cfg())
+            self.assertIn(
+                f"io_usage_job_read_syscalls_total{{{series(7)}}} 31", h.text(), "the gone one's kept"
+            )
+
+    def test_a_state_of_bytes_only_still_counts_on(self):
+        """A state file written before the calls were counted: [rchar, wchar, ppid] each."""
+        with tempfile.TemporaryDirectory() as d:
+            h = Host(d)
+            h.task(10, 7, 100, 10)
+            io_usage.run(h.cfg())
+            state = json.loads(Path(h.cfg()["state_file"]).read_text())
+            for job in state.values():
+                job["procs"] = {k: v[:3] for k, v in job["procs"].items()}
+                job["lost"] = [7, 0]
+                job["procs"]["99:1"] = [5, 5, "1"]  # gone since, taking its counts
+            Path(h.cfg()["state_file"]).write_text(json.dumps(state))
+            io_usage.run(h.cfg())
+            self.assertIn(f"io_usage_job_read_bytes_total{{{series(7)}}} 112", h.text())
+            self.assertIn(f"io_usage_job_read_syscalls_total{{{series(7)}}} 1", h.text())
 
     def test_a_child_reaped_into_its_parent_is_not_counted_twice(self):
         with tempfile.TemporaryDirectory() as d:

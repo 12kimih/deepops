@@ -131,7 +131,7 @@ class Collect(unittest.TestCase):
         )
         self.assertIn("- `n1` 잡 `101`: 14%", alice)
         self.assertIn(
-            "잡별 몫: 그 노드의 공유 스토리지 I/O를 잡별 읽기, 쓰기 호출량 비율로 나눈 추정.", alice
+            "잡별 몫: 그 노드의 공유 스토리지 I/O를 잡별 읽기, 쓰기 호출의 횟수와 바이트로 나눈 추정.", alice
         )
         self.assertTrue(alice.endswith("내 현황: `usage io`"), "the rule's own check, last")
         carol = io_report.dm_text(io_report.heavy(rep, 0.2)[1], 0.2, 15)
