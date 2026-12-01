@@ -315,8 +315,9 @@ keeps its own state file (`weekly.json` beside the hourly one's); `--weekly` wit
 `--dry-run` or `--to` previews it.
 
 Every morning (`slurm_usage_report_disk_schedule`) it posts the day's disk usage, one
-message a day kept as `disk-day <date>` (a second run that day draws it again in place)
-and pinned in place of the day before's, from
+message a day kept as `disk-day <date>` (a second run that day draws it again in place),
+each day's its own message and kept (the tidy never deletes one), today's pinned in
+place of the day before's, from
 the disk quota metrics ([disk-quota.md](../deepops/disk-quota.md); without them it posts
 nothing). The card has a part per counted filesystem, the hosts in the inventory's order
 (the site facts' `hosts`, as in every list of hosts the tools show): its gauge (how full, what is
@@ -332,7 +333,11 @@ fail), and again every `slurm_usage_report_disk_repeat_days` while past the same
 level (0: every day); a fuller filesystem's largest people get one at most every
 `slurm_usage_report_disk_repeat_days`. The card names everyone past a level every day. Who was told when is kept in `disk.json` beside the hourly state.
 A host whose usage was not reported in the last hour is named, since its figures are
-older. `--disk` with `--dry-run` or `--to` previews it.
+older. `--disk` with `--dry-run` or `--to` previews it. `--disk --at 'YYYY-MM-DD HH:MM'`
+draws that day's report again as of that local time from what Prometheus held then (its
+retention bounds how far back), posted as that day's message when it is missing: no DM,
+no pin, nothing recorded (`sudo /usr/local/libexec/slurm-usage-report --disk --at
+'2026-01-31 09:00'`; `--to` previews it).
 
 The role needs the cluster's Slack app bot token (`slack_bot_token` in
 roles/slack_defaults) invited to the channel; the app's scopes are those of the manifest

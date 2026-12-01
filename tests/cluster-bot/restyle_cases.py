@@ -132,7 +132,7 @@ def messages(out):
     """[message] of a renderer's output: (text, blocks), or [(text, blocks)] (pages)."""
     if isinstance(out, tuple) and len(out) == 2 and isinstance(out[0], str):
         return [{"text": out[0], "blocks": out[1]}]
-    return [{"text": t, "blocks": b} for t, b in out]
+    return [{"text": t, "blocks": b} for t, b, *_ in out]  # an entry's copy may carry its origin
 
 
 def attempt(*calls):
@@ -414,7 +414,8 @@ FROM = {
     "repeaters": ("c520866b", "until 2026-11-28 the notice was one line a person with other figures"),
     "weekly-empty": ("c520866b", "as weekly"),
     "disk": ("61921948", "until decision 12 (2026-11-28) the card mentioned people, tabled the disks and "
-                         "asked the fullest disks' users: other parts; tidy deletes an earlier day's card"),
+                         "asked the fullest disks' users: other parts; none stands (the tidy of 2026-11-30 took "
+                         "them; slurm-usage-report --disk --at draws a day's again)"),
     "bans": ("c520866b", "until 2026-11-28 the ban list was Korean (the administrators' channel is English): "
                          "kept, it is drawn again by every bans round"),
     "dm-log-entry": ("58427060", "until 2026-11-30 16:51 the line and the copy were one reply: an edit in "

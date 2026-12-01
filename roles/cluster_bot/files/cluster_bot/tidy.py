@@ -9,7 +9,10 @@ The survey groups each channel's messages by who posted them (bot_id, app_id, us
 name, subtype): how many, from when to when, with how many replies, and whose they are,
 an integration the config knows by its name (tidy.known: bot_id -> what it is). What
 goes is what RULES name, one row each: the channel (by its role in slack_channels), what
-the message is, a matcher and why it no longer belongs.
+the message is, a matcher, why it no longer belongs, and where what it said survives
+(kept_in): a tidy never takes the only copy of a record. A message the bot keeps (a
+key: each day's GPU and disk report, a day log, the ban list) is never deleted, whatever
+a rule says; each dated report is a message of its own, only the pin moving to today's.
 
 What happens to a matched message is decided before anything is tried, in the dry run
 as in the real one, by Slack's rule: chat.delete acts on the token's bot's own messages
@@ -35,7 +38,7 @@ import time
 from collections import namedtuple
 from pathlib import Path
 
-from cluster_tools import disk_report, emoji, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import emoji, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.usage_report import DAY_TITLE  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
     key_of,
@@ -115,24 +118,27 @@ def _hourly_gpu_report(m, ctx):
     return bool(HOURLY_TITLES.match(_report_title(m))) and key_of(m) is None
 
 
-def _earlier_disk_report(m, ctx):
-    """A daily disk report from before today: today's stands pinned (owner 2026-11-30)."""
-    return _report_title(m).startswith(disk_report.TITLE) and day(m["ts"]) < ctx.today
-
-
-Rule = namedtuple("Rule", "channel what match why")
+Rule = namedtuple("Rule", "channel what match why kept_in")
+# What each rule deletes, and where its facts survive (KEPT_IN): a tidy never takes the only
+# copy of a record away. A message the bot keeps (key_of: a dated report, a day log, the
+# ban list) is never planned whatever a rule says (plan()): each day's GPU and disk report
+# and each week's summary is a message of its own, kept, only the pin moving to today's
+# (owner 2026-12-01: c5d372cc's rule deleting earlier days' disk reports was never the
+# owner's, and took three days' reports away).
 RULES = (
     Rule("admin", "an alert", _alert_by_webhook,
          "posted through an incoming webhook, never edited when it resolved; "
-         "Alertmanager now posts with the bot and edits its message in place"),
+         "Alertmanager now posts with the bot and edits its message in place",
+         "by hand only (an integration's): the admin who deletes it decides"),
     Rule("admin", "a ban notice", _old_ban_notice,
-         "the old format, its list cut; the kept ban list and its thread hold every ban"),
+         "the old format, its list cut; the kept ban list and its thread hold every ban",
+         "the kept ban list and its thread (cluster_bot.bans)"),
     Rule("announce", "a notice", _integration_notice,
-         "posted by an integration, not the bot; the notices round keeps the bot's own posts"),
+         "posted by an integration, not the bot; the notices round keeps the bot's own posts",
+         "the notice page on the docs site and its git history"),
     Rule("status", "an hourly GPU report", _hourly_gpu_report,
-         "the hourly posts of before the day's one message (decision 12); cleared at the owner's word, 2026-11-30"),
-    Rule("status", "a disk report", _earlier_disk_report,
-         "an earlier day's; today's stands pinned (owner 2026-11-30)"),
+         "the hourly posts of before the day's one message (decision 12); cleared at the owner's word, 2026-11-30",
+         "the delete log only: the owner dropped them, 2026-11-30"),
 )  # fmt: skip
 
 
@@ -231,6 +237,8 @@ def plan(role, messages, ctx):
     for m in sorted(messages, key=lambda m: float(m["ts"])):
         if m.get("thread_ts", m["ts"]) != m["ts"]:
             continue  # a reply goes with its parent
+        if key_of(m) is not None:
+            continue  # a message the bot keeps (a dated report, a day log): never the tidy's
         rule = next((r for r in RULES if r.channel == role and r.match(m, ctx)), None)
         if rule is None:
             continue

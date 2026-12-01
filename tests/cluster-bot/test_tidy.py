@@ -29,6 +29,8 @@ RETIRED = ("BOLD", "AOLD")  # an older integration the config knows by name
 KNOWN = {RETIRED[0]: "the retired notice webhook"}
 OTHER = ("BX", "AX")  # another app
 SITE = "https://docs.example.org/news/"
+# What the code posted at earlier commits, as it posted it (test_restyle's fixtures).
+FIXTURES = Path(__file__).parent / "fixtures/restyle"
 ADMINS = "<!subteam^S0123ABCD>"  # the admin mention bans.py puts first
 
 
@@ -296,11 +298,11 @@ class Config(unittest.TestCase):
 
 
 class StatusChannel(unittest.TestCase):
-    """Owner 2026-11-30: the hourly GPU posts of before the day's one message go, and the
-    earlier days' disk reports; today's disk report, the day messages (kept, keyed) and a
-    weekly report stay."""
+    """Owner 2026-11-30: the hourly GPU posts of before the day's one message go. Owner
+    2026-12-01: each dated report (the GPU day message, the disk report, the weekly
+    summary) is a message of its own and stays; only the pin moves to today's."""
 
-    def test_the_hourly_posts_and_earlier_disk_reports_go(self):
+    def test_the_hourly_posts_go_every_dated_report_stays(self):
         from datetime import datetime
 
         from cluster_tools import cards, disk_report, rich, slack
@@ -320,14 +322,70 @@ class StatusChannel(unittest.TestCase):
         english = report("", "2026-11-24 10:00", head=rich.header("\U0001f4ca GPU usage  2026-11-24 10:00"))
         korean = report("", "2026-11-26 10:00", head=rich.header(f"\U0001f4ca {DAY_TITLE}  2026-11-26 10:00"))
         kept = report(DAY_TITLE, "2026-11-29 00:10", slack.marked("gpu-day 2026-11-29"))
-        yesterday = report(disk_report.TITLE, "2026-11-29 09:00")
+        before_key = report(disk_report.TITLE, "2026-11-27 09:00")  # a disk report posted before its key
+        yesterday = report(disk_report.TITLE, "2026-11-29 09:00", slack.marked("disk-day 2026-11-29"))
         weekly = report("주간 GPU 사용", "2026-11-23 09:00")
         today = report(disk_report.TITLE, "2026-11-30 09:00", slack.marked("disk-day 2026-11-30"))
         ctx = tidy.Context(FakeChannel.BOT, FakeChannel.USER, today="2026-11-30")
         actions = tidy.tidy(s, {"status": "#status"}, ctx, [].append, remove.log("CADMIN"), dry_run=False,
                             pause=lambda _: None)  # fmt: skip
-        self.assertEqual({a["ts"] for a in actions if a.get("done")}, {hourly, english, korean, yesterday})
-        self.assertEqual({m["ts"] for m in s.posts("CSTATUS")}, {kept, weekly, today})
+        self.assertEqual({a["ts"] for a in actions if a.get("done")}, {hourly, english, korean})
+        self.assertEqual({m["ts"] for m in s.posts("CSTATUS")}, {kept, before_key, yesterday, weekly, today})
+
+
+class Records(unittest.TestCase):
+    """A tidy never takes the only copy of a record (owner 2026-12-01, after c5d372cc's rule
+    took three days' disk reports): each rule says where what it deletes survives, a
+    message the bot keeps is never planned, and no rule matches a message any of the
+    cluster's dated reports and logs ever posted, in any look since it began."""
+
+    def test_each_rule_says_where_what_it_deletes_survives(self):
+        for rule in tidy.RULES:
+            self.assertTrue(rule.kept_in and rule.kept_in.strip(), rule.what)
+
+    def test_a_kept_message_is_never_planned(self):
+        """Whatever a rule says: a rule matching everything plans no message with a key."""
+        from cluster_tools import slack
+
+        s = FakeChannel()
+        keyed = s.add("x", ALERTS, metadata=slack.marked("any-family 2026-11-29"))
+        plain = s.add("x", ALERTS)
+        ctx = tidy.Context(FakeChannel.BOT, FakeChannel.USER, today="2026-11-30")
+        every = tidy.Rule("admin", "anything", lambda m, c: True, "a test", "a test")
+        saved = tidy.RULES
+        tidy.RULES = (every,)
+        try:
+            planned = {a["ts"] for a in tidy.plan("admin", s.posts("CALERTS"), ctx)}
+        finally:
+            tidy.RULES = saved
+        self.assertEqual(planned, {plain})
+        self.assertNotIn(keyed, planned)
+
+    def test_no_rule_matches_a_dated_report_or_log_of_any_look(self):
+        """Every look each dated report and log had (tests/cluster-bot/fixtures/restyle: the
+        renderers' output at every commit that changed them, from that commit's code),
+        posted by the bot on an earlier day with no key, in every channel the tidy reads:
+        none is planned. Left out: the GPU status card and the hourly records (an hourly
+        post of before the day message, decision 12, is that card with no key) and the
+        day message (only ever posted kept, with its key: never planned, above)."""
+        sys.path.insert(0, str(ROOT / "tests/cluster-bot"))
+        from restyle_cases import case_of
+
+        hourly = {"status", "hour", "hour-quiet", "hour-empty", "hour-line", "details", "fold", "fold-en",
+                  "day", "day-empty"}  # fmt: skip
+        fixtures = sorted(FIXTURES.glob("*.json"))
+        dated = [p for p in fixtures if case_of(p) not in hourly]
+        self.assertTrue({"disk", "weekly", "dm-log", "delete-log"} <= {case_of(p) for p in dated})
+        ctx = tidy.Context(FakeChannel.BOT, FakeChannel.USER, today="2099-01-01")
+        for path in dated:
+            data = json.loads(path.read_text())
+            for m in data.get("messages", [data]):
+                s = FakeChannel()
+                for role, name in CHANNELS.items() | {("status", "#status")}:
+                    ts = s.add(m["text"], name, blocks=m.get("blocks"))
+                    found = s.at(ts)
+                    planned = tidy.plan(role, [found], ctx)
+                    self.assertEqual(planned, [], f"{path.name} in {role}: {[a['what'] for a in planned]}")
 
     def test_a_batch_of_copies_with_the_same_block_ids_is_logged_once(self):
         """2026-11-30: a report and its reply carried the same block_id; their copies in one

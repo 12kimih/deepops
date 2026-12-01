@@ -472,6 +472,23 @@ def quiet(blocks):
     return out
 
 
+# The fields of a legacy attachment (Alertmanager's) that show text.
+ATTACHMENT_TEXT = ("pretext", "title", "text", "fallback", "footer")
+
+
+def quiet_attachments(attachments):
+    """ATTACHMENTS (Slack's legacy ones) as a copy shows them: each text field's mentions
+    turned into their text (quiet_text), its fields' values too."""
+    out = []
+    for a in attachments or []:
+        a = {k: quiet_text(v) if k in ATTACHMENT_TEXT and isinstance(v, str) else v for k, v in a.items()}
+        if isinstance(a.get("fields"), list):
+            a["fields"] = [{**f, "value": quiet_text(f["value"])} if isinstance(f.get("value"), str) else f
+                           for f in a["fields"]]  # fmt: skip
+        out.append(a)
+    return out
+
+
 def quiet_text(text):
     """TEXT (mrkdwn: a message's fallback, a section's) with every mention turned into its
     text, as quiet() does for blocks."""

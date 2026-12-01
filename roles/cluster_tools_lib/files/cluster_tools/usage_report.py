@@ -95,7 +95,8 @@ DOWN_TITLE = "중단 노드"
 # summary; the key it is kept by (cluster_tools.slack.keep), with its date.
 DAY_TITLE = "GPU 사용 현황"
 DAY_KEY = "gpu-day"
-# The daily disk report's key (its date follows), what pin_only() and the tidy know it by.
+# The daily disk report's key (its date follows), what keep() and pin_only() know it by:
+# a message a day, each kept; only the pin moves to today's.
 DISK_KEY = "disk-day"
 # How far back the reports look for an earlier pin of theirs to take off (pin_only).
 PIN_LOOKBACK = 31 * 86400
@@ -733,7 +734,16 @@ def report_once():
     other.add_argument("--disk", action="store_true", help="post the daily disk usage report instead")
     other.add_argument("--io", action="store_true", help="tell who drives an NFS export's load instead")
     other.add_argument("--ssh", action="store_true", help="tell who opens too many new SSH sessions instead")
+    ap.add_argument(
+        "--at",
+        type=local_time,
+        metavar="'YYYY-MM-DD HH:MM'",
+        help="with --disk: that day's report as of that local time, from what Prometheus held then "
+        "(a report deleted, posted again as its day's own message); no DM, no pin, nothing recorded",
+    )
     args = ap.parse_args()
+    if args.at is not None and not args.disk:
+        ap.error("--at goes with --disk")
     cfg = load_config(args.config)
     if args.weekly:
         weekly(cfg, args)
@@ -896,6 +906,14 @@ def post_thread(slack, channel, card, thread):
     return ts
 
 
+def local_time(text):
+    """TEXT ("YYYY-MM-DD HH:MM", the host's local time) as a Unix time, for --at."""
+    try:
+        return datetime.strptime(text, "%Y-%m-%d %H:%M").timestamp()
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not 'YYYY-MM-DD HH:MM'") from None
+
+
 def disk(cfg, args):
     """The daily disk usage report: the card names everyone past a level and each fuller
     filesystem's largest people, as text (decision 12). The people past a level who are
@@ -903,8 +921,13 @@ def disk(cfg, args):
     same warn level every disk_repeat_days) are sent a DM, and so are a fuller
     filesystem's disk_fill_top largest people at most every disk_repeat_days; each is
     recorded once it reached them. A preview posts to --to and sends and records nothing;
-    one failed DM does not stop the others, and the run fails at the end naming them."""
-    now = time.time()
+    one failed DM does not stop the others, and the run fails at the end naming them.
+    With --at (ARGS.at), the report of that time's day as Prometheus held it then: posted
+    as that day's own message (its key and date), told to no one, recorded nowhere, and
+    pinned only when that day is today: each day's report is a message of its own, kept
+    (owner 2026-12-01), so one deleted is drawn again from the same numbers."""
+    again = getattr(args, "at", None) is not None
+    now = args.at if again else time.time()
     data = disk_report.collect(Prometheus(cfg["prometheus_url"]), now)
     if data is None:
         print("slurm-usage-report: no disk usage is counted anywhere (roles/disk_quota); nothing to post")
@@ -913,6 +936,7 @@ def disk(cfg, args):
     path, state = side_state(cfg, "disk.json")
     cache, told = state.get("users", {}), state.get("told", {})
     preview = args.dry_run or bool(args.to)
+    quiet = preview or again  # nothing told or recorded
     rows = disk_report.over_warn(data)
     fill = disk_report.fill_rows(data, cfg["disk_fill"], set(cfg["people"]), cfg["disk_fill_top"])
     # One call over every key of this record: notices.due forgets the keys it is not
@@ -939,10 +963,11 @@ def disk(cfg, args):
         try:
             kept = keep(slack, cfg["channel"], f"{DISK_KEY} {stamp}", card, thread,
                         legacy=lambda m: (m.get("text") or "").startswith(f"{disk_report.TITLE} {stamp}"))  # fmt: skip
-            pin_only(slack, kept["channel"], kept["ts"], DISK_KEY, now - PIN_LOOKBACK)
+            if stamp == datetime.fromtimestamp(time.time()).strftime("%Y-%m-%d"):  # today's alone
+                pin_only(slack, kept["channel"], kept["ts"], DISK_KEY, now - PIN_LOOKBACK)
         except (RuntimeError, OSError) as e:
             failures.append(f"posting the disk report: {e}")
-    if not preview:
+    if not quiet:
         for row in rows:
             if disk_report.row_key(row) not in keys:
                 continue
@@ -966,8 +991,9 @@ def disk(cfg, args):
                 except (RuntimeError, OSError) as e:
                     failures.append(f"notifying {user} of a full {disk_report.where(*key)}: {e}")
             told[disk_report.fill_key(key)] = int(now)
-    failures += purge_notices(cfg, slack, cache, state, now, preview)
-    if not preview:
+    if not again:  # the scratch cleanup's notices are of now, not of that day
+        failures += purge_notices(cfg, slack, cache, state, now, preview)
+    if not quiet:
         write_atomic(
             path,
             json.dumps({"users": cache, "told": told, "purge_told": state.get("purge_told", {})}),

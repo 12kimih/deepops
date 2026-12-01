@@ -173,8 +173,8 @@ metadata. A post the app may not change (`cant_update_message`) is said and left
 Messages no round of today's code manages (an alert the app's old incoming webhook
 posted and never edited when it resolved, a ban notice of the old format whose list was
 cut, a notice of a retired integration, the hourly GPU posts of before the day's one
-message, an earlier day's disk report) stay until you tidy the channels
-(`cluster_bot.tidy`), after reading what it would do:
+message) stay until you tidy the channels (`cluster_bot.tidy`), after reading what it
+would do:
 
     sudo cluster-bot tidy --dry-run
     sudo cluster-bot tidy
@@ -184,7 +184,10 @@ who posted them (`bot_id`, `app_id`, user, name, subtype), how many, from when t
 and whose they are, an integration you name in `cluster_bot_known_integrations` (bot_id
 to what it is) by that name. Then it lists what becomes of each message a rule matches
 (`RULES` in `cluster_bot.tidy`: the channel's role, what the message is, how it is
-recognized), decided before anything is tried and the same in both runs. Slack's
+recognized, and where what it said survives), decided before anything is tried and the
+same in both runs. A message the bot keeps (a key: each day's GPU and disk report, a day
+log, the ban list) is never tidied: each dated report is a message of its own, kept, and
+only the pin moves to today's. Slack's
 `chat.delete` acts on the token's bot's own messages alone, so only the bot's go, its
 replies after them; someone else's reply stays. An integration's message (the app's old
 incoming webhook, another app) is counted per channel as "by hand", by poster, for an
@@ -194,6 +197,24 @@ then made at Slack's rate for `chat.delete`. A person's
 message is left. A notice an integration posted is recorded as announced in the notices
 round's record (the real run only), so the round never posts or pins it again once it is
 deleted by hand.
+
+A bot message deleted by mistake (by the shortcut, a tidy or a notices round) is posted
+back from the delete log (`cluster_bot.restore`): each copy there carries where its
+message was, what it replied to and its metadata, so the message comes back whole, by
+the bot, in its channel, a kept one with its key and its replies under it, at the end
+of the channel (Slack posts at no earlier time):
+
+    sudo cluster-bot restore --day 2026-01-31 --dry-run
+    sudo cluster-bot restore --day 2026-01-31 [--ts <the ts it had> ...]
+
+`--day` names the delete log's day (repeatable); `--ts` the messages by the ts they had,
+every one of the day's when none. Refused and said: a copy logged before copies carried
+their origin (2026-12-01), a copy that is not whole (a mention the copy turned into
+text), a kept message whose feature keeps its key again, a reply whose message is
+neither restored nor there. Each restore is logged in the delete log with the ts it had
+and has now, and a message is never restored twice. A day's disk report deleted before
+then is drawn again from Prometheus instead (`slurm-usage-report --disk --at`,
+[slurm-monitor.md](slurm-monitor.md)).
 
 A message keeps the look of the code that posted it. What a later look changed only in
 form, with every fact kept (`RULES` in `cluster_bot.restyle`: the marks, the words, the

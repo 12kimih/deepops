@@ -91,7 +91,7 @@ class Posts(unittest.TestCase):
         self.assertEqual(len(dark.posts("CADMIN")), slack.POST_BUDGET + 2, "counted, not folded")
 
     def test_every_class_and_the_folds_text_are_named(self):
-        self.assertEqual(set(slack.CLASSES), {"kept", "log", "report", "action", "answer"})
+        self.assertEqual(set(slack.CLASSES), {"kept", "log", "report", "action", "answer", "restored"})
         self.assertEqual(set(slack.FOLD_TEXT), set(slack.LANGUAGE.values()))
         for text in slack.FOLD_TEXT.values():
             self.assertEqual(rich.problems(rich.blocks(text.format(n=1, until="10:00"))), [])
