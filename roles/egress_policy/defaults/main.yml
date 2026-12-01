@@ -9,14 +9,8 @@
 # the metrics (the way back); kept does nothing. A deploy sets it from
 # slurm_enable_egress_policy (docs/deepops/component-state.md).
 egress_policy_state: present
-
-# reject: connections the policy does not allow are rejected; audit: they are let
-# through, logged and counted per user, protocol and port (the metric
-# egress_policy_audit_packets_total), so a site sees whom the limits would stop before
-# they do. The client SSH settings apply in both.
-egress_policy_mode: reject
-# How long audit mode keeps a user, protocol and port it has not seen again (nft
-# timeout units); its count starts over after that.
+# How long audit mode (egress_policy_mode, roles/network_defaults) keeps a user,
+# protocol and port it has not seen again (nft timeout units); its count starts over.
 egress_policy_audit_timeout: 7d
 
 # Users reach the cluster's networks (cluster_networks, roles/network_defaults) on every

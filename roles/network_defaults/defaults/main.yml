@@ -16,6 +16,14 @@ cluster_networks: []
 # peers read it there too (plugins/filter/networks.py, cluster_addresses).
 cluster_address: "{{ (hostvars | cluster_addresses([inventory_hostname], cluster_networks))[inventory_hostname] }}"
 
+# Where users may connect outside the cluster (roles/egress_policy) and the names the
+# local resolver blocks (roles/dns_resolver), one switch for both. reject: the egress
+# policy rejects what it does not allow and the resolver answers NXDOMAIN for tunnel
+# services; audit: nothing is blocked, what reject would refuse is counted per user,
+# protocol and port (egress_policy_audit_packets_total) and the blocked names are only
+# logged, so a site sees whom the limits would stop before they do.
+egress_policy_mode: reject
+
 # The ports sshd listens on (roles/sshd), which roles/ingress_policy meters too. Ubuntu 24.04+ starts sshd from ssh.socket, whose listening
 # ports a generator takes from these; a change restarts the socket, never a session.
 sshd_ports: [22]

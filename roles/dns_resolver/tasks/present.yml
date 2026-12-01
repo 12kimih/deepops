@@ -20,6 +20,13 @@
       (a static file, as playbooks/generic/dns-config.yml writes): this role points
       systemd-resolved at the resolver, which such a host would never ask.
 
+- name: Check the block action
+  ansible.builtin.assert:
+    that: dns_resolver_block_action in ['always_nxdomain', 'inform']
+    fail_msg: >-
+      dns_resolver_block_action is always_nxdomain (block) or inform (resolve and log),
+      not {{ dns_resolver_block_action }}.
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record
@@ -51,12 +58,14 @@
 
 # Before the host depends on it: unbound must resolve, and answer NXDOMAIN for a
 # blocked name. Only a listed one proves the block: any .invalid name is NXDOMAIN anyway.
+# With the block only logged (inform), the name must resolve like any other.
 - name: Resolve through unbound
   ansible.builtin.command:
     argv: [python3, -c, "{{ _dns_resolver_query }}", 127.0.0.1, "{{ item.name }}", "{{ item.type }}"]
   loop: >-
     {{ [{'name': '.', 'type': 2, 'rcode': '0'}]
-       + ([{'name': dns_resolver_blocked_domains | first, 'type': 1, 'rcode': '3'}]
+       + ([{'name': dns_resolver_blocked_domains | first, 'type': 1,
+             'rcode': '3' if dns_resolver_block_action == 'always_nxdomain' else '0'}]
           if dns_resolver_blocked_domains | length > 0 else []) }}
   loop_control:
     label: "{{ item.name }}"

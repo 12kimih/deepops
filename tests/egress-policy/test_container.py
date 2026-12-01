@@ -1,9 +1,11 @@
 """roles/egress_policy's table in a real kernel, in a throwaway container (its own network
 namespace through NET_ADMIN, never privileged, removed after): reject mode refuses a user's
 connection to a port outside the policy at once; audit mode lets it through and counts it
-per user, protocol and port, and cluster_tools.egress_metrics reports the counts. Opt in
-with DEEPOPS_CONTAINER_TESTS=1 (it needs Docker and downloads Ubuntu's nftables); the
-rendering itself is test_egress_policy.py.
+per user, protocol and port, and cluster_tools.egress_metrics reports the counts.
+roles/dns_resolver's unbound (Ubuntu 24.04's) follows the same mode: NXDOMAIN for a
+blocked name, or, in audit, the name looked up as usual and logged. Opt in with
+DEEPOPS_CONTAINER_TESTS=1 (it needs Docker and downloads Ubuntu's nftables and
+unbound); the rendering itself is test_egress_policy.py.
 
 Proven here before the first audit deploy (2026-12-01)."""
 
@@ -24,7 +26,7 @@ from cluster_tools import prom  # noqa: E402
 NAME = "deepops-egress-policy-test"
 DOCKERFILE = """FROM ubuntu:24.04
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \\
-    nftables python3 >/dev/null && rm -rf /var/lib/apt/lists/* && useradd -m -u 2001 kim
+    nftables python3 unbound >/dev/null && rm -rf /var/lib/apt/lists/* && useradd -m -u 2001 kim
 COPY lib /opt/lib
 COPY probe.py metrics.py config.json /opt/
 CMD ["sleep", "infinity"]
@@ -109,6 +111,32 @@ class Kernel(unittest.TestCase):
         self.assertEqual(counted, {("port", "kim", "tcp", "9"), ("port", "kim", "udp", "5000"),
                                    ("dns", "kim", "udp", "53")})  # fmt: skip
         self.assertFalse([k for k in values if k[0] == "egress_policy_rejected_packets_total"])
+
+    def resolver(self, mode):
+        """unbound in the foreground with the role's config, logging to a file; the rcode
+        of a query for a blocked name and the log. No upstreams and no network needed:
+        NXDOMAIN is local, and inform logs before it looks the name up."""
+        conf = rendering.render(rendering.RESOLVER, "unbound.conf.j2", egress_policy_mode=mode)
+        conf += "server:\n    use-syslog: no\n    logfile: /tmp/unbound.log\n    do-daemonize: no\n"
+        self.inside(
+            "sh", "-c", "pkill -x unbound; rm -f /tmp/unbound.log; cat > /tmp/unbound.conf", stdin=conf
+        )
+        self.inside("unbound-checkconf", "/tmp/unbound.conf")
+        self.inside("sh", "-c", "unbound -c /tmp/unbound.conf >/dev/null 2>&1 &")
+        query = (ROOT / "roles/dns_resolver/vars/main.yml").read_text()
+        script = rendering.yaml.safe_load(query)["_dns_resolver_query"]
+        for _ in range(20):  # unbound takes a moment to listen
+            result = subprocess.run(["docker", "exec", "-i", NAME, "python3", "-", "127.0.0.1", "www.ngrok.io", "1"],
+                                    input=script, capture_output=True, text=True)  # fmt: skip
+            if result.returncode == 0 or "timed out" not in result.stderr:
+                break
+        return result.stdout.split()[:1], self.inside("cat", "/tmp/unbound.log")
+
+    def test_the_resolver_blocks_or_only_logs(self):
+        rcode, _ = self.resolver("reject")
+        self.assertEqual(rcode, ["3"], "NXDOMAIN")
+        _, log = self.resolver("audit")
+        self.assertRegex(log, r"ngrok\.io\. inform 127\.0\.0\.1@\d+ www\.ngrok\.io\. A IN")
 
 
 if __name__ == "__main__":

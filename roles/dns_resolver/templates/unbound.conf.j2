@@ -10,7 +10,7 @@ server:
     module-config: "iterator"
 {% endif %}
 {% for domain in (dns_resolver_blocked_domains + dns_resolver_blocked_domains_site) | map('lower') | unique | sort %}
-    local-zone: "{{ domain }}." always_nxdomain
+    local-zone: "{{ domain }}." {{ dns_resolver_block_action }}
 {% endfor %}
 {% if dns_resolver_upstreams | length > 0 %}
 

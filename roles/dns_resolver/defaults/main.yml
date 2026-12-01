@@ -53,3 +53,9 @@ dns_resolver_blocked_domains:
   - telebit.cloud
 # More names the site blocks, added to the list above.
 dns_resolver_blocked_domains_site: []
+
+# What unbound does with a blocked name (unbound.conf(5), local-zone types):
+# always_nxdomain answers NXDOMAIN; inform resolves it as usual and logs the name
+# (journalctl -u unbound). It follows egress_policy_mode (roles/network_defaults), so
+# audit blocks nothing here either: inform while it is audit, else always_nxdomain.
+dns_resolver_block_action: "{{ 'inform' if egress_policy_mode == 'audit' else 'always_nxdomain' }}"
