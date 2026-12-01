@@ -63,6 +63,10 @@
 # the cluster, users reach only web, DNS, NTP and rate-limited SSH; the administrators
 # and system accounts are exempt. Switched on by slurm_enable_egress_policy.
 #egress_policy_exempt_uids: "{{ people | people_uids('admin') }}"  # example
+# audit lets everything through and counts what reject would refuse, per user,
+# protocol and port, to see whom the limits would stop before they do.
+#egress_policy_mode: reject
+#egress_policy_audit_timeout: 7d
 #egress_policy_ssh_rate: 20/minute
 #egress_policy_ssh_burst: 30
 # The node-wide SSH bucket defaults to 600/minute, burst 1200 on [slurm-login] hosts

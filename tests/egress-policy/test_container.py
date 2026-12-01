@@ -1,0 +1,115 @@
+"""roles/egress_policy's table in a real kernel, in a throwaway container (its own network
+namespace through NET_ADMIN, never privileged, removed after): reject mode refuses a user's
+connection to a port outside the policy at once; audit mode lets it through and counts it
+per user, protocol and port, and cluster_tools.egress_metrics reports the counts. Opt in
+with DEEPOPS_CONTAINER_TESTS=1 (it needs Docker and downloads Ubuntu's nftables); the
+rendering itself is test_egress_policy.py.
+
+Proven here before the first audit deploy (2026-12-01)."""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+import test_egress_policy as rendering  # noqa: E402
+from cluster_tools import prom  # noqa: E402
+
+NAME = "deepops-egress-policy-test"
+DOCKERFILE = """FROM ubuntu:24.04
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \\
+    nftables python3 >/dev/null && rm -rf /var/lib/apt/lists/* && useradd -m -u 2001 kim
+COPY lib /opt/lib
+COPY probe.py metrics.py config.json /opt/
+CMD ["sleep", "infinity"]
+"""
+# A user's connection attempts outside the cluster: TCP to a port no rule allows, UDP
+# likewise, DNS to a resolver other than the host's own. 192.0.2.0/24 is TEST-NET-1.
+PROBE = """import errno, socket
+s = socket.socket()
+s.settimeout(1)
+try:
+    s.connect(("192.0.2.1", 9))
+    print("tcp ok")
+except OSError as e:
+    print("tcp", errno.errorcode.get(e.errno, "timeout") if e.errno else "timeout")
+u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+for address in (("192.0.2.1", 5000), ("192.0.2.53", 53)):
+    try:
+        u.sendto(b"x", address)
+        print("udp", address[1], "sent")
+    except OSError as e:
+        print("udp", address[1], errno.errorcode[e.errno])
+"""
+METRICS = """import sys
+sys.path.insert(0, "/opt/lib")
+from cluster_tools import egress_metrics as em
+cfg = em.load_config("/opt/config.json")
+sys.stdout.write(em.textfile(cfg, em.load_table(cfg["table"]), em.load_table(cfg["inbound_table"])))
+"""
+CONFIG = '{"table": "egress_policy", "inbound_table": "ingress_policy", "user_uids": ["1000-60000"],' \
+         ' "tunnel_programs": []}'  # fmt: skip
+
+
+@unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and shutil.which("docker"),
+                     "DEEPOPS_CONTAINER_TESTS=1 and Docker")  # fmt: skip
+class Kernel(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.mkdtemp(prefix="egress-policy-")
+        ctx = Path(cls.dir)
+        shutil.copytree(ROOT / "roles/cluster_tools_lib/files/cluster_tools", ctx / "lib/cluster_tools",
+                        ignore=shutil.ignore_patterns("__pycache__"))  # fmt: skip
+        for name, text in (("probe.py", PROBE), ("metrics.py", METRICS), ("config.json", CONFIG),
+                           ("Dockerfile", DOCKERFILE)):  # fmt: skip
+            (ctx / name).write_text(text)
+        subprocess.run(["docker", "build", "-q", "-t", NAME, str(ctx)], check=True, capture_output=True)
+        subprocess.run(["docker", "run", "-d", "--rm", "--name", NAME, "--cap-add", "NET_ADMIN", NAME],
+                       check=True, capture_output=True)  # fmt: skip
+
+    @classmethod
+    def tearDownClass(cls):
+        subprocess.run(["docker", "stop", NAME], capture_output=True)
+        subprocess.run(["docker", "rmi", "-f", NAME], capture_output=True)
+        shutil.rmtree(cls.dir, ignore_errors=True)
+
+    def inside(self, *argv, stdin=None):
+        result = subprocess.run(
+            ["docker", "exec", "-i", NAME, *argv], input=stdin, capture_output=True, text=True
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def load(self, mode):
+        ruleset = rendering.render(rendering.ROLE, "egress-policy.nft.j2", egress_policy_mode=mode,
+                                   cluster_networks=["10.255.0.0/16"])  # fmt: skip
+        self.inside("nft", "-c", "-f", "-", stdin=ruleset)
+        self.inside("nft", "-f", "-", stdin=ruleset)
+        return self.inside("su", "kim", "-c", "python3 /opt/probe.py").split("\n")
+
+    def test_reject_refuses_and_audit_counts(self):
+        rejected = self.load("reject")
+        self.assertIn("tcp EHOSTUNREACH", rejected)
+        self.assertIn("udp 5000 EPERM", rejected)  # a datagram fails at sendto
+        self.assertIn("udp 53 EPERM", rejected)
+
+        audited = self.load("audit")  # the table is replaced: the counts start empty
+        self.assertNotIn("tcp EHOSTUNREACH", audited)
+        self.assertIn("udp 5000 sent", audited)
+        self.assertIn("udp 53 sent", audited)
+        values = prom.parse(self.inside("python3", "-I", "/opt/metrics.py"))
+        counted = {tuple(dict(labels)[k] for k in ("reason", "user", "proto", "port"))
+                   for (name, labels), v in values.items() if name == "egress_policy_audit_packets_total" and int(v) > 0}  # fmt: skip
+        self.assertEqual(counted, {("port", "kim", "tcp", "9"), ("port", "kim", "udp", "5000"),
+                                   ("dns", "kim", "udp", "53")})  # fmt: skip
+        self.assertFalse([k for k in values if k[0] == "egress_policy_rejected_packets_total"])
+
+
+if __name__ == "__main__":
+    unittest.main()

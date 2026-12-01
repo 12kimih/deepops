@@ -8,6 +8,10 @@ reports them, read from /proc and the policy's nftables table:
 
   egress_policy_loaded                          1 when the table is in the kernel
   egress_policy_rejected_packets_total{reason}  the table's reject counters
+  egress_policy_audit_packets_total{reason,user,proto,port}
+                                                in audit mode, what would be rejected,
+                                                let through and counted per user,
+                                                protocol and destination port
   egress_policy_user_listener{proto,address,port,user,process,exposed}
                                                 1 per non-loopback listening socket of a user
   egress_policy_tunnel_processes{user,process}  running tunnel programs
@@ -206,14 +210,33 @@ def in_set(state, name, value):
     return any(type(low) is type(value) and low <= value <= high for low, high in state["sets"].get(name, []))
 
 
+AUDIT_SET = "audit_"
+
+
+def audited(elems):
+    """[(uid, proto, port, packets)] of an audit set (roles/egress_policy, audit mode):
+    each element a user . protocol . port with its counter. The port of a protocol
+    without ports is 0."""
+    out = []
+    for e in elems or []:
+        elem = e.get("elem", {}) if isinstance(e, dict) else {}
+        uid, proto, port = (elem.get("val") or {}).get("concat", [None, None, None])
+        if uid is None:
+            continue
+        out.append((uid, str(proto), int(port), (elem.get("counter") or {}).get("packets", 0)))
+    return out
+
+
 def policy(table_json):
-    """What the loaded table says: {loaded, counters, inbound, sets}."""
-    state = {"loaded": table_json is not None, "counters": {}, "inbound": False, "sets": {}}
+    """What the loaded table says: {loaded, counters, inbound, sets, audit}."""
+    state = {"loaded": table_json is not None, "counters": {}, "inbound": False, "sets": {}, "audit": {}}
     for item in (table_json or {}).get("nftables", []):
         if "counter" in item:
             state["counters"][item["counter"]["name"]] = item["counter"].get("packets", 0)
         elif "chain" in item and item["chain"].get("hook") == "input":
             state["inbound"] = True
+        elif "set" in item and item["set"]["name"].startswith(AUDIT_SET):
+            state["audit"][item["set"]["name"][len(AUDIT_SET) :]] = audited(item["set"].get("elem"))
         elif "set" in item:
             state["sets"][item["set"]["name"]] = set_elements(item["set"].get("elem"))
     return state
@@ -231,6 +254,9 @@ _NAMES = {}
 
 
 def user_name(uid):
+    """The name of UID (nft prints a uid as a number, or as the name it resolved)."""
+    if not isinstance(uid, int):
+        return str(uid)
     if uid not in _NAMES:
         try:
             _NAMES[uid] = pwd.getpwuid(uid).pw_name
@@ -267,6 +293,15 @@ def textfile(cfg, table_json, inbound_json=None, proc_root="/proc", now=None):
     for name, packets in sorted(state["counters"].items()):
         if name.startswith("rejected_"):
             lines.append(series("egress_policy_rejected_packets_total", {"reason": name[9:]}, packets))
+    lines += [
+        "# HELP egress_policy_audit_packets_total Packets the egress policy would have rejected"
+        " (audit mode lets them through), by rule, user, protocol and port.",
+        "# TYPE egress_policy_audit_packets_total counter",
+    ]
+    for reason, rows in sorted(state["audit"].items()):
+        for uid, proto, port, packets in sorted(rows, key=lambda r: (str(r[0]), r[1], r[2])):
+            labels = {"reason": reason, "user": user_name(uid), "proto": proto, "port": port}
+            lines.append(series("egress_policy_audit_packets_total", labels, packets))
     lines += [
         "# HELP egress_policy_user_listener 1 per non-loopback listening socket of a user.",
         "# TYPE egress_policy_user_listener gauge",
