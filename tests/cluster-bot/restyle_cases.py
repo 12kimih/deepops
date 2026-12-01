@@ -363,6 +363,30 @@ def dm_log_entry(pkg):
     return messages(pkg.slack.dm_log_entry("idle", "bob", pkg.rich.message("y")))
 
 
+M = 2**20
+# The I/O notice's DM, of the byte measure until 2026-12-01: bob's job 101 the first of a
+# node writing to /home past the share; of the disk-time measure from then: bob's share.
+IO_BYTES = {"host": "n1", "mount": "/home", "direction": "write", "rate": 400 * M, "capacity": 800 * M,
+            "minutes": 15, "jobs": [("101", "bob", 300 * M)]}  # fmt: skip
+IO_TIME = {
+    "user": "bob",
+    "mount": "/home",
+    "seconds": 0.5,
+    "share": 0.5,
+    "jobs": [("n1", "101", 0.5)],
+    "logins": [],
+}
+
+
+def io_dm(pkg):
+    """An I/O DM's copy in the DM log (slack.dm logs the message as sent): the rule's card
+    (cards.notice) with the DM's text. The DMs themselves are in the people's own
+    conversations, which the restyle does not read."""
+    io = pkg.io_report
+    text = attempt(lambda: io.dm_text(IO_TIME, 0.4, 15), lambda: io.dm_text(IO_BYTES, 0))
+    return messages(pkg.cards.notice("io-heavy", text))
+
+
 def delete_log(pkg):
     """The delete log's day message (cluster_bot.remove)."""
     return line(pkg, bot(pkg, "remove").log_title("1970-01-08", 1))
@@ -402,6 +426,7 @@ CASES = {
     "bans-logged": bans_logged,
     "dm-log": dm_log,
     "dm-log-entry": dm_log_entry,
+    "io-dm": io_dm,
     "delete-log": delete_log,
     "delete-log-entry": delete_log_entry,
     "data-log": data_log,
@@ -421,6 +446,7 @@ FROM = {
     "dm-log-entry": ("58427060", "until 2026-11-30 16:51 the line and the copy were one reply: an edit in "
                                  "place cannot make two replies of one"),
     "delete-log-entry": ("58427060", "the same, 2026-11-30 (cluster_bot.remove from 97685a68)"),
+    "io-dm": ("58427060", "a DM's copy is a reply of its own in the DM log from then (dm-log-entry)"),
 }  # fmt: skip
 # Today's message for a case whose renderer the code no longer has: what took its place.
 TODAY = {"hour-line": todays_hour_line, "details": todays_details}
