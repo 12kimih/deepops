@@ -553,7 +553,8 @@ class CancelTests(unittest.TestCase):
             self.cancelled = report.act(
                 report_data, dict(self.CFG, **cfg), self.slack, {}, NOW, self.failures
             )
-        return [c.args[1] for c in run.call_args_list]
+        self.slurm_calls = [c.args for c in run.call_args_list]
+        return [c.args[1] for c in run.call_args_list if c.args[0] == "scancel"]
 
     def test_warned_first_then_cancelled_in_a_later_run(self):
         j = self.job("7", NOW - 3600)
@@ -582,6 +583,30 @@ class CancelTests(unittest.TestCase):
         self.assertNotIn("`7`", rich_text(reminder))
         self.run_act([self.job("9", NOW - 3600)], due=["u"])
         self.assertEqual([c.kwargs["kind"] for c in self.slack.dm.call_args_list], ["idle-cancel-warning"])
+
+    def test_marked_where_only_an_administrator_writes_then_cancelled(self):
+        """The job's AdminComment carries the rule's mark before its scancel: the MailProg
+        (job_notice) then sends no end notice of its own (owner 2026-12-01)."""
+        from cluster_tools import vocab
+
+        self.assertEqual(self.run_act([self.job("7", NOW - 3600, warned=NOW - 600)]), ["7"])
+        self.assertEqual(self.slurm_calls, [("scontrol", "update", "JobId=7",
+                                             f"AdminComment={vocab.rule_cancel_comment('gpu-idle')}"),
+                                            ("scancel", "7")])  # fmt: skip
+        self.assertTrue(vocab.rule_cancelled(vocab.rule_cancel_comment("gpu-idle")))
+        self.assertFalse(vocab.rule_cancelled("a note of an admin"))
+
+    def test_a_mark_that_fails_is_said_and_the_cancel_goes_on(self):
+        def run(*cmd):
+            if cmd[0] == "scontrol":
+                raise report.Failed("scontrol: Access/permission denied")
+
+        with mock.patch.object(report, "slack_id", lambda *a: "UU"), mock.patch.object(report, "run", run):
+            failures = []
+            done = report.act({"idle": [self.job("7", NOW - 3600, warned=NOW - 600)], "due": [], "told": {}},
+                              dict(self.CFG), mock.Mock(), {}, NOW, failures)  # fmt: skip
+        self.assertEqual([j["id"] for j in done], ["7"])
+        self.assertTrue([f for f in failures if f.startswith("marking 7")], failures)
 
     def test_batch_and_interactive_alike(self):
         batch = dict(self.job("7", NOW - 3600, warned=NOW - 600), interactive=False)

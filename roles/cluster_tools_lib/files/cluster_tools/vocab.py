@@ -241,6 +241,25 @@ def job_code(state):
     return JOB_CODES.get(flags[0], flags[0])
 
 
+# The mark the cluster puts on a job it cancels under one of its rules and tells the
+# owner of by DM itself (cluster_tools.usage_report act: a job leaving its GPUs idle), in
+# the job's AdminComment before the cancel, followed by the rule's id: the MailProg (cluster_tools.job_notice)
+# sends no end notice of its own for it, one fact told once (owner 2026-12-01).
+# AdminComment, since only a Slurm administrator may set it (scontrol(1)): a user can
+# neither forge the mark nor wipe it.
+RULE_CANCEL_MARK = "cluster-rule-cancel"
+
+
+def rule_cancel_comment(rule):
+    """The AdminComment that marks a job the cluster cancels under RULE (a rule id)."""
+    return f"{RULE_CANCEL_MARK} {rule}"
+
+
+def rule_cancelled(admin_comment):
+    """ADMIN_COMMENT (a job's) marks it as cancelled by the cluster under a rule."""
+    return (admin_comment or "").split(" ", 1)[0] == RULE_CANCEL_MARK
+
+
 def job_holds(state):
     """Does a job in this state still own its allocation?"""
     return bool(JOB_HOLDS & {f.upper() for f in state or []})

@@ -79,7 +79,7 @@ from .slurm import (
     run,
     tres_str,
 )
-from .vocab import job_holds, node_unavailable
+from .vocab import job_holds, node_unavailable, rule_cancel_comment
 
 # The one name, in every text this tool sends, for a job whose allocated GPUs all sat
 # idle the whole window (the rule is in the text beside it): a noun, in titles and
@@ -1267,6 +1267,13 @@ def act(report, cfg, slack, cache, now, failures):
             or now - j["state"]["since"] < limit
         ):
             continue
+        # Marked first, where only an administrator writes (vocab.RULE_CANCEL_MARK): the
+        # MailProg then sends no end notice of its own, the DM below being the one. A
+        # mark that fails is said and the cancel goes on: the rule acts either way.
+        try:
+            run("scontrol", "update", f"JobId={j['id']}", f"AdminComment={rule_cancel_comment('gpu-idle')}")
+        except Failed as e:
+            failures.append(f"marking {j['id']} before its cancel: {e}")
         try:
             run("scancel", j["id"])
             cancelled.append(j)

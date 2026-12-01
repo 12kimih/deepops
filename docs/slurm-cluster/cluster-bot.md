@@ -339,7 +339,12 @@ export SBATCH_MAIL_TYPE=END,FAIL      # in ~/.bashrc: every job they submit asks
 
 Other types are Slurm's (`BEGIN`, `TIME_LIMIT_80`, `ALL`, ...; sbatch(1)); the notice goes to
 the job's own user only: `--mail-user` may name anyone, so it is never a recipient. A person's notices within ten minutes of the first become one
-message updated in place, so an array of jobs is one DM. The Home tab's switch writes
+message updated in place, so an array of jobs is one DM. A job the cluster cancelled
+under one of its rules (a job leaving its GPUs idle too long) gets no notice here: the rule's own DM told
+its owner. The canceller marks the job in its AdminComment before `scancel`
+(`vocab.RULE_CANCEL_MARK`; only a Slurm administrator may set it, so a user can neither
+forge nor wipe it), and `job-notice`, run as SlurmUser, reads it from slurmctld for a
+cancelled job only; a read that fails sends the notice. The Home tab's switch writes
 `cluster_bot_prefs_file`, which `job-notice` reads, so it needs the bot on the
 controller (the first `slurm-master`, its default host). Without `slack_bot_token`
 nothing is sent and jobs are unaffected. A site's own slurm.conf template must say
