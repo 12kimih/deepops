@@ -25,11 +25,11 @@ slack_channels:
   help: "#help"
   announce: "#announcements"
 
-# Who every announcement in the announce channel (a docs notice, a maintenance window)
-# notifies, its first word as Slack's API writes it: @here (the channel's members
-# online), @channel (all of them), a user group by its S... ID, or empty for no one
-# (owner 2026-12-01: @here). The bot's earlier notice posts gain it too, by an edit that
-# notifies no one again.
+# Who every announcement in the announce channel notifies (a user docs' notice, which the
+# cluster bot posts: cluster_bot.notices), its first word as Slack's API writes it:
+# @here (the channel's members online), @channel (all of them), a user group by its
+# S... ID, or empty for no one (owner 2026-12-01: @here). The bot's earlier notice posts
+# gain it too, by an edit that notifies no one again.
 slack_announce_mention: "<!here>"
 
 # Where Alertmanager posts the alerts (roles/alertmanager) and where the cluster bot keeps

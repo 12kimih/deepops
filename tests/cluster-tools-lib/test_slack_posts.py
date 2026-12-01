@@ -200,6 +200,17 @@ class CallSites(unittest.TestCase):
             found += [f"{path.relative_to(ROOT)}: {m.group(0)}" for m in AROUND.finditer(path.read_text())]
         self.assertEqual(found, [])
 
+    def test_no_play_or_template_posts_to_slack(self):
+        """2026-12-01: the maintenance window posted its notice by Ansible's uri, around the
+        class, the mention rule, the language and the edits; the announcement is now the
+        docs notice the bot posts. Only Alertmanager sends of its own, the bot keeping its
+        notices (cluster_bot.alerts)."""
+        sends = re.compile(r"slack\.com/api/chat\.(?:postMessage|update|delete)")
+        own = {"roles/alertmanager/templates/alertmanager.yml.j2"}
+        files = tracked("roles/**/*.yml", "roles/**/*.j2", "playbooks/**/*.yml", "scripts/**/*.sh")
+        found = [str(p.relative_to(ROOT)) for p in files if sends.search(p.read_text())]
+        self.assertEqual(sorted(set(found) - own), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,13 +1,13 @@
 ---
 dependencies:
   - role: slurm_paths  # slurm_install_prefix
-  - role: slack_defaults  # slack_bot_token, slack_channels, slack_announce_mention
+  - role: retired_settings  # maintenance_window_notify, maintenance_window_reason, its texts
 
 galaxy_info:
   namespace: deepops
   role_name: maintenance_window
   author: DeepOps
-  description: A Slurm maintenance reservation and its Slack notice
+  description: A Slurm maintenance reservation
   license: BSD-3-Clause
   min_ansible_version: "2.17"
   platforms:

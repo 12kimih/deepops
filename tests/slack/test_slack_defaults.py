@@ -134,8 +134,7 @@ class OneMention(unittest.TestCase):
 
     def test_the_announcements_mention_is_set_once_and_read_by_each_poster(self):
         self.assertEqual(load("roles/slack_defaults/defaults/main.yml")["slack_announce_mention"], "<!here>")
-        for path in ("roles/cluster_bot/vars/main.yml", "roles/maintenance_window/tasks/main.yml"):
-            self.assertIn("slack_announce_mention", (ROOT / path).read_text(), path)
+        self.assertIn("slack_announce_mention", (ROOT / "roles/cluster_bot/vars/main.yml").read_text())
 
     def test_the_id_is_an_id_or_empty(self):
         that = ID_CHECK["assert"]["that"]
