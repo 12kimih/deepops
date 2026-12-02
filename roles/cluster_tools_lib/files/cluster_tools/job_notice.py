@@ -86,11 +86,11 @@ def bullets(lines):
 
 
 def render(lines):
-    """The message for one or more notices: a bold title, a bullet for each of the first
-    SHOWN jobs, and how many more its thread lists (replies())."""
-    count = f" {len(lines)}건" if len(lines) > 1 else ""
+    """The message for one or more notices: a bold title (no count: cluster_tools.cards'
+    title rule), a bullet for each of the first SHOWN jobs, and how many more its thread
+    lists (replies())."""
     more = f"\n나머지 {len(lines) - SHOWN}건: 스레드" if len(lines) > SHOWN else ""
-    return f"**잡 알림**{count}\n{bullets(lines[:SHOWN])}{more}"
+    return f"**잡 알림**\n{bullets(lines[:SHOWN])}{more}"
 
 
 def replies(lines):

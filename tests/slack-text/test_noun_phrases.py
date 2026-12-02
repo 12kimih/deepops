@@ -193,6 +193,28 @@ class NounPhrases(unittest.TestCase):
                   for _, line, text in literals(rel) if re.fullmatch(r"[^\n]*상위", text) and text != cards.TOP_TITLE]  # fmt: skip
         self.assertEqual(others, [], "a top list's title is cards.TOP_TITLE, written nowhere else")
 
+    def test_every_section_title_is_one_of_the_tables(self):
+        """Owner 2026-12-03: every part's and group's title is "[qualifier] [subject]" with
+        no count, unit or parentheses, written once in cards.TITLES (a place's list led by
+        the place's name, cards.titled), or a place's own name; English admin titles aside."""
+        from cluster_tools import cards
+
+        titles = set(cards.TITLES.values())
+        place = re.compile(r"\S+:/\S*")
+        wrong = set()
+        for case, texts in rendered().items():
+            for t in texts:
+                for line in t.split("\n"):
+                    head = re.fullmatch(r"\*\*([^*\n]+)\*\*", line)
+                    if not head or not _korean(head[1]):
+                        continue
+                    name = head[1]
+                    lead, _, rest = name.partition(" ")
+                    if name in titles or (place.fullmatch(lead) and rest in titles) or place.fullmatch(name):
+                        continue
+                    wrong.add(f"{case}: {name}")
+        self.assertEqual(sorted(wrong), [], "a title is one of cards.TITLES (owner 2026-12-03)")
+
     def test_a_sentence_or_a_clause_is_caught(self):
         """The check fails on a sentence end or a clause, and passes noun phrases."""
         for text in ("한도에 닿았습니다", "공간을 비워 주세요", "GPU 유휴가 2시간 이어지면 취소", "끝나는 날 없음",

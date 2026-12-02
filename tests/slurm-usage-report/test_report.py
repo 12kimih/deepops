@@ -277,7 +277,7 @@ class RenderTests(unittest.TestCase):
         # 2026-11-27).
         for shown in (text, rich.read(summary), rich.read(thread[0][1])):
             self.assertIn(report.IDLE_JOB, shown)
-        self.assertIn(f"*{report.DOWN_TITLE} (drain, down)*", rich.read(summary))
+        self.assertIn(f"*{report.DOWN_TITLE}*", rich.read(summary))
         self.assertNotIn("<@", str(summary) + str(thread), "a record names, never mentions")
         # The time the card stands for, in its header (owner 2026-11-30: small print went unseen).
         when = report.datetime.fromtimestamp(data["now"])
@@ -362,7 +362,7 @@ class RenderTests(unittest.TestCase):
         data = {"jobs": jobs, "idle": [jobs[1]], "total_gpus": 8, "reasons": [], "now": 0, "pending": {}}
         cfg = {"idle_util_threshold": 0, "idle_hours": 2, "dashboard_url": ""}
         body = "\n".join(rich.read(blocks) for _, blocks in report.hour_record(data, cfg))
-        people = body[body.index("사용자별 GPU 잡 (실행 중)") :]
+        people = body[body.index(report.PEOPLE_TITLE) :]
         rows = [
             line.split()[0]
             for line in people.splitlines()

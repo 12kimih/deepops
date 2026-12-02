@@ -33,8 +33,22 @@ class Cards(unittest.TestCase):
         self.assertNotIn("state", inspect.signature(cards.part).parameters)
 
     def test_groups_within_a_part_have_a_blank_line_between(self):
-        _, block = cards.part("master:/home", "게이지", cards.sub("경고 수준 초과 사용량", "- a"), "")
-        self.assertEqual(rich.read([block]), "master:/home\n게이지\n\n경고 수준 초과 사용량\n- a")
+        _, block = cards.part("master:/home", "게이지", cards.sub(cards.TITLES["past_users"], "- a"), "")
+        self.assertEqual(rich.read([block]), "master:/home\n게이지\n\n경고 수준 초과 사용자\n- a")
+
+    def test_a_title_is_a_qualifier_and_its_subject_alone(self):
+        """Owner 2026-12-03: one title rule, "[qualifier] [subject]": no count, no unit,
+        nothing in parentheses; part(), sub() and facts() refuse one that breaks it, and
+        every title is written once, in TITLES."""
+        for bad in ("중단 노드 (drain, down)", "상위 사용자 5명", "잡 알림 3건", "사용자별 사용량 (12명)"):
+            for call in (lambda: cards.part(bad, "x"), lambda: cards.sub(bad, "x"),
+                         lambda: cards.facts([(bad, "1", "")])):  # fmt: skip
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    call()
+        for title in cards.TITLES.values():
+            self.assertEqual(cards.check_label(title), title)
+        self.assertEqual(cards.titled("per_user", "master:/home"), "master:/home 사용자별 사용량")
+        self.assertEqual(len(set(cards.TITLES.values())), len(cards.TITLES), "each title once")
 
     def test_facts_stay_within_a_section(self):
         self.assertEqual(len(cards.facts([("a", "1", "ok")] * 10)["fields"]), 10)

@@ -228,7 +228,7 @@ class RenderTests(unittest.TestCase):
         self.assertIn("nfs (마지막", body, "a host not reported lately is named")
         self.assertNotIn("login (last", body)
         details = text_of(thread[0][1])
-        self.assertIn("login:/ 사용자별 사용량 (계정 3개)", details)
+        self.assertIn("login:/ 사용자별 사용량\n", details)
         self.assertIn("carol", details, "every person, none cut")
         self.assertNotIn("외 ", details)
         self.assertIn("alice   18G     +3G", details)
@@ -311,15 +311,14 @@ class RenderTests(unittest.TestCase):
         data["users"][("login", "/", "mysql")] = dict(data["users"][("login", "/", "carol")], used=16 * G)
         _, thread = disk_report.render(data, people={"alice", "bob", "carol"})
         details = text_of(thread[0][1])
-        self.assertIn("login:/ 사용자별 사용량 (3명)", details)
+        self.assertIn("login:/ 사용자별 사용량\n", details, "no count in a title (owner 2026-12-03)")
         people, others = details.split(f"login:/ {disk_report.OTHERS_TITLE}")
         self.assertNotIn("root", people, "root is not ranked with the people")
-        self.assertIn(" (2개, 합계 176G)", others)
-        self.assertIn("명부 외 계정: root, 서비스 계정, 떠난 분의 계정", others)
+        self.assertIn("시스템 및 기타 계정: root, 서비스 계정, 떠난 분의 계정. 합계 176G", others)
         self.assertIn("root   160G", others)
         self.assertIn("mysql  16G", others)
         _, thread = disk_report.render(data)
-        self.assertIn("사용자별 사용량 (계정 5개)", text_of(thread[0][1]), "no roster: everyone is ranked")
+        self.assertIn("사용자별 사용량\n", text_of(thread[0][1]), "no roster: everyone is ranked")
 
     def test_a_hard_limit_says_what_it_means_for_slurm_by_dm_only(self):
         """The card is a public record of where each person stands; what a limit means

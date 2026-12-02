@@ -305,12 +305,14 @@ terms:
       in the header's date.
   # The disk report's parts (owner, 2026-11-28: nouns; 2026-11-29: the same noun in
   # sentences, the clause forms refused).
-  - use: 경고 수준 초과 사용량
+  - use: 경고 수준 초과 사용자
     code: PAST_TITLE
     not:
       - 경고 수준을 넘은 사용량
       - 경고 수준을 넘은 (?:사람|사용자)
-    why: A part of the disk card.
+      - 경고 수준 초과 사용량
+    why: A part of the disk card, naming the people it lists (owner 2026-12-03, one title
+      rule "[qualifier] [subject]", cluster_tools.cards.TITLES).
   - use: 경고 수준 초과 프로젝트
     code: PROJECTS_TITLE
     not:
@@ -325,11 +327,20 @@ terms:
     not:
       - 정리하면 좋을 폴더
     why: The folders unused past the stale period, largest and oldest first.
-  - use: 명부 외 계정
+  - use: 시스템 및 기타 계정
     code: OTHERS_TITLE
     not:
       - 명부에 없는 계정
-    why: root, the services and people who left, on a disk.
+      - 명부 외 계정
+    why: root, the services and people who left, on a disk (owner 2026-12-03).
+  # Owner 2026-12-03: a title is "[qualifier] [subject]", no count, unit or parentheses
+  # (cluster_tools.cards.TITLES, check_label); these are its titles of before.
+  - use: 중단 노드, 자동 취소 잡, 최대 대기 중인 잡, 사용자별 실행 중인 GPU 잡, 프로젝트별 사용량
+    not:
+      - 중단 노드 \(drain, down\)
+      - 대기 중인 잡 \(최대\)
+      - 사용자별 GPU 잡 \(실행 중\)
+    why: The state is in the table's 상태 column, the qualifier before the subject.
   # A title of a Slack message names a thing, never describes it with a clause (owner,
   # 2026-11-28: "섹션 헤더/타이틀은 모두 명사형"; 대기 중인 잡 and 실행 중인 잡 are allowed,
   # 2026-11-27). Scoped to the code that writes Slack messages: the site's admin guides

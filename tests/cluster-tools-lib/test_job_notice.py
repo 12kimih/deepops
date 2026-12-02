@@ -146,7 +146,7 @@ class JobNotice(unittest.TestCase):
         failed = dict(ENV, SLURM_JOB_ID="43", SLURM_JOB_STATE="FAILED", SLURM_JOB_EXIT_CODE_MAX="1")
         self.run_notice("alice", env=failed, now=1200)
         self.assertEqual([c[0] for c in FakeSlack.calls], ["post", "update"])
-        self.assertIn("2건", FakeSlack.calls[1][3])
+        self.assertEqual(FakeSlack.calls[1][3].count("\n- "), 2, "both jobs, the title without a count")
         self.assertIn("- `43` train: FAILED, 01:02:03, exit 1", FakeSlack.calls[1][3])
         self.run_notice("alice", now=1700)  # past the window: a new message
         self.assertEqual(FakeSlack.calls[2][0], "post")
@@ -168,7 +168,7 @@ class JobNotice(unittest.TestCase):
         self.assertEqual(len(posts), 3, "the DM and two replies")
         self.assertEqual([p[3] for p in posts], [None, posts[0][4], posts[0][4]], "the replies in its thread")
         parent = [c for c in FakeSlack.calls if c[0] == "update" and c[2] == posts[0][4]][-1][3]
-        self.assertIn("32건", parent)
+        self.assertTrue(parent.startswith("**잡 알림**\n"), "no count in the title (owner 2026-12-03)")
         self.assertIn("나머지 17건: 스레드", parent)
         shown = parent + "".join(c[3] for c in FakeSlack.calls if c[0] == "update" and c[2] != posts[0][4])
         shown += "".join(p[2] for p in posts[1:])
