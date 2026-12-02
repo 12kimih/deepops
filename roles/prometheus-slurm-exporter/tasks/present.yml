@@ -77,8 +77,10 @@
     container_image: "{{ slurm_exporter_container }}"
   when: not slurm_exporter_build_image
 
-# The exporter runs the host's Slurm commands, with its configuration, plugins, name
-# resolution and MUNGE socket.
+# The exporter runs the host's Slurm commands, with its configuration, plugins and MUNGE
+# socket, each through its directory: an upgrade replaces the commands by a rename, and a
+# bind of each file kept the old ones (container_service refuses one). The host network
+# gives it the host's /etc/hosts, kept current by roles/docker (docker-name-files).
 - name: Run slurm-exporter
   ansible.builtin.include_role:
     name: container_service
@@ -90,14 +92,11 @@
       options: [--network host]
       cpus: "{{ slurm_exporter_max_cpu }}"
       memory: "{{ slurm_exporter_max_memory }}"
+      env: {PATH: "{{ _slurm_exporter_slurm_bin }}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
       mounts:
-        - {src: "{{ slurm_install_prefix }}/bin/sdiag", dst: /usr/local/bin/sdiag, readonly: true}
-        - {src: "{{ slurm_install_prefix }}/bin/sinfo", dst: /usr/local/bin/sinfo, readonly: true}
-        - {src: "{{ slurm_install_prefix }}/bin/squeue", dst: /usr/local/bin/squeue, readonly: true}
-        - {src: "{{ slurm_install_prefix }}/bin/sshare", dst: /usr/local/bin/sshare, readonly: true}
+        - {src: "{{ slurm_install_prefix }}/bin", dst: "{{ _slurm_exporter_slurm_bin }}", readonly: true}
         - {src: "{{ slurm_config_dir }}", dst: "{{ slurm_config_dir }}", readonly: true}
         - {src: "{{ slurm_plugin_dir }}", dst: "{{ slurm_plugin_dir }}", readonly: true}
-        - {src: /etc/hosts, dst: /etc/hosts, readonly: true}
         - {src: /var/run/munge, dst: /var/run/munge, readonly: true}
       args: ["-listen-address=:{{ slurm_exporter_port }}"]
       state: "{{ slurm_exporter_service_state }}"

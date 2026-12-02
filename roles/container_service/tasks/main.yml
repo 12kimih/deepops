@@ -34,6 +34,32 @@
   loop_control:
     label: "{{ item.dst }}"
 
+# A bind of one file pins that file as it was when the container started: a package or
+# a role that replaces it by a rename (dpkg, ansible's copy and template) leaves the
+# container the old one until it restarts (2026-12-02: the copies of /etc/hosts and
+# /etc/resolv.conf, the exporter's Slurm commands after an upgrade). A directory bind
+# shows what the directory holds now.
+- name: Look at what each bind shows the container
+  ansible.builtin.stat:
+    path: "{{ item.src }}"
+    get_checksum: false
+  loop: "{{ _container_service.mounts | rejectattr('type', 'defined') | list
+            + _container_service.mounts | selectattr('type', 'defined') | selectattr('type', 'equalto', 'bind') | list }}"
+  loop_control:
+    label: "{{ item.src }}"
+  register: container_service_bind_sources
+
+- name: Refuse a bind of a single file
+  ansible.builtin.assert:
+    that: not (item.stat.isreg | default(false))
+    fail_msg: >-
+      {{ _container_service.unit }}: {{ item.item.src }} is a file; bind the directory that
+      holds it (a file replaced by a rename stays the old one inside the container).
+    quiet: true
+  loop: "{{ container_service_bind_sources.results }}"
+  loop_control:
+    label: "{{ item.item.src }}"
+
 - name: Install the unit {{ _container_service.unit }}
   ansible.builtin.template:
     src: container.service.j2
