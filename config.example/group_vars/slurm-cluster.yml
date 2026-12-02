@@ -496,6 +496,9 @@ openmpi_configure: "./configure --prefix={{ openmpi_install_prefix }} --disable-
 #  # sq's default options for everyone, as if typed first; a user's own SQ_OPTIONS or
 #  # command line overrides them (see `sq --help`).
 #  #SQ_OPTIONS: "--no-users"
+#  # 24-bit colour for every login, so no client must forward it; a client that sends
+#  # its own COLORTERM (ssh SendEnv; sshd accepts it) wins.
+#  #COLORTERM: truecolor
 
 # Site facts Slurm cannot know (roles/cluster_info_defaults), set once here and read by the
 # cluster's commands, login banner and alerts; refer to them below rather than restating

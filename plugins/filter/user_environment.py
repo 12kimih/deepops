@@ -17,10 +17,11 @@ download not yet in it, and older huggingface_hub releases a moved branch too).
 
 Three kinds of value are refused, as none is the cluster's to set (owner 2026-12-02):
 a login value equal to the library's own default (TOOL_DEFAULTS: it changes nothing but
-hides the user's XDG_CACHE_HOME), what the user's terminal says of itself (TERMINAL: a
-value claimed on its behalf is wrong for every terminal that differs; sshd accepts the
-client's own), and a standard command's output format (STANDARD_FORMATS: scripts and
-agents read that output as the command's documentation shows it).
+hides the user's XDG_CACHE_HOME), what only the user's terminal can know (TERMINAL: its
+type, size and whether the user wants colour at all), and a standard command's output
+format (STANDARD_FORMATS: scripts and agents read that output as the command's
+documentation shows it). COLORTERM may be a site's default (owner 2026-12-02: 24-bit
+colour without setting each client): sshd accepts the client's own, which wins.
 """
 
 import re
@@ -41,8 +42,8 @@ TOOL_DEFAULTS = {
     "HF_HUB_CACHE": "~/.cache/huggingface/hub", "UV_CACHE_DIR": "~/.cache/uv",
     "PIP_CACHE_DIR": "~/.cache/pip", "TORCH_HOME": "~/.cache/torch",
 }  # fmt: skip
-# What the user's terminal says of itself.
-TERMINAL = frozenset({"TERM", "COLORTERM", "NO_COLOR", "COLUMNS", "LINES"})
+# What only the user's terminal can know.
+TERMINAL = frozenset({"TERM", "NO_COLOR", "COLUMNS", "LINES"})
 # The variables that change a standard command's output (Slurm's man pages).
 STANDARD_FORMATS = re.compile(r"(SINFO|SQUEUE|SACCT|SPRIO|SSHARE|SACCTMGR)_[A-Z0-9_]*(FORMAT|SORT)[0-9]*")
 
@@ -50,7 +51,7 @@ STANDARD_FORMATS = re.compile(r"(SINFO|SQUEUE|SACCT|SPRIO|SSHARE|SACCTMGR)_[A-Z0
 def _refused(name, login):
     """Why NAME may not be set (with LOGIN, its login value), or None."""
     if name in TERMINAL:
-        return "what the user's terminal says of itself: the client sends it, sshd accepts it"
+        return "what only the user's terminal can know: the client sends it, sshd accepts it"
     if STANDARD_FORMATS.fullmatch(name):
         return "a standard command's output format: scripts read the documented one"
     if login and TOOL_DEFAULTS.get(name) == login.rstrip("/"):
