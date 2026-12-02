@@ -9,6 +9,10 @@ Port {{ port }}
 # /etc/ssh/ssh_known_hosts.
 HostbasedAuthentication yes
 {% endif %}
+# The client's terminal says what it shows (COLORTERM: 24-bit colour) and whether it
+# wants colour at all (NO_COLOR), as Debian's newer default accepts; the package's own
+# sshd_config accepts only LANG and LC_*. Never claimed on the client's behalf.
+AcceptEnv COLORTERM NO_COLOR
 {% for key, value in sshd_settings | dictsort %}
 {% for item in (value if value is sequence and value is not string else [value]) %}
 {{ key }} {{ ('yes' if item else 'no') if item is boolean else item }}

@@ -62,7 +62,7 @@ cluster_tools_profile_name: z10-cluster-tools
 # so a command added or dropped shows or goes without a second edit. Keep each text to
 # one short line: this is read at every login, and the detail belongs behind one of the
 # commands it lists.
-cluster_tools_motd_title: ""
+cluster_tools_motd_title: "{{ cluster_info.title | default('') }}"
 cluster_tools_motd_commands: "{{ cluster_tools_commands }}"
 cluster_tools_motd_links: []
 

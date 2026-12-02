@@ -14,6 +14,13 @@ user: under ~/, or in a job the job's own /tmp; a shared path is refused. A shar
 read-only cache is published under a name of its own (SHARED_HF_HUB_CACHE) that users
 read from, never as the library's default (a writer-owned HF_HUB_CACHE fails every
 download not yet in it, and older huggingface_hub releases a moved branch too).
+
+Three kinds of value are refused, as none is the cluster's to set (owner 2026-12-02):
+a login value equal to the library's own default (TOOL_DEFAULTS: it changes nothing but
+hides the user's XDG_CACHE_HOME), what the user's terminal says of itself (TERMINAL: a
+value claimed on its behalf is wrong for every terminal that differs; sshd accepts the
+client's own), and a standard command's output format (STANDARD_FORMATS: scripts and
+agents read that output as the command's documentation shows it).
 """
 
 import re
@@ -26,6 +33,29 @@ PRIVATE_CACHES = frozenset({
     "TRANSFORMERS_CACHE", "TORCH_HOME", "UV_CACHE_DIR", "PIP_CACHE_DIR", "CONDA_PKGS_DIRS",
     "XDG_CACHE_HOME",
 })  # fmt: skip
+
+
+# Each library's own cache directory with no variable set, the XDG default of ~/.cache.
+TOOL_DEFAULTS = {
+    "XDG_CACHE_HOME": "~/.cache", "HF_HOME": "~/.cache/huggingface",
+    "HF_HUB_CACHE": "~/.cache/huggingface/hub", "UV_CACHE_DIR": "~/.cache/uv",
+    "PIP_CACHE_DIR": "~/.cache/pip", "TORCH_HOME": "~/.cache/torch",
+}  # fmt: skip
+# What the user's terminal says of itself.
+TERMINAL = frozenset({"TERM", "COLORTERM", "NO_COLOR", "COLUMNS", "LINES"})
+# The variables that change a standard command's output (Slurm's man pages).
+STANDARD_FORMATS = re.compile(r"(SINFO|SQUEUE|SACCT|SPRIO|SSHARE|SACCTMGR)_[A-Z0-9_]*(FORMAT|SORT)[0-9]*")
+
+
+def _refused(name, login):
+    """Why NAME may not be set (with LOGIN, its login value), or None."""
+    if name in TERMINAL:
+        return "what the user's terminal says of itself: the client sends it, sshd accepts it"
+    if STANDARD_FORMATS.fullmatch(name):
+        return "a standard command's output format: scripts read the documented one"
+    if login and TOOL_DEFAULTS.get(name) == login.rstrip("/"):
+        return "the library's own default: setting it only hides the user's XDG_CACHE_HOME"
+    return None
 
 
 def _private(value, job):
@@ -50,6 +80,9 @@ def user_environment(defaults, site=None):
         login, job = str(login or ""), str(job or "")
         if not login and not job:
             continue
+        why = _refused(str(name), login)
+        if why:
+            raise ValueError(f"user_environment: {name} is not the cluster's to set: {why}")
         if name in PRIVATE_CACHES:
             shared = [v for v, in_job in ((login, False), (job, True)) if v and not _private(v, in_job)]
             if shared:
