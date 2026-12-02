@@ -57,6 +57,7 @@ from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cl
     pages,
     recorded,
     replies,
+    shows_alike,
     table,
 )
 from cluster_tools import disk_report, usage_report  # the cluster's library (PYTHONPATH, roles/cluster_bot)
@@ -469,14 +470,6 @@ def _tables(replies):
     return out
 
 
-def _shown_alike(a, b):
-    """Whether blocks A and B show the same: their types in order and what they read
-    (rich.read), never their JSON. Slack stores a block with its own ids and splits its
-    elements its way, so a list drawn again never equals the stored one byte for byte
-    (2026-12-03: two rules re-applied on every run)."""
-    return [x.get("type") for x in a] == [x.get("type") for x in b] and rich.read(a) == rich.read(b)
-
-
 def _disk_tops(m, ctx):
     """Each place on an earlier disk card shows its largest users (disk_report.top_group,
     owner 2026-12-02) as today's card writes them: from the thread's table of the same
@@ -503,7 +496,7 @@ def _disk_tops(m, ctx):
         top = disk_report.top_group((r[0], r[1]) for r in rows if len(r) >= 2)
         rest = [g for g in groups[1:] if _group_name(g) != cards.TOP_TITLE]
         out += rich.blocks("\n\n".join([groups[0], top, *rest]))
-    return m if _shown_alike(out, m["blocks"]) else {**m, "blocks": out}
+    return m if shows_alike(out, m["blocks"]) else {**m, "blocks": out}
 
 
 # The GPU status messages' headers: a day's summary, the day message as it stood, the
@@ -564,7 +557,7 @@ def _gpu_hours(m, ctx):
     if at is None:
         return m
     new = {**m, "blocks": [*out[: at + 1], *usage_report.hours_part(rows), *out[at + 1 :]]}
-    return m if _shown_alike(new["blocks"], m["blocks"]) else new
+    return m if shows_alike(new["blocks"], m["blocks"]) else new
 
 
 # A disk thread's table of the accounts the roster does not name, as titled before
