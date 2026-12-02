@@ -57,7 +57,7 @@ class SiteTests(unittest.TestCase):
         self.assertEqual(info_file, site.PATH)
         self.assertEqual(
             set(load(ROOT / "roles/cluster_info_defaults/defaults/main.yml")["cluster_info"]),
-            {"name", "docs_url", "login_host", "ssh_port"},
+            {"name", "title", "docs_url", "login_host", "ssh_port"},
         )
         self.assertEqual(
             set(defaults["cluster_tools_lib_derived_info"]),
@@ -74,7 +74,9 @@ class SiteTests(unittest.TestCase):
         read = {
             key
             for path in package.glob("*.py")
-            for key in re.findall(r"""site_info\(\)(?:\.get\(|\[)["'](\w+)""", path.read_text())
+            for key in re.findall(
+                r"""(?:site_info|site\.info)\(\)(?:\.get\(|\[)["'](\w+)""", path.read_text()
+            )
         }
         self.assertTrue(read, "no reader found: the pattern is stale")
         self.assertLessEqual(read, published)

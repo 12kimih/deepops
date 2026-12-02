@@ -8,18 +8,20 @@
 # NAME: value (the same in a login and a job) or NAME: {login: value, job: value}. A
 # value starting with ~/ is under the user's home. Each is a default: a value the user
 # set themselves wins, in a login and in a job.
+#
+# Only what differs from the tool's own default, and only what the cluster knows: a value
+# equal to the tool's default does nothing but hide the user's own XDG_CACHE_HOME (owner
+# 2026-12-02: HF_HOME and the logins' uv and pip caches went), and a value about the
+# user's terminal or a command's output format is the user's (COLORTERM, SINFO_FORMAT).
 user_environment_defaults:
-  # Hugging Face's own directory: the login token and the caches it writes into
-  # (HF_HUB_CACHE is its hub/). Private to each user: a cache variable names a path in
-  # the user's home or the job's /tmp, never shared storage (plugins/filter/user_environment.py).
-  HF_HOME: ~/.cache/huggingface
   # The shared model cache, a pointer users read snapshots from (cache_dir= with
   # local_files_only, or a snapshot path): empty, not set, without one.
   SHARED_HF_HUB_CACHE: "{{ model_cache_hub }}"
   # Package caches: thousands of small files, so inside a job they go to the job's own
-  # node-local /tmp (slurm_job_private_dirs), not to the shared home.
-  UV_CACHE_DIR: {login: ~/.cache/uv, job: /tmp/uv-cache}
-  PIP_CACHE_DIR: {login: ~/.cache/pip, job: /tmp/pip-cache}
+  # node-local /tmp (slurm_job_private_dirs), not to the shared home. A login keeps the
+  # tool's own default.
+  UV_CACHE_DIR: {job: /tmp/uv-cache}
+  PIP_CACHE_DIR: {job: /tmp/pip-cache}
 
 # The site's differences, by name: an entry replaces the default of that name, null
 # drops it. Tool defaults belong here too (SINFO_FORMAT, SQUEUE_FORMAT: see `man sinfo`): unlike an

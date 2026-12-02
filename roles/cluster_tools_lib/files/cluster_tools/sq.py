@@ -8,7 +8,6 @@ the model itself, so a script reads the figures a person sees.
 """
 
 import json
-import os
 import re
 import shutil
 import sys
@@ -16,7 +15,7 @@ import time
 from fnmatch import fnmatchcase
 
 from . import qos as quota
-from . import render, slurm, vocab
+from . import render, site, slurm, vocab
 from . import cli
 from .exits import OK, UNKNOWN
 from .cli import Command, Opt, opt_all, opt_json, opt_me, opt_user, run_main
@@ -1094,7 +1093,7 @@ def snapshot(args):
         sel,
         me,
         args.gres,
-        title=os.environ.get("CLUSTER_TITLE"),
+        title=site.info().get("title"),
         qos_data=qos,
         assoc_data=assoc,
     )

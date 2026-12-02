@@ -485,29 +485,17 @@ openmpi_configure: "./configure --prefix={{ openmpi_install_prefix }} --disable-
 #cluster_tools_retired: []
 #cluster_tools_retired_libs: []
 
-# The users' environment beyond the defaults (roles/user_environment_defaults: HF_HOME,
-# UV_CACHE_DIR and PIP_CACHE_DIR, the caches in the job's /tmp inside a job, and
-# SHARED_HF_HUB_CACHE where a shared model cache is set; a cache variable stays per user,
-# never on shared storage), by name; null
-# drops a default. Change a Slurm command's default output through its own environment
-# variable rather than by wrapping the command (see `man sinfo`, `man squeue`): the
-# environment is inherited, so batch scripts and remote commands get the same output.
+# The users' environment beyond the defaults (roles/user_environment_defaults: the uv
+# and pip caches in the job's /tmp inside a job, and SHARED_HF_HUB_CACHE where a shared
+# model cache is set; a cache variable stays per user, never on shared storage), by name;
+# null drops a default. Set only what the cluster knows and a tool's default gets wrong
+# here: a tool's own default stays, a terminal's colour is the client's to send (sshd
+# accepts COLORTERM), and a standard command's output format stays the standard one
+# (scripts read it).
 #user_environment:  # example
-#  SINFO_FORMAT: '%9P %5t %12N %5D %21G'
-#  # The name the commands print (sq, qos); without it they fall back to
-#  # Slurm's ClusterName.
-#  CLUSTER_TITLE: "{{ cluster_tools_motd_title }}"
 #  # sq's default options for everyone, as if typed first; a user's own SQ_OPTIONS or
 #  # command line overrides them (see `sq --help`).
 #  #SQ_OPTIONS: "--no-users"
-#  # COLORTERM is how a terminal advertises 24-bit colour, and sshd forwards nothing
-#  # but LANG and LC_* -- so it is lost on every hop and colour-aware tools fall back
-#  # to their 256-colour approximation on the compute nodes. Asserting it here is a
-#  # claim made on the client's behalf: a terminal that cannot do 24-bit (macOS
-#  # Terminal.app, a VT console) gets sequences it will drop, losing colour rather
-#  # than gaining it. The honest fix is SendEnv/AcceptEnv COLORTERM on both ends,
-#  # after which the client's own value wins and this line stops mattering.
-#  COLORTERM: truecolor
 
 # Site facts Slurm cannot know (roles/cluster_info_defaults), set once here and read by the
 # cluster's commands, login banner and alerts; refer to them below rather than restating
@@ -515,13 +503,14 @@ openmpi_configure: "./configure --prefix={{ openmpi_install_prefix }} --disable-
 # dashboard_url (grafana_root_url) and prometheus_url (the prometheus component's host).
 #cluster_info:  # example
 #  name: "my-cluster"  # system ID, <org>-<kind>
+#  title: "My cluster"  # the name people see: sq's header, the login banner
 #  docs_url: "https://docs.example.edu/cluster/"  # public user docs
 #  login_host: "cluster.example.edu"  # what users ssh to
 #  ssh_port: 22
 
 # Login banner -- what people see when they SSH in. One short line each; the guide
 # carries the detail.
-#cluster_tools_motd_title: "my cluster"  # example
+#cluster_tools_motd_title: "{{ cluster_info.title | default('') }}"
 #cluster_tools_motd_commands: "{{ cluster_tools_commands }}"
 #cluster_tools_motd_commands: "{{ cluster_tools_commands + [{'name': 'sinfo', 'text': 'partition and node state'}] }}"  # example
 #cluster_tools_motd_links:  # example

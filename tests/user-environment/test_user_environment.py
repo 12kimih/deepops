@@ -115,8 +115,41 @@ class List(unittest.TestCase):
         )
 
 
+class NotTheClusters(unittest.TestCase):
+    """Owner 2026-12-02: the profile set HF_HOME and the logins' uv and pip caches to the
+    libraries' own defaults (hiding each user's XDG_CACHE_HOME), COLORTERM=truecolor for
+    every terminal, and SINFO_FORMAT over sinfo's documented output. None is the
+    cluster's to set: each is refused where the list is made."""
+
+    def test_the_defaults_set_none_of_them(self):
+        self.assertEqual(
+            {e["name"]: e["login"] for e in user_environment(RENDERED_DEFAULTS) if e["login"]}, {}
+        )
+
+    def test_each_kind_is_refused(self):
+        for site, why in (
+            ({"HF_HOME": "~/.cache/huggingface"}, "own default"),
+            ({"UV_CACHE_DIR": {"login": "~/.cache/uv/", "job": "/tmp/uv"}}, "own default"),
+            ({"XDG_CACHE_HOME": "~/.cache"}, "own default"),
+            ({"COLORTERM": "truecolor"}, "terminal"),
+            ({"NO_COLOR": "1"}, "terminal"),
+            ({"SINFO_FORMAT": "%9P %5t"}, "output format"),
+            ({"SQUEUE_FORMAT2": "jobid,name"}, "output format"),
+            ({"SACCT_FORMAT": "JobID,State"}, "output format"),
+        ):
+            with self.subTest(site=site), self.assertRaisesRegex(ValueError, why):
+                user_environment(RENDERED_DEFAULTS, site)
+
+    def test_what_differs_from_the_default_stays_allowed(self):
+        got = user_environment(
+            {}, {"HF_HOME": "~/hf", "UV_CACHE_DIR": {"job": "/tmp/uv"}, "SQ_OPTIONS": "-W"}
+        )
+        self.assertEqual([e["name"] for e in got], ["HF_HOME", "SQ_OPTIONS", "UV_CACHE_DIR"])
+
+
 class Rendered(unittest.TestCase):
-    entries = user_environment(RENDERED_DEFAULTS)
+    # The defaults set no login value of their own now: a site's two stand in for them.
+    entries = user_environment(RENDERED_DEFAULTS, {"SQ_OPTIONS": "--no-users", "MY_TOOL_HOME": "~/tool"})
 
     def login_env(self, shell, script, **preset):
         names = [e["name"] for e in self.entries if e["login"]]
@@ -130,9 +163,9 @@ class Rendered(unittest.TestCase):
         return dict(line.split("=", 1) for line in out.splitlines())
 
     def test_profile_sh_gives_every_login_value_and_keeps_the_users(self):
-        got = self.login_env("sh", render(PROFILE_SH, self.entries), UV_CACHE_DIR="/mine")
+        got = self.login_env("sh", render(PROFILE_SH, self.entries), SQ_OPTIONS="/mine")
         want = {e["name"]: e["login"].replace("~/", "/h/", 1) for e in self.entries if e["login"]}
-        want["UV_CACHE_DIR"] = "/mine"
+        want["SQ_OPTIONS"] = "/mine"
         self.assertEqual(got, want)
 
     @unittest.skipUnless(shutil.which("tcsh") or shutil.which("csh"), "csh not installed")

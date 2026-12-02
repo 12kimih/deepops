@@ -9,6 +9,7 @@
 # config (they are private); derive a value from its own setting, never restate it.
 cluster_info:
   name: ""  # system ID, e.g. <org>-<kind>
+  title: ""  # the name people see: the commands' header (sq), the login banner
   docs_url: ""  # public user docs
   login_host: ""  # what users ssh to
   ssh_port: 22

@@ -421,5 +421,20 @@ class FailureTests(unittest.TestCase):
         self.assertEqual(sq(path=False).returncode, 2)
 
 
+class TitleTests(unittest.TestCase):
+    def test_the_title_is_the_site_facts_not_the_environment(self):
+        """Owner 2026-12-02: CLUSTER_TITLE was set in every user's environment for sq's
+        header alone. The title is a site fact (cluster_info.title, cluster_tools.site)."""
+        args = mock.Mock(users=False, json=False, interval=None, me=False)
+        with mock.patch.object(sq_tool.slurm, "load", return_value={}), \
+                mock.patch.object(sq_tool.cli, "me", return_value="alice"), \
+                mock.patch.object(sq_tool.site, "info", return_value={"title": "Lab cluster"}), \
+                mock.patch.dict("os.environ", {"CLUSTER_TITLE": "from the environment"}), \
+                mock.patch.object(sq_tool, "Filters"), \
+                mock.patch.object(sq_tool, "build", return_value="model") as build:  # fmt: skip
+            self.assertEqual(sq_tool.snapshot(args), "model")
+        self.assertEqual(build.call_args.kwargs["title"], "Lab cluster")
+
+
 if __name__ == "__main__":
     unittest.main()
