@@ -367,6 +367,28 @@ class Rules(unittest.TestCase):
             "GPU 할당 시간 상위", rich.read(unchanged["blocks"]), "Prometheus silent: the list stays"
         )
 
+    def test_a_list_is_judged_by_what_it_says_not_its_title(self):
+        """2026-12-03: an earlier rule renamed a day summary's list to "상위 사용자" while it
+        still held the earlier figures, and the GPU-hours rule, seeing the title, left it.
+        A list in that place is replaced whenever it differs from what today's code draws
+        for the message's window; today's day message is left to its hourly run."""
+        from datetime import datetime
+
+        from cluster_tools import usage_report
+
+        rows = [{"user": "alice", "held": 16.0, "idle": 4.0}]
+        ctx = restyle.Context(hours=lambda start, end: rows)
+        sample = {"t": 0, "alloc": 1, "total": 8, "util": 1.0, "pending": 0, "idle_jobs": [], "cancelled": []}
+        _, summary = usage_report.day_summary("2026-11-30", [sample])
+        renamed = [*summary[:2], *cards.part(cards.TOP_TITLE, "- alice: 3시간"), *summary[2:]]
+        m, applied = restyle.restyled({"text": "x", "blocks": renamed}, ctx)
+        self.assertIn("GPU-hours from Prometheus", applied)
+        self.assertEqual(m["blocks"], usage_report.day_summary("2026-11-30", [sample], hours=rows)[1])
+        self.assertEqual(restyle.restyled(m, ctx)[1], [], "a second run changes nothing")
+        today = f"{datetime.now():%Y-%m-%d}"
+        live = [cards.title(usage_report.DAY_TITLE, f"{today} 06:00 기준", report=True), *renamed[1:]]
+        self.assertEqual(restyle.restyled({"text": "x", "blocks": live}, ctx)[1], [], "today's: its own run")
+
     def test_the_places_come_from_prometheus_or_none_are_taken_out(self):
         said = []
         with tempfile.TemporaryDirectory() as d:

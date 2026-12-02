@@ -470,9 +470,10 @@ def _tables(replies):
 
 
 def _disk_tops(m, ctx):
-    """Each place on an earlier disk card gets its largest users (disk_report.top_group,
-    owner 2026-12-02), as today's card writes them: from the thread's table of the same
-    people, the same figures the card was drawn from, largest first."""
+    """Each place on an earlier disk card shows its largest users (disk_report.top_group,
+    owner 2026-12-02) as today's card writes them: from the thread's table of the same
+    people, the same figures the card was drawn from, largest first. A group in that place
+    is judged by what it says, as the GPU list is (_gpu_hours), and replaced when it differs."""
     head = next((b for b in m["blocks"] if b.get("type") == "header"), None)
     if not head or DISK_TITLE not in head["text"]["text"] or not ctx.thread:
         return m
@@ -488,13 +489,13 @@ def _disk_tops(m, ctx):
             if name
             else None
         )
-        if (name is None or not _PLACE.fullmatch(name) or not rows
-                or any(_group_name(g) == cards.TOP_TITLE for g in groups)):  # fmt: skip
+        if name is None or not _PLACE.fullmatch(name) or not rows:
             out.append(block)
             continue
         top = disk_report.top_group((r[0], r[1]) for r in rows if len(r) >= 2)
-        out += rich.blocks("\n\n".join([groups[0], top, *groups[1:]]))
-    return {**m, "blocks": out}
+        rest = [g for g in groups[1:] if _group_name(g) != cards.TOP_TITLE]
+        out += rich.blocks("\n\n".join([groups[0], top, *rest]))
+    return m if out == m["blocks"] else {**m, "blocks": out}
 
 
 # The GPU status messages' headers: a day's summary, the day message as it stood, the
@@ -530,21 +531,23 @@ def _window(header, ts):
 
 
 def _gpu_hours(m, ctx):
-    """An earlier GPU status message (the day message, a day's summary, the week) gets
-    today's top list (usage_report.hours_part, cards.TOP_TITLE, owner 2026-12-03) after its figures,
-    drawn from Prometheus over the window its header names (CTX.hours), in place of its
-    earlier list of GPU-hours. Without Prometheus it stays as it is."""
+    """An earlier GPU status message (the day message, a day's summary, the week) shows
+    today's top list (usage_report.hours_part, cards.TOP_TITLE, owner 2026-12-03) after its
+    figures, drawn from Prometheus over the window its header names (CTX.hours): any list
+    it had in that place (an earlier one, or one an earlier rule only renamed, 2026-12-03)
+    is replaced by what today's code draws, so the part is judged by what it says, not its
+    title. Today's day message is left to its hourly run. Without Prometheus it stays."""
     head = next((b for b in m["blocks"] if b.get("type") == "header"), None)
-    window = _window(head["text"]["text"], m.get("ts")) if head else None
-    if (window is None or ctx.hours is None
-            or any(_part_name(b) == cards.TOP_TITLE for b in m["blocks"])):  # fmt: skip
+    text = head["text"]["text"] if head else ""
+    window = _window(text, m.get("ts")) if head else None
+    if window is None or ctx.hours is None or f"{datetime.now():%Y-%m-%d}" in text:
         return m
     rows = ctx.hours(*window)
     if rows is None:
         return m
     out = []
     for block in m["blocks"]:
-        if _part_name(block) in EARLIER_HOURS:
+        if _part_name(block) in (cards.TOP_TITLE, *EARLIER_HOURS):
             if out and out[-1].get("type") == "divider":
                 out.pop()
             continue
@@ -552,7 +555,8 @@ def _gpu_hours(m, ctx):
     at = next((i for i, b in enumerate(out) if b.get("type") == "section" and b.get("fields")), None)
     if at is None:
         return m
-    return {**m, "blocks": [*out[: at + 1], *usage_report.hours_part(rows), *out[at + 1 :]]}
+    new = {**m, "blocks": [*out[: at + 1], *usage_report.hours_part(rows), *out[at + 1 :]]}
+    return m if new["blocks"] == m["blocks"] else new
 
 
 # A disk thread's table of the accounts the roster does not name, as titled before
@@ -961,6 +965,8 @@ def main(argv=None):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)  # fmt: skip
     parser.add_argument("config", help="the bot's config.json")
     parser.add_argument("--dry-run", action="store_true", help="each message it would change; change nothing")
+    parser.add_argument("--show", nargs="+", metavar="TS", default=[],
+                        help="print each message TS (a channel's message or a reply), and its replies, as Slack holds it; change nothing")  # fmt: skip
     parser.add_argument("--explain", action="store_true",
                         help="with --dry-run: what it saw of each of the bot's messages and which rules applied")  # fmt: skip
     args = parser.parse_args(argv)
@@ -973,6 +979,13 @@ def main(argv=None):
     slack = Slack(Path(cfg["bot_token_file"]).read_text().strip(),
                   places={name: role for role, name in channels.items() if name})  # fmt: skip
     admin = (cfg.get("channels") or {}).get("admin")
+    if args.show:
+        for name in sorted({n for n in channels.values() if n}):
+            for m, parent in found(slack, channel_id(slack, name)):
+                if m.get("ts") in args.show or parent in args.show:
+                    print(json.dumps({"channel": name, "parent": parent, **{k: m.get(k) for k in
+                                      ("ts", "text", "blocks", "metadata")}}, ensure_ascii=False))  # fmt: skip
+        return 0
 
     def log(line):
         print(f"restyle: {line}")
