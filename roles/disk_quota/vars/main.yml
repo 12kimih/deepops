@@ -8,6 +8,7 @@ _disk_quota_units: [disk-quota.service, disk-quota.timer, disk-quota-scan.servic
 _disk_quota_roster: "{{ people | default({}) }}"
 _disk_quota_cfg:
   filesystems: "{{ _disk_quota_roster | people_disk_quotas(disk_quota_filesystems) }}"
+  unreported: "{{ disk_quota_filesystems | people_disk_unreported }}"
   # Everyone the roster names: where a filesystem no longer limits them (left, or
   # limited no longer), what they had there is lifted.
   release: "{{ _disk_quota_roster | list | sort }}"

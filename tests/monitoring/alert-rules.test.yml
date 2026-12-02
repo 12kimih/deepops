@@ -349,6 +349,30 @@ tests:
               description: "5% free."
               summary: "/scratch on n1 is over 90% full"
 
+  - name: HostDiskAlmostFull names the largest users of a counted disk
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{host="n1",instance="n1:9100",mountpoint="/",fstype="ext4",device="/dev/sda1"}'
+        values: '5x15'
+      - series: 'node_filesystem_size_bytes{host="n1",instance="n1:9100",mountpoint="/",fstype="ext4",device="/dev/sda1"}'
+        values: '100x15'
+      - series: 'node_filesystem_readonly{host="n1",instance="n1:9100",mountpoint="/",fstype="ext4",device="/dev/sda1"}'
+        values: '0x15'
+      - series: 'disk_quota_used_bytes{host="n1",filesystem="/",user="alice"}'
+        values: '2147483648x15'
+      - series: 'disk_quota_used_bytes{host="n1",filesystem="/",user="bob"}'
+        values: '53687091200x15'
+      - series: 'disk_quota_used_bytes{host="n1",filesystem="/home",user="carol"}'
+        values: '99999999999x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: HostDiskAlmostFull
+        exp_alerts:
+          - exp_labels: {device: "/dev/sda1", fstype: "ext4", host: "n1", instance: "n1:9100", mountpoint: "/", severity: "warning"}
+            exp_annotations:
+              description: "5% free. Largest users there: bob 50GiB, alice 2GiB."
+              summary: "/ on n1 is over 90% full"
+
   - name: HostDiskFillingUp fires
     interval: 5m
     input_series:

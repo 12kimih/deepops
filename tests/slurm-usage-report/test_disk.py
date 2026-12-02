@@ -157,6 +157,20 @@ class CollectTests(unittest.TestCase):
         prom = Prom({"disk_quota_used_bytes": [row(5 * G, host="nfs", filesystem="/", user="alice")]})
         self.assertEqual(list(disk_report.collect(prom, NOW)["disks"]), [("nfs", "/")], "no level anywhere")
 
+    def test_a_guard_on_a_hosts_own_disk_is_left_out_though_limited(self):
+        """Owner 2026-12-02: a login node's own disk gets everyone's limit, but is no place
+        people keep data: disk_quota_filesystem_reported 0 leaves it out of the report,
+        named in "hidden"; the person's own figures stay in "users" (`usage disk`, DMs)."""
+        prom = site()
+        prom.now["disk_quota_filesystem_reported"] = [row(0, host="login", filesystem="/"),
+                                                      row(1, host="nfs", filesystem="/home")]  # fmt: skip
+        data = disk_report.collect(prom, NOW)
+        self.assertEqual(list(data["disks"]), [("nfs", "/home")])
+        self.assertEqual(data["hidden"], [("login", "/")])
+        self.assertEqual(disk_report.over_warn(data)[0][:3], ("login", "/", "bob"), "still told by DM")
+        (text, card), _ = disk_report.render(data)
+        self.assertNotIn("login:/", text + text_of(card))
+
     def test_the_largest_users_are_people(self):
         """The card's largest users are the roster's (PEOPLE): root and the services stay
         in the thread's table of everyone else."""

@@ -412,6 +412,14 @@ class Announced(unittest.TestCase):
         self.assertNotIn(prom.key("disk_quota_limit_from_timestamp_seconds", filesystem="/", user="alice"),
                          self.values(set_, later), "enforced: no date left")  # fmt: skip
 
+    def test_each_filesystem_says_whether_the_daily_report_shows_it(self):
+        """A guard on a host's own disk (unreported) is exported 0; every other one 1, and
+        every one when the config predates the key."""
+        host = FakeHost(quota_file=True, on=True, csv=self.CSV)
+        series = prom.key("disk_quota_filesystem_reported", filesystem="/")
+        self.assertEqual(self.values(host)[series], "1")
+        self.assertEqual(prom.parse(dq.metrics(host, {**self.LATER, "unreported": ["/"]}, NOW))[series], "0")
+
     def test_the_metrics_run_never_turns_quotas_on(self):
         for host in (FakeHost(on=False), FakeHost(live="rw,noatime", on=False)):
             with self.subTest(host=host.files["/proc/self/mounts"]):
