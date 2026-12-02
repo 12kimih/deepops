@@ -140,9 +140,12 @@ each notice in `slack_channels.announce` once, on its date. A notice comes as Ma
 of their own and check each commit with this repository's `notice-render` hook
 (`scripts/deepops/notice_render.py`), so a notice the bot could not show fails where it
 is written. A notice still published as Slack blocks is posted as it is. Every post
-leads with `slack_announce_mention` (default @here), so a notice reaches the channel's
-members; the bot's earlier posts gain it by an edit, which notifies no one again and
-records no earlier version, nothing said having changed. The docs repository holds no Slack
+carries `slack_announce_mention` (default @here) at the start of its closing line, the
+docs' "where to ask" sentence, read as part of it (owner 2026-12-02;
+`cluster_tools.slack.mentioning_closing`), so a notice reaches the channel's members;
+the bot's earlier posts take it there by an edit, which notifies no one again and
+records no earlier version, nothing said having changed (`slack.said` drops a mention
+wherever it stands). The docs repository holds no Slack
 credential; the announcement goes through this app.
 
 The bot keeps the announcement channel like `notices.json` (`cluster_bot.notices`):

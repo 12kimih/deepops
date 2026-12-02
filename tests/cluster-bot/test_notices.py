@@ -252,10 +252,11 @@ class Reconcile(Base):
         self.assertIn("later", rich.read(earlier["blocks"]))
         self.assertEqual({r["metadata"]["event_type"] for r in (label, earlier)}, {slack_lib.RECORD})
 
-    def test_every_post_leads_with_the_mention_earlier_ones_gain_it_unrecorded(self):
-        """Owner 2026-12-01: each notice leads with @here, the earlier ones too. The edit
-        notifies no one again and keeps no "이전 내용" copy: nothing said changed."""
-        self.doc = {"notices": [md_notice("qos", "2026-02-01"), md_notice("ssh", "2026-02-02")]}
+    def test_every_post_carries_the_mention_earlier_ones_gain_it_unrecorded(self):
+        """Owner 2026-12-01: each notice carries @here, the earlier ones too; 2026-12-02: it
+        opens the closing line, where to ask, as part of that sentence. The edit notifies no
+        one again and keeps no "이전 내용" copy: nothing said changed."""
+        self.doc = {"notices": [md_notice("qos", "2026-02-01", ASK), md_notice("ssh", "2026-02-02", ASK)]}
         self.run_round("2026-01-01")
         self.run_round()
         self.run_round(mention="<!here>")
@@ -263,11 +264,14 @@ class Reconcile(Base):
         self.assertEqual(self.slack.did("update"), [("update", "<!here> qos"), ("update", "<!here> ssh")])
         for m in self.slack.messages:
             self.assertTrue(m["text"].startswith("<!here> "), m["text"])
-            self.assertEqual(
-                m["blocks"][0]["elements"][0]["elements"], [{"type": "broadcast", "range": "here"}]
+            self.assertEqual(m["blocks"][0]["type"], "header", "the title first, as the notice is written")
+            shown = rich.read(m["blocks"])
+            self.assertIn(
+                "로 제출해 주세요.\n\n<!here> 궁금한 점은 #infra-help 채널에 편하게 남겨 주세요.", shown
             )
+            self.assertEqual(shown.count("<!here>"), 1)
             self.assertEqual(self.slack.replies[m["ts"]], [], "no earlier version recorded")
-        self.doc["notices"].append(md_notice("new", "2026-02-03"))
+        self.doc["notices"].append(md_notice("new", "2026-02-03", ASK))
         self.run_round(mention="<!here>")
         self.assertIn(("post", "<!here> new"), self.slack.did("post"))
         self.assertEqual(notices.check(self.doc), [])
@@ -401,6 +405,10 @@ class OldPosts(Base):
             self.slack.did("update"), [("update", "today")], "a recorded post: brought up to date"
         )
         self.assertEqual(self.record()[notice("old", "")["id"]], {"date": "2026-01-01"})
+
+
+# The docs end every notice with where to ask (cluster-docs scripts/notices.py).
+ASK = "**팀 QoS**로 제출해 주세요.\n\n궁금한 점은 #infra-help 채널에 편하게 남겨 주세요."
 
 
 def md_notice(nid, day, lead="**팀 QoS**로 제출해 주세요."):

@@ -354,6 +354,41 @@ class DmCountTests(unittest.TestCase):
         self.assertIn("the DM counts were not written", err.getvalue())
 
 
+class ClosingMention(unittest.TestCase):
+    """Owner 2026-12-02: a notice's mention opens its closing line ("궁금한 점은 ... 남겨
+    주세요."), read as part of that sentence, not leading the message."""
+
+    ASK = "궁금한 점은 #infra-help 채널에 편하게 남겨 주세요."
+
+    def test_the_last_line_of_the_last_rich_text_opens_with_it(self):
+        blocks = [rich.header("공지"), *rich.blocks(f"**팀 QoS**로 제출해 주세요.\n\n{self.ASK}"),
+                  {"type": "actions", "elements": []}, rich.context("정책")]  # fmt: skip
+        got = slack.mentioning_closing("<!here>", blocks)
+        self.assertEqual(rich.read(got), f"공지\n팀 QoS로 제출해 주세요.\n\n<!here> {self.ASK}\n정책")
+        self.assertEqual([b["type"] for b in got], [b["type"] for b in blocks], "no block added")
+
+    def test_a_line_break_of_its_own_stays_before_it(self):
+        """The docs' feed: a section of its own, a line break, then the sentence."""
+        line = {"type": "rich_text_section", "elements": [{"type": "text", "text": "\n"},
+                                                           {"type": "text", "text": self.ASK}]}  # fmt: skip
+        blocks = [{"type": "rich_text", "elements": [line]}]
+        self.assertEqual(rich.read(slack.mentioning_closing("<!here>", blocks)), f"\n<!here> {self.ASK}")
+
+    def test_without_rich_text_it_leads_and_none_changes_nothing(self):
+        blocks = [rich.header("공지")]
+        self.assertEqual(
+            slack.mentioning_closing("<!here>", blocks), slack.mentioning("<!here>", "", blocks)[1]
+        )
+        self.assertIs(slack.mentioning_closing("", blocks), blocks)
+
+    def test_where_the_mention_stands_changes_nothing_said(self):
+        body = rich.blocks(f"내용.\n\n{self.ASK}")
+        leading = slack.mentioning("<!here>", "x", body)
+        closing = ("<!here> x", slack.mentioning_closing("<!here>", body))
+        self.assertEqual(slack.said(*leading), slack.said(*closing))
+        self.assertEqual(slack.said(*closing), ("x", rich.read(body)))
+
+
 class BlockTests(unittest.TestCase):
     def test_a_long_text_is_split_at_lines_and_nothing_is_lost(self):
         # Every line reaches Slack: a dropped one could be the mention that tells an owner.

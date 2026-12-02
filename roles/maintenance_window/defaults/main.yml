@@ -6,7 +6,7 @@
 # controller's local time, YYYY-MM-DDTHH:MM.
 #
 # The announcement is the user docs' notice of kind maintenance, the one way a notice
-# reaches the announce channel: the cluster bot posts it led by slack_announce_mention,
+# reaches the announce channel: the cluster bot posts it with slack_announce_mention,
 # edits it when the docs reword it and keeps it pinned until the window ends
 # (cluster_bot.notices). This role posts nothing of its own.
 
