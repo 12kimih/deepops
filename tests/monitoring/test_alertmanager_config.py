@@ -34,6 +34,22 @@ class Grouping(unittest.TestCase):
         self.assertEqual(config()["route"]["group_by"], ["alertname"])
 
 
+class Repeat(unittest.TestCase):
+    def test_an_unresolved_alert_is_said_again_once_a_day_whatever_its_severity(self):
+        """2026-12-01: HostDown said again with @sysadmin every 65 minutes all night (the
+        critical route's 1h); the administrators act on the first notice, and a change is
+        said at once (group_interval). One reminder interval, slack_alert_repeat_hours,
+        once a day (owner 2026-12-02); only the heartbeat repeats by the minute."""
+        cfg = config()
+        self.assertEqual(cfg["route"]["repeat_interval"], "24h")
+        self.assertEqual(config(slack_alert_repeat_hours=48)["route"]["repeat_interval"], "48h")
+        slack_routes = [r for r in cfg["route"]["routes"] if r["receiver"] != "heartbeat"]
+        self.assertTrue(slack_routes)
+        for r in slack_routes:
+            self.assertNotIn("repeat_interval", r, "no route of its own interval")
+        self.assertEqual(role_variables("slack_defaults")["slack_alert_repeat_hours"], 24)
+
+
 class Transport(unittest.TestCase):
     def test_webhook(self):
         cfg = config(alertmanager_slack_api_url="https://hooks.slack.example/x")

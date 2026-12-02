@@ -193,7 +193,10 @@ and only the pin moves to today's. What the owner ordered cleared is a table of 
 (`CLEARANCES`: the channel, what, how it is recognized, the last day it covers and the
 owner's word with its date): nothing dated after that day goes, whatever it looks like
 (the hourly GPU posts through 2026-11-28; the disk reports of the old look through
-2026-11-26). Slack's
+2026-11-26). In the alert channel's threads, a copy that only repeated the notice before
+it, sooner than `slack_alert_repeat_hours`, goes as well (`REPEATED`,
+`cluster_bot.alerts.repeats`); a change, the first notice's record and each day's reminder
+stay. Slack's
 `chat.delete` acts on the token's bot's own messages alone, so only the bot's go, its
 replies after them; someone else's reply stays. An integration's message (the app's old
 incoming webhook, another app) is counted per channel as "by hand", by poster, for an

@@ -276,6 +276,71 @@ class Unmentioning(unittest.TestCase):
         )
 
 
+class AlertRepeats(unittest.TestCase):
+    """Owner 2026-12-02: an unresolved alert is said again once a day, not every hour; the
+    copies an alert thread holds that only repeated the one before, sooner than the
+    reminder interval, go (cluster_bot.alerts.repeats), logged whole first; a change, the
+    first notice's record and today's daily reminder stay."""
+
+    def say(self, n, text, **extra):
+        """An alert notice of N hosts in the group's thread, as Alertmanager posts it."""
+        attachments = [{"title": f":red_circle: Critical: HostDown ({n})", "text": text,
+                        "footer": "Alertmanager", "color": "danger"}]  # fmt: skip
+        return self.slack.add("", ALERTS, thread_ts=self.group, attachments=attachments, **extra)
+
+    def setUp(self):
+        s = self.slack = FakeChannel()
+        self.group = alert(s, title=":white_check_mark: Resolved: HostDown (2)", footer="Alertmanager",
+                           bot=FakeChannel.BOT)  # fmt: skip
+        two, one = "<!subteam^S1> n1 down\nn2 down", "<!subteam^S1> n1 down"
+        first = {"event_type": "cluster_record", "event_payload": {"key": f"alert-first {self.group}"}}
+        self.record = self.say(2, "n1 down\nn2 down", metadata=first)
+        self.hourly = [self.say(2, two), self.say(2, two)]
+        self.fewer = self.say(1, one)
+        self.again = self.say(1, one)
+        self.person = s.add("on it", ALERTS, bot=("", ""), user="U1", thread_ts=self.group)
+        s.at(self.group)["reply_count"] = len(s.thread(self.group))
+        for other in (NEWS, "#help"):  # the other channels the tidy reads
+            s.add("a question", other, bot=("", ""), user="U3")
+
+    def run_tidy(self, dry_run, repeat=10):
+        ctx = tidy.Context(FakeChannel.BOT, FakeChannel.USER, alerts=(ALERTS, repeat))
+        lines = []
+        actions = tidy.tidy(self.slack, CHANNELS, ctx, lines.append, remove.log("CADMIN"), dry_run=dry_run,
+                            pause=lambda _: None)  # fmt: skip
+        return actions, lines
+
+    def test_the_repeats_go_and_the_rest_stays(self):
+        dry, lines = self.run_tidy(dry_run=True)
+        want = {ts: "delete" for ts in (*self.hourly, self.again)}
+        self.assertEqual({a["ts"]: a["do"] for a in dry}, want)
+        self.assertEqual(self.slack.did("chat.delete"), [])
+        self.assertTrue(any("a repeated alert notice" in line for line in lines))
+        actions, _ = self.run_tidy(dry_run=False)
+        self.assertEqual({a["ts"]: a["do"] for a in actions}, want, "decided alike in both runs")
+        self.assertEqual([ts for _, ts in self.slack.did("chat.delete")], [*self.hourly, self.again])
+        kept = {m["ts"] for m in self.slack.thread(self.group)}
+        self.assertEqual(kept, {self.record, self.fewer, self.person})
+        [day] = [m for m in self.slack.posts("CADMIN") if m["text"].startswith("Deleted bot messages ")]
+        self.assertEqual(len(self.slack.thread(day["ts"])) - 1, 3, "each logged whole first")
+
+    def test_a_copy_at_the_interval_is_a_reminder_and_stays(self):
+        actions, _ = self.run_tidy(dry_run=True, repeat=1)
+        self.assertEqual(actions, [])
+
+    def test_no_alert_channel_no_thread_read(self):
+        ctx = tidy.Context(FakeChannel.BOT, FakeChannel.USER)
+        actions = tidy.tidy(self.slack, CHANNELS, ctx, lambda _: None, remove.log("CADMIN"), dry_run=True)
+        self.assertEqual(actions, [])
+
+    def test_the_bot_config_carries_the_reminder_interval_in_seconds(self):
+        from ansible_yaml import load
+
+        alerts = load("roles/cluster_bot/vars/main.yml")["_cluster_bot_cfg"]["alerts"]
+        self.assertEqual(alerts["repeat"], "{{ slack_alert_repeat_hours | int * 3600 }}")
+        self.assertEqual(load("roles/slack_defaults/defaults/main.yml")["slack_alert_repeat_hours"], 24)
+
+
 class Config(unittest.TestCase):
     def test_the_bot_config_names_the_channels_and_the_known_integrations(self):
         sys.path.insert(0, str(ROOT / "tests/lib"))

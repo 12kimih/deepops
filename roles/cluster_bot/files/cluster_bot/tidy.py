@@ -14,7 +14,9 @@ the message is, a matcher, why it no longer belongs, and where what it said surv
 key: each day's GPU and disk report, a day log, the ban list) is never a rule's; each
 dated report is a message of its own, only the pin moving to today's. What the owner
 ordered cleared is CLEARANCES, a table with the last day each covers and the owner's
-word: nothing of a later day goes, and what goes is in the delete log, whole.
+word: nothing of a later day goes, and what goes is in the delete log, whole. In the
+alert channel's threads, a notice that only repeated the one before it sooner than the
+reminder interval goes too (REPEATED, cluster_bot.alerts.repeats).
 
 What happens to a matched message is decided before anything is tried, in the dry run
 as in the real one, by Slack's rule: chat.delete acts on the token's bot's own messages
@@ -56,7 +58,7 @@ from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cl
     unmentioning,
 )
 
-from . import notices, remove, state
+from . import alerts, notices, remove, state
 
 DELETE, BY_HAND, LEFT = "delete", "by hand", "left"
 
@@ -182,13 +184,23 @@ def rule_of(role, m, ctx):
     return None
 
 
+# What an alert thread's repeated notice is (alerts.repeats), as a rule row says it; its
+# channel is the alert channel (Context.alerts), its matcher reads a thread, not a message.
+REPEATED = Rule(None, "a repeated alert notice", alerts.repeats,
+                "the same as the notice before it, sent again sooner than the reminder interval "
+                "(slack_alert_repeat_hours; owner 2026-12-02: once a day, not every hour)",
+                "the notice before it in the same thread, word for word")  # fmt: skip
+
+
 class Context:
     """What the matchers read: the bot's IDS (own()) and USER (own_user()), the KNOWN
     integrations ({bot_id: what it is}), the notices (notices.notices_of) with the
-    round's record SEEN, kept at SEEN_PATH, and TODAY (YYYY-MM-DD, the run's day)."""
+    round's record SEEN, kept at SEEN_PATH, TODAY (YYYY-MM-DD, the run's day) and ALERTS,
+    the alert channel and its reminder interval in seconds ((channel, repeat), the bot's
+    config "alerts"; None: no alert thread is read)."""
 
-    def __init__(self, ids, user, known=None, notes=None, seen=None, seen_path=None, today=None):
-        self.ids, self.user, self.known = ids, user, dict(known or {})
+    def __init__(self, ids, user, known=None, notes=None, seen=None, seen_path=None, today=None, alerts=None):
+        self.ids, self.user, self.known, self.alerts = ids, user, dict(known or {}), alerts
         self.today = today or time.strftime("%Y-%m-%d")  # the day the run's dates compare with
         self.notes, self.seen, self.seen_path = notes or {}, seen or {}, seen_path
         self._recorded = {e["ts"]: nid for nid, e in self.seen.items() if isinstance(e, dict) and e.get("ts")}
@@ -293,6 +305,22 @@ def plan(role, messages, ctx):
     return out
 
 
+def repeated(slack, cid, messages, ctx):
+    """The actions for each alert thread's repeated notices in channel CID (REPEATED): none
+    unless CID is the alert channel (ctx.alerts). Each is the bot's, deleted alone."""
+    if not ctx.alerts or channel_id(slack, ctx.alerts[0]) != cid:
+        return []
+    out = []
+    for m in sorted(messages, key=lambda m: float(m["ts"])):
+        if not (alerts.is_notice(m, ctx.ids) and m.get("reply_count")):
+            continue
+        for r in REPEATED.match(replies(slack, cid, m["ts"]), ctx.ids, int(ctx.alerts[1])):
+            out.append({"do": ctx.fate(r), "ts": r["ts"], "what": REPEATED.what, "why": REPEATED.why,
+                        "by": poster(r), "whose": ctx.whose(r), "replies": 0, "day": day(r["ts"]),
+                        "text": title(r)[:80], "message": r})  # fmt: skip
+    return out
+
+
 def describe(a, extra=""):
     by = "/".join(v for v in a["by"][:3] if v) or "?"
     return (f"{a['do']} {a['ts']} ({a['day']}, by {by}, {a['whose']}) {a['what']} {a['text']!r}: "
@@ -379,7 +407,7 @@ def tidy(slack, channels, ctx, log, deletes, dry_run=True, pause=time.sleep, eve
         log(f"{name} ({', '.join(roles)}): {len(messages)} messages")
         for line in survey(messages, ctx):
             log(f"  {line}")
-        actions = [a for r in roles for a in plan(r, messages, ctx)]
+        actions = [a for r in roles for a in plan(r, messages, ctx)] + repeated(slack, cid, messages, ctx)
         due = []  # (action, the bot's replies under it, what to say) of each delete, in order
         for a in actions:
             a["channel"] = name
@@ -429,7 +457,9 @@ def context(slack, cfg, log, fetch=notices.fetch_json):
             log(f"notices.json not read ({e}): no notice post is deleted")
     seen = state.read(docs["seen"], {}) if docs.get("seen") else {}
     known = (cfg.get("tidy") or {}).get("known") or {}
-    return Context(own(slack), own_user(slack), known, notes, seen, docs.get("seen"))
+    a = cfg.get("alerts") or {}
+    told = (a["channel"], a["repeat"]) if a.get("channel") and a.get("repeat") else None
+    return Context(own(slack), own_user(slack), known, notes, seen, docs.get("seen"), alerts=told)
 
 
 def main(argv=None):

@@ -13,7 +13,8 @@ rounds run well within Alertmanager's group_interval, the soonest it edits a mes
 (tests/slack-text/test_records.py keeps them so); a message edited before a round reached
 it (the bot down meanwhile) is said once, as nothing can bring its first text back.
 Delivering the alerts stays Alertmanager's own: the bot down, they arrive and turn green
-all the same.
+all the same. A copy that only repeats the one before it, sooner than today's reminder
+interval, `cluster-bot tidy` deletes (repeats()).
 """
 
 from cluster_tools import rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
@@ -39,28 +40,52 @@ KEY = "alert-first"
 ASSIGNED = ("id",)
 
 
+def is_alert(message, ids):
+    """MESSAGE is a notice of Alertmanager's through the bot's token (IDS, own()), or the
+    bot's copy of one: the bot's, with Alertmanager's footer."""
+    return is_own(message, ids) and any(a.get("footer") == FOOTER for a in message.get("attachments") or [])
+
+
 def is_notice(message, ids):
-    """MESSAGE is a notice Alertmanager posted through the bot's token (IDS, own()) as an
-    alert group's message: the bot's, not a reply, with Alertmanager's footer."""
-    top = message.get("thread_ts") in (None, message.get("ts"))
-    return (
-        top
-        and is_own(message, ids)
-        and any(a.get("footer") == FOOTER for a in message.get("attachments") or [])
-    )
+    """MESSAGE is an alert group's message (is_alert, not a reply)."""
+    return message.get("thread_ts") in (None, message.get("ts")) and is_alert(message, ids)
 
 
-def first_copy(message):
-    """The record of MESSAGE's first notice: (text, blocks, attachments), its attachments
-    as they showed, any mention left out (unmentioning)."""
+def shown(message):
+    """MESSAGE's attachments as they show: what Slack assigned and any mention (unmentioning)
+    left out, so two notices that say the same compare equal."""
     kept = []
     for a in message.get("attachments") or []:
         a = {k: v for k, v in a.items() if k not in ASSIGNED}
         if isinstance(a.get("text"), str):
             a["text"] = unmentioning(a["text"])[1]
         kept.append(a)
+    return kept
+
+
+def first_copy(message):
+    """The record of MESSAGE's first notice: (text, blocks, attachments), its attachments
+    as they showed (shown())."""
     head = "First notice, as posted"
-    return head, rich.blocks(f"_{head}_"), kept
+    return head, rich.blocks(f"_{head}_"), shown(message)
+
+
+def repeats(thread, ids, repeat):
+    """The notices of THREAD (an alert group's replies, oldest first) that only repeat the
+    one kept before them (shown() alike), sooner than REPEAT seconds after it: what
+    Alertmanager sent while its repeat interval was shorter than today's
+    (slack_alert_repeat_hours; owner 2026-12-02). A copy that says anything new, the bot's
+    record of the first notice and anything not of Alertmanager's are kept."""
+    out, last = [], None
+    for r in thread:
+        if not is_alert(r, ids):
+            continue
+        said = shown(r)
+        if last and recorded(r) is None and said == last[1] and float(r["ts"]) - float(last[0]) < repeat:
+            out.append(r)
+        else:
+            last = (r["ts"], said)
+    return out
 
 
 def round_(slack, channel, now, done, log):
