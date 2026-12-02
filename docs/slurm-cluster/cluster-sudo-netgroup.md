@@ -84,13 +84,26 @@ ansible-playbook -l <one-node> playbooks/generic/cluster-sudoers.yml
 
 **Break-glass.** The stock `%sudo ALL=(ALL:ALL) ALL` rule in `/etc/sudoers` is left
 untouched, so a **local** account that is in the local `sudo` group *and* has a local
-password entry keeps sudo even if the directory is unreachable. Set `cluster_sudoers_local_group:
-sudo` and `cluster_sudoers_local_members` (normally the netgroup's member list) and the
-role keeps that group to exactly the listed administrators who have a local account on
-each node; someone taken off the list loses it on the next run. Confirm at least one
+password entry keeps sudo even if the directory is unreachable. Set
+`cluster_sudoers_local_groups: [sudo, adm]` (wheel on the RHEL family; adm reads every
+log), `cluster_sudoers_local_members` (normally the netgroup's member list) and
+`cluster_sudoers_local_people` (every login the roster names, `{{ people | list }}`), and
+the role puts the listed administrators who have a local account on each node in those
+groups and takes everyone else the roster names out; someone taken off the list loses it
+on the next run. A member the roster does not name (a system account such as syslog in
+adm, one a package added) stays. Confirm at least one
 such account exists on every node: if the directory goes down and no local path exists
 (SSSD's cache carries logins only for those who logged in before), nobody can sudo
 anywhere.
+
+A last-resort account (people.yml role `break_glass`, which requires `admin`; owner
+2026-12-02: the installer's account, used at the KVM switch) keeps its sudo and its own
+way in. `playbooks/generic/break-glass.yml` (`roles/break_glass`, in the Slurm deploy)
+adds a PAM session hook on every host that writes the time, service, terminal and
+remote host of each session such an account opens (console, SSH, su, sudo) to
+node_exporter's textfile directory; the hook is optional and its command always
+succeeds, so it never blocks a login. `BreakGlassLogin` (severity info: a record in the
+administrators' channel, no mention) says each session for an hour after it opened.
 
 ## Unmanaged drop-ins
 

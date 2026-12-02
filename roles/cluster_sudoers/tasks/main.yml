@@ -61,38 +61,51 @@
     mode: "0440"
     validate: "visudo -cf %s"
 
-# Local files only: the group exists for when the directory cannot answer, so only
-# accounts that exist without it can use it.
-- name: Read the local accounts and the local sudo group
+# Local files only: the groups exist for when the directory cannot answer, so only
+# accounts that exist without it can use them.
+- name: Read the local accounts and groups
   ansible.builtin.getent:
     database: "{{ item }}"
     service: files
   loop: [passwd, group]
-  when: cluster_sudoers_local_group | length > 0
+  when: _cluster_sudoers_local_groups | length > 0
 
-# gpasswd -M sets the whole member list; the role computes it so the run is exact.
-# The change is announced first because a command shows nothing under --check.
-- name: Keep the local sudo group to the administrators with a local account
-  when: cluster_sudoers_local_group | length > 0
+- name: Require the administrators' local groups to exist
+  ansible.builtin.assert:
+    that: _cluster_sudoers_local_groups | reject('in', ansible_facts.getent_group) | list == []
+    fail_msg: >-
+      {{ inventory_hostname }} has no local group
+      {{ _cluster_sudoers_local_groups | reject('in', ansible_facts.getent_group) | join(', ') }}
+      (cluster_sudoers_local_groups): sudo on Debian and Ubuntu, wheel on the RHEL family.
+    quiet: true
+  when: _cluster_sudoers_local_groups | length > 0
+
+# gpasswd -M sets the whole member list; the role computes it so the run is exact for
+# the roster's people and leaves everyone else. The change is announced first because a
+# command shows nothing under --check.
+- name: Keep the administrators' local groups
+  when: _cluster_sudoers_local_groups | length > 0
   vars:
-    cluster_sudoers_local_have: >-
-      {{ (ansible_facts.getent_group[cluster_sudoers_local_group][2] | default('')).split(',')
-         | select | sort }}
-    cluster_sudoers_local_want: >-
-      {{ cluster_sudoers_local_members | select('in', ansible_facts.getent_passwd) | sort }}
+    cluster_sudoers_local_plan: >-
+      {{ _cluster_sudoers_local_groups
+         | cluster_sudoers_group_plan(ansible_facts.getent_group, ansible_facts.getent_passwd,
+                                      cluster_sudoers_local_members, cluster_sudoers_local_people) }}
   block:
-    - name: Report the local sudo group change
+    - name: Report the local groups' changes
       ansible.builtin.debug:
         msg: >-
-          {{ cluster_sudoers_local_group }} on {{ inventory_hostname }}:
-          {{ cluster_sudoers_local_have | join(',') or '(empty)' }} ->
-          {{ cluster_sudoers_local_want | join(',') or '(empty)' }}
-      when: cluster_sudoers_local_have != cluster_sudoers_local_want
+          {{ item.group }} on {{ inventory_hostname }}:
+          {{ item.have | join(',') or '(empty)' }} -> {{ item.want | join(',') or '(empty)' }}
+      loop: "{{ cluster_sudoers_local_plan }}"
+      loop_control:
+        label: "{{ item.group }}"
 
-    - name: Set the local sudo group's members
+    - name: Set the local groups' members
       change_command:
-        argv: [gpasswd, -M, "{{ cluster_sudoers_local_want | join(',') }}", "{{ cluster_sudoers_local_group }}"]
-      when: cluster_sudoers_local_have != cluster_sudoers_local_want
+        argv: [gpasswd, -M, "{{ item.want | join(',') }}", "{{ item.group }}"]
+      loop: "{{ cluster_sudoers_local_plan }}"
+      loop_control:
+        label: "{{ item.group }}"
 
 # A drop-in installed by a package belongs to that component and removing it would
 # break it, so ownership is asked of the package manager rather than guessed from a

@@ -1776,3 +1776,20 @@ tests:
             exp_annotations:
               summary: "How far back the journal of m reaches has not been measured for an hour"
               description: "`systemctl list-timers journal-retention.timer` and `journalctl -u journal-retention` on the host."
+
+  - name: a last-resort account's session is a record for an hour
+    interval: 1m
+    input_series:
+      - series: 'break_glass_session_timestamp_seconds{host="n1", instance="n1:9100", user="user", service="login", tty="tty2", rhost=""}'
+        values: '240x70'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: BreakGlassLogin
+        exp_alerts:
+          - exp_labels: {severity: info, host: n1, instance: "n1:9100", user: user, service: login, tty: tty2}
+            exp_annotations:
+              summary: "Last-resort account user opened a session on n1"
+              description: "A login session on tty2, opened 1970-01-01 00:04:00 +0000 UTC. If no administrator used it, see `last user` on the host."
+      - eval_time: 65m
+        alertname: BreakGlassLogin
+        exp_alerts: []

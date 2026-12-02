@@ -19,7 +19,8 @@ sets of accounts share a UID or GID (the people roster against the service accou
 their groups). private_group says whether a
 group is one user's own (named like the user, no other member): the only group a
 directory may be writable by when what is in it stands for root's word
-(roles/textfile_keep, tasks_from: expected).
+(roles/textfile_keep, tasks_from: expected). cluster_sudoers_group_plan is what
+roles/cluster_sudoers changes in each administrators' local group.
 """
 
 import re
@@ -114,9 +115,29 @@ def private_group(entry, name, user):
     return members <= {user}
 
 
+def cluster_sudoers_group_plan(groups, getent_group, getent_passwd, members, people):
+    """[{group, have, want}] for each of GROUPS whose members change: the administrators
+    (MEMBERS) with a local account (GETENT_PASSWD) are in it, and everyone else the
+    roster names (PEOPLE) is out; a member the roster does not name (a system account,
+    one a package added) stays. GETENT_GROUP is ansible's getent group facts ({name:
+    [password, gid, "a,b"]}); each list sorted, so a run is exact and a rerun changes
+    nothing."""
+    roster = set(people or []) | set(members or [])
+    admins = {m for m in members or [] if m in (getent_passwd or {})}
+    out = []
+    for group in groups or []:
+        entry = (getent_group or {}).get(group) or ["", "", ""]
+        have = sorted(m for m in (entry[2] or "").split(",") if m)
+        want = sorted({m for m in have if m not in roster} | admins)
+        if have != want:
+            out.append({"group": group, "have": have, "want": want})
+    return out
+
+
 class FilterModule:
     def filters(self):
         return {
+            "cluster_sudoers_group_plan": cluster_sudoers_group_plan,
             "local_accounts_check": local_accounts_check,
             "accounts_disjoint": accounts_disjoint,
             "private_group": private_group,

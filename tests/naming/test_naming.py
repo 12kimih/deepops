@@ -150,7 +150,8 @@ class Naming(unittest.TestCase):
         keys = {k.replace("_", "-") for k in registry()} | {
             "os-updates",
             "people",
-        }  # os_updates and people: roles, not components
+            "break-glass",
+        }  # os_updates, people and break_glass: roles, not components
         odd = {}
         for path in tracked("roles/prometheus/files/rules"):
             if path.name in GENERAL_RULE_FILES or path.stem in keys:

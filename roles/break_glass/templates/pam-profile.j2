@@ -1,0 +1,6 @@
+Name: Report each session of a last-resort account (roles/break_glass)
+Default: no
+Priority: 0
+Session-Type: Additional
+Session:
+	optional	pam_exec.so quiet type=open_session /bin/sh -c [test -x {{ _break_glass_command }} || exit 0; exec {{ _break_glass_command }}]

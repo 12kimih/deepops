@@ -404,6 +404,12 @@
     - node-user-policy
     - people
 
+- name: Record each session of a last-resort account
+  import_playbook: generic/break-glass.yml
+  tags:
+    - break-glass
+    - people
+
 - name: Publish the site's commands, shell defaults and login banner
   import_playbook: slurm-cluster/cluster-tools.yml
   vars:
