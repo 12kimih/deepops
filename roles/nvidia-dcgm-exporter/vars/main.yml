@@ -6,3 +6,6 @@ dcgm_exporter_items:
   - "file:/etc/systemd/system/{{ dcgm_exporter_svc_name }}"
   - "file:{{ dcgm_exporter_config_dir }}/{{ dcgm_exporter_counters_file }}"
   - "dir:{{ dcgm_exporter_config_dir }}"
+# Where the container sees dcgm_exporter_config_dir: a directory of its own, beside the
+# image's /etc/dcgm-exporter defaults.
+_dcgm_exporter_config_mount: /etc/dcgm-exporter/deepops
