@@ -281,7 +281,7 @@ def markdown(block):
             pad = "  " * int(e.get("indent") or 0)
             lines += [f"{pad}- {_inline_md(item.get('elements') or [])}" for item in e.get("elements") or []]
         elif kind == "rich_text_preformatted":
-            lines.append("```\n" + "".join(x.get("text", "") for x in e.get("elements") or []) + "\n```")
+            lines.append("```\n" + _pre_text(e.get("elements")) + "\n```")
         elif kind == "rich_text_quote":
             lines += ["> " + line for line in _inline_md(e.get("elements") or []).split("\n")]
     return "\n".join(lines)
@@ -361,6 +361,12 @@ def _mrkdwn_marks(parts, lost=None):
     return "".join(out)
 
 
+def _pre_text(elements):
+    """A code block's text, every element of it: Slack may hold the block's text in several
+    elements, and a reader taking the first alone read a stored table as one line."""
+    return "".join(x.get("text", "") for x in elements or [])
+
+
 def _sections(block):
     for e in block["elements"]:
         if e["type"] == "rich_text_list":
@@ -380,7 +386,7 @@ def plain(text, marks=_plain_marks):
     for block in blocks(text):
         for lead, elements, pre in _sections(block):
             if pre:
-                body = elements[0]["text"]
+                body = _pre_text(elements)
                 lines.append(_entities(body) if marks is _fallback_marks else body)
             else:
                 lines.append(lead + _flat(elements, marks))
@@ -396,7 +402,7 @@ def mrkdwn(text, lost=None):
     for block in blocks(text):
         for lead, elements, pre in _sections(block):
             if pre:
-                lines.append("```\n" + _entities(elements[0]["text"]) + "\n```")
+                lines.append("```\n" + _entities(_pre_text(elements)) + "\n```")
             else:
                 lines.append(lead.replace("- ", "• ") + _flat(elements, marks))
     return "\n".join(lines)
@@ -503,7 +509,7 @@ def read(blocks_):
     for b in blocks_ or []:
         if b.get("type") == "rich_text":
             for lead, elements, pre in _sections(b):
-                out.append(f"```\n{elements[0]['text']}\n```" if pre else lead + _flat(elements, _read_marks))
+                out.append(f"```\n{_pre_text(elements)}\n```" if pre else lead + _flat(elements, _read_marks))
         elif b.get("type") in ("section", "header"):
             if b.get("text"):
                 out.append(b["text"]["text"])

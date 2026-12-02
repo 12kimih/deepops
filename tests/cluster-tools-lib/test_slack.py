@@ -220,8 +220,9 @@ class DmLogTests(unittest.TestCase):
         [day] = self.days()
         head, copy = self.ch.thread(day["ts"])
         line = slack.dm_log_line("disk", "kim", f"https://slack.example/archives/{channel}/p{ts}")
-        self.assertEqual(head["blocks"], rich.blocks(line))
-        self.assertEqual(copy["blocks"], sent["blocks"], "the DM's own blocks, nothing cut")
+        # As Slack holds them (fake_slack.stored): what they show, not their JSON.
+        self.assertTrue(slack.shows_alike(head["blocks"], rich.blocks(line)))
+        self.assertTrue(slack.shows_alike(copy["blocks"], sent["blocks"]), "the DM's own blocks, nothing cut")
         self.assertEqual([r["metadata"]["event_payload"]["part"] for r in (head, copy)], [0, 1])
         self.assertEqual(day["text"], slack.dm_log_title(time.strftime("%Y-%m-%d"), 1))
 
@@ -232,7 +233,8 @@ class DmLogTests(unittest.TestCase):
         Sender(self.ch).dm("U1", "many", blocks, kind="io", login="kim")
         [day] = self.days()
         head, copy = self.ch.thread(day["ts"])
-        self.assertEqual(copy["blocks"], blocks)
+        self.assertTrue(slack.shows_alike(copy["blocks"], blocks))
+        self.assertEqual(len(copy["blocks"]), 50, "as Slack took it")
         self.assertEqual(day["text"], slack.dm_log_title(time.strftime("%Y-%m-%d"), 1), "one DM, two replies")
 
     def test_two_senders_interleaving_share_one_day_message_and_its_count(self):
