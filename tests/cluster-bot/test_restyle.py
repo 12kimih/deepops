@@ -443,6 +443,20 @@ class Run(unittest.TestCase):
         self.assertTrue(any("1 in an earlier look posted by" in line for line in self.said), self.said)
         self.assertEqual(self.run_restyle(dry_run=False), 0, "nothing left the second time")
 
+    def test_explain_says_what_it_saw_of_each_message_and_changes_nothing(self):
+        """--explain (with --dry-run): a line per bot message, its header, parts, thread and
+        context, with the rules that applied; the read of a real channel when a rule that
+        needs the cluster's state did not apply (2026-12-03)."""
+        card = self.ch.add("디스크 사용량 2026-12-01: m1:/ 1%", "#status", blocks=cards.part("m1:/", "a"),
+                           metadata=slack.marked("disk-day 2026-12-01"))  # fmt: skip
+        restyle.restyle(self.ch, {"status": "#status"}, self.said.append, self.deletes, dry_run=True,
+                        pause=lambda s: None, ctx=restyle.Context(hidden=("m1:/",)), explain=True)  # fmt: skip
+        [line] = [s for s in self.said if " saw " in s]
+        self.assertIn(f"saw {card}: header '', text '디스크 사용량 2026-12-01: m1:/ 1%'", line)
+        self.assertIn("parts ['m1:/']", line)
+        self.assertIn("hidden ['m1:/'], hours no; rules ['places not shown']", line)
+        self.assertEqual(self.ch.did("update", "chat.delete"), [], "it reads only")
+
     def test_a_page_left_with_no_block_goes_logged(self):
         """A thread's page that held only a place the disk report no longer shows is
         deleted, the delete logged first; the card stays, without it."""

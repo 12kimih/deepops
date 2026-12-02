@@ -826,7 +826,29 @@ def context(log, rules_path=None, now=None):
                    hours=hours if prom is not None and threshold is not None else None)  # fmt: skip
 
 
-def restyle(slack, channels, log, deletes=None, dry_run=True, pause=time.sleep, known=None, ctx=Context()):
+def explained(m, ctx, applied):
+    """One line on what restyle saw of M, a message of the bot's in a channel (--explain):
+    its header, the start of its fallback, its parts, how many replies its thread gave and
+    what CTX held, with the rules that applied: why a rule that needs the cluster's state
+    (places, GPU-hours, the thread's tables) changed it or not, read from Slack as it is."""
+    head = next((b["text"]["text"] for b in m.get("blocks") or [] if b.get("type") == "header"), "")
+    parts = [n for n in map(_part_name, m.get("blocks") or []) if n is not None]
+    return (f"saw {m['ts']}: header {head!r}, text {(m.get('text') or '')[:40]!r}, parts {parts}, "
+            f"thread {len(ctx.thread)}, hidden {list(ctx.hidden)}, hours {'yes' if ctx.hours else 'no'}; "
+            f"rules {applied or 'none'}")  # fmt: skip
+
+
+def restyle(
+    slack,
+    channels,
+    log,
+    deletes=None,
+    dry_run=True,
+    pause=time.sleep,
+    known=None,
+    ctx=Context(),
+    explain=False,
+):
     """Restyle the bot's messages in CHANNELS ({role: name or ID}) and delete the copies
     of an earlier look, each line to LOG, the deletes logged in DELETES first
     (remove.log(); with none, no copy is deleted); DRY_RUN changes nothing. KNOWN
@@ -862,9 +884,10 @@ def restyle(slack, channels, log, deletes=None, dry_run=True, pause=time.sleep, 
             if what == COPY:
                 copies.append(m)
                 continue
-            new, applied = restyled(
-                m, ctx if parent else ctx._replace(thread=tuple(threads.get(m["ts"], ())))
-            )
+            seen_ctx = ctx if parent else ctx._replace(thread=tuple(threads.get(m["ts"], ())))
+            new, applied = restyled(m, seen_ctx)
+            if explain and not parent and what != OTHERS:
+                log(f"{name} {explained(m, seen_ctx, applied)}")
             if not applied:
                 continue
             if what == OTHERS:
@@ -911,7 +934,11 @@ def main(argv=None):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)  # fmt: skip
     parser.add_argument("config", help="the bot's config.json")
     parser.add_argument("--dry-run", action="store_true", help="each message it would change; change nothing")
+    parser.add_argument("--explain", action="store_true",
+                        help="with --dry-run: what it saw of each of the bot's messages and which rules applied")  # fmt: skip
     args = parser.parse_args(argv)
+    if args.explain and not args.dry_run:
+        parser.error("--explain reads only: give it with --dry-run")
     cfg = json.loads(Path(args.config).read_text())
     channels = (cfg.get("tidy") or {}).get("channels") or {}
     if not channels:
@@ -931,6 +958,7 @@ def main(argv=None):
         dry_run=args.dry_run,
         known=(cfg.get("tidy") or {}).get("known"),
         ctx=context(log),
+        explain=args.explain,
     )
     print(f"restyle: {'would change' if args.dry_run else 'changed'} {n} messages"
           + ("; nothing changed" if args.dry_run else ""))  # fmt: skip
