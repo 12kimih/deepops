@@ -281,6 +281,45 @@ tests:
               summary: "n2 runs nvidia_power_limit as deployed from older code or config"
               description: "The checkouts now decide nvidia_power_limit differently on n2 than its last whole deploy there. `ansible-playbook -K playbooks/nvidia-software/nvidia-power-limit.yml -l n2` deploys it (scripts/deepops/component_expected.py changes --from REV says what moved)."
 
+  - name: a component the deploy wants present but never recorded on a host warns after 3 days
+    interval: 1h
+    input_series:
+      # n1 reports its record (chrony) but none of rsyslog_server: never deployed whole
+      # since records began, so ComponentNotDeployed cannot compare it (2026-12-02).
+      - series: 'os_updates_component_source_info{host="n1", instance="n1:9100", component="chrony", source="cccc"}'
+        values: '1x80'
+      - series: 'deepops_component_expected_state_info{host="m", instance="m:9100", for_host="n1", component="rsyslog_server", state="present"}'
+        values: '1x80'
+      - series: 'deepops_component_expected_source_info{host="m", instance="m:9100", for_host="n1", component="rsyslog_server", source="dddd", playbook="playbooks/generic/rsyslog-server.yml"}'
+        values: '1x80'
+      # recorded where it is wanted: quiet
+      - series: 'deepops_component_expected_state_info{host="m", instance="m:9100", for_host="n1", component="chrony", state="present"}'
+        values: '1x80'
+      # wanted absent (another host's) or kept: quiet
+      - series: 'deepops_component_expected_state_info{host="m", instance="m:9100", for_host="n1", component="rsyslog_client", state="absent"}'
+        values: '1x80'
+      - series: 'deepops_component_expected_state_info{host="m", instance="m:9100", for_host="n1", component="ldap_server", state="kept"}'
+        values: '1x80'
+      # held back by the site (deepops_deploy_holds): quiet
+      - series: 'deepops_component_expected_state_info{host="m", instance="m:9100", for_host="n1", component="slurm", state="present"}'
+        values: '1x80'
+      - series: 'deepops_component_held_info{host="m", instance="m:9100", component="slurm", reason="the template window"}'
+        values: '1x80'
+      # n2 reports no record at all (down, or no os-updates yet): HostDown's, not this
+      - series: 'deepops_component_expected_state_info{host="m", instance="m:9100", for_host="n2", component="rsyslog_server", state="present"}'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 71h
+        alertname: ComponentNeverDeployed
+        exp_alerts: []
+      - eval_time: 78h
+        alertname: ComponentNeverDeployed
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, component: rsyslog_server}
+            exp_annotations:
+              summary: "n1 should have rsyslog_server but no whole deploy of it is recorded there"
+              description: "What runs there, if anything, is from before the component records or put there by hand. `ansible-playbook -K playbooks/generic/rsyslog-server.yml -l n1` deploys it."
+
   - name: a broken dpkg or apt warns after an hour
     interval: 1h
     input_series:

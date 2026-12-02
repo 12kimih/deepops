@@ -113,6 +113,30 @@ class Expected(unittest.TestCase):
         self.assertEqual(component_expected.render("{{ a | regex_replace('-x$', '') }}", values), "1.2")
 
 
+class Desired(unittest.TestCase):
+    """2026-12-02: a component never deployed whole on a host went unseen (master's
+    rsyslog config from June). The state each host should have is the deploy's own map
+    (components_desired over the registry), switches resolved from the config."""
+
+    def states(self, **group_vars):
+        return component_expected.state(config_dir(self, **group_vars)).states
+
+    def test_a_switch_puts_its_component_on_its_group_only(self):
+        on = self.states(all={"slurm_enable_rsyslog_server": True, "slurm_enable_rsyslog_client": True})
+        self.assertEqual(on["login1"]["rsyslog_server"], "present", "the first of slurm-master")
+        self.assertEqual(on["node1"]["rsyslog_server"], "absent")
+        self.assertEqual({on[h]["rsyslog_client"] for h in ("node1", "node2")}, {"present"})
+        off = self.states(all={"slurm_enable_rsyslog_server": False})
+        self.assertEqual(off["login1"]["rsyslog_server"], "absent")
+
+    def test_every_registered_component_has_a_state_on_every_host(self):
+        states = self.states()
+        registry = component_playbooks.registry()
+        for host, row in states.items():
+            self.assertEqual(set(row), set(registry), host)
+            self.assertLessEqual(set(row.values()), {"present", "absent", "kept", "unmanaged"}, host)
+
+
 class Textfile(unittest.TestCase):
     def test_series_per_host_and_component_escaped_and_unchecked_named(self):
         current = component_expected.State(
@@ -148,11 +172,32 @@ class Textfile(unittest.TestCase):
                 self.assertIn(name, typed, "TYPE before the samples")
                 if not order or order[-1] != name:
                     order.append(name)
-                hosts.add(line.split('for_host="', 1)[1].split('"', 1)[0])
+                if 'for_host="' in line:
+                    hosts.add(line.split('for_host="', 1)[1].split('"', 1)[0])
         self.assertEqual(
-            order, ["deepops_component_expected_version_info", "deepops_component_expected_source_info"]
-        )
+            order[:3],
+            ["deepops_component_expected_version_info", "deepops_component_expected_source_info",
+             "deepops_component_expected_state_info"],
+        )  # fmt: skip
         self.assertEqual(hosts, {"login1", "node1", "node2"})
+
+    def test_each_hosts_state_and_the_sites_holds(self):
+        current = component_expected.State(
+            {}, {}, holds={"slurm": 'the "template" window'},
+            states={"n1": {"a": "present", "b": "absent"}, "n2": {"a": "kept"}},
+        )  # fmt: skip
+        lines = [
+            line for line in component_expected.textfile(current, {}).splitlines() if not line.startswith("#")
+        ]
+        self.assertEqual(
+            lines,
+            [
+                'deepops_component_expected_state_info{for_host="n1",component="a",state="present"} 1',
+                'deepops_component_expected_state_info{for_host="n1",component="b",state="absent"} 1',
+                'deepops_component_expected_state_info{for_host="n2",component="a",state="kept"} 1',
+                'deepops_component_held_info{component="slurm",reason="the \\"template\\" window"} 1',
+            ],
+        )
 
     def test_it_is_written_whole(self):
         out = local_scratch.directory("expected-write")
