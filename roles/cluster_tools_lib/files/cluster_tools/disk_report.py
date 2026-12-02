@@ -111,13 +111,16 @@ def _usage(prom, now, used, limits, inode_used, inode_limits, labels, starts="")
     return out
 
 
-def shown(users, projects):
+def shown(users, projects, reported=None):
     """The (host, filesystem) places the report shows: the people's, where anyone's space
     has a level (a person's or a project's); while no place has one (quotas only count,
-    before limits are chosen), every counted place."""
+    before limits are chosen), every counted place. A place REPORTED ({place: 0 or 1},
+    disk_quota_filesystem_reported) says 0 for is left out either way: a guard on a host's
+    own disk (roles/disk_quota report: false), shown to each person in `usage disk`."""
+    guards = {k for k, v in (reported or {}).items() if not v}
     counted = {k[:2] for k in users} | {k[:2] for k in projects}
-    limits = {k[:2] for k, e in (*users.items(), *projects.items()) if limited(e)}
-    return limits or counted
+    limits = {k[:2] for k, e in (*users.items(), *projects.items()) if limited(e)} - guards
+    return limits or (counted - guards)
 
 
 def collect(prom, now):
@@ -139,7 +142,8 @@ def collect(prom, now):
     sizes = series(prom, disk_query("node_filesystem_size_bytes"), ("mountpoint",), at=now)
     avail = series(prom, disk_query("node_filesystem_avail_bytes"), ("mountpoint",), at=now)
     avail_before = series(prom, disk_query("node_filesystem_avail_bytes"), ("mountpoint",), at=now - DAY)
-    places = shown(users, projects)
+    reported = series(prom, "disk_quota_filesystem_reported", ("filesystem",), at=now)
+    places = shown(users, projects, reported)
     hidden = ({k[:2] for k in users} | {k[:2] for k in projects}) - places
     disks = {
         k: {"size": sizes.get(k), "avail": avail.get(k), "avail_before": avail_before.get(k)}

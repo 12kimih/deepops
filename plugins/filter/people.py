@@ -68,6 +68,10 @@ QUOTA_KEYS = ("block_hard", "inode_hard")  # warn levels: cluster_user_warn_frac
 # plugins/filter/days.py; none: at once). Before it the limit is announced: shown and
 # warned about, never set (roles/disk_quota).
 LIMIT_KEYS = QUOTA_KEYS + ("from",)
+# A filesystem's keys in disk_quota_filesystems beside its limits: the limits of the
+# people holding a role there ({role: limits}), and whether the daily disk report shows
+# it (report: false: a guard on a host's own disk, not a place people keep data).
+SITE_KEYS = ("roles", "report")
 LOGIN = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 UID_MIN = 1000
 TOP_KEYS = {"roles", "attributes", "member_keys", "several_accounts", "reserved_logins", "projects", "people"}
@@ -671,9 +675,10 @@ def roster_project_close(text, name, uid_min=UID_MIN):
 
 def people_disk_quotas(people, filesystems):
     """{filesystem: {login: limits}} for every active person: on each of FILESYSTEMS
-    ({filesystem: the site's limits there, a mapping of LIMIT_KEYS}) their own
-    disk_quota for it over the site's, its from as Unix time. Someone with neither
-    there is left out of it: not limited there."""
+    ({filesystem: the site's limits there, a mapping of LIMIT_KEYS, with SITE_KEYS}) the
+    site's, over them the limits of a role they hold (roles), over those their own
+    disk_quota for it, its from as Unix time. Someone with none there is left out of it:
+    not limited there."""
     out = _disk_limits(people, filesystems)
     for mount, limits in out.items():
         for lim in limits.values():
@@ -691,12 +696,55 @@ def _disk_limits(people, filesystems):
             f"disk_quota_filesystems is filesystem -> its limits ({{'/': {{}}}}), not {filesystems!r}"
         )
     out = {}
-    for mount, default in sorted(filesystems.items()):
+    for mount, entry in sorted(filesystems.items()):
+        site, by_role = _site_limits(mount, entry)
         out[mount] = {}
         for name, p in sorted(_active(people).items()):
-            limits = {**(default or {}), **((p.get("disk_quota") or {}).get(mount) or {})}
+            limits = {**site, **_role_limits(mount, name, p.get("roles") or [], by_role),
+                      **((p.get("disk_quota") or {}).get(mount) or {})}  # fmt: skip
             if any(limits.get(k) not in (None, "", 0, "0") for k in QUOTA_KEYS):
                 out[mount][name] = limits
+    return out
+
+
+def people_disk_unreported(filesystems):
+    """The filesystems of FILESYSTEMS (disk_quota_filesystems) the daily disk report
+    leaves out (report: false), sorted."""
+    return sorted(m for m, entry in (filesystems or {}).items() if (entry or {}).get("report", True) is False)
+
+
+def _filter_error(message):
+    from ansible.errors import AnsibleFilterError  # only under Ansible, as above
+
+    raise AnsibleFilterError(message)
+
+
+def _site_limits(mount, entry):
+    """(the site's limits, {role: limits}) of a filesystem's ENTRY, each a mapping of
+    LIMIT_KEYS: anything else, or a report that is not true or false, is refused."""
+    entry = entry or {}
+    if not isinstance(entry, dict) or set(entry) - set(LIMIT_KEYS) - set(SITE_KEYS):
+        _filter_error(f"disk_quota_filesystems[{mount}]: {', '.join(LIMIT_KEYS + SITE_KEYS)}, not {entry!r}")
+    if not isinstance(entry.get("report", True), bool):
+        _filter_error(f"disk_quota_filesystems[{mount}].report: true or false, not {entry['report']!r}")
+    by_role = entry.get("roles") or {}
+    if not isinstance(by_role, dict) or not all(
+        isinstance(lim, dict) and not set(lim) - set(LIMIT_KEYS) for lim in by_role.values()
+    ):
+        _filter_error(f"disk_quota_filesystems[{mount}].roles: role -> a mapping of {', '.join(LIMIT_KEYS)}")
+    return {k: v for k, v in entry.items() if k in LIMIT_KEYS}, by_role
+
+
+def _role_limits(mount, name, held, by_role):
+    """The limits on MOUNT of the roles NAME holds (HELD) in BY_ROLE, merged: two roles
+    setting one key differently are refused, never one picked."""
+    out = {}
+    for role in sorted(set(held) & set(by_role)):
+        for k, v in by_role[role].items():
+            if k in out and out[k] != v:
+                _filter_error(f"disk_quota_filesystems[{mount}].roles: {name} holds roles giving {k} "
+                              f"{out[k]!r} and {v!r}: give that person their own disk_quota")  # fmt: skip
+            out[k] = v
     return out
 
 
@@ -753,6 +801,7 @@ class FilterModule:
             "people_subids": people_subids,
             "people_disk_quotas": people_disk_quotas,
             "people_disk_limited": people_disk_limited,
+            "people_disk_unreported": people_disk_unreported,
             "people_check": people_check,
             "people_project_groups": people_project_groups,
             "people_projects_at": people_projects_at,

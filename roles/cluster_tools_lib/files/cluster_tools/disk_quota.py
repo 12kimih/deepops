@@ -16,7 +16,10 @@ Each step is printed as it is taken (or would be, with --check), one line each. 
                                             "block_hard": "20T"}},
      "textfile": "/run/prometheus/disk-quota.prom"}
 
-Each filesystem has its own people's limits ({} counts only). Every name in release
+Each filesystem has its own people's limits ({} counts only). One in "unreported" (a
+guard on a host's own disk, not a place people keep data) is limited and counted as any
+other, and exported as such (disk_quota_filesystem_reported 0), so the daily disk report
+leaves it out (cluster_tools.disk_report.shown). Every name in release
 that a filesystem does not limit has whatever limit it had there lifted (the roster:
 someone left, or limited no longer).
 
@@ -506,6 +509,9 @@ def metrics(host, cfg, now):
         for kind, b in (("warn", warn), ("hard", hard)):
             if b:
                 values[key("disk_quota_project_limit_bytes", kind=kind, **labels)] = b * 1024
+    unreported = set(cfg.get("unreported") or [])
+    for mount in cfg.get("filesystems") or {}:
+        values[key("disk_quota_filesystem_reported", filesystem=mount)] = int(mount not in unreported)
     values[key("disk_quota_last_success_timestamp_seconds")] = int(now)
     return render(values)
 
@@ -580,7 +586,9 @@ CONFIG_KEYS = {
 
 # scan_textfile_kept: the scan's kept copy that survives a reboot; without it (a config
 # written before it existed) none is written, as before.
-CONFIG_OPTIONAL = {"scan_textfile_kept": str}
+# unreported: the filesystems the daily disk report leaves out; without it (a config
+# written before it existed) every one is reported, as before.
+CONFIG_OPTIONAL = {"scan_textfile_kept": str, "unreported": list}
 
 
 def load_config(path):

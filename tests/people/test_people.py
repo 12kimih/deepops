@@ -152,6 +152,33 @@ class Derive(unittest.TestCase):
             {"/": {"alice": {"block_hard": "100G"}}},
         )
 
+    def test_a_roles_limits_lie_between_the_sites_and_a_persons_own(self):
+        """Owner 2026-12-02: a login node's own disk limits everyone, administrators with
+        more room (the admin role), a person's own disk_quota over both; the filesystem's
+        other keys (roles, report) never reach the tool."""
+        p = copy.deepcopy(self.p)
+        p["dave"]["roles"] = ["admin"]
+        fs = {"/": {"block_hard": "20G", "from": "2026-12-09", "report": False,
+                    "roles": {"admin": {"block_hard": "100G"}, "docker": {"inode_hard": "1m"}}}}  # fmt: skip
+        got = people.people_disk_quotas(p, fs)["/"]
+        day = got["bob"]["from"]
+        self.assertEqual(got["bob"], {"block_hard": "20G", "from": day}, "the site's")
+        self.assertEqual(got["dave"], {"block_hard": "100G", "from": day}, "the role's")
+        self.assertEqual(got["alice"], {"block_hard": "100G", "inode_hard": "1m", "from": day},
+                         "her own block_hard, the docker role's inode_hard")  # fmt: skip
+        self.assertEqual(people.people_disk_unreported(fs), ["/"])
+        self.assertEqual(people.people_disk_unreported({"/home": {}, "/": {"report": True}}), [])
+
+    def test_a_filesystems_entry_takes_its_own_keys_alone(self):
+        from ansible.errors import AnsibleFilterError
+
+        p = copy.deepcopy(self.p)
+        p["dave"]["roles"] = ["admin", "docker"]
+        for bad in ({"quota": "1G"}, {"report": "no"}, {"roles": {"admin": {"size": "1G"}}},
+                    {"roles": {"admin": {"block_hard": "1G"}, "docker": {"block_hard": "2G"}}}):  # fmt: skip
+            with self.subTest(bad=bad), self.assertRaises(AnsibleFilterError):
+                people.people_disk_quotas(p, {"/": bad})
+
     def test_limited_when_someone_is_on_some_hosts_filesystem(self):
         self.assertTrue(people.people_disk_limited(self.p, [{}, {"/": {}}]), "alice's own on /")
         self.assertFalse(people.people_disk_limited({}, [{"/data": {"block_hard": "2T"}}]), "no one")

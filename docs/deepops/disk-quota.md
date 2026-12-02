@@ -49,6 +49,25 @@ people:
 
 Someone who leaves the roster loses their limits; their files stay.
 
+## A role's limits, and a guard on a host's own disk
+
+A filesystem's entry may give the holders of a roster role their own limits (`roles`),
+between the site's and a person's own `disk_quota`; a person holding two roles that set
+one key differently is refused (give them their own). `report: false` keeps the
+filesystem out of the daily disk report's card and thread: a login node's own disk is a
+guard (its `/tmp` and `/var/tmp` share it with the controller's state and databases),
+not a place people keep data. It is limited, counted, alerted on and in each person's
+`usage disk` and DMs like any other (`disk_quota_filesystem_reported` 0 tells the report).
+
+```yaml
+disk_quota_filesystems:
+  /: {block_hard: 20G, from: 2026-12-09, report: false, roles: {admin: {block_hard: 100G}}}
+```
+
+`HostDiskAlmostFull`, `HostDiskFull` and `HostDiskFillingUp` on a filesystem whose users
+are counted name its five largest users (`disk_quota_used_bytes`), so the administrators
+know whom to ask without a `du` of a full disk.
+
 ## Announced first, enforced from a day
 
 A limit may name the day it is enforced from, `from` (YYYY-MM-DD), beside its hard

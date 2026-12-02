@@ -28,8 +28,12 @@ disk_quota_state: present
 # cluster_user_warn_fraction of it, which only notifies: exported with the usage for the
 # alerts and the people's notices, never set in the kernel (no soft limit, so no grace
 # period that later refuses writes). {} sets none: quotas only count, so the metrics show
-# how the space is used before limits are chosen. A person's own disk_quota for a
-# filesystem in the roster (people.yml) overrides the site's there.
+# how the space is used before limits are chosen. roles: {role: limits} gives the people
+# holding a people.yml role their own there (admin: more room on a login node's disk);
+# a person's own disk_quota for a filesystem in the roster overrides both, and two roles
+# setting one key differently are refused. report: false keeps a filesystem out of the
+# daily disk report's card and thread (a guard on a host's own disk, not a place people
+# keep data): limited, counted, alerted on and in each person's `usage disk` all the same.
 # A limit with from (a day, YYYY-MM-DD; {block_hard: 10T, from: 2026-12-09}) is announced
 # until then: its levels and its day are exported at once, so the daily report, its
 # mentions, `usage disk` and the alerts tell people now; the kernel gets it (and submit
