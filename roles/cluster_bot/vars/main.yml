@@ -72,8 +72,9 @@ _cluster_bot_cfg:
   reminders: "{{ _cluster_bot_home }}/reminders-sent.json"
   welcomed: "{{ _cluster_bot_home }}/accounts-welcomed.json"
   # Alertmanager's notices in the alert channel: each group's first one copied into its
-  # thread before Alertmanager edits it (cluster_bot.alerts).
-  alerts: {channel: "{{ slack_alert_channel }}"}
+  # thread before Alertmanager edits it (cluster_bot.alerts); its reminder interval in
+  # seconds, by which `cluster-bot tidy` tells an earlier copy that only repeated.
+  alerts: {channel: "{{ slack_alert_channel }}", repeat: "{{ slack_alert_repeat_hours | int * 3600 }}"}
   # The notices the bot DMs a person, logged for the administrators (cluster_tools.slack).
   dm_log: {channel: "{{ slack_dm_log_channel }}", metrics: "{{ _cluster_bot_dm_metrics }}"}
   # The user docs' notices, posted in the announcement channel on their date

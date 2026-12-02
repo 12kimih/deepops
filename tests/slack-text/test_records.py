@@ -74,7 +74,7 @@ class Records(unittest.TestCase):
         self.assertIn(f"footer: '{alerts.FOOTER}'", template)
         self.assertIn("channel: '{{ slack_alert_channel }}'", template)
         bot = (ROOT / "roles/cluster_bot/vars/main.yml").read_text()
-        self.assertIn('alerts: {channel: "{{ slack_alert_channel }}"}', bot)
+        self.assertIn('alerts: {channel: "{{ slack_alert_channel }}", repeat: ', bot)
 
 
 if __name__ == "__main__":

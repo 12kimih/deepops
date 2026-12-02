@@ -214,14 +214,28 @@ and the external service alerts when the pings stop, which covers a dead monitor
 is dropped.
 
 Alertmanager groups alerts by `alertname` (one message per kind of alert, naming the
-hosts it fires on; a firing message lists only what still fires), repeats unresolved ones every
-`alertmanager_repeat_interval` (critical: `alertmanager_critical_repeat_interval`), and
+hosts it fires on; a firing message lists only what still fires), says any change of a group at once
+(a host added or recovered, all resolved), repeats what still fires only every
+`slack_alert_repeat_hours` (`roles/slack_defaults`; once a day, every severity alike: the
+administrators act on the first notice, and an hourly repeat only rang again), and
 suppresses every other alert on a host while `HostDown` fires for it. To send alerts to
 Slack, create an incoming webhook and set (vaulted) in `config/`:
 
 ```yaml
 alertmanager_slack_api_url: "https://hooks.slack.com/services/..."
 ```
+
+A known long outage (a node waiting for a part) is acknowledged with a silence, not a
+longer interval. On the monitoring host (the container is `alertmanager_svc_name`, on
+`alertmanager_port`):
+
+```bash
+sudo docker exec docker.alertmanager.service amtool --alertmanager.url=http://localhost:9093 \
+  silence add host=<host> alertname=HostDown --duration=7d --comment="<why>"
+```
+
+It mutes that alert until the silence ends (`silence query` lists them, `silence expire
+<id>` ends one early).
 
 Alerts go to the administrators' channel, `slack_channels.admin`, and critical ones
 mention the administrators' user group, as every notice they must act on does: set its
