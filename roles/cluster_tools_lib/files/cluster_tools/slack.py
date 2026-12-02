@@ -668,6 +668,37 @@ def mentioning(who, text, blocks=None):
     return f"{who} {text}", ([*rich.blocks(who), *blocks] if blocks else blocks)
 
 
+def mentioning_closing(who, blocks):
+    """BLOCKS with WHO (a mention) opening their closing line: the last line of the last
+    rich text, before a button or small print (a notice's "궁금한 점은 ... 남겨 주세요.", owner
+    2026-12-02), so the mention reads as part of that sentence. Without rich text, WHO
+    leads the blocks (mentioning()). An empty WHO leaves them as they are."""
+    if not who:
+        return blocks
+    at = next((i for i in range(len(blocks) - 1, -1, -1) if blocks[i].get("type") == "rich_text"), None)
+    sections = blocks[at].get("elements") or [] if at is not None else []
+    if not sections or sections[-1].get("type") != "rich_text_section":
+        return mentioning(who, "", blocks)[1]
+    elements = sections[-1].get("elements") or []
+    # The last line starts after the last line break of the section's text.
+    head, tail = list(elements), []
+    for i in range(len(elements) - 1, -1, -1):
+        text = elements[i].get("text", "") if elements[i].get("type") == "text" else ""
+        if "\n" in text:
+            cut = text.rindex("\n") + 1
+            head = [*elements[:i], {**elements[i], "text": text[:cut]}]
+            rest = {**elements[i], "text": text[cut:]}
+            tail = [rest] if rest["text"] else []
+            tail += elements[i + 1 :]
+            break
+    else:
+        head, tail = [], list(elements)
+    said = rich.blocks(who)[0]["elements"][0]["elements"]
+    line = {**sections[-1], "elements": [*head, *said, {"type": "text", "text": " "}, *tail]}
+    block = {**blocks[at], "elements": [*sections[:-1], line]}
+    return [*blocks[:at], block, *blocks[at + 1 :]]
+
+
 def unmentioning(text):
     """(who, the text) of a TEXT mentioning() wrote: the mention it put first, "" when there
     is none. A message read back (tidy, a match on what it says) compares what it says."""
@@ -683,12 +714,43 @@ def _mention_only(block):
     return bool(parts) and all(e.get("type") in ("broadcast", "usergroup", "user") for e in parts)
 
 
+MENTIONS = ("broadcast", "usergroup", "user")
+
+
+def _unmentioned(node):
+    """NODE (blocks, at any depth) without its mentions, each with the space that follows
+    one where mentioning() or mentioning_closing() put it."""
+    if isinstance(node, list):
+        out, after = [], False
+        for e in node:
+            if isinstance(e, dict) and e.get("type") in MENTIONS:
+                after = True
+                continue
+            if (
+                after
+                and isinstance(e, dict)
+                and e.get("type") == "text"
+                and e.get("text", "").startswith(" ")
+            ):
+                e = {**e, "text": e["text"][1:]}
+                if not e["text"]:
+                    after = False
+                    continue
+            after = False
+            out.append(_unmentioned(e))
+        return out
+    if isinstance(node, dict) and "elements" in node:
+        return {**node, "elements": _unmentioned(node["elements"])}
+    return node
+
+
 def said(text, blocks=None):
-    """What a message says, whoever it mentions first (mentioning()): its fallback TEXT
-    and what its BLOCKS show (rich.read), the leading mention dropped from both. Two
-    versions that say the same differ in whom they notify only."""
+    """What a message says, whoever it mentions (mentioning(), mentioning_closing()): its
+    fallback TEXT, the leading mention dropped, and what its BLOCKS show (rich.read) with
+    every mention dropped wherever it stands. Two versions that say the same differ in
+    whom they notify, or where the mention stands, only."""
     shown = [b for i, b in enumerate(blocks or []) if i or not _mention_only(b)]
-    return unmentioning(text)[1].strip(), rich.read(shown)
+    return unmentioning(text)[1].strip(), rich.read(_unmentioned(shown))
 
 
 def sections(text):

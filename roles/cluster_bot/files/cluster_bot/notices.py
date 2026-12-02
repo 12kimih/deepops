@@ -13,9 +13,10 @@ the page (LINK) and a line of small print (CONTEXT, Markdown too). check(documen
 what of a notices.json the bot could not show as written; the docs run it on every
 commit (scripts/deepops/notice_render.py, the notice-render hook). A notice published
 before the docs sent Markdown carries its own "blocks", posted as they are. Every post
-leads with the channel's mention (MENTION, the config's notices.mention, which
-slack_announce_mention sets: <!here>, owner 2026-12-01), so a notice reaches everyone
-there; an earlier post gains it by the same edit as a reworded one, which notifies no
+carries the channel's mention (MENTION, the config's notices.mention, which
+slack_announce_mention sets: <!here>, owner 2026-12-01), opening the notice's closing
+line, where to ask (owner 2026-12-02), so a notice reaches everyone there; an earlier
+post takes it there by the same edit as a reworded one, which notifies no
 one again (Slack notifies only on posting) and records no earlier version (nothing
 said changed: cluster_tools.slack.revise).
 
@@ -63,6 +64,7 @@ from cluster_tools.slack import (
     history,
     is_own,
     mentioning,
+    mentioning_closing,
     message,
     pin_message,
     replies,
@@ -136,8 +138,9 @@ def check(document):
         header = msg["blocks"][0]["text"]["text"] if msg["blocks"][0].get("type") == "header" else ""
         if len(header) > HEADER_MAX:
             out.append(f"{where}: the title is {len(header)} characters, Slack shows {HEADER_MAX}")
-        if len(msg["blocks"]) + 1 > MAX_BLOCKS:  # and the mention leading it (posted())
-            out.append(f"{where}: {len(msg['blocks'])} blocks and the mention, Slack takes {MAX_BLOCKS}")
+        shown = posted(n, "<!here>")  # with a mention: a notice with no rich text gains a block
+        if len(shown["blocks"]) > MAX_BLOCKS:
+            out.append(f"{where}: {len(shown['blocks'])} blocks with the mention, Slack takes {MAX_BLOCKS}")
         out += rich.problems((msg["text"], msg["blocks"]), where)
     return out
 
@@ -155,11 +158,12 @@ def _day(value):
 
 
 def posted(notice, mention=""):
-    """NOTICE as the bot posts it: {"text", "blocks"}, what it says (render()) led by the
-    channel's MENTION (none: as it is)."""
+    """NOTICE as the bot posts it: {"text", "blocks"}, what it says (render()) with the
+    channel's MENTION opening its closing line (slack.mentioning_closing: the docs end
+    every notice with where to ask, and the mention reads as part of it; owner 2026-12-02),
+    the fallback led by it (none: as it is)."""
     msg = render(notice)
-    text, blocks = mentioning(mention, msg["text"], msg["blocks"])
-    return {"text": text, "blocks": blocks}
+    return {"text": mentioning(mention, msg["text"])[0], "blocks": mentioning_closing(mention, msg["blocks"])}
 
 
 def notices_of(document, mention=""):
