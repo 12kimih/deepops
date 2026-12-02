@@ -1,0 +1,167 @@
+{
+ "text": "GPU 사용 현황 1970-01-08 14:00: GPU 4/12장 할당 (33%), 평균 사용률 10%, GPU 유휴 잡 2개",
+ "blocks": [
+  {
+   "type": "header",
+   "text": {
+    "type": "plain_text",
+    "text": ":bar_chart: GPU 사용 현황  1970-01-08 14:00 기준",
+    "emoji": true
+   }
+  },
+  {
+   "type": "section",
+   "fields": [
+    {
+     "type": "mrkdwn",
+     "text": "*GPU 할당*\n4 / 12장 (33%)"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*평균 사용률*\n10%"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*GPU 유휴 잡*\n:large_orange_circle: 2개"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*대기 중인 잡*\n5개, GPU 6장"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*중단 노드 (drain, down)*\n:large_orange_circle: 1대"
+    }
+   ]
+  },
+  {
+   "type": "divider"
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "GPU 할당 상위",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 0,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "bob: GPU 2장"
+        }
+       ]
+      },
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "alice: GPU 1장"
+        }
+       ]
+      },
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "carol: GPU 1장"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "divider"
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "GPU 유휴 잡",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 0,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "bob: 잡 1개, GPU 2장"
+        }
+       ]
+      },
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "carol: 잡 1개, GPU 1장"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "context",
+   "elements": [
+    {
+     "type": "mrkdwn",
+     "text": "매시간 갱신. 시간별 기록: 스레드. <https://grafana.example/d/gpu|Grafana>"
+    }
+   ]
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "내 현황: "
+      },
+      {
+       "type": "text",
+       "text": "usage gpu",
+       "style": {
+        "code": true
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

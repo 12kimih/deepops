@@ -60,10 +60,6 @@ LACKING = {
         "its fallback named the page", [], False),
     "decided-2026-11-28-c520866b.json": (
         "who asked: the decided line took the request's place", [(r" \(asked by bob\)|\\nAsked by bob", "")], True),
-    # Owner 2026-12-02: every status message shows its top people (cluster_tools.cards.ranked).
-    # restyle writes them into an earlier disk card and day summary from their threads;
-    # the day message while its day runs is drawn again within the hour, so it has no rule.
-    "status-*.json": ("the people holding the most GPUs: redrawn within the hour", [], True, ("GPU 할당 상위",)),
 }  # fmt: skip
 
 
@@ -201,21 +197,22 @@ class Rules(unittest.TestCase):
             today = {
                 case: (restyle_cases.TODAY.get(case) or restyle_cases.CASES[case])(pkg) for case in cases
             }
-            # The places today's disk report leaves out, as restyle reads them from Prometheus,
-            # and the hour records a day summary's thread holds.
-            ctx = restyle.Context(hidden=restyle_cases.hidden(pkg))
-            records = restyle_cases.day_records(pkg)
+            # The places today's disk report leaves out and the GPU-hours of any window, as
+            # restyle reads them from Prometheus (the same rows today's renderers drew from).
+            ctx = restyle.Context(
+                hidden=restyle_cases.hidden(pkg), hours=lambda start, end: restyle_cases.WEEK
+            )
+            # A week without a GPU job had no hours.
+            empty = ctx._replace(hours=lambda start, end: [])
         for path in sorted(FIXTURES.glob("*.json")):
             old = json.loads(path.read_text())
             with self.subTest(path.name):
-                # Each message with its own thread: a disk card's pages are in its fixture,
-                # a day summary's records made from the same hours.
+                # Each message with its own thread: a disk card's pages are in its fixture.
                 msgs = old.get("messages") or [old]
                 thread = tuple(m for m in msgs if m.get("thread"))
-                if restyle_cases.case_of(path) == "day":
-                    thread = tuple(records)
+                ctx_ = empty if restyle_cases.case_of(path) == "weekly-empty" else ctx
                 got = [
-                    restyle.restyled(m, ctx if m.get("thread") else ctx._replace(thread=thread))[0]
+                    restyle.restyled(m, ctx_ if m.get("thread") else ctx_._replace(thread=thread))[0]
                     for m in msgs
                 ]
                 measured = next((v for k, v in MEASURED.items() if fnmatch(path.name, k)), None)
@@ -234,7 +231,7 @@ class Rules(unittest.TestCase):
                 self.assertEqual(comparable(got, subs, texts, expected=False),
                                  comparable(expected, subs, texts))  # fmt: skip
                 again = [
-                    restyle.restyled(g, ctx if m.get("thread") else ctx._replace(thread=thread))[1]
+                    restyle.restyled(g, ctx_ if m.get("thread") else ctx_._replace(thread=thread))[1]
                     for g, m in zip(got, msgs)
                 ]
                 self.assertEqual(again, [[]] * len(got), "today's look: nothing more")
@@ -317,37 +314,50 @@ class Rules(unittest.TestCase):
             "top users from the thread", restyle.restyled({"text": "x", "blocks": card})[1], "no thread"
         )
 
-    def test_an_earlier_day_summary_gets_its_gpu_hours_from_its_records(self):
-        """Each hour record's table of each person's GPUs is that hour's: their sum is the
-        day's GPU-hours, as the summary's own samples were; a redrawn page is no hour,
-        and the day message while its day runs (its time in the header) is left."""
+    def test_every_earlier_gpu_message_gets_todays_gpu_hours_over_its_window(self):
+        """Owner 2026-12-03: the day message, a day's summary and a week each show "GPU 시간
+        상위", drawn from Prometheus over the window its header names (the day, the day
+        so far, the week ending when it was posted), in place of an earlier list; without
+        Prometheus a message stays as it is; a second run changes nothing."""
+        from datetime import datetime
+
         from cluster_tools import usage_report
 
-        def record(hour, rows):
-            table = slack.table(
-                ("사용자", "GPU", "잡", "유휴", "사용률"),
-                [(u, f"{n}장 (1.0%)", 1, "-", "x") for u, n in rows],
-            )
-            return {"text": "h", "blocks": cards.part(usage_report.PEOPLE_TITLE, table),
-                    "metadata": {"event_type": slack.RECORD, "event_payload": {"key": f"gpu-day d {hour}", "part": 0}}}  # fmt: skip
+        asked = []
+        rows = [{"user": "alice", "held": 16.0, "idle": 4.0}, {"user": "bob", "held": 2.0, "idle": 0.0}]
 
-        page = {**record("p", [("alice", 99)]), "metadata": slack.marked("gpu-day d", 1)}
-        thread = (record("01:00", [("alice", 8), ("bob", 2)]), record("02:00", [("alice", 8)]), page)
-        _, summary = usage_report.day_summary("2026-11-30", [{"t": 0, "alloc": 1, "total": 8, "util": 1.0,
-                                                               "pending": 0, "idle": {}, "idle_jobs": [],
-                                                               "cancelled": []}])  # fmt: skip
-        m, applied = restyle.restyled({"text": "x", "blocks": summary}, restyle.Context(thread=thread))
-        self.assertEqual(applied, ["top GPU-hours from the records"])
-        self.assertEqual(
-            m["blocks"][2 : 2 + 2], usage_report.held_part({"alice": 16, "bob": 2}), "after the figures"
-        )
-        self.assertEqual(restyle.restyled(m, restyle.Context(thread=thread))[1], [])
+        def hours(start, end):
+            asked.append((start, end))
+            return rows
+
+        ctx = restyle.Context(hours=hours)
+        sample = {"t": 0, "alloc": 1, "total": 8, "util": 1.0, "pending": 0, "idle_jobs": [], "cancelled": []}
+        _, summary = usage_report.day_summary("2026-11-30", [sample])
+        old_list = cards.part("GPU 할당 시간 상위", "- alice: 16 GPU시간")
+        earlier = [*summary[:2], *old_list, *summary[2:]]
+        m, applied = restyle.restyled({"text": "x", "blocks": earlier}, ctx)
+        self.assertIn("GPU-hours from Prometheus", applied)
+        self.assertEqual(m["blocks"], usage_report.day_summary("2026-11-30", [sample], hours=rows)[1])
+        self.assertEqual(asked[-1], usage_report.day_window("2026-11-30"), "the summary's day")
+        self.assertEqual(restyle.restyled(m, ctx)[1], [], "a second run changes nothing")
         live = [cards.title(usage_report.DAY_TITLE, "2026-11-30 10:00 기준", report=True), *summary[1:]]
-        self.assertEqual(
-            restyle.restyled({"text": "x", "blocks": live}, restyle.Context(thread=thread))[1], []
+        restyle.restyled({"text": "x", "blocks": live}, ctx)
+        self.assertEqual(asked[-1], (usage_report.day_window("2026-11-30")[0],
+                                     datetime(2026, 11, 30, 10, 0).timestamp()), "the day so far")  # fmt: skip
+        _, week = usage_report.render_week(rows, 5, now=1796000000)
+        week_old = [b for b in week if restyle._part_name(b) != usage_report.HOURS_TOP]
+        restyle.restyled({"text": "x", "blocks": week_old, "ts": "1796000000.000100"}, ctx)
+        self.assertEqual(asked[-1], (1796000000.0001 - 7 * 86400, 1796000000.0001), "the week to its post")
+        no_prometheus = restyle.restyled({"text": "x", "blocks": earlier})[0]
+        self.assertIn(
+            "GPU 할당 시간 상위", rich.read(no_prometheus["blocks"]), "no Prometheus: the list stays"
         )
-        self.assertEqual(restyle.restyled({"text": "x", "blocks": summary}, restyle.Context(thread=(page,)))[1], [],
-                         "no record, nothing")  # fmt: skip
+        unchanged = restyle.restyled(
+            {"text": "x", "blocks": earlier}, restyle.Context(hours=lambda s, e: None)
+        )[0]
+        self.assertIn(
+            "GPU 할당 시간 상위", rich.read(unchanged["blocks"]), "Prometheus silent: the list stays"
+        )
 
     def test_the_places_come_from_prometheus_or_none_are_taken_out(self):
         said = []

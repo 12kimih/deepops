@@ -39,6 +39,7 @@ import re
 import sys
 import time
 from collections import Counter, namedtuple
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from cluster_tools import emoji, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
@@ -79,7 +80,9 @@ Rule = namedtuple("Rule", "name since apply contextual", defaults=(False,))
 # What some rules need beyond the message: HIDDEN, the places ("host:/filesystem") the
 # disk report no longer shows (disk_report.shown), read once a run (context()); THREAD,
 # the replies under the message itself, oldest first (restyle() gives each message its own).
-Context = namedtuple("Context", "hidden thread", defaults=((), ()))
+# HOURS, (start, end) -> collect_hours rows of that window (usage_report), or None
+# without Prometheus: the GPU status messages' "GPU 시간 상위" is drawn from it.
+Context = namedtuple("Context", "hidden thread hours", defaults=((), (), None))
 
 # The marks a message may carry, by the name Slack gives an emoji: the earlier ones and
 # today's for each (cluster_tools.emoji).
@@ -138,6 +141,10 @@ WORDING = (
     (r"\*\*GPU시간 상위\*\*", "**GPU 할당 시간 상위**"),
     (r": ([\d,]+) GPU시간 중 GPU 유휴 시간 ([\d,]+) \((\d+%)\)", r": GPU 할당 \1 GPU시간, GPU 유휴 시간 \2 GPU시간 (\3)"),
     (r"쓰지 않는 GPU는 `scancel <JOBID>`로 반납해 주세요\. ", ""),
+    # 2026-12-03 (owner): GPU-hours as hours under a label naming the measure, no floor.
+    (r" 상위 \d+명, 1 GPU시간 이상만 표시\.", ""),
+    (r"(\d[\d,.]*) GPU시간", r"\1시간"),
+    (r"GPU 유휴 시간 (\d[\d,.]*시간 \()", r"GPU 유휴 \1"),
     # The GPU day message of 2026-11-28 and 29 (cluster_tools.usage_report: status_card,
     # hour_line, details, day_summary), each fixture under tests/cluster-bot/fixtures/restyle.
     (r"(\d\d:\d\d) 기준이며 매시간 (?:고칩니다|갱신됩니다)\. 시간별 (?:기록과 지금의 자세한 내용\([^()]*\)은 이 메시지의 스레드에 있습니다"
@@ -179,7 +186,12 @@ WORDING = (
 # matches whole or with its figures after it in parentheses ("여유 공간 부족 (90% 사용,
 # 사용량 상위)"). Owner 2026-12-01: the weekly summary ranks no one by idle hours; the disk
 # card's fuller-filesystem group told the same people their own levels did.
-DROPPED = {"GPU 유휴 시간 상위": "2026-12-01", "여유 공간 부족": "2026-12-01"}
+DROPPED = {
+    "GPU 유휴 시간 상위": "2026-12-01",
+    "여유 공간 부족": "2026-12-01",
+    "GPU 할당 상위": "2026-12-03",
+    f"{IDLE_JOB}의 GPU시간 (사용자별)": "2026-12-03",
+}
 # Each earlier header of a table the code writes and today's (cluster_tools.slack.table):
 # the table is drawn again, so its columns line up.
 TABLE_HEADERS = {
@@ -430,17 +442,13 @@ def _unshown_places(m, ctx):
 
 _TABLE = re.compile(r"(?s)(.+?)\n```\n(.*?)\n```")
 _PLACE = re.compile(r"\S+:/\S*")
-_GPUS = re.compile(r"(\d+)장")
 
 
-def _tables(replies, records_only=False):
+def _tables(replies):
     """[(name, [cells of each row, the header left out])] of every table in REPLIES (a
-    part named in bold above a code block: cards.part with slack.table), in order; with
-    RECORDS_ONLY, of the records alone (a page is redrawn, a record is its hour's)."""
+    part named in bold above a code block: cards.part with slack.table), in order."""
     out = []
     for r in replies:
-        if records_only and recorded(r) is None:
-            continue
         for block in r.get("blocks") or []:
             for name, body in _TABLE.findall(rich.read([block])):
                 rows = [_CELLS.split(line.strip()) for line in body.splitlines()[1:] if line.strip()]
@@ -471,27 +479,60 @@ def _disk_tops(m, ctx):
     return {**m, "blocks": out}
 
 
-def _day_tops(m, ctx):
-    """An earlier GPU day summary gets its people with the most GPU-hours
-    (usage_report.held_part, owner 2026-12-02), as today's summary writes them, after its
-    figures: each hour record in its thread holds the hour's GPUs per person, one record
-    an hour, as the summary's own samples did."""
+# The GPU status messages' headers: a day's summary, the day message as it stood, the
+# week (posted at its period's end, which its header names to the minute from 2026-11-29).
+_DAY_HEAD = re.compile(rf".*{DAY_TITLE}  (\d{{4}}-\d\d-\d\d)(?: (\d\d:\d\d) 기준)?")
+_WEEK_HEAD = re.compile(
+    rf".*{usage_report.WEEK_TITLE}  \d\d-\d\d(?: \d\d:\d\d)? ~ (\d\d-\d\d)(?: (\d\d:\d\d))?"
+)
+# The lists of GPU-hours before 2026-12-03, each replaced by today's.
+EARLIER_HOURS = ("GPU 할당 시간 상위",)
+
+
+def _window(header, ts):
+    """(start, end) a GPU status message's HEADER stands for, or None for another."""
+    day = _DAY_HEAD.fullmatch(header)
+    if day:
+        start, end = usage_report.day_window(day[1])
+        if day[2]:
+            end = datetime.strptime(f"{day[1]} {day[2]}", "%Y-%m-%d %H:%M").timestamp()
+        return start, end
+    week = _WEEK_HEAD.fullmatch(header)
+    if not week:
+        return None
+    if ts:  # posted when its week ended, to the second
+        end = float(ts)
+    else:  # its header's end, in the year that puts it last
+        today = datetime.now()
+        when = datetime.strptime(f"{today.year}-{week[1]} {week[2] or '00:00'}", "%Y-%m-%d %H:%M")
+        end = (when if when <= today + timedelta(days=1) else when.replace(year=when.year - 1)).timestamp()
+    return end - usage_report.WEEK_DAYS * 86400, end
+
+
+def _gpu_hours(m, ctx):
+    """An earlier GPU status message (the day message, a day's summary, the week) gets
+    today's "GPU 시간 상위" (usage_report.hours_part, owner 2026-12-03) after its figures,
+    drawn from Prometheus over the window its header names (CTX.hours), in place of its
+    earlier list of GPU-hours. Without Prometheus it stays as it is."""
     head = next((b for b in m["blocks"] if b.get("type") == "header"), None)
-    if (not head or not re.fullmatch(rf".*{DAY_TITLE}  \d{{4}}-\d\d-\d\d", head["text"]["text"])
-            or any(_part_name(b) == usage_report.HELD_TOP for b in m["blocks"])):  # fmt: skip
+    window = _window(head["text"]["text"], m.get("ts")) if head else None
+    if (window is None or ctx.hours is None
+            or any(_part_name(b) == usage_report.HOURS_TOP for b in m["blocks"])):  # fmt: skip
         return m
-    hours = {}
-    for name, rows in _tables(ctx.thread, records_only=True):
-        if name == usage_report.PEOPLE_TITLE:
-            for row in rows:
-                got = _GPUS.match(row[1]) if len(row) >= 2 else None
-                if got:
-                    hours[row[0]] = hours.get(row[0], 0) + int(got[1])
-    part = usage_report.held_part(hours)
-    if not part:
+    rows = ctx.hours(*window)
+    if rows is None:
         return m
-    at = next(i for i, b in enumerate(m["blocks"]) if b.get("type") == "section" and b.get("fields")) + 1
-    return {**m, "blocks": [*m["blocks"][:at], *part, *m["blocks"][at:]]}
+    out = []
+    for block in m["blocks"]:
+        if _part_name(block) in EARLIER_HOURS:
+            if out and out[-1].get("type") == "divider":
+                out.pop()
+            continue
+        out.append(block)
+    at = next((i for i, b in enumerate(out) if b.get("type") == "section" and b.get("fields")), None)
+    if at is None:
+        return m
+    return {**m, "blocks": [*out[: at + 1], *usage_report.hours_part(rows), *out[at + 1 :]]}
 
 
 _STAND = re.compile(r"(\d\d:\d\d) 기준, (매시간 갱신\..*)", re.S)
@@ -626,15 +667,17 @@ RULES = (
     Rule("parts dropped", min(DROPPED.values()), _dropped),
     Rule("places not shown", "2026-12-02", _unshown_places, contextual=True),
     Rule("top users from the thread", "2026-12-02", _disk_tops, contextual=True),
-    Rule("top GPU-hours from the records", "2026-12-02", _day_tops, contextual=True),
+    Rule("GPU-hours from Prometheus", "2026-12-03", _gpu_hours, contextual=True),
 )
 
 
 def restyled(message, ctx=Context()):
-    """(message {"text", "blocks", "attachments", "metadata"}, [rule names]) of MESSAGE
-    under RULES, CTX what the cluster stands at (context()); no names when none applies."""
+    """(message {"text", "blocks", "attachments", "metadata", "ts"}, [rule names]) of
+    MESSAGE under RULES, CTX what the cluster stands at (context()); no names when none
+    applies. Its ts dates a header that names no year (the week's)."""
     m = {"text": message.get("text") or "", "blocks": message.get("blocks") or [],
-         "attachments": message.get("attachments") or [], "metadata": message.get("metadata")}  # fmt: skip
+         "attachments": message.get("attachments") or [], "metadata": message.get("metadata"),
+         "ts": message.get("ts")}  # fmt: skip
     applied = []
     for rule in RULES:
         new = rule.apply(m, ctx) if rule.contextual else rule.apply(m)
@@ -708,12 +751,28 @@ def context(log, rules_path=None, now=None):
     from cluster_tools import disk_report, prometheus, rules
 
     try:
-        url = rules.load_config(rules_path or rules.PATH).get("prometheus_url")
-        data = disk_report.collect(prometheus.Prometheus(url), now or time.time()) if url else None
+        cfg = rules.load_config(rules_path or rules.PATH)
+        url = cfg.get("prometheus_url")
+        prom = prometheus.Prometheus(url) if url else None
+        data = disk_report.collect(prom, now or time.time()) if prom else None
     except Exception as e:  # noqa: BLE001 - restyle the rest; say why the places stay
         log(f"the disk report's places are not known ({rules.reason(e)}): none is taken out")
         return Context()
-    return Context(hidden=tuple(disk_report.where(*k) for k in (data or {}).get("hidden", [])))
+    threshold = (cfg.get("gpu_idle") or {}).get("idle_util_threshold")
+    if prom is None or threshold is None:
+        log("the GPU-hours are not known (no Prometheus or GPU rule): the GPU messages keep their lists")
+
+    def hours(start, end):
+        try:
+            return usage_report.collect_hours(prom, float(threshold), start, end)
+        except Exception as e:  # noqa: BLE001 - that message keeps its list; say why
+            log(
+                f"the GPU-hours of {datetime.fromtimestamp(start):%Y-%m-%d %H:%M} are not known ({rules.reason(e)})"
+            )
+            return None
+
+    return Context(hidden=tuple(disk_report.where(*k) for k in (data or {}).get("hidden", [])),
+                   hours=hours if prom is not None and threshold is not None else None)  # fmt: skip
 
 
 def restyle(slack, channels, log, deletes=None, dry_run=True, pause=time.sleep, known=None, ctx=Context()):

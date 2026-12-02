@@ -290,8 +290,8 @@ monitoring host that reports GPU usage to the status channel every hour
 as text and never mentions anyone; a person is told only by DM (owner decision 12). Each
 day has one message ("GPU 사용 현황", kept by `cluster_tools.slack.keep`, pinned while its
 day runs: `cluster_tools.slack.pin_only` takes the earlier days' pins off), edited every
-hour with the state now: GPUs allocated, average utilisation, the people holding the
-most GPUs, the jobs leaving their GPUs idle by owner, drained and down nodes with reasons, pending jobs per user, each person's
+hour with the state now: GPUs allocated, average utilisation, the day's GPU-hours so far
+by person, the jobs leaving their GPUs idle by owner, drained and down nodes with reasons, pending jobs per user, each person's
 running GPUs, and a link to `grafana_root_url`. Each run appends its full record to the
 thread once (`cluster_tools.slack.append`), never edited or deleted after, so Slack holds
 every hour as it was even if the report's state is lost: a line with the hour, GPUs allocated and used, waiting jobs,
@@ -299,11 +299,16 @@ and by name the owners of jobs leaving their GPUs idle, the jobs cancelled for i
 users of nodes whose I/O was heavy, then that hour's jobs leaving their GPUs idle, nodes
 that cannot run jobs, waiting jobs and each person's GPUs. The first run after midnight
 edits the last day's message once more into the day's summary (under the same title: peak and
-mean GPUs allocated, mean use, the people with the most GPU-hours, the jobs leaving their
-GPUs idle and each owner's idle GPU-hours, the cancellations); its thread stays as it was.
-Every status message names its top people the same way (`cluster_tools.cards.ranked`,
-the first `cards.TOP`, as text): the people holding the most GPUs, the most GPU-hours of
-the day and of the week, and each filesystem's largest users (owner 2026-12-02).
+mean GPUs allocated, mean use, the jobs leaving their GPUs idle, the cancellations, the
+day's GPU-hours by person); its thread stays as it was.
+Every GPU status message shows GPU-hours one way (owner 2026-12-03): one measure over its
+window (`usage_report.collect_hours`, each minute a job held a GPU and whether it sat at
+or under the idle threshold: the day message's day so far, the day's summary's day, the
+week's 7 x 24 hours), one part, "GPU 시간 상위" (`usage_report.hours_part`: the first
+`cards.TOP` people, "260시간 (유휴 12%)" each, as text), and one figure, hours under a
+label that names the measure (`usage_report.hours_text`; the glossary refuses "GPU시간"
+as a unit). Each filesystem's largest users on the disk card come from `cards.ranked`
+too (owner 2026-12-02).
 
 A job leaves its GPUs idle (named in Slack by `IDLE_JOB` in `cluster_tools.usage_report`)
 when it has run for `slurm_usage_report_idle_hours` and every GPU it holds stayed at or
@@ -324,8 +329,8 @@ config and stops on a mistake.
 
 Every Monday (`slurm_usage_report_weekly_schedule`) it also posts the week ("주간 GPU
 사용"): the GPU-hours jobs held and how many sat idle (at or under the idle threshold
-for the minute), then the people with the most GPU-hours (`cards.TOP`), each with the share
-of it idle, as plain names: it mentions no one and ranks no one by idle hours. It touches no job; seeing the
+for the minute), then "GPU 시간 상위" as every GPU status message shows it, as plain
+names: it mentions no one and ranks no one by idle hours. It touches no job; seeing the
 numbers is the point. Someone over both `slurm_usage_report_repeat_idle_gpu_hours`
 and `slurm_usage_report_repeat_idle_share` in each of `slurm_usage_report_repeat_weeks`
 weeks running is an administrators' action in their channel (`slack_channels.admin`, the

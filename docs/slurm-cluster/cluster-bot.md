@@ -243,11 +243,13 @@ record: a rule changes how a message reads, never what it says, so no copy of th
 look is kept. A part the code no longer writes goes from every message alike: a part
 named in `DROPPED`, and the places the disk report no longer shows (read from Prometheus
 as the report reads them, `restyle.context`; unreadable, none is taken out). A part
-today's code adds comes to the earlier messages too, from what their own threads hold:
-each place's largest users on a disk card from its thread's table of the same people
-(`disk_report.top_group`), and the people with the most GPU-hours on a day's summary
-from the hour records in its thread, one record an hour (`usage_report.held_part`). The
-day message while its day runs is drawn again within the hour. A thread's reply left
+today's code adds comes to the earlier messages too: each place's largest users on a disk
+card from its thread's table of the same people (`disk_report.top_group`), and the GPU
+messages' "GPU 시간 상위" (the day message, a day's summary, a week) from Prometheus over
+the window its header names, the week ending when it was posted (`restyle.context`
+reads `usage_report.collect_hours` with the rules' idle threshold; Prometheus keeps
+`prometheus_retention_time`, 90 days by default; unreadable, a message keeps its earlier
+list). A thread's reply left
 with no block is deleted, the delete logged first. The copies the first
 restyle kept in threads (2026-11-30) are deleted, the delete logged first. Each channel's line says how many of each kind it read, changed and
 deleted, and how many messages in an earlier look another app or an incoming webhook
