@@ -2,7 +2,10 @@
 - name: Gather service facts
   ansible.builtin.service_facts:
 
-# The host reaches unbound through systemd-resolved, as unbound's own guide sets it up.
+# The host reaches unbound through systemd-resolved's stub (127.0.0.53), the address
+# every client already holds: a container copies /etc/resolv.conf when it starts (docker,
+# enroot, podman), so the address must never change under one that runs (2026-12-02: with
+# the stub turned off, every running container lost DNS, Alertmanager's notices with it).
 # A static /etc/resolv.conf (playbooks/generic/dns-config.yml writes one, with
 # systemd-resolved stopped) would bypass it: that host is refused, not taken over.
 - name: Look at /etc/resolv.conf
@@ -62,11 +65,7 @@
 - name: Resolve through unbound
   ansible.builtin.command:
     argv: [python3, -c, "{{ _dns_resolver_query }}", 127.0.0.1, "{{ item.name }}", "{{ item.type }}"]
-  loop: >-
-    {{ [{'name': '.', 'type': 2, 'rcode': '0'}]
-       + ([{'name': dns_resolver_blocked_domains | first, 'type': 1,
-             'rcode': '3' if dns_resolver_block_action == 'always_nxdomain' else '0'}]
-          if dns_resolver_blocked_domains | length > 0 else []) }}
+  loop: "{{ dns_resolver_checks }}"
   loop_control:
     label: "{{ item.name }}"
   register: dns_resolver_answer
@@ -84,9 +83,10 @@
     group: root
     mode: "0755"
 
-# unbound's guide: resolved forwards to unbound and its own stub listener is off, so
-# resolv.conf names unbound directly. The empty DNS= drops global servers set before
-# this file, which would otherwise come first; the links' servers follow unbound.
+# resolved forwards every name to unbound alone: the empty DNS= drops global servers set
+# before this file, and the routing domain ~. sends every lookup to the global server,
+# never to a link's (DHCP's or netplan's), which would answer a blocked name
+# (resolved.conf(5), systemd-resolved.service(8)). The stub stays on (its default).
 - name: Point systemd-resolved at unbound
   ansible.builtin.copy:
     dest: "{{ _dns_resolver_resolved_dropin }}"
@@ -98,7 +98,7 @@
       [Resolve]
       DNS=
       DNS=127.0.0.1
-      DNSStubListener=no
+      Domains=~.
   register: dns_resolver_dropin
 
 - name: Restart systemd-resolved
@@ -107,12 +107,28 @@
     state: restarted
   when: dns_resolver_dropin is changed
 
-- name: Name unbound in /etc/resolv.conf
+# Ubuntu's own link, the stub: a host set up before 2026-12-02 named unbound directly.
+- name: Name the systemd-resolved stub in /etc/resolv.conf
   ansible.builtin.file:
     path: /etc/resolv.conf
-    src: /run/systemd/resolve/resolv.conf
+    src: /run/systemd/resolve/stub-resolv.conf
     state: link
     force: true
+
+# What every process asks, the stub, answers as unbound does: a blocked name is never
+# answered by a link's server.
+- name: Resolve through the stub
+  ansible.builtin.command:
+    argv: [python3, -c, "{{ _dns_resolver_query }}", 127.0.0.53, "{{ item.name }}", "{{ item.type }}"]
+  loop: "{{ dns_resolver_checks }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: dns_resolver_stub_answer
+  until: dns_resolver_stub_answer.stdout.split() | first | default('') == item.rcode
+  retries: 5
+  delay: 2
+  changed_when: false
+  when: not ansible_check_mode
 
 - name: Record the component as present
   ansible.builtin.include_role:
