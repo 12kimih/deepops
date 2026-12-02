@@ -31,7 +31,11 @@ Not limited: root and system accounts (below 1000), systemd's DynamicUser range 
 `nobody` (60001-65535, which containerized services such as Prometheus run as),
 traffic without a socket (forwarded packets, the kernel's NFS client), replies to
 accepted connections, and the uids in `egress_policy_exempt_uids`: the administrators,
-from the people roster. A VPN daemon running as root (tailscaled) keeps working.
+from the people roster. A VPN daemon running as root (tailscaled) keeps working. A
+user's own tailscaled (userspace networking) reaches its tailnet through Tailscale's
+relays over 443 when its direct paths are closed; a site that allows it
+(`egress_policy_tunnel_programs_allowed`) may open UDP 3478 (STUN) and 41641 in
+`egress_policy_allowed_udp_ports` for direct connections.
 
 This closes cloudflared's tunnel (its edge port is 7844) and ad-hoc tunnels on other
 ports. A tunnel over 443 (ngrok, VS Code's `code tunnel`) cannot be told from web
@@ -166,7 +170,7 @@ its user; then set `egress_policy_mode: reject`.
 
 | Alert | When |
 |---|---|
-| `EgressTunnelRunning` | a tunnel program (`egress_policy_tunnel_programs`) runs as a user for 5 minutes |
+| `EgressTunnelRunning` | a tunnel program (`egress_policy_tunnel_programs`, but those in `egress_policy_tunnel_programs_allowed`) runs as a user for 5 minutes |
 | `EgressListenerExposed` | a user's socket listens on a non-loopback address, on a port no inbound filter closes, for 30 minutes |
 | `EgressSshRejected` | outbound SSH hit the per-user or node-wide limit in the last 10 minutes |
 | `EgressPolicyNotLoaded` | the table is missing (a `flush ruleset`, a stopped unit) |
@@ -233,6 +237,7 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 | `egress_policy_metrics` | `true` | Listening sockets of users and running tunnel programs, as node_exporter textfile metrics (roles/prometheus/files/rules/egress-policy.yml alerts on them). |
 | `egress_policy_metrics_interval` | `60s` |  |
 | `egress_policy_tunnel_programs` | `[cloudflared, ngrok, frpc, frps, bore, lt, localtunnel, chisel, zrok, rathole, gost, inlets, pagekite.py, tunnelto, tmole, loophole, playit, wstunnel, devtunnel, code tunnel, code-tunnel, tailscaled, zerotier-one, wireguard-go]` | Tunnel programs, by executable or script name, or "program subcommand". |
+| `egress_policy_tunnel_programs_allowed` | `[]` | Of those, what the site lets users run (left out of the metrics and the alert): a mesh VPN whose access each user's own account controls (owner 2026-12-02 allowed tailscaled), never a service that publishes a port to the internet. |
 <!-- END GENERATED: role-variables:egress_policy -->
 
 <!-- BEGIN GENERATED: role-variables:ingress_policy -->

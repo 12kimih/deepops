@@ -73,6 +73,10 @@
 # and 60/minute, burst 120 elsewhere.
 #egress_policy_ssh_node_rate: 600/minute  # example
 #egress_policy_ssh_node_burst: 1200  # example
+# A mesh VPN the site lets users run (their own tailscaled): left out of the tunnel
+# alert, its direct paths (STUN 3478, 41641) opened; without them it relays over 443.
+#egress_policy_tunnel_programs_allowed: [tailscaled]  # example
+#egress_policy_allowed_udp_ports: [123, 3478, 41641]  # example
 
 # Ingress policy (roles/ingress_policy, slurm_enable_ingress_policy; replaces ufw): only
 # the cluster's networks (cluster_networks), trusted interfaces and the open ports reach
