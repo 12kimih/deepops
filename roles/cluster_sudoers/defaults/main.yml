@@ -18,16 +18,25 @@
 #
 # The stock `%sudo ALL=(ALL:ALL) ALL` rule in /etc/sudoers is left alone, so a LOCAL
 # account in the local sudo group with a local password keeps sudo when the directory
-# is unreachable. See cluster_sudoers_local_group below to keep that group in step.
+# is unreachable. See cluster_sudoers_local_groups below to keep that group in step.
 cluster_sudoers_netgroup: ""
 
-# The local group the stock `%sudo` rule grants, kept to exactly the administrators who
-# have a LOCAL account on this node: the path that still works when the directory is
-# down and nothing is cached (a directory-only account may not log in then). Membership is exact, so someone
-# taken off cluster_sudoers_local_members loses it on the next run. Usually the same
-# list as the netgroup's members. Empty name = the group is left alone.
-cluster_sudoers_local_group: ""
+# The local groups the administrators are in: the group the stock `%sudo` rule grants
+# (sudo; wheel on the RHEL family), the path that still works when the directory is
+# down and nothing is cached (a directory-only account may not log in then), and adm,
+# which reads every log (auth.log, the journal; owner 2026-12-02). Each run puts in
+# every administrator with a LOCAL account on this node (cluster_sudoers_local_members,
+# usually the netgroup's members) and takes out everyone else the roster names
+# (cluster_sudoers_local_people, every login it lists, those who left too): someone
+# taken off the members loses it on the next run. A member the roster does not name
+# stays: a system account (syslog in adm) or one a package added. Empty = no group is
+# touched.
+cluster_sudoers_local_groups: []
 cluster_sudoers_local_members: []
+cluster_sudoers_local_people: []
+# The one group this role kept before the list (sudo), read while a site still sets it
+# and the list is empty; retired once the sites set the list.
+cluster_sudoers_local_group: ""
 
 # false requires a password. Set true only where the password cannot be checked -- a node
 # with no reachable hash for directory users, where a password-requiring rule can

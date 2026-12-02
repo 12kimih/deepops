@@ -480,16 +480,19 @@ docker_iptables_enabled: true
 # BEFORE ENABLING: confirm a LOCAL account exists that is in the local sudo group and
 # has a local password, on every node. That is the break-glass path if the directory
 # becomes unreachable; the stock `%sudo` rule is deliberately left in place for it.
-# cluster_sudoers_local_group keeps that local group to exactly the administrators
-# who have a local account on each node.
+# cluster_sudoers_local_groups keeps those local groups to the administrators who have a
+# local account on each node, among the roster's people.
 #cluster_sudoers_netgroup: cluster_admins  # example
 # Require a password for sudo (the role default). Set true ONLY where a password
 # cannot be checked at all -- confirm by behaviour with `sudo -v` on a compute node as
 # the user, rather than by reasoning about which file holds the hash.
 #cluster_sudoers_nopasswd: false
-# Local sudo group and the administrators it is kept to.
-#cluster_sudoers_local_group: sudo  # example
+# The administrators' local groups (sudo for the stock rule, adm to read every log;
+# wheel on the RHEL family), their members, and the roster's logins the role may take
+# out (a system account in them, syslog in adm, stays).
+#cluster_sudoers_local_groups: [sudo, adm]  # example
 #cluster_sudoers_local_members: "{{ cluster_admins }}"  # example
+#cluster_sudoers_local_people: "{{ people | list }}"  # example
 # Remove sudoers drop-ins this role did not write. They are always reported; set this
 # to actually delete them. bootstrap-sudo.yml (run by hand on a new node only) leaves
 # one behind for whoever ran it, granting passwordless root that no group audit shows.

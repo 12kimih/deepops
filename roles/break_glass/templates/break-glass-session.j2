@@ -1,0 +1,23 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# PAM runs this when a session opens (pam_exec, type=open_session). For a last-resort
+# account ({{ break_glass_users | join(', ') }}) it writes the session's time, service and
+# terminal to node_exporter's textfile directory; BreakGlassLogin alerts on it. It always
+# exits 0: a write that fails never blocks the login.
+case " {{ break_glass_users | join(' ') }} " in
+*" ${PAM_USER:-} "*) ;;
+*) exit 0 ;;
+esac
+dir={{ node_exporter_prom_dir | quote }}
+file="$dir/break-glass-$PAM_USER.prom"
+tmp="$file.$$"
+label() { printf '%s' "$1" | tr -d '"\\\n' | cut -c1-64; }
+{
+    echo '# HELP break_glass_session_timestamp_seconds When a last-resort account last opened a session here.'
+    echo '# TYPE break_glass_session_timestamp_seconds gauge'
+    printf 'break_glass_session_timestamp_seconds{user="%s",service="%s",tty="%s",rhost="%s"} %s\n' \
+        "$(label "$PAM_USER")" "$(label "${PAM_SERVICE:-}")" "$(label "${PAM_TTY:-}")" \
+        "$(label "${PAM_RHOST:-}")" "$(date +%s)"
+} > "$tmp" 2>/dev/null && mv -f "$tmp" "$file" 2>/dev/null
+rm -f "$tmp" 2>/dev/null
+exit 0

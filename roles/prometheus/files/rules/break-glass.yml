@@ -1,0 +1,18 @@
+---
+# Each session of a last-resort account (people.yml role break_glass; roles/break_glass
+# textfile metrics): a record in the administrators' channel, severity info, so no
+# mention and no reminder beyond the daily one (owner 2026-12-02: the account is used at
+# the KVM switch during physical checks; a use is said, not raised). It fires for an hour
+# after the session opened; another session (another terminal or service) is said too.
+groups:
+  - name: break-glass
+    rules:
+      - alert: BreakGlassLogin
+        expr: break_glass_session_timestamp_seconds > time() - 3600
+        labels: {severity: info}
+        annotations:
+          summary: "Last-resort account {{ $labels.user }} opened a session on {{ $labels.host }}"
+          description: >-
+            A {{ $labels.service }} session{{ if $labels.tty }} on {{ $labels.tty }}{{ end }}{{ if $labels.rhost }}
+            from {{ $labels.rhost }}{{ end }}, opened {{ $value | humanizeTimestamp }}. If no administrator
+            used it, see `last {{ $labels.user }}` on the host.

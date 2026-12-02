@@ -21,6 +21,9 @@ groups:
         labels: {component: bmc, playbook: playbooks/utilities/bmc.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: break_glass, playbook: playbooks/generic/break-glass.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: cachefilesd, playbook: playbooks/generic/cachefilesd.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

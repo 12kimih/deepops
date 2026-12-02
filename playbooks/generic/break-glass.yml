@@ -1,0 +1,16 @@
+---
+# Every session of a last-resort account reported (roles/break_glass; people.yml role
+# break_glass): a PAM hook on every host, and the alert BreakGlassLogin. Preview with
+# --check --diff.
+- hosts: "{{ hostlist | default('all') }}"
+  become: true
+  tags:
+    - break-glass
+    - people
+  roles:
+    - role: break_glass
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

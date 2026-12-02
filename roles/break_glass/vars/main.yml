@@ -1,0 +1,4 @@
+---
+_break_glass_command: /usr/local/libexec/break-glass-session
+_break_glass_profile: deepops-break-glass
+_break_glass_profile_file: "/usr/share/pam-configs/{{ _break_glass_profile }}"

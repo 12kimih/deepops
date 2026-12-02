@@ -1,0 +1,68 @@
+---
+# pam-auth-update writes the PAM stacks on the Debian family; RHEL's authselect has no
+# profile of this kind (roles/ssh_rate likewise).
+- name: Require the Debian family
+  ansible.builtin.assert:
+    that: ansible_facts.os_family == 'Debian'
+    fail_msg: break_glass supports the Debian family only (pam-auth-update).
+    quiet: true
+
+- name: Report each session of a last-resort account
+  when: break_glass_users | length > 0
+  block:
+    # pam_exec (libpam-modules) and pam-auth-update (libpam-runtime): Ubuntu's own.
+    - name: Install pam_exec and pam-auth-update
+      ansible.builtin.package:
+        name: [libpam-modules, libpam-runtime]
+        state: present
+
+    # The command before the profile: PAM runs it at the first session after.
+    - name: Install the session command
+      ansible.builtin.template:
+        src: break-glass-session.j2
+        dest: "{{ _break_glass_command }}"
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Write the PAM profile
+      ansible.builtin.template:
+        src: pam-profile.j2
+        dest: "{{ _break_glass_profile_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Turn the PAM profile on
+      ansible.builtin.include_role:
+        name: pam_profile
+      vars:
+        pam_profile_name: "{{ _break_glass_profile }}"
+        pam_profile_enabled: true
+        pam_profile_module: "{{ _break_glass_command }}"
+        pam_profile_file: /etc/pam.d/common-session
+
+# No last-resort account: the hook off first, then its files.
+- name: Take the session report away
+  when: break_glass_users | length == 0
+  block:
+    - name: Read whether the PAM profile is there
+      ansible.builtin.stat:
+        path: "{{ _break_glass_profile_file }}"
+      register: break_glass_profile
+
+    - name: Turn the PAM profile off
+      ansible.builtin.include_role:
+        name: pam_profile
+      vars:
+        pam_profile_name: "{{ _break_glass_profile }}"
+        pam_profile_enabled: false
+        pam_profile_module: "{{ _break_glass_command }}"
+        pam_profile_file: /etc/pam.d/common-session
+      when: break_glass_profile.stat.exists
+
+    - name: Remove the profile and the command
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: ["{{ _break_glass_profile_file }}", "{{ _break_glass_command }}"]
