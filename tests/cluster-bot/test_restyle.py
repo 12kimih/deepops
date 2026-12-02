@@ -304,9 +304,7 @@ class Rules(unittest.TestCase):
         want = disk_report.top_group((f"u_{i}", f"{9 - i}T") for i in range(5))
         self.assertIn(f"1T 남음\n\n{rich.read(rich.blocks(want))}\n\n{disk_report.PAST_TITLE}", home)
         self.assertNotIn("u_5", home, "the first five")
-        self.assertNotIn(
-            disk_report.TOP_TITLE, rich.read(m["blocks"]).split("m2:/scratch")[1], "no table, nothing"
-        )
+        self.assertNotIn(cards.TOP_TITLE, rich.read(m["blocks"]).split("m2:/scratch")[1], "no table, nothing")
         self.assertNotIn(
             "top users from the thread", restyle.restyled(m, ctx)[1], "a second run adds nothing"
         )
@@ -345,7 +343,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(asked[-1], (usage_report.day_window("2026-11-30")[0],
                                      datetime(2026, 11, 30, 10, 0).timestamp()), "the day so far")  # fmt: skip
         _, week = usage_report.render_week(rows, 5, now=1796000000)
-        week_old = [b for b in week if restyle._part_name(b) != usage_report.HOURS_TOP]
+        week_old = [b for b in week if restyle._part_name(b) != cards.TOP_TITLE]
         restyle.restyled({"text": "x", "blocks": week_old, "ts": "1796000000.000100"}, ctx)
         self.assertEqual(asked[-1], (1796000000.0001 - 7 * 86400, 1796000000.0001), "the week to its post")
         no_prometheus = restyle.restyled({"text": "x", "blocks": earlier})[0]

@@ -9,7 +9,7 @@ read the same way (owner, 2026-11-27: "structured, eye-catching, easy to read").
     sub(label, body)           -> one piece of a part: its own bold label and body
     facts(pairs)               -> a section of up to ten (label, value, state) side by side
     ranked(rows, n)            -> the first N of ROWS [(name, figure)], a bullet each: a
-                                  status message's "... 상위" list
+                                  status message's top list, titled TOP_TITLE
     note(text)                 -> small print: an explanation, never a list or a step
     step(text)                 -> the "what you can do" line, last; its command from cluster_tools.rules
     notice(rule_id, text)      -> (text, blocks) of a DM about a rule, titled with the rule's name
@@ -24,9 +24,13 @@ from . import emoji, rich, rules
 from .slack import escape
 
 MAX_FACTS = 10  # fields of one section (Slack)
-# The people a status message's "... 상위" list names (ranked()), in each of the status
+# The people a status message's top list names (ranked()), in each of the status
 # channel's messages alike (owner 2026-12-02: every status message shows its top people).
 TOP = 5
+# That list's one title, in every status message (owner 2026-12-03): the list names
+# people (dashboards' and sreport's "Top users"); the message's own title says what is
+# measured (disk, GPU) and each figure carries its unit (9.5T, 260시간).
+TOP_TITLE = "상위 사용자"
 DIVIDER = {"type": "divider"}
 
 
@@ -69,7 +73,7 @@ def facts(pairs):
 def ranked(rows, n=TOP):
     """The first N of ROWS [(name, figure)], already in order, as bullets "- name: figure",
     the name as text (a record names people, never mentions them: decision 12); "" for
-    none. Every status message's "... 상위" list is this one."""
+    none. Every status message's top list is this one, under TOP_TITLE."""
     return "\n".join(f"- {escape(name)}: {figure}" for name, figure in list(rows)[:n])
 
 

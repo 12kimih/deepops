@@ -1,0 +1,84 @@
+{
+ "text": "주간 GPU 사용 01-01 14:00 ~ 01-08 14:00: GPU 할당 0시간, GPU 유휴 0시간 (0%)",
+ "blocks": [
+  {
+   "type": "header",
+   "text": {
+    "type": "plain_text",
+    "text": ":bar_chart: 주간 GPU 사용  01-01 14:00 ~ 01-08 14:00",
+    "emoji": true
+   }
+  },
+  {
+   "type": "section",
+   "fields": [
+    {
+     "type": "mrkdwn",
+     "text": "*GPU 할당 시간*\n0시간"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*GPU 유휴 시간*\n0시간 (0%)"
+    },
+    {
+     "type": "mrkdwn",
+     "text": "*GPU 잡 사용자*\n0명"
+    }
+   ]
+  },
+  {
+   "type": "divider"
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "GPU 시간 상위",
+       "style": {
+        "bold": true
+       }
+      },
+      {
+       "type": "text",
+       "text": "\nGPU 잡 없음"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "context",
+   "elements": [
+    {
+     "type": "mrkdwn",
+     "text": "GPU 유휴 시간: 할당 GPU 사용률 5% 이하인 시간 (1분 단위 집계)."
+    }
+   ]
+  },
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "내 현황: "
+      },
+      {
+       "type": "text",
+       "text": "usage gpu",
+       "style": {
+        "code": true
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

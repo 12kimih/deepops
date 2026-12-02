@@ -245,11 +245,12 @@ named in `DROPPED`, and the places the disk report no longer shows (read from Pr
 as the report reads them, `restyle.context`; unreadable, none is taken out). A part
 today's code adds comes to the earlier messages too: each place's largest users on a disk
 card from its thread's table of the same people (`disk_report.top_group`), and the GPU
-messages' "GPU 시간 상위" (the day message, a day's summary, a week) from Prometheus over
+messages' "상위 사용자" (the day message, a day's summary, a week) from Prometheus over
 the window its header names, the week ending when it was posted (`restyle.context`
 reads `usage_report.collect_hours` with the rules' idle threshold; Prometheus keeps
 `prometheus_retention_time`, 90 days by default; unreadable, a message keeps its earlier
-list). A thread's reply left
+list). Every earlier top list takes the one title, "상위 사용자" (`cards.TOP_TITLE`,
+owner 2026-12-03), whatever it was called before. A thread's reply left
 with no block is deleted, the delete logged first. The copies the first
 restyle kept in threads (2026-11-30) are deleted, the delete logged first. Each channel's line says how many of each kind it read, changed and
 deleted, and how many messages in an earlier look another app or an incoming webhook

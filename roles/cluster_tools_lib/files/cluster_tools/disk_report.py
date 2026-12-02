@@ -44,7 +44,6 @@ CLEANUP_TITLE = "정리 후보 폴더"
 # Its table's header (cluster_bot.restyle carries an earlier one to it).
 CLEANUP_HEADER = ("폴더", "소유자", "크기", "미사용 기간")
 OTHERS_TITLE = "명부 외 계정"
-TOP_TITLE = "사용량 상위"
 # The thread's table of each place's people (cluster_bot.restyle reads it back).
 PEOPLE_TITLE = "사용자별 사용량"
 # When a host's usage is older than this, the report says so (the alert fires at an hour).
@@ -336,7 +335,7 @@ def top_group(rows):
     size as shown)], largest first; "" for none. cluster_bot.restyle writes it into an
     earlier card from the thread's table of the same people."""
     top = cards.ranked(rows)
-    return cards.sub(TOP_TITLE, top) if top else ""
+    return cards.sub(cards.TOP_TITLE, top) if top else ""
 
 
 def users_of(data, key, people=()):
