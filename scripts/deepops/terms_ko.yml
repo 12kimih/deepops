@@ -35,6 +35,12 @@ terms:
       in the noun the owner named for idle (GPU 유휴, 2026-11-27); the verb forms (쉰,
       쉼, 쉬는 중) read as rest. A GPU 유휴 잡 is the other measure, a job whose GPUs all
       sat idle for the rule's hours.
+  - use: GPU 시간
+    not:
+      - \d[\d,.]* ?GPU ?시간
+    why: GPU-hours, the one measure of every GPU status message (owner 2026-12-03); the
+      label names what is measured (GPU 시간 상위, GPU 할당 시간, GPU 유휴 시간) and the
+      figure says hours (260시간), so a figure never carries "GPU시간" as its unit.
   - use: a job leaving its GPUs idle
     not:
       - (?i:\bidle[- ](?:GPU )?(?:jobs?|rule)\b)

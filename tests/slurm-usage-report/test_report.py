@@ -284,36 +284,61 @@ class RenderTests(unittest.TestCase):
         self.assertTrue(summary[0]["text"]["text"].endswith(f"{when:%Y-%m-%d %H:%M} 기준"), summary[0])
         self.assertNotIn("기준", rich.read(summary[1:]))
 
-    def test_every_status_message_shows_its_top_people(self):
-        """Owner 2026-12-02: the day message names the people holding the most GPUs now, the
-        day's summary those with the most GPU-hours, the week's too, each a cards.ranked
-        list of cards.TOP, as text; a sample from before kept none, and shows none."""
+    def test_every_status_message_shows_gpu_hours_alike(self):
+        """Owner 2026-12-03: the day message, the day's summary and the week each show the
+        GPU-hours their window held by person (collect_hours: today so far, the day, the
+        week), the same part, the same row ("260시간 (유휴 12%)"), the first cards.TOP;
+        never GPUs held now, nor a list of idle hours alone."""
         from cluster_tools import cards
+
+        rows = [
+            {"user": f"u{i}", "held": float(h), "idle": h / 4}
+            for i, h in enumerate((300, 9.5, 120, 0.02, 40, 70, 12))
+        ]
+        part = rich.read(report.hours_part(rows))
+        self.assertEqual(part.splitlines(), [report.HOURS_TOP, "- u0: 300시간 (유휴 25%)", "- u2: 120시간 (유휴 25%)",
+                                             "- u5: 70시간 (유휴 25%)", "- u4: 40시간 (유휴 25%)",
+                                             "- u6: 12시간 (유휴 25%)"])  # fmt: skip
+        self.assertEqual(len(part.splitlines()) - 1, cards.TOP)
+        self.assertEqual(rich.read(report.hours_part([rows[1]])).splitlines()[1], "- u1: 9.5시간 (유휴 25%)")
+        self.assertIn("GPU 잡 없음", rich.read(report.hours_part([rows[3]])), "0.0 hours is no row")
 
         def job(jid, user, gpus):
             return {"id": jid, "label": jid, "user": user, "runtime": 60, "gpus": [("g", i) for i in range(gpus)],
                     "gpu_type": "a10", "qos": "normal", "partition": "p", "util": 50.0, "mem_gib": 1.0,
                     "mem_known": 1, "idle": False, "idle_gpus": 0}  # fmt: skip
 
-        users = [f"u{i}" for i in range(7)]
-        jobs = [job(str(i), u, i + 1) for i, u in enumerate(users)] + [job("x", "u0", 8)]
-        data = {"jobs": jobs, "idle": [], "total_gpus": 64, "reasons": [], "now": 0, "pending": {}}
+        data = {"jobs": [job("1", "u0", 8)], "idle": [], "total_gpus": 64, "reasons": [], "now": 0, "pending": {},
+                "hours": rows}  # fmt: skip
         cfg = {"idle_util_threshold": 0, "idle_hours": 2, "dashboard_url": ""}
-        shown = rich.read(report.status_card(data, cfg)[1])
-        top = shown.split(f"{report.ALLOC_TOP}\n", 1)[1].split("\n")[: cards.TOP + 1]
-        self.assertEqual(top[: cards.TOP], ["- u0: GPU 9장", "- u6: GPU 7장", "- u5: GPU 6장",
-                                              "- u4: GPU 5장", "- u3: GPU 4장"])  # fmt: skip
-        self.assertFalse(top[cards.TOP].startswith("- "), "five people, no more")
-        self.assertNotIn("<@", shown)
-        samples = [report.day_sample(data) for _ in range(3)]
-        summary = rich.read(report.day_summary("2026-12-02", samples)[1])
-        self.assertIn(f"{report.HELD_TOP}\n- u0: 27 GPU시간\n- u6: 21 GPU시간", summary)
-        for s in samples:
-            del s["held"]
-        self.assertNotIn(report.HELD_TOP, rich.read(report.day_summary("2026-11-30", samples)[1]))
-        week = rich.read(report.render_week([{"user": u, "held": 10.0 * (i + 1), "idle": 0.0}
-                                             for i, u in enumerate(users)], 5)[1])  # fmt: skip
-        self.assertEqual(week.count("GPU시간 (유휴"), cards.TOP, "the week's list as long")
+        live = rich.read(report.status_card(data, cfg)[1])
+        summary = rich.read(report.day_summary("2026-12-02", [report.day_sample(data)], hours=rows)[1])
+        week = rich.read(report.render_week(rows, 5)[1])
+        for shown in (live, summary, week):
+            self.assertIn(part, shown)
+            self.assertNotIn("GPU시간", shown)
+            self.assertNotIn("GPU 할당 상위", shown)
+            self.assertNotIn("사용자별)", shown, "no idle-hours list")
+        self.assertNotIn(report.HOURS_TOP, rich.read(report.day_summary("2026-12-02", [report.day_sample(data)])[1]),
+                         "Prometheus silent: left out")  # fmt: skip
+
+    def test_a_days_window_is_its_midnights_or_now(self):
+        start, end = report.day_window("2026-12-02")
+        self.assertEqual(end - start, 86400)
+        self.assertEqual(report.day_window("2026-12-02", start + 3600), (start, start + 3600))
+
+    def test_hours_are_counted_over_the_window_at_its_end(self):
+        asked = []
+
+        class Prom:
+            def query(self, expr, at=None):
+                asked.append((expr, at))
+                return [{"metric": {"user": "a"}, "value": [0, "60" if "<=" not in expr else "15"]}]
+
+        rows = report.collect_hours(Prom(), 5, 1000, 1000 + 90 * 60)
+        self.assertEqual(rows, [{"user": "a", "held": 60.0, "idle": 15.0}])
+        self.assertTrue(all("[90m:1m]" in e and at == 1000 + 90 * 60 for e, at in asked), asked)
+        self.assertIn("<= 0.05", asked[1][0])
 
     def test_every_pending_reason_is_shown(self):
         """The waiting jobs' reasons were cut to the two most common."""
@@ -681,7 +706,7 @@ class WeeklyTests(unittest.TestCase):
     CFG = {"repeat_weeks": 2, "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5}
 
     class Prom:
-        def query(self, expr):
+        def query(self, expr, at=None):
             idle = "<=" in expr
             values = {"alice": 40 if idle else 100, "bob": 90 if idle else 120, "carol": 0 if idle else 30}
             return [{"metric": {"user": u}, "value": [0, str(v)]} for u, v in values.items()]
@@ -691,15 +716,16 @@ class WeeklyTests(unittest.TestCase):
         by GPU-hours, as plain names, each with their idle share. Owner 2026-12-01: no
         list ranked by idle hours."""
         rows = report.collect_week(self.Prom(), 0)
-        self.assertEqual([r["user"] for r in rows], ["bob", "alice", "carol"])
+        self.assertEqual([r["user"] for r in rows], ["bob", "alice", "carol"], "the most held first")
         text, blocks = report.render_week(rows, 5, top=2, now=7 * 86400)
-        self.assertIn("GPU 할당 250 GPU시간, GPU 유휴 시간 130 GPU시간 (52%)", text)
+        self.assertIn("GPU 할당 250시간, GPU 유휴 130시간 (52%)", text)
         self.assertEqual(blocks[0]["text"]["text"], ":bar_chart: 주간 GPU 사용  01-01 09:00 ~ 01-08 09:00")
         body = rich.read([b for b in blocks if b["type"] not in ("header", "context")])
-        top = body[body.index("GPU 할당 시간 상위") :]
-        self.assertEqual(
-            top.splitlines()[1:3], ["- bob: 120 GPU시간 (유휴 75%)", "- alice: 100 GPU시간 (유휴 40%)"]
-        )
+        self.assertIn("*GPU 할당 시간*\n250시간", body, "the label names the measure, the value the hours")
+        self.assertIn("*GPU 유휴 시간*\n130시간 (52%)", body)
+        top = body[body.index(report.HOURS_TOP) :]
+        self.assertEqual(top.splitlines()[1:3], ["- bob: 120시간 (유휴 75%)", "- alice: 100시간 (유휴 40%)"])
+        self.assertNotIn("GPU시간", body + text, "one unit, hours, under a label that names GPUs")
         self.assertNotIn("유휴 시간 상위", body)
         self.assertNotIn("<@", str(blocks) + text, "no mention")
         note = rich.read([b for b in blocks if b["type"] == "context"])

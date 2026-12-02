@@ -61,7 +61,8 @@ CFG = {
     "channel": "#status", "admin_channel": "#admin", "admin_mention": "", "people": ["alice", "bob", "carol"],
     "disk_fill": 0.8, "disk_fill_top": 5, "stale_days": 60, "holds_on": False,
 }  # fmt: skip
-# The weekly summary's rows (collect_week).
+# The GPU-hours by person of any window (collect_hours, collect_week): the weekly
+# summary's, the day message's and the day's summary's alike (restyle's Context.hours).
 WEEK = [{"user": "bob", "held": 120.0, "idle": 90.0}, {"user": "alice", "held": 100.0, "idle": 40.0},
         {"user": "carol", "held": 30.0, "idle": 0.0}]  # fmt: skip
 
@@ -155,7 +156,7 @@ def report(pkg, now=NOW):
     gpu = ur.collect_gpus(Prom(), window)
     rep.update(now=now, dashboard_url=DASHBOARD, total_gpus=sum(rep["nodes"].values()),
                idle=ur.analyze(rep["jobs"], gpu, window, CFG["idle_util_threshold"]))  # fmt: skip
-    rep.update(due=[], told={})
+    rep.update(due=[], told={}, hours=WEEK)  # hours: today's day message (2026-12-03 on)
     return rep
 
 
@@ -234,23 +235,9 @@ def day_summary(pkg):
     for hour in (2, 1, 0):
         rep = report(pkg, NOW - hour * HOUR)
         samples.append(ur.day_sample(rep, cancelled(rep) if hour == 0 else []))
-    return messages(attempt(lambda: ur.day_summary("1970-01-08", samples, DASHBOARD),
+    return messages(attempt(lambda: ur.day_summary("1970-01-08", samples, DASHBOARD, WEEK),
+                            lambda: ur.day_summary("1970-01-08", samples, DASHBOARD),
                             lambda: ur.day_summary("1970-01-08", samples)))  # fmt: skip
-
-
-def day_records(pkg):
-    """The hour records in the day message's thread for day_summary's hours, as appended
-    (slack.append: each a record of its hour), which restyle reads the summary's top
-    people back from."""
-    ur, out = pkg.usage_report, []
-    for hour in (2, 1, 0):
-        rep = report(pkg, NOW - hour * HOUR)
-        for i, m in enumerate(messages(ur.hour_record(rep, CFG, cancelled(rep) if hour == 0 else []))):
-            key = f"gpu-day 1970-01-08 {hour:02d}:00"
-            out.append(
-                {**m, "metadata": {"event_type": "cluster_record", "event_payload": {"key": key, "part": i}}}
-            )
-    return out
 
 
 def day_summary_empty(pkg):
@@ -273,6 +260,9 @@ def hour_record_empty(pkg):
 
 def weekly(pkg, rows=WEEK):
     ur = pkg.usage_report
+    # Today's: as many people as every GPU message shows (cards.TOP); earlier ones were drawn with 2.
+    if hasattr(ur, "hours_part"):
+        return messages(ur.render_week(rows, 5, now=NOW))
     return messages(attempt(lambda: ur.render_week(rows, 5, top=2, now=NOW),
                             lambda: ur.render_week(rows, 5, top=2),
                             lambda: ur.render_week(rows, who, 5, top=2)))  # fmt: skip
