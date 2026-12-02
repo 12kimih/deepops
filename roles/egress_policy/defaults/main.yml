@@ -100,3 +100,7 @@ egress_policy_tunnel_programs:
   - tailscaled
   - zerotier-one
   - wireguard-go
+# Of those, what the site lets users run (left out of the metrics and the alert): a
+# mesh VPN whose access each user's own account controls (owner 2026-12-02 allowed
+# tailscaled), never a service that publishes a port to the internet.
+egress_policy_tunnel_programs_allowed: []

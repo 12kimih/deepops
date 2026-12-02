@@ -260,6 +260,24 @@ class Resolver(unittest.TestCase):
             actions, {"default": {"always_nxdomain"}, "reject": {"always_nxdomain"}, "audit": {"inform"}}
         )
 
+    def test_a_tunnel_program_the_site_allows_is_not_watched(self):
+        """Owner 2026-12-02: users may run their own tailscaled. The site's allowed list
+        leaves it out of the metrics' tunnel programs (and so the alert), in order."""
+        from ansible_yaml import load as load_tasks
+
+        [task] = [t for t in load_tasks("roles/egress_policy/tasks/present.yml")
+                  if t.get("name") == "Write the metrics configuration"] or [
+            b for t in load_tasks("roles/egress_policy/tasks/present.yml") for b in t.get("block") or []
+            if b.get("name") == "Write the metrics configuration"]  # fmt: skip
+        content = task["copy"]["content"]
+        self.assertIn(
+            "egress_policy_tunnel_programs | reject('in', egress_policy_tunnel_programs_allowed) | list",
+            content,
+        )
+        programs = load(ROLE)["egress_policy_tunnel_programs"]
+        self.assertIn("tailscaled", programs, "watched unless the site allows it")
+        self.assertEqual(load(ROLE)["egress_policy_tunnel_programs_allowed"], [])
+
     def test_tailscale_stays_reachable(self):
         # The administrators' tailscaled needs its control plane.
         domains = load(RESOLVER)["dns_resolver_blocked_domains"]
