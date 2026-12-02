@@ -34,9 +34,6 @@ cluster_sudoers_netgroup: ""
 cluster_sudoers_local_groups: []
 cluster_sudoers_local_members: []
 cluster_sudoers_local_people: []
-# The one group this role kept before the list (sudo), read while a site still sets it
-# and the list is empty; retired once the sites set the list.
-cluster_sudoers_local_group: ""
 
 # false requires a password. Set true only where the password cannot be checked -- a node
 # with no reachable hash for directory users, where a password-requiring rule can

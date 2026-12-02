@@ -4,6 +4,7 @@
 # this role and a deploy stops on it; scripts/deepops/config_lint.py reports a document
 # or config that still names one. Add a name here when a setting is renamed or removed.
 retired_settings:
+  cluster_sudoers_local_group: cluster_sudoers_local_groups, a list (owner 2026-12-02, adm too, which reads every log), with cluster_sudoers_local_people naming the roster's logins it may take out; members outside the roster stay
   maintenance_window_notify: nothing; the user docs' notice of kind maintenance (owner 2026-12-01, the one way a notice reaches the announce channel); the cluster bot posts it led by slack_announce_mention and keeps it pinned until the window ends, and roles/maintenance_window sets only the reservation
   maintenance_window_reason: nothing; the user docs' notice of kind maintenance (owner 2026-12-01, the one way a notice reaches the announce channel); the cluster bot posts it led by slack_announce_mention and keeps it pinned until the window ends, and roles/maintenance_window sets only the reservation
   maintenance_window_text_present: nothing; the user docs' notice of kind maintenance (owner 2026-12-01, the one way a notice reaches the announce channel); the cluster bot posts it led by slack_announce_mention and keeps it pinned until the window ends, and roles/maintenance_window sets only the reservation
