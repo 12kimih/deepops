@@ -45,6 +45,8 @@ CLEANUP_TITLE = "정리 후보 폴더"
 CLEANUP_HEADER = ("폴더", "소유자", "크기", "미사용 기간")
 OTHERS_TITLE = "명부 외 계정"
 TOP_TITLE = "사용량 상위"
+# The thread's table of each place's people (cluster_bot.restyle reads it back).
+PEOPLE_TITLE = "사용자별 사용량"
 # When a host's usage is older than this, the report says so (the alert fires at an hour).
 STALE = 3600
 # A daily timer runs a little earlier or later each day: a notice due every N days may
@@ -325,6 +327,14 @@ def fill_of(disk):
     return (disk["size"] - disk["avail"]) / disk["size"]
 
 
+def top_group(rows):
+    """A place's largest users on the card, the group cards.sub writes: ROWS [(user, its
+    size as shown)], largest first; "" for none. cluster_bot.restyle writes it into an
+    earlier card from the thread's table of the same people."""
+    top = cards.ranked(rows)
+    return cards.sub(TOP_TITLE, top) if top else ""
+
+
 def users_of(data, key, people=()):
     """([(user, entry)] of PEOPLE, [(user, entry)] of everyone else) on the place KEY,
     largest first; with no PEOPLE (no roster) every user is one of the people."""
@@ -354,8 +364,8 @@ def render(data, *, people=(), stale_days=0):
     for key, disk in data["disks"].items():
         mine = [r for r in rows if tuple(r[:2]) == tuple(key)]
         past_rows = cards.sub(PAST_TITLE, "\n".join(past_line(r) for r in mine)) if mine else ""
-        top = cards.ranked((u, size(e["used"])) for u, e in users_of(data, key, people)[0])
-        card += cards.part(where(*key), disk_line(disk), cards.sub(TOP_TITLE, top) if top else "", past_rows)
+        top = top_group((u, size(e["used"])) for u, e in users_of(data, key, people)[0])
+        card += cards.part(where(*key), disk_line(disk), top, past_rows)
     shared = projects_past(data)
     if shared:
         card += cards.part(PROJECTS_TITLE, "\n".join(shared))
@@ -383,7 +393,7 @@ def render(data, *, people=(), stale_days=0):
                 for u, e in mine
             ]
             detail += cards.part(
-                f"{where(*key)} 사용자별 사용량 ({count(len(mine))})",
+                f"{where(*key)} {PEOPLE_TITLE} ({count(len(mine))})",
                 table(("사용자", "사용량", "하루", "경고", "한도"), body),
             )
         if others:

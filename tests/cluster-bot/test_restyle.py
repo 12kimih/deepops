@@ -61,9 +61,9 @@ LACKING = {
     "decided-2026-11-28-c520866b.json": (
         "who asked: the decided line took the request's place", [(r" \(asked by bob\)|\\nAsked by bob", "")], True),
     # Owner 2026-12-02: every status message shows its top people (cluster_tools.cards.ranked).
-    "status-*.json": ("the people holding the most GPUs", [], True, ("GPU 할당 상위",)),
-    "day-2026-*.json": ("the people with the most GPU-hours: a sample kept none", [], True, ("GPU 할당 시간 상위",)),
-    "disk-*.json": ("each filesystem's largest users", [], True, ("사용량 상위",)),
+    # restyle writes them into an earlier disk card and day summary from their threads;
+    # the day message while its day runs is drawn again within the hour, so it has no rule.
+    "status-*.json": ("the people holding the most GPUs: redrawn within the hour", [], True, ("GPU 할당 상위",)),
 }  # fmt: skip
 
 
@@ -201,12 +201,23 @@ class Rules(unittest.TestCase):
             today = {
                 case: (restyle_cases.TODAY.get(case) or restyle_cases.CASES[case])(pkg) for case in cases
             }
-            # The places today's disk report leaves out, as restyle reads them from Prometheus.
+            # The places today's disk report leaves out, as restyle reads them from Prometheus,
+            # and the hour records a day summary's thread holds.
             ctx = restyle.Context(hidden=restyle_cases.hidden(pkg))
+            records = restyle_cases.day_records(pkg)
         for path in sorted(FIXTURES.glob("*.json")):
             old = json.loads(path.read_text())
             with self.subTest(path.name):
-                got = [restyle.restyled(m, ctx)[0] for m in old.get("messages") or [old]]
+                # Each message with its own thread: a disk card's pages are in its fixture,
+                # a day summary's records made from the same hours.
+                msgs = old.get("messages") or [old]
+                thread = tuple(m for m in msgs if m.get("thread"))
+                if restyle_cases.case_of(path) == "day":
+                    thread = tuple(records)
+                got = [
+                    restyle.restyled(m, ctx if m.get("thread") else ctx._replace(thread=thread))[0]
+                    for m in msgs
+                ]
                 measured = next((v for k, v in MEASURED.items() if fnmatch(path.name, k)), None)
                 if measured:
                     today_ = today[restyle_cases.case_of(path)]
@@ -222,7 +233,10 @@ class Rules(unittest.TestCase):
                 expected = [restyle._dropped(m, parts) for m in today[restyle_cases.case_of(path)]]
                 self.assertEqual(comparable(got, subs, texts, expected=False),
                                  comparable(expected, subs, texts))  # fmt: skip
-                again = [restyle.restyled(m, ctx)[1] for m in got]
+                again = [
+                    restyle.restyled(g, ctx if m.get("thread") else ctx._replace(thread=thread))[1]
+                    for g, m in zip(got, msgs)
+                ]
                 self.assertEqual(again, [[]] * len(got), "today's look: nothing more")
 
     def test_an_io_dm_of_the_byte_measure_keeps_its_facts_in_todays_wording(self):
@@ -271,6 +285,69 @@ class Rules(unittest.TestCase):
         self.assertEqual(
             restyle.restyled({**card, "text": "GPU 사용 현황"}, ctx)[1], [], "a disk report only"
         )
+
+    def test_an_earlier_disk_card_gets_its_largest_users_from_its_thread(self):
+        """Owner 2026-12-02: an earlier message reads as today's, what today adds too. Each
+        place's largest users go after its gauge, before who is past a level, from the
+        thread's table of the same people; a second run adds nothing; without the table
+        (no thread, or another place's) nothing is added."""
+        from cluster_tools import disk_report
+
+        card = [cards.title(disk_report.TITLE, "2026-12-01", report=True),
+                *cards.part("m1:/home", "`bar` 1T 남음", cards.sub(disk_report.PAST_TITLE, "- bob: 12T, 한도(10T) 초과")),
+                *cards.part("m2:/scratch", "`bar` 9T 남음")]  # fmt: skip
+        table = slack.table(("사용자", "사용량", "하루", "경고", "한도"),
+                            [(f"u_{i}", f"{9 - i}T", "0", "9T", "10T") for i in range(7)])  # fmt: skip
+        page = {"text": f"{disk_report.TITLE} 자세히",
+                "blocks": cards.part(f"m1:/home {disk_report.PEOPLE_TITLE} (7명)", table)}  # fmt: skip
+        ctx = restyle.Context(thread=(page,))
+        m, applied = restyle.restyled({"text": "디스크 사용량 2026-12-01: m1:/home 90%", "blocks": card}, ctx)
+        self.assertIn("top users from the thread", applied)
+        home = rich.read(m["blocks"]).split("m2:/scratch")[0]
+        want = disk_report.top_group((f"u_{i}", f"{9 - i}T") for i in range(5))
+        self.assertIn(f"1T 남음\n\n{rich.read(rich.blocks(want))}\n\n{disk_report.PAST_TITLE}", home)
+        self.assertNotIn("u_5", home, "the first five")
+        self.assertNotIn(
+            disk_report.TOP_TITLE, rich.read(m["blocks"]).split("m2:/scratch")[1], "no table, nothing"
+        )
+        self.assertNotIn(
+            "top users from the thread", restyle.restyled(m, ctx)[1], "a second run adds nothing"
+        )
+        self.assertNotIn(
+            "top users from the thread", restyle.restyled({"text": "x", "blocks": card})[1], "no thread"
+        )
+
+    def test_an_earlier_day_summary_gets_its_gpu_hours_from_its_records(self):
+        """Each hour record's table of each person's GPUs is that hour's: their sum is the
+        day's GPU-hours, as the summary's own samples were; a redrawn page is no hour,
+        and the day message while its day runs (its time in the header) is left."""
+        from cluster_tools import usage_report
+
+        def record(hour, rows):
+            table = slack.table(
+                ("사용자", "GPU", "잡", "유휴", "사용률"),
+                [(u, f"{n}장 (1.0%)", 1, "-", "x") for u, n in rows],
+            )
+            return {"text": "h", "blocks": cards.part(usage_report.PEOPLE_TITLE, table),
+                    "metadata": {"event_type": slack.RECORD, "event_payload": {"key": f"gpu-day d {hour}", "part": 0}}}  # fmt: skip
+
+        page = {**record("p", [("alice", 99)]), "metadata": slack.marked("gpu-day d", 1)}
+        thread = (record("01:00", [("alice", 8), ("bob", 2)]), record("02:00", [("alice", 8)]), page)
+        _, summary = usage_report.day_summary("2026-11-30", [{"t": 0, "alloc": 1, "total": 8, "util": 1.0,
+                                                               "pending": 0, "idle": {}, "idle_jobs": [],
+                                                               "cancelled": []}])  # fmt: skip
+        m, applied = restyle.restyled({"text": "x", "blocks": summary}, restyle.Context(thread=thread))
+        self.assertEqual(applied, ["top GPU-hours from the records"])
+        self.assertEqual(
+            m["blocks"][2 : 2 + 2], usage_report.held_part({"alice": 16, "bob": 2}), "after the figures"
+        )
+        self.assertEqual(restyle.restyled(m, restyle.Context(thread=thread))[1], [])
+        live = [cards.title(usage_report.DAY_TITLE, "2026-11-30 10:00 기준", report=True), *summary[1:]]
+        self.assertEqual(
+            restyle.restyled({"text": "x", "blocks": live}, restyle.Context(thread=thread))[1], []
+        )
+        self.assertEqual(restyle.restyled({"text": "x", "blocks": summary}, restyle.Context(thread=(page,)))[1], [],
+                         "no record, nothing")  # fmt: skip
 
     def test_the_places_come_from_prometheus_or_none_are_taken_out(self):
         said = []
@@ -358,6 +435,30 @@ class Run(unittest.TestCase):
         self.assertTrue(
             any(f"deleted #status {page} (an {restyle.EMPTIED}" in line for line in self.said), self.said
         )
+
+    def test_each_message_reads_its_own_thread(self):
+        """restyle gives each message the replies under it: a disk card's own page names
+        its people; another card's thread is not its."""
+        from cluster_tools import disk_report
+
+        def card(date, users):
+            ts = self.ch.add(f"디스크 사용량 {date}: m1:/home 1%", "#status",
+                             blocks=[cards.title(disk_report.TITLE, date, report=True), *cards.part("m1:/home", "g")],
+                             metadata=slack.marked(f"disk-day {date}"))  # fmt: skip
+            table = slack.table(
+                ("사용자", "사용량", "하루", "경고", "한도"), [(u, "1T", "0", "-", "-") for u in users]
+            )
+            self.ch.add(f"{disk_report.TITLE} 자세히", "#status", thread_ts=ts,
+                        blocks=cards.part(f"m1:/home {disk_report.PEOPLE_TITLE} (1명)", table),
+                        metadata=slack.marked(f"disk-day {date}", 1))  # fmt: skip
+            return ts
+
+        one, two = card("2026-11-30", ["alice"]), card("2026-12-01", ["bob"])
+        self.run_restyle(dry_run=False)
+        self.assertIn("- alice: 1T", rich.read(self.ch.at(one)["blocks"]))
+        self.assertNotIn("bob", rich.read(self.ch.at(one)["blocks"]))
+        self.assertIn("- bob: 1T", rich.read(self.ch.at(two)["blocks"]))
+        self.assertEqual(self.run_restyle(dry_run=False), 0, "nothing left the second time")
 
     def test_the_copies_of_an_earlier_look_go_logged(self):
         """The first restyle (2026-11-30) kept each earlier look in the thread: a copy of

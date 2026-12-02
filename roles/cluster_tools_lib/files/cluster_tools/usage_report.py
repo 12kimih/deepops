@@ -111,6 +111,9 @@ WEEK_TITLE = "주간 GPU 사용"
 # message while its day runs), their GPU-hours (the day's summary, the week's).
 ALLOC_TOP = "GPU 할당 상위"
 HELD_TOP = "GPU 할당 시간 상위"
+# The hour record's table of each person's running GPU jobs (cluster_bot.restyle reads
+# its GPUs back: one record is one hour).
+PEOPLE_TITLE = "사용자별 GPU 잡 (실행 중)"
 WEEKS_KEPT = 8  # weeks of each person's numbers the weekly summary remembers
 # How long the I/O notices keep a heavy disk for the hourly line (io.json "recent").
 RECENT_HOURS = 2
@@ -365,6 +368,14 @@ def top_held(gpus, figure):
     return cards.ranked((u, figure(n)) for u, n in sorted(gpus.items(), key=lambda r: (-r[1], r[0])))
 
 
+def held_part(hours):
+    """The day's summary's part of the people with the most GPU-hours, HOURS {user:
+    GPU-hours}; [] for none. cluster_bot.restyle writes it into an earlier summary from
+    the hour records in its thread."""
+    top = top_held(hours, lambda h: f"{h:,.0f} GPU시간")
+    return cards.part(HELD_TOP, top) if top else []
+
+
 def owners_text(jobs):
     """The owners of JOBS as text, the most GPUs first: "alice, bob" (a record names
     people, never mentions them: decision 12)."""
@@ -505,9 +516,7 @@ def day_summary(date, samples, dashboard_url=""):
             ("자동 취소", f"{len(cancelled)}개", "act" if cancelled else "ok"),
         ]),
     ]  # fmt: skip
-    top = top_held(held_hours, lambda h: f"{h:,.0f} GPU시간")
-    if top:
-        blocks += cards.part(HELD_TOP, top)
+    blocks += held_part(held_hours)
     if idle_hours:
         lines = [
             f"- {escape(u)}: {h:,.0f} GPU시간"
@@ -595,7 +604,7 @@ def people_section(jobs, total):
                 bar(avg_util(ujobs)),
             )
         )
-    return cards.part("사용자별 GPU 잡 (실행 중)", table(("사용자", "GPU", "잡", "유휴", "사용률"), rows))
+    return cards.part(PEOPLE_TITLE, table(("사용자", "GPU", "잡", "유휴", "사용률"), rows))
 
 
 # --- Slack ----------------------------------------------------------------------

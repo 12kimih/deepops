@@ -58,6 +58,7 @@ from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cl
     replies,
     table,
 )
+from cluster_tools import disk_report, usage_report  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.render import width  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.disk_report import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
     CLEANUP_HEADER,
@@ -75,9 +76,10 @@ from . import remove
 
 # A rule's APPLY takes the message, or with CONTEXTUAL the message and the Context too.
 Rule = namedtuple("Rule", "name since apply contextual", defaults=(False,))
-# What some rules need of the cluster as it stands, read once a run (context()): HIDDEN,
-# the places ("host:/filesystem") the disk report no longer shows (disk_report.shown).
-Context = namedtuple("Context", "hidden", defaults=((),))
+# What some rules need beyond the message: HIDDEN, the places ("host:/filesystem") the
+# disk report no longer shows (disk_report.shown), read once a run (context()); THREAD,
+# the replies under the message itself, oldest first (restyle() gives each message its own).
+Context = namedtuple("Context", "hidden thread", defaults=((), ()))
 
 # The marks a message may carry, by the name Slack gives an emoji: the earlier ones and
 # today's for each (cluster_tools.emoji).
@@ -426,6 +428,72 @@ def _unshown_places(m, ctx):
     return {**m, "text": head + sep + ", ".join(kept), "blocks": out}
 
 
+_TABLE = re.compile(r"(?s)(.+?)\n```\n(.*?)\n```")
+_PLACE = re.compile(r"\S+:/\S*")
+_GPUS = re.compile(r"(\d+)장")
+
+
+def _tables(replies, records_only=False):
+    """[(name, [cells of each row, the header left out])] of every table in REPLIES (a
+    part named in bold above a code block: cards.part with slack.table), in order; with
+    RECORDS_ONLY, of the records alone (a page is redrawn, a record is its hour's)."""
+    out = []
+    for r in replies:
+        if records_only and recorded(r) is None:
+            continue
+        for block in r.get("blocks") or []:
+            for name, body in _TABLE.findall(rich.read([block])):
+                rows = [_CELLS.split(line.strip()) for line in body.splitlines()[1:] if line.strip()]
+                out.append((name.strip().splitlines()[-1], rows))
+    return out
+
+
+def _disk_tops(m, ctx):
+    """Each place on an earlier disk card gets its largest users (disk_report.top_group,
+    owner 2026-12-02), as today's card writes them: from the thread's table of the same
+    people, the same figures the card was drawn from, largest first."""
+    head = next((b for b in m["blocks"] if b.get("type") == "header"), None)
+    if not head or DISK_TITLE not in head["text"]["text"] or not ctx.thread:
+        return m
+    tables = dict(_tables(ctx.thread))
+    out = []
+    for block in m["blocks"]:
+        name = _part_name(block)
+        groups = rich.markdown(block).split("\n\n") if name else []
+        prefix = f"{name} {disk_report.PEOPLE_TITLE} ("
+        rows = next((r for t, r in tables.items() if t.startswith(prefix)), None) if name else None
+        if (name is None or not _PLACE.fullmatch(name) or not rows
+                or any(_group_name(g) == disk_report.TOP_TITLE for g in groups)):  # fmt: skip
+            out.append(block)
+            continue
+        top = disk_report.top_group((r[0], r[1]) for r in rows if len(r) >= 2)
+        out += rich.blocks("\n\n".join([groups[0], top, *groups[1:]]))
+    return {**m, "blocks": out}
+
+
+def _day_tops(m, ctx):
+    """An earlier GPU day summary gets its people with the most GPU-hours
+    (usage_report.held_part, owner 2026-12-02), as today's summary writes them, after its
+    figures: each hour record in its thread holds the hour's GPUs per person, one record
+    an hour, as the summary's own samples did."""
+    head = next((b for b in m["blocks"] if b.get("type") == "header"), None)
+    if (not head or not re.fullmatch(rf".*{DAY_TITLE}  \d{{4}}-\d\d-\d\d", head["text"]["text"])
+            or any(_part_name(b) == usage_report.HELD_TOP for b in m["blocks"])):  # fmt: skip
+        return m
+    hours = {}
+    for name, rows in _tables(ctx.thread, records_only=True):
+        if name == usage_report.PEOPLE_TITLE:
+            for row in rows:
+                got = _GPUS.match(row[1]) if len(row) >= 2 else None
+                if got:
+                    hours[row[0]] = hours.get(row[0], 0) + int(got[1])
+    part = usage_report.held_part(hours)
+    if not part:
+        return m
+    at = next(i for i, b in enumerate(m["blocks"]) if b.get("type") == "section" and b.get("fields")) + 1
+    return {**m, "blocks": [*m["blocks"][:at], *part, *m["blocks"][at:]]}
+
+
 _STAND = re.compile(r"(\d\d:\d\d) 기준, (매시간 갱신\..*)", re.S)
 
 
@@ -557,6 +625,8 @@ RULES = (
     Rule("sections divided", "2026-11-30", _sections),
     Rule("parts dropped", min(DROPPED.values()), _dropped),
     Rule("places not shown", "2026-12-02", _unshown_places, contextual=True),
+    Rule("top users from the thread", "2026-12-02", _disk_tops, contextual=True),
+    Rule("top GPU-hours from the records", "2026-12-02", _day_tops, contextual=True),
 )
 
 
@@ -671,6 +741,10 @@ def restyle(slack, channels, log, deletes=None, dry_run=True, pause=time.sleep, 
             log(f"{name}: the history is not readable ({e}): import the app manifest")
             continue
         seen, changed, others, copies, emptied = Counter(), Counter(), Counter(), [], []
+        threads = {}
+        for m, parent in messages:
+            if parent:
+                threads.setdefault(parent, []).append(m)
         for m, parent in messages:
             what = kind(m, parent, ids)
             seen[what] += 1
@@ -678,7 +752,9 @@ def restyle(slack, channels, log, deletes=None, dry_run=True, pause=time.sleep, 
             if what == COPY:
                 copies.append(m)
                 continue
-            new, applied = restyled(m, ctx)
+            new, applied = restyled(
+                m, ctx if parent else ctx._replace(thread=tuple(threads.get(m["ts"], ())))
+            )
             if not applied:
                 continue
             if what == OTHERS:
