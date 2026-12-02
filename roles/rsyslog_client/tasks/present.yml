@@ -15,11 +15,11 @@
 - name: Configure syslog forwarding
   ansible.builtin.template:
     src: "99-forward-syslog.conf"
-    dest: "/etc/rsyslog.d/99-forward-syslog.conf"
+    dest: "{{ _rsyslog_client_file }}"
     owner: "root"
     group: "root"
     mode: "0644"
-    validate: "{{ rsyslog_validate }}"
+    validate: "{{ rsyslog_validate }} {{ _rsyslog_client_file }}"
   notify:
     - Restart rsyslog
 

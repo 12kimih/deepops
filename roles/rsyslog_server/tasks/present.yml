@@ -19,11 +19,11 @@
 - name: Configure syslog listener
   ansible.builtin.template:
     src: "01-deepops-listen.conf"
-    dest: "/etc/rsyslog.d/01-deepops-listen.conf"
+    dest: "{{ _rsyslog_server_file }}"
     owner: "root"
     group: "root"
     mode: "0644"
-    validate: "{{ rsyslog_validate }}"
+    validate: "{{ rsyslog_validate }} {{ _rsyslog_server_file }}"
   notify:
     - Restart rsyslog
 
