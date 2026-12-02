@@ -107,7 +107,7 @@ SOURCES = {
     "disk_cleanup": r"disk_cleanup_\w+",
     # Each host's expected component versions and sources, the textfile written at each
     # prometheus.yml run and sync.py move (scripts/deepops/component_expected.py).
-    "component_expected": r"deepops:component_(pin|source):info|deepops_component_expected_\w+",
+    "component_expected": r"deepops:component_(pin|source|state):info|deepops_component_(expected_\w+|held_info)",
     # Each watched NFS mount's latency thresholds, the textfile each prometheus.yml run
     # writes (prometheus_nfs_client_slow_ms, _stall_ms and _stall_hosts, rules io-usage.yml).
     "nfs_client_slow": r"deepops_nfs_client_(slow|stall)_\w+",

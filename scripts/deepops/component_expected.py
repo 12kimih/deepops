@@ -2,7 +2,9 @@
 """What each host should have of each component, as the checkouts are now: the version
 its role would record there (component_record_version, resolved from the role defaults
 and the site config) and the source digest a deploy of it would record
-(component_source.py). Hosts report what they have from their component record
+(component_source.py), and the state the deploy gives it there (present, absent, kept
+or unmanaged: the registry's own filter, components_desired, over the switches as the
+config resolves them). Hosts report what they have from their component record
 (os_updates_component_info, os_updates_component_source_info, roles/os_updates).
 
 The expected version is the role's own expression, read from its component_record task,
@@ -12,11 +14,12 @@ templating. A component whose version depends on what only the host knows (a fac
 left unchecked, with the reason.
 
   component_expected.py [--config DIR] textfile [--out FILE]
-      node_exporter textfile metrics, deepops_component_expected_{version,source}_info
-      {for_host, component, ...}: roles/prometheus writes them into
-      component_expected_dir at each prometheus.yml run, and scripts/deepops/sync.py
-      after each move of the checkouts, so ComponentVersionNotPinned and
-      ComponentNotDeployed (rules/os-updates.yml) expect what the checkouts hold now
+      node_exporter textfile metrics, deepops_component_expected_{version,source,state}_info
+      {for_host, component, ...} and deepops_component_held_info{component, reason}:
+      roles/prometheus writes them into component_expected_dir at each prometheus.yml
+      run, and scripts/deepops/sync.py after each move of the checkouts, so
+      ComponentVersionNotPinned, ComponentNotDeployed and ComponentNeverDeployed
+      (rules/os-updates.yml) expect what the checkouts hold now
   component_expected.py [--config DIR] changes --from REV [--config-from REV]
       hosts whose expected versions or sources changed between REV (and the config at
       REV) and the working trees, and the playbooks that bring them level
@@ -75,6 +78,13 @@ def _trusted(value):
 def render(expr, values):
     """EXPR rendered with VALUES ({name: value}); Unchecked with the reason when it needs
     something VALUES do not hold (a fact, a variable set at run time, a vaulted value)."""
+    out = value(expr, values)
+    return out if isinstance(out, Unchecked) else str(out)
+
+
+def value(expr, values):
+    """EXPR (any YAML value, its strings templates) rendered with VALUES as Ansible gives
+    it (a list stays a list, a switch a bool), or Unchecked with the reason (render())."""
     from ansible.parsing.dataloader import DataLoader
     from ansible.template import Templar
 
@@ -84,11 +94,10 @@ def render(expr, values):
         if not isinstance(v, settings.Vault) and v is not settings.MISSING and v is not settings.AMBIGUOUS
     }
     try:
-        out = Templar(loader=DataLoader(), variables=variables).template(_trusted(expr))
+        return Templar(loader=DataLoader(), variables=variables).template(_trusted(expr))
     except Exception as e:  # undefined: a fact or a set_fact; Ansible words the name
         message = str(e).splitlines()[0]
         return Unchecked(f"needs what only the host or the run knows ({message})")
-    return str(out)
 
 
 def expected(config, owner_map, exprs, hosts=None):
@@ -100,14 +109,56 @@ def expected(config, owner_map, exprs, hosts=None):
     return out
 
 
+def _components_filter():
+    """plugins/filter/components.py, the filter every deploy computes its map with."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "deepops_components_filter", ROOT / "plugins/filter/components.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def desired(tree, config, owner_map, hosts=None):
+    """{host: {component: present, absent, kept or unmanaged}}: the state a deploy gives
+    each component on each host, by the registry's own filter (components_desired, as
+    deepops_components in roles/deploy_defaults computes it) over the registry of TREE
+    with its switches and the site's removals resolved for the host. A component whose
+    switch or managed needs what only the host knows is left out (no state known)."""
+    registry = (component_source._load(tree.text(component_source.MANAGED_FILE)) or {}).get(
+        component_source.REGISTRY
+    ) or {}
+    components = _components_filter()
+    groups = {**config.group_hosts, "all": sorted(config.hosts)}
+    out = {}
+    for host in sorted(hosts if hosts is not None else config.hosts):
+        values = {name: v for name, (v, _) in config.resolve(host, owner_map).items()}
+        values.update(groups=groups, inventory_hostname=host, group_names=config.hosts.get(host, []))
+        resolved, unknown = {}, set()
+        for name, entry in registry.items():
+            got = value(entry or {}, values)
+            if isinstance(got, Unchecked):
+                unknown.add(name)
+                got = {k: v for k, v in (entry or {}).items() if k not in ("rules", "managed")}
+            resolved[name] = got
+        removals = value(values.get("deepops_component_removals") or [], values)
+        removals = [] if isinstance(removals, Unchecked) else list(removals)
+        states = components.components_desired(resolved, groups, host, removals)
+        out[host] = {name: state for name, state in states.items() if name not in unknown}
+    return out
+
+
 class State:
     """Each host's expected versions and sources, for one deepops tree and config, the
-    playbook of each component on each host (an expression resolved there) and the
-    components the site holds back (deepops_deploy_holds, {name: reason})."""
+    playbook of each component on each host (an expression resolved there), the
+    components the site holds back (deepops_deploy_holds, {name: reason}) and the state
+    the deploy gives each component on each host (desired())."""
 
-    def __init__(self, versions, sources, playbooks=None, holds=None):
+    def __init__(self, versions, sources, playbooks=None, holds=None, states=None):
         self.versions, self.sources = versions, sources
-        self.playbooks, self.holds = playbooks or {}, holds or {}
+        self.playbooks, self.holds, self.states = playbooks or {}, holds or {}, states or {}
 
 
 def targets(config, pattern, values):
@@ -187,6 +238,7 @@ def state(config_dir, rev=None, config_rev=None):
         component_source.Sources(tree, config, owner_map).all(),
         playbooks,
         holds,
+        desired(tree, config, owner_map),
     )
 
 
@@ -231,6 +283,21 @@ def textfile(current, playbooks):
             if playbook and "{{" not in playbook:
                 labels["playbook"] = playbook
             lines.append(f"deepops_component_expected_source_info{{{_labels(**labels)}}} 1")
+    lines += [
+        "# HELP deepops_component_expected_state_info The state a deploy gives a component on a host: present, absent, kept or unmanaged (value always 1).",
+        "# TYPE deepops_component_expected_state_info gauge",
+    ]
+    for host, row in sorted(current.states.items()):
+        for component, wanted in sorted(row.items()):
+            lines.append(
+                f"deepops_component_expected_state_info{{{_labels(for_host=host, component=component, state=wanted)}}} 1"
+            )
+    lines += [
+        "# HELP deepops_component_held_info A component or role the site holds back from a deploy (deepops_deploy_holds), with why (value always 1).",
+        "# TYPE deepops_component_held_info gauge",
+    ]
+    for name, reason in sorted(current.holds.items()):
+        lines.append(f"deepops_component_held_info{{{_labels(component=name, reason=reason)}}} 1")
     return "\n".join(lines) + "\n"
 
 
