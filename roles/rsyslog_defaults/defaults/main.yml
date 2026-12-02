@@ -2,8 +2,17 @@
 # rsyslog_defaults -- what the rsyslog roles (rsyslog_server, rsyslog_client) share,
 # named once.
 #
-# A drop-in checked before it replaces the running one: rsyslogd -N1 reads a file only
-# under rsyslog.d's name rules, so the candidate is copied there under a hidden name
-# (never included) and checked alone. Use as a template task's `validate:`.
+# A drop-in checked before it replaces the running one, as rsyslogd will read it: inside
+# the whole configuration (rsyslog.conf's globals, such as the work directory imfile
+# needs, and every other drop-in), the candidate in its destination's place. Checked
+# alone, it failed on what the main file sets (2026-12-02: imfile's "no working
+# directory"). rsyslogd's AppArmor profile reads only /etc/rsyslog.conf and
+# /etc/rsyslog.d/**, so the copy is a hidden directory there (no *.conf name: never
+# included). Use as a template task's `validate:`, the destination after it:
+#   validate: "{{ rsyslog_validate }} /etc/rsyslog.d/NAME.conf"
 rsyslog_validate: >-
-  sh -c 'f=/etc/rsyslog.d/.deepops-validate; cp "$1" "$f" && rsyslogd -N1 -f "$f"; rc=$?; rm -f "$f"; exit $rc' sh %s
+  sh -c 'set -eu; d=$(mktemp -d /etc/rsyslog.d/.deepops-validate.XXXXXX); trap "rm -rf \"\$d\"" EXIT;
+  for f in /etc/rsyslog.d/*.conf; do [ -e "$f" ] && cp "$f" "$d/"; done;
+  cp "$1" "$d/$(basename "$2")";
+  sed "s#/etc/rsyslog.d/#$d/#g" /etc/rsyslog.conf > "$d/.rsyslog.conf";
+  rsyslogd -N1 -f "$d/.rsyslog.conf"' sh %s

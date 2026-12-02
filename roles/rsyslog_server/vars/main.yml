@@ -1,6 +1,8 @@
 ---
+# The listener drop-in, named once: written, checked and recorded by this path.
+_rsyslog_server_file: /etc/rsyslog.d/01-deepops-listen.conf
 # What this component installs, for its record (roles/component_record). rsyslog itself
 # ships with the OS and stays when the component goes; the client logs are data.
 rsyslog_server_items:
-  - file:/etc/rsyslog.d/01-deepops-listen.conf
+  - "file:{{ _rsyslog_server_file }}"
   - file:/etc/tmpfiles.d/deepops-rsyslog-server.conf
