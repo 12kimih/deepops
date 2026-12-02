@@ -133,6 +133,39 @@ class CollectTests(unittest.TestCase):
         self.assertIn("and on (instance, mountpoint) label_replace(", disk)
         self.assertIn('"mountpoint", "$1", "filesystem"', disk)
 
+    def test_a_place_only_counted_is_the_operators(self):
+        """Owner 2026-12-02: a filesystem whose space nobody has a level on (a login node's
+        own disk) is left out of the report, card, thread and folders alike, named in
+        "hidden"; while no place has a level, every counted place shows."""
+        prom = site()
+        prom.now["disk_quota_used_bytes"].append(row(5 * G, host="nfs", filesystem="/", user="alice"))
+        prom.now["node_filesystem_size_bytes"].append(row(100 * G, host="nfs", mountpoint="/"))
+        prom.now["disk_cleanup_candidate_bytes"] = [
+            row(G, host="nfs", filesystem="/", path="/x", user="alice")
+        ]
+        prom.now["disk_cleanup_candidate_unused_days"] = [
+            row(90, host="nfs", filesystem="/", path="/x", user="alice")
+        ]
+        data = disk_report.collect(prom, NOW)
+        self.assertEqual(list(data["disks"]), [("login", "/"), ("nfs", "/home")])
+        self.assertEqual(data["hidden"], [("nfs", "/")])
+        self.assertEqual(data["cleanup"], {})
+        (text, card), thread = disk_report.render(data)
+        for shown in (text, text_of(card), *(text_of(b) for _, b in thread)):
+            self.assertNotIn("nfs:/ ", shown.replace("nfs:/home", ""))
+        self.assertIn(("nfs", "/", "alice"), data["users"], "still counted: `usage disk` shows it")
+        prom = Prom({"disk_quota_used_bytes": [row(5 * G, host="nfs", filesystem="/", user="alice")]})
+        self.assertEqual(list(disk_report.collect(prom, NOW)["disks"]), [("nfs", "/")], "no level anywhere")
+
+    def test_the_largest_users_are_people(self):
+        """The card's largest users are the roster's (PEOPLE): root and the services stay
+        in the thread's table of everyone else."""
+        prom = site()
+        prom.now["disk_quota_used_bytes"].append(row(90 * G, host="login", filesystem="/", user="root"))
+        (_, card), _ = disk_report.render(disk_report.collect(prom, NOW), people={"alice", "bob", "carol"})
+        top = text_of(card).split(disk_report.TOP_TITLE + "\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(top, "- bob: 21G\n- alice: 18G\n- carol: 2G")
+
     def test_nothing_counted_is_none(self):
         self.assertIsNone(disk_report.collect(Prom({}), NOW))
 
@@ -174,7 +207,9 @@ class RenderTests(unittest.TestCase):
         self.assertIn("`████████░░  75%` 100G 남음 (크기 400G), 어제보다 +10G", login)
         self.assertIn(f"{disk_report.PAST_TITLE}\n- :red_circle: bob: 21G, 한도(20G) 도달", login)
         self.assertIn("- :large_orange_circle: alice: 18G, 경고 수준(15G) 초과 (한도 20G)", login)
-        self.assertNotIn("carol", body)
+        # Owner 2026-12-02: the largest users first, then everyone past a level.
+        self.assertIn(f"{disk_report.TOP_TITLE}\n- bob: 21G\n- alice: 18G\n- carol: 2G", login)
+        self.assertNotIn("carol", login[login.index(disk_report.PAST_TITLE) :], "carol is past no level")
         self.assertNotIn("<@", str(card), "a record never mentions")
         self.assertIn("nfs (마지막", body, "a host not reported lately is named")
         self.assertNotIn("login (last", body)
@@ -189,13 +224,18 @@ class RenderTests(unittest.TestCase):
 
     def test_how_full_a_filesystem_is_shows_on_its_gauge_alone(self):
         """Owner 2026-12-01: the "disk nearly full" part and its DM told the same people
-        what their own levels do, twice; a fuller filesystem names nobody."""
+        what their own levels do, twice; a fuller filesystem names nobody of its own. Its
+        largest users show every day, however full (owner 2026-12-02), and are told nothing."""
         data = disk_report.collect(site(), NOW)
         (text, card), _ = disk_report.render(data)
         self.assertIn("`████████░░  75%`", text_of(card))
         self.assertNotIn("여유 공간 부족", text_of(card))
-        self.assertNotIn("사용량 상위", text_of(card))
         self.assertFalse(hasattr(disk_report, "fill_rows"), "retired whole")
+        for avail in (100, 390):
+            prom = site()
+            prom.now["node_filesystem_avail_bytes"][0] = row(avail * G, host="login", mountpoint="/")
+            (_, card), _ = disk_report.render(disk_report.collect(prom, NOW))
+            self.assertIn(f"{disk_report.TOP_TITLE}\n- bob: 21G", text_of(card))
 
     def test_rows_carry_the_circles_section_names_none(self):
         """Owner 2026-11-30: an orange circle before a person or project past a warning
@@ -214,7 +254,8 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(
             sum(b == cards.DIVIDER for b in card), len(data["disks"]), "a divider before each filesystem"
         )
-        self.assertIn("어제보다 +10G\n\n" + disk_report.PAST_TITLE, shown, "a blank line before a group")
+        self.assertIn("어제보다 +10G\n\n" + disk_report.TOP_TITLE, shown, "a blank line before a group")
+        self.assertIn("carol: 2G\n\n" + disk_report.PAST_TITLE, shown, "and before the next")
 
     def test_a_project_past_its_warn_level_is_on_the_card(self):
         # The shared data's budget (cluster_tools.shared_data): 20G hard, warned at 90%.

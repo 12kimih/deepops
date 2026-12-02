@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
 import unittest
 from fnmatch import fnmatch
@@ -48,7 +49,8 @@ def kst():
 
 # What an earlier message never said, so its restyle cannot say it (fixture name pattern:
 # why, the substitutions [(pattern, replacement)] that leave it out of today's message
-# (on its JSON), whether the fallbacks compare).
+# (on its JSON), whether the fallbacks compare, and the parts or groups (by name) left out
+# of today's message). Every pattern a fixture matches applies.
 LACKING = {
     "weekly*-2026-11-28-c520866b.json": (
         "the period without its minutes (render_week wrote them from 2026-11-29)",
@@ -58,6 +60,10 @@ LACKING = {
         "its fallback named the page", [], False),
     "decided-2026-11-28-c520866b.json": (
         "who asked: the decided line took the request's place", [(r" \(asked by bob\)|\\nAsked by bob", "")], True),
+    # Owner 2026-12-02: every status message shows its top people (cluster_tools.cards.ranked).
+    "status-*.json": ("the people holding the most GPUs", [], True, ("GPU 할당 상위",)),
+    "day-2026-*.json": ("the people with the most GPU-hours: a sample kept none", [], True, ("GPU 할당 시간 상위",)),
+    "disk-*.json": ("each filesystem's largest users", [], True, ("사용량 상위",)),
 }  # fmt: skip
 
 
@@ -195,22 +201,28 @@ class Rules(unittest.TestCase):
             today = {
                 case: (restyle_cases.TODAY.get(case) or restyle_cases.CASES[case])(pkg) for case in cases
             }
+            # The places today's disk report leaves out, as restyle reads them from Prometheus.
+            ctx = restyle.Context(hidden=restyle_cases.hidden(pkg))
         for path in sorted(FIXTURES.glob("*.json")):
             old = json.loads(path.read_text())
             with self.subTest(path.name):
-                got = [restyle.restyled(m)[0] for m in old.get("messages") or [old]]
+                got = [restyle.restyled(m, ctx)[0] for m in old.get("messages") or [old]]
                 measured = next((v for k, v in MEASURED.items() if fnmatch(path.name, k)), None)
                 if measured:
                     today_ = today[restyle_cases.case_of(path)]
                     self.assertEqual(shown(got, measured[1]), shown(today_, measured[1]))
                     self.assertEqual([[b["type"] for b in m["blocks"]] for m in got],
                                      [[b["type"] for b in m["blocks"]] for m in today_])  # fmt: skip
-                    self.assertEqual([restyle.restyled(m)[1] for m in got], [[]] * len(got))
+                    self.assertEqual([restyle.restyled(m, ctx)[1] for m in got], [[]] * len(got))
                     continue
-                lacking = next((v for k, v in LACKING.items() if fnmatch(path.name, k)), ("", (), True))
-                self.assertEqual(comparable(got, *lacking[1:], expected=False),
-                                 comparable(today[restyle_cases.case_of(path)], *lacking[1:]))  # fmt: skip
-                again = [restyle.restyled(m)[1] for m in got]
+                matched = [v for k, v in LACKING.items() if fnmatch(path.name, k)]
+                subs = [s for v in matched for s in v[1]]
+                texts = all(v[2] for v in matched)
+                parts = [p for v in matched for p in (v[3] if len(v) > 3 else ())]
+                expected = [restyle._dropped(m, parts) for m in today[restyle_cases.case_of(path)]]
+                self.assertEqual(comparable(got, subs, texts, expected=False),
+                                 comparable(expected, subs, texts))  # fmt: skip
+                again = [restyle.restyled(m, ctx)[1] for m in got]
                 self.assertEqual(again, [[]] * len(got), "today's look: nothing more")
 
     def test_an_io_dm_of_the_byte_measure_keeps_its_facts_in_todays_wording(self):
@@ -228,6 +240,43 @@ class Rules(unittest.TestCase):
             "내 현황: `usage io`",
         )
         self.assertEqual(rich.markdown(m["blocks"][1]), m["text"].rsplit("\n", 1)[0], "the blocks say it too")
+
+    def test_a_place_the_disk_report_no_longer_shows_goes_from_its_earlier_cards(self):
+        """Owner 2026-12-02: a filesystem only counted (a login node's own disk) left the
+        disk report; its part goes from the earlier cards, its tables and their small print
+        from the thread's pages, its figure from the card's fallback, and nothing else."""
+        from cluster_tools import disk_report
+
+        ctx = restyle.Context(hidden=("m1:/",))
+        blocks = [cards.title(disk_report.TITLE, "2026-12-01", report=True),
+                  *cards.part("m1:/", "`bar` 10G 남음"), *cards.part("m1:/home", "`bar` 1T 남음"),
+                  cards.note("내 현황: `usage disk`")]  # fmt: skip
+        m, applied = restyle.restyled(
+            {"text": "디스크 사용량 2026-12-01: m1:/ 12%, m1:/home 90%", "blocks": blocks}, ctx
+        )
+        self.assertEqual(applied, ["places not shown"])
+        self.assertEqual(m["text"], "디스크 사용량 2026-12-01: m1:/home 90%")
+        self.assertEqual(m["blocks"], [blocks[0], *cards.part("m1:/home", "`bar` 1T 남음"), blocks[-1]])
+        page = [*cards.part("m1:/ 사용자별 사용량 (2명)", "```\na\n```"),
+                *cards.part(f"m1:/ {disk_report.OTHERS_TITLE} (1개, 합계 1G)", "```\nroot\n```"),
+                cards.note(f"{disk_report.OTHERS_TITLE}: root, 서비스 계정, 떠난 분의 계정"),
+                *cards.part("m1:/home 사용자별 사용량 (2명)", "```\nb\n```"),
+                cards.note(f"{disk_report.OTHERS_TITLE}: root, 서비스 계정, 떠난 분의 계정")]  # fmt: skip
+        m, _ = restyle.restyled({"text": f"{disk_report.TITLE} 자세히", "blocks": page}, ctx)
+        self.assertEqual(m["blocks"], page[-3:], "the other place's table and its note stay")
+        m, applied = restyle.restyled({"text": f"{disk_report.TITLE} 자세히", "blocks": page[:5]}, ctx)
+        self.assertEqual(m["blocks"], [], "a page of the place alone: nothing left")
+        card = {"text": "디스크 사용량 2026-12-01: m1:/ 12%", "blocks": blocks}
+        self.assertEqual(restyle.restyled(card)[1], [], "no place known: nothing taken out")
+        self.assertEqual(
+            restyle.restyled({**card, "text": "GPU 사용 현황"}, ctx)[1], [], "a disk report only"
+        )
+
+    def test_the_places_come_from_prometheus_or_none_are_taken_out(self):
+        said = []
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(restyle.context(said.append, rules_path=f"{d}/missing.json"), restyle.Context())
+        self.assertTrue(said and "none is taken out" in said[0], said)
 
     def test_todays_look_is_left(self):
         part = cards.part("master:/home", "`bar` 21T")
@@ -286,6 +335,29 @@ class Run(unittest.TestCase):
         self.assertTrue(self.old(webhook))
         self.assertTrue(any("1 in an earlier look posted by" in line for line in self.said), self.said)
         self.assertEqual(self.run_restyle(dry_run=False), 0, "nothing left the second time")
+
+    def test_a_page_left_with_no_block_goes_logged(self):
+        """A thread's page that held only a place the disk report no longer shows is
+        deleted, the delete logged first; the card stays, without it."""
+        from cluster_tools import disk_report
+
+        card = self.ch.add("디스크 사용량 2026-12-01: m1:/ 1%", "#status",
+                           blocks=[*cards.part("m1:/", "a"), *cards.part("m1:/home", "b")],
+                           metadata=slack.marked("disk-day 2026-12-01"))  # fmt: skip
+        page = self.ch.add(f"{disk_report.TITLE} 자세히 (1/2)", "#status", thread_ts=card,
+                           blocks=cards.part("m1:/ 사용자별 사용량 (1명)", "x"),
+                           metadata=slack.marked("disk-day 2026-12-01", 1))  # fmt: skip
+        n = restyle.restyle(self.ch, {"status": "#status"}, self.said.append, self.deletes, dry_run=False,
+                            pause=lambda s: None, ctx=restyle.Context(hidden=("m1:/",)))  # fmt: skip
+        self.assertEqual(n, 2)
+        self.assertEqual(self.ch.thread(card), [], "the emptied page deleted")
+        self.assertEqual(rich.read(self.ch.at(card)["blocks"]), "m1:/home\nb")
+        log = [m for m in self.ch.messages if m["channel"] == "CADMIN" and m["ts"] != m["thread_ts"]]
+        self.assertIn("deleted 1 replies left with no block in <#CSTATUS>", log[0]["text"])
+        self.assertIn(page, json.dumps(log))
+        self.assertTrue(
+            any(f"deleted #status {page} (an {restyle.EMPTIED}" in line for line in self.said), self.said
+        )
 
     def test_the_copies_of_an_earlier_look_go_logged(self):
         """The first restyle (2026-11-30) kept each earlier look in the thread: a copy of

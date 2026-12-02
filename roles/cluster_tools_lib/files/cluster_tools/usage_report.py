@@ -106,8 +106,11 @@ WARN_FIELDS = {**DM_FIELDS, "at": "15:00"}
 # go this much early, so it never slips to the next run.
 RUN_LEEWAY = 300
 WEEK_DAYS = 7
-WEEK_TOP = 5  # the people in each of the weekly summary's top lists
 WEEK_TITLE = "주간 GPU 사용"
+# Each GPU status message's top people (cards.ranked): the GPUs they hold now (the day
+# message while its day runs), their GPU-hours (the day's summary, the week's).
+ALLOC_TOP = "GPU 할당 상위"
+HELD_TOP = "GPU 할당 시간 상위"
 WEEKS_KEPT = 8  # weeks of each person's numbers the weekly summary remembers
 # How long the I/O notices keep a heavy disk for the hourly line (io.json "recent").
 RECENT_HOURS = 2
@@ -230,7 +233,7 @@ def collect_week(prom, threshold, days=WEEK_DAYS):
     )
 
 
-def render_week(rows, threshold, days=WEEK_DAYS, top=WEEK_TOP, now=None):
+def render_week(rows, threshold, days=WEEK_DAYS, top=cards.TOP, now=None):
     """(text, blocks): the totals, then the TOP people by GPU-hours allocated, each with
     their idle share, as plain names: the weekly summary mentions no one (owner,
     2026-11-28) and ranks no one by idle hours (owner 2026-12-01). THRESHOLD is
@@ -246,8 +249,10 @@ def render_week(rows, threshold, days=WEEK_DAYS, top=WEEK_TOP, now=None):
     def part(r):
         return f"{r['idle'] / r['held']:.0%}" if r["held"] else "0%"
 
-    by_held = sorted((r for r in rows if r["held"] >= 1), key=lambda r: (-r["held"], r["user"]))[:top]
-    held_lines = [f"- {escape(r['user'])}: {r['held']:,.0f} GPU시간 (유휴 {part(r)})" for r in by_held]
+    by_held = sorted((r for r in rows if r["held"] >= 1), key=lambda r: (-r["held"], r["user"]))
+    held_lines = cards.ranked(
+        ((r["user"], f"{r['held']:,.0f} GPU시간 (유휴 {part(r)})") for r in by_held), top
+    )
     note = (
         f"GPU 유휴 시간: 할당 GPU 사용률 {util_at_most(threshold)}인 시간 (1분 단위 집계). "
         f"상위 {top}명, 1 GPU시간 이상만 표시."
@@ -261,7 +266,7 @@ def render_week(rows, threshold, days=WEEK_DAYS, top=WEEK_TOP, now=None):
                 ("GPU 잡 사용자", f"{sum(1 for r in rows if r['held'] >= 1)}명", ""),
             ]
         ),
-        *cards.part("GPU 할당 시간 상위", "\n".join(held_lines) or "GPU 잡 없음"),
+        *cards.part(HELD_TOP, held_lines or "GPU 잡 없음"),
         cards.note(note),
         *cards.step(rules.check_note("gpu-idle")),
     ]
@@ -346,6 +351,20 @@ def allocated(report):
     return sum(len(j["gpus"]) for j in report["jobs"]), max(report["total_gpus"], 1)
 
 
+def gpus_by_user(jobs):
+    """{user: GPUs their JOBS hold}."""
+    out = defaultdict(int)
+    for j in jobs:
+        if j["gpus"]:
+            out[j["user"]] += len(j["gpus"])
+    return dict(out)
+
+
+def top_held(gpus, figure):
+    """cards.ranked of GPUS {user: amount}, the most first, FIGURE(amount) its text."""
+    return cards.ranked((u, figure(n)) for u, n in sorted(gpus.items(), key=lambda r: (-r[1], r[0])))
+
+
 def owners_text(jobs):
     """The owners of JOBS as text, the most GPUs first: "alice, bob" (a record names
     people, never mentions them: decision 12)."""
@@ -378,22 +397,23 @@ def hour_line(report, cancelled=(), hot=()):
 
 
 def day_sample(report, cancelled=()):
-    """What the day's summary keeps of one run: the GPUs allocated, the use, the waiting
-    jobs, each owner's idle GPUs and the jobs cancelled."""
+    """What the day's summary keeps of one run: the GPUs allocated, each person's, the
+    use, the waiting jobs, each owner's idle GPUs and the jobs cancelled."""
     alloc, total = allocated(report)
     idle = defaultdict(int)
     for j in report["idle"]:
         idle[j["user"]] += len(j["gpus"])
     return {"t": report["now"], "alloc": alloc, "total": total, "util": avg_util(report["jobs"]),
             "pending": sum(p["jobs"] for p in report["pending"].values()), "idle": dict(idle),
+            "held": gpus_by_user(report["jobs"]),
             "idle_jobs": sorted({j["id"] for j in report["idle"]}),
             "cancelled": [[j["user"], j["label"]] for j in cancelled]}  # fmt: skip
 
 
 def status_card(report, cfg):
     """The day message while its day runs, edited every hour: (text, blocks): the state
-    now and the owners of jobs leaving their GPUs idle, as text, a bullet each, then the
-    Grafana link. Its size is bounded (one bullet a person), so it is always one message;
+    now, the people holding the most GPUs (cards.ranked) and the owners of jobs leaving
+    their GPUs idle, as text, a bullet each, then the Grafana link. Its size is bounded (one bullet a person), so it is always one message;
     each hour's full record (hour_record()) is in its thread."""
     alloc, total = allocated(report)
     avg = avg_util(report["jobs"])
@@ -412,6 +432,9 @@ def status_card(report, cfg):
     # The time the card stands for in its header, where it is read first (owner 2026-11-30:
     # small print went unseen).
     blocks = [cards.title(DAY_TITLE, f"{now:%Y-%m-%d %H:%M} 기준", report=True), cards.facts(facts)]
+    top = top_held(gpus_by_user(report["jobs"]), lambda n: f"GPU {n}장")
+    if top:
+        blocks += cards.part(ALLOC_TOP, top)
     owners = by_owner(report["idle"])
     if owners:
         lines = [
@@ -446,8 +469,9 @@ def hour_record(report, cfg, cancelled=(), hot=()):
 def day_summary(date, samples, dashboard_url=""):
     """The day message once its day is over (the first run after midnight edits it into
     this): (text, blocks): the peak and mean GPUs allocated, the mean use, the waiting
-    jobs at most, the jobs leaving their GPUs idle and each owner's idle GPU-hours (as
-    text), the jobs cancelled. SAMPLES: day_sample's, one per hourly run."""
+    jobs at most, the jobs leaving their GPUs idle, the people with the most GPU-hours
+    (cards.ranked; a sample from before 2026-12-02 kept none), each owner's idle GPU-hours
+    (as text), the jobs cancelled. SAMPLES: day_sample's, one per hourly run."""
     if not samples:
         text = f"{DAY_TITLE} {date}: 기록 없음"
         return text, [
@@ -463,6 +487,10 @@ def day_summary(date, samples, dashboard_url=""):
     for s in samples:  # one run an hour: each run's idle GPUs are an hour's
         for user, gpus in s["idle"].items():
             idle_hours[user] += gpus
+    held_hours = defaultdict(float)
+    for s in samples:  # one run an hour: each run's GPUs are an hour's
+        for user, gpus in (s.get("held") or {}).items():
+            held_hours[user] += gpus
     jobs = {j for s in samples for j in s["idle_jobs"]}
     cancelled = [c for s in samples for c in s["cancelled"]]
     text = f"{DAY_TITLE} {date}: GPU 최대 {peak}/{total}장, 평균 {mean:.0f}장 할당, 평균 사용률 {util}"
@@ -477,6 +505,9 @@ def day_summary(date, samples, dashboard_url=""):
             ("자동 취소", f"{len(cancelled)}개", "act" if cancelled else "ok"),
         ]),
     ]  # fmt: skip
+    top = top_held(held_hours, lambda h: f"{h:,.0f} GPU시간")
+    if top:
+        blocks += cards.part(HELD_TOP, top)
     if idle_hours:
         lines = [
             f"- {escape(u)}: {h:,.0f} GPU시간"

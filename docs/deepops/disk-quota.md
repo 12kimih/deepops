@@ -111,7 +111,8 @@ every `disk_quota_metrics_interval`:
 
 The usage report's daily disk report (`slurm_usage_report_disk_schedule`,
 [slurm-monitor.md](../slurm-cluster/slurm-monitor.md#slack-usage-report)) posts the same
-figures each morning: every counted filesystem, its largest people and their day's growth,
+figures each morning: every filesystem with a level (one only counted is left out), its
+largest people and their day's growth,
 the projects, and everyone past a warn level, so the people concerned hear about it;
 the card never mentions anyone, and nobody is told how full a filesystem is (its gauge
 shows it). The thread lists each

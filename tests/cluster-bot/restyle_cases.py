@@ -280,6 +280,12 @@ def repeaters(pkg):
     return messages(ur.render_repeaters(["bob"], weeks, rep["jobs"], CFG))
 
 
+def hidden(pkg):
+    """The places ("host:/filesystem") today's disk report leaves out of DISK."""
+    dr = pkg.disk_report
+    return tuple(dr.where(*k) for k in dr.collect(Prom(), NOW)["hidden"])
+
+
 def disk(pkg):
     dr = pkg.disk_report
     data = dr.collect(Prom(), NOW)
