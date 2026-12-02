@@ -10,7 +10,7 @@ from unittest import mock
 ROLES = Path(__file__).resolve().parents[2] / "roles"
 sys.path.insert(0, str(ROLES / "cluster_tools_lib/files"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/lib"))
-from cluster_tools import rich, slack  # noqa: E402
+from cluster_tools import cards, rich, slack  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
 from fake_slack import FakeDM  # noqa: E402
 
@@ -296,7 +296,7 @@ class RenderTests(unittest.TestCase):
             for i, h in enumerate((300, 9.5, 120, 0.02, 40, 70, 12))
         ]
         part = rich.read(report.hours_part(rows))
-        self.assertEqual(part.splitlines(), [report.HOURS_TOP, "- u0: 300시간 (유휴 25%)", "- u2: 120시간 (유휴 25%)",
+        self.assertEqual(part.splitlines(), [cards.TOP_TITLE, "- u0: 300시간 (유휴 25%)", "- u2: 120시간 (유휴 25%)",
                                              "- u5: 70시간 (유휴 25%)", "- u4: 40시간 (유휴 25%)",
                                              "- u6: 12시간 (유휴 25%)"])  # fmt: skip
         self.assertEqual(len(part.splitlines()) - 1, cards.TOP)
@@ -319,7 +319,7 @@ class RenderTests(unittest.TestCase):
             self.assertNotIn("GPU시간", shown)
             self.assertNotIn("GPU 할당 상위", shown)
             self.assertNotIn("사용자별)", shown, "no idle-hours list")
-        self.assertNotIn(report.HOURS_TOP, rich.read(report.day_summary("2026-12-02", [report.day_sample(data)])[1]),
+        self.assertNotIn(cards.TOP_TITLE, rich.read(report.day_summary("2026-12-02", [report.day_sample(data)])[1]),
                          "Prometheus silent: left out")  # fmt: skip
 
     def test_a_days_window_is_its_midnights_or_now(self):
@@ -723,7 +723,7 @@ class WeeklyTests(unittest.TestCase):
         body = rich.read([b for b in blocks if b["type"] not in ("header", "context")])
         self.assertIn("*GPU 할당 시간*\n250시간", body, "the label names the measure, the value the hours")
         self.assertIn("*GPU 유휴 시간*\n130시간 (52%)", body)
-        top = body[body.index(report.HOURS_TOP) :]
+        top = body[body.index(cards.TOP_TITLE) :]
         self.assertEqual(top.splitlines()[1:3], ["- bob: 120시간 (유휴 75%)", "- alice: 100시간 (유휴 40%)"])
         self.assertNotIn("GPU시간", body + text, "one unit, hours, under a label that names GPUs")
         self.assertNotIn("유휴 시간 상위", body)

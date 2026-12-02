@@ -39,7 +39,7 @@ terms:
     not:
       - \d[\d,.]* ?GPU ?시간
     why: GPU-hours, the one measure of every GPU status message (owner 2026-12-03); the
-      label names what is measured (GPU 시간 상위, GPU 할당 시간, GPU 유휴 시간) and the
+      label names what is measured (GPU 할당 시간, GPU 유휴 시간) and the
       figure says hours (260시간), so a figure never carries "GPU시간" as its unit.
   - use: a job leaving its GPUs idle
     not:
@@ -393,10 +393,15 @@ terms:
     not:
       - 한도 가까움
     why: A status, as a noun (한도 도달, 한도 초과).
-  - use: 사용량 상위
+  - use: 상위 사용자
     not:
       - (?:가장 )?많이 쓰는 (?:분|사람|사용자)
-    why: The people using the most of something (owner, 2026-11-30).
+      - 사용량 상위
+      - GPU (?:할당 )?시간 상위
+    why: The people using the most of something, the one title of every status message's
+      top list (owner 2026-12-03, superseding 사용량 상위 of 2026-11-30); the message's own
+      title says what is measured and each figure its unit ("Top users" in dashboards and
+      sreport).
   - use: 규칙별
     not:
       - 규칙마다(?:의| 내 현황)

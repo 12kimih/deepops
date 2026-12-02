@@ -304,11 +304,13 @@ day's GPU-hours by person); its thread stays as it was.
 Every GPU status message shows GPU-hours one way (owner 2026-12-03): one measure over its
 window (`usage_report.collect_hours`, each minute a job held a GPU and whether it sat at
 or under the idle threshold: the day message's day so far, the day's summary's day, the
-week's 7 x 24 hours), one part, "GPU 시간 상위" (`usage_report.hours_part`: the first
+week's 7 x 24 hours), one part, "상위 사용자" (`usage_report.hours_part`: the first
 `cards.TOP` people, "260시간 (유휴 12%)" each, as text), and one figure, hours under a
 label that names the measure (`usage_report.hours_text`; the glossary refuses "GPU시간"
 as a unit). Each filesystem's largest users on the disk card come from `cards.ranked`
-too (owner 2026-12-02).
+too (owner 2026-12-02). Every status message's top list has the one title "상위 사용자"
+(`cards.TOP_TITLE`): the list names people, and the message's own title says what is
+measured.
 
 A job leaves its GPUs idle (named in Slack by `IDLE_JOB` in `cluster_tools.usage_report`)
 when it has run for `slurm_usage_report_idle_hours` and every GPU it holds stayed at or
@@ -329,7 +331,7 @@ config and stops on a mistake.
 
 Every Monday (`slurm_usage_report_weekly_schedule`) it also posts the week ("주간 GPU
 사용"): the GPU-hours jobs held and how many sat idle (at or under the idle threshold
-for the minute), then "GPU 시간 상위" as every GPU status message shows it, as plain
+for the minute), then "상위 사용자" as every GPU status message shows it, as plain
 names: it mentions no one and ranks no one by idle hours. It touches no job; seeing the
 numbers is the point. Someone over both `slurm_usage_report_repeat_idle_gpu_hours`
 and `slurm_usage_report_repeat_idle_share` in each of `slurm_usage_report_repeat_weeks`

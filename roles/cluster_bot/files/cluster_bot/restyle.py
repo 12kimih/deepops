@@ -42,7 +42,7 @@ from collections import Counter, namedtuple
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from cluster_tools import emoji, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import cards, emoji, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
     FOLD_TEXT,
     Error,
@@ -81,7 +81,7 @@ Rule = namedtuple("Rule", "name since apply contextual", defaults=(False,))
 # disk report no longer shows (disk_report.shown), read once a run (context()); THREAD,
 # the replies under the message itself, oldest first (restyle() gives each message its own).
 # HOURS, (start, end) -> collect_hours rows of that window (usage_report), or None
-# without Prometheus: the GPU status messages' "GPU 시간 상위" is drawn from it.
+# without Prometheus: the GPU status messages' top list is drawn from it.
 Context = namedtuple("Context", "hidden thread hours", defaults=((), (), None))
 
 # The marks a message may carry, by the name Slack gives an emoji: the earlier ones and
@@ -105,7 +105,7 @@ WORDING = (
     (r"경고 수준을 넘으면 알려 드리기만 하고, 한도에 닿으면 바로 쓰기가 막힙니다\. ?", ""),
     (r"여유 공간이 부족한 곳은 가장 많이 쓰시는 분들께 DM으로 부탁드립니다\. ?", ""),
     (r"\*\*여유 공간 부족\*\* \((\d+)% 사용, 가장 많이 쓰는 분\)", r"**여유 공간 부족 (\1% 사용, 사용량 상위)**"),
-    (r"가장 많이 쓰는 분", "사용량 상위"),
+    (r"가장 많이 쓰는 분", cards.TOP_TITLE),
     (r"한도\(([^()]*)\)에 닿았습니다", r"한도(\1) 도달"),
     (r"한도\(([^()]*)\)를 넘었습니다", r"한도(\1) 초과"),
     (r"경고 수준\(([^()]*)\)을 넘었습니다", r"경고 수준(\1) 초과"),
@@ -143,6 +143,9 @@ WORDING = (
     (r"쓰지 않는 GPU는 `scancel <JOBID>`로 반납해 주세요\. ", ""),
     # 2026-12-03 (owner): GPU-hours as hours under a label naming the measure, no floor.
     (r" 상위 \d+명, 1 GPU시간 이상만 표시\.", ""),
+    # 2026-12-03, later (owner): every status message's top list has one title, naming
+    # the people listed; the message's own title says what is measured (cards.TOP_TITLE).
+    (r"\*\*(?:사용량 상위|GPU 시간 상위)\*\*", f"**{cards.TOP_TITLE}**"),
     (r"(\d[\d,.]*) GPU시간", r"\1시간"),
     (r"GPU 유휴 시간 (\d[\d,.]*시간 \()", r"GPU 유휴 \1"),
     # The GPU day message of 2026-11-28 and 29 (cluster_tools.usage_report: status_card,
@@ -471,7 +474,7 @@ def _disk_tops(m, ctx):
         prefix = f"{name} {disk_report.PEOPLE_TITLE} ("
         rows = next((r for t, r in tables.items() if t.startswith(prefix)), None) if name else None
         if (name is None or not _PLACE.fullmatch(name) or not rows
-                or any(_group_name(g) == disk_report.TOP_TITLE for g in groups)):  # fmt: skip
+                or any(_group_name(g) == cards.TOP_TITLE for g in groups)):  # fmt: skip
             out.append(block)
             continue
         top = disk_report.top_group((r[0], r[1]) for r in rows if len(r) >= 2)
@@ -485,7 +488,9 @@ _DAY_HEAD = re.compile(rf".*{DAY_TITLE}  (\d{{4}}-\d\d-\d\d)(?: (\d\d:\d\d) 기�
 _WEEK_HEAD = re.compile(
     rf".*{usage_report.WEEK_TITLE}  \d\d-\d\d(?: \d\d:\d\d)? ~ (\d\d-\d\d)(?: (\d\d:\d\d))?"
 )
-# The lists of GPU-hours before 2026-12-03, each replaced by today's.
+# The lists of GPU-hours before 2026-12-03 (a day's figures summed from its thread, no
+# idle share), each drawn again as today's. The list of 2026-12-03 ("GPU 시간 상위") has
+# today's figures: the words rename it.
 EARLIER_HOURS = ("GPU 할당 시간 상위",)
 
 
@@ -511,13 +516,13 @@ def _window(header, ts):
 
 def _gpu_hours(m, ctx):
     """An earlier GPU status message (the day message, a day's summary, the week) gets
-    today's "GPU 시간 상위" (usage_report.hours_part, owner 2026-12-03) after its figures,
+    today's top list (usage_report.hours_part, cards.TOP_TITLE, owner 2026-12-03) after its figures,
     drawn from Prometheus over the window its header names (CTX.hours), in place of its
     earlier list of GPU-hours. Without Prometheus it stays as it is."""
     head = next((b for b in m["blocks"] if b.get("type") == "header"), None)
     window = _window(head["text"]["text"], m.get("ts")) if head else None
     if (window is None or ctx.hours is None
-            or any(_part_name(b) == usage_report.HOURS_TOP for b in m["blocks"])):  # fmt: skip
+            or any(_part_name(b) == cards.TOP_TITLE for b in m["blocks"])):  # fmt: skip
         return m
     rows = ctx.hours(*window)
     if rows is None:

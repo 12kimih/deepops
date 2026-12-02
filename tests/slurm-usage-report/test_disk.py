@@ -12,7 +12,7 @@ from unittest import mock
 ROLES = Path(__file__).resolve().parents[2] / "roles"
 sys.path.insert(0, str(ROLES / "cluster_tools_lib/files"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/lib"))
-from cluster_tools import disk_report, rich  # noqa: E402
+from cluster_tools import cards, disk_report, rich  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
 from fake_slack import FakeDM  # noqa: E402
 
@@ -177,7 +177,7 @@ class CollectTests(unittest.TestCase):
         prom = site()
         prom.now["disk_quota_used_bytes"].append(row(90 * G, host="login", filesystem="/", user="root"))
         (_, card), _ = disk_report.render(disk_report.collect(prom, NOW), people={"alice", "bob", "carol"})
-        top = text_of(card).split(disk_report.TOP_TITLE + "\n", 1)[1].split("\n\n", 1)[0]
+        top = text_of(card).split(cards.TOP_TITLE + "\n", 1)[1].split("\n\n", 1)[0]
         self.assertEqual(top, "- bob: 21G\n- alice: 18G\n- carol: 2G")
 
     def test_nothing_counted_is_none(self):
@@ -222,7 +222,7 @@ class RenderTests(unittest.TestCase):
         self.assertIn(f"{disk_report.PAST_TITLE}\n- :red_circle: bob: 21G, 한도(20G) 도달", login)
         self.assertIn("- :large_orange_circle: alice: 18G, 경고 수준(15G) 초과 (한도 20G)", login)
         # Owner 2026-12-02: the largest users first, then everyone past a level.
-        self.assertIn(f"{disk_report.TOP_TITLE}\n- bob: 21G\n- alice: 18G\n- carol: 2G", login)
+        self.assertIn(f"{cards.TOP_TITLE}\n- bob: 21G\n- alice: 18G\n- carol: 2G", login)
         self.assertNotIn("carol", login[login.index(disk_report.PAST_TITLE) :], "carol is past no level")
         self.assertNotIn("<@", str(card), "a record never mentions")
         self.assertIn("nfs (마지막", body, "a host not reported lately is named")
@@ -249,7 +249,7 @@ class RenderTests(unittest.TestCase):
             prom = site()
             prom.now["node_filesystem_avail_bytes"][0] = row(avail * G, host="login", mountpoint="/")
             (_, card), _ = disk_report.render(disk_report.collect(prom, NOW))
-            self.assertIn(f"{disk_report.TOP_TITLE}\n- bob: 21G", text_of(card))
+            self.assertIn(f"{cards.TOP_TITLE}\n- bob: 21G", text_of(card))
 
     def test_rows_carry_the_circles_section_names_none(self):
         """Owner 2026-11-30: an orange circle before a person or project past a warning
@@ -268,7 +268,7 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(
             sum(b == cards.DIVIDER for b in card), len(data["disks"]), "a divider before each filesystem"
         )
-        self.assertIn("어제보다 +10G\n\n" + disk_report.TOP_TITLE, shown, "a blank line before a group")
+        self.assertIn("어제보다 +10G\n\n" + cards.TOP_TITLE, shown, "a blank line before a group")
         self.assertIn("carol: 2G\n\n" + disk_report.PAST_TITLE, shown, "and before the next")
 
     def test_a_project_past_its_warn_level_is_on_the_card(self):

@@ -111,7 +111,6 @@ WEEK_TITLE = "주간 GPU 사용"
 # GPU-hours their jobs held in the message's window (the day message: today so far; the
 # day's summary: that day; the week's: its 7 x 24 hours), each with the share left idle
 # (collect_hours, hours_part).
-HOURS_TOP = "GPU 시간 상위"
 # The hour record's table of each person's running GPU jobs.
 PEOPLE_TITLE = "사용자별 GPU 잡 (실행 중)"
 WEEKS_KEPT = 8  # weeks of each person's numbers the weekly summary remembers
@@ -265,12 +264,12 @@ def idle_share(row):
 
 
 def hours_part(rows, top=cards.TOP):
-    """The "GPU 시간 상위" part every GPU status message carries (owner 2026-12-03): the
-    TOP people by GPU-hours held (collect_hours ROWS), each with the share left idle,
+    """The top list every GPU status message carries (cards.TOP_TITLE, owner 2026-12-03):
+    the TOP people by GPU-hours held (collect_hours ROWS), each with the share left idle,
     named as text; "GPU 잡 없음" when nobody held a GPU."""
     held = [r for r in sorted(rows, key=lambda r: (-r["held"], r["user"])) if round(r["held"], 1) > 0]
     lines = cards.ranked(((r["user"], f"{hours_text(r['held'])} (유휴 {idle_share(r)})") for r in held), top)
-    return cards.part(HOURS_TOP, lines or "GPU 잡 없음")
+    return cards.part(cards.TOP_TITLE, lines or "GPU 잡 없음")
 
 
 def render_week(rows, threshold, days=WEEK_DAYS, top=cards.TOP, now=None):
