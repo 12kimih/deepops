@@ -49,10 +49,11 @@ class Restore(unittest.TestCase):
         self.assertEqual([m["ts"] for m in s.posts("CSTATUS")], [], "a dry run posts nothing")
         n, lines = run(s, dry_run=False)
         [back] = s.posts("CSTATUS")
-        self.assertEqual((back["text"], back["blocks"], back["metadata"]),
-                         ("디스크 사용량 2026-11-30", rich.blocks("**디스크 사용량 2026-11-30**"), meta))  # fmt: skip
+        self.assertEqual((back["text"], back["metadata"]), ("디스크 사용량 2026-11-30", meta))
+        # As Slack holds it (fake_slack.stored): what it shows, not its JSON.
+        self.assertTrue(slack.shows_alike(back["blocks"], rich.blocks("**디스크 사용량 2026-11-30**")))
         [reply] = s.thread(back["ts"])
-        self.assertEqual(reply["blocks"], rich.blocks("- alice: 1T"))
+        self.assertTrue(slack.shows_alike(reply["blocks"], rich.blocks("- alice: 1T")))
         n, lines = run(s, dry_run=False)
         self.assertEqual(n, 0)
         self.assertTrue([line for line in lines if "restored already" in line], lines)

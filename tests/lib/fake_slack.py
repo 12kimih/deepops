@@ -42,6 +42,73 @@ def refuse_blocks(blocks):
         raise Error("Slack chat.postMessage failed: msg_blocks_too_long (more than 50 blocks)")
 
 
+def stored(blocks, salt=""):
+    """BLOCKS as Slack stores and returns them, so no test's Slack is kinder: every block
+    gets an id of Slack's own when it has none (block_id), a header's and a plain text's
+    emoji flag, a mrkdwn text its verbatim flag, a button its action_id, an emoji element its
+    unicode, and a rich text's text split at its line breaks into elements of their own.
+    What a message shows is the same; its JSON is not what was sent (2026-12-03: restyle
+    compared JSON and edited the same messages on every run). SALT varies the ids."""
+    import copy
+    import hashlib
+
+    def ident(*parts):
+        return hashlib.sha256("|".join(map(str, (salt, *parts))).encode()).hexdigest()[:5]
+
+    def text_obj(obj):
+        if isinstance(obj, dict) and obj.get("type") == "plain_text":
+            obj.setdefault("emoji", True)
+        elif isinstance(obj, dict) and obj.get("type") == "mrkdwn":
+            obj.setdefault("verbatim", False)
+
+    def split(elements):
+        out = []
+        for e in elements:
+            if e.get("type") == "text" and "\n" in e.get("text", "") and e["text"] != "\n":
+                pieces = e["text"].split("\n")
+                for i, piece in enumerate(pieces):
+                    if piece:
+                        out.append({**e, "text": piece})
+                    if i < len(pieces) - 1:
+                        out.append({**e, "text": "\n"})
+            elif e.get("type") == "emoji":
+                out.append({"unicode": "1f4ca", **e})
+            elif isinstance(e.get("elements"), list):
+                out.append({**e, "elements": split(e["elements"])})
+            else:
+                out.append(e)
+        return out
+
+    out = copy.deepcopy(blocks or [])
+    for i, b in enumerate(out):
+        if not isinstance(b, dict):
+            continue
+        b.setdefault("block_id", ident(i, b.get("type")))
+        text_obj(b.get("text"))
+        for f in b.get("fields") or []:
+            text_obj(f)
+        for j, e in enumerate(b.get("elements") or []):
+            text_obj(e)
+            if e.get("type") == "button":
+                text_obj(e.get("text"))
+                e.setdefault("action_id", ident(i, j))
+        if b.get("type") == "rich_text":
+            b["elements"] = split(b.get("elements") or [])
+    return out
+
+
+def stored_attachments(attachments):
+    """ATTACHMENTS as Slack stores them: each with an id of its own (from 1) and a fallback
+    when it had none (its text, else its title), as conversations.history returns them."""
+    import copy
+
+    out = copy.deepcopy(attachments or [])
+    for i, a in enumerate(out, 1):
+        a["id"] = i
+        a.setdefault("fallback", a.get("text") or a.get("title") or "")
+    return out
+
+
 def pins_call(pins, method, p):
     """pins.add and pins.remove on PINS (the set of pinned ts) as Slack answers them: a
     message pinned twice is already_pinned, one not pinned no_pin. The one pin board of
@@ -209,8 +276,10 @@ class FakeChannel:
     def wire(self, channel, text, blocks=None, thread_ts=None, metadata=None, attachments=None):
         """chat.postMessage itself, below Slack.post's rule: what Slack._send sends."""
         refuse_blocks(blocks)
-        extra = {"attachments": attachments} if attachments else {}
-        ts = self.add(text, channel, metadata=metadata, thread_ts=thread_ts, blocks=blocks, **extra)
+        extra = {"attachments": stored_attachments(attachments)} if attachments else {}
+        ts = self.add(
+            text, channel, metadata=metadata, thread_ts=thread_ts, blocks=stored(blocks, self.n), **extra
+        )
         self.log.append(("post", text))
         return ts
 
@@ -221,9 +290,9 @@ class FakeChannel:
         if not any(m["ts"] == ts for m in self.messages):
             raise Error("Slack chat.update failed: message_not_found")
         refuse_foreign("chat.update", self.at(ts), self.BOT[0])
-        self.at(ts).update(text=text, blocks=blocks or [], edited=self._edit(),
+        self.at(ts).update(text=text, blocks=stored(blocks, ts), edited=self._edit(),
                            **({"metadata": metadata} if metadata else {}),
-                           **({"attachments": attachments} if attachments is not None else {}))  # fmt: skip
+                           **({"attachments": stored_attachments(attachments)} if attachments is not None else {}))  # fmt: skip
         self.log.append(("update", text))
 
 

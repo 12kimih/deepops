@@ -714,6 +714,17 @@ def _mention_only(block):
     return bool(parts) and all(e.get("type") in ("broadcast", "usergroup", "user") for e in parts)
 
 
+def shows_alike(a, b):
+    """Whether blocks A and B show the same: their types in order and what they read
+    (rich.read). The one comparison of what was sent with what Slack holds: Slack stores
+    a block with ids and flags of its own and splits rich text its own way, so the JSON of
+    a message read back never equals what was posted (2026-12-03: a rule comparing JSON
+    edited the same messages on every run)."""
+    return [x.get("type") for x in a or []] == [x.get("type") for x in b or []] and rich.read(a) == rich.read(
+        b
+    )
+
+
 MENTIONS = ("broadcast", "usergroup", "user")
 
 

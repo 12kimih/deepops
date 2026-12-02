@@ -45,7 +45,10 @@ class Round(unittest.TestCase):
         self.assertEqual(
             shown["text"], "*n1 is down* (since ...)", "its mention left out: no one notified twice"
         )
-        self.assertNotIn("id", shown)
+        # Slack gives each stored attachment an id of its own (fake_slack.stored_attachments):
+        # what the copy shows, Slack's ids left out (alerts.shown), is the notice as it showed.
+        self.assertEqual(alerts.shown(copy), [{k: v for k, v in shown.items() if k not in alerts.ASSIGNED}])
+        self.assertEqual(shown["id"], 1, "Slack's id, not one the bot sent")
         # A new process (a restart) finds it kept: no second copy.
         self.done.clear()
         self.round()
