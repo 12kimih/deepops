@@ -8,6 +8,7 @@ groups:
     rules:
       - alert: DiskQuotaMetricsStale
         expr: time() - disk_quota_last_success_timestamp_seconds > 3600
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "Disk quota usage on {{ $labels.host }} has not been reported for an hour"
@@ -19,6 +20,7 @@ groups:
           count by (instance, host) (node_systemd_unit_state{name="disk-quota.service"})
           unless on (instance) disk_quota_last_success_timestamp_seconds
         for: 1h
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.host }} has reported no disk quota usage for an hour"
@@ -28,6 +30,7 @@ groups:
           disk_quota_used_bytes
           > on (instance, filesystem, user) group_left disk_quota_limit_bytes{kind="warn"}
         for: 1h
+        keep_firing_for: 15m
         labels: {severity: info}
         annotations:
           summary: "{{ $labels.user }} is past their disk warn level on {{ $labels.host }}:{{ $labels.filesystem }}"
@@ -41,6 +44,7 @@ groups:
           disk_quota_project_used_bytes
           > on (instance, filesystem, project) group_left disk_quota_project_limit_bytes{kind="warn"}
         for: 1h
+        keep_firing_for: 15m
         labels: {severity: info}
         annotations:
           summary: "{{ $labels.project }} on {{ $labels.host }} is past its warn level"

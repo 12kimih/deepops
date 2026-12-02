@@ -9,6 +9,7 @@ groups:
     rules:
       - alert: BreakGlassLogin
         expr: break_glass_session_timestamp_seconds > time() - 3600
+        keep_firing_for: 15m
         labels: {severity: info}
         annotations:
           summary: "Last-resort account {{ $labels.user }} opened a session on {{ $labels.host }}"

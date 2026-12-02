@@ -65,6 +65,7 @@ groups:
           host_mount_operation:nfs_response_seconds:mean5m{operation=~"READ|WRITE"}
           > on (mountpoint) group_left () max by (mountpoint) (deepops_nfs_client_slow_seconds)
         for: 15m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "NFS {{ $labels.operation }} on {{ $labels.mountpoint }} answers {{ $labels.host }} in {{ $value | humanizeDuration }} on average"
@@ -88,6 +89,7 @@ groups:
           )
           >= scalar(max(deepops_nfs_client_stall_hosts))
         for: 3m
+        keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
           summary: "NFS on {{ $labels.mountpoint }} stalls on {{ $value }} nodes"
@@ -285,6 +287,7 @@ groups:
           )
       - alert: IoUsageStale
         expr: time() - io_usage_last_success_timestamp_seconds > 600
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "I/O usage on {{ $labels.host }} has not been counted for 10 minutes"
@@ -302,6 +305,7 @@ groups:
           and on (host) io_usage_last_success_timestamp_seconds
           unless on (host) count by (host) (io_usage_job_read_bytes_total)
         for: 30m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "I/O usage on {{ $labels.host }} counts no job though jobs run there"
@@ -316,6 +320,7 @@ groups:
           count by (instance, host) (node_systemd_unit_state{name="io-usage.service"})
           unless on (instance) io_usage_last_success_timestamp_seconds
         for: 30m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "I/O usage on {{ $labels.host }} has reported no success for 30 minutes"

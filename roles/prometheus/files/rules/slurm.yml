@@ -105,6 +105,7 @@ groups:
           host_device:dcgm_busy_ratio:max > 0
           and on (host, device) host_device:slurm_gpu_unheld:info
         for: 15m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "GPU {{ $labels.device }} on {{ $labels.host }} is {{ $value | humanizePercentage }} busy with no Slurm job holding it"
@@ -120,6 +121,7 @@ groups:
           and on (host, device) host_device:dcgm_fb_used_fraction:max < 0.03
           and on (host, device) host_device:slurm_gpu_unheld:info
         for: 10m
+        keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
           summary: "GPU {{ $labels.device }} on {{ $labels.host }} is busy with no job and no memory in use: hung"
@@ -133,6 +135,7 @@ groups:
           time() - slurm_metrics_updated_timestamp_seconds > 300
           or (node_textfile_scrape_error > 0 and on (instance) slurm_metrics_updated_timestamp_seconds)
         for: 5m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "Slurm GPU allocation data on {{ $labels.host }} is stale or unreadable"
@@ -147,6 +150,7 @@ groups:
           count by (instance, host) (node_systemd_unit_state{name="slurm-gpu-metrics.service"})
           unless on (instance) slurm_metrics_updated_timestamp_seconds
         for: 5m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.host }} has written no Slurm GPU allocation data for 5 minutes"
@@ -159,6 +163,7 @@ groups:
           count by (host) (DCGM_FI_DEV_GPU_UTIL_RATIO)
           unless on (host) count by (host) (host_gpu:dcgm_slurm_device:info)
         for: 30m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "DCGM on {{ $labels.host }} does not export the fields the Slurm GPU join needs"
@@ -177,6 +182,7 @@ groups:
             or on (host) 0 * label_replace(max by (node) (slurm_node_gpus_alloc), "host", "$1", "node", "(.*)")
           )
         for: 30m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $value }} GPUs allocated on {{ $labels.host }}, fewer watched for idleness"

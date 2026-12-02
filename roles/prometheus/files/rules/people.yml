@@ -8,6 +8,7 @@ groups:
       - alert: PeopleFilesDue
         expr: time() > people_purge_due_timestamp_seconds
         for: 1h
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.path }} on {{ $labels.host }} is due for removal"

@@ -8,6 +8,7 @@ groups:
       - alert: HostDown
         expr: max by (host) (up) == 0
         for: 3m
+        keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
           summary: "{{ $labels.host }} is unreachable"
@@ -15,6 +16,7 @@ groups:
       - alert: ExporterDown
         expr: up == 0 unless on (host) (max by (host) (up) == 0)
         for: 10m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.module }} down on {{ $labels.host }}"

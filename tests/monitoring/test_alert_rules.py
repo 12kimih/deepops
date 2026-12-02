@@ -17,6 +17,14 @@ RULES = promtool_runner.ROOT / "roles/prometheus/files/rules"
 # promtool evaluates every rule once a step (the file's evaluation_interval) from 0 to
 # a case's last eval_time, so a case costs its span in steps. A day at a minute is 1440.
 MAX_STEPS = 1500
+# How long an alert keeps firing after its condition last held (keep_firing_for), the
+# same on every alert: a missed scrape (a node_exporter timing out while an NFS server
+# stalled, 2026-12-02 14:45-15:00) made the alerts on that host's series resolve and
+# fire again, each time a new Slack message. Rule files are installed as written and
+# read as written by promtool, the smoke test and the dashboards' checks, so the value
+# is in each alert; this is the one it must be. Watchdog never resolves.
+KEEP_FIRING_FOR = "15m"
+KEEP_FIRING_EXEMPT = {"Watchdog": "always firing: the heartbeat, its absence is the alert"}
 UNITS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800, "y": 31536000}
 
 
@@ -49,6 +57,22 @@ class AlertRuleTests(unittest.TestCase):
                 Path(tmp, name).write_text(yaml.safe_dump(case, sort_keys=False))
             result = promtool_runner.run(["test", "rules", *CASE_FILES], cwd=tmp, mounts=[RULES])
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_every_alert_keeps_firing_over_a_gap(self):
+        missing = []
+        for path in sorted(RULES.glob("*.yml")):
+            for group in yaml.safe_load(path.read_text())["groups"]:
+                for rule in group["rules"]:
+                    if "alert" in rule and rule["alert"] not in KEEP_FIRING_EXEMPT:
+                        if rule.get("keep_firing_for") != KEEP_FIRING_FOR:
+                            missing.append(f"{path.name}: {rule['alert']}: {rule.get('keep_firing_for')}")
+                    elif "keep_firing_for" in rule:
+                        missing.append(
+                            f"{path.name}: {rule.get('alert') or rule.get('record')}: not to have it"
+                        )
+        self.assertEqual(
+            missing, [], f"keep_firing_for: {KEEP_FIRING_FOR} on every alert but {sorted(KEEP_FIRING_EXEMPT)}"
+        )
 
     def test_recorded_series_are_fresh_where_read(self):
         # Each recording group comes before the groups that read it, with every group

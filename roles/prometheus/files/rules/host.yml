@@ -11,6 +11,7 @@ groups:
         expr: >-
           changes(journald_entries_since_seconds[6h]) > 0
           and (time() - journald_entries_since_seconds) < journald_retention_target_seconds
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "The system journal of {{ $labels.host }} is losing entries younger than its retention"
@@ -24,6 +25,7 @@ groups:
       # A measure that stopped: the alert above is blind.
       - alert: JournalRetentionUnmeasured
         expr: time() - journald_retention_last_success_timestamp_seconds > 3600
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "How far back the journal of {{ $labels.host }} reaches has not been measured for an hour"
@@ -38,6 +40,7 @@ groups:
             / node_filesystem_size_bytes < 0.10
           and node_filesystem_readonly == 0
         for: 10m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.mountpoint }} on {{ $labels.host }} is over 90% full"
@@ -49,6 +52,7 @@ groups:
             / node_filesystem_size_bytes < 0.03
           and node_filesystem_readonly == 0
         for: 5m
+        keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
           summary: "{{ $labels.mountpoint }} on {{ $labels.host }} is over 97% full"
@@ -64,6 +68,7 @@ groups:
           and node_filesystem_avail_bytes / node_filesystem_size_bytes < 0.25
           and node_filesystem_readonly == 0
         for: 1h
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.mountpoint }} on {{ $labels.host }} will fill within 24h"
@@ -80,6 +85,7 @@ groups:
           and node_filesystem_readonly == 0
           and on (instance, mountpoint) nfs_export_info
         for: 30m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.mountpoint }} on {{ $labels.host }}, exported over NFS, is over 80% full"
@@ -90,6 +96,7 @@ groups:
       - alert: NfsMountMissing
         expr: nfs_client_mount_missing == 1
         for: 15m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.mountpoint }} is not mounted on {{ $labels.host }}"
@@ -100,6 +107,7 @@ groups:
             / node_filesystem_files < 0.05
           and node_filesystem_readonly == 0
         for: 10m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.mountpoint }} on {{ $labels.host }} has under 5% inodes left"
@@ -109,6 +117,7 @@ groups:
       - alert: HostMemoryExhausted
         expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.03
         for: 15m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.host }} has under 3% memory available"
@@ -119,6 +128,7 @@ groups:
       - alert: HostClockNotSynchronised
         expr: min_over_time(node_timex_sync_status[5m]) == 0 and node_timex_maxerror_seconds >= 16
         for: 10m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "Clock on {{ $labels.host }} is not synchronised"
@@ -126,6 +136,7 @@ groups:
       - alert: HostSystemdUnitFailed
         expr: node_systemd_unit_state{state="failed"} == 1
         for: 5m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.name }} failed on {{ $labels.host }}"
@@ -139,18 +150,21 @@ groups:
       - alert: HostSystemdUnresponsive
         expr: node_scrape_collector_success{collector="systemd"} == 0
         for: 10m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "systemd on {{ $labels.host }} is not answering"
           description: "node-exporter cannot read unit states from systemd (PID 1), so units cannot be started or stopped and failed-unit alerts are blind. Drain the node and reboot it."
       - alert: HostMemoryUncorrectableErrors
         expr: increase(node_edac_uncorrectable_errors_total[1h]) > 0
+        keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
           summary: "Uncorrectable ECC memory error on {{ $labels.host }}"
           description: "Drain the node and replace the DIMM on controller {{ $labels.controller }}."
       - alert: HostMemoryCorrectableErrorsHigh
         expr: increase(node_edac_correctable_errors_total[24h]) > 100
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "Many correctable ECC memory errors on {{ $labels.host }}"
@@ -158,6 +172,7 @@ groups:
       - alert: HostRaidDegraded
         expr: node_md_disks_required - ignoring(state) node_md_disks{state="active"} > 0
         for: 5m
+        keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
           summary: "RAID {{ $labels.device }} on {{ $labels.host }} is degraded"
@@ -167,6 +182,7 @@ groups:
             before a second one fails.
       - alert: HostRaidDiskFailed
         expr: node_md_disks{state="failed"} > 0
+        keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
           summary: "A disk in RAID {{ $labels.device }} on {{ $labels.host }} has failed"
@@ -179,6 +195,7 @@ groups:
           rate(node_network_receive_errs_total{device!~"lo|veth.*|docker.*|br-.*"}[5m])
             + rate(node_network_transmit_errs_total{device!~"lo|veth.*|docker.*|br-.*"}[5m]) > 1
         for: 15m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "Network errors on {{ $labels.device }} of {{ $labels.host }}"

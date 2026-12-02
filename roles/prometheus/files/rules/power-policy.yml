@@ -10,6 +10,7 @@ groups:
       - alert: PowerPolicyRefused
         expr: power_policy_refused > 0
         for: 30m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.host }} will not hold {{ $labels.setting }} at full performance"
@@ -25,6 +26,7 @@ groups:
       - alert: PowerPolicyKeepsBeingReset
         expr: power_policy_off - power_policy_refused > 0
         for: 50m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "Something keeps changing {{ $labels.setting }} on {{ $labels.host }}"
@@ -34,6 +36,7 @@ groups:
             -pl, -ac, -lgc in a job), a tuned or power-profiles daemon, a package's unit.
       - alert: PowerPolicyStale
         expr: time() - power_policy_last_success_timestamp_seconds > 3600
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "The power policy on {{ $labels.host }} has not run for an hour"

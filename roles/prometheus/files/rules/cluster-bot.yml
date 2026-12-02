@@ -9,6 +9,7 @@ groups:
       - alert: ClusterBotScopeMissing
         expr: cluster_bot_scope_missing == 1
         for: 10m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "The cluster bot's Slack token lacks the {{ $labels.scope }} scope"
@@ -20,6 +21,7 @@ groups:
       # Slack not answering, or the daily check not running: the alert above is blind.
       - alert: ClusterBotScopesUnchecked
         expr: time() - cluster_bot_scopes_last_success_timestamp_seconds > 2 * 86400
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "The cluster bot's Slack scopes on {{ $labels.host }} have not been read"
