@@ -295,7 +295,9 @@ pass with `sudo gpu-diag-idle run /etc/gpu-diag-idle.json --dry-run`; run one wi
 `playbooks/slurm-cluster/slurm-usage-report.yml` installs a systemd timer on the
 monitoring host that reports GPU usage to the status channel every hour
 (`slurm_usage_report_schedule`). The status channel is a public record that names people
-as text and never mentions anyone; a person is told only by DM (owner decision 12). Each
+as text and never mentions anyone; a person is told only by DM (owner decision 12), and
+the DM alone ends with the person's step ("내 현황: `usage ...`", `cards.notice`, the only
+writer): a record states facts only (owner 2026-12-03). Each
 day has one message ("GPU 사용 현황", kept by `cluster_tools.slack.keep`, pinned while its
 day runs: `cluster_tools.slack.pin_only` takes the earlier days' pins off), edited every
 hour with the state now: GPUs allocated, average utilisation, the day's GPU-hours so far

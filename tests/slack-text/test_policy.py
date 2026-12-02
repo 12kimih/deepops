@@ -155,12 +155,17 @@ class Emoji(unittest.TestCase):
         for e in emoji.ALLOWED:
             self.assertNotRegex(e, r"point_")
 
-    def test_a_report_title_has_the_report_mark_and_a_step_none(self):
+    def test_a_report_title_has_the_report_mark(self):
         self.assertEqual(
             cards.title("GPU 사용 현황", "now", report=True)["text"]["text"], ":bar_chart: GPU 사용 현황  now"
         )
         self.assertEqual(cards.title("x")["text"]["text"], "x")
-        self.assertEqual(rich.read(cards.step("`usage`로 봅니다.")), "`usage`로 봅니다.")
+
+    def test_a_notice_ends_with_its_step(self):
+        """The step is a DM's last line, written by cards.notice alone (owner 2026-12-03)."""
+        text, blocks = cards.notice("disk", "사용량 초과.\n내 현황: `usage disk`")
+        self.assertEqual(rich.read(blocks[-1:]), "내 현황: `usage disk`")
+        self.assertEqual(text, "사용량 초과.\n내 현황: `usage disk`")
 
 
 if __name__ == "__main__":

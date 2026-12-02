@@ -662,6 +662,32 @@ def _pointer_in_note(m):
     return {**m, "blocks": out}
 
 
+# The status channel's records (the disk card, the GPU day message and its summary, the
+# weekly summary), known by their header, and the step line they ended with until
+# 2026-12-03 (cards.notice keeps it for DMs only).
+_RECORD_TITLES = (DISK_TITLE, DAY_TITLE, usage_report.WEEK_TITLE)
+_STEP = re.compile(r"내 현황: `[^`\n]+`")
+
+
+def _record_step_dropped(m):
+    """A public record states facts only (owner 2026-12-03): the "내 현황: `usage ...`" line
+    goes from the status channel's records; the person told by DM keeps it there."""
+    head = next((b["text"]["text"] for b in m["blocks"] if b.get("type") == "header"), "")
+    if not any(t in head for t in _RECORD_TITLES):
+        return m
+    out = []
+    for block in m["blocks"]:
+        if block.get("type") == "rich_text":
+            lines = rich.markdown(block).split("\n")
+            kept = [line for line in lines if not _STEP.fullmatch(line.strip())]
+            if len(kept) != len(lines):
+                if any(line.strip() for line in kept):
+                    out += rich.blocks("\n".join(kept).strip("\n"))
+                continue
+        out.append(block)
+    return {**m, "blocks": out}
+
+
 # A held request's line once decided, in its place (cluster_bot.blocks.decided_admin,
 # 2026-11-28 to 29): who, what was asked, how it went.
 _DECIDED = re.compile(r"(Approved|Denied) by (\S+): (.+?)(?:\. (Done\.|Failed: .*))?")
@@ -715,6 +741,7 @@ RULES = (
     Rule("the time in the header", "2026-11-30", _time_in_header),
     Rule("the thread's lists in the note", "2026-11-30", _pointer_in_note),
     Rule("sections divided", "2026-11-30", _sections),
+    Rule("no step in a record", "2026-12-03", _record_step_dropped),
     Rule("parts dropped", min(DROPPED.values()), _dropped),
     Rule("places not shown", "2026-12-02", _unshown_places, contextual=True),
     Rule("top users from the thread", "2026-12-02", _disk_tops, contextual=True),
