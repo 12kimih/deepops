@@ -59,7 +59,13 @@ from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cl
     table,
 )
 from cluster_tools.render import width  # the cluster's library (PYTHONPATH, roles/cluster_bot)
-from cluster_tools.disk_report import CLEANUP_HEADER  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools.disk_report import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+    CLEANUP_HEADER,
+    OTHERS_TITLE,
+)
+from cluster_tools.disk_report import (
+    TITLE as DISK_TITLE,
+)  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.usage_report import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
     DAY_TITLE,
     IDLE_JOB,
@@ -67,7 +73,11 @@ from cluster_tools.usage_report import (  # the cluster's library (PYTHONPATH, r
 
 from . import remove
 
-Rule = namedtuple("Rule", "name since apply")
+# A rule's APPLY takes the message, or with CONTEXTUAL the message and the Context too.
+Rule = namedtuple("Rule", "name since apply contextual", defaults=(False,))
+# What some rules need of the cluster as it stands, read once a run (context()): HIDDEN,
+# the places ("host:/filesystem") the disk report no longer shows (disk_report.shown).
+Context = namedtuple("Context", "hidden", defaults=((),))
 
 # The marks a message may carry, by the name Slack gives an emoji: the earlier ones and
 # today's for each (cluster_tools.emoji).
@@ -350,29 +360,70 @@ def _group_name(group):
     return re.match(r"\*\*([^*\n]+)\*\*", first)[1] if _HEAD.match(first) else None
 
 
-def _is_dropped(name):
-    """NAME (a part's or a group's) is one DROPPED names, whole or with its figures after it."""
-    return any(name == d or name.startswith(f"{d} (") for d in DROPPED)
+def _is_dropped(name, names=DROPPED):
+    """NAME (a part's or a group's) is one of NAMES, whole or with its figures after it."""
+    return any(name == d or name.startswith(f"{d} (") for d in names)
 
 
-def _dropped(m):
-    """Each part named in DROPPED gone, with the divider above it; each group within a part
-    (a bold name after a blank line, cards.sub) gone with its lines."""
+def _dropped(m, names=DROPPED):
+    """Each part named in NAMES (DROPPED) gone, with the divider above it; each group
+    within a part (a bold name after a blank line, cards.sub) gone with its lines."""
     out = []
     for block in m["blocks"]:
         name = _part_name(block)
-        if name is not None and _is_dropped(name):
+        if name is not None and _is_dropped(name, names):
             if out and out[-1].get("type") == "divider":
                 out.pop()
             continue
         if name is not None:
             groups = rich.markdown(block).split("\n\n")
-            kept = [groups[0]] + [g for g in groups[1:] if not _is_dropped(_group_name(g) or "")]
+            kept = [groups[0]] + [g for g in groups[1:] if not _is_dropped(_group_name(g) or "", names)]
             if len(kept) != len(groups):
                 out += rich.blocks("\n\n".join(kept))
                 continue
         out.append(block)
     return {**m, "blocks": out}
+
+
+# The small print under a table of a disk report's thread place by place (disk_report.render).
+_PLACE_NOTES = re.compile(rf"{re.escape(OTHERS_TITLE)}: .+|\d+일 넘게 미사용 폴더.+", re.S)
+
+
+def _of_place(name, places):
+    """NAME (a part's) is one of PLACES, or a table of one ("master:/ 사용자별 사용량 (3명)")."""
+    return any(name == p or name.startswith(f"{p} ") for p in places)
+
+
+def _unshown_places(m, ctx):
+    """A disk report's card and thread pages without the places it no longer shows
+    (CTX.hidden, disk_report.shown: a filesystem only counted is the operators'; owner
+    2026-12-02): each such part gone with the divider above it and a table's small print
+    below it, and the place's figure gone from the card's fallback line."""
+    if not ctx.hidden or not m["text"].startswith(DISK_TITLE):
+        return m
+    out, gone = [], False
+    for block in m["blocks"]:
+        name = _part_name(block)
+        if name is not None and _of_place(name, ctx.hidden):
+            if out and out[-1].get("type") == "divider":
+                out.pop()
+            gone = True
+            continue
+        if (
+            gone
+            and block.get("type") == "context"
+            and all(_PLACE_NOTES.fullmatch(e.get("text") or "") for e in block.get("elements") or [])
+        ):
+            continue
+        gone = False
+        out.append(block)
+    head, sep, figures = m["text"].partition(": ")
+    kept = [
+        f
+        for f in figures.split(", ")
+        if not re.fullmatch(r"(\S+) \d+%", f) or f.rsplit(" ", 1)[0] not in ctx.hidden
+    ]
+    return {**m, "text": head + sep + ", ".join(kept), "blocks": out}
 
 
 _STAND = re.compile(r"(\d\d:\d\d) 기준, (매시간 갱신\..*)", re.S)
@@ -505,17 +556,18 @@ RULES = (
     Rule("the thread's lists in the note", "2026-11-30", _pointer_in_note),
     Rule("sections divided", "2026-11-30", _sections),
     Rule("parts dropped", min(DROPPED.values()), _dropped),
+    Rule("places not shown", "2026-12-02", _unshown_places, contextual=True),
 )
 
 
-def restyled(message):
+def restyled(message, ctx=Context()):
     """(message {"text", "blocks", "attachments", "metadata"}, [rule names]) of MESSAGE
-    under RULES; no names when none applies."""
+    under RULES, CTX what the cluster stands at (context()); no names when none applies."""
     m = {"text": message.get("text") or "", "blocks": message.get("blocks") or [],
          "attachments": message.get("attachments") or [], "metadata": message.get("metadata")}  # fmt: skip
     applied = []
     for rule in RULES:
-        new = rule.apply(m)
+        new = rule.apply(m, ctx) if rule.contextual else rule.apply(m)
         if new != m:
             applied.append(rule.name)
             m = new
@@ -526,6 +578,8 @@ def restyled(message):
 # keeps up to date, a record in a thread, or a copy of an earlier look the first restyle
 # posted; OTHERS, a message the bot did not post.
 MESSAGE, PAGE, RECORD, COPY, OTHERS = "message", "page", "record", "earlier-look copy", "others'"
+# A reply a rule leaves with no block: every part of it one the code no longer writes.
+EMPTIED = "emptied reply"
 KINDS = (MESSAGE, PAGE, RECORD, COPY)
 # The key the first restyle (2026-11-30) recorded its copies under (slack.revise): its
 # own, then the ts of the message it edited.
@@ -568,12 +622,38 @@ def _delete_log(cid, copies):
     return pages(rich.plain(head), rich.blocks(f"{head}\n{lines}"))
 
 
-def restyle(slack, channels, log, deletes=None, dry_run=True, pause=time.sleep, known=None):
+def _emptied_log(cid, emptied):
+    """The delete log's entry for the replies EMPTIED in channel CID: each held only parts
+    the code no longer writes, gone from every message alike (DROPPED, Context.hidden)."""
+    head = (f"**{RESTYLE}** deleted {len(emptied)} replies left with no block in <#{cid}>: "
+            "each held only parts the code no longer writes")  # fmt: skip
+    lines = "\n".join(f"- `{m['ts']}`, under `{m.get('thread_ts')}`" for m in emptied)
+    return pages(rich.plain(head), rich.blocks(f"{head}\n{lines}"))
+
+
+def context(log, rules_path=None, now=None):
+    """The Context of a run: the places the disk report no longer shows, from Prometheus
+    as the report reads it (cluster_tools.rules' prometheus_url). Without it, LOG says so
+    and no place is taken out."""
+    from cluster_tools import disk_report, prometheus, rules
+
+    try:
+        url = rules.load_config(rules_path or rules.PATH).get("prometheus_url")
+        data = disk_report.collect(prometheus.Prometheus(url), now or time.time()) if url else None
+    except Exception as e:  # noqa: BLE001 - restyle the rest; say why the places stay
+        log(f"the disk report's places are not known ({rules.reason(e)}): none is taken out")
+        return Context()
+    return Context(hidden=tuple(disk_report.where(*k) for k in (data or {}).get("hidden", [])))
+
+
+def restyle(slack, channels, log, deletes=None, dry_run=True, pause=time.sleep, known=None, ctx=Context()):
     """Restyle the bot's messages in CHANNELS ({role: name or ID}) and delete the copies
     of an earlier look, each line to LOG, the deletes logged in DELETES first
     (remove.log(); with none, no copy is deleted); DRY_RUN changes nothing. KNOWN
-    names the integrations ({bot_id: what it is}, tidy.known). The number of
-    messages changed or deleted (to change, to delete)."""
+    names the integrations ({bot_id: what it is}, tidy.known); CTX is context()'s. A reply
+    a rule leaves with no block (a thread's page that held only a part the code no longer
+    writes) is deleted as a copy is, logged first. The number of messages changed or
+    deleted (to change, to delete)."""
     ids, done, n = own(slack), set(), 0
     verb = (lambda now, later: later) if dry_run else (lambda now, later: now)
     for role, name in sorted(channels.items()):
@@ -590,7 +670,7 @@ def restyle(slack, channels, log, deletes=None, dry_run=True, pause=time.sleep, 
                 raise
             log(f"{name}: the history is not readable ({e}): import the app manifest")
             continue
-        seen, changed, others, copies = Counter(), Counter(), Counter(), []
+        seen, changed, others, copies, emptied = Counter(), Counter(), Counter(), [], []
         for m, parent in messages:
             what = kind(m, parent, ids)
             seen[what] += 1
@@ -598,11 +678,14 @@ def restyle(slack, channels, log, deletes=None, dry_run=True, pause=time.sleep, 
             if what == COPY:
                 copies.append(m)
                 continue
-            new, applied = restyled(m)
+            new, applied = restyled(m, ctx)
             if not applied:
                 continue
             if what == OTHERS:
                 others[remove.whose(m, ids, known or {})] += 1
+                continue
+            if parent and m.get("blocks") and not new["blocks"]:
+                emptied.append(m)  # nothing of it is written any more: deleted, logged
                 continue
             changed[what] += 1
             log(f"{verb('restyled', 'would restyle')} {where}: {', '.join(applied)}")
@@ -611,21 +694,26 @@ def restyle(slack, channels, log, deletes=None, dry_run=True, pause=time.sleep, 
                 slack.update(cid, m["ts"], new["text"], new["blocks"], m.get("metadata"),
                              attachments=new["attachments"] if m.get("attachments") else None)  # fmt: skip
                 pause(PAUSE)
-        if copies and not dry_run:
-            if deletes is None:
-                log(f"{name}: no delete log (slack_channels admin): {len(copies)} {COPY}s left")
-                copies = []
-            else:  # logged first, then deleted (cluster_bot.remove: no delete unlogged)
-                deletes.record(slack, _delete_log(cid, copies))
-                for m in copies:
-                    delete(slack, cid, m["ts"])
-                    pause(PAUSE)
-        for m in copies:
-            log(f"{verb('deleted', 'would delete')} {name} {m['ts']} (an {COPY} under {m.get('thread_ts')})")
-        n += sum(changed.values()) + len(copies)
+        gone = {COPY: (copies, _delete_log), EMPTIED: (emptied, _emptied_log)}
+        for what, (ms, entry) in gone.items():
+            if ms and not dry_run:
+                if deletes is None:
+                    log(f"{name}: no delete log (slack_channels admin): {len(ms)} {what}s left")
+                    ms.clear()
+                else:  # logged first, then deleted (cluster_bot.remove: no delete unlogged)
+                    deletes.record(slack, entry(cid, ms))
+                    for m in ms:
+                        delete(slack, cid, m["ts"])
+                        pause(PAUSE)
+            for m in ms:
+                log(
+                    f"{verb('deleted', 'would delete')} {name} {m['ts']} (an {what} under {m.get('thread_ts')})"
+                )
+        n += sum(changed.values()) + len(copies) + len(emptied)
         log(f"{name}: read " + ", ".join(f"{k} {seen[k]}" for k in (*KINDS, OTHERS))
             + "; " + verb("restyled ", "to restyle ") + ", ".join(f"{k} {changed[k]}" for k in (MESSAGE, PAGE, RECORD))
-            + "; " + verb("deleted ", "to delete ") + f"{COPY} {len(copies)}")  # fmt: skip
+            + "; " + verb("deleted ", "to delete ") + f"{COPY} {len(copies)}"
+            + (f", {EMPTIED} {len(emptied)}" if emptied else ""))  # fmt: skip
         for poster, count in sorted(others.items()):
             log(f"{name}: {count} in an earlier look posted by {poster}: not the bot's to edit "
                 "(cluster-bot tidy --by-hand lists them, for an admin to delete)")  # fmt: skip
@@ -645,13 +733,18 @@ def main(argv=None):
     slack = Slack(Path(cfg["bot_token_file"]).read_text().strip(),
                   places={name: role for role, name in channels.items() if name})  # fmt: skip
     admin = (cfg.get("channels") or {}).get("admin")
+
+    def log(line):
+        print(f"restyle: {line}")
+
     n = restyle(
         slack,
         channels,
-        lambda line: print(f"restyle: {line}"),
+        log,
         remove.log(admin),
         dry_run=args.dry_run,
         known=(cfg.get("tidy") or {}).get("known"),
+        ctx=context(log),
     )
     print(f"restyle: {'would change' if args.dry_run else 'changed'} {n} messages"
           + ("; nothing changed" if args.dry_run else ""))  # fmt: skip

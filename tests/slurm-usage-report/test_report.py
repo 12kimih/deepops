@@ -284,6 +284,37 @@ class RenderTests(unittest.TestCase):
         self.assertTrue(summary[0]["text"]["text"].endswith(f"{when:%Y-%m-%d %H:%M} 기준"), summary[0])
         self.assertNotIn("기준", rich.read(summary[1:]))
 
+    def test_every_status_message_shows_its_top_people(self):
+        """Owner 2026-12-02: the day message names the people holding the most GPUs now, the
+        day's summary those with the most GPU-hours, the week's too, each a cards.ranked
+        list of cards.TOP, as text; a sample from before kept none, and shows none."""
+        from cluster_tools import cards
+
+        def job(jid, user, gpus):
+            return {"id": jid, "label": jid, "user": user, "runtime": 60, "gpus": [("g", i) for i in range(gpus)],
+                    "gpu_type": "a10", "qos": "normal", "partition": "p", "util": 50.0, "mem_gib": 1.0,
+                    "mem_known": 1, "idle": False, "idle_gpus": 0}  # fmt: skip
+
+        users = [f"u{i}" for i in range(7)]
+        jobs = [job(str(i), u, i + 1) for i, u in enumerate(users)] + [job("x", "u0", 8)]
+        data = {"jobs": jobs, "idle": [], "total_gpus": 64, "reasons": [], "now": 0, "pending": {}}
+        cfg = {"idle_util_threshold": 0, "idle_hours": 2, "dashboard_url": ""}
+        shown = rich.read(report.status_card(data, cfg)[1])
+        top = shown.split(f"{report.ALLOC_TOP}\n", 1)[1].split("\n")[: cards.TOP + 1]
+        self.assertEqual(top[: cards.TOP], ["- u0: GPU 9장", "- u6: GPU 7장", "- u5: GPU 6장",
+                                              "- u4: GPU 5장", "- u3: GPU 4장"])  # fmt: skip
+        self.assertFalse(top[cards.TOP].startswith("- "), "five people, no more")
+        self.assertNotIn("<@", shown)
+        samples = [report.day_sample(data) for _ in range(3)]
+        summary = rich.read(report.day_summary("2026-12-02", samples)[1])
+        self.assertIn(f"{report.HELD_TOP}\n- u0: 27 GPU시간\n- u6: 21 GPU시간", summary)
+        for s in samples:
+            del s["held"]
+        self.assertNotIn(report.HELD_TOP, rich.read(report.day_summary("2026-11-30", samples)[1]))
+        week = rich.read(report.render_week([{"user": u, "held": 10.0 * (i + 1), "idle": 0.0}
+                                             for i, u in enumerate(users)], 5)[1])  # fmt: skip
+        self.assertEqual(week.count("GPU시간 (유휴"), cards.TOP, "the week's list as long")
+
     def test_every_pending_reason_is_shown(self):
         """The waiting jobs' reasons were cut to the two most common."""
         reasons = report.Counter({"Priority": 3, "Resources": 2, "QOSMaxGRESPerUser": 1})

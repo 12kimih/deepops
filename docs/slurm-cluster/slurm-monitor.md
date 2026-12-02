@@ -290,8 +290,8 @@ monitoring host that reports GPU usage to the status channel every hour
 as text and never mentions anyone; a person is told only by DM (owner decision 12). Each
 day has one message ("GPU 사용 현황", kept by `cluster_tools.slack.keep`, pinned while its
 day runs: `cluster_tools.slack.pin_only` takes the earlier days' pins off), edited every
-hour with the state now: GPUs allocated, average utilisation, the jobs leaving their GPUs
-idle by owner, drained and down nodes with reasons, pending jobs per user, each person's
+hour with the state now: GPUs allocated, average utilisation, the people holding the
+most GPUs, the jobs leaving their GPUs idle by owner, drained and down nodes with reasons, pending jobs per user, each person's
 running GPUs, and a link to `grafana_root_url`. Each run appends its full record to the
 thread once (`cluster_tools.slack.append`), never edited or deleted after, so Slack holds
 every hour as it was even if the report's state is lost: a line with the hour, GPUs allocated and used, waiting jobs,
@@ -299,8 +299,11 @@ and by name the owners of jobs leaving their GPUs idle, the jobs cancelled for i
 users of nodes whose I/O was heavy, then that hour's jobs leaving their GPUs idle, nodes
 that cannot run jobs, waiting jobs and each person's GPUs. The first run after midnight
 edits the last day's message once more into the day's summary (under the same title: peak and
-mean GPUs allocated, mean use, the jobs leaving their GPUs idle and each owner's idle
-GPU-hours, the cancellations); its thread stays as it was.
+mean GPUs allocated, mean use, the people with the most GPU-hours, the jobs leaving their
+GPUs idle and each owner's idle GPU-hours, the cancellations); its thread stays as it was.
+Every status message names its top people the same way (`cluster_tools.cards.ranked`,
+the first `cards.TOP`, as text): the people holding the most GPUs, the most GPU-hours of
+the day and of the week, and each filesystem's largest users (owner 2026-12-02).
 
 A job leaves its GPUs idle (named in Slack by `IDLE_JOB` in `cluster_tools.usage_report`)
 when it has run for `slurm_usage_report_idle_hours` and every GPU it holds stayed at or
@@ -321,7 +324,7 @@ config and stops on a mistake.
 
 Every Monday (`slurm_usage_report_weekly_schedule`) it also posts the week ("주간 GPU
 사용"): the GPU-hours jobs held and how many sat idle (at or under the idle threshold
-for the minute), then the five people with the most GPU-hours, each with the share
+for the minute), then the people with the most GPU-hours (`cards.TOP`), each with the share
 of it idle, as plain names: it mentions no one and ranks no one by idle hours. It touches no job; seeing the
 numbers is the point. Someone over both `slurm_usage_report_repeat_idle_gpu_hours`
 and `slurm_usage_report_repeat_idle_share` in each of `slurm_usage_report_repeat_weeks`
@@ -336,10 +339,13 @@ message a day kept as `disk-day <date>` (a second run that day draws it again in
 each day's its own message and kept (the tidy never deletes one), today's pinned in
 place of the day before's, from
 the disk quota metrics ([disk-quota.md](../deepops/disk-quota.md); without them it posts
-nothing). The card has a part per counted filesystem, the hosts in the inventory's order
-(the site facts' `hosts`, as in every list of hosts the tools show): its gauge (how full, what is
-free, how the use changed in a day) and everyone past a warn level or at a hard limit
-there, worst first, each named as text.
+nothing). The card has a part per filesystem of the people's, one where anyone's space
+has a level (`disk_report.shown`; a filesystem only counted, such as a login node's own
+disk, is the operators', watched by the alerts, and left out of the card and its thread;
+while no filesystem has a level, every counted one shows), the hosts in the inventory's
+order (the site facts' `hosts`, as in every list of hosts the tools show): its gauge (how
+full, what is free, how the use changed in a day), its largest users among the people
+and everyone past a warn level or at a hard limit there, worst first, each named as text.
 The thread lists each filesystem's people, every one, largest first (the roster's active
 logins, `slurm_usage_report_people`), with their day's growth and levels; everyone else
 there (root, the services, people who left) in a table of their own; and the projects.

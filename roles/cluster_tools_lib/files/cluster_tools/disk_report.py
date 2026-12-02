@@ -7,12 +7,14 @@
     purge = collect_purge(prometheus)      -> each person's files the scratch cleanup lists
     purge_key(user, entry), purge_dm_text(user, entry)
 
-For each filesystem whose users' space is counted (roles/disk_quota, its textfile
-metrics), the disk: how full, how much is free and how that changed in a day; its
-users among PEOPLE (the roster's active logins), every one, largest first, with their
-day's growth and their levels, and everyone else (root, the services, people who left)
-in a table of their own; the
-projects (directory trees with one limit). Everyone past a warn level is named: the
+For each of the people's filesystems (shown(): those whose users' space has a level,
+roles/disk_quota; a filesystem only counted, such as a login node's own disk, is the
+operators', watched by the alerts; owner 2026-12-02), the disk: how full, how much is
+free and how that changed in a day, its largest users (cards.ranked) and everyone past
+a level; in the thread its users among PEOPLE (the roster's active logins), every one,
+largest first, with their day's growth and their levels, and everyone else (root, the
+services, people who left) in a table of their own; the projects (directory trees with
+one limit). Everyone past a warn level is named: the
 warn level only notifies, and the hard limit is the one the kernel enforces, at once.
 A person is told by DM when they first pass a level, every day at a hard limit, and
 again every repeat_days while past the same warn level; the card names everyone past a
@@ -42,6 +44,7 @@ CLEANUP_TITLE = "정리 후보 폴더"
 # Its table's header (cluster_bot.restyle carries an earlier one to it).
 CLEANUP_HEADER = ("폴더", "소유자", "크기", "미사용 기간")
 OTHERS_TITLE = "명부 외 계정"
+TOP_TITLE = "사용량 상위"
 # When a host's usage is older than this, the report says so (the alert fires at an hour).
 STALE = 3600
 # A daily timer runs a little earlier or later each day: a notice due every N days may
@@ -106,10 +109,20 @@ def _usage(prom, now, used, limits, inode_used, inode_limits, labels, starts="")
     return out
 
 
+def shown(users, projects):
+    """The (host, filesystem) places the report shows: the people's, where anyone's space
+    has a level (a person's or a project's); while no place has one (quotas only count,
+    before limits are chosen), every counted place."""
+    counted = {k[:2] for k in users} | {k[:2] for k in projects}
+    limits = {k[:2] for k, e in (*users.items(), *projects.items()) if limited(e)}
+    return limits or counted
+
+
 def collect(prom, now):
     """Everything the report shows as of NOW (a Unix time: every query is asked at it, so
     an earlier day's report is drawn from what Prometheus held then), or None when no disk
-    usage is counted anywhere."""
+    usage is counted anywhere. "disks" holds the places shown (shown()), "hidden" those
+    only counted, left out (cluster_bot.restyle takes them from the earlier cards too)."""
     users = _usage(
         prom, now, "disk_quota_used_bytes", "disk_quota_limit_bytes",
         "disk_quota_used_inodes", "disk_quota_limit_inodes", ("filesystem", "user"),
@@ -124,16 +137,18 @@ def collect(prom, now):
     sizes = series(prom, disk_query("node_filesystem_size_bytes"), ("mountpoint",), at=now)
     avail = series(prom, disk_query("node_filesystem_avail_bytes"), ("mountpoint",), at=now)
     avail_before = series(prom, disk_query("node_filesystem_avail_bytes"), ("mountpoint",), at=now - DAY)
-    counted = {k[:2] for k in users} | {k[:2] for k in projects}
+    places = shown(users, projects)
+    hidden = ({k[:2] for k in users} | {k[:2] for k in projects}) - places
     disks = {
         k: {"size": sizes.get(k), "avail": avail.get(k), "avail_before": avail_before.get(k)}
-        for k in sorted(counted, key=place_key)
+        for k in sorted(places, key=place_key)
     }
     reported = {
         k[0]: v for k, v in series(prom, "disk_quota_last_success_timestamp_seconds", (), at=now).items()
     }
-    return {"now": now, "disks": disks, "users": users, "projects": projects, "reported": reported,
-            "cleanup": collect_cleanup(prom, now)}  # fmt: skip
+    cleanup = {k: v for k, v in collect_cleanup(prom, now).items() if k in places}
+    return {"now": now, "disks": disks, "hidden": sorted(hidden, key=place_key), "users": users,
+            "projects": projects, "reported": reported, "cleanup": cleanup}  # fmt: skip
 
 
 def collect_cleanup(prom, at=None):
@@ -310,12 +325,23 @@ def fill_of(disk):
     return (disk["size"] - disk["avail"]) / disk["size"]
 
 
+def users_of(data, key, people=()):
+    """([(user, entry)] of PEOPLE, [(user, entry)] of everyone else) on the place KEY,
+    largest first; with no PEOPLE (no roster) every user is one of the people."""
+    everyone = sorted(
+        ((u, e) for (h, f, u), e in data["users"].items() if (h, f) == tuple(key)),
+        key=lambda r: (-r[1]["used"], r[0]),
+    )
+    mine = [r for r in everyone if not people or r[0] in people]
+    return mine, [r for r in everyone if people and r[0] not in people]
+
+
 def render(data, *, people=(), stale_days=0):
     """The summary card (text, blocks) and the thread [(text, blocks)]. The card has a
-    part per filesystem: its gauge and everyone past a level there, each a bullet named as
-    text: the status channel is a public record and never mentions anyone (decision 12,
-    2026-11-28; the people are told by DM, and the DM alone says what a limit means for
-    their jobs). Then the projects past a level. The thread holds each
+    part per filesystem: its gauge, its largest users (cards.ranked, among PEOPLE) and
+    everyone past a level there, each a bullet named as text: the status channel is a
+    public record and never mentions anyone (decision 12, 2026-11-28; the people are told
+    by DM, and the DM alone says what a limit means for their jobs). Then the projects past a level. The thread holds each
     filesystem's people, every one, everyone else, the projects and the folders worth
     cleaning. With no PEOPLE (no roster) every user is ranked."""
     stamp = datetime.fromtimestamp(data["now"]).strftime("%Y-%m-%d")
@@ -328,7 +354,8 @@ def render(data, *, people=(), stale_days=0):
     for key, disk in data["disks"].items():
         mine = [r for r in rows if tuple(r[:2]) == tuple(key)]
         past_rows = cards.sub(PAST_TITLE, "\n".join(past_line(r) for r in mine)) if mine else ""
-        card += cards.part(where(*key), disk_line(disk), past_rows)
+        top = cards.ranked((u, size(e["used"])) for u, e in users_of(data, key, people)[0])
+        card += cards.part(where(*key), disk_line(disk), cards.sub(TOP_TITLE, top) if top else "", past_rows)
     shared = projects_past(data)
     if shared:
         card += cards.part(PROJECTS_TITLE, "\n".join(shared))
@@ -346,14 +373,9 @@ def render(data, *, people=(), stale_days=0):
 
     detail = []
     for key in data["disks"]:
-        everyone = sorted(
-            ((u, e) for (h, f, u), e in data["users"].items() if (h, f) == key),
-            key=lambda r: (-r[1]["used"], r[0]),
-        )
-        if not everyone:
+        mine, others = users_of(data, key, people)
+        if not mine and not others:
             continue
-        mine = [r for r in everyone if not people or r[0] in people]
-        others = [r for r in everyone if people and r[0] not in people]
         count = (lambda n: f"{n}명") if people else (lambda n: f"계정 {n}개")
         if mine:
             body = [

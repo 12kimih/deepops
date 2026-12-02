@@ -237,8 +237,11 @@ thread, a deleted message's thread too, and edits each of the bot's a rule chang
 place: its messages, the pages of what it keeps up to date, and its records (an hour of
 the GPU message, an alert's first notice, an earlier version, a log's entry). A look is no
 record: a rule changes how a message reads, never what it says, so no copy of the earlier
-look is kept. The copies the first restyle kept in threads (2026-11-30) are deleted, the
-delete logged first. Each channel's line says how many of each kind it read, changed and
+look is kept. A part the code no longer writes goes from every message alike: a part
+named in `DROPPED`, and the places the disk report no longer shows (read from Prometheus
+as the report reads them, `restyle.context`; unreadable, none is taken out). A thread's
+reply left with no block is deleted, the delete logged first. The copies the first
+restyle kept in threads (2026-11-30) are deleted, the delete logged first. Each channel's line says how many of each kind it read, changed and
 deleted, and how many messages in an earlier look another app or an incoming webhook
 posted: those are not the bot's to edit (`cluster-bot tidy --by-hand` lists them, for an
 admin to delete). A second run changes nothing.
