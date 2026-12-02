@@ -18,7 +18,6 @@ part(), sub() and facts() refuse a label that breaks it (check_label).
     ranked(rows, n)            -> the first N of ROWS [(name, figure)], a bullet each: a
                                   status message's top list, titled TOP_TITLE
     note(text)                 -> small print: an explanation, never a list or a step
-    step(text)                 -> the "what you can do" line, last; its command from cluster_tools.rules
     notice(rule_id, text)      -> (text, blocks) of a DM about a rule, titled with the rule's name
 
 Every text goes through cluster_tools.rich; a state is one of cluster_tools.rules.STATES
@@ -129,9 +128,11 @@ def note(text):
     return rich.context(text)
 
 
-def step(text):
-    """The last line: what the reader can do, with the command (a rule's check, from
-    cluster_tools.rules, never typed here)."""
+def _step(text):
+    """A DM's last line: what the person can do, with the command (a rule's check, from
+    cluster_tools.rules, never typed here). Only notice() writes it: a public record
+    states facts only and names no one's next step (owner 2026-12-03); the person told
+    by DM has it there, and the Home tab and `usage` show everyone their own."""
     return rich.blocks(text)
 
 
@@ -143,4 +144,4 @@ def notice(rule_id, text):
     body, _, last = text.rpartition("\n")
     if not body:
         raise ValueError(f"a {rule_id} DM ends with its step on a line of its own: {text!r}")
-    return text, [title(rules.BY_ID[rule_id].title), *rich.blocks(body), *step(last)]
+    return text, [title(rules.BY_ID[rule_id].title), *rich.blocks(body), *_step(last)]

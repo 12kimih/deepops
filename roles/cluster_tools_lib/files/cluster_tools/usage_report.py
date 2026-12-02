@@ -297,7 +297,6 @@ def render_week(rows, threshold, days=WEEK_DAYS, top=cards.TOP, now=None):
         ),
         *hours_part(rows, top),
         cards.note(note),
-        *cards.step(rules.check_note("gpu-idle")),
     ]
 
 
@@ -457,7 +456,6 @@ def status_card(report, cfg):
     if report.get("dashboard_url"):
         more += f" <{report['dashboard_url']}|Grafana>"
     blocks.append(cards.note(more))
-    blocks += cards.step(rules.check_note("gpu-idle"))
     return text, blocks
 
 

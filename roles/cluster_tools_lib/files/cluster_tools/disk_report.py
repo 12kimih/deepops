@@ -382,7 +382,6 @@ def render(data, *, people=(), stale_days=0):
         notes.append(f"예전 수치 (최근 보고 없음): {', '.join(stale)}.")
     notes.append(f"사용자별 사용량, {CLEANUP_TITLE}: 스레드.")
     card.append(cards.note(" ".join(notes)))
-    card += cards.step(HOW)
 
     detail = []
     for key in data["disks"]:

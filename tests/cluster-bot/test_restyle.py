@@ -147,12 +147,15 @@ class Rules(unittest.TestCase):
                   *rich.blocks("내 사용량은 `usage disk`로 보실 수 있습니다. 사용자별 사용량과 정리 후보 폴더는 스레드에 있습니다.")]  # fmt: skip
         m, applied = restyled("디스크 사용량 2026-11-30: master:/home 90%", blocks)
         self.assertEqual(applied, ["today's words", "the thread's lists in the note", "sections divided",
-                                   "parts dropped"])  # fmt: skip
+                                   "no step in a record", "parts dropped"])  # fmt: skip
         self.assertEqual(m["blocks"][1], cards.DIVIDER, "a divider before the filesystem")
         shown = rich.read(m["blocks"])
         for now in ("한도(10T) 초과", "경고 수준(9T) 초과 (한도 10T)", "+1.82T\n\n경고 수준 초과 사용자",
-                    "한도 적용 시작: 2026-12-09 (master:/home, gpu8:/scratch).", "내 현황: `usage disk`"):  # fmt: skip
+                    "한도 적용 시작: 2026-12-09 (master:/home, gpu8:/scratch)."):  # fmt: skip
             self.assertIn(now, shown)
+        # Owner 2026-12-03: a public record names no one's next step; the DM keeps it.
+        self.assertNotIn("내 현황", shown)
+        self.assertNotIn("usage disk", shown)
         # Owner 2026-12-01: the fuller filesystem's group goes from the earlier cards too.
         self.assertNotIn("여유 공간 부족", shown)
         self.assertNotIn("가장 많이 쓰는 분", shown)

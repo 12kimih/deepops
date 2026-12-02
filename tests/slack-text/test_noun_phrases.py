@@ -158,6 +158,41 @@ def rendered():
     return out
 
 
+# The rendered cases that are a person's notification, not a public record: a DM, and the
+# DM log's copy of one (what was sent, as sent). Each ends with its step (cards.notice).
+NOTIFICATIONS = {
+    "io-dm": "a DM",
+    "dm-log": "the DM log's copy of DMs",
+    "dm-log-entry": "the DM log's copy of a DM",
+}
+STEP = re.compile(r"(?m)^\s*내 현황:")
+
+
+class RecordsNameNoStep(unittest.TestCase):
+    """Owner 2026-12-03: a public record (the status channel's cards and summaries, the
+    admin channel's records) states facts only; the "내 현황: `usage ...`" step is a
+    person's, in their DM (cards.notice writes it, the only writer)."""
+
+    def test_no_public_record_ends_with_a_step(self):
+        cases = rendered()
+        self.assertGreaterEqual(set(cases), {"status", "day", "weekly", "disk"} | set(NOTIFICATIONS))
+        found = [(case, text) for case, texts in cases.items() if case not in NOTIFICATIONS
+                 for text in texts if STEP.search(text)]  # fmt: skip
+        self.assertEqual(found, [])
+
+    def test_a_dm_keeps_its_step(self):
+        self.assertTrue(any(STEP.search(t) for t in rendered()["io-dm"]))
+
+    def test_only_a_notice_writes_a_step(self):
+        """cards.notice alone adds the step block; no renderer reaches a step writer."""
+        from cluster_tools import cards
+
+        self.assertFalse(hasattr(cards, "step"), "the public step writer is gone")
+        users = [str(p.relative_to(ROOT)) for p in tracked("roles/*/files/**/*.py")
+                 if "_step(" in p.read_text() and p.name != "cards.py"]  # fmt: skip
+        self.assertEqual(users, [])
+
+
 class NounPhrases(unittest.TestCase):
     def test_every_literal_is_a_noun_phrase_but_where_the_owner_kept_sentences(self):
         paths = [p for p in tracked(*SOURCES) if p.suffix in (".py", ".yml", ".yaml", ".j2")]
