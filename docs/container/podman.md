@@ -200,6 +200,14 @@ Ubuntu 24.04):
   containers, unused images and build cache by age. BuildKit's own garbage
   collection (daemon.json `builder.gc`, capped at `docker_build_cache_max`) runs
   between, but by size only, and it undercounts on overlay2.
+- **The host's name files.** Docker copies `/etc/hosts` and `/etc/resolv.conf` into a
+  host-network container when it starts, and the container keeps that copy: a node
+  added to `/etc/hosts` or a resolver changed stays unknown inside (2026-12-02: every
+  running container lost DNS). `docker-name-files.path` (`roles/docker`) watches both
+  files and restarts, through its unit, each running container deepops started whose
+  copy says otherwise (comments, blank lines and order aside); the deploy runs it once
+  too. Job containers (enroot, podman) copy them the same way and cannot be restarted,
+  so the resolver's address never changes (`roles/dns_resolver`).
 
 Changing `podman_subid_base` or `podman_subid_count` moves every range; users then
 need `podman system migrate` (or `podman system reset -f`) on each node.

@@ -1,0 +1,34 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Docker copies the host's name files into a host-network container when it starts, and
+# the container keeps that copy: a node added to /etc/hosts (roles/deepops_hosts) or a
+# resolver changed stays unknown inside until it restarts (2026-12-02: every running
+# container lost DNS). Run by docker-name-files.path when one of them changes, and by
+# the deploy: each running container deepops started (label {{ deepops_container_label }})
+# on the host network whose copy says other than the host's file restarts through its
+# unit, and gets the host's files again. --dry-run names them and restarts none.
+set -euo pipefail
+dry_run=false
+[ "${1:-}" = --dry-run ] && dry_run=true
+
+# What a name file says: its lines but comments and blank ones, in any order (Docker
+# heads its copy of resolv.conf with a comment and puts search after the nameservers).
+said() {
+    grep --invert-match --extended-regexp '^[[:space:]]*(#|$)' "$1" | sort || true
+}
+
+docker ps --quiet --filter "label={{ deepops_container_label }}" | while read -r id; do
+    unit=$(docker inspect --format '{% raw %}{{index .Config.Labels "{% endraw %}{{ deepops_container_label }}{% raw %}"}}{% endraw %}' "$id") || continue
+    # A container on a network of Docker's gets the files Docker writes for that network.
+    [ "$(docker inspect --format '{% raw %}{{.HostConfig.NetworkMode}}{% endraw %}' "$id")" = host ] || continue
+    stale=()
+{% for file, field in _docker_name_files | dictsort %}
+    copy=$(docker inspect --format '{% raw %}{{.{% endraw %}{{ field }}{% raw %}}}{% endraw %}' "$id") || continue
+    [ "$(said "$copy")" = "$(said {{ file | quote }})" ] || stale+=({{ file | quote }})
+{% endfor %}
+    {% raw %}if [ "${#stale[@]}" -gt 0 ]; then{% endraw %}
+
+        echo "$unit: its copy of ${stale[*]} is not the host's"
+        "$dry_run" || systemctl try-restart "$unit"
+    fi
+done

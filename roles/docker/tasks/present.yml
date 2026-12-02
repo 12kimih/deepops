@@ -285,6 +285,73 @@
         state: started
         daemon_reload: true
 
+# A host-network container keeps the copy of /etc/hosts and /etc/resolv.conf Docker
+# made when it started: when either changes, the containers holding an earlier copy
+# restart (docker-name-files), whoever changed it (roles/deepops_hosts, a resolver, a
+# hand). Run once here too, for a change made before.
+- name: Install the name files refresh command
+  ansible.builtin.template:
+    src: docker-name-files.j2
+    dest: "{{ _docker_name_files_command }}"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the name files refresh service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/docker-name-files.service
+    mode: "0644"
+    content: |
+      # Managed by roles/docker.
+      [Unit]
+      Description=Restart the containers whose copy of /etc/hosts or /etc/resolv.conf is not the host's
+      Requisite=docker.service
+      After=docker.service
+
+      [Service]
+      Type=oneshot
+      # Each restart waits for its container to start; a large Prometheus replays its WAL.
+      TimeoutStartSec=15min
+      ExecStart={{ _docker_name_files_command }}
+
+- name: Install the name files watch
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/docker-name-files.path
+    mode: "0644"
+    content: |
+      # Managed by roles/docker. systemd.path(5): a file replaced by a rename counts too.
+      [Unit]
+      Description=Watch the name files Docker copies into containers
+
+      [Path]
+      {% for file in _docker_name_files | sort %}
+      PathChanged={{ file }}
+      {% endfor %}
+      Unit=docker-name-files.service
+
+      [Install]
+      WantedBy=paths.target
+
+- name: Watch the name files
+  systemd_unit:
+    name: docker-name-files.path
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Find the containers holding an earlier copy
+  ansible.builtin.command:
+    argv: ["{{ _docker_name_files_command }}", --dry-run]
+  register: docker_name_files_stale
+  changed_when: false
+  # A preview has not installed the command: nothing to find yet.
+  when: not ansible_check_mode
+
+- name: Restart the containers holding an earlier copy
+  change_command:
+    argv: ["{{ _docker_name_files_command }}"]
+  when: (docker_name_files_stale.stdout | default('')) | length > 0
+
 # With pruning or kernel tuning off, their files are not in docker_items: the record
 # removes them.
 - name: Record the component as present
