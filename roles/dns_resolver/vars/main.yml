@@ -7,6 +7,15 @@ dns_resolver_items:
   - unit:unbound.service
   - "file:{{ _dns_resolver_conf }}"
   - "file:{{ _dns_resolver_resolved_dropin }}"
+# What a resolver must answer, unbound before the host is pointed at it and the stub
+# after: the root's NS, and a blocked name NXDOMAIN (resolved like any other while the
+# block is only logged). Only a listed name proves the block: any .invalid one is
+# NXDOMAIN anyway.
+dns_resolver_checks: >-
+  {{ [{'name': '.', 'type': 2, 'rcode': '0'}]
+     + ([{'name': dns_resolver_blocked_domains | first, 'type': 1,
+           'rcode': '3' if dns_resolver_block_action == 'always_nxdomain' else '0'}]
+        if dns_resolver_blocked_domains | length > 0 else []) }}
 # One DNS query over UDP: SERVER NAME TYPE -> "RCODE ANSWERS". The check runs before
 # the host is pointed at the resolver, so it needs no client tool installed.
 _dns_resolver_query: |

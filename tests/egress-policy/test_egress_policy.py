@@ -271,6 +271,44 @@ class Resolver(unittest.TestCase):
         self.assertIn('module-config: "iterator"', text)
 
 
+class ResolverAddress(unittest.TestCase):
+    """2026-12-02: the role turned systemd-resolved's stub off and linked resolv.conf to
+    unbound; every container started before had copied 127.0.0.53 and lost DNS
+    (Alertmanager could not reach Slack or its heartbeat). The address clients hold never
+    changes: resolv.conf names the stub in both states, and resolved sends every name to
+    unbound alone."""
+
+    def test_both_states_link_the_stub_and_never_turn_it_off(self):
+        from ansible_yaml import load as load_tasks
+
+        for state in ("present", "absent"):
+            tasks = load_tasks(f"roles/dns_resolver/tasks/{state}.yml")
+            links = [
+                t["file"]["src"] for t in tasks if (t.get("file") or {}).get("path") == "/etc/resolv.conf"
+            ]
+            self.assertEqual(links, ["/run/systemd/resolve/stub-resolv.conf"], state)
+        [dropin] = [t["copy"]["content"] for t in load_tasks("roles/dns_resolver/tasks/present.yml")
+                    if "copy" in t and "[Resolve]" in t["copy"]["content"]]  # fmt: skip
+        self.assertEqual(dropin.splitlines()[1:], ["[Resolve]", "DNS=", "DNS=127.0.0.1", "Domains=~."])
+
+    def test_the_stub_is_checked_as_unbound_is(self):
+        from ansible_yaml import load as load_tasks
+
+        servers = [t["command"]["argv"][3] for t in load_tasks("roles/dns_resolver/tasks/present.yml")
+                   if "_dns_resolver_query" in str(t.get("command"))]  # fmt: skip
+        self.assertEqual(servers, ["127.0.0.1", "127.0.0.53"])
+
+    def test_no_role_takes_the_stub_away(self):
+        """The same mistake anywhere: a role or playbook turning the stub off, or pointing
+        resolv.conf past it, changes the address running containers hold."""
+        found = [
+            str(path) for path in tracked("roles/**/*", "playbooks/**/*")
+            if path.is_file() and re.search(r"DNSStubListener\s*=\s*no|src: /run/systemd/resolve/resolv\.conf",
+                                            path.read_text(errors="replace"))
+        ]  # fmt: skip
+        self.assertEqual(found, [])
+
+
 class ContainerPublishes(unittest.TestCase):
     # -p 9400 or published_ports: ["9400:9400"] binds every address, and Docker's DNAT
     # forwards it to the container before any input filter sees it.

@@ -26,6 +26,7 @@
     state: restarted
   when: dns_resolver_dropin is changed
 
+# The stub is what present links too; a host set up before 2026-12-02 linked unbound.
 - name: Name the systemd-resolved stub in /etc/resolv.conf
   ansible.builtin.file:
     path: /etc/resolv.conf

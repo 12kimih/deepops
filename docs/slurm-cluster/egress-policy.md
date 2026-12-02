@@ -41,11 +41,16 @@ traffic by port; the metrics below report it instead.
 
 `roles/dns_resolver` runs unbound on 127.0.0.1 on every host, forwarding to the site's
 resolvers (`dns_resolver_upstreams`; without them it resolves from the root servers).
-As unbound's own guide sets it up, systemd-resolved forwards to it with its stub
-listener off, and `/etc/resolv.conf` links to `/run/systemd/resolve/resolv.conf`, which
-names 127.0.0.1 first. Before switching the host over the role checks that unbound
-resolves and answers NXDOMAIN for a blocked name; `-e dns_resolver_state=absent` puts
-resolved's stub back.
+systemd-resolved forwards every name to it alone (`DNS=127.0.0.1` with the routing
+domain `~.`, so no link's server, from DHCP or netplan, answers a blocked name), and
+`/etc/resolv.conf` stays Ubuntu's link to resolved's stub, 127.0.0.53. The address every
+client holds never changes: a container copies `/etc/resolv.conf` when it starts
+(docker, enroot, podman), and one started before the resolver keeps working (on
+2026-12-02 the stub was turned off and every running container lost DNS, Alertmanager's
+notices and heartbeat with it). Before switching the host over the role checks that
+unbound resolves and answers NXDOMAIN for a blocked name, and after, that the stub
+answers the same; `-e dns_resolver_state=absent` takes the drop-in away, resolved's
+stub answering from the links' servers again.
 
 unbound answers NXDOMAIN for `dns_resolver_blocked_domains` and every name below them:
 the control endpoints and public URLs of tunnel and expose services (ngrok,
