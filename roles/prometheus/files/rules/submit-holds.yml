@@ -9,6 +9,7 @@ groups:
     rules:
       - alert: SubmitHoldsStale
         expr: time() - submit_holds_last_success_timestamp_seconds > submit_holds_max_age_seconds / 2
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "The submission holds on {{ $labels.host }} have not been worked out for {{ $value | humanizeDuration }}"
@@ -18,6 +19,7 @@ groups:
       - alert: SubmitHoldsMaxAgeNotReported
         expr: submit_holds_last_success_timestamp_seconds unless on (instance) submit_holds_max_age_seconds
         for: 1h
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "The submission holds writer on {{ $labels.host }} reports no submit_holds_max_age"

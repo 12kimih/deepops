@@ -211,7 +211,19 @@ tests:
             exp_annotations:
               summary: "XID 79 on n2 GPU 2"
               description: "What it needs is in the action column of NVIDIA's XID catalog (docs.nvidia.com/deploy/xid-errors); NHC drains the node itself on the XIDs that need a GPU reset or a reboot (nhc_gpu_drain_xids) and on an Xid 154 asking for one."
+      # Cleared keep_firing_for (15m) after the windowed count went back to 0.
       - eval_time: 30m
+        alertname: GpuXidError
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9400", gpu: "1", xid: "48"}
+            exp_annotations:
+              summary: "XID 48 on n1 GPU 1"
+              description: "What it needs is in the action column of NVIDIA's XID catalog (docs.nvidia.com/deploy/xid-errors); NHC drains the node itself on the XIDs that need a GPU reset or a reboot (nhc_gpu_drain_xids) and on an Xid 154 asking for one."
+          - exp_labels: {severity: warning, host: n2, instance: "n2:9400", gpu: "2", xid: "79"}
+            exp_annotations:
+              summary: "XID 79 on n2 GPU 2"
+              description: "What it needs is in the action column of NVIDIA's XID catalog (docs.nvidia.com/deploy/xid-errors); NHC drains the node itself on the XIDs that need a GPU reset or a reboot (nhc_gpu_drain_xids) and on an Xid 154 asking for one."
+      - eval_time: 40m
         alertname: GpuXidError
         exp_alerts: []
 
@@ -1007,7 +1019,7 @@ tests:
       - series: 'egress_policy_tunnel_processes{host="n1", instance="n1:9100", user="bob", process="cloudflared"}'
         values: '1x10'
       - series: 'egress_policy_tunnel_processes{host="n2", instance="n2:9100", user="dave", process="ngrok"}'
-        values: '1 1 1 _x7'
+        values: '1 1 1 stale _x6'  # stopped: its line leaves the textfile
     alert_rule_test:
       - eval_time: 10m
         alertname: EgressTunnelRunning
@@ -1016,6 +1028,33 @@ tests:
             exp_annotations:
               summary: "bob runs the tunnel program cloudflared on n1"
               description: "Tunnels are not allowed on the cluster: ask bob to stop it (`pgrep -u bob -a` on the host shows it)."
+
+  - name: a scrape gap keeps an alert firing; its real end clears it keep_firing_for later
+    # 2026-12-02 14:45-15:00: master's node_exporter timed out three times while an NFS
+    # server stalled; every alert on its series resolved and fired again, a new Slack
+    # message each. keep_firing_for (15m, on every alert) carries it over the gap.
+    interval: 1m
+    input_series:
+      - series: 'egress_policy_tunnel_processes{host="n1", instance="n1:9100", user="bob", process="cloudflared"}'
+        values: '1x15 stale _x2 1x10 stale _x30'
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: EgressTunnelRunning
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9100", user: bob, process: cloudflared}
+            exp_annotations:
+              summary: "bob runs the tunnel program cloudflared on n1"
+              description: "Tunnels are not allowed on the cluster: ask bob to stop it (`pgrep -u bob -a` on the host shows it)."
+      - eval_time: 42m
+        alertname: EgressTunnelRunning
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9100", user: bob, process: cloudflared}
+            exp_annotations:
+              summary: "bob runs the tunnel program cloudflared on n1"
+              description: "Tunnels are not allowed on the cluster: ask bob to stop it (`pgrep -u bob -a` on the host shows it)."
+      - eval_time: 46m
+        alertname: EgressTunnelRunning
+        exp_alerts: []
 
   - name: a user's service open to the outside warns after 30 minutes; a filtered one never
     interval: 1m
@@ -1053,7 +1092,8 @@ tests:
             exp_annotations:
               summary: "n1 rejected outbound SSH connections over the ssh_node limit"
               description: "A client is connecting faster than the policy allows, often a loop retrying a failing login; left alone, the remote site blocks the cluster's address. `journalctl -k --grep egress-policy` on the host names the uid and destination."
-      - eval_time: 19m
+      # Cleared keep_firing_for (15m) after the 10-minute window emptied.
+      - eval_time: 35m
         alertname: EgressSshRejected
         exp_alerts: []
 
@@ -1777,7 +1817,7 @@ tests:
               summary: "How far back the journal of m reaches has not been measured for an hour"
               description: "`systemctl list-timers journal-retention.timer` and `journalctl -u journal-retention` on the host."
 
-  - name: a last-resort account's session is a record for an hour
+  - name: a last-resort account's session is a record for an hour, and keep_firing_for after
     interval: 1m
     input_series:
       - series: 'break_glass_session_timestamp_seconds{host="n1", instance="n1:9100", user="user", service="login", tty="tty2", rhost=""}'
@@ -1790,6 +1830,7 @@ tests:
             exp_annotations:
               summary: "Last-resort account user opened a session on n1"
               description: "A login session on tty2, opened 1970-01-01 00:04:00 +0000 UTC. If no administrator used it, see `last user` on the host."
-      - eval_time: 65m
+      # The hour is over at 64m; the record stays keep_firing_for (15m) more.
+      - eval_time: 80m
         alertname: BreakGlassLogin
         exp_alerts: []

@@ -6,6 +6,7 @@ undo a stop; starting docker.service started nothing back, so a Docker stop and 
 WantedBy=docker.service starts it with Docker; systemd_unit enables an enabled unit
 again, so a unit that gains it gets the link."""
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -74,6 +75,25 @@ class Unit(unittest.TestCase):
         self.assertIn("  --memory=512m --memory-swap=512m \\\n", limited)
         self.assertNotIn("--cpus", self.unit())
         self.assertNotIn("--memory", self.unit())
+
+    def test_each_argument_reaches_the_program_as_given(self):
+        """2026-12-03: the args went into ExecStart raw, so systemd split one at a space
+        and would expand a $ or % in it (node-exporter's unit-include was hand-quoted for
+        it). Each is now one word, escaped as the environment is (systemd_exec_arg)."""
+        unit = self.unit(args=["--x=^(a|b)$", "--y=50%", "--z=a b"])
+        self.assertIn('"--x=^(a|b)$$"', unit)
+        self.assertIn('"--y=50%%"', unit)
+        self.assertIn('"--z=a b"', unit)
+
+    def test_every_literal_argument_is_one_word(self):
+        """A caller's argument with a space was two words to systemd; escaped, it is one,
+        so each list holds one word per element (["--flag", "value"] or "--flag=value")."""
+        for path in tracked("roles/*/tasks/*.yml"):
+            for service in services(yaml.safe_load(path.read_text()) or []):
+                args = service.get("args") or []
+                for arg in args if isinstance(args, list) else []:
+                    word = re.sub(r"\{\{.*?\}\}", "J", str(arg))  # a Jinja expression's own spaces
+                    self.assertNotRegex(word, r"\s", f"{path}: {arg!r}")
 
     def test_every_service_has_its_limits(self):
         """Each container service caps its CPUs and memory from its role's own defaults

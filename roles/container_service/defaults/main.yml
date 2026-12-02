@@ -22,7 +22,9 @@
 #                always --mount, which refuses a bind whose source is missing; -v
 #                creates it as an empty directory, so a file not yet written became a
 #                directory that hid the file forever after (the registry's config.yml)
-#   args         the container's arguments
+#   args         the container's arguments, one word each (["--flag", "value"] or
+#                "--flag=value"): each is passed exactly as given (systemd_exec_arg), so a
+#                space, %, $ or quote is the program's, never systemd's to split or expand
 #   after        units it starts after at boot besides Docker (After= only: a unit not
 #                installed there is ignored): what writes a file the container needs
 #                then, such as the CDI specification its --device names

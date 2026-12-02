@@ -7,6 +7,7 @@ groups:
     rules:
       - alert: SharedDataUsageStale
         expr: time() - shared_data_last_success_timestamp_seconds > 3 * 3600
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "The shared data's usage on {{ $labels.host }} has not been exported for 3 hours"
@@ -20,6 +21,7 @@ groups:
           count by (instance, host) (node_systemd_unit_state{name="shared-data-metrics.service"})
           unless on (instance) shared_data_last_success_timestamp_seconds
         for: 3h
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "The shared data's usage on {{ $labels.host }} has never been exported"
@@ -28,6 +30,7 @@ groups:
       # offered, so a cluster without the bot never fires.
       - alert: SharedDataCleanupStale
         expr: time() - shared_data_bot_last_success_timestamp_seconds > 3 * 3600
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "The cluster bot has not checked the shared data on {{ $labels.host }} for 3 hours"

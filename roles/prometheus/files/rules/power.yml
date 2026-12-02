@@ -6,6 +6,7 @@ groups:
       - alert: PowerSupplyFault
         expr: ipmi_sensor_state{type="Power Supply"} > 0
         for: 2m
+        keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
           summary: "Power supply {{ $labels.name }} on {{ $labels.host }} reports a fault"
@@ -14,6 +15,7 @@ groups:
       - alert: BmcSensorCritical
         expr: '{__name__=~"ipmi_(temperature|fan_speed|voltage|current|power|sensor)_state", type!~"Power Supply|Physical Security"} == 2'
         for: 5m
+        keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
           summary: "BMC sensor {{ $labels.name }} on {{ $labels.host }} is critical"
@@ -23,6 +25,7 @@ groups:
       - alert: BmcSensorWarning
         expr: '{__name__=~"ipmi_(temperature|fan_speed|voltage|current|power|sensor)_state", type!~"Power Supply|Physical Security"} == 1'
         for: 15m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "BMC sensor {{ $labels.name }} on {{ $labels.host }} is in warning"
@@ -34,6 +37,7 @@ groups:
       - alert: ChassisIntrusion
         expr: ipmi_sensor_state{type="Physical Security"} > 0
         for: 5m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "Chassis intrusion reported by the BMC of {{ $labels.host }}"
@@ -42,6 +46,7 @@ groups:
       - alert: ChassisFault
         expr: ipmi_chassis_cooling_fault_state == 0 or ipmi_chassis_drive_fault_state == 0
         for: 2m
+        keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
           summary: "Cooling or drive fault reported by the BMC of {{ $labels.host }}"
@@ -51,6 +56,7 @@ groups:
       - alert: BmcUnreadable
         expr: ipmi_up{collector=~"bmc|ipmi"} == 0
         for: 15m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "ipmi-exporter cannot read the {{ $labels.collector }} data of {{ $labels.host }}"

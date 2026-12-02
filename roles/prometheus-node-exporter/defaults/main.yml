@@ -15,6 +15,45 @@ node_exporter_disabled_collectors: [rapl]
 # Units the systemd collector reports; services, mounts and sockets are what alerts and
 # the hosts dashboard watch.
 node_exporter_systemd_unit_include: ".+[.](service|mount|socket)"
+# Filesystem types the filesystem collector leaves out (regex alternatives). It stats
+# every mount, and statfs on a network filesystem blocks while its server stalls: the
+# whole scrape timed out on every NFS client at once (2026-12-01 17:27, 2026-12-02
+# 14:54: all nine hosts), and the alerts on that host's series resolved and fired again.
+# A network filesystem's space is its server's local one, which that server reports;
+# every rule and dashboard already leaves the network types out. The flag replaces
+# node_exporter's own list, so its default comes first, as the image's --help prints it
+# (tests/node-exporter checks they still match), then the network types.
+node_exporter_fs_types_exclude:
+  # node_exporter's default (v1.13.1)
+  - autofs
+  - binfmt_misc
+  - bpf
+  - cgroup2?
+  - configfs
+  - debugfs
+  - devpts
+  - devtmpfs
+  - fusectl
+  - hugetlbfs
+  - iso9660
+  - mqueue
+  - nsfs
+  - overlay
+  - proc
+  - procfs
+  - pstore
+  - rpc_pipefs
+  - securityfs
+  - selinuxfs
+  - squashfs
+  - erofs
+  - sysfs
+  - tracefs
+  # network filesystems: NFS, SMB, and FUSE (sshfs, rclone, s3fs)
+  - nfs4?
+  - cifs
+  - smb3
+  - fuse(\..+)?
 node_exporter_svc_name: "docker.node-exporter.service"
 node_exporter_service_state: started
 node_exporter_service_enabled: true

@@ -13,6 +13,7 @@ groups:
           increase(slack_dm_messages_total{result="failed"}[1h]) > 0
           or (slack_dm_messages_total{result="failed"} > 0
               unless slack_dm_messages_total{result="failed"} offset 1h)
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.sender }} on {{ $labels.host }} could not send {{ $labels.kind }} DMs"
@@ -24,6 +25,7 @@ groups:
           increase(slack_dm_messages_total{result="log_failed"}[1h]) > 0
           or (slack_dm_messages_total{result="log_failed"} > 0
               unless slack_dm_messages_total{result="log_failed"} offset 1h)
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.sender }} on {{ $labels.host }} sent {{ $labels.kind }} DMs it could not log"
@@ -38,6 +40,7 @@ groups:
       - alert: SlackChannelPostsHigh
         expr: >-
           sum by (channel_role) (increase(slack_posts_total{place!="thread"}[1h])) > 20
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "More than 20 top-level Slack posts in the {{ $labels.channel_role }} channel within the hour"
@@ -48,6 +51,7 @@ groups:
       # A sender on a timer writes its last run: one that stops tells no one, silently.
       - alert: SlackDmSenderStale
         expr: time() - slack_dm_last_success_timestamp_seconds > 3 * 3600
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.sender }} on {{ $labels.host }} has not run for 3 hours"

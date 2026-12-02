@@ -7,6 +7,7 @@ groups:
     rules:
       - alert: ScratchSpaceCleanupStale
         expr: time() - scratch_space_last_success_timestamp_seconds > 3 * 86400
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "The scratch space on {{ $labels.host }} has not been cleaned up for 3 days"
@@ -21,6 +22,7 @@ groups:
           count by (instance, host) (node_systemd_unit_state{name="scratch-space-purge.service"})
           unless on (instance) scratch_space_last_success_timestamp_seconds
         for: 3d
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "The scratch space cleanup on {{ $labels.host }} has reported no success for 3 days"
@@ -30,6 +32,7 @@ groups:
       - alert: ScratchSpaceCleanupTruncated
         expr: scratch_space_purge_truncated == 1
         for: 2d
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "The scratch space cleanup on {{ $labels.host }} stops at its entry bound"

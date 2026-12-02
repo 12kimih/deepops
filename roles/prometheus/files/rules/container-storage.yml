@@ -8,6 +8,7 @@ groups:
     rules:
       - alert: ContainerStorageCleanupStale
         expr: time() - container_storage_gc_last_success_timestamp_seconds > 3 * 86400
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "Container image stores on {{ $labels.host }} have not been cleaned up for 3 days"
@@ -23,6 +24,7 @@ groups:
           count by (instance, host) (node_systemd_unit_state{name="container-storage-gc.service"})
           unless on (instance) container_storage_gc_last_success_timestamp_seconds
         for: 3d
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "The container storage cleanup on {{ $labels.host }} has reported no success for 3 days"
@@ -32,6 +34,7 @@ groups:
       # limits and its cleanup. Containers belong in jobs (pyxis, or podman in a job).
       - alert: ContainerOutsideSlurm
         expr: sum by (instance, host) (container_storage_gc_docker_unmanaged_stale{state="running"}) > 0
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $value }} container(s) on {{ $labels.host }} run outside Slurm past the grace period"

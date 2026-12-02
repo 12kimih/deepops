@@ -11,6 +11,7 @@ groups:
           os_updates_security_pending_since_seconds > 0
           and time() - os_updates_security_pending_since_seconds > 14 * 86400
           and on (instance) os_updates_apt_ok == 1
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "Security updates have waited on {{ $labels.host }} for over 14 days"
@@ -21,6 +22,7 @@ groups:
         expr: |
           time() - os_updates_reboot_required_since_seconds > 14 * 86400
           and on (instance) os_updates_reboot_required == 1
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.host }} has waited over 14 days for a reboot an update asked for"
@@ -30,6 +32,7 @@ groups:
             drains the node, reboots it and puts it back.
       - alert: OsUpdatesMetricsStale
         expr: time() - os_updates_metrics_timestamp_seconds > 3 * 86400
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "Update status from {{ $labels.host }} is over 3 days old"
@@ -42,6 +45,7 @@ groups:
           count by (instance, host) (node_systemd_unit_state{name="os-updates-metrics.service"})
           unless on (instance) os_updates_metrics_timestamp_seconds
         for: 3d
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.host }} has reported no update status for 3 days"
@@ -50,6 +54,7 @@ groups:
       - alert: OsDpkgBroken
         expr: os_updates_dpkg_problems > 0
         for: 1h
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "dpkg on {{ $labels.host }} has {{ $value }} half-installed packages and refuses every package change"
@@ -59,6 +64,7 @@ groups:
       - alert: OsAptBroken
         expr: os_updates_apt_ok == 0
         for: 1h
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "apt on {{ $labels.host }} cannot plan an upgrade, so its pending-update counts mean nothing"
@@ -81,6 +87,7 @@ groups:
             (count by (component) (count by (component, version) (os_updates_component_info{version!=""})) > 1)
           )
         for: 26h
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.package }} is installed at {{ $value }} different versions across the hosts"
@@ -97,6 +104,7 @@ groups:
       - alert: ComponentVersionsDiffer
         expr: count by (component) (count by (component, version) (os_updates_component_info{version!=""})) > 1
         for: 26h
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.component }} is at {{ $value }} different versions across the hosts"
@@ -120,6 +128,7 @@ groups:
           unless on (host, component, version) deepops:component_pin:info
           and on (host, component) deepops:component_pin:info
         for: 26h
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.host }} has {{ $labels.component }} {{ $labels.version }}, not the version the repository and config pin"
@@ -142,6 +151,7 @@ groups:
           unless on (host, component, source) deepops:component_source:info
           and on (host, component) deepops:component_source:info
         for: 3d
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.host }} runs {{ $labels.component }} as deployed from older code or config"
@@ -166,6 +176,7 @@ groups:
           unless on (component) deepops_component_held_info
           and on (host) group by (host) (os_updates_component_source_info)
         for: 3d
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.host }} should have {{ $labels.component }} but no whole deploy of it is recorded there"
@@ -178,6 +189,7 @@ groups:
       - alert: OsKernelsDiffer
         expr: count(count by (release) (max by (host, release) (node_uname_info))) > 1
         for: 26h
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "The hosts run {{ $value }} different kernels"

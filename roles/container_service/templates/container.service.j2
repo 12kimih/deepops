@@ -38,7 +38,7 @@ ExecStart=/usr/bin/docker run --rm --name %n --label {{ deepops_container_label 
 {{- (',bind-propagation=' ~ mount.propagation) if mount.propagation | default('') else '' }} \
 {% endfor %}
   {{ _container_service.image }}{% for arg in _container_service.args %} \
-  {{ arg }}{% endfor %}
+  {{ arg | systemd_exec_arg }}{% endfor %}
 
 
 [Install]

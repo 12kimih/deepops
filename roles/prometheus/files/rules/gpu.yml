@@ -7,6 +7,7 @@ groups:
       # minutes), so a repeat of the same XID counts too.
       - alert: GpuXidError
         expr: max by (host, instance, gpu, xid) (DCGM_EXP_XID_ERRORS_COUNT{xid!~"13|31|43|45"}) > 0
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "XID {{ $labels.xid }} on {{ $labels.host }} GPU {{ $labels.gpu }}"
@@ -15,6 +16,7 @@ groups:
         # The last XID the GPU raised, held until the exporter restarts: a GPU off the bus
         # stays reported while it is.
         expr: DCGM_FI_DEV_XID_ERROR == 79
+        keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
           summary: "GPU {{ $labels.gpu }} on {{ $labels.host }} fell off the bus (XID 79)"
@@ -34,6 +36,7 @@ groups:
           ) > 0
           and on (instance) up == 1
         for: 10m
+        keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
           summary: "{{ $labels.host }} reports {{ $value }} fewer GPUs than it did in the last 7 days"
@@ -44,12 +47,14 @@ groups:
             (playbooks/utilities/power.yml).
       - alert: GpuRowRemapFailure
         expr: DCGM_FI_DEV_ROW_REMAP_FAILED > 0
+        keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
           summary: "Row remapping failed on {{ $labels.host }} GPU {{ $labels.gpu }}"
           description: "The GPU has run out of spare rows; RMA it."
       - alert: GpuUncorrectableRemappedRows
         expr: increase(DCGM_FI_DEV_ROW_REMAP_UNCORRECTABLE_TOTAL[1h]) > 0
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "New uncorrectable remapped rows on {{ $labels.host }} GPU {{ $labels.gpu }}"
@@ -61,6 +66,7 @@ groups:
           DCGM_FI_DEV_GPU_TEMP_CELSIUS > on (instance, gpu) group_left () (DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS - 5)
           or (DCGM_FI_DEV_GPU_TEMP_CELSIUS > 85 unless on (instance, gpu) DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS > 0)
         for: 10m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "GPU {{ $labels.gpu }} on {{ $labels.host }} at {{ $value }}C, near its slowdown temperature"
@@ -74,6 +80,7 @@ groups:
           DCGM_FI_DEV_MEMORY_TEMP_CELSIUS > on (instance, gpu) group_left () (DCGM_FI_DEV_MEMORY_MAX_OP_TEMP_CELSIUS - 5)
           or (DCGM_FI_DEV_MEMORY_TEMP_CELSIUS > 90 unless on (instance, gpu) DCGM_FI_DEV_MEMORY_MAX_OP_TEMP_CELSIUS > 0)
         for: 10m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "GPU {{ $labels.gpu }} memory on {{ $labels.host }} at {{ $value }}C, near its limit"
@@ -90,12 +97,14 @@ groups:
             DCGM_EXP_CLOCK_EVENTS_COUNT{clock_event=~"hw_slowdown|hw_thermal|hw_power_brake"}
           ) > 0
         for: 15m
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "GPU {{ $labels.gpu }} on {{ $labels.host }} is held down by {{ $labels.clock_event }}"
           description: "Thermal or power-brake slowdown; check cooling, fans and power supplies."
       - alert: GpuPcieReplaysHigh
         expr: increase(DCGM_FI_DEV_PCIE_REPLAY_TOTAL[1h]) > 1000
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "PCIe replays on {{ $labels.host }} GPU {{ $labels.gpu }}"
@@ -105,6 +114,7 @@ groups:
       # is drained with the reason "gpu-diag: <tests>", which only an administrator lifts.
       - alert: GpuDiagFailed
         expr: gpu_diag_idle_result{result="fail"} == 1
+        keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
           summary: "DCGM diagnostics failed twice on {{ $labels.node }}: {{ $labels.tests }}"
@@ -115,6 +125,7 @@ groups:
             once they pass, `scontrol update nodename={{ $labels.node }} state=resume`.
       - alert: GpuDiagFlaky
         expr: gpu_diag_idle_result{result="flaky"} == 1
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "DCGM diagnostics on {{ $labels.node }} failed ({{ $labels.tests }}), then passed on the rerun"
@@ -123,6 +134,7 @@ groups:
             result is /var/lib/gpu-diag-idle/raw/{{ $labels.node }}.json on {{ $labels.host }}.
       - alert: GpuDiagError
         expr: gpu_diag_idle_result{result="error"} == 1
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "The weekly DCGM diagnostics could not run on {{ $labels.node }}"
@@ -140,6 +152,7 @@ groups:
           )
           and on () (gpu_diag_idle_since_seconds > 0
                      and time() - gpu_diag_idle_since_seconds > 28 * 86400)
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.node }}'s GPUs have not been diagnosed for four weeks"
@@ -148,6 +161,7 @@ groups:
             (playbooks/utilities/gpu-diag.yml -e hostlist={{ $labels.node }} drains it first).
       - alert: GpuDiagNotRunning
         expr: gpu_diag_idle_last_success_timestamp_seconds > 0 and time() - gpu_diag_idle_last_success_timestamp_seconds > 8 * 86400
+        keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
           summary: "The weekly DCGM diagnostics have not run for 8 days on {{ $labels.host }}"
