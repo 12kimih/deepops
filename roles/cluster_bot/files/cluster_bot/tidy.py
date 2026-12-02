@@ -133,6 +133,16 @@ def _old_disk_report(m, ctx):
     return bool(OLD_DISK_TITLE.fullmatch(_report_title(m))) and key_of(m) is None
 
 
+# The weekly summary's first look, in English, before the status channel spoke Korean
+# (2026-11-23); no key.
+FIRST_WEEKLY_TITLE = re.compile(r"GPU usage, last 7 days: .*")
+
+
+def _first_weekly(m, ctx):
+    """The weekly summary of its first look (English, 2026-11-23), no key."""
+    return bool(FIRST_WEEKLY_TITLE.fullmatch(_report_title(m))) and key_of(m) is None
+
+
 Rule = namedtuple("Rule", "channel what match why kept_in")
 # What each rule deletes, and where its facts survive (KEPT_IN): a tidy never takes the only
 # copy of a record away. A message the bot keeps (key_of: a dated report, a day log, the
@@ -168,6 +178,9 @@ CLEARANCES = (
     Clearance("status", "a disk report of the old look", _old_disk_report, "2026-11-26",
               "the disk reports of 2026-11-26 and before, for a tidy channel: owner 2026-12-01; "
               "those of 2026-11-27 on are kept"),
+    Clearance("status", "the weekly summary's first look", _first_weekly, "2026-11-23",
+              "the first weekly summary, in English and of no GPU-hours, which no restyle reads: "
+              "owner 2026-12-03"),
 )  # fmt: skip
 
 
