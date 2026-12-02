@@ -11,7 +11,8 @@ HostbasedAuthentication yes
 {% endif %}
 # The client's terminal says what it shows (COLORTERM: 24-bit colour) and whether it
 # wants colour at all (NO_COLOR), as Debian's newer default accepts; the package's own
-# sshd_config accepts only LANG and LC_*. Never claimed on the client's behalf.
+# sshd_config accepts only LANG and LC_*. The client's value wins over a site's default
+# (user_environment: COLORTERM).
 AcceptEnv COLORTERM NO_COLOR
 {% for key, value in sshd_settings | dictsort %}
 {% for item in (value if value is sequence and value is not string else [value]) %}

@@ -117,9 +117,10 @@ class List(unittest.TestCase):
 
 class NotTheClusters(unittest.TestCase):
     """Owner 2026-12-02: the profile set HF_HOME and the logins' uv and pip caches to the
-    libraries' own defaults (hiding each user's XDG_CACHE_HOME), COLORTERM=truecolor for
-    every terminal, and SINFO_FORMAT over sinfo's documented output. None is the
-    cluster's to set: each is refused where the list is made."""
+    libraries' own defaults (hiding each user's XDG_CACHE_HOME) and SINFO_FORMAT over
+    sinfo's documented output. None is the cluster's to set: each is refused where the
+    list is made, as is what only the terminal knows. COLORTERM stays a site's default
+    (owner 2026-12-02), the client's own winning through sshd."""
 
     def test_the_defaults_set_none_of_them(self):
         self.assertEqual(
@@ -131,7 +132,7 @@ class NotTheClusters(unittest.TestCase):
             ({"HF_HOME": "~/.cache/huggingface"}, "own default"),
             ({"UV_CACHE_DIR": {"login": "~/.cache/uv/", "job": "/tmp/uv"}}, "own default"),
             ({"XDG_CACHE_HOME": "~/.cache"}, "own default"),
-            ({"COLORTERM": "truecolor"}, "terminal"),
+            ({"TERM": "xterm-256color"}, "terminal"),
             ({"NO_COLOR": "1"}, "terminal"),
             ({"SINFO_FORMAT": "%9P %5t"}, "output format"),
             ({"SQUEUE_FORMAT2": "jobid,name"}, "output format"),
@@ -142,9 +143,15 @@ class NotTheClusters(unittest.TestCase):
 
     def test_what_differs_from_the_default_stays_allowed(self):
         got = user_environment(
-            {}, {"HF_HOME": "~/hf", "UV_CACHE_DIR": {"job": "/tmp/uv"}, "SQ_OPTIONS": "-W"}
+            {},
+            {
+                "HF_HOME": "~/hf",
+                "UV_CACHE_DIR": {"job": "/tmp/uv"},
+                "SQ_OPTIONS": "-W",
+                "COLORTERM": "truecolor",
+            },
         )
-        self.assertEqual([e["name"] for e in got], ["HF_HOME", "SQ_OPTIONS", "UV_CACHE_DIR"])
+        self.assertEqual([e["name"] for e in got], ["COLORTERM", "HF_HOME", "SQ_OPTIONS", "UV_CACHE_DIR"])
 
 
 class Rendered(unittest.TestCase):
