@@ -104,7 +104,7 @@
       # The registry exports traces to localhost:4318 unless told not to (its docs).
       env: "{{ proxy_env | combine({'OTEL_TRACES_EXPORTER': 'none'}) }}"
       mounts:
-        - {src: "{{ standalone_container_registry_config_dir }}/config.yml", dst: /etc/docker/registry/config.yml, readonly: true}
+        - {src: "{{ standalone_container_registry_config_dir }}", dst: /etc/docker/registry, readonly: true}
         - {src: "{{ standalone_container_registry_data_dir }}", dst: /var/lib/registry}
       # It reads its configuration only at start.
       notify: [Restart the registry]

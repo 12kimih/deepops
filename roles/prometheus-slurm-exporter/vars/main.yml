@@ -1,4 +1,6 @@
 ---
+# Where the host's Slurm commands show inside the container, first on its PATH.
+_slurm_exporter_slurm_bin: /opt/slurm/bin
 # What this component installed, for its record (roles/component_record): the service,
 # its dashboard (now Grafana's own, reading slurmctld's metrics), and the image build
 # context (the built image goes with Docker's prune). Retired: absent removes them.

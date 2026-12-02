@@ -16,7 +16,9 @@
 #   env          the container's environment, {NAME: value}: each value reaches it as
 #                given, spaces, %, $, \ and " included (one quoted --env per entry)
 #   mounts       host paths and volumes the container sees, each
-#                {src, dst, type: bind | volume, readonly: false, propagation: ""}:
+#                {src, dst, type: bind | volume, readonly: false, propagation: ""}; a bind
+#                is a directory, never one file (refused: a file replaced by a rename
+#                stays the old one inside until a restart):
 #                always --mount, which refuses a bind whose source is missing; -v
 #                creates it as an empty directory, so a file not yet written became a
 #                directory that hid the file forever after (the registry's config.yml)
