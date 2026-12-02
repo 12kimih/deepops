@@ -107,6 +107,13 @@ def restyled(text, blocks, attachments=()):
     return restyle.restyled({"text": text, "blocks": blocks, "attachments": list(attachments)})
 
 
+def old_part(label, *pieces):
+    """A part as cards.part wrote it before the title rule (2026-12-03): its label as it
+    was, a count or parentheses included, which today's cards.part refuses."""
+    body = "\n\n".join(p for p in pieces if p)
+    return [cards.DIVIDER, *rich.blocks(f"**{label}**\n{body}" if body else f"**{label}**")]
+
+
 class Rules(unittest.TestCase):
     def test_the_mark_before_a_sections_name_goes_a_rows_stays(self):
         m, applied = restyled(rich.message(OLD)["text"], rich.blocks(OLD))
@@ -143,7 +150,7 @@ class Rules(unittest.TestCase):
                                    "parts dropped"])  # fmt: skip
         self.assertEqual(m["blocks"][1], cards.DIVIDER, "a divider before the filesystem")
         shown = rich.read(m["blocks"])
-        for now in ("한도(10T) 초과", "경고 수준(9T) 초과 (한도 10T)", "+1.82T\n\n경고 수준 초과 사용량",
+        for now in ("한도(10T) 초과", "경고 수준(9T) 초과 (한도 10T)", "+1.82T\n\n경고 수준 초과 사용자",
                     "한도 적용 시작: 2026-12-09 (master:/home, gpu8:/scratch).", "내 현황: `usage disk`"):  # fmt: skip
             self.assertIn(now, shown)
         # Owner 2026-12-01: the fuller filesystem's group goes from the earlier cards too.
@@ -268,10 +275,10 @@ class Rules(unittest.TestCase):
         self.assertEqual(applied, ["places not shown"])
         self.assertEqual(m["text"], "디스크 사용량 2026-12-01: m1:/home 90%")
         self.assertEqual(m["blocks"], [blocks[0], *cards.part("m1:/home", "`bar` 1T 남음"), blocks[-1]])
-        page = [*cards.part("m1:/ 사용자별 사용량 (2명)", "```\na\n```"),
-                *cards.part(f"m1:/ {disk_report.OTHERS_TITLE} (1개, 합계 1G)", "```\nroot\n```"),
+        page = [*old_part("m1:/ 사용자별 사용량 (2명)", "```\na\n```"),
+                *old_part(f"m1:/ {disk_report.OTHERS_TITLE} (1개, 합계 1G)", "```\nroot\n```"),
                 cards.note(f"{disk_report.OTHERS_TITLE}: root, 서비스 계정, 떠난 분의 계정"),
-                *cards.part("m1:/home 사용자별 사용량 (2명)", "```\nb\n```"),
+                *cards.part(cards.titled("per_user", "m1:/home"), "```\nb\n```"),
                 cards.note(f"{disk_report.OTHERS_TITLE}: root, 서비스 계정, 떠난 분의 계정")]  # fmt: skip
         m, _ = restyle.restyled({"text": f"{disk_report.TITLE} 자세히", "blocks": page}, ctx)
         self.assertEqual(m["blocks"], page[-3:], "the other place's table and its note stay")
@@ -296,7 +303,7 @@ class Rules(unittest.TestCase):
         table = slack.table(("사용자", "사용량", "하루", "경고", "한도"),
                             [(f"u_{i}", f"{9 - i}T", "0", "9T", "10T") for i in range(7)])  # fmt: skip
         page = {"text": f"{disk_report.TITLE} 자세히",
-                "blocks": cards.part(f"m1:/home {disk_report.PEOPLE_TITLE} (7명)", table)}  # fmt: skip
+                "blocks": old_part(f"m1:/home {disk_report.PEOPLE_TITLE} (7명)", table)}  # fmt: skip
         ctx = restyle.Context(thread=(page,))
         m, applied = restyle.restyled({"text": "디스크 사용량 2026-12-01: m1:/home 90%", "blocks": card}, ctx)
         self.assertIn("top users from the thread", applied)
@@ -362,6 +369,21 @@ class Rules(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(restyle.context(said.append, rules_path=f"{d}/missing.json"), restyle.Context())
         self.assertTrue(said and "none is taken out" in said[0], said)
+
+    def test_a_job_notice_title_loses_its_count(self):
+        """Owner 2026-12-03: no count in a title; how many jobs the bullets show
+        (cluster_tools.job_notice.render)."""
+        from cluster_tools import job_notice
+
+        old = "**잡 알림** 3건\n- `1` 끝남\n- `2` 끝남\n- `3` 끝남"
+        m, applied = restyled("잡 알림 3건", rich.blocks(old))
+        self.assertIn("today's words", applied)
+        self.assertEqual(
+            rich.read(m["blocks"]),
+            rich.read(rich.blocks(job_notice.render(["`1` 끝남", "`2` 끝남", "`3` 끝남"]))),
+        )
+        self.assertEqual(m["text"], "잡 알림")
+        self.assertEqual(restyled(m["text"], m["blocks"])[1], [], "today's look: nothing more")
 
     def test_todays_look_is_left(self):
         part = cards.part("master:/home", "`bar` 21T")
@@ -430,7 +452,7 @@ class Run(unittest.TestCase):
                            blocks=[*cards.part("m1:/", "a"), *cards.part("m1:/home", "b")],
                            metadata=slack.marked("disk-day 2026-12-01"))  # fmt: skip
         page = self.ch.add(f"{disk_report.TITLE} 자세히 (1/2)", "#status", thread_ts=card,
-                           blocks=cards.part("m1:/ 사용자별 사용량 (1명)", "x"),
+                           blocks=old_part("m1:/ 사용자별 사용량 (1명)", "x"),
                            metadata=slack.marked("disk-day 2026-12-01", 1))  # fmt: skip
         n = restyle.restyle(self.ch, {"status": "#status"}, self.said.append, self.deletes, dry_run=False,
                             pause=lambda s: None, ctx=restyle.Context(hidden=("m1:/",)))  # fmt: skip
@@ -457,7 +479,7 @@ class Run(unittest.TestCase):
                 ("사용자", "사용량", "하루", "경고", "한도"), [(u, "1T", "0", "-", "-") for u in users]
             )
             self.ch.add(f"{disk_report.TITLE} 자세히", "#status", thread_ts=ts,
-                        blocks=cards.part(f"m1:/home {disk_report.PEOPLE_TITLE} (1명)", table),
+                        blocks=old_part(f"m1:/home {disk_report.PEOPLE_TITLE} (1명)", table),
                         metadata=slack.marked(f"disk-day {date}", 1))  # fmt: skip
             return ts
 

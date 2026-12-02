@@ -38,14 +38,14 @@ from .slack import bar, escape, pages, table
 DAY = 86400
 # The card's and the thread's titles, nouns (the glossary's title forms; owner 2026-11-28).
 TITLE = "디스크 사용량"  # the card's header (cluster_bot.restyle knows the card by it)
-PAST_TITLE = "경고 수준 초과 사용량"
-PROJECTS_TITLE = "경고 수준 초과 프로젝트"
-CLEANUP_TITLE = "정리 후보 폴더"
+PAST_TITLE = cards.TITLES["past_users"]
+PROJECTS_TITLE = cards.TITLES["past_projects"]
+CLEANUP_TITLE = cards.TITLES["cleanup"]
 # Its table's header (cluster_bot.restyle carries an earlier one to it).
 CLEANUP_HEADER = ("폴더", "소유자", "크기", "미사용 기간")
-OTHERS_TITLE = "명부 외 계정"
+OTHERS_TITLE = cards.TITLES["other_accounts"]
 # The thread's table of each place's people (cluster_bot.restyle reads it back).
-PEOPLE_TITLE = "사용자별 사용량"
+PEOPLE_TITLE = cards.TITLES["per_user"]
 # When a host's usage is older than this, the report says so (the alert fires at an hour).
 STALE = 3600
 # A daily timer runs a little earlier or later each day: a notice due every N days may
@@ -389,24 +389,22 @@ def render(data, *, people=(), stale_days=0):
         mine, others = users_of(data, key, people)
         if not mine and not others:
             continue
-        count = (lambda n: f"{n}명") if people else (lambda n: f"계정 {n}개")
         if mine:
             body = [
                 (u, size(e["used"]), change(e["used"], e["before"]), _level(e, "warn"), _level(e, "hard"))
                 for u, e in mine
             ]
             detail += cards.part(
-                f"{where(*key)} {PEOPLE_TITLE} ({count(len(mine))})",
+                cards.titled("per_user", where(*key)),
                 table(("사용자", "사용량", "하루", "경고", "한도"), body),
             )
         if others:
             body = [(u, size(e["used"]), change(e["used"], e["before"])) for u, e in others]
             total = size(sum(e["used"] for _, e in others))
             detail += cards.part(
-                f"{where(*key)} {OTHERS_TITLE} ({len(others)}개, 합계 {total})",
-                table(("계정", "사용량", "하루"), body),
+                cards.titled("other_accounts", where(*key)), table(("계정", "사용량", "하루"), body)
             )
-            detail.append(cards.note(f"{OTHERS_TITLE}: root, 서비스 계정, 떠난 분의 계정"))
+            detail.append(cards.note(f"{OTHERS_TITLE}: root, 서비스 계정, 떠난 분의 계정. 합계 {total}"))
     if data["projects"]:
         body = [
             (
@@ -419,11 +417,13 @@ def render(data, *, people=(), stale_days=0):
             )
             for (h, f, p), e in sorted(data["projects"].items(), key=lambda r: place_key(r[0]))
         ]
-        detail += cards.part("프로젝트", table(("프로젝트", "위치", "사용량", "하루", "경고", "한도"), body))
+        detail += cards.part(
+            cards.TITLES["per_project"], table(("프로젝트", "위치", "사용량", "하루", "경고", "한도"), body)
+        )
         detail.append(cards.note("프로젝트: 한도 하나를 함께 쓰는 디렉터리"))
     for key, rows_ in sorted((data.get("cleanup") or {}).items(), key=lambda r: place_key(r[0])):
         body = [(c["path"], c["user"], size(c["bytes"]), f"{c['unused_days']}일") for c in rows_]
-        detail += cards.part(f"{where(*key)} {CLEANUP_TITLE}", table(CLEANUP_HEADER, body))
+        detail += cards.part(cards.titled("cleanup", where(*key)), table(CLEANUP_HEADER, body))
         detail.append(cards.note(f"{stale_days}일 넘게 미사용 폴더, 크고 오래된 순"))
     thread = pages(f"{TITLE} 자세히", detail)
     return (text, card), thread

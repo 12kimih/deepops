@@ -87,7 +87,7 @@ from .vocab import job_holds, node_unavailable, rule_cancel_comment
 # glossary. Named once in cluster_tools.rules, whose rule of it usage shows.
 IDLE_JOB = rules.IDLE_JOB
 # A drained or down node: in sentences what it means, in a title its noun.
-DOWN_TITLE = "중단 노드"
+DOWN_TITLE = cards.TITLES["down_nodes"]
 # The hourly report's one message a day in the status channel (decision 12, 2026-11-28):
 # its title while the day runs, and once the first run after midnight makes it the day's
 # summary; the key it is kept by (cluster_tools.slack.keep), with its date.
@@ -112,7 +112,7 @@ WEEK_TITLE = "주간 GPU 사용"
 # day's summary: that day; the week's: its 7 x 24 hours), each with the share left idle
 # (collect_hours, hours_part).
 # The hour record's table of each person's running GPU jobs.
-PEOPLE_TITLE = "사용자별 GPU 잡 (실행 중)"
+PEOPLE_TITLE = cards.TITLES["running_jobs"]
 WEEKS_KEPT = 8  # weeks of each person's numbers the weekly summary remembers
 # How long the I/O notices keep a heavy disk for the hourly line (io.json "recent").
 RECENT_HOURS = 2
@@ -438,8 +438,8 @@ def status_card(report, cfg):
         ("GPU 할당", f"{alloc} / {total}장 ({100 * alloc / total:.0f}%)", ""),
         ("평균 사용률", avg_text, ""),
         (IDLE_JOB, f"{len(report['idle'])}개", "warn" if report["idle"] else "ok"),
-        ("대기 중인 잡", f"{pend_jobs}개, GPU {pend_gpus}장", ""),
-        (f"{DOWN_TITLE} (drain, down)", f"{len(report['reasons'])}대", "warn" if report["reasons"] else "ok"),
+        (cards.TITLES["pending_jobs"], f"{pend_jobs}개, GPU {pend_gpus}장", ""),
+        (DOWN_TITLE, f"{len(report['reasons'])}대", "warn" if report["reasons"] else "ok"),
     ]
     # The time the card stands for in its header, where it is read first (owner 2026-11-30:
     # small print went unseen).
@@ -503,16 +503,16 @@ def day_summary(date, samples, dashboard_url="", hours=None):
             ("최대 GPU 할당", f"{peak} / {total}장 ({100 * peak / total:.0f}%)", ""),
             ("평균 GPU 할당", f"{mean:.0f} / {total}장 ({100 * mean / total:.0f}%)", ""),
             ("평균 사용률", util, ""),
-            ("대기 중인 잡 (최대)", f"{max(s['pending'] for s in samples)}개", ""),
+            (cards.TITLES["peak_pending_jobs"], f"{max(s['pending'] for s in samples)}개", ""),
             (IDLE_JOB, f"{len(jobs)}개", "warn" if jobs else "ok"),
-            ("자동 취소", f"{len(cancelled)}개", "act" if cancelled else "ok"),
+            (cards.TITLES["cancelled_jobs"], f"{len(cancelled)}개", "act" if cancelled else "ok"),
         ]),
     ]  # fmt: skip
     if hours is not None:
         blocks += hours_part(hours)
     if cancelled:
         lines = [f"- {escape(u)}: `{escape(j)}`" for u, j in cancelled]
-        blocks += cards.part("자동 취소", "\n".join(lines))
+        blocks += cards.part(cards.TITLES["cancelled_jobs"], "\n".join(lines))
     more = f"집계: 스레드의 시간별 기록 {len(samples)}건 (1건 = 1시간)."
     if dashboard_url:
         more += f" <{dashboard_url}|Grafana>"
@@ -544,12 +544,12 @@ def idle_section(idle, cfg):
 
 
 def nodes_section(reasons):
-    """The nodes that cannot run jobs (drain, down), with why."""
+    """The nodes that cannot run jobs (drain or down: the table's 상태), with why."""
     if not reasons:
         return []
     rows = [(n, st, since.replace("T", " ")[:16], u, why) for n, st, since, u, why in reasons]
     down = table(("노드", "상태", "시작 시각", "설정자", "사유"), rows)
-    return cards.part(f"{DOWN_TITLE} (drain, down)", down)
+    return cards.part(DOWN_TITLE, down)
 
 
 def pending_section(pending):
@@ -566,7 +566,7 @@ def pending_section(pending):
         )
         for u, p in sorted(pending.items(), key=lambda kv: -kv[1]["gpus"])
     ]
-    return cards.part("대기 중인 잡", table(("사용자", "잡", "GPU", "최장 대기", "사유"), rows))
+    return cards.part(cards.TITLES["pending_jobs"], table(("사용자", "잡", "GPU", "최장 대기", "사유"), rows))
 
 
 def people_section(jobs, total):

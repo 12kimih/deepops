@@ -123,7 +123,6 @@ WORDING = (
      r"GPU 유휴 시간: 할당 GPU 사용률 \1인 시간 (1분 단위 집계). 상위 \2명, 1 GPU시간 이상만 표시."),
     (r"GPU 잡이 없었습니다\.", "GPU 잡 없음"),
     (r"GPU 유휴 시간이 없었습니다\.", "GPU 유휴 시간 없음"),
-    (r"사용자별 실행 중인 GPU 잡", "사용자별 GPU 잡 (실행 중)"),
     (r"설정한 사람", "설정자"),
     (r"모든 GPU의 사용률이 (.+?)로 (\S+)시간 넘게 이어진 잡", r"기준: 모든 GPU 사용률 \1, \2시간 넘게 지속"),
     (r"떠난 분의 계정입니다\.", "떠난 분의 계정"),
@@ -154,8 +153,7 @@ WORDING = (
      r"|기록은 이 메시지의 스레드에 있습니다|자세한 기록은 스레드에서 볼 수 있습니다)\.", r"\1 기준, 매시간 갱신. 시간별 기록: 스레드."),
     (r"내 잡의 GPU 사용은 (`[^`]+`)로 봅니다\.", r"내 현황: \1"),
     (r", I/O 과다 ", ", 공유 스토리지 부하 "),
-    (r"사람별 실행 중인 GPU 잡", "사용자별 GPU 잡 (실행 중)"),
-    (r"최대 대기 중인 잡", "대기 중인 잡 (최대)"),
+    (r"사람별 실행 중인 GPU 잡", cards.TITLES["running_jobs"]),
     (r"GPU 유휴 시간 \((?:사람별|사용자별)\)", f"{IDLE_JOB}의 GPU시간 (사용자별)"),
     (r"(\d+)번의 시간별 기록에서 셌습니다 \(GPU 유휴 시간은 1시간 단위\)\. 시간별 기록은 이 메시지의 스레드에 있습니다\.",
      r"집계: 스레드의 시간별 기록 \1건 (1건 = 1시간)."),
@@ -171,7 +169,7 @@ WORDING = (
     (r"(?m)^(?:- )?((?::[a-z_]+: )?)\*\*([^*\n]+)\*\* \(([^\s()]+:[^\s()]+)\): ", r"- \1\2 (\3): "),
     (r"(?m)^- (?!:)([^\n]+, 한도\([^()]*\) (?:초과|도달))$", rf"- {emoji.STATE['act']} \1"),
     (r"(?m)^- (?!:)([^\n]+, 경고 수준\([^()]*\) 초과(?: \(한도 [^()]*\))?)$", rf"- {emoji.STATE['warn']} \1"),
-    (r"명부에 없는 계정", "명부 외 계정"),
+    (r"명부에 없는 계정", cards.TITLES["other_accounts"]),
     # The I/O DM of the byte measure (cluster_tools.io_report.dm_text until 2026-12-01: a
     # node over the disk's throughput, its first jobs by bytes), in the wording of the
     # disk-time DM, its facts kept: the mount and its figures first, each job a bullet.
@@ -183,6 +181,18 @@ WORDING = (
     # The DM log's day message of 2026-11-28 (cluster_tools.slack.dm_log_title).
     (r":\w+: Notices sent to people by DM on (\d{4}-\d\d-\d\d): (\d+) \(each in the thread\)",
      r"DM log \1: \2 sent to people (each in the thread)"),
+    # 2026-12-03 (owner): one title rule, "[qualifier] [subject]", no count, unit or
+    # parentheses (cluster_tools.cards.TITLES); the accounts the roster does not name are
+    # 시스템 및 기타 계정 (the total moves to the table's note: _others_total).
+    (r"(\*\*[^*\n]* 사용자별 사용량) \((?:\d+명|계정 \d+개)\)\*\*", r"\1**"),
+    (r"경고 수준 초과 사용량", cards.TITLES["past_users"]),
+    (r"(?m)^(\*{1,2})자동 취소(\*{1,2})$", rf"\1{cards.TITLES['cancelled_jobs']}\2"),
+    (r"중단 노드 \(drain, down\)", cards.TITLES["down_nodes"]),
+    (r"대기 중인 잡 \(최대\)", cards.TITLES["peak_pending_jobs"]),
+    (r"사용자별 GPU 잡 \(실행 중\)", cards.TITLES["running_jobs"]),
+    (r"(?m)^\*\*프로젝트\*\*$", f"**{cards.TITLES['per_project']}**"),
+    (r"명부 외 계정", cards.TITLES["other_accounts"]),
+    (r"(\*\*)?잡 알림(\*\*)? \d+건", r"\1잡 알림\2"),
 )  # fmt: skip
 # Each part's or group's name the code no longer writes, and since when: it goes from every
 # earlier message, a part with its divider, a group (cards.sub) with its lines. A name
@@ -471,8 +481,13 @@ def _disk_tops(m, ctx):
     for block in m["blocks"]:
         name = _part_name(block)
         groups = rich.markdown(block).split("\n\n") if name else []
-        prefix = f"{name} {disk_report.PEOPLE_TITLE} ("
-        rows = next((r for t, r in tables.items() if t.startswith(prefix)), None) if name else None
+        # The thread's table titled as today's, or with its count as before 2026-12-03.
+        title = f"{name} {disk_report.PEOPLE_TITLE}"
+        rows = (
+            next((r for t, r in tables.items() if t == title or t.startswith(f"{title} (")), None)
+            if name
+            else None
+        )
         if (name is None or not _PLACE.fullmatch(name) or not rows
                 or any(_group_name(g) == cards.TOP_TITLE for g in groups)):  # fmt: skip
             out.append(block)
@@ -538,6 +553,36 @@ def _gpu_hours(m, ctx):
     if at is None:
         return m
     return {**m, "blocks": [*out[: at + 1], *usage_report.hours_part(rows), *out[at + 1 :]]}
+
+
+# A disk thread's table of the accounts the roster does not name, as titled before
+# 2026-12-03: its count and total in the title (disk_report.render).
+_OTHERS_COUNTED = re.compile(r"\*\*([^*\n]* " + re.escape(OTHERS_TITLE) + r") \(\d+개, 합계 ([^()\n]+)\)\*\*")
+
+
+def _others_total(m):
+    """The table of the accounts the roster does not name titled as today's (owner
+    2026-12-03: no count or unit in a title), its total moved to the note under it, as
+    disk_report.render writes it ("시스템 및 기타 계정: root, ... 합계 1.2T")."""
+    out, total = [], None
+    for block in m["blocks"]:
+        if block.get("type") == "rich_text":
+            md = rich.markdown(block)
+            found = _OTHERS_COUNTED.search(md)
+            if found:
+                total = found[2]
+                out += rich.blocks(md[: found.start()] + f"**{found[1]}**" + md[found.end() :])
+                continue
+        if total and block.get("type") == "context":
+            out.append({**block, "elements": [
+                {**e, "text": f"{e['text']}. 합계 {total}"}
+                if (e.get("text") or "").startswith(f"{OTHERS_TITLE}:") and "합계" not in e["text"] else e
+                for e in block.get("elements") or []]})  # fmt: skip
+            total = None
+            continue
+        total = None if block.get("type") != "divider" else total
+        out.append(block)
+    return {**m, "blocks": out}
 
 
 _STAND = re.compile(r"(\d\d:\d\d) 기준, (매시간 갱신\..*)", re.S)
@@ -666,6 +711,7 @@ RULES = (
     Rule("a limit's start in the note", "2026-11-29", _announced),
     Rule("a decided request kept", "2026-11-29", _request_kept),
     Rule("today's words", "2026-11-30", _todays_words),
+    Rule("the accounts' total in the note", "2026-12-03", _others_total),
     Rule("the time in the header", "2026-11-30", _time_in_header),
     Rule("the thread's lists in the note", "2026-11-30", _pointer_in_note),
     Rule("sections divided", "2026-11-30", _sections),

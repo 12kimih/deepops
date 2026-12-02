@@ -53,8 +53,9 @@ QUOTING = {
     "roles/cluster_bot/files/cluster_bot/restyle.py",
     "tests/cluster-bot/test_restyle.py",
     "tests/cluster-tools-lib/test_rules.py",
-    # The noun-phrase check's own examples of what it refuses.
+    # The noun-phrase check's own examples of what it refuses, and the title rule's.
     "tests/slack-text/test_noun_phrases.py",
+    "tests/cluster-tools-lib/test_cards.py",
 }
 # The directories whose every file quotes them: what the code posted at earlier commits,
 # as it posted it (the restyle's fixtures, and the tidy's of the looks it clears, 2026-12-01).

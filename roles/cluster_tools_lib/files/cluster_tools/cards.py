@@ -4,10 +4,17 @@ read the same way (owner, 2026-11-27: "structured, eye-catching, easy to read").
 
     title(name, when, report)  -> a header block: the message's noun and its time (REPORT:
                                   a usage report, emoji.REPORT first)
+    TITLES[key], titled(key, place)
+                               -> every section's and list's title, the one table of them
     part(label, *pieces)       -> a divider, then a short bold label and its pieces, a blank
                                   line between them (a sub() each, or plain Markdown)
     sub(label, body)           -> one piece of a part: its own bold label and body
     facts(pairs)               -> a section of up to ten (label, value, state) side by side
+
+A title, a label and a fact's label follow one rule (owner 2026-12-03): "[qualifier]
+[subject]", a noun phrase naming what the list holds (사용자, 프로젝트, 잡, 노드, 계정,
+폴더), with no count, no unit and nothing in parentheses; how many is what the list shows.
+part(), sub() and facts() refuse a label that breaks it (check_label).
     ranked(rows, n)            -> the first N of ROWS [(name, figure)], a bullet each: a
                                   status message's top list, titled TOP_TITLE
     note(text)                 -> small print: an explanation, never a list or a step
@@ -20,6 +27,8 @@ usage command's rows and the Home tab show it.
 Python 3.9 or newer, standard library only.
 """
 
+import re
+
 from . import emoji, rich, rules
 from .slack import escape
 
@@ -31,7 +40,41 @@ TOP = 5
 # people (dashboards' and sreport's "Top users"); the message's own title says what is
 # measured (disk, GPU) and each figure carries its unit (9.5T, 260시간).
 TOP_TITLE = "상위 사용자"
+# Every section's and list's title in the cluster's messages, the one place each is
+# written (owner 2026-12-03: one rule, "[qualifier] [subject]", no count or unit).
+TITLES = {
+    "top": TOP_TITLE,
+    "past_users": "경고 수준 초과 사용자",
+    "past_projects": "경고 수준 초과 프로젝트",
+    "per_user": "사용자별 사용량",
+    "per_project": "프로젝트별 사용량",
+    # Accounts the roster does not name: root, services, people who left (owner 2026-12-03).
+    "other_accounts": "시스템 및 기타 계정",
+    "cleanup": "정리 후보 폴더",
+    "idle_jobs": rules.IDLE_JOB,
+    "cancelled_jobs": "자동 취소 잡",
+    "down_nodes": "중단 노드",
+    "pending_jobs": "대기 중인 잡",
+    "peak_pending_jobs": "최대 대기 중인 잡",
+    "running_jobs": "사용자별 실행 중인 GPU 잡",
+}
 DIVIDER = {"type": "divider"}
+# What a title may not carry: a count with its unit, or anything in parentheses.
+_COUNTED = re.compile(r"\d[\d,.]*\s*(?:명|개|대|장|건|시간|일|%)|[()]")
+
+
+def check_label(label):
+    """LABEL when it follows the title rule (module docstring), else ValueError."""
+    if _COUNTED.search(str(label)):
+        raise ValueError(
+            f"title {label!r}: [qualifier] [subject], no count, unit or parentheses (cards.TITLES)"
+        )
+    return label
+
+
+def titled(key, place=""):
+    """TITLES[KEY], led by PLACE ("master:/home") when the list is one place's."""
+    return f"{place} {TITLES[key]}" if place else TITLES[key]
 
 
 def mark(state):
@@ -52,6 +95,7 @@ def part(label, *pieces):
     begins and where each group within it does (owner 2026-11-30: one section ran into the
     next). A label is a section's name and carries no mark; a state shows on the rows and
     values that have it."""
+    check_label(label)
     body = "\n\n".join(p for p in pieces if p)
     return [DIVIDER, *rich.blocks(f"**{label}**\n{body}" if body else f"**{label}**")]
 
@@ -59,6 +103,7 @@ def part(label, *pieces):
 def sub(label, body):
     """A group within a part: LABEL in bold, BODY below it (a part keeps a blank line
     before it)."""
+    check_label(label)
     return f"**{label}**\n{body}" if body else f"**{label}**"
 
 
@@ -67,6 +112,8 @@ def facts(pairs):
     value (STATE's mark before the value; state "" for none)."""
     if len(pairs) > MAX_FACTS:
         raise ValueError(f"{len(pairs)} facts: a section holds at most {MAX_FACTS}")
+    for label, _, _ in pairs:
+        check_label(label)
     return rich.fields(*(f"**{label}**\n{mark(state)}{value}" for label, value, state in pairs))
 
 
