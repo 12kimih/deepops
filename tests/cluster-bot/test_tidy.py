@@ -433,6 +433,22 @@ class Clearances(unittest.TestCase):
             }
             self.assertEqual(self.planned(self.posted(s, kept, "2026-11-26 09:00")), [], "a kept one stays")
 
+    def test_the_first_weekly_summary_goes_and_no_later_one(self):
+        """Owner 2026-12-03: the first weekly summary (English, 0 GPU-hours, 2026-11-23)
+        goes; a weekly of a later day, or one the bot keeps, stays."""
+        title = "GPU usage, last 7 days: 0 GPU-hours held, 0 idle (0%)"
+        first = {"text": title, "blocks": [{"type": "header", "text": {"type": "plain_text", "text": title}}]}
+        s = FakeChannel()
+        self.assertEqual(
+            self.planned(self.posted(s, first, "2026-11-23 09:00")), ["the weekly summary's first look"]
+        )
+        self.assertEqual(self.planned(self.posted(s, first, "2026-11-30 09:00")), [], "a later day stays")
+        kept = {
+            **first,
+            "metadata": __import__("cluster_tools.slack", fromlist=["x"]).marked("week 2026-11-23"),
+        }
+        self.assertEqual(self.planned(self.posted(s, kept, "2026-11-23 09:00")), [], "a kept one stays")
+
     def test_the_hourly_posts_go_through_the_day_message_and_no_later(self):
         from cluster_tools import cards, rich
         from cluster_tools.usage_report import DAY_TITLE
