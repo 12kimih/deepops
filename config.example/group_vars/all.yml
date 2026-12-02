@@ -80,8 +80,10 @@
 
 # Ingress policy (roles/ingress_policy, slurm_enable_ingress_policy; replaces ufw): only
 # the cluster's networks (cluster_networks), trusted interfaces and the open ports reach
-# a host. Open the SSH port on the login node.
-#ingress_policy_tcp_ports: "{{ [cluster_info.ssh_port] if inventory_hostname in groups['slurm-login'] | default([]) else [] }}"  # example
+# a host. Open the ports sshd listens on (sshd_ports, roles/network_defaults) on the login
+# node: the same list, so moving sshd never leaves its new port closed. cluster_info's
+# ssh_port is what users dial, which a NAT may map.
+#ingress_policy_tcp_ports: "{{ sshd_ports if inventory_hostname in groups['slurm-login'] | default([]) else [] }}"  # example
 #ingress_policy_udp_ports: []
 #ingress_policy_trusted_interfaces: [tailscale0]  # example
 #ingress_policy_lockout_check: true
