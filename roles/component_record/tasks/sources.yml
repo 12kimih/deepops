@@ -50,26 +50,32 @@
     - component_record_sources is not skipped
     - component_record_sources.rc | default(0) != 0
 
-- name: Record what this play deployed
-  vars:
-    _applied: >-
-      {{ (component_record_sources.stdout | from_json)
-         if component_record_sources is not skipped and component_record_sources.rc | default(1) == 0
-         else {'hosts': {}, 'managed': []} }}
-    _digests: "{{ _applied.hosts.get(inventory_hostname, {}) }}"
-  component_record:
-    path: "{{ component_record_path }}"
-    action: sources
-    sources: "{{ _digests | dict2items | rejectattr('key', 'in', _applied.managed + ['component_record']) | items2dict }}"
-    managed: "{{ _digests | dict2items | selectattr('key', 'in', _applied.managed) | items2dict }}"
-    record_source: "{{ _digests.get('component_record', '') }}"
-  register: component_record_recorded
-  when: _digests | length > 0
+# The record is root's file, so writing it never takes the play's become: a play that
+# runs as the operator, to make the site's secrets on the controller (become: false),
+# failed here writing /etc/ansible/facts.d (authentication.yml, 2026-12-02).
+- name: Record what this play deployed, as the record's owner
+  become: "{{ component_record_become }}"
+  block:
+    - name: Record what this play deployed
+      vars:
+        _applied: >-
+          {{ (component_record_sources.stdout | from_json)
+             if component_record_sources is not skipped and component_record_sources.rc | default(1) == 0
+             else {'hosts': {}, 'managed': []} }}
+        _digests: "{{ _applied.hosts.get(inventory_hostname, {}) }}"
+      component_record:
+        path: "{{ component_record_path }}"
+        action: sources
+        sources: "{{ _digests | dict2items | rejectattr('key', 'in', _applied.managed + ['component_record']) | items2dict }}"
+        managed: "{{ _digests | dict2items | selectattr('key', 'in', _applied.managed) | items2dict }}"
+        record_source: "{{ _digests.get('component_record', '') }}"
+      register: component_record_recorded
+      when: _digests | length > 0
 
-- name: Export the record now
-  ansible.builtin.include_tasks: export.yml
-  when: >-
-    (component_record_recorded.written | default(false)) or (component_record_play_wrote | default(false))
+    - name: Export the record now
+      ansible.builtin.include_tasks: export.yml
+      when: >-
+        (component_record_recorded.written | default(false)) or (component_record_play_wrote | default(false))
 
 - name: Start the next play's note afresh
   ansible.builtin.set_fact:

@@ -298,6 +298,7 @@ SOURCE_PLAY = """
   gather_facts: false
   vars:
     component_record_path: "{{ record }}-{{ inventory_hostname }}"
+    component_record_become: false  # the test's own record, written as the operator
   tasks:
     - name: Fail a host first, when asked
       ansible.builtin.fail:
@@ -455,6 +456,45 @@ class RunSources(unittest.TestCase):
         done = self.readers("systemd-journald.service", ok=False)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("systemd-journald.service is not a oneshot that ends", done.stdout)
+
+
+class RecordOwner(unittest.TestCase):
+    """2026-12-02: authentication.yml's first play makes the directory's secrets on the
+    controller as the operator (become: false); its play-end record took that and failed
+    writing /etc/ansible/facts.d (Permission denied). Writing the record never takes the
+    play's become: the host's own record is written as root, a test's at its own path not."""
+
+    def test_the_record_is_written_as_its_owner_whatever_the_play(self):
+        from ansible_yaml import load, role_defaults
+
+        tasks = load("roles/component_record/tasks/sources.yml")
+        writes = [
+            (block, task)
+            for block in tasks
+            for task in block.get("block") or []
+            if "component_record" in task or task.get("include_tasks") == "export.yml"
+        ]
+        self.assertEqual(len(writes), 2, "the record and its export")
+        top = [t for t in tasks if "component_record" in t or t.get("include_tasks")]
+        self.assertEqual(top, [], "no write outside the block")
+        for block, task in writes:
+            self.assertNotIn("become", task, task.get("name"))
+            self.assertEqual(block["become"], "{{ component_record_become }}")
+        self.assertIs(role_defaults("component_record")["component_record_become"], True)
+
+    def test_the_plays_that_run_as_the_operator_still_record(self):
+        """The plays this guards: each makes site secrets on the controller as the operator."""
+        found = []
+        from repo_scan import tracked
+
+        for path in tracked("playbooks/**/*.yml"):
+            text = path.read_text()
+            for play in re.split(r"(?m)^- ", text)[1:]:
+                if re.search(r"(?m)^  become: false$", play) and "tasks_from: sources" in play:
+                    found.append(str(path.relative_to(ROOT)))
+        self.assertEqual(
+            found, ["playbooks/generic/authentication.yml", "playbooks/slurm-cluster/site-secrets.yml"]
+        )
 
 
 if __name__ == "__main__":
