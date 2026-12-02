@@ -389,6 +389,46 @@ class Rules(unittest.TestCase):
         live = [cards.title(usage_report.DAY_TITLE, f"{today} 06:00 기준", report=True), *renamed[1:]]
         self.assertEqual(restyle.restyled({"text": "x", "blocks": live}, ctx)[1], [], "today's: its own run")
 
+    def test_a_list_drawn_again_matches_slacks_stored_copy(self):
+        """2026-12-03: after a real restyle the next dry run still listed the GPU-hours and
+        the disk top rules: Slack stores blocks with its own block_id and splits rich text
+        elements its way, and the rules compared JSON. Read back as Slack holds it, a
+        restyled message changes no more."""
+        from cluster_tools import usage_report
+
+        def stored(blocks):
+            """BLOCKS as Slack returns them: a block_id on each, a text element split in two."""
+            out = []
+            for i, b in enumerate(blocks):
+                b = json.loads(json.dumps(b))
+                b["block_id"] = f"B{i}"
+                for s in b.get("elements") or []:
+                    els = s.get("elements") or []
+                    for j, e in enumerate(els):
+                        if e.get("type") == "text" and len(e.get("text", "")) > 1 and not e.get("style"):
+                            els[j : j + 1] = [{**e, "text": e["text"][:1]}, {**e, "text": e["text"][1:]}]
+                            break
+                out.append(b)
+            return out
+
+        rows = [{"user": "alice", "held": 16.0, "idle": 4.0}]
+        ctx = restyle.Context(hours=lambda start, end: rows)
+        sample = {"t": 0, "alloc": 1, "total": 8, "util": 1.0, "pending": 0, "idle_jobs": [], "cancelled": []}
+        _, summary = usage_report.day_summary("2026-11-30", [sample])
+        m, applied = restyle.restyled({"text": "x", "blocks": summary}, ctx)
+        self.assertIn("GPU-hours from Prometheus", applied)
+        self.assertEqual(restyle.restyled({**m, "blocks": stored(m["blocks"])}, ctx)[1], [])
+        page = {
+            "text": "x",
+            "blocks": [*cards.part("m1:/home 사용자별 사용량", "```\n사용자  사용량\nalice   3T\n```")],
+        }
+        card = {"text": "디스크 사용량 x", "blocks": [cards.title("디스크 사용량", "2026-12-01", report=True),
+                                                  *cards.part("m1:/home", "`bar` 1T 남음")]}  # fmt: skip
+        dctx = restyle.Context(thread=(page,))
+        d, applied = restyle.restyled(card, dctx)
+        self.assertIn("top users from the thread", applied)
+        self.assertEqual(restyle.restyled({**d, "blocks": stored(d["blocks"])}, dctx)[1], [])
+
     def test_the_places_come_from_prometheus_or_none_are_taken_out(self):
         said = []
         with tempfile.TemporaryDirectory() as d:
