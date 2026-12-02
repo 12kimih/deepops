@@ -68,26 +68,26 @@
     database: "{{ item }}"
     service: files
   loop: [passwd, group]
-  when: _cluster_sudoers_local_groups | length > 0
+  when: cluster_sudoers_local_groups | length > 0
 
 - name: Require the administrators' local groups to exist
   ansible.builtin.assert:
-    that: _cluster_sudoers_local_groups | reject('in', ansible_facts.getent_group) | list == []
+    that: cluster_sudoers_local_groups | reject('in', ansible_facts.getent_group) | list == []
     fail_msg: >-
       {{ inventory_hostname }} has no local group
-      {{ _cluster_sudoers_local_groups | reject('in', ansible_facts.getent_group) | join(', ') }}
+      {{ cluster_sudoers_local_groups | reject('in', ansible_facts.getent_group) | join(', ') }}
       (cluster_sudoers_local_groups): sudo on Debian and Ubuntu, wheel on the RHEL family.
     quiet: true
-  when: _cluster_sudoers_local_groups | length > 0
+  when: cluster_sudoers_local_groups | length > 0
 
 # gpasswd -M sets the whole member list; the role computes it so the run is exact for
 # the roster's people and leaves everyone else. The change is announced first because a
 # command shows nothing under --check.
 - name: Keep the administrators' local groups
-  when: _cluster_sudoers_local_groups | length > 0
+  when: cluster_sudoers_local_groups | length > 0
   vars:
     cluster_sudoers_local_plan: >-
-      {{ _cluster_sudoers_local_groups
+      {{ cluster_sudoers_local_groups
          | cluster_sudoers_group_plan(ansible_facts.getent_group, ansible_facts.getent_passwd,
                                       cluster_sudoers_local_members, cluster_sudoers_local_people) }}
   block:

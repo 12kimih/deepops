@@ -1,5 +1,0 @@
----
-# The administrators' local groups: the list, or the one group a site set before it.
-_cluster_sudoers_local_groups: >-
-  {{ cluster_sudoers_local_groups
-     or ([cluster_sudoers_local_group] if cluster_sudoers_local_group | length > 0 else []) }}

@@ -55,7 +55,8 @@ class Role(unittest.TestCase):
         tasks = load("roles/cluster_sudoers/tasks/main.yml")
         text = str(tasks)
         self.assertIn("cluster_sudoers_group_plan", text)
-        self.assertIn("_cluster_sudoers_local_groups", text)
+        self.assertNotIn("_cluster_sudoers_local_groups", text)
+        self.assertIn("cluster_sudoers_local_groups", text)
         defaults = (ROOT / "roles/cluster_sudoers/defaults/main.yml").read_text()
         for name in ("cluster_sudoers_local_groups: []", "cluster_sudoers_local_people: []"):
             self.assertIn(name, defaults)
