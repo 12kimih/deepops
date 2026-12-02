@@ -238,6 +238,21 @@ def day_summary(pkg):
                             lambda: ur.day_summary("1970-01-08", samples)))  # fmt: skip
 
 
+def day_records(pkg):
+    """The hour records in the day message's thread for day_summary's hours, as appended
+    (slack.append: each a record of its hour), which restyle reads the summary's top
+    people back from."""
+    ur, out = pkg.usage_report, []
+    for hour in (2, 1, 0):
+        rep = report(pkg, NOW - hour * HOUR)
+        for i, m in enumerate(messages(ur.hour_record(rep, CFG, cancelled(rep) if hour == 0 else []))):
+            key = f"gpu-day 1970-01-08 {hour:02d}:00"
+            out.append(
+                {**m, "metadata": {"event_type": "cluster_record", "event_payload": {"key": key, "part": i}}}
+            )
+    return out
+
+
 def day_summary_empty(pkg):
     ur = pkg.usage_report
     return messages(attempt(lambda: ur.day_summary("1970-01-08", [], DASHBOARD),
