@@ -142,6 +142,32 @@ def unix_client(path, timeout):
     return client
 
 
+class PlaybookStats:
+    """Ansible's stats of a command (summed over its playbooks) as one playbook's: each
+    host's counts less BEFORE ({host: counts} of the playbooks before it)."""
+
+    def __init__(self, stats, before):
+        self._stats = stats
+        self._before = before
+        self.processed = {h: 1 for h in stats.processed if self._own(h) or h not in before}
+
+    def totals(self):
+        return {h: self._stats.summarize(h) for h in self._stats.processed}
+
+    def _own(self, host):
+        return self.summarize(host) != dict.fromkeys(self._stats.summarize(host), 0)
+
+    def summarize(self, host):
+        before = self._before.get(host, {})
+        return {
+            k: v - before.get(k, 0) if isinstance(v, int) else v
+            for k, v in self._stats.summarize(host).items()
+        }
+
+    def __getattr__(self, name):
+        return getattr(self._stats, name)
+
+
 class CallbackModule(AraCallbackModule):
     def set_options(self, task_keys=None, var_options=None, direct=None):
         super().set_options(task_keys=task_keys, var_options=var_options, direct=direct)
@@ -170,11 +196,22 @@ class CallbackModule(AraCallbackModule):
     # Only those shown while this playbook ran: the display is the process's, and with
     # several playbooks in one command each later one took every earlier one's warnings
     # and label too (ARA 447-451, 2026-11-29).
+    #
+    # ARA (1.8.0) keeps the hosts and files it created for a run's first playbook in caches
+    # it never empties, so with several playbooks in one command each later one's results
+    # named the first one's hosts: the later playbooks listed no host, and their summary
+    # (changed, failed per host) overwrote the first one's (ARA 594-597, 2026-12-03). Each
+    # playbook starts with them empty; tasks are cached by their own uuid. Ansible's
+    # stats are the command's, summed over its playbooks: each records its own share.
     def v2_playbook_on_start(self, playbook):
         self._shown_before = displayed()
+        self.host_cache.clear()
+        self.file_cache.clear()
         super().v2_playbook_on_start(playbook)
 
     def v2_playbook_on_stats(self, stats):
+        stats = PlaybookStats(stats, getattr(self, "_summed", {}))
+        self._summed = stats.totals()
         if self.client is not None and self.playbook is not None:
             shown = since(getattr(self, "_shown_before", None), displayed())
             for key, messages in shown.items():
