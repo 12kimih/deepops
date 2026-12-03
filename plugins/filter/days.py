@@ -2,6 +2,7 @@
 
     {{ a_day | day }}        "2026-12-09", or "" for none
     {{ a_day | day_start }}  its local midnight as Unix time, 0 for none
+    {{ items | days_at("until") }}  each mapping with its KEY read as a day ("" for none)
 
 A day comes from YAML: unquoted (2026-12-09) YAML reads it as a date, quoted as a
 string, and a lookup of a file (schedule.yml | from_yaml) hands on what YAML read. Every
@@ -53,6 +54,13 @@ def day_start(value):
     return int(time.mktime(parsed.timetuple())) if parsed else 0
 
 
+def days_at(items, key):
+    """ITEMS (a list of mappings) with each one's KEY read as a day, "YYYY-MM-DD" or ""
+    when it has none: a list of settings each with its own day (an acknowledged alert's
+    until) reaches its tool as text whatever YAML read."""
+    return [{**item, key: day(item.get(key))} for item in items or []]
+
+
 class FilterModule:
     def filters(self):
-        return {"day": day, "day_start": day_start}
+        return {"day": day, "day_start": day_start, "days_at": days_at}

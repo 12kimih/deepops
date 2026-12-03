@@ -41,6 +41,17 @@ class Days(unittest.TestCase):
         self.assertEqual(int(render(expr, {})), MIDNIGHT)
 
 
+class DaysAt(unittest.TestCase):
+    def test_each_item_s_day_whatever_yaml_read(self):
+        items = [{"alert": "A", "until": datetime.date(2026, 12, 10)}, {"alert": "B", "until": "2026-12-11"},
+                 {"alert": "C"}]  # fmt: skip
+        self.assertEqual([i["until"] for i in days.days_at(items, "until")], ["2026-12-10", "2026-12-11", ""])
+        self.assertEqual(
+            items[0]["until"], datetime.date(2026, 12, 10), "the setting itself is left as it is"
+        )
+        self.assertEqual(days.days_at(None, "until"), [])
+
+
 class Readers(unittest.TestCase):
     def test_a_disk_limits_day_reads_through_day_start(self):
         """Each limit's from (disk_quota_filesystems, a person's disk_quota) is when the

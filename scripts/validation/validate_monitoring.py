@@ -103,6 +103,9 @@ SOURCES = {
     "egress_policy": r"egress_policy_\w+",
     "host_drift": r"host_drift_\w+",  # hand changes on each host (roles/host_drift)
     "raid_metrics": r"raid_\w+",  # the RAID controller, from storcli (roles/raid_metrics)
+    # The alerts acknowledged in the config and the silences made by hand (roles/alertmanager,
+    # cluster_tools.alert_acknowledged).
+    "alert_acknowledged": r"deepops_alert_(acknowledged_\w+|silences_by_hand)",
     "disk_quota": r"disk_quota_\w+",
     "scratch_space": r"scratch_space_\w+",  # the scratch cleanup (roles/scratch_space)
     "ssh_rate": r"ssh_rate_\w+",  # new SSH sessions per person (roles/ssh_rate)
