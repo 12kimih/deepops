@@ -32,8 +32,16 @@ class Prom:
     1.26 s a second by the model, past the disk's one: the shares are scaled to sum to 1.
     /home's clients n1 and n2 were slow in the window (SLOW), unless told none were."""
 
-    def __init__(self, busy=0.95, quiet=False, slow=("n1", "n2")):
-        self.busy, self.quiet, self.slow, self.asked = busy, quiet, slow, []
+    def __init__(self, busy=0.95, quiet=False, slow=("n1", "n2"), big=None):
+        self.busy, self.quiet, self.slow, self.big, self.asked = busy, quiet, slow, big, []
+
+    def _sized(self, rows):
+        """With BIG, alice's job 101 on n1 (and n1 itself) takes BIG s a second."""
+        if self.big is not None:
+            for r in rows:
+                if r["metric"].get("host") == "n1" and r["metric"].get("mountpoint", "/home") == "/home":
+                    r["value"] = [NOW, str(self.big)]
+        return rows
 
     def query(self, expr, at=None):
         self.asked.append(expr)
@@ -41,11 +49,13 @@ class Prom:
             return []
         record = expr.split("(", 1)[1].split("{", 1)[0].split("[", 1)[0]
         if record == io_report.NODE:
-            return [sample(0.18, host=f"n{i}", mountpoint="/home") for i in range(1, 6)] + [
+            return self._sized([sample(0.18, host=f"n{i}", mountpoint="/home") for i in range(1, 6)]) + [
                 sample(0.05, host="n6", mountpoint="/home"), sample(0.05, host="n6", mountpoint="/data"),
                 sample(1.0, host="n6", mountpoint="/scratch")]  # fmt: skip
         if record == io_report.JOB:
-            rows = [sample(0.18, host=f"n{i}", job_id=str(100 + i), user="alice") for i in range(1, 6)]
+            rows = self._sized(
+                [sample(0.18, host=f"n{i}", job_id=str(100 + i), user="alice") for i in range(1, 6)]
+            )
             rows += [
                 sample(0.1, host="n6", job_id="50", user="bob"),
                 sample(0.001, host="n6", job_id="51", user="root"),
@@ -167,7 +177,8 @@ class Run(unittest.TestCase):
     CFG = dict(prometheus_url="", dm_log_channel="", slack_token="t", email_domain="",
                user_map={"alice": "UALICE", "bob": "UBOB", "carol": "UCAROL"},
                admin_channel="#admins", admin_mention="", io_mounts=MOUNTS, io_share=0.2, io_minutes=15,
-               io_busy=0.9, notice_repeat_hours={})  # fmt: skip
+               io_busy=0.9, io_cancel_after_hours=0, io_cancel_warn_hours=1,
+               notice_repeat_hours={})  # fmt: skip
 
     def run_io(self, prom, state, now=NOW, to=None, fail=(), **cfg):
         posted = []
@@ -271,6 +282,114 @@ class Run(unittest.TestCase):
             prom = Prom()
             posted, _, _ = self.run_io(prom, d, io_mounts=[])
             self.assertEqual((posted, prom.asked), ([], []))
+
+
+class IoCancel(unittest.TestCase):
+    """Owner 2026-12-03: a job that stays the largest on a disk whose clients are slow is
+    cancelled after io_cancel_after_hours, warned io_cancel_warn_hours ahead, on the ladder
+    the GPU-idle cancel uses (cluster_tools.ladder). Here alice's job 101 takes 0.6 of
+    /home's 1.26 s a second (48 %) while n1 and n2 wait."""
+
+    CFG = dict(Run.CFG, io_share=0.4, io_cancel_after_hours=2, io_cancel_warn_hours=1)
+
+    def run_io(self, prom, d, now, member=True, **cfg):
+        posted, calls = [], []
+
+        class Slack(FakeDM):
+            token = "t"
+
+            def __init__(self, *_, **__):
+                pass
+
+            def post(self, channel, text, blocks=None, thread_ts=None, cls=None):
+                posted.append((channel, text))
+                return "ts"
+
+        cfg = dict(self.CFG, state_file=f"{d}/state.json", **cfg)
+        if not member:
+            cfg["user_map"] = {}
+        with (
+            mock.patch.object(report, "Prometheus", lambda url: prom),
+            mock.patch.object(report, "Slack", Slack),
+            mock.patch.object(report.time, "time", lambda: now),
+            mock.patch.object(report, "run", lambda *argv: calls.append(argv)),
+        ):
+            report.io(cfg, mock.Mock(dry_run=False, to=None))
+        return posted, calls, json.loads(Path(f"{d}/io.json").read_text())
+
+    def steps(self, d, minutes, prom=None, **kw):
+        """Every 5-minute run over MINUTES from NOW; the last run's (posted, calls, saved)
+        and everything posted and called."""
+        all_posted, all_calls = [], []
+        for m in range(0, minutes + 1, 5):
+            p, c, saved = self.run_io(prom or Prom(big=0.6), d, NOW + m * 60, **kw)
+            all_posted += p
+            all_calls += c
+        return all_posted, all_calls, saved
+
+    def test_the_largest_job_on_a_slow_disk_is_warned_then_cancelled(self):
+        with tempfile.TemporaryDirectory() as d:
+            posted, calls, saved = self.steps(d, 55)
+            self.assertEqual(calls, [])
+            self.assertFalse(any("자동 취소" in t for _, t in posted), "not yet an hour")
+            posted, calls, saved = self.run_io(Prom(big=0.6), d, NOW + 3600)
+            warn = [t for _, t in posted if "자동 취소 예정 시각" in t]
+            self.assertEqual(len(warn), 1, posted)
+            self.assertIn("- `101`: `/home` I/O 점유율 48%", warn[0])
+            self.assertEqual(calls, [], "warned, not cancelled")
+            for m in range(65, 120, 5):
+                _, c, _ = self.run_io(Prom(big=0.6), d, NOW + m * 60)
+                self.assertEqual(c, [], f"before two hours ({m} min)")
+            posted, calls, saved = self.run_io(Prom(big=0.6), d, NOW + 7200)
+            self.assertEqual(calls, [("scontrol", "update", "JobId=101", "AdminComment=cluster-rule-cancel io-heavy"),
+                                     ("scancel", "101")])  # fmt: skip
+            self.assertTrue(any(t.startswith("자동 취소된 잡") for _, t in posted), posted)
+            self.assertEqual(list(saved["cancelled"]), ["101"])
+            self.assertNotIn("101", saved["hogs"])
+
+    def test_the_hour_records_each_cancel_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.steps(d, 120)
+            cfg = dict(self.CFG, state_file=f"{d}/state.json")
+            recorded = {}
+            self.assertEqual(
+                report.io_cancelled(cfg, recorded), [{"user": "alice", "label": "101", "gpus": []}]
+            )
+            self.assertEqual(report.io_cancelled(cfg, recorded), [], "named once")
+
+    def test_one_missed_run_keeps_the_clock(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.steps(d, 30)
+            self.run_io(Prom(big=0.6, slow=()), d, NOW + 35 * 60)  # clients fast for one run
+            _, _, saved = self.run_io(Prom(big=0.6), d, NOW + 40 * 60)
+            self.assertEqual(saved["hogs"]["101"]["since"], NOW)
+
+    def test_a_stress_that_ends_resets_the_clock(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.steps(d, 30)
+            for m in range(35, 60, 5):
+                self.run_io(Prom(big=0.6, slow=()), d, NOW + m * 60)
+            _, _, saved = self.run_io(Prom(big=0.6), d, NOW + 60 * 60)
+            self.assertEqual(saved["hogs"]["101"]["since"], NOW + 3600)
+
+    def test_a_job_no_longer_the_largest_resets_the_clock(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.steps(d, 30)
+            for m in range(35, 60, 5):
+                self.run_io(Prom(), d, NOW + m * 60)  # 101 at 14 %: under the share
+            _, _, saved = self.run_io(Prom(big=0.6), d, NOW + 60 * 60)
+            self.assertEqual(saved["hogs"]["101"]["since"], NOW + 3600)
+
+    def test_no_warning_delivered_means_no_cancel(self):
+        with tempfile.TemporaryDirectory() as d:
+            _, calls, _ = self.steps(d, 180, member=False)
+            self.assertEqual(calls, [])
+
+    def test_off_tracks_but_never_acts(self):
+        with tempfile.TemporaryDirectory() as d:
+            posted, calls, saved = self.steps(d, 180, io_cancel_after_hours=0)
+            self.assertEqual(calls, [])
+            self.assertFalse(any("자동 취소" in t for _, t in posted))
 
 
 if __name__ == "__main__":

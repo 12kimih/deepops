@@ -53,6 +53,7 @@ _cluster_tools_usage_cfg:
         'cancel_warn_hours': slurm_usage_report_cancel_warn_hours | float} if _cluster_tools_usage_active['gpu-idle'] else {} }}
   io: >-
     {{ {'share': slurm_usage_report_io_share | float, 'minutes': slurm_usage_report_io_minutes | int,
+        'cancel_after_hours': slurm_usage_report_io_cancel_after_hours | float,
         'mounts': io_fairness_models | list | sort}
        if _cluster_tools_usage_active['io-heavy'] else {} }}
   disk: >-

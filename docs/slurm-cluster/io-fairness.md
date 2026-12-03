@@ -71,6 +71,18 @@ without a name. Nothing goes to the administrators' channel (decision 12). `usag
 shows one person's shares by disk; preview what the notice would say with
 `sudo /usr/local/libexec/slurm-usage-report --io --to <your Slack member ID>`.
 
+`slurm_usage_report_io_cancel_after_hours` (0, never) cancels the job that stays a
+measured disk's largest, alone at `slurm_usage_report_io_share` or more, while that
+disk's clients are slow (`io_report.top_jobs`), for that many hours: one missed run or
+scrape gap (15 minutes) keeps its clock, a job no longer the largest or clients no
+longer slow restart it. Its owner is warned by DM
+`slurm_usage_report_io_cancel_warn_hours` (1) ahead and told once it went; the job is
+marked first like the idle cancel (`vocab.RULE_CANCEL_MARK`, so no end mail of its own),
+and the hour's record names it with the other cancellations. Both cancels take the same
+steps (`cluster_tools.ladder`); `usage io` names the job a cancel is ahead for. The
+symptom, not the disk's own figures, decides: a disk that keeps up (its write cache on)
+cancels nothing however much one job writes.
+
 Judged per node, as before 2026-12-01, the notice missed one person's jobs reading
 1.1 GB/s from five nodes (each node under the share) and a login scanning small files
 at 5 MB/s with most of the disk's I/Os; and it told the users of a hot node's top three

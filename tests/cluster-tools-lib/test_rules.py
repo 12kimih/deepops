@@ -22,6 +22,7 @@ ACTS = re.compile(r"\bscancel\b|\.dm\(|def dm_text|def purge\(|def holds\(")
 NOT_A_RULE = {
     "slack": "the Slack client every notice is sent through",
     "job_notice": "tells a job's owner the job ended (--mail-type): no limit",
+    "ladder": "the steps every cancelling rule shares (gpu-idle, io-heavy), no rule of its own",
 }
 NOW = 1_800_000_000
 
@@ -226,22 +227,40 @@ class Agreement(unittest.TestCase):
             rules.ssh("kim", on, FakeProm(""), NOW).state, "off", "no login node runs it: not in effect"
         )
 
+    @staticmethod
+    def io_report_of(slow):
+        return {"minutes": 15,
+                "mounts": {"/home": {"total": 1.0, "slow": slow}, "/data": {"total": 0.0, "slow": []}},
+                "people": [{"user": "kim", "mount": "/home", "share": 0.52, "seconds": 0.52,
+                            "jobs": [("n1", "7", 0.3), ("n2", "8", 0.22)], "logins": []},
+                           {"user": "lee", "mount": "/home", "share": 0.1, "seconds": 0.1,
+                            "jobs": [("n3", "9", 0.1)], "logins": []}]}  # fmt: skip
+
     def test_io_is_the_callers_share_of_each_measured_disk(self):
         """A part per measured mount, the caller's share of its disk time; due a notice at
-        the share (owner 2026-12-01: disk time, every node and the login summed)."""
-        report = {"minutes": 15, "mounts": {"/home": {}, "/data": {}},
-                  "people": [{"user": "kim", "mount": "/home", "share": 0.52},
-                             {"user": "lee", "mount": "/home", "share": 0.1}]}  # fmt: skip
+        the share while the mount's clients are slow, as the enforcer judges it (owner
+        2026-12-03: a share alone tells no one)."""
         cfg = {"io": {"share": 0.4, "minutes": 15, "mounts": ["/data", "/home"]}}
-        with mock.patch.object(io_report, "collect", return_value=report):
+        with mock.patch.object(io_report, "collect", return_value=self.io_report_of(["n4"])):
             kim = rules.io("kim", cfg, object())
             park = rules.io("park", cfg, object())
         self.assertEqual(kim.state, "warn")
         self.assertEqual(
             [(p.name, p.mine, p.state) for p in kim.parts], [("/data", "0%", "ok"), ("/home", "52%", "warn")]
         )
-        self.assertEqual(kim.parts[1].limit, "디스크 시간의 40%, 최근 15분 평균")
+        self.assertEqual(kim.parts[1].limit, "I/O 점유율 40% (최근 15분)")
         self.assertEqual(park.state, "ok")
+        with mock.patch.object(io_report, "collect", return_value=self.io_report_of([])):
+            self.assertEqual(rules.io("kim", cfg, object()).state, "ok", "clients fast: no notice")
+
+    def test_io_names_the_job_a_cancel_is_ahead_for(self):
+        """The I/O cancel (owner 2026-12-03): a job of theirs that alone holds the share of a
+        slow mount is on its way to the cancel, as io_report.top_jobs picks it."""
+        cfg = {"io": {"share": 0.25, "minutes": 15, "mounts": ["/home"], "cancel_after_hours": 2}}
+        with mock.patch.object(io_report, "collect", return_value=self.io_report_of(["n4"])):
+            kim = rules.io("kim", cfg, object())
+        self.assertEqual((kim.state, kim.when), ("act", "자동 취소 대상 잡 `7`"))
+        self.assertEqual(kim.limit, "I/O 점유율 25% (최근 15분), 응답 지연 중 1위 잡 2시간 후 자동 취소")
 
     def test_login_reads_the_user_slice(self):
         with tempfile.TemporaryDirectory() as root:

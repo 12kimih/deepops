@@ -112,8 +112,9 @@ RULES = (
          "usage disk", "policy/rules/#disk"),
     Rule("scratch-purge", "/scratch 정리", "purge", "scratch_space",
          ("scratch_space_stale_days", "scratch_space_grace_days"), "usage disk", "policy/rules/#scratch"),
-    Rule("io-heavy", "공유 스토리지 부하", "notice", "io_report",
-         ("slurm_usage_report_io_share", "slurm_usage_report_io_minutes", "io_fairness_models"),
+    Rule("io-heavy", "공유 스토리지 부하", "notice, cancel", "io_report",
+         ("slurm_usage_report_io_share", "slurm_usage_report_io_minutes", "io_fairness_models",
+          "slurm_usage_report_io_cancel_after_hours", "slurm_usage_report_io_cancel_warn_hours"),
          "usage io", "policy/rules/#io"),
     Rule("login-limits", "로그인 노드 한도", "limit", "user_slice",
          ("cluster_tools_user_slice_limits",), "usage login-node", "policy/rules/#login"),
@@ -300,14 +301,18 @@ def scratch(user, cfg, prom, now):
     )
 
 
-def io_limit(share, minutes):
-    """The I/O notice's level, as the rule row and the DM say it."""
-    return f"디스크 시간의 {share:.0%}, 최근 {minutes}분 평균"
+def io_limit(share, minutes, cancel=0):
+    """The I/O rule's levels, as the rule row says them: the notice's share, and the
+    cancel of a mount's largest job (CANCEL hours, 0: none)."""
+    text = f"I/O 점유율 {share:.0%} (최근 {minutes}분)"
+    return f"{text}, 응답 지연 중 1위 잡 {cancel:g}시간 후 자동 취소" if cancel else text
 
 
 def io(user, cfg, prom):
     """The caller's share of the disk time behind each measured export over the notice's
-    window (cluster_tools.io_report), a part each: due a notice at or past the share."""
+    window (cluster_tools.io_report), a part each, judged as the I/O rule judges it: a
+    notice at or past the share while the mount's clients are slow, and a cancel ahead
+    for a job of theirs that is the mount's largest then (io_report.top_jobs)."""
     from . import io_report
 
     rule = cfg.get("io")
@@ -316,14 +321,24 @@ def io(user, cfg, prom):
     if prom is None:
         return unknown("io-heavy", NO_PROMETHEUS)
     share, minutes = float(rule["share"]), int(rule["minutes"])
+    cancel = float(rule.get("cancel_after_hours") or 0)
     report = io_report.collect(prom, rule["mounts"], minutes, user=user)
     mine = {p["mount"]: p["share"] for p in report["people"] if p["user"] == user}
-    limit = io_limit(share, minutes)
-    return places("io-heavy", [
-        Part(mount, f"{io_report.percent(mine.get(mount, 0.0))}", limit,
-             "warn" if mine.get(mount, 0.0) >= share else "ok", "알림" if mine.get(mount, 0.0) >= share else "")
-        for mount in sorted(rule["mounts"])
-    ])  # fmt: skip
+    tops = {t["mount"]: t for t in io_report.top_jobs(report, share) if t["user"] == user}
+    limit = io_limit(share, minutes, cancel)
+
+    def part(mount):
+        figure = mine.get(mount, 0.0)
+        slow = bool(report["mounts"].get(mount, {}).get("slow"))
+        if cancel and mount in tops:
+            return Part(
+                mount, io_report.percent(figure), limit, "act", f"자동 취소 대상 잡 `{tops[mount]['job']}`"
+            )
+        if figure >= share and slow:
+            return Part(mount, io_report.percent(figure), limit, "warn", "알림")
+        return Part(mount, io_report.percent(figure), limit, "ok", "")
+
+    return places("io-heavy", [part(mount) for mount in sorted(rule["mounts"])])
 
 
 def _read(path):

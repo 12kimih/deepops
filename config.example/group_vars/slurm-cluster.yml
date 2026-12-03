@@ -134,6 +134,11 @@ slurm_ha_state_save_location: "/sw/slurm"
 #slurm_usage_report_io_share: 0.4
 #slurm_usage_report_io_minutes: 15
 #slurm_usage_report_io_busy: 0.9
+# The job that stays a measured disk's largest (io_share or more alone) while its clients
+# are slow is cancelled after this many hours (0 = never), its owner warned by DM
+# io_cancel_warn_hours ahead (docs/slurm-cluster/io-fairness.md).
+#slurm_usage_report_io_cancel_after_hours: 0
+#slurm_usage_report_io_cancel_warn_hours: 1
 # How often each DM is told again, in hours, by its tier: a resource held from others
 # now (idle GPUs, the shared disk's I/O, SSH sessions), a limit reached (disk hard), a
 # warning level (disk warn). An event is told once, a level going up at once.
