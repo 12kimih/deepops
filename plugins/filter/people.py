@@ -507,6 +507,9 @@ def _round_trip(text):
     rt = YAML()
     rt.preserve_quotes = True
     rt.indent(mapping=2, sequence=4, offset=2)
+    # Never folds a long line (ruamel's default width is 80): an edit for one person
+    # rewrapped a role's long description elsewhere in the file (2026-12-03).
+    rt.width = 4096
     rt.explicit_start = text.lstrip().startswith("---")
     return rt, rt.load(text)
 

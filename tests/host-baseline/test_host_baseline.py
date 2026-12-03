@@ -24,6 +24,7 @@ _packages = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_packages)
 packages_protected_taken = _packages.packages_protected_taken
 packages_recorded = _packages.packages_recorded
+packages_unclaimed = _packages.packages_unclaimed
 
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import bounds  # noqa: E402
@@ -129,6 +130,37 @@ class OrphanServices(unittest.TestCase):
     def test_leaves_running_programs(self):
         root = self.proc([("/usr/sbin/sshd", "0::/system.slice/ssh.service")])
         self.assertEqual(self.run_script(root), "")
+
+
+class ManualPackages(unittest.TestCase):
+    """tasks_from manual_packages: what nothing claims is marked automatic, a week later
+    removed when nothing needs it; a run removes nothing it marked itself."""
+
+    def test_only_names_no_pattern_claims_are_unclaimed(self):
+        manual = ["libmunge-dev:amd64", "sshpass", "jq", "nvidia-driver-580-open", "grub-efi-amd64-signed"]
+        claimed = ["jq", "nvidia-driver-*", "grub-*"]
+        self.assertEqual(packages_unclaimed(manual, claimed), ["libmunge-dev", "sshpass"])
+        self.assertEqual(packages_unclaimed([], claimed), [])
+
+    def test_the_boot_loader_is_protected_by_default(self):
+        defaults = yaml.safe_load((ROOT / "roles/host_baseline/defaults/main.yml").read_text())
+        protected = defaults["host_baseline_protected_packages"]
+        self.assertEqual(
+            packages_unclaimed(["grub-efi-amd64-signed", "shim-signed", "efibootmgr"], protected), []
+        )
+        self.assertIsNone(defaults["host_baseline_manual_packages_keep"], "off unless a site keeps a list")
+
+    def test_a_run_removes_only_what_an_earlier_one_marked_after_the_grace(self):
+        tasks = (ROOT / "roles/host_baseline/tasks/manual_packages.yml").read_text()
+        order = [
+            tasks.index(t)
+            for t in ("Remove what an earlier run marked", "Mark the packages nothing claims automatic")
+        ]
+        self.assertEqual(
+            order, sorted(order), "the removal works out its list before this run marks anything"
+        )
+        self.assertIn("host_baseline_manual_packages_grace_days", tasks)
+        self.assertIn("intersect(host_baseline_manual_marked)", tasks)
 
 
 class NeededPackagesStay(unittest.TestCase):

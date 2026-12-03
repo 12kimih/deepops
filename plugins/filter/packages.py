@@ -2,6 +2,7 @@
 
     removal | packages_protected_taken(named, protected)  -> ["nvidia-driver-580-server-open"]
     items | packages_recorded(desired)                     -> ["nvidia-driver-*", "munge"]
+    manual | packages_unclaimed(claimed)                   -> ["libmunge-dev", "sshpass"]
 
 REMOVAL is every package the removal takes (apt's plan, names with or without an
 architecture), NAMED the absent list as given, PROTECTED the patterns the host needs
@@ -47,6 +48,21 @@ def packages_protected_taken(removal, named, protected):
     return taken
 
 
+def packages_unclaimed(manual, claimed):
+    """The names of MANUAL (apt-mark showmanual, with or without an architecture) that no
+    pattern of CLAIMED (shell patterns: what the host needs, the site keeps or a component
+    records) matches, sorted: installed by name with no one's say (roles/host_baseline,
+    tasks/manual_packages.yml)."""
+    patterns = [str(p) for p in claimed or []]
+    return sorted(
+        {_base(n) for n in manual or [] if n and not any(fnmatchcase(_base(n), p) for p in patterns)}
+    )
+
+
 class FilterModule:
     def filters(self):
-        return {"packages_protected_taken": packages_protected_taken, "packages_recorded": packages_recorded}
+        return {
+            "packages_protected_taken": packages_protected_taken,
+            "packages_recorded": packages_recorded,
+            "packages_unclaimed": packages_unclaimed,
+        }

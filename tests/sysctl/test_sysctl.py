@@ -33,6 +33,51 @@ kernel/apparmor_restrict_unprivileged_userns=0
 """
 
 
+SHIPPED = """# /etc/sysctl.conf - Configuration file for setting system variables
+#kernel.domainname = example.com
+"""
+# A node's /etc/sysctl.conf with hand lines (gpu7 and gpu8 had some, 2026-11-23): one key
+# deepops' own file sets too, one nothing else sets.
+HAND = (
+    SHIPPED
+    + """vm.max_map_count = 262144
+net.core.rmem_max=1048576
+"""
+)
+DEEPOPS = """# /etc/sysctl.d/99-sysctl.conf
+vm.max_map_count = 262144
+net.core.rmem_max = 1048576
+
+# /etc/sysctl.d/zz-deepops-docker.conf
+vm.max_map_count = 262144
+"""
+
+
+class HandSettings(unittest.TestCase):
+    """What putting a package's version of a file back drops, and whether deepops sets it."""
+
+    def test_each_hand_line_is_reported_with_whether_deepops_sets_it(self):
+        got = sysctl.sysctl_hand_settings(HAND, SHIPPED, DEEPOPS, "/etc/sysctl.d/zz-deepops-")
+        self.assertEqual(
+            got,
+            [
+                {"key": "vm.max_map_count", "value": "262144", "covered": True},
+                {"key": "net.core.rmem_max", "value": "1048576", "covered": False},
+            ],
+        )
+
+    def test_a_file_as_shipped_or_with_lines_taken_out_drops_nothing(self):
+        self.assertEqual(
+            sysctl.sysctl_hand_settings(SHIPPED, SHIPPED, DEEPOPS, "/etc/sysctl.d/zz-deepops-"), []
+        )
+        shipped = "a.b = 1\nc.d = 2\n"
+        self.assertEqual(sysctl.sysctl_hand_settings("a.b = 1\n", shipped, "", "/x"), [])
+
+    def test_a_shipped_key_set_otherwise_is_dropped(self):
+        got = sysctl.sysctl_hand_settings("a.b = 3\n", "a.b = 1\n", "", "/x")
+        self.assertEqual(got, [{"key": "a.b", "value": "3", "covered": False}])
+
+
 class BootOrder(unittest.TestCase):
     def test_the_last_file_wins(self):
         self.assertEqual(

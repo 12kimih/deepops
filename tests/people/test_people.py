@@ -375,6 +375,16 @@ class Edit(unittest.TestCase):
         done = self.run_people("add", str(self.roster), "eve", "--account", "team-a", "--slack", "U0X")
         self.assertEqual(done.returncode, 0, done.stderr)
 
+    def test_an_edit_leaves_a_long_line_elsewhere_as_it_was(self):
+        long = "description: sudo on every node and SSH to compute nodes without a job" + ", and more" * 10
+        text = self.before.replace(
+            "description: sudo on every node and SSH to compute nodes without a job", long
+        )
+        self.assertNotEqual(text, self.before)
+        self.roster.write_text(text)
+        self.assertEqual(self.run_people("leave", str(self.roster), "alice").returncode, 0)
+        self.assertIn("    " + long + "\n", self.roster.read_text())
+
     def test_leave_keeps_the_uid_and_drops_access(self):
         self.assertEqual(self.run_people("leave", str(self.roster), "alice").returncode, 0)
         alice = yaml.safe_load(self.roster.read_text())["people"]["alice"]
