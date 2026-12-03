@@ -29,6 +29,30 @@
           {{ host_baseline_query.stdout_lines | reject('match', '.n') | map('split') | map('last') | unique | list
           if ansible_facts.os_family == 'Debian' else host_baseline_absent_packages }}
 
+    # ufw's removal stops it first when it is enabled (its prerm runs ufw-init stop),
+    # which resets the iptables filter policies to ACCEPT and drops its chains: on a host
+    # that still relies on it that opens the firewall. Disabled (ENABLED=no, as where the
+    # nftables ingress and egress policies replace it), the stop is skipped and nothing
+    # else is touched, nftables' own tables least of all.
+    - name: Read whether ufw is enabled before removing it
+      ansible.builtin.command:
+        argv: [grep, -qsE, '^ENABLED=(yes|YES)', /etc/ufw/ufw.conf]
+      register: host_baseline_ufw_enabled
+      changed_when: false
+      failed_when: false  # 1: disabled; 2: no ufw.conf (a removed, unpurged ufw): disabled too
+      check_mode: false  # read-only; --check needs the result
+      when: "'ufw' in host_baseline_present"
+
+    - name: Refuse to remove an enabled ufw
+      ansible.builtin.assert:
+        that: host_baseline_ufw_enabled.rc != 0
+        fail_msg: >-
+          ufw is enabled on {{ inventory_hostname }}: removing it would reset the firewall
+          to accept everything. Disable it (ufw disable) once the nftables policies
+          (ingress_policy, egress_policy) cover the host, then run again.
+        quiet: true
+      when: "'ufw' in host_baseline_present"
+
     # What the host needs is marked installed by name before the plan, so no removal can
     # take it as a dependency nothing else holds, whichever role ran first: a desktop's
     # purge would have autoremoved libopengl0, which jobs load and which the driver role

@@ -30,6 +30,18 @@
     - ansible_facts.os_family == 'Debian'
     - host_baseline_absent_packages | length == 0
 
+- name: Mark the packages nothing claims automatic (Debian)
+  ansible.builtin.include_tasks: manual_packages.yml
+  when:
+    - ansible_facts.os_family == 'Debian'
+    - host_baseline_manual_packages_keep is not none
+
+- name: Purge the packages removed but not purged (Debian)
+  ansible.builtin.include_tasks: purge_removed.yml
+  when:
+    - ansible_facts.os_family == 'Debian'
+    - host_baseline_purge_removed | bool
+
 - name: Keep only the declared foreign architectures
   ansible.builtin.include_tasks: foreign_architectures.yml
 

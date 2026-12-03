@@ -1,0 +1,26 @@
+---
+# Packages removed but not purged (dpkg rc): their configuration, init scripts and, for a
+# kernel, its module tree stay behind; purging them takes only those (nothing installed
+# is touched). Debian family only.
+- name: Find the packages removed but not purged
+  ansible.builtin.command:
+    argv: [dpkg-query, -W, -f, '${db:Status-Abbrev} ${binary:Package}\n']
+  register: host_baseline_removed_state
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Note them
+  ansible.builtin.set_fact:
+    host_baseline_unpurged: "{{ host_baseline_removed_state.stdout_lines | select('match', 'rc ') | map('split') | map('last') | list }}"
+
+- name: Report how many there are
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }}: {{ host_baseline_unpurged | length }} removed packages to purge"
+  when: host_baseline_unpurged | length > 0
+
+- name: Purge them
+  change_command:
+    argv: "{{ ['dpkg', '--purge'] + host_baseline_unpurged }}"
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+  when: host_baseline_unpurged | length > 0

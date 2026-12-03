@@ -55,6 +55,37 @@
   loop: "{{ open_ondemand_apache_modules }}"
   notify: Restart apache2
 
+- name: Find which of the old login's Apache modules are on
+  ansible.builtin.stat:
+    path: "/etc/apache2/mods-enabled/{{ item }}.load"
+  loop: "{{ open_ondemand_apache_modules_off }}"
+  register: open_ondemand_modules_off_state
+
+# a2dismod refuses a module whose package is gone, so only those still enabled.
+- name: Turn the old login's Apache modules off
+  community.general.apache2_module:
+    name: "{{ item.item }}"
+    state: absent
+  loop: "{{ open_ondemand_modules_off_state.results | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+  notify: Restart apache2
+
+# Only while no enabled site or configuration names it.
+- name: Look for a configuration that still reads the old login file
+  ansible.builtin.command:
+    argv: [grep, -rlsF, "{{ open_ondemand_old_login_file }}", /etc/apache2/sites-enabled/, /etc/apache2/conf-enabled/]
+  register: open_ondemand_old_login_read
+  changed_when: false
+  failed_when: open_ondemand_old_login_read.rc > 1
+  check_mode: false  # read-only; --check needs the result
+
+- name: Remove the old login file
+  ansible.builtin.file:
+    path: "{{ open_ondemand_old_login_file }}"
+    state: absent
+  when: open_ondemand_old_login_read.rc == 1
+
 - name: Configure the portal
   ansible.builtin.template:
     src: ood_portal.yml.j2

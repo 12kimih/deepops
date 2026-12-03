@@ -20,6 +20,9 @@ _host_baseline_without_awk: "{{ lookup('ansible.builtin.file', role_path ~ '/../
 _host_baseline_simulation: >-
   {{ ['sh', '-c', _host_baseline_simulate, 'simulate', host_baseline_unmarked | default([]) | join(' '),
       _host_baseline_without_awk] }}
+# The packages tasks_from manual_packages marked automatic, one per line: only these are
+# ever removed by it (a package apt marked automatic itself is not its business).
+_host_baseline_unmarked_record: "{{ deepops_state_dir }}/manual-packages-unmarked"
 # The pin that keeps the site's absent packages out (tasks/main.yml).
 _host_baseline_absent_pin: /etc/apt/preferences.d/deepops-absent
 # The names a role's kernel settings had before they moved to deepops_sysctl_prefix<role>
