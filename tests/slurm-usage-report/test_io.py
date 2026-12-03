@@ -209,12 +209,18 @@ class Run(unittest.TestCase):
             with mock.patch.dict(self.CFG, state_file=f"{d}/state.json"):
                 self.assertEqual(report.io_recent(self.CFG, NOW - 3600), [("/home", ["디스크 사용률 95%"])])
 
-    def test_once_it_cools_the_next_heavy_spell_is_told_at_once(self):
+    def test_a_short_cool_spell_is_not_told_again_before_the_repeat(self):
+        """2026-12-03: a share hovering at the level dipped under for one run and the
+        person was told again 50 minutes later. A spell after a whole repeat is told."""
         with tempfile.TemporaryDirectory() as d:
             self.run_io(Prom(), d)
             _, _, saved = self.run_io(Prom(quiet=True), d, now=NOW + 600)
-            self.assertEqual(saved["told"], {})
+            self.assertEqual(set(saved["told"]), {"io alice /home", "io carol /home"})
             posted, _, _ = self.run_io(Prom(), d, now=NOW + 1200)
+            self.assertEqual(posted, [])
+            _, _, saved = self.run_io(Prom(quiet=True), d, now=NOW + 6 * 3600)
+            self.assertEqual(saved["told"], {})
+            posted, _, _ = self.run_io(Prom(), d, now=NOW + 6 * 3600 + 600)
             self.assertEqual(len(posted), 2)
 
     def test_one_failed_dm_does_not_stop_the_others(self):
