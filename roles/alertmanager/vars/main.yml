@@ -10,3 +10,7 @@ alertmanager_items:
   - "dir:{{ alertmanager_config_dir }}/templates"
   - "dir:{{ alertmanager_config_dir }}"
   - package:python3-docker
+# How long a deadline's stage goes without a reminder (the route of class="deadline"):
+# longer than the longest stage of roles/prometheus/files/rules/deadlines.yml (30d to
+# 14d, 16 days), so each stage is said once; tests/monitoring checks the two agree.
+alertmanager_deadline_repeat_hours: 1440

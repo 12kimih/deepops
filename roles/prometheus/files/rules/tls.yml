@@ -1,25 +1,25 @@
 ---
 # TLS certificates the roles install, each published by its role as a textfile metric
 # <service>_tls_cert_not_after_seconds (the certificate's notAfter, Unix time) and
-# <service>_tls_cert_readable (0 when it cannot be read, and then no expiry).
+# <service>_tls_cert_readable (0 when it cannot be read, and then no expiry). The
+# expiry's stages are rules/deadlines.yml's.
 groups:
   - name: tls
     rules:
+      # Once per stage (rules/deadlines.yml: 30d info, 14d warning, 7d and 1d critical),
+      # the severity the stage's.
       - alert: TlsCertificateExpiring
-        expr: |
-          label_replace({__name__=~".+_tls_cert_not_after_seconds"}, "service", "$1", "__name__", "(.+)_tls_cert_not_after_seconds")
-          - time() < 30 * 86400
+        expr: deadline:remaining_seconds:stage{deadline="tls_certificate", stage!="expired"}
         keep_firing_for: 15m
-        labels: {severity: warning}
+        labels: {class: deadline}
         annotations:
           summary: "The {{ $labels.service }} TLS certificate on {{ $labels.host }} expires in {{ $value | humanizeDuration }}"
           description: "Renew it in the site config's vault and deploy the role that installs it before it lapses."
+      # An outage: reminded daily until fixed.
       - alert: TlsCertificateExpired
-        expr: |
-          label_replace({__name__=~".+_tls_cert_not_after_seconds"}, "service", "$1", "__name__", "(.+)_tls_cert_not_after_seconds")
-          - time() < 0
+        expr: deadline:remaining_seconds:stage{deadline="tls_certificate", stage="expired"}
         keep_firing_for: 15m
-        labels: {severity: critical}
+        labels: {class: deadline}
         annotations:
           summary: "The {{ $labels.service }} TLS certificate on {{ $labels.host }} has expired"
           description: "Clients refuse the service. Renew it in the site config's vault and deploy the role that installs it."

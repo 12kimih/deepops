@@ -29,6 +29,21 @@ route:
       group_wait: 0s
       group_interval: 30s
       repeat_interval: 30s
+    # Who can act on an alert decides where it goes (owner 2026-12-03), by its class
+    # label (roles/prometheus/files/rules): a person's own state (a disk past its warn
+    # level, their SSH rate) is told to them by DM and on the status cards
+    # (cluster_tools.notices), so its alert stays on the dashboards only.
+    - matchers: ['class="user"']
+      receiver: none
+    # A deadline is said once per stage (rules/deadlines.yml: 30d, 14d, 7d, 1d; each
+    # stage is new labels, so a new notice), never as a reminder: the interval outlasts
+    # the longest stage. Past the deadline it is an outage, reminded daily below.
+    - matchers: ['class="deadline"', 'stage!="expired"']
+      receiver: slack
+      repeat_interval: {{ alertmanager_deadline_repeat_hours | int }}h
+      routes:
+        - matchers: ['severity="critical"']
+          receiver: slack-critical
     - matchers: ['severity="critical"']
       receiver: slack-critical
 
@@ -40,12 +55,25 @@ inhibit_rules:
   - source_matchers: ['severity="critical"']
     target_matchers: ['severity="warning"']
     equal: [alertname, host]
+  # A full disk is also almost full, and an export on it also filling: one message.
+  - source_matchers: ['alertname="HostDiskFull"']
+    target_matchers: ['alertname=~"HostDiskAlmostFull|HostDiskFillingUp|NfsExportFilling"']
+    equal: [host, mountpoint]
+  - source_matchers: ['alertname="HostDiskAlmostFull"']
+    target_matchers: ['alertname="NfsExportFilling"']
+    equal: [host, mountpoint]
+  # A mount stalled on many nodes is also slow on each: the stall is the message.
+  - source_matchers: ['alertname="NfsClientStalled"']
+    target_matchers: ['alertname="NfsClientSlow"']
+    equal: [mountpoint]
   # A hung GPU is also one busy without a job: one message for it.
   - source_matchers: ['alertname="GpuStuck"']
     target_matchers: ['alertname="GpuBusyWithoutJob"']
     equal: [host, device]
 
 receivers:
+  # Nothing sent: the alerts whose people are told otherwise (class user).
+  - name: none
   - name: heartbeat
 {% if alertmanager_heartbeat_url %}
     webhook_configs:

@@ -218,7 +218,19 @@ hosts it fires on; a firing message lists only what still fires), says any chang
 (a host added or recovered, all resolved), repeats what still fires only every
 `slack_alert_repeat_hours` (`roles/slack_defaults`; once a day, every severity alike: the
 administrators act on the first notice, and an hourly repeat only rang again), and
-suppresses every other alert on a host while `HostDown` fires for it. To send alerts to
+suppresses every other alert on a host while `HostDown` fires for it (and a symptom
+while its cause fires: `NfsClientSlow` under `NfsClientStalled`, a filling disk under
+`HostDiskFull`).
+
+An alert reaches only whoever can act on it, by its `class` label:
+
+| Class | Example | Where it goes |
+|---|---|---|
+| (none): a fault | `HostDown`, `RaidCacheUnprotected` | Slack, reminded daily until fixed (a known fault awaiting a part: acknowledge it with an expiry, below) |
+| `user`: a person's own state | `DiskQuotaOverWarnLevel`, `SshLoginRefused` | nowhere: the person is told by DM and on the status cards (`cluster_tools.notices`); dashboards keep the alert |
+| `deadline`: a date coming | `TlsCertificateExpiring` | once per stage, 30d info, 14d warning, 7d and 1d critical (`rules/deadlines.yml`, the one place the stages are set); past it, an outage reminded daily |
+
+To send alerts to
 Slack, create an incoming webhook and set (vaulted) in `config/`:
 
 ```yaml

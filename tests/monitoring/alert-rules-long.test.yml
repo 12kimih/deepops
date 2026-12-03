@@ -345,27 +345,57 @@ tests:
               summary: "apt on n2 cannot plan an upgrade, so its pending-update counts mean nothing"
               description: "`apt-get -s dist-upgrade` on the host shows why (broken sources, held or conflicting packages)."
 
-  - name: a TLS certificate warns 30 days before it lapses, and pages once it has
+  - name: a TLS certificate is said once per stage before it lapses, and as an outage once it has
     interval: 1h
     input_series:
       # notAfter 40 days after the test starts
       - series: 'open_ondemand_tls_cert_not_after_seconds{host="ctl", instance="ctl:9100"}'
         values: '3456000x1100'
     alert_rule_test:
+      # 31 days left: nothing yet
       - eval_time: 9d
         alertname: TlsCertificateExpiring
         exp_alerts: []
+      # 29 days left: the 30d stage, info
       - eval_time: 11d
         alertname: TlsCertificateExpiring
         exp_alerts:
-          - exp_labels: {severity: warning, service: open_ondemand, host: ctl, instance: "ctl:9100"}
+          - exp_labels: {severity: info, stage: 30d, class: deadline, deadline: tls_certificate, service: open_ondemand, host: ctl, instance: "ctl:9100"}
             exp_annotations:
               summary: "The open_ondemand TLS certificate on ctl expires in 29d 0h 0m 0s"
               description: "Renew it in the site config's vault and deploy the role that installs it before it lapses."
+      # 13 days left: the 14d stage, warning (the 30d stage gone)
+      - eval_time: 27d
+        alertname: TlsCertificateExpiring
+        exp_alerts:
+          - exp_labels: {severity: warning, stage: 14d, class: deadline, deadline: tls_certificate, service: open_ondemand, host: ctl, instance: "ctl:9100"}
+            exp_annotations:
+              summary: "The open_ondemand TLS certificate on ctl expires in 13d 0h 0m 0s"
+              description: "Renew it in the site config's vault and deploy the role that installs it before it lapses."
+      # 6 days left: the 7d stage, critical
+      - eval_time: 34d
+        alertname: TlsCertificateExpiring
+        exp_alerts:
+          - exp_labels: {severity: critical, stage: 7d, class: deadline, deadline: tls_certificate, service: open_ondemand, host: ctl, instance: "ctl:9100"}
+            exp_annotations:
+              summary: "The open_ondemand TLS certificate on ctl expires in 6d 0h 0m 0s"
+              description: "Renew it in the site config's vault and deploy the role that installs it before it lapses."
+      # 10 hours left: the 1d stage, critical
+      - eval_time: 39d14h
+        alertname: TlsCertificateExpiring
+        exp_alerts:
+          - exp_labels: {severity: critical, stage: 1d, class: deadline, deadline: tls_certificate, service: open_ondemand, host: ctl, instance: "ctl:9100"}
+            exp_annotations:
+              summary: "The open_ondemand TLS certificate on ctl expires in 10h 0m 0s"
+              description: "Renew it in the site config's vault and deploy the role that installs it before it lapses."
+      # lapsed: no longer expiring, expired
+      - eval_time: 41d
+        alertname: TlsCertificateExpiring
+        exp_alerts: []
       - eval_time: 41d
         alertname: TlsCertificateExpired
         exp_alerts:
-          - exp_labels: {severity: critical, service: open_ondemand, host: ctl, instance: "ctl:9100"}
+          - exp_labels: {severity: critical, stage: expired, class: deadline, deadline: tls_certificate, service: open_ondemand, host: ctl, instance: "ctl:9100"}
             exp_annotations:
               summary: "The open_ondemand TLS certificate on ctl has expired"
               description: "Clients refuse the service. Renew it in the site config's vault and deploy the role that installs it."
@@ -550,7 +580,7 @@ tests:
       - eval_time: 2h
         alertname: DiskQuotaOverWarnLevel
         exp_alerts:
-          - exp_labels: {severity: info, host: login, instance: "login:9100", filesystem: /, user: alice}
+          - exp_labels: {severity: info, class: user, host: login, instance: "login:9100", filesystem: /, user: alice}
             exp_annotations:
               summary: "alice is past their disk warn level on login:/"
               description: "Nothing is refused yet: only the hard limit stops writes (a limit announced for a later day, disk_quota_limit_from_timestamp_seconds, from that day). `quota -s alice` on the host shows it; the person frees space, or gets a larger disk_quota in people.yml."

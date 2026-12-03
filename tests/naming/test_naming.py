@@ -74,6 +74,7 @@ RULE_FILE_NOT_KEY = {"backup.yml": "slurm_backup", "container-storage.yml": "con
 # Rule files about the cluster as a whole, not one component.
 GENERAL_RULE_FILES = {
     "components.yml",
+    "deadlines.yml",
     "gpu.yml",
     "host.yml",
     "monitoring.yml",

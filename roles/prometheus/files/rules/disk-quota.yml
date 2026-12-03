@@ -25,13 +25,16 @@ groups:
         annotations:
           summary: "{{ $labels.host }} has reported no disk quota usage for an hour"
           description: "`journalctl -u disk-quota` and `systemctl list-timers disk-quota.timer` on the host."
+      # The person's own state: they are told by DM (cluster_tools.notices, the warning
+      # tier) and named on the daily disk card; the alert stays for the dashboards and
+      # never reaches Slack (class user, roles/alertmanager).
       - alert: DiskQuotaOverWarnLevel
         expr: |
           disk_quota_used_bytes
           > on (instance, filesystem, user) group_left disk_quota_limit_bytes{kind="warn"}
         for: 1h
         keep_firing_for: 15m
-        labels: {severity: info}
+        labels: {severity: info, class: user}
         annotations:
           summary: "{{ $labels.user }} is past their disk warn level on {{ $labels.host }}:{{ $labels.filesystem }}"
           description: >-
