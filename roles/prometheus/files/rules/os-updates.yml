@@ -129,7 +129,7 @@ groups:
             {{ range printf "max by (component, playbook) (deepops:component_playbook:info and on (component) os_updates_package_component_info{package=%q})" $labels.package | query }}
             {{- .Labels.component }} installs it, and `ansible-playbook -K {{ .Labels.playbook }}` brings its hosts level.{{ else -}}
             no host's component record names what installed it (a .deb installed by hand?).{{ end }}
-            {{- else }}`ansible-playbook -K playbooks/utilities/apt-upgrade.yml` brings them level.{{ end }}
+            {{- else }}A security update a host missed: `sudo unattended-upgrade -v` there brings it level and takes no held-back stack; a held-back one (os_updates_held_back): the maintenance upgrade, `ansible-playbook -K playbooks/utilities/apt-upgrade.yml`.{{ end }}
       # A component's playbook run on some of its hosts (a --limit) leaves the others at
       # the version they had; their component records say so.
       - alert: ComponentVersionsDiffer

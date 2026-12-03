@@ -151,7 +151,7 @@ tests:
           - exp_labels: {severity: warning, package: libfoo, source: repo}
             exp_annotations:
               summary: "libfoo is installed at 2 different versions across the hosts"
-              description: "n1: 1.1; n2: 1.0; `ansible-playbook -K playbooks/utilities/apt-upgrade.yml` brings them level."
+              description: "n1: 1.1; n2: 1.0; A security update a host missed: `sudo unattended-upgrade -v` there brings it level and takes no held-back stack; a held-back one (os_updates_held_back): the maintenance upgrade, `ansible-playbook -K playbooks/utilities/apt-upgrade.yml`."
           - exp_labels: {severity: warning, package: vendortool, source: local}
             exp_annotations:
               summary: "vendortool is installed at 2 different versions across the hosts"
