@@ -1,19 +1,41 @@
 """notices: when a person is told again, for every tool that tells people something.
 
-    keys = due(current, told, now, repeat, urgent=(), leeway=0, forget=None)
+    repeat = repeat_seconds(kind, table)   # KIND's tier in TABLE (notice_repeat_hours)
+    keys = due(current, told, now, repeat, leeway=0, forget=None)
     ... tell each of keys; once a notice reached them:  told[key] = now
+
+Every DM repeats by one of four tiers (owner 2026-12-03), decided here for each kind
+(KINDS): a resource held from others now (an idle GPU, the shared disk's I/O, new SSH
+sessions) every hour; a limit reached (writes failing) every day; a warning level every
+week; an event (a removal date, a cancel ahead) once. The hours of each are the site's
+(TABLE, DEFAULT_HOURS). A level going up is a key of its own, so it is told at once.
 
 TOLD ({key: Unix time of the last notice}) is the caller's, kept in its state file; a
 key is a person, or a person and what they are told about. A key in CURRENT is due when
-it was never told, when REPEAT seconds have passed since its last notice, or when it is
-in URGENT (told every run: a state that hurts them now). LEEWAY lets a notice go that
-much early, for a timer that runs a little earlier some days, so a daily run's weekly
-notice never slips a day. A key no longer current stays in TOLD until FORGET seconds
-(by default REPEAT, less LEEWAY) have passed since its notice: a state that dips under
-its level for one run and comes back is not told again sooner than REPEAT (2026-12-03:
-forgetting at once re-told a person whose share hovered at the level every few runs).
-Python 3.9 or newer, standard library only.
+it was never told, or when REPEAT seconds have passed since its last notice (None: told
+once). LEEWAY lets a notice go that much early, for a timer that runs a little earlier
+some days, so a daily run's weekly notice never slips a day. A key no longer current
+stays in TOLD until FORGET seconds (by default REPEAT, less LEEWAY) have passed since its
+notice: a state that dips under its level for one run and comes back is not told again
+sooner than REPEAT (2026-12-03: forgetting at once re-told a person whose share hovered
+at the level every few runs). Python 3.9 or newer, standard library only.
 """
+
+# The tiers with a repeat, in hours by default (the site's notice_repeat_hours).
+DEFAULT_HOURS = {"resource": 1, "limit": 24, "warning": 168}
+EVENT = "event"  # told once
+TIERS = (*DEFAULT_HOURS, EVENT)
+# Each DM kind's tier: the one place it is decided.
+KINDS = {
+    "gpu-idle": "resource",  # jobs leaving their GPUs idle (cluster_tools.usage_report)
+    "io-heavy": "resource",  # a share of the shared disk's time while its clients are slow
+    "ssh-warn": "resource",  # new SSH sessions at the warning level (cluster_tools.ssh_rate)
+    "ssh-block": "resource",  # new logins refused
+    "disk-hard": "limit",  # a disk hard limit reached: writes fail
+    "disk-warn": "warning",  # a disk warn level passed
+    "scratch-purge": EVENT,  # files to be removed on a date (cluster_tools.scratch_space)
+    "gpu-cancel-warning": EVENT,  # jobs leaving their GPUs idle, to be cancelled (once per job)
+}
 
 
 def told_at(told, key):
@@ -22,17 +44,47 @@ def told_at(told, key):
     return at if isinstance(at, (int, float)) and not isinstance(at, bool) else None
 
 
-def due(current, told, now, repeat, urgent=(), leeway=0, forget=None):
-    """The keys of CURRENT (in its order) to tell this run, by TOLD; see the module."""
+def repeat_seconds(kind, table=None):
+    """How often a notice of KIND is told again, in seconds, by its tier's hours in TABLE
+    ({tier: hours}, the site's; DEFAULT_HOURS for any missing); None for an event."""
+    tier = KINDS[kind]
+    if tier == EVENT:
+        return None
+    return float({**DEFAULT_HOURS, **(table or {})}[tier]) * 3600
+
+
+def check_table(table):
+    """TABLE's problems as text ("" when none): only the tiers with a repeat, each a
+    number of hours above 0."""
+    unknown = sorted(set(table) - set(DEFAULT_HOURS))
+    if unknown:
+        return f"unknown tiers {unknown} (known: {sorted(DEFAULT_HOURS)})"
+    bad = sorted(
+        k for k, v in table.items() if isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0
+    )
+    return f"tiers {bad} need a number of hours above 0" if bad else ""
+
+
+def due(current, told, now, repeat, leeway=0, forget=None):
+    """The keys of CURRENT (in its order) to tell this run, by TOLD; see the module. REPEAT
+    is seconds, None (told once), or a function of a key to either, for a record whose keys
+    are of several kinds (repeat_seconds)."""
     current = list(current)
-    forget = repeat - leeway if forget is None else forget
+    every = repeat if callable(repeat) else (lambda key: repeat)
+
+    def kept(key):
+        if forget is not None:
+            return forget
+        seconds = every(key)
+        return float("inf") if seconds is None else seconds - leeway
+
     for key in set(told) - set(current):
         at = told_at(told, key)
-        if at is None or now - at >= forget:
+        if at is None or now - at >= kept(key):
             del told[key]
     out = []
     for key in current:
-        at = told_at(told, key)
-        if key in urgent or at is None or now - at >= repeat - leeway:
+        at, seconds = told_at(told, key), every(key)
+        if at is None or (seconds is not None and now - at >= seconds - leeway):
             out.append(key)
     return out

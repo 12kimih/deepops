@@ -62,7 +62,9 @@ A person whose share of a measured disk's time, their jobs on every node and the
 logins summed, averages `slurm_usage_report_io_share` (0.4) or more over the last
 `slurm_usage_report_io_minutes` (15) is sent a DM by `slurm-usage-report-io.timer`
 (every 5 minutes): their share, the level, and each node's jobs and each login with
-theirs, at once and every `slurm_usage_report_io_repeat_hours` (6) while it lasts. The
+theirs, while that export's clients are slow (`host_mount_operation:nfs_response_seconds:slow`,
+the judgement `NfsClientSlow` fires on), at once and then by the resource tier of
+`slurm_usage_report_notice_repeat_hours` (1 hour) while it lasts. The
 day message's hourly line names them with their shares; a disk busy
 `slurm_usage_report_io_busy` (0.9) or more with nobody past the share is said there
 without a name. Nothing goes to the administrators' channel (decision 12). `usage io`

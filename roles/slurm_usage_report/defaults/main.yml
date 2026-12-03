@@ -28,10 +28,9 @@ slurm_usage_report_repeat_weeks: 2
 # people (every one, in the thread) with their day's growth and levels, the projects,
 # and everyone past a warn level, named on the card as text.
 slurm_usage_report_disk_schedule: "*-*-* 09:00:00"
-# A person past a level gets a DM when they first pass it, every day at a hard limit
-# (their writes fail), and again every repeat_days while past the same warn level (0:
-# every day). The card names everyone past a level every day.
-slurm_usage_report_disk_repeat_days: 7
+# A person past a level gets a DM when they first pass it or a higher one, then by its
+# tier (slurm_usage_report_notice_repeat_hours: a hard limit's, a warn level's). The card
+# names everyone past a level every day.
 # The thread lists each filesystem's folders worth cleaning (cluster_cleanup_top of them,
 # from the scans of roles/disk_quota and roles/scratch_space).
 # The people the disk report ranks (the roster's active logins); everyone else on a disk
@@ -45,11 +44,9 @@ slurm_usage_report_prometheus_url: "http://localhost:{{ prometheus_port }}"
 # cancel_warn_hours) and the I/O notices' (io_share, io_minutes, io_busy):
 # roles/slurm_usage_report_defaults, which `usage` reads too (cluster_tools.rules).
 # The owners of such jobs get a DM, once per person for all of them, when a job of
-# theirs first turns idle, then every notify_repeat_hours while any stays idle
-# (cluster_tools.notices); 0 (the default) tells them on every hourly report while it
-# lasts (owner, 2026-11-23): the cancel below bounds how long that goes on. The day
-# message's hourly line names them as text.
-slurm_usage_report_notify_repeat_hours: 0
+# theirs first turns idle, then by the resource tier while any stays idle
+# (slurm_usage_report_notice_repeat_hours): the cancel below bounds how long that goes
+# on. The day message's hourly line names them as text.
 # The texts below are written in cluster_tools.rich's Markdown (**bold**, `code`,
 # [text](url), - lists): they are sent as Slack rich text, shown as written.
 # The DM: {jobs} (one line each), {count}, {hours} (idle_hours). Facts only (owner
@@ -66,18 +63,17 @@ slurm_usage_report_cancel_warn_text: |-
 # The I/O notices (systemd OnCalendar, every 5 minutes): a person whose share of the disk
 # time behind a measured export (io_fairness_models, roles/io_defaults), their jobs on
 # every node and their logins summed, was io_share or more over the last io_minutes is
-# sent a DM, at once and every io_repeat_hours while it lasts, and named with their share
+# sent a DM while that export's clients are slow (the NfsClientSlow judgement), at once
+# and then by the resource tier while it lasts, and named with their share
 # in the day message's hourly line. No models, no notices.
 slurm_usage_report_io_schedule: "*:0/5"
-slurm_usage_report_io_repeat_hours: 6
 
 # The SSH rate notices (systemd OnCalendar, every 5 minutes; roles/ssh_rate, while
 # slurm_enable_ssh_rate is on): a person whose new SSH sessions on a login node reach the
-# warning level is sent a DM, again every ssh_repeat_hours while it lasts; one whose new
-# logins are refused, a DM, again at most every ssh_repeat_hours however often the blocks
+# warning level is sent a DM, again by the resource tier while it lasts; one whose new
+# logins are refused, a DM at once, again at most by the resource tier however often the blocks
 # recur. The administrators read them in the DM log, no channel line.
 slurm_usage_report_ssh_schedule: "*:0/5"
-slurm_usage_report_ssh_repeat_hours: 24
 
 # Slurm user -> Slack member ID or email (default: the roster's, slack_members). Users
 # not listed are looked up as <user>@<email_domain> when email_domain is set; otherwise

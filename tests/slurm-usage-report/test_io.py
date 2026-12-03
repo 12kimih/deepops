@@ -29,10 +29,11 @@ class Prom:
     """alice's jobs load /home from five nodes at 0.18 s a second each, none of them
     past the share alone; carol scans small files at the server's login (0.3); bob's job
     on n6 splits by n6's own disk time between /home and /data. Everyone on /home costs
-    1.26 s a second by the model, past the disk's one: the shares are scaled to sum to 1."""
+    1.26 s a second by the model, past the disk's one: the shares are scaled to sum to 1.
+    /home's clients n1 and n2 were slow in the window (SLOW), unless told none were."""
 
-    def __init__(self, busy=0.95, quiet=False):
-        self.busy, self.quiet, self.asked = busy, quiet, []
+    def __init__(self, busy=0.95, quiet=False, slow=("n1", "n2")):
+        self.busy, self.quiet, self.slow, self.asked = busy, quiet, slow, []
 
     def query(self, expr, at=None):
         self.asked.append(expr)
@@ -59,6 +60,12 @@ class Prom:
             return [sample(1.26, mountpoint="/home"), sample(0.05, mountpoint="/data")]
         if record == io_report.BUSY:
             return [sample(self.busy, mountpoint="/home"), sample(0.1, mountpoint="/data")]
+        if record == io_report.SLOW:
+            return [
+                sample(1.2, host=h, mountpoint="/home", operation=op)
+                for h in self.slow
+                for op in ("READ", "WRITE")
+            ]
         return []
 
 
@@ -81,7 +88,8 @@ class Collect(unittest.TestCase):
         self.assertNotIn("erin", {r["user"] for r in rows}, "an unmeasured mount")
         self.assertEqual(rows[0]["user"], "alice", "the heaviest first")
         self.assertEqual([j[0] for j in rows[0]["jobs"]], ["n1", "n2", "n3", "n4", "n5"])
-        self.assertEqual(rep["mounts"]["/home"], {"total": 1.26, "busy": 0.95})
+        self.assertEqual(rep["mounts"]["/home"], {"total": 1.26, "busy": 0.95, "slow": ["n1", "n2"]})
+        self.assertEqual(rep["mounts"]["/data"]["slow"], [])
         prom = Prom()
         io_report.collect(prom, MOUNTS, 15)
         for expr in prom.asked:
@@ -92,6 +100,15 @@ class Collect(unittest.TestCase):
         under the share, and nobody was told."""
         heavy = io_report.heavy(io_report.collect(Prom(), MOUNTS, 15), 0.4)
         self.assertEqual([(p["user"], p["mount"]) for p in heavy], [("alice", "/home")])
+
+    def test_a_heavy_share_is_heavy_only_while_the_clients_are_slow(self):
+        """Owner 2026-12-03: a share is a load on the others only while someone waits; the
+        disk was 60 to 80 % busy through that day's stalls, so how busy does not tell."""
+        quiet = io_report.collect(Prom(slow=()), MOUNTS, 15)
+        self.assertEqual(io_report.heavy(quiet, 0.4), [], "alice past the share, every client fast")
+        self.assertAlmostEqual(share(quiet["people"], "alice", "/home"), 0.9 / 1.26, msg="still measured")
+        slow = io_report.heavy(io_report.collect(Prom(slow=("n7",)), MOUNTS, 15), 0.4)
+        self.assertEqual([p["user"] for p in slow], ["alice"], "any one client slow")
 
     def test_a_login_scanning_small_files_is_a_person_like_any_other(self):
         """2026-12-01: a login's du and rm -rf on /home took most of the disk's I/Os at
@@ -150,7 +167,7 @@ class Run(unittest.TestCase):
     CFG = dict(prometheus_url="", dm_log_channel="", slack_token="t", email_domain="",
                user_map={"alice": "UALICE", "bob": "UBOB", "carol": "UCAROL"},
                admin_channel="#admins", admin_mention="", io_mounts=MOUNTS, io_share=0.2, io_minutes=15,
-               io_busy=0.9, io_repeat_hours=6)  # fmt: skip
+               io_busy=0.9, notice_repeat_hours={})  # fmt: skip
 
     def run_io(self, prom, state, now=NOW, to=None, fail=(), **cfg):
         posted = []
@@ -196,9 +213,9 @@ class Run(unittest.TestCase):
                     report.io_recent(self.CFG, NOW - 3600), [("/home", ["alice 71%", "carol 24%"])]
                 )
                 self.assertEqual(report.io_recent(self.CFG, NOW + 1), [], "only what was heavy since")
-            again, _, _ = self.run_io(Prom(), d, now=NOW + 3600)
-            self.assertEqual(again, [], "within io_repeat_hours")
-            later, _, saved = self.run_io(Prom(), d, now=NOW + 7 * 3600)
+            again, _, _ = self.run_io(Prom(), d, now=NOW + 1800)
+            self.assertEqual(again, [], "within the resource tier's hour")
+            later, _, saved = self.run_io(Prom(), d, now=NOW + 3600)
             self.assertEqual(len(later), 2)
             self.assertEqual(len(saved["recent"]), 2, "one record per person and disk")
 
@@ -218,10 +235,23 @@ class Run(unittest.TestCase):
             self.assertEqual(set(saved["told"]), {"io alice /home", "io carol /home"})
             posted, _, _ = self.run_io(Prom(), d, now=NOW + 1200)
             self.assertEqual(posted, [])
-            _, _, saved = self.run_io(Prom(quiet=True), d, now=NOW + 6 * 3600)
+            _, _, saved = self.run_io(Prom(quiet=True), d, now=NOW + 3600)
             self.assertEqual(saved["told"], {})
-            posted, _, _ = self.run_io(Prom(), d, now=NOW + 6 * 3600 + 600)
+            posted, _, _ = self.run_io(Prom(), d, now=NOW + 3600 + 600)
             self.assertEqual(len(posted), 2)
+
+    def test_no_dm_and_no_record_while_every_client_is_fast(self):
+        """Owner 2026-12-03: today's 40 % share alone told a person every hour of a day the
+        disk was idle for everyone else; a share is told only while the clients wait."""
+        with tempfile.TemporaryDirectory() as d:
+            posted, _, saved = self.run_io(Prom(slow=()), d)
+            self.assertEqual(posted, [])
+            self.assertEqual(saved["told"], {})
+            self.assertEqual(
+                [k for k in saved["recent"] if k.startswith("io ")], [], "not on the hourly line"
+            )
+            posted, _, _ = self.run_io(Prom(), d, now=NOW + 300)
+            self.assertEqual(sorted(p[0] for p in posted), ["UALICE", "UCAROL"], "slow now: told at once")
 
     def test_one_failed_dm_does_not_stop_the_others(self):
         with tempfile.TemporaryDirectory() as d:

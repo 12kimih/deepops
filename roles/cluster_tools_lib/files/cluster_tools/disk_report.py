@@ -4,6 +4,7 @@
     (text, blocks), thread = render(data, people=...)
     over_warn(data)                        -> the people past a warn level, with figures
     row_key(row)                           -> the key of a person's notices (cluster_tools.notices)
+    row_kind(key)                          -> that key's notice kind (its tier)
     purge = collect_purge(prometheus)      -> each person's files the scratch cleanup lists
     purge_key(user, entry), purge_dm_text(user, entry)
 
@@ -244,8 +245,14 @@ def state_of(kind):
 
 
 def row_key(row):
-    """A row of over_warn's key in the notices' record: "host filesystem user"."""
-    return " ".join(row[:3])
+    """A row of over_warn's key in the notices' record: "host filesystem user" past a warn
+    level, with " hard" at a hard limit, so a level going up is told at once."""
+    return " ".join(row[:3]) + (" hard" if row[4][0][3] == "hard" else "")
+
+
+def row_kind(key):
+    """The notice kind (cluster_tools.notices.KINDS) of a row_key."""
+    return "disk-hard" if key.endswith(" hard") else "disk-warn"
 
 
 def where(host, filesystem):

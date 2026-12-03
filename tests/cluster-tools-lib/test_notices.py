@@ -11,12 +11,11 @@ from cluster_tools import notices  # noqa: E402
 
 
 class NoticeTests(unittest.TestCase):
-    def test_first_then_every_repeat_urgent_always_and_forgotten_when_gone(self):
+    def test_first_then_every_repeat_and_forgotten_when_gone(self):
         told = {}
         self.assertEqual(notices.due(["a", "b"], told, 0, 100), ["a", "b"])
         told.update(a=0, b=0)
         self.assertEqual(notices.due(["a", "b"], told, 50, 100), [])
-        self.assertEqual(notices.due(["a", "b"], told, 50, 100, urgent={"b"}), ["b"])
         self.assertEqual(notices.due(["a", "b"], told, 95, 100, leeway=10), ["a", "b"], "a little early")
         self.assertEqual(notices.due(["b"], told, 96, 100), [])
         self.assertEqual(told, {"a": 0, "b": 0}, "a dipped out within its repeat: kept")
@@ -46,6 +45,54 @@ class NoticeTests(unittest.TestCase):
         told = {"a": "yesterday", "b": True, "c": 5}
         self.assertEqual(notices.due(["a", "b", "c"], told, 6, 100), ["a", "b"])
         self.assertIsNone(notices.told_at(told, "a"))
+
+    def test_an_event_is_told_once(self):
+        told = {}
+        self.assertEqual(notices.due(["e"], told, 0, None), ["e"])
+        told["e"] = 0
+        self.assertEqual(notices.due(["e"], told, 10**9, None), [])
+        notices.due([], told, 10**9, None)
+        self.assertEqual(told, {"e": 0}, "an event gone is kept unless FORGET says otherwise")
+
+    def test_a_record_of_several_kinds_repeats_each_by_its_own(self):
+        """One record, one call: a disk record's hard limit daily, its warn level weekly."""
+        told = {"warn": 0, "hard": 0}
+        repeat = {"warn": 7 * 86400, "hard": 86400}.get
+        self.assertEqual(notices.due(["warn", "hard"], told, 86400, repeat), ["hard"])
+        self.assertEqual(notices.due(["hard"], told, 2 * 86400, repeat), ["hard"])
+        self.assertIn("warn", told, "the warn level gone, kept for its own week")
+
+
+class TierTests(unittest.TestCase):
+    """Owner 2026-12-03: every DM repeats by one of four tiers, each kind in one."""
+
+    def test_each_kind_is_in_a_tier_with_the_default_hours(self):
+        self.assertEqual(set(notices.KINDS.values()), set(notices.TIERS))
+        hours = {
+            k: (s if s is None else s / 3600) for k in notices.KINDS for s in [notices.repeat_seconds(k)]
+        }
+        self.assertEqual(hours, {"gpu-idle": 1, "io-heavy": 1, "ssh-warn": 1, "ssh-block": 1, "disk-hard": 24,
+                                 "disk-warn": 168, "scratch-purge": None, "gpu-cancel-warning": None})  # fmt: skip
+
+    def test_the_sites_table_sets_a_tiers_hours(self):
+        self.assertEqual(notices.repeat_seconds("io-heavy", {"resource": 2}), 7200)
+        self.assertEqual(
+            notices.repeat_seconds("disk-warn", {"resource": 2}), 168 * 3600, "the others default"
+        )
+
+    def test_a_table_names_only_known_tiers_each_with_hours(self):
+        self.assertEqual(notices.check_table({"resource": 1, "limit": 24.0}), "")
+        self.assertIn("unknown tiers ['event']", notices.check_table({"event": 1}))
+        self.assertIn("['limit', 'resource']", notices.check_table({"resource": 0, "limit": True}))
+
+    def test_the_roles_default_is_the_tools_default(self):
+        """The role's table (the site's setting) and the tool's own default for a config
+        written before it are the same hours."""
+        import yaml
+
+        path = Path(__file__).resolve().parents[2] / "roles/slurm_usage_report_defaults/defaults/main.yml"
+        self.assertEqual(yaml.safe_load(path.read_text())["slurm_usage_report_notice_repeat_hours"],
+                         notices.DEFAULT_HOURS)  # fmt: skip
 
 
 if __name__ == "__main__":

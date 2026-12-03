@@ -330,9 +330,9 @@ A job leaves its GPUs idle (named in Slack by `IDLE_JOB` in `cluster_tools.usage
 when it has run for `slurm_usage_report_idle_hours` and every GPU it holds stayed at or
 under `slurm_usage_report_idle_util_threshold` percent the whole time
 (DCGM `DCGM_FI_DEV_GPU_UTIL_RATIO`, shown in percent). Its owner gets one DM for all
-such jobs when a job of theirs first turns idle and then every
-`slurm_usage_report_notify_repeat_hours` while any stays idle (0, the default: on every
-report); the day message names them either way.
+such jobs when a job of theirs first turns idle and then by the resource tier of
+`slurm_usage_report_notice_repeat_hours` (1 hour) while any stays idle; the day message
+names them either way.
 `slurm_usage_report_cancel_after_hours` cancels any job, batch or interactive, whose GPUs
 sat idle that long (0 = never), tells the owner by DM and names it in the hour's line;
 it marks the job's AdminComment first (`vocab.RULE_CANCEL_MARK`, set as root, a Slurm
@@ -371,9 +371,9 @@ The thread lists each filesystem's people, every one, largest first (the roster'
 logins, `slurm_usage_report_people`), with their day's growth and levels; everyone else
 there (root, the services, people who left) in a table of their own; and the projects.
 The thread takes as many replies as Slack's limits need: no list is cut. The people past
-a level get a DM when they first pass it, every day while at a hard limit (their writes
-fail), and again every `slurm_usage_report_disk_repeat_days` while past the same warn
-level (0: every day). Nobody is told how full a filesystem is: its gauge shows it, and
+a level get a DM when they first pass it or a higher one, then by its tier of
+`slurm_usage_report_notice_repeat_hours`: daily at a hard limit (their writes fail),
+weekly past a warn level. Nobody is told how full a filesystem is: its gauge shows it, and
 each person is told of their own levels alone (owner 2026-12-01). The card names
 everyone past a level every day. Who was told when is kept in `disk.json` beside the hourly state.
 A host whose usage was not reported in the last hour is named, since its figures are

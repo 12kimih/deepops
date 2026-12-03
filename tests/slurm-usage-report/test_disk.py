@@ -389,7 +389,7 @@ class RunTests(unittest.TestCase):
 
     CFG = dict(channel="#status", dm_log_channel="", prometheus_url="", slack_token="t", email_domain="",
                user_map={"alice": "UALICE", "bob": "UBOB"},
-               disk_repeat_days=7, people=["alice", "bob", "carol"], holds_on=False,
+               notice_repeat_hours={}, people=["alice", "bob", "carol"], holds_on=False,
                stale_days=60,
                admin_channel="#admins", admin_mention="<!subteam^SADMINS>")  # fmt: skip
 
@@ -473,12 +473,31 @@ class RunTests(unittest.TestCase):
             self.assertEqual([p[0] for p in posted if p[0].startswith("U")], ["UALICE"])
             self.assertNotIn("<@", posted[0][2])
             # The next day: bob is still at his hard limit (tried again), alice past the
-            # same warn level (not again within disk_repeat_days); both named on the card.
+            # same warn level (not again within its week); both named on the card.
             posted, error, _ = self.run_disk(site(), state=d, now=NOW + disk_report.DAY)
             self.assertIn("notifying bob", error)
             self.assertEqual([p[0] for p in posted if p[0].startswith("U")], [])
             self.assertIn("- :large_orange_circle: alice:", posted[0][2])
             self.assertIn("- :red_circle: bob:", posted[0][2])
+
+    def test_a_level_going_up_is_told_at_once_then_daily(self):
+        """alice, told of her warn level, reaches her hard limit the next day: told at once,
+        then every day; her warn level is not told again when she goes back under it."""
+        with tempfile.TemporaryDirectory() as d:
+            prom = site()
+            _, _, saved = self.run_disk(prom, state=d)
+            self.assertEqual(set(saved["told"]), {"login / alice"})
+            prom.now["disk_quota_used_bytes"][0] = row(21 * G, host="login", filesystem="/", user="alice")
+            posted, _, saved = self.run_disk(prom, state=d, now=NOW + disk_report.DAY)
+            self.assertEqual(
+                [p[0] for p in posted if p[0] == "UALICE"], ["UALICE"], "the hard limit, at once"
+            )
+            self.assertEqual(set(saved["told"]), {"login / alice", "login / alice hard"})
+            posted, _, _ = self.run_disk(prom, state=d, now=NOW + 2 * disk_report.DAY)
+            self.assertEqual([p[0] for p in posted if p[0] == "UALICE"], ["UALICE"], "daily at the limit")
+            prom.now["disk_quota_used_bytes"][0] = row(18 * G, host="login", filesystem="/", user="alice")
+            posted, _, _ = self.run_disk(prom, state=d, now=NOW + 3 * disk_report.DAY)
+            self.assertEqual([p[0] for p in posted if p[0] == "UALICE"], [], "back under: told that week")
 
     def test_the_largest_people_of_a_fuller_filesystem_get_no_dm(self):
         with tempfile.TemporaryDirectory() as d:
