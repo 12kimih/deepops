@@ -279,6 +279,10 @@ deepops_component_registry:
   raid_metrics:
     rules:
       - {switch: "{{ slurm_enable_raid_metrics }}", group: slurm-cluster}
+  # Its virtual drives' cache policy, where that switch is on (host_vars).
+  raid_policy:
+    rules:
+      - {switch: "{{ slurm_enable_raid_policy }}", group: slurm-cluster}
   egress_policy:
     rules:
       - {switch: "{{ slurm_enable_egress_policy }}", group: slurm-cluster}

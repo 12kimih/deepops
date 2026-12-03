@@ -86,6 +86,9 @@ slurm_enable_rolling_updates: false
 # A hardware RAID controller's health as metrics and alerts (roles/raid_metrics); on the
 # hosts with a Broadcom MegaRAID controller and storcli installed (set it in host_vars)
 slurm_enable_raid_metrics: false
+# Each virtual drive of that controller at its declared cache policy (roles/raid_policy:
+# raid_policy_vd, write-back by default); on the same hosts (set it in host_vars)
+slurm_enable_raid_policy: false
 # Where users may connect outside the cluster (roles/egress_policy); needs
 # cluster_networks
 slurm_enable_egress_policy: false

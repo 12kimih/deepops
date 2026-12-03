@@ -368,6 +368,13 @@
   tags:
     - raid-metrics
 
+- name: Hold each RAID virtual drive at its cache policy
+  import_playbook: generic/raid-policy.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - raid-policy
+
 - name: Limit where users connect outside the cluster
   import_playbook: generic/egress-policy.yml
   vars:
@@ -579,6 +586,13 @@
     deepops_phase: remove
   tags:
     - raid-metrics
+
+- name: Remove the RAID policy command where it is no longer wanted
+  import_playbook: generic/raid-policy.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - raid-policy
 
 - name: Remove the egress policy where it is no longer wanted
   import_playbook: generic/egress-policy.yml

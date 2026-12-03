@@ -1,0 +1,61 @@
+---
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: raid_policy
+    component_record_action: begin
+    component_record_items: "{{ raid_policy_items }}"
+
+- name: Check that storcli is installed
+  ansible.builtin.stat:
+    path: "{{ raid_storcli }}"
+  register: raid_policy_storcli
+
+- name: Refuse without storcli
+  ansible.builtin.assert:
+    that: raid_policy_storcli.stat.executable | default(false)
+    fail_msg: >-
+      {{ raid_storcli }} is missing: install Broadcom's storcli package on this host
+      (software_vendor_debs, playbooks/generic/software.yml) or set raid_storcli.
+    quiet: true
+
+- name: Install the RAID policy command
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ _raid_policy_command }}"
+      module: cluster_tools.raid_policy
+
+# The validate refuses AWB and any setting or value the tool does not take.
+- name: Write the RAID policy configuration
+  ansible.builtin.copy:
+    dest: "{{ _raid_policy_config }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ _raid_policy_cfg | to_nice_json }}\n"
+    validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.raid_policy %s"
+
+- name: Record the RAID policy configuration
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: config
+  vars:
+    cluster_tools_lib_config: {role: raid_policy, module: cluster_tools.raid_policy, file: "{{ _raid_policy_config }}", playbook: playbooks/generic/raid-policy.yml}
+
+# Only what differs is set; a drive's policy names no drive the controller lacks.
+- name: Set each virtual drive's policy where it differs
+  change_command:
+    argv: ["{{ _raid_policy_command }}", apply, "{{ _raid_policy_config }}"]
+    unless: ["{{ _raid_policy_command }}", check, "{{ _raid_policy_config }}"]
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: raid_policy
+    component_record_action: present
+    component_record_items: "{{ raid_policy_items }}"
