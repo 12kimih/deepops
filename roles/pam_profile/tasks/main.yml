@@ -6,6 +6,12 @@
 # failed at logout (gpu5). pam-auth-update records the choice (debconf), so a later
 # profile change keeps it. --force writes the profiles over an edited file, which stays
 # beside them as *.pam-old. Debian family only; RHEL's authselect is its own writer.
+#
+# The choice is judged by both: the file, and the record pam-auth-update rewrites every
+# file from (libpam-runtime/profiles). A profile turned off by the old hand edit was off
+# in the file but still on in the record, so this role, reading the file only, never
+# recorded it; the next pam-auth-update (break_glass's, 2026-12-02) put pam_systemd back
+# on every compute node, and SSH logins left their jobs' cgroups again.
 - name: Read whether PAM has the profile's module {{ pam_profile_module }}
   ansible.builtin.command:
     argv: [grep, -qE, "^[^#]*{{ pam_profile_module | regex_escape }}", "{{ pam_profile_file }}"]
@@ -14,12 +20,21 @@
   failed_when: pam_profile_read.rc > 1
   check_mode: false  # read-only; --check needs the result
 
+- name: Read whether pam-auth-update records the profile {{ pam_profile_name }}
+  ansible.builtin.command:
+    argv: [debconf-show, libpam-runtime]
+  register: pam_profile_recorded
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
 - name: Turn the PAM profile on or off as wanted {{ pam_profile_name }}
   change_command:
     argv: [pam-auth-update, --force, "{{ '--enable' if pam_profile_enabled else '--disable' }}", "{{ pam_profile_name }}"]
   environment:
     DEBIAN_FRONTEND: noninteractive
-  when: (pam_profile_read.rc == 0) != (pam_profile_enabled | bool)
+  when: >-
+    (pam_profile_read.rc == 0) != (pam_profile_enabled | bool)
+    or (pam_profile_name in (pam_profile_recorded.stdout | pam_profiles_recorded)) != (pam_profile_enabled | bool)
 
 # Checked, not assumed: pam-auth-update exits 0 even when it leaves the files alone.
 - name: Require the PAM profile in the wanted state {{ pam_profile_name }}

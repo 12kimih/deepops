@@ -374,12 +374,12 @@ class NodeAccess(unittest.TestCase):
     closed every SSH login to the nodes on 2026-11-20: the operators must never reach it,
     and the configuration it reads must not go before slurmd has its own copy."""
 
-    COMPUTE = load("roles/slurm/tasks/compute.yml")
+    ACCESS = load("roles/slurm/tasks/node-access.yml")
 
     def test_the_operators_list_comes_before_pam_slurm_adopt(self):
         blocks = [
             t["blockinfile"]["block"]
-            for t in self.COMPUTE
+            for t in self.ACCESS
             if t.get("blockinfile", {}).get("path") == "/etc/pam.d/sshd"
         ]
         self.assertEqual(len(blocks), 2)
