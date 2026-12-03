@@ -1,10 +1,12 @@
 ---
-# What users may leave running outside a Slurm job (roles/node_user_policy): lingering
-# and crontabs. Preview with --check --diff.
+# What users may leave running outside a Slurm job (roles/node_user_policy): lingering,
+# crontabs and user managers. Preview with --check --diff. Tagged people: the allow
+# lists are the roster's administrators.
 - hosts: "{{ hostlist | default('all') }}"
   become: true
   tags:
     - node-user-policy
+    - people
   roles:
     - role: node_user_policy
   post_tasks:

@@ -108,6 +108,8 @@ SOURCES = {
     "ssh_rate": r"ssh_rate_\w+",  # new SSH sessions per person (roles/ssh_rate)
     # Each session of a last-resort account, written only when one opens (roles/break_glass).
     "break_glass": r"break_glass_\w+",
+    # Who may have a user manager, written at each deploy (roles/node_user_policy).
+    "node_user_policy": r"node_user_policy_\w+",
     # Folders worth cleaning (cluster_tools.cleanup), from disk_quota's scan and the scratch cleanup.
     "disk_cleanup": r"disk_cleanup_\w+",
     # Each host's expected component versions and sources, the textfile written at each
@@ -166,7 +168,9 @@ PROMQL_WORDS = {
 def metric_names(expr):
     """The metric names an expression reads (selectors, label lists, windows, strings
     and dashboard variables aside)."""
-    text = re.sub(r'\{[^}]*\}|\[[^]]*\]|"[^"]*"|\$\w+|\$\{[^}]*\}', " ", expr)
+    # Strings first: a brace or bracket inside one (a regex's {1,3}, [.]) closes no selector.
+    text = re.sub(r'"(?:[^"\\]|\\.)*"', '""', expr)
+    text = re.sub(r'\{[^}]*\}|\[[^]]*\]|""|\$\w+|\$\{[^}]*\}', " ", text)
     # an offset's duration (offset 1h): its unit is no metric
     text = re.sub(r"\boffset\s+-?\d\w*", " ", text)
     # label lists: by (host), on (instance), group_left (state)

@@ -1,0 +1,4 @@
+---
+_node_user_policy_manager_check: /usr/local/libexec/deepops-user-manager-allowed
+_node_user_policy_manager_allow: /etc/deepops/user-managers.allow
+_node_user_policy_manager_dropin: /etc/systemd/system/user@.service.d/50-deepops-user-managers.conf

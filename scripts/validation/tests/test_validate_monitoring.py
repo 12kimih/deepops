@@ -84,6 +84,10 @@ class Checks(unittest.TestCase):
         self.assertEqual(vm.source("slurm_backup_last_status"), "slurm_backup")
         self.assertEqual(vm.source("prometheus_tsdb_compactions_failed_total"), "prometheus")
 
+    def test_a_brace_or_bracket_inside_a_string_closes_no_selector(self):
+        expr = 'unit_state{name=~"user@[0-9]{1,3}[.]service", state="active"} == 1 unless on (name) allowed'
+        self.assertEqual(sorted(vm.metric_names(expr)), ["allowed", "unit_state"])
+
     def test_every_metric_the_repository_reads_has_a_source(self):
         # A metric without one is never a gap: a new writer must name its source.
         reads, recorded = vm.repo_metrics()
