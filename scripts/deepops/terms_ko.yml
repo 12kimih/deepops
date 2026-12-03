@@ -272,7 +272,10 @@ terms:
   - use: /scratch 정리
     title_not:
       - 스크래치 정리
-    why: The scratch purge, named by the path people type.
+    not:
+      - 스크래치 공간
+    why: The scratch purge, named by the path people type; the place is /scratch in
+      titles and sentences alike (owner 2026-12-03).
   - use: 공유 스토리지 부하
     title_not:
       - ^공유 스토리지 I/O$
@@ -289,6 +292,17 @@ terms:
       - SSH 접속 제한
       - 세션 제한
     why: The rule counts how often new SSH connections are opened, not whether one may log in.
+  - use: 차단 기준
+    not:
+      - 새 (?:SSH )?접속[^\n]*\(한도 \d+번\)
+    why: The SSH rule's level is where new logins are refused (owner 2026-12-03); 한도 is
+      the disk's and the login node's word, one concept each.
+  - use: I/O 점유율
+    not:
+      - 디스크 시간의 \d
+      - 디스크 시간 중 내 몫
+    why: A person's or a job's share of the time a shared disk spent on reads and writes
+      (owner 2026-12-03); 디스크 시간 was a word nobody knew, 디스크 사용량 is the space.
   - use: 제출 잡 한도
     title_not:
       - 낼 수 있는 잡 수

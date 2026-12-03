@@ -35,6 +35,7 @@ from datetime import date, timedelta
 from . import emoji, slurm
 from .config import require
 from .exits import AT_RISK, OK, UNKNOWN
+from .vocab import IO_SHARE
 
 PATH = "/etc/cluster-tools/usage.json"
 # A job leaving its GPUs idle, the glossary's idle_job: one noun in titles and sentences
@@ -134,6 +135,15 @@ def check_note(rule_id):
     """The line a warning about RULE_ID ends with: the command that shows the person
     where they stand (every notice names it from here, so none names a command gone)."""
     return f"내 현황: `{BY_ID[rule_id].check}`"
+
+
+def doc_link(rule_id):
+    """The user docs' page of RULE_ID (its anchor under the site facts' docs_url), or ""
+    where the site publishes no docs."""
+    from .site import info
+
+    base = info().get("docs_url")
+    return f"{base.rstrip('/')}/{BY_ID[rule_id].anchor}" if base else ""
 
 
 def load_config(path=PATH):
@@ -239,7 +249,7 @@ def _disk_part(rule, key, entry):
     """KEY (host, filesystem, user) and its ENTRY as a Part."""
     from . import disk_report
 
-    name = disk_report.where(*key[:2])
+    name = disk_report.where(*key[:2], entry.get("shared"))
     levels = disk_report.past(entry)
     if not levels:
         return Part(name, disk_report.size(entry["used"]), _disk_limit(entry, entry["hard"], True), "ok")
@@ -304,7 +314,7 @@ def scratch(user, cfg, prom, now):
 def io_limit(share, minutes, cancel=0):
     """The I/O rule's levels, as the rule row says them: the notice's share, and the
     cancel of a mount's largest job (CANCEL hours, 0: none)."""
-    text = f"I/O 점유율 {share:.0%} (최근 {minutes}분)"
+    text = f"{IO_SHARE} {share:.0%} (최근 {minutes}분)"
     return f"{text}, 응답 지연 중 1위 잡 {cancel:g}시간 후 자동 취소" if cancel else text
 
 

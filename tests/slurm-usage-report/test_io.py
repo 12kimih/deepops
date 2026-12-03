@@ -151,15 +151,14 @@ class Collect(unittest.TestCase):
 
     def test_the_dm_states_the_share_the_level_and_where_it_came_from(self):
         rep = io_report.collect(Prom(), MOUNTS, 15)
-        alice = io_report.dm_text(io_report.heavy(rep, 0.4)[0], 0.4, 15)
-        self.assertTrue(
-            alice.startswith("공유 스토리지 부하: `/home` 디스크 시간의 71% (최근 15분 평균, 기준 40%)."),
-            alice,
+        alice = io_report.dm_text(io_report.heavy(rep, 0.4)[0], 0.4, 15, ["n1", "n2"])
+        self.assertEqual(
+            alice.splitlines()[:2],
+            ["`/home` I/O 점유율: 71% (최근 15분, 알림 기준 40%)", "같은 시각 `/home` 응답 지연: 노드 2대"],
+            "the figure first, never the title again; why it was sent (owner 2026-12-03)",
         )
         self.assertIn("- `n1` 잡 `101`: 14%", alice)
-        self.assertIn(
-            "잡별 몫: 그 노드의 공유 스토리지 I/O를 잡별 읽기, 쓰기 호출의 횟수와 바이트로 나눈 추정.", alice
-        )
+        self.assertNotIn("추정", alice, "how a job's part is estimated is the docs'")
         self.assertTrue(alice.endswith("내 현황: `usage io`"), "the rule's own check, last")
         carol = io_report.dm_text(io_report.heavy(rep, 0.2)[1], 0.2, 15)
         self.assertIn("- `srv` 로그인 세션: 24%", carol)
@@ -167,9 +166,9 @@ class Collect(unittest.TestCase):
 
     def test_the_hours_line_says_each_disk_with_what_was_said_of_it(self):
         data = {"jobs": [], "idle": [], "total_gpus": 8, "now": NOW, "pending": {}}
-        line = report.hour_line(data, hot=[("/home", ["alice 71%", "carol 24%"])])
-        self.assertIn("공유 스토리지 부하 `/home` (alice 71%, carol 24%)", line)
-        self.assertIn("공유 스토리지 부하 `/home` (디스크 사용률 95%)",
+        line = report.hour_line(data, hot=[("/home", ["I/O 점유율 alice 71%", "I/O 점유율 carol 24%"])])
+        self.assertIn("`/home` I/O 점유율 alice 71%, I/O 점유율 carol 24%", line)
+        self.assertIn("`/home` 디스크 사용률 95%",
                       report.hour_line(data, hot=[("/home", ["디스크 사용률 95%"])]))  # fmt: skip
 
 
@@ -221,7 +220,8 @@ class Run(unittest.TestCase):
             self.assertEqual(sorted(saved["told"]), ["io alice /home", "io carol /home"])
             with mock.patch.dict(self.CFG, state_file=f"{d}/state.json"):
                 self.assertEqual(
-                    report.io_recent(self.CFG, NOW - 3600), [("/home", ["alice 71%", "carol 24%"])]
+                    report.io_recent(self.CFG, NOW - 3600),
+                    [("/home", ["I/O 점유율 alice 71%", "I/O 점유율 carol 24%"])],
                 )
                 self.assertEqual(report.io_recent(self.CFG, NOW + 1), [], "only what was heavy since")
             again, _, _ = self.run_io(Prom(), d, now=NOW + 1800)

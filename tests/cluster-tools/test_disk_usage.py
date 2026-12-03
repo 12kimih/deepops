@@ -5,7 +5,7 @@ import sys
 import unittest
 
 from common import HERE, run_tool
-from cluster_tools import disk_usage, render
+from cluster_tools import disk_report, disk_usage, render
 from cluster_tools.prometheus import Error as PrometheusError
 
 MATCHER = re.compile(r'(\w+)="((?:[^"\\]|\\.)*)"')
@@ -102,7 +102,9 @@ class QueryTests(unittest.TestCase):
         disk_usage.collect(api, 'a"b', 10)
         self.assertTrue(api.asked)
         for expr in api.asked:
-            if expr != disk_usage.SCANNED:  # when a filesystem was scanned: everyone's
+            # when a filesystem was scanned, and which the nodes mount (disk_report.EXPORTS
+            # names a shared one by its path): everyone's
+            if expr not in (disk_usage.SCANNED, disk_report.EXPORTS):
                 self.assertIn('user="a\\"b"', expr)
 
     def test_the_dashboard_reads_the_same_definitions(self):

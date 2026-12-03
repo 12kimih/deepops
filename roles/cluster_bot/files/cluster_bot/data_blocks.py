@@ -32,7 +32,7 @@ def form(kinds):
             field("name", "이름 (폴더 이름: 영문 소문자, 숫자, . _ -)", {"type": "plain_text_input", "max_length": 64}),
             field("url", "공개 https 주소", text),
             field("size", "크기 (예: 120G, 1.5T)", text),
-            field("sha256", "sha256 (출처가 알려 주면)", text, optional=True),
+            field("sha256", "sha256 (있으면)", text, optional=True),
             field("purpose", "용도", {"type": "plain_text_input", "multiline": True}),
         ],
     }  # fmt: skip
@@ -63,7 +63,9 @@ LOG, LOGGED = "data-log", "cluster_data_logged"
 
 def log_title(day, count):
     """The data log's day message (English: the administrators' channel)."""
-    return f"Data log {day}: {count} shared entries removed (each in the thread)"
+    return (
+        f"Data log {day}: {count} shared {'entry' if count == 1 else 'entries'} removed (each in the thread)"
+    )
 
 
 def removed_admin(path, stale_days, grace_days):

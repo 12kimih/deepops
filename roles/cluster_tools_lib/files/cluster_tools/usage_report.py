@@ -52,7 +52,7 @@ from . import cards, config, disk_report, io_report, ladder, notices, rich, rule
 from .config import ConfigError
 from .files import write_atomic
 from .prometheus import Prometheus
-from .render import duration
+from .render import span
 from .site import host_key
 from .site import info as site_info
 from .slack import (
@@ -81,7 +81,13 @@ from .slurm import (
     run,
     tres_str,
 )
-from .vocab import job_holds, node_unavailable
+from .vocab import (
+    IO_SHARE,
+    job_holds,
+    node_state_ko,
+    node_unavailable,
+    pending_reason_ko,
+)
 
 # The one name, in every text this tool sends, for a job whose allocated GPUs all sat
 # idle the whole window (the rule is in the text beside it): a noun, in titles and
@@ -270,7 +276,9 @@ def hours_part(rows, top=cards.TOP):
     the TOP people by GPU-hours held (collect_hours ROWS), each with the share left idle,
     named as text; "GPU 잡 없음" when nobody held a GPU."""
     held = [r for r in sorted(rows, key=lambda r: (-r["held"], r["user"])) if round(r["held"], 1) > 0]
-    lines = cards.ranked(((r["user"], f"{hours_text(r['held'])} (유휴 {idle_share(r)})") for r in held), top)
+    lines = cards.ranked(
+        ((r["user"], f"GPU {hours_text(r['held'])} (유휴 {idle_share(r)})") for r in held), top
+    )
     return cards.part(cards.TOP_TITLE, lines or "GPU 잡 없음")
 
 
@@ -287,7 +295,7 @@ def render_week(rows, threshold, days=WEEK_DAYS, top=cards.TOP, now=None):
     # From and to the run's own minute: a week of 7 x 24 hours, not 8 calendar days.
     period = f"{datetime.fromtimestamp(end - days * 86400):%m-%d %H:%M} ~ {datetime.fromtimestamp(end):%m-%d %H:%M}"
     head = f"{WEEK_TITLE} {period}: GPU 할당 {hours_text(held)}, GPU 유휴 {hours_text(idle)} ({share:.0%})"
-    note = f"GPU 유휴 시간: 할당 GPU 사용률 {util_at_most(threshold)}인 시간 (1분 단위 집계)."
+    note = f"GPU 유휴 시간: 할당받은 GPU의 사용률이 {util_at_most(threshold)}였던 시간, 1분 단위 집계."
     return head, [
         cards.title(WEEK_TITLE, period, report=True),
         cards.facts(
@@ -359,12 +367,11 @@ def by_owner(jobs):
     return dict(out)
 
 
-def job_lines(jobs, ran="실행 중"):
-    """One line per job for a person's notice; RAN words the run time ("실행 중" while it
-    runs, "실행 후 취소" once cancelled)."""
-    return "\n".join(
-        f"- `{escape(j['label'])}` (GPU {len(j['gpus'])}장, {duration(j['runtime'])} {ran})" for j in jobs
-    )
+def job_lines(jobs, cancelled=False):
+    """One line per job for a person's notice: its GPUs and how long it has run ("5시간째
+    실행 중"), or ran before it was CANCELLED ("8시간 10분 실행 후 취소")."""
+    ran = (lambda t: f"{span(t)} 실행 후 취소") if cancelled else (lambda t: f"{span(t)}째 실행 중")
+    return "\n".join(f"- `{escape(j['label'])}`: GPU {len(j['gpus'])}장, {ran(j['runtime'])}" for j in jobs)
 
 
 # --- Rendering ------------------------------------------------------------------
@@ -396,19 +403,18 @@ def hour_line(report, cancelled=(), hot=()):
     waiting = sum(p["jobs"] for p in report["pending"].values())
     parts = [
         f"**{datetime.fromtimestamp(report['now']):%H:%M}**",
-        f"GPU {alloc}/{total}장 할당 ({100 * alloc / total:.0f}%), 평균 사용률 "
+        f"GPU {alloc}/{total}장 할당 ({100 * alloc / total:.0f}%), 평균 GPU 사용률 "
         + (f"{avg:.0f}%" if avg is not None else "알 수 없음"),
         f"대기 중인 잡 {waiting}개",
     ]
     if report["idle"]:
         parts.append(f"{IDLE_JOB} {len(report['idle'])}개 ({owners_text(report['idle'])})")
     if cancelled:
-        parts.append(f"자동 취소 {len(cancelled)}개 ({owners_text(cancelled)})")
-    if hot:
+        parts.append(f"{cards.TITLES['cancelled_jobs']} {len(cancelled)}개 ({owners_text(cancelled)})")
+    for h, said in hot:
         # Each heavy disk with what was said of it (io_recent): the people past the share
-        # with their shares, or the disk's use when nobody was.
-        parts.append("공유 스토리지 부하 " + ", ".join(
-            f"`{escape(h)}` ({', '.join(map(escape, users)) or '해당 잡 없음'})" for h, users in hot))  # fmt: skip
+        # with their I/O shares ("I/O 점유율 alice 71%"), or the disk's use when nobody was.
+        parts.append(f"`{escape(h)}` " + ", ".join(map(escape, said)))
     return ", ".join(parts)
 
 
@@ -434,10 +440,10 @@ def status_card(report, cfg):
     pend_jobs = sum(p["jobs"] for p in report["pending"].values())
     pend_gpus = sum(p["gpus"] for p in report["pending"].values())
     now = datetime.fromtimestamp(report["now"])
-    text = f"{DAY_TITLE} {now:%Y-%m-%d %H:%M}: GPU {alloc}/{total}장 할당 ({100 * alloc / total:.0f}%), 평균 사용률 {avg_text}, {IDLE_JOB} {len(report['idle'])}개"
+    text = f"{DAY_TITLE} {now:%Y-%m-%d %H:%M}: GPU {alloc}/{total}장 할당 ({100 * alloc / total:.0f}%), 평균 GPU 사용률 {avg_text}, {IDLE_JOB} {len(report['idle'])}개"
     facts = [
-        ("GPU 할당", f"{alloc} / {total}장 ({100 * alloc / total:.0f}%)", ""),
-        ("평균 사용률", avg_text, ""),
+        ("GPU 할당", f"{alloc}/{total}장 ({100 * alloc / total:.0f}%)", ""),
+        ("평균 GPU 사용률", avg_text, ""),
         (IDLE_JOB, f"{len(report['idle'])}개", "warn" if report["idle"] else "ok"),
         (cards.TITLES["pending_jobs"], f"{pend_jobs}개, GPU {pend_gpus}장", ""),
         (DOWN_TITLE, f"{len(report['reasons'])}대", "warn" if report["reasons"] else "ok"),
@@ -496,13 +502,13 @@ def day_summary(date, samples, dashboard_url="", hours=None):
     util = f"{sum(utils) / len(utils):.0f}%" if utils else "알 수 없음"
     jobs = {j for s in samples for j in s["idle_jobs"]}
     cancelled = [c for s in samples for c in s["cancelled"]]
-    text = f"{DAY_TITLE} {date}: GPU 최대 {peak}/{total}장, 평균 {mean:.0f}장 할당, 평균 사용률 {util}"
+    text = f"{DAY_TITLE} {date}: GPU 최대 {peak}/{total}장, 평균 {mean:.0f}장 할당, 평균 GPU 사용률 {util}"
     blocks = [
         cards.title(DAY_TITLE, date, report=True),
         cards.facts([
-            ("최대 GPU 할당", f"{peak} / {total}장 ({100 * peak / total:.0f}%)", ""),
-            ("평균 GPU 할당", f"{mean:.0f} / {total}장 ({100 * mean / total:.0f}%)", ""),
-            ("평균 사용률", util, ""),
+            ("최대 GPU 할당", f"{peak}/{total}장 ({100 * peak / total:.0f}%)", ""),
+            ("평균 GPU 할당", f"{mean:.0f}/{total}장 ({100 * mean / total:.0f}%)", ""),
+            ("평균 GPU 사용률", util, ""),
             (cards.TITLES["peak_pending_jobs"], f"{max(s['pending'] for s in samples)}개", ""),
             (IDLE_JOB, f"{len(jobs)}개", "warn" if jobs else "ok"),
             (cards.TITLES["cancelled_jobs"], f"{len(cancelled)}개", "act" if cancelled else "ok"),
@@ -513,7 +519,7 @@ def day_summary(date, samples, dashboard_url="", hours=None):
     if cancelled:
         lines = [f"- {escape(u)}: `{escape(j)}`" for u, j in cancelled]
         blocks += cards.part(cards.TITLES["cancelled_jobs"], "\n".join(lines))
-    more = f"집계: 스레드의 시간별 기록 {len(samples)}건 (1건 = 1시간)."
+    more = f"집계: 시간별 기록 {len(samples)}건, 1시간 단위."
     if dashboard_url:
         more += f" <{dashboard_url}|Grafana>"
     blocks.append(cards.note(more))
@@ -523,7 +529,7 @@ def day_summary(date, samples, dashboard_url="", hours=None):
 def idle_rule(cfg):
     """What makes a job a GPU 유휴 잡, as the hourly record and usage say it: every GPU
     at or under the threshold for the rule's hours."""
-    return f"모든 GPU 사용률 {util_at_most(cfg['idle_util_threshold'])}, {cfg['idle_hours']:g}시간 넘게 지속"
+    return f"할당 GPU 모두 사용률 {util_at_most(cfg['idle_util_threshold'])}로 {cfg['idle_hours']:g}시간 넘게"
 
 
 def idle_section(idle, cfg):
@@ -537,8 +543,8 @@ def idle_section(idle, cfg):
         for j in owners[user]:
             hosts = ",".join(sorted({h for h, _ in j["gpus"]}, key=host_key))
             lines.append(
-                f"  - `{escape(j['label'])}`  {j['gpu_type'] or 'GPU'} {len(j['gpus'])}장, {hosts}  "
-                f"{duration(j['runtime'])} 실행 중"
+                f"  - `{escape(j['label'])}`: {j['gpu_type'] or 'GPU'} {len(j['gpus'])}장, {hosts}, "
+                f"{span(j['runtime'])}째 실행 중"
             )
     return cards.part(IDLE_JOB, "\n".join(lines))
 
@@ -547,8 +553,8 @@ def nodes_section(reasons):
     """The nodes that cannot run jobs (drain or down: the table's 상태), with why."""
     if not reasons:
         return []
-    rows = [(n, st, since.replace("T", " ")[:16], u, why) for n, st, since, u, why in reasons]
-    down = table(("노드", "상태", "시작 시각", "설정자", "사유"), rows)
+    rows = [(n, node_state_ko(st), since.replace("T", " ")[:16], u, why) for n, st, since, u, why in reasons]
+    down = table(("노드", "상태", "시작 시각", "설정한 사람", "사유"), rows)
     return cards.part(DOWN_TITLE, down)
 
 
@@ -561,8 +567,10 @@ def pending_section(pending):
             u,
             p["jobs"],
             p["gpus"],
-            duration(p["wait"]),
-            ", ".join(f"{r.split(',')[0][:32]} ({c})" for r, c in p["reasons"].most_common()),
+            span(p["wait"]),
+            ", ".join(
+                f"{pending_reason_ko(r.split(',')[0])[:32]} ({c})" for r, c in p["reasons"].most_common()
+            ),
         )
         for u, p in sorted(pending.items(), key=lambda kv: -kv[1]["gpus"])
     ]
@@ -888,7 +896,11 @@ def render_repeaters(users, weeks, jobs, cfg):
         lines += [f"  - week {n}: {w['idle']:,.0f} idle of {w['held']:,.0f} GPU-hours"
                   for n, w in enumerate(weeks[u][-cfg["repeat_weeks"] :], 1)]  # fmt: skip
         running = [f"`{escape(j['label'])}` ({len(j['gpus'])} GPU)" for j in jobs if j["user"] == u]
-        lines.append(f"  - running now: {len(running)} jobs" if running else "  - running now: no jobs")
+        lines.append(
+            f"  - running now: {len(running)} job{'' if len(running) == 1 else 's'}"
+            if running
+            else "  - running now: no jobs"
+        )
         lines += [f"    - {r}" for r in running]
     steps = [
         "- Message them with these numbers and ask what the jobs wait on.",
@@ -1060,7 +1072,13 @@ def io(cfg, args):
     if args.to:
         for item in people:
             to_channel(
-                slack, args.to, "", io_report.dm_text(item, cfg["io_share"], cfg["io_minutes"]), cls="report"
+                slack,
+                args.to,
+                "",
+                io_report.dm_text(
+                    item, cfg["io_share"], cfg["io_minutes"], report["mounts"][item["mount"]]["slow"]
+                ),
+                cls="report",
             )
         return
     failures = []
@@ -1071,7 +1089,9 @@ def io(cfg, args):
         try:
             member = slack_id(item["user"], cfg, slack, cache)
             if member:
-                text = io_report.dm_text(item, cfg["io_share"], cfg["io_minutes"])
+                text = io_report.dm_text(
+                    item, cfg["io_share"], cfg["io_minutes"], report["mounts"][item["mount"]]["slow"]
+                )
                 slack.dm(member, *cards.notice("io-heavy", text), kind="io", login=item["user"])
                 told[key] = int(now)
         except (RuntimeError, OSError) as e:
@@ -1080,7 +1100,7 @@ def io(cfg, args):
               if isinstance(v, dict) and now - v.get("t", 0) < RECENT_HOURS * 3600}  # fmt: skip
     for item in people:
         recent[io_report.user_key(item)] = {"t": int(now), "mount": item["mount"],
-                                            "said": f"{item['user']} {io_report.percent(item['share'])}"}  # fmt: skip
+                                            "said": f"{IO_SHARE} {item['user']} {io_report.percent(item['share'])}"}  # fmt: skip
     for disk in io_report.saturated(report, cfg["io_busy"], people):
         recent[f"busy {disk['mount']}"] = {"t": int(now), "mount": disk["mount"],
                                            "said": f"디스크 사용률 {io_report.percent(disk['busy'])}"}  # fmt: skip
@@ -1155,11 +1175,12 @@ def io_cancelled(cfg, recorded):
 
 
 def ssh_text(login, host, n, warn, refuse, window, until=None):
-    """The DM of a person at the warning level, or (UNTIL) whose new logins are refused."""
+    """The DM of a person at the warning level, or (UNTIL) whose new logins are refused:
+    the login node first, then the facts (ssh_rate.refused_text for a refusal)."""
     head = (
-        f"{host} {ssh_rate.refused_text(window, refuse, until)}"
+        f"`{host}` {ssh_rate.refused_text(window, max(n, refuse), refuse, until)}"
         if until
-        else f"{host} 새 SSH 접속: 최근 {window}분 {n}번 (한도 {refuse}번)."
+        else f"`{host}` 새 SSH 접속: 최근 {window}분 {n}번 (차단 기준 {refuse}번)"
     )
     return f"{head}\n{rules.check_note('ssh-rate')}"
 
@@ -1223,7 +1244,7 @@ def ssh(cfg, args):
         try:
             member = slack_id(user, cfg, slack, cache)
             if member:
-                slack.dm(member, text, kind="ssh", login=user)
+                slack.dm(member, *cards.notice("ssh-rate", text), kind="ssh", login=user)
             told[k] = int(now)
         except (RuntimeError, OSError) as e:
             failures.append(f"notifying {user}: {e}")
@@ -1411,8 +1432,8 @@ def act(report, cfg, slack, cache, now, failures):
 def cancelled_text(jobs, cfg):
     """The DM to an owner whose JOBS were cancelled for leaving their GPUs idle."""
     return (
-        f"자동 취소: GPU 유휴 {cfg['cancel_after_hours']:g}시간 잡\n"
-        f"{job_lines(jobs, '실행 후 취소')}\n{rules.check_note('gpu-idle')}"
+        f"자동 취소: {IDLE_JOB} {len(jobs)}개 (GPU 유휴 {cfg['cancel_after_hours']:g}시간 넘음)\n"
+        f"{job_lines(jobs, cancelled=True)}\n{rules.check_note('gpu-idle')}"
     )
 
 

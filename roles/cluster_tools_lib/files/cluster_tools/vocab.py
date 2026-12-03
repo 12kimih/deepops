@@ -163,6 +163,66 @@ def node_short(state):
     return "?"
 
 
+# The words every Korean message uses for what Slurm writes in English (owner 2026-12-03:
+# no drained or Priority in a Korean line): a node's unavailability with Slurm's word kept
+# in parentheses (the word sinfo shows an admin), a waiting job's reason and an ended
+# job's state in Korean alone. A code not listed is shown as Slurm writes it.
+NODE_STATE_KO = {"down": "다운 (down)", "fail": "장애 (fail)", "draining": "배정 중지 중 (draining)",
+                 "drained": "배정 중지 (drain)"}  # fmt: skip
+PENDING_REASON_KO = {
+    "Priority": "우선순위",
+    "Resources": "자원 부족",
+    "Dependency": "선행 잡 대기",
+    "BeginTime": "시작 시각 대기",
+    "JobHeldUser": "사용자 보류",
+    "JobHeldAdmin": "관리자 보류",
+    "ReqNodeNotAvail": "요청 노드 사용 불가",
+    "Reservation": "예약 대기",
+    "PartitionDown": "파티션 중지",
+    "QOSGrpGRES": "QoS GPU 총량 도달",
+    "QOSMaxGRESPerUser": "QoS 사용자별 GPU 한도 도달",
+    "AssocGrpGRES": "계정 GPU 총량 도달",
+}
+JOB_STATE_KO = {
+    "COMPLETED": "완료",
+    "FAILED": "실패",
+    "CANCELLED": "취소",
+    "TIMEOUT": "시간 초과",
+    "OUT_OF_MEMORY": "메모리 부족",
+    "NODE_FAIL": "노드 장애",
+    "PREEMPTED": "선점",
+    "BOOT_FAIL": "부팅 실패",
+    "DEADLINE": "마감 시각 초과",
+    "RUNNING": "실행 중",
+    "PENDING": "대기 중",
+    "BEGIN": "시작",
+    "END": "종료",
+    "FAIL": "실패",
+    "REQUEUE": "다시 대기",
+    "STAGE_OUT": "결과 전송",
+}
+# The I/O rule's measure (cluster_tools.io_report): a person's or a job's share of the
+# time a shared disk spent on reads and writes.
+IO_SHARE = "I/O 점유율"
+
+
+def node_state_ko(state):
+    """NODE_STATE_KO's word for an unavailable node's state (node_unavailable)."""
+    return NODE_STATE_KO.get(state, state)
+
+
+def pending_reason_ko(reason):
+    """PENDING_REASON_KO's word for a waiting job's reason code."""
+    return PENDING_REASON_KO.get(reason, reason)
+
+
+def job_state_ko(state):
+    """JOB_STATE_KO's word for a job state (a --mail-type event too), "CANCELLED by 0"
+    read by its first word."""
+    word = (state or "").split()[0] if state else ""
+    return JOB_STATE_KO.get(word, state)
+
+
 def node_unavailable(state):
     """What has taken a node out, for a list of unavailable nodes: down, fail, draining
     or drained; None for a node that is up. Only an explicit DOWN, FAIL or DRAIN counts,

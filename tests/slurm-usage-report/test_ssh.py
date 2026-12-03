@@ -66,7 +66,7 @@ class Run(unittest.TestCase):
                 posted.append((channel, text))
                 return "ts"
 
-            def dm(self, member, text, **_):
+            def dm(self, member, text, blocks=None, **_):
                 posted.append((member, text))
 
         cfg = dict(cfg or self.CFG, state_file=f"{state}/state.json")
@@ -86,7 +86,9 @@ class Run(unittest.TestCase):
             self.assertEqual(to, ["UKIM", "ULEE"], "park is below the warning; the DM log has them, no line")
             lee = next(t for m, t in posted if m == "ULEE")
             self.assertIn("새 SSH 접속 차단", lee)
-            self.assertIn("에 해제.", lee)
+            self.assertIn(
+                "까지\n이유: 최근 10분 새 접속 120번 (차단 기준 100번)", lee, "the real count, not the level"
+            )
             self.assertIn("`usage login-node`", lee, "every warning ends with its check")
             self.assertEqual(self.run_ssh(text, d, NOW + 300), [], "told already: nothing again")
             later = counts({"kim": 95, "lee": 120, "park": 12}, blocked=("lee",), start=NOW + 1200)

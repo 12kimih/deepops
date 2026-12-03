@@ -218,9 +218,9 @@ class RenderTests(unittest.TestCase):
         # Owner 2026-11-28: a part per filesystem, its gauge, then its people as bullets,
         # named as text (the status channel mentions no one: decision 12).
         login = body[body.index("login:/\n") : body.index("nfs:/home\n")]
-        self.assertIn("`████████░░  75%` 100G 남음 (크기 400G), 어제보다 +10G", login)
-        self.assertIn(f"{disk_report.PAST_TITLE}\n- :red_circle: bob: 21G, 한도(20G) 도달", login)
-        self.assertIn("- :large_orange_circle: alice: 18G, 경고 수준(15G) 초과 (한도 20G)", login)
+        self.assertIn("`████████░░  75%` 남은 공간 100G (전체 400G), 어제보다 +10G", login)
+        self.assertIn(f"{disk_report.PAST_TITLE}\n- :red_circle: bob: 21G (한도 20G 도달)", login)
+        self.assertIn("- :large_orange_circle: alice: 18G (경고 수준 15G 초과, 한도 20G)", login)
         # Owner 2026-12-02: the largest users first, then everyone past a level.
         self.assertIn(f"{cards.TOP_TITLE}\n- bob: 21G\n- alice: 18G\n- carol: 2G", login)
         self.assertNotIn("carol", login[login.index(disk_report.PAST_TITLE) :], "carol is past no level")
@@ -271,6 +271,28 @@ class RenderTests(unittest.TestCase):
         self.assertIn("어제보다 +10G\n\n" + cards.TOP_TITLE, shown, "a blank line before a group")
         self.assertIn("carol: 2G\n\n" + disk_report.PAST_TITLE, shown, "and before the next")
 
+    def test_a_shared_filesystem_is_named_by_its_path_alone(self):
+        """Owner 2026-12-03: "/home" is the same on every node, so no host before it; a
+        node's own disk ("login:/") keeps its host. Shared means the nodes mount it over NFS
+        (disk_report.EXPORTS, node_mountstats' export label)."""
+        prom = site()
+        prom.now["disk_quota_project_used_bytes"].append(
+            row(19 * G, host="nfs", filesystem="/home", project="shared-data")
+        )
+        prom.now["disk_quota_project_limit_bytes"] += [
+            row(20 * G, host="nfs", filesystem="/home", project="shared-data", kind="hard"),
+            row(18 * G, host="nfs", filesystem="/home", project="shared-data", kind="warn"),
+        ]
+        prom.now[disk_report.EXPORTS] = [row(1, export="nfs:/home")]
+        data = disk_report.collect(prom, NOW)
+        (_, card), _ = disk_report.render(data)
+        body = text_of(card)
+        self.assertIn("shared-data (/home): 19G", body)
+        self.assertNotIn("nfs:/home", body)
+        self.assertIn("login:/", body, "a node's own disk keeps its host")
+        self.assertEqual(disk_report.where("nfs", "/home", True), "/home")
+        self.assertEqual(disk_report.where("login", "/"), "login:/")
+
     def test_a_project_past_its_warn_level_is_on_the_card(self):
         # The shared data's budget (cluster_tools.shared_data): 20G hard, warned at 90%.
         prom = site()
@@ -285,7 +307,7 @@ class RenderTests(unittest.TestCase):
         body = text_of(card)
         self.assertIn(disk_report.PROJECTS_TITLE, body)
         self.assertIn(
-            "- :large_orange_circle: shared-data (nfs:/home): 19G, 경고 수준(18G) 초과 (한도 20G)",
+            "- :large_orange_circle: shared-data (nfs:/home): 19G, 경고 수준 18G 초과, 한도 20G",
             body,
         )
         self.assertNotIn("/home/shared/datasets*", body, "7G of a 10G limit is past nothing")
@@ -326,11 +348,12 @@ class RenderTests(unittest.TestCase):
         data = disk_report.collect(site(), NOW)
         (_, card), _ = disk_report.render(data)
         self.assertNotIn("Slurm", text_of(card))
-        self.assertIn("bob: 21G, 한도(20G) 도달\n", rich.plain(text_of(card)))
+        self.assertIn("bob: 21G (한도 20G 도달)\n", rich.plain(text_of(card)))
         bob = disk_report.over_warn(data)[0]
-        self.assertEqual(disk_report.dm_text(bob, True).split("\n")[0],
-                         "login:/ 디스크 사용량: 21G, 한도(20G) 도달. 새 Slurm 잡 제출 보류.")  # fmt: skip
-        self.assertNotIn("Slurm", disk_report.dm_text(bob), "no holds: nothing said")
+        self.assertEqual(disk_report.dm_text(bob, True).split("\n")[:2],
+                         ["`login:/` 사용량 21G: 한도 20G 도달",
+                          "새 잡 제출: 보류 중 (한도 아래로 내려가면 해제)"])  # fmt: skip
+        self.assertNotIn("보류", disk_report.dm_text(bob), "no holds: nothing said")
 
     def test_an_announced_limit_is_told_now_its_day_said_once(self):
         """Owner 2026-11-28: people are told against the announced limits at once; writes
@@ -349,19 +372,19 @@ class RenderTests(unittest.TestCase):
         self.assertFalse(disk_report.enforced(bob[3]))
         (_, card), _ = disk_report.render(data)
         text = text_of(card)
-        self.assertIn("bob: 21G, 한도(20G) 초과\n", rich.plain(text))
-        self.assertIn("alice: 18G, 경고 수준(15G) 초과 (한도 20G)\n", rich.plain(text))
+        self.assertIn("bob: 21G (한도 20G 초과)\n", rich.plain(text))
+        self.assertIn("alice: 18G (경고 수준 15G 초과, 한도 20G)\n", rich.plain(text))
         self.assertEqual(text.count(start), 1, "the day once, in the note")
-        self.assertIn(f"한도 적용 시작: {start} (login:/).", text)
+        self.assertIn(f"한도 적용 시작: {start} (login:/)", text)
         self.assertNotIn("도달", text, "nothing is refused yet")
         self.assertEqual(
-            disk_report.dm_text(bob, True).split("\n")[0],
-            f"login:/ 디스크 사용량: 21G, 한도(20G) 초과. 한도 적용 시작: {start}.",
+            disk_report.dm_text(bob, True).split("\n")[:2],
+            ["`login:/` 사용량 21G: 한도 20G 초과", f"한도 적용 시작: {start}"],
             "facts only: no hold before the day, no advice",
         )
         self.assertEqual(
-            disk_report.dm_text(alice).split("\n")[0],
-            f"login:/ 디스크 사용량: 18G, 경고 수준(15G) 초과 (한도 20G). 한도 적용 시작: {start}.",
+            disk_report.dm_text(alice).split("\n")[:2],
+            ["`login:/` 사용량 18G: 경고 수준 15G 초과, 한도 20G", f"한도 적용 시작: {start}"],
         )
 
     def test_change(self):
@@ -374,11 +397,11 @@ class RenderTests(unittest.TestCase):
         rows = disk_report.over_warn(data)
         self.assertEqual(
             disk_report.dm_text(rows[1]),
-            "login:/ 디스크 사용량: 18G, 경고 수준(15G) 초과 (한도 20G).\n내 현황: `usage disk`",
+            "`login:/` 사용량 18G: 경고 수준 15G 초과, 한도 20G\n내 현황: `usage disk`",
         )
         self.assertEqual(
             disk_report.dm_text(rows[0]).split("\n")[0],
-            "login:/ 디스크 사용량: 21G, 한도(20G) 도달.",
+            "`login:/` 사용량 21G: 한도 20G 도달",
         )
 
 
@@ -557,16 +580,16 @@ class RunTests(unittest.TestCase):
         })  # fmt: skip
         with tempfile.TemporaryDirectory() as d:
             posted, _, saved = self.run_disk(prom, state=d)
-            dm = [p for p in posted if p[0] == "UALICE" and "스크래치 공간" in p[1]]
+            dm = [p for p in posted if p[0] == "UALICE" and "삭제 예정" in p[1]]
             self.assertEqual(len(dm), 1)
-            self.assertIn("60일 미사용 파일 3개 (2G)", dm[0][1])
+            self.assertIn("60일 넘게 쓰지 않은 파일 3개 (2G)", dm[0][1])
             self.assertIn("`usage disk`", dm[0][1])
             self.assertFalse([p for p in posted if p[0] == self.CFG["admin_channel"] and "스크래치" in p[1]],
                              "the cleanup is the person's business, never an administrator's")  # fmt: skip
             self.assertEqual(len(saved["purge_told"]), 1)
             # The next day, the same date: told already.
             posted, _, _ = self.run_disk(prom, state=d, now=NOW + disk_report.DAY)
-            self.assertFalse([p for p in posted if "스크래치 공간" in p[1] and p[0] == "UALICE"])
+            self.assertFalse([p for p in posted if "삭제 예정" in p[1] and p[0] == "UALICE"])
 
     def test_a_deferral_for_running_jobs_is_said_in_the_notice(self):
         prom = site()
@@ -578,8 +601,8 @@ class RunTests(unittest.TestCase):
             "scratch_space_purge_deferred_files": [row(2, host="gpu8", user="alice")],
         })  # fmt: skip
         posted, _, _ = self.run_disk(prom)
-        dm = [p for p in posted if p[0] == "UALICE" and "스크래치 공간" in p[1]]
-        self.assertIn("그중 2개: 실행 중인 잡 때문에 60일 연기.", dm[0][1])
+        dm = [p for p in posted if p[0] == "UALICE" and "삭제 예정" in p[1]]
+        self.assertIn("그중 연기: 2개 (실행 중인 잡이 쓰는 파일, 60일 연기)", dm[0][1])
 
     def test_nothing_counted_posts_nothing(self):
         posted, error, _ = self.run_disk(Prom({}))
