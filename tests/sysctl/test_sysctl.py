@@ -51,6 +51,48 @@ class BootOrder(unittest.TestCase):
         )
 
 
+# The login node on 2026-12-03: enroot's earlier file beside the one it writes now, and a
+# site's file of that name that says something else.
+MOVED = f"""# /etc/sysctl.d/90-enroot.conf
+user.max_user_namespaces=65536
+{KEY}=1
+
+# /etc/sysctl.d/zz-deepops-enroot.conf
+user.max_user_namespaces = 65536
+user.max_mnt_namespaces=65536
+{KEY}=1
+"""
+
+
+class EarlierNames(unittest.TestCase):
+    NEW = "/etc/sysctl.d/zz-deepops-enroot.conf"
+    OLD = "/etc/sysctl.d/90-enroot.conf"
+
+    def test_the_roles_earlier_file_is_superseded(self):
+        self.assertTrue(sysctl.sysctl_superseded(MOVED, self.OLD, self.NEW))
+
+    def test_a_file_saying_something_else_is_kept(self):
+        self.assertFalse(sysctl.sysctl_superseded(MOVED.replace("=65536\n", "=1\n", 1), self.OLD, self.NEW))
+        extra = MOVED.replace(f"{KEY}=1\n\n", f"{KEY}=1\nvm.swappiness=1\n\n", 1)
+        self.assertFalse(sysctl.sysctl_superseded(extra, self.OLD, self.NEW), "a setting the role has not")
+
+    def test_an_absent_or_empty_file_and_the_file_itself_are_never_removed(self):
+        self.assertFalse(sysctl.sysctl_superseded(MOVED, "/etc/sysctl.d/none.conf", self.NEW))
+        self.assertFalse(sysctl.sysctl_superseded(MOVED, self.NEW, self.NEW))
+
+    def test_every_earlier_name_belongs_to_a_role_that_sets_kernel_settings(self):
+        retired = yaml.safe_load((ROOT / "roles/host_baseline/vars/main.yml").read_text())[
+            "_host_baseline_sysctl_retired"
+        ]
+        roles = {r for r, _ in role_sysctl_calls()}
+        self.assertLessEqual(set(retired), roles)
+        prefix = yaml.safe_load((ROOT / "roles/deepops_paths/defaults/main.yml").read_text())[
+            "deepops_sysctl_prefix"
+        ]
+        for paths in retired.values():
+            self.assertFalse([p for p in paths if p.startswith(prefix)], "an earlier name, not a current one")
+
+
 def role_sysctl_calls():
     """(role, the vars of its include of host_baseline tasks_from: sysctl) for every call."""
     for path in ansible_files():

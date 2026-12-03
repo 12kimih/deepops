@@ -5,6 +5,9 @@ the last assignment of a key wins. Keys may be written with "/" for ".".
 
 text | sysctl_boot_values                    -> {key: {"value": v, "file": path}}
 text | sysctl_boot_mismatches({key: value})  -> one line per key boot sets otherwise
+text | sysctl_file_settings(path)            -> {key: value} the file PATH sets
+text | sysctl_superseded(path, by)           -> whether PATH sets something and every
+                                                setting of it is set the same in BY
 """
 
 import re
@@ -20,8 +23,9 @@ def _value(value):
     return " ".join(str(value).split())
 
 
-def sysctl_boot_values(text):
-    values, path = {}, None
+def _settings(text):
+    """(file, key, value) of each assignment, in the order boot applies them."""
+    path = None
     for line in (text or "").splitlines():
         header = HEADER.match(line.strip())
         if header:
@@ -31,8 +35,20 @@ def sysctl_boot_values(text):
         if not line or line[0] in "#;" or "=" not in line:
             continue
         key, value = line.split("=", 1)
-        values[_key(key)] = {"value": _value(value), "file": path}
-    return values
+        yield path, _key(key), _value(value)
+
+
+def sysctl_boot_values(text):
+    return {key: {"value": value, "file": path} for path, key, value in _settings(text)}
+
+
+def sysctl_file_settings(text, path):
+    return {key: value for file, key, value in _settings(text) if file == path}
+
+
+def sysctl_superseded(text, path, by):
+    old, new = sysctl_file_settings(text, path), sysctl_file_settings(text, by)
+    return path != by and bool(old) and all(new.get(key) == value for key, value in old.items())
 
 
 def sysctl_boot_mismatches(text, wanted):
@@ -48,4 +64,9 @@ def sysctl_boot_mismatches(text, wanted):
 
 class FilterModule:
     def filters(self):
-        return {"sysctl_boot_values": sysctl_boot_values, "sysctl_boot_mismatches": sysctl_boot_mismatches}
+        return {
+            "sysctl_boot_values": sysctl_boot_values,
+            "sysctl_boot_mismatches": sysctl_boot_mismatches,
+            "sysctl_file_settings": sysctl_file_settings,
+            "sysctl_superseded": sysctl_superseded,
+        }

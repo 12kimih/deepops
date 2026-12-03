@@ -5,7 +5,9 @@
 # name, sorting after every file of the distribution and the administrator, so it wins
 # at boot and nobody else's file is edited: a hand line in /etc/sysctl.conf (read as
 # 99-sysctl.conf) once undid a role's setting at every boot, and removing such lines
-# edited the packages' conffiles. Skipped in a container: its kernel is the host's.
+# edited the packages' conffiles. The role's file of an earlier name goes once the role's
+# file says all it said (_host_baseline_sysctl_retired). Skipped in a container: its
+# kernel is the host's.
 - name: Apply the kernel settings
   when:
     - host_baseline_sysctls | length > 0
@@ -34,6 +36,13 @@
       register: host_baseline_sysctl_boot
       changed_when: false
       check_mode: false
+
+    - name: Remove the role's kernel settings file of an earlier name
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ _host_baseline_sysctl_retired[ansible_parent_role_names | default([]) | first | default('')] | default([]) }}"
+      when: host_baseline_sysctl_boot.stdout | sysctl_superseded(item, host_baseline_sysctl_file) | bool
 
     # Under --check nothing was written, so boot still reads the old values.
     - name: Require boot to apply the kernel settings
