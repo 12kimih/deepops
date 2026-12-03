@@ -39,7 +39,7 @@ slack_alert_channel: "{{ slack_channels.admin }}"
 # How often an alert still unresolved is said again, in hours: its group's message shows
 # it as it stands, and any change (a host added or recovered, all resolved) is said at
 # once, so this is only the reminder (owner 2026-12-02: once a day, every severity alike).
-# A known long outage is acknowledged with an Alertmanager silence instead. Read by
+# A known long issue is acknowledged in alertmanager_acknowledged (roles/alertmanager) instead. Read by
 # Alertmanager (repeat_interval) and by `cluster-bot tidy`, which deletes earlier copies
 # that only repeated the one before them sooner than this.
 slack_alert_repeat_hours: 24

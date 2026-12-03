@@ -62,6 +62,11 @@ slurm_ha_state_save_location: "/sw/slurm"
 # when the always-firing Watchdog alert stops arriving. Alertmanager pings about every
 # minute; give the check a 2 minute period (headroom for jitter) and 5 minutes of grace.
 #alertmanager_heartbeat_url: ""
+# Alerts acknowledged until a day, each kept as a silence by deepops (roles/alertmanager):
+# a known issue waiting for its fix stops repeating and is listed; never a silence by hand.
+# Each: {alert: HostDown, matchers: {host: gpu01}, until: 2026-01-31, reason: "PSU on order"}
+#alertmanager_acknowledged: []
+#alertmanager_acknowledged_max_days: 60
 # The cluster's Slack workspace (roles/slack_defaults): the one bot token (xoxb-, vault
 # it) every feature that posts uses, the channels by purpose (Alertmanager posts to
 # admin), and the administrators' user group (slack_admin_group, its @handle, and

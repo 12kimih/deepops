@@ -237,17 +237,24 @@ Slack, create an incoming webhook and set (vaulted) in `config/`:
 alertmanager_slack_api_url: "https://hooks.slack.com/services/..."
 ```
 
-A known long outage (a node waiting for a part) is acknowledged with a silence, not a
-longer interval. On the monitoring host (the container is `alertmanager_svc_name`, on
-`alertmanager_port`):
+A known long issue (a node waiting for a part, a fix waiting for a maintenance window)
+is acknowledged in the config, not with a silence made by hand nor a longer interval:
 
-```bash
-sudo docker exec docker.alertmanager.service amtool --alertmanager.url=http://localhost:9093 \
-  silence add host=<host> alertname=HostDown --duration=7d --comment="<why>"
+```yaml
+alertmanager_acknowledged:
+  - {alert: HostDown, matchers: {host: <host>}, until: 2026-01-31, reason: "<why>"}
 ```
 
-It mutes that alert until the silence ends (`silence query` lists them, `silence expire
-<id>` ends one early).
+`playbooks/slurm-cluster/alertmanager.yml` makes each a silence deepops owns
+(`cluster_tools.alert_acknowledged`, created by `deepops`, the reason in its comment),
+ending at the end of `until` (local time; at most `alertmanager_acknowledged_max_days`
+ahead): the alert stops repeating, and comes back on that day if it still fires. A rerun
+changes nothing; an entry changed is made again, one taken out expires. What is
+acknowledged is listed as `deepops_alert_acknowledged_info` (alert, labels, day, reason);
+an entry whose day is over is counted (`AlertAcknowledgementPast`, to take it out). A
+silence made by hand (amtool, the web page) is never touched, but counted
+(`deepops_alert_silences_by_hand`) and alerted on (`AlertSilencedByHand`): nobody else
+sees it or why, and it outlives its reason, so it belongs in `alertmanager_acknowledged`.
 
 Alerts go to the administrators' channel, `slack_channels.admin`, and critical ones
 mention the administrators' user group, as every notice they must act on does: set its
@@ -276,7 +283,7 @@ ended (Slack date tokens, in each reader's time zone). The channel is
 `slack_alert_channel` (`roles/slack_defaults`), read by both.
 
 The config is checked with `amtool` before it is written. Visit
-http://\<slurm-metric ip\>:9093 to view and silence alerts.
+http://\<slurm-metric ip\>:9093 to view alerts and silences.
 
 ## Weekly GPU diagnostics
 

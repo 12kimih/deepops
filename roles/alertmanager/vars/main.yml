@@ -2,6 +2,14 @@
 # What this component installs, for its record (roles/component_record). The state
 # volume (silences, the notification log) is data and stays.
 alertmanager_items:
+  - unit:alert-acknowledged.timer
+  - unit:alert-acknowledged.service
+  - file:/etc/systemd/system/alert-acknowledged.timer
+  - file:/etc/systemd/system/alert-acknowledged.service
+  - "file:{{ _alert_acknowledged_command }}"
+  - "file:{{ _alert_acknowledged_config }}"
+  - "file:{{ _alert_acknowledged_textfile }}"
+  - "file:{{ cluster_tools_lib_config_records }}/alertmanager.json"
   - "unit:{{ alertmanager_svc_name }}"
   - "container:{{ alertmanager_svc_name }}"
   - "file:/etc/systemd/system/{{ alertmanager_svc_name }}"
@@ -14,3 +22,16 @@ alertmanager_items:
 # longer than the longest stage of roles/prometheus/files/rules/deadlines.yml (30d to
 # 14d, 16 days), so each stage is said once; tests/monitoring checks the two agree.
 alertmanager_deadline_repeat_hours: 1440
+
+# The acknowledged alerts (alertmanager_acknowledged) as silences: cluster_tools.alert_acknowledged.
+_alert_acknowledged_command: /usr/local/libexec/alert-acknowledged
+_alert_acknowledged_config: "{{ cluster_tools_lib_config_dir }}/alert-acknowledged.json"
+_alert_acknowledged_textfile: "{{ node_exporter_prom_dir }}/alert-acknowledged.prom"
+_alert_acknowledged_units: [alert-acknowledged.service, alert-acknowledged.timer]
+# Each day as the one reading of a day gives it (plugins/filter/days.py): YAML may hand
+# a date or a string.
+_alert_acknowledged_cfg:
+  alertmanager_url: "http://localhost:{{ alertmanager_port }}"
+  acknowledged: "{{ alertmanager_acknowledged | days_at('until') }}"
+  max_days: "{{ alertmanager_acknowledged_max_days | int }}"
+  textfile: "{{ _alert_acknowledged_textfile }}"

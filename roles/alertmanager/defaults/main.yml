@@ -23,6 +23,20 @@ alertmanager_slack_bot: false
 alertmanager_heartbeat_url: ""
 # Linked from each Slack alert title; empty drops the link.
 alertmanager_dashboard_url: "{{ grafana_root_url }}"
+# Alerts acknowledged until a day, each a silence deepops keeps in Alertmanager
+# (cluster_tools.alert_acknowledged) instead of one made by hand: a known issue waiting
+# for its fix (a part on order, a maintenance window) stops repeating, and is listed
+# (deepops_alert_acknowledged_info) and reviewed with the config. Each entry: alert (its
+# name), matchers ({label: value}, optional; equality only), until (a day, YYYY-MM-DD;
+# the silence ends at its end, and the alert comes back if it still fires) and reason.
+# A silence made by hand is never touched, but counted and alerted on (AlertSilencedByHand).
+#   - {alert: RaidCacheUnprotected, matchers: {host: node1}, until: 2026-01-31, reason: "CacheVault on order"}
+alertmanager_acknowledged: []
+# How far ahead an until may be, in days: an acknowledgement lasts as long as its reason,
+# and is renewed if the reason lasts longer.
+alertmanager_acknowledged_max_days: 60
+# How often the acknowledgements and the silences made by hand are counted.
+alertmanager_acknowledged_interval: 5min
 alertmanager_svc_name: "docker.alertmanager.service"
 # The container's CPUs and memory (Docker's --cpus and --memory, roles/container_service);
 # "" for no limit.

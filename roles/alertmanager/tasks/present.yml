@@ -88,6 +88,83 @@
       notify: [Restart alertmanager]
       health_url: "http://localhost:{{ alertmanager_port }}/-/ready"
 
+# The acknowledged alerts, as silences deepops owns (cluster_tools.alert_acknowledged),
+# once Alertmanager answers (container_service waits for it).
+- name: Install the alert acknowledgement command
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ _alert_acknowledged_command }}"
+      module: cluster_tools.alert_acknowledged
+
+- name: Write the alert acknowledgement configuration
+  ansible.builtin.copy:
+    dest: "{{ _alert_acknowledged_config }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ _alert_acknowledged_cfg | to_nice_json }}\n"
+    validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.alert_acknowledged %s"
+
+- name: Record the alert acknowledgement configuration
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: config
+  vars:
+    cluster_tools_lib_config:
+      role: alertmanager
+      module: cluster_tools.alert_acknowledged
+      file: "{{ _alert_acknowledged_config }}"
+      playbook: playbooks/slurm-cluster/alertmanager.yml
+
+- name: Look for the alert acknowledgement command
+  ansible.builtin.stat:
+    path: "{{ _alert_acknowledged_command }}"
+  register: alert_acknowledged_installed
+
+# The silences apply would make or expire, from the configuration above (on standard
+# input, so a preview shows them before the file is written); a command not installed
+# yet, under --check, has none to show.
+- name: Work out the acknowledged alerts' silences
+  ansible.builtin.command:
+    argv: ["{{ _alert_acknowledged_command }}", "-", apply, --check]
+    stdin: "{{ _alert_acknowledged_cfg | to_json }}"
+  register: alert_acknowledged_plan
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+  when: alert_acknowledged_installed.stat.exists
+
+- name: Show the acknowledged alerts' silences to make or expire
+  ansible.builtin.debug:
+    var: alert_acknowledged_plan.stdout_lines
+  when: alert_acknowledged_plan.stdout | default('') | length > 0
+
+- name: Make or expire the acknowledged alerts' silences
+  change_command:
+    argv: ["{{ _alert_acknowledged_command }}", "{{ _alert_acknowledged_config }}", apply]
+  register: alert_acknowledged_apply
+  changed_when: ansible_check_mode or (alert_acknowledged_apply.stdout | length > 0)
+  when: alert_acknowledged_plan.stdout | default('') | length > 0
+
+- name: Install the alert acknowledgement metrics units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ _alert_acknowledged_units }}"
+  register: alert_acknowledged_units
+
+- name: Count the acknowledged alerts and the silences made by hand regularly
+  systemd_unit:
+    name: alert-acknowledged.timer
+    enabled: true
+    state: "{{ 'restarted' if alert_acknowledged_units is changed else 'started' }}"
+    daemon_reload: true
+
 - name: Record the component as present
   ansible.builtin.include_role:
     name: component_record
