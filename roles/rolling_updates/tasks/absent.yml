@@ -1,0 +1,10 @@
+---
+# The round stops with its timers; a node Slurm was asked to reboot still reboots (it is
+# Slurm's request now) and comes back as any reboot does.
+- name: Remove what this component installed
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: rolling_updates
+    component_record_action: absent
+    component_record_items: "{{ rolling_updates_items }}"

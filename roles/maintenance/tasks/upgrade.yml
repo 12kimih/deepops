@@ -26,13 +26,23 @@
         quiet_install_foreign_policy: refuse
       when: _hold
 
+    # The one full upgrade (roles/os_updates deepops-upgrade), the same a rolling update's
+    # reboot runs (Slurm's RebootProgram), installed here too for a host os_updates has not
+    # reached yet.
+    - name: Install the full upgrade
+      ansible.builtin.include_role:
+        name: os_updates
+        tasks_from: upgrade_command
+        public: true
+
     - name: Upgrade every package
-      ansible.builtin.apt:
-        update_cache: true
-        upgrade: dist
-        lock_timeout: 600
+      change_command:
+        argv: ["{{ _os_updates_upgrade_command }}"]
       environment: "{{ proxy_env }}"
       register: maintenance_apt_upgrade
+      changed_when: >-
+        ansible_check_mode or
+        maintenance_apt_upgrade.stdout is not search('(?m)^0 upgraded, 0 newly installed, 0 to remove')
 
     - name: Say the services were left running the old code
       ansible.builtin.debug:

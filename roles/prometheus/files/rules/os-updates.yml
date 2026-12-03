@@ -18,6 +18,37 @@ groups:
           description: >-
             Held-back packages need the rolling upgrade:
             `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist={{ $labels.host }}`.
+      # Security fixes unattended upgrades installs itself (not held back), pending past
+      # its daily runs: a run failed or stopped partway (2026-12-03: 14 of 29 on master).
+      - alert: OsUnattendedUpgradesBehind
+        expr: |
+          os_updates_unattended_pending_since_seconds > 0
+          and time() - os_updates_unattended_pending_since_seconds > 2 * 86400
+          and on (instance) os_updates_apt_ok == 1
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Unattended upgrades left security fixes on {{ $labels.host }} for over 2 days"
+          description: >-
+            {{ with printf "os_updates_pending_packages{kind=\"unattended\",host=%q}" $labels.host | query }}{{ . | first | value }}{{ end }}
+            security fixes it installs itself are still pending; /var/log/unattended-upgrades/unattended-upgrades.log
+            on the host says why (its debug log is on). `sudo unattended-upgrade -d` applies them.
+      # Every update, the held-back stacks included, pending past a monthly rolling round
+      # (roles/rolling_updates) with room to spare: a host outside the round (the
+      # controller, the NFS server) waits for a maintenance window, or the round stopped.
+      - alert: OsUpdatesOverdue
+        expr: |
+          os_updates_pending_since_seconds > 0
+          and time() - os_updates_pending_since_seconds > 40 * 86400
+          and on (instance) os_updates_apt_ok == 1
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Updates have waited on {{ $labels.host }} for over 40 days"
+          description: >-
+            The held-back stacks land with the monthly rolling update on compute nodes
+            (RollingUpdateStopped says a round stopped) and in a maintenance window elsewhere:
+            `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist={{ $labels.host }}`.
       - alert: OsRebootPending
         expr: |
           time() - os_updates_reboot_required_since_seconds > 14 * 86400

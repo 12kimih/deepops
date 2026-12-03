@@ -4,6 +4,11 @@
 # (leave the distribution's settings as they are).
 os_updates_policy: security
 
+# The reason a rolling update's reboot carries in Slurm (roles/rolling_updates, its round
+# after it): Slurm's RebootProgram (os_updates' deepops-reboot) upgrades every package,
+# the held-back stacks included, only on a reboot with this reason.
+os_updates_rolling_reason: "deepops rolling update"
+
 # Pending updates and whether a reboot is needed, as node_exporter textfile metrics
 # (os_updates_pending_packages{kind="security"|"all"}, os_updates_security_pending_since_seconds,
 # os_updates_reboot_required and _since_seconds, os_updates_dpkg_problems for an

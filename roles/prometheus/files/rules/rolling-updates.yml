@@ -1,0 +1,27 @@
+---
+# The compute nodes' monthly update (roles/rolling_updates textfile metrics, on the
+# controller).
+groups:
+  - name: rolling-updates
+    rules:
+      - alert: RollingUpdateStopped
+        expr: rolling_updates_failed == 1
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The rolling update stopped on {{ $labels.node }}"
+          description: >-
+            {{ $labels.node }} did not come back after its update ({{ $labels.reason }}); it stays
+            as it is, and no other node is taken this round. `journalctl -t deepops-upgrade` on
+            the node says how its upgrade went; `scontrol show node {{ $labels.node }}`, then
+            `scontrol update nodename={{ $labels.node }} state=resume` once it is right. The next
+            month's round begins afresh.
+      - alert: RollingUpdateStale
+        expr: time() - rolling_updates_last_success_timestamp_seconds > 86400
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The rolling update on {{ $labels.host }} has not run for a day"
+          description: >-
+            Its hourly timer stopped or fails: `systemctl status rolling-updates.timer
+            rolling-updates.service` on {{ $labels.host }}.

@@ -1,0 +1,10 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Begin the compute nodes' rolling update each month
+
+[Timer]
+OnCalendar={{ rolling_updates_start_on_calendar }}
+Persistent=true
+
+[Install]
+WantedBy=timers.target

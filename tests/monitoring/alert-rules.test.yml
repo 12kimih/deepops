@@ -1834,3 +1834,17 @@ tests:
       - eval_time: 80m
         alertname: BreakGlassLogin
         exp_alerts: []
+
+  - name: the rolling update stops on a node that did not come back
+    interval: 1m
+    input_series:
+      - series: 'rolling_updates_failed{host="ctl", instance="ctl:9100", node="g3", reason="NHC: check_nv_gpu_count: 7 of 8 GPUs"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RollingUpdateStopped
+        exp_alerts:
+          - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100", node: g3, reason: "NHC: check_nv_gpu_count: 7 of 8 GPUs"}
+            exp_annotations:
+              summary: "The rolling update stopped on g3"
+              description: "g3 did not come back after its update (NHC: check_nv_gpu_count: 7 of 8 GPUs); it stays as it is, and no other node is taken this round. `journalctl -t deepops-upgrade` on the node says how its upgrade went; `scontrol show node g3`, then `scontrol update nodename=g3 state=resume` once it is right. The next month's round begins afresh."

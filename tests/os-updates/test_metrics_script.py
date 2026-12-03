@@ -20,7 +20,13 @@ SCRIPT = Path(__file__).resolve().parents[2] / "roles/os_updates/files/os-update
 # What the script runs besides the package tools each test fakes (dpkg, dpkg-query,
 # apt-get, apt): never the host's, whose packages and pending reboot are not the test's.
 TOOLS = ("sh", "awk", "cat", "chmod", "date", "grep", "mkdir", "mktemp", "mv", "python3", "rm", "sed")
-STUBS = {"dpkg": "exit 0\n", "dpkg-query": "exit 0\n", "apt-get": "exit 0\n", "apt": "exit 0\n"}
+STUBS = {
+    "dpkg": "exit 0\n",
+    "dpkg-query": "exit 0\n",
+    "apt-get": "exit 0\n",
+    "apt": "exit 0\n",
+    "apt-config": "exit 0\n",
+}
 
 
 def environment(bin_, state, run=None, flag=None, **stubs):
@@ -57,6 +63,41 @@ class PendingSinceTests(unittest.TestCase):
                 self.run_with("echo 'Inst libfoo (1 Ubuntu:24.04/noble-security [amd64])'\n"), first
             )
             self.assertIsNone(self.run_with("exit 0\n"), "nothing pending ends it")
+
+
+class UnattendedTests(unittest.TestCase):
+    """2026-12-03: unattended-upgrades installed 14 of 29 security fixes on master and
+    stopped; only the fleet drift alert showed it. The security fixes it should install
+    itself (not held back: its own Package-Blacklist, from apt's configuration) are
+    counted apart, with their own clock, so a run that leaves them is seen the next day."""
+
+    BLACKLIST = (
+        "echo 'Unattended-Upgrade::Package-Blacklist \"\";'\n"
+        "echo 'Unattended-Upgrade::Package-Blacklist:: \"^libc6.*$\";'\n"
+        "echo 'Unattended-Upgrade::Package-Blacklist:: \"^linux\\\\-.*$\";'\n"
+    )
+    PLAN = (
+        "echo 'Inst libc6 [1] (2 Ubuntu:24.04/noble-security [amd64])'\n"
+        "echo 'Inst linux-image-generic [1] (2 Ubuntu:24.04/noble-security [amd64])'\n"
+        "echo 'Inst jq [1] (2 Ubuntu:24.04/noble-security [amd64])'\n"
+        "echo 'Inst mesa [1] (2 Ubuntu:24.04/noble-updates [amd64])'\n"
+    )
+
+    def test_the_fixes_it_should_install_are_counted_with_their_clock(self):
+        with tempfile.TemporaryDirectory() as d:
+            bin_, state, textfile = Path(d, "bin"), Path(d, "state"), Path(d, "textfile")
+            env = environment(bin_, state, **{"apt-get": self.PLAN, "apt-config": self.BLACKLIST})
+            subprocess.run(["sh", str(SCRIPT), str(textfile)], env=env, check=True, capture_output=True)
+            prom = (textfile / "os-updates.prom").read_text()
+            self.assertIn('os_updates_pending_packages{kind="all"} 4', prom)
+            self.assertIn('os_updates_pending_packages{kind="security"} 3', prom)
+            self.assertIn('os_updates_pending_packages{kind="unattended"} 1', prom, "jq only")
+            for clock in ("os_updates_unattended_pending_since_seconds", "os_updates_pending_since_seconds"):
+                self.assertNotIn(f"{clock} 0\n", prom, clock)
+            env = environment(bin_, state, **{"apt-get": "exit 0\n", "apt-config": self.BLACKLIST})
+            subprocess.run(["sh", str(SCRIPT), str(textfile)], env=env, check=True, capture_output=True)
+            prom = (textfile / "os-updates.prom").read_text()
+            self.assertIn("os_updates_unattended_pending_since_seconds 0\n", prom, "nothing pending ends it")
 
 
 class PackageInfoTests(unittest.TestCase):

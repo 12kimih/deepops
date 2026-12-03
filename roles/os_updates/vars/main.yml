@@ -7,3 +7,7 @@ _os_updates_apt_origins:
     - "origin=UbuntuESM,archive=${distro_codename}-infra-security"
   Debian:
     - "origin=Debian,codename=${distro_codename}-security,label=Debian-Security"
+# The one full upgrade (roles/os_updates files/deepops-upgrade) and Slurm's
+# RebootProgram that runs it before a rolling update's reboot (templates/deepops-reboot.j2).
+_os_updates_upgrade_command: /usr/local/libexec/deepops-upgrade
+_os_updates_reboot_command: /usr/local/libexec/deepops-reboot

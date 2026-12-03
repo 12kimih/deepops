@@ -1,0 +1,10 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Move the compute nodes' rolling update on
+
+[Timer]
+OnCalendar={{ rolling_updates_step_on_calendar }}
+Persistent=true
+
+[Install]
+WantedBy=timers.target

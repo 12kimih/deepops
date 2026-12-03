@@ -1,0 +1,10 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Move the compute nodes' rolling update on: the next node, once the one before is back
+After=slurmctld.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=10min
+ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
+ExecStart={{ _rolling_updates_command }} {{ _rolling_updates_config }} step

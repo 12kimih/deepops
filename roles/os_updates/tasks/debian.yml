@@ -7,6 +7,10 @@
 - name: Take phased updates on every node at once
   ansible.builtin.include_tasks: phased.yml
 
+# The full upgrade the rolling maintenance and a rolling update's reboot both run.
+- name: Install the full upgrade and Slurm's reboot program
+  ansible.builtin.include_tasks: upgrade_command.yml
+
 # apt keeps every package it downloads (/var/cache/apt/archives) unless told not to:
 # Ubuntu's `apt` command deletes them after installing, apt-get and python-apt (Ansible's
 # apt module, unattended-upgrades) do not, and the daily apt job cleans nothing while

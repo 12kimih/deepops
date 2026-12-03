@@ -1,0 +1,28 @@
+---
+_rolling_updates_command: /usr/local/libexec/rolling-updates
+_rolling_updates_config: "{{ cluster_tools_lib_config_dir }}/rolling-updates.json"
+_rolling_updates_state_file: "{{ deepops_state_dir }}/rolling-updates/state.json"
+_rolling_updates_textfile: "{{ node_exporter_prom_dir }}/rolling-updates.prom"
+_rolling_updates_kept: "{{ node_exporter_prom_keep_dir }}/rolling-updates.prom"
+_rolling_updates_units:
+  - rolling-updates-start.service
+  - rolling-updates-start.timer
+  - rolling-updates.service
+  - rolling-updates.timer
+# What this component installs, for its record (roles/component_record): the timers and
+# services before their files. The round's state goes with it.
+rolling_updates_items: >-
+  {{ ['unit:rolling-updates-start.timer', 'unit:rolling-updates.timer',
+      'unit:rolling-updates-start.service', 'unit:rolling-updates.service']
+     + _rolling_updates_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
+     + ['file:' ~ _rolling_updates_command, 'file:' ~ _rolling_updates_config,
+        'file:' ~ _rolling_updates_state_file, 'file:' ~ _rolling_updates_textfile,
+        'file:' ~ _rolling_updates_kept,
+        'file:/etc/tmpfiles.d/deepops-textfile-rolling-updates.conf',
+        'file:' ~ cluster_tools_lib_config_records ~ '/rolling_updates.json'] }}
+_rolling_updates_cfg:
+  nodes: "{{ rolling_updates_nodes }}"
+  reason: "{{ os_updates_rolling_reason }}"
+  state: "{{ _rolling_updates_state_file }}"
+  textfile: "{{ _rolling_updates_textfile }}"
+  textfile_kept: "{{ _rolling_updates_kept }}"

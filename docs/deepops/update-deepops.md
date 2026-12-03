@@ -355,6 +355,36 @@ To update the underlying OS packages, run the maintenance upgrade: one node at a
 ansible-playbook playbooks/utilities/apt-upgrade.yml -e hostlist=<list-of-nodes>
 ```
 
+#### Every month, on its own (Slurm clusters)
+
+Unattended upgrades take security fixes daily but never the held-back stacks
+(`os_updates_held_back`: the kernel, libc, systemd, the GPU driver and CUDA, Slurm, the
+container runtime): those change only with a reboot, on a node without jobs. With
+`slurm_enable_rolling_updates` (`playbooks/slurm-cluster/rolling-updates.yml`,
+`roles/rolling_updates`) the controller takes the compute nodes through that each month,
+one at a time, through Slurm itself:
+
+- On the first Monday (`rolling_updates_start_on_calendar`) a round begins; every hour
+  (`rolling_updates_step_on_calendar`) it moves on.
+- It asks Slurm to reboot the next node once its jobs end
+  (`scontrol reboot ASAP nextstate=RESUME`, with the reason `os_updates_rolling_reason`).
+  Slurm drains the node and waits for its jobs (their own time limits bound the wait).
+- Slurm then runs the node's RebootProgram. Set `slurm_reboot_program` to
+  `/usr/local/libexec/deepops-reboot` (installed by `roles/os_updates`) and give
+  `slurm_resume_timeout` room for the upgrade and the boot (1800). With the round's
+  reason it first upgrades every package, held-back stacks included, with the same
+  command the maintenance playbook runs (`deepops-upgrade`); any other reboot, an
+  admin's `scontrol reboot`, only reboots.
+- Slurm puts the node back when slurmd registers and its health check (NHC: the GPUs,
+  slurmd, the node's services) passes; the round takes the next node.
+- A node already drained or down is skipped and named (`rolling_updates_node`). A node
+  that does not come back stops the round (`RollingUpdateStopped`) and stays as it is.
+
+The controller and the NFS server are never in the round: their held-back stacks wait for
+a maintenance window, and `OsUpdatesOverdue` says when any update has waited over 40
+days. `OsUnattendedUpgradesBehind` says when the daily unattended run left security
+fixes it installs itself (a failed or partial run); its debug log is on.
+
 #### On RHEL
 
 The same playbook runs dnf on Red Hat family nodes (`maintenance_dnf_nobest`); dnf writes no `/var/run/reboot-required`, so the maintenance role decides the reboot from what was upgraded:

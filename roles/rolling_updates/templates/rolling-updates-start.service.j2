@@ -1,0 +1,10 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Begin this month's rolling update of the compute nodes
+After=slurmctld.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=5min
+ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
+ExecStart={{ _rolling_updates_command }} {{ _rolling_updates_config }} start

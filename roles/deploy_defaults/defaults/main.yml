@@ -80,6 +80,9 @@ slurm_install_pyxis: true
 slurm_install_podman: true
 # The daily cleanup of users' podman storage and enroot cache (roles/container_storage_gc)
 slurm_enable_container_storage_gc: true
+# The compute nodes' monthly update through Slurm's own reboot, one node at a time
+# (roles/rolling_updates); needs slurm_reboot_program set to os_updates' deepops-reboot.
+slurm_enable_rolling_updates: false
 # Where users may connect outside the cluster (roles/egress_policy); needs
 # cluster_networks
 slurm_enable_egress_policy: false
