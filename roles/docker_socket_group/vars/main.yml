@@ -1,0 +1,3 @@
+---
+# What this role writes, for its claim (roles/component_record tasks_from: claim).
+docker_socket_group_items: ["file:/etc/systemd/system/docker.socket.d/10-socket-group.conf"]

@@ -46,7 +46,7 @@ class Shipped(unittest.TestCase):
 
 class Config(unittest.TestCase):
     CFG = {"textfile": "t", "state": "s", "config_dirs": [], "records": "r", "manifests": "m",
-           "apt_history": "a", "apt_days": 30, "apt_tools": [], "allowed": [], "known": [], "full_hours": 24,
+           "apt_history": "a", "apt_days": 30, "apt_tools": [], "allowed": [], "full_hours": 24,
            "info_limit": 10}  # fmt: skip
 
     def load(self, **change):
@@ -76,13 +76,6 @@ class Sift(unittest.TestCase):
                    {"item": "* apt install x", "reason": "a tool", "kind": "hand_apt"},
                    {"item": "/etc/ssh/*", "reason": "wrong kind", "kind": "unowned_config"},
                    {"item": "/gone", "reason": "stale"}]  # fmt: skip
-        known = [{"item": "/etc/ssh/*", "reason": "a role's", "kind": "prompt_copies"},
-                 {"item": "/etc/never", "reason": "a role's, not on this host"}]  # fmt: skip
-        left, accepted, unused = hd.sift(found, allowed, known)
-        self.assertEqual(left, {})
-        self.assertEqual(
-            [e["item"] for e in unused], ["/etc/ssh/*", "/gone"], "a known entry is never unused"
-        )
         left, accepted, unused = hd.sift(found, allowed)
         self.assertEqual(left, {"prompt_copies": ["/etc/ssh/sshd_config.bak"]})
         self.assertEqual(
@@ -113,7 +106,8 @@ class Run(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
         records = self.tmp / "records.fact"
-        records.write_text(json.dumps({"items": {"file:/etc/recorded.conf": {}, "dir:/opt/deepops": {}}}))
+        records.write_text(json.dumps({"items": {"file:/etc/recorded.conf": {}, "edit:/etc/edited.conf": {},
+                                                 "dir:/opt/deepops": {}}}))  # fmt: skip
         self.cfg = {**Config.CFG, "textfile": str(self.tmp / "out.prom"), "state": str(self.tmp / "state.json"),
                     "records": str(records), "manifests": str(self.tmp / "none"), "apt_history": str(self.tmp)}  # fmt: skip
         self.calls = []
@@ -126,7 +120,7 @@ class Run(unittest.TestCase):
             "unit_overrides": lambda owned: [],
             "prompt_copies": lambda: ["/etc/fstab.bak"],
             "changed_conffiles": lambda: (
-                self.calls.append("dpkg") or ["/etc/bash.bashrc", "/etc/recorded.conf"]
+                self.calls.append("dpkg") or ["/etc/bash.bashrc", "/etc/recorded.conf", "/etc/edited.conf"]
             ),
             "removed_packages": lambda: ["old"],
             "orphan_modules": lambda owned: [],
@@ -149,7 +143,9 @@ class Run(unittest.TestCase):
         hd.run(self.cfg, now=1000)
         state = json.loads(Path(self.cfg["state"]).read_text())
         self.assertEqual(state["left"]["unowned_config"], ["/etc/cron.d/hand"])
-        self.assertNotIn("changed_conffiles", state["left"], "recorded, or written by deepops")
+        self.assertNotIn(
+            "changed_conffiles", state["left"], "recorded (an edit: item too), or written by deepops"
+        )
         self.assertEqual(state["left"]["deepops_unrecorded"], ["/etc/bash.bashrc", "/etc/cron.d/ours"])
         self.assertEqual(state["left"]["prompt_copies"], ["/etc/fstab.bak"])
         self.assertEqual(oct(Path(self.cfg["state"]).stat().st_mode & 0o777), "0o600")

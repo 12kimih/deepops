@@ -196,6 +196,37 @@ class Sources(unittest.TestCase):
         self.assertEqual((kept["managed"], kept["components"]["c"]["source"]), ({"sshd": "ssss"}, "aaaa"))
 
 
+class Claims(unittest.TestCase):
+    """What deepops writes besides its components (action claim, tasks_from: claim), and
+    the files it edits in place (edit: items): recorded for the hand-change report and
+    stale_files, never removed (2026-12-03: thirteen such files were a special list in
+    roles/host_drift instead of in their roles' records)."""
+
+    def test_a_claim_is_the_owners_whole_set_and_removes_nothing(self):
+        rec, orphans, _ = run(EMPTY, "sshd", "claim", ["file:/etc/a", "edit:/etc/b"])
+        self.assertEqual(rec["items"], {"edit:/etc/b": ["sshd"], "file:/etc/a": ["sshd"]})
+        self.assertEqual(rec["components"], {}, "a claim is no component")
+        rec, orphans, _ = run(rec, "sshd", "claim", ["file:/etc/c"])
+        self.assertEqual(rec["items"], {"file:/etc/c": ["sshd"]})
+        self.assertFalse(any(orphans.values()), "a claim lets go of /etc/a without removing it")
+
+    def test_a_claim_and_a_component_share_an_item(self):
+        rec, _, _ = run(EMPTY, "c", "present", ["file:/etc/x"])
+        rec, _, _ = run(rec, "package_repo:x", "claim", ["file:/etc/x"])
+        rec, orphans, _ = run(rec, "c", "absent")
+        self.assertEqual(orphans["file"], [], "the claim still holds it")
+        self.assertEqual(rec["items"], {"file:/etc/x": ["package_repo:x"]})
+
+    def test_an_edited_file_is_never_an_orphan_to_remove(self):
+        rec, _, _ = run(EMPTY, "c", "present", ["edit:/etc/login.defs", "file:/etc/own"])
+        rec, orphans, _ = run(rec, "c", "present", [])
+        self.assertEqual((orphans["edit"], orphans["file"]), ([], ["/etc/own"]))
+        self.assertNotIn("edit:/etc/login.defs", rec["items"])
+        rec, _, _ = run(EMPTY, "c", "present", ["edit:/etc/login.defs"])
+        rec, orphans, _ = run(rec, "c", "absent", ["edit:/etc/login.defs"])
+        self.assertEqual(orphans["edit"], [])
+
+
 class UnitOrder(unittest.TestCase):
     def test_what_starts_a_service_stops_before_it(self):
         _, orphans, _ = run(

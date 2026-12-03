@@ -41,3 +41,14 @@
     enabled: true
     state: "{{ 'restarted' if journald_units is changed else 'started' }}"
     daemon_reload: true
+
+- name: Record what this role writes
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: journald
+    component_record_items: "{{ journald_items }}"
+  tags: [always]

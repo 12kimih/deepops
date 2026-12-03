@@ -65,7 +65,7 @@ import struct
 from ansible.module_utils import deepops_diff
 from ansible.module_utils.package_files import FS, canonical, owned_paths, staged_paths
 from ansible.module_utils.basic import AnsibleModule
-from ansible.module_utils.host_audit import audit, text_matches
+from ansible.module_utils.host_audit import audit, record_claims, text_matches
 
 DOCUMENTATION = r"""
 module: stale_files
@@ -79,6 +79,9 @@ options:
     elements: path
     default: []
     description: What deepops itself installs there; never removed (nor anything above it), never counted.
+  records:
+    type: path
+    description: The component record (roles/component_record); what it claims (file, edit and dir items) is deepops' own, like ignore.
   audit: {type: bool, default: false}
   config_dirs: {type: list, elements: path, default: []}
   manifests: {type: path, description: The directory of staged_install manifests (*.json).}
@@ -357,6 +360,7 @@ def main():
             "state": {"type": "str", "choices": ["absent", "report"], "default": "absent"},
             "report": {"type": "list", "elements": "path", "default": []},
             "ignore": {"type": "list", "elements": "path", "default": []},
+            "records": {"type": "path"},
             "audit": {"type": "bool", "default": False},
             "config_dirs": {"type": "list", "elements": "path", "default": []},
             "manifests": {"type": "path"},
@@ -364,8 +368,12 @@ def main():
         supports_check_mode=True,
     )
     owned = {canonical(p) for p in owned_paths() | staged_paths(module.params["manifests"])}
+    claimed_files, claimed_dirs = (
+        record_claims(module.params["records"]) if module.params["records"] else (set(), ())
+    )
+    ignore = module.params["ignore"] + sorted(claimed_files) + [d.rstrip("/") for d in claimed_dirs]
     try:
-        stale, kept, within = plan(module.params["rules"], owned, module.params["ignore"])
+        stale, kept, within = plan(module.params["rules"], owned, ignore)
     except RuleError as err:
         module.fail_json(msg=str(err))
     every = sorted({p for paths in stale.values() for p in paths})
@@ -375,10 +383,8 @@ def main():
         for path in sorted(every, key=len):
             if os.path.lexists(path):
                 remove(path, within.get(path, ()))
-    claimed = tuple(p.rstrip("/") + "/" for p in every) + tuple(
-        p.rstrip("/") + "/" for p in module.params["ignore"]
-    )
-    ignored = set(every) | {p.rstrip("/") for p in module.params["ignore"]}
+    claimed = tuple(p.rstrip("/") + "/" for p in every) + tuple(p.rstrip("/") + "/" for p in ignore)
+    ignored = set(every) | {p.rstrip("/") for p in ignore}
     unowned = {}
     if module.params["report"]:
         for path in files_in(module.params["report"]):

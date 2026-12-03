@@ -83,3 +83,15 @@
         update_cache: true
       when: package_repos_ubuntu_archive is changed or package_repos_ubuntu_security is changed
         or package_repos_ubuntu_mirror_lists is changed
+
+    # ubuntu.sources is the installer's file (no package's): an edit: item, never removed.
+    - name: Record the Ubuntu archive's files
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: claim
+      vars:
+        component_record_name: "package_repo:ubuntu"
+        component_record_items: >-
+          {{ ['edit:/etc/apt/sources.list.d/ubuntu.sources', 'file:' ~ package_repos_ubuntu_mirror_dir ~ '/ubuntu.list']
+             + (['file:/etc/apt/sources.list.d/ubuntu-security.sources',
+                 'file:' ~ package_repos_ubuntu_mirror_dir ~ '/ubuntu-security.list'] if _separate else []) }}

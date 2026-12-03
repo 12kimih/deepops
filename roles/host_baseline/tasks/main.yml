@@ -64,3 +64,14 @@
 - name: Remove what retired runtimes left
   ansible.builtin.include_role:
     name: stale_files
+
+- name: Record what this role writes
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: host_baseline
+    component_record_items: "{{ host_baseline_items }}"
+  tags: [always]

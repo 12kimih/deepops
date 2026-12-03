@@ -1,0 +1,3 @@
+---
+# What this role writes, for its claim (roles/component_record tasks_from: claim).
+cluster_sudoers_items: ["file:/etc/sudoers.d/{{ cluster_sudoers_file }}"]

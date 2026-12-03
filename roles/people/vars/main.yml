@@ -1,0 +1,5 @@
+---
+# What this role writes, for its claim (roles/component_record tasks_from: claim):
+# useradd's HOME_MODE is a line in the package's /etc/login.defs, which has no drop-in
+# directory: an edit: item, never removed.
+people_items: ["edit:/etc/login.defs"]

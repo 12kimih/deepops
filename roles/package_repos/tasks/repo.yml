@@ -312,6 +312,25 @@
     - ansible_facts.os_family == 'Debian'
     - not ansible_check_mode
 
+# The repository's files are claimed by its name (component_record tasks_from: claim),
+# whichever role adds it, so the hand-change report and stale_files know them for
+# deepops'; a removed repository lets go of them.
+- name: Record the repository's files ({{ package_repos_r.name }})
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+  vars:
+    component_record_name: "package_repo:{{ package_repos_r.name }}"
+    component_record_items: >-
+      {{ ((['file:/etc/apt/sources.list.d/' ~ package_repos_r.name ~ '.sources',
+            'file:/etc/apt/keyrings/' ~ package_repos_r.name ~ '.asc',
+            'file:/etc/apt/keyrings/' ~ package_repos_r.name ~ '.gpg']
+           + (['file:/etc/apt/preferences.d/' ~ package_repos_r.name ~ '.pref'] if package_repos_r.pin is defined else [])
+           if ansible_facts.os_family == 'Debian'
+           else ['file:/etc/yum.repos.d/' ~ package_repos_r.name ~ '.repo', 'file:' ~ package_repos_rpm_key])
+          + ['file:' ~ package_repos_key_fetched])
+         if package_repos_state == 'present' else [] }}
+
 # Under --check the repository is neither written nor indexed, so its packages are
 # unknown to apt and dnf: repo_package (plugins/action) previews an install that fails
 # for that instead of failing the run.

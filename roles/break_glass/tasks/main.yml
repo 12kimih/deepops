@@ -66,3 +66,14 @@
         path: "{{ item }}"
         state: absent
       loop: ["{{ _break_glass_profile_file }}", "{{ _break_glass_command }}"]
+
+- name: Record what this role writes
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: break_glass
+    component_record_items: "{{ break_glass_items }}"
+  tags: [always]

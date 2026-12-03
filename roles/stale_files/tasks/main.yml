@@ -7,10 +7,9 @@
     audit: "{{ stale_files_audit | bool }}"
     config_dirs: "{{ stale_files_config_dirs }}"
     manifests: "{{ source_build_manifests }}"  # what a build from source installed is owned
-    # What deepops records installing (roles/component_record) is its own, not a leftover.
-    ignore: >-
-      {{ stale_files_ignore + (ansible_facts.ansible_local.deepops_components['items'] | default({})).keys()
-         | select('match', '(file|dir):') | map('regex_replace', '^(file|dir):', '') | list }}
+    ignore: "{{ stale_files_ignore }}"
+    # What deepops records writing (roles/component_record) is its own, not a leftover.
+    records: "{{ deepops_component_record }}"
   register: stale_files_result
 
 - name: Report the leftovers

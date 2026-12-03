@@ -61,3 +61,14 @@
   when:
     - ansible_facts.os_family == "Debian"
     - "'tcsh' in login_shells"
+
+- name: Record what this role writes
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: login_shells
+    component_record_items: "{{ login_shells_items }}"
+  tags: [always]

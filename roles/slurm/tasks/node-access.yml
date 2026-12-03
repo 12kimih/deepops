@@ -117,3 +117,14 @@
     - slurm_enable_pam_slurm_adopt
   tags:
     - config
+
+- name: Record what node access writes
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: slurm_node_access
+    component_record_items: "{{ slurm_node_access_items }}"
+  tags: [always]

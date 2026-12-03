@@ -262,3 +262,14 @@
       check_mode: false  # read-only
       loop: "{{ sshd_after.stdout_lines | select('match', '^listenaddress ') | map('regex_replace', '^listenaddress ', '') | list }}"
       when: not ansible_check_mode
+
+- name: Record what this role writes
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: sshd
+    component_record_items: "{{ sshd_items if sshd_manage | bool else [] }}"
+  tags: [always]

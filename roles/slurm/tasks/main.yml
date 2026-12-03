@@ -54,3 +54,14 @@
   tags:
     - rsyslog
     - logging
+
+- name: Record what this role writes
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: slurm
+    component_record_items: "{{ slurm_items }}"
+  tags: [always]

@@ -109,3 +109,14 @@
       tags: [people]
   tags:
     - people
+
+- name: Record what this role writes
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: people
+    component_record_items: "{{ people_items }}"
+  tags: [always]
