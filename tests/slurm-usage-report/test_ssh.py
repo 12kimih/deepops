@@ -93,6 +93,11 @@ class Run(unittest.TestCase):
             self.assertEqual(
                 self.run_ssh(later, d, NOW + 3600), [], "a new block within the day is not told again"
             )
+            calm = counts({"kim": 12, "lee": 12})
+            self.assertEqual(self.run_ssh(calm, d, NOW + 4000), [], "the block over, nobody at the level")
+            self.assertEqual(
+                self.run_ssh(later, d, NOW + 4300), [], "blocked again after a calm run: not told again"
+            )
             again = self.run_ssh(later, d, NOW + 25 * 3600)
             self.assertEqual(sorted(p[0] for p in again), ["UKIM", "ULEE"], "both again a day on")
 

@@ -468,6 +468,11 @@ def collect_purge(prom):
     return {"due": due}
 
 
+# How long a purge notice's key is kept once its date is no longer listed (cluster_tools.
+# notices forget): past any scratch grace, so a date listed again is never told twice.
+PURGE_FORGET = 90 * DAY
+
+
 def purge_key(k, entry):
     """A person is told once per removal date: a new date is a new notice."""
     return f"purge {k[0]} {k[1]} {datetime.fromtimestamp(entry['next']).strftime('%Y-%m-%d')}"

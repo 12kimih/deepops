@@ -963,8 +963,9 @@ def disk(cfg, args):
     quiet = preview or again  # nothing told or recorded
     rows = disk_report.over_warn(data)
     # One call over every key of this record: notices.due forgets the keys it is not
-    # given, so a second call on the same record would erase the first's (and a key no
-    # notice has any more, a retired fill notice's, leaves it).
+    # given once their repeat has passed, so a second call on the same record would
+    # erase the first's (and a key no notice has any more, a retired fill notice's,
+    # leaves it).
     keys = set(
         notices.due(
             [disk_report.row_key(r) for r in rows],
@@ -1104,11 +1105,9 @@ def ssh(cfg, args):
     cache, told = state.get("users", {}), state.get("told", {})
     warn_keys = [f"ssh warn {h} {u}" for h, u, _ in over]
     block_keys = [f"ssh block {h} {u}" for h, u, _ in blocked]
-    due = set(notices.due(warn_keys, {k: v for k, v in told.items() if k.startswith("ssh warn")}, now,
-                          cfg["ssh_repeat_hours"] * 3600, leeway=RUN_LEEWAY))  # fmt: skip
-    due |= set(notices.due(block_keys, {k: v for k, v in told.items() if k.startswith("ssh block")}, now,
-                           cfg["ssh_repeat_hours"] * 3600, leeway=RUN_LEEWAY))  # fmt: skip
-    told = {k: v for k, v in told.items() if k in set(warn_keys) | set(block_keys)}
+    due = set(
+        notices.due(warn_keys + block_keys, told, now, cfg["ssh_repeat_hours"] * 3600, leeway=RUN_LEEWAY)
+    )
     texts = []
     for (host, user, n), k in zip(over, warn_keys):
         texts.append((k, user, ssh_text(user, host, int(n), int(warn[host]), int(refuse.get(host, 0)),
@@ -1147,7 +1146,7 @@ def purge_notices(cfg, slack, cache, state, now, preview):
     purge = disk_report.collect_purge(Prometheus(cfg["prometheus_url"]))
     told = state.setdefault("purge_told", {})
     entries = {disk_report.purge_key(k, e): (k, e) for k, e in purge["due"].items()}
-    keys = notices.due(list(entries), told, now, 10**9)
+    keys = notices.due(list(entries), told, now, 10**9, forget=disk_report.PURGE_FORGET)
     failures = []
     for key in keys:
         if preview:
