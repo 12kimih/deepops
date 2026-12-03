@@ -226,6 +226,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── python_venv
 │   ├── pyxis
 │   ├── quiet_install
+│   ├── raid_metrics
 │   ├── recorded_files
 │   ├── retired_settings
 │   ├── rolling_updates

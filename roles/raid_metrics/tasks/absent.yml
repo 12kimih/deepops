@@ -1,0 +1,9 @@
+---
+# storcli is the site's package (software_vendor_debs) and stays; only the metrics go.
+- name: Remove what this component installed
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: raid_metrics
+    component_record_action: absent
+    component_record_items: "{{ raid_metrics_items }}"

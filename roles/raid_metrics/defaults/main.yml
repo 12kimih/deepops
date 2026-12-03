@@ -1,0 +1,19 @@
+---
+# raid_metrics -- a hardware RAID controller's health as node_exporter metrics, read from
+# Broadcom's storcli every raid_metrics_interval (cluster_tools.raid_metrics): the
+# controller, each virtual drive's state and cache policy, each drive's state and errors,
+# the cache's protection (CacheVault or BBU) and a running patrol read. Linux sees the
+# array as one disk, so node_exporter alone cannot tell a degraded array, a failing drive
+# or a cache fallen back to write-through (2026-12-03: /home's RAID5 wrote through with no
+# CacheVault, and every NFS write waited on the disks). roles/prometheus rules
+# raid-metrics.yml alerts on them. docs/deepops/raid-metrics.md.
+
+# present, absent or kept (docs/deepops/component-state.md); a deploy sets it from
+# deepops_components (slurm_enable_raid_metrics, on the hosts with such a controller).
+raid_metrics_state: present
+
+# The CLI, as Broadcom's package installs it (software_vendor_debs pins the package).
+raid_metrics_storcli: /opt/MegaRAID/storcli/storcli64
+
+# How often the controller is asked: storcli answers in seconds.
+raid_metrics_interval: 5min

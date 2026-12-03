@@ -258,6 +258,9 @@ groups:
         labels: {component: pyxis, playbook: playbooks/container/pyxis.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: raid_metrics, playbook: playbooks/generic/raid-metrics.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: rolling_updates, playbook: playbooks/slurm-cluster/rolling-updates.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

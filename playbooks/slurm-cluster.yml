@@ -361,6 +361,13 @@
   tags:
     - dns-resolver
 
+- name: Report the hardware RAID controller's health
+  import_playbook: generic/raid-metrics.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - raid-metrics
+
 - name: Limit where users connect outside the cluster
   import_playbook: generic/egress-policy.yml
   vars:
@@ -565,6 +572,13 @@
   import_playbook: generic/pcie-acs.yml
   vars:
     deepops_phase: remove
+
+- name: Remove the RAID metrics where they are no longer wanted
+  import_playbook: generic/raid-metrics.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - raid-metrics
 
 - name: Remove the egress policy where it is no longer wanted
   import_playbook: generic/egress-policy.yml

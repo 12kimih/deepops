@@ -1,0 +1,72 @@
+---
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: raid_metrics
+    component_record_action: begin
+    component_record_items: "{{ raid_metrics_items }}"
+
+# storcli comes from the site's own package (software_vendor_debs): no repository carries it.
+- name: Check that storcli is installed
+  ansible.builtin.stat:
+    path: "{{ raid_metrics_storcli }}"
+  register: raid_metrics_storcli_stat
+
+- name: Refuse without storcli
+  ansible.builtin.assert:
+    that: raid_metrics_storcli_stat.stat.executable | default(false)
+    fail_msg: >-
+      {{ raid_metrics_storcli }} is missing: install Broadcom's storcli package on this host
+      (software_vendor_debs, playbooks/generic/software.yml) or set raid_metrics_storcli.
+    quiet: true
+
+- name: Install the RAID metrics command
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ _raid_metrics_command }}"
+      module: cluster_tools.raid_metrics
+
+- name: Write the RAID metrics configuration
+  ansible.builtin.copy:
+    dest: "{{ _raid_metrics_config }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ _raid_metrics_cfg | to_nice_json }}\n"
+    validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.raid_metrics %s"
+
+- name: Record the RAID metrics configuration
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: config
+  vars:
+    cluster_tools_lib_config: {role: raid_metrics, module: cluster_tools.raid_metrics, file: "{{ _raid_metrics_config }}", playbook: playbooks/generic/raid-metrics.yml}
+
+- name: Install the RAID metrics units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ _raid_metrics_units }}"
+  register: raid_metrics_units
+
+- name: Enable the RAID metrics timer
+  systemd_unit:
+    name: raid-metrics.timer
+    enabled: true
+    state: "{{ 'restarted' if raid_metrics_units is changed else 'started' }}"
+    daemon_reload: true
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: raid_metrics
+    component_record_action: present
+    component_record_items: "{{ raid_metrics_items }}"

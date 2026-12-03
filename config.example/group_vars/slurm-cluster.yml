@@ -251,6 +251,9 @@ slurm_ha_state_save_location: "/sw/slurm"
 #slurm_cluster_install_nvidia_driver: true
 # A pull-through registry cache on [slurm-cache] for the compute nodes
 #slurm_enable_nginx_docker_cache: false
+# A hardware RAID controller's health (roles/raid_metrics): turn it on in the host_vars of
+# a host with a Broadcom MegaRAID controller and storcli (software_vendor_debs)
+#slurm_enable_raid_metrics: false
 # Where users may connect outside the cluster (egress_policy_* in group_vars/all.yml)
 #slurm_enable_egress_policy: false
 # A local resolver that blocks tunnel services by name (dns_resolver_* in all.yml)

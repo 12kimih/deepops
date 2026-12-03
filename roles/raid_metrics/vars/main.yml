@@ -1,0 +1,15 @@
+---
+_raid_metrics_command: /usr/local/libexec/raid-metrics
+_raid_metrics_config: "{{ cluster_tools_lib_config_dir }}/raid-metrics.json"
+_raid_metrics_textfile: "{{ node_exporter_prom_dir }}/raid-metrics.prom"
+_raid_metrics_units: [raid-metrics.service, raid-metrics.timer]
+_raid_metrics_cfg:
+  storcli: "{{ raid_metrics_storcli }}"
+  textfile: "{{ _raid_metrics_textfile }}"
+# What this component installs, for its record (roles/component_record): the timer and
+# its service before their files. The cluster tools' directory stays (shared).
+raid_metrics_items: >-
+  {{ ['unit:raid-metrics.timer', 'unit:raid-metrics.service']
+     + _raid_metrics_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
+     + ['file:' ~ _raid_metrics_command, 'file:' ~ _raid_metrics_config, 'file:' ~ _raid_metrics_textfile,
+        'file:' ~ cluster_tools_lib_config_records ~ '/raid_metrics.json'] }}

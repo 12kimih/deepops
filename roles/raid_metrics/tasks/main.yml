@@ -1,0 +1,10 @@
+---
+- name: Check the component state
+  ansible.builtin.assert:
+    that: raid_metrics_state in ['present', 'absent', 'kept']
+    fail_msg: "raid_metrics_state must be present, absent or kept, not {{ raid_metrics_state }}."
+    quiet: true
+
+- name: "Make raid_metrics {{ raid_metrics_state }}"
+  ansible.builtin.include_tasks: "{{ raid_metrics_state }}.yml"
+  when: raid_metrics_state != 'kept'

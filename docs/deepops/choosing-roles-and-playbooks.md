@@ -51,6 +51,7 @@ Different layers; the monitoring stack uses the exporter.
 
 ## Disk quotas (login nodes, /home)
 
+- `playbooks/generic/raid-metrics.yml` (`raid_metrics` role) -- a Broadcom MegaRAID controller's health from storcli as metrics and alerts: degraded arrays, failed or erroring drives, and a write cache that writes through without a CacheVault. On the hosts whose `host_vars` turn `slurm_enable_raid_metrics` on. See [raid-metrics.md](raid-metrics.md).
 - `playbooks/generic/disk-quota.yml` (`disk_quota` role) -- per-user quotas on local ext4 filesystems: a login node's disk, which it may share with the controller, its database and the logs, and the home server's `/home`. Everyone in the roster is limited, administrators too; root and the system accounts never are. It counts before it limits, exports each user's usage, and takes its mount options from `host_baseline_mount_options`. See [disk-quota.md](disk-quota.md).
 - `playbooks/slurm-cluster/shared-space.yml` (`shared_space` role) -- the shared part of `/home`: datasets, models and container images the account `shared` (whose home it is) writes for everyone, and the collaboration folders of `shared_projects`, one group each, published with the other cluster groups. Nothing there is removed by a deploy. See [shared-space.md](../slurm-cluster/shared-space.md).
 - `playbooks/slurm-cluster/submit-holds.yml` (`submit_holds` role) -- someone at a disk hard limit cannot submit Slurm jobs until they free space, told why at submit time; running jobs go on. No one is held for a limit before its `from` day (disk_quota_filesystems), the grace for those already past it. Run `slurm.yml` after it, so `job_submit.lua` reads the holds. See [disk-quota.md](disk-quota.md#no-new-slurm-jobs-at-a-hard-limit).
@@ -148,6 +149,7 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `nhc` | `nhc` | `slurm_install_nhc` | `slurm-node` | - | with its switch |
 | `dcgm` | `nvidia_dcgm` | `install_dcgm` | `slurm-node` | - | with its switch |
 | `dns_resolver` | `dns_resolver` | `slurm_enable_dns_resolver` | `slurm-cluster` | - | with its switch |
+| `raid_metrics` | `raid_metrics` | `slurm_enable_raid_metrics` | `slurm-cluster` | - | with its switch |
 | `egress_policy` | `egress_policy` | `slurm_enable_egress_policy` | `slurm-cluster` | - | with its switch |
 | `ingress_policy` | `ingress_policy` | `slurm_enable_ingress_policy` | `slurm-cluster` | - | with its switch |
 | `coredump` | `coredump` | `kube_enable_coredump`, `slurm_enable_coredump` | `slurm-cluster`, `k8s_cluster` | - | with its switch |
