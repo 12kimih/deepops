@@ -1,0 +1,10 @@
+---
+- name: Check the component state
+  ansible.builtin.assert:
+    that: rolling_updates_state in ['present', 'absent', 'kept']
+    fail_msg: "rolling_updates_state must be present, absent or kept, not {{ rolling_updates_state }}."
+    quiet: true
+
+- name: "Make rolling_updates {{ rolling_updates_state }}"
+  ansible.builtin.include_tasks: "{{ rolling_updates_state }}.yml"
+  when: rolling_updates_state != 'kept'

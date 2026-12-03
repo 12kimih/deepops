@@ -16,3 +16,9 @@ Unattended-Upgrade::Package-Blacklist {
 };
 
 Unattended-Upgrade::Automatic-Reboot "false";
+
+// Each run says why a package it planned was kept back (2026-12-03: a run on master
+// installed 14 of 29 security fixes and logged only a misleading excuse for the rest);
+// /var/log/unattended-upgrades/unattended-upgrades.log holds it.
+Unattended-Upgrade::Verbose "true";
+Unattended-Upgrade::Debug "true";

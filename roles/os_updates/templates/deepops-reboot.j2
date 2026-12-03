@@ -1,0 +1,21 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# Slurm's RebootProgram (slurm_reboot_program) on a node os_updates manages. A reboot
+# Slurm was asked for by the rolling update (roles/rolling_updates: scontrol reboot ASAP
+# with the reason "{{ os_updates_rolling_reason }} <round>") first upgrades every package,
+# the held-back stacks included (deepops-upgrade), with the node already empty of jobs;
+# any other reboot (an admin's scontrol reboot) only reboots, so a reboot asked for one
+# reason never also changes the driver or Slurm underneath it. An upgrade that fails
+# does not reboot: the node stays as it was, Slurm marks it down when ResumeTimeout
+# passes, and the round stops on it.
+set -u
+node=$(hostname -s)
+if scontrol show node -o "$node" 2>/dev/null | grep -q "Reason={{ os_updates_rolling_reason }} "; then
+    logger -t deepops-reboot "the rolling update's reboot of $node: upgrading first"
+    # systemd-cat runs the command, its output to the journal, and returns its status.
+    if ! systemd-cat -t deepops-upgrade {{ _os_updates_upgrade_command }}; then
+        logger -p user.err -t deepops-reboot "the upgrade failed on $node: not rebooting (journalctl -t deepops-upgrade)"
+        exit 1
+    fi
+fi
+exec /bin/systemctl reboot

@@ -1,0 +1,21 @@
+---
+# rolling_updates -- the compute nodes' monthly update through Slurm's own reboot, one
+# node at a time (owner 2026-12-03; cluster_tools.rolling_updates). On the controller a
+# timer begins each month's round (rolling_updates_start_on_calendar) and another moves
+# it on (rolling_updates_step_on_calendar): it asks Slurm to reboot the next compute node
+# once its jobs end (`scontrol reboot ASAP nextstate=RESUME`), with the reason
+# os_updates_rolling_reason. The node's RebootProgram (os_updates deepops-reboot; set
+# slurm_reboot_program to it) upgrades every package, the held-back stacks included
+# (os_updates_held_back), before the reboot; Slurm puts the node back when its health
+# check passes. One node at a time; a node already drained or down is skipped and named;
+# a node that does not come back stops the round (RollingUpdateStopped). The controller
+# and the NFS server are never in it: OsUpdatesOverdue names their maintenance window.
+# present, absent or kept (docs/deepops/component-state.md). A deploy sets it from
+# deepops_components (slurm_enable_rolling_updates).
+rolling_updates_state: present
+# The nodes of the round, in order.
+rolling_updates_nodes: "{{ groups['slurm-node'] | default([]) }}"
+# When a round begins: the first Monday of each month, in the morning (systemd.time(7)).
+rolling_updates_start_on_calendar: "Mon *-*-01..07 10:00:00"
+# How often the round moves on: each step reads Slurm and acts once.
+rolling_updates_step_on_calendar: "hourly"

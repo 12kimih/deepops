@@ -618,3 +618,59 @@ tests:
             exp_annotations:
               summary: "The cluster bot's Slack scopes on ctl have not been read"
               description: "A missing scope would go unseen: `journalctl -u cluster-bot-scopes` and `systemctl list-timers cluster-bot-scopes.timer` on the host (the token, or Slack unreachable)."
+
+  - name: security fixes unattended upgrades left, and updates past a monthly round, warn
+    interval: 1d
+    input_series:
+      - series: 'os_updates_unattended_pending_since_seconds{host="m", instance="m:9100"}'
+        values: '86400x50'
+      - series: 'os_updates_pending_packages{kind="unattended", host="m", instance="m:9100"}'
+        values: '15x50'
+      - series: 'os_updates_pending_since_seconds{host="m", instance="m:9100"}'
+        values: '86400x50'
+      - series: 'os_updates_apt_ok{host="m", instance="m:9100"}'
+        values: '1x50'
+      - series: 'os_updates_unattended_pending_since_seconds{host="n", instance="n:9100"}'
+        values: '0x50'
+      - series: 'os_updates_pending_since_seconds{host="n", instance="n:9100"}'
+        values: '0x50'
+      - series: 'os_updates_apt_ok{host="n", instance="n:9100"}'
+        values: '1x50'
+    alert_rule_test:
+      - eval_time: 2d
+        alertname: OsUnattendedUpgradesBehind
+        exp_alerts: []
+      - eval_time: 4d
+        alertname: OsUnattendedUpgradesBehind
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100"}
+            exp_annotations:
+              summary: "Unattended upgrades left security fixes on m for over 2 days"
+              description: "15 security fixes it installs itself are still pending; /var/log/unattended-upgrades/unattended-upgrades.log on the host says why (its debug log is on). `sudo unattended-upgrade -d` applies them."
+      - eval_time: 40d
+        alertname: OsUpdatesOverdue
+        exp_alerts: []
+      - eval_time: 42d
+        alertname: OsUpdatesOverdue
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100"}
+            exp_annotations:
+              summary: "Updates have waited on m for over 40 days"
+              description: "The held-back stacks land with the monthly rolling update on compute nodes (RollingUpdateStopped says a round stopped) and in a maintenance window elsewhere: `ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=m`."
+
+  - name: a rolling update whose timer stopped warns after a day
+    interval: 1h
+    input_series:
+      - series: 'rolling_updates_last_success_timestamp_seconds{host="ctl", instance="ctl:9100"}'
+        values: '0x48'
+    alert_rule_test:
+      - eval_time: 23h
+        alertname: RollingUpdateStale
+        exp_alerts: []
+      - eval_time: 26h
+        alertname: RollingUpdateStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100"}
+            exp_annotations:
+              summary: "The rolling update on ctl has not run for a day"
+              description: "Its hourly timer stopped or fails: `systemctl status rolling-updates.timer rolling-updates.service` on ctl."

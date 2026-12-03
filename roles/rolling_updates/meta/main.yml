@@ -1,0 +1,10 @@
+---
+dependencies:
+  - role: cluster_tools_lib  # cluster_tools.rolling_updates
+  - role: prometheus_paths  # node_exporter_prom_dir
+  - role: os_updates_defaults  # os_updates_rolling_reason
+  - role: deepops_paths  # deepops_state_dir
+
+galaxy_info:
+  namespace: deepops
+  role_name: rolling_updates

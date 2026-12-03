@@ -228,6 +228,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── quiet_install
 │   ├── recorded_files
 │   ├── retired_settings
+│   ├── rolling_updates
 │   ├── root_access
 │   ├── rsyslog_client
 │   ├── rsyslog_defaults

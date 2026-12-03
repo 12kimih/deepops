@@ -34,6 +34,7 @@ KEEPS_ITS_OWN = {
 # 2026-11-26).
 NOT_AT_DEPLOY = {
     "container_storage_gc": "its run removes container images",
+    "rolling_updates": "its run asks Slurm to reboot a compute node",
     "disk_quota": "its weekly pass weighs every folder of the shared filesystem",
     "gpu_diag_idle": "its run is a GPU diagnostic on idle nodes",
     "scratch_space": "its run purges old files",

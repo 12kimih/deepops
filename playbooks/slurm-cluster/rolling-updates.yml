@@ -1,0 +1,18 @@
+---
+# The compute nodes' monthly update through Slurm's own reboot (roles/rolling_updates):
+# its timers and state on the controller. Every Slurm host converges: present where
+# deepops_components says so (slurm_enable_rolling_updates, the first slurm-master),
+# removed elsewhere. The nodes' side (the upgrade and Slurm's RebootProgram) is
+# roles/os_updates', and slurm_reboot_program names it.
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  roles:
+    - role: deploy_defaults
+    - role: rolling_updates
+      rolling_updates_state: "{{ deepops_components.rolling_updates | component_phase(deepops_phase) }}"
+  tags: ['rolling-updates']
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

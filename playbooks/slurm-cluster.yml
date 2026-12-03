@@ -329,6 +329,13 @@
   tags:
     - container-storage-gc
 
+- name: Update the compute nodes monthly, one at a time
+  import_playbook: slurm-cluster/rolling-updates.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - rolling-updates
+
 # Both run after authentication.yml has published the group and the netgroup through
 # NIS, so the compute nodes can resolve them. No-ops unless configured.
 - name: Point the Docker socket at a cluster-wide group
@@ -442,6 +449,13 @@
     deepops_phase: remove
   tags:
     - container-storage-gc
+
+- name: Remove the rolling update where it is no longer wanted
+  import_playbook: slurm-cluster/rolling-updates.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - rolling-updates
 
 - name: Remove EasyBuild where it is no longer wanted
   import_playbook: slurm-cluster/easybuild-modules.yml

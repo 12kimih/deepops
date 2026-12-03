@@ -248,6 +248,11 @@ deepops_component_registry:
   container_storage_gc:
     rules:
       - {switch: "{{ slurm_enable_container_storage_gc }}", group: slurm-cluster}
+  # The compute nodes' monthly update through Slurm's own reboot, run from the
+  # controller (the round's timers and state).
+  rolling_updates:
+    rules:
+      - {switch: "{{ slurm_enable_rolling_updates }}", group: slurm-master, first: true}
   # Open MPI built from source, where users build and run MPI programs.
   openmpi:
     rules:
