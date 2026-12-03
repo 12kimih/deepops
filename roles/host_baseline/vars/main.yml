@@ -22,3 +22,14 @@ _host_baseline_simulation: >-
       _host_baseline_without_awk] }}
 # The pin that keeps the site's absent packages out (tasks/main.yml).
 _host_baseline_absent_pin: /etc/apt/preferences.d/deepops-absent
+# The names a role's kernel settings had before they moved to deepops_sysctl_prefix<role>
+# .conf (tasks_from: sysctl): removed once every setting there is set the same in the
+# role's file, so only the role's own earlier file goes, never a site's of that name. The
+# component records removed them only where they had recorded the old name: a host first
+# recorded after the move kept them (30-nfs-tuning and 90-enroot on the login node,
+# 2026-12-03).
+_host_baseline_sysctl_retired:
+  coredump: [/etc/sysctl.d/90-deepops-coredump.conf]
+  docker: [/etc/sysctl.d/90-docker.conf]
+  enroot: [/etc/sysctl.d/90-enroot.conf]
+  nfs_common: [/etc/sysctl.d/30-nfs-tuning.conf]
