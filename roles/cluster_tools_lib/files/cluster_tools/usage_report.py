@@ -48,7 +48,7 @@ import time
 from collections import Counter, defaultdict
 from datetime import datetime
 
-from . import cards, config, disk_report, io_report, notices, rich, rules, ssh_rate
+from . import cards, config, disk_report, io_report, ladder, notices, rich, rules, ssh_rate
 from .config import ConfigError
 from .files import write_atomic
 from .prometheus import Prometheus
@@ -72,7 +72,6 @@ from .slack import (
 from .slack import member as slack_member
 from .slurm import (
     Error,
-    Failed,
     job_gpus,
     job_label,
     job_tasks,
@@ -82,7 +81,7 @@ from .slurm import (
     run,
     tres_str,
 )
-from .vocab import job_holds, node_unavailable, rule_cancel_comment
+from .vocab import job_holds, node_unavailable
 
 # The one name, in every text this tool sends, for a job whose allocated GPUs all sat
 # idle the whole window (the rule is in the text beside it): a noun, in titles and
@@ -650,10 +649,13 @@ CONFIG_KEYS = {
 # No dm_log_channel: the DMs are not logged for the administrators (cluster_tools.slack).
 # No dm_metrics: they are not counted.
 # No notice_repeat_hours: each tier's default (cluster_tools.notices.DEFAULT_HOURS).
+# No io_cancel_after_hours: no job is cancelled for its I/O.
 CONFIG_DEFAULTS = {"io_mounts": [], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9,
+                   "io_cancel_after_hours": 0, "io_cancel_warn_hours": 1,
                    "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False,
                    "notice_repeat_hours": {}}  # fmt: skip
 CONFIG_OPTIONAL = {"io_mounts": (list, dict), "io_share": (int, float), "io_minutes": int, "io_busy": (int, float),
+                   "io_cancel_after_hours": (int, float), "io_cancel_warn_hours": (int, float),
                    "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool,
                    "notice_repeat_hours": dict}  # fmt: skip
 # disk_top: the disk report lists every person. holds_from: each limit has its own day
@@ -688,6 +690,12 @@ def load_config(path):
     if cfg["io_minutes"] < 5 or not 0 < cfg["io_busy"] <= 1:
         raise ConfigError(f"{path}: io_minutes must be 5 or more (the rates are 5-minute rates) "
                           "and io_busy a fraction above 0, at most 1")  # fmt: skip
+    if cfg["io_cancel_after_hours"] < 0 or (
+        cfg["io_cancel_after_hours"] > 0
+        and not 0 < cfg["io_cancel_warn_hours"] < cfg["io_cancel_after_hours"]
+    ):
+        raise ConfigError(f"{path}: io_cancel_after_hours is 0 (never) or more than io_cancel_warn_hours, "
+                          "which is above 0")  # fmt: skip
     # The measured mounts; a config written before 2026-12-01 maps each to its throughput.
     cfg["io_mounts"] = sorted(cfg["io_mounts"])
     if not all(isinstance(m, str) and m.startswith("/") for m in cfg["io_mounts"]):
@@ -726,12 +734,15 @@ def load_state(path):
     idle, users, told = state.get("idle"), state.get("users"), state.get("told")
     number = (int, float)
     told = told if isinstance(told, dict) else {}
+    recorded = state.get("io_recorded")
+    recorded = recorded if isinstance(recorded, dict) else {}
     day = state.get("day")
     whole = (isinstance(day, dict) and isinstance(day.get("date"), str)
              and isinstance(day.get("samples"), list) and isinstance(day.get("kept"), (dict, type(None))))  # fmt: skip
     return {
         "day": {k: day[k] for k in ("date", "samples", "kept")} if whole else {},
         "told": {k: v for k, v in told.items() if notices.told_at(told, k) is not None},
+        "io_recorded": {k: v for k, v in recorded.items() if notices.told_at(recorded, k) is not None},
         "idle": {
             k: v
             for k, v in (idle.items() if isinstance(idle, dict) else ())
@@ -828,6 +839,7 @@ def report_once():
     failures = []
     try:
         cancelled = act(report, cfg, slack, state["users"], now, failures)
+        cancelled += io_cancelled(cfg, state["io_recorded"])
         record_day(slack, cfg, state, report, cancelled, hot, failures)
     finally:
         write_atomic(cfg["state_file"], json.dumps(state), mode=0o600)
@@ -1072,10 +1084,74 @@ def io(cfg, args):
     for disk in io_report.saturated(report, cfg["io_busy"], people):
         recent[f"busy {disk['mount']}"] = {"t": int(now), "mount": disk["mount"],
                                            "said": f"디스크 사용률 {io_report.percent(disk['busy'])}"}  # fmt: skip
+    hogs, cancelled = state.get("hogs", {}), state.get("cancelled", {})
     if not preview:
-        write_atomic(path, json.dumps({"users": cache, "told": told, "recent": recent}), mode=0o600)
+        io_ladder(report, cfg, slack, cache, hogs, cancelled, now, failures)
+        write_atomic(path, json.dumps({"users": cache, "told": told, "recent": recent, "hogs": hogs,
+                                       "cancelled": cancelled}), mode=0o600)  # fmt: skip
     if failures:
         raise RuntimeError("; ".join(failures))
+
+
+# A job stays on the I/O rule's ladder through one missed run or scrape gap (the alerts'
+# keep_firing_for): its clock restarts only after this long without it.
+IO_LADDER_GAP = 900
+
+
+def io_ladder(report, cfg, slack, cache, hogs, cancelled, now, failures):
+    """The I/O rule's cancel (owner 2026-12-03), on the ladder every cancelling rule
+    shares (cluster_tools.ladder): a job that stays its mount's largest, at io_share or
+    more of the disk, while that mount's clients are slow (io_report.top_jobs) for
+    io_cancel_after_hours is cancelled, its owner warned io_cancel_warn_hours ahead and
+    told once it went, by DM. HOGS ({job: record}) and CANCELLED ({job: {t, user, label}},
+    RECENT_HOURS, for the hour's record: io_cancelled) are io.json's, changed here."""
+    tops = {t["job"]: t for t in io_report.top_jobs(report, cfg["io_share"])}
+    records = ladder.track(tops, hogs, now, forget=IO_LADDER_GAP, stale=IO_LADDER_GAP)
+    for jid in [k for k, v in cancelled.items() if now - v.get("t", 0) >= RECENT_HOURS * 3600]:
+        del cancelled[jid]
+    after, warn = cfg["io_cancel_after_hours"] * 3600, cfg["io_cancel_warn_hours"] * 3600
+    if after <= 0:
+        return
+    for jid, record in records.items():
+        top = tops[jid]
+        record.update(user=top["user"], mount=top["mount"])
+        if ladder.warn_due(record, now, after, warn):
+            try:
+                member = slack_id(top["user"], cfg, slack, cache)
+                if member:
+                    text = io_report.cancel_warn_text(top, ladder.at(record, after), now, cfg)
+                    slack.dm(
+                        member, *cards.notice("io-heavy", text), kind="io-cancel-warning", login=top["user"]
+                    )
+                    record["warned"] = now
+            except (RuntimeError, OSError) as e:
+                failures.append(f"warning {top['user']}: {e}")
+        elif ladder.cancel_due(record, now, after, warn) and ladder.cancel(jid, "io-heavy", failures, run):
+            del hogs[jid]
+            cancelled[jid] = {"t": int(now), "user": top["user"], "label": jid}
+            try:
+                member = slack_id(top["user"], cfg, slack, cache)
+                if member:
+                    text = io_report.cancelled_text(top, cfg)
+                    slack.dm(member, *cards.notice("io-heavy", text), kind="io-cancelled", login=top["user"])
+            except (RuntimeError, OSError) as e:
+                failures.append(f"telling {top['user']} of the cancel: {e}")
+
+
+def io_cancelled(cfg, recorded):
+    """The jobs the I/O rule cancelled (io.json "cancelled") that no hourly record has named
+    yet (RECORDED: {job: when}, the hourly state's, updated), as the hour's cancelled jobs:
+    [{user, label, gpus}]."""
+    _, state = side_state(cfg, "io.json")
+    cancelled = state.get("cancelled", {})
+    for jid in [k for k in recorded if k not in cancelled]:
+        del recorded[jid]
+    out = []
+    for jid, item in sorted(cancelled.items()):
+        if jid not in recorded and isinstance(item, dict) and item.get("user"):
+            recorded[jid] = item.get("t", 0)
+            out.append({"user": item["user"], "label": item.get("label", jid), "gpus": []})
+    return out
 
 
 def ssh_text(login, host, n, warn, refuse, window, until=None):
@@ -1259,8 +1335,7 @@ def act(report, cfg, slack, cache, now, failures):
 
     def to_warn(j):
         """J is due its last word before a cancel this run (the warning below)."""
-        return bool(cfg["cancel_after_hours"] > 0 and warn and now - j["state"]["since"] >= limit - warn
-                    and not j["state"].get("warned"))  # fmt: skip
+        return ladder.warn_due(j["state"], now, limit, warn)
 
     for user in report["due"]:
         jobs = [j for j in owners[user] if not to_warn(j)]
@@ -1301,7 +1376,7 @@ def act(report, cfg, slack, cache, now, failures):
         try:
             member = slack_id(user, cfg, slack, cache)
             if member:
-                at = min(j["state"]["since"] for j in ahead) + limit
+                at = min(ladder.at(j["state"], limit) for j in ahead)
                 text = cfg["cancel_warn_text"].format(
                     jobs=job_lines(ahead),
                     count=len(ahead),
@@ -1315,30 +1390,13 @@ def act(report, cfg, slack, cache, now, failures):
         except (RuntimeError, OSError) as e:
             failures.append(f"warning {user}: {e}")
     for j in report["idle"]:
-        # Only once the owner was told, and warned, in an earlier run: a lost state file or
-        # a failed message never turns into a cancel without warning.
+        # Only once the owner was told, and warned, in an earlier run (cluster_tools.ladder):
+        # a lost state file or a failed message never turns into a cancel without warning.
         told = j["state"]["notified"]
-        warned = j["state"].get("warned") if warn else told
-        if (
-            told is None
-            or told >= now
-            or warned is None
-            or warned >= now
-            or now - j["state"]["since"] < limit
-        ):
+        if told is None or told >= now or not ladder.cancel_due(j["state"], now, limit, warn):
             continue
-        # Marked first, where only an administrator writes (vocab.RULE_CANCEL_MARK): the
-        # MailProg then sends no end notice of its own, the DM below being the one. A
-        # mark that fails is said and the cancel goes on: the rule acts either way.
-        try:
-            run("scontrol", "update", f"JobId={j['id']}", f"AdminComment={rule_cancel_comment('gpu-idle')}")
-        except Failed as e:
-            failures.append(f"marking {j['id']} before its cancel: {e}")
-        try:
-            run("scancel", j["id"])
+        if ladder.cancel(j["id"], "gpu-idle", failures, run):
             cancelled.append(j)
-        except Failed as e:
-            failures.append(f"scancel {j['id']}: {e}")
     for user, jobs in by_owner(cancelled).items():
         try:
             member = slack_id(user, cfg, slack, cache)

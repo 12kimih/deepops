@@ -10,7 +10,7 @@ from unittest import mock
 ROLES = Path(__file__).resolve().parents[2] / "roles"
 sys.path.insert(0, str(ROLES / "cluster_tools_lib/files"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/lib"))
-from cluster_tools import cards, rich, slack  # noqa: E402
+from cluster_tools import cards, rich, slack, slurm  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
 from fake_slack import FakeDM  # noqa: E402
 
@@ -590,7 +590,7 @@ class ConfigTests(unittest.TestCase):
                          ' "3": {"since": 5}, "4": {"since": true, "notified": null}}}'):  # fmt: skip
                 Path(f"{d}/s").write_text(text)
                 state = report.load_state(f"{d}/s")
-                self.assertEqual(set(state), {"idle", "told", "users", "day"})
+                self.assertEqual(set(state), {"idle", "told", "users", "day", "io_recorded"})
                 self.assertEqual(state["day"], {})
                 self.assertEqual(set(state["idle"]) - {"2"}, set())
 
@@ -670,7 +670,7 @@ class CancelTests(unittest.TestCase):
     def test_a_mark_that_fails_is_said_and_the_cancel_goes_on(self):
         def run(*cmd):
             if cmd[0] == "scontrol":
-                raise report.Failed("scontrol: Access/permission denied")
+                raise slurm.Failed("scontrol: Access/permission denied")
 
         with mock.patch.object(report, "slack_id", lambda *a: "UU"), mock.patch.object(report, "run", run):
             failures = []

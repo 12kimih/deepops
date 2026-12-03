@@ -3,6 +3,7 @@ whether it passes the notice's share.
 
     report = collect(prometheus, mounts, minutes)
     heavy(report, share)   -> the people at or past SHARE on a mount whose clients were slow, the heaviest first
+    top_jobs(report, share) -> each such mount's largest job, when it alone is at or past SHARE
     saturated(report, busy, people) -> the mounts whose disk was busy past BUSY with nobody past the share
     user_key(item)         -> a person's notice key (cluster_tools.notices)
     dm_text(item, share)
@@ -27,6 +28,7 @@ changes nothing; cluster_tools.usage_report --io tells the people and records th
 the status channel's day message. Python 3.9 or newer, standard library only.
 """
 
+import time
 from collections import defaultdict
 
 from . import rules
@@ -101,6 +103,54 @@ def heavy(report, share):
     """The people whose share of a disk is SHARE or more over the window while its
     clients were slow."""
     return [p for p in report["people"] if p["share"] >= share and report["mounts"][p["mount"]]["slow"]]
+
+
+def top_jobs(report, share):
+    """Per mount whose clients were slow over the window, its largest job (a job on several nodes
+    summed) when that job's own share of the disk is SHARE or more: [{mount, user, hosts,
+    job, share}], by mount.
+    The jobs the I/O rule's ladder (cluster_tools.ladder) tracks toward a cancel."""
+    jobs = defaultdict(lambda: {"seconds": 0.0, "hosts": set()})  # (mount, user, job): its parts summed
+    for p in report["people"]:
+        if not report["mounts"][p["mount"]]["slow"]:
+            continue
+        for host, job, seconds in p["jobs"]:
+            got = jobs[(p["mount"], p["user"], job)]
+            got["seconds"] += seconds
+            got["hosts"].add(host)
+    best = {}
+    for (mount, user, job), got in jobs.items():
+        fraction = got["seconds"] / max(1.0, report["mounts"][mount]["total"])
+        if fraction >= share and fraction > best.get(mount, {}).get("share", 0.0):
+            best[mount] = {"mount": mount, "user": user, "hosts": sorted(got["hosts"]), "job": job,
+                           "share": fraction}  # fmt: skip
+    return [best[m] for m in sorted(best)]
+
+
+def hog_line(top):
+    """The job of TOP (top_jobs) as one line of a DM."""
+    return f"- `{top['job']}`: `{top['mount']}` I/O 점유율 {percent(top['share'])}"
+
+
+def cancel_warn_text(top, at, now, cfg):
+    """The DM before the I/O rule cancels the job of TOP (top_jobs) at AT, as facts."""
+    clock = time.strftime("%H:%M", time.localtime(at))
+    left = max(0, round((at - now) / 3600, 1))
+    return "\n".join([
+        f"자동 취소 예정 시각: {clock} ({left:g}시간 뒤)",
+        f"대상: `{top['mount']}` 응답 지연 중 I/O 점유율 1위 잡",
+        hog_line(top),
+        rules.check_note("io-heavy"),
+    ])  # fmt: skip
+
+
+def cancelled_text(top, cfg):
+    """The DM once the I/O rule cancelled the job of TOP (top_jobs), as facts."""
+    return "\n".join([
+        f"자동 취소된 잡: `{top['mount']}` 응답 지연 중 {cfg['io_cancel_after_hours']:g}시간 넘게 I/O 점유율 1위",
+        hog_line(top),
+        rules.check_note("io-heavy"),
+    ])  # fmt: skip
 
 
 def saturated(report, busy, people):

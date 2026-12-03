@@ -26,6 +26,12 @@ slurm_usage_report_io_minutes: 15
 # A disk busy this much over the window with nobody past the share: said, without a name,
 # in the day message's hourly line (the load of many).
 slurm_usage_report_io_busy: 0.9
+# Cancel the job that stays a measured disk's largest, at io_share or more, while that
+# disk's clients are slow, after this many hours of it (0 = never; one missed run or
+# scrape gap keeps the clock), warned by DM cancel_warn hours ahead; the same steps as
+# the idle cancel (cluster_tools.ladder). Announce the policy before enabling.
+slurm_usage_report_io_cancel_after_hours: 0
+slurm_usage_report_io_cancel_warn_hours: 1
 
 # How often each DM is told again while what it says lasts, in hours, by its tier
 # (owner 2026-12-03; cluster_tools.notices.KINDS puts each kind in one): a resource held
