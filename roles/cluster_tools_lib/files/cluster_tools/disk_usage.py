@@ -24,7 +24,7 @@ from . import rules
 from .usage import JSON_NOTE
 from .cli import Command, Opt, opt_json, opt_user, run_main
 from .exits import CANNOT_RUN, UNKNOWN
-from .disk_report import USAGE, host_of, place_key, where
+from .disk_report import USAGE, exports, host_of, place_key, where
 from .io_report import quoted
 from .render import Grid, size, width
 
@@ -108,13 +108,14 @@ def _series(api, expr, labels):
 def collect(api, user, top):
     """The person's figures: space rows and folders, each list sorted."""
     selector = f"user={quoted(user)}"
+    shared = exports(api)
     figures = {}
     for figure, expr in space(selector).items():
         for k, v in _series(api, expr, ("filesystem",)).items():
             figures.setdefault(k, dict.fromkeys(f for f, _, _ in SPACE))[figure] = v
     starts = _series(api, f"max by (host, filesystem) ({STARTS}{{{selector}}})", ("filesystem",))
     rows = [
-        {"where": where(*k), **f, **({"from": int(starts[k])} if starts.get(k) else {})}
+        {"where": where(*k, k in shared), **f, **({"from": int(starts[k])} if starts.get(k) else {})}
         for k, f in sorted(figures.items(), key=lambda r: place_key(r[0]))
         if f["used"] is not None
     ]
@@ -124,7 +125,7 @@ def collect(api, user, top):
             found.setdefault(k, {})[figure] = v
     kept = [
         {
-            "where": where(h, fs),
+            "where": where(h, fs, (h, fs) in shared),
             "path": p,
             "bytes": f.get("bytes") or 0,
             "unused_days": int(f.get("unused_days") or 0),
@@ -133,7 +134,7 @@ def collect(api, user, top):
     ]
     kept.sort(key=lambda c: (-(c["bytes"] * c["unused_days"]), c["path"]))
     scans = [
-        {"where": where(h, fs), "time": int(v)}
+        {"where": where(h, fs, (h, fs) in shared), "time": int(v)}
         for (h, fs), v in sorted(
             _series(api, SCANNED, ("filesystem",)).items(), key=lambda r: place_key(r[0])
         )

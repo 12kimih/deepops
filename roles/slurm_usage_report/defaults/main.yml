@@ -52,12 +52,13 @@ slurm_usage_report_prometheus_url: "http://localhost:{{ prometheus_port }}"
 # The DM: {jobs} (one line each), {count}, {hours} (idle_hours). Facts only (owner
 # 2026-11-29): what is so, never what to do about it.
 slurm_usage_report_dm_text: |-
-  GPU 유휴 {hours}시간 초과 잡 {count}개:
+  GPU 유휴 {hours}시간 넘은 잡: {count}개
   {jobs}
 # The DM before a cancel (cancel_warn_hours ahead): {jobs}, {count}, {hours}, {at} (the
 # cancel's clock time, HH:MM).
 slurm_usage_report_cancel_warn_text: |-
-  자동 취소 예정: {at}쯤 ({hours}시간 뒤), GPU 유휴 잡 {count}개:
+  자동 취소 예정 시각: {at} ({hours}시간 뒤)
+  대상: GPU 유휴 잡 {count}개
   {jobs}
 
 # The I/O notices (systemd OnCalendar, every 5 minutes): a person whose share of the disk

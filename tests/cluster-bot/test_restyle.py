@@ -69,8 +69,8 @@ LACKING = {
 MEASURED = {
     "io-dm-2026-11-30-*.json": (
         "the byte measure: a node's share of the disk's throughput and its first jobs by bytes, "
-        "where today says the person's share of the disk's time",
-        [(r"(공유 스토리지 부하: `/home` )[^\n]*?\(최근 15분 평균, [^)\n]*\)\.", r"\1<figures>."),
+        "where today says the person's I/O share (their share of the disk's time)",
+        [(r"(?m)^(?:공유 스토리지 부하: )?(`/home` )[^\n]*$", r"\1<figures>"),
          (r"(- `n1` 잡 `101`): [^\n]*", r"\1: <share>"), (r"(잡별 몫: 그 노드의 공유 스토리지 I/O를 잡별 )[^\n]*", r"\1<split>")]),
 }  # fmt: skip
 
@@ -150,8 +150,8 @@ class Rules(unittest.TestCase):
                                    "no step in a record", "parts dropped"])  # fmt: skip
         self.assertEqual(m["blocks"][1], cards.DIVIDER, "a divider before the filesystem")
         shown = rich.read(m["blocks"])
-        for now in ("한도(10T) 초과", "경고 수준(9T) 초과 (한도 10T)", "+1.82T\n\n경고 수준 초과 사용자",
-                    "한도 적용 시작: 2026-12-09 (master:/home, gpu8:/scratch)."):  # fmt: skip
+        for now in ("user1: 21.6T (한도 10T 초과)", "user2: 9.86T (경고 수준 9T 초과, 한도 10T)",
+                    "+1.82T\n\n경고 수준 초과 사용자", "한도 적용 시작: 2026-12-09 (master:/home, gpu8:/scratch)\n"):  # fmt: skip
             self.assertIn(now, shown)
         # Owner 2026-12-03: a public record names no one's next step; the DM keeps it.
         self.assertNotIn("내 현황", shown)
@@ -160,6 +160,21 @@ class Rules(unittest.TestCase):
         self.assertNotIn("여유 공간 부족", shown)
         self.assertNotIn("가장 많이 쓰는 분", shown)
         self.assertEqual(restyled(m["text"], m["blocks"])[1], [], "today's look: nothing more")
+
+    def test_a_shared_place_loses_its_host_where_the_nodes_mount_it(self):
+        """Owner 2026-12-03: "/home" is the same on every node; an earlier card or DM that
+        said "m1:/home" says "/home" once Prometheus shows the nodes mount it, and a node's
+        own disk ("m1:/") keeps its host."""
+        blocks = [cards.title("디스크 사용량", "2026-11-30", report=True),
+                  *rich.blocks("**m1:/home**\n- bob: 12T (한도 10T 초과)\n**m1:/**\n- bob: 3G")]  # fmt: skip
+        old = {"text": "디스크 사용량 2026-11-30: m1:/home 90%, m1:/ 10%", "blocks": blocks}
+        m, names = restyle.restyled(old, restyle.Context(shared=("m1:/home",)))
+        self.assertIn("shared places by their path", names)
+        self.assertEqual(m["text"], "디스크 사용량 2026-11-30: /home 90%, m1:/ 10%")
+        shown = rich.read(m["blocks"])
+        self.assertIn("\n/home\n", shown)
+        self.assertIn("\nm1:/\n", shown)
+        self.assertEqual(restyle.restyled(m, restyle.Context(shared=("m1:/home",)))[1], [], "once")
 
     def test_an_old_days_summary_takes_the_day_messages_title(self):
         """Owner 2026-11-30: "일간" read as an old message; the summary keeps the title."""
@@ -170,7 +185,7 @@ class Rules(unittest.TestCase):
         m, applied = restyled("일간 GPU 사용 2026-11-29: GPU 최대 59/59장", blocks)
         self.assertTrue(m["text"].startswith("GPU 사용 현황 2026-11-29"))
         self.assertIn("GPU 사용 현황  2026-11-29", rich.read(m["blocks"]))
-        self.assertIn("집계: 스레드의 시간별 기록 24건 (1건 = 1시간).", rich.read(m["blocks"]))
+        self.assertIn("집계: 시간별 기록 24건, 1시간 단위.", rich.read(m["blocks"]))
 
     def test_an_earlier_table_header_is_drawn_again_aligned(self):
         """Owner 2026-11-30: "주인" and "안 쓴 기간" as nouns; the table is drawn again so
@@ -255,9 +270,8 @@ class Rules(unittest.TestCase):
         self.assertEqual(names, ["today's words"])
         self.assertEqual(
             m["text"],
-            "공유 스토리지 부하: `/home` 쓰기 평균 400M/s, 디스크 처리량의 50% (최근 15분 평균, `n1` 노드).\n"
+            "`/home` 쓰기 평균 400M/s, 디스크 처리량의 50% (최근 15분 평균, `n1` 노드).\n"
             "- `n1` 잡 `101`: 약 300M/s (그 노드 쓰기 1위)\n"
-            "잡별 몫: 그 노드의 공유 스토리지 I/O를 잡별 읽기, 쓰기 바이트로 나눈 추정.\n"
             "내 현황: `usage io`",
         )
         self.assertEqual(rich.markdown(m["blocks"][1]), m["text"].rsplit("\n", 1)[0], "the blocks say it too")
@@ -519,7 +533,7 @@ class Run(unittest.TestCase):
         [line] = [s for s in self.said if " saw " in s]
         self.assertIn(f"saw {card}: header '', text '디스크 사용량 2026-12-01: m1:/ 1%'", line)
         self.assertIn("parts ['m1:/']", line)
-        self.assertIn("hidden ['m1:/'], hours no; rules ['places not shown']", line)
+        self.assertIn("hidden ['m1:/'], shared [], hours no; rules ['places not shown']", line)
         self.assertEqual(self.ch.did("update", "chat.delete"), [], "it reads only")
 
     def test_a_page_left_with_no_block_goes_logged(self):

@@ -157,10 +157,15 @@ class ParseTests(unittest.TestCase):
         )
         self.assertEqual(unavailable[0][2], report.datetime.fromtimestamp(NOW).isoformat(timespec="seconds"))
 
-    def test_duration(self):
-        # squeue's form, as sq shows the same jobs
-        self.assertEqual(report.duration(93784), "1-02:03:04")
-        self.assertEqual(report.duration(306.9), "5:06")
+    def test_span(self):
+        # one Korean form for every message (owner 2026-12-03), never squeue's clock-like one
+        from cluster_tools.render import span
+
+        self.assertEqual(span(93784), "1일 2시간")
+        self.assertEqual(span(306.9), "5분")
+        self.assertEqual(span(5 * 3600 + 12 * 60), "5시간 12분")
+        self.assertEqual(span(5 * 3600), "5시간")
+        self.assertEqual(span(30), "0분")
 
 
 class IdleTests(unittest.TestCase):
@@ -220,7 +225,7 @@ class IdleTests(unittest.TestCase):
         c = dict(self.job("c", 7200, [("n", 3)]), user="v")
         self.assertEqual({u: [j["id"] for j in js] for u, js in report.by_owner([a, b, c]).items()},
                          {"u": ["b", "a"], "v": ["c"]})  # fmt: skip
-        self.assertEqual(report.job_lines([a]), "- `a` (GPU 1장, 2:00:00 실행 중)")
+        self.assertEqual(report.job_lines([a]), "- `a`: GPU 1장, 2시간째 실행 중")
 
 
 class RenderTests(unittest.TestCase):
@@ -296,11 +301,13 @@ class RenderTests(unittest.TestCase):
             for i, h in enumerate((300, 9.5, 120, 0.02, 40, 70, 12))
         ]
         part = rich.read(report.hours_part(rows))
-        self.assertEqual(part.splitlines(), [cards.TOP_TITLE, "- u0: 300시간 (유휴 25%)", "- u2: 120시간 (유휴 25%)",
-                                             "- u5: 70시간 (유휴 25%)", "- u4: 40시간 (유휴 25%)",
-                                             "- u6: 12시간 (유휴 25%)"])  # fmt: skip
+        self.assertEqual(part.splitlines(), [cards.TOP_TITLE, "- u0: GPU 300시간 (유휴 25%)", "- u2: GPU 120시간 (유휴 25%)",
+                                             "- u5: GPU 70시간 (유휴 25%)", "- u4: GPU 40시간 (유휴 25%)",
+                                             "- u6: GPU 12시간 (유휴 25%)"])  # fmt: skip
         self.assertEqual(len(part.splitlines()) - 1, cards.TOP)
-        self.assertEqual(rich.read(report.hours_part([rows[1]])).splitlines()[1], "- u1: 9.5시간 (유휴 25%)")
+        self.assertEqual(
+            rich.read(report.hours_part([rows[1]])).splitlines()[1], "- u1: GPU 9.5시간 (유휴 25%)"
+        )
         self.assertIn("GPU 잡 없음", rich.read(report.hours_part([rows[3]])), "0.0 hours is no row")
 
         def job(jid, user, gpus):
@@ -346,8 +353,8 @@ class RenderTests(unittest.TestCase):
         rows = rich.read(
             report.pending_section({"alice": {"jobs": 6, "gpus": 6, "reasons": reasons, "wait": 60}})
         )
-        for reason in reasons:
-            self.assertIn(reason, rows)
+        for reason in ("우선순위", "자원 부족", "QoS 사용자별 GPU 한도 도달"):
+            self.assertIn(reason, rows, "each reason, in Korean (vocab.PENDING_REASON_KO)")
 
     def test_an_idle_job_leaves_everyone_in_the_per_person_table(self):
         """The per-person table lists every running GPU job, not the idle section's last
@@ -739,7 +746,9 @@ class WeeklyTests(unittest.TestCase):
         self.assertIn("*GPU 할당 시간*\n250시간", body, "the label names the measure, the value the hours")
         self.assertIn("*GPU 유휴 시간*\n130시간 (52%)", body)
         top = body[body.index(cards.TOP_TITLE) :]
-        self.assertEqual(top.splitlines()[1:3], ["- bob: 120시간 (유휴 75%)", "- alice: 100시간 (유휴 40%)"])
+        self.assertEqual(
+            top.splitlines()[1:3], ["- bob: GPU 120시간 (유휴 75%)", "- alice: GPU 100시간 (유휴 40%)"]
+        )
         self.assertNotIn("GPU시간", body + text, "one unit, hours, under a label that names GPUs")
         self.assertNotIn("유휴 시간 상위", body)
         self.assertNotIn("<@", str(blocks) + text, "no mention")

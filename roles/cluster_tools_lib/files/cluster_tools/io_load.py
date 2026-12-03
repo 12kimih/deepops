@@ -81,7 +81,7 @@ COMMAND = Command(
     usage="usage io [OPTIONS]",
     machine="--json",
     notes=[__doc__.split("\n\n", 1)[1].rsplit("\n", 1)[0], JSON_NOTE],
-    summary_ko="공유 스토리지 디스크 시간 중 내 몫, 내 잡과 로그인 노드 세션의 I/O, 알림 여부",
+    summary_ko="공유 스토리지 I/O 점유율, 내 잡과 로그인 노드 세션의 I/O, 알림 여부",
     judges=True,
 )
 

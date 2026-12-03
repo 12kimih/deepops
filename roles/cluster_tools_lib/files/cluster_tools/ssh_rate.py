@@ -143,17 +143,19 @@ def decide(data, cfg, now):
     return True, data
 
 
-def refused_text(window, refuse, until):
-    """The refusal's facts, as a noun phrase (owner 2026-11-30): what was refused, the
-    count that reached the limit within WINDOW minutes, and when it opens again (UNTIL,
-    HH:MM). The one wording of it, sshd's and the DM's (cluster_tools.usage_report)."""
-    return f"{REFUSED}: 최근 {window}분 새 접속 {refuse}번 (한도 {refuse}번), {until}에 해제."
+def refused_text(window, count, refuse, until):
+    """The refusal's facts, as noun phrases (owner 2026-11-30), a line each: what is
+    refused until when (UNTIL, HH:MM), then why: COUNT new sessions within WINDOW minutes
+    against the refusal's level REFUSE (차단 기준: the disk's 한도 is another concept). The
+    one wording of it, sshd's and the DM's (cluster_tools.usage_report)."""
+    return f"{REFUSED}: {until}까지\n이유: 최근 {window}분 새 접속 {count}번 (차단 기준 {refuse}번)"
 
 
 def message(data, cfg):
     """The refusal, in Korean, as sshd shows it to the person."""
     until = time.strftime("%H:%M", time.localtime(data["blocked_until"]))
-    return f"{refused_text(cfg['window_minutes'], cfg['refuse_sessions'], until)} {cfg['docs_url']}"
+    count = max(len(data.get("sessions") or ()), cfg["refuse_sessions"])
+    return f"{refused_text(cfg['window_minutes'], count, cfg['refuse_sessions'], until)}\n{cfg['docs_url']}"
 
 
 def account(cfg, login, now):

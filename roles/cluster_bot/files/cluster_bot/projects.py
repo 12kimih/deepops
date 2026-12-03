@@ -58,7 +58,9 @@ class ProjectFeature(RosterFeature):
             raise Refused(f"{who}은(는) 명부의 활성 사용자가 아닙니다")
         if op == "new":
             if not self.people.PROJECT_NAME.match(name):
-                raise Refused("이름은 영문 소문자로 시작하고 영문 소문자, 숫자, - 만 쓸 수 있습니다 (2~27자)")
+                raise Refused(
+                    "이름은 영문 소문자로 시작하고 영문 소문자, 숫자, - 만 쓸 수 있습니다 (2자에서 27자)"
+                )
             if name in (self._document().get("projects") or {}):
                 raise Refused(f"{name} 공동작업 폴더가 이미 있습니다")
             return "admin", ""

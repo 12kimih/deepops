@@ -37,7 +37,8 @@ from . import config, slurm
 from .files import write_atomic
 from .slack import Error as SlackError
 from .slack import DmCounts, Slack, escape, member
-from .vocab import rule_cancelled
+from .render import span
+from .vocab import job_state_ko, rule_cancelled
 
 SHOWN = 15  # jobs in a message: the first in the DM, each next SHOWN in a reply
 USAGE = "usage: job-notice CONFIG.json -s SUBJECT RECIPIENT"
@@ -49,15 +50,30 @@ def recipient_login(recipient, email_domain):
     return local if not domain or domain == email_domain else ""
 
 
+def seconds(text):
+    """Slurm's elapsed time ([D-][HH:]MM:SS) in seconds, None when it is not one."""
+    days, _, rest = (text or "").rpartition("-")
+    try:
+        fields = [int(f) for f in rest.split(":")]
+        return (int(days) if days else 0) * 86400 + sum(f * 60**i for i, f in enumerate(reversed(fields)))
+    except ValueError:
+        return None
+
+
 def line(env):
     """One job's line of a notice, from the job's environment: its ID and name, then its
-    state, run time and a failing exit code."""
+    state and run time in the words of every Korean message (vocab.job_state_ko,
+    render.span) and a failing exit code."""
     state = env.get("SLURM_JOB_STATE", "") or env.get("SLURM_JOB_MAIL_TYPE", "")
     head = f"`{escape(env.get('SLURM_JOB_ID', '?'))}` {escape(env.get('SLURM_JOB_NAME', ''))}".rstrip()
-    parts = [state, env.get("SLURM_JOB_RUN_TIME", "")]
+    ran = seconds(env.get("SLURM_JOB_RUN_TIME", ""))
+    parts = [
+        job_state_ko(state),
+        f"{span(ran)} 실행" if ran is not None else env.get("SLURM_JOB_RUN_TIME", ""),
+    ]
     code = env.get("SLURM_JOB_EXIT_CODE_MAX")
     if code not in (None, "", "0"):
-        parts.append(f"exit {code}")
+        parts.append(f"종료 코드 {code}")
     rest = ", ".join(p for p in parts if p)
     return f"{head}: {rest}" if rest else head
 

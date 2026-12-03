@@ -61,7 +61,12 @@ from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cl
     table,
 )
 from cluster_tools import disk_report, usage_report  # the cluster's library (PYTHONPATH, roles/cluster_bot)
-from cluster_tools.render import width  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools.render import span, width  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools.vocab import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+    IO_SHARE,
+    NODE_STATE_KO,
+    PENDING_REASON_KO,
+)
 from cluster_tools.disk_report import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
     CLEANUP_HEADER,
     OTHERS_TITLE,
@@ -83,7 +88,7 @@ Rule = namedtuple("Rule", "name since apply contextual", defaults=(False,))
 # the replies under the message itself, oldest first (restyle() gives each message its own).
 # HOURS, (start, end) -> collect_hours rows of that window (usage_report), or None
 # without Prometheus: the GPU status messages' top list is drawn from it.
-Context = namedtuple("Context", "hidden thread hours", defaults=((), (), None))
+Context = namedtuple("Context", "hidden thread hours shared", defaults=((), (), None, ()))
 
 # The marks a message may carry, by the name Slack gives an emoji: the earlier ones and
 # today's for each (cluster_tools.emoji).
@@ -124,7 +129,6 @@ WORDING = (
      r"GPU 유휴 시간: 할당 GPU 사용률 \1인 시간 (1분 단위 집계). 상위 \2명, 1 GPU시간 이상만 표시."),
     (r"GPU 잡이 없었습니다\.", "GPU 잡 없음"),
     (r"GPU 유휴 시간이 없었습니다\.", "GPU 유휴 시간 없음"),
-    (r"설정한 사람", "설정자"),
     (r"모든 GPU의 사용률이 (.+?)로 (\S+)시간 넘게 이어진 잡", r"기준: 모든 GPU 사용률 \1, \2시간 넘게 지속"),
     (r"떠난 분의 계정입니다\.", "떠난 분의 계정"),
     (r"(\d+)일 넘게 쓰지 않은 폴더", r"\1일 넘게 미사용 폴더"),
@@ -194,7 +198,62 @@ WORDING = (
     (r"(?m)^\*\*프로젝트\*\*$", f"**{cards.TITLES['per_project']}**"),
     (r"명부 외 계정", cards.TITLES["other_accounts"]),
     (r"(\*\*)?잡 알림(\*\*)? \d+건", r"\1잡 알림\2"),
+    # 2026-12-03, later (owner, every proposal of the wording review): one Korean word for
+    # each Slurm word, one duration form, a figure's name before it, no title said again.
+    (r"평균 사용률", "평균 GPU 사용률"),
+    (r"(\d+) / (\d+)장", r"\1/\2장"),
+    (r"자동 취소 (\d+)개", rf"{cards.TITLES['cancelled_jobs']} \1개"),
+    (r"공유 스토리지 부하 (`?[^`\s()]+`?) \(([^()]*)\)", lambda m: f"{m[1]} " + ", ".join(
+        f"{IO_SHARE} {x}" if re.fullmatch(r"\S+ \d+%", x) else x for x in m[2].split(", "))),
+    (r"설정자", "설정한 사람"),
+    (rf"^({'|'.join(NODE_STATE_KO)})$", lambda m: NODE_STATE_KO[m[1]]),
+    (rf"\b({'|'.join(PENDING_REASON_KO)}) (?=\(\d+\))", lambda m: f"{PENDING_REASON_KO[m[1]]} "),
+    (r"^(?:(\d+)-)?(\d+):(\d\d):(\d\d)$", lambda m: span(_clock(m))),
+    (r"^(\d+):(\d\d)$", lambda m: span(int(m[1]) * 60 + int(m[2]))),
+    (r"모든 GPU 사용률 (\S+ 이하), (\S+)시간 넘게 지속", r"할당 GPU 모두 사용률 \1로 \2시간 넘게"),
+    (r"(?m)^(\s*- `[^`]+`)  (\S+ \d+장), (\S+)  ((?:\d+-)?\d+:\d\d(?::\d\d)?) 실행 중$",
+     lambda m: f"{m[1]}: {m[2]}, {m[3]}, {span(_clock_text(m[4]))}째 실행 중"),
+    (r"(?m)^(- `[^`]+`) \(GPU (\d+)장, ((?:\d+-)?\d+:\d\d(?::\d\d)?) (실행 중|실행 후 취소)\)$",
+     lambda m: f"{m[1]}: GPU {m[2]}장, {span(_clock_text(m[3]))}{'째 실행 중' if m[4] == '실행 중' else ' 실행 후 취소'}"),
+    (r"집계: 스레드의 시간별 기록 (\d+)건 \(1건 = 1시간\)\.", r"집계: 시간별 기록 \1건, 1시간 단위."),
+    (r"GPU 유휴 시간: 할당 GPU 사용률 (.+?)인 시간 \(1분 단위 집계\)\.", r"GPU 유휴 시간: 할당받은 GPU의 사용률이 \1였던 시간, 1분 단위 집계."),
+    (r"(?m)^(- [^:\n]+: )([\d,.]+시간 \(유휴 )", r"\1GPU \2"),
+    # The disk card and DM: a figure's level without brackets around it, a row's state in
+    # brackets after its amount, the remaining space named first.
+    (r"`([^`]+)` (\S+) 남음 \(크기 ([^()]+)\)", r"`\1` 남은 공간 \2 (전체 \3)"),
+    (r"(?m)^(- (?::\w+: )?[^:(\n]+): ([^,\n]+), (한도\([^()]*\) (?:초과|도달)|경고 수준\([^()]*\) 초과(?: \(한도 [^()]*\))?)$",
+     r"\1: \2 (\3)"),
+    (r"\(경고 수준\(([^()]*)\) 초과 \(한도 ([^()]*)\)\)", r"(경고 수준 \1 초과, 한도 \2)"),
+    (r"경고 수준\(([^()]*)\) 초과 \(한도 ([^()]*)\)", r"경고 수준 \1 초과, 한도 \2"),
+    (r"경고 수준\(([^()]*)\) 초과", r"경고 수준 \1 초과"),
+    (r"한도\(([^()]*)\) (초과|도달)", r"한도 \1 \2"),
+    (r"(한도 적용 시작: \S+ \([^()]*\))\. ", "\\1\n"),
+    (r"(한도 적용 시작: \S+ \([^()]*\))\.$", r"\1"),
+    (r"예전 수치 \(최근 보고 없음\): (.*?)\. ", "최근 보고 없음: \\1\n"),
+    (r"예전 수치 \(최근 보고 없음\): (.*?)\.$", r"최근 보고 없음: \1"),
+    (r"\(마지막 (\d\d-\d\d \d\d:\d\d)\)", r"(마지막 보고 \1)"),
+    (r"(사용자별 사용량, \S+ \S+ \S+): 스레드\.", r"\1: 스레드"),
+    # The I/O DM: its figure named and first, how a job's part is estimated left to the docs.
+    (r"공유 스토리지 부하: (`[^`]+`) 디스크 시간의 (\d+%) \(최근 (\d+)분 평균, 기준 (\d+%)\)\.",
+     rf"\1 {IO_SHARE}: \2 (최근 \3분, 알림 기준 \4)"),
+    (r"\n잡별 몫: [^\n]*", ""),
+    (r"(?m)^공유 스토리지 부하: (`[^`]+` (?:읽기|쓰기) 평균 )", r"\1"),
+    (r"(?m)^(\s*- running now: 1) jobs$", r"\1 job"),
+    (r"\b1 shared entries removed", "1 shared entry removed"),
 )  # fmt: skip
+
+
+def _clock_text(text):
+    """Slurm's elapsed form ([D-]H:MM:SS or M:SS) in seconds."""
+    days, _, rest = text.rpartition("-")
+    fields = [int(f) for f in rest.split(":")]
+    return (int(days) if days else 0) * 86400 + sum(f * 60**i for i, f in enumerate(reversed(fields)))
+
+
+def _clock(m):
+    return _clock_text(m[0])
+
+
 # Each part's or group's name the code no longer writes, and since when: it goes from every
 # earlier message, a part with its divider, a group (cards.sub) with its lines. A name
 # matches whole or with its figures after it in parentheses ("여유 공간 부족 (90% 사용,
@@ -211,7 +270,7 @@ DROPPED = {
 TABLE_HEADERS = {
     ("폴더", "주인", "크기", "안 쓴 기간"): CLEANUP_HEADER,
     # The nodes that cannot run jobs, 2026-11-28 (usage_report.nodes_section).
-    ("노드", "상태", "언제부터", "누가", "사유"): ("노드", "상태", "시작 시각", "설정자", "사유"),
+    ("노드", "상태", "언제부터", "누가", "사유"): ("노드", "상태", "시작 시각", "설정한 사람", "사유"),
 }
 _CODE = re.compile(r"```\n(.*?)\n```", re.S)
 _CELLS = re.compile(r" {2,}")
@@ -293,15 +352,17 @@ def _columns(lines):
 
 
 def _retable(match):
-    """A code block (MATCH) that is a table whose header the code words otherwise now
-    (TABLE_HEADERS, or a cell's WORDING), drawn again with today's: the columns line up
-    under it, the cells as they were."""
+    """A code block (MATCH) that is a table whose header or cells the code words otherwise
+    now (TABLE_HEADERS, or a cell's WORDING: a Slurm state, a duration), drawn again with
+    today's: the columns line up under it."""
     cells = _columns([_shown(line.rstrip()) for line in match[1].split("\n")])
     if not cells:
         return match[0]
     header, *rows = cells
     new = TABLE_HEADERS.get(tuple(header)) or tuple(_words(c) for c in header)
-    return match[0] if tuple(new) == tuple(header) else table(new, rows)
+    cells_now = [tuple(_words(c) for c in r) for r in rows]
+    same = tuple(new) == tuple(header) and cells_now == [tuple(r) for r in rows]
+    return match[0] if same else table(new, cells_now)
 
 
 def _words(text):
@@ -314,33 +375,48 @@ def _reword(text):
     return _words(_CODE.sub(_retable, text))
 
 
-def _todays_words(m):
-    """Each earlier phrase as the code writes it now (WORDING): in each rich text block's
-    Markdown, a header's and a note's text, and the fallback."""
+def _texts_changed(m, change):
+    """M with CHANGE(text) applied where a message says something: each rich text block's
+    Markdown, a header's, a note's and a field's text, and the fallback."""
     out = []
     for block in m["blocks"]:
         kind = block.get("type")
         if kind == "rich_text":
             md = rich.markdown(block)
-            new = _reword(md)
+            new = change(md)
             out += rich.blocks(new) if new != md else [block]
         elif kind == "header":
-            out.append({**block, "text": {**block["text"], "text": _reword(block["text"]["text"])}})
+            out.append({**block, "text": {**block["text"], "text": change(block["text"]["text"])}})
         elif kind == "context":
-            out.append({**block, "elements": [{**e, "text": _reword(e["text"])} if isinstance(e.get("text"), str) else e
+            out.append({**block, "elements": [{**e, "text": change(e["text"])} if isinstance(e.get("text"), str) else e
                                               for e in block.get("elements") or []]})  # fmt: skip
         elif kind == "section":  # a card's facts (cluster_tools.cards.facts): each field's text
             new = (
-                {**block, "fields": [{**f, "text": _reword(f["text"])} for f in block["fields"]]}
+                {**block, "fields": [{**f, "text": change(f["text"])} for f in block["fields"]]}
                 if block.get("fields")
                 else block
             )
             if isinstance((new.get("text") or {}).get("text"), str):
-                new = {**new, "text": {**new["text"], "text": _reword(new["text"]["text"])}}
+                new = {**new, "text": {**new["text"], "text": change(new["text"]["text"])}}
             out.append(new)
         else:
             out.append(block)
-    return {**m, "text": _reword(m["text"]), "blocks": out}
+    return {**m, "text": change(m["text"]), "blocks": out}
+
+
+def _todays_words(m):
+    """Each earlier phrase as the code writes it now (WORDING), wherever M says it."""
+    return _texts_changed(m, _reword)
+
+
+def _shared_by_path(m, ctx):
+    """A shared filesystem named by its path alone (disk_report.where, owner 2026-12-03):
+    each "host:/path" the nodes mount over NFS (CTX.shared, from Prometheus) as "/path"
+    wherever M says it; a node's own disk keeps its host. Without Prometheus it stays."""
+    if not ctx.shared:
+        return m
+    named = re.compile(r"(?<![\w.-])(" + "|".join(map(re.escape, ctx.shared)) + r")(?![\w/.-])")
+    return _texts_changed(m, lambda text: named.sub(lambda found: found[1].split(":", 1)[1], text))
 
 
 def _is_part(block):
@@ -645,7 +721,7 @@ def _announced(m):
 
 # Each line a card's step once ended with that today's note ends with (cluster_tools.
 # disk_report, 2026-11-30: where the thread's lists are is small print).
-TO_NOTE = ("사용자별 사용량, 정리 후보 폴더: 스레드.",)
+TO_NOTE = ("사용자별 사용량, 정리 후보 폴더: 스레드.", "사용자별 사용량, 정리 후보 폴더: 스레드")
 
 
 def _pointer_in_note(m):
@@ -660,7 +736,12 @@ def _pointer_in_note(m):
             continue
         note = out[i - 1]
         *keep, last = note["elements"]
-        out[i - 1] = {**note, "elements": [*keep, {**last, "text": " ".join([last["text"], *moved])}]}
+        # A line each (disk_report's notes, 2026-12-03), the last without its period.
+        moved = [line.rstrip(".") for line in moved]
+        out[i - 1] = {
+            **note,
+            "elements": [*keep, {**last, "text": "\n".join([last["text"].rstrip(), *moved])}],
+        }
         out[i : i + 1] = rich.blocks(
             "\n".join([lines[0], *(line for line in lines[1:] if line not in moved)])
         )
@@ -751,6 +832,7 @@ RULES = (
     Rule("places not shown", "2026-12-02", _unshown_places, contextual=True),
     Rule("top users from the thread", "2026-12-02", _disk_tops, contextual=True),
     Rule("GPU-hours from Prometheus", "2026-12-03", _gpu_hours, contextual=True),
+    Rule("shared places by their path", "2026-12-03", _shared_by_path, contextual=True),
 )
 
 
@@ -855,7 +937,8 @@ def context(log, rules_path=None, now=None):
             return None
 
     return Context(hidden=tuple(disk_report.where(*k) for k in (data or {}).get("hidden", [])),
-                   hours=hours if prom is not None and threshold is not None else None)  # fmt: skip
+                   hours=hours if prom is not None and threshold is not None else None,
+                   shared=tuple(disk_report.where(*k) for k in (data or {}).get("shared", [])))  # fmt: skip
 
 
 def explained(m, ctx, applied):
@@ -866,7 +949,7 @@ def explained(m, ctx, applied):
     head = next((b["text"]["text"] for b in m.get("blocks") or [] if b.get("type") == "header"), "")
     parts = [n for n in map(_part_name, m.get("blocks") or []) if n is not None]
     return (f"saw {m['ts']}: header {head!r}, text {(m.get('text') or '')[:40]!r}, parts {parts}, "
-            f"thread {len(ctx.thread)}, hidden {list(ctx.hidden)}, hours {'yes' if ctx.hours else 'no'}; "
+            f"thread {len(ctx.thread)}, hidden {list(ctx.hidden)}, shared {list(ctx.shared)}, hours {'yes' if ctx.hours else 'no'}; "
             f"rules {applied or 'none'}")  # fmt: skip
 
 

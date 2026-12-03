@@ -33,6 +33,7 @@ from collections import defaultdict
 
 from . import rules
 from .disk_report import host_of
+from .vocab import IO_SHARE
 
 NODE = "host_mount:nfs_disk_seconds:rate5m"
 JOB = "job:nfs_disk_seconds:rate5m"
@@ -129,7 +130,7 @@ def top_jobs(report, share):
 
 def hog_line(top):
     """The job of TOP (top_jobs) as one line of a DM."""
-    return f"- `{top['job']}`: `{top['mount']}` I/O 점유율 {percent(top['share'])}"
+    return f"- `{top['job']}`: `{top['mount']}` {IO_SHARE} {percent(top['share'])}"
 
 
 def cancel_warn_text(top, at, now, cfg):
@@ -138,7 +139,7 @@ def cancel_warn_text(top, at, now, cfg):
     left = max(0, round((at - now) / 3600, 1))
     return "\n".join([
         f"자동 취소 예정 시각: {clock} ({left:g}시간 뒤)",
-        f"대상: `{top['mount']}` 응답 지연 중 I/O 점유율 1위 잡",
+        f"대상: `{top['mount']}` 응답 지연 중 {IO_SHARE} 1위 잡",
         hog_line(top),
         rules.check_note("io-heavy"),
     ])  # fmt: skip
@@ -147,7 +148,7 @@ def cancel_warn_text(top, at, now, cfg):
 def cancelled_text(top, cfg):
     """The DM once the I/O rule cancelled the job of TOP (top_jobs), as facts."""
     return "\n".join([
-        f"자동 취소된 잡: `{top['mount']}` 응답 지연 중 {cfg['io_cancel_after_hours']:g}시간 넘게 I/O 점유율 1위",
+        f"자동 취소된 잡: `{top['mount']}` 응답 지연 중 {cfg['io_cancel_after_hours']:g}시간 넘게 {IO_SHARE} 1위",
         hog_line(top),
         rules.check_note("io-heavy"),
     ])  # fmt: skip
@@ -182,18 +183,18 @@ def sources(item, share_of):
     return lines
 
 
-def dm_text(item, share, minutes):
-    """The DM of the person of ITEM, as facts (owner 2026-11-29): the mount, their share of
-    its disk time over the window against the notice's share, and where it came from."""
+def dm_text(item, share, minutes, slow=()):
+    """The DM of the person of ITEM, as facts (owner 2026-11-29, worded 2026-12-03): their
+    I/O share of the mount over the window against the notice's share, the nodes whose
+    reads or writes there were slow meanwhile (SLOW: why it was sent), and where it came
+    from; how a job's part is estimated is the docs' (rules.doc_link)."""
     scale = item["share"] / item["seconds"] if item["seconds"] else 0.0
-    head = (
-        f"공유 스토리지 부하: `{item['mount']}` 디스크 시간의 {percent(item['share'])}"
-        f" (최근 {minutes}분 평균, 기준 {percent(share)})."
-    )
-    note = (
-        "잡별 몫: 그 노드의 공유 스토리지 I/O를 잡별 읽기, 쓰기 호출의 횟수와 바이트로 나눈 추정."
-        if item["jobs"]
-        else ""
-    )
-    return "\n".join([head, *sources(item, lambda s: s * scale), *([note] if note else []),
-                      rules.check_note("io-heavy")])  # fmt: skip
+    mount = item["mount"]
+    lines = [f"`{mount}` {IO_SHARE}: {percent(item['share'])} (최근 {minutes}분, 알림 기준 {percent(share)})"]
+    if slow:
+        lines.append(f"같은 시각 `{mount}` 응답 지연: 노드 {len(slow)}대")
+    lines += sources(item, lambda s: s * scale)
+    link = rules.doc_link("io-heavy")
+    if item["jobs"] and link:
+        lines.append(f"점유율 계산 방법: [문서]({link})")
+    return "\n".join([*lines, rules.check_note("io-heavy")])

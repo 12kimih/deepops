@@ -64,8 +64,8 @@ class Decide(unittest.TestCase):
         text = ssh_rate.message(data, CFG)
         self.assertTrue(text.startswith(ssh_rate.REFUSED))
         for part in (
-            "최근 10분 새 접속 5번 (한도 5번)",
-            "17:10에 해제.",
+            "최근 10분 새 접속 5번 (차단 기준 5번)",
+            "차단: 17:10까지",
             "https://d/",
         ):
             self.assertIn(part, text)

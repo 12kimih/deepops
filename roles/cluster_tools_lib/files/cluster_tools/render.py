@@ -241,6 +241,19 @@ def duration(seconds, short=True):
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
+def span(seconds):
+    """A duration as every Korean message says it (owner 2026-12-03: one format, never a
+    clock-like H:MM:SS): "45분", "5시간", "5시간 12분", "3일 2시간"; "0분" under a minute."""
+    minutes = int(seconds) // 60
+    days, rest = divmod(minutes, 1440)
+    hours, mins = divmod(rest, 60)
+    if days:
+        return f"{days:,}일 {hours}시간" if hours else f"{days:,}일"
+    if hours:
+        return f"{hours}시간 {mins}분" if mins else f"{hours}시간"
+    return f"{mins}분"
+
+
 def size(nbytes):
     """NBYTES in the binary units quotas and df -h use (K, M, G, T, P: powers of 1024),
     to three significant figures: 0, 512B, 1.5K, 20G, 120G, 1.25T."""
