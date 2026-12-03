@@ -10,7 +10,7 @@ GPUs allocated and used, the waiting jobs, and by name the owners of jobs leavin
 GPUs idle, the jobs cancelled for it and the users of the nodes whose I/O was heavy. The
 first run after midnight edits the last day's message into the day's summary. Each
 person whose jobs' GPUs all stayed idle for the whole window gets a DM, once for all
-such jobs, again every notify_repeat_hours while any stays idle (cluster_tools.notices).
+such jobs, again at its tier's repeat while any stays idle (cluster_tools.notices).
 Can optionally cancel such jobs once idle for longer, each only after its owner was told
 and warned by DM in earlier runs, and tells the owner by DM once it is done.
 
@@ -26,13 +26,16 @@ text; the people past a level get a DM when due; and the folders worth cleaning 
 past stale_days, cluster_tools.cleanup).
 
 With --io it tells each person whose share of the disk time behind a measured export
-was io_share or more over the last io_minutes, their jobs on every node and their
-logins summed (cluster_tools.io_report), in a DM, again every io_repeat_hours while it
-lasts, and records them for the hour's line.
+was io_share or more over the last io_minutes while that export's clients were slow,
+their jobs on every node and their logins summed (cluster_tools.io_report), in a DM,
+again at its tier's repeat while it lasts, and records them for the hour's line.
 
 With --ssh it tells each person who opens new SSH sessions on a login node at the
-warning level (cluster_tools.ssh_rate's own counts, roles/ssh_rate) in a DM, again every
-ssh_repeat_hours while it lasts, and each whose new logins are refused the same way.
+warning level (cluster_tools.ssh_rate's own counts, roles/ssh_rate) in a DM, again at its
+tier's repeat while it lasts, and each whose new logins are refused the same way.
+
+Every DM repeats by its kind's tier (cluster_tools.notices.KINDS), the hours of each in
+notice_repeat_hours (owner 2026-12-03).
 Standard library only.
 """
 
@@ -632,12 +635,12 @@ SENDER = "slurm-usage-report"
 
 CONFIG_KEYS = {
     "slack_token": str, "channel": str, "prometheus_url": str, "idle_hours": (int, float),
-    "idle_util_threshold": (int, float), "notify_repeat_hours": (int, float),
+    "idle_util_threshold": (int, float),
     "dm_text": str, "cancel_after_hours": (int, float), "user_map": dict, "email_domain": str,
     "state_file": str, "admin_channel": str, "admin_mention": str, "repeat_idle_gpu_hours": (int, float),
     "repeat_idle_share": (int, float), "repeat_weeks": int,
     "cancel_warn_hours": (int, float), "cancel_warn_text": str,
-    "disk_repeat_days": (int, float), "people": list,
+    "people": list,
     "holds_on": bool,
     "stale_days": int,
 }  # fmt: skip
@@ -646,12 +649,13 @@ CONFIG_KEYS = {
 # No io_mounts, no I/O notices.
 # No dm_log_channel: the DMs are not logged for the administrators (cluster_tools.slack).
 # No dm_metrics: they are not counted.
-CONFIG_DEFAULTS = {"io_mounts": [], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9, "io_repeat_hours": 6,
+# No notice_repeat_hours: each tier's default (cluster_tools.notices.DEFAULT_HOURS).
+CONFIG_DEFAULTS = {"io_mounts": [], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9,
                    "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False,
-                   "ssh_repeat_hours": 24}  # fmt: skip
+                   "notice_repeat_hours": {}}  # fmt: skip
 CONFIG_OPTIONAL = {"io_mounts": (list, dict), "io_share": (int, float), "io_minutes": int, "io_busy": (int, float),
-                   "io_repeat_hours": (int, float), "dm_log_channel": str, "dm_metrics": str,
-                   "ssh_rate": bool, "ssh_repeat_hours": (int, float)}  # fmt: skip
+                   "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool,
+                   "notice_repeat_hours": dict}  # fmt: skip
 # disk_top: the disk report lists every person. holds_from: each limit has its own day
 # (disk_quota_limit_from_timestamp_seconds). notify, disk_notify: a person is told by DM,
 # never mentioned (decision 12). disk_fill_mentions, disk_fill, disk_fill_top: a fuller
@@ -659,10 +663,14 @@ CONFIG_OPTIONAL = {"io_mounts": (list, dict), "io_share": (int, float), "io_minu
 # people their own levels already tell). io_advice: the
 # I/O DM states facts only (owner 2026-11-29). io_top_jobs: a person is told by their own
 # share of the disk time, not as one of a hot node's top jobs (owner 2026-12-01).
+# notify_repeat_hours, disk_repeat_days, io_repeat_hours, ssh_repeat_hours: every DM
+# repeats by its kind's tier, notice_repeat_hours (owner 2026-12-03).
 CONFIG_RETIRED = {"disk_top": "2026-11-26", "holds_from": "2026-11-28", "notify": "2026-11-28",
                   "disk_notify": "2026-11-28", "disk_fill_mentions": "2026-11-28", "io_advice": "2026-11-29",
                   "disk_fill": "2026-12-01", "disk_fill_top": "2026-12-01",
-                  "io_top_jobs": "2026-12-01"}  # fmt: skip
+                  "io_top_jobs": "2026-12-01", "notify_repeat_hours": "2026-12-03",
+                  "disk_repeat_days": "2026-12-03", "io_repeat_hours": "2026-12-03",
+                  "ssh_repeat_hours": "2026-12-03"}  # fmt: skip
 
 
 def load_config(path):
@@ -670,15 +678,16 @@ def load_config(path):
     it, at deploy time (the role validates the file, cluster_tools.config) and never a
     traceback part-way through notifying owners."""
     cfg = {**CONFIG_DEFAULTS, **config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)}
-    if cfg["disk_repeat_days"] < 0:
-        raise ConfigError(f"{path}: disk_repeat_days must be 0 (every day) or more")
+    problem = notices.check_table(cfg["notice_repeat_hours"])
+    if problem:
+        raise ConfigError(f"{path}: notice_repeat_hours: {problem}")
     if cfg["idle_hours"] <= 0:
         raise ConfigError(f"{path}: idle_hours must be above 0")
     if not 0 < cfg["io_share"] <= 1:
         raise ConfigError(f"{path}: io_share is a fraction above 0, at most 1")
-    if cfg["io_minutes"] < 5 or cfg["io_repeat_hours"] < 0 or not 0 < cfg["io_busy"] <= 1:
-        raise ConfigError(f"{path}: io_minutes must be 5 or more (the rates are 5-minute rates), "
-                          "io_repeat_hours 0 or more and io_busy a fraction above 0, at most 1")  # fmt: skip
+    if cfg["io_minutes"] < 5 or not 0 < cfg["io_busy"] <= 1:
+        raise ConfigError(f"{path}: io_minutes must be 5 or more (the rates are 5-minute rates) "
+                          "and io_busy a fraction above 0, at most 1")  # fmt: skip
     # The measured mounts; a config written before 2026-12-01 maps each to its throughput.
     cfg["io_mounts"] = sorted(cfg["io_mounts"])
     if not all(isinstance(m, str) and m.startswith("/") for m in cfg["io_mounts"]):
@@ -802,8 +811,8 @@ def report_once():
         []
         if preview
         else notices.due(
-            sorted(by_owner(report["idle"])), state["told"], now, cfg["notify_repeat_hours"] * 3600,
-            leeway=RUN_LEEWAY,
+            sorted(by_owner(report["idle"])), state["told"], now,
+            notices.repeat_seconds("gpu-idle", cfg["notice_repeat_hours"]), leeway=RUN_LEEWAY,
         )
     )  # fmt: skip
     report["told"] = state["told"]
@@ -942,7 +951,8 @@ def local_time(text):
 def disk(cfg, args):
     """The daily disk usage report: the card names everyone past a level, as text
     (decision 12). The people past a level who are due a notice (cluster_tools.notices: a
-    first crossing, a hard limit every day, the same warn level every disk_repeat_days)
+    first crossing, a level going up, then each level's tier: a hard limit's daily, a warn
+    level's weekly)
     are sent a DM, each recorded once it reached them; nobody is told how full a
     filesystem is (owner 2026-12-01). A preview posts to --to and sends and records nothing;
     one failed DM does not stop the others, and the run fails at the end naming them.
@@ -968,9 +978,9 @@ def disk(cfg, args):
     # leaves it).
     keys = set(
         notices.due(
-            [disk_report.row_key(r) for r in rows],
-            told, now, cfg["disk_repeat_days"] * disk_report.DAY,
-            urgent={disk_report.row_key(r) for r in rows if r[4][0][3] == "hard"}, leeway=disk_report.LEEWAY,
+            [disk_report.row_key(r) for r in rows], told, now,
+            lambda key: notices.repeat_seconds(disk_report.row_kind(key), cfg["notice_repeat_hours"]),
+            leeway=disk_report.LEEWAY,
         )
     )  # fmt: skip
     card, thread = disk_report.render(data, people=set(cfg["people"]), stale_days=cfg["stale_days"])
@@ -1018,7 +1028,7 @@ def io(cfg, args):
     """The I/O notices. Each person whose share of the disk time behind a measured export
     was io_share or more over the last io_minutes (cluster_tools.io_report: their jobs on
     every node and their logins, summed) is sent a DM when due (cluster_tools.notices: at
-    once, then every io_repeat_hours while it lasts). They, with their shares, and each
+    once, then at its tier's repeat while it lasts). They, with their shares, and each
     disk busy past io_busy with nobody past the share, are recorded (io.json "recent",
     RECENT_HOURS) for the hour's line in the status channel's day message (record_day):
     a public record by name, nothing in the administrators' channel (decision 12). A
@@ -1034,7 +1044,7 @@ def io(cfg, args):
     cache, told = state.get("users", {}), state.get("told", {})
     preview = args.dry_run or bool(args.to)
     keys = set(notices.due([io_report.user_key(p) for p in people], told, now,
-                           cfg["io_repeat_hours"] * 3600, leeway=RUN_LEEWAY))  # fmt: skip
+                           notices.repeat_seconds("io-heavy", cfg["notice_repeat_hours"]), leeway=RUN_LEEWAY))  # fmt: skip
     if args.to:
         for item in people:
             to_channel(
@@ -1080,9 +1090,9 @@ def ssh_text(login, host, n, warn, refuse, window, until=None):
 
 def ssh(cfg, args):
     """The SSH rate notices (cluster_tools.ssh_rate's metrics, from every login node): at
-    the warning level a DM, again every ssh_repeat_hours while it lasts; a refusal, a DM,
-    again at most every ssh_repeat_hours however often the blocks come back (someone
-    cycling through blocks all day was told each one). Nothing goes to the administrators'
+    the warning level a DM, again at its tier's repeat while it lasts; a refusal, a DM at
+    once (a level up), again at most at its tier's repeat however often the blocks come
+    back (someone cycling through blocks all day was told each one). Nothing goes to the administrators'
     channel: each DM is in their DM log. A preview prints to --to and records nothing; one
     failed DM does not stop the others, and the run fails naming them."""
     if not cfg["ssh_rate"]:
@@ -1106,7 +1116,15 @@ def ssh(cfg, args):
     warn_keys = [f"ssh warn {h} {u}" for h, u, _ in over]
     block_keys = [f"ssh block {h} {u}" for h, u, _ in blocked]
     due = set(
-        notices.due(warn_keys + block_keys, told, now, cfg["ssh_repeat_hours"] * 3600, leeway=RUN_LEEWAY)
+        notices.due(
+            warn_keys + block_keys,
+            told,
+            now,
+            lambda key: notices.repeat_seconds(
+                "ssh-block" if key.startswith("ssh block") else "ssh-warn", cfg["notice_repeat_hours"]
+            ),
+            leeway=RUN_LEEWAY,
+        )  # fmt: skip
     )
     texts = []
     for (host, user, n), k in zip(over, warn_keys):
@@ -1146,7 +1164,9 @@ def purge_notices(cfg, slack, cache, state, now, preview):
     purge = disk_report.collect_purge(Prometheus(cfg["prometheus_url"]))
     told = state.setdefault("purge_told", {})
     entries = {disk_report.purge_key(k, e): (k, e) for k, e in purge["due"].items()}
-    keys = notices.due(list(entries), told, now, 10**9, forget=disk_report.PURGE_FORGET)
+    keys = notices.due(
+        list(entries), told, now, notices.repeat_seconds("scratch-purge"), forget=disk_report.PURGE_FORGET
+    )
     failures = []
     for key in keys:
         if preview:

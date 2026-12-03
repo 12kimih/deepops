@@ -51,7 +51,7 @@ def counts(sessions, blocked=(), start=NOW - 5):
 class Run(unittest.TestCase):
     CFG = dict(prometheus_url="", dm_log_channel="", slack_token="t", email_domain="", admin_channel="#admins",
                admin_mention="", user_map={"kim": "UKIM", "lee": "ULEE", "park": "UPARK"}, ssh_rate=True,
-               ssh_repeat_hours=24)  # fmt: skip
+               notice_repeat_hours={})  # fmt: skip
 
     def run_ssh(self, text, state, now=NOW, cfg=None):
         posted = []
@@ -78,7 +78,7 @@ class Run(unittest.TestCase):
             report.ssh(cfg, mock.Mock(dry_run=False, to=None))
         return posted
 
-    def test_a_warning_daily_and_a_refusal_daily_and_no_channel_line(self):
+    def test_a_warning_hourly_and_a_refusal_hourly_and_no_channel_line(self):
         text = counts({"kim": 95, "lee": 120, "park": 12}, blocked=("lee",))
         with tempfile.TemporaryDirectory() as d:
             posted = self.run_ssh(text, d)
@@ -89,17 +89,26 @@ class Run(unittest.TestCase):
             self.assertIn("에 해제.", lee)
             self.assertIn("`usage login-node`", lee, "every warning ends with its check")
             self.assertEqual(self.run_ssh(text, d, NOW + 300), [], "told already: nothing again")
-            later = counts({"kim": 95, "lee": 120, "park": 12}, blocked=("lee",), start=NOW + 3600)
+            later = counts({"kim": 95, "lee": 120, "park": 12}, blocked=("lee",), start=NOW + 1200)
             self.assertEqual(
-                self.run_ssh(later, d, NOW + 3600), [], "a new block within the day is not told again"
+                self.run_ssh(later, d, NOW + 1200), [], "a new block within the hour is not told again"
             )
             calm = counts({"kim": 12, "lee": 12})
-            self.assertEqual(self.run_ssh(calm, d, NOW + 4000), [], "the block over, nobody at the level")
+            self.assertEqual(self.run_ssh(calm, d, NOW + 1500), [], "the block over, nobody at the level")
             self.assertEqual(
-                self.run_ssh(later, d, NOW + 4300), [], "blocked again after a calm run: not told again"
+                self.run_ssh(later, d, NOW + 1800), [], "blocked again after a calm run: not told again"
             )
-            again = self.run_ssh(later, d, NOW + 25 * 3600)
-            self.assertEqual(sorted(p[0] for p in again), ["UKIM", "ULEE"], "both again a day on")
+            again = self.run_ssh(later, d, NOW + 3600)
+            self.assertEqual(sorted(p[0] for p in again), ["UKIM", "ULEE"], "both again an hour on")
+
+    def test_a_refusal_after_a_warning_is_told_at_once(self):
+        """A level going up is told at once (owner 2026-12-03), whatever the warning's tier."""
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual([p[0] for p in self.run_ssh(counts({"kim": 95}), d)], ["UKIM"])
+            blocked = counts({"kim": 120}, blocked=("kim",), start=NOW + 300)
+            posted = self.run_ssh(blocked, d, NOW + 300)
+            self.assertEqual([p[0] for p in posted], ["UKIM"])
+            self.assertIn("새 SSH 접속 차단", posted[0][1])
 
     def test_off_tells_no_one(self):
         text = counts({"kim": 95})

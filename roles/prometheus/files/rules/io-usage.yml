@@ -57,13 +57,18 @@ groups:
               node_mountstats_nfs_mountpoint_info
             ) > 0
           )
-      # A node's reads or writes on a watched mount slow for 15 minutes: the server, or
-      # the network to it, answers this node late (deepops_nfs_client_slow_seconds: the
-      # threshold per mountpoint, prometheus_nfs_client_slow_ms).
-      - alert: NfsClientSlow
+      # A node's reads or writes on a watched mount past its slow threshold
+      # (deepops_nfs_client_slow_seconds, per mountpoint, prometheus_nfs_client_slow_ms):
+      # the one judgement of slow, read by the alert below and by the I/O notices
+      # (cluster_tools.io_report: a heavy share is told only while its clients are slow).
+      - record: host_mount_operation:nfs_response_seconds:slow
         expr: |
           host_mount_operation:nfs_response_seconds:mean5m{operation=~"READ|WRITE"}
           > on (mountpoint) group_left () max by (mountpoint) (deepops_nfs_client_slow_seconds)
+      # A node's reads or writes on a watched mount slow for 15 minutes: the server, or
+      # the network to it, answers this node late.
+      - alert: NfsClientSlow
+        expr: host_mount_operation:nfs_response_seconds:slow
         for: 15m
         keep_firing_for: 15m
         labels: {severity: warning}

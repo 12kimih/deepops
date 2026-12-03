@@ -4,6 +4,10 @@
 # this role and a deploy stops on it; scripts/deepops/config_lint.py reports a document
 # or config that still names one. Add a name here when a setting is renamed or removed.
 retired_settings:
+  slurm_usage_report_notify_repeat_hours: the tier of the DM's kind in slurm_usage_report_notice_repeat_hours, roles/slurm_usage_report_defaults (owner 2026-12-03), one table every DM repeats by, resource 1 hour, limit 1 day, warning 1 week
+  slurm_usage_report_disk_repeat_days: the tier of the DM's kind in slurm_usage_report_notice_repeat_hours, roles/slurm_usage_report_defaults (owner 2026-12-03), one table every DM repeats by, resource 1 hour, limit 1 day, warning 1 week
+  slurm_usage_report_io_repeat_hours: the tier of the DM's kind in slurm_usage_report_notice_repeat_hours, roles/slurm_usage_report_defaults (owner 2026-12-03), one table every DM repeats by, resource 1 hour, limit 1 day, warning 1 week
+  slurm_usage_report_ssh_repeat_hours: the tier of the DM's kind in slurm_usage_report_notice_repeat_hours, roles/slurm_usage_report_defaults (owner 2026-12-03), one table every DM repeats by, resource 1 hour, limit 1 day, warning 1 week
   cluster_sudoers_local_group: cluster_sudoers_local_groups, a list (owner 2026-12-02, adm too, which reads every log), with cluster_sudoers_local_people naming the roster's logins it may take out; members outside the roster stay
   maintenance_window_notify: nothing; the user docs' notice of kind maintenance (owner 2026-12-01, the one way a notice reaches the announce channel); the cluster bot posts it led by slack_announce_mention and keeps it pinned until the window ends, and roles/maintenance_window sets only the reservation
   maintenance_window_reason: nothing; the user docs' notice of kind maintenance (owner 2026-12-01, the one way a notice reaches the announce channel); the cluster bot posts it led by slack_announce_mention and keeps it pinned until the window ends, and roles/maintenance_window sets only the reservation
@@ -19,8 +23,8 @@ retired_settings:
   slurm_usage_report_io_advice: nothing (owner 2026-11-29); the I/O notice states the node, its share of the disk and the job, facts only, with no advice line
   slurm_usage_report_notify: nothing (owner decision 12, 2026-11-28); the owners of jobs leaving their GPUs idle always get a DM, and the status channel names them as text, never a mention
   slurm_usage_report_disk_notify: nothing (owner decision 12, 2026-11-28); a person past a disk level always gets a DM, and the disk card names them as text, never a mention
-  slurm_usage_report_disk_fill_mentions: nothing (owner 2026-12-01); a fuller filesystem's largest people are told nothing, each person being told of their own levels (slurm_usage_report_disk_repeat_days)
-  slurm_usage_report_disk_fill_top: nothing (owner 2026-12-01); a fuller filesystem's largest people are told nothing, each person being told of their own levels (slurm_usage_report_disk_repeat_days)
+  slurm_usage_report_disk_fill_mentions: nothing (owner 2026-12-01); a fuller filesystem's largest people are told nothing, each person being told of their own levels (slurm_usage_report_notice_repeat_hours)
+  slurm_usage_report_disk_fill_top: nothing (owner 2026-12-01); a fuller filesystem's largest people are told nothing, each person being told of their own levels (slurm_usage_report_notice_repeat_hours)
   cluster_disk_fill_fraction: nothing (owner 2026-12-01); how full a filesystem is shows on the disk card's gauge, and nobody is told of it
   shared_space_data_unused_days: shared_space_data_stale_days in roles/shared_space_defaults (cluster_user_stale_days by default); a shared data entry's use is read from its files' access times, never recorded by a button
   cluster_bot_retired_bot_ids: cluster_bot_known_integrations in roles/cluster_bot, a mapping of bot_id to what the integration is; Slack lets the bot delete only its own messages, so `cluster-bot tidy` lists an integration's to delete by hand
@@ -192,7 +196,7 @@ retired_settings:
   slurm_usage_report_storage_top: nothing (the disk report lists every person, in its thread)
   slurm_usage_report_disk_top: nothing (the disk report lists every person, in its thread)
   slurm_usage_report_storage_notify: slurm_usage_report_disk_notify in roles/slurm_usage_report
-  slurm_usage_report_storage_repeat_days: slurm_usage_report_disk_repeat_days in roles/slurm_usage_report
+  slurm_usage_report_storage_repeat_days: the tier of the DM's kind in slurm_usage_report_notice_repeat_hours, roles/slurm_usage_report_defaults
   scratch_alloc_auto_days: nothing (scratch space is no longer allocated on request; every person has a directory on /scratch, roles/scratch_space, and their space there is their user quota, disk_quota_filesystems on the scratch server)
   scratch_alloc_auto_extensions: nothing (scratch space is no longer allocated on request; every person has a directory on /scratch, roles/scratch_space, and their space there is their user quota, disk_quota_filesystems on the scratch server)
   scratch_alloc_auto_size: nothing (scratch space is no longer allocated on request; every person has a directory on /scratch, roles/scratch_space, and their space there is their user quota, disk_quota_filesystems on the scratch server)

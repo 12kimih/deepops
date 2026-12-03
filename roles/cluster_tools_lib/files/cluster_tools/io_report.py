@@ -2,7 +2,7 @@
 whether it passes the notice's share.
 
     report = collect(prometheus, mounts, minutes)
-    heavy(report, share)   -> the people at or past SHARE, the heaviest first
+    heavy(report, share)   -> the people at or past SHARE on a mount whose clients were slow, the heaviest first
     saturated(report, busy, people) -> the mounts whose disk was busy past BUSY with nobody past the share
     user_key(item)         -> a person's notice key (cluster_tools.notices)
     dm_text(item, share)
@@ -18,7 +18,11 @@ disk time on a mount, averaged over the last MINUTES minutes, is
     what iocost charged them, or the model's estimate),
 summed over every node; their share is that over the disk's time, one second a second,
 or over everyone's together where the model makes that more (mount:disk_seconds:rate5m:
-the shares then sum to 1). MOUNTS names the measured exports. It reads Prometheus and
+the shares then sum to 1). A mount's slow clients are the nodes whose reads or writes
+there were past its slow threshold at some point in the window (SLOW, the same judgement
+as the NfsClientSlow alert): a share is a load on the others only while someone waits
+(owner 2026-12-03; the disk was 60 to 80 % busy through that day's stalls, so how busy
+it is does not tell). MOUNTS names the measured exports. It reads Prometheus and
 changes nothing; cluster_tools.usage_report --io tells the people and records them for
 the status channel's day message. Python 3.9 or newer, standard library only.
 """
@@ -33,6 +37,7 @@ JOB = "job:nfs_disk_seconds:rate5m"
 LOGIN = "host_user_mount:login_disk_seconds:rate5m"
 TOTAL = "mount:disk_seconds:rate5m"
 BUSY = "mount:disk_busy:ratio5m"
+SLOW = "host_mount_operation:nfs_response_seconds:slow"
 
 
 def quoted(value):
@@ -45,7 +50,7 @@ def _avg(prom, record, minutes, selector=""):
 
 
 def collect(prom, mounts, minutes, user=None):
-    """{"minutes", "mounts": {mount: {"total", "busy"}}, "people": [{user, mount, seconds,
+    """{"minutes", "mounts": {mount: {"total", "busy", "slow": [host]}}, "people": [{user, mount, seconds,
     share, jobs: [(host, job_id, seconds)], logins: [(host, seconds)]}]} over the last
     MINUTES minutes, every person with any disk time on a mount of MOUNTS (only USER's
     when given), the heaviest share first."""
@@ -68,11 +73,17 @@ def collect(prom, mounts, minutes, user=None):
         m = r["metric"]
         if m.get("mountpoint") in mounts:
             people[(m.get("user", ""), m["mountpoint"])]["logins"].append((host_of(m), float(r["value"][1])))
-    disks = {mount: {"total": 0.0, "busy": None} for mount in sorted(mounts)}
+    disks = {mount: {"total": 0.0, "busy": None, "slow": []} for mount in sorted(mounts)}
     for record, key in ((TOTAL, "total"), (BUSY, "busy")):
         for r in _avg(prom, record, minutes):
             if r["metric"].get("mountpoint") in disks:
                 disks[r["metric"]["mountpoint"]][key] = float(r["value"][1])
+    for r in _avg(prom, SLOW, minutes):
+        slow = disks.get(r["metric"].get("mountpoint"), {}).get("slow")
+        if slow is not None and host_of(r["metric"]) not in slow:
+            slow.append(host_of(r["metric"]))
+    for disk in disks.values():
+        disk["slow"].sort()
     rows = []
     for (who, mount), got in people.items():
         seconds = sum(s for *_, s in got["jobs"]) + sum(s for _, s in got["logins"])
@@ -87,8 +98,9 @@ def collect(prom, mounts, minutes, user=None):
 
 
 def heavy(report, share):
-    """The people whose share of a disk is SHARE or more over the window."""
-    return [p for p in report["people"] if p["share"] >= share]
+    """The people whose share of a disk is SHARE or more over the window while its
+    clients were slow."""
+    return [p for p in report["people"] if p["share"] >= share and report["mounts"][p["mount"]]["slow"]]
 
 
 def saturated(report, busy, people):

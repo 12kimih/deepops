@@ -372,13 +372,13 @@ class RenderTests(unittest.TestCase):
 
 
 CONFIG = {"channel": "#gpu", "idle_hours": 2, "idle_util_threshold": 1,
-          "notify_repeat_hours": 24, "cancel_after_hours": 0, "prometheus_url": "",
+          "notice_repeat_hours": {"resource": 24}, "cancel_after_hours": 0, "prometheus_url": "",
           "slack_token": "t", "user_map": {"alice": "UALICE", "bob": "UBOB"}, "email_domain": "",
           "dm_text": "{jobs}", "admin_channel": "#admin", "admin_mention": "",
           "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5, "repeat_weeks": 2,
-          "cancel_warn_hours": 1, "cancel_warn_text": "{jobs} {hours}", "disk_repeat_days": 7,
+          "cancel_warn_hours": 1, "cancel_warn_text": "{jobs} {hours}",
           "people": [], "holds_on": False, "stale_days": 60,
-          "io_mounts": ["/home"], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9, "io_repeat_hours": 6}  # fmt: skip
+          "io_mounts": ["/home"], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9}  # fmt: skip
 
 
 def idle_job(jid, user):
@@ -475,7 +475,9 @@ class RunTests(unittest.TestCase):
                 shown = "\n".join(replies)
                 self.assertIn("(alice)", shown, "the owner named as text")
                 self.assertIn("`1`", shown, "the hour's jobs leaving their GPUs idle, in full")
-            self.assertEqual([m for m, _ in dms], ["UALICE"], "told by DM, once (notify_repeat_hours)")
+            self.assertEqual(
+                [m for m, _ in dms], ["UALICE"], "told by DM, once (the resource tier, a day here)"
+            )
             dms, kept2, _ = self.run_hours(d, [midnight + 86400 + 600], [idle_job("1", "alice")])
             summary = kept2[key][0]
             self.assertTrue(summary[0].startswith(f"{report.DAY_TITLE} "), summary[0])
@@ -513,14 +515,13 @@ class GpuIndexTests(unittest.TestCase):
 
 class ConfigTests(unittest.TestCase):
     BASE = {"slack_token": "t", "channel": "#c", "prometheus_url": "", "idle_hours": 2,
-            "idle_util_threshold": 0, "notify_repeat_hours": 6,
+            "idle_util_threshold": 0,
             "dm_text": "{jobs} {count} {hours}", "cancel_after_hours": 0, "user_map": {},
             "email_domain": "", "state_file": "/nonexistent", "admin_channel": "#admin", "admin_mention": "",
             "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5, "repeat_weeks": 2,
             "cancel_warn_hours": 1, "cancel_warn_text": "{jobs} {hours}",
-            "disk_repeat_days": 7,
             "people": ["alice"], "holds_on": False, "stale_days": 60,
-            "io_mounts": ["/home"], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9, "io_repeat_hours": 6}  # fmt: skip
+            "io_mounts": ["/home"], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9}  # fmt: skip
 
     def load(self, **change):
         with tempfile.TemporaryDirectory() as d:
@@ -555,6 +556,18 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(self.load()["channel"], "#c")
         self.assertEqual(self.load(cancel_after_hours=24)["cancel_after_hours"], 24)
 
+    def test_the_tier_table_replaces_each_tools_repeat(self):
+        """Owner 2026-12-03: one table of tiers; a config still carrying the four repeats
+        (written before its role was rerun) loads, and they are never read."""
+        self.assertEqual(self.load()["notice_repeat_hours"], {}, "every tier's default")
+        old = self.load(notify_repeat_hours=0, disk_repeat_days=7, io_repeat_hours=6, ssh_repeat_hours=24)
+        self.assertFalse(
+            {"notify_repeat_hours", "disk_repeat_days", "io_repeat_hours", "ssh_repeat_hours"} & set(old)
+        )
+        self.assertEqual(
+            self.load(notice_repeat_hours={"resource": 2})["notice_repeat_hours"], {"resource": 2}
+        )
+
     def test_each_mistake_is_named_before_anything_runs(self):
         for change, word in (({"dm_text": "{user}"}, "dm_text"), ({"dm_text": "{"}, "dm_text"),
                              ({"idle_hours": "2"}, "idle_hours"),
@@ -562,7 +575,9 @@ class ConfigTests(unittest.TestCase):
                              ({"cancel_after_hours": 12, "cancel_warn_hours": 10}, "cancel_warn_hours"),
                              ({"cancel_after_hours": 12, "cancel_warn_text": "{user}"}, "cancel_warn_text"),
                              ({"channel": None}, "channel"),
-                             ({"disk_repeat_days": -1}, "disk_repeat_days"), ({"people": "alice"}, "people"),
+                             ({"notice_repeat_hours": {"resource": 0}}, "notice_repeat_hours"),
+                             ({"notice_repeat_hours": {"daily": 1}}, "unknown tiers"),
+                             ({"notice_repeat_hours": 1}, "notice_repeat_hours"), ({"people": "alice"}, "people"),
                              ({"io_share": 1.5}, "io_share"), ({"io_minutes": 2}, "io_minutes"),
                              ({"io_busy": 0}, "io_busy"), ({"io_mounts": ["home"]}, "io_mounts")):  # fmt: skip
             with self.subTest(change=change), self.assertRaisesRegex(report.ConfigError, word):
