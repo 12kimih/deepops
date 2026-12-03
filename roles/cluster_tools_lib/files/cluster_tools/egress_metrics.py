@@ -228,7 +228,8 @@ def audited(elems):
 
 
 def policy(table_json):
-    """What the loaded table says: {loaded, counters, inbound, sets, audit}."""
+    """What the loaded table says: {loaded, counters, inbound, sets, audit}: SETS holds each
+    set of single addresses or ports, as ranges (set_elements)."""
     state = {"loaded": table_json is not None, "counters": {}, "inbound": False, "sets": {}, "audit": {}}
     for item in (table_json or {}).get("nftables", []):
         if "counter" in item:
@@ -237,8 +238,11 @@ def policy(table_json):
             state["inbound"] = True
         elif "set" in item and item["set"]["name"].startswith(AUDIT_SET):
             state["audit"][item["set"]["name"][len(AUDIT_SET) :]] = audited(item["set"].get("elem"))
-        elif "set" in item:
+        elif "set" in item and not isinstance(item["set"].get("type"), list):
             state["sets"][item["set"]["name"]] = set_elements(item["set"].get("elem"))
+        # A set keyed by a concatenation (the outbound SSH buckets: uid . address, filled
+        # while someone connects out) holds tuples, no address or port range: none is read
+        # here (2026-12-03: one such element failed every run while it lived).
     return state
 
 
