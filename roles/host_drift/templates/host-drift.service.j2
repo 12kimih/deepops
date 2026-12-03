@@ -1,0 +1,18 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Write what was changed on this host by hand as node_exporter metrics
+
+[Service]
+Type=oneshot
+TimeoutStartSec=30min
+# The directory may sit on /run, which is empty after a boot.
+ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
+ExecStart={{ _host_drift_command }} run --config {{ _host_drift_config }}
+# Reads every package's files once a day (dpkg --verify): after everything else.
+Nice=19
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+# Hourly: systemd's start and finish lines stay out of the journal, and whatever the
+# program prints is kept, so the journal holds what failed, not that it ran.
+SyslogLevel=notice
+LogLevelMax=notice

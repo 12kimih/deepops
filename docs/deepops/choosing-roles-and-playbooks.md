@@ -51,6 +51,7 @@ Different layers; the monitoring stack uses the exporter.
 
 ## Disk quotas (login nodes, /home)
 
+- `playbooks/generic/host-drift.yml` (`host_drift` role) -- what was changed on each host by hand, as metrics and alerts: files and unit overrides nothing owns, conffile edits, apt runs a person typed, and PAM stacks pam-auth-update would rewrite. On every host. See [host-drift.md](host-drift.md).
 - `playbooks/generic/raid-metrics.yml` (`raid_metrics` role) -- a Broadcom MegaRAID controller's health from storcli as metrics and alerts: degraded arrays, failed or erroring drives, and a write cache that writes through without a CacheVault. On the hosts whose `host_vars` turn `slurm_enable_raid_metrics` on. See [raid.md](raid.md).
 - `playbooks/generic/raid-policy.yml` (`raid_policy` role) -- each virtual drive of that controller at its declared cache policy (`raid_policy_vd`: write-back by default, always write-back refused); only what differs is set. On the hosts whose `host_vars` turn `slurm_enable_raid_policy` on. See [raid.md](raid.md).
 - `playbooks/generic/disk-quota.yml` (`disk_quota` role) -- per-user quotas on local ext4 filesystems: a login node's disk, which it may share with the controller, its database and the logs, and the home server's `/home`. Everyone in the roster is limited, administrators too; root and the system accounts never are. It counts before it limits, exports each user's usage, and takes its mount options from `host_baseline_mount_options`. See [disk-quota.md](disk-quota.md).
@@ -150,6 +151,7 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `nhc` | `nhc` | `slurm_install_nhc` | `slurm-node` | - | with its switch |
 | `dcgm` | `nvidia_dcgm` | `install_dcgm` | `slurm-node` | - | with its switch |
 | `dns_resolver` | `dns_resolver` | `slurm_enable_dns_resolver` | `slurm-cluster` | - | with its switch |
+| `host_drift` | `host_drift` | `slurm_enable_host_drift` | `slurm-cluster` | - | with its switch |
 | `raid_metrics` | `raid_metrics` | `slurm_enable_raid_metrics` | `slurm-cluster` | - | with its switch |
 | `raid_policy` | `raid_policy` | `slurm_enable_raid_policy` | `slurm-cluster` | - | with its switch |
 | `egress_policy` | `egress_policy` | `slurm_enable_egress_policy` | `slurm-cluster` | - | with its switch |

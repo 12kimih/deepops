@@ -1,0 +1,10 @@
+---
+- name: Check the component state
+  ansible.builtin.assert:
+    that: host_drift_state in ['present', 'absent', 'kept']
+    fail_msg: "host_drift_state must be present, absent or kept, not {{ host_drift_state }}."
+    quiet: true
+
+- name: "Make host_drift {{ host_drift_state }}"
+  ansible.builtin.include_tasks: "{{ host_drift_state }}.yml"
+  when: host_drift_state != 'kept'

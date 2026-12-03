@@ -83,6 +83,8 @@ slurm_enable_container_storage_gc: true
 # The compute nodes' monthly update through Slurm's own reboot, one node at a time
 # (roles/rolling_updates); needs slurm_reboot_program set to os_updates' deepops-reboot.
 slurm_enable_rolling_updates: false
+# What was changed on each host by hand, as metrics and alerts (roles/host_drift)
+slurm_enable_host_drift: true
 # A hardware RAID controller's health as metrics and alerts (roles/raid_metrics); on the
 # hosts with a Broadcom MegaRAID controller and storcli installed (set it in host_vars)
 slurm_enable_raid_metrics: false

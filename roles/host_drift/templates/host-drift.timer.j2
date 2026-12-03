@@ -1,0 +1,11 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Read what was changed on this host by hand every {{ host_drift_interval }}
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec={{ host_drift_interval }}
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

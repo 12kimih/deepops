@@ -1,0 +1,58 @@
+---
+# What was changed on a host by hand (roles/host_drift textfile metrics,
+# cluster_tools.host_drift on module_utils/host_audit). A deploy or a package run may
+# undo or redo such a change unseen: 2026-12-02, a hand edit had kept pam_systemd off on
+# the compute nodes, and break_glass's pam-auth-update put it back on all of them.
+# docs/deepops/host-drift.md.
+groups:
+  - name: host-drift
+    rules:
+      - alert: HostHandChanges
+        expr: sum by (instance, host, kind) (host_drift_items{class="hand", kind!="pam"}) > 0
+        for: 10m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} hand change(s) of kind {{ $labels.kind }} on {{ $labels.host }}"
+          description: >-
+            Something on the host changed without a package or a deepops role: `sudo
+            host-drift show` there lists each. Settle every one: the role that should own
+            it takes it over (its setting or template), it goes (stale_files_site_rules,
+            playbooks/utilities/stale-files.yml), or the site accepts it in
+            host_drift_allowed with a reason; the next run (hourly) clears this.
+      # pam-auth-update rewrites every common-* file from its record, whoever runs it: a
+      # stack that differs from it changes again at the next run, and pam_systemd where
+      # sshd adopts logins into Slurm jobs takes each login out of its job's cgroup.
+      - alert: HostPamStackDrift
+        expr: host_drift_items{kind="pam"} > 0
+        for: 10m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The PAM stack on {{ $labels.host }} is not what pam-auth-update records"
+          description: >-
+            `sudo host-drift show` there names the profile and line. Set the profile
+            through its role (roles/pam_profile: roles/slurm node-access.yml for
+            pam_systemd on compute nodes, playbooks/slurm-cluster/node-access.yml), never
+            by editing /etc/pam.d/common-* by hand.
+      - alert: HostDriftStale
+        expr: time() - host_drift_last_success_timestamp_seconds > 3 * 3600
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The drift check on {{ $labels.host }} has not run for 3 hours"
+          description: >-
+            host-drift failed or stopped, so a hand change would go unseen:
+            `journalctl -u host-drift` and `systemctl list-timers host-drift.timer` on the
+            host.
+      # The unit installed, never a success: the alert above has no timestamp to compare.
+      - alert: HostDriftNeverReported
+        expr: |
+          count by (instance, host) (node_systemd_unit_state{name="host-drift.service"})
+          unless on (instance) host_drift_last_success_timestamp_seconds
+        for: 3h
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The drift check on {{ $labels.host }} has reported no success"
+          description: "`journalctl -u host-drift` on the host names why it failed."

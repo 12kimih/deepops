@@ -1,0 +1,38 @@
+---
+# host_drift -- what was changed on a host by hand, as node_exporter metrics, every
+# host_drift_interval (cluster_tools.host_drift, on module_utils/host_audit, the audit
+# core the stale_files report also uses): files under the audited directories
+# (host_audit_config_dirs, roles/deepops_paths) and unit overrides no package owns and
+# no component record claims, conffile edits and the copies their prompts leave, apt
+# runs a person typed, and PAM stacks pam-auth-update would rewrite (2026-12-02: a hand
+# edit had kept pam_systemd off on the compute nodes, and break_glass's pam-auth-update
+# put it back on all of them). roles/prometheus rules host-drift.yml alerts on them.
+# docs/deepops/host-drift.md.
+
+# present, absent or kept (docs/deepops/component-state.md); a deploy sets it from
+# deepops_components (slurm_enable_host_drift).
+host_drift_state: present
+
+# How often the host is read; the slow kinds (dpkg --verify over every package, the
+# removed packages, the kernel module trees) every host_drift_full_hours of those runs.
+host_drift_interval: 1h
+host_drift_full_hours: 24
+
+# How far back apt's history is read for runs a person typed.
+host_drift_apt_days: 30
+# The apt command lines a tool runs, never a person (regexes): unattended-upgrades,
+# Ansible's apt module and deepops-upgrade (both pass Dpkg::Options force-confdef).
+host_drift_apt_tools:
+  - '/unattended-upgrade\b'
+  - "Dpkg::Options::=--force-confdef"
+
+# What the site accepts as it is, each with why: [{item: PATTERN, reason: TEXT}],
+# optionally kind: (unowned_config, unit_overrides, prompt_copies, changed_conffiles,
+# hand_apt, pam, removed_packages, orphan_modules, deepops_unrecorded). PATTERN is a
+# shell pattern on the item as `sudo host-drift show` prints it. An entry no item
+# matches is counted (host_drift_allowances_unused): the list never outlives its items
+# unseen. Per host in host_vars, or for a group in group_vars.
+host_drift_allowed: []
+
+# How many items of a kind become info series; the whole list is in the state file.
+host_drift_info_limit: 10

@@ -15,12 +15,17 @@ from repo_scan import ROOT, tracked
 
 
 def register_module_utils():
+    """Every module first, then each one run: one that imports another
+    (module_utils/host_audit imports package_files) finds it whatever their order."""
+    new = []
     for path in tracked("plugins/module_utils/*.py"):
         name = f"ansible.module_utils.{path.stem}"
         if name not in sys.modules:
             spec = importlib.util.spec_from_file_location(name, path)
             sys.modules[name] = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(sys.modules[name])
+            new.append((name, spec))
+    for name, spec in new:
+        spec.loader.exec_module(sys.modules[name])
 
 
 def load(rel, name=None):

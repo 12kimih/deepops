@@ -70,7 +70,7 @@ class Marks(unittest.TestCase):
             for p in tracked("roles/*.py", "plugins/*.py")
             if p.name != "deepops_marks.py" and "text_marked" in p.read_text(errors="replace")
         )
-        self.assertEqual(users, ["roles/stale_files/library/stale_files.py"])
+        self.assertEqual(users, ["plugins/module_utils/host_audit.py"])
 
 
 if __name__ == "__main__":

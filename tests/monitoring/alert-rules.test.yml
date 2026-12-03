@@ -1973,3 +1973,61 @@ tests:
             exp_annotations:
               summary: "RAID controller 0 on m is not optimal"
               description: "`storcli64 /c0 show all` on m shows its status; `storcli64 /c0 show events type=latest=50` shows why."
+
+  - name: a hand change and a PAM stack pam-auth-update would rewrite alert; leftovers do not
+    interval: 1m
+    input_series:
+      - series: 'host_drift_items{host="m", instance="m:9100", kind="prompt_copies", class="hand"}'
+        values: '2x20'
+      - series: 'host_drift_items{host="m", instance="m:9100", kind="unowned_config", class="hand"}'
+        values: '0x20'
+      - series: 'host_drift_items{host="m", instance="m:9100", kind="pam", class="hand"}'
+        values: '1x20'
+      - series: 'host_drift_items{host="m", instance="m:9100", kind="removed_packages", class="info"}'
+        values: '427x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HostHandChanges
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HostHandChanges
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", kind: prompt_copies}
+            exp_annotations:
+              summary: "2 hand change(s) of kind prompt_copies on m"
+              description: "Something on the host changed without a package or a deepops role: `sudo host-drift show` there lists each. Settle every one: the role that should own it takes it over (its setting or template), it goes (stale_files_site_rules, playbooks/utilities/stale-files.yml), or the site accepts it in host_drift_allowed with a reason; the next run (hourly) clears this."
+      - eval_time: 11m
+        alertname: HostPamStackDrift
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", kind: pam, class: hand}
+            exp_annotations:
+              summary: "The PAM stack on m is not what pam-auth-update records"
+              description: "`sudo host-drift show` there names the profile and line. Set the profile through its role (roles/pam_profile: roles/slurm node-access.yml for pam_systemd on compute nodes, playbooks/slurm-cluster/node-access.yml), never by editing /etc/pam.d/common-* by hand."
+
+  - name: a drift check that stopped, or never succeeded, alerts
+    interval: 1m
+    input_series:
+      - series: 'host_drift_last_success_timestamp_seconds{host="m", instance="m:9100"}'
+        values: '0x200'
+      - series: 'node_systemd_unit_state{host="m", instance="m:9100", name="host-drift.service", state="inactive"}'
+        values: '1x200'
+      - series: 'node_systemd_unit_state{host="n", instance="n:9100", name="host-drift.service", state="inactive"}'
+        values: '1x200'
+    alert_rule_test:
+      - eval_time: 179m
+        alertname: HostDriftStale
+        exp_alerts: []
+      - eval_time: 181m
+        alertname: HostDriftStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100"}
+            exp_annotations:
+              summary: "The drift check on m has not run for 3 hours"
+              description: "host-drift failed or stopped, so a hand change would go unseen: `journalctl -u host-drift` and `systemctl list-timers host-drift.timer` on the host."
+      - eval_time: 181m
+        alertname: HostDriftNeverReported
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n, instance: "n:9100"}
+            exp_annotations:
+              summary: "The drift check on n has reported no success"
+              description: "`journalctl -u host-drift` on the host names why it failed."

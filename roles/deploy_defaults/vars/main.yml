@@ -274,6 +274,10 @@ deepops_component_registry:
   dns_resolver:
     rules:
       - {switch: "{{ slurm_enable_dns_resolver }}", group: slurm-cluster}
+  # What was changed on each host by hand (every host of the cluster).
+  host_drift:
+    rules:
+      - {switch: "{{ slurm_enable_host_drift }}", group: slurm-cluster}
   # A hardware RAID controller's health from storcli, where the switch is on (host_vars:
   # only a host with such a controller has it).
   raid_metrics:

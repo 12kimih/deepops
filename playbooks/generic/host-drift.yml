@@ -1,0 +1,19 @@
+---
+# What was changed on each host by hand, as node_exporter metrics and alerts
+# (roles/host_drift): files and unit overrides nothing owns, conffile edits, apt runs a
+# person typed, PAM stacks pam-auth-update would rewrite.
+#
+# Present where slurm_enable_host_drift is on (every host, by default), removed where it
+# is off (deepops_components); -e host_drift_state=absent removes it from the hosts run on.
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  tags: ['host-drift']
+  roles:
+    - role: deploy_defaults  # slurm_enable_host_drift
+    - role: host_drift
+      host_drift_state: "{{ deepops_components.host_drift | component_phase(deepops_phase) }}"
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

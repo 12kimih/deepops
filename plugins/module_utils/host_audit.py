@@ -1,0 +1,277 @@
+"""What changes how a host behaves without a package's or deepops' say, read-only: the
+one audit core of the stale_files report (roles/stale_files, on demand) and the daily
+drift check on every host (cluster_tools.host_drift, roles/host_drift). Nothing here
+removes or changes anything.
+
+    unowned_config(config_dirs, owned, claimed)  files no package owns and no record claims
+    unit_overrides(owned)                        unit files and drop-ins no package owns
+    prompt_copies()                              .dpkg-old, .ucf-dist, .bak, ... under /etc
+    changed_conffiles()                          a package's conffiles changed (dpkg --verify)
+    removed_packages()                           removed, not purged (dpkg rc)
+    orphan_modules(owned)                        /lib/modules trees no package owns
+    audit(config_dirs, owned, claimed)           the six above, by kind
+    pam_drift(...)                               PAM stacks pam-auth-update would rewrite
+    hand_apt(paths, since, tools)                apt runs a person typed, not a tool's
+
+An item deepops wrote is marked "(deepops)" (labelled): its name or text says so
+(module_utils/deepops_marks). Debian family for the dpkg, apt and PAM readings; rpm for
+the conffiles elsewhere. Python 3.9 or newer, standard library only: shipped as
+ansible.module_utils.host_audit to the stale_files module and inside the cluster_tools
+package (roles/cluster_tools_lib), the very same file.
+"""
+
+import gzip
+import os
+import re
+import subprocess
+
+# Imported as modules (not their names), so the tests and Ansible's module packer can
+# register the module_utils by path in any order; inside the cluster_tools package the
+# copies shipped beside this file.
+if __name__.startswith("ansible."):
+    # module_utils.deepops_marks, module_utils.package_files: as the digests name them
+    from ansible.module_utils import deepops_marks, package_files
+else:
+    from . import deepops_marks, package_files
+
+PROMPT_COPY = re.compile(
+    r".+(\.dpkg-(old|dist|new|bak|tmp)|\.ucf-(old|dist|new)|\.update-old|\.bak|\.orig|\.save|\.old|~)"
+)
+# Directories whose *.old files are a package's own working copies, not a person's.
+PROMPT_COPY_SKIP = ("/etc/xml/",)
+DEEPOPS = " (deepops)"
+
+
+def run_lines(argv):
+    try:
+        return subprocess.run(
+            argv, capture_output=True, check=False, timeout=package_files.QUERY_TIMEOUT, **package_files.FS
+        ).stdout.splitlines()
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+
+
+def text_matches(path, pattern):
+    try:
+        with open(path, errors="replace") as f:
+            return re.search(pattern, f.read(1 << 20)) is not None
+    except OSError:
+        return False
+
+
+def labelled(path):
+    """path, marked "(deepops)" when its name or text says a deepops role wrote it."""
+    ours = deepops_marks.named_deepops(os.path.basename(path)) or deepops_marks.text_marked(path)
+    return f"{path}{DEEPOPS}" if ours else path
+
+
+def unowned_config(config_dirs, owned, claimed):
+    found = []
+    for top in config_dirs:
+        if not os.path.isdir(top):
+            continue
+        for name in sorted(os.listdir(top)):
+            path = os.path.join(top, name)
+            if package_files.canonical(path) in owned or path.startswith(claimed):
+                continue
+            if os.path.isdir(path) and not os.path.islink(path):
+                continue
+            # A link to a package's own file is its maintainer script's (landscape's motd).
+            if os.path.islink(path) and package_files.canonical(os.path.realpath(path)) in owned:
+                continue
+            found.append(labelled(path))
+    return found
+
+
+def unit_overrides(owned, root="/etc/systemd/system"):
+    found = []
+    for top, _, names in os.walk(root):
+        if top != root and not top.endswith(".d"):
+            continue  # .wants/.requires hold enable links
+        for name in sorted(names):
+            path = os.path.join(top, name)
+            if (
+                package_files.canonical(path) in owned
+                or os.path.islink(path)
+                or text_matches(path, r"X-Snappy=yes")
+            ):
+                continue
+            found.append(path)
+    return [labelled(p) for p in sorted(found)]
+
+
+def prompt_copies(root="/etc"):
+    found = []
+    for top, _, names in os.walk(root):
+        if (top + "/").startswith(PROMPT_COPY_SKIP):
+            continue
+        found += [os.path.join(top, n) for n in names if PROMPT_COPY.fullmatch(n)]
+    return sorted(found)
+
+
+def changed_conffiles():
+    if os.path.isdir("/var/lib/dpkg/info"):
+        # dpkg --verify: "??5?????? c /etc/x" for a conffile whose checksum differs.
+        return sorted(
+            {ln.split()[-1] for ln in run_lines(["dpkg", "--verify"]) if ln[2:3] == "5" and " c " in ln}
+        )
+    return sorted({ln.split()[-1] for ln in run_lines(["rpm", "-Va", "--configfiles"]) if ln[2:3] == "5"})
+
+
+def removed_packages():
+    lines = run_lines(["dpkg-query", "-W", "-f", "${db:Status-Abbrev} ${binary:Package}\n"])
+    return sorted(ln.split()[1] for ln in lines if ln.startswith("rc"))
+
+
+def orphan_modules(owned, root="/lib/modules"):
+    if not os.path.isdir(root):
+        return []
+    keep = {os.uname().release}
+    prefix = package_files.canonical("/lib/modules") + "/"  # where packages put modules, ROOT or not
+    for path in owned:
+        if path.startswith(prefix) and path.count("/") > prefix.count("/"):
+            keep.add(path[len(prefix) :].split("/")[0])
+    return [os.path.join(root, v) for v in sorted(os.listdir(root)) if v not in keep]
+
+
+def audit(config_dirs, owned, claimed):
+    return {
+        "unowned_config": unowned_config(config_dirs, owned, claimed),
+        "unit_overrides": unit_overrides(owned),
+        "prompt_copies": prompt_copies(),
+        "changed_conffiles": changed_conffiles(),
+        "removed_packages": removed_packages(),
+        "orphan_modules": orphan_modules(owned),
+    }
+
+
+# --- PAM ------------------------------------------------------------------------------
+# pam-auth-update writes every /etc/pam.d/common-<type> from the profiles it records
+# (debconf libpam-runtime/profiles), and keeps what it wrote in /var/lib/pam/<type>. A
+# hand edit of a common-* file, or a record that differs from it, is undone or redone by
+# its next run, whoever runs it: on 2026-12-02 break_glass's run put pam_systemd back on
+# every compute node, where an old hand edit had commented it out while the record still
+# named it, and SSH logins left their jobs' cgroups.
+PAM_TYPES = ("auth", "account", "password", "session", "session-noninteractive")
+_CONTROL = re.compile(r"^(\[[^\]]*\]|\S+)\s+")
+
+
+def _module_line(line, typed):
+    """LINE's module and arguments, whitespace collapsed (the control field differs
+    between the saved state and the file: pam-auth-update turns "end" into jumps)."""
+    words = line.strip()
+    if typed:
+        words = words.split(None, 1)[1] if len(words.split(None, 1)) > 1 else ""
+    words = _CONTROL.sub("", words, count=1)
+    return " ".join(words.split())
+
+
+def pam_saved(text):
+    """{profile: [module lines]} of a /var/lib/pam/<type> file's TEXT."""
+    saved, current = {}, None
+    for line in text.splitlines():
+        if line.startswith("Module: "):
+            current = line[len("Module: ") :].strip()
+            saved.setdefault(current, [])
+        elif line.strip() and current:
+            saved[current].append(_module_line(line, typed=False))
+    return saved
+
+
+def pam_active(text):
+    """The module lines of a common-* file's TEXT between pam-auth-update's markers that
+    are not comments."""
+    lines, inside = set(), False
+    for line in text.splitlines():
+        if line.startswith("# here are the per-package modules"):
+            inside = True
+        elif line.startswith("# end of pam-auth-update config"):
+            inside = False
+        elif inside and line.strip() and not line.lstrip().startswith("#"):
+            lines.add(_module_line(line, typed=True))
+    return lines
+
+
+def pam_recorded(text):
+    """The profiles `debconf-show libpam-runtime` TEXT records (a seen question is
+    marked "* "), or None when it names none (no record to compare)."""
+    for line in (text or "").splitlines():
+        line = line.strip().lstrip("*").strip()
+        if line.startswith("libpam-runtime/profiles:"):
+            return {p.strip() for p in line.split(":", 1)[1].split(",") if p.strip()}
+    return None
+
+
+def pam_drift(pam_dir="/etc/pam.d", state_dir="/var/lib/pam", recorded=None, adopts=None):
+    """What pam-auth-update's next run would change, or should not have: for each type,
+    a saved profile's line that is not active in the common-* file (edited by hand); the
+    profiles RECORDED (pam_recorded) that differ from those it last wrote; and on a host
+    whose sshd adopts logins into Slurm jobs (ADOPTS, default: /etc/pam.d/sshd names
+    pam_slurm_adopt) pam_systemd on or recorded."""
+    found, written = [], set()
+    for kind in PAM_TYPES:
+        path = os.path.join(pam_dir, f"common-{kind}")
+        try:
+            with open(os.path.join(state_dir, kind)) as f:
+                saved = pam_saved(f.read())
+            with open(path) as f:
+                active = pam_active(f.read())
+        except OSError:
+            continue
+        written |= set(saved) - {"null"}
+        for profile, lines in sorted(saved.items()):
+            for line in lines:
+                if line not in active:
+                    found.append(f"{path}: {profile} line not active: {line}")
+    if recorded is not None and written:
+        for profile in sorted(recorded - written):
+            found.append(f"pam-auth-update records {profile}, which its files lack")
+        for profile in sorted(written - recorded):
+            found.append(f"pam-auth-update wrote {profile}, which it no longer records")
+    if adopts is None:
+        adopts = text_matches(os.path.join(pam_dir, "sshd"), r"(?m)^[^#\n]*pam_slurm_adopt\.so")
+    if adopts:
+        session = os.path.join(pam_dir, "common-session")
+        if text_matches(session, r"(?m)^[^#\n]*pam_systemd\.so"):
+            found.append(f"{session}: pam_systemd on where sshd adopts logins into Slurm jobs")
+        if recorded and "systemd" in recorded:
+            found.append("pam-auth-update records systemd where sshd adopts logins into Slurm jobs")
+    return found
+
+
+# --- apt ------------------------------------------------------------------------------
+def _apt_blocks(text):
+    block = {}
+    for line in text.splitlines():
+        if not line.strip():
+            if block:
+                yield block
+            block = {}
+            continue
+        key, _, value = line.partition(": ")
+        block[key] = value.strip()
+    if block:
+        yield block
+
+
+def hand_apt(paths, since, tools):
+    """The apt runs in the history files PATHS (/var/log/apt/history.log and its rotated
+    copies) since SINCE ("YYYY-MM-DD"), as "DATE TIME BY: COMMAND", whose command line no
+    pattern of TOOLS (regexes: unattended-upgrades, Ansible's apt module, deepops'
+    scripts) matches: a person's `apt install` on the host, which no role declares."""
+    tools = [re.compile(t) for t in tools]
+    found = set()
+    for path in paths:
+        try:
+            opener = gzip.open if path.endswith(".gz") else open
+            with opener(path, "rt", errors="replace") as f:
+                text = f.read()
+        except OSError:
+            continue
+        for block in _apt_blocks(text):
+            when, command = block.get("Start-Date", ""), block.get("Commandline", "")
+            if not command or when[:10] < since or any(t.search(command) for t in tools):
+                continue
+            by = block.get("Requested-By", "root").split(" (")[0]
+            found.add(f"{' '.join(when.split())} {by}: {command}")
+    return sorted(found)

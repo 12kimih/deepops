@@ -1,0 +1,45 @@
+---
+# An administrator's command (sudo host-drift show): the list holds paths only root reads.
+_host_drift_command: /usr/local/sbin/host-drift
+_host_drift_config: "{{ cluster_tools_lib_config_dir }}/host-drift.json"
+_host_drift_state: "{{ deepops_state_dir }}/host-drift.json"
+_host_drift_textfile: "{{ node_exporter_prom_dir }}/host-drift.prom"
+_host_drift_units: [host-drift.service, host-drift.timer]
+_host_drift_cfg:
+  textfile: "{{ _host_drift_textfile }}"
+  state: "{{ _host_drift_state }}"
+  config_dirs: "{{ host_audit_config_dirs }}"
+  records: "{{ deepops_component_record }}"
+  manifests: "{{ source_build_manifests }}"
+  apt_history: /var/log/apt
+  apt_days: "{{ host_drift_apt_days | int }}"
+  apt_tools: "{{ host_drift_apt_tools }}"
+  allowed: "{{ host_drift_allowed }}"
+  known: "{{ _host_drift_known }}"
+  full_hours: "{{ host_drift_full_hours | int }}"
+  info_limit: "{{ host_drift_info_limit | int }}"
+# What this component installs, for its record (roles/component_record): the timer and
+# its service before their files. The cluster tools' directory stays (shared).
+host_drift_items: >-
+  {{ ['unit:host-drift.timer', 'unit:host-drift.service']
+     + _host_drift_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
+     + ['file:' ~ _host_drift_command, 'file:' ~ _host_drift_config, 'file:' ~ _host_drift_state,
+        'file:' ~ _host_drift_textfile, 'file:' ~ cluster_tools_lib_config_records ~ '/host_drift.json'] }}
+# What deepops' own roles change without a record or a mark the audit reads: a package's
+# conffile edited in place (lineinfile), or a file written with no "deepops"/role mark.
+# Each names its role; the lasting fix is the role recording or marking the file, and
+# the entry goes with it. Never counted as an unused allowance.
+_host_drift_known:
+  - {item: /etc/default/motd-news, kind: changed_conffiles, reason: "roles/cluster_tools turns motd-news off"}
+  - {item: /etc/pam.d/cron, kind: changed_conffiles, reason: "roles/cluster_tools puts cron jobs in their owner's slice"}
+  - {item: /etc/ood/config/ood_portal.sha256sum, kind: changed_conffiles, reason: "Open OnDemand's update_ood_portal rewrites it (roles/open_ondemand)"}
+  - {item: /etc/login.defs, kind: changed_conffiles, reason: "roles/people sets HOME_MODE"}
+  - {item: /etc/pam.d/sshd, kind: changed_conffiles, reason: "roles/slurm node-access.yml: pam_slurm_adopt"}
+  - {item: /etc/systemd/logind.conf, kind: changed_conffiles, reason: "roles/slurm shmfix.yml: RemoveIPC"}
+  - {item: /etc/idmapd.conf, kind: changed_conffiles, reason: "roles/nfs_common sets the NFSv4 domain"}
+  - {item: /etc/ca-certificates.conf, kind: changed_conffiles, reason: "roles/nginx-docker-registry-cache-client"}
+  - {item: /etc/profile.d/z00_lmod.*, kind: unowned_config, reason: "roles/lmod"}
+  - {item: /etc/sudoers.d/cluster-admins, kind: unowned_config, reason: "roles/cluster_sudoers"}
+  - {item: /etc/apt/sources.list.d/ubuntu.sources, kind: unowned_config, reason: "roles/package_repos"}
+  - {item: /etc/apt/sources.list.d/cuda-*.list, kind: unowned_config, reason: "roles/package_repos (the CUDA repository)"}
+  - {item: /etc/systemd/system/*.service.d/10-start-timeout.conf, kind: unit_overrides, reason: "roles/slurm service-files.yml"}
