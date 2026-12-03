@@ -5,3 +5,8 @@ _journald_dropin: /etc/systemd/journald.conf.d/zz-deepops-journald.conf
 _journald_command: /usr/local/libexec/journal-retention
 _journald_textfile: "{{ node_exporter_prom_dir }}/journal-retention.prom"
 _journald_units: [journal-retention.service, journal-retention.timer]
+# What this role writes, for its claim (roles/component_record tasks_from: claim); the
+# command's claim is the shared writer's (cluster_tools_lib tasks_from: command).
+journald_items: >-
+  {{ ['file:' ~ _journald_dropin, 'file:' ~ _journald_textfile]
+     + _journald_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list }}

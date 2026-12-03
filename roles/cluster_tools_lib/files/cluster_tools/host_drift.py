@@ -30,8 +30,9 @@ CONFIG (roles/host_drift): textfile, state (the whole list, root's), config_dirs
 records (the component records fact file), manifests (staged installs), apt_history
 (the directory of apt's history logs), apt_days, apt_tools (regexes of the tools' apt
 command lines), allowed ([{item, reason, kind?}]: item a shell pattern on the item's
-text; reason required: the site's), known (the same shape: what deepops' own roles
-change in place, roles/host_drift; never counted unused), full_hours, info_limit. Python 3.9 or newer, standard library
+text; reason required: the site's), full_hours, info_limit. What deepops' own roles
+write or edit in place they record (roles/component_record: file, edit and dir items,
+host_audit.record_claims), so it is never an item. Python 3.9 or newer, standard library
 only.
 """
 
@@ -59,10 +60,12 @@ CONFIG_KEYS = {
     "apt_days": int,
     "apt_tools": list,
     "allowed": list,
-    "known": list,
     "full_hours": int,
     "info_limit": int,
 }
+# The special list of what deepops' own roles changed in place, before each role recorded
+# it (roles/component_record edit: items and claims).
+CONFIG_RETIRED = {"known": "2026-12-04"}
 HAND = ("unowned_config", "unit_overrides", "prompt_copies", "changed_conffiles", "hand_apt", "pam")
 INFO = ("removed_packages", "orphan_modules", "deepops_unrecorded")
 SLOW = ("changed_conffiles", "removed_packages", "orphan_modules")
@@ -72,8 +75,8 @@ DEBCONF_TIMEOUT = 60
 def load_config(path):
     """The config roles/host_drift writes (cluster_tools.config), each allow entry with
     a pattern and a reason."""
-    cfg = config.require(path, CONFIG_KEYS)
-    for entry in cfg["allowed"] + cfg["known"]:
+    cfg = config.require(path, CONFIG_KEYS, retired=CONFIG_RETIRED)
+    for entry in cfg["allowed"]:
         if not (isinstance(entry, dict) and isinstance(entry.get("item"), str) and entry.get("reason")):
             raise config.ConfigError(
                 f"{path}: allowed: each entry needs an item pattern and a reason: {entry!r}"
@@ -83,19 +86,6 @@ def load_config(path):
         if entry.get("kind", HAND[0]) not in HAND + INFO:
             raise config.ConfigError(f"{path}: allowed: no kind {entry['kind']!r}")
     return cfg
-
-
-def recorded(path):
-    """The files (owned) and directories (claimed, as prefixes) the component records
-    on this host claim (roles/component_record's fact file)."""
-    try:
-        with open(path) as f:
-            items = json.load(f).get("items", {})
-    except (OSError, ValueError):
-        return set(), ()
-    files = {i.split(":", 1)[1] for i in items if i.startswith("file:")}
-    dirs = tuple(i.split(":", 1)[1].rstrip("/") + "/" for i in items if i.startswith("dir:"))
-    return {package_files.canonical(p) for p in files}, dirs
 
 
 def debconf_profiles():
@@ -111,7 +101,7 @@ def debconf_profiles():
 def collect(cfg, now, before):
     """{kind: [item]} of this host now; the slow kinds from BEFORE (the last state)
     while it is younger than full_hours."""
-    files, dirs = recorded(cfg["records"])
+    files, dirs = host_audit.record_claims(cfg["records"])
     owned = {
         package_files.canonical(p)
         for p in package_files.owned_paths() | package_files.staged_paths(cfg["manifests"])
@@ -146,11 +136,10 @@ def collect(cfg, now, before):
     return found, (now if full else before.get("full", now))
 
 
-def sift(found, allowed, known=()):
-    """FOUND split by ALLOWED and KNOWN: ({kind: [item]} left, {kind: [item]} accepted,
-    [entry of ALLOWED] that matched nothing)."""
-    allowed = list(allowed) + list(known)
-    left, accepted, used = {}, {}, set(range(len(allowed) - len(known), len(allowed)))
+def sift(found, allowed):
+    """FOUND split by ALLOWED: ({kind: [item]} left, {kind: [item]} accepted, [entry of
+    ALLOWED] that matched nothing)."""
+    left, accepted, used = {}, {}, set()
     for kind, items in found.items():
         for item in items:
             hits = [n for n, e in enumerate(allowed)
@@ -189,7 +178,7 @@ def run(cfg, now=None):
     now = time.time() if now is None else now
     before = read_state(cfg["state"])
     found, full = collect(cfg, now, before)
-    left, accepted, unused = sift(found, cfg["allowed"], cfg["known"])
+    left, accepted, unused = sift(found, cfg["allowed"])
     state = {"at": int(now), "full": int(full), "kinds": found, "left": left, "accepted": accepted,
              "unused": unused}  # fmt: skip
     write_atomic(cfg["state"], json.dumps(state, indent=1, sort_keys=True) + "\n", mode=0o600)

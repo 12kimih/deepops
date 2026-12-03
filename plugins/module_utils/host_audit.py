@@ -12,6 +12,7 @@ removes or changes anything.
     audit(config_dirs, owned, claimed)           the six above, by kind
     pam_drift(...)                               PAM stacks pam-auth-update would rewrite
     hand_apt(paths, since, tools)                apt runs a person typed, not a tool's
+    record_claims(path)                          what the component record says deepops wrote
 
 An item deepops wrote is marked "(deepops)" (labelled): its name or text says so
 (module_utils/deepops_marks). Debian family for the dpkg, apt and PAM readings; rpm for
@@ -21,6 +22,7 @@ package (roles/cluster_tools_lib), the very same file.
 """
 
 import gzip
+import json
 import os
 import re
 import subprocess
@@ -49,6 +51,27 @@ def run_lines(argv):
         ).stdout.splitlines()
     except (OSError, subprocess.TimeoutExpired):
         return []
+
+
+# What a component record item claims as deepops' own (roles/component_record): the files
+# a role writes (file:), the package's or system's files it edits in place (edit:), and
+# the directories it owns (dir:, everything under them).
+CLAIM_FILES = ("file", "edit")
+CLAIM_DIRS = ("dir",)
+
+
+def record_claims(path):
+    """(files, dirs) the component record at PATH claims: canonical file paths, and
+    directory prefixes ending in "/". Nothing for a missing or unreadable record."""
+    try:
+        with open(path) as f:
+            items = json.load(f).get("items", {})
+    except (OSError, ValueError):
+        return set(), ()
+    split = [i.partition(":")[::2] for i in items]
+    files = {package_files.canonical(ident) for kind, ident in split if kind in CLAIM_FILES and ident}
+    dirs = tuple(ident.rstrip("/") + "/" for kind, ident in split if kind in CLAIM_DIRS and ident)
+    return files, dirs
 
 
 def text_matches(path, pattern):

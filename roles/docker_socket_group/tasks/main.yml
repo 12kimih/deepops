@@ -106,3 +106,14 @@
   notify:
     - Restart the docker socket unit
     - Restart dockerd
+
+- name: Record what this role writes
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: docker_socket_group
+    component_record_items: "{{ docker_socket_group_items }}"
+  tags: [always]

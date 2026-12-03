@@ -3,6 +3,9 @@
 _nginx_docker_cache_client_crt: >-
   {{ nginx_docker_cache_ca_client_crt_el if ansible_facts.os_family == 'RedHat'
      else nginx_docker_cache_ca_client_crt_ubuntu }}
+# Where earlier versions put the CA on Debian, with a line naming it in the package's
+# /etc/ca-certificates.conf: taken out (client.yml, absent.yml).
+_nginx_docker_cache_client_legacy_crt: /usr/share/ca-certificates/docker_registry_proxy.crt
 nginx_docker_cache_client_items: >-
   {{ ['file:' ~ _nginx_docker_cache_client_crt]
      + (['file:' ~ nginx_docker_cache_docker_config_dest, 'dir:' ~ nginx_docker_cache_docker_config_dest | dirname]

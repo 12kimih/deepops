@@ -55,6 +55,15 @@ or a run from another operator's machine.
   containers: no special cases, and nothing another component needs is purged. An
   orphaned fstab entry is removed from fstab, never unmounted: the live mount stays
   until the next boot (unmounting under logged-in users fails or hangs).
+- **Edits and claims.** A package's or the system's file a role edits in place
+  (`edit:<path>`: `/etc/login.defs`, `/etc/pam.d/sshd`, a line in `/etc/idmapd.conf`) is an
+  item like any other, but never removed: an owner letting go of it leaves the file. A
+  role that is no component, and each instance of a shared writer (an apt repository,
+  `package_repo:<name>`; a cluster command, `cluster_command:<path>`), records what it
+  writes with a claim (`tasks_from: claim`, its whole set each run, nothing removed).
+  The hand-change report (roles/host_drift) and stale_files read every `file:`, `edit:`
+  and `dir:` item as deepops' own (`plugins/module_utils/host_audit.py` record_claims),
+  so what deepops wrote is never mistaken for a hand change.
 - **Intent first.** `present.yml` records its component as `installing` with the items
   it will add before it changes anything, and `present` with its version after; a run
   that fails midway leaves items absent can still find.

@@ -8,8 +8,13 @@ description:
   - Keeps one JSON file (an Ansible local fact) per host. C(components) maps a component
     to its state (C(installing) or C(present)) and version. C(items) maps every item a
     component needs (C(package:NAME), C(unit:NAME), C(container:NAME), C(file:PATH),
-    C(dir:PATH), C(mount:MOUNTPOINT) for an fstab entry) to the set of components that
-    need it.
+    C(dir:PATH), C(mount:MOUNTPOINT) for an fstab entry, C(edit:PATH) for a file of a
+    package or of the system a role edits in place) to the set of owners that need it:
+    components, and the claims of roles that are no component.
+  - An C(edit:) item is only a claim: the file is the package's or the system's, so an
+    owner that lets go of it leaves it on the host (a component's removal never deletes
+    /etc/login.defs). Readers of the record (module_utils/host_audit.py record_claims:
+    the hand-change report, stale_files) count it as deepops' own.
   - An item that no component needs any longer is an orphan. Orphans leave the record
     and are returned, so the caller removes exactly them and nothing another component
     still needs (docs/deepops/component-state.md).
@@ -39,12 +44,17 @@ options:
         I(exclusive_packages) (another role may install it unrecorded); an fstab entry as
         named (only explicit removals have them); a file whose whole content an earlier
         deepops version wrote unmarked, by I(legacy).
+      - C(claim) records that I(name), an owner that is no component (a managed role, or one
+        instance of a shared writer such as an apt repository or a cluster command), writes
+        exactly I(items): what it claimed before and no longer lists leaves its claim.
+        Nothing is ever removed and no component changes; an owner's files that go are
+        the owner's own business (its retired paths, roles/stale_files).
       - C(sources) records what a whole play deployed (component_record tasks_from
         sources): each of I(sources) for a component the record holds present, each of
         I(managed) beside the components (C(managed), never a change), and
         I(record_source). Nothing else changes.
     type: str
-    choices: [begin, present, absent, sources]
+    choices: [begin, present, absent, claim, sources]
     required: true
   sources:
     description: For C(sources), {component: digest} of the components the play applied.
@@ -129,7 +139,7 @@ from ansible.module_utils import deepops_command, deepops_diff
 from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.deepops_marks import made_by, named_deepops
 
-KINDS = ("package", "unit", "container", "file", "dir", "mount")
+KINDS = ("package", "unit", "container", "file", "dir", "mount", "edit")
 
 
 def dump(record):
@@ -231,7 +241,13 @@ def apply(
     owners = {item: set(names) for item, names in data["items"].items()}
     before = components.get(name, {})
     kept = before.get("source", "")
-    if action == "begin":
+    if action == "claim":
+        for item, names in owners.items():
+            if item not in items:
+                names.discard(name)
+        for item in items:
+            owners.setdefault(item, set()).add(name)
+    elif action == "begin":
         # A converged rerun (present at this version, every item already its own) leaves
         # the record as it is; new items or another version go through installing. A
         # begin given no version (most roles name it only once installed, at present)
@@ -269,9 +285,11 @@ def apply(
     if data.get("managed"):
         record["managed"] = data["managed"]
     grouped = {kind: [] for kind in KINDS}
-    for item in orphans:
+    # A claim lets go and removes nothing; an edited file stays the package's.
+    for item in [] if action == "claim" else orphans:
         kind, _, ident = item.partition(":")
-        grouped[kind].append(ident)
+        if kind != "edit":
+            grouped[kind].append(ident)
     # What starts a service stops first (a socket, a timer or a path unit), or it could
     # start the service again between the two stops.
     grouped["unit"].sort(key=lambda unit: (not unit.endswith((".socket", ".timer", ".path")), unit))
@@ -283,7 +301,11 @@ def main():
         argument_spec={
             "path": {"type": "path", "default": "/etc/ansible/facts.d/deepops_components.fact"},
             "name": {"type": "str", "default": ""},
-            "action": {"type": "str", "required": True, "choices": ["begin", "present", "absent", "sources"]},
+            "action": {
+                "type": "str",
+                "required": True,
+                "choices": ["begin", "present", "absent", "claim", "sources"],
+            },
             "sources": {"type": "dict", "default": {}},
             "managed": {"type": "dict", "default": {}},
             "items": {"type": "list", "elements": "str", "default": []},
@@ -300,6 +322,15 @@ def main():
     p = module.params
     if (p["action"] == "sources") == bool(p["name"]):
         module.fail_json(msg="name is required, except with action sources, which takes none")
+    data = load(p["path"])
+    owners_claimed = {n for names in data["items"].values() for n in names}
+    components = set(data["components"])
+    if p["action"] == "claim" and p["name"] in components:
+        module.fail_json(msg=f"{p['name']} is a component: it records its items with begin and present")
+    if p["action"] in ("begin", "present") and p["name"] in owners_claimed - components:
+        module.fail_json(
+            msg=f"{p['name']} claims files as a role that is no component; a component needs its own name"
+        )
     bad = [i for i in p["items"] if i.partition(":")[0] not in KINDS or not i.partition(":")[2]]
     if bad:
         module.fail_json(msg=f"items must be KIND:ID with KIND one of {', '.join(KINDS)}: {bad}")
@@ -313,7 +344,6 @@ def main():
                 re.compile(pattern)
             except re.error as e:
                 module.fail_json(msg=f"legacy pattern for {path} does not compile: {e}")
-    data = load(p["path"])
 
     def legacy(path):
         try:

@@ -21,6 +21,8 @@ nginx_docker_cache_docker_config_src: "http-proxy.conf"
 nginx_docker_cache_docker_config_dest: "/etc/systemd/system/docker.service.d/deepops-registry-cache.conf"
 
 # Where the proxy's CA goes in the trust store (a file, on each family).
-nginx_docker_cache_ca_client_crt_ubuntu: "/usr/share/ca-certificates/docker_registry_proxy.crt"
+# Debian's directory for a site's own CAs, which update-ca-certificates reads whole
+# (update-ca-certificates(8)): no line in /etc/ca-certificates.conf, the package's file.
+nginx_docker_cache_ca_client_crt_ubuntu: "/usr/local/share/ca-certificates/docker_registry_proxy.crt"
 nginx_docker_cache_ca_client_crt_el: "/etc/pki/ca-trust/source/anchors/docker_registry_proxy.crt"
 nginx_docker_cache_ca_client_name: "docker_registry_proxy.crt"

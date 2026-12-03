@@ -59,3 +59,19 @@ _slurm_dbd_conf_computed:
   SlurmUser: "{{ slurm_username }}"
   StorageUser: "{{ slurm_db_username }}"
   StoragePass: "{{ slurm_db_password | required_secret('slurm_db_password') }}"
+# logind's setting for jobs' shared memory (tasks/shmfix.yml).
+_slurm_logind_dropin: /etc/systemd/logind.conf.d/zz-deepops-slurm.conf
+# What this role writes into the system's directories, for its claim (roles/
+# component_record tasks_from: claim); node access (tasks/node-access.yml) claims its own.
+# (logind.conf goes back to the package's line: tasks/shmfix.yml.)
+slurm_items: >-
+  {{ ['file:/etc/logrotate.d/slurm']
+     + (['file:' ~ _slurm_logind_dropin] if is_compute and slurm_fix_shm | bool else [])
+     + (['file:/etc/systemd/system/slurmdbd.service.d/10-start-timeout.conf'] if is_controller else []) }}
+# What node access writes (tasks/node-access.yml, also run alone by playbooks/
+# slurm-cluster/node-access.yml), for its own claim: the operators' list, and the lines
+# it puts in the PAM files the packages ship (no drop-in directory): edit: items.
+slurm_node_access_items: >-
+  {{ ['file:/etc/localusers', 'file:' ~ slurm_config_dir ~ '/localusers.backup']
+     + ((['edit:/etc/pam.d/sshd'] + (['edit:/etc/pam.d/password-auth'] if ansible_facts.os_family == 'RedHat' else []))
+        if slurm_enable_pam_slurm_adopt | bool else []) }}

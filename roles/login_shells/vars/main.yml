@@ -2,3 +2,9 @@
 login_shells_supported: [bash, zsh, tcsh, fish, ksh]
 # Part of every system: nothing to install.
 login_shells_builtin: [sh, dash]
+# The shells' own login files this role adds its block to, for its claim (roles/
+# component_record tasks_from: claim): edit: items, never removed.
+login_shells_items: >-
+  {{ ((['edit:/etc/zsh/zprofile'] if 'zsh' in login_shells else [])
+      + (['edit:/etc/csh.login'] if 'tcsh' in login_shells else []))
+     if ansible_facts.os_family == 'Debian' else [] }}

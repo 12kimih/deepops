@@ -1,7 +1,42 @@
 ---
-- name: Fix RemoveIPC
+# logind removes a user's System V IPC objects and POSIX shared memory when their last
+# session ends; a job's MPI or NCCL segments go with it while the job runs on. RemoveIPC=no
+# keeps them (Slurm's FAQ). A drop-in, named to sort after any a package ships (the
+# zz-deepops- prefix, as journald's and the sysctl files have it), not an edit of the
+# package's logind.conf.
+- name: Create logind's drop-in directory
+  ansible.builtin.file:
+    path: "{{ _slurm_logind_dropin | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Keep the IPC objects of a user whose last session ended
+  ansible.builtin.copy:
+    dest: "{{ _slurm_logind_dropin }}"
+    content: |
+      # Managed by roles/slurm: a job's shared memory outlives its owner's sessions.
+      [Login]
+      RemoveIPC=no
+    owner: root
+    group: root
+    mode: "0644"
+  register: slurm_logind_dropin
+
+# Earlier versions set it in the package's file: back to the line the package ships.
+- name: Give logind.conf back its shipped RemoveIPC line
   ansible.builtin.lineinfile:
-    dest: /etc/systemd/logind.conf
-    regexp: "^#RemoveIPC=yes"
-    line: "RemoveIPC=no"
-  notify: "Restart logind"
+    path: /etc/systemd/logind.conf
+    regexp: "^RemoveIPC=no$"
+    line: "#RemoveIPC=yes"
+    backrefs: true  # no such line: the file is left as it is
+  register: slurm_logind_main
+
+# A move of the same setting from the file to the drop-in changes nothing logind runs with.
+- name: Restart logind when its setting changed
+  ansible.builtin.debug:
+    msg: RemoveIPC=no is new to logind; it restarts.
+  changed_when: true
+  notify: Restart logind
+  when: slurm_logind_dropin is changed and slurm_logind_main is not changed

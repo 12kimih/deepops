@@ -50,10 +50,12 @@ host_drift_allowed:
 
 `item` is a shell pattern on the item as `host-drift show` prints it; `reason` is
 required. An entry no item matches is counted (`host_drift_allowances_unused`, listed by
-`show`), so the list never outlives its items unseen. What deepops' own roles change
-without a record or a mark (a conffile edited in place) is listed in the role's
-`_host_drift_known`, each naming its role: the lasting fix is that role recording or
-marking the file.
+`show`), so the list never outlives its items unseen. What deepops' own roles write or
+edit in place is no item: each role records it in the component record
+(roles/component_record: `file:`, `dir:`, and `edit:` for a package's or the system's
+file it edits in place, which is claimed and never removed), a component with its items,
+any other role and the shared writers (an apt repository, a cluster command) with a
+claim (`tasks_from: claim`).
 
 ## Metrics and alerts
 

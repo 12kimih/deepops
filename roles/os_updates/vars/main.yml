@@ -11,3 +11,16 @@ _os_updates_apt_origins:
 # RebootProgram that runs it before a rolling update's reboot (templates/deepops-reboot.j2).
 _os_updates_upgrade_command: /usr/local/libexec/deepops-upgrade
 _os_updates_reboot_command: /usr/local/libexec/deepops-reboot
+# What this role writes, for its claim in the component record (roles/component_record
+# tasks_from: claim): the hand-change report and stale_files read it as deepops' own.
+# 20auto-upgrades is unattended-upgrades' own file (its debconf answer) and dnf-automatic's
+# config the package's: edit: items, never removed.
+os_updates_items: >-
+  {{ (['file:/etc/apt/apt.conf.d/51deepops-phased-updates', 'file:/etc/apt/apt.conf.d/52deepops-unattended-upgrades',
+       'file:/etc/apt/apt.conf.d/53deepops-package-cache', 'file:/etc/apt/apt.conf.d/54deepops-os-updates-metrics',
+       'edit:/etc/apt/apt.conf.d/20auto-upgrades', 'file:/etc/needrestart/conf.d/50-deepops.conf',
+       'file:/usr/local/sbin/os-updates-metrics', 'file:' ~ _os_updates_upgrade_command,
+       'file:' ~ _os_updates_reboot_command]
+      + ['service', 'timer', 'publish.service', 'components.service']
+        | map('regex_replace', '^', 'file:/etc/systemd/system/os-updates-metrics.') | list)
+     if ansible_facts.os_family == 'Debian' else ['edit:/etc/dnf/automatic.conf'] }}

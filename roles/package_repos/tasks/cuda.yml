@@ -34,6 +34,15 @@
       vars:
         package_repos_index_uris: ["{{ package_repos_cuda_url }}"]
 
+    # The source is the keyring package's conffile, rewritten here: an edit: item.
+    - name: Record the CUDA repository's source
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: claim
+      vars:
+        component_record_name: "package_repo:cuda"
+        component_record_items: ["edit:{{ package_repos_cuda_source_file }}"]
+
     # Also when apt lacks the index: an earlier run's update failed.
     - name: Read the CUDA repository index
       ansible.builtin.apt:

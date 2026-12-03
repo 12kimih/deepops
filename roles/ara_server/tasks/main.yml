@@ -68,3 +68,14 @@
     path: "/etc/systemd/system/{{ ara_server_unit }}"
     state: absent
   when: ara_server_state == 'absent'
+
+- name: Record what this role writes
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: ara_server
+    component_record_items: "{{ ara_server_items }}"
+  tags: [always]

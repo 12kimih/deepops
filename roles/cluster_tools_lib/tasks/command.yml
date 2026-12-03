@@ -21,3 +21,13 @@
     owner: root
     group: root
     mode: "0755"
+
+# Each command is claimed by its own name (component_record tasks_from: claim), whichever
+# role installs it, so the hand-change report and stale_files know it for deepops'.
+- name: Record the cluster command ({{ cluster_tools_lib_command.dest | basename }})
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+  vars:
+    component_record_name: "cluster_command:{{ cluster_tools_lib_command.dest }}"
+    component_record_items: ["file:{{ cluster_tools_lib_command.dest }}"]

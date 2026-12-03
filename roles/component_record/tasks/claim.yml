@@ -1,0 +1,21 @@
+---
+# A writer that is no component records exactly what it writes (component_record action
+# claim): a managed role (component_record_name: the role) or one instance of a shared
+# writer (an apt repository, a cluster command), with component_record_items as KIND:ID
+# (file:, edit: for a package's or the system's file it edits in place, dir:, unit:).
+# What it claimed before and no longer lists leaves its claim; nothing is removed. The
+# hand-change report and stale_files read the claims as deepops' own
+# (module_utils/host_audit.py record_claims).
+- name: "Record the files of {{ component_record_name }}"
+  component_record:
+    path: "{{ component_record_path }}"
+    name: "{{ component_record_name }}"
+    action: claim
+    items: "{{ component_record_items }}"
+  register: component_record_recorded
+  become: "{{ component_record_become }}"
+
+- name: Note that this play wrote the record
+  ansible.builtin.set_fact:
+    component_record_play_wrote: true
+  when: component_record_recorded.written | default(false)

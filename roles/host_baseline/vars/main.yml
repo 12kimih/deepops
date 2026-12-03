@@ -36,3 +36,9 @@ _host_baseline_sysctl_retired:
   docker: [/etc/sysctl.d/90-docker.conf]
   enroot: [/etc/sysctl.d/90-enroot.conf]
   nfs_common: [/etc/sysctl.d/30-nfs-tuning.conf]
+# What this role writes as host_baseline (its own tasks, not a tasks_from a component
+# includes, which that component records), for its claim (roles/component_record tasks_from:
+# claim). /etc/fstab is the system's: an edit: item, when mount options are declared.
+host_baseline_items: >-
+  {{ (['file:' ~ _host_baseline_absent_pin] if ansible_facts.os_family == 'Debian' else [])
+     + (['edit:/etc/fstab'] if host_baseline_mount_options | length > 0 or host_baseline_mount_atime | length > 0 else []) }}

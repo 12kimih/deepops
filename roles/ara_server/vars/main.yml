@@ -1,0 +1,3 @@
+---
+# What this role writes, for its claim (roles/component_record tasks_from: claim).
+ara_server_items: "{{ ['file:/etc/systemd/system/' ~ ara_server_unit] if ara_server_state != 'absent' else [] }}"

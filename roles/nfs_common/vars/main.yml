@@ -3,7 +3,9 @@ nfs_common_package: "{{ 'nfs-utils' if ansible_facts.os_family == 'RedHat' else 
 nfs_common_sysctl_file: "{{ deepops_sysctl_prefix }}nfs_common.conf"
 
 # What the shared part installs. The server and the client each record these with their
-# own items, so the last of them to go removes them (roles/component_record).
+# own items, so the last of them to go removes them (roles/component_record). The NFSv4
+# domain is a line in the package's /etc/idmapd.conf, which has no drop-in directory to
+# put it in: an edit: item, claimed and never removed.
 nfs_common_items: >-
-  {{ ['package:' ~ nfs_common_package]
+  {{ ['package:' ~ nfs_common_package, 'edit:/etc/idmapd.conf']
      + (['file:' ~ nfs_common_sysctl_file] if nfs_tune_network | bool else []) }}

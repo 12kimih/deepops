@@ -14,6 +14,10 @@ cluster_tools_items:
   - "file:{{ cluster_tools_lib_config_dir }}/usage.json"
   - "file:{{ cluster_tools_lib_config_records }}/cluster_tools.json"
   - "dir:{{ cluster_tools_lib_config_dir }}/ends"
+  # Edited in place, claimed and never removed (component_record edit:): Ubuntu's own knob
+  # for the motd-news banner, and cron's PAM stack (PAM has no drop-in directory).
+  - "edit:/etc/default/motd-news"
+  - "edit:/etc/pam.d/cron"
 
 # The users' environment entries a login gets (a job-only one is the task prolog's).
 cluster_tools_profile_entries: "{{ user_environment_entries | rejectattr('login', 'equalto', '') | list }}"

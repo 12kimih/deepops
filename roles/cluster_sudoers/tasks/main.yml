@@ -216,3 +216,14 @@
       every user on the node, which for a NOPASSWD rule discloses who has unattended
       root. Fix with `chmod 0440`, or remove the file if it is an unmanaged leftover.
   when: (cluster_sudoers_check.stderr | default('') | trim | length) > 0
+
+- name: Record what this role writes
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: cluster_sudoers
+    component_record_items: "{{ cluster_sudoers_items }}"
+  tags: [always]

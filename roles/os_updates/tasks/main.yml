@@ -7,3 +7,14 @@
 - name: Apply the update policy
   ansible.builtin.include_tasks: "{{ ansible_facts.os_family | lower }}.yml"
   when: os_updates_policy != "unmanaged"
+
+- name: Record what this role writes
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: os_updates
+    component_record_items: "{{ os_updates_items if os_updates_policy != 'unmanaged' else [] }}"
+  tags: [always]
