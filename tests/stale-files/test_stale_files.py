@@ -229,60 +229,6 @@ class Evidence(unittest.TestCase):
         self.assertEqual(mod.staged_paths(str(self.tmp / "absent")), set())
         self.assertEqual(mod.staged_paths(None), set())
 
-    def test_unowned_config_is_listed_and_deepops_files_are_marked(self):
-        conf = self.tmp / "profile.d"
-        hand = self.put("profile.d/ssh-key.sh", "ssh-keygen\n")
-        named = self.put("profile.d/deepops-env.sh", "export X=1\n")
-        role = self.put("profile.d/zz-unit.sh", "# roles/nvidia_driver: persistence mode on\n")
-        ours = self.put("profile.d/z10-cluster-tools.sh", "# Ansible managed\n")
-        owned = self.put("profile.d/bash_completion.sh")
-        recorded = self.put("profile.d/recorded.sh")
-        self.put("profile.d/claimed/inside.sh")  # a directory: never listed itself
-        found = mod.unowned_config([str(conf), str(self.tmp / "missing")], {owned}, ())
-        self.assertEqual(
-            found, [f"{named} (deepops)", recorded, hand, f"{ours} (deepops)", f"{role} (deepops)"]
-        )
-        # What a component record claims reaches it as owned (files) or claimed (trees).
-        self.assertEqual(
-            mod.unowned_config([str(conf)], {owned, recorded}, ()),
-            [f"{named} (deepops)", hand, f"{ours} (deepops)", f"{role} (deepops)"],
-        )
-
-    def test_unit_overrides_leave_out_enable_links_and_snapd_units(self):
-        root = self.tmp / "system"
-        copy = self.put("system/docker.service", "[Service]\n")
-        dropin = self.put("system/docker.service.d/options.conf", "[Service]\n")
-        self.put("system/snap-core22.mount", "[Unit]\nX-Snappy=yes\n")
-        (root / "multi-user.target.wants").mkdir()
-        (root / "multi-user.target.wants" / "docker.service").symlink_to(copy)
-        self.put("system/multi-user.target.wants/stray.service")
-        (root / "alias.service").symlink_to(copy)
-        ours = self.put("system/nvidia-persistenced.service", "# roles/nvidia_driver: persistence on\n")
-        self.assertEqual(mod.unit_overrides(set(), str(root)), sorted([copy, dropin]) + [f"{ours} (deepops)"])
-        self.assertEqual(mod.unit_overrides({copy}, str(root)), [dropin, f"{ours} (deepops)"])
-
-    def test_prompt_copies_are_listed_and_package_working_copies_are_not(self):
-        root = self.tmp / "etc"
-        found = [
-            self.put("etc/ssh/sshd_config.ucf-dist"),
-            self.put("etc/sudoers.dpkg-old"),
-            self.put("etc/fstab.bak"),
-        ]
-        self.put("etc/ssh/sshd_config")
-        with mock.patch.object(mod, "PROMPT_COPY_SKIP", (str(root / "xml") + "/",)):
-            self.put("etc/xml/catalog.old")
-            self.assertEqual(mod.prompt_copies(str(root)), sorted(found))
-
-    def test_package_state_is_read_from_dpkg(self):
-        verify = ["??5??????   /usr/bin/x", "??5?????? c /etc/bash.bashrc", "missing   c /etc/gone"]
-        status = ["ii  bash", "rc  linux-image-6.8.0-1-generic", "rc  mariadb-server-10.6"]
-        with mock.patch.object(
-            mod, "run_lines", side_effect=lambda argv: verify if argv[0] == "dpkg" else status
-        ):
-            with mock.patch.object(mod.os.path, "isdir", return_value=True):
-                self.assertEqual(mod.changed_conffiles(), ["/etc/bash.bashrc"])
-            self.assertEqual(mod.removed_packages(), ["linux-image-6.8.0-1-generic", "mariadb-server-10.6"])
-
     def test_kernel_trees_never_take_the_running_kernel(self):
         running = mod.os.uname().release
         old = self.put("modules/5.15.0-1-generic/modules.dep")
@@ -299,15 +245,6 @@ class Evidence(unittest.TestCase):
         self.put("ld/README", f"{self.tmp}/nowhere\n")
         rule = {"type": "ld_conf", "dirs": [str(self.tmp / "ld")]}
         self.assertEqual(mod.match_rule(rule), [gone])
-
-    def test_orphan_module_trees_keep_installed_and_running_kernels(self):
-        root = self.tmp / "modules"
-        running = mod.os.uname().release
-        for version in ("5.15.0-1-generic", "6.8.0-2-generic", running):
-            self.put(f"modules/{version}/modules.dep")
-        for listed in ("/lib/modules", "/usr/lib/modules"):  # either name dpkg may use
-            owned = {mod.canonical(f"{listed}/6.8.0-2-generic/kernel/x.ko")}
-            self.assertEqual(mod.orphan_modules(owned, str(root)), [str(root / "5.15.0-1-generic")])
 
     def test_merged_usr_names_one_path(self):
         """dpkg lists a newer kernel under /usr/lib/modules; its tree under /lib is owned."""

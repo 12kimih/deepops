@@ -38,7 +38,8 @@ files that way). With report, files under
 directory), for a person to judge.
 
 With audit, the report also lists what changes how the host behaves without a
-package's or a rule's say, again only for a person to judge (nothing is removed):
+package's or a rule's say, again only for a person to judge (nothing is removed;
+module_utils/host_audit, the one audit core, also run daily by roles/host_drift):
 
     unowned_config     files in `config_dirs` that no package owns, no rule matched
                        and no component record claims; "(deepops)" marks one named
@@ -60,12 +61,11 @@ import os
 import re
 import shutil
 import struct
-import subprocess
 
 from ansible.module_utils import deepops_diff
-from ansible.module_utils.package_files import FS, QUERY_TIMEOUT, canonical, owned_paths, staged_paths
+from ansible.module_utils.package_files import FS, canonical, owned_paths, staged_paths
 from ansible.module_utils.basic import AnsibleModule
-from ansible.module_utils.deepops_marks import named_deepops, text_marked
+from ansible.module_utils.host_audit import audit, text_matches
 
 DOCUMENTATION = r"""
 module: stale_files
@@ -171,14 +171,6 @@ def shebang(path):
     if words and os.path.basename(words[0]) == "env" and len(words) > 1:
         return words[1]
     return words[0] if words else None
-
-
-def text_matches(path, pattern):
-    try:
-        with open(path, errors="replace") as f:
-            return re.search(pattern, f.read(1 << 20)) is not None
-    except OSError:
-        return False
 
 
 def files_in(dirs):
@@ -334,102 +326,6 @@ def remove(path, within=()):
 
 # --- audit ----------------------------------------------------------------------------
 # Copies a conffile prompt (dpkg, ucf), an editor or a hand edit leaves beside a file.
-PROMPT_COPY = re.compile(
-    r".+(\.dpkg-(old|dist|new|bak|tmp)|\.ucf-(old|dist|new)|\.update-old|\.bak|\.orig|\.save|\.old|~)"
-)
-# Directories whose *.old files are a package's own working copies, not a person's.
-PROMPT_COPY_SKIP = ("/etc/xml/",)
-
-
-def run_lines(argv):
-    try:
-        return subprocess.run(
-            argv, capture_output=True, check=False, timeout=QUERY_TIMEOUT, **FS
-        ).stdout.splitlines()
-    except OSError:
-        return []
-
-
-def labelled(path):
-    """path, marked "(deepops)" when its name or text says a deepops role wrote it."""
-    # The one convention deepops' roles follow (plugins/module_utils/deepops_marks.py).
-    ours = named_deepops(os.path.basename(path)) or text_marked(path)
-    return f"{path} (deepops)" if ours else path
-
-
-def unowned_config(config_dirs, owned, claimed):
-    found = []
-    for top in config_dirs:
-        if not os.path.isdir(top):
-            continue
-        for name in sorted(os.listdir(top)):
-            path = os.path.join(top, name)
-            if canonical(path) in owned or path.startswith(claimed):
-                continue
-            if os.path.isdir(path) and not os.path.islink(path):
-                continue
-            found.append(labelled(path))
-    return found
-
-
-def unit_overrides(owned, root="/etc/systemd/system"):
-    found = []
-    for top, _, names in os.walk(root):
-        if top != root and not top.endswith(".d"):
-            continue  # .wants/.requires hold enable links
-        for name in sorted(names):
-            path = os.path.join(top, name)
-            if canonical(path) in owned or os.path.islink(path) or text_matches(path, r"X-Snappy=yes"):
-                continue
-            found.append(path)
-    return [labelled(p) for p in sorted(found)]
-
-
-def prompt_copies(root="/etc"):
-    found = []
-    for top, _, names in os.walk(root):
-        if (top + "/").startswith(PROMPT_COPY_SKIP):
-            continue
-        found += [os.path.join(top, n) for n in names if PROMPT_COPY.fullmatch(n)]
-    return sorted(found)
-
-
-def changed_conffiles():
-    if os.path.isdir("/var/lib/dpkg/info"):
-        # dpkg --verify: "??5?????? c /etc/x" for a conffile whose checksum differs.
-        return sorted(
-            {ln.split()[-1] for ln in run_lines(["dpkg", "--verify"]) if ln[2:3] == "5" and " c " in ln}
-        )
-    return sorted({ln.split()[-1] for ln in run_lines(["rpm", "-Va", "--configfiles"]) if ln[2:3] == "5"})
-
-
-def removed_packages():
-    lines = run_lines(["dpkg-query", "-W", "-f", "${db:Status-Abbrev} ${binary:Package}\n"])
-    return sorted(ln.split()[1] for ln in lines if ln.startswith("rc"))
-
-
-def orphan_modules(owned, root="/lib/modules"):
-    if not os.path.isdir(root):
-        return []
-    keep = {os.uname().release}
-    prefix = canonical("/lib/modules") + "/"  # where packages put kernel modules, ROOT or not
-    for path in owned:
-        if path.startswith(prefix) and path.count("/") > prefix.count("/"):
-            keep.add(path[len(prefix) :].split("/")[0])
-    return [os.path.join(root, v) for v in sorted(os.listdir(root)) if v not in keep]
-
-
-def audit(config_dirs, owned, claimed):
-    return {
-        "unowned_config": unowned_config(config_dirs, owned, claimed),
-        "unit_overrides": unit_overrides(owned),
-        "prompt_copies": prompt_copies(),
-        "changed_conffiles": changed_conffiles(),
-        "removed_packages": removed_packages(),
-        "orphan_modules": orphan_modules(owned),
-    }
-
-
 class RuleError(Exception):
     pass
 

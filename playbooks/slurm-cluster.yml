@@ -361,6 +361,13 @@
   tags:
     - dns-resolver
 
+- name: Report what was changed on each host by hand
+  import_playbook: generic/host-drift.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - host-drift
+
 - name: Report the hardware RAID controller's health
   import_playbook: generic/raid-metrics.yml
   vars:
@@ -579,6 +586,13 @@
   import_playbook: generic/pcie-acs.yml
   vars:
     deepops_phase: remove
+
+- name: Remove the drift check where it is no longer wanted
+  import_playbook: generic/host-drift.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - host-drift
 
 - name: Remove the RAID metrics where they are no longer wanted
   import_playbook: generic/raid-metrics.yml

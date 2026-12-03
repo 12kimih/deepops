@@ -3,7 +3,9 @@
 # login banner, drawn at deploy time and so in a preview too).
 - name: Collect the cluster_tools modules
   ansible.builtin.set_fact:
-    cluster_tools_lib_modules: "{{ query('ansible.builtin.fileglob', role_path ~ '/files/cluster_tools/*.py') | sort }}"
+    cluster_tools_lib_modules: >-
+      {{ (query('ansible.builtin.fileglob', role_path ~ '/files/cluster_tools/*.py')
+          + _cluster_tools_lib_shared_modules) | sort }}
     cluster_tools_lib_source: "{{ role_path }}/files"
 
 # The package is its modules, nothing else, published as one release (tasks/release.yml).

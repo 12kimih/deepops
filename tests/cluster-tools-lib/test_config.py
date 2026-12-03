@@ -173,7 +173,7 @@ class Roles(unittest.TestCase):
     def test_the_tools_that_read_a_role_written_config_are_all_recorded(self):
         self.assertEqual(
             sorted(recorded()),
-            ["cluster_tools", "container_storage_gc", "disk_quota", "egress_policy", "gpu_diag_idle", "io_fairness", "io_usage", "job_notice",
+            ["cluster_tools", "container_storage_gc", "disk_quota", "egress_policy", "gpu_diag_idle", "host_drift", "io_fairness", "io_usage", "job_notice",
              "power_policy", "raid_metrics", "raid_policy", "rolling_updates", "scratch_space", "shared_space", "slurm_backup", "slurm_usage_report", "ssh_rate", "submit_holds"],
         )  # fmt: skip
 

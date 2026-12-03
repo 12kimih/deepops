@@ -101,6 +101,7 @@ SOURCES = {
     "container_storage_gc": r"container_storage_gc_\w+",
     "rolling_updates": r"rolling_updates_\w+",  # the monthly rolling update (roles/rolling_updates)
     "egress_policy": r"egress_policy_\w+",
+    "host_drift": r"host_drift_\w+",  # hand changes on each host (roles/host_drift)
     "raid_metrics": r"raid_\w+",  # the RAID controller, from storcli (roles/raid_metrics)
     "disk_quota": r"disk_quota_\w+",
     "scratch_space": r"scratch_space_\w+",  # the scratch cleanup (roles/scratch_space)

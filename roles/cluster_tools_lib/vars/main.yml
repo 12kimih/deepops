@@ -1,4 +1,11 @@
 ---
+# The module_utils the package shares with the Ansible modules, shipped inside it beside
+# its own modules (one file, two consumers): host_audit, the audit core of the
+# stale_files report and of cluster_tools.host_drift, and what it imports.
+_cluster_tools_lib_shared_modules:
+  - "{{ role_path }}/../../plugins/module_utils/host_audit.py"
+  - "{{ role_path }}/../../plugins/module_utils/package_files.py"
+  - "{{ role_path }}/../../plugins/module_utils/deepops_marks.py"
 # Where each role records its tool's config (cluster_tools.config RECORDS).
 cluster_tools_lib_config_records: "{{ cluster_tools_lib_config_dir }}/configs.d"
 # cluster_tools.config's command line with the package at a given path first on sys.path
