@@ -5,11 +5,14 @@
 groups:
   - name: ssh-rate
     rules:
-      # A refusal is never silent: sshd shows a key login only "Connection closed".
+      # A refusal is never silent: sshd shows a key login only "Connection closed", so the
+      # person is told by DM (usage_report --ssh, the resource tier) and the DM log keeps
+      # it for the administrators. Both alerts here are people's own states: dashboards
+      # only, never Slack (class user, roles/alertmanager).
       - alert: SshLoginRefused
         expr: ssh_rate_blocked_until_seconds > time()
         keep_firing_for: 15m
-        labels: {severity: warning}
+        labels: {severity: warning, class: user}
         annotations:
           summary: "New SSH logins of {{ $labels.user }} on {{ $labels.host }} are refused for now"
           description: >-
@@ -22,7 +25,7 @@ groups:
           unless on (instance, user) ssh_rate_blocked_until_seconds > time()
         for: 5m
         keep_firing_for: 15m
-        labels: {severity: info}
+        labels: {severity: info, class: user}
         annotations:
           summary: "{{ $labels.user }} opens new SSH sessions on {{ $labels.host }} near the limit"
           description: "{{ $value }} new sessions within the window; past ssh_rate_refuse_sessions a new login is refused (roles/ssh_rate)."

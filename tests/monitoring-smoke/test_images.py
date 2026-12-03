@@ -220,6 +220,19 @@ class MonitoringImages(unittest.TestCase):
         for labels, receiver in (
             (["alertname=EgressTunnelRunning", "severity=warning", "host=n1"], "slack"),
             (["alertname=HostDown", "severity=critical", "host=n1"], "slack-critical"),
+            # who can act decides (owner 2026-12-03): a person's own state reaches no one,
+            # a deadline's stage once (critical stages page), an expired one daily
+            (["alertname=DiskQuotaOverWarnLevel", "severity=info", "class=user", "user=u1"], "none"),
+            (["alertname=SshLoginRefused", "severity=warning", "class=user", "user=u1"], "none"),
+            (["alertname=TlsCertificateExpiring", "severity=info", "class=deadline", "stage=30d"], "slack"),
+            (
+                ["alertname=TlsCertificateExpiring", "severity=critical", "class=deadline", "stage=7d"],
+                "slack-critical",
+            ),
+            (
+                ["alertname=TlsCertificateExpired", "severity=critical", "class=deadline", "stage=expired"],
+                "slack-critical",
+            ),
         ):
             route = docker("run", "--rm", *limits("alertmanager"), "-u", f"{os.getuid()}", "--mount", f"type=bind,src={config},dst=/etc/alertmanager,readonly", "--entrypoint", "amtool",
                            image, "config", "routes", "test", "--config.file=/etc/alertmanager/alertmanager.yml", *labels,

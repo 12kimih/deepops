@@ -7,6 +7,7 @@ through the bot (slack_bot_token) Alertmanager 0.35 edits the first one and thre
 the rest. The rendered file is checked here; tests/monitoring-smoke runs amtool on it.
 """
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -43,11 +44,91 @@ class Repeat(unittest.TestCase):
         cfg = config()
         self.assertEqual(cfg["route"]["repeat_interval"], "24h")
         self.assertEqual(config(slack_alert_repeat_hours=48)["route"]["repeat_interval"], "48h")
-        slack_routes = [r for r in cfg["route"]["routes"] if r["receiver"] != "heartbeat"]
+        slack_routes = [r for r in cfg["route"]["routes"] if r["receiver"].startswith("slack")]
         self.assertTrue(slack_routes)
         for r in slack_routes:
-            self.assertNotIn("repeat_interval", r, "no route of its own interval")
+            if r is deadline_route(cfg):
+                continue
+            self.assertNotIn("repeat_interval", r, "no route of its own interval but the deadlines'")
         self.assertEqual(role_variables("slack_defaults")["slack_alert_repeat_hours"], 24)
+
+
+def deadline_route(cfg):
+    (route,) = [r for r in cfg["route"]["routes"] if 'class="deadline"' in r.get("matchers", [])]
+    return route
+
+
+def stage_seconds():
+    """Each stage's upper bound in seconds, from rules/deadlines.yml's stage rule."""
+    rules = yaml.safe_load((ROOT / "roles/prometheus/files/rules/deadlines.yml").read_text())
+    (expr,) = [
+        r["expr"]
+        for g in rules["groups"]
+        for r in g["rules"]
+        if r.get("record") == "deadline:remaining_seconds:stage"
+    ]
+    return sorted({int(n) * 86400 for n in re.findall(r"<= (\d+) \* 86400", expr)})
+
+
+class WhoCanAct(unittest.TestCase):
+    """Owner 2026-12-03: an alert reaches only whoever can act on it, by its class label."""
+
+    def test_a_persons_own_state_reaches_no_one(self):
+        """They are told by DM and on the status cards (cluster_tools.notices)."""
+        cfg = config(alertmanager_slack_bot=True, slack_bot_token="xoxb-example")
+        (route,) = [r for r in cfg["route"]["routes"] if 'class="user"' in r.get("matchers", [])]
+        self.assertEqual(route["receiver"], "none")
+        (none,) = [r for r in cfg["receivers"] if r["name"] == "none"]
+        self.assertEqual(set(none), {"name"}, "nothing sent")
+        names = [r.get("matchers") for r in cfg["route"]["routes"]]
+        self.assertLess(
+            names.index(route["matchers"]), names.index(['severity="critical"']), "before the pager"
+        )
+
+    def test_a_deadline_is_said_once_per_stage_and_daily_once_past(self):
+        cfg = config()
+        route = deadline_route(cfg)
+        self.assertIn('stage!="expired"', route["matchers"], "an expired deadline is an outage: daily")
+        stages = stage_seconds()
+        self.assertEqual(stages, [86400, 7 * 86400, 14 * 86400, 30 * 86400])
+        longest = max(b - a for a, b in zip([0, *stages], stages))
+        self.assertGreater(int(route["repeat_interval"][:-1]) * 3600, longest, "no reminder within a stage")
+        self.assertEqual([r["receiver"] for r in route["routes"]], ["slack-critical"])
+        self.assertEqual(route["routes"][0]["matchers"], ['severity="critical"'])
+
+    def test_every_class_is_one_routed(self):
+        allowed = {"user", "deadline"}
+        rules = ROOT / "roles/prometheus/files/rules"
+        found = {
+            (r["alert"], r["labels"]["class"])
+            for path in sorted(rules.glob("*.yml"))
+            for g in yaml.safe_load(path.read_text())["groups"]
+            for r in g["rules"]
+            if "alert" in r and "class" in r.get("labels", {})
+        }
+        self.assertEqual({c for _, c in found} - allowed, set())
+        self.assertIn(("TlsCertificateExpiring", "deadline"), found)
+        self.assertIn(("DiskQuotaOverWarnLevel", "user"), found)
+
+
+class Inhibition(unittest.TestCase):
+    def test_a_cause_silences_its_symptoms(self):
+        rules = {
+            (tuple(r["source_matchers"]), tuple(r["target_matchers"])): r["equal"]
+            for r in config()["inhibit_rules"]
+        }
+        self.assertEqual(
+            rules[(('alertname="NfsClientStalled"',), ('alertname="NfsClientSlow"',))], ["mountpoint"]
+        )
+        self.assertEqual(
+            rules[
+                (
+                    ('alertname="HostDiskFull"',),
+                    ('alertname=~"HostDiskAlmostFull|HostDiskFillingUp|NfsExportFilling"',),
+                )
+            ],
+            ["host", "mountpoint"],
+        )
 
 
 class Transport(unittest.TestCase):
@@ -90,7 +171,7 @@ class Transport(unittest.TestCase):
             for r in [root, *root.get("routes", [])]
             if r["receiver"] in receivers
         ]
-        self.assertEqual(len(intervals), 2, "the default and the critical route")
+        self.assertEqual(len(intervals), 3, "the default, the deadlines' and the critical route")
         self.assertLessEqual(2 * app.ALERTS_EVERY, min(intervals))
 
     def test_neither_leaves_slack_out(self):

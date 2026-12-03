@@ -1,0 +1,41 @@
+---
+# Every deadline the cluster watches, one way (owner 2026-12-03): seconds left, and the
+# stage it has reached. A deadline is said once per stage, never as a daily reminder:
+# repeating "expires in 28 days" every day teaches people to skip it, and buries the
+# notice that matters. The stage label changes at each threshold, so Alertmanager sends
+# that stage once (roles/alertmanager: the route of class="deadline"); past the deadline
+# it is an outage, reminded daily like any fault until fixed.
+#
+#   30d info, 14d warning, 7d critical, 1d critical, expired critical
+#
+# These thresholds are the one place a deadline's stages are set; each alert on a
+# deadline reads deadline:remaining_seconds:stage for its own deadline= kind.
+groups:
+  - name: deadlines
+    rules:
+      # Seconds left, one series per deadline, labelled deadline=<kind>. TLS certificates
+      # the roles install publish <service>_tls_cert_not_after_seconds (notAfter, Unix
+      # time); a new kind of deadline adds its own branch here with `or`.
+      - record: deadline:remaining_seconds
+        expr: |
+          label_replace(
+            label_replace({__name__=~".+_tls_cert_not_after_seconds"}, "service", "$1", "__name__", "(.+)_tls_cert_not_after_seconds"),
+            "deadline", "tls_certificate", "", ""
+          ) - time()
+      - record: deadline:remaining_seconds:stage
+        expr: |
+          label_replace(label_replace(
+            deadline:remaining_seconds <= 0,
+            "stage", "expired", "", ""), "severity", "critical", "", "")
+          or label_replace(label_replace(
+            deadline:remaining_seconds > 0 and deadline:remaining_seconds <= 1 * 86400,
+            "stage", "1d", "", ""), "severity", "critical", "", "")
+          or label_replace(label_replace(
+            deadline:remaining_seconds > 1 * 86400 and deadline:remaining_seconds <= 7 * 86400,
+            "stage", "7d", "", ""), "severity", "critical", "", "")
+          or label_replace(label_replace(
+            deadline:remaining_seconds > 7 * 86400 and deadline:remaining_seconds <= 14 * 86400,
+            "stage", "14d", "", ""), "severity", "warning", "", "")
+          or label_replace(label_replace(
+            deadline:remaining_seconds > 14 * 86400 and deadline:remaining_seconds <= 30 * 86400,
+            "stage", "30d", "", ""), "severity", "info", "", "")

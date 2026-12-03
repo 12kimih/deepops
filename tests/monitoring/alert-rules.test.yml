@@ -1674,7 +1674,7 @@ tests:
       - eval_time: 1m
         alertname: SshLoginRefused
         exp_alerts:
-          - exp_labels: {severity: warning, host: m, instance: "m:9100", user: lee}
+          - exp_labels: {severity: warning, class: user, host: m, instance: "m:9100", user: lee}
             exp_annotations:
               summary: "New SSH logins of lee on m are refused for now"
               description: "lee opened too many new SSH sessions within the window (roles/ssh_rate); the refusal ends by itself unless the client keeps trying. Tell them to reuse one connection (ControlMaster/ControlPersist): `usage login-node`, `journalctl -t ssh-rate`."
@@ -1684,7 +1684,7 @@ tests:
       - eval_time: 7m
         alertname: SshSessionRateHigh
         exp_alerts:
-          - exp_labels: {severity: info, host: m, instance: "m:9100", user: kim}
+          - exp_labels: {severity: info, class: user, host: m, instance: "m:9100", user: kim}
             exp_annotations:
               summary: "kim opens new SSH sessions on m near the limit"
               description: "95 new sessions within the window; past ssh_rate_refuse_sessions a new login is refused (roles/ssh_rate)."
