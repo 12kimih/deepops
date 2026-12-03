@@ -124,10 +124,12 @@ class Wiring(unittest.TestCase):
 
 
 class Recording(unittest.TestCase):
-    def run_play(self, base, callbacks, play=PLAY):
+    def run_play(self, base, callbacks, play=PLAY, count=1):
         d = Path(tempfile.mkdtemp())
         self.addCleanup(subprocess.run, ["rm", "-rf", str(d)])
-        (d / "play.yml").write_text(play)
+        books = [d / f"play{i}.yml" for i in range(count)] if count > 1 else [d / "play.yml"]
+        for book in books:
+            book.write_text(play)
         base.mkdir(parents=True, exist_ok=True)  # the run's HOME: Ansible warns when it is missing
         # unrecorded.env for its throwaway vault password; the callbacks are this test's own.
         # HOME: run_lock's lock (plugins/callback) in the throwaway base, not shared with
@@ -138,7 +140,7 @@ class Recording(unittest.TestCase):
                # facts gathered every time, into memory, never the operator's fact cache
                "ANSIBLE_GATHERING": "implicit"}  # fmt: skip
         out = subprocess.run(
-            [str(BIN / "ansible-playbook"), "-i", "localhost,", str(d / "play.yml")],
+            [str(BIN / "ansible-playbook"), "-i", "localhost,", *map(str, books)],
             env=env, capture_output=True, text=True, timeout=unrecorded.TIMEOUT,
         )  # fmt: skip
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
@@ -160,6 +162,19 @@ class Recording(unittest.TestCase):
         self.assertIn("visible-output", content)
         self.assertNotIn(SECRET, content)
         self.assertNotIn(SECRET.encode(), (base / "ansible.sqlite").read_bytes())
+
+    def test_each_playbook_of_one_command_has_its_own_hosts(self):
+        # 2026-12-03: ARA kept the first playbook's hosts, so the later ones listed none and
+        # their per-host summary overwrote the first one's.
+        base = Path(tempfile.mkdtemp()) / "ara"
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(base.parent)])
+        env = self.run_play(base, CALLBACKS, count=2)
+        playbooks = self.ara(env, "playbook", "list")
+        self.assertEqual(len(playbooks), 2)
+        for playbook in playbooks:
+            hosts = self.ara(env, "host", "list", "--playbook", str(playbook["id"]))
+            self.assertEqual([h["name"] for h in hosts], ["localhost"], playbook["id"])
+            self.assertEqual(hosts[0]["ok"], 3, "its own summary: facts, command, debug; not the sum")
 
     def test_a_warning_shown_on_the_terminal_only_is_recorded(self):
         # A reserved variable name: Ansible warns on the display, in no task result.
