@@ -1,0 +1,20 @@
+---
+# Who may log in to a compute node and how an SSH login joins its job (roles/slurm
+# tasks/node-access.yml: /etc/localusers, pam_slurm_adopt in sshd, pam_systemd off),
+# alone: the same tasks slurm.yml runs, without its packages, configuration or restarts.
+#
+#   ansible-playbook -K playbooks/slurm-cluster/node-access.yml [-l <hosts>]
+- hosts: "{{ hostlist | default('slurm-node') }}"
+  become: true
+  tasks:
+    - name: Read the Slurm role's settings for this host
+      ansible.builtin.include_role:
+        name: slurm
+        tasks_from: setup-role
+        public: true
+    - name: Set up node access
+      ansible.builtin.include_role:
+        name: slurm
+        tasks_from: node-access
+        public: true
+  tags: ['node-access', 'people']  # /etc/localusers comes from the roster
