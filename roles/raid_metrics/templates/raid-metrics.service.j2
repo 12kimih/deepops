@@ -1,0 +1,15 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Write the hardware RAID controller's health as node_exporter metrics
+
+[Service]
+Type=oneshot
+TimeoutStartSec=10min
+# The directory may sit on /run, which is empty after a boot.
+ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
+ExecStart={{ _raid_metrics_command }} {{ _raid_metrics_config }}
+Nice=10
+# Every 5 minutes: systemd's start and finish lines stay out of the journal, and
+# whatever the program prints is kept, so the journal holds what failed, not that it ran.
+SyslogLevel=notice
+LogLevelMax=notice

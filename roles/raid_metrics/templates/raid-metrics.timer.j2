@@ -1,0 +1,10 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Read the hardware RAID controller's health every {{ raid_metrics_interval }}
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec={{ raid_metrics_interval }}
+
+[Install]
+WantedBy=timers.target

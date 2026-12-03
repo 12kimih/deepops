@@ -1848,3 +1848,128 @@ tests:
             exp_annotations:
               summary: "The rolling update stopped on g3"
               description: "g3 did not come back after its update (NHC: check_nv_gpu_count: 7 of 8 GPUs); it stays as it is, and no other node is taken this round. `journalctl -t deepops-upgrade` on the node says how its upgrade went; `scontrol show node g3`, then `scontrol update nodename=g3 state=resume` once it is right. The next month's round begins afresh."
+
+  - name: a hardware RAID array as master's stood on 2026-12-03, then a failed drive
+    interval: 1m
+    input_series:
+      - series: 'raid_metrics_last_success_timestamp_seconds{host="m", instance="m:9100"}'
+        values: '0+60x90'
+      - series: 'raid_controller_optimal{host="m", instance="m:9100", controller="0"}'
+        values: '1x90'
+      - series: 'raid_cache_protected{host="m", instance="m:9100", controller="0"}'
+        values: '0x90'
+      - series: 'raid_controller_temperature_celsius{host="m", instance="m:9100", controller="0"}'
+        values: '47x90'
+      - series: 'raid_vd_write_through{host="m", instance="m:9100", controller="0", vd="239"}'
+        values: '1x90'
+      - series: 'raid_vd_optimal{host="m", instance="m:9100", controller="0", vd="239"}'
+        values: '1x9 0x80'
+      - series: 'raid_vd_info{host="m", instance="m:9100", controller="0", vd="239", dg="0", type="RAID5", state="Dgrd", read="ahead", write="WT", io="direct", configured_write="WriteThrough", device="/dev/sdb"}'
+        values: '1x90'
+      - series: 'raid_pd_failed{host="m", instance="m:9100", controller="0", slot=":3"}'
+        values: '0x9 1x80'
+      - series: 'raid_pd_info{host="m", instance="m:9100", controller="0", slot=":3", drive="/c0/s3", dg="0", state="UBad", media="HDD", model="WUH721814ALE6L4"}'
+        values: '1x90'
+      - series: 'raid_pd_media_errors{host="m", instance="m:9100", controller="0", slot=":3"}'
+        values: '0x9 4x80'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: RaidDriveFailed
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: RaidCacheUnprotected
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", controller: "0"}
+            exp_annotations:
+              summary: "RAID controller 0 on m has no CacheVault or BBU"
+              description: "Its write cache cannot survive a power loss, so every virtual drive writes through to the disks, slowly. Install the controller's CacheVault module (`storcli64 /c0/cv show all` then answers), then set write-back: `storcli64 /c0/vall set wrcache=wb`."
+      - eval_time: 61m
+        alertname: RaidVirtualDriveWriteThrough
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: RaidMetricsStale
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: RaidControllerNotOptimal
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: RaidControllerHot
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: RaidDriveFailed
+        exp_alerts:
+          - exp_labels: {severity: critical, host: m, instance: "m:9100", controller: "0", slot: ":3", drive: /c0/s3, state: UBad, model: WUH721814ALE6L4}
+            exp_annotations:
+              summary: "RAID drive :3 on m is UBad"
+              description: "WUH721814ALE6L4 in slot :3 left its array: replace it. `storcli64 /c0/s3 start locate` lights its bay, `storcli64 /c0/s3 stop locate` after."
+      - eval_time: 16m
+        alertname: RaidVirtualDriveDegraded
+        exp_alerts:
+          - exp_labels: {severity: critical, host: m, instance: "m:9100", controller: "0", vd: "239", type: RAID5, state: Dgrd, device: /dev/sdb}
+            exp_annotations:
+              summary: "RAID virtual drive 239 (/dev/sdb) on m is Dgrd"
+              description: "RAID5 /dev/sdb is not optimal: `storcli64 /c0 show` names the missing or rebuilding drive. Replace a failed drive before a second one fails; a rebuild runs on its own."
+      - eval_time: 16m
+        alertname: RaidDriveErrors
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", controller: "0", slot: ":3", drive: /c0/s3, model: WUH721814ALE6L4}
+            exp_annotations:
+              summary: "RAID drive :3 on m reports errors"
+              description: "WUH721814ALE6L4 in slot :3 counted media errors in the last day, or predicts a failure: `storcli64 /c0/s3 show all` shows the counts. Replace it in a maintenance window."
+
+  - name: RAID metrics stop, a protected cache writes through, the controller runs hot
+    interval: 1m
+    input_series:
+      - series: 'raid_metrics_last_success_timestamp_seconds{host="m", instance="m:9100"}'
+        values: '0x90'
+      - series: 'raid_cache_protected{host="m", instance="m:9100", controller="0"}'
+        values: '1x90'
+      - series: 'raid_controller_optimal{host="m", instance="m:9100", controller="0"}'
+        values: '0x90'
+      - series: 'raid_controller_temperature_celsius{host="m", instance="m:9100", controller="0"}'
+        values: '99x90'
+      - series: 'raid_vd_write_through{host="m", instance="m:9100", controller="0", vd="238"}'
+        values: '1x90'
+      - series: 'raid_vd_info{host="m", instance="m:9100", controller="0", vd="238", dg="1", type="RAID1", state="Optl", read="ahead", write="WT", io="direct", configured_write="WriteBack", device="/dev/sda"}'
+        values: '1x90'
+      - series: 'node_systemd_unit_state{host="n", instance="n:9100", name="raid-metrics.service", state="inactive"}'
+        values: '1x90'
+    alert_rule_test:
+      - eval_time: 31m
+        alertname: RaidMetricsStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100"}
+            exp_annotations:
+              summary: "The RAID controller on m has not been read for 30 minutes"
+              description: "raid-metrics failed or stopped, so a failed drive would go unseen: `journalctl -u raid-metrics` and `systemctl list-timers raid-metrics.timer` on the host."
+      - eval_time: 31m
+        alertname: RaidMetricsNeverReported
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n, instance: "n:9100"}
+            exp_annotations:
+              summary: "The RAID metrics on n have reported no success"
+              description: "`journalctl -u raid-metrics` on the host names why storcli gave no answer."
+      - eval_time: 61m
+        alertname: RaidVirtualDriveWriteThrough
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", controller: "0", vd: "238", device: /dev/sda, configured_write: WriteBack}
+            exp_annotations:
+              summary: "RAID virtual drive 238 (/dev/sda) on m writes through"
+              description: "Its cache is protected but writes go straight to the disks (configured: WriteBack). `storcli64 /c0/cv show all` shows whether the CacheVault failed; when it is optimal, `storcli64 /c0/v238 set wrcache=wb`."
+      - eval_time: 61m
+        alertname: RaidCacheUnprotected
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: RaidControllerHot
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", controller: "0"}
+            exp_annotations:
+              summary: "RAID controller 0 on m is at 99 C"
+              description: "The controller's chip runs hot: check the server's fans and airflow over the PCIe slot (`ipmitool sdr type Fan`). It throttles and then resets when hotter."
+      - eval_time: 6m
+        alertname: RaidControllerNotOptimal
+        exp_alerts:
+          - exp_labels: {severity: critical, host: m, instance: "m:9100", controller: "0"}
+            exp_annotations:
+              summary: "RAID controller 0 on m is not optimal"
+              description: "`storcli64 /c0 show all` on m shows its status; `storcli64 /c0 show events type=latest=50` shows why."

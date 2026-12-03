@@ -1,0 +1,121 @@
+---
+# A hardware RAID controller (roles/raid_metrics textfile metrics from storcli,
+# cluster_tools.raid_metrics). Linux sees each virtual drive as one disk, so the md
+# rules in host.yml cannot see these arrays. docs/deepops/raid-metrics.md.
+groups:
+  - name: raid
+    rules:
+      - alert: RaidMetricsStale
+        expr: time() - raid_metrics_last_success_timestamp_seconds > 30 * 60
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The RAID controller on {{ $labels.host }} has not been read for 30 minutes"
+          description: >-
+            raid-metrics failed or stopped, so a failed drive would go unseen:
+            `journalctl -u raid-metrics` and `systemctl list-timers raid-metrics.timer` on
+            the host.
+      # The unit installed, never a success (never ran, or every run failed since a boot
+      # emptied the textfile directory): the alert above has no timestamp to compare.
+      - alert: RaidMetricsNeverReported
+        expr: |
+          count by (instance, host) (node_systemd_unit_state{name="raid-metrics.service"})
+          unless on (instance) raid_metrics_last_success_timestamp_seconds
+        for: 30m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The RAID metrics on {{ $labels.host }} have reported no success"
+          description: "`journalctl -u raid-metrics` on the host names why storcli gave no answer."
+      - alert: RaidControllerNotOptimal
+        expr: raid_controller_optimal == 0
+        for: 5m
+        keep_firing_for: 15m
+        labels: {severity: critical}
+        annotations:
+          summary: "RAID controller {{ $labels.controller }} on {{ $labels.host }} is not optimal"
+          description: >-
+            `storcli64 /c{{ $labels.controller }} show all` on {{ $labels.host }} shows
+            its status; `storcli64 /c{{ $labels.controller }} show events
+            type=latest=50` shows why.
+      - alert: RaidVirtualDriveDegraded
+        expr: |
+          (raid_vd_optimal == 0)
+          * on (instance, controller, vd) group_left (type, state, device) raid_vd_info
+        for: 5m
+        keep_firing_for: 15m
+        labels: {severity: critical}
+        annotations:
+          summary: "RAID virtual drive {{ $labels.vd }} ({{ $labels.device }}) on {{ $labels.host }} is {{ $labels.state }}"
+          description: >-
+            {{ $labels.type }} {{ $labels.device }} is not optimal: `storcli64 /c{{
+            $labels.controller }} show` names the missing or rebuilding drive. Replace a
+            failed drive before a second one fails; a rebuild runs on its own.
+      - alert: RaidDriveFailed
+        expr: |
+          (raid_pd_failed == 1)
+          * on (instance, controller, slot) group_left (drive, state, model) raid_pd_info
+        keep_firing_for: 15m
+        labels: {severity: critical}
+        annotations:
+          summary: "RAID drive {{ $labels.slot }} on {{ $labels.host }} is {{ $labels.state }}"
+          description: >-
+            {{ $labels.model }} in slot {{ $labels.slot }} left its array: replace it.
+            `storcli64 {{ $labels.drive }} start locate` lights its bay, `storcli64
+            {{ $labels.drive }} stop locate` after.
+      # Errors a drive counted lately, or one it predicts: a drive to replace before it
+      # fails, in a parity array whose rebuild reads every other drive.
+      - alert: RaidDriveErrors
+        expr: |
+          (increase(raid_pd_media_errors[1d]) > 0 or raid_pd_predictive_failures > 0 or raid_pd_smart_alert == 1)
+          * on (instance, controller, slot) group_left (drive, model) raid_pd_info
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "RAID drive {{ $labels.slot }} on {{ $labels.host }} reports errors"
+          description: >-
+            {{ $labels.model }} in slot {{ $labels.slot }} counted media errors in the
+            last day, or predicts a failure: `storcli64 {{ $labels.drive }} show all` shows
+            the counts. Replace it in a maintenance window.
+      # Without a CacheVault (or BBU) the controller writes every block through to the
+      # drives (Cache When BBU Bad is off): a parity array then writes slowly, and an NFS
+      # server on it stalls its clients (2026-12-03).
+      - alert: RaidCacheUnprotected
+        expr: raid_cache_protected == 0
+        for: 1h
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "RAID controller {{ $labels.controller }} on {{ $labels.host }} has no CacheVault or BBU"
+          description: >-
+            Its write cache cannot survive a power loss, so every virtual drive writes
+            through to the disks, slowly. Install the controller's CacheVault module
+            (`storcli64 /c{{ $labels.controller }}/cv show all` then answers), then set
+            write-back: `storcli64 /c{{ $labels.controller }}/vall set wrcache=wb`.
+      # Write-through with a protected cache: the CacheVault is learning or failed, or
+      # the policy was set so.
+      - alert: RaidVirtualDriveWriteThrough
+        expr: |
+          (raid_vd_write_through == 1)
+          * on (instance, controller) group_left () (raid_cache_protected == 1)
+          * on (instance, controller, vd) group_left (device, configured_write) raid_vd_info
+        for: 1h
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "RAID virtual drive {{ $labels.vd }} ({{ $labels.device }}) on {{ $labels.host }} writes through"
+          description: >-
+            Its cache is protected but writes go straight to the disks (configured:
+            {{ $labels.configured_write }}). `storcli64 /c{{ $labels.controller }}/cv show
+            all` shows whether the CacheVault failed; when it is optimal, `storcli64
+            /c{{ $labels.controller }}/v{{ $labels.vd }} set wrcache=wb`.
+      - alert: RaidControllerHot
+        expr: raid_controller_temperature_celsius > 95
+        for: 15m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "RAID controller {{ $labels.controller }} on {{ $labels.host }} is at {{ $value }} C"
+          description: >-
+            The controller's chip runs hot: check the server's fans and airflow over the
+            PCIe slot (`ipmitool sdr type Fan`). It throttles and then resets when hotter.

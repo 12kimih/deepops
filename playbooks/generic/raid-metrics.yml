@@ -1,0 +1,18 @@
+---
+# A hardware RAID controller's health as node_exporter metrics (roles/raid_metrics), on
+# the hosts in raid_metrics_hosts that carry Broadcom's storcli (software_vendor_debs).
+#
+# Present where slurm_enable_raid_metrics is on, removed where it is off
+# (deepops_components); -e raid_metrics_state=absent removes it from the hosts run on.
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  tags: ['raid-metrics']
+  roles:
+    - role: deploy_defaults  # slurm_enable_raid_metrics
+    - role: raid_metrics
+      raid_metrics_state: "{{ deepops_components.raid_metrics | component_phase(deepops_phase) }}"
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources
