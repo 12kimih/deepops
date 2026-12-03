@@ -25,85 +25,33 @@ storcli's JSON output (`J`), and writes:
   raid_pd_predictive_failures{controller,slot}, raid_pd_smart_alert{controller,slot}
   raid_metrics_last_success_timestamp_seconds            when this was measured
 
+configured_write is the policy the drive is set to (cluster_tools.storcli: it writes
+through anyway while the cache is unprotected); write is what it does now.
+
 CONFIG holds storcli (the CLI's path) and textfile (where the metrics go). A field
 storcli does not report is left out, never guessed: the alerts (roles/prometheus rules
 raid-metrics.yml) read what is there. The file is written atomically. Python 3.9 or
 newer, standard library only.
 """
 
-import json
 import re
 import sys
 import time
 
-from . import config, proc, prom
+from . import config, prom
 from .cli import run_main
 from .exits import CANNOT_RUN, NoAnswer
 from .files import write_atomic
+from .storcli import ask, cache_policy, optional, vd_properties
 
 CONFIG_KEYS = {"storcli": str, "textfile": str}
-# storcli answers in seconds; a controller busy with a rebuild a little slower.
-TIMEOUT = 120
 # The PD states that mean a drive is out of the array (storcli's legend).
 FAILED = {"Offln", "UBad", "Failed", "UBUnsp"}
-_CACHE = re.compile(r"(NR|R)?(AWB|WB|WT)(C|D)?")
 
 
 def load_config(path):
     """The config roles/raid_metrics writes (cluster_tools.config)."""
     return config.require(path, CONFIG_KEYS)
-
-
-def ask(storcli, *args):
-    """[(controller, response data or None, error message)] of `storcli ARGS J`."""
-    try:
-        done = proc.run([storcli, *args, "J"], timeout=TIMEOUT, check=False, capture_output=True, text=True)
-    except OSError as e:  # no storcli on this host
-        raise NoAnswer(f"storcli: {e}") from e
-    except proc.TimeoutExpired as e:
-        raise NoAnswer(f"storcli {' '.join(args)}: no answer in {TIMEOUT}s") from e
-    try:
-        answer = json.loads(done.stdout)
-    except json.JSONDecodeError as e:
-        raise NoAnswer(f"storcli {' '.join(args)}: no JSON ({e}): {done.stderr.strip()[:200]}") from e
-    out = []
-    for c in answer.get("Controllers") or []:
-        status = c.get("Command Status") or {}
-        ok = status.get("Status") == "Success"
-        error = "; ".join(
-            d.get("ErrMsg", "") for d in status.get("Detailed Status") or [] if isinstance(d, dict)
-        )
-        out.append(
-            (
-                status.get("Controller"),
-                c.get("Response Data") if ok else None,
-                error or status.get("Description", ""),
-            )
-        )
-    return out
-
-
-def optional(storcli, *args):
-    """ask(), or [] when storcli gives no JSON for ARGS: a part a controller lacks (no
-    enclosure, no patrol read support) leaves its series out, never the rest."""
-    try:
-        return ask(storcli, *args)
-    except NoAnswer:
-        return []
-
-
-def cache_policy(text):
-    """(read, write, io) of a VD's Cache column ("RWTD": read ahead, write-through, direct
-    IO); unknown parts are ""."""
-    m = _CACHE.fullmatch((text or "").strip())
-    if not m:
-        return "", "", ""
-    read, write, io = m.groups()
-    return (
-        {"R": "ahead", "NR": "none"}.get(read or "", ""),
-        write,
-        {"C": "cached", "D": "direct"}.get(io or "", ""),
-    )
 
 
 def number(value):
@@ -154,15 +102,9 @@ def vd_metrics(values, cid, data, configured):
 
 
 def configured_policies(data):
-    """{vd: (configured write policy, OS device)} of `/cN/vall show all` DATA ("VD239
-    Properties": {"Write Cache(initial setting)": "WriteThrough", "OS Drive Name":
-    "/dev/sdb"})."""
-    out = {}
-    for name, props in (data or {}).items():
-        m = re.fullmatch(r"VD(\d+) Properties", name)
-        if m and isinstance(props, dict):
-            out[m[1]] = (props.get("Write Cache(initial setting)", ""), props.get("OS Drive Name", ""))
-    return out
+    """{vd: (configured write policy, OS device)} of `/cN/vall show all` DATA
+    (cluster_tools.storcli.vd_properties)."""
+    return {vd: (p["write"], p["device"]) for vd, p in vd_properties(data).items()}
 
 
 def pd_metrics(values, cid, data, details):

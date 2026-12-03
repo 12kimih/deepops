@@ -1,0 +1,20 @@
+---
+# Each virtual drive of a Broadcom MegaRAID controller at its declared cache policy
+# (roles/raid_policy: raid_policy_vd, raid_policy_vds), on the hosts that carry storcli
+# (software_vendor_debs). Only what differs is set.
+#
+# Present where slurm_enable_raid_policy is on, removed where it is off
+# (deepops_components); -e raid_policy_state=absent removes the command from the hosts
+# run on (the drives keep their policy).
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  tags: ['raid-policy']
+  roles:
+    - role: deploy_defaults  # slurm_enable_raid_policy
+    - role: raid_policy
+      raid_policy_state: "{{ deepops_components.raid_policy | component_phase(deepops_phase) }}"
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

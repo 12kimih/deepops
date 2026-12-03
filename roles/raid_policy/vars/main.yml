@@ -1,0 +1,13 @@
+---
+_raid_policy_command: /usr/local/libexec/raid-policy
+_raid_policy_config: "{{ cluster_tools_lib_config_dir }}/raid-policy.json"
+_raid_policy_cfg:
+  storcli: "{{ raid_storcli }}"
+  vd: "{{ raid_policy_vd }}"
+  vds: "{{ raid_policy_vds }}"
+# What this component installs, for its record (roles/component_record). The drives keep
+# the policy they were set to when it goes: it is the controller's, not a file.
+raid_policy_items:
+  - "file:{{ _raid_policy_command }}"
+  - "file:{{ _raid_policy_config }}"
+  - "file:{{ cluster_tools_lib_config_records }}/raid_policy.json"

@@ -10,16 +10,34 @@
 # storcli comes from the site's own package (software_vendor_debs): no repository carries it.
 - name: Check that storcli is installed
   ansible.builtin.stat:
-    path: "{{ raid_metrics_storcli }}"
-  register: raid_metrics_storcli_stat
+    path: "{{ raid_storcli }}"
+  register: raid_metrics_cli
 
 - name: Refuse without storcli
   ansible.builtin.assert:
-    that: raid_metrics_storcli_stat.stat.executable | default(false)
+    that: raid_metrics_cli.stat.executable | default(false)
     fail_msg: >-
-      {{ raid_metrics_storcli }} is missing: install Broadcom's storcli package on this host
-      (software_vendor_debs, playbooks/generic/software.yml) or set raid_metrics_storcli.
+      {{ raid_storcli }} is missing: install Broadcom's storcli package on this host
+      (software_vendor_debs, playbooks/generic/software.yml) or set raid_storcli.
     quiet: true
+
+# storcli writes storcli.log (rotated, megabytes each) where it runs: the service ran it
+# in / until the tool gave each call a throwaway directory (cluster_tools.storcli,
+# 2026-12-03). Data of no one, written by this component.
+- name: Find the storcli logs the metrics left in /
+  find_present:
+    paths: /
+    patterns: ["storcli.log", "storcli.log.[0-9]*"]
+    recurse: false
+  register: raid_metrics_root_logs
+
+- name: Remove the storcli logs the metrics left in /
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ raid_metrics_root_logs.files }}"
+  loop_control:
+    label: "{{ item.path }}"
 
 - name: Install the RAID metrics command
   ansible.builtin.include_role:

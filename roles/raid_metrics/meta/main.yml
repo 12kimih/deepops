@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: retired_settings  # raid_metrics_storcli became raid_storcli
+  - role: raid_defaults  # raid_storcli
   - role: cluster_tools_lib  # cluster_tools.raid_metrics
   - role: prometheus_paths  # node_exporter_prom_dir
 

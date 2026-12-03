@@ -4,7 +4,7 @@ _raid_metrics_config: "{{ cluster_tools_lib_config_dir }}/raid-metrics.json"
 _raid_metrics_textfile: "{{ node_exporter_prom_dir }}/raid-metrics.prom"
 _raid_metrics_units: [raid-metrics.service, raid-metrics.timer]
 _raid_metrics_cfg:
-  storcli: "{{ raid_metrics_storcli }}"
+  storcli: "{{ raid_storcli }}"
   textfile: "{{ _raid_metrics_textfile }}"
 # What this component installs, for its record (roles/component_record): the timer and
 # its service before their files. The cluster tools' directory stays (shared).

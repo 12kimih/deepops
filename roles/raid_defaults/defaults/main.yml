@@ -1,0 +1,5 @@
+---
+# What the RAID roles share (roles/raid_metrics reads the controller, roles/raid_policy
+# sets its virtual drives): Broadcom's MegaRAID CLI, as its package installs it. No
+# repository carries it: software_vendor_debs pins the site's package.
+raid_storcli: /opt/MegaRAID/storcli/storcli64

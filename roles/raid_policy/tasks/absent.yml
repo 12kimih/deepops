@@ -1,0 +1,9 @@
+---
+# The drives keep the policy they were set to; only the command and its config go.
+- name: Remove what this component installed
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: raid_policy
+    component_record_action: absent
+    component_record_items: "{{ raid_policy_items }}"

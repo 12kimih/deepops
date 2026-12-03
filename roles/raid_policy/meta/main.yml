@@ -1,0 +1,8 @@
+---
+dependencies:
+  - role: raid_defaults  # raid_storcli
+  - role: cluster_tools_lib  # cluster_tools.raid_policy
+
+galaxy_info:
+  namespace: deepops
+  role_name: raid_policy

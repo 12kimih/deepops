@@ -1882,7 +1882,7 @@ tests:
           - exp_labels: {severity: warning, host: m, instance: "m:9100", controller: "0"}
             exp_annotations:
               summary: "RAID controller 0 on m has no CacheVault or BBU"
-              description: "Its write cache cannot survive a power loss, so every virtual drive writes through to the disks, slowly. Install the controller's CacheVault module (`storcli64 /c0/cv show all` then answers), then set write-back: `storcli64 /c0/vall set wrcache=wb`."
+              description: "Its write cache cannot survive a power loss, so every virtual drive writes through to the disks, slowly. Install the controller's CacheVault module (`storcli64 /c0/cv show all` then answers): the drives set to write-back (raid_policy_vd, roles/raid_policy) use the cache once it is charged. Never always write-back (AWB) without it."
       - eval_time: 61m
         alertname: RaidVirtualDriveWriteThrough
         exp_alerts: []
@@ -1955,7 +1955,7 @@ tests:
           - exp_labels: {severity: warning, host: m, instance: "m:9100", controller: "0", vd: "238", device: /dev/sda, configured_write: WriteBack}
             exp_annotations:
               summary: "RAID virtual drive 238 (/dev/sda) on m writes through"
-              description: "Its cache is protected but writes go straight to the disks (configured: WriteBack). `storcli64 /c0/cv show all` shows whether the CacheVault failed; when it is optimal, `storcli64 /c0/v238 set wrcache=wb`."
+              description: "Its cache is protected but writes go straight to the disks (set to: WriteBack). Set to WriteBack: `storcli64 /c0/cv show all` shows whether the CacheVault is learning or failed. Set to WriteThrough: raid_policy_vd (roles/raid_policy, playbooks/generic/raid-policy.yml) sets it back to write-back."
       - eval_time: 61m
         alertname: RaidCacheUnprotected
         exp_alerts: []

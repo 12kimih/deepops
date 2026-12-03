@@ -1,10 +1,9 @@
-"""cluster_tools.raid_metrics against a fake storcli answering as master's SAS3908 did on
-2026-12-03 (~/raid-report.txt, the text output of the same commands): two VDs at RWTD
-(write-through), no CacheVault, no BBU, a patrol read running, no enclosure (":8")."""
+"""cluster_tools.raid_metrics against a fake storcli (tests/lib/fake_storcli.py) answering
+as master's SAS3908 did on 2026-12-03: two VDs at RWTD (write-through), no CacheVault,
+no BBU, a patrol read running, no enclosure (":8")."""
 
 import json
 import os
-import stat
 import subprocess
 import sys
 import tempfile
@@ -13,75 +12,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+sys.path.insert(0, str(ROOT / "tests/lib"))
+import fake_storcli  # noqa: E402
 from cluster_tools import prom  # noqa: E402
 from cluster_tools import raid_metrics as rm  # noqa: E402
-
-
-def ok(data, controller=0):
-    return {"Controllers": [{"Command Status": {"Controller": controller, "Status": "Success",
-                                                "Description": "None"}, "Response Data": data}]}  # fmt: skip
-
-
-def failed(message, controller=0):
-    return {"Controllers": [{"Command Status": {"Controller": controller, "Status": "Failure", "Description": "None",
-                                                "Detailed Status": [{"Ctrl": 0, "Status": "Failed", "Property": "-",
-                                                                     "ErrMsg": message, "ErrCd": 34}]}}]}  # fmt: skip
-
-
-SHOW_ALL = ok({
-    "Basics": {"Controller": 0, "Model": "SAS 3908", "Serial Number": "X"},
-    "Version": {"Firmware Version": "5.240.02-3768"},
-    "Status": {"Controller Status": "Optimal"},
-    "HwCfg": {"ROC temperature(Degree Celsius)": 47, "Current Size of FW Cache (MB)": 6678},
-    "VD LIST": [
-        {"DG/VD": "1/238", "TYPE": "RAID1", "State": "Optl", "Access": "RW", "Consist": "Yes", "Cache": "RWTD"},
-        {"DG/VD": "0/239", "TYPE": "RAID5", "State": "Optl", "Access": "RW", "Consist": "Yes", "Cache": "RWTD"},
-    ],
-    "PD LIST": [
-        {"EID:Slt": ":8", "DID": 8, "State": "Onln", "DG": 1, "Med": "SSD", "Model": "SAMSUNG MZ7L3480HCHQ-00A07"},
-        {"EID:Slt": ":0", "DID": 26, "State": "Onln", "DG": 0, "Med": "HDD", "Model": "WUH721814ALE6L4"},
-    ],
-})  # fmt: skip
-VALL = ok({
-    "/c0/v238": [{"DG/VD": "1/238"}], "VD238 Properties": {"Write Cache(initial setting)": "WriteThrough",
-                                                            "OS Drive Name": "/dev/sda"},
-    "/c0/v239": [{"DG/VD": "0/239"}], "VD239 Properties": {"Write Cache(initial setting)": "WriteThrough",
-                                                            "OS Drive Name": "/dev/sdb"},
-})  # fmt: skip
-SALL = ok({
-    "Drive /c0/s8 - Detailed Information": {"Drive /c0/s8 State": {
-        "Media Error Count": 0, "Other Error Count": 0, "Predictive Failure Count": 0,
-        "S.M.A.R.T alert flagged by drive": "No"}},
-    "Drive /c0/s0 - Detailed Information": {"Drive /c0/s0 State": {
-        "Media Error Count": 3, "Other Error Count": 1, "Predictive Failure Count": 0,
-        "S.M.A.R.T alert flagged by drive": "No"}},
-})  # fmt: skip
-PATROL = ok({"Controller Properties": [{"Ctrl_Prop": "PR Current State", "Value": "Active 0"}]})
-ANSWERS = {
-    "/call show all": SHOW_ALL, "/c0/vall show all": VALL, "/c0/sall show all": SALL,
-    "/c0/eall/sall show all": failed("No enclosure found"), "/c0/cv show all": failed("Cachevault is absent!"),
-    "/c0/bbu show all": failed("use /cx/cv"), "/c0 show patrolread": PATROL,
-}  # fmt: skip
-FAKE = """#!{python}
-import json, sys
-answers = json.load(open({path!r}))
-args = " ".join(a for a in sys.argv[1:] if a != "J")
-if args not in answers:
-    print("not json")
-    sys.exit(1)
-print(json.dumps(answers[args]))
-"""
+from fake_storcli import ANSWERS, ok  # noqa: E402
 
 
 class Collect(unittest.TestCase):
     def storcli(self, answers):
-        d = Path(tempfile.mkdtemp())
-        self.addCleanup(__import__("shutil").rmtree, d)
-        (d / "answers.json").write_text(json.dumps(answers))
-        fake = d / "storcli64"
-        fake.write_text(FAKE.format(python=sys.executable, path=str(d / "answers.json")))
-        fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
-        return str(fake)
+        return fake_storcli.storcli(self, answers)[0]
 
     def test_masters_controller_as_it_stood(self):
         v = rm.collect(self.storcli(ANSWERS), now=1)
@@ -151,6 +91,17 @@ class Collect(unittest.TestCase):
                               env=env, capture_output=True, text=True)  # fmt: skip
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn('raid_vd_write_through{controller="0",vd="239"} 1', (d / "raid.prom").read_text())
+
+    def test_storcli_leaves_no_log_where_it_was_started(self):
+        # 2026-12-03: raid-metrics.service ran storcli in /, and its storcli.log (rotated,
+        # megabytes each) piled up there every 5 minutes.
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, d)
+        here = os.getcwd()
+        os.chdir(d)
+        self.addCleanup(os.chdir, here)
+        rm.collect(self.storcli(ANSWERS), now=1)
+        self.assertEqual(list(d.iterdir()), [])
 
     def test_cache_policies(self):
         self.assertEqual(rm.cache_policy("RWTD"), ("ahead", "WT", "direct"))

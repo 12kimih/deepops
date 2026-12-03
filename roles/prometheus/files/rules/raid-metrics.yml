@@ -1,7 +1,7 @@
 ---
 # A hardware RAID controller (roles/raid_metrics textfile metrics from storcli,
 # cluster_tools.raid_metrics). Linux sees each virtual drive as one disk, so the md
-# rules in host.yml cannot see these arrays. docs/deepops/raid-metrics.md.
+# rules in host.yml cannot see these arrays. docs/deepops/raid.md.
 groups:
   - name: raid
     rules:
@@ -90,8 +90,9 @@ groups:
           description: >-
             Its write cache cannot survive a power loss, so every virtual drive writes
             through to the disks, slowly. Install the controller's CacheVault module
-            (`storcli64 /c{{ $labels.controller }}/cv show all` then answers), then set
-            write-back: `storcli64 /c{{ $labels.controller }}/vall set wrcache=wb`.
+            (`storcli64 /c{{ $labels.controller }}/cv show all` then answers): the drives
+            set to write-back (raid_policy_vd, roles/raid_policy) use the cache once it
+            is charged. Never always write-back (AWB) without it.
       # Write-through with a protected cache: the CacheVault is learning or failed, or
       # the policy was set so.
       - alert: RaidVirtualDriveWriteThrough
@@ -105,10 +106,11 @@ groups:
         annotations:
           summary: "RAID virtual drive {{ $labels.vd }} ({{ $labels.device }}) on {{ $labels.host }} writes through"
           description: >-
-            Its cache is protected but writes go straight to the disks (configured:
-            {{ $labels.configured_write }}). `storcli64 /c{{ $labels.controller }}/cv show
-            all` shows whether the CacheVault failed; when it is optimal, `storcli64
-            /c{{ $labels.controller }}/v{{ $labels.vd }} set wrcache=wb`.
+            Its cache is protected but writes go straight to the disks (set to:
+            {{ $labels.configured_write }}). Set to WriteBack: `storcli64 /c{{
+            $labels.controller }}/cv show all` shows whether the CacheVault is learning or
+            failed. Set to WriteThrough: raid_policy_vd (roles/raid_policy,
+            playbooks/generic/raid-policy.yml) sets it back to write-back.
       - alert: RaidControllerHot
         expr: raid_controller_temperature_celsius > 95
         for: 15m
