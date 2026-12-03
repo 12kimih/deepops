@@ -152,7 +152,8 @@ class Naming(unittest.TestCase):
             "os-updates",
             "people",
             "break-glass",
-        }  # os_updates, people and break_glass: roles, not components
+            "node-user-policy",
+        }  # os_updates, people, break_glass and node_user_policy: roles, not components
         odd = {}
         for path in tracked("roles/prometheus/files/rules"):
             if path.name in GENERAL_RULE_FILES or path.stem in keys:

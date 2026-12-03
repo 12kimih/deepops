@@ -9,6 +9,11 @@
 #            starts user@UID.service at boot, outside any job, and its services run
 #            forever.
 #   crontab  a user's crontab on a node runs there regardless of jobs.
+#   user manager  user@UID.service (`systemd --user`), which a login starts through
+#            pam_systemd, starts the services a user enabled for themselves
+#            (~/.config/systemd/user) and keeps them while any session lasts; a
+#            compute node's SSH login started one outside its job while pam_systemd
+#            was back on (2026-12-03, a user's own daemon among them).
 #
 # Users not in node_user_policy_linger_users have their linger disabled, and only root
 # may enable it (polkit), so an admin uses sudo. Opt-in: off until enabled.
@@ -20,3 +25,24 @@ node_user_policy_linger_users: []
 # per-user limits); a list closes it (compute nodes). Switching back to null removes
 # the file again.
 node_user_policy_cron_users: null
+
+# Who may have a user manager on this host (user@UID.service): null (the default),
+# everyone; a list, only these users, root and the system accounts (UID below
+# node_user_policy_people_uid_min). For anyone else user@.service's ExecCondition skips
+# it: the login goes on (its session, slice and limits are logind's), without
+# `systemctl --user` or the services in ~/.config/systemd/user, and their managers
+# running now are stopped. The login node keeps everyone's: a manager stops at logout
+# unless its user lingers, it runs inside the user's slice and its limits, and rootless
+# podman, D-Bus and gpg-agent's sockets need it, while nohup and tmux would outlive a
+# session without one anyway. Compute nodes start none (pam_systemd is off under
+# pam_slurm_adopt, roles/slurm), so a list there only guards a path around that.
+node_user_policy_user_manager_users: null
+# The first UID of a person's account (login.defs UID_MIN): below it, system accounts.
+node_user_policy_people_uid_min: 1000
+# Where a running user manager is reported (alert UserManagerNotAllowed) unless its user
+# lingers: the Slurm compute nodes, where none should start (2026-12-03: pam_systemd
+# came back and ordinary users' managers ran outside their jobs unseen), when lingering
+# is managed (the linger list is then who may have one).
+node_user_policy_watch_user_managers: >-
+  {{ node_user_policy_manage_linger | bool
+     and inventory_hostname in (groups['slurm-node'] | default([])) }}

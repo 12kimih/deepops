@@ -59,3 +59,115 @@
   vars:
     marked_files_absent: [/etc/cron.allow]
   when: node_user_policy_cron_users is none
+
+# User managers (user@UID.service) only for the listed users, when a list is set: the
+# drop-in's ExecCondition asks the check at each start, so a login, an admin's
+# enable-linger or a pam_systemd that came back all meet it.
+- name: Restrict user managers
+  when: node_user_policy_user_manager_users is not none
+  block:
+    - name: Create the deepops configuration directory
+      ansible.builtin.file:
+        path: "{{ _node_user_policy_manager_allow | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Write who may have a user manager
+      ansible.builtin.copy:
+        dest: "{{ _node_user_policy_manager_allow }}"
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by roles/node_user_policy: who may have a user manager here, one name a line.
+          {% for user in node_user_policy_user_manager_users | unique | sort %}
+          {{ user }}
+          {% endfor %}
+
+    - name: Install the user manager check
+      ansible.builtin.template:
+        src: user-manager-allowed.j2
+        dest: "{{ _node_user_policy_manager_check }}"
+        owner: root
+        group: root
+        mode: "0755"
+      register: node_user_policy_manager_check_installed
+
+    - name: Ask the check before each user manager starts
+      systemd_dropin:
+        path: "{{ _node_user_policy_manager_dropin }}"
+        content: |
+          # Managed by roles/node_user_policy: a user manager only for the users
+          # {{ _node_user_policy_manager_allow }} lists (and root, system accounts).
+          [Service]
+          ExecCondition={{ _node_user_policy_manager_check }} %i
+
+    - name: Find the running user managers
+      ansible.builtin.command:
+        argv: [systemctl, list-units, --type=service, --state=active, --plain, --no-legend, "user@*.service"]
+      register: node_user_policy_managers
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+
+    - name: Ask the check about each running user manager
+      ansible.builtin.command:
+        argv: ["{{ _node_user_policy_manager_check }}", "{{ item }}"]
+      loop: "{{ node_user_policy_managers.stdout | regex_findall('^user@([0-9]+)\\.service', multiline=True) }}"
+      register: node_user_policy_manager_checks
+      changed_when: false
+      failed_when: node_user_policy_manager_checks.rc not in [0, 1]
+      check_mode: false  # read-only; --check needs the result
+      # --check writes nothing: a check not installed yet cannot be asked.
+      when: not (ansible_check_mode and node_user_policy_manager_check_installed is changed)
+
+    # Stopping a manager ends the services it started; the user's sessions stay.
+    - name: Stop the user managers not allowed
+      change_command:
+        argv: [systemctl, stop, "user@{{ item.item }}.service"]
+      loop: "{{ node_user_policy_manager_checks.results | default([]) | selectattr('rc', 'defined')
+                | selectattr('rc', 'equalto', 1) | list }}"
+      loop_control:
+        label: "user@{{ item.item }}.service"
+
+- name: Remove the user manager restriction when no list is set
+  when: node_user_policy_user_manager_users is none
+  block:
+    - name: Remove the drop-in
+      systemd_dropin:
+        path: "{{ _node_user_policy_manager_dropin }}"
+        state: absent
+    - name: Remove the check and its list
+      ansible.builtin.include_role:
+        name: marked_files
+      vars:
+        marked_files_absent: ["{{ _node_user_policy_manager_check }}", "{{ _node_user_policy_manager_allow }}"]
+
+# What the alert UserManagerNotAllowed compares the running managers with
+# (roles/prometheus/files/rules/node-user-policy.yml), on the hosts it watches: each
+# lingering user's manager, by its unit name, kept over reboots. A user created later
+# is in it at the next run (tag people).
+- name: Look up the lingering users' UIDs
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ item }}"
+    fail_key: false
+  loop: "{{ node_user_policy_linger_users | default([], true) | unique | sort }}"
+  register: node_user_policy_allowed_uids
+  when: node_user_policy_watch_user_managers | bool
+
+- name: Export who may have a user manager here
+  ansible.builtin.include_role:
+    name: textfile_keep
+  vars:
+    textfile_keep_name: node-user-policy
+    textfile_keep_content: |
+      # HELP node_user_policy_user_managers_watched Whether a user manager here is reported unless its user lingers.
+      # TYPE node_user_policy_user_managers_watched gauge
+      node_user_policy_user_managers_watched {{ 1 if node_user_policy_watch_user_managers | bool else 0 }}
+      # HELP node_user_policy_user_manager_allowed A lingering user's manager, which may run here.
+      # TYPE node_user_policy_user_manager_allowed gauge
+      {% for found in node_user_policy_allowed_uids.results | default([]) if found.ansible_facts is defined and found.ansible_facts.getent_passwd[found.item] %}
+      node_user_policy_user_manager_allowed{name="user@{{ found.ansible_facts.getent_passwd[found.item][1] }}.service",user="{{ found.item }}"} 1
+      {% endfor %}

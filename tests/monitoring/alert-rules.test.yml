@@ -2031,3 +2031,37 @@ tests:
             exp_annotations:
               summary: "The drift check on n has reported no success"
               description: "`journalctl -u host-drift` on the host names why it failed."
+
+  - name: a user manager on a compute node for a user who does not linger (2026-12-02)
+    interval: 1m
+    input_series:
+      - series: 'node_user_policy_user_managers_watched{host="n1", instance="n1:9100"}'
+        values: '1x30'
+      - series: 'node_user_policy_user_manager_allowed{host="n1", instance="n1:9100", name="user@1001.service", user="admin1"}'
+        values: '1x30'
+      # an ordinary user's manager: reported
+      - series: 'node_systemd_unit_state{host="n1", instance="n1:9100", name="user@1037.service", state="active"}'
+        values: '1x30'
+      # a lingering user's, a system account's, and a stopped one: none of them
+      - series: 'node_systemd_unit_state{host="n1", instance="n1:9100", name="user@1001.service", state="active"}'
+        values: '1x30'
+      - series: 'node_systemd_unit_state{host="n1", instance="n1:9100", name="user@120.service", state="active"}'
+        values: '1x30'
+      - series: 'node_systemd_unit_state{host="n1", instance="n1:9100", name="user@1040.service", state="active"}'
+        values: '0x30'
+      # the login node, not watched: never
+      - series: 'node_user_policy_user_managers_watched{host="login", instance="login:9100"}'
+        values: '0x30'
+      - series: 'node_systemd_unit_state{host="login", instance="login:9100", name="user@1037.service", state="active"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: UserManagerNotAllowed
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: UserManagerNotAllowed
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9100", name: user@1037.service, state: active}
+            exp_annotations:
+              summary: "user@1037.service runs on compute node n1"
+              description: "A user manager outside any job, for a user who does not linger. `systemctl status user@1037.service` on n1 shows what started it; `grep pam_systemd /etc/pam.d/common-session` there shows whether pam_systemd came back (playbooks/slurm-cluster/node-access.yml turns it off; alert HostPamStackDrift). `systemctl stop user@1037.service` ends it."

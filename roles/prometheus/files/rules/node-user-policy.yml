@@ -1,0 +1,27 @@
+---
+# A user manager (user@UID.service) running on a Slurm compute node for a user who does
+# not linger (roles/node_user_policy, node_user_policy_watch_user_managers). None should
+# start there: pam_systemd is off under pam_slurm_adopt (roles/slurm), so one means it
+# came back or a path went around pam_slurm_adopt. 2026-12-02: a pam-auth-update put
+# pam_systemd back on every compute node and ordinary users' managers (one with its own
+# daemon) ran outside their jobs for a day unseen. The login node keeps everyone's.
+# Accounts below UID 1000 (node_user_policy_people_uid_min) are system accounts.
+groups:
+  - name: node-user-policy
+    rules:
+      - alert: UserManagerNotAllowed
+        expr: |
+          (node_systemd_unit_state{name=~"user@[0-9]+[.]service", name!~"user@[0-9]{1,3}[.]service", state="active"} == 1)
+          unless on (instance, name) node_user_policy_user_manager_allowed
+          and on (instance) (node_user_policy_user_managers_watched == 1)
+        for: 10m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.name }} runs on compute node {{ $labels.host }}"
+          description: >-
+            A user manager outside any job, for a user who does not linger.
+            `systemctl status {{ $labels.name }}` on {{ $labels.host }} shows what
+            started it; `grep pam_systemd /etc/pam.d/common-session` there shows whether
+            pam_systemd came back (playbooks/slurm-cluster/node-access.yml turns it off;
+            alert HostPamStackDrift). `systemctl stop {{ $labels.name }}` ends it.
