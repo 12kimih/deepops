@@ -15,6 +15,8 @@ groups:
             raid-metrics failed or stopped, so a failed drive would go unseen:
             `journalctl -u raid-metrics` and `systemctl list-timers raid-metrics.timer` on
             the host.
+          # evidence: stale('raid-metrics')
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(raid-metrics)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # The unit installed, never a success (never ran, or every run failed since a boot
       # emptied the textfile directory): the alert above has no timestamp to compare.
       - alert: RaidMetricsNeverReported
@@ -27,6 +29,8 @@ groups:
         annotations:
           summary: "The RAID metrics on {{ $labels.host }} have reported no success"
           description: "`journalctl -u raid-metrics` on the host names why storcli gave no answer."
+          # evidence: never('raid-metrics')
+          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(raid-metrics)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       - alert: RaidControllerNotOptimal
         expr: raid_controller_optimal == 0
         for: 5m
@@ -38,6 +42,12 @@ groups:
             `storcli64 /c{{ $labels.controller }} show all` on {{ $labels.host }} shows
             its status; `storcli64 /c{{ $labels.controller }} show events
             type=latest=50` shows why.
+          # evidence: rows('Controller', 'raid_controller_info{host=%q, controller=%q}', '{model} firmware {firmware}', by=('host', 'controller'));
+          #   raid_drives();
+          #   rows('Temperature', 'raid_controller_temperature_celsius{host=%q, controller=%q}', '{value} C', by=('host', 'controller'));
+          #   rows('CacheVault present', 'raid_cachevault_present{host=%q, controller=%q}', '{value}', by=('host', 'controller'));
+          #   rows('BBU present', 'raid_bbu_present{host=%q, controller=%q}', '{value}', by=('host', 'controller'))
+          evidence: "Controller: {{ with printf `raid_controller_info{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"model\" (sortByLabel \"firmware\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.model }} firmware {{ $s.Labels.firmware }}{{ end }}{{ else }}no data{{ end }}. Virtual drives: {{ with printf `raid_vd_info{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"vd\" (sortByLabel \"device\" (sortByLabel \"type\" (sortByLabel \"state\" (sortByLabel \"configured_write\" (sortByLabel \"write\" .))))) }}{{ if $i }}, {{ end }}{{ $s.Labels.vd }} {{ $s.Labels.device }} {{ $s.Labels.type }} {{ $s.Labels.state }}, set {{ $s.Labels.configured_write }}, writes {{ $s.Labels.write }}{{ end }}{{ else }}no data{{ end }}. Drives not online: {{ with printf `raid_pd_info{host=%q, controller=%q, state!~\"Onln|UGood|GHS|DHS|JBOD\"}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"slot\" (sortByLabel \"state\" (sortByLabel \"model\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.slot }} {{ $s.Labels.state }} ({{ $s.Labels.model }}){{ end }}{{ else }}none{{ end }}. Rebuilding: {{ with printf `raid_pd_rebuilding{host=%q, controller=%q} == 1` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"slot\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.slot }}{{ end }}{{ else }}none{{ end }}. Temperature: {{ with printf `raid_controller_temperature_celsius{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }} C{{ end }}{{ else }}no data{{ end }}. CacheVault present: {{ with printf `raid_cachevault_present{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. BBU present: {{ with printf `raid_bbu_present{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
       - alert: RaidVirtualDriveDegraded
         expr: |
           (raid_vd_optimal == 0)
@@ -51,6 +61,9 @@ groups:
             {{ $labels.type }} {{ $labels.device }} is not optimal: `storcli64 /c{{
             $labels.controller }} show` names the missing or rebuilding drive. Replace a
             failed drive before a second one fails; a rebuild runs on its own.
+          # evidence: raid_drives();
+          #   rows('Controller', 'raid_controller_info{host=%q, controller=%q}', '{model} firmware {firmware}', by=('host', 'controller'))
+          evidence: "Virtual drives: {{ with printf `raid_vd_info{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"vd\" (sortByLabel \"device\" (sortByLabel \"type\" (sortByLabel \"state\" (sortByLabel \"configured_write\" (sortByLabel \"write\" .))))) }}{{ if $i }}, {{ end }}{{ $s.Labels.vd }} {{ $s.Labels.device }} {{ $s.Labels.type }} {{ $s.Labels.state }}, set {{ $s.Labels.configured_write }}, writes {{ $s.Labels.write }}{{ end }}{{ else }}no data{{ end }}. Drives not online: {{ with printf `raid_pd_info{host=%q, controller=%q, state!~\"Onln|UGood|GHS|DHS|JBOD\"}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"slot\" (sortByLabel \"state\" (sortByLabel \"model\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.slot }} {{ $s.Labels.state }} ({{ $s.Labels.model }}){{ end }}{{ else }}none{{ end }}. Rebuilding: {{ with printf `raid_pd_rebuilding{host=%q, controller=%q} == 1` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"slot\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.slot }}{{ end }}{{ else }}none{{ end }}. Controller: {{ with printf `raid_controller_info{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"model\" (sortByLabel \"firmware\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.model }} firmware {{ $s.Labels.firmware }}{{ end }}{{ else }}no data{{ end }}."
       - alert: RaidDriveFailed
         expr: |
           (raid_pd_failed == 1)
@@ -63,6 +76,9 @@ groups:
             {{ $labels.model }} in slot {{ $labels.slot }} left its array: replace it.
             `storcli64 {{ $labels.drive }} start locate` lights its bay, `storcli64
             {{ $labels.drive }} stop locate` after.
+          # evidence: raid_drives();
+          #   rows('Controller', 'raid_controller_info{host=%q, controller=%q}', '{model} firmware {firmware}', by=('host', 'controller'))
+          evidence: "Virtual drives: {{ with printf `raid_vd_info{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"vd\" (sortByLabel \"device\" (sortByLabel \"type\" (sortByLabel \"state\" (sortByLabel \"configured_write\" (sortByLabel \"write\" .))))) }}{{ if $i }}, {{ end }}{{ $s.Labels.vd }} {{ $s.Labels.device }} {{ $s.Labels.type }} {{ $s.Labels.state }}, set {{ $s.Labels.configured_write }}, writes {{ $s.Labels.write }}{{ end }}{{ else }}no data{{ end }}. Drives not online: {{ with printf `raid_pd_info{host=%q, controller=%q, state!~\"Onln|UGood|GHS|DHS|JBOD\"}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"slot\" (sortByLabel \"state\" (sortByLabel \"model\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.slot }} {{ $s.Labels.state }} ({{ $s.Labels.model }}){{ end }}{{ else }}none{{ end }}. Rebuilding: {{ with printf `raid_pd_rebuilding{host=%q, controller=%q} == 1` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"slot\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.slot }}{{ end }}{{ else }}none{{ end }}. Controller: {{ with printf `raid_controller_info{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"model\" (sortByLabel \"firmware\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.model }} firmware {{ $s.Labels.firmware }}{{ end }}{{ else }}no data{{ end }}."
       # Errors a drive counted lately, or one it predicts: a drive to replace before it
       # fails, in a parity array whose rebuild reads every other drive.
       - alert: RaidDriveErrors
@@ -77,6 +93,13 @@ groups:
             {{ $labels.model }} in slot {{ $labels.slot }} counted media errors in the
             last day, or predicts a failure: `storcli64 {{ $labels.drive }} show all` shows
             the counts. Replace it in a maintenance window.
+          # evidence: rows('Media errors', 'raid_pd_media_errors{host=%q, controller=%q, slot=%q}', '{value}', by=('host', 'controller', 'slot'));
+          #   rows('New in 24h', 'increase(raid_pd_media_errors{host=%q, controller=%q, slot=%q}[1d])', '{value:count}', by=('host', 'controller', 'slot'));
+          #   rows('Other errors', 'raid_pd_other_errors{host=%q, controller=%q, slot=%q}', '{value}', by=('host', 'controller', 'slot'));
+          #   rows('Predicted failures', 'raid_pd_predictive_failures{host=%q, controller=%q, slot=%q}', '{value}', by=('host', 'controller', 'slot'));
+          #   rows('SMART alert', 'raid_pd_smart_alert{host=%q, controller=%q, slot=%q}', '{value}', by=('host', 'controller', 'slot'));
+          #   raid_drives()
+          evidence: "Media errors: {{ with printf `raid_pd_media_errors{host=%q, controller=%q, slot=%q}` $labels.host $labels.controller $labels.slot | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. New in 24h: {{ with printf `increase(raid_pd_media_errors{host=%q, controller=%q, slot=%q}[1d])` $labels.host $labels.controller $labels.slot | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Other errors: {{ with printf `raid_pd_other_errors{host=%q, controller=%q, slot=%q}` $labels.host $labels.controller $labels.slot | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Predicted failures: {{ with printf `raid_pd_predictive_failures{host=%q, controller=%q, slot=%q}` $labels.host $labels.controller $labels.slot | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. SMART alert: {{ with printf `raid_pd_smart_alert{host=%q, controller=%q, slot=%q}` $labels.host $labels.controller $labels.slot | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Virtual drives: {{ with printf `raid_vd_info{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"vd\" (sortByLabel \"device\" (sortByLabel \"type\" (sortByLabel \"state\" (sortByLabel \"configured_write\" (sortByLabel \"write\" .))))) }}{{ if $i }}, {{ end }}{{ $s.Labels.vd }} {{ $s.Labels.device }} {{ $s.Labels.type }} {{ $s.Labels.state }}, set {{ $s.Labels.configured_write }}, writes {{ $s.Labels.write }}{{ end }}{{ else }}no data{{ end }}. Drives not online: {{ with printf `raid_pd_info{host=%q, controller=%q, state!~\"Onln|UGood|GHS|DHS|JBOD\"}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"slot\" (sortByLabel \"state\" (sortByLabel \"model\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.slot }} {{ $s.Labels.state }} ({{ $s.Labels.model }}){{ end }}{{ else }}none{{ end }}. Rebuilding: {{ with printf `raid_pd_rebuilding{host=%q, controller=%q} == 1` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"slot\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.slot }}{{ end }}{{ else }}none{{ end }}."
       # Without a CacheVault (or BBU) the controller writes every block through to the
       # drives (Cache When BBU Bad is off): a parity array then writes slowly, and an NFS
       # server on it stalls its clients (2026-12-03).
@@ -93,6 +116,11 @@ groups:
             (`storcli64 /c{{ $labels.controller }}/cv show all` then answers): the drives
             set to write-back (raid_policy_vd, roles/raid_policy) use the cache once it
             is charged. Never always write-back (AWB) without it.
+          # evidence: rows('CacheVault present', 'raid_cachevault_present{host=%q, controller=%q}', '{value}', by=('host', 'controller'));
+          #   rows('BBU present', 'raid_bbu_present{host=%q, controller=%q}', '{value}', by=('host', 'controller'));
+          #   raid_drives();
+          #   rows('Controller', 'raid_controller_info{host=%q, controller=%q}', '{model} firmware {firmware}', by=('host', 'controller'))
+          evidence: "CacheVault present: {{ with printf `raid_cachevault_present{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. BBU present: {{ with printf `raid_bbu_present{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Virtual drives: {{ with printf `raid_vd_info{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"vd\" (sortByLabel \"device\" (sortByLabel \"type\" (sortByLabel \"state\" (sortByLabel \"configured_write\" (sortByLabel \"write\" .))))) }}{{ if $i }}, {{ end }}{{ $s.Labels.vd }} {{ $s.Labels.device }} {{ $s.Labels.type }} {{ $s.Labels.state }}, set {{ $s.Labels.configured_write }}, writes {{ $s.Labels.write }}{{ end }}{{ else }}no data{{ end }}. Drives not online: {{ with printf `raid_pd_info{host=%q, controller=%q, state!~\"Onln|UGood|GHS|DHS|JBOD\"}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"slot\" (sortByLabel \"state\" (sortByLabel \"model\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.slot }} {{ $s.Labels.state }} ({{ $s.Labels.model }}){{ end }}{{ else }}none{{ end }}. Rebuilding: {{ with printf `raid_pd_rebuilding{host=%q, controller=%q} == 1` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"slot\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.slot }}{{ end }}{{ else }}none{{ end }}. Controller: {{ with printf `raid_controller_info{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"model\" (sortByLabel \"firmware\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.model }} firmware {{ $s.Labels.firmware }}{{ end }}{{ else }}no data{{ end }}."
       # Write-through with a protected cache: the CacheVault is learning or failed, or
       # the policy was set so.
       - alert: RaidVirtualDriveWriteThrough
@@ -111,6 +139,10 @@ groups:
             $labels.controller }}/cv show all` shows whether the CacheVault is learning or
             failed. Set to WriteThrough: raid_policy_vd (roles/raid_policy,
             playbooks/generic/raid-policy.yml) sets it back to write-back.
+          # evidence: rows('CacheVault present', 'raid_cachevault_present{host=%q, controller=%q}', '{value}', by=('host', 'controller'));
+          #   rows('BBU present', 'raid_bbu_present{host=%q, controller=%q}', '{value}', by=('host', 'controller'));
+          #   raid_drives()
+          evidence: "CacheVault present: {{ with printf `raid_cachevault_present{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. BBU present: {{ with printf `raid_bbu_present{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Virtual drives: {{ with printf `raid_vd_info{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"vd\" (sortByLabel \"device\" (sortByLabel \"type\" (sortByLabel \"state\" (sortByLabel \"configured_write\" (sortByLabel \"write\" .))))) }}{{ if $i }}, {{ end }}{{ $s.Labels.vd }} {{ $s.Labels.device }} {{ $s.Labels.type }} {{ $s.Labels.state }}, set {{ $s.Labels.configured_write }}, writes {{ $s.Labels.write }}{{ end }}{{ else }}no data{{ end }}. Drives not online: {{ with printf `raid_pd_info{host=%q, controller=%q, state!~\"Onln|UGood|GHS|DHS|JBOD\"}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"slot\" (sortByLabel \"state\" (sortByLabel \"model\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.slot }} {{ $s.Labels.state }} ({{ $s.Labels.model }}){{ end }}{{ else }}none{{ end }}. Rebuilding: {{ with printf `raid_pd_rebuilding{host=%q, controller=%q} == 1` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"slot\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.slot }}{{ end }}{{ else }}none{{ end }}."
       - alert: RaidControllerHot
         expr: raid_controller_temperature_celsius > 95
         for: 15m
@@ -121,3 +153,7 @@ groups:
           description: >-
             The controller's chip runs hot: check the server's fans and airflow over the
             PCIe slot (`ipmitool sdr type Fan`). It throttles and then resets when hotter.
+          # evidence: fact('Now: {value} C');
+          #   rows('Fans', 'ipmi_fan_speed_rpm{host=%q}', '{name} {value:count}', by='host');
+          #   bmc_sensors()
+          evidence: "Now: {{ $value }} C. Fans: {{ with printf `ipmi_fan_speed_rpm{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Sensors not ok: {{ with printf `{__name__=~\"ipmi_(temperature|fan_speed|voltage|current|power|sensor)_state\", host=%q, type!=\"Physical Security\"} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}none{{ end }}."

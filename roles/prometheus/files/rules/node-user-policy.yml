@@ -25,3 +25,6 @@ groups:
             started it; `grep pam_systemd /etc/pam.d/common-session` there shows whether
             pam_systemd came back (playbooks/slurm-cluster/node-access.yml turns it off;
             alert HostPamStackDrift). `systemctl stop {{ $labels.name }}` ends it.
+          # evidence: siblings('UserManagerNotAllowed', '{name}');
+          #   spread('UserManagerNotAllowed')
+          evidence: "UserManagerNotAllowed for it now: {{ with printf `ALERTS{alertname=\"UserManagerNotAllowed\", host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}no data{{ end }}. UserManagerNotAllowed by host: {{ with query `count by (host) (ALERTS{alertname=\"UserManagerNotAllowed\"})` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."

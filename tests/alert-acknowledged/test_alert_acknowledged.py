@@ -145,6 +145,14 @@ class Metrics(unittest.TestCase):
         self.assertEqual(dict(info[0][1])["reason"], "part on order")
         self.assertEqual(float(values[prom.key("deepops_alert_acknowledged_past")]), 1)
         self.assertEqual(float(values[prom.key("deepops_alert_silences_by_hand")]), 1, "only the active one")
+        # Each is named, for the alerts' evidence (roles/prometheus rules monitoring.yml).
+        past = [dict(k[1]) for k in values if k[0] == "deepops_alert_acknowledged_past_info"]
+        self.assertEqual(
+            [(p["alertname"], p["matchers"], p["until"]) for p in past], [("Other", "host=host1", GONE)]
+        )
+        by_hand = [dict(k[1]) for k in values if k[0] == "deepops_alert_silence_by_hand_info"]
+        self.assertEqual(len(by_hand), 1, "only the active one")
+        self.assertEqual(set(by_hand[0]), {"id", "matchers", "created_by", "until", "comment"})
 
 
 class Config(unittest.TestCase):

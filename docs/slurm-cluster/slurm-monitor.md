@@ -207,6 +207,46 @@ The other jobs have a `...NeverReported` companion, which fires when the job's s
 unit is installed on a host but its timestamp is missing for the same window. Without one
 of these, a job that never ran or failed every run would stay silent.
 
+### What an alert says
+
+Every alert has three parts, each with one job:
+
+| Annotation | Says | Written |
+|---|---|---|
+| `summary` | what is wrong, where | by hand |
+| `description` | what it means and what to do | by hand, no numbers of the moment |
+| `evidence` | the facts of that moment: who, what, how much, since when | by `scripts/deepops/alert_evidence.py`, from the `# evidence:` line above it |
+
+The evidence is read from Prometheus when the notice is sent (a query in the annotation's
+template), so one message is enough to see the state: the largest users of a full disk,
+the job holding a GPU with an XID, a stopped collector's unit state and the host's uptime,
+each host's version where they differ. It states facts only and never guesses a cause;
+where a query finds nothing it says `no data`, and where the absence is the fact it says so
+(`no job`). In Slack it is the quoted line under each firing alert.
+
+An alert states its evidence as calls of shared fragments, and the script writes the
+annotation under that line (`scripts/check.sh` refuses a stale or hand-written one):
+
+```yaml
+        annotations:
+          summary: "{{ $labels.mountpoint }} on {{ $labels.host }} is over 90% full"
+          description: "Writes fail once it is full: ask its largest users to clean up."
+          # evidence: fact('Free: {value:percent}');
+          #   disk_users()
+          evidence: "..."   # written by scripts/deepops/alert_evidence.py
+```
+
+`fact(text)` is a sentence of the alert's own labels and value; `rows(lead, query, row,
+by=...)` lists a query's results (`%q` in the query takes the alert's labels named in
+`by`); the rest (`stale`, `never`, `units`, `booted`, `disk_users`, `gpu_holder`,
+`node_jobs`, `raid_drives`, ...) are those two with one query each, so the same fact reads
+the same in every alert. A value takes a format: `{value:bytes}`, `percent`, `duration`,
+`time`, `si`, `count`, `.1f`. A new alert needs a `# evidence:` line or a reason in the
+script's `EXEMPT` (`tests/monitoring/test_alert_evidence.py`); every query is checked as
+PromQL, and the rule cases in `tests/monitoring/` hold what each renders with and without
+data. What Prometheus does not hold (a log line, a process on a GPU outside Slurm) is not
+in the evidence: the description names the command that shows it.
+
 The always-firing `Watchdog` alert proves the whole path works. Point
 `alertmanager_heartbeat_url` at an external check (for example a healthchecks.io ping
 URL with a 2 minute period and 5 minutes of grace): Alertmanager pings it about every minute,

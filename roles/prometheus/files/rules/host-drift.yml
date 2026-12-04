@@ -20,6 +20,9 @@ groups:
             it takes it over (its setting or template), it goes (stale_files_site_rules,
             playbooks/utilities/stale-files.yml), or the site accepts it in
             host_drift_allowed with a reason; the next run (hourly) clears this.
+          # evidence: rows('Items', 'host_drift_item_info{host=%q, kind=%q}', '{item}', by=('host', 'kind'));
+          #   spread('HostHandChanges')
+          evidence: "Items: {{ with printf `host_drift_item_info{host=%q, kind=%q}` $labels.host $labels.kind | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.item }}{{ end }}{{ else }}no data{{ end }}. HostHandChanges by host: {{ with query `count by (host) (ALERTS{alertname=\"HostHandChanges\"})` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
       # pam-auth-update rewrites every common-* file from its record, whoever runs it: a
       # stack that differs from it changes again at the next run, and pam_systemd where
       # sshd adopts logins into Slurm jobs takes each login out of its job's cgroup.
@@ -35,6 +38,9 @@ groups:
             through its role (roles/pam_profile: roles/slurm node-access.yml for
             pam_systemd on compute nodes, playbooks/slurm-cluster/node-access.yml), never
             by editing /etc/pam.d/common-* by hand.
+          # evidence: rows('Items', 'host_drift_item_info{host=%q, kind="pam"}', '{item}', by='host');
+          #   spread('HostPamStackDrift')
+          evidence: "Items: {{ with printf `host_drift_item_info{host=%q, kind=\"pam\"}` $labels.host | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.item }}{{ end }}{{ else }}no data{{ end }}. HostPamStackDrift by host: {{ with query `count by (host) (ALERTS{alertname=\"HostPamStackDrift\"})` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
       - alert: HostDriftStale
         expr: time() - host_drift_last_success_timestamp_seconds > 3 * 3600
         keep_firing_for: 15m
@@ -45,6 +51,8 @@ groups:
             host-drift failed or stopped, so a hand change would go unseen:
             `journalctl -u host-drift` and `systemctl list-timers host-drift.timer` on the
             host.
+          # evidence: stale('host-drift')
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(host-drift)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # The unit installed, never a success: the alert above has no timestamp to compare.
       - alert: HostDriftNeverReported
         expr: |
@@ -56,3 +64,5 @@ groups:
         annotations:
           summary: "The drift check on {{ $labels.host }} has reported no success"
           description: "`journalctl -u host-drift` on the host names why it failed."
+          # evidence: never('host-drift')
+          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(host-drift)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

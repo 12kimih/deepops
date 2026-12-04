@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+"""Write each alert's `evidence` annotation from the line above it.
+
+An alert says what is wrong (summary) and what to do (description); its evidence is the
+facts of that moment, read from Prometheus when the alert is sent: who, what, how much,
+since when. It never guesses a cause: where the data names none it gives the numbers,
+and where a query finds nothing it says "no data". Each alert states its evidence in a
+comment, as calls of the fragments below, and this script writes the annotation under it:
+
+      annotations:
+        summary: ...
+        description: ...
+        # evidence: fact("{value:percent} free"); disk_users()
+        evidence: "..."        <- written here, never by hand
+
+A long line continues on comment lines indented further ("#   more()"). The template
+idioms (a list with its separator, the empty case, the number formats) are written once,
+here, so every alert reads the same and none can print a template error for an empty
+result. tests/monitoring/test_alert_evidence.py holds every alert to an evidence (or a
+reason in EXEMPT) and every query to PromQL that parses.
+
+In a text, {label} is a label and {value} the value, optionally {value:FORMAT}:
+bytes, percent, duration (seconds), time (Unix), si, count (no decimals), .1f.
+In fact() they are the alert's own; in rows() each result's.
+
+In a query, %q is filled with the alert's label named in `by`, in order (quoted), %s
+the same unquoted (inside a regex).
+
+Usage: alert_evidence.py [--check]   (--check reports a stale file and exits 1)
+"""
+
+import ast
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cli  # noqa: E402
+import repo_files  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+RULES = "roles/prometheus/files/rules"
+MACRO = re.compile(r"^(\s*)# evidence: (.*)$")
+# What an empty result reads as, unless the absence is itself the fact (none=).
+NO_DATA = "no data"
+# Alerts with no evidence, and why (the test reads this).
+EXEMPT = {"Watchdog": "always firing: the heartbeat says nothing about a moment"}
+
+FORMATS = {
+    None: "{{{{ {x} }}}}",
+    "bytes": "{{{{ {x} | humanize1024 }}}}B",
+    "percent": "{{{{ {x} | humanizePercentage }}}}",
+    "duration": "{{{{ {x} | humanizeDuration }}}}",
+    "time": "{{{{ {x} | humanizeTimestamp }}}}",
+    "si": "{{{{ {x} | humanize }}}}",
+    "count": '{{{{ printf "%.0f" {x} }}}}',
+    ".1f": '{{{{ printf "%.1f" {x} }}}}',
+}
+FIELD = re.compile(r"\{(\w+)(?::([\w.]+))?\}")
+
+
+class MacroError(ValueError):
+    pass
+
+
+def _text(text, value, label):
+    """TEXT with its {fields} as Go template actions: {value[:format]} of VALUE (a
+    template expression), any other {name} through LABEL(name)."""
+    if "{{" in text or "`" in text:
+        raise MacroError(f"a text holds no template action and no backquote: {text!r}")
+
+    def field(m):
+        name, fmt = m.group(1), m.group(2)
+        if name != "value":
+            if fmt:
+                raise MacroError(f"only {{value}} takes a format: {m.group(0)}")
+            return "{{ " + label(name) + " }}"
+        if fmt not in FORMATS:
+            raise MacroError(f"unknown format {fmt!r}; one of {sorted(f for f in FORMATS if f)}")
+        return FORMATS[fmt].format(x=value)
+
+    return FIELD.sub(field, text)
+
+
+def fact(text):
+    """TEXT, of the alert's own labels and value, as a sentence."""
+    return _text(text, "$value", lambda name: f"$labels.{name}") + "."
+
+
+def rows(lead, query, row, by=(), ordered=False, none=NO_DATA):
+    """LEAD: one ROW per result of QUERY, comma-separated, or NONE where it finds nothing.
+    The results come in the order of ROW's labels, the first the most significant (a
+    query's own order is none: two evaluations may differ), or in the query's where it is
+    ORDERED (sort_desc, topk(1, ...))."""
+    if "`" in query:
+        raise MacroError(f"a query holds no backquote: {query!r}")
+    by = (by,) if isinstance(by, str) else tuple(by)
+    places = len(re.findall(r"%[qs]", query.replace("%%", "")))
+    if places != len(by):
+        raise MacroError(f"{places} placeholders for {len(by)} labels in by: {query!r}")
+    source = f"query `{query}`"
+    if by:
+        source = f"printf `{query}` " + " ".join(f"$labels.{name}" for name in by) + " | query"
+    items = "."
+    if not ordered:
+        keys = list(dict.fromkeys(name for name, _ in FIELD.findall(row) if name != "value"))
+        for key in reversed(keys):  # sortByLabel is stable: the last sort is the first key
+            items = f'sortByLabel "{key}" {items}' if items == "." else f'sortByLabel "{key}" ({items})'
+    each = _text(row, "$s.Value", lambda name: f"$s.Labels.{name}")
+    return (
+        f"{lead}: {{{{ with {source} }}}}{{{{ range $i, $s := {items} }}}}{{{{ if $i }}}}, {{{{ end }}}}"
+        f"{each}{{{{ end }}}}{{{{ else }}}}{none}{{{{ end }}}}."
+    )
+
+
+def units(pattern, host="host"):
+    """The state of the host's systemd services whose name matches PATTERN (a regex
+    without the .service); HOST=None looks on every host."""
+    if host is None:
+        return rows("Units", f'node_systemd_unit_state{{name=~"({pattern})[.]service"}} == 1',
+                    "{name} on {host} {state}")  # fmt: skip
+    return rows("Units", f'node_systemd_unit_state{{host=%q, name=~"({pattern})[.]service"}} == 1',
+                "{name} {state}", by=host)  # fmt: skip
+
+
+def booted(host="host"):
+    """How long the host has been up: a boot empties what a collector had written."""
+    return rows("Host up for", "time() - node_boot_time_seconds{host=%q}", "{value:duration}", by=host)
+
+
+def stale(unit, timestamp=None):
+    """A collector that stopped: when it last succeeded (the alert's value is its age,
+    unless TIMESTAMP names the series), its units and the host's uptime."""
+    last = fact("Last success {value:duration} ago")
+    if timestamp:
+        last = rows("Last success", f"time() - {timestamp}{{host=%q}}", "{value:duration} ago", by="host")
+    return " ".join((last, units(unit), booted()))
+
+
+def never(unit):
+    """A collector that never reported: its units and the host's uptime."""
+    return " ".join((units(unit), booted()))
+
+
+def slurm_node(host="host"):
+    """The node's state in Slurm."""
+    return rows("Slurm state", "slurm_node_state{node=%q} == 1", "{state}", by=host)
+
+
+def node_jobs(host="host"):
+    """The jobs holding the node's GPUs."""
+    return rows("Jobs holding its GPUs", "count by (user, job_id) (slurm_gpu_allocated{node=%q})",
+                "{user} job {job_id} ({value} GPUs)", by=host, none="none")  # fmt: skip
+
+
+def gpu_holder():
+    """The job holding the GPU an alert of DCGM's names (its gpu label is NVML's index;
+    Slurm's device joins through host_gpu:dcgm_slurm_device:info)."""
+    return rows("Held by", "host_device:slurm_gpu_allocated:max{host=%q} and on (host, device) "
+                "host_gpu:dcgm_slurm_device:info{host=%q, gpu=%q}", "{user} job {job_id}",
+                by=("host", "host", "gpu"), none="no job")  # fmt: skip
+
+
+def gpu_last_holder():
+    """The last job that held the GPU an alert names by Slurm's device, within 6 hours."""
+    return rows("Last held by", "topk(1, max_over_time(timestamp("
+                "host_device:slurm_gpu_allocated:max{host=%q, device=%q})[6h:1m]))",
+                "{user} job {job_id} until {value:time}", by=("host", "device"), none="no job in 6h", ordered=True)  # fmt: skip
+
+
+def gpu_state():
+    """What the GPU an alert names by Slurm's device does now."""
+    return " ".join((
+        rows("Memory in use", "host_device:dcgm_fb_used_bytes:max{host=%q, device=%q}", "{value:bytes}",
+             by=("host", "device")),
+        rows("Power", "host_device:dcgm_power_watts:max{host=%q, device=%q}", "{value:count} W",
+             by=("host", "device")),
+    ))  # fmt: skip
+
+
+def gpu_temperatures():
+    """Every GPU's temperature on the node: one hot card or all of them."""
+    return rows("GPU temperatures on the node", "max by (gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})",
+                "{gpu}: {value} C", by="host")  # fmt: skip
+
+
+def disk_free(filesystem="mountpoint"):
+    return rows("Bytes free", "node_filesystem_avail_bytes{host=%q, mountpoint=%q}", "{value:bytes}",
+                by=("host", filesystem))  # fmt: skip
+
+
+def disk_growth(filesystem="mountpoint"):
+    return rows("Used more in the last hour", "-delta(node_filesystem_avail_bytes{host=%q, mountpoint=%q}[1h])",
+                "{value:bytes}", by=("host", filesystem))  # fmt: skip
+
+
+def disk_users(filesystem="mountpoint"):
+    """The largest users of a filesystem whose users are counted (roles/disk_quota)."""
+    return rows("Largest users", "sort_desc(topk(5, disk_quota_used_bytes{host=%q, filesystem=%q}))",
+                "{user} {value:bytes}", by=("host", filesystem), ordered=True)  # fmt: skip
+
+
+def inode_users(filesystem="mountpoint"):
+    return rows("Most files", "sort_desc(topk(5, disk_quota_used_inodes{host=%q, filesystem=%q}))",
+                "{user} {value:si}", by=("host", filesystem), ordered=True)  # fmt: skip
+
+
+def siblings(alert, row, by="host"):
+    """The same alert's other instances for the same BY label: one item or many."""
+    return rows(f"{alert} for it now", f'ALERTS{{alertname="{alert}", {by}=%q}}', row, by=by)
+
+
+def spread(alert, by="host"):
+    """How many of the same alert each BY label has: one host's or everyone's."""
+    return rows(f"{alert} by {by}", f'count by ({by}) (ALERTS{{alertname="{alert}"}})',
+                f"{{{by}}} {{value}}")  # fmt: skip
+
+
+def raid_drives():
+    """The controller's virtual drives and every drive that is not online."""
+    return " ".join((
+        rows("Virtual drives", "raid_vd_info{host=%q, controller=%q}",
+             "{vd} {device} {type} {state}, set {configured_write}, writes {write}",
+             by=("host", "controller")),
+        rows("Drives not online", 'raid_pd_info{host=%q, controller=%q, state!~"Onln|UGood|GHS|DHS|JBOD"}',
+             "{slot} {state} ({model})", by=("host", "controller"), none="none"),
+        rows("Rebuilding", "raid_pd_rebuilding{host=%q, controller=%q} == 1", "{slot}",
+             by=("host", "controller"), none="none"),
+    ))  # fmt: skip
+
+
+def bmc_sensors():
+    """The BMC sensors of the host that are not ok."""
+    return rows("Sensors not ok", '{__name__=~"ipmi_(temperature|fan_speed|voltage|current|power|sensor)_state", '
+                'host=%q, type!="Physical Security"} > 0', "{name}", by="host", none="none")  # fmt: skip
+
+
+def io_load():
+    """Who loads the disk behind the alert's mount: the three largest shares of its disk
+    time (user_mount:disk_share:ratio5m, rules io-usage.yml) with each person's bytes a
+    second and largest jobs or their login, whether any is at the I/O rule's share, how
+    busy the disk is and the server's dirty page cache. The one evidence with a list
+    inside a list (a person's jobs), so it is written out here."""
+    return (
+        '{{ $m := $labels.mountpoint -}} {{ with printf "sort_desc(topk(3, user_mount:disk_share:ratio5m{mountpoint=%q}))" $m | query -}} Largest shares of the disk time behind {{ $m }} over 5 minutes: {{- range $i, $e := . }}{{ if $i }};{{ end }} {{ $u := $e.Labels.user }}{{ $u }} {{ $e.Value | humanizePercentage }} '
+        '{{- range printf "user_direction:io_bytes:rate5m{user=%q}" $u | query | sortByLabel "direction" }}, {{ .Labels.direction }} {{ .Value | humanize1024 }}B/s{{ end }} '
+        '{{- range printf "sort_desc(topk(3, sum by (job_id, host) (job_mount:disk_seconds:rate5m{mountpoint=%q, user=%q})))" $m $u | query }}, job {{ .Labels.job_id }} on {{ .Labels.host }}{{ end }} '
+        '{{- range printf "user_source_mount:disk_seconds:rate5m{mountpoint=%q, user=%q, source=\\"login\\"} > 0" $m $u | query }}, login{{ end }} '
+        '{{- end }}. {{- if printf "user_mount:disk_share:ratio5m{mountpoint=%q} >= scalar(max(deepops_io_heavy_share))" $m | query }}{{ else }} None is at the I/O rule\'s share{{ range query "max(deepops_io_heavy_share)" }} ({{ .Value | humanizePercentage }}){{ end }}.{{ end }} '
+        '{{- else -}} No share of the disk time behind {{ $m }} is recorded. {{- end }} '
+        '{{- range printf "mount:disk_busy:ratio5m{mountpoint=%q}" $m | query }} Its disk is {{ .Value | humanizePercentage }} busy.{{ end }} '
+        '{{- range printf "mount:server_dirty_bytes:max{mountpoint=%q}" $m | query }} Its server holds {{ .Value | humanize1024 }}B of dirty page cache.{{ end }}'
+    )  # fmt: skip
+
+
+def pending_updates():
+    return rows("Pending packages", "os_updates_pending_packages{host=%q}", "{kind} {value}",
+                by="host")  # fmt: skip
+
+
+FRAGMENTS = {f.__name__: f for f in (
+    fact, rows, units, booted, stale, never, slurm_node, node_jobs, gpu_holder, gpu_last_holder,
+    gpu_state, gpu_temperatures, disk_free, disk_growth, disk_users, inode_users, siblings, spread,
+    raid_drives, bmc_sensors, pending_updates, io_load,
+)}  # fmt: skip
+
+
+def _literal(node):
+    try:
+        return ast.literal_eval(node)
+    except ValueError:
+        raise MacroError("arguments are literals (strings, tuples of strings)") from None
+
+
+def expand(macro):
+    """The evidence template of MACRO, its fragment calls separated by `;`."""
+    try:
+        body = ast.parse(macro.strip()).body
+    except SyntaxError as e:
+        raise MacroError(f"not a list of calls: {e.msg}") from None
+    parts = []
+    for stmt in body:
+        call = getattr(stmt, "value", None)
+        if (
+            not isinstance(stmt, ast.Expr)
+            or not isinstance(call, ast.Call)
+            or not isinstance(call.func, ast.Name)
+        ):
+            raise MacroError("each part is a call of a fragment")
+        if call.func.id not in FRAGMENTS:
+            raise MacroError(f"unknown fragment {call.func.id}(); one of {sorted(FRAGMENTS)}")
+        try:
+            parts.append(FRAGMENTS[call.func.id](
+                *[_literal(a) for a in call.args], **{k.arg: _literal(k.value) for k in call.keywords}
+            ))  # fmt: skip
+        except TypeError as e:
+            raise MacroError(str(e)) from None
+    if not parts:
+        raise MacroError("no fragment")
+    return " ".join(parts)
+
+
+# A string constant of a template: raw (backquotes) or quoted.
+_STRING = r'(?:`([^`]*)`|"((?:[^"\\]|\\.)*)")'
+# A query of a template: the string `query` takes, or the format a printf pipes to it.
+_QUERY = re.compile(rf"query {_STRING}|printf {_STRING}[^{{}}]*\| query")
+
+
+def queries(template):
+    """Every PromQL query of TEMPLATE, its placeholders filled with a sample value."""
+    out = []
+    for groups in _QUERY.findall(template):
+        raw, quoted = groups[0] or groups[2], groups[1] or groups[3]
+        q = raw or json.loads(f'"{quoted}"')
+        out.append(q.replace("%%", "%").replace("%q", '"x"').replace("%s", "x"))
+    return out
+
+
+def render(text, name="rules"):
+    """TEXT (a rule file) with every evidence annotation written from its macro."""
+    lines, out, i = text.split("\n"), [], 0
+    while i < len(lines):
+        m = MACRO.match(lines[i])
+        if not m:
+            if re.match(r"^\s*evidence:", lines[i]):
+                raise MacroError(
+                    f"{name}:{i + 1}: an evidence annotation with no `# evidence:` line above it"
+                )
+            out.append(lines[i])
+            i += 1
+            continue
+        indent, macro, start = m.group(1), [m.group(2)], i
+        out.append(lines[i])
+        i += 1
+        more = re.compile(rf"^{re.escape(indent)}#\s{{3,}}(\S.*)$")
+        while i < len(lines) and more.match(lines[i]):
+            macro.append(more.match(lines[i]).group(1))
+            out.append(lines[i])
+            i += 1
+        try:
+            template = expand(" ".join(macro))
+        except MacroError as e:
+            raise MacroError(f"{name}:{start + 1}: {e}") from None
+        out.append(f"{indent}evidence: {json.dumps(template)}")
+        if i < len(lines) and lines[i].startswith(f"{indent}evidence:"):
+            i += 1
+    return "\n".join(out)
+
+
+def main(argv):
+    parser = cli.parser(__doc__)
+    parser.add_argument(
+        "--check", action="store_true", help="report a stale file and exit 1, writing nothing"
+    )
+    check = parser.parse_args(argv).check
+    stale_files = []
+    for path in repo_files.tracked(f"{RULES}/*.yml"):
+        text = path.read_text()
+        try:
+            new = render(text, f"{RULES}/{path.name}")
+        except MacroError as e:
+            print(e, file=sys.stderr)
+            return 1
+        if new != text:
+            stale_files.append(f"{RULES}/{path.name}")
+            if not check:
+                path.write_text(new)
+    if check and stale_files:
+        print("evidence annotations are not what their `# evidence:` lines say; run "
+              "scripts/deepops/alert_evidence.py:\n  " + "\n  ".join(stale_files), file=sys.stderr)  # fmt: skip
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

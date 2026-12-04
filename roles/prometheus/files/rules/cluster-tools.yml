@@ -20,6 +20,9 @@ groups:
           description: >-
             The people it meant to tell were not told. `journalctl -u {{ $labels.sender }}*`
             on the host names Slack's reason (a token without a scope, Slack unreachable).
+          # evidence: rows('In 1h', 'sum by (kind, result) (increase(slack_dm_messages_total{host=%q, sender=%q}[1h])) > 0', '{kind} {result} {value:count}', by=('host', 'sender'), none='none');
+          #   rows('Units', 'node_systemd_unit_state{host=%q, name=~"%s.*[.]service"} == 1', '{name} {state}', by=('host', 'sender'))
+          evidence: "In 1h: {{ with printf `sum by (kind, result) (increase(slack_dm_messages_total{host=%q, sender=%q}[1h])) > 0` $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"kind\" (sortByLabel \"result\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Labels.result }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"%s.*[.]service\"} == 1` $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       - alert: SlackDmLogFailing
         expr: >-
           increase(slack_dm_messages_total{result="log_failed"}[1h]) > 0
@@ -33,6 +36,9 @@ groups:
             The DM reached the person, but the administrators' DM log thread does not show
             it. `journalctl -u {{ $labels.sender }}*` on the host says why (the bot not in
             the log channel, the history scopes missing: ClusterBotScopeMissing).
+          # evidence: rows('In 1h', 'sum by (kind, result) (increase(slack_dm_messages_total{host=%q, sender=%q}[1h])) > 0', '{kind} {result} {value:count}', by=('host', 'sender'), none='none');
+          #   rows('Units', 'node_systemd_unit_state{host=%q, name=~"%s.*[.]service"} == 1', '{name} {state}', by=('host', 'sender'))
+          evidence: "In 1h: {{ with printf `sum by (kind, result) (increase(slack_dm_messages_total{host=%q, sender=%q}[1h])) > 0` $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"kind\" (sortByLabel \"result\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Labels.result }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"%s.*[.]service\"} == 1` $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       # Every channel post is counted (cluster_tools.slack.Slack.post: channel role, class,
       # place); the bot's top-level posts in a channel past POST_BUDGET (20) within the hour,
       # every sender together, mean a tool flooding it: past that the library already
@@ -46,8 +52,10 @@ groups:
           summary: "More than 20 top-level Slack posts in the {{ $labels.channel_role }} channel within the hour"
           description: >-
             A tool is flooding the channel; the rest of the hour is folded into one message's
-            thread. `sum by (sender, class) (increase(slack_posts_total{channel_role="{{ $labels.channel_role }}"}[1h]))`
-            names the sender and what it posts.
+            thread. The evidence names each sender and what it posts.
+          # evidence: fact('Posts in 1h: {value:count}');
+          #   rows('By sender', 'sum by (sender, class) (increase(slack_posts_total{channel_role=%q, place!="thread"}[1h])) > 0', '{sender} {class} {value:count}', by='channel_role')
+          evidence: "Posts in 1h: {{ printf \"%.0f\" $value }}. By sender: {{ with printf `sum by (sender, class) (increase(slack_posts_total{channel_role=%q, place!=\"thread\"}[1h])) > 0` $labels.channel_role | query }}{{ range $i, $s := sortByLabel \"sender\" (sortByLabel \"class\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.sender }} {{ $s.Labels.class }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
       # A sender on a timer writes its last run: one that stops tells no one, silently.
       - alert: SlackDmSenderStale
         expr: time() - slack_dm_last_success_timestamp_seconds > 3 * 3600
@@ -58,3 +66,7 @@ groups:
           description: >-
             Its notices go unsent. `systemctl list-timers '{{ $labels.sender }}*'` and
             `journalctl -u {{ $labels.sender }}` on the host.
+          # evidence: fact('Last success {value:duration} ago');
+          #   rows('Units', 'node_systemd_unit_state{host=%q, name=~"%s.*[.]service"} == 1', '{name} {state}', by=('host', 'sender'));
+          #   booted()
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"%s.*[.]service\"} == 1` $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

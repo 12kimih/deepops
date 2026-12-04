@@ -112,6 +112,11 @@ groups:
           description: >-
             A process outside Slurm, or one left behind by a finished job. As root on the
             host, `fuser -v /dev/nvidia*` finds it; a GPU reset or reboot clears a hung one.
+          # evidence: fact('Busy: {value:percent}');
+          #   gpu_state();
+          #   gpu_last_holder();
+          #   slurm_node()
+          evidence: "Busy: {{ $value | humanizePercentage }}. Memory in use: {{ with printf `host_device:dcgm_fb_used_bytes:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `host_device:dcgm_power_watts:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. Last held by: {{ with printf `topk(1, max_over_time(timestamp(host_device:slurm_gpu_allocated:max{host=%q, device=%q})[6h:1m]))` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} until {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no job in 6h{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       # A hung GPU: fully busy with no job holding it and no memory in use (no process
       # has a context on it), as after a crashed job; it needs a reset or a reboot. NHC
       # drains a node on the XIDs NVIDIA lists, but this one may log none.
@@ -129,6 +134,11 @@ groups:
             Drain the node (`scontrol update nodename={{ $labels.host }} state=drain
             reason="gpu hung"`), then reset the GPU or reboot once its jobs end, and run
             playbooks/utilities/gpu-diag.yml before resuming it.
+          # evidence: fact('Busy: {value:percent}');
+          #   gpu_state();
+          #   gpu_last_holder();
+          #   slurm_node()
+          evidence: "Busy: {{ $value | humanizePercentage }}. Memory in use: {{ with printf `host_device:dcgm_fb_used_bytes:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `host_device:dcgm_power_watts:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. Last held by: {{ with printf `topk(1, max_over_time(timestamp(host_device:slurm_gpu_allocated:max{host=%q, device=%q})[6h:1m]))` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} until {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no job in 6h{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       # The textfile error counts only on the host that writes the allocation data.
       - alert: SlurmGpuMetricsStale
         expr: |
@@ -142,6 +152,11 @@ groups:
           description: >-
             `systemctl status slurm-gpu-metrics` and `journalctl -u slurm-gpu-metrics` on
             the host say why; GpuBusyWithoutJob is off meanwhile.
+          # evidence: rows('Last written', 'time() - slurm_metrics_updated_timestamp_seconds{host=%q}', '{value:duration} ago', by='host');
+          #   rows('Textfile errors', 'node_textfile_scrape_error{host=%q}', '{value}', by='host');
+          #   units('slurm-gpu-metrics|slurmctld');
+          #   booted()
+          evidence: "Last written: {{ with printf `time() - slurm_metrics_updated_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}no data{{ end }}. Textfile errors: {{ with printf `node_textfile_scrape_error{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurm-gpu-metrics|slurmctld)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # No timestamp at all on a host with the unit installed (never ran, or every run
       # failed since it was installed or since a boot emptied the textfile directory):
       # the alert above has nothing to compare, so the unit's presence stands in.
@@ -155,6 +170,8 @@ groups:
         annotations:
           summary: "{{ $labels.host }} has written no Slurm GPU allocation data for 5 minutes"
           description: "`systemctl status slurm-gpu-metrics` and `journalctl -u slurm-gpu-metrics` on the host; GpuBusyWithoutJob is off meanwhile."
+          # evidence: never('slurm-gpu-metrics|slurmctld')
+          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurm-gpu-metrics|slurmctld)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # The join above needs the DCGM fields of roles/nvidia-dcgm-exporter's metrics file.
       # A GPU node still running an older file reports utilisation without them, which
       # silently turns GpuBusyWithoutJob and the allocation dashboard's utilisation off.
@@ -170,6 +187,10 @@ groups:
           description: >-
             Its metrics file lacks DCGM_FI_DEV_GPU_MINOR_NUMBER. `ansible-playbook -K -l {{ $labels.host }}
             playbooks/slurm-cluster/nvidia-dcgm-exporter.yml` installs the current one.
+          # evidence: rows('GPUs DCGM reports', 'count(DCGM_FI_DEV_GPU_UTIL_RATIO{host=%q})', '{value}', by='host');
+          #   rows('With a minor number', 'count(DCGM_FI_DEV_GPU_MINOR_NUMBER{host=%q})', '{value}', by='host', none='none');
+          #   units('docker[.]dcgm-exporter|nvidia-dcgm|dcgm')
+          evidence: "GPUs DCGM reports: {{ with printf `count(DCGM_FI_DEV_GPU_UTIL_RATIO{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. With a minor number: {{ with printf `count(DCGM_FI_DEV_GPU_MINOR_NUMBER{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}none{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(docker[.]dcgm-exporter|nvidia-dcgm|dcgm)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       # The same in part: a node whose jobs hold more GPUs than have a job's utilisation
       # (job_device:*), whatever breaks the join (the mapping, the job metrics). Those GPUs'
       # idleness is not watched, so no notice or cancel reaches their jobs, silently.
@@ -190,3 +211,8 @@ groups:
             Jobs there hold GPUs that have no job utilisation (job_device:dcgm_gpu_util_ratio:max),
             so their idleness is neither noticed nor cancelled: check the Slurm GPU metrics and
             host_gpu:dcgm_slurm_device:info for the host.
+          # evidence: fact('GPUs allocated: {value}');
+          #   rows('Watched', 'count(job_device:dcgm_gpu_util_ratio:max{host=%q})', '{value}', by='host', none='none');
+          #   node_jobs();
+          #   units('docker[.]dcgm-exporter|nvidia-dcgm|dcgm')
+          evidence: "GPUs allocated: {{ $value }}. Watched: {{ with printf `count(job_device:dcgm_gpu_util_ratio:max{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}none{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(docker[.]dcgm-exporter|nvidia-dcgm|dcgm)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."

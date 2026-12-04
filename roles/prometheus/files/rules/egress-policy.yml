@@ -17,6 +17,9 @@ groups:
             Something removed the nftables table (a `flush ruleset`, a stopped unit).
             `systemctl restart egress-policy` on the host loads it again;
             `journalctl -u egress-policy` shows why it is missing.
+          # evidence: units('egress-policy|nftables');
+          #   booted()
+          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(egress-policy|nftables)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       - alert: EgressPolicyMetricsStale
         expr: time() - egress_policy_metrics_timestamp_seconds > 15 * 60
         keep_firing_for: 15m
@@ -24,6 +27,8 @@ groups:
         annotations:
           summary: "Egress policy metrics from {{ $labels.host }} are over 15 minutes old"
           description: "The metrics timer stopped: `systemctl status egress-policy-metrics.timer` on the host."
+          # evidence: stale('egress-policy.*')
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(egress-policy.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # No timestamp at all on a host with the unit installed (never ran, or every run
       # failed since it was installed or since a boot emptied the textfile directory):
       # the alert above has nothing to compare, so the unit's presence stands in.
@@ -37,6 +42,8 @@ groups:
         annotations:
           summary: "{{ $labels.host }} has reported no egress policy metrics for 15 minutes"
           description: "`systemctl status egress-policy-metrics.timer` and `journalctl -u egress-policy-metrics` on the host."
+          # evidence: never('egress-policy.*')
+          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(egress-policy.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # A tunnel publishes a service inside the cluster to the internet over an allowed
       # port (or relays a login into it), past both the egress and the inbound policy.
       # Security: the administrators' alert stays, and the person who can stop it is
@@ -52,6 +59,10 @@ groups:
             Tunnels are not allowed on the cluster. {{ $labels.user }} is told by DM
             while it runs (user_rule, cluster_tools.person_alerts);
             `pgrep -u {{ $labels.user }} -a` on the host shows it.
+          # evidence: fact('Processes: {value}');
+          #   rows('The same user elsewhere', 'egress_policy_tunnel_processes{user=%q} > 0', '{process} on {host}', by='user');
+          #   rows('Their jobs on the node', 'count by (job_id) (slurm_gpu_allocated{node=%q, user=%q})', '{job_id}', by=('host', 'user'), none='none holding a GPU')
+          evidence: "Processes: {{ $value }}. The same user elsewhere: {{ with printf `egress_policy_tunnel_processes{user=%q} > 0` $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}. Their jobs on the node: {{ with printf `count by (job_id) (slurm_gpu_allocated{node=%q, user=%q})` $labels.host $labels.user | query }}{{ range $i, $s := sortByLabel \"job_id\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.job_id }}{{ end }}{{ else }}none holding a GPU{{ end }}."
       - alert: EgressListenerExposed
         expr: egress_policy_user_listener{exposed="true"} == 1
         for: 30m
@@ -66,6 +77,8 @@ groups:
             told by DM while it listens (user_rule, cluster_tools.person_alerts): bound
             to 127.0.0.1 and reached through an SSH tunnel it is closed. The ingress
             policy (slurm_enable_ingress_policy) closes every such port on the host.
+          # evidence: rows('Exposed listeners of the user', 'egress_policy_user_listener{user=%q, exposed="true"} == 1', '{process} {address} {port}/{proto} on {host}', by='user')
+          evidence: "Exposed listeners of the user: {{ with printf `egress_policy_user_listener{user=%q, exposed=\"true\"} == 1` $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"address\" (sortByLabel \"port\" (sortByLabel \"proto\" (sortByLabel \"host\" .)))) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} {{ $s.Labels.address }} {{ $s.Labels.port }}/{{ $s.Labels.proto }} on {{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}."
       - alert: EgressSshRejected
         expr: sum by (host, reason) (increase(egress_policy_rejected_packets_total{reason=~"ssh_.*"}[10m])) > 0
         keep_firing_for: 15m
@@ -76,3 +89,7 @@ groups:
             A client is connecting faster than the policy allows, often a loop retrying a
             failing login; left alone, the remote site blocks the cluster's address.
             `journalctl -k --grep egress-policy` on the host names the uid and destination.
+          # evidence: fact('Packets rejected in 10m: {value:count}');
+          #   rows('Rejected in 10m on the host', 'sum by (reason) (increase(egress_policy_rejected_packets_total{host=%q}[10m])) > 0', '{reason} {value:count}', by='host');
+          #   rows('Hosts rejecting SSH now', 'sum by (host) (increase(egress_policy_rejected_packets_total{reason=~"ssh_.*"}[10m])) > 0', '{host} {value:count}')
+          evidence: "Packets rejected in 10m: {{ printf \"%.0f\" $value }}. Rejected in 10m on the host: {{ with printf `sum by (reason) (increase(egress_policy_rejected_packets_total{host=%q}[10m])) > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"reason\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.reason }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Hosts rejecting SSH now: {{ with query `sum by (host) (increase(egress_policy_rejected_packets_total{reason=~\"ssh_.*\"}[10m])) > 0` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
