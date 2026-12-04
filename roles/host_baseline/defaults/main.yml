@@ -61,10 +61,26 @@ host_baseline_protected_packages:
 # marks and its report shows what a later run takes. The base system (Essential,
 # required, important) is never marked. Hand installs outlive their reason otherwise (a
 # login node kept a source build's -dev packages for a year, 2026-12-03). Shell patterns;
-# null (the default) leaves the marks alone. A preview lists both.
+# null (the default) leaves the marks alone. A preview lists both. Claimed without being
+# listed here: the packages the site declares installed (software_extra_packages), and a
+# marked package that is installed by name again before its removal (a role's install
+# task names it at every run: Ansible's apt module marks what a task names, present or
+# not), which is kept from then on and reported once.
 host_baseline_manual_packages_keep: null
-# Days between marking a package automatic and removing it (tasks_from: manual_packages).
+# The packages it may mark, as shell patterns; null: every one nothing claims. A package a
+# role installs by name and no component records is claimed by nothing until that role's
+# next run names it again, and marked automatic meanwhile it reads as unneeded to anyone
+# who runs apt autoremove (on a first look at a login node: its NFS server, its database,
+# its web server). So a site starts with the names it has decided to let go, and widens
+# to null once a report with the list set to [] (nothing marked) shows only those.
+host_baseline_manual_packages_only: null
+# Days between marking a package automatic and removing it (tasks_from: manual_packages):
+# longer than the longest time between two deploys of every role, so each role's install
+# task has named its packages again by then.
 host_baseline_manual_packages_grace_days: 7
+# Whether the packages due are removed. Off marks and reports only (each run names what
+# is due), for a site to read the first reports of every host before anything goes.
+host_baseline_manual_packages_remove: true
 
 # Packages removed but not purged (dpkg state rc: their configuration and init scripts
 # stay, and a removed kernel's module tree), purged at each run (tasks_from:

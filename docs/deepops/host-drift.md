@@ -19,7 +19,7 @@ cluster_tools package beside its own modules).
 |---|---|---|
 | `unowned_config` | hand | a file in `host_audit_config_dirs` (roles/deepops_paths: profile.d, cron, sudoers.d, apt, sysctl.d, modprobe.d, udev, `/usr/local/{bin,sbin,libexec}`, ...) no package owns and no component record claims |
 | `unit_overrides` | hand | a unit file or drop-in under `/etc/systemd/system` no package owns |
-| `prompt_copies` | hand | `.dpkg-old`, `.ucf-dist`, `.bak` and the like under `/etc` |
+| `prompt_copies` | hand | `.dpkg-old`, `.ucf-dist`, `.bak` and the like under `/etc` that still differ from the file they sit beside (see below) |
 | `changed_conffiles` | hand | a package's conffile changed from what it ships (`dpkg --verify`) |
 | `hand_apt` | hand | an apt run a person typed in the last `host_drift_apt_days` (apt's history; `host_drift_apt_tools` names the tools' command lines) |
 | `pam` | hand | a `/etc/pam.d/common-*` line pam-auth-update wrote but the file no longer has, a record that differs from what it wrote, or `pam_systemd` where sshd adopts logins into Slurm jobs |
@@ -30,6 +30,16 @@ cluster_tools package beside its own modules).
 A link to a package's own file (a maintainer script's, such as landscape's motd) is
 not a hand change. The slow kinds (`changed_conffiles`, `removed_packages`,
 `orphan_modules`) are read every `host_drift_full_hours` (24) and reused between.
+
+A package upgrade leaves a prompt copy beside a configuration file someone changed: its
+own version as `.dpkg-dist` or `.ucf-dist`, or the old file as `.dpkg-old`. The
+host-baseline run (roles/stale_files, rule type `prompt_copies`) removes a copy that
+holds nothing the host lacks: one equal to the file, or a package's offer beside a file
+that is already what the installed package ships. One that still differs stays in this
+list until a person has read it; then a rule for that host lets it go
+(`stale_files_site_rules_here` in its host_vars). The lasting fix is the role's: a
+setting written to a drop-in (`*.d/`) leaves the package's file as shipped, and no
+upgrade leaves a copy.
 
 `sudo host-drift show` on the host prints the last run's whole list, by kind, and the
 allowances that matched nothing.

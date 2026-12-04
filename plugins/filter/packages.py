@@ -2,7 +2,7 @@
 
     removal | packages_protected_taken(named, protected)  -> ["nvidia-driver-580-server-open"]
     items | packages_recorded(desired)                     -> ["nvidia-driver-*", "munge"]
-    manual | packages_unclaimed(claimed)                   -> ["libmunge-dev", "sshpass"]
+    manual | packages_manual_plan(auto, record, claimed, today, only)  -> what to mark, and the new record
 
 REMOVAL is every package the removal takes (apt's plan, names with or without an
 architecture), NAMED the absent list as given, PROTECTED the patterns the host needs
@@ -48,15 +48,52 @@ def packages_protected_taken(removal, named, protected):
     return taken
 
 
-def packages_unclaimed(manual, claimed):
-    """The names of MANUAL (apt-mark showmanual, with or without an architecture) that no
-    pattern of CLAIMED (shell patterns: what the host needs, the site keeps or a component
-    records) matches, sorted: installed by name with no one's say (roles/host_baseline,
-    tasks/manual_packages.yml)."""
+def packages_manual_plan(manual, auto, record, claimed, today, only=None):
+    """What tasks_from manual_packages does this run, from apt's marks (MANUAL and AUTO:
+    apt-mark showmanual and showauto), its RECORD of earlier runs ({"marked": {name:
+    day}, "named": {name: day}}), the patterns something claims (CLAIMED: the site's
+    keep list, the protected packages, the components' records, the base system) and
+    TODAY (YYYY-MM-DD):
+
+        mark_auto    installed by name, claimed by nothing (and, when ONLY is given,
+                     matching one of its patterns: a site names what it lets go while
+                     its roles' packages are not all recorded yet): marked automatic now
+        left         claimed by nothing and outside ONLY: reported, never marked
+        mark_manual  marked by an earlier run, claimed since (the site keeps it, a
+                     component records it): marked by name again
+        named        marked by an earlier run and installed by name again since, by a
+                     role's install task or a person: wanted, so kept from now on
+        record       the new record: what stays marked (each with the day it was first
+                     marked) and what was named again (while installed)
+
+    Ansible's apt module marks every package an install task names as installed by name
+    at each run, present already or not, without calling it a change. A package a role
+    installs and no component records would otherwise be marked automatic here and by
+    name there, forever (and removed if this role ran a week after that one last did):
+    being named again after the marking is the evidence that something installs it."""
+    manual, auto = {_base(n) for n in manual or [] if n}, {_base(n) for n in auto or [] if n}
     patterns = [str(p) for p in claimed or []]
-    return sorted(
-        {_base(n) for n in manual or [] if n and not any(fnmatchcase(_base(n), p) for p in patterns)}
-    )
+
+    def is_claimed(name):
+        return any(fnmatchcase(name, p) for p in patterns)
+
+    marked_before = dict((record or {}).get("marked") or {})
+    named = {n: day for n, day in ((record or {}).get("named") or {}).items() if n in manual | auto}
+    named_now = sorted(n for n in marked_before if n in manual and not is_claimed(n) and n not in named)
+    named.update({n: today for n in named_now})
+    mark_manual = sorted(n for n in marked_before if n in auto and is_claimed(n))
+    marked = {n: day for n, day in marked_before.items() if n in auto and not is_claimed(n)}
+    considered = None if only is None else [str(p) for p in only]
+    unclaimed = sorted(n for n in manual if not is_claimed(n) and n not in named)
+    mark_auto = [n for n in unclaimed if considered is None or any(fnmatchcase(n, p) for p in considered)]
+    marked.update({n: today for n in mark_auto})
+    return {
+        "mark_auto": mark_auto,
+        "left": [n for n in unclaimed if n not in mark_auto],
+        "mark_manual": mark_manual,
+        "named": named_now,
+        "record": {"marked": dict(sorted(marked.items())), "named": dict(sorted(named.items()))},
+    }
 
 
 class FilterModule:
@@ -64,5 +101,5 @@ class FilterModule:
         return {
             "packages_protected_taken": packages_protected_taken,
             "packages_recorded": packages_recorded,
-            "packages_unclaimed": packages_unclaimed,
+            "packages_manual_plan": packages_manual_plan,
         }

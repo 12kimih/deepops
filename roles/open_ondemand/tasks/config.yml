@@ -255,6 +255,26 @@
     - Restart apache2
     - Restart ondemand-dex
 
+# The generator moves the file it replaces to <file>.<YYYYmmddTHHMMSS> at every change
+# and has no option not to (ood_portal_generator's update_ood_portal); without --force
+# it wrote <file>.new beside a file it would not replace; and the package ships a
+# placeholder ood-portal.conf, so each upgrade leaves it as .dpkg-dist beside the
+# generated one. The newest replaced copy of each stays (what the portal ran before
+# this change), the rest go: every version is ood_portal.yml's, which the site config keeps.
+- name: Find the copies the generator and the package left beside the portal's configuration
+  find_present:
+    paths: "{{ open_ondemand_generated_files | map('dirname') | unique | list }}"
+    patterns: "{{ open_ondemand_generated_files | map('basename') | map('regex_replace', '$', '.*') | list }}"
+  register: open_ondemand_generated_copies
+
+- name: Remove all but the newest replaced copy of the portal's configuration
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ open_ondemand_generated_copies.files | map(attribute='path') | list
+       | open_ondemand_copies_to_remove(open_ondemand_generated_files) }}
+
 - name: Start the portal and Dex
   systemd_unit:
     name: "{{ item }}"

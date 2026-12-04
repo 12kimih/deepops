@@ -6,6 +6,7 @@ removes or changes anything.
     unowned_config(config_dirs, owned, claimed)  files no package owns and no record claims
     unit_overrides(owned)                        unit files and drop-ins no package owns
     prompt_copies()                              .dpkg-old, .ucf-dist, .bak, ... under /etc
+    superseded_copy(path, shipped)               why one of them holds nothing the host lacks
     changed_conffiles()                          a package's conffiles changed (dpkg --verify)
     removed_packages()                           removed, not purged (dpkg rc)
     orphan_modules(owned)                        /lib/modules trees no package owns
@@ -21,7 +22,9 @@ ansible.module_utils.host_audit to the stale_files module and inside the cluster
 package (roles/cluster_tools_lib), the very same file.
 """
 
+import filecmp
 import gzip
+import hashlib
 import json
 import os
 import re
@@ -36,8 +39,12 @@ if __name__.startswith("ansible."):
 else:
     from . import deepops_marks, package_files
 
+# A copy's name: the file it sits beside (group "beside"), then what left it. A package's
+# offer (group "offer") is the version dpkg or ucf wanted to install over a changed file.
 PROMPT_COPY = re.compile(
-    r".+(\.dpkg-(old|dist|new|bak|tmp)|\.ucf-(old|dist|new)|\.update-old|\.bak|\.orig|\.save|\.old|~)"
+    r"(?P<beside>.+)"
+    r"(\.(?P<offer>dpkg-(dist|new)|ucf-(dist|new))"
+    r"|\.dpkg-(old|bak|tmp)|\.ucf-old|\.update-old|\.bak|\.orig|\.save|\.old|~)"
 )
 # Directories whose *.old files are a package's own working copies, not a person's.
 PROMPT_COPY_SKIP = ("/etc/xml/",)
@@ -130,6 +137,41 @@ def prompt_copies(root="/etc"):
             continue
         found += [os.path.join(top, n) for n in names if PROMPT_COPY.fullmatch(n)]
     return sorted(found)
+
+
+def _md5(path):
+    digest = hashlib.md5(usedforsecurity=False)  # the checksum dpkg and ucf record
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def superseded_copy(path, shipped):
+    """Why the prompt copy at PATH holds nothing the host lacks, or None while it may:
+    it equals the file it sits beside, byte for byte; or it is a package's offer
+    (.dpkg-dist, .ucf-dist, -new) and the file beside it is already what the installed
+    package ships (SHIPPED: package_files.shipped_checksums()), so the offer is an older
+    version of it. A copy that differs otherwise (the hand version a .dpkg-old keeps, an
+    offer never merged) is a person's to read."""
+    match = PROMPT_COPY.fullmatch(path)
+    if not match:
+        return None
+    beside = match.group("beside")
+    if (
+        os.path.islink(path)
+        or os.path.islink(beside)
+        or not (os.path.isfile(path) and os.path.isfile(beside))
+    ):
+        return None
+    try:
+        if filecmp.cmp(path, beside, shallow=False):
+            return f"equals {beside}"
+        if match.group("offer") and shipped.get(beside) == _md5(beside):
+            return f"{beside} is its package's current version"
+    except OSError:
+        return None
+    return None
 
 
 def changed_conffiles():

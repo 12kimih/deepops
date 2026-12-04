@@ -83,6 +83,29 @@ class Audit(unittest.TestCase):
             self.put("etc/xml/catalog.old")
             self.assertEqual(ha.prompt_copies(str(root)), sorted(found))
 
+    def test_a_copy_that_holds_nothing_the_host_lacks_is_told_by_evidence(self):
+        live = self.put("etc/ssh/sshd_config", "Port 22\n")
+        same = self.put("etc/ssh/sshd_config.ucf-dist", "Port 22\n")
+        self.assertEqual(ha.superseded_copy(same, {}), f"equals {live}")
+        # A package's offer beside the package's current version is an older offer.
+        grub = self.put("etc/default/grub", "GRUB_TIMEOUT=0\n")
+        offer = self.put("etc/default/grub.ucf-dist", "GRUB_TIMEOUT=10\n")
+        self.assertIsNone(ha.superseded_copy(offer, {}))
+        self.assertIsNone(ha.superseded_copy(offer, {grub: "0" * 32}))
+        current = {grub: ha._md5(grub)}
+        self.assertEqual(ha.superseded_copy(offer, current), f"{grub} is its package's current version")
+        # The hand version a .dpkg-old keeps, and a hand backup, are a person's to read.
+        old = self.put("etc/default/grub.dpkg-old", "GRUB_TIMEOUT=5\n")
+        bak = self.put("etc/default/grub.bak", "GRUB_TIMEOUT=5\n")
+        self.assertIsNone(ha.superseded_copy(old, current))
+        self.assertIsNone(ha.superseded_copy(bak, current))
+        # Nothing to compare with, or a link: never judged.
+        self.assertIsNone(ha.superseded_copy(self.put("etc/gone.dpkg-dist"), current))
+        os.symlink(live, self.tmp / "etc/ssh/link.bak")
+        self.put("etc/ssh/link", "Port 22\n")
+        self.assertIsNone(ha.superseded_copy(str(self.tmp / "etc/ssh/link.bak"), {}))
+        self.assertIsNone(ha.superseded_copy(live, current))
+
     def test_package_state_is_read_from_dpkg(self):
         verify = ["??5??????   /usr/bin/x", "??5?????? c /etc/bash.bashrc", "missing   c /etc/gone"]
         status = ["ii  bash", "rc  linux-image-6.8.0-1-generic", "rc  mariadb-server-10.6"]
