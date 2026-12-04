@@ -14,6 +14,11 @@ Prometheus holds firing (the ALERTS series), so the DM and the alert are one jud
 the rule's expression, its `for` and its thresholds are written once, in the rule file.
 Whether the administrators are told too is the alert's class there (roles/alertmanager).
 
+A rule with a figure says it (owner 2026-12-04: "빈도 초과" told no one how often): the
+outbound SSH limit is the one the hosts publish with their counts (SSH_LIMIT, SSH_BURST,
+cluster_tools.egress_metrics, from egress_policy_ssh_rate and egress_policy_ssh_burst),
+read here by host; the bare words stay only where no host publishes it.
+
 TEXTS holds each rule's line and its level as `usage` shows it; tests/monitoring holds
 every user_rule label to an entry here and every entry to an alert. It reads Prometheus
 and changes nothing; cluster_tools.usage_report --alerts sends the DMs. Python 3.9 or
@@ -43,18 +48,54 @@ def _gpu(m):
     return f"Slurm 잡 밖 GPU 프로세스 `{m.get('process', '')}` 실행 중 (`{m.get('device', '')}`)"
 
 
+# The per-user outbound SSH limit each host publishes: new connections of one user to
+# one address, SSH_BURST at once and then SSH_LIMIT each `per`.
+SSH_LIMIT = "egress_policy_ssh_user_limit"
+SSH_BURST = "egress_policy_ssh_user_burst"
+PER = {"second": "초당", "minute": "분당", "hour": "시간당", "day": "하루"}
+
+
+def ssh_limits(prom):
+    """{host: (rate, per, burst)}: the outbound SSH limit of each host that publishes one."""
+    burst = {host_of(r["metric"]): float(r["value"][1]) for r in prom.query(SSH_BURST)}
+    out = {}
+    for r in prom.query(SSH_LIMIT):
+        host, per = host_of(r["metric"]), r["metric"].get("per", "")
+        if host in burst and per in PER:
+            out[host] = (float(r["value"][1]), per, burst[host])
+    return out
+
+
+def ssh_words(limit):
+    """The outbound SSH limit LIMIT (rate, per, burst) in figures, or "" for none."""
+    if not limit:
+        return ""
+    rate, per, burst = limit
+    return f"같은 주소로 연속 {burst:g}번, 그 뒤 {PER[per]} {rate:g}번"
+
+
 def _ssh(m):
-    return "외부 SSH 접속 빈도 초과, 새 접속 거부 중"
+    words = ssh_words(m.get(SSH_LIMIT))
+    return f"외부 SSH 새 접속 거부 중 ({words} 초과)" if words else "외부 SSH 접속 빈도 초과, 새 접속 거부 중"
+
+
+def _ssh_level(limits):
+    """The rule's level over LIMITS (ssh_limits): the figures where every host has the
+    same, the bare words where they differ or none publishes one."""
+    same = set(limits.values())
+    words = ssh_words(next(iter(same))) if len(same) == 1 else ""
+    return f"새 접속: {words}까지" if words else "같은 주소로의 새 접속 빈도 제한"
 
 
 # Each rule: what its DM and its `usage` row say of one alert (from the alert's labels),
-# and the rule's level as the row shows it. Facts only (owner 2026-11-29).
+# and the rule's level as the row shows it (a text, or a function of the figures the
+# hosts publish). Facts only (owner 2026-11-29).
 TEXTS = {
     "container-outside-slurm": (_container, "Slurm 잡 안에서만 컨테이너 실행"),
     "tunnel": (_tunnel, "터널 프로그램 실행 불가"),
     "exposed-port": (_port, "외부 공개 불가 (127.0.0.1 바인딩)"),
     "gpu-outside-job": (_gpu, "Slurm 잡 안에서만 GPU 사용"),
-    "outbound-ssh": (_ssh, "같은 주소로의 새 접속 빈도 제한"),
+    "outbound-ssh": (_ssh, _ssh_level),
 }
 
 
@@ -63,14 +104,18 @@ def collect(prom, user=None):
     [{rule, user, host, labels}], by rule, host and person. An alert whose rule has no
     entry in TEXTS is left out (a rule file newer than this module)."""
     pick = f'{ALERTS}{{alertstate="firing", {LABEL}!=""' + (f", user={quoted(user)}" if user else "") + "}"
-    out = []
+    out, limits = [], None
     for r in prom.query(pick):
         m = r["metric"]
         if m.get("alertstate", "firing") != "firing" or m.get(LABEL) not in TEXTS or not m.get("user"):
             continue
         if user and m["user"] != user:
             continue
-        out.append({"rule": m[LABEL], "user": m["user"], "host": host_of(m), "labels": dict(m)})
+        labels = dict(m)
+        if m[LABEL] == "outbound-ssh":  # the figures of the host that refuses, for its line
+            limits = ssh_limits(prom) if limits is None else limits
+            labels[SSH_LIMIT] = limits.get(host_of(m))
+        out.append({"rule": m[LABEL], "user": m["user"], "host": host_of(m), "labels": labels})
     out.sort(key=lambda i: (i["rule"], i["host"], i["user"], fact(i)))
     return out
 
@@ -80,9 +125,12 @@ def fact(item):
     return TEXTS[item["rule"]][0](item["labels"])
 
 
-def limit(rule_id):
-    """RULE_ID's level, as its `usage` row shows it."""
-    return TEXTS[rule_id][1]
+def limit(rule_id, prom=None):
+    """RULE_ID's level, as its `usage` row shows it; one with figures reads them from PROM."""
+    level = TEXTS[rule_id][1]
+    if not callable(level):
+        return level
+    return level(ssh_limits(prom) if prom is not None else {})
 
 
 def key(item):

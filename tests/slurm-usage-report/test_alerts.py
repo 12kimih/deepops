@@ -82,6 +82,46 @@ class Texts(unittest.TestCase):
             person_alerts.dm_text(items["outbound-ssh"]).startswith("`n2` 외부 SSH 접속 빈도 초과")
         )
 
+    def test_refused_outbound_ssh_states_the_limit_of_the_host_that_refuses(self):
+        """Owner 2026-12-04: "빈도 초과" told no one how often. The limit is the one the
+        host publishes (cluster_tools.egress_metrics); the bare words only without it."""
+
+        class Named:
+            def query(self, expr, at=None):
+                return {
+                    person_alerts.SSH_LIMIT: [
+                        {"metric": {"host": "n2", "per": "minute"}, "value": [0, "20"]},
+                        {"metric": {"host": "n3", "per": "hour"}, "value": [0, "600"]},
+                        {"metric": {"host": "n4", "per": "minute"}, "value": [0, "20"]},
+                    ],
+                    person_alerts.SSH_BURST: [
+                        {"metric": {"host": "n2"}, "value": [0, "30"]},
+                        {"metric": {"host": "n3"}, "value": [0, "30"]},
+                    ],
+                }.get(expr, [SSH, alert("outbound-ssh", "kim", host="n9")])
+
+        items = {i["host"]: i for i in person_alerts.collect(Named())}
+        self.assertEqual(
+            person_alerts.dm_text(items["n2"]),
+            "`n2` 외부 SSH 새 접속 거부 중 (같은 주소로 연속 30번, 그 뒤 분당 20번 초과)",
+        )
+        self.assertEqual(person_alerts.dm_text(items["n9"]), "`n9` 외부 SSH 접속 빈도 초과, 새 접속 거부 중")
+        self.assertEqual(
+            person_alerts.key(items["n2"]), "outbound-ssh n2 lee", "the figures are no part of the key"
+        )
+        self.assertEqual(person_alerts.limit("outbound-ssh", Named()), "같은 주소로의 새 접속 빈도 제한",
+                         "hosts that differ: no one figure")  # fmt: skip
+
+        class Same(Named):
+            def query(self, expr, at=None):
+                return [r for r in super().query(expr) if r["metric"].get("host") == "n2"]
+
+        self.assertEqual(
+            person_alerts.limit("outbound-ssh", Same()), "새 접속: 같은 주소로 연속 30번, 그 뒤 분당 20번까지"
+        )
+        self.assertEqual(person_alerts.limit("outbound-ssh"), "같은 주소로의 새 접속 빈도 제한")
+        self.assertEqual(person_alerts.limit("tunnel", Same()), "터널 프로그램 실행 불가")
+
     def test_every_rule_here_is_a_rule_with_a_notice_tier_and_this_enforcer(self):
         for rule_id in person_alerts.TEXTS:
             with self.subTest(rule=rule_id):

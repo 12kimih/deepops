@@ -430,15 +430,17 @@ def rules_table(settings_, config=None):
     limits or cancels (cluster_tools.rules RULES, in order): what usage and the bot show,
     and the docs' rules table. active: whether this cluster runs it (rules_active, CONFIG's).
     values: each of the rule's settings this site resolves to a plain number, word or
-    switch (a mapping, a site's own limits per filesystem, stays out)."""
+    switch (a mapping, a site's own limits per filesystem, stays out), and the figures
+    its texts state that no one setting holds (registry.figures)."""
     import cluster_tools.rules as registry
 
     active = rules_active(config)
     return [
         {"id": r.id, "title": r.title, "action": r.action, "check": r.check, "anchor": r.anchor,
          "active": active[r.id],
-         "values": {n: settings_[n] for n in r.settings
-                    if isinstance(settings_.get(n), (int, float, str, bool)) and settings_.get(n) != ""}}
+         "values": {**{n: settings_[n] for n in r.settings
+                       if isinstance(settings_.get(n), (int, float, str, bool)) and settings_.get(n) != ""},
+                    **registry.figures(r.id, settings_)}}
         for r in registry.RULES
     ]  # fmt: skip
 

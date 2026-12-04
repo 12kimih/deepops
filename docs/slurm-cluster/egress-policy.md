@@ -181,7 +181,10 @@ Who is refused comes from the table itself: in reject mode each reason keeps a s
 the users it refused (`rejected_by_<reason>`, an element a user with its count, gone 10
 minutes after their last rejection: `egress_policy_user_rejected_packets{reason,user}`),
 and the outbound SSH buckets say how many addresses each user connects to
-(`egress_policy_ssh_destinations{user}`). No address is a label.
+(`egress_policy_ssh_destinations{user}`). No address is a label. Each host also publishes the per-user limit
+its table is loaded with (`egress_policy_ssh_user_limit{per}`, `egress_policy_ssh_user_burst`, from
+`egress_policy_ssh_rate` and `egress_policy_ssh_burst`), so the DM and the person's `usage` row state it in
+figures.
 
 All six are `severity: warning`: Alertmanager posts them to the Slack channel without
 the mention that critical alerts carry, so they never page; `EgressSshUserRejected`

@@ -15,6 +15,9 @@ reports them, read from /proc and the policy's nftables table:
   egress_policy_ssh_destinations{user}          the addresses a user opened outbound SSH
                                                 connections to in the last 10 minutes
                                                 (a count: no address is a label)
+  egress_policy_ssh_user_limit{per}, egress_policy_ssh_user_burst
+                                                the limit on them, of one user to one
+                                                address (CONFIG's ssh_rate, ssh_burst)
   egress_policy_audit_packets_total{reason,user,proto,port}
                                                 in audit mode, what would be rejected,
                                                 let through and counted per user,
@@ -38,6 +41,7 @@ import ipaddress
 import json
 import os
 import pwd
+import re
 import sys
 import time
 from collections import Counter
@@ -356,6 +360,18 @@ def textfile(cfg, table_json, inbound_json=None, proc_root="/proc", now=None):
     ]
     for user, count in sorted((user_name(uid), n) for uid, n in state["ssh_destinations"].items()):
         lines.append(series("egress_policy_ssh_destinations", {"user": user}, count))
+    limit = ssh_limit(cfg)
+    if limit:
+        lines += [
+            "# HELP egress_policy_ssh_user_limit New outbound SSH connections of one user to one address the"
+            " policy lets through in each PER, after the burst.",
+            "# TYPE egress_policy_ssh_user_limit gauge",
+            series("egress_policy_ssh_user_limit", {"per": limit[1]}, limit[0]),
+            "# HELP egress_policy_ssh_user_burst New outbound SSH connections of one user to one address the"
+            " policy lets through at once.",
+            "# TYPE egress_policy_ssh_user_burst gauge",
+            series("egress_policy_ssh_user_burst", {}, limit[2]),
+        ]
     lines += [
         "# HELP egress_policy_audit_packets_total Packets the egress policy would have rejected"
         " (audit mode lets them through), by rule, user, protocol and port.",
@@ -402,11 +418,25 @@ def load_table(name):
 
 
 CONFIG_KEYS = {"table": str, "inbound_table": str, "user_uids": list, "tunnel_programs": list}
+# The per-user outbound SSH limit the table is loaded with (egress_policy_ssh_rate, "N/unit",
+# and egress_policy_ssh_burst): published with the counts, so what tells a person they are
+# refused states the figures (cluster_tools.person_alerts). Absent: none is published.
+CONFIG_OPTIONAL = {"ssh_rate": str, "ssh_burst": int}
+RATE = re.compile(r"([0-9]+)/(second|minute|hour|day)")
+
+
+def ssh_limit(cfg):
+    """(rate, per, burst) of CFG's per-user outbound SSH limit, or None where it names none."""
+    m = RATE.fullmatch(cfg.get("ssh_rate") or "")
+    return (int(m.group(1)), m.group(2), int(cfg["ssh_burst"])) if m and "ssh_burst" in cfg else None
 
 
 def load_config(path):
     """The config roles/egress_policy writes (cluster_tools.config)."""
-    return config.require(path, CONFIG_KEYS)
+    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
+    if cfg.get("ssh_rate") and not RATE.fullmatch(cfg["ssh_rate"]):
+        raise config.ConfigError(f"{path}: ssh_rate is N/second, N/minute, N/hour or N/day")
+    return cfg
 
 
 def main(argv=None):

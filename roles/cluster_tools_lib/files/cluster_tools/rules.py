@@ -118,7 +118,7 @@ RULES = (
     Rule("io-heavy", "공유 스토리지 부하", "notice, cancel", "io_report",
          ("slurm_usage_report_io_share", "slurm_usage_report_io_minutes", "io_fairness_models",
           "slurm_usage_report_io_cancel_after_hours", "slurm_usage_report_io_cancel_warn_hours",
-          "slurm_usage_report_io_cancel_window_hours"),
+          "slurm_usage_report_io_cancel_window_hours", "prometheus_nfs_client_slow_ms"),
          "usage io", "policy/rules/#io"),
     Rule("login-limits", "로그인 노드 한도", "limit", "user_slice",
          ("cluster_tools_user_slice_limits",), "usage login-node", "policy/rules/#login"),
@@ -143,6 +143,27 @@ RULES = (
          ("people (ends)", "people_leave_grace_days"), "usage submit", "policy/rules/#leave"),
 )  # fmt: skip
 BY_ID = {r.id: r for r in RULES}
+
+
+def figures(rule_id, settings):
+    """The figures RULE_ID's texts state that no one setting holds as a plain value, from
+    SETTINGS (the site's, by name): what the docs' data adds to the rule's values
+    (scripts/docs/site_facts.py), so a page states them from where the tools do. The I/O
+    rule's: the measured mounts (io_mounts), the response time past which each is slow, in
+    seconds (io_slow_seconds, io_report.slow_words), and the share under which a job is
+    never cancelled (io_cancel_spared_share, io_report.spared)."""
+    if rule_id != "io-heavy":
+        return {}
+    from . import io_report
+
+    mounts = sorted(settings.get("io_fairness_models") or {})
+    slow = settings.get("prometheus_nfs_client_slow_ms") or {}
+    out = {"io_mounts": mounts,
+           "io_slow_seconds": {m: slow[m] / 1000 for m in mounts if isinstance(slow.get(m), (int, float))}}  # fmt: skip
+    share = settings.get("slurm_usage_report_io_share")
+    if isinstance(share, (int, float)) and not isinstance(share, bool):
+        out["io_cancel_spared_share"] = round(io_report.MATERIAL * share, 6)
+    return out
 
 
 def doc_link(rule_id):
@@ -535,7 +556,7 @@ def person_alert(rule_id, user, cfg, prom):
         return row(rule_id, "", "", "off")
     if prom is None:
         return unknown(rule_id, NO_PROMETHEUS)
-    limit = person_alerts.limit(rule_id)
+    limit = person_alerts.limit(rule_id, prom)
     mine = [i for i in person_alerts.collect(prom, user) if i["rule"] == rule_id]
     if not mine:
         return row(rule_id, "해당 없음", limit, "ok")

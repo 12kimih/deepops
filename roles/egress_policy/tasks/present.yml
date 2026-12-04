@@ -90,7 +90,8 @@
         group: root
         mode: "0644"
         content: "{{ {'table': 'egress_policy', 'inbound_table': 'ingress_policy', 'user_uids': egress_policy_restricted_uids,
-                      'tunnel_programs': egress_policy_tunnel_programs | reject('in', egress_policy_tunnel_programs_allowed) | list}
+                      'tunnel_programs': egress_policy_tunnel_programs | reject('in', egress_policy_tunnel_programs_allowed) | list,
+                      'ssh_rate': egress_policy_ssh_rate, 'ssh_burst': egress_policy_ssh_burst | int}
                      | to_nice_json }}\n"
         validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.egress_metrics %s"
 
