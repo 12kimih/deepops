@@ -87,6 +87,7 @@ groups:
           # side (how busy the disk is, the dirty page cache waiting to be written).
           # evidence: io_load()
           evidence: "{{ $m := $labels.mountpoint -}} {{ with printf \"sort_desc(topk(3, user_mount:disk_share:ratio5m{mountpoint=%q}))\" $m | query -}} Largest shares of the disk time behind {{ $m }} over 5 minutes: {{- range $i, $e := . }}{{ if $i }};{{ end }} {{ $u := $e.Labels.user }}{{ $u }} {{ $e.Value | humanizePercentage }} {{- range printf \"user_direction:io_bytes:rate5m{user=%q}\" $u | query | sortByLabel \"direction\" }}, {{ .Labels.direction }} {{ .Value | humanize1024 }}B/s{{ end }} {{- range printf \"sort_desc(topk(3, sum by (job_id, host) (job_mount:disk_seconds:rate5m{mountpoint=%q, user=%q})))\" $m $u | query }}, job {{ .Labels.job_id }} on {{ .Labels.host }}{{ end }} {{- range printf \"user_source_mount:disk_seconds:rate5m{mountpoint=%q, user=%q, source=\\\"login\\\"} > 0\" $m $u | query }}, login{{ end }} {{- end }}. {{- if printf \"user_mount:disk_share:ratio5m{mountpoint=%q} >= scalar(max(deepops_io_heavy_share))\" $m | query }}{{ else }} None is at the I/O rule's share{{ range query \"max(deepops_io_heavy_share)\" }} ({{ .Value | humanizePercentage }}){{ end }}.{{ end }} {{- else -}} No share of the disk time behind {{ $m }} is recorded. {{- end }} {{- range printf \"mount:disk_busy:ratio5m{mountpoint=%q}\" $m | query }} Its disk is {{ .Value | humanizePercentage }} busy.{{ end }} {{- range printf \"mount:server_dirty_bytes:max{mountpoint=%q}\" $m | query }} Its server holds {{ .Value | humanize1024 }}B of dirty page cache.{{ end }}"
+          dashboard: "d/storage-io?"
       # NFS stalls: several nodes' reads or writes on a watched mount at once far past
       # normal (deepops_nfs_client_stall_seconds, prometheus_nfs_client_stall_ms) for 3
       # minutes. A stall of 10 minutes (writes of 1.5 to 8.4 s on every node) ends before
@@ -112,6 +113,7 @@ groups:
             `usage io --user NAME` one person's.
           # evidence: io_load()
           evidence: "{{ $m := $labels.mountpoint -}} {{ with printf \"sort_desc(topk(3, user_mount:disk_share:ratio5m{mountpoint=%q}))\" $m | query -}} Largest shares of the disk time behind {{ $m }} over 5 minutes: {{- range $i, $e := . }}{{ if $i }};{{ end }} {{ $u := $e.Labels.user }}{{ $u }} {{ $e.Value | humanizePercentage }} {{- range printf \"user_direction:io_bytes:rate5m{user=%q}\" $u | query | sortByLabel \"direction\" }}, {{ .Labels.direction }} {{ .Value | humanize1024 }}B/s{{ end }} {{- range printf \"sort_desc(topk(3, sum by (job_id, host) (job_mount:disk_seconds:rate5m{mountpoint=%q, user=%q})))\" $m $u | query }}, job {{ .Labels.job_id }} on {{ .Labels.host }}{{ end }} {{- range printf \"user_source_mount:disk_seconds:rate5m{mountpoint=%q, user=%q, source=\\\"login\\\"} > 0\" $m $u | query }}, login{{ end }} {{- end }}. {{- if printf \"user_mount:disk_share:ratio5m{mountpoint=%q} >= scalar(max(deepops_io_heavy_share))\" $m | query }}{{ else }} None is at the I/O rule's share{{ range query \"max(deepops_io_heavy_share)\" }} ({{ .Value | humanizePercentage }}){{ end }}.{{ end }} {{- else -}} No share of the disk time behind {{ $m }} is recorded. {{- end }} {{- range printf \"mount:disk_busy:ratio5m{mountpoint=%q}\" $m | query }} Its disk is {{ .Value | humanizePercentage }} busy.{{ end }} {{- range printf \"mount:server_dirty_bytes:max{mountpoint=%q}\" $m | query }} Its server holds {{ .Value | humanize1024 }}B of dirty page cache.{{ end }}"
+          dashboard: "d/storage-io?"
       # The disk time behind each measured export (io_fairness_models, roles/io_defaults):
       # the one measure the I/O notices, `usage io` and the dashboards judge load by. A
       # disk that saturates on seeks (the hard disks behind /home) is loaded by the count
@@ -378,6 +380,7 @@ groups:
             io-usage.timer` on the host.
           # evidence: stale('io-usage')
           evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(io-usage)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
       # It counts, but no job: a node with jobs where io-usage succeeds yet exports no job
       # series. Slurm 26.05 named job cgroups by an opaque id, not job_<id>, and the count
       # found no job on any node for 8 days unnoticed (2026-11-27): the alert above only
@@ -398,6 +401,7 @@ groups:
             with what roles/io_usage recognizes as a job's cgroup.
           # evidence: rows('Job cgroups with no job id', 'io_usage_job_unmapped{host=%q}', '{value}', by='host'); node_jobs(); units('io-usage|slurmd')
           evidence: "Job cgroups with no job id: {{ with printf `io_usage_job_unmapped{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(io-usage|slurmd)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
       # No timestamp at all where the unit is installed: the alert above has nothing to
       # compare, so the unit's presence stands in.
       - alert: IoUsageNeverReported
@@ -412,3 +416,4 @@ groups:
           description: "`journalctl -u io-usage` and `systemctl list-timers io-usage.timer` on the host."
           # evidence: never('io-usage')
           evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(io-usage)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"

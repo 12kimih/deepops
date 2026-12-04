@@ -4,7 +4,9 @@ lists every alert the notice carries, each firing one in bold with when it start
 resolved one struck through with when it fired and when it ended, under each firing one
 its evidence (the facts of the moment the notice was sent, a quoted line, once where
 they share it: roles/prometheus writes it, scripts/deepops/alert_evidence.py), their descriptions (one they share, once),
-so each notice reads whole on its own: the group's message shows the
+and the site's links (site.tmpl, written from its settings: each alert's dashboard
+over its own time, the alert's entry in the alert reference), so each notice reads whole
+on its own: the group's message shows the
 latest (update_message, green once resolved), its thread each later one as sent and the
 first, which the cluster bot copies there before the edit (cluster_bot.alerts, which knows
 these notices by the footer). The times are Slack's date tokens, shown in each reader's
@@ -25,15 +27,16 @@ time zone. Its marks are cluster_tools.emoji.ALERT's. */}}
 {{- end }}
 
 {{ define "slack.text" -}}
-{{ range .Alerts.Firing }}*{{ .Annotations.summary }}* (since {{ template "slack.when" .StartsAt }})
+{{ range .Alerts.Firing }}*{{ .Annotations.summary }}* (since {{ template "slack.when" .StartsAt }}){{ template "site.dashboard" . }}
 {{ if not $.CommonAnnotations.evidence }}{{ with .Annotations.evidence }}> {{ . }}
 {{ end }}{{ end }}{{ if not $.CommonAnnotations.description }}{{ with .Annotations.description }}{{ . }}
 {{ end }}{{ end }}{{ end -}}
-{{ range .Alerts.Resolved }}~{{ .Annotations.summary }}~ ({{ template "slack.when" .StartsAt }} to {{ template "slack.when" .EndsAt }})
+{{ range .Alerts.Resolved }}~{{ .Annotations.summary }}~ ({{ template "slack.when" .StartsAt }} to {{ template "slack.when" .EndsAt }}){{ template "site.dashboard" . }}
 {{ if not $.CommonAnnotations.description }}{{ with .Annotations.description }}{{ . }}
 {{ end }}{{ end }}{{ end -}}
 {{ if .Alerts.Firing }}{{ with .CommonAnnotations.evidence }}> {{ . }}
 {{ end }}{{ end -}}
 {{ with .CommonAnnotations.description }}{{ . }}
 {{ end -}}
+{{ template "site.reference" . }}
 {{- end }}

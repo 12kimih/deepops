@@ -216,6 +216,7 @@ Every alert has three parts, each with one job:
 | `summary` | what is wrong, where | by hand |
 | `description` | what it means and what to do | by hand, no numbers of the moment |
 | `evidence` | the facts of that moment: who, what, how much, since when | by `scripts/deepops/alert_evidence.py`, from the `# evidence:` line above it |
+| `dashboard` | the Grafana page that shows the alert's subject, a path under Grafana's root with its variables from the alert's labels | by the same script: the dashboard of the alert's rule file, or the one a `# dashboard:` line names |
 
 The evidence is read from Prometheus when the notice is sent (a query in the annotation's
 template), so one message is enough to see the state: the largest users of a full disk,
@@ -246,6 +247,16 @@ script's `EXEMPT` (`tests/monitoring/test_alert_evidence.py`); every query is ch
 PromQL, and the rule cases in `tests/monitoring/` hold what each renders with and without
 data. What Prometheus does not hold (a log line, a process on a GPU outside Slurm) is not
 in the evidence: the description names the command that shows it.
+
+A notice also links where to look and what to do, with the site's addresses (set in the
+config, never in the rules): each alert's dashboard under `alertmanager_dashboard_url`
+(Grafana's address), over the hour before the alert began until now (until it ended, once
+resolved), and the alert's entry in the [alert reference](alerts.md) under
+`alertmanager_runbook_url` (where the site reads that page, for example the page of the
+deploy's repository on its git host). The reference is generated from the rule files
+(`scripts/deepops/alert_reference.py`: each alert's summary, description, what its
+evidence lists and the comment above the rule), so it cannot fall behind them. Either
+link is left out while its address is empty.
 
 The always-firing `Watchdog` alert proves the whole path works. Point
 `alertmanager_heartbeat_url` at an external check (for example a healthchecks.io ping

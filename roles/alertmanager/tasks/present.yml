@@ -37,6 +37,15 @@
     mode: "0644"
   notify: Restart alertmanager
 
+- name: Install the site's links for the notifications
+  ansible.builtin.template:
+    src: site.tmpl.j2
+    dest: "{{ alertmanager_config_dir }}/templates/site.tmpl"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart alertmanager
+
 - name: Check that alerts through the Slack bot have its token
   ansible.builtin.assert:
     that: not alertmanager_slack_bot | bool or slack_bot_token | length > 0

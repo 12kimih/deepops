@@ -17,6 +17,7 @@ groups:
             `systemctl list-timers scratch-space-purge.timer` on the host.
           # evidence: stale('scratch-space-purge')
           evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(scratch-space-purge)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
       # No timestamp at all on a host with the unit installed: the alert above has
       # nothing to compare, so the unit's presence stands in.
       - alert: ScratchSpaceCleanupNeverReported
@@ -31,6 +32,7 @@ groups:
           description: "`journalctl -u scratch-space-purge` and `systemctl list-timers scratch-space-purge.timer` on the host."
           # evidence: never('scratch-space-purge')
           evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(scratch-space-purge)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
       # The walk stopped at its bound: files past it are reached a day later, and a
       # filesystem that always hits it is never cleaned whole.
       - alert: ScratchSpaceCleanupTruncated
@@ -46,3 +48,4 @@ groups:
           # evidence: rows('Entries looked at', 'scratch_space_purge_scanned_files{host=%q}', '{value:si}', by='host');
           #   rows('Most files on the host', 'sort_desc(topk(5, disk_quota_used_inodes{host=%q}))', '{user} {filesystem} {value:si}', by='host', ordered=True)
           evidence: "Entries looked at: {{ with printf `scratch_space_purge_scanned_files{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}. Most files on the host: {{ with printf `sort_desc(topk(5, disk_quota_used_inodes{host=%q}))` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.filesystem }} {{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"

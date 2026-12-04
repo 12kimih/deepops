@@ -468,6 +468,7 @@ tests:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
               evidence: "Last success 3d 2h 0m 0s ago. Units: no data. Host up for: no data. Store use: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "Container image stores on n1 have not been cleaned up for 3 days"
               description: "The daily cleanup failed or did not run, so podman storage and the enroot cache can fill the local disk: `journalctl -u container-storage-gc` and `systemctl list-timers container-storage-gc.timer` on the host."
 
@@ -490,6 +491,7 @@ tests:
           - exp_labels: {severity: warning, host: s, instance: "s:9100"}
             exp_annotations:
               evidence: "Last success 3d 2h 0m 0s ago. Units: no data. Host up for: no data."
+              dashboard: "d/storage-io?"
               summary: "The scratch space on s has not been cleaned up for 3 days"
               description: "The daily cleanup failed or did not run, so files unused past their date stay and people's purge lists go stale: `journalctl -u scratch-space-purge` and `systemctl list-timers scratch-space-purge.timer` on the host."
       - eval_time: 74h
@@ -498,6 +500,7 @@ tests:
           - exp_labels: {severity: warning, host: t, instance: "t:9100"}
             exp_annotations:
               evidence: "Units: scratch-space-purge.service inactive. Host up for: no data."
+              dashboard: "d/storage-io?"
               summary: "The scratch space cleanup on t has reported no success for 3 days"
               description: "`journalctl -u scratch-space-purge` and `systemctl list-timers scratch-space-purge.timer` on the host."
       - eval_time: 47h
@@ -509,6 +512,7 @@ tests:
           - exp_labels: {severity: warning, host: s, instance: "s:9100"}
             exp_annotations:
               evidence: "Entries looked at: no data. Most files on the host: no data."
+              dashboard: "d/storage-io?"
               summary: "The scratch space cleanup on s stops at its entry bound"
               description: "Each run looked at scratch_space_purge_max_entries entries and stopped: raise it (roles/scratch_space) or find who holds the files (`quota -s`, disk report)."
 
@@ -531,6 +535,7 @@ tests:
           - exp_labels: {severity: warning, host: h, instance: "h:9100"}
             exp_annotations:
               evidence: "Last success 4h 0m 0s ago. Units: no data. Host up for: no data."
+              dashboard: "d/storage-io?"
               summary: "The shared data's usage on h has not been exported for 3 hours"
               description: "The disk report and the budget alert show old figures: `journalctl -u shared-data-metrics` and `systemctl list-timers shared-data-metrics.timer` on the host."
       - eval_time: 4h
@@ -539,6 +544,7 @@ tests:
           - exp_labels: {severity: warning, host: g, instance: "g:9100"}
             exp_annotations:
               evidence: "Units: shared-data-metrics.service inactive. Host up for: no data."
+              dashboard: "d/storage-io?"
               summary: "The shared data's usage on g has never been exported"
               description: "`journalctl -u shared-data-metrics` and `systemctl list-timers shared-data-metrics.timer` on the host."
       - eval_time: 2h
@@ -550,6 +556,7 @@ tests:
           - exp_labels: {severity: warning, host: h, instance: "h:9100"}
             exp_annotations:
               evidence: "Last success 4h 0m 0s ago. Units: no data."
+              dashboard: "d/storage-io?"
               summary: "The cluster bot has not checked the shared data on h for 3 hours"
               description: "Downloads are not told and unused entries get no notice nor removal: `systemctl status cluster-bot` and `journalctl -u cluster-bot` on the bot's host (its SSH to the home server's shared-data service)."
 
@@ -578,6 +585,7 @@ tests:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
               evidence: "Units: container-storage-gc.service inactive. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "The container storage cleanup on n1 has reported no success for 3 days"
               description: "`journalctl -u container-storage-gc` and `systemctl list-timers container-storage-gc.timer` on the host."
       - eval_time: 70h
@@ -625,6 +633,7 @@ tests:
           - exp_labels: {severity: info, class: user, host: login, instance: "login:9100", filesystem: /, user: alice}
             exp_annotations:
               evidence: "Used: 15B. Levels: warn 10B. Limit in force from: now. Files: no data."
+              dashboard: "d/storage-person?var-user=alice&"
               summary: "alice is past their disk warn level on login:/"
               description: "Nothing is refused yet: only the hard limit stops writes (a limit announced for a later day, disk_quota_limit_from_timestamp_seconds, from that day). `quota -s alice` on the host shows it; the person frees space, or gets a larger disk_quota in people.yml."
       - eval_time: 2h
@@ -634,11 +643,13 @@ tests:
           - exp_labels: {severity: info, host: nfs, instance: "nfs:9100", filesystem: /home, project: /home/shared/datasets, project_id: "101"}
             exp_annotations:
               evidence: "Used: 20B. Levels: warn 15B. Owners: none named."
+              dashboard: "d/storage-person?"
               summary: "/home/shared/datasets on nfs is past its warn level, and has no owner"
               description: "Nothing is refused yet: only the hard limit stops writes. Its owners (disk_quota_projects owners) are told by DM and free space there; with none named, free space there, raise its block_hard in disk_quota_projects, or name its owners."
           - exp_labels: {severity: info, class: user, host: nfs, instance: "nfs:9100", filesystem: /home, project: shared-data}
             exp_annotations:
               evidence: "Used: 20B. Levels: warn 15B. Owners: alice, bob."
+              dashboard: "d/storage-person?"
               summary: "shared-data on nfs is past its warn level"
               description: "Nothing is refused yet: only the hard limit stops writes. Its owners (disk_quota_projects owners) are told by DM and free space there; with none named, free space there, raise its block_hard in disk_quota_projects, or name its owners."
   - name: a GPU node not diagnosed for four weeks of running diagnostics is overdue
@@ -661,6 +672,7 @@ tests:
           - exp_labels: {node: g1, severity: warning}
             exp_annotations:
               evidence: "Last pass: never. Slurm state: no data. Jobs holding its GPUs: none."
+              dashboard: "d/gpu-nodes?var-hostname=g1&"
               summary: "g1's GPUs have not been diagnosed for four weeks"
               description: >-
                 No weekly pass found it idle. Run the diagnostics in a quiet hour
@@ -758,6 +770,7 @@ tests:
           - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100"}
             exp_annotations:
               evidence: "Last success 1d 2h 0m 0s ago. Units: no data. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=ctl&"
               summary: "The rolling update on ctl has not run for a day"
               description: "Its hourly timer stopped or fails: `systemctl status rolling-updates.timer rolling-updates.service` on ctl."
 
@@ -776,6 +789,7 @@ tests:
           - exp_labels: {severity: warning, user: bob, host: n2, instance: "n2:9100"}
             exp_annotations:
               evidence: "Containers outside Slurm on the host: none. Past the grace period: bob running 1. Their jobs on the node: none holding a GPU."
+              dashboard: "d/node-exporter-hosts?var-nodename=n2&"
               summary: "Containers of bob on n2 still run outside Slurm a day after they were told"
               description: "`docker ps --filter label!=deepops.unit` on the host shows them. Stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
 
@@ -798,6 +812,7 @@ tests:
           - exp_labels: &soon {severity: info, class: deadline, deadline: people_files, host: m, instance: "m:9100", login: olda, path: /home/olda, ends: "2026-01-01"}
             exp_annotations:
               evidence: "Due: 1970-01-11 00:00:00 +0000 UTC. Their files: no data."
+              dashboard: "d/storage-person?var-user=olda&"
               summary: "/home/olda on m is due for removal in 6d 0h 0m 0s"
               description: &soon_text "olda's membership ended on 2026-01-01. Nothing is removed by itself: once due, playbooks/utilities/people-purge.yml removes it. A person who stays gets a later ends in the roster."
       - eval_time: 9d12h
@@ -806,6 +821,7 @@ tests:
           - exp_labels: *soon
             exp_annotations:
               evidence: "Due: 1970-01-11 00:00:00 +0000 UTC. Their files: no data."
+              dashboard: "d/storage-person?var-user=olda&"
               summary: "/home/olda on m is due for removal in 12h 0m 0s"
               description: *soon_text
       - eval_time: 11d
@@ -817,5 +833,6 @@ tests:
           - exp_labels: {severity: warning, deadline: people_files, host: m, instance: "m:9100", login: olda, path: /home/olda, ends: "2026-01-01"}
             exp_annotations:
               evidence: "Due: 1970-01-11 00:00:00 +0000 UTC. Their files: no data."
+              dashboard: "d/storage-person?var-user=olda&"
               summary: "/home/olda on m is due for removal"
               description: "olda's membership ended on 2026-01-01. Preview with playbooks/utilities/people-purge.yml --check, then run it with -e people_purge_confirm=<the logins due>."

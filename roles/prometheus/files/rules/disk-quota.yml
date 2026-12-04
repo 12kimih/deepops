@@ -15,6 +15,7 @@ groups:
           description: "`journalctl -u disk-quota` and `systemctl list-timers disk-quota.timer` on the host."
           # evidence: stale('disk-quota.*')
           evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(disk-quota.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-person?{{ with $labels.user }}var-user={{ . | urlquery }}&{{ end }}"
       # No timestamp at all on a host with the unit installed: the alert above has
       # nothing to compare, so the unit's presence stands in.
       - alert: DiskQuotaMetricsNeverReported
@@ -29,6 +30,7 @@ groups:
           description: "`journalctl -u disk-quota` and `systemctl list-timers disk-quota.timer` on the host."
           # evidence: never('disk-quota.*')
           evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(disk-quota.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-person?{{ with $labels.user }}var-user={{ . | urlquery }}&{{ end }}"
       # The person's own state: they are told by DM (cluster_tools.notices, the warning
       # tier) and named on the daily disk card; the alert stays for the dashboards and
       # never reaches Slack (class user, roles/alertmanager).
@@ -51,6 +53,7 @@ groups:
           #   rows('Limit in force from', 'disk_quota_limit_from_timestamp_seconds{host=%q, filesystem=%q, user=%q}', '{value:time}', by=('host', 'filesystem', 'user'), none='now');
           #   rows('Files', 'disk_quota_used_inodes{host=%q, filesystem=%q, user=%q}', '{value:si}', by=('host', 'filesystem', 'user'))
           evidence: "Used: {{ $value | humanize1024 }}B. Levels: {{ with printf `disk_quota_limit_bytes{host=%q, filesystem=%q, user=%q}` $labels.host $labels.filesystem $labels.user | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Limit in force from: {{ with printf `disk_quota_limit_from_timestamp_seconds{host=%q, filesystem=%q, user=%q}` $labels.host $labels.filesystem $labels.user | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}now{{ end }}. Files: {{ with printf `disk_quota_used_inodes{host=%q, filesystem=%q, user=%q}` $labels.host $labels.filesystem $labels.user | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-person?{{ with $labels.user }}var-user={{ . | urlquery }}&{{ end }}"
       # A project's owners (disk_quota_projects owners, disk_quota_project_owner) are
       # told by DM as a person past their own level is, and the daily disk card names the
       # project: the alert then stays on the dashboards (class user). With no owner
@@ -83,3 +86,4 @@ groups:
           #   rows('Levels', 'disk_quota_project_limit_bytes{host=%q, filesystem=%q, project=%q}', '{kind} {value:bytes}', by=('host', 'filesystem', 'project'));
           #   rows('Owners', 'disk_quota_project_owner{host=%q, filesystem=%q, project=%q}', '{owner}', by=('host', 'filesystem', 'project'), none='none named')
           evidence: "Used: {{ $value | humanize1024 }}B. Levels: {{ with printf `disk_quota_project_limit_bytes{host=%q, filesystem=%q, project=%q}` $labels.host $labels.filesystem $labels.project | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Owners: {{ with printf `disk_quota_project_owner{host=%q, filesystem=%q, project=%q}` $labels.host $labels.filesystem $labels.project | query }}{{ range $i, $s := sortByLabel \"owner\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.owner }}{{ end }}{{ else }}none named{{ end }}."
+          dashboard: "d/storage-person?{{ with $labels.user }}var-user={{ . | urlquery }}&{{ end }}"

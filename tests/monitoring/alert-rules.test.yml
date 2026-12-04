@@ -22,6 +22,7 @@ tests:
           - exp_labels: {severity: critical, host: n1}
             exp_annotations:
               evidence: "Last answered: not within a day. Slurm state: no data. Jobs holding its GPUs: none. Hosts down now: n1."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "n1 is unreachable"
               description: "No exporter on n1 has answered for 3 minutes. The host is down, hung or off the network."
       - eval_time: 15m
@@ -56,6 +57,7 @@ tests:
           - exp_labels: {severity: critical, host: n1}
             exp_annotations:
               evidence: "Last answered: 7m 0s ago. Slurm state: down. Jobs holding its GPUs: alice job 7 (2 GPUs). Hosts down now: n1."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "n1 is unreachable"
               description: "No exporter on n1 has answered for 3 minutes. The host is down, hung or off the network."
       - eval_time: 16m
@@ -64,6 +66,7 @@ tests:
           - exp_labels: {severity: warning, host: m, instance: "m:9100"}
             exp_annotations:
               evidence: "Last success 16m 0s ago. Units: ssh-rate-metrics.service failed. Host up for: 16m 0s."
+              dashboard: "d/node-exporter-hosts?var-nodename=m&"
               summary: "The SSH session counts of m have not been published for 10 minutes"
               description: "`systemctl status ssh-rate-metrics.timer` and `journalctl -u ssh-rate-metrics` on the host: the refusals still work, but nothing shows them."
 
@@ -81,6 +84,7 @@ tests:
           - exp_labels: {severity: warning, module: dcgm-exporter, host: n1, instance: "n1:9400"}
             exp_annotations:
               evidence: "Last answered: not within a day. The same exporter down on: n1. Units: no data. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "dcgm-exporter down on n1"
               description: "The dcgm-exporter target has failed to scrape for 10 minutes while other targets on n1 answer."
 
@@ -101,6 +105,7 @@ tests:
           - exp_labels: {severity: warning, module: node-exporter, host: n1, instance: "n1:9100"}
             exp_annotations:
               evidence: "Last answered: not within a day. The same exporter down on: n1. Units: no data. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "node-exporter down on n1"
               description: "The node-exporter target has failed to scrape for 10 minutes while other targets on n1 answer. A hung collector is the usual cause: check that systemd answers with `timeout 5 systemctl is-system-running`."
 
@@ -121,6 +126,7 @@ tests:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100", collector: systemd}
             exp_annotations:
               evidence: "Collectors failing: systemd. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "systemd on n1 is not answering"
               description: "node-exporter cannot read unit states from systemd (PID 1), so units cannot be started or stopped and failed-unit alerts are blind. Drain the node and reboot it."
 
@@ -141,6 +147,7 @@ tests:
           - exp_labels: {severity: critical, host: n1}
             exp_annotations:
               evidence: "Cooling ok: 0. Drives ok: 1. Sensors not ok: none."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "Cooling or drive fault reported by the BMC of n1"
               description: "`ipmitool chassis status` and `ipmitool sel elist last 20` on n1 say which fault and since when."
 
@@ -160,6 +167,7 @@ tests:
           - exp_labels: {severity: critical, host: n1, name: "CPU1 Temp"}
             exp_annotations:
               evidence: "Reading: no data. Sensors not ok: CPU1 Temp, PS1 Status."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "BMC sensor CPU1 Temp on n1 is critical"
               description: "`ipmitool sdr elist` on n1 (or its BMC's web page) shows the reading and its limits: a fan, power supply or airflow problem."
       - eval_time: 3m
@@ -168,6 +176,7 @@ tests:
           - exp_labels: {severity: critical, host: n1, name: "PS1 Status", type: "Power Supply"}
             exp_annotations:
               evidence: "Power supplies: PS1 Status state 2. Draw: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "Power supply PS1 Status on n1 reports a fault"
               description: "A failed or unplugged PSU leaves the server without redundancy."
       - eval_time: 6m
@@ -176,6 +185,7 @@ tests:
           - exp_labels: {severity: warning, host: n1, name: "Chassis Intru", type: "Physical Security"}
             exp_annotations:
               evidence: "Event log entries: no data. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "Chassis intrusion reported by the BMC of n1"
               description: "The cover was opened, or an old intrusion event was never cleared. Check the node, then clear the event in the BMC."
 
@@ -206,11 +216,13 @@ tests:
           - exp_labels: {severity: critical, instance: "n1:9400", host: n1}
             exp_annotations:
               evidence: "Fewer than its most in 7 days: 1. Reporting now: 1. Configured in Slurm: no data. Host up for: no data. Slurm state: no data. Jobs holding its GPUs: none."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "n1 reports 1 fewer GPUs than it did in the last 7 days"
               description: "`lspci -d 10de:` on n1 counts the GPUs the bus sees: all of them means the driver lost some (see `journalctl -k | grep -E 'NVRM|Xid'`), fewer means hardware. Drain the node, then power-cycle it through its BMC (playbooks/utilities/power.yml)."
           - exp_labels: {severity: critical, instance: "n2:9400", host: n2}
             exp_annotations:
               evidence: "Fewer than its most in 7 days: 1. Reporting now: none. Configured in Slurm: no data. Host up for: no data. Slurm state: no data. Jobs holding its GPUs: none."
+              dashboard: "d/gpu-nodes?var-hostname=n2&"
               summary: "n2 reports 1 fewer GPUs than it did in the last 7 days"
               description: "`lspci -d 10de:` on n2 counts the GPUs the bus sees: all of them means the driver lost some (see `journalctl -k | grep -E 'NVRM|Xid'`), fewer means hardware. Drain the node, then power-cycle it through its BMC (playbooks/utilities/power.yml)."
 
@@ -236,6 +248,7 @@ tests:
           - exp_labels: {severity: critical, host: n1, mountpoint: "/", fstype: ext4}
             exp_annotations:
               evidence: "Free: 1%. Bytes free: 1B. Used more in the last hour: -0B. Largest users: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "/ on n1 is over 97% full"
               description: "Writes will start failing: free space now (its largest users, or `du -xh --max-depth=2 / 2>/dev/null | sort -h | tail` on n1)."
 
@@ -256,11 +269,13 @@ tests:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9400", gpu: "1", xid: "48"}
             exp_annotations:
               evidence: "Count in the window: 1. Held by: no job. Model: no data. XIDs on the node now: GPU 1 XID 48: 1."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "XID 48 on n1 GPU 1"
               description: "What it needs is in the action column of NVIDIA's XID catalog (docs.nvidia.com/deploy/xid-errors); NHC drains the node itself on the XIDs that need a GPU reset or a reboot (nhc_gpu_drain_xids) and on an Xid 154 asking for one."
           - exp_labels: {severity: warning, host: n2, instance: "n2:9400", gpu: "2", xid: "79"}
             exp_annotations:
               evidence: "Count in the window: 2. Held by: no job. Model: no data. XIDs on the node now: GPU 2 XID 31: 5, GPU 2 XID 79: 2."
+              dashboard: "d/gpu-nodes?var-hostname=n2&"
               summary: "XID 79 on n2 GPU 2"
               description: "What it needs is in the action column of NVIDIA's XID catalog (docs.nvidia.com/deploy/xid-errors); NHC drains the node itself on the XIDs that need a GPU reset or a reboot (nhc_gpu_drain_xids) and on an Xid 154 asking for one."
       # Cleared keep_firing_for (15m) after the windowed count went back to 0.
@@ -270,11 +285,13 @@ tests:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9400", gpu: "1", xid: "48"}
             exp_annotations:
               evidence: "Count in the window: 1. Held by: no job. Model: no data. XIDs on the node now: GPU 1 XID 48: 1."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "XID 48 on n1 GPU 1"
               description: "What it needs is in the action column of NVIDIA's XID catalog (docs.nvidia.com/deploy/xid-errors); NHC drains the node itself on the XIDs that need a GPU reset or a reboot (nhc_gpu_drain_xids) and on an Xid 154 asking for one."
           - exp_labels: {severity: warning, host: n2, instance: "n2:9400", gpu: "2", xid: "79"}
             exp_annotations:
               evidence: "Count in the window: 2. Held by: no job. Model: no data. XIDs on the node now: GPU 2 XID 31: 5, GPU 2 XID 79: 2."
+              dashboard: "d/gpu-nodes?var-hostname=n2&"
               summary: "XID 79 on n2 GPU 2"
               description: "What it needs is in the action column of NVIDIA's XID catalog (docs.nvidia.com/deploy/xid-errors); NHC drains the node itself on the XIDs that need a GPU reset or a reboot (nhc_gpu_drain_xids) and on an Xid 154 asking for one."
       - eval_time: 40m
@@ -301,11 +318,13 @@ tests:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9400", gpu: "1"}
             exp_annotations:
               evidence: "Now: 91 C. Slowdown at: 95 C. Power: no data. GPU temperatures on the node: 0: 86 C, 1: 91 C. Held by: no job. Model: ."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "GPU 1 on n1 at 91C, near its slowdown temperature"
               description: "Near its slowdown temperature the GPU throttles. Check the node's fans and inlet air (`ipmitool sdr type Temperature` on n1, the BmcSensor alerts) and whether its neighbours run hot too (the room's cooling)."
           - exp_labels: {severity: warning, host: n2, instance: "n2:9400", gpu: "0"}
             exp_annotations:
               evidence: "Now: 86 C. Slowdown at: no data. Power: no data. GPU temperatures on the node: 0: 86 C. Held by: no job. Model: ."
+              dashboard: "d/gpu-nodes?var-hostname=n2&"
               summary: "GPU 0 on n2 at 86C, near its slowdown temperature"
               description: "Near its slowdown temperature the GPU throttles. Check the node's fans and inlet air (`ipmitool sdr type Temperature` on n2, the BmcSensor alerts) and whether its neighbours run hot too (the room's cooling)."
 
@@ -325,6 +344,7 @@ tests:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9400", gpu: "1", clock_event: hw_thermal}
             exp_annotations:
               evidence: "Events in the window: 2. Power: no data. GPU temperatures on the node: no data. Held by: no job. Model: no data."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "GPU 1 on n1 is held down by hw_thermal"
               description: "Thermal or power-brake slowdown; check cooling, fans and power supplies."
 
@@ -340,6 +360,7 @@ tests:
           - exp_labels: {gpu: "2", host: "n1", instance: "n1:9400", severity: "critical"}
             exp_annotations:
               evidence: "Held by: no job. Model: no data. Slurm state: no data. Host up for: no data."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "GPU 2 on n1 fell off the bus (XID 79)"
               description: "The GPU is gone until the node is power-cycled; NHC drains the node on XID 79. Once its jobs end, power-cycle it through its BMC (playbooks/utilities/power.yml); a GPU still missing after that is hardware (the GPU, its riser or PCIe switch)."
 
@@ -355,6 +376,7 @@ tests:
           - exp_labels: {gpu: "2", host: "n1", instance: "n1:9400", severity: "critical"}
             exp_annotations:
               evidence: "Held by: no job. Model: no data."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
               description: "The GPU has run out of spare rows; RMA it."
               summary: "Row remapping failed on n1 GPU 2"
 
@@ -370,6 +392,7 @@ tests:
           - exp_labels: {gpu: "2", host: "n1", instance: "n1:9400", severity: "warning"}
             exp_annotations:
               evidence: "New in 1h: 1. Held by: no job. Model: no data."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
               description: "Reset the GPU (drain the node first) so the remap takes effect."
               summary: "New uncorrectable remapped rows on n1 GPU 2"
 
@@ -387,6 +410,7 @@ tests:
           - exp_labels: {gpu: "2", host: "n1", instance: "n1:9400", severity: "warning"}
             exp_annotations:
               evidence: "Now: 92 C. Limit: 95 C. Power: no data. GPU temperatures on the node: no data. Held by: no job. Model: no data."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "GPU 2 memory on n1 at 92C, near its limit"
               description: "Memory near its limit throttles and raises ECC errors. Check the node's fans and inlet air (`ipmitool sdr type Temperature` on n1) as for a hot GPU."
 
@@ -402,6 +426,7 @@ tests:
           - exp_labels: {gpu: "2", host: "n1", instance: "n1:9400", severity: "warning"}
             exp_annotations:
               evidence: "Replays in 1h: 3000. Held by: no job. Model: no data."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
               description: "Check the riser, slot or cabling."
               summary: "PCIe replays on n1 GPU 2"
 
@@ -421,6 +446,7 @@ tests:
           - exp_labels: {device: "/dev/md0", fstype: "xfs", host: "n1", instance: "n1:9100", mountpoint: "/scratch", severity: "warning"}
             exp_annotations:
               evidence: "Free: 5%. Bytes free: 5B. Used more in the last hour: -0B. Largest users: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               description: "Writes fail once it is full: ask its largest users to clean up, or find what grows with `du -xh --max-depth=2 /scratch 2>/dev/null | sort -h | tail` on n1."
               summary: "/scratch on n1 is over 90% full"
 
@@ -446,6 +472,7 @@ tests:
           - exp_labels: {device: "/dev/sda1", fstype: "ext4", host: "n1", instance: "n1:9100", mountpoint: "/", severity: "warning"}
             exp_annotations:
               evidence: "Free: 5%. Bytes free: 5B. Used more in the last hour: -0B. Largest users: bob 50GiB, alice 2GiB."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               description: "Writes fail once it is full: ask its largest users to clean up, or find what grows with `du -xh --max-depth=2 / 2>/dev/null | sort -h | tail` on n1."
               summary: "/ on n1 is over 90% full"
 
@@ -465,6 +492,7 @@ tests:
           - exp_labels: {device: "/dev/sda1", fstype: "ext4", host: "n1", instance: "n1:9100", mountpoint: "/", severity: "warning"}
             exp_annotations:
               evidence: "Bytes free: 11.6B. Used more in the last hour: 1.2B. Largest users: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "/ on n1 will fill within 24h"
               description: "`du -xh --max-depth=2 / 2>/dev/null | sort -h | tail` on n1 finds what grows."
 
@@ -502,6 +530,7 @@ tests:
           - exp_labels: {device: "/dev/sda1", fstype: "ext4", host: "n1", instance: "n1:9100", mountpoint: "/", severity: "warning"}
             exp_annotations:
               evidence: "Inodes free: 2%. Inodes left: 2. Most files: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "/ on n1 has under 5% inodes left"
               description: "Many small files: `du --inodes -x --max-depth=2 / 2>/dev/null | sort -n | tail` on n1 finds where."
 
@@ -519,6 +548,7 @@ tests:
           - exp_labels: {host: "n1", instance: "n1:9100", severity: "warning"}
             exp_annotations:
               evidence: "Available: 2%. Bytes available: 2B. Total: 100B. Jobs holding its GPUs: none."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "n1 has under 3% memory available"
               description: "The kernel's OOM killer is next. `ps -eo pid,user,rss,comm --sort=-rss | head` on n1 shows who holds the memory; work on a login node belongs in a Slurm job."
 
@@ -536,6 +566,7 @@ tests:
           - exp_labels: {host: "n1", instance: "n1:9100", severity: "warning"}
             exp_annotations:
               evidence: "Maximum error: 16s. Units: no data. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               description: "Munge and Slurm reject credentials when clocks drift apart."
               summary: "Clock on n1 is not synchronised"
 
@@ -551,6 +582,7 @@ tests:
           - exp_labels: {host: "n1", instance: "n1:9100", name: "nfs-server.service", severity: "warning", state: "failed", type: "simple"}
             exp_annotations:
               evidence: "Failed units on the host: nfs-server.service. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "nfs-server.service failed on n1"
               description: "`systemctl status nfs-server.service` and `journalctl -b -u nfs-server.service` on n1 say why; once fixed, `systemctl reset-failed nfs-server.service` clears the alert."
 
@@ -582,6 +614,7 @@ tests:
           - exp_labels: {host: "n2", instance: "n2:9100", severity: "warning"}
             exp_annotations:
               evidence: "Failed user managers: user@1001.service, user@1002.service, user@1003.service. Threshold: 3. Other failed units on the host: none. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n2&"
               summary: "The systemd user managers of 3 people failed on n2"
               description: "One person's failing is their own; this many at once is the host's: `systemctl --failed 'user@*'` and `journalctl -b -u 'user@*'` on n2, then the PAM stack (pam_systemd), systemd-logind and the home filesystem. `systemctl reset-failed 'user@*'` clears it once fixed."
 
@@ -597,6 +630,7 @@ tests:
           - exp_labels: {controller: "0", host: "n1", instance: "n1:9100", severity: "critical"}
             exp_annotations:
               evidence: "Uncorrectable in 24h: controller 0: 1. Correctable in 24h: none."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               description: "Drain the node and replace the DIMM on controller 0."
               summary: "Uncorrectable ECC memory error on n1"
 
@@ -612,6 +646,7 @@ tests:
           - exp_labels: {controller: "1", host: "n1", instance: "n1:9100", severity: "warning"}
             exp_annotations:
               evidence: "Correctable in 24h: controller 1: 360. Uncorrectable in 24h: none."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               description: "The DIMM on controller 1 is likely failing: replace it at the next maintenance."
               summary: "Many correctable ECC memory errors on n1"
 
@@ -629,6 +664,7 @@ tests:
           - exp_labels: {device: "md0", host: "n1", instance: "n1:9100", severity: "critical"}
             exp_annotations:
               evidence: "Members: active 5. Required: 6."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "RAID md0 on n1 is degraded"
               description: "`cat /proc/mdstat` and `mdadm --detail /dev/md0` on n1 show the missing member: replace that disk and add it back before a second one fails."
 
@@ -644,6 +680,7 @@ tests:
           - exp_labels: {device: "md0", host: "n1", instance: "n1:9100", severity: "critical", state: "failed"}
             exp_annotations:
               evidence: "Members: failed 1. Required: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "A disk in RAID md0 on n1 has failed"
               description: "`mdadm --detail /dev/md0` on n1 names the failed disk: check it with `smartctl -a`, replace it and add the new one (`mdadm --add`)."
 
@@ -661,6 +698,7 @@ tests:
           - exp_labels: {device: "ens3f0np0", host: "n1", instance: "n1:9100", severity: "warning"}
             exp_annotations:
               evidence: "Receive errors a second: 2.0. Transmit errors a second: 0.0. Link changes in 1h: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "Network errors on ens3f0np0 of n1"
               description: "`ip -s link show ens3f0np0` and `ethtool -S ens3f0np0` on n1 show which counters grow; a cable, transceiver or switch port is the usual cause."
 
@@ -736,6 +774,7 @@ tests:
           - exp_labels: {host: "n1", id: "1009", instance: "n1:9290", name: "FAN2", severity: "warning"}
             exp_annotations:
               evidence: "Reading: no data. Sensors not ok: FAN2."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "BMC sensor FAN2 on n1 is in warning"
               description: "`ipmitool sdr elist` on n1 (or its BMC's web page) shows the reading and its limits."
 
@@ -751,6 +790,7 @@ tests:
           - exp_labels: {collector: "ipmi", host: "n1", instance: "n1:9290", severity: "warning"}
             exp_annotations:
               evidence: "Collectors: ipmi 0. Units: no data. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "ipmi-exporter cannot read the ipmi data of n1"
               description: "The BMC alerts are blind for this host: `ipmitool mc info` on n1 tests the BMC (the ipmi_devintf module must be loaded); `ipmitool mc reset cold` restarts a hung one."
 
@@ -792,6 +832,7 @@ tests:
           - exp_labels: {severity: warning, host: n1, gpu: "1", device: nvidia0}
             exp_annotations:
               evidence: "Busy: 100%. Memory in use: no data. Power: no data. Last held by: no job in 6h. Slurm state: no data."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "GPU nvidia0 on n1 is 100% busy with no Slurm job holding it"
               description: >-
                 A process outside Slurm, or one left behind by a finished job. As root on
@@ -876,6 +917,7 @@ tests:
           - exp_labels: {severity: critical, host: n1, gpu: "1", device: nvidia0}
             exp_annotations:
               evidence: "Busy: 100%. Memory in use: 500B. Power: no data. Last held by: no job in 6h. Slurm state: no data."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "GPU nvidia0 on n1 is busy with no job and no memory in use: hung"
               description: >-
                 Drain the node (`scontrol update nodename=n1 state=drain
@@ -917,6 +959,7 @@ tests:
           - exp_labels: {severity: critical, host: n1, gpu: "1", device: nvidia1}
             exp_annotations:
               evidence: "Busy: 100%. Memory in use: 0B. Power: no data. Last held by: no job in 6h. Slurm state: no data."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "GPU nvidia1 on n1 is busy with no job and no memory in use: hung"
               description: >-
                 Drain the node (`scontrol update nodename=n1 state=drain
@@ -928,6 +971,7 @@ tests:
           - exp_labels: {severity: warning, host: n1, gpu: "1", device: nvidia1}
             exp_annotations:
               evidence: "Busy: 100%. Memory in use: 0B. Power: no data. Last held by: no job in 6h. Slurm state: no data."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "GPU nvidia1 on n1 is 100% busy with no Slurm job holding it"
               description: >-
                 A process outside Slurm, or one left behind by a finished job. As root on
@@ -995,6 +1039,7 @@ tests:
           - exp_labels: {severity: warning, host: m, instance: "m:9100", mountpoint: /home, fstype: ext4, device: /dev/sdb1}
             exp_annotations:
               evidence: "Free: 15%. Bytes free: 15B. Used more in the last hour: -0B. Largest users: no data."
+              dashboard: "d/storage-io?"
               summary: "/home on m, exported over NFS, is over 80% full"
               description: "Ask the largest users to clean up before it slows every job."
 
@@ -1015,6 +1060,7 @@ tests:
           - exp_labels: {severity: warning, deadline: people_files, host: m, instance: "m:9100", login: olda, path: /home/olda, ends: "2026-01-01"}
             exp_annotations:
               evidence: "Due: 1970-01-01 00:10:00 +0000 UTC. Their files: no data."
+              dashboard: "d/storage-person?var-user=olda&"
               summary: "/home/olda on m is due for removal"
               description: >-
                 olda's membership ended on 2026-01-01. Preview with
@@ -1038,6 +1084,7 @@ tests:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100", mountpoint: /home}
             exp_annotations:
               evidence: "Hosts without it: n1. Units: no data. Host up for: no data."
+              dashboard: "d/storage-io?"
               summary: "/home is not mounted on n1"
               description: "Retried every minute for 15 minutes. Check its NFS server; journalctl -u nfs-client-retry on the node shows each attempt."
 
@@ -1062,6 +1109,7 @@ tests:
           - exp_labels: {severity: warning, host: m, instance: m:9100}
             exp_annotations:
               evidence: "Last written: 25m 0s ago. Textfile errors: 0. Units: no data. Host up for: no data."
+              dashboard: "d/slurm-gpu-allocation?"
               summary: "Slurm GPU allocation data on m is stale or unreadable"
               description: >-
                 `systemctl status slurm-gpu-metrics` and `journalctl -u slurm-gpu-metrics`
@@ -1083,6 +1131,7 @@ tests:
           - exp_labels: {severity: warning, host: n1}
             exp_annotations:
               evidence: "GPUs DCGM reports: 1. With a minor number: none. Units: no data."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "DCGM on n1 does not export the fields the Slurm GPU join needs"
               description: "Its metrics file lacks DCGM_FI_DEV_GPU_MINOR_NUMBER. `ansible-playbook -K -l n1 playbooks/slurm-cluster/nvidia-dcgm-exporter.yml` installs the current one."
 
@@ -1121,6 +1170,7 @@ tests:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
               evidence: "Units: no data. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "The egress policy is not loaded on n1, so users' connections are not limited"
               description: "Something removed the nftables table (a `flush ruleset`, a stopped unit). `systemctl restart egress-policy` on the host loads it again; `journalctl -u egress-policy` shows why it is missing."
       - eval_time: 15m
@@ -1132,6 +1182,7 @@ tests:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
               evidence: "Last success 16m 0s ago. Units: no data. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "Egress policy metrics from n1 are over 15 minutes old"
               description: "The metrics timer stopped: `systemctl status egress-policy-metrics.timer` on the host."
 
@@ -1149,6 +1200,7 @@ tests:
           - exp_labels: {severity: warning, user_rule: tunnel, host: n1, instance: "n1:9100", user: bob, process: cloudflared}
             exp_annotations:
               evidence: "Processes: 1. The same user elsewhere: cloudflared on n1. Their jobs on the node: none holding a GPU."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "bob runs the tunnel program cloudflared on n1"
               description: "Tunnels are not allowed on the cluster. bob is told by DM while it runs (user_rule, cluster_tools.person_alerts); `pgrep -u bob -a` on the host shows it."
 
@@ -1167,6 +1219,7 @@ tests:
           - exp_labels: {severity: warning, user_rule: tunnel, host: n1, instance: "n1:9100", user: bob, process: cloudflared}
             exp_annotations:
               evidence: "Processes: 1. The same user elsewhere: cloudflared on n1. Their jobs on the node: none holding a GPU."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "bob runs the tunnel program cloudflared on n1"
               description: "Tunnels are not allowed on the cluster. bob is told by DM while it runs (user_rule, cluster_tools.person_alerts); `pgrep -u bob -a` on the host shows it."
       - eval_time: 42m
@@ -1175,6 +1228,7 @@ tests:
           - exp_labels: {severity: warning, user_rule: tunnel, host: n1, instance: "n1:9100", user: bob, process: cloudflared}
             exp_annotations:
               evidence: "Processes: 1. The same user elsewhere: cloudflared on n1. Their jobs on the node: none holding a GPU."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "bob runs the tunnel program cloudflared on n1"
               description: "Tunnels are not allowed on the cluster. bob is told by DM while it runs (user_rule, cluster_tools.person_alerts); `pgrep -u bob -a` on the host shows it."
       - eval_time: 46m
@@ -1198,6 +1252,7 @@ tests:
           - exp_labels: {severity: warning, user_rule: exposed-port, host: n1, instance: "n1:9100", user: bob, process: python3, proto: tcp, address: "0.0.0.0", port: "8888", exposed: "true"}
             exp_annotations:
               evidence: "Exposed listeners of the user: python3 0.0.0.0 8888/tcp on n1."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "bob's python3 on n1 listens on 0.0.0.0 port 8888/tcp, open from outside the cluster"
               description: "No inbound filter keeps this port from the internet. bob is told by DM while it listens (user_rule, cluster_tools.person_alerts): bound to 127.0.0.1 and reached through an SSH tunnel it is closed. The ingress policy (slurm_enable_ingress_policy) closes every such port on the host."
 
@@ -1217,6 +1272,7 @@ tests:
           - exp_labels: {severity: warning, host: n1, reason: ssh_node}
             exp_annotations:
               evidence: "Packets rejected in 10m: 9. Rejected in 10m on the host: port 50, ssh_node 9. Hosts rejecting SSH now: n1 9."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "n1 rejected outbound SSH connections over the ssh_node limit"
               description: "A client is connecting faster than the policy allows, often a loop retrying a failing login; left alone, the remote site blocks the cluster's address. `journalctl -k --grep egress-policy` on the host names the uid and destination."
       # Cleared keep_firing_for (15m) after the 10-minute window emptied.
@@ -1265,6 +1321,7 @@ tests:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
               evidence: "Units: slurm-gpu-metrics.service inactive. Host up for: no data."
+              dashboard: "d/slurm-gpu-allocation?"
               summary: "n1 has written no Slurm GPU allocation data for 5 minutes"
               description: "`systemctl status slurm-gpu-metrics` and `journalctl -u slurm-gpu-metrics` on the host; GpuBusyWithoutJob is off meanwhile."
       - eval_time: 14m
@@ -1276,6 +1333,7 @@ tests:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
               evidence: "Units: egress-policy-metrics.service inactive. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "n1 has reported no egress policy metrics for 15 minutes"
               description: "`systemctl status egress-policy-metrics.timer` and `journalctl -u egress-policy-metrics` on the host."
 
@@ -1317,6 +1375,7 @@ tests:
           - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100"}
             exp_annotations:
               evidence: "Last success 16m 0s ago. Units: no data. Host up for: no data. Holds end at: 30m 0s without a run."
+              dashboard: "d/slurm-scheduler?"
               summary: "The submission holds on ctl have not been worked out for 16m 0s"
               description: "Past submit_holds_max_age, twice this alert's wait, job_submit.lua holds no one. `journalctl -u submit-holds` and `systemctl list-timers submit-holds.timer` on the host (Prometheus reachable?)."
       - eval_time: 29m
@@ -1338,6 +1397,7 @@ tests:
           - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100"}
             exp_annotations:
               evidence: "Last success: 0s ago. Units: no data. Host up for: no data."
+              dashboard: "d/slurm-scheduler?"
               summary: "The submission holds writer on ctl reports no submit_holds_max_age"
               description: "Its config predates the setting, so SubmitHoldsStale cannot fire for it. Run playbooks/slurm-cluster/submit-holds.yml."
       - eval_time: 61m
@@ -1361,6 +1421,7 @@ tests:
           - exp_labels: {severity: warning, host: login, instance: "login:9100"}
             exp_annotations:
               evidence: "Last success 1h 2m 0s ago. Units: no data. Host up for: no data."
+              dashboard: "d/storage-person?"
               summary: "Disk quota usage on login has not been reported for an hour"
               description: "`journalctl -u disk-quota` and `systemctl list-timers disk-quota.timer` on the host."
       - eval_time: 58m
@@ -1372,6 +1433,7 @@ tests:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
               evidence: "Units: disk-quota.service inactive. Host up for: no data."
+              dashboard: "d/storage-person?"
               summary: "n1 has reported no disk quota usage for an hour"
               description: "`journalctl -u disk-quota` and `systemctl list-timers disk-quota.timer` on the host."
 
@@ -1399,6 +1461,7 @@ tests:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100", setting: pcie/aspm}
             exp_annotations:
               evidence: "Refused on the host: pcie/aspm. Found off in the last run: devices/system/cpu/cpu*/cpufreq/scaling_governor, pcie/aspm. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "n1 will not hold pcie/aspm at full performance"
               description: >-
                 `power-policy check /etc/power-policy.json` on n1 lists what each holds. A gpu/
@@ -1415,6 +1478,7 @@ tests:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100", setting: "devices/system/cpu/cpu*/cpufreq/scaling_governor"}
             exp_annotations:
               evidence: "Runs that found it off in 24h: 52. Refused on the host: none. Found off in the last run: devices/system/cpu/cpu*/cpufreq/scaling_governor, pcie/aspm. Jobs holding its GPUs: none."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "Something keeps changing devices/system/cpu/cpu*/cpufreq/scaling_governor on n1"
               description: >-
                 Every run of power-policy sets it back (`journalctl -u power-policy` on n1 lists
@@ -1429,6 +1493,7 @@ tests:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
               evidence: "Last success 1h 1m 0s ago. Units: no data. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "The power policy on n1 has not run for an hour"
               description: "`journalctl -u power-policy` and `systemctl list-timers power-policy.timer` on the host."
 
@@ -1452,11 +1517,13 @@ tests:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
               evidence: "Containers outside Slurm on the host: none. Past the grace period:  running 1. Their jobs on the node: none holding a GPU."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "1 container(s) of an unknown owner on n1 run outside Slurm past the grace period"
               description: "Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. An owner named here is told by DM, and the administrators once it has stayed a day (ContainerOutsideSlurmUnattended); with none (neither bind mount names a person's home) stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
           - exp_labels: {severity: warning, class: user, user_rule: container-outside-slurm, user: bob, host: n2, instance: "n2:9100"}
             exp_annotations:
               evidence: "Containers outside Slurm on the host: none. Past the grace period:  stopped 3, bob running 2. Their jobs on the node: none holding a GPU."
+              dashboard: "d/node-exporter-hosts?var-nodename=n2&"
               summary: "2 container(s) of bob on n2 run outside Slurm past the grace period"
               description: "Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. An owner named here is told by DM, and the administrators once it has stayed a day (ContainerOutsideSlurmUnattended); with none (neither bind mount names a person's home) stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
       - eval_time: 2m
@@ -1481,6 +1548,7 @@ tests:
           - exp_labels: {host: m1, instance: "m1:9100", node: g1, result: fail, tests: memory, drained: "yes", severity: critical}
             exp_annotations:
               evidence: "Failed tests: memory. Last pass: never. Slurm state: no data."
+              dashboard: "d/gpu-nodes?var-hostname=g1&"
               summary: "DCGM diagnostics failed twice on g1: memory"
               description: >-
                 The node is drained. The raw result is /var/lib/gpu-diag-idle/raw/g1.json on m1.
@@ -1492,6 +1560,7 @@ tests:
           - exp_labels: {host: m1, instance: "m1:9100", node: g2, result: flaky, tests: pcie, drained: "no", severity: warning}
             exp_annotations:
               evidence: "Failed tests: pcie. Last pass: never. Slurm state: no data."
+              dashboard: "d/gpu-nodes?var-hostname=g2&"
               summary: "DCGM diagnostics on g2 failed (pcie), then passed on the rerun"
               description: >-
                 The node stays in service. A repeat next week points at the hardware: the raw
@@ -1502,6 +1571,7 @@ tests:
           - exp_labels: {host: m1, instance: "m1:9100", node: g3, result: error, drained: "no", severity: warning}
             exp_annotations:
               evidence: "Last pass: never. Slurm state: no data. Units: no data."
+              dashboard: "d/gpu-nodes?var-hostname=g3&"
               summary: "The weekly DCGM diagnostics could not run on g3"
               description: >-
                 A problem of the tool (the host engine, a timeout, output it cannot read), not a
@@ -1524,6 +1594,7 @@ tests:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
               evidence: "Last success 11m 0s ago. Units: no data. Host up for: no data."
+              dashboard: "d/storage-io?"
               summary: "I/O usage on n1 has not been counted for 10 minutes"
               description: "Which jobs and logins do I/O on the node is not known, so the I/O notices cannot name them: `journalctl -u io-usage` and `systemctl list-timers io-usage.timer` on the host."
       - eval_time: 31m
@@ -1532,6 +1603,7 @@ tests:
           - exp_labels: {severity: warning, host: n2, instance: "n2:9100"}
             exp_annotations:
               evidence: "Units: io-usage.service inactive. Host up for: no data."
+              dashboard: "d/storage-io?"
               summary: "I/O usage on n2 has reported no success for 30 minutes"
               description: "`journalctl -u io-usage` and `systemctl list-timers io-usage.timer` on the host."
 
@@ -1553,6 +1625,7 @@ tests:
           - exp_labels: {severity: warning, host: n1}
             exp_annotations:
               evidence: "GPUs allocated: 2. Watched: 1. Jobs holding its GPUs: none. Units: no data."
+              dashboard: "d/slurm-gpu-allocation?"
               summary: "2 GPUs allocated on n1, fewer watched for idleness"
               description: "Jobs there hold GPUs that have no job utilisation (job_device:dcgm_gpu_util_ratio:max), so their idleness is neither noticed nor cancelled: check the Slurm GPU metrics and host_gpu:dcgm_slurm_device:info for the host."
 
@@ -1583,6 +1656,7 @@ tests:
           - exp_labels: {severity: warning, host: n1, node: n1}
             exp_annotations:
               evidence: "Job cgroups with no job id: no data. Jobs holding its GPUs: none. Units: no data."
+              dashboard: "d/storage-io?"
               summary: "I/O usage on n1 counts no job though jobs run there"
               description: "The node runs jobs but io-usage found none of their processes, so the I/O notices cannot name them: compare a job process's /proc/<pid>/cgroup on the host with what roles/io_usage recognizes as a job's cgroup."
 
@@ -1773,9 +1847,10 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: n1, mountpoint: /home, operation: WRITE}
             exp_annotations:
+              evidence: "No share of the disk time behind /home is recorded."
+              dashboard: "d/storage-io?"
               summary: "NFS WRITE on /home answers n1 in 200ms on average"
               description: "Past the threshold (prometheus_nfs_client_slow_ms) for 15 minutes, so every job on the node waits on its files. The dashboard Storage / NFS and disks shows which nodes and since when: all of them slow points at the server or its disks (Disk busy), one alone at its network or its own queue (NFS queue share)."
-              evidence: "No share of the disk time behind /home is recorded."
 
   - name: NFS stalling on several nodes at once is critical after 3 minutes; one node is not
     interval: 1m
@@ -1837,9 +1912,10 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, mountpoint: /home}
             exp_annotations:
+              evidence: "Largest shares of the disk time behind /home over 5 minutes: alice 42%, read 100MiB/s, write 2MiB/s, job 7 on n1, job 8 on n2, login; bob 20%, write 50MiB/s, job 9 on n2; carol 5%, login. None is at the I/O rule's share (50%). Its disk is 70% busy. Its server holds 6GiB of dirty page cache."
+              dashboard: "d/storage-io?"
               summary: "NFS on /home stalls on 2 nodes"
               description: "Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so the jobs on them wait on their files. The server or its disk is the cause: the dashboard Storage / NFS and disks shows the disk's load and whose it is, `usage io --user NAME` one person's."
-              evidence: "Largest shares of the disk time behind /home over 5 minutes: alice 42%, read 100MiB/s, write 2MiB/s, job 7 on n1, job 8 on n2, login; bob 20%, write 50MiB/s, job 9 on n2; carol 5%, login. None is at the I/O rule's share (50%). Its disk is 70% busy. Its server holds 6GiB of dirty page cache."
 
   - name: a person holds a disk while their share is the rule's or more and a client was slow lately
     interval: 1m
@@ -1928,6 +2004,7 @@ tests:
           - exp_labels: {severity: warning, class: user, host: m, instance: "m:9100", user: lee}
             exp_annotations:
               evidence: "Refused until 1970-01-01 00:20:00 +0000 UTC. New sessions in the window: 120. Warned at: 90. Refused at: no data. Window: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=m&"
               summary: "New SSH logins of lee on m are refused for now"
               description: "lee opened too many new SSH sessions within the window (roles/ssh_rate); the refusal ends by itself unless the client keeps trying. Tell them to reuse one connection (ControlMaster/ControlPersist): `usage login-node`, `journalctl -t ssh-rate`."
       - eval_time: 3m
@@ -1939,6 +2016,7 @@ tests:
           - exp_labels: {severity: info, class: user, host: m, instance: "m:9100", user: kim}
             exp_annotations:
               evidence: "New sessions in the window: 95. Warned at: 90. Refused at: no data. Window: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=m&"
               summary: "kim opens new SSH sessions on m near the limit"
               description: "Past ssh_rate_refuse_sessions within the window a new login is refused (roles/ssh_rate)."
 
@@ -1958,6 +2036,7 @@ tests:
           - exp_labels: {severity: warning, host: m, instance: "m:9100"}
             exp_annotations:
               evidence: "Last success 11m 0s ago. Units: no data. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=m&"
               summary: "The SSH session counts of m have not been published for 10 minutes"
               description: "`systemctl status ssh-rate-metrics.timer` and `journalctl -u ssh-rate-metrics` on the host: the refusals still work, but nothing shows them."
 
@@ -2056,6 +2135,7 @@ tests:
           - exp_labels: {severity: warning, host: l, instance: "l:9100"}
             exp_annotations:
               evidence: "Journal reaches back: 11h 0m 0s. Sized for: 14d 0h 0m 0s. Oldest entry moved in 6h: 120 times."
+              dashboard: "d/node-exporter-hosts?var-nodename=l&"
               summary: "The system journal of l is losing entries younger than its retention"
               description: "journald deleted entries within the last 6 hours although the journal reaches back less than the retention it is sized for (roles/journald, journald_retention_days): what happened before is going. `journalctl --disk-usage`, `ls /var/log/journal/*/ | wc -l` and the top senders (`journalctl --since -1h -o json --output-fields=SYSLOG_IDENTIFIER`) there; raise journald_system_max_use or stop the flood."
 
@@ -2074,6 +2154,7 @@ tests:
           - exp_labels: {severity: warning, host: m, instance: "m:9100"}
             exp_annotations:
               evidence: "Last success 1h 10m 0s ago. Units: no data. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=m&"
               summary: "How far back the journal of m reaches has not been measured for an hour"
               description: "`systemctl list-timers journal-retention.timer` and `journalctl -u journal-retention` on the host."
 
@@ -2089,6 +2170,7 @@ tests:
           - exp_labels: {severity: info, host: n1, instance: "n1:9100", user: user, service: login, tty: tty2}
             exp_annotations:
               evidence: "Last-resort sessions in the last day: user on n1 (login tty2 ) at 1970-01-01 00:04:00 +0000 UTC."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "Last-resort account user opened a session on n1"
               description: "A login session on tty2, opened 1970-01-01 00:04:00 +0000 UTC. If no administrator used it, see `last user` on the host."
       # The hour is over at 64m; the record stays keep_firing_for (15m) more.
@@ -2108,6 +2190,7 @@ tests:
           - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100", node: g3, reason: "NHC: check_nv_gpu_count: 7 of 8 GPUs"}
             exp_annotations:
               evidence: "Reason: NHC: check_nv_gpu_count: 7 of 8 GPUs. Slurm state: no data. Host up for: no data. Running kernel: no data. Reboot asked: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=g3&"
               summary: "The rolling update stopped on g3"
               description: "g3 did not come back after its update (NHC: check_nv_gpu_count: 7 of 8 GPUs); it stays as it is, and no other node is taken this round. `journalctl -t deepops-upgrade` on the node says how its upgrade went; `scontrol show node g3`, then `scontrol update nodename=g3 state=resume` once it is right. The next month's round begins afresh."
 
@@ -2144,6 +2227,7 @@ tests:
           - exp_labels: {severity: warning, host: m, instance: "m:9100", controller: "0"}
             exp_annotations:
               evidence: "CacheVault present: no data. BBU present: no data. Virtual drives: 239 /dev/sdb RAID5 Dgrd, set WriteThrough, writes WT. Drives not online: :3 UBad (WUH721814ALE6L4). Rebuilding: none. Controller: no data."
+              dashboard: "d/storage-io?"
               summary: "RAID controller 0 on m has no CacheVault or BBU"
               description: "Its write cache cannot survive a power loss, so every virtual drive writes through to the disks, slowly. Install the controller's CacheVault module (`storcli64 /c0/cv show all` then answers): the drives set to write-back (raid_policy_vd, roles/raid_policy) use the cache once it is charged. Never always write-back (AWB) without it."
       - eval_time: 61m
@@ -2164,6 +2248,7 @@ tests:
           - exp_labels: {severity: critical, host: m, instance: "m:9100", controller: "0", slot: ":3", drive: /c0/s3, state: UBad, model: WUH721814ALE6L4}
             exp_annotations:
               evidence: "Virtual drives: 239 /dev/sdb RAID5 Dgrd, set WriteThrough, writes WT. Drives not online: :3 UBad (WUH721814ALE6L4). Rebuilding: none. Controller: no data."
+              dashboard: "d/storage-io?"
               summary: "RAID drive :3 on m is UBad"
               description: "WUH721814ALE6L4 in slot :3 left its array: replace it. `storcli64 /c0/s3 start locate` lights its bay, `storcli64 /c0/s3 stop locate` after."
       - eval_time: 16m
@@ -2172,6 +2257,7 @@ tests:
           - exp_labels: {severity: critical, host: m, instance: "m:9100", controller: "0", vd: "239", type: RAID5, state: Dgrd, device: /dev/sdb}
             exp_annotations:
               evidence: "Virtual drives: 239 /dev/sdb RAID5 Dgrd, set WriteThrough, writes WT. Drives not online: :3 UBad (WUH721814ALE6L4). Rebuilding: none. Controller: no data."
+              dashboard: "d/storage-io?"
               summary: "RAID virtual drive 239 (/dev/sdb) on m is Dgrd"
               description: "RAID5 /dev/sdb is not optimal: `storcli64 /c0 show` names the missing or rebuilding drive. Replace a failed drive before a second one fails; a rebuild runs on its own."
       - eval_time: 16m
@@ -2180,6 +2266,7 @@ tests:
           - exp_labels: {severity: warning, host: m, instance: "m:9100", controller: "0", slot: ":3", drive: /c0/s3, model: WUH721814ALE6L4}
             exp_annotations:
               evidence: "Media errors: 4. New in 24h: 4. Other errors: no data. Predicted failures: no data. SMART alert: no data. Virtual drives: 239 /dev/sdb RAID5 Dgrd, set WriteThrough, writes WT. Drives not online: :3 UBad (WUH721814ALE6L4). Rebuilding: none."
+              dashboard: "d/storage-io?"
               summary: "RAID drive :3 on m reports errors"
               description: "WUH721814ALE6L4 in slot :3 counted media errors in the last day, or predicts a failure: `storcli64 /c0/s3 show all` shows the counts. Replace it in a maintenance window."
 
@@ -2207,6 +2294,7 @@ tests:
           - exp_labels: {severity: warning, host: m, instance: "m:9100"}
             exp_annotations:
               evidence: "Last success 31m 0s ago. Units: no data. Host up for: no data."
+              dashboard: "d/storage-io?"
               summary: "The RAID controller on m has not been read for 30 minutes"
               description: "raid-metrics failed or stopped, so a failed drive would go unseen: `journalctl -u raid-metrics` and `systemctl list-timers raid-metrics.timer` on the host."
       - eval_time: 31m
@@ -2215,6 +2303,7 @@ tests:
           - exp_labels: {severity: warning, host: n, instance: "n:9100"}
             exp_annotations:
               evidence: "Units: raid-metrics.service inactive. Host up for: no data."
+              dashboard: "d/storage-io?"
               summary: "The RAID metrics on n have reported no success"
               description: "`journalctl -u raid-metrics` on the host names why storcli gave no answer."
       - eval_time: 61m
@@ -2223,6 +2312,7 @@ tests:
           - exp_labels: {severity: warning, host: m, instance: "m:9100", controller: "0", vd: "238", device: /dev/sda, configured_write: WriteBack}
             exp_annotations:
               evidence: "CacheVault present: no data. BBU present: no data. Virtual drives: 238 /dev/sda RAID1 Optl, set WriteBack, writes WT. Drives not online: none. Rebuilding: none."
+              dashboard: "d/storage-io?"
               summary: "RAID virtual drive 238 (/dev/sda) on m writes through"
               description: "Its cache is protected but writes go straight to the disks (set to: WriteBack). Set to WriteBack: `storcli64 /c0/cv show all` shows whether the CacheVault is learning or failed. Set to WriteThrough: raid_policy_vd (roles/raid_policy, playbooks/generic/raid-policy.yml) sets it back to write-back."
       - eval_time: 61m
@@ -2234,6 +2324,7 @@ tests:
           - exp_labels: {severity: warning, host: m, instance: "m:9100", controller: "0"}
             exp_annotations:
               evidence: "Now: 99 C. Fans: no data. Sensors not ok: none."
+              dashboard: "d/node-exporter-hosts?var-nodename=m&"
               summary: "RAID controller 0 on m is at 99 C"
               description: "The controller's chip runs hot: check the server's fans and airflow over the PCIe slot (`ipmitool sdr type Fan`). It throttles and then resets when hotter."
       - eval_time: 6m
@@ -2242,6 +2333,7 @@ tests:
           - exp_labels: {severity: critical, host: m, instance: "m:9100", controller: "0"}
             exp_annotations:
               evidence: "Controller: no data. Virtual drives: 238 /dev/sda RAID1 Optl, set WriteBack, writes WT. Drives not online: none. Rebuilding: none. Temperature: 99 C. CacheVault present: no data. BBU present: no data."
+              dashboard: "d/storage-io?"
               summary: "RAID controller 0 on m is not optimal"
               description: "`storcli64 /c0 show all` on m shows its status; `storcli64 /c0 show events type=latest=50` shows why."
 
@@ -2339,6 +2431,7 @@ tests:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100", name: user@1037.service, state: active}
             exp_annotations:
               evidence: "UserManagerNotAllowed for it now: user@1037.service. UserManagerNotAllowed by host: n1 1."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "user@1037.service runs on compute node n1"
               description: "A user manager outside any job, for a user who does not linger. `systemctl status user@1037.service` on n1 shows what started it; `grep pam_systemd /etc/pam.d/common-session` there shows whether pam_systemd came back (playbooks/slurm-cluster/node-access.yml turns it off; alert HostPamStackDrift). `systemctl stop user@1037.service` ends it."
 

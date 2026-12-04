@@ -15,6 +15,7 @@ alertmanager_items:
   - "file:/etc/systemd/system/{{ alertmanager_svc_name }}"
   - "file:{{ alertmanager_config_dir }}/alertmanager.yml"
   - "file:{{ alertmanager_config_dir }}/templates/slack.tmpl"
+  - "file:{{ alertmanager_config_dir }}/templates/site.tmpl"
   - "dir:{{ alertmanager_config_dir }}/templates"
   - "dir:{{ alertmanager_config_dir }}"
   - package:python3-docker
