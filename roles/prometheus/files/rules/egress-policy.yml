@@ -39,29 +39,33 @@ groups:
           description: "`systemctl status egress-policy-metrics.timer` and `journalctl -u egress-policy-metrics` on the host."
       # A tunnel publishes a service inside the cluster to the internet over an allowed
       # port (or relays a login into it), past both the egress and the inbound policy.
+      # Security: the administrators' alert stays, and the person who can stop it is
+      # told too (user_rule: the rule of cluster_tools.rules its DM is of).
       - alert: EgressTunnelRunning
         expr: egress_policy_tunnel_processes > 0
         for: 5m
         keep_firing_for: 15m
-        labels: {severity: warning}
+        labels: {severity: warning, user_rule: tunnel}
         annotations:
           summary: "{{ $labels.user }} runs the tunnel program {{ $labels.process }} on {{ $labels.host }}"
           description: >-
-            Tunnels are not allowed on the cluster: ask {{ $labels.user }} to stop it
-            (`pgrep -u {{ $labels.user }} -a` on the host shows it).
+            Tunnels are not allowed on the cluster. {{ $labels.user }} is told by DM
+            while it runs (user_rule, cluster_tools.person_alerts);
+            `pgrep -u {{ $labels.user }} -a` on the host shows it.
       - alert: EgressListenerExposed
         expr: egress_policy_user_listener{exposed="true"} == 1
         for: 30m
         keep_firing_for: 15m
-        labels: {severity: warning}
+        labels: {severity: warning, user_rule: exposed-port}
         annotations:
           summary: >-
             {{ $labels.user }}'s {{ $labels.process }} on {{ $labels.host }} listens on
             {{ $labels.address }} port {{ $labels.port }}/{{ $labels.proto }}, open from outside the cluster
           description: >-
-            No inbound filter keeps this port from the internet. Ask the user to bind to
-            127.0.0.1 and reach it through an SSH tunnel, or turn on the ingress policy
-            (slurm_enable_ingress_policy) for the host.
+            No inbound filter keeps this port from the internet. {{ $labels.user }} is
+            told by DM while it listens (user_rule, cluster_tools.person_alerts): bound
+            to 127.0.0.1 and reached through an SSH tunnel it is closed. The ingress
+            policy (slurm_enable_ingress_policy) closes every such port on the host.
       - alert: EgressSshRejected
         expr: sum by (host, reason) (increase(egress_policy_rejected_packets_total{reason=~"ssh_.*"}[10m])) > 0
         keep_firing_for: 15m

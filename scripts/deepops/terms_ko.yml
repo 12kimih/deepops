@@ -292,6 +292,24 @@ terms:
       - SSH 접속 제한
       - 세션 제한
     why: The rule counts how often new SSH connections are opened, not whether one may log in.
+  - use: Slurm 밖 컨테이너
+    title_not:
+      - 잡 밖 컨테이너
+      - 미관리 컨테이너
+    why: A container someone started on a node outside a Slurm job (owner 2026-12-04, the
+      rule its owner is told of); Slurm 밖 is the rule's own word, as its alert's.
+  - use: 터널 프로그램
+    title_not:
+      - 터널링 프로그램
+      - 터널 도구
+    why: A program that publishes a service inside the cluster to the outside (ngrok and
+      the like); the rule names the program, the thing the person stops.
+  - use: 외부 공개 포트
+    title_not:
+      - 외부 노출 포트
+      - 열린 포트
+    why: A port a person's process listens on that the outside can reach; 공개 says who can
+      reach it, 노출 read as an accident.
   - use: 차단 기준
     not:
       - 새 (?:SSH )?접속[^\n]*\(한도 \d+번\)

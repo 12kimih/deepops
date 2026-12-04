@@ -5,8 +5,27 @@ groups:
       # A person's files past their roster ends + people_leave_keep_days, still on this
       # host (roles/people writes the due times where the directories are; the purge
       # playbook writes them again after a removal). One alert per directory.
+      # The due time is a deadline of rules/deadlines.yml (deadline=people_files): said
+      # once a week ahead (its 7d and 1d stages as one notice: the stage label is
+      # dropped, so the second stage is no new alert), then, past it, a task reminded
+      # daily until done. A removal is an administrator's task, never an outage: the
+      # severities are these alerts' own, not the stage's.
+      - alert: PeopleFilesDueSoon
+        expr: |
+          max without (stage, severity) (
+            deadline:remaining_seconds:stage{deadline="people_files", stage=~"7d|1d"}
+          )
+        keep_firing_for: 15m
+        labels: {severity: info, class: deadline}
+        annotations:
+          summary: "{{ $labels.path }} on {{ $labels.host }} is due for removal in {{ $value | humanizeDuration }}"
+          description: >-
+            {{ $labels.login }}'s membership ended on {{ $labels.ends }}. Nothing is
+            removed by itself: once due, playbooks/utilities/people-purge.yml removes
+            it. A person who stays gets a later ends in the roster.
       - alert: PeopleFilesDue
-        expr: time() > people_purge_due_timestamp_seconds
+        expr: |
+          max without (stage, severity) (deadline:remaining_seconds:stage{deadline="people_files", stage="expired"})
         for: 1h
         keep_firing_for: 15m
         labels: {severity: warning}

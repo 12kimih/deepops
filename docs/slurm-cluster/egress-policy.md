@@ -178,7 +178,11 @@ its user; then set `egress_policy_mode: reject`.
 
 All five are `severity: warning`: Alertmanager posts them to the Slack channel without
 the mention that critical alerts carry, so they never page
-(`tests/monitoring-smoke` checks the routing).
+(`tests/monitoring-smoke` checks the routing). `EgressTunnelRunning` and
+`EgressListenerExposed` also tell the person they name, by DM, while they fire (their
+`user_rule` label; docs/slurm-cluster/slurm-monitor.md): the one who can stop the
+program or bind it to 127.0.0.1. A program in `egress_policy_tunnel_programs_allowed`
+is in neither the metrics nor the alert, so nobody is told of it.
 
 ## Turning it on
 

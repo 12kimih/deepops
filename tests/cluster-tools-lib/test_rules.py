@@ -14,7 +14,15 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / "roles/cluster_tools_lib/files"
 sys.path.insert(0, str(LIB))
-from cluster_tools import disk_report, io_report, rules, scratch_space, submit_holds, usage_report  # noqa: E402
+from cluster_tools import (  # noqa: E402
+    disk_report,
+    io_report,
+    person_alerts,
+    rules,
+    scratch_space,
+    submit_holds,
+    usage_report,
+)
 
 # What acts on a person: cancels a job, sends a notice, purges files, holds submissions.
 ACTS = re.compile(r"\bscancel\b|\.dm\(|def dm_text|def purge\(|def holds\(")
@@ -227,6 +235,45 @@ class Agreement(unittest.TestCase):
             rules.ssh("kim", on, FakeProm(""), NOW).state, "off", "no login node runs it: not in effect"
         )
 
+    def test_an_alert_naming_the_person_is_their_row_as_their_dm_reads_it(self):
+        """The rules an alert enforces (owner 2026-12-04): the row is the alerts firing for
+        the caller, read as the DMs are (person_alerts.collect), a part each host."""
+        prom = FakeProm(
+            'ALERTS{alertname="EgressTunnelRunning",alertstate="firing",user_rule="tunnel",'
+            'user="kim",process="ngrok",host="n1"} 1\n'
+            'ALERTS{alertname="EgressTunnelRunning",alertstate="pending",user_rule="tunnel",'
+            'user="lee",process="ngrok",host="n1"} 1\n'
+            'ALERTS{alertname="HostDown",alertstate="firing",host="n2"} 1\n'
+        )
+        on = {"person_alerts": ["tunnel"]}
+        kim = rules.person_alert("tunnel", "kim", on, prom)
+        self.assertEqual((kim.state, [(p.name, p.mine, p.when) for p in kim.parts]),
+                         ("warn", [("n1", "터널 프로그램 `ngrok` 실행 중", "알림")]))  # fmt: skip
+        self.assertEqual(kim.parts[0].mine, person_alerts.fact(person_alerts.collect(prom, "kim")[0]))
+        self.assertEqual(rules.person_alert("tunnel", "lee", on, prom).state, "ok", "pending: not told yet")
+        self.assertEqual(rules.person_alert("exposed-port", "kim", on, prom).state, "off")
+        self.assertEqual(rules.person_alert("tunnel", "kim", on, None).state, "?")
+
+    def test_a_project_the_caller_answers_for_is_a_place_of_the_disk_row(self):
+        """Owner 2026-12-04: a project past a level is its owners' to act on, so their
+        `usage disk` shows it, judged as their DM is (disk_report.projects_owned)."""
+        prom = FakeProm(
+            'disk_quota_project_used_bytes{filesystem="/home",project="data",host="n1"} 950\n'
+            'disk_quota_project_limit_bytes{filesystem="/home",project="data",host="n1",kind="warn"} 900\n'
+            'disk_quota_project_limit_bytes{filesystem="/home",project="data",host="n1",kind="hard"} 1000\n'
+            'disk_quota_project_owner{filesystem="/home",project="data",host="n1",owner="kim"} 1\n'
+        )
+        cfg = {"disk": {"holds_on": True}}
+        kim = rules.disk("kim", cfg, prom, NOW)
+        self.assertEqual([(p.name, p.state) for p in kim.parts], [("n1:/home 프로젝트 data", "warn")])
+        self.assertEqual(rules.disk("lee", cfg, prom, NOW).state, "ok", "not an owner: not theirs")
+        rows = disk_report.projects_owned(disk_report.collect(prom, NOW))
+        self.assertEqual([(r[2], r[5]) for r in rows], [("data", "kim")])
+        self.assertEqual(disk_report.row_kind(disk_report.project_key(rows[0])), "disk-warn")
+        text = disk_report.project_dm_text(rows[0])
+        self.assertIn("프로젝트 `data`", text)
+        self.assertTrue(text.endswith(rules.check_note("disk")))
+
     @staticmethod
     def io_report_of(held, now=True):
         return {"minutes": 15, "window": 10800,
@@ -348,6 +395,7 @@ class Overview(unittest.TestCase):
             cfg = {"gpu_idle": {"idle_hours": 2, "idle_util_threshold": 0},
                    "disk": {"holds_on": False}, "scratch": {"root": d, "stale_days": 60, "grace_days": 14},
                    "io": {"share": 0.4, "minutes": 15, "mounts": {"/home": {}}}, "ssh": {"on": True}, "ends_dir": d,
+                   "person_alerts": ["container-outside-slurm", "tunnel", "exposed-port"],
                    "login": {"MemoryMax": "64G", "CPUQuota": "800%", "TasksMax": 4096}}  # fmt: skip
             rows = rules.overview("kim", cfg, prom=Down(), load=load, now=NOW, here=False)
             for r in rows:

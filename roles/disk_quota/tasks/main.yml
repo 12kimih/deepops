@@ -5,6 +5,16 @@
     fail_msg: "disk_quota_state must be present, absent or kept, not {{ disk_quota_state }}."
     quiet: true
 
+# An owner who left would be told nothing: the deploy names the project to hand over.
+- name: Check the projects' owners
+  ansible.builtin.assert:
+    that: _disk_quota_owners_unknown | length == 0
+    fail_msg: >-
+      disk_quota_projects owners must be active people of the roster, not
+      {{ _disk_quota_owners_unknown | join(', ') }}.
+    quiet: true
+  when: disk_quota_state == 'present'
+
 - name: "Make per-user disk quotas {{ disk_quota_state }}"
   ansible.builtin.include_tasks: "{{ disk_quota_state }}.yml"
   when: disk_quota_state != 'kept'

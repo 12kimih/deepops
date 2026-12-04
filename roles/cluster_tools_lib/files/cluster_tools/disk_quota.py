@@ -13,8 +13,12 @@ Each step is printed as it is taken (or would be, with --check), one line each. 
      "release": ["alice", "bob"],
      "warn_fraction": 0.9, "inodes_per_tib": 3000000,
      "projects": {"/home/shared/datasets": {"filesystem": "/home", "id": 101,
-                                            "block_hard": "20T"}},
+                                            "block_hard": "20T", "owners": ["alice"]}},
      "textfile": "/run/prometheus/disk-quota.prom"}
+
+A project's owners (optional) answer for its tree: exported as
+disk_quota_project_owner{filesystem, project, owner}, so they are told when it passes a
+level (cluster_tools.disk_report); they set no limit.
 
 Each filesystem has its own people's limits ({} counts only). One in "unreported" (a
 guard on a host's own disk, not a place people keep data) is limited and counted as any
@@ -382,7 +386,13 @@ def project_used(host, mount, pid):
 
 def _project_limits(proj):
     """A project's limit: the space alone (its files are not counted per project)."""
-    return {k: v for k, v in proj.items() if k not in ("filesystem", "id")}
+    return {k: v for k, v in proj.items() if k not in ("filesystem", "id", "owners")}
+
+
+def project_owners(projects, paths):
+    """The owners of the trees PATHS of one project id together (each tree's owners in
+    PROJECTS): the people who answer for it and are told when it passes a level."""
+    return sorted({login for path in paths for login in projects[path].get("owners") or []})
 
 
 def project_groups(cfg):
@@ -506,6 +516,10 @@ def metrics(host, cfg, now):
         # show the id's whole use).
         labels = {"filesystem": mount, "project": ", ".join(paths), "project_id": str(pid)}
         values[key("disk_quota_project_used_bytes", **labels)] = used * 1024
+        for owner in project_owners(projects, paths):
+            values[
+                key("disk_quota_project_owner", filesystem=mount, project=labels["project"], owner=owner)
+            ] = 1
         for kind, b in (("warn", warn), ("hard", hard)):
             if b:
                 values[key("disk_quota_project_limit_bytes", kind=kind, **labels)] = b * 1024

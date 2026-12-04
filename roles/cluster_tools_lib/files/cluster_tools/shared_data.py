@@ -42,6 +42,7 @@ with a warn and a hard level, cluster_tools.disk_report):
 
   disk_quota_project_used_bytes{filesystem, project}
   disk_quota_project_limit_bytes{filesystem, project, kind}     warn, hard (the budget)
+  disk_quota_project_owner{filesystem, project, owner}          1 per owner of the budget
   shared_data_entries, shared_data_last_success_timestamp_seconds
 
 and, while the bot's service is offered (bot_service exists), when the bot last read the
@@ -102,7 +103,8 @@ CONFIG_KEYS = {
     "textfile_kept": str,
 }
 # bot_service: "" (no bot) when an older config lacks it.
-CONFIG_OPTIONAL = {"bot_service": str}
+# owners: the people who answer for the budget, told when the data passes a level.
+CONFIG_OPTIONAL = {"bot_service": str, "owners": list}
 
 
 class Error(CannotRun):
@@ -416,6 +418,8 @@ def metrics(cfg, now):
         values[key("disk_quota_project_limit_bytes", kind="hard", **labels)] = cfg["budget"]
         warn = int(cfg["budget"] * cfg["warn_fraction"])
         values[key("disk_quota_project_limit_bytes", kind="warn", **labels)] = warn
+        for owner in sorted(set(cfg.get("owners") or [])):
+            values[key("disk_quota_project_owner", owner=owner, **labels)] = 1
     write_textfile(cfg["textfile"], render(values), cfg["textfile_kept"])
 
 

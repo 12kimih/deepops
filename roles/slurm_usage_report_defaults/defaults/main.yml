@@ -43,8 +43,10 @@ slurm_usage_report_io_cancel_window_hours: 3
 # How often each DM is told again while what it says lasts, in hours, by its tier
 # (owner 2026-12-03; cluster_tools.notices.KINDS puts each kind in one): a resource held
 # from others now (jobs leaving their GPUs idle, a heavy share of the shared disk while
-# its clients are slow, new SSH sessions at the warning level or refused), a limit
-# reached (a disk hard limit: writes fail), a warning level (a disk warn level). An
+# its clients are slow, new SSH sessions at the warning level or refused, a tunnel
+# program or a port open to the outside), a limit reached or a state counted once a day
+# (a disk hard limit: writes fail; a container outside Slurm), a warning level (a disk
+# warn level). An
 # event (a removal date, a cancel ahead) is told once. A level going up is told at once.
 slurm_usage_report_notice_repeat_hours:
   resource: 1

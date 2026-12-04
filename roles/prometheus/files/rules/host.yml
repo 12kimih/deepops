@@ -133,8 +133,12 @@ groups:
         annotations:
           summary: "Clock on {{ $labels.host }} is not synchronised"
           description: "Munge and Slurm reject credentials when clocks drift apart."
+      # A user@<uid>.service is one person's own systemd manager: its failure is theirs
+      # (a unit of their own that will not stop), nothing an administrator fixes, so it
+      # is left out here. Several people's failing on one host is the system's
+      # (HostUserManagersFailed).
       - alert: HostSystemdUnitFailed
-        expr: node_systemd_unit_state{state="failed"} == 1
+        expr: node_systemd_unit_state{state="failed", name!~"user@[0-9]+[.]service"} == 1
         for: 5m
         keep_firing_for: 15m
         labels: {severity: warning}
@@ -143,8 +147,25 @@ groups:
           description: >-
             `systemctl status {{ $labels.name }}` and `journalctl -b -u {{ $labels.name
             }}` on {{ $labels.host }} say why; once fixed, `systemctl reset-failed {{
-            $labels.name }}` clears the alert. A user@<uid>.service is that person's own
-            systemd manager.
+            $labels.name }}` clears the alert.
+      # The user managers of this many people failed on one host at once
+      # (prometheus_user_managers_failed, deepops_user_managers_failed_threshold): a
+      # cause in the system (the PAM stack, logind, the home filesystem), not in each
+      # person's units. One person's failing told of a PAM regression on 2026-12-03.
+      - alert: HostUserManagersFailed
+        expr: |
+          count by (instance, host) (node_systemd_unit_state{state="failed", name=~"user@[0-9]+[.]service"} == 1)
+          >= on () group_left () max(deepops_user_managers_failed_threshold)
+        for: 5m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The systemd user managers of {{ $value }} people failed on {{ $labels.host }}"
+          description: >-
+            One person's failing is their own; this many at once is the host's:
+            `systemctl --failed 'user@*'` and `journalctl -b -u 'user@*'` on {{
+            $labels.host }}, then the PAM stack (pam_systemd), systemd-logind and the
+            home filesystem. `systemctl reset-failed 'user@*'` clears it once fixed.
       # PID 1 can hang (e.g. after a daemon-reexec) while running daemons keep working, so
       # nothing else notices; the systemd collector is then the first thing to fail.
       - alert: HostSystemdUnresponsive

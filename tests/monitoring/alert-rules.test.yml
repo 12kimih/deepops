@@ -483,7 +483,37 @@ tests:
           - exp_labels: {host: "n1", instance: "n1:9100", name: "nfs-server.service", severity: "warning", state: "failed", type: "simple"}
             exp_annotations:
               summary: "nfs-server.service failed on n1"
-              description: "`systemctl status nfs-server.service` and `journalctl -b -u nfs-server.service` on n1 say why; once fixed, `systemctl reset-failed nfs-server.service` clears the alert. A user@<uid>.service is that person's own systemd manager."
+              description: "`systemctl status nfs-server.service` and `journalctl -b -u nfs-server.service` on n1 say why; once fixed, `systemctl reset-failed nfs-server.service` clears the alert."
+
+  - name: one person's failed user manager alerts no one; three people's on one host is the host's
+    # 2026-12-03: one user@UID.service failed (a unit of the person's own that would not
+    # stop) and reached the administrators, who can fix nothing in it; it also told of a
+    # PAM regression. So one alone is left out, and several at once are the host's.
+    interval: 1m
+    input_series:
+      - series: 'node_systemd_unit_state{host="n1",instance="n1:9100",name="user@1001.service",state="failed",type="notify"}'
+        values: '1x10'
+      - series: 'node_systemd_unit_state{host="n2",instance="n2:9100",name="user@1001.service",state="failed",type="notify"}'
+        values: '1x10'
+      - series: 'node_systemd_unit_state{host="n2",instance="n2:9100",name="user@1002.service",state="failed",type="notify"}'
+        values: '1x10'
+      - series: 'node_systemd_unit_state{host="n2",instance="n2:9100",name="user@1003.service",state="failed",type="notify"}'
+        values: '1x10'
+      - series: 'node_systemd_unit_state{host="n2",instance="n2:9100",name="user@1004.service",state="active",type="notify"}'
+        values: '1x10'
+      - series: 'deepops_user_managers_failed_threshold{host="prom", instance="prom:9100"}'
+        values: '3x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: HostSystemdUnitFailed
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: HostUserManagersFailed
+        exp_alerts:
+          - exp_labels: {host: "n2", instance: "n2:9100", severity: "warning"}
+            exp_annotations:
+              summary: "The systemd user managers of 3 people failed on n2"
+              description: "One person's failing is their own; this many at once is the host's: `systemctl --failed 'user@*'` and `journalctl -b -u 'user@*'` on n2, then the PAM stack (pam_systemd), systemd-logind and the home filesystem. `systemctl reset-failed 'user@*'` clears it once fixed."
 
   - name: HostMemoryUncorrectableErrors fires
     interval: 1m
@@ -896,7 +926,7 @@ tests:
       - eval_time: 80m
         alertname: PeopleFilesDue
         exp_alerts:
-          - exp_labels: {severity: warning, host: m, instance: "m:9100", login: olda, path: /home/olda, ends: "2026-01-01"}
+          - exp_labels: {severity: warning, deadline: people_files, host: m, instance: "m:9100", login: olda, path: /home/olda, ends: "2026-01-01"}
             exp_annotations:
               summary: "/home/olda on m is due for removal"
               description: >-
@@ -1024,10 +1054,10 @@ tests:
       - eval_time: 10m
         alertname: EgressTunnelRunning
         exp_alerts:
-          - exp_labels: {severity: warning, host: n1, instance: "n1:9100", user: bob, process: cloudflared}
+          - exp_labels: {severity: warning, user_rule: tunnel, host: n1, instance: "n1:9100", user: bob, process: cloudflared}
             exp_annotations:
               summary: "bob runs the tunnel program cloudflared on n1"
-              description: "Tunnels are not allowed on the cluster: ask bob to stop it (`pgrep -u bob -a` on the host shows it)."
+              description: "Tunnels are not allowed on the cluster. bob is told by DM while it runs (user_rule, cluster_tools.person_alerts); `pgrep -u bob -a` on the host shows it."
 
   - name: a scrape gap keeps an alert firing; its real end clears it keep_firing_for later
     # 2026-12-02 14:45-15:00: master's node_exporter timed out three times while an NFS
@@ -1041,17 +1071,17 @@ tests:
       - eval_time: 17m
         alertname: EgressTunnelRunning
         exp_alerts:
-          - exp_labels: {severity: warning, host: n1, instance: "n1:9100", user: bob, process: cloudflared}
+          - exp_labels: {severity: warning, user_rule: tunnel, host: n1, instance: "n1:9100", user: bob, process: cloudflared}
             exp_annotations:
               summary: "bob runs the tunnel program cloudflared on n1"
-              description: "Tunnels are not allowed on the cluster: ask bob to stop it (`pgrep -u bob -a` on the host shows it)."
+              description: "Tunnels are not allowed on the cluster. bob is told by DM while it runs (user_rule, cluster_tools.person_alerts); `pgrep -u bob -a` on the host shows it."
       - eval_time: 42m
         alertname: EgressTunnelRunning
         exp_alerts:
-          - exp_labels: {severity: warning, host: n1, instance: "n1:9100", user: bob, process: cloudflared}
+          - exp_labels: {severity: warning, user_rule: tunnel, host: n1, instance: "n1:9100", user: bob, process: cloudflared}
             exp_annotations:
               summary: "bob runs the tunnel program cloudflared on n1"
-              description: "Tunnels are not allowed on the cluster: ask bob to stop it (`pgrep -u bob -a` on the host shows it)."
+              description: "Tunnels are not allowed on the cluster. bob is told by DM while it runs (user_rule, cluster_tools.person_alerts); `pgrep -u bob -a` on the host shows it."
       - eval_time: 46m
         alertname: EgressTunnelRunning
         exp_alerts: []
@@ -1070,10 +1100,10 @@ tests:
       - eval_time: 35m
         alertname: EgressListenerExposed
         exp_alerts:
-          - exp_labels: {severity: warning, host: n1, instance: "n1:9100", user: bob, process: python3, proto: tcp, address: "0.0.0.0", port: "8888", exposed: "true"}
+          - exp_labels: {severity: warning, user_rule: exposed-port, host: n1, instance: "n1:9100", user: bob, process: python3, proto: tcp, address: "0.0.0.0", port: "8888", exposed: "true"}
             exp_annotations:
               summary: "bob's python3 on n1 listens on 0.0.0.0 port 8888/tcp, open from outside the cluster"
-              description: "No inbound filter keeps this port from the internet. Ask the user to bind to 127.0.0.1 and reach it through an SSH tunnel, or turn on the ingress policy (slurm_enable_ingress_policy) for the host."
+              description: "No inbound filter keeps this port from the internet. bob is told by DM while it listens (user_rule, cluster_tools.person_alerts): bound to 127.0.0.1 and reached through an SSH tunnel it is closed. The ingress policy (slurm_enable_ingress_policy) closes every such port on the host."
 
   - name: outbound SSH over a limit warns per host and limit; other rejections do not
     interval: 1m
@@ -1298,20 +1328,31 @@ tests:
   - name: a container outside Slurm past the grace period warns; a stopped or new one does not
     interval: 1m
     input_series:
-      - series: 'container_storage_gc_docker_unmanaged_stale{host="n1", instance="n1:9100", state="running"}'
+      # no owner named: the administrators' at once
+      - series: 'container_storage_gc_docker_unmanaged_stale{host="n1", instance="n1:9100", state="running", user=""}'
         values: '1x5'
-      - series: 'container_storage_gc_docker_unmanaged_stale{host="n2", instance="n2:9100", state="running"}'
+      - series: 'container_storage_gc_docker_unmanaged_stale{host="n2", instance="n2:9100", state="running", user=""}'
         values: '0x5'
-      - series: 'container_storage_gc_docker_unmanaged_stale{host="n2", instance="n2:9100", state="stopped"}'
+      - series: 'container_storage_gc_docker_unmanaged_stale{host="n2", instance="n2:9100", state="stopped", user=""}'
         values: '3x5'
+      # an owner: theirs (class user: no Slack), told by DM (user_rule)
+      - series: 'container_storage_gc_docker_unmanaged_stale{host="n2", instance="n2:9100", state="running", user="bob"}'
+        values: '2x5'
     alert_rule_test:
       - eval_time: 2m
         alertname: ContainerOutsideSlurm
         exp_alerts:
           - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
             exp_annotations:
-              summary: "1 container(s) on n1 run outside Slurm past the grace period"
-              description: "Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. Stop them, and run the work as a job (pyxis, or podman in a job; docs/container/podman.md)."
+              summary: "1 container(s) of an unknown owner on n1 run outside Slurm past the grace period"
+              description: "Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. An owner named here is told by DM, and the administrators once it has stayed a day (ContainerOutsideSlurmUnattended); with none (neither bind mount names a person's home) stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
+          - exp_labels: {severity: warning, class: user, user_rule: container-outside-slurm, user: bob, host: n2, instance: "n2:9100"}
+            exp_annotations:
+              summary: "2 container(s) of bob on n2 run outside Slurm past the grace period"
+              description: "Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. An owner named here is told by DM, and the administrators once it has stayed a day (ContainerOutsideSlurmUnattended); with none (neither bind mount names a person's home) stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
+      - eval_time: 2m
+        alertname: ContainerOutsideSlurmUnattended
+        exp_alerts: []
 
   - name: a confirmed GPU diagnostics failure pages; flaky and tool errors warn; a pass is quiet
     interval: 1m

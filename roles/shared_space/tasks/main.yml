@@ -14,6 +14,16 @@
       of system_accounts ({{ shared_space_writer }}).
     quiet: true
 
+# An owner who left would be told nothing: the deploy names who to replace.
+- name: Check the shared data's owners
+  ansible.builtin.assert:
+    that: _shared_space_data_owners_unknown | length == 0
+    fail_msg: >-
+      shared_space_data_owners must be active people of the roster, not
+      {{ _shared_space_data_owners_unknown | join(', ') }}.
+    quiet: true
+  when: shared_space_state == 'present'
+
 - name: "Make the shared space {{ shared_space_state }}"
   ansible.builtin.include_tasks: "{{ shared_space_state }}.yml"
   when: shared_space_state != 'kept'

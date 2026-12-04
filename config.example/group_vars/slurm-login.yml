@@ -33,4 +33,4 @@
 #disk_quota_scan:  # example
 #  /home: ["/home/*", "/home/shared/projects/*"]
 #disk_quota_projects:  # example
-#  /home/shared/datasets: {id: 101, block_hard: 20T}
+#  /home/shared/datasets: {id: 101, block_hard: 20T, owners: [alice]}

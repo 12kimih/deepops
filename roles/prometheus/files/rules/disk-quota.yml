@@ -42,15 +42,31 @@ groups:
             for a later day, disk_quota_limit_from_timestamp_seconds, from that day).
             `quota -s {{ $labels.user }}` on the host shows it; the person frees space,
             or gets a larger disk_quota in people.yml.
+      # A project's owners (disk_quota_projects owners, disk_quota_project_owner) are
+      # told by DM as a person past their own level is, and the daily disk card names the
+      # project: the alert then stays on the dashboards (class user). With no owner
+      # nobody is told, so it is the administrators'.
       - alert: DiskQuotaProjectOverWarnLevel
         expr: |
-          disk_quota_project_used_bytes
-          > on (instance, filesystem, project) group_left disk_quota_project_limit_bytes{kind="warn"}
+          label_replace(
+            (
+              disk_quota_project_used_bytes
+              > on (instance, filesystem, project) group_left disk_quota_project_limit_bytes{kind="warn"}
+            ) and on (instance, filesystem, project) disk_quota_project_owner,
+            "class", "user", "", "")
+          or (
+            disk_quota_project_used_bytes
+            > on (instance, filesystem, project) group_left disk_quota_project_limit_bytes{kind="warn"}
+          ) unless on (instance, filesystem, project) disk_quota_project_owner
         for: 1h
         keep_firing_for: 15m
         labels: {severity: info}
         annotations:
-          summary: "{{ $labels.project }} on {{ $labels.host }} is past its warn level"
+          summary: >-
+            {{ $labels.project }} on {{ $labels.host }} is past its warn level{{ if not $labels.class }},
+            and has no owner{{ end }}
           description: >-
-            Nothing is refused yet: only the hard limit stops writes. Free space there,
-            or raise its block_hard in disk_quota_projects.
+            Nothing is refused yet: only the hard limit stops writes. Its owners
+            (disk_quota_projects owners) are told by DM and free space there; with none
+            named, free space there, raise its block_hard in disk_quota_projects, or
+            name its owners.

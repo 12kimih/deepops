@@ -19,6 +19,9 @@ prometheus_items:
   - "file:{{ node_exporter_prom_dir }}/io-cost-model.prom"
   - "file:{{ node_exporter_prom_keep_dir }}/io-cost-model.prom"
   - "file:/etc/tmpfiles.d/deepops-textfile-io-cost-model.conf"
+  - "file:{{ node_exporter_prom_dir }}/user-managers-failed.prom"
+  - "file:{{ node_exporter_prom_keep_dir }}/user-managers-failed.prom"
+  - "file:/etc/tmpfiles.d/deepops-textfile-user-managers-failed.conf"
   - "dir:{{ component_expected_dir }}"
   - package:python3-docker
 # The alert rule files this run installs.

@@ -6,7 +6,8 @@ by its enforcer's own code, so a person sees the numbers the enforcer acts on.
 
 A rule's measure imports the enforcer's decision and applies it to one person: the idle
 GPUs of usage_report.analyze, the levels of disk_report.past, the scratch list
-scratch_space writes, the hot nodes of io_report.collect, the user slice's cgroup limits
+scratch_space writes, the hot nodes of io_report.collect, the alerts person_alerts.collect
+reads (a container outside Slurm, a tunnel, a port open to the outside), the user slice's cgroup limits
 (cluster_tools_user_slice_limits), Slurm's MaxSubmitJobs and the membership end the
 submit holds apply (submit_holds.ends_holds). Nothing is worked out a second way: a rule
 the enforcer changes changes here with it. tests/cluster-tools-lib/test_rules.py holds
@@ -14,7 +15,7 @@ every enforcer to an entry here and each measure to its enforcer on the same fix
 
 The thresholds are the settings the enforcers read, as the cluster_tools role renders
 them for every node (CONFIG, /etc/cluster-tools/usage.json): gpu_idle, disk, scratch,
-io, login, ends_dir. A part the site does not run is empty and its rule says "off".
+io, login, person_alerts, ends_dir. A part the site does not run is empty and its rule says "off".
 
 Each Row: rule (id), title (Korean, the glossary's word), mine, limit, state (ok, warn,
 act: the enforcer acts, off: not run here, elsewhere: measured only on another host, ?:
@@ -49,6 +50,7 @@ CONFIG_OPTIONAL = {
     "io": dict,
     "login": dict,
     "ssh": dict,
+    "person_alerts": list,
     "ends_dir": str,
     "warn_fraction": (int, float),
 }
@@ -124,6 +126,13 @@ RULES = (
          ("ssh_rate_refuse_sessions", "ssh_rate_window_minutes", "ssh_rate_block_minutes",
           "ssh_rate_block_max_minutes", "ssh_rate_mode", "cluster_user_warn_fraction"),
          "usage login-node", "policy/rules/#ssh-rate"),
+    Rule("container-outside-slurm", "Slurm 밖 컨테이너", "notice", "person_alerts",
+         ("container_storage_gc_unused_days",), "usage", "policy/rules/#containers"),
+    Rule("tunnel", "터널 프로그램", "notice", "person_alerts",
+         ("egress_policy_tunnel_programs", "egress_policy_tunnel_programs_allowed"),
+         "usage", "policy/rules/#tunnel"),
+    Rule("exposed-port", "외부 공개 포트", "notice", "person_alerts",
+         ("slurm_enable_ingress_policy",), "usage", "policy/rules/#exposed-port"),
     Rule("queued-jobs", "제출 잡 한도", "refuse", "slurm",
          ("max_submit_jobs (accounting.yml)",), "usage submit", "policy/rules/#submit"),
     Rule("membership-end", "소속 기간 종료", "hold", "submit_holds",
@@ -236,14 +245,25 @@ def disk(user, cfg, prom, now):
         return row("disk", "", "", "off")
     if prom is None:
         return unknown("disk", NO_PROMETHEUS)
-    users = (disk_report.collect(prom, now) or {}).get("users", {})
+    data = disk_report.collect(prom, now) or {}
+    users = data.get("users", {})
     # A filesystem only counted (no level: disk_quota_filesystems {}) limits no one: usage disk shows it.
     mine = sorted(
         (k for k in users if k[2] == user and disk_report.limited(users[k])), key=disk_report.place_key
     )
-    if not mine:
+    # The projects the caller answers for (disk_quota_project_owner), each a place of
+    # its own, as their DM judges them (disk_report.projects_owned).
+    owned = sorted(
+        (k for k, who in data.get("owners", {}).items() if user in who and k in data.get("projects", {})),
+        key=disk_report.place_key,
+    )
+    if not mine and not owned:
         return row("disk", "한도 적용 파일시스템 없음", "", "ok")
-    return places("disk", [_disk_part(rule, key, users[key]) for key in mine])
+    return places(
+        "disk",
+        [_disk_part(rule, key, users[key]) for key in mine]
+        + [_project_part(key, data["projects"][key]) for key in owned],
+    )
 
 
 def _disk_part(rule, key, entry):
@@ -266,6 +286,20 @@ def _disk_part(rule, key, entry):
         when = "새 잡 제출 보류 (공간 확보까지)" if rule.get("holds_on") else "쓰기 거부"
         return Part(name, used, figure, "act", when)
     return Part(name, used, _disk_limit(entry, hard and figure, True), "warn", state)
+
+
+def _project_part(key, entry):
+    """KEY (host, filesystem, project), a tree with one limit the caller answers for, and
+    its ENTRY as a Part: no hold follows a project's limit, the kernel refuses the write."""
+    from . import disk_report
+
+    name = f"{disk_report.where(*key[:2], entry.get('shared'))} 프로젝트 {key[2]}"
+    levels = disk_report.past(entry)
+    limit = _disk_limit(entry, entry["hard"], True)
+    if not levels:
+        return Part(name, disk_report.size(entry["used"]), limit, "ok")
+    _, used, state, at_hard = disk_report.describe((*key, entry, levels))
+    return Part(name, used, limit, "act" if at_hard else "warn", "쓰기 거부" if at_hard else state)
 
 
 def _disk_limit(entry, hard, dated):
@@ -481,6 +515,23 @@ def ssh(user, cfg, prom, now):
     return places("ssh-rate", parts)
 
 
+def person_alert(rule_id, user, cfg, prom):
+    """The caller under RULE_ID, one of the rules an alert enforces by naming the person
+    (cluster_tools.person_alerts): the alerts firing for them now, a part each host,
+    read as the DMs are (collect)."""
+    from . import person_alerts
+
+    if rule_id not in (cfg.get("person_alerts") or []):
+        return row(rule_id, "", "", "off")
+    if prom is None:
+        return unknown(rule_id, NO_PROMETHEUS)
+    limit = person_alerts.limit(rule_id)
+    mine = [i for i in person_alerts.collect(prom, user) if i["rule"] == rule_id]
+    if not mine:
+        return row(rule_id, "해당 없음", limit, "ok")
+    return places(rule_id, [Part(i["host"], person_alerts.fact(i), limit, "warn", "알림") for i in mine])
+
+
 def queued(user, jobs_data, assoc_data, fraction=NEAR):
     """The caller's queued and running jobs against MaxSubmitJobs (an association's
     max.jobs.total), per account; array tasks count one each, as Slurm counts them."""
@@ -567,6 +618,9 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
         ("io-heavy", lambda: io(user, cfg, prom)),
         ("login-limits", lambda: first),
         ("ssh-rate", lambda: ssh(user, cfg, prom, now)),
+        ("container-outside-slurm", lambda: person_alert("container-outside-slurm", user, cfg, prom)),
+        ("tunnel", lambda: person_alert("tunnel", user, cfg, prom)),
+        ("exposed-port", lambda: person_alert("exposed-port", user, cfg, prom)),
         ("queued-jobs", lambda: queued(user, jobs, load("associations"), near(cfg))),
         ("membership-end", lambda: membership(user, cfg, now, ends)),
     ):  # fmt: skip

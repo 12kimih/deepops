@@ -227,8 +227,30 @@ An alert reaches only whoever can act on it, by its `class` label:
 | Class | Example | Where it goes |
 |---|---|---|
 | (none): a fault | `HostDown`, `RaidCacheUnprotected` | Slack, reminded daily until fixed (a known fault awaiting a part: acknowledge it with an expiry, below) |
-| `user`: a person's own state | `DiskQuotaOverWarnLevel`, `SshLoginRefused` | nowhere: the person is told by DM and on the status cards (`cluster_tools.notices`); dashboards keep the alert |
-| `deadline`: a date coming | `TlsCertificateExpiring` | once per stage, 30d info, 14d warning, 7d and 1d critical (`rules/deadlines.yml`, the one place the stages are set); past it, an outage reminded daily |
+| `user`: a person's own state | `DiskQuotaOverWarnLevel`, `SshLoginRefused`, `ContainerOutsideSlurm` and `DiskQuotaProjectOverWarnLevel` with an owner | nowhere: the person is told by DM and on the status cards (`cluster_tools.notices`); dashboards keep the alert |
+| `deadline`: a date coming | `TlsCertificateExpiring`, `PeopleFilesDueSoon` | once per stage, 30d info, 14d warning, 7d and 1d critical (`rules/deadlines.yml`, the one place the stages are set); past it, an outage reminded daily. A deadline that is a task, not an outage (a leaver's files), is one notice a week ahead at its alert's own severity |
+
+An alert about what one person runs carries `user_rule`, the rule of
+`cluster_tools.rules` it enforces, beside its `user` label: that person is told by DM
+while it fires (`slurm-usage-report --alerts`, every 5 minutes, repeated by the rule's
+notice tier), under the rule's title, and sees it in `usage`. The DM and the alert are
+one judgement: the expression and its `for` are written once, in the rule file
+(`cluster_tools.person_alerts` reads the firing `ALERTS`). The class still says whether
+the administrators see it:
+
+| Alert | `user_rule` | The person | The administrators |
+|---|---|---|---|
+| `ContainerOutsideSlurm` | `container-outside-slurm` | DM, daily (it is counted daily) | only once it has stayed a day (`ContainerOutsideSlurmUnattended`), or at once when no owner can be named |
+| `EgressTunnelRunning` | `tunnel` | DM, hourly | Slack as before (security) |
+| `EgressListenerExposed` | `exposed-port` | DM, hourly | Slack as before (security) |
+
+A project past its warn level (`DiskQuotaProjectOverWarnLevel`) is its owners' to act
+on: `owners` in `disk_quota_projects`, `shared_space_data_owners` for the shared data's
+budget (active people of the roster; a deploy refuses anyone else). They get the disk
+DM and see the project in `usage disk`; without owners the alert is the
+administrators'. One person's failed `user@UID.service` is their own and alerts no one;
+`prometheus_user_managers_failed` (3) people's on one host is the host's
+(`HostUserManagersFailed`).
 
 To send alerts to
 Slack, create an incoming webhook and set (vaulted) in `config/`:
