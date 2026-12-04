@@ -85,13 +85,14 @@ rule's steps count how long that held within the last
   without a name. Nothing goes to the administrators' channel (decision 12).
 - `slurm_usage_report_io_cancel_after_hours` (0, never) of it: their jobs on that mount
   are cancelled, the largest first until what is left of their share is under the
-  level (`io_report.targets`; one at least). They are warned by DM
+  level, and only jobs that are a material part of it (`io_report.targets`,
+  `MATERIAL`: a fifth of the level each). They are warned by DM
   `slurm_usage_report_io_cancel_warn_hours` (1) of it ahead, and that long before at
   least, with the jobs and the earliest time, and told once the jobs went; each job is
   marked first like the idle cancel (`vocab.RULE_CANCEL_MARK`, so no end mail of its
   own), and the hour's record names it with the other cancellations. A warning that
-  could not be delivered cancels nothing. A person loading the disk from logins alone
-  has no job to cancel: the notice is theirs, and the login node's per-user limits
+  could not be delivered cancels nothing. A person loading the disk from logins alone,
+  or with jobs that hardly touch it, has no job to cancel: the notice is theirs, and the login node's per-user limits
   bound them (`cluster_tools_user_slice_limits`).
 
 Both cancels take the same steps (`cluster_tools.ladder`): the idle cancel counts from

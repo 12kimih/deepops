@@ -118,12 +118,18 @@ def heavy(report, seconds):
     return [p for p in report["people"] if p["now"] and p["held"] >= seconds]
 
 
+# A job counts toward a cancel only when its own part of the disk is this fraction of the
+# rule's share or more: cancelling a smaller one changes nothing for the others (a person
+# at the share by their logins, with jobs that hardly touch the mount, loses none).
+MATERIAL = 0.2
+
+
 def targets(item, share, gone=()):
     """The jobs of the person of ITEM to cancel, the largest on the mount first (a job on
-    several nodes summed), until what is left of their share is under SHARE; one at
-    least, where they have a job: [{job, hosts, share}]. A person loading the mount from
-    logins alone has none. GONE: the jobs cancelled already, whose I/O the window still
-    holds."""
+    several nodes summed), until what is left of their share is under SHARE, and only
+    jobs that are a material part of it (MATERIAL of SHARE or more each): [{job, hosts,
+    share}]. A person loading the mount from logins alone, or mostly, has none. GONE:
+    the jobs cancelled already, whose I/O the window still holds."""
     scale = item["share"] / item["seconds"] if item["seconds"] else 0.0
     jobs = defaultdict(lambda: {"seconds": 0.0, "hosts": set()})
     for host, job, seconds in item["jobs"]:
@@ -132,9 +138,9 @@ def targets(item, share, gone=()):
             jobs[job]["hosts"].add(host)
     left, out = item["share"], []
     for job, got in sorted(jobs.items(), key=lambda j: (-j[1]["seconds"], str(j[0]))):
-        if out and left < share:
-            break
         part = got["seconds"] * scale
+        if left < share or part < MATERIAL * share:
+            break
         out.append({"job": job, "hosts": sorted(got["hosts"]), "share": part})
         left -= part
     return out
