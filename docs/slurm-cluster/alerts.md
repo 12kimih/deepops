@@ -872,7 +872,7 @@ Evidence: Kernels, Reboot asked.
 
 {login}'s membership ended on {ends}. Nothing is removed by itself: once due, playbooks/utilities/people-purge.yml removes it. A person who stays gets a later ends in the roster.
 
-Evidence: Due, Their files.
+Evidence: Due, Their files, Shared data they asked for.
 
 Why: A person's files past their roster ends + people_leave_keep_days, still on this host (roles/people writes the due times where the directories are; the purge playbook writes them again after a removal). One alert per directory. The due time is a deadline of rules/deadlines.yml (deadline=people_files): said once a week ahead (its 7d and 1d stages as one notice: the stage label is dropped, so the second stage is no new alert), then, past it, a task reminded daily until done. A removal is an administrator's task, never an outage: the severities are these alerts' own, not the stage's.
 
@@ -882,7 +882,7 @@ Why: A person's files past their roster ends + people_leave_keep_days, still on 
 
 {login}'s membership ended on {ends}. Preview with playbooks/utilities/people-purge.yml --check, then run it with -e people_purge_confirm=<the logins due>.
 
-Evidence: Due, Their files.
+Evidence: Due, Their files, Shared data they asked for.
 
 ## power-policy.yml
 
@@ -1129,6 +1129,16 @@ Downloads are not told and unused entries get no notice nor removal: `systemctl 
 Evidence: Units.
 
 Why: The bot reads the ledger every 10 minutes; exported only while its service is offered, so a cluster without the bot never fires.
+
+### SharedDataUnlisted
+
+The shared data on {host} holds {value}B that no request recorded (severity `warning`, after `1d`)
+
+The cluster bot's requests record whose each entry is (/cluster data); these were written another way. Ask for the data through the bot and remove the copy, or, where a role of the site writes it, declare it (shared_space_data_declared).
+
+Evidence: Unlisted, Held by people who left.
+
+Why: Each part of the data is its requester's (the ledger) or the site's (declared). A name no entry records was put there by hand: nobody answers for it, the cleanup never sees it, and it counts against everyone's budget.
 
 ## slurm.yml
 

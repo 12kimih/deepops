@@ -24,8 +24,9 @@ groups:
             removed by itself: once due, playbooks/utilities/people-purge.yml removes
             it. A person who stays gets a later ends in the roster.
           # evidence: rows('Due', 'people_purge_due_timestamp_seconds{host=%q, path=%q}', '{value:time}', by=('host', 'path'));
-          #   rows('Their files', 'disk_quota_used_bytes{user=%q}', '{value:bytes} on {host}:{filesystem}', by='login')
-          evidence: "Due: {{ with printf `people_purge_due_timestamp_seconds{host=%q, path=%q}` $labels.host $labels.path | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Their files: {{ with printf `disk_quota_used_bytes{user=%q}` $labels.login | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"filesystem\" .) }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B on {{ $s.Labels.host }}:{{ $s.Labels.filesystem }}{{ end }}{{ else }}no data{{ end }}."
+          #   rows('Their files', 'disk_quota_used_bytes{user=%q}', '{value:bytes} on {host}:{filesystem}', by='login');
+          #   rows('Shared data they asked for', 'disk_quota_project_part_bytes{user=%q}', '{part} {value:bytes}', by='login', none='none')
+          evidence: "Due: {{ with printf `people_purge_due_timestamp_seconds{host=%q, path=%q}` $labels.host $labels.path | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Their files: {{ with printf `disk_quota_used_bytes{user=%q}` $labels.login | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"filesystem\" .) }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B on {{ $s.Labels.host }}:{{ $s.Labels.filesystem }}{{ end }}{{ else }}no data{{ end }}. Shared data they asked for: {{ with printf `disk_quota_project_part_bytes{user=%q}` $labels.login | query }}{{ range $i, $s := sortByLabel \"part\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.part }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}none{{ end }}."
           dashboard: "d/storage-person?{{ with $labels.login }}var-user={{ . | urlquery }}&{{ end }}"
       - alert: PeopleFilesDue
         expr: |
@@ -40,6 +41,7 @@ groups:
             playbooks/utilities/people-purge.yml --check, then run it with
             -e people_purge_confirm=<the logins due>.
           # evidence: rows('Due', 'people_purge_due_timestamp_seconds{host=%q, path=%q}', '{value:time}', by=('host', 'path'));
-          #   rows('Their files', 'disk_quota_used_bytes{user=%q}', '{value:bytes} on {host}:{filesystem}', by='login')
-          evidence: "Due: {{ with printf `people_purge_due_timestamp_seconds{host=%q, path=%q}` $labels.host $labels.path | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Their files: {{ with printf `disk_quota_used_bytes{user=%q}` $labels.login | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"filesystem\" .) }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B on {{ $s.Labels.host }}:{{ $s.Labels.filesystem }}{{ end }}{{ else }}no data{{ end }}."
+          #   rows('Their files', 'disk_quota_used_bytes{user=%q}', '{value:bytes} on {host}:{filesystem}', by='login');
+          #   rows('Shared data they asked for', 'disk_quota_project_part_bytes{user=%q}', '{part} {value:bytes}', by='login', none='none')
+          evidence: "Due: {{ with printf `people_purge_due_timestamp_seconds{host=%q, path=%q}` $labels.host $labels.path | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Their files: {{ with printf `disk_quota_used_bytes{user=%q}` $labels.login | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"filesystem\" .) }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B on {{ $s.Labels.host }}:{{ $s.Labels.filesystem }}{{ end }}{{ else }}no data{{ end }}. Shared data they asked for: {{ with printf `disk_quota_project_part_bytes{user=%q}` $labels.login | query }}{{ range $i, $s := sortByLabel \"part\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.part }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}none{{ end }}."
           dashboard: "d/storage-person?{{ with $labels.login }}var-user={{ . | urlquery }}&{{ end }}"

@@ -312,10 +312,11 @@ the administrators see it:
 | `EgressSshUserRejected` | `outbound-ssh` | DM, hourly | `EgressSshRejected`, as before |
 
 A project past its warn level (`DiskQuotaProjectOverWarnLevel`) is its owners' to act
-on: `owners` in `disk_quota_projects`, `shared_space_data_owners` for the shared data's
-budget (active people of the roster; a deploy refuses anyone else). They get the disk
-DM and see the project in `usage disk`; without owners the alert is the
-administrators'. One person's failed `user@UID.service` is their own and alerts no one;
+on: `owners` in `disk_quota_projects` (active people of the roster; a deploy refuses
+anyone else), and for the shared data's budget the requesters who hold the larger half
+of it, by its ledger (shared-space.md: nobody is written down). They get the disk DM,
+with their own entries listed, and see the project in `usage disk`; without owners the
+alert is the administrators'. One person's failed `user@UID.service` is their own and alerts no one;
 `prometheus_user_managers_failed` (3) people's on one host is the host's
 (`HostUserManagersFailed`).
 

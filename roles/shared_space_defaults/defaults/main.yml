@@ -16,12 +16,13 @@ shared_space_data: [datasets, models, containers]
 # and shared_space_data_quota is true (docs/slurm-cluster/shared-space.md).
 shared_space_data_budget: 20T
 shared_space_data_quota: false
-# The people who answer for the shared data's budget (logins of the roster, active): told
-# by DM when the data passes its warn level or reaches the budget, as a person past their
-# own level is. [] names no one, and the administrators' alert says so
-# (DiskQuotaProjectOverWarnLevel). As a disk_quota project (shared_space_data_quota) its
-# owners are that entry's.
-shared_space_data_owners: []
+# Whose the data is, is never written here: each entry is its requester's (the ledger,
+# cluster_tools.shared_data), and the requesters holding the larger half are told when
+# the data passes its warn level or reaches the budget, as a person past their own level
+# is. What another role of the site writes under a data directory ("kind/name") is
+# declared here, so it is the site's and not a folder put there by hand
+# (SharedDataUnlisted); the model cache's hub is added where it lies there.
+shared_space_data_declared: []
 # The hosts the cluster bot's downloads may come from, each and any host below it; []
 # takes any public https host (cluster_tools.shared_data).
 shared_space_data_sources: []

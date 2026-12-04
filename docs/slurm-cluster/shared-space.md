@@ -57,6 +57,26 @@ their project with `block_hard: "{{ shared_space_data_budget }}"` in
 `disk_quota_projects` and set `shared_space_data_quota: true`: the kernel then enforces
 the same figure and disk_quota exports it instead.
 
+**Whose it is.** Nobody is written down as the data's owner: a space many people fill
+has no one owner, and a name kept by hand goes stale. The ledger already says who asked
+for each entry, so each `<kind>/<name>` is its requester's
+(`disk_quota_project_part_bytes{part, user, held}`, hourly with the usage):
+
+| `held` | Whose | What follows |
+|---|---|---|
+| `person` | Its requester, an active person of the roster | Shown in their `usage disk` ("shared data of yours"); counted when the budget is under pressure |
+| `left` | Its requester left | Stays while it is used (the cleanup below removes it unused, the administrators' log says so); `PeopleFilesDueSoon` and `PeopleFilesDue` list it with the leaver's other files |
+| `site` | The site's own: `shared_space_data_declared`, and the model cache's hub when it lies under a data directory (roles/model_cache_defaults) | Nothing: its role answers for it |
+| `none` | Nobody's: no entry records it, so it was put there by hand | `SharedDataUnlisted` to the administrators after a day (ask for it through the bot and remove the copy, or declare it) |
+
+When the data passes its warn level or reaches the budget, the people told are the
+active requesters whose entries are the larger half of what people hold, the largest
+first (`shared_data.ANSWERING`, exported as `disk_quota_project_owner`): the disk DM
+(weekly at the warn level, daily at the budget) names the project and lists their own
+entries with sizes. A requester of a small entry is told nothing and still sees the
+project's standing beside their entries in `usage disk`. With no entry of an active
+person, `DiskQuotaProjectOverWarnLevel` is the administrators'.
+
 **Cleanup.** The cluster's one rule for unused files, as on `/scratch`: an entry nobody
 used for `shared_space_data_stale_days` (`cluster_user_stale_days`, 60) gets a notice,
 a DM to its requester; used again within `shared_space_data_grace_days`

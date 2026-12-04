@@ -180,7 +180,49 @@ class SharedData(unittest.TestCase):
         self.assertEqual(project, {"shared-data"})
         self.cfg["usage_metrics"] = False  # project quotas on: disk_quota exports it
         shared_data.metrics(self.cfg, 5000)
-        self.assertNotIn("disk_quota", Path(self.cfg["textfile"]).read_text())
+        self.assertNotIn("disk_quota_project_used_bytes", Path(self.cfg["textfile"]).read_text())
+
+    def test_each_part_is_its_requesters_by_the_ledger_and_the_larger_holders_answer(self):
+        """Owner 2026-12-04: no list of owners written by hand. An entry is its
+        requester's while they are one of the people; what the site declares is the
+        site's; a name no entry records is nobody's."""
+        for part, size in (("datasets/a", 6), ("datasets/b", 3), ("datasets/c", 1), ("datasets/gone", 2),
+                           ("models/hub", 4), ("datasets/by-hand", 5)):  # fmt: skip
+            where = Path(self.root, part)
+            where.mkdir()
+            (where / "f.bin").write_bytes(b"z" * size * 65536)
+        ledger = {f"datasets/{n}": {"kind": "datasets", "name": n, "requester": who, "state": "done"}
+                  for n, who in (("a", "alice"), ("b", "bob"), ("c", "carol"), ("gone", "olda"))}  # fmt: skip
+        Path(self.cfg["ledger"]).write_text(json.dumps(ledger))
+        cfg = {**self.cfg, "people": ["alice", "bob", "carol"], "declared": ["models/hub"]}
+        found = shared_data.sizes(cfg)
+        self.assertEqual(shared_data.usage(cfg, found), shared_data.usage(cfg))
+        held = {p["part"]: (p["owner"], p["held"]) for p in shared_data.parts(cfg, found, ledger)}
+        self.assertEqual(held, {"datasets/a": ("alice", "person"), "datasets/b": ("bob", "person"),
+                                "datasets/c": ("carol", "person"), "datasets/gone": ("olda", "left"),
+                                "models/hub": ("", "site"), "datasets/by-hand": ("", "none")})  # fmt: skip
+        self.assertEqual(shared_data.answering(shared_data.parts(cfg, found, ledger)), ["alice"],
+                         "alice alone holds more than half of what people hold")  # fmt: skip
+        everyone = shared_data.parts({**cfg, "people": []}, found, ledger)
+        self.assertEqual({p["held"] for p in everyone if p["owner"]}, {"person"}, "no roster: whoever asked")
+        shared_data.metrics(cfg, 5000)
+        values = prom.parse(Path(cfg["textfile"]).read_text())
+        parts = {
+            dict(lb)["part"]: dict(lb)["held"] for (n, lb) in values if n == "disk_quota_project_part_bytes"
+        }
+        self.assertEqual(parts["datasets/by-hand"], "none")
+        owners = [dict(lb)["owner"] for (n, lb) in values if n == "disk_quota_project_owner"]
+        self.assertEqual(owners, ["alice"])
+        cfg["usage_metrics"] = False  # project quotas count the bytes; whose they are is still the ledger's
+        shared_data.metrics(cfg, 5000)
+        text = Path(cfg["textfile"]).read_text()
+        self.assertIn("disk_quota_project_part_bytes", text)
+        self.assertNotIn("disk_quota_project_used_bytes", text)
+
+    def test_a_list_of_owners_written_by_hand_is_no_longer_read(self):
+        path = Path(self.cfg["ledger"]).with_name("c.json")
+        path.write_text(json.dumps({**self.cfg, "owners": ["alice"]}))
+        self.assertNotIn("owners", shared_data.load_config(str(path)))
 
     def test_the_connection_goes_to_the_address_that_was_checked(self):
         # The check resolves the name once; a second lookup (rebinding to a private

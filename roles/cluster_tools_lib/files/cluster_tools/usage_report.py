@@ -1065,7 +1065,7 @@ def disk(cfg, args):
             try:
                 member = slack_id(row[5], cfg, slack, cache)
                 if member:
-                    slack.dm(member, *cards.notice("disk", disk_report.project_dm_text(row)),
+                    slack.dm(member, *cards.notice("disk", disk_report.project_dm_text(row, data)),
                              kind="disk-project", login=row[5])  # fmt: skip
                     told[disk_report.project_key(row)] = int(now)
             except (RuntimeError, OSError) as e:
