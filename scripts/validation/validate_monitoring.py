@@ -121,9 +121,13 @@ SOURCES = {
     # Each watched NFS mount's latency thresholds, the textfile each prometheus.yml run
     # writes (prometheus_nfs_client_slow_ms, _stall_ms and _stall_hosts, rules io-usage.yml).
     "nfs_client_slow": r"deepops_nfs_client_(slow|stall)_\w+",
-    # Each measured disk's cost model, the textfile each prometheus.yml run writes from
-    # io_fairness_models (rules io-usage.yml: disk time).
-    "io_cost_model": r"deepops_io_(cost_seconds|sequential_bytes)",
+    # Each measured disk's cost model and the I/O rule's share, the textfile each
+    # prometheus.yml run writes from io_fairness_models and slurm_usage_report_io_share
+    # (rules io-usage.yml: disk time).
+    "io_cost_model": r"deepops_io_(cost_seconds|sequential_bytes|heavy_share)",
+    # Each job's disk time on each measured mount, recorded by the rules each
+    # prometheus.yml run renders per mount (roles/prometheus templates/rules/io-mounts.yml).
+    "io_mounts": r"job_mount:disk_seconds:rate5m",
     "cluster_bot": r"cluster_bot_\w+",  # the bot token's Slack scopes (roles/cluster_bot, cluster_bot.scopes)
     # Each sender's DMs and its last run, and its channel posts (cluster_tools.slack.DmCounts),
     # in node_exporter_unprivileged_dir.

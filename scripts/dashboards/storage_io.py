@@ -13,9 +13,9 @@ PATH = "src/dashboards/storage-io.json"
 
 LOGIN_IO = "rate(io_usage_login_read_bytes_total[5m]) + rate(io_usage_login_written_bytes_total[5m])"
 LOGIN_IOS = "rate(io_usage_login_read_ios_total[5m]) + rate(io_usage_login_written_ios_total[5m])"
-# Each person's disk time on the measured disks, their jobs and logins together (one
-# second a second is all of a disk's time; the notice splits jobs by mount, io_report).
-PERSON_DISK = "sum by (user) (job:nfs_disk_seconds:rate5m or host_user_mount:login_disk_seconds:rate5m)"
+# Each person's share of each measured disk's time, their jobs on every node and their
+# logins together: the record the I/O rule judges by (rules io-usage.yml).
+PERSON_SHARE = "user_mount:disk_share:ratio5m"
 # The disks under the measured mounts (io_usage_device_mount, roles/io_usage), by host and
 # kernel name, for joining node_exporter's.
 SHARED = "max by (host, device) (io_usage_device_mount)"
@@ -109,14 +109,26 @@ def build():
             ),
         ),
         timeseries(
-            "Disk time by person",
-            [query(f"topk(10, {PERSON_DISK})", "{{user}}")],
+            "Disk share by person",
+            [query(f"topk(10, {PERSON_SHARE})", "{{user}} {{mountpoint}}")],
             unit="percentunit",
             legend="table",
             calcs=("lastNotNull", "max", "mean"),
             description=(
-                "Each person's jobs on every node and logins together, every measured disk summed: the sum "
-                "the I/O notice judges per disk (usage io --user NAME shows one person's by disk)."
+                "Each person's share of each measured disk's time, their jobs on every node and their logins "
+                "together (user_mount:disk_share:ratio5m): what the I/O rule judges (usage io --user NAME "
+                "shows one person's sources)."
+            ),
+        ),
+        timeseries(
+            "Holding a slow disk",
+            [query("user_mount:disk_share:heavy", "{{user}} {{mountpoint}}")],
+            unit="percentunit",
+            legend="table",
+            calcs=("lastNotNull", "max", "count"),
+            description=(
+                "A person's share while it is at or past the I/O rule's share and a client of that mount is "
+                "slow (user_mount:disk_share:heavy): the minutes the rule's notice and cancel count."
             ),
         ),
         timeseries(
@@ -131,6 +143,17 @@ def build():
             description=(
                 "Every source's disk time on each measured disk by the model, and how busy the disk measured: "
                 "past 100% the model overstates and the shares are scaled to sum to 100%."
+            ),
+        ),
+        timeseries(
+            "Server dirty page cache",
+            [query("mount:server_dirty_bytes:max", "{{mountpoint}}")],
+            unit="bytes",
+            legend="table",
+            calcs=("lastNotNull", "max", "mean"),
+            description=(
+                "The unwritten page cache of each measured mount's server: what goes to its disk at once "
+                "when the kernel flushes it. Bounded by nfs_server_dirty_bytes where a site sets it (roles/nfs)."
             ),
         ),
         row("Jobs and logins"),

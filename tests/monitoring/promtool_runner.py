@@ -13,6 +13,28 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+RENDERED = ROOT / "roles/prometheus/templates/rules"
+
+
+def render_rules(directory, mounts=("/home",)):
+    """The role's rendered rule files (templates/rules: a rule per measured mount) written
+    into DIRECTORY for the measured MOUNTS, as the role renders them: their paths."""
+    import json
+
+    import jinja2
+
+    env = jinja2.Environment(trim_blocks=True, keep_trailing_newline=True, undefined=jinja2.StrictUndefined)
+    env.filters["comment"] = lambda text: "# " + text
+    env.filters["to_json"] = json.dumps
+    out = []
+    Path(directory).mkdir(parents=True, exist_ok=True)
+    for source in sorted(RENDERED.glob("*.yml")):
+        text = env.from_string(source.read_text()).render(
+            ansible_managed="rendered for a test", io_fairness_models={m: {} for m in mounts}
+        )
+        out.append(Path(directory, source.name))
+        out[-1].write_text(text)
+    return out
 
 
 def prometheus_image():

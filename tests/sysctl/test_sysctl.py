@@ -165,7 +165,7 @@ class RoleFiles(unittest.TestCase):
             "deepops_sysctl_prefix"
         ]
         calls = list(role_sysctl_calls())
-        self.assertEqual(sorted({r for r, _ in calls}), ["coredump", "docker", "enroot", "nfs_common"])
+        self.assertEqual(sorted({r for r, _ in calls}), ["coredump", "docker", "enroot", "nfs", "nfs_common"])
         for role, args in calls:
             with self.subTest(role=role):
                 path = render(

@@ -131,19 +131,20 @@ slurm_ha_state_save_location: "/sw/slurm"
 # each counted filesystem, its people (every one, in the thread), the projects, and
 # everyone past a warn level, told by DM at once, then by the level's tier below.
 #slurm_usage_report_disk_schedule: "*-*-* 09:00:00"
-# The I/O notices: a person whose share of the disk time behind a measured export
-# (io_fairness_models), their jobs on every node and their logins summed, is io_share or
-# more over the last io_minutes while that export's clients are slow gets a DM; the day
-# message's hourly line names them with their share, or a disk busy io_busy or more with
-# nobody past it.
+# The I/O rule: a person holds a measured export (io_fairness_models) while their share
+# of the disk time behind it, their jobs on every node and their logins together, is
+# io_share or more and a client of that export is slow. The steps count how long that
+# held within the last io_cancel_window_hours, added up: io_minutes and they get a DM
+# (the day message's hourly line names them with their share, or a disk busy io_busy or
+# more with nobody holding it); io_cancel_after_hours (0 = never) and their jobs there
+# are cancelled, the largest first until the rest is under io_share, warned by DM
+# io_cancel_warn_hours of it ahead (docs/slurm-cluster/io-fairness.md).
 #slurm_usage_report_io_share: 0.4
 #slurm_usage_report_io_minutes: 15
 #slurm_usage_report_io_busy: 0.9
-# The job that stays a measured disk's largest (io_share or more alone) while its clients
-# are slow is cancelled after this many hours (0 = never), its owner warned by DM
-# io_cancel_warn_hours ahead (docs/slurm-cluster/io-fairness.md).
 #slurm_usage_report_io_cancel_after_hours: 0
 #slurm_usage_report_io_cancel_warn_hours: 1
+#slurm_usage_report_io_cancel_window_hours: 3
 # How often each DM is told again, in hours, by its tier: a resource held from others
 # now (idle GPUs, the shared disk's I/O, SSH sessions), a limit reached (disk hard), a
 # warning level (disk warn). An event is told once, a level going up at once.
@@ -342,6 +343,11 @@ nfs_mounts:
 # adjust for your hardware. Very high nfsd thread counts can fail to start with
 # ENOMEM. See docs/slurm-cluster/slurm-nfs.md.
 #nfs_server_threads: 128      # nfsd (kernel NFS server) thread count; lower on small servers, raise toward 256 on large busy ones
+# The unwritten page cache an NFS server may hold, in bytes (both or neither; unset: the
+# distribution's tenth and fifth of the memory): a few seconds of what the disk behind
+# the exports writes, and about four times that (roles/nfs).
+#nfs_server_dirty_background_bytes:
+#nfs_server_dirty_bytes:
 #nfs_tune_network: true      # raise TCP/socket buffers for high-bandwidth NFS (default true)
 
 # Auto-recover nfs-server if a START fails (e.g. rpc.nfsd ENOMEM when a package

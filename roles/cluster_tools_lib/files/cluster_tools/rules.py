@@ -115,7 +115,8 @@ RULES = (
          ("scratch_space_stale_days", "scratch_space_grace_days"), "usage disk", "policy/rules/#scratch"),
     Rule("io-heavy", "공유 스토리지 부하", "notice, cancel", "io_report",
          ("slurm_usage_report_io_share", "slurm_usage_report_io_minutes", "io_fairness_models",
-          "slurm_usage_report_io_cancel_after_hours", "slurm_usage_report_io_cancel_warn_hours"),
+          "slurm_usage_report_io_cancel_after_hours", "slurm_usage_report_io_cancel_warn_hours",
+          "slurm_usage_report_io_cancel_window_hours"),
          "usage io", "policy/rules/#io"),
     Rule("login-limits", "로그인 노드 한도", "limit", "user_slice",
          ("cluster_tools_user_slice_limits",), "usage login-node", "policy/rules/#login"),
@@ -311,19 +312,23 @@ def scratch(user, cfg, prom, now):
     )
 
 
-def io_limit(share, minutes, cancel=0):
-    """The I/O rule's levels, as the rule row says them: the notice's share, and the
-    cancel of a mount's largest job (CANCEL hours, 0: none)."""
-    text = f"{IO_SHARE} {share:.0%} (최근 {minutes}분)"
-    return f"{text}, 응답 지연 중 1위 잡 {cancel:g}시간 후 자동 취소" if cancel else text
+def io_limit(share, minutes, cancel=0, window=0):
+    """The I/O rule's levels, as the rule row says them: the share, the time of it (while
+    the mount's clients are slow, added up within WINDOW hours) the notice goes at, and
+    the cancel's (CANCEL hours, 0: none)."""
+    from .render import span
+
+    text = f"응답 지연 중 {IO_SHARE} {share:.0%} 이상: 누적 {span(minutes * 60)} 알림"
+    return f"{text}, {span(cancel * 3600)} 자동 취소 (최근 {span(window * 3600)})" if cancel else text
 
 
 def io(user, cfg, prom):
-    """The caller's share of the disk time behind each measured export over the notice's
-    window (cluster_tools.io_report), a part each, judged as the I/O rule judges it: a
-    notice at or past the share while the mount's clients are slow, and a cancel ahead
-    for a job of theirs that is the mount's largest then (io_report.top_jobs)."""
+    """Where the caller stands on each measured export against the I/O rule
+    (cluster_tools.io_report), a part each: their share over the last minutes, and how
+    long they held the mount (the share or more while its clients were slow) within the
+    rule's window, against the notice's and the cancel's time of it."""
     from . import io_report
+    from .render import span
 
     rule = cfg.get("io")
     if not rule or not rule.get("mounts"):
@@ -331,22 +336,22 @@ def io(user, cfg, prom):
     if prom is None:
         return unknown("io-heavy", NO_PROMETHEUS)
     share, minutes = float(rule["share"]), int(rule["minutes"])
-    cancel = float(rule.get("cancel_after_hours") or 0)
-    report = io_report.collect(prom, rule["mounts"], minutes, user=user)
-    mine = {p["mount"]: p["share"] for p in report["people"] if p["user"] == user}
-    tops = {t["mount"]: t for t in io_report.top_jobs(report, share) if t["user"] == user}
-    limit = io_limit(share, minutes, cancel)
+    cancel, window = float(rule.get("cancel_after_hours") or 0), float(rule.get("cancel_window_hours") or 3)
+    warned = (cancel - float(rule.get("cancel_warn_hours") or 0)) * 3600
+    report = io_report.collect(prom, rule["mounts"], minutes, window * 3600, user=user)
+    mine = {p["mount"]: p for p in report["people"] if p["user"] == user}
+    limit = io_limit(share, minutes, cancel, window)
 
     def part(mount):
-        figure = mine.get(mount, 0.0)
-        slow = bool(report["mounts"].get(mount, {}).get("slow"))
-        if cancel and mount in tops:
-            return Part(
-                mount, io_report.percent(figure), limit, "act", f"자동 취소 대상 잡 `{tops[mount]['job']}`"
-            )
-        if figure >= share and slow:
-            return Part(mount, io_report.percent(figure), limit, "warn", "알림")
-        return Part(mount, io_report.percent(figure), limit, "ok", "")
+        p = mine.get(mount)
+        if p is None:
+            return Part(mount, io_report.percent(0.0), limit, "ok", "")
+        figure = f"{io_report.percent(p['share'])}, 누적 {span(p['held'])}"
+        if cancel and p["now"] and p["held"] >= warned and p["jobs"]:
+            return Part(mount, figure, limit, "act", "자동 취소 대상")
+        if p["now"] and p["held"] >= minutes * 60:
+            return Part(mount, figure, limit, "warn", "알림")
+        return Part(mount, figure, limit, "ok", "")
 
     return places("io-heavy", [part(mount) for mount in sorted(rule["mounts"])])
 

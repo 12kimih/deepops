@@ -9,7 +9,10 @@ nfs_items: >-
         'file:' ~ _nfs_autorestart_dropin, 'dir:' ~ _nfs_autorestart_dropin | dirname,
         'file:' ~ node_exporter_prom_dir ~ '/' ~ nfs_exports_textfile ~ '.prom',
         'file:' ~ node_exporter_prom_keep_dir ~ '/' ~ nfs_exports_textfile ~ '.prom',
-        'file:/etc/tmpfiles.d/deepops-textfile-' ~ nfs_exports_textfile ~ '.conf'] }}
+        'file:/etc/tmpfiles.d/deepops-textfile-' ~ nfs_exports_textfile ~ '.conf']
+     + (['file:' ~ nfs_sysctl_file] if nfs_server_dirty_bytes is not none else []) }}
+# The server's own kernel settings (the write-back limits).
+nfs_sysctl_file: "{{ deepops_sysctl_prefix }}nfs.conf"
 # OnFailure= of nfs-server.service: a failed start calls nfs-server-restart.service.
 _nfs_autorestart_dropin: /etc/systemd/system/nfs-server.service.d/auto-restart.conf
 # What this server exports and the filesystem each export lives on, for Prometheus

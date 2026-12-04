@@ -35,13 +35,21 @@ def seconds(duration):
     return sum(int(n) * UNITS[u] for n, u in parts)
 
 
+def all_groups():
+    """Every rule group Prometheus loads: the files installed as written and the ones
+    rendered per measured mount (promtool_runner.render_rules)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        paths = sorted(RULES.glob("*.yml")) + promtool_runner.render_rules(tmp)
+        return [g for path in paths for g in yaml.safe_load(path.read_text())["groups"]]
+
+
 def eval_order():
     """Every group, those that only record first. Without group_eval_order promtool
     evaluates the groups in random order, and at an hourly evaluation_interval a rule
     reading another group's recorded series sees this step's sample or, past the 5m
     lookback, none. Prometheus itself evaluates each group every minute or less, so
     there the series is always fresh; the order matters to the tests only."""
-    groups = [g for path in sorted(RULES.glob("*.yml")) for g in yaml.safe_load(path.read_text())["groups"]]
+    groups = all_groups()
     records = [g["name"] for g in groups if all("record" in r for r in g["rules"])]
     return records + [g["name"] for g in groups if g["name"] not in records]
 
@@ -50,9 +58,11 @@ class AlertRuleTests(unittest.TestCase):
     def test_alert_rules(self):
         order = eval_order()
         with tempfile.TemporaryDirectory() as tmp:
+            # The rules rendered per measured mount, for the cases' one mount.
+            rendered = [str(p) for p in promtool_runner.render_rules(Path(tmp, "rendered"))]
             for name in CASE_FILES:
                 case = yaml.safe_load((HERE / name).read_text())
-                case["rule_files"] = [str((HERE / f).resolve()) for f in case["rule_files"]]
+                case["rule_files"] = [str((HERE / f).resolve()) for f in case["rule_files"]] + rendered
                 case["group_eval_order"] = order
                 Path(tmp, name).write_text(yaml.safe_dump(case, sort_keys=False))
             result = promtool_runner.run(["test", "rules", *CASE_FILES], cwd=tmp, mounts=[RULES])
@@ -78,9 +88,7 @@ class AlertRuleTests(unittest.TestCase):
         # Each recording group comes before the groups that read it, with every group
         # named (an unnamed group sorts beside the first named one, in random order).
         order = eval_order()
-        groups = [
-            g for path in sorted(RULES.glob("*.yml")) for g in yaml.safe_load(path.read_text())["groups"]
-        ]
+        groups = all_groups()
         self.assertEqual(sorted(order), sorted(g["name"] for g in groups))
         self.assertEqual(len(order), len(set(order)), "group names must be unique across rule files")
         self.assertLess(order.index("components"), order.index("os-updates"))

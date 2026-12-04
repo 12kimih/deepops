@@ -1,31 +1,29 @@
-"""io_report: each person's share of the disk time behind each measured NFS export, and
-whether it passes the notice's share.
+"""io_report: each person's share of the disk time behind each measured NFS export, how
+long they held it while others waited, and the rule's steps over that.
 
-    report = collect(prometheus, mounts, minutes)
-    heavy(report, share)   -> the people at or past SHARE on a mount whose clients were slow, the heaviest first
-    top_jobs(report, share) -> each such mount's largest job, when it alone is at or past SHARE
-    saturated(report, busy, people) -> the mounts whose disk was busy past BUSY with nobody past the share
+    report = collect(prometheus, mounts, minutes, window)
+    heavy(report, seconds) -> the people holding a mount now, for SECONDS or more within the window
+    targets(item, share)   -> their jobs to cancel, the largest first, until they are under SHARE
+    saturated(report, busy, people) -> the mounts whose disk was busy past BUSY with nobody holding it
     user_key(item)         -> a person's notice key (cluster_tools.notices)
-    dm_text(item, share)
+    dm_text(item, share, minutes, slow, window)
 
-Disk time is the one measure (roles/prometheus rules io-usage.yml): every source's I/O
-costed by the disk's measured model (io_fairness_models, blk-iocost's linear model), its
-I/Os as well as its bytes, so a scan of small files counts as the load it is. A person's
-disk time on a mount, averaged over the last MINUTES minutes, is
-  - each of their jobs' estimated disk time (job:nfs_disk_seconds:rate5m: its node's
-    disk time split by its jobs' syscall I/O, calls and bytes, costed), put on each mount by that node's share
-    of its own disk time there (host_mount:nfs_disk_seconds:rate5m), and
-  - their logins' on the NFS server itself (host_user_mount:login_disk_seconds:rate5m,
-    what iocost charged them, or the model's estimate),
-summed over every node; their share is that over the disk's time, one second a second,
-or over everyone's together where the model makes that more (mount:disk_seconds:rate5m:
-the shares then sum to 1). A mount's slow clients are the nodes whose reads or writes
-there were past its slow threshold at some point in the window (SLOW, the same judgement
-as the NfsClientSlow alert): a share is a load on the others only while someone waits
-(owner 2026-12-03; the disk was 60 to 80 % busy through that day's stalls, so how busy
-it is does not tell). MOUNTS names the measured exports. It reads Prometheus and
-changes nothing; cluster_tools.usage_report --io tells the people and records them for
-the status channel's day message. Python 3.9 or newer, standard library only.
+Disk time is the one measure, and Prometheus does the sums (roles/prometheus rules
+io-usage.yml): every source's I/O costed by the disk's measured model (io_fairness_models,
+blk-iocost's linear model), its I/Os as well as its bytes, so a scan of small files
+counts as the load it is. A person's share of a mount (SHARE) is their jobs' estimated
+disk time there on every node (JOB) and their logins' on the NFS server (LOGIN), over
+the disk's time, one second a second, or over everyone's together where the model makes
+that more. A person holds a mount (HEAVY) while their share is the rule's share or more
+and a client of that mount is slow (the NfsClientSlow alert's judgement): a share is a
+load on the others only while someone waits (owner 2026-12-03; the disk was 60 to 80 %
+busy through that day's stalls, so how busy it is does not tell). The rule's steps count
+how long that held within the window, added up: a person's jobs together, however many
+they split the load over, and stalls that come and go (owner 2026-12-04: one job at 37 %
+of a person's 57 %, and a clock a 15-minute lull reset, never reached the cancel).
+MOUNTS names the measured exports. It reads Prometheus and changes nothing;
+cluster_tools.usage_report --io tells the people, cancels and records them for the
+status channel's day message. Python 3.9 or newer, standard library only.
 """
 
 import time
@@ -33,14 +31,20 @@ from collections import defaultdict
 
 from . import rules
 from .disk_report import host_of
+from .render import span
 from .vocab import IO_SHARE
 
-NODE = "host_mount:nfs_disk_seconds:rate5m"
-JOB = "job:nfs_disk_seconds:rate5m"
+JOB = "job_mount:disk_seconds:rate5m"
 LOGIN = "host_user_mount:login_disk_seconds:rate5m"
+SHARE = "user_mount:disk_share:ratio5m"
+HEAVY = "user_mount:disk_share:heavy"
 TOTAL = "mount:disk_seconds:rate5m"
 BUSY = "mount:disk_busy:ratio5m"
 SLOW = "host_mount_operation:nfs_response_seconds:slow"
+# How finely the time a person held a mount is counted, and how lately counts as now
+# (the records are 5-minute rates).
+STEP = 60
+NOW = 300
 
 
 def quoted(value):
@@ -52,30 +56,36 @@ def _avg(prom, record, minutes, selector=""):
     return prom.query(f"avg_over_time({record}{selector}[{minutes}m])")
 
 
-def collect(prom, mounts, minutes, user=None):
-    """{"minutes", "mounts": {mount: {"total", "busy", "slow": [host]}}, "people": [{user, mount, seconds,
-    share, jobs: [(host, job_id, seconds)], logins: [(host, seconds)]}]} over the last
-    MINUTES minutes, every person with any disk time on a mount of MOUNTS (only USER's
-    when given), the heaviest share first."""
+def held(prom, seconds, selector=""):
+    """{(user, mount): seconds} each person held a mount (HEAVY) within the last SECONDS."""
+    rows = prom.query(f"count_over_time({HEAVY}{selector}[{int(seconds)}s:{STEP}s]) * {STEP}")
+    return {
+        (r["metric"].get("user", ""), r["metric"].get("mountpoint", "")): float(r["value"][1]) for r in rows
+    }
+
+
+def collect(prom, mounts, minutes, window=0, user=None):
+    """{"minutes", "window", "mounts": {mount: {"total", "busy", "slow": [host]}}, "people":
+    [{user, mount, seconds, share, jobs: [(host, job_id, seconds)], logins: [(host,
+    seconds)], held, now}]}: every person with any disk time on a mount of
+    MOUNTS over the last MINUTES minutes (only USER's when given), the heaviest share
+    first; held is how long they held the mount within the last WINDOW seconds, now
+    whether they hold it at present."""
     mounts = set(mounts)
-    node = defaultdict(dict)  # host: {mount: seconds}
-    for r in _avg(prom, NODE, minutes):
-        if r["metric"].get("mountpoint") in mounts:
-            node[host_of(r["metric"])][r["metric"]["mountpoint"]] = float(r["value"][1])
     pick = f"{{user={quoted(user)}}}" if user else ""
     people = defaultdict(lambda: {"jobs": [], "logins": []})
     for r in _avg(prom, JOB, minutes, pick):
-        m, host, seconds = r["metric"], host_of(r["metric"]), float(r["value"][1])
-        whole = sum(node[host].values())
-        for mount, there in node[host].items():
-            if whole > 0 and there > 0:
-                people[(m.get("user", ""), mount)]["jobs"].append(
-                    (host, m.get("job_id", ""), seconds * there / whole)
-                )
+        m = r["metric"]
+        if m.get("mountpoint") in mounts:
+            people[(m.get("user", ""), m["mountpoint"])]["jobs"].append(
+                (host_of(m), m.get("job_id", ""), float(r["value"][1]))
+            )
     for r in _avg(prom, LOGIN, minutes, pick):
         m = r["metric"]
         if m.get("mountpoint") in mounts:
             people[(m.get("user", ""), m["mountpoint"])]["logins"].append((host_of(m), float(r["value"][1])))
+    shares = {(r["metric"].get("user", ""), r["metric"].get("mountpoint", "")): float(r["value"][1])
+              for r in _avg(prom, SHARE, minutes, pick)}  # fmt: skip
     disks = {mount: {"total": 0.0, "busy": None, "slow": []} for mount in sorted(mounts)}
     for record, key in ((TOTAL, "total"), (BUSY, "busy")):
         for r in _avg(prom, record, minutes):
@@ -87,69 +97,80 @@ def collect(prom, mounts, minutes, user=None):
             slow.append(host_of(r["metric"]))
     for disk in disks.values():
         disk["slow"].sort()
+    long = held(prom, window, pick) if window else {}
+    lately = held(prom, NOW, pick) if window else {}
     rows = []
     for (who, mount), got in people.items():
         seconds = sum(s for *_, s in got["jobs"]) + sum(s for _, s in got["logins"])
         if not who or who == "root" or seconds <= 0:
             continue
-        rows.append({"user": who, "mount": mount, "seconds": seconds,
-                     "share": seconds / max(1.0, disks[mount]["total"]),
+        rows.append({"user": who, "mount": mount, "seconds": seconds, "share": shares.get((who, mount), 0.0),
                      "jobs": sorted(got["jobs"], key=lambda j: -j[2]),
-                     "logins": sorted(got["logins"], key=lambda g: -g[1])})  # fmt: skip
+                     "logins": sorted(got["logins"], key=lambda g: -g[1]),
+                     "held": long.get((who, mount), 0.0),
+                     "now": lately.get((who, mount), 0.0) > 0})  # fmt: skip
     rows.sort(key=lambda r: (-r["share"], r["user"], r["mount"]))
-    return {"minutes": minutes, "mounts": disks, "people": rows}
+    return {"minutes": minutes, "window": window, "mounts": disks, "people": rows}
 
 
-def heavy(report, share):
-    """The people whose share of a disk is SHARE or more over the window while its
-    clients were slow."""
-    return [p for p in report["people"] if p["share"] >= share and report["mounts"][p["mount"]]["slow"]]
+def heavy(report, seconds):
+    """The people who hold a mount now and held it SECONDS or more within the window."""
+    return [p for p in report["people"] if p["now"] and p["held"] >= seconds]
 
 
-def top_jobs(report, share):
-    """Per mount whose clients were slow over the window, its largest job (a job on several nodes
-    summed) when that job's own share of the disk is SHARE or more: [{mount, user, hosts,
-    job, share}], by mount.
-    The jobs the I/O rule's ladder (cluster_tools.ladder) tracks toward a cancel."""
-    jobs = defaultdict(lambda: {"seconds": 0.0, "hosts": set()})  # (mount, user, job): its parts summed
-    for p in report["people"]:
-        if not report["mounts"][p["mount"]]["slow"]:
-            continue
-        for host, job, seconds in p["jobs"]:
-            got = jobs[(p["mount"], p["user"], job)]
-            got["seconds"] += seconds
-            got["hosts"].add(host)
-    best = {}
-    for (mount, user, job), got in jobs.items():
-        fraction = got["seconds"] / max(1.0, report["mounts"][mount]["total"])
-        if fraction >= share and fraction > best.get(mount, {}).get("share", 0.0):
-            best[mount] = {"mount": mount, "user": user, "hosts": sorted(got["hosts"]), "job": job,
-                           "share": fraction}  # fmt: skip
-    return [best[m] for m in sorted(best)]
+def targets(item, share, gone=()):
+    """The jobs of the person of ITEM to cancel, the largest on the mount first (a job on
+    several nodes summed), until what is left of their share is under SHARE; one at
+    least, where they have a job: [{job, hosts, share}]. A person loading the mount from
+    logins alone has none. GONE: the jobs cancelled already, whose I/O the window still
+    holds."""
+    scale = item["share"] / item["seconds"] if item["seconds"] else 0.0
+    jobs = defaultdict(lambda: {"seconds": 0.0, "hosts": set()})
+    for host, job, seconds in item["jobs"]:
+        if job not in gone:
+            jobs[job]["seconds"] += seconds
+            jobs[job]["hosts"].add(host)
+    left, out = item["share"], []
+    for job, got in sorted(jobs.items(), key=lambda j: (-j[1]["seconds"], str(j[0]))):
+        if out and left < share:
+            break
+        part = got["seconds"] * scale
+        out.append({"job": job, "hosts": sorted(got["hosts"]), "share": part})
+        left -= part
+    return out
 
 
-def hog_line(top):
-    """The job of TOP (top_jobs) as one line of a DM."""
-    return f"- `{top['job']}`: `{top['mount']}` {IO_SHARE} {percent(top['share'])}"
+def rule_line(mount, share, cfg):
+    """The cancel's condition, as one fact."""
+    return (f"`{mount}` 응답 지연 중 {IO_SHARE} {percent(share)} 이상인 시간: "
+            f"최근 {span(cfg['io_cancel_window_hours'] * 3600)} 안에 누적 {span(cfg['io_cancel_after_hours'] * 3600)}")  # fmt: skip
 
 
-def cancel_warn_text(top, at, now, cfg):
-    """The DM before the I/O rule cancels the job of TOP (top_jobs) at AT, as facts."""
-    clock = time.strftime("%H:%M", time.localtime(at))
-    left = max(0, round((at - now) / 3600, 1))
+def job_lines(jobs):
+    """JOBS (targets) a bullet each."""
+    return [f"- `{j['job']}` ({', '.join(f'`{h}`' for h in j['hosts'])}): {IO_SHARE} {percent(j['share'])}"
+            for j in jobs]  # fmt: skip
+
+
+def cancel_warn_text(item, jobs, at, cfg):
+    """The DM before the I/O rule cancels JOBS (targets) of the person of ITEM, as facts:
+    the condition, how far they are, the earliest time of the cancel (AT) and the jobs."""
     return "\n".join([
-        f"자동 취소 예정 시각: {clock} ({left:g}시간 뒤)",
-        f"대상: `{top['mount']}` 응답 지연 중 {IO_SHARE} 1위 잡",
-        hog_line(top),
+        f"자동 취소 조건: {rule_line(item['mount'], cfg['io_share'], cfg)}",
+        f"현재 누적: {span(item['held'])}",
+        f"가장 이른 취소 시각: {time.strftime('%H:%M', time.localtime(at))}",
+        "취소 대상 잡:",
+        *job_lines(jobs),
         rules.check_note("io-heavy"),
     ])  # fmt: skip
 
 
-def cancelled_text(top, cfg):
-    """The DM once the I/O rule cancelled the job of TOP (top_jobs), as facts."""
+def cancelled_text(item, jobs, cfg):
+    """The DM once the I/O rule cancelled JOBS of the person of ITEM, as facts."""
     return "\n".join([
-        f"자동 취소된 잡: `{top['mount']}` 응답 지연 중 {cfg['io_cancel_after_hours']:g}시간 넘게 {IO_SHARE} 1위",
-        hog_line(top),
+        f"자동 취소 사유: {rule_line(item['mount'], cfg['io_share'], cfg)}",
+        "취소된 잡:",
+        *job_lines(jobs),
         rules.check_note("io-heavy"),
     ])  # fmt: skip
 
@@ -183,16 +204,19 @@ def sources(item, share_of):
     return lines
 
 
-def dm_text(item, share, minutes, slow=()):
+def dm_text(item, share, minutes, slow=(), window=0):
     """The DM of the person of ITEM, as facts (owner 2026-11-29, worded 2026-12-03): their
-    I/O share of the mount over the window against the notice's share, the nodes whose
-    reads or writes there were slow meanwhile (SLOW: why it was sent), and where it came
-    from; how a job's part is estimated is the docs' (rules.doc_link)."""
+    I/O share of the mount over the last MINUTES against the rule's share, the nodes whose
+    reads or writes there were slow meanwhile (SLOW: why it was sent), how long they
+    held the mount within WINDOW seconds (what the rule's steps count), and where it
+    came from; how a job's part is estimated is the docs' (rules.doc_link)."""
     scale = item["share"] / item["seconds"] if item["seconds"] else 0.0
     mount = item["mount"]
     lines = [f"`{mount}` {IO_SHARE}: {percent(item['share'])} (최근 {minutes}분, 알림 기준 {percent(share)})"]
     if slow:
         lines.append(f"같은 시각 `{mount}` 응답 지연: 노드 {len(slow)}대")
+    if window:
+        lines.append(f"응답 지연 중 알림 기준 이상인 시간: 최근 {span(window)} 중 {span(item['held'])}")
     lines += sources(item, lambda s: s * scale)
     link = rules.doc_link("io-heavy")
     if item["jobs"] and link:

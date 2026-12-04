@@ -9,6 +9,8 @@ prometheus_items:
   - "file:{{ prometheus_cfg_endpoint_dir }}/{{ prometheus_targets_file }}"
   - "dir:{{ prometheus_cfg_endpoint_dir }}"
   - "dir:{{ prometheus_config_dir }}/rules"
+  - "file:{{ prometheus_config_dir }}/rules-rendered/io-mounts.yml"
+  - "dir:{{ prometheus_config_dir }}/rules-rendered"
   - "dir:{{ prometheus_config_dir }}"
   - "file:{{ component_expected_dir }}/{{ component_expected_file }}"
   - "file:{{ node_exporter_prom_dir }}/nfs-client-slow.prom"
