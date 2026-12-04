@@ -49,6 +49,44 @@
   tags:
     - nfs
 
+# The write-back limits (nfs_server_dirty_bytes): applied at once, nothing restarted. A
+# site that sets them no longer finds the file gone and the distribution's back at boot.
+- name: Require both write-back limits or neither
+  ansible.builtin.assert:
+    that:
+      - (nfs_server_dirty_bytes is none) == (nfs_server_dirty_background_bytes is none)
+      - nfs_server_dirty_bytes is none or (nfs_server_dirty_background_bytes | int) < (nfs_server_dirty_bytes | int)
+      - nfs_server_dirty_bytes is none or (nfs_server_dirty_background_bytes | int) > 0
+    fail_msg: >-
+      nfs_server_dirty_background_bytes and nfs_server_dirty_bytes are set together, the
+      background level above 0 and under the limit.
+    quiet: true
+  tags:
+    - nfs
+
+- name: Limit the unwritten page cache
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: sysctl
+    apply:
+      tags: [nfs]
+  vars:
+    host_baseline_sysctls:
+      vm.dirty_background_bytes: "{{ nfs_server_dirty_background_bytes | int }}"
+      vm.dirty_bytes: "{{ nfs_server_dirty_bytes | int }}"
+    host_baseline_sysctl_file: "{{ nfs_sysctl_file }}"
+  when: nfs_server_dirty_bytes is not none
+  tags:
+    - nfs
+
+- name: Remove the write-back limits when unset
+  ansible.builtin.file:
+    path: "{{ nfs_sysctl_file }}"
+    state: absent
+  when: nfs_server_dirty_bytes is none
+  tags:
+    - nfs
+
 # Starting statd needs nothing else restarted, and a restart of nfs-server on a live
 # server can hang nfsd and every client with it.
 - name: Ensure statd is enabled

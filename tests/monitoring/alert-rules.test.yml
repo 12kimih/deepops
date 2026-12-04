@@ -1548,6 +1548,24 @@ tests:
         exp_samples:
           - labels: 'mount:disk_busy:ratio5m{mountpoint="/home"}'
             value: 0.9
+      # each person's share of the disk: over everyone's together, the model's total
+      # being past one second a second
+      - expr: round(user_mount:disk_share:ratio5m, 0.0001)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{user="alice", mountpoint="/home"}'
+            value: 0.0013
+          - labels: '{user="bob", mountpoint="/home"}'
+            value: 0.3104
+          - labels: '{user="carol", mountpoint="/home"}'
+            value: 0.1972
+          - labels: '{user="dave", mountpoint="/home"}'
+            value: 0.4911
+      - expr: round(user_source_mount:disk_seconds:rate5m{user="bob"}, 0.0001)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{user="bob", mountpoint="/home", source="job"}'
+            value: 0.3161
 
   - name: a scope the bot token lacks warns, per scope
     interval: 1m
@@ -1599,6 +1617,7 @@ tests:
             exp_annotations:
               summary: "NFS WRITE on /home answers n1 in 200ms on average"
               description: "Past the threshold (prometheus_nfs_client_slow_ms) for 15 minutes, so every job on the node waits on its files. The dashboard Storage / NFS and disks shows which nodes and since when: all of them slow points at the server or its disks (Disk busy), one alone at its network or its own queue (NFS queue share)."
+              evidence: "No share of the disk time behind /home is recorded."
 
   - name: NFS stalling on several nodes at once is critical after 3 minutes; one node is not
     interval: 1m
@@ -1617,6 +1636,40 @@ tests:
         values: '0.2x10'
       - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n1", mountpoint="/scratch", operation="WRITE"}'
         values: '9x10'
+      # who loads /home meanwhile: alice's two jobs and her login, bob's job, carol and
+      # dave below them; the rule's share is 50 %, the disk 70 % busy, 6 GiB dirty
+      - series: 'user_mount:disk_share:ratio5m{user="alice", mountpoint="/home"}'
+        values: '0.42x10'
+      - series: 'user_mount:disk_share:ratio5m{user="bob", mountpoint="/home"}'
+        values: '0.2x10'
+      - series: 'user_mount:disk_share:ratio5m{user="carol", mountpoint="/home"}'
+        values: '0.05x10'
+      - series: 'user_mount:disk_share:ratio5m{user="dave", mountpoint="/home"}'
+        values: '0.01x10'
+      - series: 'user_mount:disk_share:ratio5m{user="erin", mountpoint="/scratch"}'
+        values: '0.9x10'
+      - series: 'user_direction:io_bytes:rate5m{user="alice", direction="read"}'
+        values: '104857600x10'
+      - series: 'user_direction:io_bytes:rate5m{user="alice", direction="write"}'
+        values: '2097152x10'
+      - series: 'user_direction:io_bytes:rate5m{user="bob", direction="write"}'
+        values: '52428800x10'
+      - series: 'job_mount:disk_seconds:rate5m{host="n1", job_id="7", cgroup="s7", user="alice", mountpoint="/home"}'
+        values: '0.3x10'
+      - series: 'job_mount:disk_seconds:rate5m{host="n2", job_id="8", cgroup="s8", user="alice", mountpoint="/home"}'
+        values: '0.1x10'
+      - series: 'job_mount:disk_seconds:rate5m{host="n2", job_id="9", cgroup="s9", user="bob", mountpoint="/home"}'
+        values: '0.2x10'
+      - series: 'user_source_mount:disk_seconds:rate5m{user="alice", mountpoint="/home", source="login"}'
+        values: '0.02x10'
+      - series: 'user_source_mount:disk_seconds:rate5m{user="carol", mountpoint="/home", source="login"}'
+        values: '0.05x10'
+      - series: 'deepops_io_heavy_share{host="prom", instance="prom:9100"}'
+        values: '0.5x10'
+      - series: 'mount:disk_busy:ratio5m{mountpoint="/home"}'
+        values: '0.7x10'
+      - series: 'mount:server_dirty_bytes:max{mountpoint="/home"}'
+        values: '6442450944x10'
     alert_rule_test:
       - eval_time: 2m
         alertname: NfsClientStalled
@@ -1628,6 +1681,46 @@ tests:
             exp_annotations:
               summary: "NFS on /home stalls on 2 nodes"
               description: "Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so the jobs on them wait on their files. The server or its disk is the cause: the dashboard Storage / NFS and disks shows the disk's load and whose it is, `usage io --user NAME` one person's."
+              evidence: "Largest shares of the disk time behind /home over 5 minutes: alice 42%, read 100MiB/s, write 2MiB/s, job 7 on n1, job 8 on n2, login; bob 20%, write 50MiB/s, job 9 on n2; carol 5%, login. None is at the I/O rule's share (50%). Its disk is 70% busy. Its server holds 6GiB of dirty page cache."
+
+  - name: a person holds a disk while their share is the rule's or more and a client was slow lately
+    interval: 1m
+    input_series:
+      - series: 'deepops_io_heavy_share{host="prom", instance="prom:9100"}'
+        values: '0.25x60'
+      - series: 'deepops_nfs_client_slow_seconds{host="prom", instance="prom:9100", mountpoint="/home"}'
+        values: '0.1x60'
+      # alice at 40 % all hour, bob at 10 %; n1 slow from minute 20 to 30 only
+      - series: 'user_mount:disk_share:ratio5m{user="alice", mountpoint="/home"}'
+        values: '0.4x60'
+      - series: 'user_mount:disk_share:ratio5m{user="bob", mountpoint="/home"}'
+        values: '0.1x60'
+      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n1", mountpoint="/home", operation="WRITE"}'
+        values: '0.01x19 0.5x10 0.01x30'
+    promql_expr_test:
+      - expr: user_mount:disk_share:heavy
+        eval_time: 15m
+        exp_samples: []
+      - expr: user_mount:disk_share:heavy
+        eval_time: 25m
+        exp_samples:
+          - labels: 'user_mount:disk_share:heavy{user="alice", mountpoint="/home"}'
+            value: 0.4
+      # the stall ended at minute 30: it counts while the last 15 minutes hold it
+      - expr: user_mount:disk_share:heavy
+        eval_time: 44m
+        exp_samples:
+          - labels: 'user_mount:disk_share:heavy{user="alice", mountpoint="/home"}'
+            value: 0.4
+      - expr: user_mount:disk_share:heavy
+        eval_time: 50m
+        exp_samples: []
+      # the time held within a window, as cluster_tools.io_report.held asks it
+      - expr: count_over_time(user_mount:disk_share:heavy[3600s:60s]) * 60
+        eval_time: 60m
+        exp_samples:
+          - labels: '{user="alice", mountpoint="/home"}'
+            value: 1500
 
   - name: NFS client latency per node, mount and operation, and its queue share
     interval: 1m

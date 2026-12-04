@@ -18,20 +18,27 @@ slurm_usage_report_cancel_after_hours: 0
 # to go (0: no separate warning): {jobs}, {count}, {hours} (cancel_warn_hours).
 slurm_usage_report_cancel_warn_hours: 1
 
-# The I/O notices: a person whose share of the disk time behind a measured export
-# (io_fairness_models, roles/io_defaults), their jobs on every node and their logins
-# summed, was io_share or more over the last io_minutes is told (roles/slurm_usage_report).
+# The I/O rule. A person holds a measured export (io_fairness_models, roles/io_defaults)
+# while their share of the disk time behind it, their jobs on every node and their
+# logins together, is io_share or more and a client of that mount is slow (the
+# NfsClientSlow alert's judgement); Prometheus judges it, each minute
+# (user_mount:disk_share:heavy, roles/prometheus rules io-usage.yml). The steps count
+# how long that held within the last io_cancel_window_hours, added up, so the load split
+# over many jobs and stalls that come and go count as what they are: io_minutes of it
+# and the person is told (roles/slurm_usage_report).
 slurm_usage_report_io_share: 0.4
 slurm_usage_report_io_minutes: 15
-# A disk busy this much over the window with nobody past the share: said, without a name,
-# in the day message's hourly line (the load of many).
+# A disk busy this much over the last io_minutes with nobody holding it: said, without a
+# name, in the day message's hourly line (the load of many).
 slurm_usage_report_io_busy: 0.9
-# Cancel the job that stays a measured disk's largest, at io_share or more, while that
-# disk's clients are slow, after this many hours of it (0 = never; one missed run or
-# scrape gap keeps the clock), warned by DM cancel_warn hours ahead; the same steps as
-# the idle cancel (cluster_tools.ladder). Announce the policy before enabling.
+# io_cancel_after_hours of it (0 = never) and the person's jobs on that mount are
+# cancelled, the largest first until the rest is under io_share; they are warned by DM
+# io_cancel_warn_hours of it ahead, and that long before at least; the same steps as the
+# idle cancel (cluster_tools.ladder). A person loading it from logins alone is only told.
+# Announce the policy before enabling.
 slurm_usage_report_io_cancel_after_hours: 0
 slurm_usage_report_io_cancel_warn_hours: 1
+slurm_usage_report_io_cancel_window_hours: 3
 
 # How often each DM is told again while what it says lasts, in hours, by its tier
 # (owner 2026-12-03; cluster_tools.notices.KINDS puts each kind in one): a resource held

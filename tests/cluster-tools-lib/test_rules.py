@@ -228,39 +228,49 @@ class Agreement(unittest.TestCase):
         )
 
     @staticmethod
-    def io_report_of(slow):
-        return {"minutes": 15,
-                "mounts": {"/home": {"total": 1.0, "slow": slow}, "/data": {"total": 0.0, "slow": []}},
-                "people": [{"user": "kim", "mount": "/home", "share": 0.52, "seconds": 0.52,
-                            "jobs": [("n1", "7", 0.3), ("n2", "8", 0.22)], "logins": []},
-                           {"user": "lee", "mount": "/home", "share": 0.1, "seconds": 0.1,
-                            "jobs": [("n3", "9", 0.1)], "logins": []}]}  # fmt: skip
+    def io_report_of(held, now=True):
+        return {"minutes": 15, "window": 10800,
+                "mounts": {"/home": {"total": 1.0, "slow": ["n4"]}, "/data": {"total": 0.0, "slow": []}},
+                "people": [{"user": "kim", "mount": "/home", "share": 0.52, "seconds": 0.52, "held": held,
+                            "now": now, "jobs": [("n1", "7", 0.3), ("n2", "8", 0.22)], "logins": []},
+                           {"user": "lee", "mount": "/home", "share": 0.1, "seconds": 0.1, "held": 0.0,
+                            "now": False, "jobs": [("n3", "9", 0.1)], "logins": []}]}  # fmt: skip
 
-    def test_io_is_the_callers_share_of_each_measured_disk(self):
-        """A part per measured mount, the caller's share of its disk time; due a notice at
-        the share while the mount's clients are slow, as the enforcer judges it (owner
-        2026-12-03: a share alone tells no one)."""
+    def test_io_is_the_callers_share_and_time_held_of_each_measured_disk(self):
+        """A part per measured mount: the caller's share of its disk time and how long
+        they held it (the share or more while its clients were slow) within the rule's
+        window, due a notice from the notice's time of it, as the enforcer judges it
+        (owner 2026-12-03: a share alone tells no one)."""
         cfg = {"io": {"share": 0.4, "minutes": 15, "mounts": ["/data", "/home"]}}
-        with mock.patch.object(io_report, "collect", return_value=self.io_report_of(["n4"])):
+        with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1200)) as asked:
             kim = rules.io("kim", cfg, object())
             park = rules.io("park", cfg, object())
+        self.assertEqual(asked.call_args.args[3], 10800, "the rule's window")
         self.assertEqual(kim.state, "warn")
         self.assertEqual(
-            [(p.name, p.mine, p.state) for p in kim.parts], [("/data", "0%", "ok"), ("/home", "52%", "warn")]
+            [(p.name, p.mine, p.state) for p in kim.parts],
+            [("/data", "0%", "ok"), ("/home", "52%, 누적 20분", "warn")],
         )
-        self.assertEqual(kim.parts[1].limit, "I/O 점유율 40% (최근 15분)")
+        self.assertEqual(kim.parts[1].limit, "응답 지연 중 I/O 점유율 40% 이상: 누적 15분 알림")
         self.assertEqual(park.state, "ok")
-        with mock.patch.object(io_report, "collect", return_value=self.io_report_of([])):
-            self.assertEqual(rules.io("kim", cfg, object()).state, "ok", "clients fast: no notice")
+        with mock.patch.object(io_report, "collect", return_value=self.io_report_of(600)):
+            self.assertEqual(rules.io("kim", cfg, object()).state, "ok", "under the notice's time")
+        with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1200, now=False)):
+            self.assertEqual(rules.io("kim", cfg, object()).state, "ok", "nothing held now")
 
-    def test_io_names_the_job_a_cancel_is_ahead_for(self):
-        """The I/O cancel (owner 2026-12-03): a job of theirs that alone holds the share of a
-        slow mount is on its way to the cancel, as io_report.top_jobs picks it."""
-        cfg = {"io": {"share": 0.25, "minutes": 15, "mounts": ["/home"], "cancel_after_hours": 2}}
-        with mock.patch.object(io_report, "collect", return_value=self.io_report_of(["n4"])):
+    def test_io_says_a_cancel_ahead_from_the_warnings_step(self):
+        """The I/O cancel (owner 2026-12-03, by person 2026-12-04): from the warning's
+        step the caller's jobs there are on their way to the cancel."""
+        cfg = {"io": {"share": 0.25, "minutes": 15, "mounts": ["/home"], "cancel_after_hours": 1,
+                      "cancel_warn_hours": 0.5, "cancel_window_hours": 3}}  # fmt: skip
+        with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1800)):
             kim = rules.io("kim", cfg, object())
-        self.assertEqual((kim.state, kim.when), ("act", "자동 취소 대상 잡 `7`"))
-        self.assertEqual(kim.limit, "I/O 점유율 25% (최근 15분), 응답 지연 중 1위 잡 2시간 후 자동 취소")
+        self.assertEqual((kim.state, kim.when), ("act", "자동 취소 대상"))
+        self.assertEqual(
+            kim.limit, "응답 지연 중 I/O 점유율 25% 이상: 누적 15분 알림, 1시간 자동 취소 (최근 3시간)"
+        )
+        with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1500)):
+            self.assertEqual(rules.io("kim", cfg, object()).state, "warn")
 
     def test_login_reads_the_user_slice(self):
         with tempfile.TemporaryDirectory() as root:

@@ -96,6 +96,9 @@
       # HELP deepops_io_sequential_bytes The mean I/O size from which a source's I/Os count as sequential (io_sequential_bytes).
       # TYPE deepops_io_sequential_bytes gauge
       deepops_io_sequential_bytes {{ io_sequential_bytes | int }}
+      # HELP deepops_io_heavy_share The share of a measured disk's time from which a person holds it while its clients are slow (slurm_usage_report_io_share).
+      # TYPE deepops_io_heavy_share gauge
+      deepops_io_heavy_share {{ slurm_usage_report_io_share | float }}
 
 - name: Publish the disks' cost model
   ansible.builtin.include_role:
@@ -124,6 +127,22 @@
   vars:
     managed_dir_path: "{{ prometheus_config_dir }}/rules"
     managed_dir_sources: "{{ prometheus_rule_sources }}"
+    managed_dir_validate: "docker run --rm -u 0 --entrypoint promtool --mount type=bind,src=%s,dst=/check.yml,readonly {{ prometheus_container }} check rules /check.yml"
+    managed_dir_notify: [Reload prometheus]
+
+# The rules written per value of the site config (templates/rules: one rule per measured
+# mount), rendered into a directory of their own beside the rule files installed as written.
+- name: Collect the rendered rule sources
+  ansible.builtin.set_fact:
+    prometheus_rendered_rule_sources: "{{ lookup('ansible.builtin.fileglob', role_path ~ '/templates/rules/*.yml', wantlist=True) }}"
+
+- name: Install the rendered rules
+  ansible.builtin.include_role:
+    name: managed_dir
+  vars:
+    managed_dir_path: "{{ prometheus_config_dir }}/rules-rendered"
+    managed_dir_sources: "{{ prometheus_rendered_rule_sources }}"
+    managed_dir_template: true
     managed_dir_validate: "docker run --rm -u 0 --entrypoint promtool --mount type=bind,src=%s,dst=/check.yml,readonly {{ prometheus_container }} check rules /check.yml"
     managed_dir_notify: [Reload prometheus]
 

@@ -541,8 +541,8 @@
     },
     {
       "type": "timeseries",
-      "title": "Disk time by person",
-      "description": "Each person's jobs on every node and logins together, every measured disk summed: the sum the I/O notice judges per disk (usage io --user NAME shows one person's by disk).",
+      "title": "Disk share by person",
+      "description": "Each person's share of each measured disk's time, their jobs on every node and their logins together (user_mount:disk_share:ratio5m): what the I/O rule judges (usage io --user NAME shows one person's sources).",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -588,8 +588,8 @@
       },
       "targets": [
         {
-          "expr": "topk(10, sum by (user) (job:nfs_disk_seconds:rate5m or host_user_mount:login_disk_seconds:rate5m))",
-          "legendFormat": "{{user}}",
+          "expr": "topk(10, user_mount:disk_share:ratio5m)",
+          "legendFormat": "{{user}} {{mountpoint}}",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
@@ -604,6 +604,72 @@
         "h": 8
       },
       "id": 9
+    },
+    {
+      "type": "timeseries",
+      "title": "Holding a slow disk",
+      "description": "A person's share while it is at or past the I/O rule's share and a client of that mount is slow (user_mount:disk_share:heavy): the minutes the rule's notice and cancel count.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max",
+            "count"
+          ],
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "user_mount:disk_share:heavy",
+          "legendFormat": "{{user}} {{mountpoint}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      },
+      "id": 10
     },
     {
       "type": "timeseries",
@@ -673,12 +739,78 @@
         }
       ],
       "gridPos": {
-        "x": 0,
+        "x": 12,
         "y": 34,
         "w": 12,
         "h": 8
       },
-      "id": 10
+      "id": 11
+    },
+    {
+      "type": "timeseries",
+      "title": "Server dirty page cache",
+      "description": "The unwritten page cache of each measured mount's server: what goes to its disk at once when the kernel flushes it. Bounded by nfs_server_dirty_bytes where a site sets it (roles/nfs).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max",
+            "mean"
+          ],
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "mount:server_dirty_bytes:max",
+          "legendFormat": "{{mountpoint}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 12,
+        "h": 8
+      },
+      "id": 12
     },
     {
       "type": "row",
@@ -687,11 +819,11 @@
       "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 42,
+        "y": 50,
         "w": 24,
         "h": 1
       },
-      "id": 11
+      "id": 13
     },
     {
       "type": "timeseries",
@@ -767,11 +899,11 @@
       ],
       "gridPos": {
         "x": 0,
-        "y": 43,
+        "y": 51,
         "w": 12,
         "h": 8
       },
-      "id": 12
+      "id": 14
     },
     {
       "type": "timeseries",
@@ -833,11 +965,11 @@
       ],
       "gridPos": {
         "x": 12,
-        "y": 43,
+        "y": 51,
         "w": 12,
         "h": 8
       },
-      "id": 13
+      "id": 15
     },
     {
       "type": "timeseries",
@@ -899,11 +1031,11 @@
       ],
       "gridPos": {
         "x": 0,
-        "y": 51,
+        "y": 59,
         "w": 12,
         "h": 8
       },
-      "id": 14
+      "id": 16
     },
     {
       "type": "row",
@@ -912,11 +1044,11 @@
       "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 59,
+        "y": 67,
         "w": 24,
         "h": 1
       },
-      "id": 15
+      "id": 17
     },
     {
       "type": "timeseries",
@@ -976,11 +1108,11 @@
       ],
       "gridPos": {
         "x": 0,
-        "y": 60,
+        "y": 68,
         "w": 8,
         "h": 8
       },
-      "id": 16
+      "id": 18
     },
     {
       "type": "timeseries",
@@ -1039,11 +1171,11 @@
       ],
       "gridPos": {
         "x": 8,
-        "y": 60,
+        "y": 68,
         "w": 8,
         "h": 8
       },
-      "id": 17
+      "id": 19
     },
     {
       "type": "timeseries",
@@ -1110,11 +1242,11 @@
       ],
       "gridPos": {
         "x": 16,
-        "y": 60,
+        "y": 68,
         "w": 8,
         "h": 8
       },
-      "id": 18
+      "id": 20
     },
     {
       "type": "timeseries",
@@ -1176,11 +1308,11 @@
       ],
       "gridPos": {
         "x": 0,
-        "y": 68,
+        "y": 76,
         "w": 24,
         "h": 8
       },
-      "id": 19
+      "id": 21
     }
   ]
 }

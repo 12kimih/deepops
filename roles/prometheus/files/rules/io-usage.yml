@@ -80,6 +80,26 @@ groups:
             shows which nodes and since when: all of them slow points at the server or
             its disks (Disk busy), one alone at its network or its own queue (NFS queue
             share).
+          # Who loads the mount's disk as the alert fires, as facts (the annotation every
+          # alert names its evidence in): the three largest shares of its disk time
+          # (user_mount:disk_share:ratio5m) with each one's bytes a second and largest
+          # jobs or its login, whether any is at the I/O rule's share, and the server's
+          # side (how busy the disk is, the dirty page cache waiting to be written).
+          evidence: &nfs_evidence >-
+            {{ $m := $labels.mountpoint -}}
+            {{ with printf "sort_desc(topk(3, user_mount:disk_share:ratio5m{mountpoint=%q}))" $m | query -}}
+            Largest shares of the disk time behind {{ $m }} over 5 minutes:
+            {{- range $i, $e := . }}{{ if $i }};{{ end }} {{ $u := $e.Labels.user }}{{ $u }} {{ $e.Value | humanizePercentage }}
+            {{- range printf "user_direction:io_bytes:rate5m{user=%q}" $u | query | sortByLabel "direction" }}, {{ .Labels.direction }} {{ .Value | humanize1024 }}B/s{{ end }}
+            {{- range printf "sort_desc(topk(3, sum by (job_id, host) (job_mount:disk_seconds:rate5m{mountpoint=%q, user=%q})))" $m $u | query }}, job {{ .Labels.job_id }} on {{ .Labels.host }}{{ end }}
+            {{- range printf "user_source_mount:disk_seconds:rate5m{mountpoint=%q, user=%q, source=\"login\"} > 0" $m $u | query }}, login{{ end }}
+            {{- end }}.
+            {{- if printf "user_mount:disk_share:ratio5m{mountpoint=%q} >= scalar(max(deepops_io_heavy_share))" $m | query }}{{ else }} None is at the I/O rule's share{{ range query "max(deepops_io_heavy_share)" }} ({{ .Value | humanizePercentage }}){{ end }}.{{ end }}
+            {{- else -}}
+            No share of the disk time behind {{ $m }} is recorded.
+            {{- end }}
+            {{- range printf "mount:disk_busy:ratio5m{mountpoint=%q}" $m | query }} Its disk is {{ .Value | humanizePercentage }} busy.{{ end }}
+            {{- range printf "mount:server_dirty_bytes:max{mountpoint=%q}" $m | query }} Its server holds {{ .Value | humanize1024 }}B of dirty page cache.{{ end }}
       # NFS stalls: several nodes' reads or writes on a watched mount at once far past
       # normal (deepops_nfs_client_stall_seconds, prometheus_nfs_client_stall_ms) for 3
       # minutes. A stall of 10 minutes (writes of 1.5 to 8.4 s on every node) ends before
@@ -103,6 +123,7 @@ groups:
             the jobs on them wait on their files. The server or its disk is the cause:
             the dashboard Storage / NFS and disks shows the disk's load and whose it is,
             `usage io --user NAME` one person's.
+          evidence: *nfs_evidence
       # The disk time behind each measured export (io_fairness_models, roles/io_defaults):
       # the one measure the I/O notices, `usage io` and the dashboards judge load by. A
       # disk that saturates on seeks (the hard disks behind /home) is loaded by the count
@@ -203,21 +224,23 @@ groups:
               sum by (host, job_id, cgroup, user) (rate(io_usage_job_written_bytes_total[5m])) * scalar(max(deepops_io_cost_seconds{direction="write", per="byte"})),
               "direction", "write", "", ""
             )
-      # Each job's estimated disk time, every measured mount together: its node's disk
-      # time in each direction split across the node's jobs by their weight. An estimate:
-      # syscall I/O counts local files, page cache and pipes too, the traffic of processes
-      # outside jobs is put on the jobs, and calls are not the disk's I/Os one for one (a
-      # file read in 64 KiB chunks is sequential on the disk, random here)
-      # (cluster_tools.io_report splits it across mounts by its node's own disk time there).
-      - record: job:nfs_disk_seconds:rate5m
+      # Each job's share of its node's I/O weight, by direction.
+      - record: job_direction:io_weight:ratio5m
         expr: |
-          sum by (host, job_id, cgroup, user) (
-            job_direction:io_weight:rate5m
-            / on (host, direction) group_left ()
-            (sum by (host, direction) (job_direction:io_weight:rate5m) > 0)
-            * on (host, direction) group_left ()
-            sum by (host, direction) (host_mount_direction:nfs_disk_seconds:rate5m)
-          )
+          job_direction:io_weight:rate5m
+          / on (host, direction) group_left ()
+          (sum by (host, direction) (job_direction:io_weight:rate5m) > 0)
+      # Each job's estimated disk time on each measured mount is
+      # job_mount:disk_seconds:rate5m, its node's disk time there in each direction
+      # split across the node's jobs by that share: a rule per measured mount, rendered
+      # from io_fairness_models (roles/prometheus templates/rules/io-mounts.yml.j2: a
+      # node's jobs times its mounts is many to many, which PromQL joins one mount at a
+      # time). An estimate: syscall I/O counts local files, page cache and pipes too, the
+      # traffic of processes outside jobs is put on the jobs, and calls are not the
+      # disk's I/Os one for one (a file read in 64 KiB chunks is sequential on the disk,
+      # random here). Here, every measured mount together.
+      - record: job:nfs_disk_seconds:rate5m
+        expr: sum by (host, job_id, cgroup, user) (job_mount:disk_seconds:rate5m)
       # Which local disk holds each measured mount (io_usage_device_mount, roles/io_usage
       # on every node: on the NFS server, the disk under the export), so the server's own
       # logins are charged too. It does not need iocost (roles/io_fairness).
@@ -290,6 +313,71 @@ groups:
             rate(node_disk_io_time_seconds_total[5m]) * on (host, device) group_left (mountpoint)
             host_device:io_model_mount:info
           )
+      # Each person's disk time on each measured mount, by source (their jobs on every
+      # node, their logins on the server), and their share of the disk: over the disk's
+      # time, one second a second, or over everyone's together where the model makes
+      # that more. The one share the I/O notices, `usage io`, the dashboards and the
+      # alerts below read (cluster_tools.io_report).
+      - record: user_source_mount:disk_seconds:rate5m
+        expr: |
+          label_replace(
+            sum by (user, mountpoint) (job_mount:disk_seconds:rate5m{user!="", user!="root"}),
+            "source", "job", "", ""
+          )
+          or
+          label_replace(
+            sum by (user, mountpoint) (host_user_mount:login_disk_seconds:rate5m{user!="", user!="root"}),
+            "source", "login", "", ""
+          )
+      - record: user_mount:disk_share:ratio5m
+        expr: |
+          sum by (user, mountpoint) (user_source_mount:disk_seconds:rate5m)
+          / on (mountpoint) group_left ()
+          clamp_min(mount:disk_seconds:rate5m, 1)
+      # Each person's bytes a second, their jobs' reads and writes (every file, as the
+      # jobs' counters hold them) and their logins' on the measured disks: what an
+      # alert's evidence says beside a share.
+      - record: user_direction:io_bytes:rate5m
+        expr: |
+          label_replace(
+            sum by (user) (
+              rate(io_usage_job_read_bytes_total{user!="", user!="root"}[5m])
+              or rate(io_usage_login_read_bytes_total{user!="", user!="root"}[5m])
+            ),
+            "direction", "read", "", ""
+          )
+          or
+          label_replace(
+            sum by (user) (
+              rate(io_usage_job_written_bytes_total{user!="", user!="root"}[5m])
+              or rate(io_usage_login_written_bytes_total{user!="", user!="root"}[5m])
+            ),
+            "direction", "write", "", ""
+          )
+      # The dirty page cache of the server of each measured mount: what waits to be
+      # written to its disk at once (2026-12-04: 10 GiB of it flushed into a disk in
+      # write-through stalled every client).
+      - record: mount:server_dirty_bytes:max
+        expr: |
+          max by (mountpoint) (
+            node_memory_Dirty_bytes * on (host) group_left (mountpoint)
+            max by (host, mountpoint) (host_device:io_model_mount:info)
+          )
+      # How many nodes' reads or writes on a watched mount are slow now.
+      - record: mount:nfs_slow_hosts:count
+        expr: count by (mountpoint) (max by (host, mountpoint) (host_mount_operation:nfs_response_seconds:slow))
+      # A person holding a measured disk while others wait: their share over the last 15
+      # minutes at or past the I/O rule's (deepops_io_heavy_share,
+      # slurm_usage_report_io_share, published on the Prometheus host) while a client of
+      # that mount was slow in those minutes; the value is the share. Over 15 minutes
+      # because a stall follows its load and comes and goes: minute by minute the two
+      # met for under half an hour on the afternoon one person took half the disk
+      # (2026-12-03). The one judgement the rule's steps count: how long it held within
+      # a window is count_over_time of it (cluster_tools.io_report.held).
+      - record: user_mount:disk_share:heavy
+        expr: |
+          (avg_over_time(user_mount:disk_share:ratio5m[15m]) >= scalar(max(deepops_io_heavy_share)))
+          and on (mountpoint) (max_over_time(mount:nfs_slow_hosts:count[15m]) > 0)
       - alert: IoUsageStale
         expr: time() - io_usage_last_success_timestamp_seconds > 600
         keep_firing_for: 15m

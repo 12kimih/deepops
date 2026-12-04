@@ -38,55 +38,81 @@ derives them) and the mean I/O size from which a source's I/Os count as sequenti
 
 - `host_mount:nfs_disk_seconds:rate5m`: each node's NFS I/O on each measured mount,
   bytes and requests costed, a COMMIT as one random write;
-- `job:nfs_disk_seconds:rate5m`: each job's share of its node's, split by the jobs'
-  system-call I/O costed by the same model, calls as well as bytes
-  (`io_usage_job_*_syscalls_total`; `job_direction:io_weight:rate5m`), so a job reading
-  many small files weighs what it costs the disk. An estimate: those counters include
-  page cache, pipes and local files, a call is not a disk I/O (a file read in 64 KiB
-  chunks is sequential on the disk, counted random here), traffic outside jobs is put
-  on the jobs, and a job's counters do not say which mount they went to (the model is
-  the dearest measured disk's; the notice splits a node's jobs across mounts by the
-  node's own disk time there);
+- `job_mount:disk_seconds:rate5m`: each job's part of its node's disk time on each
+  measured mount, by direction, split by the jobs' system-call I/O costed by the same
+  model, calls as well as bytes (`io_usage_job_*_syscalls_total`;
+  `job_direction:io_weight:ratio5m`), so a job reading many small files weighs what it
+  costs the disk. One rule per measured mount, rendered from `io_fairness_models`
+  (roles/prometheus `templates/rules/io-mounts.yml`): a node's jobs times its mounts is
+  a many-to-many join, which PromQL makes one mount at a time. An estimate: those
+  counters include page cache, pipes and local files, a call is not a disk I/O (a file
+  read in 64 KiB chunks is sequential on the disk, counted random here), traffic
+  outside jobs is put on the jobs, and a job's counters do not say which mount they
+  went to (the model is the dearest measured disk's). `job:nfs_disk_seconds:rate5m` is
+  a job's on every measured mount together;
 - `host_user_mount:login_disk_seconds:rate5m`: each login on the NFS server, what iocost
   charged it while it is on, else the model's estimate from its bytes and I/Os;
 - `mount:disk_seconds:rate5m`, everyone's together, and `mount:disk_busy:ratio5m`, how
   busy the disk measured.
 
+- `user_mount:disk_share:ratio5m`: each person's share of each measured disk, their
+  jobs on every node and their logins together (`user_source_mount:disk_seconds:rate5m`
+  by source), over the disk's time, one second a second, or over everyone's together
+  where the model makes that more: the shares then sum to 1.
+
 One second a second is all of a disk's time. The NFS server's cache answers some reads
-without the disk, so the estimate overstates rather than misses; where everyone's
-together passes one second a second, the shares are scaled to sum to 1.
+without the disk, so the estimate overstates rather than misses. Prometheus works the
+shares out once; the I/O rule, `usage io`, the dashboards and the alerts' evidence read
+that record.
 
-## The I/O notice
+## The I/O rule: notice and cancel
 
-A person whose share of a measured disk's time, their jobs on every node and their
-logins summed, averages `slurm_usage_report_io_share` (0.4) or more over the last
-`slurm_usage_report_io_minutes` (15) is sent a DM by `slurm-usage-report-io.timer`
-(every 5 minutes): their share, the level, and each node's jobs and each login with
-theirs, while that export's clients are slow (`host_mount_operation:nfs_response_seconds:slow`,
-the judgement `NfsClientSlow` fires on), at once and then by the resource tier of
-`slurm_usage_report_notice_repeat_hours` (1 hour) while it lasts. The
-day message's hourly line names them with their shares; a disk busy
-`slurm_usage_report_io_busy` (0.9) or more with nobody past the share is said there
-without a name. Nothing goes to the administrators' channel (decision 12). `usage io`
-shows one person's shares by disk; preview what the notice would say with
+A person holds a measured disk (`user_mount:disk_share:heavy`) while their share over
+the last 15 minutes is `slurm_usage_report_io_share` (0.4; the Prometheus host
+publishes it as `deepops_io_heavy_share`) or more and a client of that export was slow
+in those minutes (`host_mount_operation:nfs_response_seconds:slow`, the judgement
+`NfsClientSlow` fires on). The symptom, not the disk's own figures, decides: a disk
+that keeps up (its write cache on) holds nobody however much one person writes. The
+rule's steps count how long that held within the last
+`slurm_usage_report_io_cancel_window_hours` (3), added up, by
+`slurm-usage-report-io.timer` (every 5 minutes), for the people who hold the disk now:
+
+- `slurm_usage_report_io_minutes` (15) of it: a DM with their share, the level, the
+  time held, and each node's jobs and each login with theirs, at once and then by the
+  resource tier of `slurm_usage_report_notice_repeat_hours` (1 hour) while it lasts.
+  The day message's hourly line names them with their shares; a disk busy
+  `slurm_usage_report_io_busy` (0.9) or more with nobody holding it is said there
+  without a name. Nothing goes to the administrators' channel (decision 12).
+- `slurm_usage_report_io_cancel_after_hours` (0, never) of it: their jobs on that mount
+  are cancelled, the largest first until what is left of their share is under the
+  level (`io_report.targets`; one at least). They are warned by DM
+  `slurm_usage_report_io_cancel_warn_hours` (1) of it ahead, and that long before at
+  least, with the jobs and the earliest time, and told once the jobs went; each job is
+  marked first like the idle cancel (`vocab.RULE_CANCEL_MARK`, so no end mail of its
+  own), and the hour's record names it with the other cancellations. A warning that
+  could not be delivered cancels nothing. A person loading the disk from logins alone
+  has no job to cancel: the notice is theirs, and the login node's per-user limits
+  bound them (`cluster_tools_user_slice_limits`).
+
+Both cancels take the same steps (`cluster_tools.ladder`): the idle cancel counts from
+when its condition began, this one the time its condition held, added up. `usage io`
+shows a person's share and time held on each disk against these levels; preview what
+the notice would say with
 `sudo /usr/local/libexec/slurm-usage-report --io --to <your Slack member ID>`.
 
-`slurm_usage_report_io_cancel_after_hours` (0, never) cancels the job that stays a
-measured disk's largest, alone at `slurm_usage_report_io_share` or more, while that
-disk's clients are slow (`io_report.top_jobs`), for that many hours: one missed run or
-scrape gap (15 minutes) keeps its clock, a job no longer the largest or clients no
-longer slow restart it. Its owner is warned by DM
-`slurm_usage_report_io_cancel_warn_hours` (1) ahead and told once it went; the job is
-marked first like the idle cancel (`vocab.RULE_CANCEL_MARK`, so no end mail of its own),
-and the hour's record names it with the other cancellations. Both cancels take the same
-steps (`cluster_tools.ladder`); `usage io` names the job a cancel is ahead for. The
-symptom, not the disk's own figures, decides: a disk that keeps up (its write cache on)
-cancels nothing however much one job writes.
+Why by person and added up (2026-12-04): judged one job at a time, a person at 57 % of
+the disk over several jobs (the largest 37 %) passed a 40 % level, and a clock that
+began again whenever the clients were fast for 15 minutes never reached two hours in an
+afternoon of stalls that came and went. Judged per node, as before 2026-12-01, the
+notice missed one person's jobs reading 1.1 GB/s from five nodes (each node under the
+share) and a login scanning small files at 5 MB/s with most of the disk's I/Os; and it
+told the users of a hot node's top three jobs however little theirs was.
 
-Judged per node, as before 2026-12-01, the notice missed one person's jobs reading
-1.1 GB/s from five nodes (each node under the share) and a login scanning small files
-at 5 MB/s with most of the disk's I/Os; and it told the users of a hot node's top three
-jobs however little theirs was.
+To choose the levels, replay them over what Prometheus kept: count, per person, the
+5-minute samples where the 15-minute mean of `user_mount:disk_share:ratio5m` is at the
+level while `mount:nfs_slow_hosts:count` was above 0, within each 3 hours. A level is
+right when it names the people an operator would have called, and nobody on a day
+without one.
 
 ## NFS latency
 
@@ -97,8 +123,23 @@ when `prometheus_nfs_client_stall_hosts` (2) nodes or more pass
 `prometheus_nfs_client_stall_ms` (1 s) at once for 3 minutes: the server or its disk,
 in a stall too short for the first.
 
+Both alerts carry their evidence (the `evidence` annotation, worked out as the alert
+fires): the three largest shares of the mount's disk time with each person's bytes a
+second, largest jobs and login, whether any is at the rule's level (else the load is
+several people's together), how busy the disk is, and how much unwritten page cache its
+server holds (`mount:server_dirty_bytes:max`).
+
+A server with much memory and a slow disk stalls its clients by itself: the kernel lets
+a tenth of the memory fill with unwritten pages before it writes them out, and a fifth
+before writers wait (`vm.dirty_background_ratio`, `vm.dirty_ratio`), so tens of GiB go
+to the disk at once and nothing else is served meanwhile. `nfs_server_dirty_background_bytes`
+and `nfs_server_dirty_bytes` (roles/nfs, unset by default) bound it in bytes instead,
+sized by the disk: a few seconds of what it writes, and about four times that. Applied
+at once by `playbooks/generic/nfs-server.yml`, which restarts nothing.
+
 Grafana's **Storage / NFS and disks** dashboard shows them together: each node's NFS
-traffic, latency and disk time, the disk time by person, by job and by login, logins'
+traffic, latency and disk time, the share by person and who holds a slow disk, the
+server's dirty page cache, the disk time by job and by login, logins'
 I/Os, and for the disks under iocost whether it is on, how busy they are, their latency
 and how long each slice waited for I/O. Set the time range across the moment iocost
 turned on to compare before and after. **Storage / per person** shows one person's.

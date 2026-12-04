@@ -36,6 +36,20 @@ nfs_export_clients: "{{ cluster_networks if cluster_networks | length > 0 else [
 # reads zero. (rpc.nfsd(8); NFS-HOWTO 5.6; kernel knfsd-stats)
 nfs_server_threads: 128
 
+# How much unwritten page cache the server may hold, in bytes (vm.dirty_background_bytes:
+# from here the kernel writes it out in the background; vm.dirty_bytes: from here
+# writers wait). null leaves the distribution's, a tenth and a fifth of the memory: on a
+# server with hundreds of GiB that is tens of GiB written at once, and the disk serves
+# nothing else meanwhile (2026-12-04: 10 GiB flushed into a RAID in write-through
+# stalled every client for minutes). The kernel names no value
+# (Documentation/admin-guide/sysctl/vm.rst: the bytes forms are the ratios'
+# counterparts, the last written wins); the distributions' guides size it by the disk,
+# not the memory: a few seconds of what the disk behind the exports writes for the
+# background level, and about four times that for the limit (SUSE KB 7008919: 128 MiB
+# and 1 GiB; KB 7010287: 300 and 600 MiB, lower on a server). Both or neither.
+nfs_server_dirty_background_bytes:
+nfs_server_dirty_bytes:
+
 # Auto-recovery for nfs-server.service. That unit is Type=oneshot, so systemd ignores
 # Restart=; instead we install an OnFailure= drop-in pointing at a small helper unit
 # (nfs-server-restart.service) that retries `systemctl restart nfs-server` a bounded
