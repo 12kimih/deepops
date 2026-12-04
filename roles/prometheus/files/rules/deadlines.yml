@@ -16,12 +16,15 @@ groups:
       # Seconds left, one series per deadline, labelled deadline=<kind>. TLS certificates
       # the roles install publish <service>_tls_cert_not_after_seconds (notAfter, Unix
       # time); a new kind of deadline adds its own branch here with `or`.
+      # A leaver's files are due for removal at people_purge_due_timestamp_seconds
+      # (roles/people): deadline=people_files.
       - record: deadline:remaining_seconds
         expr: |
           label_replace(
             label_replace({__name__=~".+_tls_cert_not_after_seconds"}, "service", "$1", "__name__", "(.+)_tls_cert_not_after_seconds"),
             "deadline", "tls_certificate", "", ""
           ) - time()
+          or label_replace(people_purge_due_timestamp_seconds, "deadline", "people_files", "", "") - time()
       - record: deadline:remaining_seconds:stage
         expr: |
           label_replace(label_replace(

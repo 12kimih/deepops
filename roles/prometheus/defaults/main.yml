@@ -44,6 +44,12 @@ prometheus_nfs_client_slow_ms: {/home: 100}
 prometheus_nfs_client_stall_ms: {/home: 1000}
 prometheus_nfs_client_stall_hosts: 2
 
+# How many people's systemd user managers (user@UID.service) failed on one host at once
+# make it the host's fault (HostUserManagersFailed): one person's failing is their own
+# (a unit of theirs that will not stop) and alerts no one. Exported on the Prometheus
+# host as deepops_user_managers_failed_threshold.
+prometheus_user_managers_failed: 3
+
 # Extra rule files from the site config, e.g.
 # ["{{ inventory_dir }}/files/prometheus/rules/site.yml"]
 prometheus_extra_rule_files: []

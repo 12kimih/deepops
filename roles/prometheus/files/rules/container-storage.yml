@@ -32,14 +32,43 @@ groups:
       # A running container without deepops' label (roles/container_service sets it),
       # created longer ago than the grace period: someone's own, outside Slurm, its
       # limits and its cleanup. Containers belong in jobs (pyxis, or podman in a job).
+      # The person who can stop it is its owner (the user label, cluster_tools.
+      # container_gc.owner): they are told by DM (user_rule, cluster_tools.
+      # person_alerts) and the alert stays on the dashboards (class user). With no
+      # owner named nobody is told, so the alert is the administrators' at once.
       - alert: ContainerOutsideSlurm
-        expr: sum by (instance, host) (container_storage_gc_docker_unmanaged_stale{state="running"}) > 0
+        expr: |
+          label_replace(label_replace(
+            sum by (instance, host, user) (container_storage_gc_docker_unmanaged_stale{state="running", user!=""}) > 0,
+            "class", "user", "", ""), "user_rule", "container-outside-slurm", "", "")
+          or sum by (instance, host) (container_storage_gc_docker_unmanaged_stale{state="running", user=""}) > 0
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $value }} container(s) on {{ $labels.host }} run outside Slurm past the grace period"
+          summary: >-
+            {{ $value }} container(s) {{ if $labels.user }}of {{ $labels.user }}{{ else }}of
+            an unknown owner{{ end }} on {{ $labels.host }} run outside Slurm past the grace period
           description: >-
             Docker containers deepops did not start have run on the node longer than the
             cleanup grace period, outside Slurm's limits and cleanup:
-            `docker ps --filter label!=deepops.unit` on the host. Stop them, and run the
-            work as a job (pyxis, or podman in a job; docs/container/podman.md).
+            `docker ps --filter label!=deepops.unit` on the host. An owner named here is
+            told by DM, and the administrators once it has stayed a day
+            (ContainerOutsideSlurmUnattended); with none (neither bind mount names a
+            person's home) stop them, and have the work run as a job (pyxis, or podman in
+            a job; docs/container/podman.md).
+      # The administrators' turn: the owner's alert has fired for a day, so they were
+      # told for a day and it still runs.
+      - alert: ContainerOutsideSlurmUnattended
+        expr: |
+          max by (instance, host, user) (
+            ALERTS{alertname="ContainerOutsideSlurm", alertstate="firing", user!=""}
+          ) == 1
+        for: 1d
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Containers of {{ $labels.user }} on {{ $labels.host }} still run outside Slurm a day after they were told"
+          description: >-
+            `docker ps --filter label!=deepops.unit` on the host shows them. Stop them,
+            and have the work run as a job (pyxis, or podman in a job;
+            docs/container/podman.md).

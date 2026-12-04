@@ -6,6 +6,10 @@ _disk_quota_scan_textfile: "{{ node_exporter_prom_dir }}/disk-quota-scan.prom"
 _disk_quota_scan_kept: "{{ node_exporter_prom_keep_dir }}/disk-quota-scan.prom"
 _disk_quota_units: [disk-quota.service, disk-quota.timer, disk-quota-scan.service, disk-quota-scan.timer]
 _disk_quota_roster: "{{ people | default({}) }}"
+# The projects' owners the roster does not name as active (none: the check passes).
+_disk_quota_owners_unknown: >-
+  {{ disk_quota_projects.values() | map(attribute='owners', default=[]) | flatten | unique
+     | difference(_disk_quota_roster | people_active | list) | sort }}
 _disk_quota_cfg:
   filesystems: "{{ _disk_quota_roster | people_disk_quotas(disk_quota_filesystems) }}"
   unreported: "{{ disk_quota_filesystems | people_disk_unreported }}"

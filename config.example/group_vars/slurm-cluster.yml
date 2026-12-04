@@ -291,6 +291,9 @@ slurm_ha_state_save_location: "/sw/slurm"
 # true once its disk_quota project carries the budget as the kernel's limit.
 #shared_space_data_budget: 20T
 #shared_space_data_quota: false
+# The people who answer for the budget (active logins of the roster): told by DM when
+# the data passes its warn level; [] and the administrators' alert says no one is.
+#shared_space_data_owners: []
 # The hosts the bot's downloads may come from (each and below it); [] any public https host.
 #shared_space_data_sources: []
 # An entry nobody used for this long gets a cleanup notice, and goes the grace days after

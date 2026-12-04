@@ -79,6 +79,19 @@
     textfile_keep_name: nfs-client-slow
     textfile_keep_content: "{{ _prometheus_nfs_slow }}"
 
+# How many people's systemd user managers failing on one host at once is the host's
+# fault (prometheus_user_managers_failed), as a series HostUserManagersFailed compares
+# with.
+- name: Publish the user managers' failure threshold
+  ansible.builtin.include_role:
+    name: textfile_keep
+  vars:
+    textfile_keep_name: user-managers-failed
+    textfile_keep_content: |
+      # HELP deepops_user_managers_failed_threshold How many people's failed systemd user managers on one host are the host's fault (prometheus_user_managers_failed).
+      # TYPE deepops_user_managers_failed_threshold gauge
+      deepops_user_managers_failed_threshold {{ prometheus_user_managers_failed | int }}
+
 # What a byte and an I/O cost the disk behind each measured mount (io_fairness_models,
 # roles/io_defaults), the one model the rules estimate disk time with (io-usage.yml).
 - name: Name the disks' cost model

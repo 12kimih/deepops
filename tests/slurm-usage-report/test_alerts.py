@@ -1,0 +1,165 @@
+"""The notices of the alerts that name a person, cluster_tools.usage_report --alerts,
+from the alerts Prometheus holds firing (cluster_tools.person_alerts; no cluster
+needed)."""
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+sys.path.insert(0, str(ROOT / "tests/lib"))
+from fake_slack import FakeDM  # noqa: E402
+from repo_scan import tracked  # noqa: E402
+from cluster_tools import notices, person_alerts, rules  # noqa: E402
+from cluster_tools import usage_report as report  # noqa: E402
+
+NOW = 1_800_000_000
+HOUR = 3600
+
+
+def alert(rule, user, host="n1", state="firing", **labels):
+    return {"metric": {"__name__": "ALERTS", "alertstate": state, "user_rule": rule, "user": user,
+                       "host": host, **labels}, "value": [0, "1"]}  # fmt: skip
+
+
+TUNNEL = alert("tunnel", "kim", alertname="EgressTunnelRunning", process="ngrok")
+PORT = alert("exposed-port", "kim", alertname="EgressListenerExposed", process="python", address="0.0.0.0",
+             port="8888", proto="tcp")  # fmt: skip
+CONTAINER = alert("container-outside-slurm", "lee", host="n2", alertname="ContainerOutsideSlurm")
+
+
+class Prom:
+    def __init__(self, series):
+        self.series = series
+
+    def query(self, expr, at=None):
+        return list(self.series)
+
+
+class Texts(unittest.TestCase):
+    def test_each_dm_is_the_host_the_fact_and_the_rules_check(self):
+        """Facts only (owner 2026-11-29): where, what runs, and the command that shows
+        the person where they stand; nothing of what follows or what to do."""
+        items = person_alerts.collect(Prom([TUNNEL, PORT, CONTAINER]))
+        got = {i["rule"]: person_alerts.dm_text(i) for i in items}
+        self.assertEqual(got, {
+            "container-outside-slurm": "`n2` Slurm 밖 Docker 컨테이너 실행 중\n내 현황: `usage`",
+            "exposed-port": "`n1` 외부 공개 포트 8888/tcp (`python`, 주소 0.0.0.0)\n내 현황: `usage`",
+            "tunnel": "`n1` 터널 프로그램 `ngrok` 실행 중\n내 현황: `usage`",
+        })  # fmt: skip
+
+    def test_only_a_firing_alert_with_a_known_rule_and_a_person_is_told(self):
+        series = [alert("tunnel", "kim", state="pending", process="ngrok"), alert("tunnel", "", process="x"),
+                  alert("a-rule-of-a-newer-file", "kim"),
+                  {"metric": {"alertstate": "firing", "alertname": "HostDown", "host": "n1"}, "value": [0, "1"]}]  # fmt: skip
+        self.assertEqual(person_alerts.collect(Prom(series)), [])
+        self.assertEqual(
+            [i["user"] for i in person_alerts.collect(Prom([TUNNEL, CONTAINER]), "lee")], ["lee"]
+        )
+
+    def test_every_rule_here_is_a_rule_with_a_notice_tier_and_this_enforcer(self):
+        for rule_id in person_alerts.TEXTS:
+            with self.subTest(rule=rule_id):
+                self.assertEqual(rules.BY_ID[rule_id].enforcer, "person_alerts")
+                self.assertIn(rule_id, notices.KINDS)
+        self.assertEqual(
+            sorted(r.id for r in rules.RULES if r.enforcer == "person_alerts"), sorted(person_alerts.TEXTS)
+        )
+
+    def test_the_rule_files_and_the_texts_name_the_same_rules(self):
+        """An alert says it is a person's with user_rule (a label, or set in its
+        expression): each names a rule with a text here, and each text has its alert, so
+        neither a DM without an alert nor an alert whose DM is never sent can stay."""
+        import re
+
+        import yaml
+
+        named = set()
+        for path in tracked("roles/prometheus/files/rules"):
+            for group in yaml.safe_load(path.read_text())["groups"]:
+                for rule in group["rules"]:
+                    named |= {(rule.get("labels") or {}).get("user_rule")} - {None}
+                    named |= set(re.findall(r'"user_rule", "([a-z-]+)"', rule["expr"]))
+        self.assertEqual(sorted(named), sorted(person_alerts.TEXTS))
+
+
+class Run(unittest.TestCase):
+    CFG = dict(prometheus_url="", dm_log_channel="", slack_token="t", email_domain="", admin_channel="#admins",
+               admin_mention="", user_map={"kim": "UKIM", "lee": "ULEE"}, notice_repeat_hours={})  # fmt: skip
+
+    def run_alerts(self, series, state, now=NOW, fail=()):
+        sent = []
+
+        class Slack(FakeDM):
+            token = "t"
+
+            def __init__(self, *_, **__):
+                pass
+
+            def post(self, channel, text, blocks=None, thread_ts=None, cls=None):
+                sent.append((channel, text))
+                return "ts"
+
+            def dm(self, member, text, blocks=None, *, kind, login, **_):
+                if login in fail:
+                    raise RuntimeError("slack down")
+                sent.append((member, kind, text.splitlines()[0]))
+
+        cfg = dict(self.CFG, state_file=f"{state}/state.json")
+        with (
+            mock.patch.object(report, "Prometheus", lambda url: Prom(series)),
+            mock.patch.object(report, "Slack", Slack),
+            mock.patch.object(report.time, "time", lambda: now),
+        ):
+            report.alerts(cfg, mock.Mock(dry_run=False, to=None))
+        return sent
+
+    def test_each_person_is_told_at_once_and_again_by_the_kinds_tier(self):
+        """A tunnel and an open port repeat hourly while they last (a resource held now);
+        a container outside Slurm daily, as often as it is counted."""
+        with tempfile.TemporaryDirectory() as d:
+            first = self.run_alerts([TUNNEL, PORT, CONTAINER], d)
+            self.assertEqual(
+                first,
+                [("ULEE", "container-outside-slurm", "`n2` Slurm 밖 Docker 컨테이너 실행 중"),
+                 ("UKIM", "exposed-port", "`n1` 외부 공개 포트 8888/tcp (`python`, 주소 0.0.0.0)"),
+                 ("UKIM", "tunnel", "`n1` 터널 프로그램 `ngrok` 실행 중")],
+            )  # fmt: skip
+            self.assertEqual(self.run_alerts([TUNNEL, PORT, CONTAINER], d, NOW + 300), [], "five minutes on")
+            hour = self.run_alerts([TUNNEL, CONTAINER], d, NOW + HOUR)
+            self.assertEqual([k for _, k, _ in hour], ["tunnel"], "the container's is daily")
+            day = self.run_alerts([CONTAINER], d, NOW + 24 * HOUR)
+            self.assertEqual([k for _, k, _ in day], ["container-outside-slurm"])
+
+    def test_a_second_tunnel_program_is_a_notice_of_its_own(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.run_alerts([TUNNEL], d)
+            other = alert("tunnel", "kim", alertname="EgressTunnelRunning", process="frpc")
+            self.assertEqual([t for _, _, t in self.run_alerts([TUNNEL, other], d, NOW + 300)],
+                             ["`n1` 터널 프로그램 `frpc` 실행 중"])  # fmt: skip
+
+    def test_a_failed_dm_is_tried_again_and_does_not_stop_the_others(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaisesRegex(RuntimeError, "notifying kim"):
+                self.run_alerts([TUNNEL, CONTAINER], d, fail=("kim",))
+            again = self.run_alerts([TUNNEL, CONTAINER], d, NOW + 300)
+            self.assertEqual([k for _, k, _ in again], ["tunnel"], "lee was told, kim is told now")
+
+    def test_a_preview_tells_and_records_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = dict(self.CFG, state_file=f"{d}/state.json")
+            with (
+                mock.patch.object(report, "Prometheus", lambda url: Prom([TUNNEL])),
+                mock.patch.object(report, "client", lambda cfg, args: mock.Mock()),
+                mock.patch.object(report, "to_channel") as to,
+            ):
+                report.alerts(cfg, mock.Mock(dry_run=False, to="#x"))
+            self.assertEqual(to.call_count, 1)
+            self.assertFalse(Path(d, "alerts.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

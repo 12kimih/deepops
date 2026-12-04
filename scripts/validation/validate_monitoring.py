@@ -128,6 +128,9 @@ SOURCES = {
     # Each job's disk time on each measured mount, recorded by the rules each
     # prometheus.yml run renders per mount (roles/prometheus templates/rules/io-mounts.yml).
     "io_mounts": r"job_mount:disk_seconds:rate5m",
+    # How many people's failed user managers are a host's fault, the textfile each
+    # prometheus.yml run writes (prometheus_user_managers_failed, rules host.yml).
+    "user_managers_failed": r"deepops_user_managers_failed_threshold",
     "cluster_bot": r"cluster_bot_\w+",  # the bot token's Slack scopes (roles/cluster_bot, cluster_bot.scopes)
     # Each sender's DMs and its last run, and its channel posts (cluster_tools.slack.DmCounts),
     # in node_exporter_unprivileged_dir.

@@ -573,6 +573,14 @@ tests:
         values: '20x30'
       - series: 'disk_quota_project_limit_bytes{host="nfs", instance="nfs:9100", filesystem="/home", project="/home/shared/datasets", project_id="101", kind="warn"}'
         values: '15x30'
+      - series: 'disk_quota_project_used_bytes{host="nfs", instance="nfs:9100", filesystem="/home", project="shared-data"}'
+        values: '20x30'
+      - series: 'disk_quota_project_limit_bytes{host="nfs", instance="nfs:9100", filesystem="/home", project="shared-data", kind="warn"}'
+        values: '15x30'
+      - series: 'disk_quota_project_owner{host="nfs", instance="nfs:9100", filesystem="/home", project="shared-data", owner="alice"}'
+        values: '1x30'
+      - series: 'disk_quota_project_owner{host="nfs", instance="nfs:9100", filesystem="/home", project="shared-data", owner="bob"}'
+        values: '1x30'
     alert_rule_test:
       - eval_time: 30m
         alertname: DiskQuotaOverWarnLevel
@@ -587,10 +595,15 @@ tests:
       - eval_time: 2h
         alertname: DiskQuotaProjectOverWarnLevel
         exp_alerts:
+          # no owner named: the administrators'; an owner: told by DM, the alert off Slack
           - exp_labels: {severity: info, host: nfs, instance: "nfs:9100", filesystem: /home, project: /home/shared/datasets, project_id: "101"}
             exp_annotations:
-              summary: "/home/shared/datasets on nfs is past its warn level"
-              description: "Nothing is refused yet: only the hard limit stops writes. Free space there, or raise its block_hard in disk_quota_projects."
+              summary: "/home/shared/datasets on nfs is past its warn level, and has no owner"
+              description: "Nothing is refused yet: only the hard limit stops writes. Its owners (disk_quota_projects owners) are told by DM and free space there; with none named, free space there, raise its block_hard in disk_quota_projects, or name its owners."
+          - exp_labels: {severity: info, class: user, host: nfs, instance: "nfs:9100", filesystem: /home, project: shared-data}
+            exp_annotations:
+              summary: "shared-data on nfs is past its warn level"
+              description: "Nothing is refused yet: only the hard limit stops writes. Its owners (disk_quota_projects owners) are told by DM and free space there; with none named, free space there, raise its block_hard in disk_quota_projects, or name its owners."
   - name: a GPU node not diagnosed for four weeks of running diagnostics is overdue
     interval: 1d
     input_series:
@@ -704,3 +717,58 @@ tests:
             exp_annotations:
               summary: "The rolling update on ctl has not run for a day"
               description: "Its hourly timer stopped or fails: `systemctl status rolling-updates.timer rolling-updates.service` on ctl."
+
+  - name: a container outside Slurm whose owner was told for a day is the administrators'
+    interval: 1h
+    input_series:
+      - series: 'container_storage_gc_docker_unmanaged_stale{host="n2", instance="n2:9100", state="running", user="bob"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 12h
+        alertname: ContainerOutsideSlurmUnattended
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: ContainerOutsideSlurmUnattended
+        exp_alerts:
+          - exp_labels: {severity: warning, user: bob, host: n2, instance: "n2:9100"}
+            exp_annotations:
+              summary: "Containers of bob on n2 still run outside Slurm a day after they were told"
+              description: "`docker ps --filter label!=deepops.unit` on the host shows them. Stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
+
+  - name: a leaver's files are said once a week before they are due, then as the task they are
+    # Owner 2026-12-04: one notice 7 days ahead, on the deadlines' own stages; the 7d
+    # and 1d stages are one alert (no second notice), and past the due time the task is
+    # PeopleFilesDue's, reminded daily.
+    interval: 1h
+    input_series:
+      # due 10 days after the test starts
+      - series: 'people_purge_due_timestamp_seconds{host="m", instance="m:9100", login="olda", path="/home/olda", ends="2026-01-01"}'
+        values: '864000x300'
+    alert_rule_test:
+      - eval_time: 2d
+        alertname: PeopleFilesDueSoon
+        exp_alerts: []
+      - eval_time: 4d
+        alertname: PeopleFilesDueSoon
+        exp_alerts:
+          - exp_labels: &soon {severity: info, class: deadline, deadline: people_files, host: m, instance: "m:9100", login: olda, path: /home/olda, ends: "2026-01-01"}
+            exp_annotations:
+              summary: "/home/olda on m is due for removal in 6d 0h 0m 0s"
+              description: &soon_text "olda's membership ended on 2026-01-01. Nothing is removed by itself: once due, playbooks/utilities/people-purge.yml removes it. A person who stays gets a later ends in the roster."
+      - eval_time: 9d12h
+        alertname: PeopleFilesDueSoon
+        exp_alerts:
+          - exp_labels: *soon
+            exp_annotations:
+              summary: "/home/olda on m is due for removal in 12h 0m 0s"
+              description: *soon_text
+      - eval_time: 11d
+        alertname: PeopleFilesDueSoon
+        exp_alerts: []
+      - eval_time: 11d
+        alertname: PeopleFilesDue
+        exp_alerts:
+          - exp_labels: {severity: warning, deadline: people_files, host: m, instance: "m:9100", login: olda, path: /home/olda, ends: "2026-01-01"}
+            exp_annotations:
+              summary: "/home/olda on m is due for removal"
+              description: "olda's membership ended on 2026-01-01. Preview with playbooks/utilities/people-purge.yml --check, then run it with -e people_purge_confirm=<the logins due>."

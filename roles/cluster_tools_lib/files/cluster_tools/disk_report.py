@@ -29,6 +29,7 @@ cluster_tools.usage_report --disk posts it.
 Python 3.9 or newer, standard library only.
 """
 
+from collections import defaultdict
 from datetime import datetime
 
 from . import cards, rules
@@ -156,8 +157,13 @@ def collect(prom, now):
         k[0]: v for k, v in series(prom, "disk_quota_last_success_timestamp_seconds", (), at=now).items()
     }
     cleanup = {k: v for k, v in collect_cleanup(prom, now).items() if k in places}
+    owners = defaultdict(list)
+    for host, filesystem, project, owner in sorted(
+        series(prom, "disk_quota_project_owner", ("filesystem", "project", "owner"), at=now)
+    ):
+        owners[(host, filesystem, project)].append(owner)
     return {"now": now, "disks": disks, "hidden": sorted(hidden, key=place_key), "users": users,
-            "projects": projects, "reported": reported, "cleanup": cleanup,
+            "projects": projects, "owners": dict(owners), "reported": reported, "cleanup": cleanup,
             "shared": sorted(shared & (places | set(hidden)), key=place_key)}  # fmt: skip
 
 
@@ -242,6 +248,36 @@ def projects_past(data):
             f"- {cards.mark(state_of(kind))}{project} ({where(host, fs, entry.get('shared'))}): {size(used)}, {state}"
         )
     return lines
+
+
+def projects_owned(data, owner=None):
+    """[(host, filesystem, project, entry, past, owner)] for every project past a level,
+    once per owner of it (disk_quota_project_owner: the people who answer for the tree;
+    only OWNER's when given), the hard limit first: the rows the owners' DMs and their
+    `usage disk` are written from. A project without an owner has no row: its alert is
+    the administrators'."""
+    rows = [
+        (*k, e, past(e), who)
+        for k, e in data["projects"].items()
+        if past(e)
+        for who in data.get("owners", {}).get(k, [])
+        if owner is None or who == owner
+    ]
+    return sorted(rows, key=lambda r: (r[4][0][3] != "hard", -r[3]["used"], r[:3], r[5]))
+
+
+def project_key(row):
+    """A row of projects_owned's key in the notices' record, as row_key's: " hard" at a
+    hard limit (row_kind reads it)."""
+    host, filesystem, project, _, levels, owner = row
+    return f"{host} {filesystem} project {project} {owner}" + (" hard" if levels[0][3] == "hard" else "")
+
+
+def project_dm_text(row):
+    """The note to an owner of a project past a level, facts only: where, which
+    project, how much, the level passed."""
+    place, amount, state, _ = describe(row[:5])
+    return "\n".join([f"`{place}` 프로젝트 `{row[2]}` 사용량 {amount}: {state}", HOW])
 
 
 def state_of(kind):

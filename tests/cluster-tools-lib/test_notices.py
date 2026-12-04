@@ -71,7 +71,8 @@ class TierTests(unittest.TestCase):
         hours = {
             k: (s if s is None else s / 3600) for k in notices.KINDS for s in [notices.repeat_seconds(k)]
         }
-        self.assertEqual(hours, {"gpu-idle": 1, "io-heavy": 1, "ssh-warn": 1, "ssh-block": 1, "disk-hard": 24,
+        self.assertEqual(hours, {"gpu-idle": 1, "io-heavy": 1, "ssh-warn": 1, "ssh-block": 1, "tunnel": 1,
+                                 "exposed-port": 1, "container-outside-slurm": 24, "disk-hard": 24,
                                  "disk-warn": 168, "scratch-purge": None, "gpu-cancel-warning": None})  # fmt: skip
 
     def test_the_sites_table_sets_a_tiers_hours(self):

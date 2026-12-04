@@ -96,8 +96,15 @@ report and the kernel always agree.
 
 ```yaml
 disk_quota_projects:
-  /home/shared/datasets: {id: 101, block_hard: 20T}
+  /home/shared/datasets: {id: 101, block_hard: 20T, owners: [alice]}
 ```
+
+`owners` (optional) are the people who answer for the tree: active logins of the roster
+(a deploy refuses anyone else, so a leaver's project is handed over), told by DM when it
+passes its warn level or reaches its limit, as a person past their own level is, and
+shown the project in their `usage disk`. A roster project's folder takes its owners
+from the roster (`owners: "{{ shared_projects.vision.owners }}"`). Without owners nobody
+is told and `DiskQuotaProjectOverWarnLevel` goes to the administrators.
 
 Several trees may share one id, for one limit over them together (each names the same
 `block_hard`; the metrics show the id once, its trees joined). The tree is marked with it (new files inherit it);

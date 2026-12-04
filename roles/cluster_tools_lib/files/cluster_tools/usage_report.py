@@ -34,6 +34,11 @@ With --ssh it tells each person who opens new SSH sessions on a login node at th
 warning level (cluster_tools.ssh_rate's own counts, roles/ssh_rate) in a DM, again at its
 tier's repeat while it lasts, and each whose new logins are refused the same way.
 
+With --alerts it tells each person an alert names as the one who can act (a container
+outside Slurm, a tunnel program, a port open to the outside: cluster_tools.
+person_alerts, the alerts Prometheus holds firing) in a DM, again at its tier's repeat
+while the alert fires.
+
 Every DM repeats by its kind's tier (cluster_tools.notices.KINDS), the hours of each in
 notice_repeat_hours (owner 2026-12-03).
 Standard library only.
@@ -48,7 +53,7 @@ import time
 from collections import Counter, defaultdict
 from datetime import datetime
 
-from . import cards, config, disk_report, io_report, ladder, notices, rich, rules, ssh_rate
+from . import cards, config, disk_report, io_report, ladder, notices, person_alerts, rich, rules, ssh_rate
 from .config import ConfigError
 from .files import write_atomic
 from .prometheus import Prometheus
@@ -791,6 +796,11 @@ def report_once():
     other.add_argument("--disk", action="store_true", help="post the daily disk usage report instead")
     other.add_argument("--io", action="store_true", help="tell who drives an NFS export's load instead")
     other.add_argument("--ssh", action="store_true", help="tell who opens too many new SSH sessions instead")
+    other.add_argument(
+        "--alerts",
+        action="store_true",
+        help="tell the people the firing alerts name as the ones to act instead",
+    )
     ap.add_argument(
         "--at",
         type=local_time,
@@ -813,6 +823,9 @@ def report_once():
         return
     if args.ssh:
         ssh(cfg, args)
+        return
+    if args.alerts:
+        alerts(cfg, args)
         return
     preview = args.dry_run or bool(args.to)
     state = load_state(cfg["state_file"])
@@ -980,7 +993,7 @@ def local_time(text):
 
 def disk(cfg, args):
     """The daily disk usage report: the card names everyone past a level, as text
-    (decision 12). The people past a level who are due a notice (cluster_tools.notices: a
+    (decision 12). The people past a level, and the owners of a project past one, who are due a notice (cluster_tools.notices: a
     first crossing, a level going up, then each level's tier: a hard limit's daily, a warn
     level's weekly)
     are sent a DM, each recorded once it reached them; nobody is told how full a
@@ -1002,13 +1015,16 @@ def disk(cfg, args):
     preview = args.dry_run or bool(args.to)
     quiet = preview or again  # nothing told or recorded
     rows = disk_report.over_warn(data)
+    # A project past a level, once per owner (disk_quota_project_owner): told as a
+    # person past their own is, by the same tiers.
+    owned = disk_report.projects_owned(data)
     # One call over every key of this record: notices.due forgets the keys it is not
     # given once their repeat has passed, so a second call on the same record would
     # erase the first's (and a key no notice has any more, a retired fill notice's,
     # leaves it).
     keys = set(
         notices.due(
-            [disk_report.row_key(r) for r in rows], told, now,
+            [disk_report.row_key(r) for r in rows] + [disk_report.project_key(r) for r in owned], told, now,
             lambda key: notices.repeat_seconds(disk_report.row_kind(key), cfg["notice_repeat_hours"]),
             leeway=disk_report.LEEWAY,
         )
@@ -1042,6 +1058,17 @@ def disk(cfg, args):
                     told[disk_report.row_key(row)] = int(now)
             except (RuntimeError, OSError) as e:
                 failures.append(f"notifying {row[2]}: {e}")
+        for row in owned:
+            if disk_report.project_key(row) not in keys:
+                continue
+            try:
+                member = slack_id(row[5], cfg, slack, cache)
+                if member:
+                    slack.dm(member, *cards.notice("disk", disk_report.project_dm_text(row)),
+                             kind="disk-project", login=row[5])  # fmt: skip
+                    told[disk_report.project_key(row)] = int(now)
+            except (RuntimeError, OSError) as e:
+                failures.append(f"notifying {row[5]} of {row[2]}: {e}")
     if not again:  # the scratch cleanup's notices are of now, not of that day
         failures += purge_notices(cfg, slack, cache, state, now, preview)
     if not quiet:
@@ -1261,6 +1288,48 @@ def ssh(cfg, args):
         except (RuntimeError, OSError) as e:
             failures.append(f"notifying {user}: {e}")
     if not preview:
+        write_atomic(path, json.dumps({"users": cache, "told": told}), mode=0o600)
+    if failures:
+        raise RuntimeError("; ".join(failures))
+
+
+def alerts(cfg, args):
+    """The notices of the alerts that name a person (cluster_tools.person_alerts: the
+    alerts Prometheus holds firing with a user_rule label): each a DM under its rule's
+    title, again at its kind's tier while the alert fires. Nothing goes to a channel
+    from here: whether the administrators see the alert is its class (roles/
+    alertmanager), and each DM is in their DM log. A preview prints to --to and records
+    nothing; one failed DM does not stop the others, and the run fails naming them."""
+    now = time.time()
+    items = person_alerts.collect(Prometheus(cfg["prometheus_url"]))
+    slack = client(cfg, args)
+    if args.to:
+        for item in items:
+            to_channel(slack, args.to, "", person_alerts.dm_text(item), cls="report")
+        return
+    path, state = side_state(cfg, "alerts.json")
+    cache, told = state.get("users", {}), state.get("told", {})
+    keys = [person_alerts.key(i) for i in items]
+    due = set(
+        notices.due(
+            keys, told, now,
+            lambda key: notices.repeat_seconds(person_alerts.rule_of(key), cfg["notice_repeat_hours"]),
+            leeway=RUN_LEEWAY,
+        )
+    )  # fmt: skip
+    failures = []
+    for item, k in zip(items, keys):
+        if k not in due or args.dry_run:
+            continue
+        try:
+            member = slack_id(item["user"], cfg, slack, cache)
+            if member:
+                slack.dm(member, *cards.notice(item["rule"], person_alerts.dm_text(item)),
+                         kind=item["rule"], login=item["user"])  # fmt: skip
+            told[k] = int(now)
+        except (RuntimeError, OSError) as e:
+            failures.append(f"notifying {item['user']}: {e}")
+    if not args.dry_run:
         write_atomic(path, json.dumps({"users": cache, "told": told}), mode=0o600)
     if failures:
         raise RuntimeError("; ".join(failures))

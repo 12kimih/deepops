@@ -263,10 +263,41 @@ class UnmanagedContainers(unittest.TestCase):
 
     def test_the_label_marks_deepops_and_age_marks_stale(self):
         got = self.counts(gc.unmanaged(self.containers, self.LABEL, self.now - 14 * DAY))
-        self.assertEqual(got[prom.key("container_storage_gc_docker_unmanaged", state="running")], 2)
-        self.assertEqual(got[prom.key("container_storage_gc_docker_unmanaged_stale", state="running")], 1)
-        self.assertEqual(got[prom.key("container_storage_gc_docker_unmanaged", state="stopped")], 1)
-        self.assertEqual(got[prom.key("container_storage_gc_docker_unmanaged_stale", state="stopped")], 1)
+        self.assertEqual(got[prom.key("container_storage_gc_docker_unmanaged", state="running", user="")], 2)
+        self.assertEqual(
+            got[prom.key("container_storage_gc_docker_unmanaged_stale", state="running", user="")], 1
+        )
+        self.assertEqual(got[prom.key("container_storage_gc_docker_unmanaged", state="stopped", user="")], 1)
+        self.assertEqual(
+            got[prom.key("container_storage_gc_docker_unmanaged_stale", state="stopped", user="")], 1
+        )
+
+    def test_the_owner_is_the_one_person_whose_home_holds_the_bind_mounts(self):
+        """Docker records no creator: the person told is the one whose home the container
+        was given (owner 2026-12-04: the one who can stop it is told, not the
+        administrators). Nobody's home, or two people's, names no one."""
+        homes = {"/home/user1": "user1", "/home/user2": "user2"}
+
+        def mounts(*sources, kind="bind"):
+            return {"Mounts": [{"Type": kind, "Source": s} for s in sources]}
+
+        self.assertEqual(gc.owner(mounts("/home/user1/data", "/home/user1"), homes), "user1")
+        self.assertEqual(gc.owner(mounts("/home/user1/a", "/etc/localtime"), homes), "user1")
+        self.assertEqual(gc.owner(mounts("/home/user1/a", "/home/user2/b"), homes), "")
+        self.assertEqual(gc.owner(mounts("/home/user10/a"), homes), "", "a prefix of a name is no home")
+        self.assertEqual(gc.owner(mounts("/home/user1/a", kind="volume"), homes), "")
+        self.assertEqual(gc.owner({}, homes), "")
+
+    def test_each_owners_containers_are_counted_and_the_unowned_keep_their_zero(self):
+        mine = {"State": "running", "Created": self.now - 30 * DAY, "Labels": {},
+                "Mounts": [{"Type": "bind", "Source": "/home/user1/work"}]}  # fmt: skip
+        got = self.counts(gc.unmanaged([mine], self.LABEL, self.now - 14 * DAY, {"/home/user1": "user1"}))
+        self.assertEqual(
+            got[prom.key("container_storage_gc_docker_unmanaged_stale", state="running", user="user1")], 1
+        )
+        self.assertEqual(
+            got[prom.key("container_storage_gc_docker_unmanaged_stale", state="running", user="")], 0
+        )
 
     def test_the_engine_api_is_read_over_dockerds_socket(self):
         sock = Path(self.tmp.name, "docker.sock")

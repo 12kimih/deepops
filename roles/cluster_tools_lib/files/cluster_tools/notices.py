@@ -31,6 +31,11 @@ KINDS = {
     "io-heavy": "resource",  # a share of the shared disk's time while its clients are slow
     "ssh-warn": "resource",  # new SSH sessions at the warning level (cluster_tools.ssh_rate)
     "ssh-block": "resource",  # new logins refused
+    "tunnel": "resource",  # a tunnel program running (cluster_tools.person_alerts)
+    "exposed-port": "resource",  # a port open to the outside
+    # Counted once a day by the cleanup run, its grace in days: told as often as it is
+    # measured (an hourly repeat would say a stopped container was running all day).
+    "container-outside-slurm": "limit",  # a container outside Slurm past the grace period
     "disk-hard": "limit",  # a disk hard limit reached: writes fail
     "disk-warn": "warning",  # a disk warn level passed
     "scratch-purge": EVENT,  # files to be removed on a date (cluster_tools.scratch_space)

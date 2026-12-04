@@ -28,9 +28,14 @@ that deepops did not start (no `label`, which roles/container_service sets) are 
 never touched: they run outside Slurm, its limits and its cleanup, so they are only
 made visible. docker-prune.timer (roles/docker) removes them once stopped and old.
 
-  container_storage_gc_docker_unmanaged{state}        running or stopped
-  container_storage_gc_docker_unmanaged_stale{state}  of those, created more than
-                                                   unused_days ago
+  container_storage_gc_docker_unmanaged{state,user}        running or stopped
+  container_storage_gc_docker_unmanaged_stale{state,user}  of those, created more than
+                                                        unused_days ago
+
+user is the container's owner, the one who can stop it and is told (roles/prometheus
+rules container-storage.yml): Docker records no creator, so it is the one person whose
+home directory holds the container's bind mounts (owner()), "" when they name nobody
+or more than one.
 
 Runs as root from a daily timer. Python 3.9 or newer, standard library only.
 """
@@ -38,6 +43,7 @@ Runs as root from a daily timer. Python 3.9 or newer, standard library only.
 import http.client
 import json
 import os
+import pwd
 import re
 import socket
 import stat
@@ -294,21 +300,49 @@ def docker_containers(path):
     return json.loads(body)
 
 
-def unmanaged(containers, label, stale_before):
+def homes(uid_min):
+    """{home directory: login} of the people's accounts (uid UID_MIN and up)."""
+    return {
+        os.path.normpath(p.pw_dir): p.pw_name
+        for p in pwd.getpwall()
+        if p.pw_uid >= uid_min and p.pw_dir.startswith("/") and os.path.normpath(p.pw_dir) != "/"
+    }
+
+
+def owner(container, homes):
+    """CONTAINER's owner: the one login of HOMES ({home directory: login}) whose home
+    holds its bind mounts, "" when none of them is under a home or they are under the
+    homes of several people. Docker keeps no record of who made a container (everyone
+    in its group speaks to one root daemon), so what it was given to work on names
+    them."""
+    found = set()
+    for mount in container.get("Mounts") or []:
+        if mount.get("Type") != "bind":
+            continue
+        source = os.path.normpath(mount.get("Source") or "")
+        for home, login in homes.items():
+            if source == home or source.startswith(home + "/"):
+                found.add(login)
+    return found.pop() if len(found) == 1 else ""
+
+
+def unmanaged(containers, label, stale_before, homes=None):
     """The metric lines for CONTAINERS without LABEL: running or stopped, and how many
-    of each were created before STALE_BEFORE (epoch seconds)."""
-    counts = {(state, stale): 0 for state in ("running", "stopped") for stale in (False, True)}
+    of each were created before STALE_BEFORE (epoch seconds), by owner (owner(), with
+    HOMES). The counts without an owner are always there, so their alert has a zero to
+    return to."""
+    counts = {(state, stale, ""): 0 for state in ("running", "stopped") for stale in (False, True)}
     for container in containers:
         if label in (container.get("Labels") or {}):
             continue
         state = "running" if container.get("State") == "running" else "stopped"
-        counts[(state, False)] += 1
-        if container.get("Created", 0) < stale_before:
-            counts[(state, True)] += 1
+        user = owner(container, homes or {})
+        for stale in (False, True) if container.get("Created", 0) < stale_before else (False,):
+            counts[(state, stale, user)] = counts.get((state, stale, user), 0) + 1
     return [
         series("container_storage_gc_docker_unmanaged_stale" if stale else "container_storage_gc_docker_unmanaged",
-               {"state": state}, count)
-        for (state, stale), count in sorted(counts.items())
+               {"state": state, "user": user}, count)
+        for (state, stale, user), count in sorted(counts.items())
     ]  # fmt: skip
 
 
@@ -380,7 +414,7 @@ def run(cfg, dry_run=False, now=None, proc_root="/proc"):
             log(f"docker: {e}")
             containers = None
         if containers is not None:
-            lines += unmanaged(containers, cfg["docker"]["label"], now - unused)
+            lines += unmanaged(containers, cfg["docker"]["label"], now - unused, homes(uid_min))
     return lines, ok
 
 

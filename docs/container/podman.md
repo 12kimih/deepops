@@ -195,7 +195,10 @@ Ubuntu 24.04):
   daily cleanup counts the node's Docker containers without it, running and stopped,
   and those created more than `container_storage_gc_unused_days` ago
   (`container_storage_gc_docker_unmanaged`, `container_storage_gc_docker_unmanaged_stale`);
-  it never touches them. A running one past that age raises `ContainerOutsideSlurm`.
+  it never touches them. A running one past that age raises `ContainerOutsideSlurm`:
+  its owner (the one person whose home directory holds its bind mounts; Docker records
+  no creator) is told by DM, the administrators once it has stayed a day
+  (`ContainerOutsideSlurmUnattended`) or at once when no owner can be named.
   `docker-prune.timer` (`roles/docker`, `docker_prune_after`) removes stopped
   containers, unused images and build cache by age. BuildKit's own garbage
   collection (daemon.json `builder.gc`, capped at `docker_build_cache_max`) runs
