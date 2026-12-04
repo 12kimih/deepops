@@ -36,13 +36,27 @@ cluster_bot.data's cleanup goes by. Reads count only where the filesystem record
 (relatime, never noatime: roles/host_baseline's mount options); an NFS client's read
 reaches the server's access time the same way.
 
+Whose each part of the data is, is the ledger's fact: an entry is its requester's, as
+long as they are one of PEOPLE (the roster's active people; none: everyone who asked).
+Nobody is named by hand (owner 2026-12-04: one person written down for a space many
+fill is told of data that is not theirs). A name under a kind that no entry records is
+the site's where the config declares it (DECLARED: what another role writes there, a
+model cache), else nobody's: put there by hand. Each part is exported with its size, its
+owner and how it is held, and the people who answer for the budget are the active
+requesters whose entries are the larger half of what people hold (ANSWERING), the
+largest first: they are the ones a level passed is told to (cluster_tools.disk_report):
+
+  disk_quota_project_part_bytes{filesystem, project, part, user, held}
+                                  part "kind/name"; held person, left (its requester
+                                  left), site (declared) or none (nobody's)
+  disk_quota_project_owner{filesystem, project, owner}          1 per person answering
+
 Until the filesystem has project quotas, the usage is exported as the budget's project
 (the disk quota metrics' project series, so the daily disk report and its alert show it
-with a warn and a hard level, cluster_tools.disk_report):
+with a warn and a hard level):
 
   disk_quota_project_used_bytes{filesystem, project}
   disk_quota_project_limit_bytes{filesystem, project, kind}     warn, hard (the budget)
-  disk_quota_project_owner{filesystem, project, owner}          1 per owner of the budget
   shared_data_entries, shared_data_last_success_timestamp_seconds
 
 and, while the bot's service is offered (bot_service exists), when the bot last read the
@@ -102,9 +116,15 @@ CONFIG_KEYS = {
     "textfile": str,
     "textfile_kept": str,
 }
-# bot_service: "" (no bot) when an older config lacks it.
-# owners: the people who answer for the budget, told when the data passes a level.
-CONFIG_OPTIONAL = {"bot_service": str, "owners": list}
+# bot_service: "" (no bot) when an older config lacks it. people: the roster's active
+# logins (absent or [], no roster: whoever asked is taken as active). declared: the "kind/name" another
+# role of the site writes.
+CONFIG_OPTIONAL = {"bot_service": str, "people": list, "declared": list}
+# owners: a list written by hand; the ledger says whose each entry is (2026-12-04).
+CONFIG_RETIRED = {"owners": "2026-12-04"}
+# The people who answer for the budget hold this fraction of what people hold, the
+# largest first: a level passed is theirs to bring down, not a small entry's requester's.
+ANSWERING = 0.5
 
 
 class Error(CannotRun):
@@ -117,8 +137,10 @@ class Unanswered(NoAnswer, Error):
 
 def load_config(path):
     """The config roles/shared_space writes (cluster_tools.config)."""
-    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
+    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)
     cfg.setdefault("bot_service", "")
+    cfg.setdefault("people", None)
+    cfg.setdefault("declared", [])
     if not cfg["root"].startswith("/") or not all(NAME.fullmatch(k) for k in cfg["kinds"]):
         raise config.ConfigError(f"{path}: root is an absolute path and kinds are plain names")
     if cfg["budget"] < 1 or not 0 < cfg["warn_fraction"] <= 1:
@@ -187,30 +209,76 @@ def read_ledger(cfg):
         return {}
 
 
-def usage(cfg):
-    """{kind: bytes on disk} of the shared data: nothing followed through a link, no
-    other filesystem entered."""
+def sizes(cfg):
+    """{kind: {name: bytes on disk}} of the shared data, each name directly under a kind
+    with everything in it: nothing followed through a link, no other filesystem
+    entered."""
     out = {}
     for kind in cfg["kinds"]:
         top = os.path.join(cfg["root"], kind)
-        total, stack = 0, [top]
+        out[kind] = {}
         try:
             dev = os.lstat(top).st_dev
-        except FileNotFoundError:
-            out[kind] = 0
+            names = list(os.scandir(top))
+        except OSError:
             continue
-        while stack:
-            try:
-                entries = list(os.scandir(stack.pop()))
-            except OSError:
-                continue
-            for e in entries:
-                st = e.stat(follow_symlinks=False)
-                total += st.st_blocks * 512
-                if stat.S_ISDIR(st.st_mode) and st.st_dev == dev:
-                    stack.append(e.path)
-        out[kind] = total
+        for first in names:
+            st = first.stat(follow_symlinks=False)
+            total, stack = st.st_blocks * 512, []
+            if stat.S_ISDIR(st.st_mode) and st.st_dev == dev:
+                stack.append(first.path)
+            while stack:
+                try:
+                    entries = list(os.scandir(stack.pop()))
+                except OSError:
+                    continue
+                for e in entries:
+                    st = e.stat(follow_symlinks=False)
+                    total += st.st_blocks * 512
+                    if stat.S_ISDIR(st.st_mode) and st.st_dev == dev:
+                        stack.append(e.path)
+            out[kind][first.name] = total
     return out
+
+
+def usage(cfg, found=None):
+    """{kind: bytes on disk} of the shared data (FOUND: sizes read already)."""
+    return {kind: sum(names.values()) for kind, names in (sizes(cfg) if found is None else found).items()}
+
+
+def parts(cfg, found, entries):
+    """Each name under a kind (FOUND, sizes) with whose it is, by the ledger (ENTRIES):
+    [{part, bytes, owner, held}], held "person" (its requester, active), "left" (its
+    requester is no longer one of the people), "site" (declared by the config) or "none"
+    (no entry records it: nobody's)."""
+    people = cfg.get("people") or None
+    out = []
+    for kind in sorted(found):
+        for name, size in sorted(found[kind].items()):
+            part = f"{kind}/{name}"
+            owner = (entries.get(part) or {}).get("requester", "")
+            if owner:
+                held = "person" if people is None or owner in people else "left"
+            else:
+                held = "site" if part in cfg.get("declared", ()) else "none"
+            out.append({"part": part, "bytes": size, "owner": owner, "held": held})
+    return out
+
+
+def answering(found_parts):
+    """The people who answer for the budget: the active requesters, the largest holder
+    first, until their entries are ANSWERING of what people hold; sorted."""
+    held = {}
+    for p in found_parts:
+        if p["held"] == "person":
+            held[p["owner"]] = held.get(p["owner"], 0) + p["bytes"]
+    need, out = ANSWERING * sum(held.values()), []
+    for owner, size in sorted(held.items(), key=lambda h: (-h[1], h[0])):
+        if need <= 0:
+            break
+        out.append(owner)
+        need -= size
+    return sorted(out)
 
 
 def last_used(cfg, entry):
@@ -412,14 +480,19 @@ def metrics(cfg, now):
     if cfg["bot_service"] and os.path.exists(cfg["bot_service"]) and os.path.exists(round_file(cfg)):
         with open(round_file(cfg)) as f:
             values[key("shared_data_bot_last_success_timestamp_seconds")] = int(f.read().strip() or 0)
+    labels = {"filesystem": mount_of(cfg["root"]), "project": cfg["project"]}
+    found = sizes(cfg)
+    held = parts(cfg, found, read_ledger(cfg))
+    for p in held:
+        values[key("disk_quota_project_part_bytes", part=p["part"], user=p["owner"], held=p["held"],
+                   **labels)] = p["bytes"]  # fmt: skip
+    for owner in answering(held):
+        values[key("disk_quota_project_owner", owner=owner, **labels)] = 1
     if cfg["usage_metrics"]:
-        labels = {"filesystem": mount_of(cfg["root"]), "project": cfg["project"]}
-        values[key("disk_quota_project_used_bytes", **labels)] = sum(usage(cfg).values())
+        values[key("disk_quota_project_used_bytes", **labels)] = sum(usage(cfg, found).values())
         values[key("disk_quota_project_limit_bytes", kind="hard", **labels)] = cfg["budget"]
         warn = int(cfg["budget"] * cfg["warn_fraction"])
         values[key("disk_quota_project_limit_bytes", kind="warn", **labels)] = warn
-        for owner in sorted(set(cfg.get("owners") or [])):
-            values[key("disk_quota_project_owner", owner=owner, **labels)] = 1
     write_textfile(cfg["textfile"], render(values), cfg["textfile_kept"])
 
 

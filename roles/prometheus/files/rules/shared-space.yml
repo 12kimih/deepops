@@ -1,7 +1,8 @@
 ---
 # The shared data (roles/shared_space textfile metrics, cluster_tools.shared_data): its
-# hourly usage export, which the daily disk report and the budget alert read, and the
-# cluster bot's cleanup rounds (cluster_bot.data), seen as the bot reading the ledger.
+# hourly usage export, which the daily disk report and the budget alert read, the
+# cluster bot's cleanup rounds (cluster_bot.data), seen as the bot reading the ledger,
+# and what lies in it that nobody asked for.
 groups:
   - name: shared-space
     rules:
@@ -47,4 +48,23 @@ groups:
           # evidence: fact('Last success {value:duration} ago');
           #   units('cluster-bot', host=None)
           evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with query `node_systemd_unit_state{name=~\"(cluster-bot)[.]service\"} == 1` }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"host\" (sortByLabel \"state\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} on {{ $s.Labels.host }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
+      # Each part of the data is its requester's (the ledger) or the site's (declared). A
+      # name no entry records was put there by hand: nobody answers for it, the cleanup
+      # never sees it, and it counts against everyone's budget.
+      - alert: SharedDataUnlisted
+        expr: sum by (instance, host, filesystem, project) (disk_quota_project_part_bytes{held="none"}) > 0
+        for: 1d
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The shared data on {{ $labels.host }} holds {{ $value | humanize1024 }}B that no request recorded"
+          description: >-
+            The cluster bot's requests record whose each entry is (/cluster data); these
+            were written another way. Ask for the data through the bot and remove the
+            copy, or, where a role of the site writes it, declare it
+            (shared_space_data_declared).
+          # evidence: rows('Unlisted', 'disk_quota_project_part_bytes{host=%q, filesystem=%q, project=%q, held="none"}', '{part} {value:bytes}', by=('host', 'filesystem', 'project'));
+          #   rows('Held by people who left', 'disk_quota_project_part_bytes{host=%q, filesystem=%q, project=%q, held="left"}', '{part} {value:bytes} ({user})', by=('host', 'filesystem', 'project'), none='none')
+          evidence: "Unlisted: {{ with printf `disk_quota_project_part_bytes{host=%q, filesystem=%q, project=%q, held=\"none\"}` $labels.host $labels.filesystem $labels.project | query }}{{ range $i, $s := sortByLabel \"part\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.part }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Held by people who left: {{ with printf `disk_quota_project_part_bytes{host=%q, filesystem=%q, project=%q, held=\"left\"}` $labels.host $labels.filesystem $labels.project | query }}{{ range $i, $s := sortByLabel \"part\" (sortByLabel \"user\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.part }} {{ $s.Value | humanize1024 }}B ({{ $s.Labels.user }}){{ end }}{{ else }}none{{ end }}."
           dashboard: "d/storage-io?"

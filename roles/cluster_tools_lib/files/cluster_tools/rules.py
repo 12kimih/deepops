@@ -251,16 +251,20 @@ def disk(user, cfg, prom, now):
     )
     # The projects the caller answers for (disk_quota_project_owner), each a place of
     # its own, as their DM judges them (disk_report.projects_owned).
+    # and the ones they hold a part of (the shared data's entries they asked for).
     owned = sorted(
-        (k for k, who in data.get("owners", {}).items() if user in who and k in data.get("projects", {})),
+        (
+            k for k in data.get("projects", {})
+            if user in data.get("owners", {}).get(k, ()) or disk_report.parts_of(data, k, user)
+        ),
         key=disk_report.place_key,
-    )
+    )  # fmt: skip
     if not mine and not owned:
         return row("disk", "한도 적용 파일시스템 없음", "", "ok")
     return places(
         "disk",
         [_disk_part(rule, key, users[key]) for key in mine]
-        + [_project_part(key, data["projects"][key]) for key in owned],
+        + [_project_part(key, data["projects"][key], disk_report.parts_of(data, key, user)) for key in owned],
     )
 
 
@@ -286,12 +290,15 @@ def _disk_part(rule, key, entry):
     return Part(name, used, _disk_limit(entry, hard and figure, True), "warn", state)
 
 
-def _project_part(key, entry):
-    """KEY (host, filesystem, project), a tree with one limit the caller answers for, and
+def _project_part(key, entry, mine=()):
+    """KEY (host, filesystem, project), a tree with one limit the caller answers for or
+    holds a part of (MINE, disk_report.parts_of: named with their number and size), and
     its ENTRY as a Part: no hold follows a project's limit, the kernel refuses the write."""
     from . import disk_report
 
     name = f"{disk_report.where(*key[:2], entry.get('shared'))} 프로젝트 {key[2]}"
+    if mine:
+        name += f" (내 폴더 {len(mine)}개 {disk_report.size(sum(p['bytes'] for p in mine))})"
     levels = disk_report.past(entry)
     limit = _disk_limit(entry, entry["hard"], True)
     if not levels:

@@ -9,6 +9,8 @@ keeps; nothing is measured here:
            refuses the write that would pass it; an announced one from its day)
   folders  the folders worth cleaning (cluster_tools.cleanup: unused past the stale
            period), the largest and longest unused first
+  shared   the parts of a shared tree that are yours (the shared data you asked for,
+           by its ledger: cluster_tools.shared_data), the largest first
 and the scratch cleanup's list of your files (cluster_tools.scratch_space), each looked
 at again, so one used since shows as spared. Your I/O: usage io.
 The Grafana dashboard "Storage / per person" (scripts/dashboards/storage_person.py)
@@ -45,6 +47,13 @@ FOLDERS = (("bytes", "disk_cleanup_candidate_bytes"), ("unused_days", "disk_clea
 # When each filesystem's folders were last weighed (cluster_tools.cleanup): the folders
 # are as of then, and each filesystem is scanned on its own schedule.
 SCANNED = "max by (host, filesystem) (disk_cleanup_scan_timestamp_seconds)"
+# The parts of a project's tree a person holds (the shared data's entries they asked for).
+PARTS = "disk_quota_project_part_bytes"
+
+
+def parts(user):
+    """The person's parts of every shared tree, by host, filesystem, project and part."""
+    return f'max by (host, filesystem, project, part) ({PARTS}{{user={quoted(user)}, held="person"}})'
 
 
 def space(selector):
@@ -70,6 +79,8 @@ NOTES = [
     "  folders  the folders worth cleaning: unused past the stale period, the largest and\n"
     "           longest unused first, from each filesystem's last scan (its time shown; the\n"
     "           scans run on their own schedules, not daily everywhere).\n"
+    "  shared   the shared data you asked for (its ledger records who), the largest first:\n"
+    "           what a notice about the shared data's budget is about.\n"
     "  scratch  the scratch cleanup's list of your files unused for its stale period, each\n"
     "           with the date it goes unless you use it (read or write) before.\n"
     'The Grafana dashboard "Storage / per person" shows the same series over time.',
@@ -139,7 +150,12 @@ def collect(api, user, top):
             _series(api, SCANNED, ("filesystem",)).items(), key=lambda r: place_key(r[0])
         )
     ]
-    return {"user": user, "space": rows, "folders": kept[:top], "scans": scans}
+    mine = [
+        {"where": where(h, fs, (h, fs) in shared), "project": project, "part": part, "bytes": v}
+        for (h, fs, project, part), v in _series(api, parts(user), ("filesystem", "project", "part")).items()
+    ]
+    mine.sort(key=lambda p: (-p["bytes"], p["project"], p["part"]))
+    return {"user": user, "space": rows, "folders": kept[:top], "scans": scans, "shared": mine[:top]}
 
 
 def _level(used, warn, hard):
@@ -203,6 +219,12 @@ def render(data, theme):
         if scanned:
             tally.append(("scanned " + ", ".join(scanned), "muted"))
         out.append(grid.render("folders worth cleaning", tally))
+    if data.get("shared"):
+        grid = Grid(theme, ["FOLDER", "SIZE", "PROJECT", "WHERE"], align=["l", "r", "l", "l"])
+        for p in data["shared"]:
+            grid.row([(p["part"], "text"), (size(p["bytes"]), "text"),
+                      (p["project"], "text"), (p["where"], "muted")])  # fmt: skip
+        out.append(grid.render("shared data of yours", [("what you asked for, the largest first", "sub")]))
     return "\n".join(out) + "\n"
 
 

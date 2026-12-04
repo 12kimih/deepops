@@ -11,9 +11,17 @@ _shared_space_data_ledger_dir: /var/lib/shared-data
 _shared_space_bot_service:
   name: shared-data
   argv: ["{{ _shared_space_data_command }}", "{{ _shared_space_data_config }}", serve]
-# The budget's owners the roster does not name as active (none: the check passes).
-_shared_space_data_owners_unknown: >-
-  {{ shared_space_data_owners | difference(people | default({}) | people_active | list) | sort }}
+# Whose the names under the data's directories are that no ledger entry records: the
+# site's own (shared_space_data_declared, and the name the model cache's hub lies in or
+# is, roles/model_cache_defaults), each "kind/name".
+_shared_space_data_declared: >-
+  {{ (shared_space_data_declared
+      + ([(model_cache_hub | relpath(shared_space_root)).split('/')[:2] | join('/')]
+         if model_cache_hub is match('^' ~ (shared_space_root | regex_escape) ~ '/[^/]+/[^/]+(/|$)') else []))
+     | unique | sort }}
+# The roster's active people: an entry whose requester is not one of them is nobody's
+# any more. No roster ([]): whoever asked counts.
+_shared_space_data_people: "{{ people | default({}) | people_active | list | sort }}"
 _shared_space_data_cfg:
   root: "{{ shared_space_root }}"
   kinds: "{{ shared_space_data }}"
@@ -25,7 +33,8 @@ _shared_space_data_cfg:
   command: "{{ _shared_space_data_command }}"
   config: "{{ _shared_space_data_config }}"
   project: shared-data
-  owners: "{{ shared_space_data_owners }}"
+  declared: "{{ _shared_space_data_declared }}"
+  people: "{{ _shared_space_data_people }}"
   usage_metrics: "{{ not (shared_space_data_quota | bool) }}"
   # Offered to the bot: its cleanup rounds are exported for the staleness alert.
   bot_service: "{{ (cluster_bot_serve_dir ~ '/' ~ _shared_space_bot_service.name ~ '.json') if cluster_bot_host | length > 0 else '' }}"

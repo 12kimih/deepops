@@ -161,8 +161,20 @@ def collect(prom, now):
         series(prom, "disk_quota_project_owner", ("filesystem", "project", "owner"), at=now)
     ):
         owners[(host, filesystem, project)].append(owner)
+    # A project's parts and whose each is (disk_quota_project_part_bytes: the shared
+    # data's entries, by its ledger), the largest first.
+    parts = defaultdict(list)
+    for (host, filesystem, project, part, owner, held), held_bytes in series(
+        prom, "disk_quota_project_part_bytes", ("filesystem", "project", "part", "user", "held"), at=now
+    ).items():
+        parts[(host, filesystem, project)].append(
+            {"part": part, "owner": owner, "held": held, "bytes": held_bytes}
+        )
+    for found in parts.values():
+        found.sort(key=lambda p: (-p["bytes"], p["part"]))
     return {"now": now, "disks": disks, "hidden": sorted(hidden, key=place_key), "users": users,
-            "projects": projects, "owners": dict(owners), "reported": reported, "cleanup": cleanup,
+            "projects": projects, "owners": dict(owners), "parts": dict(parts), "reported": reported,
+            "cleanup": cleanup,
             "shared": sorted(shared & (places | set(hidden)), key=place_key)}  # fmt: skip
 
 
@@ -272,11 +284,34 @@ def project_key(row):
     return f"{host} {filesystem} project {project} {owner}" + (" hard" if levels[0][3] == "hard" else "")
 
 
-def project_dm_text(row):
+# The parts of a project a DM lists, the largest: the rest is a count.
+PARTS_SHOWN = 10
+
+
+def parts_of(data, key, owner):
+    """OWNER's parts of the project KEY (host, filesystem, project), the largest first:
+    the parts a person holds themselves (held "person")."""
+    return [p for p in data.get("parts", {}).get(key, []) if p["owner"] == owner and p["held"] == "person"]
+
+
+def part_lines(found):
+    """FOUND (parts_of) a bullet each, PARTS_SHOWN at most and the rest counted."""
+    lines = [f"- `{p['part']}`: {size(p['bytes'])}" for p in found[:PARTS_SHOWN]]
+    if len(found) > PARTS_SHOWN:
+        lines.append(f"- 외 {len(found) - PARTS_SHOWN}개")
+    return lines
+
+
+def project_dm_text(row, data=None):
     """The note to an owner of a project past a level, facts only: where, which
-    project, how much, the level passed."""
+    project, how much, the level passed, and the parts of it that are theirs (DATA's
+    parts: the shared data's entries they asked for)."""
     place, amount, state, _ = describe(row[:5])
-    return f"`{place}` 프로젝트 `{row[2]}` 사용량 {amount}: {state}"
+    mine = parts_of(data or {}, row[:3], row[5])
+    lines = [f"`{place}` 프로젝트 `{row[2]}` 사용량 {amount}: {state}"]
+    if mine:
+        lines += [f"내 폴더 {len(mine)}개 {size(sum(p['bytes'] for p in mine))}:", *part_lines(mine)]
+    return "\n".join(lines)
 
 
 def state_of(kind):

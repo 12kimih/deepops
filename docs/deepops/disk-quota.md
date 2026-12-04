@@ -105,6 +105,10 @@ passes its warn level or reaches its limit, as a person past their own level is,
 shown the project in their `usage disk`. A roster project's folder takes its owners
 from the roster (`owners: "{{ shared_projects.vision.owners }}"`). Without owners nobody
 is told and `DiskQuotaProjectOverWarnLevel` goes to the administrators.
+A tree whose parts have owners of their own exports them
+(`disk_quota_project_part_bytes{part, user, held}`: the shared data's entries, each its
+requester's, docs/slurm-cluster/shared-space.md); an owner's DM then lists their parts
+and `usage disk` shows everyone the parts they hold.
 
 Several trees may share one id, for one limit over them together (each names the same
 `block_hard`; the metrics show the id once, its trees joined). The tree is marked with it (new files inherit it);

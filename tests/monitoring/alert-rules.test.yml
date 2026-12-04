@@ -1098,7 +1098,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, deadline: people_files, host: m, instance: "m:9100", login: olda, path: /home/olda, ends: "2026-01-01"}
             exp_annotations:
-              evidence: "Due: 1970-01-01 00:10:00 +0000 UTC. Their files: no data."
+              evidence: "Due: 1970-01-01 00:10:00 +0000 UTC. Their files: no data. Shared data they asked for: none."
               dashboard: "d/storage-person?var-user=olda&"
               summary: "/home/olda on m is due for removal"
               description: >-

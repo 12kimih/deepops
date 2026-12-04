@@ -516,6 +516,33 @@ tests:
               summary: "The scratch space cleanup on s stops at its entry bound"
               description: "Each run looked at scratch_space_purge_max_entries entries and stopped: raise it (roles/scratch_space) or find who holds the files (`quota -s`, disk report)."
 
+  - name: shared data nobody asked for is the administrators' after a day, named with what leavers hold
+    # Owner 2026-12-04: each entry is its requester's (the ledger); a name no entry
+    # records was put there by hand.
+    interval: 1h
+    input_series:
+      - series: 'disk_quota_project_part_bytes{host="h", instance="h:9100", filesystem="/home", project="shared-data", part="datasets/asked", user="alice", held="person"}'
+        values: '4294967296x40'
+      - series: 'disk_quota_project_part_bytes{host="h", instance="h:9100", filesystem="/home", project="shared-data", part="models/hub", user="", held="site"}'
+        values: '4294967296x40'
+      - series: 'disk_quota_project_part_bytes{host="h", instance="h:9100", filesystem="/home", project="shared-data", part="datasets/by-hand", user="", held="none"}'
+        values: '2147483648x40'
+      - series: 'disk_quota_project_part_bytes{host="h", instance="h:9100", filesystem="/home", project="shared-data", part="datasets/theirs", user="olda", held="left"}'
+        values: '1073741824x40'
+    alert_rule_test:
+      - eval_time: 12h
+        alertname: SharedDataUnlisted
+        exp_alerts: []
+      - eval_time: 26h
+        alertname: SharedDataUnlisted
+        exp_alerts:
+          - exp_labels: {severity: warning, host: h, instance: "h:9100", filesystem: /home, project: shared-data}
+            exp_annotations:
+              evidence: "Unlisted: datasets/by-hand 2GiB. Held by people who left: datasets/theirs 1GiB (olda)."
+              dashboard: "d/storage-io?"
+              summary: "The shared data on h holds 2GiB that no request recorded"
+              description: "The cluster bot's requests record whose each entry is (/cluster data); these were written another way. Ask for the data through the bot and remove the copy, or, where a role of the site writes it, declare it (shared_space_data_declared)."
+
   - name: the shared data's usage export and the bot's cleanup rounds warn when they stop
     interval: 1h
     input_series:
@@ -802,6 +829,8 @@ tests:
       # due 10 days after the test starts
       - series: 'people_purge_due_timestamp_seconds{host="m", instance="m:9100", login="olda", path="/home/olda", ends="2026-01-01"}'
         values: '864000x300'
+      - series: 'disk_quota_project_part_bytes{host="m", instance="m:9100", filesystem="/home", project="shared-data", part="datasets/old-set", user="olda", held="left"}'
+        values: '1073741824x300'
     alert_rule_test:
       - eval_time: 2d
         alertname: PeopleFilesDueSoon
@@ -811,7 +840,7 @@ tests:
         exp_alerts:
           - exp_labels: &soon {severity: info, class: deadline, deadline: people_files, host: m, instance: "m:9100", login: olda, path: /home/olda, ends: "2026-01-01"}
             exp_annotations:
-              evidence: "Due: 1970-01-11 00:00:00 +0000 UTC. Their files: no data."
+              evidence: "Due: 1970-01-11 00:00:00 +0000 UTC. Their files: no data. Shared data they asked for: datasets/old-set 1GiB."
               dashboard: "d/storage-person?var-user=olda&"
               summary: "/home/olda on m is due for removal in 6d 0h 0m 0s"
               description: &soon_text "olda's membership ended on 2026-01-01. Nothing is removed by itself: once due, playbooks/utilities/people-purge.yml removes it. A person who stays gets a later ends in the roster."
@@ -820,7 +849,7 @@ tests:
         exp_alerts:
           - exp_labels: *soon
             exp_annotations:
-              evidence: "Due: 1970-01-11 00:00:00 +0000 UTC. Their files: no data."
+              evidence: "Due: 1970-01-11 00:00:00 +0000 UTC. Their files: no data. Shared data they asked for: datasets/old-set 1GiB."
               dashboard: "d/storage-person?var-user=olda&"
               summary: "/home/olda on m is due for removal in 12h 0m 0s"
               description: *soon_text
@@ -832,7 +861,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, deadline: people_files, host: m, instance: "m:9100", login: olda, path: /home/olda, ends: "2026-01-01"}
             exp_annotations:
-              evidence: "Due: 1970-01-11 00:00:00 +0000 UTC. Their files: no data."
+              evidence: "Due: 1970-01-11 00:00:00 +0000 UTC. Their files: no data. Shared data they asked for: datasets/old-set 1GiB."
               dashboard: "d/storage-person?var-user=olda&"
               summary: "/home/olda on m is due for removal"
               description: "olda's membership ended on 2026-01-01. Preview with playbooks/utilities/people-purge.yml --check, then run it with -e people_purge_confirm=<the logins due>."

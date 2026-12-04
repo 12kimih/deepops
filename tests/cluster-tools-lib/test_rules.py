@@ -299,6 +299,40 @@ class Agreement(unittest.TestCase):
         self.assertIn("프로젝트 `data`", text)
         self.assertNotIn("내 현황", text)
 
+    def test_the_parts_of_a_shared_tree_a_person_holds_are_theirs_to_see_and_to_be_told_of(self):
+        """Owner 2026-12-04: nobody is written down for the shared data; each entry is
+        its requester's (the ledger), the larger holders answer for the budget, and each
+        is told of their own entries."""
+        part = 'disk_quota_project_part_bytes{filesystem="/home",project="data",host="n1",part="%s",user="%s",held="%s"} %d\n'
+        prom = FakeProm(
+            'disk_quota_project_used_bytes{filesystem="/home",project="data",host="n1"} 950\n'
+            'disk_quota_project_limit_bytes{filesystem="/home",project="data",host="n1",kind="warn"} 900\n'
+            'disk_quota_project_limit_bytes{filesystem="/home",project="data",host="n1",kind="hard"} 1000\n'
+            'disk_quota_project_owner{filesystem="/home",project="data",host="n1",owner="kim"} 1\n'
+            + part % ("datasets/big", "kim", "person", 600)
+            + part % ("models/mid", "kim", "person", 200)
+            + part % ("datasets/small", "lee", "person", 50)
+            + part % ("datasets/gone", "old", "left", 100)
+        )
+        cfg = {"disk": {"holds_on": True}}
+        data = disk_report.collect(prom, NOW)
+        text = disk_report.project_dm_text(disk_report.projects_owned(data)[0], data)
+        self.assertIn("내 폴더 2개 800B:\n- `datasets/big`: 600B\n- `models/mid`: 200B", text)
+        self.assertNotIn("small", text, "another person's entry is not theirs")
+        kim, lee = rules.disk("kim", cfg, prom, NOW), rules.disk("lee", cfg, prom, NOW)
+        self.assertEqual([p.name for p in kim.parts], ["n1:/home 프로젝트 data (내 폴더 2개 800B)"])
+        self.assertEqual(
+            [(p.name, p.state) for p in lee.parts],
+            [("n1:/home 프로젝트 data (내 폴더 1개 50B)", "warn")],
+            "a small holder is not told, and still sees where the tree they hold a part of stands",
+        )
+        self.assertEqual(
+            rules.disk("old", cfg, prom, NOW).state, "ok", "a part held by someone who left is not a person's"
+        )
+        self.assertEqual(
+            [r[5] for r in disk_report.projects_owned(data)], ["kim"], "the DM is the larger holders'"
+        )
+
     @staticmethod
     def io_report_of(held, now=True):
         return {"minutes": 15, "window": 10800,
