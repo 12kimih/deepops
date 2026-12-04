@@ -7,12 +7,26 @@ row, and one context block every command."""
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))  # cluster_tools, which the bot imports
 from cluster_bot import commands, home_blocks, projects_blocks  # noqa: E402
 from cluster_tools import disk_usage, emoji, rich, rules  # noqa: E402
+
+# The site's facts are the host's own file (cluster_tools.site: the docs URL a rule's name
+# links to, tests/cluster-tools-lib/test_rules.py): none here, so a run reads the same on any host.
+_site = mock.patch("cluster_tools.site.info", return_value={})
+
+
+def setUpModule():
+    _site.start()
+
+
+def tearDownModule():
+    _site.stop()
+
 
 # Slack's limits (Block Kit reference: views, blocks): a Home tab of at most 100 blocks, a
 # section's text of 3000 characters and 10 fields, a header's text of 150.

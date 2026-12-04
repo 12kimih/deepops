@@ -1223,7 +1223,7 @@ def ssh_text(login, host, n, warn, refuse, window, until=None):
         if until
         else f"`{host}` 새 SSH 접속: 최근 {window}분 {n}번 (차단 기준 {refuse}번)"
     )
-    return f"{head}\n{rules.check_note('ssh-rate')}"
+    return head
 
 
 def ssh(cfg, args):
@@ -1459,7 +1459,6 @@ def act(report, cfg, slack, cache, now, failures):
             continue  # so never cancelled either
         try:
             text = cfg["dm_text"].format(jobs=job_lines(jobs), count=len(jobs), hours=hours)
-            text = f"{text}\n{rules.check_note('gpu-idle')}"
             slack.dm(member, *cards.notice("gpu-idle", text), kind="idle", login=user)
         except (RuntimeError, OSError) as e:
             failures.append(f"notifying {user}: {e}")
@@ -1487,7 +1486,6 @@ def act(report, cfg, slack, cache, now, failures):
                     hours=f"{cfg['cancel_warn_hours']:g}",
                     at=time.strftime("%H:%M", time.localtime(at)),
                 )
-                text = f"{text}\n{rules.check_note('gpu-idle')}"
                 slack.dm(member, *cards.notice("gpu-idle", text), kind="idle-cancel-warning", login=user)
                 for j in ahead:
                     j["state"]["warned"] = now
@@ -1516,7 +1514,7 @@ def cancelled_text(jobs, cfg):
     """The DM to an owner whose JOBS were cancelled for leaving their GPUs idle."""
     return (
         f"자동 취소: {IDLE_JOB} {len(jobs)}개 (GPU 유휴 {cfg['cancel_after_hours']:g}시간 넘음)\n"
-        f"{job_lines(jobs, cancelled=True)}\n{rules.check_note('gpu-idle')}"
+        f"{job_lines(jobs, cancelled=True)}"
     )
 
 

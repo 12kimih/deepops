@@ -46,9 +46,9 @@ class Texts(unittest.TestCase):
         items = person_alerts.collect(Prom([TUNNEL, PORT, CONTAINER]))
         got = {i["rule"]: person_alerts.dm_text(i) for i in items}
         self.assertEqual(got, {
-            "container-outside-slurm": "`n2` Slurm 밖 Docker 컨테이너 실행 중\n내 현황: `usage`",
-            "exposed-port": "`n1` 외부 공개 포트 8888/tcp (`python`, 주소 0.0.0.0)\n내 현황: `usage`",
-            "tunnel": "`n1` 터널 프로그램 `ngrok` 실행 중\n내 현황: `usage`",
+            "container-outside-slurm": "`n2` Slurm 밖 Docker 컨테이너 실행 중",
+            "exposed-port": "`n1` 외부 공개 포트 8888/tcp (`python`, 주소 0.0.0.0)",
+            "tunnel": "`n1` 터널 프로그램 `ngrok` 실행 중",
         })  # fmt: skip
 
     def test_only_a_firing_alert_with_a_known_rule_and_a_person_is_told(self):

@@ -36,7 +36,6 @@ from datetime import date, timedelta
 from . import emoji, slurm
 from .config import require
 from .exits import AT_RISK, OK, UNKNOWN
-from .vocab import IO_SHARE
 
 PATH = "/etc/cluster-tools/usage.json"
 # A job leaving its GPUs idle, the glossary's idle_job: one noun in titles and sentences
@@ -139,12 +138,6 @@ RULES = (
          ("people (ends)", "people_leave_grace_days"), "usage submit", "policy/rules/#leave"),
 )  # fmt: skip
 BY_ID = {r.id: r for r in RULES}
-
-
-def check_note(rule_id):
-    """The line a warning about RULE_ID ends with: the command that shows the person
-    where they stand (every notice names it from here, so none names a command gone)."""
-    return f"내 현황: `{BY_ID[rule_id].check}`"
 
 
 def doc_link(rule_id):
@@ -346,14 +339,19 @@ def scratch(user, cfg, prom, now):
     )
 
 
-def io_limit(share, notice, cancel=0, window=0):
-    """The I/O rule's levels, as the rule row says them: the share, the time of it (while
-    the mount's clients are slow, added up within WINDOW hours) the DM goes at (NOTICE
-    seconds), and the cancel's (CANCEL hours, 0: none)."""
+def io_limit(share, notice, cancel=0, window=0, slow_at=None):
+    """The I/O rule's levels, as the rule row says them, in figures (io_report.condition:
+    the share, and the response time, SLOW_AT seconds, past which the mount's clients
+    are slow): the time of it, added up within WINDOW hours, the DM goes at (NOTICE
+    seconds), and the cancel's (CANCEL hours, 0: none) with the jobs it spares."""
+    from . import io_report
     from .render import span
 
-    text = f"응답 지연 중 {IO_SHARE} {share:.0%} 이상: 누적 {span(notice)} 알림"
-    return f"{text}, {span(cancel * 3600)} 자동 취소 (최근 {span(window * 3600)})" if cancel else text
+    text = f"{io_report.condition(share, slow_at)}: 누적 {span(notice)} 알림"
+    if not cancel:
+        return text
+    return (f"{text}, {span(cancel * 3600)} 자동 취소 "
+            f"(최근 {span(window * 3600)}, {io_report.spared(share)} 제외)")  # fmt: skip
 
 
 def io(user, cfg, prom):
@@ -374,9 +372,9 @@ def io(user, cfg, prom):
     notice = io_report.notice_seconds(minutes, cancel, float(rule.get("cancel_warn_hours") or 0))
     report = io_report.collect(prom, rule["mounts"], minutes, window * 3600, user=user)
     mine = {p["mount"]: p for p in report["people"] if p["user"] == user}
-    limit = io_limit(share, notice, cancel, window)
 
     def part(mount):
+        limit = io_limit(share, notice, cancel, window, report["mounts"].get(mount, {}).get("slow_at"))
         p = mine.get(mount)
         if p is None:
             return Part(mount, io_report.percent(0.0), limit, "ok", "")
@@ -645,8 +643,9 @@ UNKNOWN_KO = "확인 불가"
 
 def lines(rows):
     """ROWS for Slack (cluster_tools.rich Markdown), a bullet each: the state's mark (a
-    warning or what needs acting on; none when nothing does), the rule's name in bold and
-    where the person stands, then, a level below, the rule's limit and, unless all is
+    warning or what needs acting on; none when nothing does), the rule's name in bold (a
+    link to its page in the user docs, _named) and where the person stands, then, a
+    level below, the rule's limit and, unless all is
     well, the command that shows more (owner 2026-11-30: a state word before every rule
     read as noise). A rule not run here is left out; one measured elsewhere shows its
     limit and where to look (owner 2026-11-30: a row that is always unknown told nothing).
@@ -661,7 +660,7 @@ def lines(rows):
         if r.parts:
             limits = {p.limit for p in r.parts}
             shared = limits.pop() if len(limits) == 1 else ""
-            line = f"- **{r.title}**" + "".join(
+            line = f"- {_named(r)}" + "".join(
                 f"\n  - {_place(p, '' if shared else p.limit)}" for p in r.parts
             )
             if shared:
@@ -671,7 +670,7 @@ def lines(rows):
                 facts = [UNKNOWN_KO + (f" ({r.when})" if r.when else "")]
             else:
                 facts = [x for x in (r.mine, r.when) if x]
-            line = f"- {emoji.mark(r.state)}**{r.title}**" + (": " + ", ".join(facts) if facts else "")
+            line = f"- {emoji.mark(r.state)}{_named(r)}" + (": " + ", ".join(facts) if facts else "")
             if r.limit:
                 line += f"\n  - 기준: {r.limit}"
         if r.state == "elsewhere":
@@ -680,6 +679,15 @@ def lines(rows):
             line += f"\n  - 자세히: `{r.check}`"
         out.append(line)
     return out
+
+
+def _named(row):
+    """ROW's rule by its name in bold, a link to the rule's page in the user docs where
+    the site publishes them (doc_link): the one place a message's reader finds what the
+    rule is and the command that shows more (owner 2026-12-04: no message ends with
+    a line naming a command; a DM's header takes no link, so the link is here)."""
+    link = doc_link(row.rule)
+    return f"**[{row.title}]({link})**" if link else f"**{row.title}**"
 
 
 def _place(part, limit):

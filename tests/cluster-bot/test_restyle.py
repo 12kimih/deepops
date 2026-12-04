@@ -147,7 +147,7 @@ class Rules(unittest.TestCase):
                   *rich.blocks("내 사용량은 `usage disk`로 보실 수 있습니다. 사용자별 사용량과 정리 후보 폴더는 스레드에 있습니다.")]  # fmt: skip
         m, applied = restyled("디스크 사용량 2026-11-30: master:/home 90%", blocks)
         self.assertEqual(applied, ["today's words", "the thread's lists in the note", "sections divided",
-                                   "no step in a record", "parts dropped"])  # fmt: skip
+                                   "no step line", "parts dropped"])  # fmt: skip
         self.assertEqual(m["blocks"][1], cards.DIVIDER, "a divider before the filesystem")
         shown = rich.read(m["blocks"])
         for now in ("user1: 21.6T (한도 10T 초과)", "user2: 9.86T (경고 수준 9T 초과, 한도 10T)",
@@ -267,14 +267,15 @@ class Rules(unittest.TestCase):
         measure it did not have."""
         old = json.loads((FIXTURES / "io-dm-2026-11-30-80faa59d.json").read_text())
         m, names = restyle.restyled(old)
-        self.assertEqual(names, ["today's words"])
+        self.assertEqual(names, ["today's words", "no step line"])
+        # Owner 2026-12-04: the line naming a command goes from the earlier DMs' copies too.
         self.assertEqual(
             m["text"],
             "`/home` 쓰기 평균 400M/s, 디스크 처리량의 50% (최근 15분 평균, `n1` 노드).\n"
-            "- `n1` 잡 `101`: 약 300M/s (그 노드 쓰기 1위)\n"
-            "내 현황: `usage io`",
+            "- `n1` 잡 `101`: 약 300M/s (그 노드 쓰기 1위)",
         )
-        self.assertEqual(rich.markdown(m["blocks"][1]), m["text"].rsplit("\n", 1)[0], "the blocks say it too")
+        self.assertEqual([b["type"] for b in m["blocks"]], ["header", "rich_text"], "no step block left")
+        self.assertEqual(rich.markdown(m["blocks"][1]), m["text"], "the blocks say it too")
 
     def test_a_place_the_disk_report_no_longer_shows_goes_from_its_earlier_cards(self):
         """Owner 2026-12-02: a filesystem only counted (a login node's own disk) left the
@@ -285,7 +286,7 @@ class Rules(unittest.TestCase):
         ctx = restyle.Context(hidden=("m1:/",))
         blocks = [cards.title(disk_report.TITLE, "2026-12-01", report=True),
                   *cards.part("m1:/", "`bar` 10G 남음"), *cards.part("m1:/home", "`bar` 1T 남음"),
-                  cards.note("내 현황: `usage disk`")]  # fmt: skip
+                  cards.note("한도 적용 시작: 2026-12-09")]  # fmt: skip
         m, applied = restyle.restyled(
             {"text": "디스크 사용량 2026-12-01: m1:/ 12%, m1:/home 90%", "blocks": blocks}, ctx
         )
@@ -306,6 +307,35 @@ class Rules(unittest.TestCase):
         self.assertEqual(
             restyle.restyled({**card, "text": "GPU 사용 현황"}, ctx)[1], [], "a disk report only"
         )
+
+    def test_a_line_naming_a_command_goes_from_every_earlier_message(self):
+        """Owner 2026-12-04: no message ends with "내 현황: `usage ...`"; an earlier DM's
+        copy in the DM log, a record and a card's small print lose the line, and the I/O
+        DM's pointer to the docs with it, each in its blocks and its fallback alike."""
+        dm = {"text": "`n1:/home` 사용량 9.5T: 경고 수준 9T 초과\n내 현황: `usage disk`",
+              "blocks": [cards.title("디스크 한도"), *rich.blocks("`n1:/home` 사용량 9.5T: 경고 수준 9T 초과"),
+                         *rich.blocks("내 현황: `usage disk`")]}  # fmt: skip
+        m, applied = restyle.restyled(dm)
+        self.assertEqual(applied, ["no step line"])
+        self.assertEqual(m["text"], "`n1:/home` 사용량 9.5T: 경고 수준 9T 초과")
+        self.assertEqual(m["blocks"], dm["blocks"][:2], "the step's own block is gone")
+        io = "`/home` I/O 점유율: 71%\n- `n1` 잡 `101`: 14%\n점유율 계산 방법: [문서](https://docs.example.org/x)\n내 현황: `usage io`"
+        m, applied = restyle.restyled(
+            {"text": rich.plain(io), "blocks": [cards.title("공유 스토리지 I/O"), *rich.blocks(io)]}
+        )
+        self.assertEqual(applied, ["no step line"])
+        self.assertEqual(rich.markdown(m["blocks"][1]), "`/home` I/O 점유율: 71%\n- `n1` 잡 `101`: 14%")
+        self.assertNotIn("내 현황", m["text"])
+        self.assertNotIn("점유율 계산 방법", m["text"])
+        noted = {
+            "text": "디스크 사용량",
+            "blocks": [cards.title("디스크 사용량"), cards.note("내 현황: `usage disk`")],
+        }
+        self.assertEqual(
+            restyle.restyled(noted)[0]["blocks"], noted["blocks"][:1], "small print that was the step alone"
+        )
+        facts = {"text": "내 현황 요약", "blocks": rich.blocks("내 현황 요약: 잡 3개")}
+        self.assertEqual(restyle.restyled(facts)[1], [], "a line that only starts alike is a fact: it stays")
 
     def test_an_earlier_disk_card_gets_its_largest_users_from_its_thread(self):
         """Owner 2026-12-02: an earlier message reads as today's, what today adds too. Each

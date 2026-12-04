@@ -84,6 +84,8 @@ class Prom:
             return [sample(1.26, mountpoint="/home"), sample(0.05, mountpoint="/data")]
         if record == io_report.BUSY:
             return [sample(self.busy, mountpoint="/home"), sample(0.1, mountpoint="/data")]
+        if record == io_report.SLOW_AT:  # prometheus_nfs_client_slow_ms: /home at 100 ms, /data unwatched
+            return [sample(0.1, mountpoint="/home")]
         if record == io_report.SLOW:
             return [
                 sample(1.2, host=h, mountpoint="/home", operation=op)
@@ -113,7 +115,9 @@ class Collect(unittest.TestCase):
         self.assertEqual(rows[0]["user"], "alice", "the heaviest first")
         self.assertEqual([j[0] for j in rows[0]["jobs"]], ["n1", "n2", "n3", "n4", "n5"])
         self.assertEqual((rows[0]["held"], rows[0]["now"]), (1800, True))
-        self.assertEqual(rep["mounts"]["/home"], {"total": 1.26, "busy": 0.95, "slow": ["n1", "n2"]})
+        self.assertEqual(
+            rep["mounts"]["/home"], {"total": 1.26, "busy": 0.95, "slow": ["n1", "n2"], "slow_at": 0.1}
+        )
         self.assertEqual(rep["mounts"]["/data"]["slow"], [])
 
     def test_the_time_held_is_counted_by_prometheus_over_the_window(self):
@@ -194,18 +198,32 @@ class Collect(unittest.TestCase):
         mixed = {**person, "share": 0.45, "seconds": 0.45, "jobs": [("n1", "7", 0.01), ("n2", "8", 0.17)]}
         self.assertEqual([j["job"] for j in io_report.targets(mixed, 0.25)], ["8"], "the one that matters")
 
+    def test_slow_is_said_in_figures_from_the_alerts_own_threshold(self):
+        """Owner 2026-12-04: "응답 지연" told no one how slow. The threshold is the
+        NfsClientSlow alert's (SLOW_AT, by mount), read from Prometheus; a mount it names
+        no figure for keeps the word."""
+        rep = io_report.collect(Prom(), MOUNTS, 15, WINDOW)
+        self.assertEqual({m: d["slow_at"] for m, d in rep["mounts"].items()}, {"/data": None, "/home": 0.1})
+        self.assertEqual(io_report.slow_words(0.1), "5분 평균 응답 시간 0.1초 초과")
+        self.assertEqual(io_report.slow_words(2), "5분 평균 응답 시간 2초 초과")
+        self.assertEqual(io_report.slow_words(None), "응답 지연")
+        self.assertEqual(io_report.condition(0.25, 0.1), "I/O 점유율 25% 이상, 5분 평균 응답 시간 0.1초 초과")
+        self.assertEqual(io_report.spared(0.25), "I/O 점유율 5% 미만 잡")
+
     def test_the_dm_states_the_time_held_the_share_and_where_it_came_from(self):
         rep = io_report.collect(Prom(), MOUNTS, 15, WINDOW)
         alice = io_report.dm_text(io_report.heavy(rep, 900)[0], 0.4, 15, ["n1", "n2"], WINDOW)
         self.assertEqual(
             alice.splitlines()[:3],
-            ["`/home` I/O 점유율: 71% (최근 15분, 알림 기준 40%)", "같은 시각 `/home` 응답 지연: 노드 2대",
-             "응답 지연 중 알림 기준 이상인 시간: 최근 3시간 중 30분"],
-            "the figure first, never the title again; why it was sent (owner 2026-12-03); what the steps count",
+            ["`/home` I/O 점유율: 71% (최근 15분, 알림 기준 40%)", "같은 시각 `/home` 5분 평균 응답 시간 0.1초 초과: 노드 2대",
+             "누적 시간 (I/O 점유율 40% 이상, 5분 평균 응답 시간 0.1초 초과): 최근 3시간 중 30분"],
+            "the figure first, never the title again; why it was sent (owner 2026-12-03); what the steps count, "
+            "and how slow is slow, in figures (owner 2026-12-04)",
         )  # fmt: skip
         self.assertIn("- `n1` 잡 `101`: 14%", alice)
         self.assertNotIn("추정", alice, "how a job's part is estimated is the docs'")
-        self.assertTrue(alice.endswith("내 현황: `usage io`"), "the rule's own check, last")
+        for gone in ("내 현황", "usage io", "문서"):
+            self.assertNotIn(gone, alice, "no line naming a command or a page (owner 2026-12-04)")
         carol = io_report.dm_text(io_report.heavy(rep, 900)[1], 0.2, 15)
         self.assertIn("- `srv` 로그인 세션: 24%", carol)
 
@@ -396,18 +414,21 @@ class IoCancel(unittest.TestCase):
             lines = posted[0][1].splitlines()
             self.assertEqual(
                 lines[:3],
-                ["`/home` I/O 점유율: 71% (최근 15분, 알림 기준 40%)", "같은 시각 `/home` 응답 지연: 노드 2대",
-                 "응답 지연 중 알림 기준 이상인 시간: 최근 3시간 중 30분"],
+                ["`/home` I/O 점유율: 71% (최근 15분, 알림 기준 40%)", "같은 시각 `/home` 5분 평균 응답 시간 0.1초 초과: 노드 2대",
+                 "누적 시간 (I/O 점유율 40% 이상, 5분 평균 응답 시간 0.1초 초과): 최근 3시간 중 30분"],
             )  # fmt: skip
             at = lines.index(
-                "자동 취소 조건: `/home` 응답 지연 중 I/O 점유율 40% 이상인 시간: 최근 3시간 안에 누적 1시간"
+                "자동 취소 조건: 최근 3시간 안에 누적 1시간 (`/home` I/O 점유율 40% 이상, 5분 평균 응답 시간 0.1초 초과)"
             )
             self.assertEqual(
-                lines[at + 1 : at + 4],
+                lines[at + 1], "취소 제외: I/O 점유율 8% 미만 잡", "MATERIAL of the share, in figures"
+            )
+            self.assertEqual(
+                lines[at + 2 : at + 5],
                 [f"가장 이른 취소 시각: {time.strftime('%H:%M', time.localtime(NOW + 3600))}",
                  "취소 대상 잡:", "- `101` (`n1`): I/O 점유율 14%"],
             )  # fmt: skip
-            self.assertEqual(lines[-1], "내 현황: `usage io`")
+            self.assertNotIn("내 현황: `usage io`", lines, "no step line (owner 2026-12-04)")
             self.assertEqual(calls, [], "warned, not cancelled")
             posted, calls, _ = self.steps(d, 55, start=35)
             self.assertEqual((posted, calls), ([], []), "nothing more until the cancel")

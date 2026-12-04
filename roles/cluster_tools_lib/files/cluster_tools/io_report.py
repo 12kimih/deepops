@@ -8,6 +8,7 @@ long they held it while others waited, and the rule's steps over that.
     user_key(item)         -> a person's notice key (cluster_tools.notices)
     dm_text(item, share, minutes, slow, window, cancel)   cancel_lines(item, jobs, at, cfg)
     notice_seconds(minutes, after_hours, warn_hours) -> the time held their DM goes at
+    slow_words(at), condition(share, at), spared(share) -> the rule's terms, in figures
 
 Disk time is the one measure, and Prometheus does the sums (roles/prometheus rules
 io-usage.yml): every source's I/O costed by the disk's measured model (io_fairness_models,
@@ -30,7 +31,6 @@ status channel's day message. Python 3.9 or newer, standard library only.
 import time
 from collections import defaultdict
 
-from . import rules
 from .disk_report import host_of
 from .render import span
 from .vocab import IO_SHARE
@@ -42,6 +42,12 @@ HEAVY = "user_mount:disk_share:heavy"
 TOTAL = "mount:disk_seconds:rate5m"
 BUSY = "mount:disk_busy:ratio5m"
 SLOW = "host_mount_operation:nfs_response_seconds:slow"
+# The response time past which SLOW holds, by mount (prometheus_nfs_client_slow_ms, the
+# NfsClientSlow alert's), and the minutes its mean is taken over (the record's 5m): every
+# text that says "slow" says this figure (owner 2026-12-04: "응답 지연" told no one how
+# slow).
+SLOW_AT = "deepops_nfs_client_slow_seconds"
+SLOW_MINUTES = 5
 # How finely the time a person held a mount is counted, and how lately counts as now
 # (the records are 5-minute rates).
 STEP = 60
@@ -66,12 +72,13 @@ def held(prom, seconds, selector=""):
 
 
 def collect(prom, mounts, minutes, window=0, user=None):
-    """{"minutes", "window", "mounts": {mount: {"total", "busy", "slow": [host]}}, "people":
-    [{user, mount, seconds, share, jobs: [(host, job_id, seconds)], logins: [(host,
-    seconds)], held, now}]}: every person with any disk time on a mount of
+    """{"minutes", "window", "mounts": {mount: {"total", "busy", "slow": [host], "slow_at"}},
+    "people": [{user, mount, seconds, share, jobs: [(host, job_id, seconds)], logins:
+    [(host, seconds)], held, now, slow_at}]}: every person with any disk time on a mount of
     MOUNTS over the last MINUTES minutes (only USER's when given), the heaviest share
     first; held is how long they held the mount within the last WINDOW seconds, now
-    whether they hold it at present."""
+    whether they hold it at present; slow_at the response time (seconds) past which
+    that mount's clients count as slow, None where Prometheus does not say."""
     mounts = set(mounts)
     pick = f"{{user={quoted(user)}}}" if user else ""
     people = defaultdict(lambda: {"jobs": [], "logins": []})
@@ -87,8 +94,8 @@ def collect(prom, mounts, minutes, window=0, user=None):
             people[(m.get("user", ""), m["mountpoint"])]["logins"].append((host_of(m), float(r["value"][1])))
     shares = {(r["metric"].get("user", ""), r["metric"].get("mountpoint", "")): float(r["value"][1])
               for r in _avg(prom, SHARE, minutes, pick)}  # fmt: skip
-    disks = {mount: {"total": 0.0, "busy": None, "slow": []} for mount in sorted(mounts)}
-    for record, key in ((TOTAL, "total"), (BUSY, "busy")):
+    disks = {mount: {"total": 0.0, "busy": None, "slow": [], "slow_at": None} for mount in sorted(mounts)}
+    for record, key in ((TOTAL, "total"), (BUSY, "busy"), (SLOW_AT, "slow_at")):
         for r in _avg(prom, record, minutes):
             if r["metric"].get("mountpoint") in disks:
                 disks[r["metric"]["mountpoint"]][key] = float(r["value"][1])
@@ -108,7 +115,7 @@ def collect(prom, mounts, minutes, window=0, user=None):
         rows.append({"user": who, "mount": mount, "seconds": seconds, "share": shares.get((who, mount), 0.0),
                      "jobs": sorted(got["jobs"], key=lambda j: -j[2]),
                      "logins": sorted(got["logins"], key=lambda g: -g[1]),
-                     "held": long.get((who, mount), 0.0),
+                     "held": long.get((who, mount), 0.0), "slow_at": disks[mount]["slow_at"],
                      "now": lately.get((who, mount), 0.0) > 0})  # fmt: skip
     rows.sort(key=lambda r: (-r["share"], r["user"], r["mount"]))
     return {"minutes": minutes, "window": window, "mounts": disks, "people": rows}
@@ -147,10 +154,29 @@ def targets(item, share, gone=()):
     return out
 
 
-def rule_line(mount, share, cfg):
-    """The cancel's condition, as one fact."""
-    return (f"`{mount}` 응답 지연 중 {IO_SHARE} {percent(share)} 이상인 시간: "
-            f"최근 {span(cfg['io_cancel_window_hours'] * 3600)} 안에 누적 {span(cfg['io_cancel_after_hours'] * 3600)}")  # fmt: skip
+def slow_words(at):
+    """What "slow" is, in figures: a mount's mean response over SLOW_MINUTES past AT
+    seconds (SLOW_AT); the bare word only where Prometheus names no figure."""
+    return f"{SLOW_MINUTES}분 평균 응답 시간 {at:g}초 초과" if at else "응답 지연"
+
+
+def condition(share, at):
+    """What the rule counts the time of, in figures: a share of SHARE or more while the
+    mount's response is past AT seconds (slow_words). The DM, the cancel's lines and
+    the rule's row (`usage io`, rules.io_limit) say it from here."""
+    return f"{IO_SHARE} {percent(share)} 이상, {slow_words(at)}"
+
+
+def spared(share):
+    """The cancel's exception, in figures: a job under this share of the disk is never
+    cancelled (MATERIAL of SHARE)."""
+    return f"{IO_SHARE} {percent(MATERIAL * share)} 미만 잡"
+
+
+def rule_line(item, share, cfg):
+    """The cancel's condition for the person of ITEM, as one fact."""
+    return (f"최근 {span(cfg['io_cancel_window_hours'] * 3600)} 안에 누적 {span(cfg['io_cancel_after_hours'] * 3600)} "
+            f"(`{item['mount']}` {condition(share, item.get('slow_at'))})")  # fmt: skip
 
 
 def job_lines(jobs):
@@ -169,9 +195,10 @@ def notice_seconds(minutes, after_hours=0, warn_hours=0):
 
 def cancel_lines(item, jobs, at, cfg):
     """What the DM adds for a person whose JOBS (targets) the rule will cancel, as facts:
-    the condition, the earliest time of the cancel (AT) and the jobs."""
+    the condition, the earliest time of the cancel (AT), the jobs and which are spared."""
     return [
-        f"자동 취소 조건: {rule_line(item['mount'], cfg['io_share'], cfg)}",
+        f"자동 취소 조건: {rule_line(item, cfg['io_share'], cfg)}",
+        f"취소 제외: {spared(cfg['io_share'])}",
         f"가장 이른 취소 시각: {time.strftime('%H:%M', time.localtime(at))}",
         "취소 대상 잡:",
         *job_lines(jobs),
@@ -181,10 +208,9 @@ def cancel_lines(item, jobs, at, cfg):
 def cancelled_text(item, jobs, cfg):
     """The DM once the I/O rule cancelled JOBS of the person of ITEM, as facts."""
     return "\n".join([
-        f"자동 취소 사유: {rule_line(item['mount'], cfg['io_share'], cfg)}",
+        f"자동 취소 사유: {rule_line(item, cfg['io_share'], cfg)}",
         "취소된 잡:",
         *job_lines(jobs),
-        rules.check_note("io-heavy"),
     ])  # fmt: skip
 
 
@@ -222,18 +248,17 @@ def dm_text(item, share, minutes, slow=(), window=0, cancel=()):
     I/O share of the mount over the last MINUTES against the rule's share, the nodes whose
     reads or writes there were slow meanwhile (SLOW: why it was sent), how long they
     held the mount within WINDOW seconds (what the rule's steps count), where it came
-    from, and with CANCEL (cancel_lines) the cancel ahead; how a job's part is estimated
-    is the docs' (rules.doc_link)."""
+    from, and with CANCEL (cancel_lines) the cancel ahead. How a job's part is estimated
+    is the docs' (the rule's page, linked from its name in the Home tab: rules.lines)."""
     scale = item["share"] / item["seconds"] if item["seconds"] else 0.0
     mount = item["mount"]
     lines = [f"`{mount}` {IO_SHARE}: {percent(item['share'])} (최근 {minutes}분, 알림 기준 {percent(share)})"]
     if slow:
-        lines.append(f"같은 시각 `{mount}` 응답 지연: 노드 {len(slow)}대")
+        lines.append(f"같은 시각 `{mount}` {slow_words(item.get('slow_at'))}: 노드 {len(slow)}대")
     if window:
-        lines.append(f"응답 지연 중 알림 기준 이상인 시간: 최근 {span(window)} 중 {span(item['held'])}")
+        lines.append(
+            f"누적 시간 ({condition(share, item.get('slow_at'))}): 최근 {span(window)} 중 {span(item['held'])}"
+        )
     lines += sources(item, lambda s: s * scale)
     lines += cancel
-    link = rules.doc_link("io-heavy")
-    if item["jobs"] and link:
-        lines.append(f"점유율 계산 방법: [문서]({link})")
-    return "\n".join([*lines, rules.check_note("io-heavy")])
+    return "\n".join(lines)

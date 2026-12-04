@@ -19,7 +19,6 @@ and changes nothing; cluster_tools.usage_report --alerts sends the DMs. Python 3
 newer, standard library only.
 """
 
-from . import rules
 from .disk_report import host_of
 from .io_report import quoted
 
@@ -90,6 +89,5 @@ def rule_of(key_):
 
 
 def dm_text(item):
-    """The DM of ITEM: the host and the fact, then the command that shows the person
-    where they stand."""
-    return f"`{item['host']}` {fact(item)}\n{rules.check_note(item['rule'])}"
+    """The DM of ITEM: the host and the fact."""
+    return f"`{item['host']}` {fact(item)}"

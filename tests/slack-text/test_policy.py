@@ -161,11 +161,12 @@ class Emoji(unittest.TestCase):
         )
         self.assertEqual(cards.title("x")["text"]["text"], "x")
 
-    def test_a_notice_ends_with_its_step(self):
-        """The step is a DM's last line, written by cards.notice alone (owner 2026-12-03)."""
-        text, blocks = cards.notice("disk", "사용량 초과.\n내 현황: `usage disk`")
-        self.assertEqual(rich.read(blocks[-1:]), "내 현황: `usage disk`")
-        self.assertEqual(text, "사용량 초과.\n내 현황: `usage disk`")
+    def test_a_notice_is_its_title_and_its_facts(self):
+        """A DM names no command or page to look at (owner 2026-12-04): cards.notice adds
+        the rule's title and nothing after the facts."""
+        text, blocks = cards.notice("disk", "`n1:/home` 사용량 9.5T: 경고 수준 9T 초과")
+        self.assertEqual([b["type"] for b in blocks], ["header", "rich_text"])
+        self.assertEqual(text, "`n1:/home` 사용량 9.5T: 경고 수준 9T 초과")
 
 
 if __name__ == "__main__":

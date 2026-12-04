@@ -24,6 +24,20 @@ from cluster_tools import (  # noqa: E402
     usage_report,
 )
 
+DOCS = "https://docs.example.org"
+# The site's facts (cluster_tools.site: the docs URL a rule's name links to) are the
+# host's own file: the tests state theirs, so a run reads the same on any host.
+_site = mock.patch("cluster_tools.site.info", return_value={})
+
+
+def setUpModule():
+    _site.start()
+
+
+def tearDownModule():
+    _site.stop()
+
+
 # What acts on a person: cancels a job, sends a notice, purges files, holds submissions.
 ACTS = re.compile(r"\bscancel\b|\.dm\(|def dm_text|def purge\(|def holds\(")
 # Modules that act so and are not a rule a person is measured against, and why.
@@ -188,6 +202,17 @@ class Agreement(unittest.TestCase):
         self.assertEqual(rules.lines([rules.places("ssh-rate", parts)]),
                          ["- **SSH 접속 빈도**\n  - login1: 3번\n  - login2: 0번\n  - 기준: 10분에 100번"])  # fmt: skip
 
+    def test_a_rules_name_links_its_page_in_the_docs_where_the_site_has_them(self):
+        """Owner 2026-12-04: no message ends with a line naming a command; the Home tab's
+        and /cluster usage's rows name each rule by a link to its page, which says what
+        the rule is and the command that shows more. A site without docs shows the name."""
+        row = rules.row("disk", "5T", "10T", "ok")
+        self.assertEqual(rules.lines([row]), ["- **디스크 한도**: 5T\n  - 기준: 10T"])
+        with mock.patch("cluster_tools.site.info", return_value={"docs_url": f"{DOCS}/"}):
+            link = rules.doc_link("disk")
+            self.assertTrue(link.startswith(f"{DOCS}/"), link)
+            self.assertEqual(rules.lines([row]), [f"- **[디스크 한도]({link})**: 5T\n  - 기준: 10T"])
+
     def test_scratch_is_the_purge_runs_own_figures(self):
         """What the purge run published for each person (scratch_space.metrics, from the
         plan it writes their list from): every caller reads it, the bot too (the list
@@ -272,12 +297,13 @@ class Agreement(unittest.TestCase):
         self.assertEqual(disk_report.row_kind(disk_report.project_key(rows[0])), "disk-warn")
         text = disk_report.project_dm_text(rows[0])
         self.assertIn("프로젝트 `data`", text)
-        self.assertTrue(text.endswith(rules.check_note("disk")))
+        self.assertNotIn("내 현황", text)
 
     @staticmethod
     def io_report_of(held, now=True):
         return {"minutes": 15, "window": 10800,
-                "mounts": {"/home": {"total": 1.0, "slow": ["n4"]}, "/data": {"total": 0.0, "slow": []}},
+                "mounts": {"/home": {"total": 1.0, "slow": ["n4"], "slow_at": 0.1},
+                           "/data": {"total": 0.0, "slow": [], "slow_at": None}},
                 "people": [{"user": "kim", "mount": "/home", "share": 0.52, "seconds": 0.52, "held": held,
                             "now": now, "jobs": [("n1", "7", 0.3), ("n2", "8", 0.22)], "logins": []},
                            {"user": "lee", "mount": "/home", "share": 0.1, "seconds": 0.1, "held": 0.0,
@@ -298,7 +324,14 @@ class Agreement(unittest.TestCase):
             [(p.name, p.mine, p.state) for p in kim.parts],
             [("/data", "0%", "ok"), ("/home", "52%, 누적 20분", "warn")],
         )
-        self.assertEqual(kim.parts[1].limit, "응답 지연 중 I/O 점유율 40% 이상: 누적 15분 알림")
+        self.assertEqual(
+            kim.parts[1].limit,
+            "I/O 점유율 40% 이상, 5분 평균 응답 시간 0.1초 초과: 누적 15분 알림",
+            "how slow is slow, in figures (owner 2026-12-04)",
+        )
+        self.assertEqual(
+            kim.parts[0].limit, "I/O 점유율 40% 이상, 응답 지연: 누적 15분 알림", "no figure known"
+        )
         self.assertEqual(park.state, "ok")
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(600)):
             self.assertEqual(rules.io("kim", cfg, object()).state, "ok", "under the notice's time")
@@ -314,7 +347,9 @@ class Agreement(unittest.TestCase):
             kim = rules.io("kim", cfg, object())
         self.assertEqual((kim.state, kim.when), ("act", "자동 취소 대상"))
         self.assertEqual(
-            kim.limit, "응답 지연 중 I/O 점유율 25% 이상: 누적 30분 알림, 1시간 자동 취소 (최근 3시간)"
+            kim.limit,
+            "I/O 점유율 25% 이상, 5분 평균 응답 시간 0.1초 초과: 누적 30분 알림, 1시간 자동 취소 "
+            "(최근 3시간, I/O 점유율 5% 미만 잡 제외)",
         )
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1500)):
             self.assertEqual(rules.io("kim", cfg, object()).state, "ok", "one DM, at the warning's step")
