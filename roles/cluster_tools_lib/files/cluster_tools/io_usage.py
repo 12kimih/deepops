@@ -130,8 +130,7 @@ def jobs(proc_root):
         out.setdefault(job, {"procs": {}})["procs"][key] = [rchar, wchar, ppid, syscr, syscw]
         uids.setdefault(job, Counter())[uid] += 1
     for job, counts in uids.items():
-        people = [uid for uid, _ in counts.most_common() if uid != 0]
-        out[job]["uid"] = people[0] if people else 0
+        out[job]["uid"] = job_cgroup.owner(counts)
     return out
 
 

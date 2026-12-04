@@ -66,6 +66,7 @@ DASHBOARDS = {
     "egress-policy.yml": "hosts()",
     "gpu.yml": "gpus()",
     "host-drift.yml": None,
+    "host-evidence.yml": "hosts()",
     "host.yml": "hosts()",
     "io-usage.yml": "storage()",
     "monitoring.yml": None,
@@ -217,6 +218,25 @@ def gpu_state():
     ))  # fmt: skip
 
 
+def gpu_outside():
+    """The processes on the GPU an alert names by Slurm's device that are in no job
+    (roles/host_evidence): whose, which command, how much GPU memory."""
+    return rows("Processes in no job", "host_evidence_gpu_process_bytes{host=%q, device=%q}",
+                "{user} {process} {value:bytes}", by=("host", "device"), none="none")  # fmt: skip
+
+
+def memory_users(host="host"):
+    """Who holds the host's memory: the three largest, each person's logins and jobs
+    together (roles/host_evidence: what the kernel cannot drop)."""
+    return rows("Most memory held", "sort_desc(topk(3, sum by (user) (host_evidence_user_memory_bytes{host=%q})))",
+                "{user} {value:bytes}", by=host, ordered=True)  # fmt: skip
+
+
+def unit_result():
+    """Why the unit an alert names failed, as systemd says it (roles/host_evidence)."""
+    return rows("Result", "host_evidence_unit_failed_info{host=%q, name=%q}", "{detail}", by=("host", "name"))
+
+
 def gpu_temperatures():
     """Every GPU's temperature on the node: one hot card or all of them."""
     return rows("GPU temperatures on the node", "max by (gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})",
@@ -299,7 +319,7 @@ def pending_updates():
 
 FRAGMENTS = {f.__name__: f for f in (
     fact, rows, units, booted, stale, never, slurm_node, node_jobs, gpu_holder, gpu_last_holder,
-    gpu_state, gpu_temperatures, disk_free, disk_growth, disk_users, inode_users, siblings, spread,
+    gpu_state, gpu_outside, memory_users, unit_result, gpu_temperatures, disk_free, disk_growth, disk_users, inode_users, siblings, spread,
     raid_drives, bmc_sensors, pending_updates, io_load,
 )}  # fmt: skip
 

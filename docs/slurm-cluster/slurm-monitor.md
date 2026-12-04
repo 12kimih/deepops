@@ -135,6 +135,12 @@ from DCGM's profiling, NVML's utilisation only on a GPU without it, since NVML's
 100% after a job ends with no context left. `SlurmGpuMetricsStale` warns when the file
 stops updating, which also pauses both alerts.
 
+Whose process holds such a GPU comes from `roles/host_evidence`
+(`host_evidence_gpu_process_bytes{device,user,process}`: nvidia-smi's compute processes
+whose cgroup is no job's, by Slurm's device): `GpuBusyWithoutJob` names them in its
+evidence, and `GpuProcessOutsideJob` tells the person by DM (`user_rule`, below) while
+their process holds a GPU in no job for 15 minutes; root's are no person's.
+
 Per-job GPU usage comes from the same join: `job_device:dcgm_gpu_util_ratio:max` and
 `job_device:dcgm_fb_used_bytes:max` carry each held GPU's utilisation and memory, and
 `job_device:dcgm_sm_util_ratio:max` and `job_device:dcgm_power_watts:max` its SM activity
@@ -245,8 +251,16 @@ the same in every alert. A value takes a format: `{value:bytes}`, `percent`, `du
 `time`, `si`, `count`, `.1f`. A new alert needs a `# evidence:` line or a reason in the
 script's `EXEMPT` (`tests/monitoring/test_alert_evidence.py`); every query is checked as
 PromQL, and the rule cases in `tests/monitoring/` hold what each renders with and without
-data. What Prometheus does not hold (a log line, a process on a GPU outside Slurm) is not
-in the evidence: the description names the command that shows it.
+data. What Prometheus does not hold (a log line) is not in the evidence: the description
+names the command that shows it. Three facts no exporter gives are read on each host
+every minute by `roles/host_evidence` (`playbooks/slurm-cluster/host-evidence.yml`, on
+with the monitoring): the processes on a GPU in no Slurm job
+(`host_evidence_gpu_process_bytes{device,user,process}`), the memory each person's
+logins and jobs hold without the page cache
+(`host_evidence_user_memory_bytes{user,source}`, for `HostMemoryExhausted`) and each
+failed unit's result and exit status (`host_evidence_unit_failed_info{name,result,detail}`,
+for `HostSystemdUnitFailed`). `HostEvidenceStale` and `HostEvidenceNeverReported` warn
+when it stops.
 
 A notice also links where to look and what to do, with the site's addresses (set in the
 config, never in the rules): each alert's dashboard under `alertmanager_dashboard_url`
@@ -294,6 +308,8 @@ the administrators see it:
 | `ContainerOutsideSlurm` | `container-outside-slurm` | DM, daily (it is counted daily) | only once it has stayed a day (`ContainerOutsideSlurmUnattended`), or at once when no owner can be named |
 | `EgressTunnelRunning` | `tunnel` | DM, hourly | Slack as before (security) |
 | `EgressListenerExposed` | `exposed-port` | DM, hourly | Slack as before (security) |
+| `GpuProcessOutsideJob` | `gpu-outside-job` | DM, hourly | `GpuBusyWithoutJob`, once the card is busy with no job holding it |
+| `EgressSshUserRejected` | `outbound-ssh` | DM, hourly | `EgressSshRejected`, as before |
 
 A project past its warn level (`DiskQuotaProjectOverWarnLevel`) is its owners' to act
 on: `owners` in `disk_quota_projects`, `shared_space_data_owners` for the shared data's

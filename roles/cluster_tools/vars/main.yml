@@ -45,10 +45,13 @@ _cluster_tools_usage_active:
   login-limits: "{{ cluster_tools_user_slice_limits | length > 0 }}"
   ssh-rate: "{{ slurm_enable_ssh_rate | bool }}"
   # The rules an alert enforces by naming the person (cluster_tools.person_alerts): run
-  # where their measure is (the container cleanup's count, the egress policy's metrics).
+  # where their measure is (the container cleanup's count, the egress policy's metrics,
+  # the host evidence's GPU processes).
   container-outside-slurm: "{{ slurm_enable_monitoring | bool and slurm_enable_container_storage_gc | bool }}"
   tunnel: "{{ slurm_enable_monitoring | bool and slurm_enable_egress_policy | bool }}"
   exposed-port: "{{ slurm_enable_monitoring | bool and slurm_enable_egress_policy | bool }}"
+  gpu-outside-job: "{{ slurm_enable_monitoring | bool }}"
+  outbound-ssh: "{{ slurm_enable_monitoring | bool and slurm_enable_egress_policy | bool }}"
   queued-jobs: true
   membership-end: true
 # Every part always there: an empty one is a rule the cluster does not run (off).
@@ -80,5 +83,7 @@ _cluster_tools_usage_cfg:
   person_alerts: >-
     {{ (['container-outside-slurm'] if _cluster_tools_usage_active['container-outside-slurm'] else [])
        + (['tunnel'] if _cluster_tools_usage_active['tunnel'] else [])
-       + (['exposed-port'] if _cluster_tools_usage_active['exposed-port'] else []) }}
+       + (['exposed-port'] if _cluster_tools_usage_active['exposed-port'] else [])
+       + (['gpu-outside-job'] if _cluster_tools_usage_active['gpu-outside-job'] else [])
+       + (['outbound-ssh'] if _cluster_tools_usage_active['outbound-ssh'] else []) }}
   warn_fraction: "{{ cluster_user_warn_fraction | float }}"

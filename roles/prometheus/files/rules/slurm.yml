@@ -110,14 +110,42 @@ groups:
         annotations:
           summary: "GPU {{ $labels.device }} on {{ $labels.host }} is {{ $value | humanizePercentage }} busy with no Slurm job holding it"
           description: >-
-            A process outside Slurm, or one left behind by a finished job. As root on the
-            host, `fuser -v /dev/nvidia*` finds it; a GPU reset or reboot clears a hung one.
+            A process outside Slurm, or one left behind by a finished job: the evidence
+            names it where one holds memory on the card (its owner is told by DM,
+            GpuProcessOutsideJob). With none listed, as root on the host
+            `fuser -v /dev/nvidia*` finds it; a GPU reset or reboot clears a hung one.
           # dashboard: gpus()
           # evidence: fact('Busy: {value:percent}');
+          #   gpu_outside();
           #   gpu_state();
           #   gpu_last_holder();
           #   slurm_node()
-          evidence: "Busy: {{ $value | humanizePercentage }}. Memory in use: {{ with printf `host_device:dcgm_fb_used_bytes:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `host_device:dcgm_power_watts:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. Last held by: {{ with printf `topk(1, max_over_time(timestamp(host_device:slurm_gpu_allocated:max{host=%q, device=%q})[6h:1m]))` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} until {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no job in 6h{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Busy: {{ $value | humanizePercentage }}. Processes in no job: {{ with printf `host_evidence_gpu_process_bytes{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"process\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.process }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}none{{ end }}. Memory in use: {{ with printf `host_device:dcgm_fb_used_bytes:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `host_device:dcgm_power_watts:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. Last held by: {{ with printf `topk(1, max_over_time(timestamp(host_device:slurm_gpu_allocated:max{host=%q, device=%q})[6h:1m]))` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} until {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no job in 6h{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
+      # A person's process holds a GPU in no Slurm job (roles/host_evidence: nvidia-smi's
+      # compute processes whose cgroup is no job's): started outside Slurm (a container,
+      # a service of their own) or left behind by a job that ended. The person who can
+      # stop it is told by DM (user_rule, cluster_tools.person_alerts); the alert stays
+      # on the dashboards (class user), and the administrators' is GpuBusyWithoutJob
+      # above, once the card is busy with no job holding it. root's are not a person's
+      # (a diagnostic, a burn-in).
+      - alert: GpuProcessOutsideJob
+        expr: max by (instance, host, device, user, process) (host_evidence_gpu_process_bytes{user!="root"})
+        for: 15m
+        keep_firing_for: 15m
+        labels: {severity: warning, class: user, user_rule: gpu-outside-job}
+        annotations:
+          summary: "{{ $labels.process }} of {{ $labels.user }} holds GPU {{ $labels.device }} on {{ $labels.host }} in no Slurm job"
+          description: >-
+            GPUs are used through Slurm jobs. {{ $labels.user }} is told by DM while the
+            process runs (user_rule, cluster_tools.person_alerts);
+            `nvidia-smi --query-compute-apps=pid,used_memory --format=csv` on the host
+            shows it.
+          # dashboard: gpus()
+          # evidence: fact('GPU memory: {value:bytes}');
+          #   rows('Their processes on GPUs in no job', 'host_evidence_gpu_process_bytes{user=%q}', '{process} on {host} {device}', by='user');
+          #   rows('Held by', 'host_device:slurm_gpu_allocated:max{host=%q, device=%q}', '{user} job {job_id}', by=('host', 'device'), none='no job')
+          evidence: "GPU memory: {{ $value | humanize1024 }}B. Their processes on GPUs in no job: {{ with printf `host_evidence_gpu_process_bytes{user=%q}` $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host\" (sortByLabel \"device\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Labels.device }}{{ end }}{{ else }}no data{{ end }}. Held by: {{ with printf `host_device:slurm_gpu_allocated:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }}{{ end }}{{ else }}no job{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       # A hung GPU: fully busy with no job holding it and no memory in use (no process
       # has a context on it), as after a crashed job; it needs a reset or a reboot. NHC

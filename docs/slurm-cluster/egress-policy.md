@@ -172,12 +172,20 @@ its user; then set `egress_policy_mode: reject`.
 |---|---|
 | `EgressTunnelRunning` | a tunnel program (`egress_policy_tunnel_programs`, but those in `egress_policy_tunnel_programs_allowed`) runs as a user for 5 minutes |
 | `EgressListenerExposed` | a user's socket listens on a non-loopback address, on a port no inbound filter closes, for 30 minutes |
-| `EgressSshRejected` | outbound SSH hit the per-user or node-wide limit in the last 10 minutes |
+| `EgressSshRejected` | outbound SSH hit the per-user or node-wide limit in the last 10 minutes; its evidence names who is refused now and how many addresses each connects to |
+| `EgressSshUserRejected` | a person's own connections pass the per-user limit: they are told by DM while refused (`user_rule: outbound-ssh`); the alert stays on the dashboards (`class: user`) |
 | `EgressPolicyNotLoaded` | the table is missing (a `flush ruleset`, a stopped unit) |
 | `EgressPolicyMetricsStale` | the metrics are over 15 minutes old |
 
-All five are `severity: warning`: Alertmanager posts them to the Slack channel without
-the mention that critical alerts carry, so they never page
+Who is refused comes from the table itself: in reject mode each reason keeps a set of
+the users it refused (`rejected_by_<reason>`, an element a user with its count, gone 10
+minutes after their last rejection: `egress_policy_user_rejected_packets{reason,user}`),
+and the outbound SSH buckets say how many addresses each user connects to
+(`egress_policy_ssh_destinations{user}`). No address is a label.
+
+All six are `severity: warning`: Alertmanager posts them to the Slack channel without
+the mention that critical alerts carry, so they never page; `EgressSshUserRejected`
+(`class: user`) goes to no channel, the administrators' is `EgressSshRejected`
 (`tests/monitoring-smoke` checks the routing). `EgressTunnelRunning` and
 `EgressListenerExposed` also tell the person they name, by DM, while they fire (their
 `user_rule` label; docs/slurm-cluster/slurm-monitor.md): the one who can stop the

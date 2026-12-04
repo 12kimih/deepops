@@ -33,6 +33,8 @@ KINDS = {
     "ssh-block": "resource",  # new logins refused
     "tunnel": "resource",  # a tunnel program running (cluster_tools.person_alerts)
     "exposed-port": "resource",  # a port open to the outside
+    "gpu-outside-job": "resource",  # a process holding a GPU in no Slurm job
+    "outbound-ssh": "resource",  # outbound SSH connections refused past the per-user limit
     # Counted once a day by the cleanup run, its grace in days: told as often as it is
     # measured (an hourly repeat would say a stopped container was running all day).
     "container-outside-slurm": "limit",  # a container outside Slurm past the grace period

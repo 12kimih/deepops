@@ -1,0 +1,37 @@
+---
+# The facts of each host its alerts state and no exporter gives (roles/host_evidence): the
+# alerts on the collector itself. What it reads is evidence of other alerts (rules
+# host.yml, slurm.yml) and the measure of GpuProcessOutsideJob (rules slurm.yml).
+groups:
+  - name: host-evidence
+    rules:
+      # roles/host_evidence reads, every minute, the facts the hosts' alerts state and no
+      # exporter gives (the processes on a GPU in no job, who holds the memory, why a unit
+      # failed). Without it those alerts say less and a person's GPU process is not told.
+      - alert: HostEvidenceStale
+        expr: time() - host_evidence_last_success_timestamp_seconds > 600
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The facts of {{ $labels.host }} its alerts state have not been read for 10 minutes"
+          description: >-
+            host-evidence failed or stopped, so the alerts of this host name no process,
+            person or result: `journalctl -u host-evidence` and `systemctl list-timers
+            host-evidence.timer` on the host.
+          # evidence: stale('host-evidence')
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(host-evidence)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # The unit installed, never a success: the alert above has no timestamp to compare.
+      - alert: HostEvidenceNeverReported
+        expr: |
+          count by (instance, host) (node_systemd_unit_state{name="host-evidence.service"})
+          unless on (instance) host_evidence_last_success_timestamp_seconds
+        for: 30m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The facts of {{ $labels.host }} its alerts state were never read"
+          description: "`journalctl -u host-evidence` on the host names why it failed."
+          # evidence: never('host-evidence')
+          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(host-evidence)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

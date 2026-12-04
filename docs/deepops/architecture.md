@@ -146,6 +146,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── helm_release
 │   ├── host_baseline
 │   ├── host_drift
+│   ├── host_evidence
 │   ├── ingress_policy
 │   ├── internal_ca
 │   ├── io_defaults

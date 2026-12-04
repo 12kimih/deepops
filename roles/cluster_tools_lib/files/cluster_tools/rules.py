@@ -7,7 +7,8 @@ by its enforcer's own code, so a person sees the numbers the enforcer acts on.
 A rule's measure imports the enforcer's decision and applies it to one person: the idle
 GPUs of usage_report.analyze, the levels of disk_report.past, the scratch list
 scratch_space writes, the hot nodes of io_report.collect, the alerts person_alerts.collect
-reads (a container outside Slurm, a tunnel, a port open to the outside), the user slice's cgroup limits
+reads (a container outside Slurm, a tunnel, a port open to the outside, a process on a GPU
+in no job, outbound SSH past its limit), the user slice's cgroup limits
 (cluster_tools_user_slice_limits), Slurm's MaxSubmitJobs and the membership end the
 submit holds apply (submit_holds.ends_holds). Nothing is worked out a second way: a rule
 the enforcer changes changes here with it. tests/cluster-tools-lib/test_rules.py holds
@@ -132,6 +133,10 @@ RULES = (
          "usage", "policy/rules/#tunnel"),
     Rule("exposed-port", "외부 공개 포트", "notice", "person_alerts",
          ("slurm_enable_ingress_policy",), "usage", "policy/rules/#exposed-port"),
+    Rule("gpu-outside-job", "Slurm 잡 밖 GPU 프로세스", "notice", "person_alerts",
+         ("slurm_enable_monitoring",), "usage", "policy/rules/#gpu-outside-job"),
+    Rule("outbound-ssh", "외부 SSH 접속 빈도", "notice, refuse", "person_alerts",
+         ("egress_policy_ssh_rate", "egress_policy_ssh_burst"), "usage", "policy/rules/#outbound-ssh"),
     Rule("queued-jobs", "제출 잡 한도", "refuse", "slurm",
          ("max_submit_jobs (accounting.yml)",), "usage submit", "policy/rules/#submit"),
     Rule("membership-end", "소속 기간 종료", "hold", "submit_holds",
@@ -619,6 +624,8 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
         ("container-outside-slurm", lambda: person_alert("container-outside-slurm", user, cfg, prom)),
         ("tunnel", lambda: person_alert("tunnel", user, cfg, prom)),
         ("exposed-port", lambda: person_alert("exposed-port", user, cfg, prom)),
+        ("gpu-outside-job", lambda: person_alert("gpu-outside-job", user, cfg, prom)),
+        ("outbound-ssh", lambda: person_alert("outbound-ssh", user, cfg, prom)),
         ("queued-jobs", lambda: queued(user, jobs, load("associations"), near(cfg))),
         ("membership-end", lambda: membership(user, cfg, now, ends)),
     ):  # fmt: skip

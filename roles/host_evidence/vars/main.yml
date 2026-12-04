@@ -1,0 +1,18 @@
+---
+_host_evidence_command: /usr/local/libexec/host-evidence
+_host_evidence_config: "{{ cluster_tools_lib_config_dir }}/host-evidence.json"
+_host_evidence_textfile: "{{ node_exporter_prom_dir }}/host-evidence.prom"
+_host_evidence_units: [host-evidence.service, host-evidence.timer]
+_host_evidence_cfg:
+  proc_root: /proc
+  cgroup_root: /sys/fs/cgroup
+  textfile: "{{ _host_evidence_textfile }}"
+  nvidia_smi: "{{ host_evidence_nvidia_smi }}"
+  systemctl: systemctl
+# What this component installs, for its record (roles/component_record): the timer and
+# its service before their files. The cluster tools' directory stays (shared).
+host_evidence_items: >-
+  {{ ['unit:host-evidence.timer', 'unit:host-evidence.service']
+     + _host_evidence_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
+     + ['file:' ~ _host_evidence_command, 'file:' ~ _host_evidence_config, 'file:' ~ _host_evidence_textfile,
+        'file:' ~ cluster_tools_lib_config_records ~ '/host_evidence.json'] }}

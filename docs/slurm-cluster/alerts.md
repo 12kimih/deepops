@@ -240,9 +240,19 @@ Evidence: Exposed listeners of the user.
 
 {host} rejected outbound SSH connections over the {reason} limit (severity `warning`)
 
-A client is connecting faster than the policy allows, often a loop retrying a failing login; left alone, the remote site blocks the cluster's address. `journalctl -k --grep egress-policy` on the host names the uid and destination.
+A client is connecting faster than the policy allows, often a loop retrying a failing login; left alone, the remote site blocks the cluster's address. The evidence names who is refused now (told by DM, EgressSshUserRejected); `journalctl -k --grep egress-policy` on the host names each destination.
 
-Evidence: Packets rejected in 10m, Rejected in 10m on the host, Hosts rejecting SSH now.
+Evidence: Packets rejected in 10m, Refused now, SSH destinations in 10m, Rejected in 10m on the host, Hosts rejecting SSH now.
+
+### EgressSshUserRejected
+
+{host} refuses outbound SSH connections of {user} (severity `warning`, class `user`)
+
+{user} opens SSH connections to one address faster than the policy allows (egress_policy_ssh_rate) and is told by DM while they are refused (user_rule, cluster_tools.person_alerts).
+
+Evidence: Attempts refused, SSH destinations in 10m, Refused on.
+
+Why: The person whose own connections pass the per-user limit (one user to one address: a loop retrying a login) is told by DM while they are refused (user_rule, cluster_tools.person_alerts; the set holds a user for 10 minutes after their last rejection). The alert stays on the dashboards (class user): the administrators' is EgressSshRejected above. The node's limit (ssh_node) is everyone's together and names no one.
 
 ## gpu.yml
 
@@ -408,6 +418,28 @@ Evidence: Units, Host up for.
 
 Why: The unit installed, never a success: the alert above has no timestamp to compare.
 
+## host-evidence.yml
+
+### HostEvidenceStale
+
+The facts of {host} its alerts state have not been read for 10 minutes (severity `warning`)
+
+host-evidence failed or stopped, so the alerts of this host name no process, person or result: `journalctl -u host-evidence` and `systemctl list-timers host-evidence.timer` on the host.
+
+Evidence: Units, Host up for.
+
+Why: roles/host_evidence reads, every minute, the facts the hosts' alerts state and no exporter gives (the processes on a GPU in no job, who holds the memory, why a unit failed). Without it those alerts say less and a person's GPU process is not told.
+
+### HostEvidenceNeverReported
+
+The facts of {host} its alerts state were never read (severity `warning`, after `30m`)
+
+`journalctl -u host-evidence` on the host names why it failed.
+
+Evidence: Units, Host up for.
+
+Why: The unit installed, never a success: the alert above has no timestamp to compare.
+
 ## host.yml
 
 ### JournalRetentionShort
@@ -490,9 +522,9 @@ Evidence: Inodes free, Inodes left, Most files.
 
 {host} has under 3% memory available (severity `warning`, after `15m`)
 
-The kernel's OOM killer is next. `ps -eo pid,user,rss,comm --sort=-rss | head` on {host} shows who holds the memory; work on a login node belongs in a Slurm job.
+The kernel's OOM killer is next. The evidence names who holds the most (logins and jobs); `ps -eo pid,user,rss,comm --sort=-rss | head` on {host} shows the processes. Work on a login node belongs in a Slurm job.
 
-Evidence: Available, Bytes available, Total, Jobs holding its GPUs.
+Evidence: Available, Bytes available, Total, Most memory held, Jobs holding its GPUs.
 
 ### HostClockNotSynchronised
 
@@ -508,7 +540,7 @@ Evidence: Maximum error, Units, Host up for.
 
 `systemctl status {name}` and `journalctl -b -u {name}` on {host} say why; once fixed, `systemctl reset-failed {name}` clears the alert.
 
-Evidence: Failed units on the host, Host up for.
+Evidence: Result, Failed units on the host, Host up for.
 
 Why: A user@<uid>.service is one person's own systemd manager: its failure is theirs (a unit of their own that will not stop), nothing an administrator fixes, so it is left out here. Several people's failing on one host is the system's (HostUserManagersFailed).
 
@@ -1104,9 +1136,19 @@ Why: The bot reads the ledger every 10 minutes; exported only while its service 
 
 GPU {device} on {host} is {value} busy with no Slurm job holding it (severity `warning`, after `15m`)
 
-A process outside Slurm, or one left behind by a finished job. As root on the host, `fuser -v /dev/nvidia*` finds it; a GPU reset or reboot clears a hung one.
+A process outside Slurm, or one left behind by a finished job: the evidence names it where one holds memory on the card (its owner is told by DM, GpuProcessOutsideJob). With none listed, as root on the host `fuser -v /dev/nvidia*` finds it; a GPU reset or reboot clears a hung one.
 
-Evidence: Busy, Memory in use, Power, Last held by, Slurm state.
+Evidence: Busy, Processes in no job, Memory in use, Power, Last held by, Slurm state.
+
+### GpuProcessOutsideJob
+
+{process} of {user} holds GPU {device} on {host} in no Slurm job (severity `warning`, class `user`, after `15m`)
+
+GPUs are used through Slurm jobs. {user} is told by DM while the process runs (user_rule, cluster_tools.person_alerts); `nvidia-smi --query-compute-apps=pid,used_memory --format=csv` on the host shows it.
+
+Evidence: GPU memory, Their processes on GPUs in no job, Held by.
+
+Why: A person's process holds a GPU in no Slurm job (roles/host_evidence: nvidia-smi's compute processes whose cgroup is no job's): started outside Slurm (a container, a service of their own) or left behind by a job that ended. The person who can stop it is told by DM (user_rule, cluster_tools.person_alerts); the alert stays on the dashboards (class user), and the administrators' is GpuBusyWithoutJob above, once the card is busy with no job holding it. root's are not a person's (a diagnostic, a burn-in).
 
 ### GpuStuck
 

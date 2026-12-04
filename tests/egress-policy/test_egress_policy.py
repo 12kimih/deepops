@@ -162,6 +162,18 @@ class Ruleset(unittest.TestCase):
         self.assertNotIn("reject with", audit)
         self.assertNotIn("audit_", reject)
 
+    def test_reject_mode_keeps_who_it_refuses(self):
+        """Owner 2026-12-04: the alert on rejected outbound SSH named no one. Before the
+        reject, each reason's chain counts the packet's user in a set that lets go of them
+        10 minutes after their last rejection: who is refused now, and no address kept."""
+        reject, audit = self.nft(), self.nft(egress_policy_mode="audit")
+        for reason in ("port", "ssh_user", "ssh_node", "dns"):
+            self.assertIn(f"set rejected_by_{reason} {{ typeof meta skuid; size 65535;"
+                          " flags dynamic,timeout; timeout 10m; }", reject)  # fmt: skip
+            self.assertRegex(reject, rf"(?m)^\t\tupdate @rejected_by_{reason} {{ meta skuid counter }}\n"
+                             rf'\t\tcounter name "rejected_{reason}" reject')  # fmt: skip
+        self.assertNotIn("rejected_by_", audit)
+
         def rules(text):
             chains = text[text.index("chain output") : text.index("chain port_reject")]
             return [line for line in chains.splitlines() if line.strip()]

@@ -2,6 +2,8 @@
 structure, never by a directory's name.
 
     kind, keys = classify(text)
+    path = job_path(text)       the job directory, under the cgroup v2 root
+    uid = owner(counts)         whose a job is, from its processes' uids
 
 Slurm puts every process of a job under one job directory: on cgroup v2 a child of
 slurmstepd.scope (or <node>_slurmstepd.scope) other than "system", slurmstepd's waiting
@@ -54,3 +56,26 @@ def classify(text):
     if keys:
         return "job", keys
     return ("slurm" if "slurm" in kinds else "none"), []
+
+
+def job_path(text):
+    """The job directory of the contents of /proc/<pid>/cgroup, as a path under the
+    cgroup v2 root ("/system.slice/slurmstepd.scope/job_7"), or None for a process in no
+    job, on cgroup v1 (its controllers each have a tree) or with an unreadable file."""
+    lines = [line for line in (text or "").splitlines() if line]
+    if len(lines) != 1:
+        return None
+    match = LINE.match(lines[0])
+    parts = [p for p in match[1].split("/") if p] if match else []
+    for i, part in enumerate(parts):
+        if SCOPE.match(part):
+            below = parts[i + 1] if i + 1 < len(parts) else "system"
+            return None if below == "system" else "/" + "/".join(parts[: i + 2])
+    return None
+
+
+def owner(counts):
+    """The uid a job runs as: the most common among its processes (COUNTS, a Counter of
+    uids) other than root, whose are slurmstepd's; 0 where every one is root's."""
+    people = [uid for uid, _ in counts.most_common() if uid != 0]
+    return people[0] if people else 0

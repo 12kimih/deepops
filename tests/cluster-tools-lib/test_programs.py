@@ -29,6 +29,7 @@ PROGRAMS = {
     "container_gc",
     "submit_holds",
     "gpu_diag_idle",
+    "host_evidence",
     "io_fairness",
     "io_usage",
     "power_policy",

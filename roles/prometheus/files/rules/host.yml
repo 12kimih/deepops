@@ -168,14 +168,16 @@ groups:
         annotations:
           summary: "{{ $labels.host }} has under 3% memory available"
           description: >-
-            The kernel's OOM killer is next. `ps -eo pid,user,rss,comm --sort=-rss |
-            head` on {{ $labels.host }} shows who holds the memory; work on a login node
-            belongs in a Slurm job.
+            The kernel's OOM killer is next. The evidence names who holds the most
+            (logins and jobs); `ps -eo pid,user,rss,comm --sort=-rss | head` on
+            {{ $labels.host }} shows the processes. Work on a login node belongs in a
+            Slurm job.
           # evidence: fact('Available: {value:percent}');
           #   rows('Bytes available', 'node_memory_MemAvailable_bytes{host=%q}', '{value:bytes}', by='host');
           #   rows('Total', 'node_memory_MemTotal_bytes{host=%q}', '{value:bytes}', by='host');
+          #   memory_users();
           #   node_jobs()
-          evidence: "Available: {{ $value | humanizePercentage }}. Bytes available: {{ with printf `node_memory_MemAvailable_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Total: {{ with printf `node_memory_MemTotal_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
+          evidence: "Available: {{ $value | humanizePercentage }}. Bytes available: {{ with printf `node_memory_MemAvailable_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Total: {{ with printf `node_memory_MemTotal_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Most memory held: {{ with printf `sort_desc(topk(3, sum by (user) (host_evidence_user_memory_bytes{host=%q})))` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: HostClockNotSynchronised
         expr: min_over_time(node_timex_sync_status[5m]) == 0 and node_timex_maxerror_seconds >= 16
@@ -205,9 +207,10 @@ groups:
             `systemctl status {{ $labels.name }}` and `journalctl -b -u {{ $labels.name
             }}` on {{ $labels.host }} say why; once fixed, `systemctl reset-failed {{
             $labels.name }}` clears the alert.
-          # evidence: rows('Failed units on the host', 'node_systemd_unit_state{host=%q, state="failed"} == 1', '{name}', by='host');
+          # evidence: unit_result();
+          #   rows('Failed units on the host', 'node_systemd_unit_state{host=%q, state="failed"} == 1', '{name}', by='host');
           #   booted()
-          evidence: "Failed units on the host: {{ with printf `node_systemd_unit_state{host=%q, state=\"failed\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          evidence: "Result: {{ with printf `host_evidence_unit_failed_info{host=%q, name=%q}` $labels.host $labels.name | query }}{{ range $i, $s := sortByLabel \"detail\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.detail }}{{ end }}{{ else }}no data{{ end }}. Failed units on the host: {{ with printf `node_systemd_unit_state{host=%q, state=\"failed\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # The user managers of this many people failed on one host at once
       # (prometheus_user_managers_failed, deepops_user_managers_failed_threshold): a

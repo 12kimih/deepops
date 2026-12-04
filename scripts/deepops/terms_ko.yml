@@ -310,6 +310,18 @@ terms:
       - 열린 포트
     why: A port a person's process listens on that the outside can reach; 공개 says who can
       reach it, 노출 read as an accident.
+  - use: Slurm 잡 밖 GPU 프로세스
+    title_not:
+      - 잡 없는 GPU 프로세스
+      - 미할당 GPU 사용
+    why: A process holding a GPU in no Slurm job (owner 2026-12-04, the rule its owner is
+      told of); the process is the thing the person stops, as 터널 프로그램.
+  - use: 외부 SSH 접속 빈도
+    title_not:
+      - 외부 SSH 제한
+      - 아웃바운드 SSH
+    why: How often a person opens new SSH connections from the cluster to one outside
+      address; 빈도 as the logins' rule (SSH 접속 빈도), 외부 for the direction.
   - use: 차단 기준
     not:
       - 새 (?:SSH )?접속[^\n]*\(한도 \d+번\)

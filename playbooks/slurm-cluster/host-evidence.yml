@@ -1,0 +1,19 @@
+---
+# The facts of each host its alerts state and no exporter gives, every minute
+# (roles/host_evidence), as node_exporter textfile metrics: the GPU processes in no
+# Slurm job, the memory each person holds, each failed unit's result. Read now with
+#   sudo systemctl start host-evidence.service
+# Every host it runs on converges: present where deepops_components says so (the
+# switch and the target group, roles/deploy_defaults/vars/main.yml), removed elsewhere.
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  roles:
+    - role: deploy_defaults
+    - role: host_evidence
+      host_evidence_state: "{{ deepops_components.host_evidence | component_phase(deepops_phase) }}"
+  tags: ['host-evidence']
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources
