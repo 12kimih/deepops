@@ -341,7 +341,7 @@ class IoCancel(unittest.TestCase):
         ("scontrol", ("update", f"JobId={job}", "AdminComment=cluster-rule-cancel io-heavy")),
         ("scancel", (job,)))]  # fmt: skip
 
-    def run_io(self, prom, d, now, member=True, **cfg):
+    def run_io(self, prom, d, now, member=True, fail=False, **cfg):
         posted, calls = [], []
 
         class Slack(FakeDM):
@@ -351,6 +351,8 @@ class IoCancel(unittest.TestCase):
                 pass
 
             def post(self, channel, text, blocks=None, thread_ts=None, cls=None):
+                if fail:
+                    raise RuntimeError("Slack chat.postMessage failed: channel_not_found")
                 posted.append((channel, text))
                 return "ts"
 
@@ -363,7 +365,10 @@ class IoCancel(unittest.TestCase):
             mock.patch.object(report.time, "time", lambda: now),
             mock.patch.object(report, "run", lambda *argv: calls.append(argv)),
         ):
-            report.io(cfg, mock.Mock(dry_run=False, to=None))
+            try:
+                report.io(cfg, mock.Mock(dry_run=False, to=None))
+            except RuntimeError:
+                self.assertTrue(fail, "only a failed DM fails the run")
         return posted, calls, json.loads(Path(f"{d}/io.json").read_text())
 
     def held(self, minutes, **kw):
@@ -379,28 +384,38 @@ class IoCancel(unittest.TestCase):
             all_calls += c
         return all_posted, all_calls, saved
 
-    def test_a_person_holding_a_slow_disk_is_warned_then_their_largest_jobs_cancelled(self):
+    def test_a_person_holding_a_slow_disk_is_told_once_then_their_largest_jobs_cancelled(self):
+        """Owner 2026-12-04: a notice at 15 minutes, a warning at 30 and the cancel at 60
+        were a message too many. One DM at the warning's step says the share and the
+        cancel ahead; the next is the cancel's."""
         with tempfile.TemporaryDirectory() as d:
             posted, calls, _ = self.steps(d, 25)
-            self.assertEqual(calls, [])
-            self.assertFalse(any("자동 취소" in t for _, t in posted), "not yet half an hour of it")
+            self.assertEqual((posted, calls), ([], []), "nothing before the warning's step")
             posted, calls, _ = self.run_io(self.held(30), d, NOW + 1800)
-            warn = [t for _, t in posted if t.startswith("자동 취소 조건")]
-            self.assertEqual(len(warn), 1, posted)
+            self.assertEqual([c for c, _ in posted], ["UALICE"], "one DM in the run")
+            lines = posted[0][1].splitlines()
             self.assertEqual(
-                warn[0].splitlines()[:5],
-                ["자동 취소 조건: `/home` 응답 지연 중 I/O 점유율 40% 이상인 시간: 최근 3시간 안에 누적 1시간",
-                 "현재 누적: 30분", f"가장 이른 취소 시각: {time.strftime('%H:%M', time.localtime(NOW + 3600))}",
+                lines[:3],
+                ["`/home` I/O 점유율: 71% (최근 15분, 알림 기준 40%)", "같은 시각 `/home` 응답 지연: 노드 2대",
+                 "응답 지연 중 알림 기준 이상인 시간: 최근 3시간 중 30분"],
+            )  # fmt: skip
+            at = lines.index(
+                "자동 취소 조건: `/home` 응답 지연 중 I/O 점유율 40% 이상인 시간: 최근 3시간 안에 누적 1시간"
+            )
+            self.assertEqual(
+                lines[at + 1 : at + 4],
+                [f"가장 이른 취소 시각: {time.strftime('%H:%M', time.localtime(NOW + 3600))}",
                  "취소 대상 잡:", "- `101` (`n1`): I/O 점유율 14%"],
             )  # fmt: skip
+            self.assertEqual(lines[-1], "내 현황: `usage io`")
             self.assertEqual(calls, [], "warned, not cancelled")
             posted, calls, _ = self.steps(d, 55, start=35)
-            self.assertEqual((calls, [t for _, t in posted if "자동 취소" in t]), ([], []), "one warning")
+            self.assertEqual((posted, calls), ([], []), "nothing more until the cancel")
             posted, calls, saved = self.run_io(self.held(60), d, NOW + 3600)
             self.assertEqual(calls, self.CANCELS)
-            told = [t for _, t in posted if t.startswith("자동 취소 사유")]
-            self.assertEqual(len(told), 1, posted)
-            self.assertIn("취소된 잡:\n- `101` (`n1`)", told[0])
+            self.assertEqual(len(posted), 1, "the cancel's DM alone, not the notice again at its repeat")
+            self.assertTrue(posted[0][1].startswith("자동 취소 사유"))
+            self.assertIn("취소된 잡:\n- `101` (`n1`)", posted[0][1])
             self.assertEqual(sorted(saved["cancelled"]), ["101", "102", "103"])
             self.assertEqual(saved["holders"], {})
 
@@ -410,19 +425,41 @@ class IoCancel(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             self.run_io(self.held(30), d, NOW)  # warned
             for m in range(5, 60, 5):  # every client fast for an hour: nothing held now
-                _, calls, _ = self.run_io(self.held(30, now=()), d, NOW + m * 60)
-                self.assertEqual(calls, [])
+                posted, calls, _ = self.run_io(self.held(30, now=()), d, NOW + m * 60)
+                self.assertEqual((posted, calls), ([], []))
             _, calls, _ = self.run_io(self.held(60), d, NOW + 3600)
             self.assertEqual(calls, self.CANCELS, "the half hour before the lull counts")
 
     def test_the_cancel_waits_the_warning_time_after_the_warning(self):
         with tempfile.TemporaryDirectory() as d:
             posted, calls, _ = self.run_io(self.held(90), d, NOW)  # first seen past the cancel's time
-            self.assertEqual((len(posted), calls), (2, []), "the notice and the warning, no cancel")
+            self.assertEqual((len(posted), calls), (1, []), "the one DM, no cancel")
+            self.assertIn(
+                f"가장 이른 취소 시각: {time.strftime('%H:%M', time.localtime(NOW + 1800))}", posted[0][1]
+            )
             _, calls, _ = self.run_io(self.held(95), d, NOW + 300)
             self.assertEqual(calls, [], "five minutes after the warning")
             _, calls, _ = self.run_io(self.held(120), d, NOW + 1800)
             self.assertEqual(calls, self.CANCELS)
+
+    def test_a_warning_that_did_not_reach_them_cancels_nothing_and_goes_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            _, calls, saved = self.steps(d, 90, fail=True)
+            self.assertEqual(calls, [])
+            self.assertIsNone(saved["holders"]["io alice /home"]["warned"])
+            posted, calls, _ = self.run_io(self.held(95), d, NOW + 95 * 60)
+            self.assertEqual((len(posted), calls), (1, []), "the warning, once Slack takes it")
+            _, calls, _ = self.run_io(self.held(125), d, NOW + 125 * 60)
+            self.assertEqual(calls, self.CANCELS)
+
+    def test_with_the_cancel_off_the_dm_goes_at_the_notices_time(self):
+        with tempfile.TemporaryDirectory() as d:
+            posted, _, _ = self.run_io(self.held(15), d, NOW, io_cancel_after_hours=0)
+            self.assertEqual([c for c, _ in posted], ["UALICE"])
+            self.assertNotIn("자동 취소", posted[0][1])
+        with tempfile.TemporaryDirectory() as d:
+            posted, _, _ = self.run_io(self.held(15), d, NOW)
+            self.assertEqual(posted, [], "on: one DM, at the warning's step")
 
     def test_a_job_cancelled_is_not_named_again_while_the_window_still_holds_its_io(self):
         with tempfile.TemporaryDirectory() as d:
@@ -430,10 +467,11 @@ class IoCancel(unittest.TestCase):
             self.run_io(self.held(60), d, NOW + 1800)
             posted, calls, _ = self.run_io(self.held(65), d, NOW + 2100)
             self.assertEqual(calls, [])
-            warn = [t for _, t in posted if t.startswith("자동 취소 조건")]
-            self.assertEqual(len(warn), 1, "the jobs left are warned anew")
-            self.assertNotIn("`101`", warn[0])
-            self.assertIn("- `104` (`n4`)", warn[0])
+            warn = [t for _, t in posted if "자동 취소 조건" in t]
+            self.assertEqual(len(warn), 1, "the jobs left are warned anew, within the notice's repeat")
+            targets = warn[0].split("취소 대상 잡:\n", 1)[1]
+            self.assertNotIn("`101`", targets)
+            self.assertIn("- `104` (`n4`)", targets)
 
     def test_falling_under_the_warning_step_makes_the_next_warning_new(self):
         with tempfile.TemporaryDirectory() as d:
@@ -441,7 +479,7 @@ class IoCancel(unittest.TestCase):
             _, _, saved = self.run_io(self.held(10), d, NOW + 7200)  # the window moved on
             self.assertIsNone(saved["holders"]["io alice /home"]["warned"])
             posted, _, _ = self.run_io(self.held(30), d, NOW + 9000)
-            self.assertEqual(len([t for _, t in posted if t.startswith("자동 취소 조건")]), 1)
+            self.assertEqual(len([t for _, t in posted if "자동 취소 조건" in t]), 1)
 
     def test_a_person_loading_it_from_logins_alone_is_told_never_cancelled(self):
         with tempfile.TemporaryDirectory() as d:

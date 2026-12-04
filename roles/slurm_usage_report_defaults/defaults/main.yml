@@ -25,17 +25,18 @@ slurm_usage_report_cancel_warn_hours: 1
 # (user_mount:disk_share:heavy, roles/prometheus rules io-usage.yml). The steps count
 # how long that held within the last io_cancel_window_hours, added up, so the load split
 # over many jobs and stalls that come and go count as what they are: io_minutes of it
-# and the person is told (roles/slurm_usage_report).
+# and the person is told (roles/slurm_usage_report), or, with the cancel below on, at
+# its warning's step instead: one DM says the share and the cancel ahead.
 slurm_usage_report_io_share: 0.4
 slurm_usage_report_io_minutes: 15
 # A disk busy this much over the last io_minutes with nobody holding it: said, without a
 # name, in the day message's hourly line (the load of many).
 slurm_usage_report_io_busy: 0.9
 # io_cancel_after_hours of it (0 = never) and the person's jobs on that mount are
-# cancelled, the largest first until the rest is under io_share; they are warned by DM
-# io_cancel_warn_hours of it ahead, and that long before at least; the same steps as the
-# idle cancel (cluster_tools.ladder). A person loading it from logins alone,
-# or whose jobs hardly touch it, is only told.
+# cancelled, the largest first until the rest is under io_share; their one DM goes
+# io_cancel_warn_hours of it ahead, with the jobs and the earliest time, and the cancel
+# that long after it at least; the same steps as the idle cancel (cluster_tools.ladder).
+# A person loading it from logins alone, or whose jobs hardly touch it, is only told.
 # Announce the policy before enabling.
 slurm_usage_report_io_cancel_after_hours: 0
 slurm_usage_report_io_cancel_warn_hours: 1

@@ -77,23 +77,30 @@ rule's steps count how long that held within the last
 `slurm_usage_report_io_cancel_window_hours` (3), added up, by
 `slurm-usage-report-io.timer` (every 5 minutes), for the people who hold the disk now:
 
-- `slurm_usage_report_io_minutes` (15) of it: a DM with their share, the level, the
-  time held, and each node's jobs and each login with theirs, at once and then by the
-  resource tier of `slurm_usage_report_notice_repeat_hours` (1 hour) while it lasts.
-  The day message's hourly line names them with their shares; a disk busy
-  `slurm_usage_report_io_busy` (0.9) or more with nobody holding it is said there
-  without a name. Nothing goes to the administrators' channel (decision 12).
+- One DM, with their share, the level, the time held, and each node's jobs and each
+  login with theirs, at once and then by the resource tier of
+  `slurm_usage_report_notice_repeat_hours` (1 hour) while it lasts. It goes at
+  `slurm_usage_report_io_minutes` (15) of it while the cancel is off; with the cancel
+  on it goes at the warning's step instead,
+  `slurm_usage_report_io_cancel_warn_hours` ahead of the cancel
+  (`io_report.notice_seconds`), and says the cancel too: the condition, the jobs and
+  the earliest time. A notice, then a warning, then the cancel within one hour was a
+  message too many (owner 2026-12-04). The day message's hourly line names the people
+  told with their shares; a disk busy `slurm_usage_report_io_busy` (0.9) or more with
+  nobody holding it is said there without a name. Nothing goes to the administrators'
+  channel (decision 12).
 - `slurm_usage_report_io_cancel_after_hours` (0, never) of it: their jobs on that mount
   are cancelled, the largest first until what is left of their share is under the
   level, and only jobs that are a material part of it (`io_report.targets`,
-  `MATERIAL`: a fifth of the level each). They are warned by DM
-  `slurm_usage_report_io_cancel_warn_hours` (1) of it ahead, and that long before at
-  least, with the jobs and the earliest time, and told once the jobs went; each job is
-  marked first like the idle cancel (`vocab.RULE_CANCEL_MARK`, so no end mail of its
-  own), and the hour's record names it with the other cancellations. A warning that
-  could not be delivered cancels nothing. A person loading the disk from logins alone,
-  or with jobs that hardly touch it, has no job to cancel: the notice is theirs, and the login node's per-user limits
-  bound them (`cluster_tools_user_slice_limits`).
+  `MATERIAL`: a fifth of the level each). The DM above is the warning: the cancel
+  comes `slurm_usage_report_io_cancel_warn_hours` (1) after it at the earliest, and a
+  DM that could not be delivered cancels nothing. They are told once the jobs went,
+  in place of the notice's repeat; each job is marked first like the idle cancel
+  (`vocab.RULE_CANCEL_MARK`, so no end mail of its own), and the hour's record names
+  it with the other cancellations. A person loading the disk from logins alone, or
+  with jobs that hardly touch it, has no job to cancel: the DM says their share only,
+  and the login node's per-user limits bound them
+  (`cluster_tools_user_slice_limits`).
 
 Both cancels take the same steps (`cluster_tools.ladder`): the idle cancel counts from
 when its condition began, this one the time its condition held, added up. `usage io`

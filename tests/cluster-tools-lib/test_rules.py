@@ -314,10 +314,10 @@ class Agreement(unittest.TestCase):
             kim = rules.io("kim", cfg, object())
         self.assertEqual((kim.state, kim.when), ("act", "자동 취소 대상"))
         self.assertEqual(
-            kim.limit, "응답 지연 중 I/O 점유율 25% 이상: 누적 15분 알림, 1시간 자동 취소 (최근 3시간)"
+            kim.limit, "응답 지연 중 I/O 점유율 25% 이상: 누적 30분 알림, 1시간 자동 취소 (최근 3시간)"
         )
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1500)):
-            self.assertEqual(rules.io("kim", cfg, object()).state, "warn")
+            self.assertEqual(rules.io("kim", cfg, object()).state, "ok", "one DM, at the warning's step")
 
     def test_login_reads_the_user_slice(self):
         with tempfile.TemporaryDirectory() as root:
