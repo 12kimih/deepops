@@ -129,6 +129,12 @@ deepops_component_registry:
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-cluster}
     needs: [node_exporter]
+  # The facts of each host its alerts state (GPU processes outside jobs, memory by
+  # person, failed units' results), on every host.
+  host_evidence:
+    rules:
+      - {switch: "{{ slurm_enable_monitoring }}", group: slurm-cluster}
+    needs: [node_exporter]
   slurm_metrics:
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-metric}

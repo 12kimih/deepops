@@ -196,6 +196,46 @@ class EgressMetricsTests(unittest.TestCase):
         self.assertNotIn("ssh_user4", state["sets"])
         self.assertTrue(em.in_set(state, "inbound_tcp", 22))
 
+    def test_who_is_refused_now_and_how_many_ssh_destinations_each_opened(self):
+        """Owner 2026-12-04: the alert on rejected outbound SSH named a host and a count; the
+        administrator read the kernel log for the uid. The table keeps each refused user
+        for 10 minutes (rejected_by_<reason>) and the SSH buckets say how many addresses
+        each connects to; no address becomes a label."""
+        table = {"nftables": [*TABLE["nftables"],
+                              {"set": {"family": "inet", "name": "rejected_by_ssh_user", "table": "egress_policy",
+                                       "type": "uid", "flags": ["timeout", "dynamic"], "timeout": 600, "elem": [
+                                           {"elem": {"val": 2001, "timeout": 600, "expires": 540,
+                                                     "counter": {"packets": 37, "bytes": 2220}}},
+                                           {"elem": {"val": "carol", "counter": {"packets": 2, "bytes": 120}}}]}},
+                              {"set": {"family": "inet", "name": "rejected_by_port", "table": "egress_policy",
+                                       "type": "uid", "flags": ["timeout", "dynamic"]}},
+                              {"set": {"family": "inet", "name": "ssh_user4", "table": "egress_policy",
+                                       "type": ["uid", "ipv4_addr"], "flags": ["timeout", "dynamic"], "elem": [
+                                           {"elem": {"val": {"concat": [2001, "192.0.2.4"]}, "expires": 571,
+                                                     "limit": {"rate": 20, "burst": 30, "per": "minute"}}},
+                                           {"elem": {"val": {"concat": [2001, "192.0.2.5"]}, "expires": 10}},
+                                           {"elem": {"val": {"concat": [2000, "192.0.2.4"]}, "expires": 10}}]}},
+                              {"set": {"family": "inet", "name": "ssh_user6", "table": "egress_policy",
+                                       "type": ["uid", "ipv6_addr"], "flags": ["timeout", "dynamic"], "elem": [
+                                           {"elem": {"val": {"concat": [2001, "2001:db8::4"]}, "expires": 10}}]}}]}  # fmt: skip
+        values = self.metrics(table)
+        k = prom.key
+        self.assertEqual(
+            values[k("egress_policy_user_rejected_packets", reason="ssh_user", user="dave")], "37"
+        )
+        self.assertEqual(
+            values[k("egress_policy_user_rejected_packets", reason="ssh_user", user="carol")], "2"
+        )
+        self.assertFalse([key for key in values if key[0] == "egress_policy_user_rejected_packets"
+                          and dict(key[1])["reason"] == "port"], "nobody refused: no series")  # fmt: skip
+        self.assertEqual(
+            values[k("egress_policy_ssh_destinations", user="dave")], "3", "both address families"
+        )
+        self.assertEqual(values[k("egress_policy_ssh_destinations", user="bob")], "1")
+        self.assertFalse([key for key in values if any("192.0.2" in str(v) for _, v in key[1])])
+        self.assertNotIn("ssh_user4", em.policy(table)["sets"])
+        self.assertFalse([key for key in self.metrics(TABLE) if key[0] == "egress_policy_ssh_destinations"])
+
     def test_reject_counters(self):
         values = self.metrics(TABLE)
         self.assertEqual(values[prom.key("egress_policy_rejected_packets_total", reason="port")], "4")

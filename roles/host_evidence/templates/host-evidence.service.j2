@@ -1,0 +1,15 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Write the facts of this host its alerts state as node_exporter metrics
+
+[Service]
+Type=oneshot
+# A oneshot has no start timeout by default; one hang would stop its timer for good.
+TimeoutStartSec=50s
+# The directory may sit on /run, which is empty after a boot.
+ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
+ExecStart={{ _host_evidence_command }} {{ _host_evidence_config }}
+Nice=10
+# Every minute: only what goes wrong reaches the journal.
+SyslogLevel=notice
+LogLevelMax=notice

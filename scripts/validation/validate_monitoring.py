@@ -140,6 +140,7 @@ SOURCES = {
     "shared_data": r"shared_data_\w+",  # the shared data's export, the bot's rounds (roles/shared_space)
     "submit_holds": r"submit_holds_\w+",  # who may not submit (roles/submit_holds)
     "gpu_diag_idle": r"gpu_diag_idle_\w+",  # the weekly GPU diagnostics (roles/gpu_diag_idle)
+    "host_evidence": r"host_evidence_\w+",  # the facts the alerts state (roles/host_evidence)
     "io_usage": r"io_usage_\w+",  # each job's and login's I/O (roles/io_usage)
     "io_fairness": r"io_fairness_\w+",  # whether iocost shares a disk (roles/io_fairness)
     "power_policy": r"power_policy_\w+",  # the hosts' power settings held at performance (roles/power_policy)

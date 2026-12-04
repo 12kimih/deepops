@@ -1,0 +1,16 @@
+---
+# host_evidence -- the facts of a host its alerts state and no exporter gives, every
+# minute as node_exporter metrics (cluster_tools.host_evidence): the GPU processes in no
+# Slurm job with their user, command and GPU memory (GpuBusyWithoutJob,
+# GpuProcessOutsideJob), the memory each person's logins and jobs hold
+# (HostMemoryExhausted) and each failed unit's result and exit status
+# (HostSystemdUnitFailed). An alert names them in its evidence
+# (scripts/deepops/alert_evidence.py), so the administrator reads who and what in the
+# message, not after logging in. docs/slurm-cluster/slurm-monitor.md.
+
+# present, absent or kept (docs/deepops/component-state.md); a deploy sets it from
+# deepops_components (with the monitoring, on every host of the cluster).
+host_evidence_state: present
+
+# The NVIDIA CLI that lists the processes on each GPU; a host without it reports none.
+host_evidence_nvidia_smi: nvidia-smi

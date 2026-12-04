@@ -31,6 +31,11 @@ PORT = alert("exposed-port", "kim", alertname="EgressListenerExposed", process="
 CONTAINER = alert("container-outside-slurm", "lee", host="n2", alertname="ContainerOutsideSlurm")
 
 
+GPU = alert("gpu-outside-job", "kim", host="n3", alertname="GpuProcessOutsideJob", process="python",
+            device="nvidia2", **{"class": "user"})  # fmt: skip
+SSH = alert("outbound-ssh", "lee", host="n2", alertname="EgressSshUserRejected", **{"class": "user"})
+
+
 class Prom:
     def __init__(self, series):
         self.series = series
@@ -58,6 +63,23 @@ class Texts(unittest.TestCase):
         self.assertEqual(person_alerts.collect(Prom(series)), [])
         self.assertEqual(
             [i["user"] for i in person_alerts.collect(Prom([TUNNEL, CONTAINER]), "lee")], ["lee"]
+        )
+
+    def test_a_gpu_process_in_no_job_and_refused_outbound_ssh_are_told_as_facts(self):
+        """Owner 2026-12-04: the two alerts whose cause is a person and whose metric named
+        none. The fact is what runs and where; each card is told by its own key."""
+        items = {i["rule"]: i for i in person_alerts.collect(Prom([GPU, SSH]))}
+        self.assertEqual(person_alerts.fact(items["gpu-outside-job"]),
+                         "Slurm 잡 밖 GPU 프로세스 `python` 실행 중 (`nvidia2`)")  # fmt: skip
+        self.assertEqual(
+            person_alerts.fact(items["outbound-ssh"]), "외부 SSH 접속 빈도 초과, 새 접속 거부 중"
+        )
+        self.assertEqual(person_alerts.key(items["gpu-outside-job"]), "gpu-outside-job n3 kim python nvidia2")
+        other = alert("gpu-outside-job", "kim", host="n3", process="python", device="nvidia3")
+        self.assertNotEqual(person_alerts.key(person_alerts.collect(Prom([other]))[0]),
+                            person_alerts.key(items["gpu-outside-job"]))  # fmt: skip
+        self.assertTrue(
+            person_alerts.dm_text(items["outbound-ssh"]).startswith("`n2` 외부 SSH 접속 빈도 초과")
         )
 
     def test_every_rule_here_is_a_rule_with_a_notice_tier_and_this_enforcer(self):

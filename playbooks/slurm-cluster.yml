@@ -269,6 +269,13 @@
   tags:
     - io-usage
 
+- name: Report the facts of each host its alerts state
+  import_playbook: slurm-cluster/host-evidence.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - host-evidence
+
 - name: Install monitoring services | Install the Slack usage report
   import_playbook: slurm-cluster/slurm-usage-report.yml
   vars:
@@ -540,6 +547,13 @@
     deepops_phase: remove
   tags:
     - io-usage
+
+- name: Remove the host evidence where it is no longer wanted
+  import_playbook: slurm-cluster/host-evidence.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - host-evidence
 
 - name: Turn iocost off where it is no longer wanted
   import_playbook: slurm-cluster/io-fairness.yml

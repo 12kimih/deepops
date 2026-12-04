@@ -8,6 +8,13 @@ reports them, read from /proc and the policy's nftables table:
 
   egress_policy_loaded                          1 when the table is in the kernel
   egress_policy_rejected_packets_total{reason}  the table's reject counters
+  egress_policy_user_rejected_packets{reason,user}
+                                                whom it refuses now: a user's rejected
+                                                attempts since their first, gone 10
+                                                minutes after their last
+  egress_policy_ssh_destinations{user}          the addresses a user opened outbound SSH
+                                                connections to in the last 10 minutes
+                                                (a count: no address is a label)
   egress_policy_audit_packets_total{reason,user,proto,port}
                                                 in audit mode, what would be rejected,
                                                 let through and counted per user,
@@ -211,6 +218,34 @@ def in_set(state, name, value):
 
 
 AUDIT_SET = "audit_"
+# The users the policy refuses now, a set per reason (an element a user with its count,
+# gone 10 minutes after their last rejection), and the outbound SSH buckets (an element
+# a user and a destination, for 10 minutes): roles/egress_policy's table.
+REJECTED_SET = "rejected_by_"
+SSH_BUCKETS = ("ssh_user4", "ssh_user6")
+
+
+def _elements(elems):
+    """Each element of an nft JSON set as (value, the element's own fields)."""
+    for e in elems or []:
+        inner = e.get("elem") if isinstance(e, dict) and isinstance(e.get("elem"), dict) else None
+        yield (inner.get("val"), inner) if inner else (e, {})
+
+
+def rejected_users(elems):
+    """[(uid, packets)] of a rejected_by set: each user refused within its timeout."""
+    return [(uid, (fields.get("counter") or {}).get("packets", 0)) for uid, fields in _elements(elems)
+            if isinstance(uid, (int, str))]  # fmt: skip
+
+
+def destinations(elems):
+    """Counter {uid: destinations} of an outbound SSH bucket set (uid . address)."""
+    out = Counter()
+    for value, _ in _elements(elems):
+        parts = value.get("concat") if isinstance(value, dict) else None
+        if parts:
+            out[parts[0]] += 1
+    return out
 
 
 def audited(elems):
@@ -230,7 +265,8 @@ def audited(elems):
 def policy(table_json):
     """What the loaded table says: {loaded, counters, inbound, sets, audit}: SETS holds each
     set of single addresses or ports, as ranges (set_elements)."""
-    state = {"loaded": table_json is not None, "counters": {}, "inbound": False, "sets": {}, "audit": {}}
+    state = {"loaded": table_json is not None, "counters": {}, "inbound": False, "sets": {}, "audit": {},
+             "rejected": {}, "ssh_destinations": Counter()}  # fmt: skip
     for item in (table_json or {}).get("nftables", []):
         if "counter" in item:
             state["counters"][item["counter"]["name"]] = item["counter"].get("packets", 0)
@@ -238,11 +274,17 @@ def policy(table_json):
             state["inbound"] = True
         elif "set" in item and item["set"]["name"].startswith(AUDIT_SET):
             state["audit"][item["set"]["name"][len(AUDIT_SET) :]] = audited(item["set"].get("elem"))
+        elif "set" in item and item["set"]["name"].startswith(REJECTED_SET):
+            state["rejected"][item["set"]["name"][len(REJECTED_SET) :]] = rejected_users(
+                item["set"].get("elem")
+            )
+        elif "set" in item and item["set"]["name"] in SSH_BUCKETS:
+            state["ssh_destinations"] += destinations(item["set"].get("elem"))
         elif "set" in item and not isinstance(item["set"].get("type"), list):
             state["sets"][item["set"]["name"]] = set_elements(item["set"].get("elem"))
-        # A set keyed by a concatenation (the outbound SSH buckets: uid . address, filled
-        # while someone connects out) holds tuples, no address or port range: none is read
-        # here (2026-12-03: one such element failed every run while it lived).
+        # Any other set keyed by a concatenation holds tuples, no address or port range:
+        # none is read as one (2026-12-03: an outbound SSH bucket's element, uid . address,
+        # failed every run while it lived; those are counted above, by name).
     return state
 
 
@@ -297,6 +339,23 @@ def textfile(cfg, table_json, inbound_json=None, proc_root="/proc", now=None):
     for name, packets in sorted(state["counters"].items()):
         if name.startswith("rejected_"):
             lines.append(series("egress_policy_rejected_packets_total", {"reason": name[9:]}, packets))
+    lines += [
+        "# HELP egress_policy_user_rejected_packets Connection attempts of a user the egress policy rejected,"
+        " by rule, since their first; gone 10 minutes after their last.",
+        "# TYPE egress_policy_user_rejected_packets gauge",
+    ]
+    for reason, rows in sorted(state["rejected"].items()):
+        for user, packets in sorted((user_name(uid), packets) for uid, packets in rows):
+            lines.append(
+                series("egress_policy_user_rejected_packets", {"reason": reason, "user": user}, packets)
+            )
+    lines += [
+        "# HELP egress_policy_ssh_destinations Addresses a user opened outbound SSH connections to"
+        " in the last 10 minutes.",
+        "# TYPE egress_policy_ssh_destinations gauge",
+    ]
+    for user, count in sorted((user_name(uid), n) for uid, n in state["ssh_destinations"].items()):
+        lines.append(series("egress_policy_ssh_destinations", {"user": user}, count))
     lines += [
         "# HELP egress_policy_audit_packets_total Packets the egress policy would have rejected"
         " (audit mode lets them through), by rule, user, protocol and port.",

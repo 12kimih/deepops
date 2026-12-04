@@ -114,6 +114,9 @@ groups:
         labels: {component: host_drift, playbook: playbooks/generic/host-drift.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: host_evidence, playbook: playbooks/slurm-cluster/host-evidence.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: hpcsdk, playbook: playbooks/nvidia-software/nvidia-hpc-sdk.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

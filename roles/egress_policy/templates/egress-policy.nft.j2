@@ -6,8 +6,10 @@
 {%- if items | length > 0 %} elements = { {{ items | join(', ') }} };{% endif -%}
 {%- endmacro %}
 {# Where the policy refuses a connection (one chain per reason): reject mode rejects and
-   counts it; audit mode counts it per user, protocol and port in audit_<reason> and lets
-   it through. #}
+   counts it, in all (rejected_<reason>) and per user (rejected_by_<reason>: an element a
+   user, gone 10 minutes after their last rejection, so the set says who is being
+   refused now); audit mode counts it per user, protocol and port in audit_<reason> and
+   lets it through. #}
 {% set reasons = ['port', 'ssh_user', 'ssh_node'] + (['dns'] if egress_policy_dns_local_only else []) %}
 {% macro refuse(reason) %}
 	chain {{ reason }}_reject {
@@ -16,6 +18,7 @@
 		meta l4proto { tcp, udp, sctp, dccp, udplite } update @audit_{{ reason }} { meta skuid . meta l4proto . th dport counter } accept
 		update @audit_{{ reason }} { meta skuid . meta l4proto . 0 counter } accept
 {% else %}
+		update @rejected_by_{{ reason }} { meta skuid counter }
 		counter name "rejected_{{ reason }}" reject with icmpx admin-prohibited
 {% endif %}
 	}
@@ -31,6 +34,7 @@ table inet egress_policy {
 	set audit_{{ reason }} { typeof meta skuid . meta l4proto . th dport; size 65535; flags dynamic,timeout; timeout {{ egress_policy_audit_timeout }}; }
 {% else %}
 	counter rejected_{{ reason }} {}
+	set rejected_by_{{ reason }} { typeof meta skuid; size 65535; flags dynamic,timeout; timeout 10m; }
 {% endif %}
 {% endfor %}
 

@@ -47,6 +47,28 @@ class Spec(unittest.TestCase):
         )
 
 
+class JobDirectory(unittest.TestCase):
+    def test_the_job_directory_is_the_one_under_the_scope_on_cgroup_v2(self):
+        """What a job holds is read from its own cgroup (its memory, cluster_tools.
+        host_evidence): the directory, by the same structure classify() reads."""
+        for case in json.loads(SPEC.read_text())["cases"]:
+            with self.subTest(case["name"]):
+                path = job_cgroup.job_path(case["cgroup"])
+                v2 = case["kind"] == "job" and case["cgroup"].startswith("0::")
+                if not v2:
+                    self.assertIsNone(path, "no job, or cgroup v1: every controller has a tree of its own")
+                    continue
+                self.assertEqual(path.rsplit("/", 1)[1], case["keys"][0])
+                self.assertTrue(case["cgroup"][3:].startswith(path))
+
+    def test_a_job_is_its_peoples_not_roots(self):
+        from collections import Counter
+
+        self.assertEqual(job_cgroup.owner(Counter({0: 5, 1001: 2})), 1001, "root's are slurmstepd's")
+        self.assertEqual(job_cgroup.owner(Counter({1001: 1, 1002: 3})), 1002)
+        self.assertEqual(job_cgroup.owner(Counter({0: 2})), 0)
+
+
 class OneReader(unittest.TestCase):
     def test_no_other_code_parses_a_job_cgroup_path(self):
         found, scanned = [], 0

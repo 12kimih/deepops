@@ -541,16 +541,30 @@ tests:
         values: '2x20'
       - series: 'node_memory_MemTotal_bytes{host="n1",instance="n1:9100"}'
         values: '100x20'
+      # Who holds it (roles/host_evidence): a person's logins and jobs together, the
+      # three largest; another host's are not this one's.
+      - series: 'host_evidence_user_memory_bytes{host="n1",instance="n1:9100",user="kim",source="login"}'
+        values: '30x20'
+      - series: 'host_evidence_user_memory_bytes{host="n1",instance="n1:9100",user="kim",source="job"}'
+        values: '20x20'
+      - series: 'host_evidence_user_memory_bytes{host="n1",instance="n1:9100",user="lee",source="job"}'
+        values: '40x20'
+      - series: 'host_evidence_user_memory_bytes{host="n1",instance="n1:9100",user="root",source="login"}'
+        values: '2x20'
+      - series: 'host_evidence_user_memory_bytes{host="n1",instance="n1:9100",user="park",source="login"}'
+        values: '1x20'
+      - series: 'host_evidence_user_memory_bytes{host="n2",instance="n2:9100",user="choi",source="job"}'
+        values: '99x20'
     alert_rule_test:
       - eval_time: 16m
         alertname: HostMemoryExhausted
         exp_alerts:
           - exp_labels: {host: "n1", instance: "n1:9100", severity: "warning"}
             exp_annotations:
-              evidence: "Available: 2%. Bytes available: 2B. Total: 100B. Jobs holding its GPUs: none."
+              evidence: "Available: 2%. Bytes available: 2B. Total: 100B. Most memory held: kim 50B, lee 40B, root 2B. Jobs holding its GPUs: none."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "n1 has under 3% memory available"
-              description: "The kernel's OOM killer is next. `ps -eo pid,user,rss,comm --sort=-rss | head` on n1 shows who holds the memory; work on a login node belongs in a Slurm job."
+              description: "The kernel's OOM killer is next. The evidence names who holds the most (logins and jobs); `ps -eo pid,user,rss,comm --sort=-rss | head` on n1 shows the processes. Work on a login node belongs in a Slurm job."
 
   - name: HostClockNotSynchronised fires
     interval: 1m
@@ -575,13 +589,18 @@ tests:
     input_series:
       - series: 'node_systemd_unit_state{host="n1",instance="n1:9100",name="nfs-server.service",state="failed",type="simple"}'
         values: '1x10'
+      # Why, as systemd says it (roles/host_evidence).
+      - series: 'host_evidence_unit_failed_info{host="n1",instance="n1:9100",name="nfs-server.service",result="exit-code",detail="exit-code, status 1"}'
+        values: '1x10'
+      - series: 'host_evidence_unit_failed_info{host="n2",instance="n2:9100",name="nfs-server.service",result="timeout",detail="timeout"}'
+        values: '1x10'
     alert_rule_test:
       - eval_time: 6m
         alertname: HostSystemdUnitFailed
         exp_alerts:
           - exp_labels: {host: "n1", instance: "n1:9100", name: "nfs-server.service", severity: "warning", state: "failed", type: "simple"}
             exp_annotations:
-              evidence: "Failed units on the host: nfs-server.service. Host up for: no data."
+              evidence: "Result: exit-code, status 1. Failed units on the host: nfs-server.service. Host up for: no data."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "nfs-server.service failed on n1"
               description: "`systemctl status nfs-server.service` and `journalctl -b -u nfs-server.service` on n1 say why; once fixed, `systemctl reset-failed nfs-server.service` clears the alert."
@@ -822,22 +841,41 @@ tests:
       # Any file name: the rules read the timestamp the writer puts in the file.
       - series: 'slurm_metrics_updated_timestamp_seconds{host="m", instance="m:9100"}'
         values: '0+60x30'
+      # Whose process it is (roles/host_evidence: nvidia-smi's processes in no job, by
+      # Slurm's device): a person's is told to them, root's (a diagnostic) to no one.
+      - series: 'host_evidence_gpu_process_bytes{host="n1", instance="n1:9100", device="nvidia0", user="kim", process="python"}'
+        values: '1073741824x30'
+      - series: 'host_evidence_gpu_process_bytes{host="n1", instance="n1:9100", device="nvidia1", user="root", process="dcgmi"}'
+        values: '0x30'
     alert_rule_test:
       - eval_time: 10m
         alertname: GpuBusyWithoutJob
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: GpuProcessOutsideJob
         exp_alerts: []
       - eval_time: 20m
         alertname: GpuBusyWithoutJob
         exp_alerts:
           - exp_labels: {severity: warning, host: n1, gpu: "1", device: nvidia0}
             exp_annotations:
-              evidence: "Busy: 100%. Memory in use: no data. Power: no data. Last held by: no job in 6h. Slurm state: no data."
+              evidence: "Busy: 100%. Processes in no job: kim python 1GiB. Memory in use: no data. Power: no data. Last held by: no job in 6h. Slurm state: no data."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "GPU nvidia0 on n1 is 100% busy with no Slurm job holding it"
               description: >-
-                A process outside Slurm, or one left behind by a finished job. As root on
-                the host, `fuser -v /dev/nvidia*` finds it; a GPU reset or reboot clears a
-                hung one.
+                A process outside Slurm, or one left behind by a finished job: the evidence
+                names it where one holds memory on the card (its owner is told by DM,
+                GpuProcessOutsideJob). With none listed, as root on the host
+                `fuser -v /dev/nvidia*` finds it; a GPU reset or reboot clears a hung one.
+      - eval_time: 20m
+        alertname: GpuProcessOutsideJob
+        exp_alerts:
+          - exp_labels: {severity: warning, class: user, user_rule: gpu-outside-job, host: n1, instance: "n1:9100", device: nvidia0, user: kim, process: python}
+            exp_annotations:
+              evidence: "GPU memory: 1GiB. Their processes on GPUs in no job: python on n1 nvidia0. Held by: no job."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
+              summary: "python of kim holds GPU nvidia0 on n1 in no Slurm job"
+              description: "GPUs are used through Slurm jobs. kim is told by DM while the process runs (user_rule, cluster_tools.person_alerts); `nvidia-smi --query-compute-apps=pid,used_memory --format=csv` on the host shows it."
       - eval_time: 20m
         alertname: SlurmGpuMetricsStale
         exp_alerts: []
@@ -970,13 +1008,14 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: n1, gpu: "1", device: nvidia1}
             exp_annotations:
-              evidence: "Busy: 100%. Memory in use: 0B. Power: no data. Last held by: no job in 6h. Slurm state: no data."
+              evidence: "Busy: 100%. Processes in no job: none. Memory in use: 0B. Power: no data. Last held by: no job in 6h. Slurm state: no data."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "GPU nvidia1 on n1 is 100% busy with no Slurm job holding it"
               description: >-
-                A process outside Slurm, or one left behind by a finished job. As root on
-                the host, `fuser -v /dev/nvidia*` finds it; a GPU reset or reboot clears a
-                hung one.
+                A process outside Slurm, or one left behind by a finished job: the evidence
+                names it where one holds memory on the card (its owner is told by DM,
+                GpuProcessOutsideJob). With none listed, as root on the host
+                `fuser -v /dev/nvidia*` finds it; a GPU reset or reboot clears a hung one.
 
   # A job's SM activity and power are those of the GPU its allocation names (NVML 0 is
   # Slurm's nvidia1, held by job 7).
@@ -1265,16 +1304,40 @@ tests:
         values: '0+10x19'
       - series: 'egress_policy_rejected_packets_total{host="n2", instance="n2:9100", reason="ssh_user"}'
         values: '0x19'
+      # Who is refused now and how many addresses each connects to (the policy's sets:
+      # a user is held 10 minutes after their last rejection; no address is a label). One
+      # past their own limit is told by DM; the node's limit names no one to tell.
+      - series: 'egress_policy_user_rejected_packets{host="n1", instance="n1:9100", reason="ssh_node", user="kim"}'
+        values: '_ _ _ 5 9 9 9 9 9 9 9 9 9 9 _ _ _ _ _ _'
+      - series: 'egress_policy_user_rejected_packets{host="n1", instance="n1:9100", reason="ssh_user", user="lee"}'
+        values: '_ _ _ 3 3 3 3 3 3 3 3 3 3 3 _ _ _ _ _ _'
+      - series: 'egress_policy_ssh_destinations{host="n1", instance="n1:9100", user="kim"}'
+        values: '4x19'
+      - series: 'egress_policy_ssh_destinations{host="n1", instance="n1:9100", user="lee"}'
+        values: '1x19'
     alert_rule_test:
       - eval_time: 5m
         alertname: EgressSshRejected
         exp_alerts:
           - exp_labels: {severity: warning, host: n1, reason: ssh_node}
             exp_annotations:
-              evidence: "Packets rejected in 10m: 9. Rejected in 10m on the host: port 50, ssh_node 9. Hosts rejecting SSH now: n1 9."
+              evidence: "Packets rejected in 10m: 9. Refused now: kim 9. SSH destinations in 10m: kim 4, lee 1. Rejected in 10m on the host: port 50, ssh_node 9. Hosts rejecting SSH now: n1 9."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "n1 rejected outbound SSH connections over the ssh_node limit"
-              description: "A client is connecting faster than the policy allows, often a loop retrying a failing login; left alone, the remote site blocks the cluster's address. `journalctl -k --grep egress-policy` on the host names the uid and destination."
+              description: "A client is connecting faster than the policy allows, often a loop retrying a failing login; left alone, the remote site blocks the cluster's address. The evidence names who is refused now (told by DM, EgressSshUserRejected); `journalctl -k --grep egress-policy` on the host names each destination."
+      - eval_time: 5m
+        alertname: EgressSshUserRejected
+        exp_alerts:
+          - exp_labels: {severity: warning, class: user, user_rule: outbound-ssh, host: n1, instance: "n1:9100", user: lee}
+            exp_annotations:
+              evidence: "Attempts refused: 3. SSH destinations in 10m: 1. Refused on: n1 3."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "n1 refuses outbound SSH connections of lee"
+              description: "lee opens SSH connections to one address faster than the policy allows (egress_policy_ssh_rate) and is told by DM while they are refused (user_rule, cluster_tools.person_alerts)."
+      # The set let go of them 10 minutes after their last rejection; cleared keep_firing_for later.
+      - eval_time: 35m
+        alertname: EgressSshUserRejected
+        exp_alerts: []
       # Cleared keep_firing_for (15m) after the 10-minute window emptied.
       - eval_time: 35m
         alertname: EgressSshRejected
@@ -2472,3 +2535,38 @@ tests:
               evidence: "Last success 31m 0s ago. Units: no data. Host up for: no data."
               summary: "The acknowledged alerts on m have not been counted for 30 minutes"
               description: "alert-acknowledged could not read Alertmanager's silences, so a silence made by hand would go unseen: `journalctl -u alert-acknowledged` on the host."
+
+  - name: host evidence that stopped warns after 10 minutes; one that never reported after 30
+    interval: 1m
+    input_series:
+      - series: 'host_evidence_last_success_timestamp_seconds{host="n1", instance="n1:9100"}'
+        values: '0x40'
+      - series: 'node_systemd_unit_state{host="n1", instance="n1:9100", name="host-evidence.service", state="failed"}'
+        values: '1x40'
+      - series: 'node_systemd_unit_state{host="n2", instance="n2:9100", name="host-evidence.service", state="inactive"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HostEvidenceStale
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HostEvidenceStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
+            exp_annotations:
+              evidence: "Last success 11m 0s ago. Units: host-evidence.service failed. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "The facts of n1 its alerts state have not been read for 10 minutes"
+              description: "host-evidence failed or stopped, so the alerts of this host name no process, person or result: `journalctl -u host-evidence` and `systemctl list-timers host-evidence.timer` on the host."
+      - eval_time: 29m
+        alertname: HostEvidenceNeverReported
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: HostEvidenceNeverReported
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n2, instance: "n2:9100"}
+            exp_annotations:
+              evidence: "Units: host-evidence.service inactive. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n2&"
+              summary: "The facts of n2 its alerts state were never read"
+              description: "`journalctl -u host-evidence` on the host names why it failed."
