@@ -2,9 +2,14 @@
 # Packages installed by name that nothing claims (host_baseline_manual_packages_keep):
 # marked automatic in this run; the ones an earlier run marked and nothing needs now are
 # removed through tasks_from absent (its plan, its refusal of what the host needs, its
-# report) once host_baseline_manual_packages_grace_days have passed since the marking.
+# report) once host_baseline_manual_packages_grace_days have passed since the marking,
+# while host_baseline_manual_packages_remove is on (off: marked and reported only).
 # A run never removes what it marks, so each removal was listed days before (ARA) and a
-# site that keeps something adds it to the list in between. Debian family only.
+# site that keeps something adds it to the list in between. A marked package that is
+# installed by name again by then (a role's install task names it at every run, a person
+# asked for it) is wanted and kept from then on (plugins/filter/packages.py,
+# packages_manual_plan): the grace must outlast the longest time between two deploys of
+# every role. Debian family only.
 - name: Read the packages installed by name
   ansible.builtin.command:
     argv: [apt-mark, showmanual]
@@ -38,36 +43,21 @@
   register: host_baseline_manual_record
   failed_when: false  # none yet
 
-- name: Note what nothing claims, and what an earlier run marked
+- name: Plan the marks
   ansible.builtin.set_fact:
-    host_baseline_manual_unclaimed: >-
+    host_baseline_manual_plan: >-
       {{ host_baseline_manual.stdout_lines
-         | packages_unclaimed(host_baseline_manual_packages_keep + host_baseline_protected_packages + _host_baseline_recorded
-                              + host_baseline_base_system.stdout_lines) }}
-    # name: the day it was marked. Only those still installed and still automatic: one
-    # removed since, or marked by name by someone, is no longer this record's.
-    host_baseline_manual_marked_on: >-
-      {{ ((host_baseline_manual_record.content | default('') | b64decode) or '{}') | from_json
-         | dict2items
-         | selectattr('key', 'in', host_baseline_auto_now.stdout_lines | map('regex_replace', ':.*$', '') | list)
-         | items2dict }}
-
-- name: Note the packages an earlier run marked
-  ansible.builtin.set_fact:
-    host_baseline_manual_marked: "{{ host_baseline_manual_marked_on.keys() | list }}"
+         | packages_manual_plan(host_baseline_auto_now.stdout_lines,
+                                ((host_baseline_manual_record.content | default('') | b64decode) or '{}') | from_json,
+                                _host_baseline_manual_claimed + host_baseline_base_system.stdout_lines,
+                                ansible_facts.date_time.date, host_baseline_manual_packages_only) }}
 
 # A package the site keeps after all, or a component now records, is marked by name
 # again; the record forgets it.
-- name: Note the marked packages claimed again
-  ansible.builtin.set_fact:
-    host_baseline_manual_claimed: >-
-      {{ host_baseline_manual_marked | difference(host_baseline_manual_marked
-         | packages_unclaimed(host_baseline_manual_packages_keep + host_baseline_protected_packages + _host_baseline_recorded)) }}
-
 - name: Mark the packages claimed again installed by name
   change_command:
-    argv: "{{ ['apt-mark', 'manual'] + host_baseline_manual_claimed }}"
-  when: host_baseline_manual_claimed | length > 0
+    argv: "{{ ['apt-mark', 'manual'] + host_baseline_manual_plan.mark_manual }}"
+  when: host_baseline_manual_plan.mark_manual | length > 0
 
 - name: Read what apt would remove as no longer needed
   ansible.builtin.command:
@@ -80,25 +70,37 @@
 
 # Only what was marked host_baseline_manual_packages_grace_days or more ago: a run the
 # same day never removes what the run before it marked, so the report is there to read.
-- name: Note the packages this removes (marked a while ago, nothing needs them)
+- name: Note the packages due for removal (marked a while ago, nothing needs them)
   ansible.builtin.set_fact:
-    host_baseline_manual_removal: >-
+    host_baseline_manual_due: >-
       {{ host_baseline_manual_unneeded.stdout | regex_findall('(?m)^Remv (\S+)')
-         | map('regex_replace', ':.*$', '') | intersect(host_baseline_manual_marked)
-         | select('in', host_baseline_manual_marked_on | dict2items
-                        | selectattr('value', 'le', _host_baseline_manual_due) | map(attribute='key') | list)
+         | map('regex_replace', ':.*$', '')
+         | intersect(host_baseline_manual_plan.record.marked | dict2items
+                     | selectattr('value', 'le', _host_baseline_manual_due) | map(attribute='key') | list)
          | list }}
   vars:
     _host_baseline_manual_due: >-
       {{ '%Y-%m-%d' | strftime(ansible_facts.date_time.epoch | int - host_baseline_manual_packages_grace_days * 86400) }}
 
-- name: Report the packages marked automatic now and removed now
+- name: Report the packages marked automatic now, kept and removed now
   ansible.builtin.debug:
     msg: >-
       {{ inventory_hostname }}: marked automatic now (a run
       {{ host_baseline_manual_packages_grace_days }} days on removes those nothing needs):
-      {{ host_baseline_manual_unclaimed | join(', ') or 'none' }}; removed now (marked
-      earlier): {{ host_baseline_manual_removal | join(', ') or 'none' }}
+      {{ host_baseline_manual_plan.mark_auto | join(', ') or 'none' }}; claimed by
+      nothing and left alone (outside host_baseline_manual_packages_only):
+      {{ host_baseline_manual_plan.left | join(', ') or 'none' }}; marked earlier
+      and still waiting: {{ host_baseline_manual_plan.record.marked.keys()
+      | difference(host_baseline_manual_plan.mark_auto + host_baseline_manual_due) | join(', ') or 'none' }};
+      installed by name again since marked, so kept:
+      {{ host_baseline_manual_plan.named | join(', ') or 'none' }};
+      {{ 'removed now' if host_baseline_manual_packages_remove | bool
+         else 'due for removal, kept while host_baseline_manual_packages_remove is off' }}
+      (marked earlier): {{ host_baseline_manual_due | join(', ') or 'none' }}
+
+- name: Note the packages this run removes
+  ansible.builtin.set_fact:
+    host_baseline_manual_removal: "{{ host_baseline_manual_due if host_baseline_manual_packages_remove | bool else [] }}"
 
 - name: Remove what an earlier run marked and nothing needs
   ansible.builtin.include_tasks: absent.yml
@@ -108,10 +110,10 @@
 
 - name: Mark the packages nothing claims automatic
   change_command:
-    argv: "{{ ['apt-mark', 'auto'] + host_baseline_manual_unclaimed }}"
-  when: host_baseline_manual_unclaimed | length > 0
+    argv: "{{ ['apt-mark', 'auto'] + host_baseline_manual_plan.mark_auto }}"
+  when: host_baseline_manual_plan.mark_auto | length > 0
 
-- name: Record the packages marked automatic
+- name: Record the packages marked automatic and the ones named again
   ansible.builtin.copy:
     dest: "{{ _host_baseline_unmarked_record }}"
     owner: root
@@ -119,10 +121,8 @@
     mode: "0644"
     content: "{{ _record | to_nice_json }}\n"
   vars:
-    # Each kept with the day it was first marked; a new one with today's.
-    _names: >-
-      {{ (host_baseline_manual_marked | difference(host_baseline_manual_claimed + host_baseline_manual_removal)
-          + host_baseline_manual_unclaimed) | unique | sort }}
-    _record: >-
-      {{ dict(_names | zip(_names | map('regex_replace', '^.*$', ansible_facts.date_time.date)))
-         | combine(host_baseline_manual_marked_on | dict2items | selectattr('key', 'in', _names) | items2dict) }}
+    _record:
+      marked: >-
+        {{ host_baseline_manual_plan.record.marked | dict2items
+           | rejectattr('key', 'in', host_baseline_manual_removal) | items2dict }}
+      named: "{{ host_baseline_manual_plan.record.named }}"

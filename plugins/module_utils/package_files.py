@@ -4,6 +4,7 @@ something else owns (stale_files' removals, staged_install's overwrites).
 
     owned = {canonical(p) for p in owned_paths() | staged_paths(manifests)}
     canonical(path) in owned
+    shipped_checksums()   each configuration file's md5 as its package ships it
 """
 
 import glob
@@ -13,6 +14,7 @@ import subprocess
 import sys
 
 UCF_REGISTRY = "/var/lib/ucf/registry"
+UCF_HASHFILE = "/var/lib/ucf/hashfile"
 # Paths read from a file or a command are decoded as the OS decodes file names
 # (os.fsdecode), so a name that is not UTF-8 equals the one os.walk yields: decoded with
 # errors="replace", a package's own file would not match itself and count as unowned.
@@ -45,6 +47,34 @@ def owned_paths():
         return paths
     paths.update(line for line in out.splitlines() if line.startswith("/"))
     return paths
+
+
+def shipped_checksums(run=subprocess.run):
+    """{path: md5} of every configuration file as its installed package ships it: dpkg's
+    conffiles (one a package no longer ships, marked obsolete, left out) and the files a
+    package's scripts keep through ucf (its hashfile). Nothing where dpkg is not."""
+    shipped = {}
+    try:
+        out = run(
+            ["dpkg-query", "-W", "-f", "${Conffiles}\n"],
+            capture_output=True,
+            check=False,
+            timeout=QUERY_TIMEOUT,
+            **FS,
+        ).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return shipped
+    for line in out.splitlines():
+        words = line.split()
+        if len(words) == 2 and words[0].startswith("/"):
+            shipped[words[0]] = words[1]
+    if os.path.isfile(UCF_HASHFILE):
+        with open(UCF_HASHFILE, **FS) as hashes:
+            for line in hashes:
+                words = line.split(None, 1)
+                if len(words) == 2 and words[1].strip().startswith("/"):
+                    shipped[words[1].strip()] = words[0]
+    return shipped
 
 
 def staged_paths(manifests):

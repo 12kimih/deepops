@@ -24,7 +24,7 @@ _packages = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_packages)
 packages_protected_taken = _packages.packages_protected_taken
 packages_recorded = _packages.packages_recorded
-packages_unclaimed = _packages.packages_unclaimed
+packages_manual_plan = _packages.packages_manual_plan
 
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import bounds  # noqa: E402
@@ -136,18 +136,18 @@ class ManualPackages(unittest.TestCase):
     """tasks_from manual_packages: what nothing claims is marked automatic, a week later
     removed when nothing needs it; a run removes nothing it marked itself."""
 
-    def test_only_names_no_pattern_claims_are_unclaimed(self):
+    def test_only_names_no_pattern_claims_are_marked(self):
         manual = ["libmunge-dev:amd64", "sshpass", "jq", "nvidia-driver-580-open", "grub-efi-amd64-signed"]
         claimed = ["jq", "nvidia-driver-*", "grub-*"]
-        self.assertEqual(packages_unclaimed(manual, claimed), ["libmunge-dev", "sshpass"])
-        self.assertEqual(packages_unclaimed([], claimed), [])
+        plan = packages_manual_plan(manual, [], {}, claimed, "2026-12-08")
+        self.assertEqual(plan["mark_auto"], ["libmunge-dev", "sshpass"])
+        self.assertEqual(packages_manual_plan([], [], {}, claimed, "2026-12-08")["mark_auto"], [])
 
     def test_the_boot_loader_is_protected_by_default(self):
         defaults = yaml.safe_load((ROOT / "roles/host_baseline/defaults/main.yml").read_text())
         protected = defaults["host_baseline_protected_packages"]
-        self.assertEqual(
-            packages_unclaimed(["grub-efi-amd64-signed", "shim-signed", "efibootmgr"], protected), []
-        )
+        boot = ["grub-efi-amd64-signed", "shim-signed", "efibootmgr"]
+        self.assertEqual(packages_manual_plan(boot, [], {}, protected, "2026-12-08")["mark_auto"], [])
         self.assertIsNone(defaults["host_baseline_manual_packages_keep"], "off unless a site keeps a list")
 
     def test_a_run_removes_only_what_an_earlier_one_marked_after_the_grace(self):
@@ -160,7 +160,62 @@ class ManualPackages(unittest.TestCase):
             order, sorted(order), "the removal works out its list before this run marks anything"
         )
         self.assertIn("host_baseline_manual_packages_grace_days", tasks)
-        self.assertIn("intersect(host_baseline_manual_marked)", tasks)
+        self.assertIn("intersect(host_baseline_manual_plan.record.marked", tasks)
+        self.assertIn(
+            "host_baseline_manual_due if host_baseline_manual_packages_remove | bool else []", tasks
+        )
+
+    RECORD = {"marked": {"jq": "2026-12-01", "sshpass": "2026-12-01", "gone": "2026-12-01"}, "named": {}}
+
+    def test_a_marked_package_named_again_is_kept_and_never_marked_again(self):
+        # A role's install task named jq again (the apt module marks what a task names).
+        plan = packages_manual_plan(
+            ["jq", "libmunge-dev:amd64"], ["sshpass"], self.RECORD, ["grub-*"], "2026-12-08"
+        )
+        self.assertEqual(plan["named"], ["jq"])
+        self.assertEqual(plan["mark_auto"], ["libmunge-dev"])
+        self.assertEqual(plan["mark_manual"], [])
+        self.assertEqual(
+            plan["record"],
+            {
+                "marked": {"libmunge-dev": "2026-12-08", "sshpass": "2026-12-01"},
+                "named": {"jq": "2026-12-08"},
+            },
+        )
+        again = packages_manual_plan(
+            ["jq"], ["sshpass", "libmunge-dev"], plan["record"], ["grub-*"], "2026-12-09"
+        )
+        self.assertEqual((again["mark_auto"], again["named"], again["mark_manual"]), ([], [], []))
+        self.assertEqual(again["record"], plan["record"], "a converged run changes nothing")
+
+    def test_a_marked_package_claimed_since_is_marked_by_name_and_forgotten(self):
+        plan = packages_manual_plan([], ["jq", "sshpass"], self.RECORD, ["jq"], "2026-12-08")
+        self.assertEqual(plan["mark_manual"], ["jq"])
+        self.assertEqual(plan["record"], {"marked": {"sshpass": "2026-12-01"}, "named": {}})
+        # Claimed and already by name: nothing to do, and not learnt either.
+        plan = packages_manual_plan(["jq"], ["sshpass"], self.RECORD, ["jq"], "2026-12-08")
+        self.assertEqual((plan["mark_manual"], plan["named"]), ([], []))
+
+    def test_a_named_package_no_longer_installed_leaves_the_record(self):
+        record = {"marked": {}, "named": {"jq": "2026-12-01"}}
+        self.assertEqual(
+            packages_manual_plan([], [], record, [], "2026-12-08")["record"], {"marked": {}, "named": {}}
+        )
+        self.assertEqual(packages_manual_plan([], [], None, [], "2026-12-08")["mark_auto"], [])
+
+    def test_a_site_may_name_what_it_lets_go(self):
+        manual = ["libmunge-dev", "nfs-kernel-server", "sshpass"]
+        plan = packages_manual_plan(manual, [], {}, [], "2026-12-08", only=["lib*-dev"])
+        self.assertEqual(plan["mark_auto"], ["libmunge-dev"])
+        self.assertEqual(plan["left"], ["nfs-kernel-server", "sshpass"])
+        self.assertEqual(packages_manual_plan(manual, [], {}, [], "2026-12-08", only=[])["mark_auto"], [])
+        self.assertEqual(packages_manual_plan(manual, [], {}, [], "2026-12-08")["mark_auto"], manual)
+
+    def test_what_the_site_declares_installed_is_claimed_without_a_second_list(self):
+        claimed = yaml.safe_load((ROOT / "roles/host_baseline/vars/main.yml").read_text())[
+            "_host_baseline_manual_claimed"
+        ]
+        self.assertIn("software_extra_packages", claimed)
 
 
 class NeededPackagesStay(unittest.TestCase):

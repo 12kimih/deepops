@@ -3,19 +3,23 @@
 # (library/stale_files.py says what each rule type takes). A component's own rules
 # live with it (roles/slurm: slurm_stale_files_rules); the ones here fit any host.
 #   stale_files_rules   the rules to apply (default: stale_files_default_rules, the
-#                       host rules here, then the site's own stale_files_site_rules)
+#                       host rules here, then the site's own stale_files_site_rules and
+#                       one host's stale_files_site_rules_here)
 #   stale_files_state   absent removes what they match; report only lists it
 #   stale_files_report  with report: also count the files under these no package owns
 #                       and no rule matched, for a person to judge
 #   stale_files_ignore  paths deepops itself installs there: never removed, never counted
 # Every host's rules, written once: the default, and what a component's own run adds
 # to a report (roles/slurm), so a report on any host shows the site's rules too.
-stale_files_default_rules: "{{ stale_files_host_rules + stale_files_site_rules }}"
+stale_files_default_rules: "{{ stale_files_host_rules + stale_files_site_rules + stale_files_site_rules_here }}"
 stale_files_rules: "{{ stale_files_default_rules }}"
 # A site's own leftovers, in the rule types library/stale_files.py takes: what a person
 # installed by hand there and the site retired (e.g. a hand-copied binary under
 # /usr/local/bin). Nothing a package owns is ever taken.
 stale_files_site_rules: []
+# The same for one host or group (host_vars), beside the site's: a copy a person read on
+# that host and let go (a .dpkg-old of the same name elsewhere may hold other lines).
+stale_files_site_rules_here: []
 stale_files_state: absent
 stale_files_report: []
 # With a report, also audit what changes how the host behaves without a package's or a
@@ -99,6 +103,14 @@ stale_files_host_rules:
     type: files
     dirs: [/etc]
     pattern: '.+\.\d+\.\d{4}-\d\d-\d\d@\d\d:\d\d:\d\d~'
+  # What a package upgrade leaves beside a configuration file someone changed (its own
+  # version as .dpkg-dist or .ucf-dist, or the old one as .dpkg-old), and an editor's
+  # copies: gone once they hold nothing the host lacks (equal to the file, or an offer
+  # beside the package's current version). One that still differs stays and is reported
+  # until a person has read it (roles/host_drift).
+  - name: prompt copies that hold nothing the host lacks
+    type: prompt_copies
+    dirs: [/etc]
   # A kernel removed without purging, or by hand, leaves its module tree: one per kernel
   # ever installed. An installed kernel's tree is a package's and never taken; nor is
   # the running kernel's.

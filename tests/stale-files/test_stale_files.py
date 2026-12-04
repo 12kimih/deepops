@@ -191,6 +191,32 @@ class Evidence(unittest.TestCase):
         rule = {"type": "files", "dirs": [str(self.tmp / "etc")], "pattern": name}
         self.assertEqual(mod.match_rule(rule), [copy])
 
+    def test_prompt_copies_go_only_when_they_hold_nothing_the_host_lacks(self):
+        self.put("etc/chrony/chrony.conf", "pool a\n")
+        same = self.put("etc/chrony/chrony.conf.ucf-old", "pool a\n")
+        grub = self.put("etc/default/grub", "GRUB_TIMEOUT=0\n")
+        offer = self.put("etc/default/grub.ucf-dist", "GRUB_TIMEOUT=10\n")
+        self.put("etc/sudoers", "root ALL=(ALL) ALL\n")
+        self.put("etc/sudoers.dpkg-old", "someone ALL=(ALL) ALL\n")
+        rule = {"type": "prompt_copies", "dirs": [str(self.tmp / "etc")]}
+        with mock.patch.object(mod, "shipped_checksums", return_value={}):
+            self.assertEqual(mod.match_rule(rule), [same])
+        import hashlib
+
+        md5 = hashlib.md5(Path(grub).read_bytes(), usedforsecurity=False).hexdigest()
+        with mock.patch.object(mod, "shipped_checksums", return_value={grub: md5}):
+            self.assertEqual(mod.match_rule(rule), sorted([same, offer]))
+
+    def test_shipped_checksums_read_dpkg_and_ucf(self):
+        out = " /etc/a.conf 0123\n /etc/gone.conf 4567 obsolete\n\n /etc/b.conf 89ab\n"
+        hashfile = self.put("ucf/hashfile", "cdef  /etc/default/grub\n")
+        run = mock.Mock(return_value=mock.Mock(stdout=out))
+        with mock.patch.object(pf, "UCF_HASHFILE", hashfile):
+            self.assertEqual(
+                pf.shipped_checksums(run),
+                {"/etc/a.conf": "0123", "/etc/b.conf": "89ab", "/etc/default/grub": "cdef"},
+            )
+
     def test_ucf_kept_configuration_counts_as_owned(self):
         registry = self.put("ucf/registry", "openssh-server \t /etc/ssh/sshd_config\n")
         with mock.patch.object(pf, "UCF_REGISTRY", registry):

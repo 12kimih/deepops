@@ -30,6 +30,12 @@ Each rule names its evidence, never a guess from a file name alone:
                the running kernel's (an rc kernel's purge or a hand install left them)
     ld_conf    files under `dirs` (ld.so.conf.d) every directory of which is gone: a
                removed install's library path (a CUDA runfile's /usr/local/cuda-X.Y)
+    prompt_copies  the copies a conffile prompt or an editor left beside a file under
+               `dirs` (.dpkg-dist, .ucf-old, .bak, ...; host_audit names them) that hold
+               nothing the host lacks: one equal to the file it sits beside, or a
+               package's offer beside a file that is already what the package ships.
+               One that differs otherwise stays, for a person to read (the audit and
+               the daily drift check list it)
 
 Nothing a package owns is touched, whatever a rule says, nor anything the manifest of
 a staged install in `manifests` lists (roles/source_build: a build from source owns its
@@ -63,9 +69,9 @@ import shutil
 import struct
 
 from ansible.module_utils import deepops_diff
-from ansible.module_utils.package_files import FS, canonical, owned_paths, staged_paths
+from ansible.module_utils.package_files import FS, canonical, owned_paths, shipped_checksums, staged_paths
 from ansible.module_utils.basic import AnsibleModule
-from ansible.module_utils.host_audit import audit, record_claims, text_matches
+from ansible.module_utils.host_audit import audit, prompt_copies, record_claims, superseded_copy, text_matches
 
 DOCUMENTATION = r"""
 module: stale_files
@@ -194,6 +200,7 @@ REQUIRED_LISTS = {
     "links": ("dirs",),
     "scripts": ("dirs", "names"),
     "files": ("dirs",),
+    "prompt_copies": ("dirs",),
 }
 
 
@@ -292,6 +299,10 @@ def match_rule(rule):
             dirs = [d for d in dirs if d and not d.startswith("include")]
             if dirs and not any(os.path.isdir(d) for d in dirs):
                 found.append(path)
+    elif kind == "prompt_copies":
+        shipped = shipped_checksums()
+        for top in rule["dirs"]:
+            found += [path for path in prompt_copies(top) if superseded_copy(path, shipped)]
     else:
         raise ValueError(f"unknown rule type {kind!r}")
     return sorted(set(found))

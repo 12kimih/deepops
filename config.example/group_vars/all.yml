@@ -206,7 +206,9 @@
 # week later when nothing needs them (a run's report lists both); null leaves the marks
 # alone. The list is what the site keeps: shell patterns.
 #host_baseline_manual_packages_keep: null
+#host_baseline_manual_packages_only: null
 #host_baseline_manual_packages_grace_days: 7
+#host_baseline_manual_packages_remove: true
 # Packages removed but not purged (dpkg rc) purged at each run.
 #host_baseline_purge_removed: false
 # The dpkg foreign architectures a host keeps (i386 for 32-bit programs); another one goes
@@ -216,6 +218,8 @@
 # site retired); nothing a package owns is taken.
 #stale_files_site_rules:  # example
 #  - {name: a hand-copied code-server, type: files, dirs: [/usr/local/bin], pattern: code-server}
+# The same for one host or group, in its host_vars (a prompt copy read there and let go).
+#stale_files_site_rules_here: []
 # A switch turned off, or a host that left a component's group, removes the component
 # (docs/deepops/component-state.md). The driver, authentication, Slurm, MUNGE and the
 # NFS server are kept then; name one here to remove it where nothing wants it.
