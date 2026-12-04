@@ -21,8 +21,13 @@ alertmanager_slack_bot: false
 # External dead man's switch (e.g. a healthchecks.io ping URL) fed by the Watchdog
 # alert. Empty drops Watchdog.
 alertmanager_heartbeat_url: ""
-# Linked from each Slack alert title; empty drops the link.
+# Grafana's address: linked from each Slack alert title, and before each alert's own
+# dashboard (its `dashboard` annotation, over the alert's time); empty drops both links.
 alertmanager_dashboard_url: "{{ grafana_root_url }}"
+# Where the site reads the alert reference (docs/slurm-cluster/alerts.md, e.g. that page
+# of the deploy's repository on its git host): each notice links its alert's entry there.
+# Empty drops the link.
+alertmanager_runbook_url: ""
 # Alerts acknowledged until a day, each a silence deepops keeps in Alertmanager
 # (cluster_tools.alert_acknowledged) instead of one made by hand: a known issue waiting
 # for its fix (a part on order, a maintenance window) stops repeating, and is listed

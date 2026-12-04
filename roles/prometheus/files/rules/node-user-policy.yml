@@ -28,3 +28,4 @@ groups:
           # evidence: siblings('UserManagerNotAllowed', '{name}');
           #   spread('UserManagerNotAllowed')
           evidence: "UserManagerNotAllowed for it now: {{ with printf `ALERTS{alertname=\"UserManagerNotAllowed\", host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}no data{{ end }}. UserManagerNotAllowed by host: {{ with query `count by (host) (ALERTS{alertname=\"UserManagerNotAllowed\"})` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

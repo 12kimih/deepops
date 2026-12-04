@@ -1,5 +1,6 @@
 """Every alert states its evidence, written by scripts/deepops/alert_evidence.py."""
 
+import json
 import re
 import sys
 import tempfile
@@ -11,6 +12,9 @@ import yaml
 import promtool_runner
 
 ROOT = promtool_runner.ROOT
+sys.path.insert(0, str(ROOT / "tests/lib"))
+from repo_scan import tracked  # noqa: E402
+
 sys.path.insert(0, str(ROOT / "scripts/deepops"))
 import alert_evidence as ae  # noqa: E402
 
@@ -79,6 +83,43 @@ class Fragments(unittest.TestCase):
         self.assertEqual(ae.queries(template), ['m{h="x", n=~"x.*"} % 2', "up"])
 
 
+class Dashboards(unittest.TestCase):
+    def test_a_dashboard_is_a_path_with_its_variables_where_the_alert_has_the_label(self):
+        self.assertEqual(
+            ae.dashboard("hosts()"),
+            "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}",
+        )
+        self.assertIn("{{ with $labels.node }}var-hostname=", ae.dashboard("gpus('node')"))
+        self.assertEqual(ae.dashboard("storage()"), "d/storage-io?")
+        self.assertIsNone(ae.dashboard("none()"))
+        self.assertIsNone(ae.dashboard(None))
+        for macro, said in (("hosts(); storage()", "one call"), ("fact('x')", "unknown fragment")):
+            with self.subTest(macro=macro), self.assertRaises(ae.MacroError) as e:
+                ae.dashboard(macro)
+            self.assertIn(said, str(e.exception))
+
+    def test_each_names_a_dashboard_the_repository_builds_and_its_variables(self):
+        boards = {}
+        for path in tracked("src/dashboards/*.json"):
+            board = json.loads(path.read_text())
+            boards[board["uid"]] = {v["name"] for v in board["templating"]["list"]}
+        for name, fragment in ae.DASHBOARD_FRAGMENTS.items():
+            link = fragment()
+            if link is None:
+                continue
+            with self.subTest(fragment=name):
+                uid = re.match(r"d/([\w-]+)\?", link).group(1)
+                self.assertIn(uid, boards)
+                self.assertLessEqual(set(re.findall(r"var-(\w+)=", link)), boards[uid])
+
+    def test_every_rule_file_with_alerts_has_its_dashboard_or_none(self):
+        files = {file for file, _ in alerts()}
+        self.assertEqual(sorted(files - set(ae.DASHBOARDS)), [], "name the file in DASHBOARDS")
+        for file, macro in ae.DASHBOARDS.items():
+            with self.subTest(file=file):
+                ae.dashboard(macro)
+
+
 class Render(unittest.TestCase):
     RULE = (
         "        annotations:\n"
@@ -88,13 +129,38 @@ class Render(unittest.TestCase):
     )
 
     def test_the_annotation_is_written_under_its_macro_and_stays(self):
-        once = ae.render(self.RULE)
+        once = ae.render(self.RULE, "tls.yml")
         self.assertEqual(once, self.RULE + '          evidence: "a. b."\n')
-        self.assertEqual(ae.render(once), once)
+        self.assertEqual(ae.render(once, "tls.yml"), once)
 
     def test_a_changed_macro_rewrites_it(self):
         stale = self.RULE + '          evidence: "old"\n      - alert: Next\n'
-        self.assertEqual(ae.render(stale), self.RULE + '          evidence: "a. b."\n      - alert: Next\n')
+        self.assertEqual(
+            ae.render(stale, "tls.yml"), self.RULE + '          evidence: "a. b."\n      - alert: Next\n'
+        )
+
+    def test_the_dashboard_is_the_files_or_the_alerts_own(self):
+        board = '          dashboard: "d/storage-io?"\n'
+        # the file's
+        once = ae.render(self.RULE, "rules/raid-metrics.yml")
+        self.assertEqual(once, self.RULE + '          evidence: "a. b."\n' + board)
+        self.assertEqual(ae.render(once, "rules/raid-metrics.yml"), once)
+        # the alert's own, and only that alert's
+        own = "      - alert: A\n          # dashboard: storage()\n" + self.RULE
+        nxt = "      - alert: B\n" + self.RULE
+        got = ae.render(own + nxt, "tls.yml")
+        self.assertEqual(
+            got, own + '          evidence: "a. b."\n' + board + nxt + '          evidence: "a. b."\n'
+        )
+        # none() takes the file's away, and a file's that went leaves no line behind
+        none = "      - alert: A\n          # dashboard: none()\n" + self.RULE
+        self.assertEqual(
+            ae.render(none + '          evidence: "x"\n' + board, "raid-metrics.yml"),
+            none + '          evidence: "a. b."\n',
+        )
+        with self.assertRaises(ae.MacroError) as e:
+            ae.render(self.RULE, "new-file.yml")
+        self.assertIn("no dashboard is set for new-file.yml", str(e.exception))
 
     def test_an_evidence_written_by_hand_is_refused(self):
         with self.assertRaises(ae.MacroError) as e:
@@ -145,6 +211,25 @@ class Rules(unittest.TestCase):
             )
             result = promtool_runner.run(["check", "rules", "--lint=none", "queries.yml"], cwd=tmp)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_the_alert_reference_is_what_the_rules_say(self):
+        import alert_reference
+
+        page = ROOT / alert_reference.PAGE
+        self.assertEqual(
+            page.read_text(),
+            alert_reference.render(alert_reference.alerts()),
+            "run scripts/deepops/alert_reference.py",
+        )
+        # Each alert has the entry a notice links to: its name, as a heading.
+        headings = set(re.findall(r"^### (\w+)$", page.read_text(), re.MULTILINE))
+        self.assertEqual(headings, {rule["alert"] for _, rule in alerts()})
+        self.assertEqual(
+            alert_reference.plain(
+                '{{ $labels.user }} at {{ $value | humanize }}{{ if eq $labels.a "b" }} x{{ end }}'
+            ),
+            "{user} at {value} x",
+        )
 
     def test_no_case_expects_a_template_error(self):
         # A template that fails prints its error as the annotation, and a case written

@@ -26,6 +26,7 @@ groups:
           #   rows('Sized for', 'journald_retention_target_seconds{host=%q}', '{value:duration}', by='host');
           #   rows('Oldest entry moved in 6h', 'changes(journald_entries_since_seconds{host=%q}[6h])', '{value} times', by='host')
           evidence: "Journal reaches back: {{ with printf `time() - journald_entries_since_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Sized for: {{ with printf `journald_retention_target_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Oldest entry moved in 6h: {{ with printf `changes(journald_entries_since_seconds{host=%q}[6h])` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }} times{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A measure that stopped: the alert above is blind.
       - alert: JournalRetentionUnmeasured
         expr: time() - journald_retention_last_success_timestamp_seconds > 3600
@@ -38,6 +39,7 @@ groups:
             journal-retention` on the host.
           # evidence: stale('journal-retention')
           evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(journal-retention)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A disk whose users are counted (roles/disk_quota) names its largest ones in the
       # evidence of each of the three: who to ask, without a du of a full disk.
       - alert: HostDiskAlmostFull
@@ -59,6 +61,7 @@ groups:
           #   disk_growth();
           #   disk_users()
           evidence: "Free: {{ $value | humanizePercentage }}. Bytes free: {{ with printf `node_filesystem_avail_bytes{host=%q, mountpoint=%q}` $labels.host $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Used more in the last hour: {{ with printf `-delta(node_filesystem_avail_bytes{host=%q, mountpoint=%q}[1h])` $labels.host $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Largest users: {{ with printf `sort_desc(topk(5, disk_quota_used_bytes{host=%q, filesystem=%q}))` $labels.host $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: HostDiskFull
         expr: |
           node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|nfs.*|fuse.*"}
@@ -77,6 +80,7 @@ groups:
           #   disk_growth();
           #   disk_users()
           evidence: "Free: {{ $value | humanizePercentage }}. Bytes free: {{ with printf `node_filesystem_avail_bytes{host=%q, mountpoint=%q}` $labels.host $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Used more in the last hour: {{ with printf `-delta(node_filesystem_avail_bytes{host=%q, mountpoint=%q}[1h])` $labels.host $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Largest users: {{ with printf `sort_desc(topk(5, disk_quota_used_bytes{host=%q, filesystem=%q}))` $labels.host $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # The six-hour trend and the last hour's both fill it: one large allocation (a job
       # scratch image of 70% of the disk) is a step the six-hour trend reads as filling
       # for six hours, while the last hour's is flat an hour after it.
@@ -98,6 +102,7 @@ groups:
           #   disk_growth();
           #   disk_users()
           evidence: "Bytes free: {{ with printf `node_filesystem_avail_bytes{host=%q, mountpoint=%q}` $labels.host $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Used more in the last hour: {{ with printf `-delta(node_filesystem_avail_bytes{host=%q, mountpoint=%q}[1h])` $labels.host $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Largest users: {{ with printf `sort_desc(topk(5, disk_quota_used_bytes{host=%q, filesystem=%q}))` $labels.host $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A filesystem this host exports over NFS (what roles/nfs publishes): slower
       # well before it is full (fragmented free space, the slow inner tracks of disks),
       # and every node's jobs read from it, so it warns at 80%. Once per filesystem, however
@@ -113,11 +118,13 @@ groups:
         annotations:
           summary: "{{ $labels.mountpoint }} on {{ $labels.host }}, exported over NFS, is over 80% full"
           description: "Ask the largest users to clean up before it slows every job."
+          # dashboard: storage()
           # evidence: fact('Free: {value:percent}');
           #   disk_free();
           #   disk_growth();
           #   disk_users()
           evidence: "Free: {{ $value | humanizePercentage }}. Bytes free: {{ with printf `node_filesystem_avail_bytes{host=%q, mountpoint=%q}` $labels.host $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Used more in the last hour: {{ with printf `-delta(node_filesystem_avail_bytes{host=%q, mountpoint=%q}[1h])` $labels.host $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Largest users: {{ with printf `sort_desc(topk(5, disk_quota_used_bytes{host=%q, filesystem=%q}))` $labels.host $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
       # An NFS share of fstab still unmounted after the client's retry timer has tried for
       # 15 minutes (roles/nfs_client, nfs-client-retry): its server is down or does not
       # serve the export. NHC keeps the node out of Slurm meanwhile.
@@ -129,10 +136,12 @@ groups:
         annotations:
           summary: "{{ $labels.mountpoint }} is not mounted on {{ $labels.host }}"
           description: "Retried every minute for 15 minutes. Check its NFS server; journalctl -u nfs-client-retry on the node shows each attempt."
+          # dashboard: storage()
           # evidence: rows('Hosts without it', 'nfs_client_mount_missing{mountpoint=%q} == 1', '{host}', by='mountpoint');
           #   units('nfs-client-retry');
           #   booted()
           evidence: "Hosts without it: {{ with printf `nfs_client_mount_missing{mountpoint=%q} == 1` $labels.mountpoint | query }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(nfs-client-retry)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
       - alert: HostInodesAlmostExhausted
         expr: |
           node_filesystem_files_free{fstype!~"tmpfs|overlay|squashfs|ramfs|nfs.*|fuse.*"}
@@ -150,6 +159,7 @@ groups:
           #   rows('Inodes left', 'node_filesystem_files_free{host=%q, mountpoint=%q}', '{value:si}', by=('host', 'mountpoint'));
           #   inode_users()
           evidence: "Inodes free: {{ $value | humanizePercentage }}. Inodes left: {{ with printf `node_filesystem_files_free{host=%q, mountpoint=%q}` $labels.host $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}. Most files: {{ with printf `sort_desc(topk(5, disk_quota_used_inodes{host=%q, filesystem=%q}))` $labels.host $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: HostMemoryExhausted
         expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.03
         for: 15m
@@ -166,6 +176,7 @@ groups:
           #   rows('Total', 'node_memory_MemTotal_bytes{host=%q}', '{value:bytes}', by='host');
           #   node_jobs()
           evidence: "Available: {{ $value | humanizePercentage }}. Bytes available: {{ with printf `node_memory_MemAvailable_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Total: {{ with printf `node_memory_MemTotal_bytes{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: HostClockNotSynchronised
         expr: min_over_time(node_timex_sync_status[5m]) == 0 and node_timex_maxerror_seconds >= 16
         for: 10m
@@ -178,6 +189,7 @@ groups:
           #   units('chrony|systemd-timesyncd');
           #   booted()
           evidence: "Maximum error: {{ with printf `node_timex_maxerror_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(chrony|systemd-timesyncd)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A user@<uid>.service is one person's own systemd manager: its failure is theirs
       # (a unit of their own that will not stop), nothing an administrator fixes, so it
       # is left out here. Several people's failing on one host is the system's
@@ -196,6 +208,7 @@ groups:
           # evidence: rows('Failed units on the host', 'node_systemd_unit_state{host=%q, state="failed"} == 1', '{name}', by='host');
           #   booted()
           evidence: "Failed units on the host: {{ with printf `node_systemd_unit_state{host=%q, state=\"failed\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # The user managers of this many people failed on one host at once
       # (prometheus_user_managers_failed, deepops_user_managers_failed_threshold): a
       # cause in the system (the PAM stack, logind, the home filesystem), not in each
@@ -219,6 +232,7 @@ groups:
           #   rows('Other failed units on the host', 'node_systemd_unit_state{host=%q, state="failed", name!~"user@[0-9]+[.]service"} == 1', '{name}', by='host', none='none');
           #   booted()
           evidence: "Failed user managers: {{ with printf `node_systemd_unit_state{host=%q, state=\"failed\", name=~\"user@[0-9]+[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}no data{{ end }}. Threshold: {{ with query `max(deepops_user_managers_failed_threshold)` }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Other failed units on the host: {{ with printf `node_systemd_unit_state{host=%q, state=\"failed\", name!~\"user@[0-9]+[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}none{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # PID 1 can hang (e.g. after a daemon-reexec) while running daemons keep working, so
       # nothing else notices; the systemd collector is then the first thing to fail.
       - alert: HostSystemdUnresponsive
@@ -232,6 +246,7 @@ groups:
           # evidence: rows('Collectors failing', 'node_scrape_collector_success{host=%q} == 0', '{collector}', by='host');
           #   booted()
           evidence: "Collectors failing: {{ with printf `node_scrape_collector_success{host=%q} == 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"collector\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.collector }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: HostMemoryUncorrectableErrors
         expr: increase(node_edac_uncorrectable_errors_total[1h]) > 0
         keep_firing_for: 15m
@@ -242,6 +257,7 @@ groups:
           # evidence: rows('Uncorrectable in 24h', 'increase(node_edac_uncorrectable_errors_total{host=%q}[24h]) > 0', 'controller {controller}: {value:count}', by='host', none='none');
           #   rows('Correctable in 24h', 'increase(node_edac_correctable_errors_total{host=%q}[24h]) > 0', 'controller {controller}: {value:count}', by='host', none='none')
           evidence: "Uncorrectable in 24h: {{ with printf `increase(node_edac_uncorrectable_errors_total{host=%q}[24h]) > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"controller\" . }}{{ if $i }}, {{ end }}controller {{ $s.Labels.controller }}: {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Correctable in 24h: {{ with printf `increase(node_edac_correctable_errors_total{host=%q}[24h]) > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"controller\" . }}{{ if $i }}, {{ end }}controller {{ $s.Labels.controller }}: {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: HostMemoryCorrectableErrorsHigh
         expr: increase(node_edac_correctable_errors_total[24h]) > 100
         keep_firing_for: 15m
@@ -252,6 +268,7 @@ groups:
           # evidence: rows('Correctable in 24h', 'increase(node_edac_correctable_errors_total{host=%q}[24h]) > 0', 'controller {controller}: {value:count}', by='host', none='none');
           #   rows('Uncorrectable in 24h', 'increase(node_edac_uncorrectable_errors_total{host=%q}[24h]) > 0', 'controller {controller}: {value:count}', by='host', none='none')
           evidence: "Correctable in 24h: {{ with printf `increase(node_edac_correctable_errors_total{host=%q}[24h]) > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"controller\" . }}{{ if $i }}, {{ end }}controller {{ $s.Labels.controller }}: {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Uncorrectable in 24h: {{ with printf `increase(node_edac_uncorrectable_errors_total{host=%q}[24h]) > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"controller\" . }}{{ if $i }}, {{ end }}controller {{ $s.Labels.controller }}: {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: HostRaidDegraded
         expr: node_md_disks_required - ignoring(state) node_md_disks{state="active"} > 0
         for: 5m
@@ -266,6 +283,7 @@ groups:
           # evidence: rows('Members', 'node_md_disks{host=%q, device=%q}', '{state} {value}', by=('host', 'device'));
           #   rows('Required', 'node_md_disks_required{host=%q, device=%q}', '{value}', by=('host', 'device'))
           evidence: "Members: {{ with printf `node_md_disks{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Required: {{ with printf `node_md_disks_required{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: HostRaidDiskFailed
         expr: node_md_disks{state="failed"} > 0
         keep_firing_for: 15m
@@ -279,6 +297,7 @@ groups:
           # evidence: rows('Members', 'node_md_disks{host=%q, device=%q}', '{state} {value}', by=('host', 'device'));
           #   rows('Required', 'node_md_disks_required{host=%q, device=%q}', '{value}', by=('host', 'device'))
           evidence: "Members: {{ with printf `node_md_disks{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Required: {{ with printf `node_md_disks_required{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: HostNetworkErrors
         expr: |
           rate(node_network_receive_errs_total{device!~"lo|veth.*|docker.*|br-.*"}[5m])
@@ -296,3 +315,4 @@ groups:
           #   rows('Transmit errors a second', 'rate(node_network_transmit_errs_total{host=%q, device=%q}[5m])', '{value:.1f}', by=('host', 'device'));
           #   rows('Link changes in 1h', 'changes(node_network_carrier_changes_total{host=%q, device=%q}[1h])', '{value}', by=('host', 'device'))
           evidence: "Receive errors a second: {{ with printf `rate(node_network_receive_errs_total{host=%q, device=%q}[5m])` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.1f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Transmit errors a second: {{ with printf `rate(node_network_transmit_errs_total{host=%q, device=%q}[5m])` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.1f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Link changes in 1h: {{ with printf `changes(node_network_carrier_changes_total{host=%q, device=%q}[1h])` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

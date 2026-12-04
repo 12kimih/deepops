@@ -13,6 +13,12 @@ comment, as calls of the fragments below, and this script writes the annotation 
         # evidence: fact("{value:percent} free"); disk_users()
         evidence: "..."        <- written here, never by hand
 
+Under it the script also writes `dashboard`, the Grafana page that shows the alert's
+subject (a path under Grafana's root, its variables filled from the alert's labels;
+roles/alertmanager puts the site's address before it and the alert's time after): the
+dashboard of the alert's rule file (DASHBOARDS below), or the one a `# dashboard:` line
+above the `# evidence:` line names (`# dashboard: storage()`, `# dashboard: none()`).
+
 A long line continues on comment lines indented further ("#   more()"). The template
 idioms (a list with its separator, the empty case, the number formats) are written once,
 here, so every alert reads the same and none can print a template error for an empty
@@ -46,6 +52,38 @@ MACRO = re.compile(r"^(\s*)# evidence: (.*)$")
 NO_DATA = "no data"
 # Alerts with no evidence, and why (the test reads this).
 EXEMPT = {"Watchdog": "always firing: the heartbeat says nothing about a moment"}
+
+DASHBOARD_MACRO = re.compile(r"^(\s*)# dashboard: (.*)$")
+# Each rule file's dashboard (a call of a dashboard fragment below), None where no
+# dashboard shows what its alerts are about. A file with alerts must be named here.
+DASHBOARDS = {
+    "backup.yml": None,
+    "break-glass.yml": "hosts()",
+    "cluster-bot.yml": None,
+    "cluster-tools.yml": None,
+    "container-storage.yml": "hosts()",
+    "disk-quota.yml": "person()",
+    "egress-policy.yml": "hosts()",
+    "gpu.yml": "gpus()",
+    "host-drift.yml": None,
+    "host.yml": "hosts()",
+    "io-usage.yml": "storage()",
+    "monitoring.yml": None,
+    "node-user-policy.yml": "hosts()",
+    "os-updates.yml": None,
+    "people.yml": "person('login')",
+    "power-policy.yml": "hosts()",
+    "power.yml": "hosts()",
+    "raid-metrics.yml": "storage()",
+    "rolling-updates.yml": "hosts('node')",
+    "scratch-space.yml": "storage()",
+    "shared-space.yml": "storage()",
+    "slurm.yml": "allocation()",
+    "ssh-rate.yml": "hosts()",
+    "submit-holds.yml": "scheduler()",
+    "targets.yml": "hosts()",
+    "tls.yml": None,
+}
 
 FORMATS = {
     None: "{{{{ {x} }}}}",
@@ -266,6 +304,54 @@ FRAGMENTS = {f.__name__: f for f in (
 )}  # fmt: skip
 
 
+def _dashboard(uid, **variables):
+    """The path of dashboard UID under Grafana's root, each of its VARIABLES
+    ({variable: the alert's label}) set where the alert has that label. It ends in `?`
+    or `&`, for the time range the notice adds."""
+    return f"d/{uid}?" + "".join(
+        f"{{{{ with $labels.{label} }}}}var-{name}={{{{ . | urlquery }}}}&{{{{ end }}}}"
+        for name, label in variables.items()
+    )
+
+
+def hosts(host="host"):
+    """Node Exporter / Hosts, on the alert's host."""
+    return _dashboard("node-exporter-hosts", nodename=host)
+
+
+def gpus(host="host"):
+    """GPU / Nodes, on the alert's host."""
+    return _dashboard("gpu-nodes", hostname=host)
+
+
+def storage():
+    """Storage / NFS and disks."""
+    return _dashboard("storage-io")
+
+
+def person(user="user"):
+    """Storage / per person, on the alert's user."""
+    return _dashboard("storage-person", user=user)
+
+
+def allocation(user="user"):
+    """Slurm / GPU allocation, on the alert's user where it has one."""
+    return _dashboard("slurm-gpu-allocation", user=user)
+
+
+def scheduler():
+    """Slurm / Scheduler."""
+    return _dashboard("slurm-scheduler")
+
+
+def none():
+    """No dashboard for this alert."""
+    return None
+
+
+DASHBOARD_FRAGMENTS = {f.__name__: f for f in (hosts, gpus, storage, person, allocation, scheduler, none)}
+
+
 def _literal(node):
     try:
         return ast.literal_eval(node)
@@ -273,8 +359,8 @@ def _literal(node):
         raise MacroError("arguments are literals (strings, tuples of strings)") from None
 
 
-def expand(macro):
-    """The evidence template of MACRO, its fragment calls separated by `;`."""
+def _calls(macro, fragments):
+    """The results of MACRO's calls of FRAGMENTS, separated by `;`."""
     try:
         body = ast.parse(macro.strip()).body
     except SyntaxError as e:
@@ -288,17 +374,35 @@ def expand(macro):
             or not isinstance(call.func, ast.Name)
         ):
             raise MacroError("each part is a call of a fragment")
-        if call.func.id not in FRAGMENTS:
-            raise MacroError(f"unknown fragment {call.func.id}(); one of {sorted(FRAGMENTS)}")
+        if call.func.id not in fragments:
+            raise MacroError(f"unknown fragment {call.func.id}(); one of {sorted(fragments)}")
         try:
-            parts.append(FRAGMENTS[call.func.id](
-                *[_literal(a) for a in call.args], **{k.arg: _literal(k.value) for k in call.keywords}
-            ))  # fmt: skip
+            parts.append(
+                fragments[call.func.id](
+                    *[_literal(a) for a in call.args], **{k.arg: _literal(k.value) for k in call.keywords}
+                )
+            )
         except TypeError as e:
             raise MacroError(str(e)) from None
     if not parts:
         raise MacroError("no fragment")
-    return " ".join(parts)
+    return parts
+
+
+def expand(macro):
+    """The evidence template of MACRO, its fragment calls separated by `;`."""
+    return " ".join(_calls(macro, FRAGMENTS))
+
+
+def dashboard(macro):
+    """The dashboard path template of MACRO (one call of a dashboard fragment), None
+    for none() and for no macro."""
+    if macro is None:
+        return None
+    parts = _calls(macro, DASHBOARD_FRAGMENTS)
+    if len(parts) != 1:
+        raise MacroError("a dashboard is one call")
+    return parts[0]
 
 
 # A string constant of a template: raw (backquotes) or quoted.
@@ -318,14 +422,22 @@ def queries(template):
 
 
 def render(text, name="rules"):
-    """TEXT (a rule file) with every evidence annotation written from its macro."""
+    """TEXT (a rule file, NAME its path) with every evidence annotation written from its
+    macro, and under it the alert's dashboard: the one a `# dashboard:` line above the
+    macro names, else its file's (DASHBOARDS)."""
     lines, out, i = text.split("\n"), [], 0
+    file, own = Path(name).name, None  # own: the alert's `# dashboard:` macro, when it has one
     while i < len(lines):
+        if re.match(r"^\s*- (alert|record):", lines[i]):
+            own = None
+        d = DASHBOARD_MACRO.match(lines[i])
+        if d:
+            own = (d.group(2),)
         m = MACRO.match(lines[i])
         if not m:
-            if re.match(r"^\s*evidence:", lines[i]):
+            if re.match(r"^\s*(evidence|dashboard):", lines[i]):
                 raise MacroError(
-                    f"{name}:{i + 1}: an evidence annotation with no `# evidence:` line above it"
+                    f"{name}:{i + 1}: an annotation written by hand; it comes from the `# evidence:` line"
                 )
             out.append(lines[i])
             i += 1
@@ -340,10 +452,15 @@ def render(text, name="rules"):
             i += 1
         try:
             template = expand(" ".join(macro))
+            if not own and file not in DASHBOARDS:
+                raise MacroError(f"no dashboard is set for {file} (DASHBOARDS)")
+            link = dashboard(own[0] if own else DASHBOARDS[file])
         except MacroError as e:
             raise MacroError(f"{name}:{start + 1}: {e}") from None
         out.append(f"{indent}evidence: {json.dumps(template)}")
-        if i < len(lines) and lines[i].startswith(f"{indent}evidence:"):
+        if link:
+            out.append(f"{indent}dashboard: {json.dumps(link)}")
+        while i < len(lines) and re.match(rf"^{re.escape(indent)}(evidence|dashboard):", lines[i]):
             i += 1
     return "\n".join(out)
 

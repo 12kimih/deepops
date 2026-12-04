@@ -67,6 +67,9 @@ slurm_ha_state_save_location: "/sw/slurm"
 # Each: {alert: HostDown, matchers: {host: gpu01}, until: 2026-01-31, reason: "PSU on order"}
 #alertmanager_acknowledged: []
 #alertmanager_acknowledged_max_days: 60
+# Where the site reads the alert reference (docs/slurm-cluster/alerts.md, e.g. that page
+# of the deploy's repository on its git host): each notice links its alert's entry there.
+#alertmanager_runbook_url: ""
 # The cluster's Slack workspace (roles/slack_defaults): the one bot token (xoxb-, vault
 # it) every feature that posts uses, the channels by purpose (Alertmanager posts to
 # admin), and the administrators' user group (slack_admin_group, its @handle, and

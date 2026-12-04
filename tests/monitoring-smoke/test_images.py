@@ -49,6 +49,7 @@ SITE = {
     "grafana_auth_proxy_header": "X-WEBAUTH-USER",
     "alertmanager_slack_api_url": "https://hooks.slack.example/services/T/B/X",
     "alertmanager_heartbeat_url": "https://hc.example/ping/x",
+    "alertmanager_runbook_url": "https://git.example/deepops/docs/alerts.md",
 }
 
 
@@ -140,6 +141,7 @@ class MonitoringImages(unittest.TestCase):
         templates = {
             "prometheus/prometheus.yml": "roles/prometheus/templates/prometheus.yml.j2",
             "alertmanager/alertmanager.yml": "roles/alertmanager/templates/alertmanager.yml.j2",
+            "alertmanager/templates/site.tmpl": "roles/alertmanager/templates/site.tmpl.j2",
             "grafana/grafana.ini": "roles/grafana/templates/grafana.ini.j2",
             "grafana/provisioning/datasources/prometheus.yml": "roles/grafana/templates/prometheus-datasource.yml.j2",
             "grafana/provisioning/dashboards/prometheus.yml": "roles/grafana/templates/prometheus-dashboard.yml.j2",
@@ -210,7 +212,6 @@ class MonitoringImages(unittest.TestCase):
         image = default("alertmanager", "alertmanager_container")
         config = self.tmp / "alertmanager"
         shutil.copytree(self.rendered / "alertmanager", config)
-        (config / "templates").mkdir()
         shutil.copy(ROOT / "roles/alertmanager/files/slack.tmpl", config / "templates")
         check = docker("run", "--rm", *limits("alertmanager"), "-u", f"{os.getuid()}", "--mount", f"type=bind,src={config},dst=/etc/alertmanager,readonly", "--entrypoint", "amtool", image,
                        "check-config", "/etc/alertmanager/alertmanager.yml", check=False)  # fmt: skip
@@ -255,27 +256,36 @@ class MonitoringImages(unittest.TestCase):
         data = self.tmp / "slack-cases"
         data.mkdir()
         shutil.copy(ROOT / "roles/alertmanager/files/slack.tmpl", data)
+        shutil.copy(self.rendered / "alertmanager/templates/site.tmpl", data)
         start, end = "2026-11-29T01:00:00Z", "2026-11-29T01:20:00Z"
         since = "<!date^1795914000^{date_short_pretty} {time}|2026-11-29 01:00 UTC>"
         until = "<!date^1795915200^{date_short_pretty} {time}|2026-11-29 01:20 UTC>"
+        # The site's links (site.tmpl, rendered with SITE): the alert's dashboard under
+        # Grafana's root from an hour before it began, until now or until it ended, and
+        # the alert's entry in the alert reference.
+        board = " <https://portal.example.com/grafana/d/hosts?var-nodename={host}&from=1795910400000&to={to}|dashboard>"
+        reference = "\n<https://git.example/deepops/docs/alerts.md#hostdown|HostDown in the alert reference>"
 
         def alert(host, status):
             return {"status": status, "labels": {"alertname": "HostDown", "severity": "critical", "host": host},
                     "annotations": {"summary": f"{host} is down", "description": "No scrape for 5 minutes.",
-                                    "evidence": f"Last answered: 5m ago ({host})."},
+                                    "evidence": f"Last answered: 5m ago ({host}).",
+                                    "dashboard": f"d/hosts?var-nodename={host}&"},
                     "startsAt": start, "endsAt": end if status == "resolved" else "0001-01-01T00:00:00Z"}  # fmt: skip
 
+        now, ended = {"to": "now"}, {"to": "1795915200000"}
         cases = {
             "firing": ("firing", [alert(h, "firing") for h in ("n1", "n2")],
-                       f":red_circle: Critical: HostDown (2) || *n1 is down* (since {since})\n"
-                       f"> Last answered: 5m ago (n1).\n*n2 is down* (since {since})\n"
-                       "> Last answered: 5m ago (n2).\nNo scrape for 5 minutes."),
+                       f":red_circle: Critical: HostDown (2) || *n1 is down* (since {since}){board.format(host='n1', **now)}\n"
+                       f"> Last answered: 5m ago (n1).\n*n2 is down* (since {since}){board.format(host='n2', **now)}\n"
+                       f"> Last answered: 5m ago (n2).\nNo scrape for 5 minutes.{reference}"),
             "mixed": ("firing", [alert("n1", "firing"), alert("n2", "resolved")],
-                      f":red_circle: Critical: HostDown on n1 || *n1 is down* (since {since})\n"
-                      f"> Last answered: 5m ago (n1).\n~n2 is down~ ({since} to {until})\nNo scrape for 5 minutes."),
+                      f":red_circle: Critical: HostDown on n1 || *n1 is down* (since {since}){board.format(host='n1', **now)}\n"
+                      f"> Last answered: 5m ago (n1).\n~n2 is down~ ({since} to {until}){board.format(host='n2', **ended)}\n"
+                      f"No scrape for 5 minutes.{reference}"),
             "resolved": ("resolved", [alert(h, "resolved") for h in ("n1", "n2")],
-                         f":white_check_mark: Resolved: HostDown (2) || ~n1 is down~ ({since} to {until})\n"
-                         f"~n2 is down~ ({since} to {until})\nNo scrape for 5 minutes."),
+                         f":white_check_mark: Resolved: HostDown (2) || ~n1 is down~ ({since} to {until}){board.format(host='n1', **ended)}\n"
+                         f"~n2 is down~ ({since} to {until}){board.format(host='n2', **ended)}\nNo scrape for 5 minutes.{reference}"),
         }  # fmt: skip
         for name, (status, alerts, expected) in cases.items():
             (data / f"{name}.json").write_text(json.dumps({
@@ -286,7 +296,7 @@ class MonitoringImages(unittest.TestCase):
             with self.subTest(case=name):
                 out = docker("run", "--rm", *limits("alertmanager"), "-u", f"{os.getuid()}", "--network", "none",
                              "--mount", f"type=bind,src={data},dst=/t,readonly", "--entrypoint", "amtool", image,
-                             "template", "render", "--template.glob=/t/slack.tmpl", f"--template.data=/t/{name}.json",
+                             "template", "render", "--template.glob=/t/*.tmpl", f"--template.data=/t/{name}.json",
                              '--template.text={{ template "slack.title" . }} || {{ template "slack.text" . }}',
                              check=False)  # fmt: skip
                 self.assertEqual(out.stdout.strip(), expected, out.stderr)

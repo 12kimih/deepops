@@ -26,6 +26,7 @@ groups:
           # evidence: rows('Due', 'people_purge_due_timestamp_seconds{host=%q, path=%q}', '{value:time}', by=('host', 'path'));
           #   rows('Their files', 'disk_quota_used_bytes{user=%q}', '{value:bytes} on {host}:{filesystem}', by='login')
           evidence: "Due: {{ with printf `people_purge_due_timestamp_seconds{host=%q, path=%q}` $labels.host $labels.path | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Their files: {{ with printf `disk_quota_used_bytes{user=%q}` $labels.login | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"filesystem\" .) }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B on {{ $s.Labels.host }}:{{ $s.Labels.filesystem }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-person?{{ with $labels.login }}var-user={{ . | urlquery }}&{{ end }}"
       - alert: PeopleFilesDue
         expr: |
           max without (stage, severity) (deadline:remaining_seconds:stage{deadline="people_files", stage="expired"})
@@ -41,3 +42,4 @@ groups:
           # evidence: rows('Due', 'people_purge_due_timestamp_seconds{host=%q, path=%q}', '{value:time}', by=('host', 'path'));
           #   rows('Their files', 'disk_quota_used_bytes{user=%q}', '{value:bytes} on {host}:{filesystem}', by='login')
           evidence: "Due: {{ with printf `people_purge_due_timestamp_seconds{host=%q, path=%q}` $labels.host $labels.path | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Their files: {{ with printf `disk_quota_used_bytes{user=%q}` $labels.login | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"filesystem\" .) }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B on {{ $s.Labels.host }}:{{ $s.Labels.filesystem }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-person?{{ with $labels.login }}var-user={{ . | urlquery }}&{{ end }}"
