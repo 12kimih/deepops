@@ -16,6 +16,9 @@ groups:
             The daily cleanup failed or did not run, so podman storage and the enroot
             cache can fill the local disk: `journalctl -u container-storage-gc` and
             `systemctl list-timers container-storage-gc.timer` on the host.
+          # evidence: stale('container-storage-gc');
+          #   rows('Store use', 'container_storage_gc_used_ratio{host=%q}', '{value:percent}', by='host')
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(container-storage-gc)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Store use: {{ with printf `container_storage_gc_used_ratio{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."
       # No timestamp at all on a host with the unit installed (never ran, or every run
       # failed since it was installed or since a boot emptied the textfile directory):
       # the alert above has nothing to compare, so the unit's presence stands in.
@@ -29,6 +32,8 @@ groups:
         annotations:
           summary: "The container storage cleanup on {{ $labels.host }} has reported no success for 3 days"
           description: "`journalctl -u container-storage-gc` and `systemctl list-timers container-storage-gc.timer` on the host."
+          # evidence: never('container-storage-gc')
+          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(container-storage-gc)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # A running container without deepops' label (roles/container_service sets it),
       # created longer ago than the grace period: someone's own, outside Slurm, its
       # limits and its cleanup. Containers belong in jobs (pyxis, or podman in a job).
@@ -56,6 +61,10 @@ groups:
             (ContainerOutsideSlurmUnattended); with none (neither bind mount names a
             person's home) stop them, and have the work run as a job (pyxis, or podman in
             a job; docs/container/podman.md).
+          # evidence: rows('Containers outside Slurm on the host', 'container_storage_gc_docker_unmanaged{host=%q} > 0', '{user} {state} {value}', by='host', none='none');
+          #   rows('Past the grace period', 'container_storage_gc_docker_unmanaged_stale{host=%q} > 0', '{user} {state} {value}', by='host', none='none');
+          #   rows('Their jobs on the node', 'count by (job_id) (slurm_gpu_allocated{node=%q, user=%q})', '{job_id}', by=('host', 'user'), none='none holding a GPU')
+          evidence: "Containers outside Slurm on the host: {{ with printf `container_storage_gc_docker_unmanaged{host=%q} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.state }} {{ $s.Value }}{{ end }}{{ else }}none{{ end }}. Past the grace period: {{ with printf `container_storage_gc_docker_unmanaged_stale{host=%q} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.state }} {{ $s.Value }}{{ end }}{{ else }}none{{ end }}. Their jobs on the node: {{ with printf `count by (job_id) (slurm_gpu_allocated{node=%q, user=%q})` $labels.host $labels.user | query }}{{ range $i, $s := sortByLabel \"job_id\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.job_id }}{{ end }}{{ else }}none holding a GPU{{ end }}."
       # The administrators' turn: the owner's alert has fired for a day, so they were
       # told for a day and it still runs.
       - alert: ContainerOutsideSlurmUnattended
@@ -72,3 +81,7 @@ groups:
             `docker ps --filter label!=deepops.unit` on the host shows them. Stop them,
             and have the work run as a job (pyxis, or podman in a job;
             docs/container/podman.md).
+          # evidence: rows('Containers outside Slurm on the host', 'container_storage_gc_docker_unmanaged{host=%q} > 0', '{user} {state} {value}', by='host', none='none');
+          #   rows('Past the grace period', 'container_storage_gc_docker_unmanaged_stale{host=%q} > 0', '{user} {state} {value}', by='host', none='none');
+          #   rows('Their jobs on the node', 'count by (job_id) (slurm_gpu_allocated{node=%q, user=%q})', '{job_id}', by=('host', 'user'), none='none holding a GPU')
+          evidence: "Containers outside Slurm on the host: {{ with printf `container_storage_gc_docker_unmanaged{host=%q} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.state }} {{ $s.Value }}{{ end }}{{ else }}none{{ end }}. Past the grace period: {{ with printf `container_storage_gc_docker_unmanaged_stale{host=%q} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.state }} {{ $s.Value }}{{ end }}{{ else }}none{{ end }}. Their jobs on the node: {{ with printf `count by (job_id) (slurm_gpu_allocated{node=%q, user=%q})` $labels.host $labels.user | query }}{{ range $i, $s := sortByLabel \"job_id\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.job_id }}{{ end }}{{ else }}none holding a GPU{{ end }}."

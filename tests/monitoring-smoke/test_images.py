@@ -247,8 +247,9 @@ class MonitoringImages(unittest.TestCase):
     def test_a_slack_message_says_every_alert_it_carries_and_when(self):
         """roles/alertmanager/files/slack.tmpl rendered by this amtool on alert data: one
         message per kind of alert (group_by alertname), a description they share once, and
-        every alert the notice carries, firing with when it started, resolved with when it
-        fired and ended: Alertmanager edits the first message into each later notice, so
+        every alert the notice carries, firing with when it started and its evidence (the
+        facts of that moment; a resolved one's are of the past, left out), resolved with when
+        it fired and ended: Alertmanager edits the first message into each later notice, so
         no notice may leave out what an earlier one said (owner 2026-11-29)."""
         image = default("alertmanager", "alertmanager_container")
         data = self.tmp / "slack-cases"
@@ -260,16 +261,18 @@ class MonitoringImages(unittest.TestCase):
 
         def alert(host, status):
             return {"status": status, "labels": {"alertname": "HostDown", "severity": "critical", "host": host},
-                    "annotations": {"summary": f"{host} is down", "description": "No scrape for 5 minutes."},
+                    "annotations": {"summary": f"{host} is down", "description": "No scrape for 5 minutes.",
+                                    "evidence": f"Last answered: 5m ago ({host})."},
                     "startsAt": start, "endsAt": end if status == "resolved" else "0001-01-01T00:00:00Z"}  # fmt: skip
 
         cases = {
             "firing": ("firing", [alert(h, "firing") for h in ("n1", "n2")],
                        f":red_circle: Critical: HostDown (2) || *n1 is down* (since {since})\n"
-                       f"*n2 is down* (since {since})\nNo scrape for 5 minutes."),
+                       f"> Last answered: 5m ago (n1).\n*n2 is down* (since {since})\n"
+                       "> Last answered: 5m ago (n2).\nNo scrape for 5 minutes."),
             "mixed": ("firing", [alert("n1", "firing"), alert("n2", "resolved")],
                       f":red_circle: Critical: HostDown on n1 || *n1 is down* (since {since})\n"
-                      f"~n2 is down~ ({since} to {until})\nNo scrape for 5 minutes."),
+                      f"> Last answered: 5m ago (n1).\n~n2 is down~ ({since} to {until})\nNo scrape for 5 minutes."),
             "resolved": ("resolved", [alert(h, "resolved") for h in ("n1", "n2")],
                          f":white_check_mark: Resolved: HostDown (2) || ~n1 is down~ ({since} to {until})\n"
                          f"~n2 is down~ ({since} to {until})\nNo scrape for 5 minutes."),

@@ -15,6 +15,9 @@ groups:
         annotations:
           summary: "The {{ $labels.service }} TLS certificate on {{ $labels.host }} expires in {{ $value | humanizeDuration }}"
           description: "Renew it in the site config's vault and deploy the role that installs it before it lapses."
+          # evidence: fact('Stage {stage}');
+          #   rows('Not after', 'deadline:remaining_seconds{deadline="tls_certificate", host=%q, service=%q} + time()', '{value:time}', by=('host', 'service'))
+          evidence: "Stage {{ $labels.stage }}. Not after: {{ with printf `deadline:remaining_seconds{deadline=\"tls_certificate\", host=%q, service=%q} + time()` $labels.host $labels.service | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
       # An outage: reminded daily until fixed.
       - alert: TlsCertificateExpired
         expr: deadline:remaining_seconds:stage{deadline="tls_certificate", stage="expired"}
@@ -23,6 +26,9 @@ groups:
         annotations:
           summary: "The {{ $labels.service }} TLS certificate on {{ $labels.host }} has expired"
           description: "Clients refuse the service. Renew it in the site config's vault and deploy the role that installs it."
+          # evidence: fact('Stage {stage}');
+          #   rows('Not after', 'deadline:remaining_seconds{deadline="tls_certificate", host=%q, service=%q} + time()', '{value:time}', by=('host', 'service'))
+          evidence: "Stage {{ $labels.stage }}. Not after: {{ with printf `deadline:remaining_seconds{deadline=\"tls_certificate\", host=%q, service=%q} + time()` $labels.host $labels.service | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
       - alert: TlsCertificateUnreadable
         expr: |
           label_replace({__name__=~".+_tls_cert_readable"}, "service", "$1", "__name__", "(.+)_tls_cert_readable") == 0
@@ -32,3 +38,5 @@ groups:
         annotations:
           summary: "The {{ $labels.service }} TLS certificate on {{ $labels.host }} cannot be read"
           description: "Its expiry is unknown, so the expiry alerts are blind. Check the file the role installs (missing, unreadable or not PEM) and deploy the role again."
+          # evidence: rows('Certificates on the host', '{__name__=~".+_tls_cert_readable", host=%q}', '{__name__} {value}', by='host')
+          evidence: "Certificates on the host: {{ with printf `{__name__=~\".+_tls_cert_readable\", host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"__name__\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.__name__ }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."

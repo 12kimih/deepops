@@ -13,6 +13,11 @@ groups:
         annotations:
           summary: "{{ $labels.host }} is unreachable"
           description: "No exporter on {{ $labels.host }} has answered for 3 minutes. The host is down, hung or off the network."
+          # evidence: rows('Last answered', 'time() - max(max_over_time(timestamp(up{host=%q} == 1)[1d:1m]))', '{value:duration} ago', by='host', none='not within a day');
+          #   slurm_node();
+          #   node_jobs();
+          #   rows('Hosts down now', 'max by (host) (up) == 0', '{host}', none='none')
+          evidence: "Last answered: {{ with printf `time() - max(max_over_time(timestamp(up{host=%q} == 1)[1d:1m]))` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}not within a day{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Hosts down now: {{ with query `max by (host) (up) == 0` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}none{{ end }}."
       - alert: ExporterDown
         expr: up == 0 unless on (host) (max by (host) (up) == 0)
         for: 10m
@@ -25,3 +30,8 @@ groups:
             targets on {{ $labels.host }} answer.{{ if eq $labels.module "node-exporter" }}
             A hung collector is the usual cause: check that systemd answers with
             `timeout 5 systemctl is-system-running`.{{ end }}
+          # evidence: rows('Last answered', 'time() - max(max_over_time(timestamp(up{instance=%q} == 1)[1d:1m]))', '{value:duration} ago', by='instance', none='not within a day');
+          #   rows('The same exporter down on', 'up{module=%q} == 0', '{host}', by='module');
+          #   rows('Units', 'node_systemd_unit_state{host=%q, name=~"(docker[.])?%s[.]service"} == 1', '{name} {state}', by=('host', 'module'));
+          #   booted()
+          evidence: "Last answered: {{ with printf `time() - max(max_over_time(timestamp(up{instance=%q} == 1)[1d:1m]))` $labels.instance | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}not within a day{{ end }}. The same exporter down on: {{ with printf `up{module=%q} == 0` $labels.module | query }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(docker[.])?%s[.]service\"} == 1` $labels.host $labels.module | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

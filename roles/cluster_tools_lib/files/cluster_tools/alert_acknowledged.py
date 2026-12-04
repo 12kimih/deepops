@@ -22,7 +22,9 @@ preview's, before the file is written). metrics writes:
 
   deepops_alert_acknowledged_info{alertname,matchers,until,reason}  1 per entry in effect
   deepops_alert_acknowledged_past                  entries whose day has passed
+  deepops_alert_acknowledged_past_info{alertname,matchers,until}  1 per such entry
   deepops_alert_silences_by_hand                   active silences not made by deepops
+  deepops_alert_silence_by_hand_info{id,matchers,created_by,until,comment}  1 per such silence
   deepops_alert_acknowledged_last_success_timestamp_seconds
 
 Python 3.9 or newer, standard library only.
@@ -237,23 +239,39 @@ class Alertmanager:
         self._call("DELETE", f"/api/v2/silence/{sid}")
 
 
+def entry_labels(entry):
+    """An entry's labels in the metrics: the alert, its matchers and its day."""
+    return {
+        "alertname": entry["alert"],
+        "matchers": ", ".join(f"{k}={v}" for k, v in identity(entry) if k != "alertname"),
+        "until": str(entry["until"]),
+    }
+
+
 def metrics(cfg, silences, now):
     values = {}
     for entry, _ in wanted(cfg, now):
-        labels = dict(identity(entry))
         values[
-            prom.key(
-                "deepops_alert_acknowledged_info",
-                alertname=entry["alert"],
-                matchers=", ".join(f"{k}={v}" for k, v in labels.items() if k != "alertname"),
-                until=str(entry["until"]),
-                reason=entry["reason"].strip(),
-            )
+            prom.key("deepops_alert_acknowledged_info", **entry_labels(entry), reason=entry["reason"].strip())
         ] = 1
     values[prom.key("deepops_alert_acknowledged_past")] = len(past(cfg, now))
-    values[prom.key("deepops_alert_silences_by_hand")] = sum(
-        1 for s in holding(silences) if s.get("createdBy") != CREATOR
-    )
+    for entry in past(cfg, now):
+        values[prom.key("deepops_alert_acknowledged_past_info", **entry_labels(entry))] = 1
+    by_hand = [s for s in holding(silences) if s.get("createdBy") != CREATOR]
+    values[prom.key("deepops_alert_silences_by_hand")] = len(by_hand)
+    for s in by_hand:
+        values[
+            prom.key(
+                "deepops_alert_silence_by_hand_info",
+                id=str(s.get("id", "")),
+                matchers=", ".join(
+                    sorted(f"{m.get('name')}={m.get('value')}" for m in s.get("matchers") or [])
+                ),
+                created_by=str(s.get("createdBy", "")),
+                until=str(s.get("endsAt", "")),
+                comment=str(s.get("comment", "")).strip(),
+            )
+        ] = 1
     values[prom.key("deepops_alert_acknowledged_last_success_timestamp_seconds")] = int(now)
     return prom.render(values)
 

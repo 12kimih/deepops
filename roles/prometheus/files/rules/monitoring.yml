@@ -19,6 +19,9 @@ groups:
             The alerts of that group are blind meanwhile: `journalctl -u
             docker.prometheus.service` on the monitoring host names the rule and its
             error.
+          # evidence: fact('Failures in 10m: {value:count}');
+          #   rows('Groups failing', 'increase(prometheus_rule_evaluation_failures_total[10m]) > 0', '{rule_group} {value:count}')
+          evidence: "Failures in 10m: {{ printf \"%.0f\" $value }}. Groups failing: {{ with query `increase(prometheus_rule_evaluation_failures_total[10m]) > 0` }}{{ range $i, $s := sortByLabel \"rule_group\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.rule_group }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
       - alert: PrometheusNotificationsFailing
         expr: rate(prometheus_notifications_errors_total[5m]) > 0
         for: 10m
@@ -30,6 +33,11 @@ groups:
             No alert reaches anyone: check Alertmanager on the monitoring host
             (`systemctl status docker.alertmanager.service`) and Prometheus' log
             (`journalctl -u docker.prometheus.service`).
+          # evidence: rows('Errors a minute', '60 * rate(prometheus_notifications_errors_total[5m])', '{alertmanager} {value:.1f}');
+          #   rows('Queued', 'prometheus_notifications_queue_length', '{value}');
+          #   rows('Alertmanager target up', 'up{module="alertmanager"}', '{host} {value}');
+          #   units('docker[.]alertmanager', host=None)
+          evidence: "Errors a minute: {{ with query `60 * rate(prometheus_notifications_errors_total[5m])` }}{{ range $i, $s := sortByLabel \"alertmanager\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.alertmanager }} {{ printf \"%.1f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Queued: {{ with query `prometheus_notifications_queue_length` }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Alertmanager target up: {{ with query `up{module=\"alertmanager\"}` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with query `node_systemd_unit_state{name=~\"(docker[.]alertmanager)[.]service\"} == 1` }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"host\" (sortByLabel \"state\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} on {{ $s.Labels.host }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       - alert: AlertmanagerNotificationsFailing
         expr: rate(alertmanager_notifications_failed_total[5m]) > 0
         for: 10m
@@ -41,6 +49,9 @@ groups:
             Alerts reach Alertmanager but not {{ $labels.integration }}: `journalctl -u
             docker.alertmanager.service` on the monitoring host says why (an expired
             webhook or token, the bot not in the channel).
+          # evidence: rows('Failed in 1h', 'increase(alertmanager_notifications_failed_total[1h]) > 0', '{integration} {reason} {value:count}');
+          #   rows('Sent in 1h', 'sum by (integration) (increase(alertmanager_notifications_total[1h])) > 0', '{integration} {value:count}', none='none')
+          evidence: "Failed in 1h: {{ with query `increase(alertmanager_notifications_failed_total[1h]) > 0` }}{{ range $i, $s := sortByLabel \"integration\" (sortByLabel \"reason\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.integration }} {{ $s.Labels.reason }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Sent in 1h: {{ with query `sum by (integration) (increase(alertmanager_notifications_total[1h])) > 0` }}{{ range $i, $s := sortByLabel \"integration\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.integration }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}."
       # A silence made by hand (amtool, the web page): nobody else sees it or why, and it
       # outlives its reason. Acknowledgements belong in alertmanager_acknowledged (roles/
       # alertmanager), which deepops keeps as its own silences and never counts here.
@@ -55,6 +66,8 @@ groups:
             Put each in alertmanager_acknowledged (alert, matchers, until, reason) and run
             playbooks/slurm-cluster/alertmanager.yml, then expire it: `amtool silence query`
             and `amtool silence expire <id>` in the Alertmanager container.
+          # evidence: rows('Silences', 'deepops_alert_silence_by_hand_info{host=%q}', '{matchers} by {created_by} until {until}: {comment}', by='host')
+          evidence: "Silences: {{ with printf `deepops_alert_silence_by_hand_info{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"matchers\" (sortByLabel \"created_by\" (sortByLabel \"until\" (sortByLabel \"comment\" .))) }}{{ if $i }}, {{ end }}{{ $s.Labels.matchers }} by {{ $s.Labels.created_by }} until {{ $s.Labels.until }}: {{ $s.Labels.comment }}{{ end }}{{ else }}no data{{ end }}."
       # An acknowledgement whose day is over does nothing: the alert is back if it fires.
       - alert: AlertAcknowledgementPast
         expr: deepops_alert_acknowledged_past > 0
@@ -66,6 +79,8 @@ groups:
           description: >-
             Take them out of alertmanager_acknowledged, or give a new until if the reason
             still holds, and run playbooks/slurm-cluster/alertmanager.yml.
+          # evidence: rows('Entries', 'deepops_alert_acknowledged_past_info', '{alertname} ({matchers}) until {until}')
+          evidence: "Entries: {{ with query `deepops_alert_acknowledged_past_info` }}{{ range $i, $s := sortByLabel \"alertname\" (sortByLabel \"matchers\" (sortByLabel \"until\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.alertname }} ({{ $s.Labels.matchers }}) until {{ $s.Labels.until }}{{ end }}{{ else }}no data{{ end }}."
       - alert: AlertAcknowledgedStale
         expr: time() - deepops_alert_acknowledged_last_success_timestamp_seconds > 30 * 60
         keep_firing_for: 15m
@@ -75,6 +90,8 @@ groups:
           description: >-
             alert-acknowledged could not read Alertmanager's silences, so a silence made by
             hand would go unseen: `journalctl -u alert-acknowledged` on the host.
+          # evidence: stale('alert-acknowledged|docker[.]alertmanager')
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(alert-acknowledged|docker[.]alertmanager)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       - alert: PrometheusTsdbCompactionsFailing
         expr: increase(prometheus_tsdb_compactions_failed_total[3h]) > 0
         keep_firing_for: 15m
@@ -85,3 +102,6 @@ groups:
             The metrics database stops shrinking and may fill its disk: `journalctl -u
             docker.prometheus.service` on the monitoring host; a full disk or a corrupt
             block is the usual cause.
+          # evidence: fact('Failed in 3h: {value:count}');
+          #   rows('Disks under 10% free on the monitoring host', 'node_filesystem_avail_bytes{host=%q, fstype!~"tmpfs|overlay|squashfs|ramfs|nfs.*|fuse.*"} / node_filesystem_size_bytes < 0.10', '{mountpoint} {value:percent}', by='host', none='none')
+          evidence: "Failed in 3h: {{ printf \"%.0f\" $value }}. Disks under 10% free on the monitoring host: {{ with printf `node_filesystem_avail_bytes{host=%q, fstype!~\"tmpfs|overlay|squashfs|ramfs|nfs.*|fuse.*\"} / node_filesystem_size_bytes < 0.10` $labels.host | query }}{{ range $i, $s := sortByLabel \"mountpoint\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.mountpoint }} {{ $s.Value | humanizePercentage }}{{ end }}{{ else }}none{{ end }}."

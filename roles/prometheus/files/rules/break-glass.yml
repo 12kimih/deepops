@@ -17,3 +17,5 @@ groups:
             A {{ $labels.service }} session{{ if $labels.tty }} on {{ $labels.tty }}{{ end }}{{ if $labels.rhost }}
             from {{ $labels.rhost }}{{ end }}, opened {{ $value | humanizeTimestamp }}. If no administrator
             used it, see `last {{ $labels.user }}` on the host.
+          # evidence: rows('Last-resort sessions in the last day', 'break_glass_session_timestamp_seconds > time() - 86400', '{user} on {host} ({service} {tty} {rhost}) at {value:time}')
+          evidence: "Last-resort sessions in the last day: {{ with query `break_glass_session_timestamp_seconds > time() - 86400` }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"host\" (sortByLabel \"service\" (sortByLabel \"tty\" (sortByLabel \"rhost\" .)))) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} on {{ $s.Labels.host }} ({{ $s.Labels.service }} {{ $s.Labels.tty }} {{ $s.Labels.rhost }}) at {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."

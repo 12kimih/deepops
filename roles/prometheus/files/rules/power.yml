@@ -11,6 +11,9 @@ groups:
         annotations:
           summary: "Power supply {{ $labels.name }} on {{ $labels.host }} reports a fault"
           description: "A failed or unplugged PSU leaves the server without redundancy."
+          # evidence: rows('Power supplies', 'ipmi_sensor_state{host=%q, type="Power Supply"}', '{name} state {value}', by='host');
+          #   rows('Draw', 'ipmi_dcmi_power_consumption_watts{host=%q}', '{value:count} W', by='host')
+          evidence: "Power supplies: {{ with printf `ipmi_sensor_state{host=%q, type=\"Power Supply\"}` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} state {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Draw: {{ with printf `ipmi_dcmi_power_consumption_watts{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}."
       # Power supplies and chassis intrusion have their own alerts below.
       - alert: BmcSensorCritical
         expr: '{__name__=~"ipmi_(temperature|fan_speed|voltage|current|power|sensor)_state", type!~"Power Supply|Physical Security"} == 2'
@@ -22,6 +25,9 @@ groups:
           description: >-
             `ipmitool sdr elist` on {{ $labels.host }} (or its BMC's web page) shows the
             reading and its limits: a fan, power supply or airflow problem.
+          # evidence: rows('Reading', '{__name__=~"ipmi_(temperature_celsius|fan_speed_rpm|voltage_volts|current_amperes|power_watts|sensor_value)", host=%q, name=%q}', '{value}', by=('host', 'name'));
+          #   bmc_sensors()
+          evidence: "Reading: {{ with printf `{__name__=~\"ipmi_(temperature_celsius|fan_speed_rpm|voltage_volts|current_amperes|power_watts|sensor_value)\", host=%q, name=%q}` $labels.host $labels.name | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Sensors not ok: {{ with printf `{__name__=~\"ipmi_(temperature|fan_speed|voltage|current|power|sensor)_state\", host=%q, type!=\"Physical Security\"} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}none{{ end }}."
       - alert: BmcSensorWarning
         expr: '{__name__=~"ipmi_(temperature|fan_speed|voltage|current|power|sensor)_state", type!~"Power Supply|Physical Security"} == 1'
         for: 15m
@@ -32,6 +38,9 @@ groups:
           description: >-
             `ipmitool sdr elist` on {{ $labels.host }} (or its BMC's web page) shows the
             reading and its limits.
+          # evidence: rows('Reading', '{__name__=~"ipmi_(temperature_celsius|fan_speed_rpm|voltage_volts|current_amperes|power_watts|sensor_value)", host=%q, name=%q}', '{value}', by=('host', 'name'));
+          #   bmc_sensors()
+          evidence: "Reading: {{ with printf `{__name__=~\"ipmi_(temperature_celsius|fan_speed_rpm|voltage_volts|current_amperes|power_watts|sensor_value)\", host=%q, name=%q}` $labels.host $labels.name | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Sensors not ok: {{ with printf `{__name__=~\"ipmi_(temperature|fan_speed|voltage|current|power|sensor)_state\", host=%q, type!=\"Physical Security\"} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}none{{ end }}."
       # Intrusion is a latched security event, not a hardware failure: it stays set after
       # the cover was opened until someone clears it in the BMC.
       - alert: ChassisIntrusion
@@ -42,6 +51,9 @@ groups:
         annotations:
           summary: "Chassis intrusion reported by the BMC of {{ $labels.host }}"
           description: "The cover was opened, or an old intrusion event was never cleared. Check the node, then clear the event in the BMC."
+          # evidence: rows('Event log entries', 'ipmi_sel_logs_count{host=%q}', '{value}', by='host');
+          #   booted()
+          evidence: "Event log entries: {{ with printf `ipmi_sel_logs_count{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       # The chassis fault states are inverted: 1 = no fault, 0 = fault.
       - alert: ChassisFault
         expr: ipmi_chassis_cooling_fault_state == 0 or ipmi_chassis_drive_fault_state == 0
@@ -53,6 +65,10 @@ groups:
           description: >-
             `ipmitool chassis status` and `ipmitool sel elist last 20` on {{ $labels.host
             }} say which fault and since when.
+          # evidence: rows('Cooling ok', 'ipmi_chassis_cooling_fault_state{host=%q}', '{value}', by='host');
+          #   rows('Drives ok', 'ipmi_chassis_drive_fault_state{host=%q}', '{value}', by='host');
+          #   bmc_sensors()
+          evidence: "Cooling ok: {{ with printf `ipmi_chassis_cooling_fault_state{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Drives ok: {{ with printf `ipmi_chassis_drive_fault_state{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Sensors not ok: {{ with printf `{__name__=~\"ipmi_(temperature|fan_speed|voltage|current|power|sensor)_state\", host=%q, type!=\"Physical Security\"} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}none{{ end }}."
       - alert: BmcUnreadable
         expr: ipmi_up{collector=~"bmc|ipmi"} == 0
         for: 15m
@@ -64,3 +80,7 @@ groups:
             The BMC alerts are blind for this host: `ipmitool mc info` on {{ $labels.host
             }} tests the BMC (the ipmi_devintf module must be loaded); `ipmitool mc reset
             cold` restarts a hung one.
+          # evidence: rows('Collectors', 'ipmi_up{host=%q}', '{collector} {value}', by='host');
+          #   units('docker[.]ipmi-exporter|openipmi');
+          #   booted()
+          evidence: "Collectors: {{ with printf `ipmi_up{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"collector\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.collector }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(docker[.]ipmi-exporter|openipmi)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

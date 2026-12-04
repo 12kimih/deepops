@@ -91,6 +91,12 @@ FRESHNESS_NOT_STANDARD = {
 }  # fmt: skip
 # Gauges of when a state began, read as an age: not a writer's freshness.
 SINCE_METRICS = re.compile(r"\w+_since_seconds")
+# Times an alert's evidence reads as an age that are no writer's success: when the host
+# booted, when a run last began.
+AGE_NOT_FRESHNESS = {
+    "node_boot_time_seconds", "slurm_backup_last_run_timestamp_seconds",
+    "slurm_backup_restore_test_last_run_timestamp_seconds",
+}  # fmt: skip
 
 # Service accounts whose home is neither /var/lib/<name> nor /home/<name>: name -> home.
 ACCOUNT_HOME_NOT_NAME = {"slurm": "/local/slurm", "slurmbuild": "{{ deepops_cache_dir }}/build/slurm-deb"}
@@ -170,7 +176,7 @@ class Naming(unittest.TestCase):
             for m in reads
             if not m.endswith("_last_success_timestamp_seconds") and not SINCE_METRICS.fullmatch(m)
         }
-        self.assertEqual(odd, FRESHNESS_NOT_STANDARD)
+        self.assertEqual(odd, FRESHNESS_NOT_STANDARD | AGE_NOT_FRESHNESS)
 
     def test_a_service_accounts_home_is_its_name(self):
         accounts = yaml.safe_load((ROLES / "system_accounts/defaults/main.yml").read_text())[

@@ -19,6 +19,12 @@ groups:
             {{ $labels.user }} opened too many new SSH sessions within the window (roles/ssh_rate);
             the refusal ends by itself unless the client keeps trying. Tell them to reuse one
             connection (ControlMaster/ControlPersist): `usage login-node`, `journalctl -t ssh-rate`.
+          # evidence: fact('Refused until {value:time}');
+          #   rows('New sessions in the window', 'ssh_rate_new_sessions{host=%q, user=%q}', '{value}', by=('host', 'user'));
+          #   rows('Warned at', 'ssh_rate_warn_sessions{host=%q}', '{value}', by='host');
+          #   rows('Refused at', 'ssh_rate_refuse_sessions{host=%q}', '{value}', by='host');
+          #   rows('Window', 'ssh_rate_window_seconds{host=%q}', '{value:duration}', by='host')
+          evidence: "Refused until {{ $value | humanizeTimestamp }}. New sessions in the window: {{ with printf `ssh_rate_new_sessions{host=%q, user=%q}` $labels.host $labels.user | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Warned at: {{ with printf `ssh_rate_warn_sessions{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Refused at: {{ with printf `ssh_rate_refuse_sessions{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Window: {{ with printf `ssh_rate_window_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       - alert: SshSessionRateHigh
         expr: |
           ssh_rate_new_sessions >= on (instance) group_left ssh_rate_warn_sessions
@@ -28,7 +34,12 @@ groups:
         labels: {severity: info, class: user}
         annotations:
           summary: "{{ $labels.user }} opens new SSH sessions on {{ $labels.host }} near the limit"
-          description: "{{ $value }} new sessions within the window; past ssh_rate_refuse_sessions a new login is refused (roles/ssh_rate)."
+          description: "Past ssh_rate_refuse_sessions within the window a new login is refused (roles/ssh_rate)."
+          # evidence: rows('New sessions in the window', 'ssh_rate_new_sessions{host=%q, user=%q}', '{value}', by=('host', 'user'));
+          #   rows('Warned at', 'ssh_rate_warn_sessions{host=%q}', '{value}', by='host');
+          #   rows('Refused at', 'ssh_rate_refuse_sessions{host=%q}', '{value}', by='host');
+          #   rows('Window', 'ssh_rate_window_seconds{host=%q}', '{value:duration}', by='host')
+          evidence: "New sessions in the window: {{ with printf `ssh_rate_new_sessions{host=%q, user=%q}` $labels.host $labels.user | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Warned at: {{ with printf `ssh_rate_warn_sessions{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Refused at: {{ with printf `ssh_rate_refuse_sessions{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Window: {{ with printf `ssh_rate_window_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
       - alert: SshRateMetricsStale
         expr: time() - ssh_rate_last_success_timestamp_seconds > 600
         keep_firing_for: 15m
@@ -36,3 +47,5 @@ groups:
         annotations:
           summary: "The SSH session counts of {{ $labels.host }} have not been published for 10 minutes"
           description: "`systemctl status ssh-rate-metrics.timer` and `journalctl -u ssh-rate-metrics` on the host: the refusals still work, but nothing shows them."
+          # evidence: stale('ssh-rate-metrics')
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(ssh-rate-metrics)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

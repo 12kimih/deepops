@@ -16,6 +16,9 @@ groups:
           description: >-
             Past submit_holds_max_age, twice this alert's wait, job_submit.lua holds no one. `journalctl -u submit-holds` and
             `systemctl list-timers submit-holds.timer` on the host (Prometheus reachable?).
+          # evidence: stale('submit-holds');
+          #   rows('Holds end at', 'submit_holds_max_age_seconds{host=%q}', '{value:duration} without a run', by='host')
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(submit-holds)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Holds end at: {{ with printf `submit_holds_max_age_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} without a run{{ end }}{{ else }}no data{{ end }}."
       - alert: SubmitHoldsMaxAgeNotReported
         expr: submit_holds_last_success_timestamp_seconds unless on (instance) submit_holds_max_age_seconds
         for: 1h
@@ -26,3 +29,5 @@ groups:
           description: >-
             Its config predates the setting, so SubmitHoldsStale cannot fire for it. Run
             playbooks/slurm-cluster/submit-holds.yml.
+          # evidence: stale('submit-holds', 'submit_holds_last_success_timestamp_seconds')
+          evidence: "Last success: {{ with printf `time() - submit_holds_last_success_timestamp_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(submit-holds)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

@@ -16,6 +16,12 @@ groups:
             the node says how its upgrade went; `scontrol show node {{ $labels.node }}`, then
             `scontrol update nodename={{ $labels.node }} state=resume` once it is right. The next
             month's round begins afresh.
+          # evidence: fact('Reason: {reason}');
+          #   slurm_node('node');
+          #   booted('node');
+          #   rows('Running kernel', 'max by (release) (node_uname_info{host=%q})', '{release}', by='node');
+          #   rows('Reboot asked', 'os_updates_reboot_required{host=%q}', '{value}', by='node')
+          evidence: "Reason: {{ $labels.reason }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Running kernel: {{ with printf `max by (release) (node_uname_info{host=%q})` $labels.node | query }}{{ range $i, $s := sortByLabel \"release\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.release }}{{ end }}{{ else }}no data{{ end }}. Reboot asked: {{ with printf `os_updates_reboot_required{host=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
       - alert: RollingUpdateStale
         expr: time() - rolling_updates_last_success_timestamp_seconds > 86400
         keep_firing_for: 15m
@@ -25,3 +31,5 @@ groups:
           description: >-
             Its hourly timer stopped or fails: `systemctl status rolling-updates.timer
             rolling-updates.service` on {{ $labels.host }}.
+          # evidence: stale('rolling-updates')
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(rolling-updates)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

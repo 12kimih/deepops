@@ -18,6 +18,8 @@ groups:
             (/etc/cluster-bot/slack-app-manifest.json on {{ $labels.host }}) into the Slack
             app's App Manifest and reinstall the app; the next check (`systemctl start
             cluster-bot-scopes` there) clears this.
+          # evidence: rows('Missing scopes', 'cluster_bot_scope_missing{host=%q} == 1', '{scope}', by='host')
+          evidence: "Missing scopes: {{ with printf `cluster_bot_scope_missing{host=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"scope\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.scope }}{{ end }}{{ else }}no data{{ end }}."
       # Slack not answering, or the daily check not running: the alert above is blind.
       - alert: ClusterBotScopesUnchecked
         expr: time() - cluster_bot_scopes_last_success_timestamp_seconds > 2 * 86400
@@ -29,3 +31,5 @@ groups:
             A missing scope would go unseen: `journalctl -u cluster-bot-scopes` and
             `systemctl list-timers cluster-bot-scopes.timer` on the host (the token, or
             Slack unreachable).
+          # evidence: stale('cluster-bot-scopes')
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(cluster-bot-scopes)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
