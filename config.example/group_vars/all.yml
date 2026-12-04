@@ -204,7 +204,8 @@
 #host_baseline_protected_packages: [apt, dpkg, sudo, systemd, ..., slurm-smd*, munge]  # example
 # Packages installed by name that nothing claims are marked automatic, and removed a
 # week later when nothing needs them (a run's report lists both); null leaves the marks
-# alone. The list is what the site keeps: shell patterns.
+# alone. The list is what the site keeps: shell patterns. What a role installs is claimed
+# without being listed (docs/deepops/component-state.md, The packages a role installs).
 #host_baseline_manual_packages_keep: null
 #host_baseline_manual_packages_only: null
 #host_baseline_manual_packages_grace_days: 7

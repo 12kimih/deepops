@@ -14,7 +14,8 @@
     component_record_items: "{{ fail2ban_items }}"
 
 - name: Install fail2ban
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     name: fail2ban
     state: present
     update_cache: true

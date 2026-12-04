@@ -8,7 +8,7 @@
     component_record_items: "{{ coredump_items }}"
 
 - name: Install systemd-coredump
-  ansible.builtin.package:
+  repo_package:
     name: "{{ coredump_packages }}"
     state: present
   when: coredump_packages | length > 0

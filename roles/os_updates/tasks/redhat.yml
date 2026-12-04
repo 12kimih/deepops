@@ -1,6 +1,7 @@
 ---
 - name: Install dnf-automatic
-  ansible.builtin.dnf:
+  repo_package:
+    use: dnf
     name: dnf-automatic
     state: present
   when: os_updates_policy == "security"

@@ -62,21 +62,23 @@ host_baseline_protected_packages:
 # required, important) is never marked. Hand installs outlive their reason otherwise (a
 # login node kept a source build's -dev packages for a year, 2026-12-03). Shell patterns;
 # null (the default) leaves the marks alone. A preview lists both. Claimed without being
-# listed here: the packages the site declares installed (software_extra_packages), and a
-# marked package that is installed by name again before its removal (a role's install
-# task names it at every run: Ansible's apt module marks what a task names, present or
-# not), which is kept from then on and reported once.
+# listed here: the packages the site declares installed (software_extra_packages), and
+# every package a role's install names (the component record's "named", written at each
+# play's end from what plugins/action/repo_package.py installed: no role lists its
+# packages a second time). A marked package that is installed by name again before its
+# removal (by a person, or a role not deployed since the record began) is kept from then
+# on and reported once.
 host_baseline_manual_packages_keep: null
-# The packages it may mark, as shell patterns; null: every one nothing claims. A package a
-# role installs by name and no component records is claimed by nothing until that role's
-# next run names it again, and marked automatic meanwhile it reads as unneeded to anyone
+# The packages it may mark, as shell patterns; null: every one nothing claims. The record
+# holds a role's packages from that role's first whole deploy on (--tags and --check
+# record none): until every play of the host has run once, what its roles installed
+# before reads as claimed by nothing, and marked automatic it reads as unneeded to anyone
 # who runs apt autoremove (on a first look at a login node: its NFS server, its database,
 # its web server). So a site starts with the names it has decided to let go, and widens
-# to null once a report with the list set to [] (nothing marked) shows only those.
+# to null once the report (claimed by nothing and left alone) shows only hand installs.
 host_baseline_manual_packages_only: null
 # Days between marking a package automatic and removing it (tasks_from: manual_packages):
-# longer than the longest time between two deploys of every role, so each role's install
-# task has named its packages again by then.
+# time to read the report and to declare what should stay.
 host_baseline_manual_packages_grace_days: 7
 # Whether the packages due are removed. Off marks and reports only (each run names what
 # is due), for a site to read the first reports of every host before anything goes.

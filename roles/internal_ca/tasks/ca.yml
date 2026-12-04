@@ -10,7 +10,7 @@
     quiet: true
 
 - name: Install the certificate library on the CA host
-  ansible.builtin.package:
+  repo_package:
     name: python3-cryptography
     state: present
   delegate_to: "{{ internal_ca_host }}"

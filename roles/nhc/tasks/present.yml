@@ -10,7 +10,7 @@
 # An nhc on disk is not ours at this version (a distribution or hand install, or an
 # older nhc_version): only the record of our last build says so (roles/source_build).
 - name: Install build dependencies
-  ansible.builtin.package:
+  repo_package:
     name: "{{ item }}"
     state: present
   with_items: "{{ nhc_build_deps }}"

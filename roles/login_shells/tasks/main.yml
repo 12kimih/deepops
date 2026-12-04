@@ -10,7 +10,8 @@
 
 # A shell is never removed here: an account may still log in with it.
 - name: Install the login shells (Debian family)
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     name: "{{ login_shells | difference(login_shells_builtin) }}"
     state: present
     update_cache: true
@@ -18,7 +19,8 @@
   when: ansible_facts.os_family == "Debian"
 
 - name: Install the login shells (RHEL family)
-  ansible.builtin.dnf:
+  repo_package:
+    use: dnf
     name: "{{ login_shells | difference(login_shells_builtin) }}"
     state: present
   when: ansible_facts.os_family == "RedHat"

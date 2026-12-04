@@ -12,7 +12,7 @@
   block:
     # pam_exec (libpam-modules) and pam-auth-update (libpam-runtime): Ubuntu's own.
     - name: Install pam_exec and pam-auth-update
-      ansible.builtin.package:
+      repo_package:
         name: [libpam-modules, libpam-runtime]
         state: present
 

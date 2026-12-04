@@ -29,7 +29,7 @@
       when: ansible_facts.distribution == "Ubuntu"
 
     - name: Install python 3 libraries if python 3 is present
-      ansible.builtin.package:
+      repo_package:
         name:
           - python3-setuptools
           - python3-pip

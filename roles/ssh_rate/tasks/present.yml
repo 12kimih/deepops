@@ -10,7 +10,8 @@
 # pam_exec (libpam-modules) and pam-auth-update with its profiles directory
 # (libpam-runtime): Ubuntu's own, never removed with the component.
 - name: Install pam_exec and pam-auth-update
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     name: [libpam-modules, libpam-runtime]
     state: present
     update_cache: true

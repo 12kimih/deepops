@@ -65,6 +65,11 @@ PLAY = """
           - "'apt still refuses' in after_removal.msg"
           - refusing is not failed and refusing is not changed
           - no_reason is failed and 'refuse_reason' in no_reason.msg
+          # What the installs named, for the host's record: not the one that failed.
+          - >-
+            ansible_facts.deepops_packages_named.names | dict2items | map(attribute='value') | flatten
+            | unique | sort == ['deepops-no-such-package', 'dpkg']
+          - ansible_facts.deepops_packages_named.names | length == 1
 """
 
 
@@ -192,6 +197,45 @@ class Simulation(unittest.TestCase):
         self.assertIn("E: Unable to correct problems", refused["msg"])
         self.assertNotIn("Shared connection", refused["msg"])
         self.assertEqual(refused["repo_package_simulation"]["rc"], 100)
+
+    def test_an_install_names_packages_not_versions_files_or_groups(self):
+        self.assertEqual(
+            rp.named(["munge", "slurmd=24.05*", "libc6:i386", "munge"]), ["munge", "slurmd", "libc6"]
+        )
+        self.assertEqual(rp.named("a, b=1 ,c"), ["a", "b", "c"], "apt's comma-separated string")
+        self.assertEqual(rp.named(["/var/cache/x/enroot.rpm", "https://e.invalid/a.deb", "x.deb", "*",
+                                   "@Development Tools", "kernel-devel-*"]), [])  # fmt: skip
+        self.assertEqual(rp.named(None), [])
+
+    def test_an_install_counts_for_the_roles_that_asked(self):
+        class Role:
+            def __init__(self, name, *parents):
+                self.name, self._parents = name, list(parents)
+
+            def get_name(self, include_role_fqcn=True):
+                return self.name
+
+        slurm, ood = Role("slurm"), Role("open_ondemand")
+        venv = Role("python_venv", slurm, ood)  # a helper both depend on
+        repos = Role("package_repos", venv)
+        self.assertEqual(rp.owners(slurm, {"slurm"}, "x", ROOT), ["slurm"])
+        self.assertEqual(rp.owners(repos, {"slurm", "open_ondemand"}, "x", ROOT), ["open_ondemand", "slurm"],
+                         "the outermost roles, not the helpers between")  # fmt: skip
+        nfs = Role("nfs_common", Role("nfs"))
+        self.assertEqual(rp.owners(nfs, {"nfs_common", "nfs"}, "x", ROOT), ["nfs", "nfs_common"],
+                         "a role the play applies itself counts too, though another depends on it")  # fmt: skip
+        self.assertEqual(rp.owners(None, set(), str(ROOT / "playbooks/generic/software.yml"), ROOT),
+                         ["playbooks/generic/software.yml"], "a play's own task: its file")  # fmt: skip
+        self.assertEqual(rp.owners(None, set(), "/elsewhere/site.yml", ROOT), ["/elsewhere/site.yml"])
+
+    def test_the_note_is_this_runs_alone(self):
+        first = rp.noted(None, "1.1", ["slurm"], ["munge"])
+        self.assertEqual(first, {"run": "1.1", "names": {"slurm": ["munge"]}})
+        more = rp.noted(first, "1.1", ["slurm", "nfs"], ["hwloc"])
+        self.assertEqual(more["names"], {"nfs": ["hwloc"], "slurm": ["hwloc", "munge"]})
+        self.assertEqual(rp.noted(more, "2.2", ["sshd"], ["openssh-server"]),
+                         {"run": "2.2", "names": {"sshd": ["openssh-server"]}},
+                         "the fact cache's note of an earlier run is dropped")  # fmt: skip
 
     def test_installs_are_what_apt_would_install_or_upgrade(self):
         out = "Remv old [1]\nInst a (2 archive [amd64])\nInst b:i386 [1] (2 archive [i386])\nConf a (2)\n"

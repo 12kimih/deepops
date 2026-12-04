@@ -13,7 +13,8 @@
       environment: "{{ proxy_env }}"
 
     - name: Install epel-release from the distribution
-      ansible.builtin.dnf:
+      repo_package:
+        use: dnf
         name: epel-release
         state: present
       when: ansible_facts.distribution != 'RedHat'
@@ -39,6 +40,7 @@
           failed_when: package_repos_epel_sig.rc != 0 or package_repos_epel_sig.stdout is not search('digests signatures OK')
 
         - name: Install the verified EPEL release package
-          ansible.builtin.dnf:
+          repo_package:
+            use: dnf
             name: "{{ deepops_cache_dir }}/epel-release.rpm"
             state: present

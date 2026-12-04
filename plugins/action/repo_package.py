@@ -35,6 +35,19 @@ kernel onto some nodes only (the archive's prebuilt NVIDIA modules for the newer
 kernel, 2026-11) is refused that way: kernels change on every node at once, in a
 maintenance upgrade.
 
+Every install names its packages for the host's record (roles/component_record,
+tasks_from sources): what a role installs by name is what the host is meant to have, so
+no role restates its packages in a list for the record to read. The names (versions,
+architectures and files left off; a .deb's own name, read from the file) are kept in a
+host fact, deepops_packages_named, under this run (module_utils/deepops_run.py: the fact
+cache would hand the last run's to the next) and under the roles that asked: the task's
+role and every role that included it or depends on it, of which the ones the play
+applies itself and the outermost count (a helper such as python_venv installs for its
+caller); a play's own task counts under its file. The play's end writes them to the
+record. Under --check the names are noted and nothing is written. A task that removes
+(state absent), and names apt and dnf read as more than one package (a glob, a group),
+name nothing, and neither does a delegated install (the fact is the play host's).
+
 The module is `use` (apt or dnf; default: the host's package manager, as
 ansible.builtin.package finds it), which takes every other argument as given.
 """
@@ -43,11 +56,16 @@ from __future__ import annotations
 
 import re
 import shlex
+import sys
 from pathlib import Path
 
 from ansible.errors import AnsibleActionFail
 from ansible.plugins.action import ActionBase
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
+from deepops_run import run_id  # noqa: E402
+
+FACT = "deepops_packages_named"
 MODULES = {"apt": "ansible.legacy.apt", "dnf": "ansible.legacy.dnf", "dnf5": "ansible.legacy.dnf5"}
 
 
@@ -70,6 +88,54 @@ def names_of(names):
     if isinstance(names, str):
         return [n.strip() for n in names.split(",") if n.strip()]
     return [str(n) for n in names or []]
+
+
+def named(names):
+    """The packages NAMES (a task's `name` or `pkg`) asks for by name: no version
+    (pkg=1.2, apt's form), no architecture (pkg:i386), and not what is no single package's
+    name (a file, a URL, a glob, a dnf group)."""
+    out = []
+    for name in names_of(names):
+        if name.startswith("@") or "/" in name or name.endswith((".deb", ".rpm")):
+            continue
+        base = name.split("=", 1)[0].split(":", 1)[0].strip()
+        if base and not any(c in base for c in "*?[") and base not in out:
+            out.append(base)
+    return out
+
+
+def owners(role, play_roles, path, root):
+    """Who a task's install is for: of ROLE (the task's, None for a play's own task) and
+    the roles that include it or depend on it, the ones the play applies itself
+    (PLAY_ROLES) and the outermost. A play's own task counts under its file (PATH,
+    relative to ROOT when under it)."""
+    if role is None:
+        try:
+            return [Path(path).resolve().relative_to(root).as_posix()]
+        except ValueError:
+            return [str(path)]
+    found, seen, queue = set(), set(), [role]
+    while queue:
+        r = queue.pop()
+        if id(r) in seen:
+            continue
+        seen.add(id(r))
+        parents = list(getattr(r, "_parents", None) or [])
+        name = r.get_name(include_role_fqcn=False)
+        if not parents or name in play_roles:
+            found.add(name)
+        queue += parents
+    return sorted(found)
+
+
+def noted(fact, run, who, names):
+    """FACT (deepops_packages_named as the host has it) with NAMES under each of WHO,
+    for RUN: another run's note is dropped."""
+    kept = fact.get("names", {}) if isinstance(fact, dict) and fact.get("run") == run else {}
+    out = {k: list(v) for k, v in kept.items()}
+    for owner in who:
+        out[owner] = sorted(set(out.get(owner, [])) | set(names))
+    return {"run": run, "names": out}
 
 
 def simulation_argv(args):
@@ -216,7 +282,33 @@ class ActionModule(ActionBase):
         if refused:  # the preview of a run that refuses before installing
             done = {**refusal(refused, reason), "repo_package_installs": done["repo_package_installs"]}
         result.update(done)
+        # A delegated install is another host's: its note would land in this host's fact.
+        installs = str(args.get("state", "present")) not in ("absent", "removed")
+        if installs and not done.get("failed") and not self._task.delegate_to:
+            self._note(result, args, use, task_vars)
         return result
+
+    def _note(self, result, args, use, task_vars):
+        """The packages this install named, into the host's note of this run."""
+        names = named(args.get("name") or args.get("pkg"))
+        if use == "apt" and args.get("deb") and "://" not in str(args["deb"]) and not self._task.check_mode:
+            read = self._low_level_execute_command(
+                shlex.join(["dpkg-deb", "-f", str(args["deb"]), "Package"]), sudoable=True
+            )
+            if read.get("rc") == 0:
+                names += named(read.get("stdout", "").strip())
+        if not names:
+            return
+        root = Path(__file__).resolve().parents[2]
+        who = owners(
+            self._task._role,
+            set(task_vars.get("ansible_play_role_names") or []),
+            str(self._task.get_path()).rsplit(":", 1)[0],
+            root,
+        )
+        fact = (task_vars.get("ansible_facts") or {}).get(FACT)
+        facts = result.setdefault("ansible_facts", {})
+        facts[FACT] = noted(fact, run_id(), who, names)
 
     def _simulate(self, args, removals):
         """apt's simulation of the install on the host without REMOVALS (read-only)."""

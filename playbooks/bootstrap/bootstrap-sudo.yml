@@ -34,7 +34,8 @@
       when: sudo.rc != 0
 
     - name: Install sudo package
-      ansible.builtin.package: name=sudo
+      repo_package:
+        name: sudo
       become: true
       become_method: "{{ method }}"
       environment: "{{ proxy_env }}"

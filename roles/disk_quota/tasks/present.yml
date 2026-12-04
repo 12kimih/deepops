@@ -8,7 +8,7 @@
     component_record_items: "{{ disk_quota_items }}"
 
 - name: Install the quota tools
-  ansible.builtin.package:
+  repo_package:
     name: quota
     state: present
 

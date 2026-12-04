@@ -110,7 +110,8 @@
     - nfs
 
 - name: RedHat | Install management prereq
-  ansible.builtin.dnf:
+  repo_package:
+    use: dnf
     name: "python3-libsemanage"
     state: present
   when: ansible_facts.os_family == "RedHat"

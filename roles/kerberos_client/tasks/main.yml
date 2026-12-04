@@ -7,14 +7,16 @@
     quiet: true
 
 - name: Install the kerberos packages (RedHat)
-  ansible.builtin.dnf:
+  repo_package:
+    use: dnf
     name: "{{ item }}"
     state: present
   with_items: "{{ kerberos_client_redhat_pkg }}"
   when: ansible_facts.os_family == "RedHat"
 
 - name: Install the kerberos packages (Ubuntu)
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     update_cache: true
     cache_valid_time: 3600
     name: "{{ item }}"

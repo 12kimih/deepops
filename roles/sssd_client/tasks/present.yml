@@ -28,7 +28,7 @@
     internal_ca_trust_path: "{{ ldap_ca_file }}"
 
 - name: Install SSSD
-  ansible.builtin.package:
+  repo_package:
     name: "{{ sssd_client_packages }}"
     state: present
 

@@ -30,7 +30,8 @@
     validate: apt-config -c %s dump
 
 - name: Install unattended-upgrades
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     name: unattended-upgrades
     state: present
     update_cache: true

@@ -2,7 +2,8 @@
 # Builds easybuild_packages with `eb --robot` as the build account.
 - name: Install the build host's compilers and system libraries (Debian family)
   become: true
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     update_cache: true
     cache_valid_time: 3600
     name: [build-essential, libssl-dev, libibverbs-dev]
@@ -13,7 +14,8 @@
 
 - name: Install the build host's compilers and system libraries (RedHat family)
   become: true
-  ansible.builtin.dnf:
+  repo_package:
+    use: dnf
     name: [gcc, gcc-c++, make, openssl-devel, rdma-core-devel]
     # rdma-core-devel is in CodeReady Builder: "powertools" on EL8, "crb" on EL9+.
     enablerepo: "{{ 'powertools' if ansible_facts.distribution_major_version == '8' else 'crb' }}"

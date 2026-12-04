@@ -11,7 +11,8 @@
         download_dest: "{{ deepops_cache_dir }}/{{ package_repos_cuda_dir | replace('/', '-') }}-{{ package_repos_cuda_keyring }}"
 
     - name: Install the CUDA keyring
-      ansible.builtin.apt:
+      repo_package:
+        use: apt
         deb: "{{ deepops_cache_dir }}/{{ package_repos_cuda_dir | replace('/', '-') }}-{{ package_repos_cuda_keyring }}"
       register: package_repos_cuda_keyring_install
       # Under --check a keyring not yet fetched is not there to install.

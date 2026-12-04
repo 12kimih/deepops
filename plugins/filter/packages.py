@@ -3,6 +3,8 @@
     removal | packages_protected_taken(named, protected)  -> ["nvidia-driver-580-server-open"]
     items | packages_recorded(desired)                     -> ["nvidia-driver-*", "munge"]
     manual | packages_manual_plan(auto, record, claimed, today, only)  -> what to mark, and the new record
+    fact | packages_named_now                              -> {"slurm": ["munge", ...]} of this run
+    record | packages_named                                -> ["munge", ...] every role names
 
 REMOVAL is every package the removal takes (apt's plan, names with or without an
 architecture), NAMED the absent list as given, PROTECTED the patterns the host needs
@@ -14,7 +16,28 @@ exact name and a pattern's matches were never checked, so removing xserver-xorg-
 would have taken the NVIDIA driver along unrefused (audit, 2026-11-23).
 """
 
+import sys
 from fnmatch import fnmatchcase
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
+from deepops_run import run_id  # noqa: E402
+
+
+def packages_named_now(fact):
+    """The packages this run's installs named, by role: the host's note
+    (deepops_packages_named, plugins/action/repo_package.py) when it is this run's, not
+    one the fact cache kept from an earlier run."""
+    if isinstance(fact, dict) and fact.get("run") == run_id() and isinstance(fact.get("names"), dict):
+        return {str(role): sorted(map(str, names)) for role, names in fact["names"].items()}
+    return {}
+
+
+def packages_named(record):
+    """Every package a role's install names on this host (RECORD: the component record,
+    its "named": {role: [package, ...]})."""
+    named = (record or {}).get("named") or {}
+    return sorted({str(n) for names in named.values() for n in names or []})
 
 
 def packages_recorded(items, desired):
@@ -102,4 +125,6 @@ class FilterModule:
             "packages_protected_taken": packages_protected_taken,
             "packages_recorded": packages_recorded,
             "packages_manual_plan": packages_manual_plan,
+            "packages_named_now": packages_named_now,
+            "packages_named": packages_named,
         }

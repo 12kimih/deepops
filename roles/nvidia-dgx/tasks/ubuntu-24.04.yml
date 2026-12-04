@@ -27,13 +27,15 @@
     update_cache: true
 
 - name: Install DGX OS 7 system packages
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     name: "{{ dgx_os7_system_packages + ([dgx_os7_station_package] if dgx_os7_platform.station else []) }}"
     state: present
     update_cache: true
 
 - name: Install DGX OS 7 kernel tools and peer memory loader
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     name:
       - "{{ dgx_os7_platform.linux_tools_package }}"
       - nvidia-peermem-loader
@@ -41,7 +43,8 @@
     update_cache: true
 
 - name: Install DGX OS 7 NVIDIA driver packages
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     name: "{{ dgx_os7_driver_packages + (dgx_os7_fabricmanager_packages if dgx_os7_platform.nvswitch else []) + (dgx_os7_nvlink5_packages if dgx_os7_platform.nvlink5 else []) + (dgx_os7_imex_packages if dgx_os7_platform.imex else []) }}"
     state: present
     update_cache: true

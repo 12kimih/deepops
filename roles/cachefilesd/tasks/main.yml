@@ -1,6 +1,6 @@
 ---
 - name: Install
-  ansible.builtin.package:
+  repo_package:
     name: cachefilesd
     state: "{{ cachefilesd_package_state }}"
 

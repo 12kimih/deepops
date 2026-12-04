@@ -72,7 +72,8 @@
     # Under --check a file not fetched yet is not there to install. Another installed
     # version is replaced (allow_downgrade: a newer one too).
     - name: Install MIG Manager (apt)
-      ansible.builtin.apt:
+      repo_package:
+        use: apt
         deb: "{{ mig_manager_file }}"
         allow_downgrade: true
       when:
@@ -80,7 +81,8 @@
         - not (ansible_check_mode and download_fetch is changed)
 
     - name: Install MIG Manager (dnf)
-      ansible.builtin.dnf:
+      repo_package:
+        use: dnf
         name: "{{ mig_manager_file }}"
         state: present
         allow_downgrade: true

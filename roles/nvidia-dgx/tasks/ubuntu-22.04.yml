@@ -27,13 +27,15 @@
     update_cache: true
 
 - name: Install DGX OS 6 system configurations and tools
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     name: "{{ dgx_os6_platform.config_packages + dgx_os6_common_packages }}"
     state: present
     update_cache: true
 
 - name: Install DGX OS 6 NVIDIA driver packages
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     name: "{{ dgx_os6_driver_packages + (dgx_os6_fabricmanager_packages if dgx_os6_platform.nvswitch else []) }}"
     state: present
     update_cache: true
@@ -45,7 +47,8 @@
   when: install_driver is changed
 
 - name: Install DGX OS 6 Docker and NVIDIA container toolkit
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     name: "{{ dgx_os6_container_packages }}"
     state: present
     update_cache: true
@@ -54,21 +57,24 @@
   when: dgx_os6_install_container_runtime
 
 - name: Install DGX OS 6 NVSM packages
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     name: "{{ dgx_os6_nvsm_packages }}"
     state: present
     update_cache: true
   when: dgx_os6_install_nvsm
 
 - name: Install additional DGX OS 6 administration packages
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     name: "{{ dgx_os6_admin_packages }}"
     state: present
     update_cache: true
   when: dgx_os6_install_admin_packages
 
 - name: Install additional DGX OS 6 development packages
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     name: "{{ dgx_os6_development_packages }}"
     state: present
     update_cache: true
@@ -82,14 +88,16 @@
   when: dgx_os6_disable_unattended_upgrades
 
 - name: Install DGX OS 6 serial-over-LAN console package
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     name: nvidia-ipmisol
     state: present
     update_cache: true
   when: dgx_os6_install_ipmisol
 
 - name: Install DGX OS 6 logrotate package
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     name: nvidia-logrotate
     state: present
     update_cache: true

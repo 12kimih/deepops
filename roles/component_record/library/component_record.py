@@ -53,8 +53,23 @@ options:
         sources): each of I(sources) for a component the record holds present, each of
         I(managed) beside the components (C(managed), never a change), and
         I(record_source). Nothing else changes.
+      - C(named) records the packages a play's install tasks named (plugins/action/
+        repo_package.py), by the role that asked (C(named), never a change): I(named)
+        is added to what each role named before, and for a role in I(whole), one the
+        play applied whole in a run that ran all of it, it is everything that role
+        names now, so a package the role no longer installs leaves. What a role names is
+        what the host is meant to have: host_baseline never takes it for a hand install.
     type: str
-    choices: [begin, present, absent, claim, sources]
+    choices: [begin, present, absent, claim, sources, named]
+  named:
+    description: For C(named), {role: [package, ...]} as this run's installs named them.
+    type: dict
+    default: {}
+  whole:
+    description: For C(named), the roles whose packages I(named) lists in full.
+    type: list
+    elements: str
+    default: []
     required: true
   sources:
     description: For C(sources), {component: digest} of the components the play applied.
@@ -209,6 +224,20 @@ def _sources(data, sources, managed, record_source):
     return record
 
 
+def _named(data, named, whole):
+    """DATA with the packages a play's installs named: added to each role's, and all of
+    them for a role of WHOLE (none named: the role names nothing any more)."""
+    kept = {role: set(names) for role, names in (data.get("named") or {}).items()}
+    for role in whole:
+        kept[role] = set()
+    for role, names in named.items():
+        kept[role] = kept.get(role, set()) | {str(n) for n in names}
+    record = {k: v for k, v in data.items() if k != "named"}
+    if any(kept.values()):
+        record["named"] = {role: sorted(names) for role, names in sorted(kept.items()) if names}
+    return record
+
+
 def bookkeeping(record):
     """RECORD without its source digests: what a change to the host is judged by (a new
     digest alone is bookkeeping, as roles/deploy_record's is, never a change)."""
@@ -231,12 +260,16 @@ def apply(
     source="",
     record_source="",
     managed=None,
+    named=None,
+    whole=(),
 ):
     """The new record and the orphans (a pure function, for the tests). SOURCE and
     RECORD_SOURCE, when given, replace the recorded digests; otherwise they are kept.
     For action sources, SOURCE is {component: digest} and MANAGED {role: digest}."""
     if action == "sources":
         return _sources(data, source or {}, managed or {}, record_source), {k: [] for k in KINDS}, {}
+    if action == "named":
+        return _named(data, named or {}, whole), {k: [] for k in KINDS}, {}
     components = dict(data["components"])
     owners = {item: set(names) for item, names in data["items"].items()}
     before = components.get(name, {})
@@ -284,6 +317,10 @@ def apply(
         record["record_source"] = record_source or data["record_source"]
     if data.get("managed"):
         record["managed"] = data["managed"]
+    # What a component's installs named goes with the component.
+    named_before = {r: n for r, n in (data.get("named") or {}).items() if action != "absent" or r != name}
+    if named_before:
+        record["named"] = named_before
     grouped = {kind: [] for kind in KINDS}
     # A claim lets go and removes nothing; an edited file stays the package's.
     for item in [] if action == "claim" else orphans:
@@ -304,8 +341,10 @@ def main():
             "action": {
                 "type": "str",
                 "required": True,
-                "choices": ["begin", "present", "absent", "claim", "sources"],
+                "choices": ["begin", "present", "absent", "claim", "sources", "named"],
             },
+            "named": {"type": "dict", "default": {}},
+            "whole": {"type": "list", "elements": "str", "default": []},
             "sources": {"type": "dict", "default": {}},
             "managed": {"type": "dict", "default": {}},
             "items": {"type": "list", "elements": "str", "default": []},
@@ -320,8 +359,8 @@ def main():
         supports_check_mode=True,
     )
     p = module.params
-    if (p["action"] == "sources") == bool(p["name"]):
-        module.fail_json(msg="name is required, except with action sources, which takes none")
+    if (p["action"] in ("sources", "named")) == bool(p["name"]):
+        module.fail_json(msg="name is required, except with action sources or named, which take none")
     data = load(p["path"])
     owners_claimed = {n for names in data["items"].values() for n in names}
     components = set(data["components"])
@@ -375,6 +414,8 @@ def main():
         p["sources"] if p["action"] == "sources" else p["source"],
         p["record_source"],
         p["managed"],
+        p["named"],
+        p["whole"],
     )
     changed = bookkeeping(record) != bookkeeping(data)
     # Written, a source digest alone too: what exports the record runs again (its readers).

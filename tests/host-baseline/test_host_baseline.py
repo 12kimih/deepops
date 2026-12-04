@@ -143,6 +143,24 @@ class ManualPackages(unittest.TestCase):
         self.assertEqual(plan["mark_auto"], ["libmunge-dev", "sshpass"])
         self.assertEqual(packages_manual_plan([], [], {}, claimed, "2026-12-08")["mark_auto"], [])
 
+    def test_what_a_roles_install_names_is_claimed(self):
+        record = {
+            "items": {},
+            "named": {"nfs": ["nfs-kernel-server"], "slurm": ["munge", "nfs-kernel-server"]},
+        }
+        named = _packages.packages_named(record)
+        self.assertEqual(named, ["munge", "nfs-kernel-server"])
+        self.assertEqual(_packages.packages_named({}), [], "no record yet")
+        plan = packages_manual_plan(["nfs-kernel-server", "sshpass"], [], {}, named, "2026-12-08")
+        self.assertEqual(plan["mark_auto"], ["sshpass"])
+
+    def test_only_this_runs_note_of_installs_is_read(self):
+        fact = {"run": _packages.run_id(), "names": {"slurm": ["slurmd", "munge"]}}
+        self.assertEqual(_packages.packages_named_now(fact), {"slurm": ["munge", "slurmd"]})
+        self.assertEqual(_packages.packages_named_now({**fact, "run": "an earlier run"}), {},
+                         "what the fact cache kept of another run")  # fmt: skip
+        self.assertEqual(_packages.packages_named_now({}), {})
+
     def test_the_boot_loader_is_protected_by_default(self):
         defaults = yaml.safe_load((ROOT / "roles/host_baseline/defaults/main.yml").read_text())
         protected = defaults["host_baseline_protected_packages"]

@@ -146,6 +146,16 @@
    failure there (its status says LoadState not-found); what failed_when false hides is
    a lookup that failed, read as not installed, so the step it guards is skipped in
    silence (roles/textfile_keep refresh, review of 2026-11-27).
+35. A package is installed through repo_package (plugins/action), never apt, dnf, yum or
+   package: it names what it installs for the host's record (roles/component_record,
+   "named"), which is how host_baseline tells a role's package from a hand install. A
+   role's packages were otherwise known only where its vars restated them, and a login
+   node showed its NFS server, its database and its web server as claimed by nothing
+   (2026-12-04). Removing (state absent), refreshing the index and upgrading what is
+   there (name "*") stay the modules'. And an install is not skipped for what the host
+   has (a registered result, the package facts): the modules install only what is
+   missing, and a skipped install names nothing, so in a whole run its packages would
+   leave the record. An exception stays with its reason in INSTALL_GATED_OK.
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
@@ -463,6 +473,32 @@ SECRET_ARGV_OK = {
     "roles/maas-controller/tasks/main.yml": "maas createadmin takes the password only as an argument; "
     "run once on the operator's own MAAS host",
 }
+
+
+# Rule 35.
+INSTALLERS = {"apt", "dnf", "dnf5", "yum", "package"}
+HOST_STATE = re.compile(
+    r"\.(?:rc|stdout|stdout_lines|stat|results)\b|\bis (?:not )?(?:changed|failed|skipped)\b"
+    r"|ansible_facts\.packages|_missing\b|_installed\b"
+)
+INSTALL_GATED_OK = {
+    "roles/deepops_chrony/tasks/absent.yml": "puts systemd-timesyncd back only where chrony is taken away",
+    "roles/nvidia-mig-manager/tasks/main.yml": "a downloaded package file, only on a MIG-capable GPU",
+    "roles/nvidia_dcgm/tasks/install-dgx.yml": "DGX OS ships the package; the task only repairs a host without it",
+    "roles/package_repos/tasks/cuda.yml": "a preview has not downloaded the keyring package yet",
+    "roles/package_repos/tasks/repo.yml": "a repository's prerequisites, only for one with a signing key",
+    "roles/quiet_install/tasks/main.yml": "installs what is missing under a start hold; its last task names all",
+}
+
+
+def installs(args):
+    """Whether a package module's ARGS install something by name."""
+    if not isinstance(args, dict) or str(args.get("state", "present")) in ("absent", "removed"):
+        return False
+    names = args.get("name") or args.get("pkg")
+    if isinstance(names, str):
+        names = [n.strip() for n in names.split(",")]
+    return bool(args.get("deb")) or any(str(n) != "*" for n in names or [])
 
 
 def lines_of(path):
@@ -1426,6 +1462,48 @@ class TaskRules(unittest.TestCase):
                 walk(doc, rel(path))
         scan.check(self)
         self.assertEqual(offenders, [], "write one backslash: YAML keeps it, ansible passes it on as is")
+
+    def test_packages_are_installed_through_repo_package(self):
+        scan, direct, gated = Scan(INSTALL_GATED_OK, MINIMUM_FILES), [], []
+        for path in map(scan.seen, ansible_files()):
+            for task, conditions in conditioned_tasks(path):
+                name, args = module(task)
+                if name in INSTALLERS and installs(args):
+                    direct.append(f"{rel(path)}: {task.get('name')}")
+                if name == "repo_package" and installs(args):
+                    if HOST_STATE.search(" ".join(map(str, conditions))) and not scan.excuse(rel(path)):
+                        gated.append(f"{rel(path)}: {task.get('name')}")
+        self.assertEqual(direct, [], "install through repo_package, which names the packages (rule 35)")
+        self.assertEqual(gated, [], "an install is not skipped for what the host has (rule 35)")
+        scan.check(self)
+
+    def test_an_install_is_told_from_the_rest(self):
+        for yes in (
+            {"name": "a"},
+            {"name": ["a", "b"], "state": "latest"},
+            {"deb": "/x.deb"},
+            {"pkg": "a,b"},
+        ):
+            self.assertTrue(installs(yes), yes)
+        for no in (
+            {"update_cache": True},
+            {"name": "a", "state": "absent"},
+            {"name": "*", "state": "latest"},
+        ):
+            self.assertFalse(installs(no), no)
+        for gate in (
+            "x.rc == 0",
+            "y is changed",
+            "p not in ansible_facts.packages",
+            "quiet_install_missing | length > 0",
+        ):
+            self.assertTrue(HOST_STATE.search(gate), gate)
+        for free in (
+            "ansible_facts.os_family == 'Debian'",
+            "nfs_tune_network | bool",
+            "x_state == 'present'",
+        ):
+            self.assertFalse(HOST_STATE.search(free), free)
 
     def test_a_block_condition_is_not_set_inside_it(self):
         offenders = []

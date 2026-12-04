@@ -196,6 +196,40 @@ class Sources(unittest.TestCase):
         self.assertEqual((kept["managed"], kept["components"]["c"]["source"]), ({"sshd": "ssss"}, "aaaa"))
 
 
+class Named(unittest.TestCase):
+    """The packages a play's installs named (action named, tasks_from: sources), by the
+    role that asked: what host_baseline never takes for a hand install."""
+
+    def test_names_add_up_and_a_whole_role_names_exactly_what_it_named_now(self):
+        first, orphans, _ = mod.apply(EMPTY, "", "named", [], "", named={"slurm": ["munge", "slurmd"]})
+        self.assertEqual(first["named"], {"slurm": ["munge", "slurmd"]})
+        self.assertFalse(any(orphans.values()), "naming removes nothing")
+        self.assertEqual(mod.bookkeeping(first), mod.bookkeeping(EMPTY), "bookkeeping, never a change")
+        part, _, _ = mod.apply(first, "", "named", [], "", named={"slurm": ["hwloc"], "nfs": ["nfs-common"]})
+        self.assertEqual(part["named"], {"nfs": ["nfs-common"], "slurm": ["hwloc", "munge", "slurmd"]},
+                         "a run of a part (--tags, a tasks_from) only adds")  # fmt: skip
+        whole, _, _ = mod.apply(
+            part, "", "named", [], "", named={"slurm": ["slurmd"]}, whole=["slurm", "sshd"]
+        )
+        self.assertEqual(whole["named"], {"nfs": ["nfs-common"], "slurm": ["slurmd"]},
+                         "a whole run: what the role no longer installs leaves, another role's stays")  # fmt: skip
+        none, _, _ = mod.apply(whole, "", "named", [], "", named={}, whole=["slurm", "nfs"])
+        self.assertNotIn("named", none, "a role that installs nothing any more names nothing")
+        self.assertEqual(mod.apply(whole, "", "named", [], "", named={"slurm": ["slurmd"]})[0], whole,
+                         "a converged rerun writes nothing")  # fmt: skip
+
+    def test_the_names_outlive_every_other_action_and_go_with_their_component(self):
+        base, _, _ = mod.apply(EMPTY, "", "named", [], "", named={"c": ["a"], "other": ["b"]})
+        for action in ("begin", "present"):
+            base, _, _ = mod.apply(base, "c", action, ["file:/x"], "1")
+            self.assertEqual(base["named"], {"c": ["a"], "other": ["b"]}, action)
+        base, _, _ = mod.apply(base, "claimer", "claim", ["file:/y"], "")
+        base, _, _ = mod.apply(base, "", "sources", [], "", source={"c": "aaaa"})
+        self.assertEqual(base["named"], {"c": ["a"], "other": ["b"]})
+        gone, _, _ = mod.apply(base, "c", "absent", [], "")
+        self.assertEqual(gone["named"], {"other": ["b"]}, "a component that leaves names nothing")
+
+
 class Claims(unittest.TestCase):
     """What deepops writes besides its components (action claim, tasks_from: claim), and
     the files it edits in place (edit: items): recorded for the hand-change report and
@@ -344,6 +378,11 @@ SOURCE_PLAY = """
       ansible.builtin.debug:
       changed_when: true
       notify: Restart
+    # An install as a role's task makes it: asked of apt only (check_mode), named all the same.
+    - name: Install a package (it is there on every host)
+      repo_package: {use: apt, name: "{{ install | default('dpkg') }}", state: present}
+      check_mode: true
+      when: install | default('dpkg') | length > 0
   handlers:
     - name: Restart
       ansible.builtin.fail:
@@ -419,6 +458,26 @@ class RunSources(unittest.TestCase):
         self.assertEqual(self.recorded("b"), self.expected("b"), "--limit: b did")
         self.play()
         self.assertEqual(self.recorded(), self.expected())
+
+    def named(self, host="a"):
+        return json.loads(Path(f"{self.record}-{host}").read_text()).get("named", {})
+
+    def test_what_the_plays_installs_named_is_recorded(self):
+        self.set_upstream("ntp.example.invalid")
+        self.play()
+        own = str(self.playbook)  # a play's own task counts under its file
+        self.assertEqual(self.named(), {own: ["dpkg"]})
+        self.play("-e", "install=tar")
+        self.assertEqual(self.named(), {own: ["dpkg", "tar"]}, "no role of the play: its names only add up")
+        path = Path(f"{self.record}-a")
+        data = json.loads(path.read_text())
+        data["named"].update({"sshd": ["openssh-server", "gone"], "nfs": ["nfs-common"]})
+        path.write_text(json.dumps(data))
+        self.play("--check")
+        self.assertEqual(self.named()["sshd"], ["openssh-server", "gone"], "--check writes nothing")
+        self.play()
+        self.assertEqual(self.named(), {own: ["dpkg", "tar"], "nfs": ["nfs-common"]},
+                         "sshd, applied whole, named nothing this run; nfs is not this play's")  # fmt: skip
 
     def test_a_host_that_fails_a_task_or_a_handler_records_nothing(self):
         self.set_upstream("ntp.example.invalid")
@@ -505,7 +564,7 @@ class RecordOwner(unittest.TestCase):
             for task in block.get("block") or []
             if "component_record" in task or task.get("include_tasks") == "export.yml"
         ]
-        self.assertEqual(len(writes), 2, "the record and its export")
+        self.assertEqual(len(writes), 3, "the record, the packages named, and its export")
         top = [t for t in tasks if "component_record" in t or t.get("include_tasks")]
         self.assertEqual(top, [], "no write outside the block")
         for block, task in writes:

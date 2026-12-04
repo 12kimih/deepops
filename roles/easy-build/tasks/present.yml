@@ -18,7 +18,8 @@
 
 - name: Install what EasyBuild needs (Debian family)
   become: true
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     update_cache: true
     cache_valid_time: 3600
     name: [tar, gzip, bzip2, unzip, xz-utils, patch]
@@ -27,7 +28,8 @@
 
 - name: Install what EasyBuild needs (RedHat family)
   become: true
-  ansible.builtin.dnf:
+  repo_package:
+    use: dnf
     name: [tar, gzip, bzip2, unzip, xz, patch]
     state: present
   when: ansible_facts.os_family == "RedHat"

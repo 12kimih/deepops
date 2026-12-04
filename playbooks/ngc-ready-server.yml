@@ -31,7 +31,8 @@
     - role: retired_settings  # the ngc_ready_* names before _container
   tasks:
     - name: Install docker python3 module
-      ansible.builtin.apt:
+      repo_package:
+        use: apt
         name: python3-docker
         state: present
         update_cache: true
@@ -41,7 +42,7 @@
         name: package_repos
         tasks_from: epel
     - name: Install package dependencies
-      ansible.builtin.package:
+      repo_package:
         name:
           - python3-pip
         state: present

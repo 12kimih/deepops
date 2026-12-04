@@ -7,11 +7,11 @@
   become_method: ansible.builtin.sudo
   tasks:
     - name: Install nfs utils (Ubuntu)
-      ansible.builtin.package:
+      repo_package:
         name: nfs-common
       when: ansible_facts.os_family == "Debian"
     - name: Install nfs utils (Red Hat / CentOS)
-      ansible.builtin.package:
+      repo_package:
         name: nfs-utils
       when: ansible_facts.os_family == "RedHat"
 

@@ -230,6 +230,40 @@ comes with the rework of the Slurm templates, and a run of slurm.yml limited by 
 (the prolog and epilog) records nothing, so a fix there stays unlisted until slurm.yml
 runs whole.
 
+## The packages a role installs
+
+What a host is meant to have is what its roles install. apt marks a package installed
+by name as manual and never removes it by itself, whoever asked: a role, or a person
+years ago (a login node kept a source build's `-dev` packages for a year). To tell the
+two apart the record holds, beside the components, the packages each role's installs
+named (`named`: {role: [package, ...]}).
+
+No role lists them: every install goes through `repo_package`, which notes the names it
+was given (no version, no architecture; a `.deb` file's own name) under the roles that
+asked. Those are the task's role and the roles that include it or depend on it, of
+which the outermost and the ones the play applies itself count: a helper such as
+`python_venv` installs for its caller. A play's own task counts under its file. The
+play's last step (`tasks_from: sources`, above) writes the note to the record:
+
+- in a run that ran all of it, each role the play applied whole names exactly what it
+  named in this run, so a package a role no longer installs leaves the record;
+- under `--tags` or `--skip-tags` the names are only added; `--check` writes nothing;
+- a host that left the play records nothing, and a component that goes absent takes
+  its names along.
+
+So an install task is never skipped for what the host already has (rule 35: the
+modules install only what is missing, and a skipped task names nothing). A delegated
+install names nothing (the note is the play host's), and a play that applies no entry,
+so has no record step (the bootstrap playbooks, some Kubernetes helpers), records none.
+
+`host_baseline` reads `named` when it looks for hand installs
+(`host_baseline_manual_packages_keep`): a package a role names is claimed, like one a
+component records (`package:` items, which also decide what a component's removal
+takes) and one the site declares (`software_extra_packages`). A role's names are there
+from its first whole deploy on; until every play of a host has run once, the report's
+"claimed by nothing and left alone" still holds what the roles installed before, which
+is why a site first lets go only of names it lists (`host_baseline_manual_packages_only`).
+
 ## Order
 
 Each component play passes its state through `component_phase(deepops_phase)`. Run alone
