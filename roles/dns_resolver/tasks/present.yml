@@ -39,7 +39,7 @@
     component_record_items: "{{ dns_resolver_items }}"
 
 - name: Install unbound
-  ansible.builtin.package:
+  repo_package:
     name: unbound
     state: present
 

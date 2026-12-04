@@ -25,7 +25,8 @@
   when: chrony_installed.stdout[1:2] == 'i'
   block:
     - name: Install systemd-timesyncd
-      ansible.builtin.apt:
+      repo_package:
+        use: apt
         name: systemd-timesyncd
         state: present
         update_cache: true

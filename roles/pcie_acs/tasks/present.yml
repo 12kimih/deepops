@@ -36,7 +36,7 @@
 
 # setpci; part of every server install, so not this component's to remove.
 - name: Install pciutils
-  ansible.builtin.package:
+  repo_package:
     name: pciutils
     state: present
 

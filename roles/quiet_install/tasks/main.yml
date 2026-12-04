@@ -12,7 +12,7 @@
 #     vars:
 #       quiet_install_packages: [ypserv, yp-tools, rpcbind]
 - name: Install the packages (RHEL family)
-  ansible.builtin.package:
+  repo_package:
     name: "{{ quiet_install_packages }}"
     state: present
   when: ansible_facts.os_family != "Debian"
@@ -38,7 +38,8 @@
       ansible.builtin.include_tasks: hold.yml
 
     - name: Install {{ quiet_install_missing | join(', ') }}
-      ansible.builtin.apt:
+      repo_package:
+        use: apt
         update_cache: true
         cache_valid_time: 3600
         name: "{{ quiet_install_missing }}"
@@ -46,3 +47,13 @@
   always:
     - name: Let daemons start again
       ansible.builtin.include_tasks: release.yml
+
+# The host's record of what its roles install reads the names the install tasks give
+# (plugins/action/repo_package.py), and the block above runs only for what is missing:
+# here every package is named at every run. Nothing is left to install by now.
+- name: Name the packages for the host's record
+  repo_package:
+    use: apt
+    name: "{{ quiet_install_packages }}"
+    state: present
+  when: ansible_facts.os_family == "Debian"

@@ -8,7 +8,7 @@
     component_record_items: "{{ rsyslog_server_items }}"
 
 - name: Ensure rsyslog is installed
-  ansible.builtin.package:
+  repo_package:
     name: rsyslog
     state: present
 

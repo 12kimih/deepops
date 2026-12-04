@@ -2,10 +2,22 @@
 nfs_common_package: "{{ 'nfs-utils' if ansible_facts.os_family == 'RedHat' else 'nfs-common' }}"
 nfs_common_sysctl_file: "{{ deepops_sysctl_prefix }}nfs_common.conf"
 
+# nfs-utils 2.5.3 and later read <file>.d/*.conf after /etc/nfs.conf and /etc/idmapd.conf,
+# a later file's value over an earlier one's (support/nfs/conffile.c, conf_init_dir;
+# nfs.conf(5) names /etc/nfs.conf.d): a setting is then a file of deepops' own, and the
+# package's file stays as shipped, so its upgrades arrive and leave no .ucf-dist copy
+# beside it. EL 8 ships 2.3.3, which reads only the one file: there the setting is a
+# line in it.
+nfs_common_conf_dropins: >-
+  {{ not (ansible_facts.os_family == 'RedHat' and ansible_facts.distribution_major_version | int < 9) }}
+nfs_common_idmapd_dropin: /etc/idmapd.conf.d/zz-deepops-nfs_common.conf
+
 # What the shared part installs. The server and the client each record these with their
 # own items, so the last of them to go removes them (roles/component_record). The NFSv4
-# domain is a line in the package's /etc/idmapd.conf, which has no drop-in directory to
-# put it in: an edit: item, claimed and never removed.
+# domain is deepops' own file where nfs-utils reads one; before that a line in the
+# package's /etc/idmapd.conf: an edit: item, claimed and never removed.
 nfs_common_items: >-
-  {{ ['package:' ~ nfs_common_package, 'edit:/etc/idmapd.conf']
+  {{ ['package:' ~ nfs_common_package]
+     + (['file:' ~ nfs_common_idmapd_dropin, 'dir:' ~ nfs_common_idmapd_dropin | dirname]
+        if nfs_common_conf_dropins | bool else ['edit:/etc/idmapd.conf'])
      + (['file:' ~ nfs_common_sysctl_file] if nfs_tune_network | bool else []) }}

@@ -7,7 +7,7 @@
 
 # setfacl, for the folders' default ACLs.
 - name: Install the ACL tools
-  ansible.builtin.package:
+  repo_package:
     name: acl
     state: present
 

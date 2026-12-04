@@ -12,7 +12,7 @@
   ansible.builtin.include_tasks: ca.yml
 
 - name: Install the certificate library
-  ansible.builtin.package:
+  repo_package:
     name: python3-cryptography
     state: present
 

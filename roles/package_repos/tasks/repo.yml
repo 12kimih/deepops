@@ -164,7 +164,8 @@
           when: package_repos_r.architectures is not defined
 
         - name: Install the prerequisites (deb822_repository needs python3-debian)
-          ansible.builtin.apt:
+          repo_package:
+            use: apt
             name: [ca-certificates, python3-debian]
             state: present
             update_cache: true

@@ -24,7 +24,7 @@
     quiet: true
 
 - name: Install the XFS tools
-  ansible.builtin.package:
+  repo_package:
     name: xfsprogs
     state: present
 

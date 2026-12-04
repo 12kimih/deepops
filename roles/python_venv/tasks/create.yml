@@ -11,7 +11,8 @@
     quiet: true
 
 - name: Install what venv needs (Debian family)
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     name: "{{ python_venv_packages }}"
     state: present
     update_cache: true

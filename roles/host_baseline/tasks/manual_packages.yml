@@ -5,11 +5,12 @@
 # report) once host_baseline_manual_packages_grace_days have passed since the marking,
 # while host_baseline_manual_packages_remove is on (off: marked and reported only).
 # A run never removes what it marks, so each removal was listed days before (ARA) and a
-# site that keeps something adds it to the list in between. A marked package that is
-# installed by name again by then (a role's install task names it at every run, a person
-# asked for it) is wanted and kept from then on (plugins/filter/packages.py,
-# packages_manual_plan): the grace must outlast the longest time between two deploys of
-# every role. Debian family only.
+# site that keeps something adds it to the list in between. Claimed, so never marked:
+# the keep list, the site's declared packages, the protected ones, what a component
+# records, the base system, and every package a role's install names (the record's
+# "named", roles/component_record tasks_from sources). A marked package that is installed
+# by name again by then is wanted and kept from then on (plugins/filter/packages.py,
+# packages_manual_plan). Debian family only.
 - name: Read the packages installed by name
   ansible.builtin.command:
     argv: [apt-mark, showmanual]
@@ -43,13 +44,23 @@
   register: host_baseline_manual_record
   failed_when: false  # none yet
 
+# The record itself, not the fact gathered from it: the fact cache may hold yesterday's,
+# before a deploy named its packages.
+- name: Read the packages the roles' installs named
+  ansible.builtin.slurp:
+    src: "{{ deepops_component_record }}"
+  register: host_baseline_named_record
+  failed_when: false  # none yet
+
 - name: Plan the marks
   ansible.builtin.set_fact:
     host_baseline_manual_plan: >-
       {{ host_baseline_manual.stdout_lines
          | packages_manual_plan(host_baseline_auto_now.stdout_lines,
                                 ((host_baseline_manual_record.content | default('') | b64decode) or '{}') | from_json,
-                                _host_baseline_manual_claimed + host_baseline_base_system.stdout_lines,
+                                _host_baseline_manual_claimed + host_baseline_base_system.stdout_lines
+                                + (((host_baseline_named_record.content | default('') | b64decode) or '{}')
+                                   | from_json | packages_named),
                                 ansible_facts.date_time.date, host_baseline_manual_packages_only) }}
 
 # A package the site keeps after all, or a component now records, is marked by name

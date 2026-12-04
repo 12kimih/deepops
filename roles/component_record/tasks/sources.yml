@@ -72,6 +72,21 @@
       register: component_record_recorded
       when: _digests | length > 0
 
+    # What the play's installs named (plugins/action/repo_package.py), in the record: the
+    # roles the play applied whole name exactly these now, in a run that ran all of it.
+    - name: Record the packages this play installed by name
+      vars:
+        _named: "{{ ansible_facts.deepops_packages_named | default({}) | packages_named_now }}"
+        _whole: >-
+          {{ (ansible_play_role_names + component_record_sources_also) | unique
+             if component_record_whole_run else [] }}
+      component_record:
+        path: "{{ component_record_path }}"
+        action: named
+        named: "{{ _named }}"
+        whole: "{{ _whole }}"
+      when: _named | length > 0 or _whole | length > 0
+
     - name: Export the record now
       ansible.builtin.include_tasks: export.yml
       when: >-

@@ -13,7 +13,8 @@
     manager: apt
 
 - name: Install each kind for the kernel flavour and the running kernel
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     name: >-
       {{ host_baseline_kernel_packages | map('regex_replace', '^', 'linux-')
          | product(['-' ~ _flavour ~ _held, '-' ~ ansible_facts.kernel])

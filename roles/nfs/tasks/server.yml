@@ -1,6 +1,7 @@
 ---
 - name: Install ubuntu packages
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     update_cache: true
     cache_valid_time: 3600
     name: nfs-kernel-server
@@ -196,18 +197,102 @@
   tags:
     - nfs
 
-# threads= in the [nfsd] section of /etc/nfs.conf is the modern nfs-utils knob
-# (equivalent to the legacy RPCNFSDCOUNT); boots read it. A running nfsd takes the new
-# count from `rpc.nfsd N`, without a restart; verify with `cat /proc/fs/nfsd/threads`.
+# threads= in the [nfsd] section is the nfs-utils knob (the legacy RPCNFSDCOUNT); boots
+# read it. A running nfsd takes the new count from `rpc.nfsd N`, without a restart;
+# verify with `cat /proc/fs/nfsd/threads`.
 # https://man7.org/linux/man-pages/man8/rpc.nfsd.8.html
+# It is a file of deepops' own beside /etc/nfs.conf where nfs-utils reads one
+# (nfs_common_conf_dropins), and the line an earlier version put in the package's file is
+# taken out again.
+- name: Make the directory of the NFS settings
+  ansible.builtin.file:
+    path: "{{ _nfs_conf_dropin | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when:
+    - nfs_exports | length > 0
+    - nfs_common_conf_dropins | bool
+  tags:
+    - nfs
+
 - name: Configure nfsd thread count
+  ansible.builtin.copy:
+    dest: "{{ _nfs_conf_dropin }}"
+    content: |
+      # Managed by roles/nfs (DeepOps); local edits are overwritten.
+      [nfsd]
+      threads = {{ nfs_server_threads | int }}
+    owner: root
+    group: root
+    mode: "0644"
+  when:
+    - nfs_exports | length > 0
+    - nfs_common_conf_dropins | bool
+  notify: Apply nfsd thread count
+  tags:
+    - nfs
+
+- name: Take the thread count out of the package's own file
+  community.general.ini_file:
+    path: /etc/nfs.conf
+    section: nfsd
+    option: threads
+    state: absent
+    mode: "0644"
+  when:
+    - nfs_exports | length > 0
+    - nfs_common_conf_dropins | bool
+  tags:
+    - nfs
+
+# The edit replaced the package's commented example of the line, so taking it out
+# leaves the file one comment short of the shipped one, and the next upgrade would keep
+# it as changed (a .ucf-dist copy beside it). It is the package's again, exactly, once
+# it says nothing the shipped file does not (a site's own line stays, and the file with it).
+- name: Read the package's file as it is and as shipped
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop: ["/etc/nfs.conf", "{{ _nfs_conf_shipped }}"]
+  register: nfs_conf_read
+  failed_when: false  # no shipped copy on this distribution: the file stays as it is
+  when:
+    - nfs_exports | length > 0
+    - nfs_common_conf_dropins | bool
+  tags:
+    - nfs
+
+- name: Put the package's file back as shipped
+  ansible.builtin.copy:
+    src: "{{ _nfs_conf_shipped }}"
+    dest: /etc/nfs.conf
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    _now: "{{ (nfs_conf_read.results[0].content | default('') | b64decode).splitlines() }}"
+    _shipped: "{{ (nfs_conf_read.results[1].content | default('') | b64decode).splitlines() }}"
+  when:
+    - nfs_conf_read is not skipped
+    - _shipped | length > 0
+    - _now != _shipped
+    - _now | difference(_shipped) | length == 0
+    - _shipped | difference(_now) | reject('match', ' *(#|;|$)') | length == 0
+  tags:
+    - nfs
+
+- name: Configure nfsd thread count in the package's file (nfs-utils before 2.5.3)
   community.general.ini_file:
     path: /etc/nfs.conf
     section: nfsd
     option: threads
     value: "{{ nfs_server_threads }}"
     mode: "0644"
-  when: nfs_exports | length > 0
+  when:
+    - nfs_exports | length > 0
+    - not nfs_common_conf_dropins | bool
   notify: Apply nfsd thread count
   tags:
     - nfs

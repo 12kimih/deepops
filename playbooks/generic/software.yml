@@ -14,7 +14,8 @@
     # ubuntu-server recommends snapd, needrestart and unattended-upgrades, which the site
     # removes (needrestart restarting nfs-server hung every node, 2026-11-18).
     - name: Install extra packages
-      ansible.builtin.apt:
+      repo_package:
+        use: apt
         name: "{{ software_extra_packages }}"
         state: present
         install_recommends: false
@@ -23,7 +24,8 @@
       when: software_extra_packages | length > 0 and ansible_facts.os_family == "Debian"
 
     - name: Install extra packages
-      ansible.builtin.dnf:
+      repo_package:
+        use: dnf
         name: "{{ software_extra_packages }}"
         state: present
         install_weak_deps: false
@@ -77,7 +79,8 @@
 
     # The copy above is the preview's change: under --check the file is not on the host yet.
     - name: Install each vendor package
-      ansible.builtin.apt:
+      repo_package:
+        use: apt
         deb: "{{ deepops_cache_dir }}/vendor/{{ item.file | basename }}"
       loop: "{{ software_vendor_debs }}"
       loop_control:

@@ -18,7 +18,7 @@
     quiet: true
 
 - name: Install nftables
-  ansible.builtin.package:
+  repo_package:
     name: nftables
     state: present
 

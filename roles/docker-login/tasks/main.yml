@@ -1,6 +1,6 @@
 ---
 - name: Ensure python3 docker module is installed
-  ansible.builtin.package:
+  repo_package:
     name: python3-docker
     state: present
 

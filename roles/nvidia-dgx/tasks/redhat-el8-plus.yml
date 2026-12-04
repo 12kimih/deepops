@@ -28,13 +28,15 @@
     - ansible_facts.distribution_major_version == '9'
 
 - name: Install NVIDIA DGX repository setup package
-  ansible.builtin.dnf:
+  repo_package:
+    use: dnf
     name: "{{ dgx_redhat_repo_setup_rpms[ansible_facts.distribution_major_version] }}"
     state: present
     disable_gpg_check: true
 
 - name: Install kernel development packages for DGX driver builds
-  ansible.builtin.dnf:
+  repo_package:
+    use: dnf
     name:
       - "kernel-devel-{{ ansible_facts.kernel }}"
       - "kernel-headers-{{ ansible_facts.kernel }}"
@@ -42,7 +44,8 @@
   when: ansible_facts.distribution_major_version == '9' or 'dkms' in dgx_redhat_driver_branch
 
 - name: Install Red Hat DGX configuration group
-  ansible.builtin.dnf:
+  repo_package:
+    use: dnf
     name: "@{{ dgx_redhat_platform.configuration_group }}"
     state: present
 
@@ -88,13 +91,15 @@
   when: dgx_redhat_driver_module_install is changed
 
 - name: Install Red Hat DGX driver support packages
-  ansible.builtin.dnf:
+  repo_package:
+    use: dnf
     name: "{{ dgx_redhat_driver_support_packages + (dgx_redhat_fabricmanager_packages if dgx_redhat_platform.nvswitch else dgx_redhat_non_nvswitch_packages) + (dgx_redhat_nvlink5_packages if dgx_redhat_platform.nvlink5 else []) }}"
     state: present
   when: dgx_redhat_install_driver
 
 - name: Install Red Hat DGX Station extra driver packages
-  ansible.builtin.dnf:
+  repo_package:
+    use: dnf
     name: "{{ dgx_redhat_station_packages }}"
     state: present
   when:
@@ -102,7 +107,8 @@
     - dgx_redhat_platform.station
 
 - name: Install Red Hat DGX Docker CE
-  ansible.builtin.dnf:
+  repo_package:
+    use: dnf
     name: docker-ce
     state: present
     allowerasing: true
@@ -111,7 +117,8 @@
     - dgx_redhat_install_docker_ce
 
 - name: Install Red Hat DGX NVIDIA Container Runtime group
-  ansible.builtin.dnf:
+  repo_package:
+    use: dnf
     name: "@NVIDIA Container Runtime"
     state: present
     allowerasing: true
@@ -120,7 +127,8 @@
   when: dgx_redhat_install_container_runtime
 
 - name: Install Red Hat DGX optional cachefilesd configuration
-  ansible.builtin.dnf:
+  repo_package:
+    use: dnf
     name: nvidia-conf-cachefilesd
     state: present
   when: dgx_redhat_install_cachefilesd

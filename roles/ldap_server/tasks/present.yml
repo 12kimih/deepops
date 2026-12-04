@@ -40,7 +40,8 @@
     label: "{{ item.question }}"
 
 - name: Install slapd, its tools and the Python LDAP library
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     name: [slapd, ldap-utils, python3-ldap]
     state: present
     update_cache: true

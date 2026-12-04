@@ -1,6 +1,7 @@
 ---
 - name: Install the locales package (Debian)
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     update_cache: true
     cache_valid_time: 3600
     name: locales
@@ -21,7 +22,8 @@
     - locale
 
 - name: Install the matching glibc langpack (RHEL/Rocky)
-  ansible.builtin.dnf:
+  repo_package:
+    use: dnf
     name: "glibc-langpack-{{ locale_lang.split('_')[0] | lower }}"
     state: present
   when:
@@ -55,7 +57,7 @@
     - locale
 
 - name: Install the time zone database
-  ansible.builtin.package:
+  repo_package:
     name: tzdata
     state: present
   tags:

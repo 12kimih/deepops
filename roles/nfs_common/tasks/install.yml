@@ -2,7 +2,8 @@
 # Not main.yml: the server and client roles depend on this one for its settings and
 # items, and install it only on their present path.
 - name: Install the NFS utilities (Debian family)
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     name: "{{ nfs_common_package }}"
     state: present
     update_cache: true
@@ -10,17 +11,81 @@
   when: ansible_facts.os_family == "Debian"
 
 - name: Install the NFS utilities (RHEL family)
-  ansible.builtin.dnf:
+  repo_package:
+    use: dnf
     name: "{{ nfs_common_package }}"
     state: present
   when: ansible_facts.os_family == "RedHat"
 
+# Asked of the tools before any setting moves: a build that read no <file>.d would map
+# every owner to nobody (the domain) and start nfsd with 8 threads at the next boot. A
+# preview on a host without the package yet has no tool to ask.
+- name: See whether this nfs-utils reads the settings beside its files
+  ansible.builtin.shell:
+    cmd: >-
+      set -eu; dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT;
+      mkdir "$dir/probe.conf.d";
+      printf '[probe]\nseen = file\n' > "$dir/probe.conf";
+      printf '[probe]\nseen = beside\n' > "$dir/probe.conf.d/zz.conf";
+      nfsconf --file "$dir/probe.conf" --get probe seen
+    executable: /bin/sh
+  register: nfs_common_conf_probe
+  changed_when: false
+  failed_when: false  # judged below
+  check_mode: false  # read-only; --check needs the result
+  when: nfs_common_conf_dropins | bool
+
+- name: Stop when it does not
+  ansible.builtin.assert:
+    that: nfs_common_conf_probe.stdout | trim == 'beside'
+    fail_msg: >-
+      nfsconf read "{{ nfs_common_conf_probe.stdout | trim }}" ({{ nfs_common_conf_probe.stderr | trim }}):
+      this nfs-utils does not read <file>.d/*.conf, which nfs_common_conf_dropins
+      (roles/nfs_common/vars/main.yml) expects of this release. Nothing was changed.
+    quiet: true
+  when:
+    - nfs_common_conf_probe is not skipped
+    - not (ansible_check_mode and nfs_common_conf_probe.rc != 0)
+
+# The NFSv4 domain: a file of deepops' own where nfs-utils reads one
+# (nfs_common_conf_dropins), the line an earlier version put in the package's file taken
+# out again, which leaves that file as shipped. Nothing is restarted: the domain is the
+# same, read from another file.
+- name: Make the directory of the ID mapping settings
+  ansible.builtin.file:
+    path: "{{ nfs_common_idmapd_dropin | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: nfs_common_conf_dropins | bool
+
 - name: Configure the NFSv4 ID mapping domain
+  ansible.builtin.copy:
+    dest: "{{ nfs_common_idmapd_dropin }}"
+    content: |
+      # Managed by roles/nfs_common (DeepOps); local edits are overwritten.
+      [General]
+      Domain = {{ nfs_idmapd_domain }}
+    owner: root
+    group: root
+    mode: "0644"
+  when: nfs_common_conf_dropins | bool
+
+- name: Take the domain out of the package's own file
+  ansible.builtin.lineinfile:
+    path: /etc/idmapd.conf
+    regexp: '^Domain\s*='
+    state: absent
+  when: nfs_common_conf_dropins | bool
+
+- name: Configure the NFSv4 ID mapping domain in the package's file (nfs-utils before 2.5.3)
   ansible.builtin.lineinfile:
     dest: /etc/idmapd.conf
     regexp: "^Domain"
     insertafter: "^# Domain"
     line: "Domain = {{ nfs_idmapd_domain }}"
+  when: not nfs_common_conf_dropins | bool
 
 # Raise TCP/socket buffers for the NFS data path on fast cluster networks.
 # https://nfs.sourceforge.net/nfs-howto/ar01s05.html

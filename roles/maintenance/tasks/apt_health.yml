@@ -10,7 +10,8 @@
     # fuser (psmisc) tells whether something holds dpkg's lock. Ubuntu servers ship it,
     # minimal images do not: install it first (apt itself waits for the lock).
     - name: Install fuser
-      ansible.builtin.apt:
+      repo_package:
+        use: apt
         name: psmisc
         state: present
         update_cache: true

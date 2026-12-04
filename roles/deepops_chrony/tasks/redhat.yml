@@ -1,6 +1,7 @@
 ---
 - name: Install the required packages in Redhat derivatives
-  ansible.builtin.dnf:
+  repo_package:
+    use: dnf
     name: chrony
     state: present
 

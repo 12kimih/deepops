@@ -8,7 +8,8 @@
     component_record_items: "{{ pyxis_items }}"
 
 - name: Install dependencies (Ubuntu)
-  ansible.builtin.apt:
+  repo_package:
+    use: apt
     update_cache: true
     cache_valid_time: 3600
     name: "{{ item }}"
@@ -17,7 +18,7 @@
   when: ansible_facts.distribution == "Ubuntu"
 
 - name: Install dependencies (EL)
-  ansible.builtin.package:
+  repo_package:
     name: "{{ item }}"
     state: present
   with_items: "{{ pyxis_el_deps }}"

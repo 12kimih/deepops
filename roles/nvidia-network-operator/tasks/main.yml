@@ -11,7 +11,7 @@
 
 # kubernetes.core's modules need the Kubernetes Python client on the host they run on.
 - name: Install the Kubernetes Python client
-  ansible.builtin.package:
+  repo_package:
     name: python3-kubernetes
     state: present
 

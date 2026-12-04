@@ -8,7 +8,7 @@
     quiet: true
 
 - name: Install packages
-  ansible.builtin.package:
+  repo_package:
     name: autofs
 
 - name: Configure /etc/auto.master

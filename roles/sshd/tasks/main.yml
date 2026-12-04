@@ -17,7 +17,8 @@
         quiet: true
 
     - name: Install the OpenSSH server (Debian family)
-      ansible.builtin.apt:
+      repo_package:
+        use: apt
         name: openssh-server
         state: present
         update_cache: true
@@ -25,7 +26,8 @@
       when: ansible_facts.os_family == "Debian"
 
     - name: Install the OpenSSH server (RHEL family)
-      ansible.builtin.dnf:
+      repo_package:
+        use: dnf
         name: openssh-server
         state: present
       when: ansible_facts.os_family == "RedHat"
