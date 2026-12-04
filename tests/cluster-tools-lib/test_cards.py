@@ -55,14 +55,15 @@ class Cards(unittest.TestCase):
         with self.assertRaises(ValueError):
             cards.facts([("a", "1", "")] * 11)
 
-    def test_a_rule_dm_has_the_rules_title_and_its_step_last(self):
-        text = f"본문입니다.\n{rules.check_note('disk')}"
+    def test_a_rule_dm_has_the_rules_title_and_its_facts_alone(self):
+        """Owner 2026-12-04: no DM ends with a line naming a command ("내 현황: `usage`")."""
+        text = "`n1:/home` 사용량 9.5T: 경고 수준 9T 초과, 한도 10T\n한도 적용 시작: 2026-12-09"
         fallback, blocks = cards.notice("disk", text)
         self.assertEqual(fallback, text)
         self.assertEqual(blocks[0]["text"]["text"], rules.BY_ID["disk"].title)
-        self.assertTrue(rich.read(blocks[-1:]).endswith(rules.check_note("disk")))
-        with self.assertRaises(ValueError):
-            cards.notice("disk", "a step must be its own line")
+        self.assertEqual(blocks[1:], rich.blocks(text), "the facts, and no block after them")
+        self.assertFalse(hasattr(rules, "check_note"), "no writer of the step line is left")
+        self.assertEqual(len(cards.notice("disk", "한 줄")[1]), 2, "a one-line DM is a DM")
 
     def test_the_reports_lay_out_nothing_by_hand(self):
         """A header or a hand-written status emoji in a report is a second design."""

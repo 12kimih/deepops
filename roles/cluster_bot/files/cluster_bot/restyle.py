@@ -748,30 +748,44 @@ def _pointer_in_note(m):
     return {**m, "blocks": out}
 
 
-# The status channel's records (the disk card, the GPU day message and its summary, the
-# weekly summary), known by their header, and the step line they ended with until
-# 2026-12-03 (cards.notice keeps it for DMs only).
-_RECORD_TITLES = (DISK_TITLE, DAY_TITLE, usage_report.WEEK_TITLE)
-_STEP = re.compile(r"내 현황: `[^`\n]+`")
+# The lines a message ended with until 2026-12-04, each naming a command or a page to look
+# at: the step ("내 현황: `usage ...`", a record's until 2026-12-03, a DM's until
+# 2026-12-04) and the I/O DM's pointer to the docs. In Markdown (a block) and as the
+# fallback shows them.
+_STEP_LINES = (
+    re.compile(r"내 현황: `?[^`\n]+`?"),
+    re.compile(r"점유율 계산 방법: .+"),
+)
 
 
-def _record_step_dropped(m):
-    """A public record states facts only (owner 2026-12-03): the "내 현황: `usage ...`" line
-    goes from the status channel's records; the person told by DM keeps it there."""
-    head = next((b["text"]["text"] for b in m["blocks"] if b.get("type") == "header"), "")
-    if not any(t in head for t in _RECORD_TITLES):
-        return m
+def _is_pointer(line):
+    return any(p.fullmatch(line.strip()) for p in _STEP_LINES)
+
+
+def _step_dropped(m):
+    """A message states facts and names no command or page to look at (owner 2026-12-03
+    for the records, 2026-12-04 for every message: the line was read by no one): each
+    such line (_STEP_LINES) goes from a message's text blocks, its small print and its
+    fallback; the Home tab and the docs' page of the rule show where a person stands."""
     out = []
     for block in m["blocks"]:
         if block.get("type") == "rich_text":
             lines = rich.markdown(block).split("\n")
-            kept = [line for line in lines if not _STEP.fullmatch(line.strip())]
+            kept = [line for line in lines if not _is_pointer(line)]
             if len(kept) != len(lines):
                 if any(line.strip() for line in kept):
                     out += rich.blocks("\n".join(kept).strip("\n"))
                 continue
+        elif block.get("type") == "context":
+            elements = block.get("elements") or []
+            kept = [e for e in elements if not _is_pointer(e.get("text") or "")]
+            if len(kept) != len(elements):
+                if kept:
+                    out.append({**block, "elements": kept})
+                continue
         out.append(block)
-    return {**m, "blocks": out}
+    text = "\n".join(line for line in m["text"].split("\n") if not _is_pointer(line))
+    return {**m, "text": text, "blocks": out}
 
 
 # A held request's line once decided, in its place (cluster_bot.blocks.decided_admin,
@@ -827,7 +841,7 @@ RULES = (
     Rule("the time in the header", "2026-11-30", _time_in_header),
     Rule("the thread's lists in the note", "2026-11-30", _pointer_in_note),
     Rule("sections divided", "2026-11-30", _sections),
-    Rule("no step in a record", "2026-12-03", _record_step_dropped),
+    Rule("no step line", "2026-12-04", _step_dropped),
     Rule("parts dropped", min(DROPPED.values()), _dropped),
     Rule("places not shown", "2026-12-02", _unshown_places, contextual=True),
     Rule("top users from the thread", "2026-12-02", _disk_tops, contextual=True),

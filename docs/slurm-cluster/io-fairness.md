@@ -72,7 +72,12 @@ the last 15 minutes is `slurm_usage_report_io_share` (0.4; the Prometheus host
 publishes it as `deepops_io_heavy_share`) or more and a client of that export was slow
 in those minutes (`host_mount_operation:nfs_response_seconds:slow`, the judgement
 `NfsClientSlow` fires on). The symptom, not the disk's own figures, decides: a disk
-that keeps up (its write cache on) holds nobody however much one person writes. The
+that keeps up (its write cache on) holds nobody however much one person writes. Every
+text says the condition in figures, from one place (`io_report.condition`, `spared`):
+the share, the response time past which a client is slow (the alert's own threshold,
+`prometheus_nfs_client_slow_ms`, read from Prometheus as
+`deepops_nfs_client_slow_seconds`: "5분 평균 응답 시간 0.1초 초과", never "slow" alone)
+and the share under which a job is never cancelled. The
 rule's steps count how long that held within the last
 `slurm_usage_report_io_cancel_window_hours` (3), added up, by
 `slurm-usage-report-io.timer` (every 5 minutes), for the people who hold the disk now:

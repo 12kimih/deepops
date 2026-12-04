@@ -158,38 +158,35 @@ def rendered():
     return out
 
 
-# The rendered cases that are a person's notification, not a public record: a DM, and the
-# DM log's copy of one (what was sent, as sent). Each ends with its step (cards.notice).
-NOTIFICATIONS = {
-    "io-dm": "a DM",
-    "dm-log": "the DM log's copy of DMs",
-    "dm-log-entry": "the DM log's copy of a DM",
-}
-STEP = re.compile(r"(?m)^\s*내 현황:")
+# A line that names a command or a page to look at, in what a message shows: the step
+# every DM ended with until 2026-12-04, and a pointer to the docs.
+STEP = re.compile(r"(?m)^\s*(?:내 현황:|자세히:|점유율 계산 방법:)")
+# The pieces in the code that wrote such a line into a message.
+STEP_WRITERS = ("check_note(", "_step(")
 
 
-class RecordsNameNoStep(unittest.TestCase):
-    """Owner 2026-12-03: a public record (the status channel's cards and summaries, the
-    admin channel's records) states facts only; the "내 현황: `usage ...`" step is a
-    person's, in their DM (cards.notice writes it, the only writer)."""
+class NoMessageNamesAStep(unittest.TestCase):
+    """Owner 2026-12-03, for every message 2026-12-04: a message states facts only, a
+    public record and a person's DM alike. The line every DM ended with ("내 현황:
+    `usage ...`") was the same in each and read by no one; where a person stands is the
+    Home tab's and `usage`'s, and what a rule is, its page's in the docs."""
 
-    def test_no_public_record_ends_with_a_step(self):
+    def test_no_rendered_message_has_a_step_line(self):
         cases = rendered()
-        self.assertGreaterEqual(set(cases), {"status", "day", "weekly", "disk"} | set(NOTIFICATIONS))
-        found = [(case, text) for case, texts in cases.items() if case not in NOTIFICATIONS
-                 for text in texts if STEP.search(text)]  # fmt: skip
+        self.assertGreaterEqual(
+            set(cases), {"status", "day", "weekly", "disk", "io-dm", "dm-log", "dm-log-entry"}
+        )
+        found = [(case, text) for case, texts in cases.items() for text in texts if STEP.search(text)]
         self.assertEqual(found, [])
 
-    def test_a_dm_keeps_its_step(self):
-        self.assertTrue(any(STEP.search(t) for t in rendered()["io-dm"]))
+    def test_no_code_writes_a_step_line(self):
+        """No writer is left: neither the rules' note nor a card's step block."""
+        from cluster_tools import cards, rules
 
-    def test_only_a_notice_writes_a_step(self):
-        """cards.notice alone adds the step block; no renderer reaches a step writer."""
-        from cluster_tools import cards
-
-        self.assertFalse(hasattr(cards, "step"), "the public step writer is gone")
+        self.assertFalse(hasattr(rules, "check_note"))
+        self.assertFalse(hasattr(cards, "step") or hasattr(cards, "_step"))
         users = [str(p.relative_to(ROOT)) for p in tracked("roles/*/files/**/*.py")
-                 if "_step(" in p.read_text() and p.name != "cards.py"]  # fmt: skip
+                 if any(w in p.read_text() for w in STEP_WRITERS)]  # fmt: skip
         self.assertEqual(users, [])
 
 

@@ -128,20 +128,11 @@ def note(text):
     return rich.context(text)
 
 
-def _step(text):
-    """A DM's last line: what the person can do, with the command (a rule's check, from
-    cluster_tools.rules, never typed here). Only notice() writes it: a public record
-    states facts only and names no one's next step (owner 2026-12-03); the person told
-    by DM has it there, and the Home tab and `usage` show everyone their own."""
-    return rich.blocks(text)
-
-
 def notice(rule_id, text):
     """(text, blocks) of a DM about RULE_ID: the rule's title as the header (the glossary's
-    word, rules.RULES), then TEXT, whose last line is its step (every rule DM's text ends
-    with the command that shows the person where they stand, on a line of its own). TEXT
-    stays the notification's fallback and the DM log's line."""
-    body, _, last = text.rpartition("\n")
-    if not body:
-        raise ValueError(f"a {rule_id} DM ends with its step on a line of its own: {text!r}")
-    return text, [title(rules.BY_ID[rule_id].title), *rich.blocks(body), *_step(last)]
+    word, rules.RULES), then TEXT, its facts. A message states facts and names no command
+    or page to look at (owner 2026-12-04: the line every DM ended with, "내 현황: `usage`",
+    was read by no one; the Home tab and the docs' page of the rule show where a person
+    stands). A header takes plain text only (Slack), so the title is no link. TEXT stays
+    the notification's fallback and the DM log's line."""
+    return text, [title(rules.BY_ID[rule_id].title), *rich.blocks(text)]

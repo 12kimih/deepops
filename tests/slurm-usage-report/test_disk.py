@@ -397,7 +397,7 @@ class RenderTests(unittest.TestCase):
         rows = disk_report.over_warn(data)
         self.assertEqual(
             disk_report.dm_text(rows[1]),
-            "`login:/` 사용량 18G: 경고 수준 15G 초과, 한도 20G\n내 현황: `usage disk`",
+            "`login:/` 사용량 18G: 경고 수준 15G 초과, 한도 20G",
         )
         self.assertEqual(
             disk_report.dm_text(rows[0]).split("\n")[0],
@@ -583,7 +583,7 @@ class RunTests(unittest.TestCase):
             dm = [p for p in posted if p[0] == "UALICE" and "삭제 예정" in p[1]]
             self.assertEqual(len(dm), 1)
             self.assertIn("60일 넘게 쓰지 않은 파일 3개 (2G)", dm[0][1])
-            self.assertIn("`usage disk`", dm[0][1])
+            self.assertNotIn("내 현황", dm[0][1], "facts only: no line naming a command (owner 2026-12-04)")
             self.assertFalse([p for p in posted if p[0] == self.CFG["admin_channel"] and "스크래치" in p[1]],
                              "the cleanup is the person's business, never an administrator's")  # fmt: skip
             self.assertEqual(len(saved["purge_told"]), 1)

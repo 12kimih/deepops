@@ -56,7 +56,6 @@ LEEWAY = 3600
 # The command that shows a person their own use, on any host (cluster_tools.disk_usage):
 # every notice and refusal about disk use names it.
 USAGE = rules.BY_ID["disk"].check
-HOW = rules.check_note("disk")
 
 # The disks behind the counted filesystems: node_exporter's mount point is the quota
 # metrics' filesystem.
@@ -277,7 +276,7 @@ def project_dm_text(row):
     """The note to an owner of a project past a level, facts only: where, which
     project, how much, the level passed."""
     place, amount, state, _ = describe(row[:5])
-    return "\n".join([f"`{place}` 프로젝트 `{row[2]}` 사용량 {amount}: {state}", HOW])
+    return f"`{place}` 프로젝트 `{row[2]}` 사용량 {amount}: {state}"
 
 
 def state_of(kind):
@@ -513,12 +512,11 @@ def dm_text(row, holds=False):
         facts.append(f"한도 적용 시작: {starts_day(entry)}")
     elif hard and holds:
         facts.append("새 잡 제출: 보류 중 (한도 아래로 내려가면 해제)")
-    return "\n".join([*facts, HOW])
+    return "\n".join(facts)
 
 
 # The scratch space's cleanup (cluster_tools.scratch_space): each person's files listed for
 # removal, told once per removal date.
-PURGE_HOW = rules.check_note("scratch-purge")
 
 
 def collect_purge(prom):
@@ -561,4 +559,4 @@ def purge_dm_text(k, entry):
         lines.append(
             f"그중 연기: {entry['deferred']:,}개 (실행 중인 잡이 쓰는 파일, {entry['stale_days']}일 연기)"
         )
-    return "\n".join([*lines, PURGE_HOW])
+    return "\n".join(lines)
