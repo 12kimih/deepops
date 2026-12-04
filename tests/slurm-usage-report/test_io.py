@@ -182,8 +182,17 @@ class Collect(unittest.TestCase):
             [j["job"] for j in io_report.targets(alice, 0.4, gone={"101"})], ["102", "103", "104"]
         )
         big = io_report.collect(Prom(big=0.6), MOUNTS, 15, WINDOW)["people"][0]
-        self.assertEqual([j["job"] for j in io_report.targets(big, 0.9)], ["101"], "one at least")
-        self.assertEqual(io_report.targets(big, 0.9)[0]["hosts"], ["n1"])
+        self.assertEqual(io_report.targets(big, 0.5)[0]["job"], "101", "the largest first")
+        self.assertEqual(io_report.targets(big, 0.5)[0]["hosts"], ["n1"])
+
+    def test_a_job_that_hardly_touches_the_mount_is_not_cancelled(self):
+        """2026-12-04: a person at the share by their logins on the server (27 %) also ran
+        jobs that hardly wrote there; cancelling those would take nothing off the disk."""
+        person = {"share": 0.30, "seconds": 0.30,
+                  "jobs": [("n1", "7", 0.01), ("n2", "8", 0.02)], "logins": [("srv", 0.27)]}  # fmt: skip
+        self.assertEqual(io_report.targets(person, 0.25), [])
+        mixed = {**person, "share": 0.45, "seconds": 0.45, "jobs": [("n1", "7", 0.01), ("n2", "8", 0.17)]}
+        self.assertEqual([j["job"] for j in io_report.targets(mixed, 0.25)], ["8"], "the one that matters")
 
     def test_the_dm_states_the_time_held_the_share_and_where_it_came_from(self):
         rep = io_report.collect(Prom(), MOUNTS, 15, WINDOW)
