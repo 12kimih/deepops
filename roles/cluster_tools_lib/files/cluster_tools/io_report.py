@@ -6,7 +6,8 @@ long they held it while others waited, and the rule's steps over that.
     targets(item, share)   -> their jobs to cancel, the largest first, until they are under SHARE
     saturated(report, busy, people) -> the mounts whose disk was busy past BUSY with nobody holding it
     user_key(item)         -> a person's notice key (cluster_tools.notices)
-    dm_text(item, share, minutes, slow, window)
+    dm_text(item, share, minutes, slow, window, cancel)   cancel_lines(item, jobs, at, cfg)
+    notice_seconds(minutes, after_hours, warn_hours) -> the time held their DM goes at
 
 Disk time is the one measure, and Prometheus does the sums (roles/prometheus rules
 io-usage.yml): every source's I/O costed by the disk's measured model (io_fairness_models,
@@ -158,17 +159,23 @@ def job_lines(jobs):
             for j in jobs]  # fmt: skip
 
 
-def cancel_warn_text(item, jobs, at, cfg):
-    """The DM before the I/O rule cancels JOBS (targets) of the person of ITEM, as facts:
-    the condition, how far they are, the earliest time of the cancel (AT) and the jobs."""
-    return "\n".join([
+def notice_seconds(minutes, after_hours=0, warn_hours=0):
+    """How long a person holds a mount, added up, before their DM goes: MINUTES while
+    the cancel is off; with it on (AFTER_HOURS), the warning's step, WARN_HOURS of it
+    ahead of the cancel, so the one DM says both (owner 2026-12-04: a notice, then a
+    warning, then the cancel within one hour was a message too many)."""
+    return (after_hours - warn_hours) * 3600 if after_hours > 0 else minutes * 60
+
+
+def cancel_lines(item, jobs, at, cfg):
+    """What the DM adds for a person whose JOBS (targets) the rule will cancel, as facts:
+    the condition, the earliest time of the cancel (AT) and the jobs."""
+    return [
         f"자동 취소 조건: {rule_line(item['mount'], cfg['io_share'], cfg)}",
-        f"현재 누적: {span(item['held'])}",
         f"가장 이른 취소 시각: {time.strftime('%H:%M', time.localtime(at))}",
         "취소 대상 잡:",
         *job_lines(jobs),
-        rules.check_note("io-heavy"),
-    ])  # fmt: skip
+    ]
 
 
 def cancelled_text(item, jobs, cfg):
@@ -210,12 +217,13 @@ def sources(item, share_of):
     return lines
 
 
-def dm_text(item, share, minutes, slow=(), window=0):
+def dm_text(item, share, minutes, slow=(), window=0, cancel=()):
     """The DM of the person of ITEM, as facts (owner 2026-11-29, worded 2026-12-03): their
     I/O share of the mount over the last MINUTES against the rule's share, the nodes whose
     reads or writes there were slow meanwhile (SLOW: why it was sent), how long they
-    held the mount within WINDOW seconds (what the rule's steps count), and where it
-    came from; how a job's part is estimated is the docs' (rules.doc_link)."""
+    held the mount within WINDOW seconds (what the rule's steps count), where it came
+    from, and with CANCEL (cancel_lines) the cancel ahead; how a job's part is estimated
+    is the docs' (rules.doc_link)."""
     scale = item["share"] / item["seconds"] if item["seconds"] else 0.0
     mount = item["mount"]
     lines = [f"`{mount}` {IO_SHARE}: {percent(item['share'])} (최근 {minutes}분, 알림 기준 {percent(share)})"]
@@ -224,6 +232,7 @@ def dm_text(item, share, minutes, slow=(), window=0):
     if window:
         lines.append(f"응답 지연 중 알림 기준 이상인 시간: 최근 {span(window)} 중 {span(item['held'])}")
     lines += sources(item, lambda s: s * scale)
+    lines += cancel
     link = rules.doc_link("io-heavy")
     if item["jobs"] and link:
         lines.append(f"점유율 계산 방법: [문서]({link})")

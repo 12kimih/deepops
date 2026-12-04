@@ -25,10 +25,11 @@ the disk quota metrics): every counted filesystem and everyone past a warn level
 text; the people past a level get a DM when due; and the folders worth cleaning (unused
 past stale_days, cluster_tools.cleanup).
 
-With --io it tells each person whose share of the disk time behind a measured export
-was io_share or more over the last io_minutes while that export's clients were slow,
-their jobs on every node and their logins summed (cluster_tools.io_report), in a DM,
-again at its tier's repeat while it lasts, and records them for the hour's line.
+With --io it tells each person who held a measured export (their share of the disk
+time behind it, their jobs on every node and their logins summed, at io_share or more
+while that export's clients were slow: cluster_tools.io_report) long enough, in one DM,
+again at its tier's repeat while it lasts, records them for the hour's line, and, with
+the I/O cancel on, cancels their largest jobs there once that DM warned them.
 
 With --ssh it tells each person who opens new SSH sessions on a login node at the
 warning level (cluster_tools.ssh_rate's own counts, roles/ssh_rate) in a DM, again at its
@@ -1082,32 +1083,68 @@ def disk(cfg, args):
 
 
 def io(cfg, args):
-    """The I/O notices and the I/O rule's cancel. Each person who holds a measured export
-    now (cluster_tools.io_report: their jobs on every node and their logins together at
-    io_share or more of the disk while its clients are slow) and held it io_minutes or
-    more within the last io_cancel_window_hours is sent a DM when due
-    (cluster_tools.notices: at once, then at its tier's repeat while it lasts). They, with
-    their shares, and each disk busy past io_busy with nobody holding it, are recorded
+    """The I/O rule: its DM and its cancel (owner 2026-12-03, by person and added-up time
+    and one DM 2026-12-04). Each person who holds a measured export now
+    (cluster_tools.io_report: their jobs on every node and their logins together at
+    io_share or more of the disk while its clients are slow) and held it long enough
+    within the last io_cancel_window_hours (io_report.notice_seconds: io_minutes, or
+    with the cancel on its warning's step, io_cancel_warn_hours ahead of
+    io_cancel_after_hours) is sent one DM when due (cluster_tools.notices: at once, then
+    at its tier's repeat while it lasts): their share and where it came from, and, when
+    they have jobs the cancel would take (io_report.targets), those and the earliest
+    time. That DM is the cancel's warning, on the ladder every cancelling rule shares
+    (cluster_tools.ladder): once they held the mount io_cancel_after_hours, and the
+    warning reached them io_cancel_warn_hours ago at least, in an earlier run, those
+    jobs are cancelled and they are told that instead of the notice again. A person loading the mount from logins alone,
+    or whose jobs hardly touch it, is told and loses none. The people, with their
+    shares, and each disk busy past io_busy with nobody holding it, are recorded
     (io.json "recent", RECENT_HOURS) for the hour's line in the status channel's day
-    message (record_day): a public record by name, nothing in the administrators' channel
-    (decision 12). A preview posts the DMs to --to and records nothing; one failed DM
-    does not stop the others, and the run fails at the end naming them."""
+    message (record_day), the cancelled jobs for the hour's record (io_cancelled):
+    public records by name, nothing in the administrators' channel (decision 12). A
+    preview posts the DMs to --to and records nothing; one failed DM does not stop the
+    others, and the run fails at the end naming them."""
     now = time.time()
     if not cfg["io_mounts"]:
         return
     window = cfg["io_cancel_window_hours"] * 3600
+    after, warn = cfg["io_cancel_after_hours"] * 3600, cfg["io_cancel_warn_hours"] * 3600
     report = io_report.collect(Prometheus(cfg["prometheus_url"]), cfg["io_mounts"], cfg["io_minutes"], window)
-    people = io_report.heavy(report, cfg["io_minutes"] * 60)
+    people = io_report.heavy(
+        report,
+        io_report.notice_seconds(
+            cfg["io_minutes"], cfg["io_cancel_after_hours"], cfg["io_cancel_warn_hours"]
+        ),
+    )
     slack = client(cfg, args)
     path, state = side_state(cfg, "io.json")
     cache, told = state.get("users", {}), state.get("told", {})
+    holders, cancelled = state.get("holders", {}), state.get("cancelled", {})
     preview = args.dry_run or bool(args.to)
+    for jid in [k for k, v in cancelled.items() if now - v.get("t", 0) >= RECENT_HOURS * 3600]:
+        del cancelled[jid]
+    now_held = {io_report.user_key(p): p for p in report["people"] if p["now"]}
+    records = ladder.track(now_held, holders, now, forget=window, stale=window,
+                           held={k: p["held"] for k, p in now_held.items()})  # fmt: skip
+    # Each holder's jobs the cancel would take (none while it is off).
+    jobs = {k: io_report.targets(p, cfg["io_share"], cancelled) if after > 0 else []
+            for k, p in now_held.items()}  # fmt: skip
+    for key, record in records.items():
+        if now_held[key]["held"] < after - warn:
+            record["warned"] = None  # under the warning's step again: the next one is new
+    # A warning not yet given goes now, whatever the repeat says of the notice before it.
+    warnings = {k for k, r in records.items() if jobs[k] and ladder.warn_due(r, now, after, warn)}
     keys = set(notices.due([io_report.user_key(p) for p in people], told, now,
                            notices.repeat_seconds("io-heavy", cfg["notice_repeat_hours"]), leeway=RUN_LEEWAY))  # fmt: skip
+    keys |= warnings & {io_report.user_key(p) for p in people}
 
     def text(item):
+        key = io_report.user_key(item)
+        cancel = ()
+        if jobs[key]:
+            at = max(ladder.at(records[key], after), now + warn)
+            cancel = io_report.cancel_lines(item, jobs[key], at, cfg)
         return io_report.dm_text(
-            item, cfg["io_share"], cfg["io_minutes"], report["mounts"][item["mount"]]["slow"], window
+            item, cfg["io_share"], cfg["io_minutes"], report["mounts"][item["mount"]]["slow"], window, cancel
         )
 
     if args.to:
@@ -1115,15 +1152,36 @@ def io(cfg, args):
             to_channel(slack, args.to, "", text(item), cls="report")
         return
     failures = []
+    # The cancels first: a person whose jobs go this run gets that DM, not the notice again.
+    going = set() if preview else {k for k, r in records.items()
+                                   if jobs[k] and ladder.cancel_due(r, now, after, warn, lead=warn)}  # fmt: skip
+    for key in sorted(going):
+        item = now_held[key]
+        gone = [j for j in jobs[key] if ladder.cancel(j["job"], "io-heavy", failures, run)]
+        if not gone:
+            continue
+        del holders[key]
+        for j in gone:
+            cancelled[j["job"]] = {"t": int(now), "user": item["user"], "label": j["job"]}
+        try:
+            member = slack_id(item["user"], cfg, slack, cache)
+            if member:
+                said = io_report.cancelled_text(item, gone, cfg)
+                slack.dm(member, *cards.notice("io-heavy", said), kind="io-cancelled", login=item["user"])
+        except (RuntimeError, OSError) as e:
+            failures.append(f"telling {item['user']} of the cancel: {e}")
     for item in people:
         key = io_report.user_key(item)
-        if key not in keys or preview:
+        if key not in keys or key in going or preview:
             continue
         try:
             member = slack_id(item["user"], cfg, slack, cache)
             if member:
-                slack.dm(member, *cards.notice("io-heavy", text(item)), kind="io", login=item["user"])
+                kind = "io-cancel-warning" if jobs[key] else "io"
+                slack.dm(member, *cards.notice("io-heavy", text(item)), kind=kind, login=item["user"])
                 told[key] = int(now)
+                if jobs[key] and not records[key].get("warned"):
+                    records[key]["warned"] = now  # the cancel's warning: a later run may cancel
         except (RuntimeError, OSError) as e:
             failures.append(f"notifying {item['user']}: {e}")
     recent = {k: v for k, v in (state.get("recent") or {}).items()
@@ -1134,67 +1192,11 @@ def io(cfg, args):
     for disk in io_report.saturated(report, cfg["io_busy"], people):
         recent[f"busy {disk['mount']}"] = {"t": int(now), "mount": disk["mount"],
                                            "said": f"디스크 사용률 {io_report.percent(disk['busy'])}"}  # fmt: skip
-    holders, cancelled = state.get("holders", {}), state.get("cancelled", {})
     if not preview:
-        io_ladder(report, cfg, slack, cache, holders, cancelled, now, failures)
         write_atomic(path, json.dumps({"users": cache, "told": told, "recent": recent, "holders": holders,
                                        "cancelled": cancelled}), mode=0o600)  # fmt: skip
     if failures:
         raise RuntimeError("; ".join(failures))
-
-
-def io_ladder(report, cfg, slack, cache, holders, cancelled, now, failures):
-    """The I/O rule's cancel (owner 2026-12-03, by person and added-up time 2026-12-04),
-    on the ladder every cancelling rule shares (cluster_tools.ladder): a person who holds
-    a mount now (io_report.HEAVY) and held it io_cancel_after_hours within the last
-    io_cancel_window_hours has their jobs there cancelled, the largest first until they
-    are under io_share (io_report.targets), warned io_cancel_warn_hours of it ahead, and
-    that long before at least, and told once they went, by DM. A person loading the
-    mount from logins alone has no job to cancel: the notice is theirs. HOLDERS ({person
-    and mount: record}) and CANCELLED ({job: {t, user, label}}, RECENT_HOURS, for the
-    hour's record: io_cancelled) are io.json's, changed here."""
-    window = cfg["io_cancel_window_hours"] * 3600
-    now_held = {io_report.user_key(p): p for p in report["people"] if p["now"]}
-    records = ladder.track(now_held, holders, now, forget=window, stale=window,
-                           held={k: p["held"] for k, p in now_held.items()})  # fmt: skip
-    for jid in [k for k, v in cancelled.items() if now - v.get("t", 0) >= RECENT_HOURS * 3600]:
-        del cancelled[jid]
-    after, warn = cfg["io_cancel_after_hours"] * 3600, cfg["io_cancel_warn_hours"] * 3600
-    if after <= 0:
-        return
-    for key, record in records.items():
-        item = now_held[key]
-        jobs = io_report.targets(item, cfg["io_share"], cancelled)
-        if item["held"] < after - warn:
-            record["warned"] = None  # under the warning's step again: the next one is new
-        if not jobs:
-            continue
-        if ladder.warn_due(record, now, after, warn):
-            try:
-                member = slack_id(item["user"], cfg, slack, cache)
-                if member:
-                    at = max(ladder.at(record, after), now + warn)
-                    text = io_report.cancel_warn_text(item, jobs, at, cfg)
-                    slack.dm(
-                        member, *cards.notice("io-heavy", text), kind="io-cancel-warning", login=item["user"]
-                    )
-                    record["warned"] = now
-            except (RuntimeError, OSError) as e:
-                failures.append(f"warning {item['user']}: {e}")
-        elif ladder.cancel_due(record, now, after, warn, lead=warn):
-            gone = [j for j in jobs if ladder.cancel(j["job"], "io-heavy", failures, run)]
-            if not gone:
-                continue
-            del holders[key]
-            for j in gone:
-                cancelled[j["job"]] = {"t": int(now), "user": item["user"], "label": j["job"]}
-            try:
-                member = slack_id(item["user"], cfg, slack, cache)
-                if member:
-                    text = io_report.cancelled_text(item, gone, cfg)
-                    slack.dm(member, *cards.notice("io-heavy", text), kind="io-cancelled", login=item["user"])
-            except (RuntimeError, OSError) as e:
-                failures.append(f"telling {item['user']} of the cancel: {e}")
 
 
 def io_cancelled(cfg, recorded):

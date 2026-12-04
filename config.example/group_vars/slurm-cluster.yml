@@ -137,8 +137,9 @@ slurm_ha_state_save_location: "/sw/slurm"
 # held within the last io_cancel_window_hours, added up: io_minutes and they get a DM
 # (the day message's hourly line names them with their share, or a disk busy io_busy or
 # more with nobody holding it); io_cancel_after_hours (0 = never) and their jobs there
-# are cancelled, the largest first until the rest is under io_share, warned by DM
-# io_cancel_warn_hours of it ahead (docs/slurm-cluster/io-fairness.md).
+# are cancelled, the largest first until the rest is under io_share. With the cancel on
+# the one DM goes io_cancel_warn_hours of it ahead instead and says the cancel too
+# (docs/slurm-cluster/io-fairness.md).
 #slurm_usage_report_io_share: 0.4
 #slurm_usage_report_io_minutes: 15
 #slurm_usage_report_io_busy: 0.9

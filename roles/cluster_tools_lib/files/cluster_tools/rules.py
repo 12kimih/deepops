@@ -346,13 +346,13 @@ def scratch(user, cfg, prom, now):
     )
 
 
-def io_limit(share, minutes, cancel=0, window=0):
+def io_limit(share, notice, cancel=0, window=0):
     """The I/O rule's levels, as the rule row says them: the share, the time of it (while
-    the mount's clients are slow, added up within WINDOW hours) the notice goes at, and
-    the cancel's (CANCEL hours, 0: none)."""
+    the mount's clients are slow, added up within WINDOW hours) the DM goes at (NOTICE
+    seconds), and the cancel's (CANCEL hours, 0: none)."""
     from .render import span
 
-    text = f"응답 지연 중 {IO_SHARE} {share:.0%} 이상: 누적 {span(minutes * 60)} 알림"
+    text = f"응답 지연 중 {IO_SHARE} {share:.0%} 이상: 누적 {span(notice)} 알림"
     return f"{text}, {span(cancel * 3600)} 자동 취소 (최근 {span(window * 3600)})" if cancel else text
 
 
@@ -360,7 +360,7 @@ def io(user, cfg, prom):
     """Where the caller stands on each measured export against the I/O rule
     (cluster_tools.io_report), a part each: their share over the last minutes, and how
     long they held the mount (the share or more while its clients were slow) within the
-    rule's window, against the notice's and the cancel's time of it."""
+    rule's window, against the DM's and the cancel's time of it."""
     from . import io_report
     from .render import span
 
@@ -371,19 +371,19 @@ def io(user, cfg, prom):
         return unknown("io-heavy", NO_PROMETHEUS)
     share, minutes = float(rule["share"]), int(rule["minutes"])
     cancel, window = float(rule.get("cancel_after_hours") or 0), float(rule.get("cancel_window_hours") or 3)
-    warned = (cancel - float(rule.get("cancel_warn_hours") or 0)) * 3600
+    notice = io_report.notice_seconds(minutes, cancel, float(rule.get("cancel_warn_hours") or 0))
     report = io_report.collect(prom, rule["mounts"], minutes, window * 3600, user=user)
     mine = {p["mount"]: p for p in report["people"] if p["user"] == user}
-    limit = io_limit(share, minutes, cancel, window)
+    limit = io_limit(share, notice, cancel, window)
 
     def part(mount):
         p = mine.get(mount)
         if p is None:
             return Part(mount, io_report.percent(0.0), limit, "ok", "")
         figure = f"{io_report.percent(p['share'])}, 누적 {span(p['held'])}"
-        if cancel and p["now"] and p["held"] >= warned and p["jobs"]:
-            return Part(mount, figure, limit, "act", "자동 취소 대상")
-        if p["now"] and p["held"] >= minutes * 60:
+        if p["now"] and p["held"] >= notice:
+            if cancel and io_report.targets(p, share):
+                return Part(mount, figure, limit, "act", "자동 취소 대상")
             return Part(mount, figure, limit, "warn", "알림")
         return Part(mount, figure, limit, "ok", "")
 
