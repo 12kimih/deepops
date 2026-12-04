@@ -443,6 +443,20 @@ class Overview(unittest.TestCase):
         self.assertEqual(rules.exit_status([rules.row("disk", "", "", "ok")]), OK)
         self.assertEqual([r.rule for r in rows], [r.id for r in rules.RULES], "every rule, in order")
 
+    def test_the_io_rules_figures_come_from_the_settings_and_the_code(self):
+        """Owner 2026-12-04: "응답이 느린 동안" and "거의 쓰지 않는 잡" are figures (0.1 s,
+        5 %); the docs state them from the registry, not typed by hand."""
+        from cluster_tools import io_report
+
+        got = rules.figures("io-heavy", {
+            "io_fairness_models": {"/home": {}, "/data": {}}, "prometheus_nfs_client_slow_ms": {"/home": 100},
+            "slurm_usage_report_io_share": 0.25,
+        })  # fmt: skip
+        self.assertEqual(got, {"io_mounts": ["/data", "/home"], "io_slow_seconds": {"/home": 0.1},
+                               "io_cancel_spared_share": io_report.MATERIAL * 0.25})  # fmt: skip
+        self.assertEqual(rules.figures("io-heavy", {}), {"io_mounts": [], "io_slow_seconds": {}})
+        self.assertEqual(rules.figures("disk", {"io_fairness_models": {"/home": {}}}), {})
+
     def test_a_reader_who_is_not_the_person_gets_reasons_never_errors(self):
         """rules.overview as the bot reads it (another account, not on the login node):
         each source that fails is "?" with a short Korean reason, never an errno, a path

@@ -377,6 +377,29 @@ class RulesActive(unittest.TestCase):
             self.assertFalse(self.active(config)["disk"], "no one active is limited")
             self.assertTrue(all(isinstance(r["active"], bool) for r in sf.public(sf.facts(config))["rules"]))
 
+    def test_the_io_rule_carries_its_figures_to_the_public_data(self):
+        """Owner 2026-12-04: a notice typed "0.1초" and "5%" by hand; the rule's values hold
+        them (cluster_tools.rules.figures), from the settings and the code."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp)
+            (config / "group_vars" / "all.yml").write_text(
+                'io_fairness_models: {"/home": {}}\nprometheus_nfs_client_slow_ms: {"/home": 250}\n'
+                "slurm_usage_report_io_share: 0.5\n"
+            )
+            values = {r["id"]: r["values"] for r in sf.public(sf.facts(config))["rules"]}
+            got = values["io-heavy"]
+            self.assertEqual(
+                (got["io_mounts"], got["io_slow_seconds"], got["io_cancel_spared_share"]),
+                (["/home"], {"/home": 0.25}, 0.1),
+            )
+            self.assertEqual(
+                (
+                    values["outbound-ssh"]["egress_policy_ssh_rate"],
+                    values["outbound-ssh"]["egress_policy_ssh_burst"],
+                ),
+                ("20/minute", 30),
+            )
+
     def test_loading_a_filter_leaves_sys_path_as_it_was(self):
         """people.py puts plugins/filter on sys.path for days; left there, its secrets.py
         shadows the standard library's for whatever imports it next (ansible, 2026-11-27)."""

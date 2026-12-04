@@ -9,6 +9,7 @@ audit mode the audit sets' elements (as `nft -j` printed them in a container,
 """
 
 import ipaddress
+import json
 import os
 import sys
 import tempfile
@@ -16,6 +17,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
+from cluster_tools import config  # noqa: E402
 from cluster_tools import egress_metrics as em  # noqa: E402
 from cluster_tools import prom  # noqa: E402
 
@@ -235,6 +237,23 @@ class EgressMetricsTests(unittest.TestCase):
         self.assertFalse([key for key in values if any("192.0.2" in str(v) for _, v in key[1])])
         self.assertNotIn("ssh_user4", em.policy(table)["sets"])
         self.assertFalse([key for key in self.metrics(TABLE) if key[0] == "egress_policy_ssh_destinations"])
+
+    def test_the_per_user_ssh_limit_is_published_where_the_config_names_it(self):
+        """Owner 2026-12-04: a DM said "빈도 초과" with no figure. The host publishes the
+        limit its table is loaded with, so what tells a person states it."""
+        self.assertFalse([key for key in self.metrics(TABLE) if key[0].startswith("egress_policy_ssh_user_")])
+        cfg = {**CFG, "ssh_rate": "20/minute", "ssh_burst": 30}
+        values = prom.parse(em.textfile(cfg, TABLE, None, proc_root=self.proc, now=1700000000))
+        self.assertEqual(values[prom.key("egress_policy_ssh_user_limit", per="minute")], "20")
+        self.assertEqual(values[prom.key("egress_policy_ssh_user_burst")], "30")
+        self.assertIsNone(em.ssh_limit({**CFG, "ssh_rate": "20/minute"}), "half a limit is none")
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "c.json")
+            path.write_text(json.dumps({**CFG, "ssh_rate": "often", "ssh_burst": 30}))
+            with self.assertRaises(config.ConfigError):
+                em.load_config(str(path))
+            path.write_text(json.dumps(cfg))
+            self.assertEqual(em.ssh_limit(em.load_config(str(path))), (20, "minute", 30))
 
     def test_reject_counters(self):
         values = self.metrics(TABLE)
