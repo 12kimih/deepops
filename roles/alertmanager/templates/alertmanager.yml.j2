@@ -45,12 +45,16 @@ route:
         - matchers: ['severity="critical"']
           receiver: slack-critical
     # Work waiting for an administrator's run, not a fault (class backlog: what the
-    # checkouts hold and a host does not run yet). Said when it begins, then once a day
-    # with whatever joined or left since: its members come and go as commits land and
-    # playbooks run, and each change said at once was a message a commit.
+    # checkouts hold and a host does not run yet). Said when it begins, then at most
+    # twice a day with whatever joined or left since: its members come and go as commits
+    # land and playbooks run, and each change said at once was a message a commit. Its
+    # reminder is the others' (slack_alert_repeat_hours): a repeat goes on the first
+    # round after repeat_interval has passed and an equal interval misses its own round
+    # by the time the notice took, so it is set an hour short and lands on the second.
     - matchers: ['class="backlog"']
       receiver: slack
-      group_interval: {{ slack_alert_repeat_hours | int }}h
+      group_interval: {{ [(slack_alert_repeat_hours | int) // 2, 1] | max }}h
+      repeat_interval: {{ [(slack_alert_repeat_hours | int) - 1, 1] | max }}h
     - matchers: ['severity="critical"']
       receiver: slack-critical
 

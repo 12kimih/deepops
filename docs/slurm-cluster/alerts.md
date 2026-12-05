@@ -914,7 +914,7 @@ Why: Every host at the same version can still be behind the repository: a pin bu
 
 Evidence: Components.
 
-Why: One alert a playbook to run, not one a host and component: a change across the roles left 298 host-and-component pairs behind at once (2026-12-05), each its own line of one message that grew at every pair's third day. Its value is the hosts behind; the notice names them in the command and the components beside it. Three days: a sync is not an emergency, and a fresh deploy shows at the host's next os-updates run (daily). Work waiting for a run, not a fault (class backlog, roles/alertmanager: said when it begins, then once a day).
+Why: One alert a playbook to run, not one a host and component: a change across the roles left 298 host-and-component pairs behind at once (2026-12-05), each its own line of one message that grew at every pair's third day. Its value is the hosts behind; the notice names them in the command and the components beside it. Three days: a sync is not an emergency, and a fresh deploy shows at the host's next os-updates run (daily). Work waiting for a run, not a fault (class backlog, roles/alertmanager: said when it begins, then at most twice a day).
 
 ### ComponentNeverDeployed
 

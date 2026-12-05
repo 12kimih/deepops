@@ -47,10 +47,15 @@ class Repeat(unittest.TestCase):
         slack_routes = [r for r in cfg["route"]["routes"] if r["receiver"].startswith("slack")]
         self.assertTrue(slack_routes)
         for r in slack_routes:
-            if r is deadline_route(cfg):
+            if r is deadline_route(cfg) or r is backlog_route(cfg):
                 continue
             self.assertNotIn("repeat_interval", r, "no route of its own interval but the deadlines'")
         self.assertEqual(role_variables("slack_defaults")["slack_alert_repeat_hours"], 24)
+
+
+def backlog_route(cfg):
+    (route,) = [r for r in cfg["route"]["routes"] if 'class="backlog"' in r.get("matchers", [])]
+    return route
 
 
 def deadline_route(cfg):
@@ -96,23 +101,26 @@ class WhoCanAct(unittest.TestCase):
         self.assertEqual([r["receiver"] for r in route["routes"]], ["slack-critical"])
         self.assertEqual(route["routes"][0]["matchers"], ['severity="critical"'])
 
-    def test_a_backlog_is_said_when_it_begins_then_once_a_day(self):
+    def test_a_backlog_is_said_when_it_begins_then_with_the_daily_reminder(self):
         """2026-12-05: a change across the roles left every component behind on every
         host, and the message of what was not deployed grew at each one's third day: a
-        notice a commit. Work waiting for a run is said when it begins, then with the
-        daily reminder, whatever joined or left in between."""
-        cfg = config()
-        (route,) = [r for r in cfg["route"]["routes"] if 'class="backlog"' in r.get("matchers", [])]
-        self.assertEqual(route["receiver"], "slack")
-        self.assertEqual(route["group_interval"], cfg["route"]["repeat_interval"])
-        self.assertNotIn("repeat_interval", route, "the one reminder interval")
-        self.assertNotIn("group_wait", route, "the first notice is not held back")
-        self.assertEqual(
-            config(slack_alert_repeat_hours=48)["route"]["routes"][cfg["route"]["routes"].index(route)][
-                "group_interval"
-            ],
-            "48h",
-        )
+        notice a commit. Work waiting for a run is said when it begins, then at most
+        twice a day with what joined or left. Its reminder is the day's: Alertmanager
+        repeats on the first round after repeat_interval has passed, and an interval
+        equal to the round's misses it by the time the notice took (the heartbeat's
+        1m/1m landed every second minute), so it is an hour short of the day and lands
+        on the second round."""
+        for hours in (24, 48):
+            cfg = config(slack_alert_repeat_hours=hours)
+            route = backlog_route(cfg)
+            self.assertEqual(route["receiver"], "slack")
+            self.assertNotIn("group_wait", route, "the first notice is not held back")
+            round_, repeat = int(route["group_interval"][:-1]), int(route["repeat_interval"][:-1])
+            self.assertEqual(round_ * 2, hours, "two rounds a reminder")
+            self.assertLess(round_, repeat, "no reminder on the first round")
+            self.assertLess(
+                repeat, 2 * round_, "the second round is past the interval: the reminder is daily"
+            )
 
     def test_every_class_is_one_routed(self):
         allowed = {"user", "deadline", "backlog"}
