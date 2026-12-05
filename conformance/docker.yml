@@ -1,0 +1,9 @@
+---
+upstreams:
+  - name: "Docker Engine"
+    pin: "roles/docker/defaults/main.yml#docker_engine_version"
+    scheme: semver
+    version: "29.10.0"
+    release_notes: https://docs.docker.com/engine/release-notes/29/
+    audit: pending
+    reason: "Record pending: no conformance audit written for this version yet."

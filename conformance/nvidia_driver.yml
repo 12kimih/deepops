@@ -1,0 +1,9 @@
+---
+upstreams:
+  - name: "NVIDIA GPU driver"
+    pin: "roles/nvidia_versions/defaults/main.yml#nvidia_driver_branch"
+    scheme: branch
+    version: "580"
+    release_notes: https://docs.nvidia.com/datacenter/tesla/index.html
+    audit: pending
+    reason: "Record pending: no conformance audit written for this version yet."

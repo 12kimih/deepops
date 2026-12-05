@@ -1,0 +1,9 @@
+---
+upstreams:
+  - name: "dcgm-exporter"
+    pin: "roles/nvidia-dcgm-exporter/defaults/main.yml#dcgm_exporter_container"
+    scheme: paired
+    version: "4.7.0-4.9.0-distroless"
+    release_notes: https://github.com/NVIDIA/dcgm-exporter/releases
+    audit: pending
+    reason: "Record pending: no conformance audit written for this version yet."

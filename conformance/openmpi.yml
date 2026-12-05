@@ -1,0 +1,9 @@
+---
+upstreams:
+  - name: "Open MPI"
+    pin: "roles/openmpi/defaults/main.yml#openmpi_version"
+    scheme: semver
+    version: "5.0.11"
+    release_notes: https://github.com/open-mpi/ompi/blob/v5.0.x/NEWS
+    audit: pending
+    reason: "Record pending: no conformance audit written for this version yet."

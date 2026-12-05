@@ -1,0 +1,9 @@
+---
+upstreams:
+  - name: "nfs-subdir-external-provisioner chart"
+    pin: "roles/nfs-client-provisioner/defaults/main.yml#k8s_nfs_client_chart_version"
+    scheme: semver
+    version: "4.0.18"
+    release_notes: https://github.com/kubernetes-sigs/nfs-subdir-external-provisioner/releases
+    audit: pending
+    reason: "Not deployed by the Slurm path; no conformance audit written yet."

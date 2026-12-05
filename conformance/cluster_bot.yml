@@ -1,0 +1,23 @@
+---
+upstreams:
+  - name: "slack-bolt"
+    pin: "roles/cluster_bot/defaults/main.yml#cluster_bot_slack_bolt_version"
+    scheme: semver
+    version: "1.30.0"
+    release_notes: https://github.com/slackapi/bolt-python/releases
+    audit: pending
+    reason: "Record pending: no conformance audit written for this version yet."
+  - name: "slack-sdk"
+    pin: "roles/cluster_bot/defaults/main.yml#cluster_bot_slack_sdk_version"
+    scheme: semver
+    version: "3.48.0"
+    release_notes: https://github.com/slackapi/python-slack-sdk/releases
+    audit: pending
+    reason: "Record pending: no conformance audit written for this version yet."
+  - name: "ruamel.yaml"
+    pin: "roles/cluster_bot/defaults/main.yml#cluster_bot_ruamel_yaml_version"
+    scheme: semver
+    version: "0.19.1"
+    release_notes: https://sourceforge.net/p/ruamel-yaml/code/ci/default/tree/CHANGES
+    audit: pending
+    reason: "Record pending: no conformance audit written for this version yet."

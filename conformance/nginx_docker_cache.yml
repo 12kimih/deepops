@@ -1,0 +1,9 @@
+---
+upstreams:
+  - name: "docker-registry-proxy"
+    pin: "roles/nginx-docker-registry-cache/defaults/main.yml#nginx_docker_cache_image"
+    scheme: semver
+    version: "0.8.0"
+    release_notes: https://github.com/rpardini/docker-registry-proxy/releases
+    audit: pending
+    reason: "Record pending: no conformance audit written for this version yet."

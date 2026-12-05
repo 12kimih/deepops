@@ -1,0 +1,9 @@
+---
+upstreams:
+  - name: "Pyxis"
+    pin: "roles/slurm/defaults/main.yml#slurm_pyxis_version"
+    scheme: semver
+    version: "0.24.0"
+    release_notes: https://github.com/NVIDIA/pyxis/releases/tag/v0.24.0
+    audit: pending
+    reason: "Record pending: no conformance audit written for this version yet."

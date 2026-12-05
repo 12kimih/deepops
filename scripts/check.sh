@@ -68,6 +68,9 @@ step "generated component playbook rules are current" "${python}" scripts/deepop
 # Each component users use names the user-path steps proving it, and every command in
 # this repository's user pages has a step or a reason it cannot (scripts/validation).
 step "every user-facing component and documented command has a user-path step" "${python}" scripts/validation/user_paths_coverage.py check
+# Each external component's record of the documents read for its pinned version
+# (docs/deepops/conformance.md): a moved pin, a dead anchor or an unnamed switch fails.
+step "conformance records match the pins and the code" "${python}" scripts/deepops/conformance.py check
 step "alert evidence annotations are what their macros say" "${python}" scripts/deepops/alert_evidence.py --check
 step "the alert reference is what the rules say" "${python}" scripts/deepops/alert_reference.py --check
 step "role templates parse as Jinja" "${python}" scripts/deepops/check-template-syntax.py

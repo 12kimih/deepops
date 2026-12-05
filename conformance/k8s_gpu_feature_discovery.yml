@@ -1,0 +1,9 @@
+---
+upstreams:
+  - name: "GPU Feature Discovery chart"
+    pin: "roles/nvidia-k8s-gpu-feature-discovery/defaults/main.yml#k8s_gpu_feature_discovery_chart_version"
+    scheme: semver
+    version: "0.20.2"
+    release_notes: https://github.com/NVIDIA/k8s-device-plugin/releases
+    audit: pending
+    reason: "Not deployed by the Slurm path; no conformance audit written yet."

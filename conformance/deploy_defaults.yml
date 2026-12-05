@@ -1,0 +1,30 @@
+---
+upstreams:
+  - name: "NGC CUDA container (validation)"
+    pin: "roles/deploy_defaults/defaults/main.yml#ngc_ready_cuda_container"
+    scheme: semver
+    version: "13.5.0-base-ubuntu24.04"
+    release_notes: https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html
+    audit: pending
+    reason: "Images the validation playbooks run, not installed on hosts; no conformance audit written yet."
+  - name: "NGC PyTorch container (validation)"
+    pin: "roles/deploy_defaults/defaults/main.yml#ngc_ready_pytorch_container"
+    scheme: calendar
+    version: "26.11-py3"
+    release_notes: https://docs.nvidia.com/deeplearning/frameworks/pytorch-release-notes/index.html
+    audit: pending
+    reason: "Images the validation playbooks run, not installed on hosts; no conformance audit written yet."
+  - name: "NGC TensorFlow container (validation)"
+    pin: "roles/deploy_defaults/defaults/main.yml#ngc_ready_tensorflow_container"
+    scheme: calendar
+    version: "25.02-tf2-py3"
+    release_notes: https://docs.nvidia.com/deeplearning/frameworks/tensorflow-release-notes/index.html
+    audit: pending
+    reason: "Images the validation playbooks run, not installed on hosts; no conformance audit written yet."
+  - name: "Python container (validation)"
+    pin: "roles/deploy_defaults/defaults/main.yml#validation_python_container"
+    scheme: semver
+    version: "3.15-slim"
+    release_notes: https://docs.python.org/3/whatsnew/index.html
+    audit: pending
+    reason: "Images the validation playbooks run, not installed on hosts; no conformance audit written yet."

@@ -75,6 +75,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import cli  # noqa: E402
+import conformance  # noqa: E402
 import settings  # noqa: E402
 from repo_files import tracked  # noqa: E402
 import yaml_load  # noqa: E402
@@ -546,6 +547,24 @@ def gen_partitions(_arg, page=None):
     return "\n".join(rows) + f"\n\n{'GPU 합계' if ko else 'GPUs in all'}: {summary}\n"
 
 
+def gen_conformance(_arg, _page=None):
+    """Each upstream conformance record: its version, and its open requirements with
+    their dates (scripts/deepops/conformance.py)."""
+    rows = ["| Component | Upstream | Version | Record | Open (finding, until) |", "|---|---|---|---|---|"]
+    for comp, records in sorted(conformance.records(conformance.Tree(ROOT)).items()):
+        for r in records:
+            version = ", ".join(r["version"]) if isinstance(r["version"], list) else r["version"]
+            reqs = r.get("requirements") or []
+            state = "pending" if r.get("audit") == "pending" else f"{len(reqs)} requirements"
+            opened = "<br>".join(
+                f"`{q['id']}` ({cell(q.get('finding'))}, {q.get('until')})"
+                for q in reqs
+                if q.get("verdict") == "open"
+            )
+            rows.append(f"| {comp} | {cell(r['name'])} | `{cell(version)}` | {state} | {opened} |")
+    return "\n".join(rows) + "\n"
+
+
 def gen_os_matrix(_arg, _page=None):
     def keys(path, name):
         return ", ".join(yaml_load.load((ROOT / path).read_text(encoding="utf-8"))[name]) or "-"
@@ -563,6 +582,7 @@ def gen_os_matrix(_arg, _page=None):
 
 GENERATORS = {
     "os-matrix": gen_os_matrix,
+    "conformance": gen_conformance,
     "components": gen_components,
     "exporters": gen_exporters,
     "dashboards": gen_dashboards,

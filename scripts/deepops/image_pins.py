@@ -89,14 +89,18 @@ def tags(ref):
     return found
 
 
-def pins():
+def pins(root=ROOT):
     """[(image:tag, digest, file:line)] for every pin in the roles' defaults, vars and
     Dockerfiles (a build stage's base image), and the molecule scenarios' platform."""
     found = []
     for path in tracked(
-        "roles/*/defaults/*", "roles/*/vars/*", "roles/**/Dockerfile", ".config/molecule/config.yml"
+        "roles/*/defaults/*",
+        "roles/*/vars/*",
+        "roles/**/Dockerfile",
+        ".config/molecule/config.yml",
+        root=root,
     ):
-        rel = path.relative_to(ROOT).as_posix()
+        rel = path.relative_to(root).as_posix()
         for number, line in enumerate(path.read_text(errors="ignore").splitlines(), 1):
             if line.lstrip().startswith("#"):
                 continue

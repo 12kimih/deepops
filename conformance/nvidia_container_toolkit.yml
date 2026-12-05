@@ -1,0 +1,9 @@
+---
+upstreams:
+  - name: "NVIDIA Container Toolkit"
+    pin: "roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_version"
+    scheme: semver
+    version: "1.20.2-1"
+    release_notes: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/release-notes.html
+    audit: pending
+    reason: "Record pending: no conformance audit written for this version yet."

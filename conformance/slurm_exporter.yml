@@ -1,0 +1,16 @@
+---
+upstreams:
+  - name: "Ubuntu build image (Slurm exporter)"
+    pin: "roles/prometheus-slurm-exporter/files/docker/Dockerfile#ubuntu:"
+    scheme: calendar
+    version: "24.04"
+    release_notes: https://documentation.ubuntu.com/release-notes/
+    audit: pending
+    reason: "The retired exporter's build images: the component is absent everywhere, its role removes it."
+  - name: "Go build image (Slurm exporter)"
+    pin: "roles/prometheus-slurm-exporter/files/docker/Dockerfile#golang:"
+    scheme: semver
+    version: "1.27"
+    release_notes: https://go.dev/doc/devel/release
+    audit: pending
+    reason: "The retired exporter's build images: the component is absent everywhere, its role removes it."

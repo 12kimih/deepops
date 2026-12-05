@@ -1,0 +1,16 @@
+---
+upstreams:
+  - name: "NVIDIA HPC SDK"
+    pin: "roles/nvidia_hpc_sdk/defaults/main.yml#hpcsdk_major_version"
+    scheme: branch
+    version: "26"
+    release_notes: https://docs.nvidia.com/hpc-sdk/hpc-sdk-release-notes/index.html
+    audit: pending
+    reason: "Record pending: no conformance audit written for this version yet."
+  - name: "NVIDIA HPC SDK (minor)"
+    pin: "roles/nvidia_hpc_sdk/defaults/main.yml#hpcsdk_minor_version"
+    scheme: branch
+    version: "9"
+    release_notes: https://docs.nvidia.com/hpc-sdk/hpc-sdk-release-notes/index.html
+    audit: pending
+    reason: "Record pending: no conformance audit written for this version yet."
