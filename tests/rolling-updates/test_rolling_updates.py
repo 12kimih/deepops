@@ -1,89 +1,108 @@
 """cluster_tools.rolling_updates: the compute nodes' monthly update through Slurm's own
-reboot, one node at a time (owner 2026-12-03). A fake Slurm stands in for scontrol."""
+reboot, one node at a time (owner 2026-12-03); a node with nothing to do is not drained
+and the node whose jobs end soonest goes first (owner 2026-12-06). A fake Slurm stands
+in for the cluster, a table for Prometheus."""
 
+import io
 import json
+import math
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
+from cluster_tools import config, slurm  # noqa: E402
 from cluster_tools import rolling_updates as ru  # noqa: E402
 
 REASON = "deepops rolling update"
 NOW = 1_800_000_000
+HOUR = 3600
 
 
 class FakeSlurm:
-    """Nodes as {name: {state, reason, boot}}; reboots asked for, in order."""
+    """A cluster as {name: {state, reason, boot}} and {name: when its jobs end}; the
+    reboots asked for, in order."""
 
-    def __init__(self, nodes):
-        self.nodes, self.reboots = nodes, []
+    def __init__(self, table, job_ends=None):
+        self.table, self.job_ends, self.reboots = table, job_ends or {}, []
 
-    def node(self, name):
-        n = self.nodes[name]
+    def nodes(self):
         return {
-            "state": set(n.get("state", {"IDLE"})),
-            "reason": n.get("reason", ""),
-            "boot": n.get("boot", 0),
-        }
+            name: {"state": list(n.get("state", ["IDLE"])), "reason": n.get("reason", ""), "boot": n.get("boot", 0)}
+            for name, n in self.table.items()
+        }  # fmt: skip
+
+    def ends(self):
+        return dict(self.job_ends)
 
     def reboot(self, name, reason):
         self.reboots.append((name, reason))
-        self.nodes[name].update(state={"IDLE", "DRAIN", "REBOOT_REQUESTED"}, reason=reason)
+        self.table[name].update(state=["IDLE", "DRAIN", "REBOOT_REQUESTED"], reason=reason)
+
+
+def measured(pending=0, reboot=0, apt_ok=1, at=NOW - HOUR):
+    return {"pending": pending, "reboot": reboot, "apt_ok": apt_ok, "measured": at}
 
 
 class Round(unittest.TestCase):
+    """The round; with nothing known of the nodes' updates every node is taken."""
+
     def setUp(self):
-        self.slurm = FakeSlurm({n: {"state": {"MIXED"}, "boot": NOW - 86400} for n in ("g1", "g2", "g3")})
+        self.slurm = FakeSlurm({n: {"state": ["MIXED"], "boot": NOW - 86400} for n in ("g1", "g2", "g3")})
         self.state = ru.start({}, ["g1", "g2", "g3"], NOW)
+        self.facts = None  # {host: facts}; None: Prometheus gave no answer
 
     def move(self, at=NOW):
-        self.state, said = ru.step(self.state, self.slurm, REASON, at)
+        self.state, said = ru.step(self.state, self.slurm, REASON, at, lambda: (self.facts, "no answer"))
         return said
 
     def back(self, name, at, **node):
-        self.slurm.nodes[name].update({"state": {"IDLE"}, "reason": "", "boot": at, **node})
+        self.slurm.table[name].update({"state": ["IDLE"], "reason": "", "boot": at, **node})
+
+    def taken(self):
+        return [r[0] for r in self.slurm.reboots]
 
     def test_one_node_at_a_time_until_each_is_back(self):
         self.move()
         self.assertEqual(self.slurm.reboots, [("g1", f"{REASON} {ru.round_of(NOW)}")])
         self.move(NOW + 3600)
         self.assertEqual(len(self.slurm.reboots), 1, "no second node while g1 is in the round")
-        self.slurm.nodes["g1"]["state"] = {"DOWN", "REBOOT_ISSUED"}
+        self.slurm.table["g1"]["state"] = ["DOWN", "REBOOT_ISSUED"]
         self.move(NOW + 7200)
         self.assertEqual(len(self.slurm.reboots), 1, "still rebooting")
         self.back("g1", NOW + 7300)
         self.move(NOW + 10800)
         self.assertEqual(self.state["done"], ["g1"])
-        self.assertEqual([r[0] for r in self.slurm.reboots], ["g1", "g2"], "then the next")
-
-    def test_a_node_drained_by_someone_else_is_skipped_and_named(self):
-        self.slurm.nodes["g1"].update(state={"IDLE", "DRAIN"}, reason="bad fan [admin]")
-        said = self.move()
-        self.assertEqual(self.state["skipped"], [{"node": "g1", "reason": "bad fan [admin]"}])
-        self.assertEqual([r[0] for r in self.slurm.reboots], ["g2"])
-        self.assertIn("g1: skipped", said[0])
+        self.assertEqual(self.taken(), ["g1", "g2"], "then the next")
 
     def test_a_node_that_does_not_come_back_stops_the_round(self):
         self.move()
-        self.back("g1", NOW + 600, state={"IDLE", "DRAIN"}, reason="NHC: check_nv_gpu_count: 7 of 8 GPUs")
+        self.back("g1", NOW + 600, state=["IDLE", "DRAIN"], reason="NHC: check_nv_gpu_count: 7 of 8 GPUs")
         said = self.move(NOW + 3600)
         self.assertEqual(self.state["failed"]["node"], "g1")
         self.assertIn("the round stops", said[0])
         self.move(NOW + 7200)
-        self.assertEqual([r[0] for r in self.slurm.reboots], ["g1"], "nothing more this round")
+        self.assertEqual(self.taken(), ["g1"], "nothing more this round")
         self.assertIn('rolling_updates_failed{node="g1"', ru.metrics(self.state, NOW))
 
     def test_a_reboot_slurm_gave_up_on_stops_the_round(self):
         self.move()
-        self.slurm.nodes["g1"].update(state={"DOWN"}, reason="reboot timed out")
+        self.slurm.table["g1"].update(state=["DOWN"], reason="reboot timed out")
         self.move(NOW + 3600)
         self.assertEqual(self.state["failed"], {"node": "g1", "reason": "reboot timed out"})
 
+    def test_a_node_slurm_no_longer_knows_stops_the_round(self):
+        self.move()
+        del self.slurm.table["g1"]
+        self.move(NOW + 3600)
+        self.assertEqual(self.state["failed"], {"node": "g1", "reason": "not a node Slurm knows"})
+
     def test_back_but_not_yet_resumed_waits(self):
         self.move()
-        self.back("g1", NOW + 600, state={"IDLE", "DRAIN"}, reason=f"{REASON} {ru.round_of(NOW)}")
+        self.back("g1", NOW + 600, state=["IDLE", "DRAIN"], reason=f"{REASON} {ru.round_of(NOW)}")
         self.move(NOW + 900)
         self.assertEqual((self.state["done"], self.state["failed"]), ([], None))
 
@@ -94,33 +113,316 @@ class Round(unittest.TestCase):
         fresh = ru.start(self.state, ["g1", "g2", "g3"], NOW + 86400 * 31)
         self.assertEqual((fresh["pending"], fresh["failed"]), (["g1", "g2", "g3"], None))
 
+    # --- a node out of service ---------------------------------------------------
 
-class Parse(unittest.TestCase):
-    def test_a_scontrol_line(self):
-        line = ("NodeName=g1 Arch=x86_64 CoresPerSocket=32 State=IDLE+DRAIN+REBOOT_REQUESTED ThreadsPerCore=1 "
-                "BootTime=2027-01-15T08:00:00 SlurmdStartTime=2027-01-15T08:01:00 "
-                "Reason=deepops rolling update 2027-01 [root@2027-01-15T09:00:00] Comment=(null)")  # fmt: skip
-        node = ru.parse_node(line)
-        self.assertEqual(node["state"], {"IDLE", "DRAIN", "REBOOT_REQUESTED"})
-        self.assertEqual(node["reason"], "deepops rolling update 2027-01")
-        self.assertGreater(node["boot"], 0)
-        self.assertEqual(ru.parse_node("NodeName=g2 State=DOWN*+REBOOT_ISSUED BootTime=None")["state"],
-                         {"DOWN", "REBOOT_ISSUED"})  # fmt: skip
+    def test_a_node_drained_by_someone_else_is_passed_over_and_named(self):
+        self.slurm.table["g1"].update(state=["IDLE", "DRAIN"], reason="bad fan")
+        said = self.move()
+        self.assertEqual(self.taken(), ["g2"])
+        self.assertEqual(self.state["pending"], ["g1", "g3"], "still in the round")
+        self.assertEqual(self.state["passed_over"], {"g1": "out of service (bad fan)"})
+        self.assertIn("g1: passed over for now, out of service (bad fan)", said)
+
+    def test_a_node_back_in_service_while_the_round_runs_is_taken(self):
+        self.slurm.table["g1"].update(state=["IDLE", "DRAIN"], reason="bad fan")
+        self.move()
+        self.back("g2", NOW + 600)
+        self.slurm.table["g1"].update(state=["IDLE"], reason="")
+        self.move(NOW + HOUR)
+        self.assertEqual(self.taken(), ["g2", "g1"])
+        self.assertEqual(self.state["passed_over"], {})
+
+    def test_a_node_still_out_when_the_round_ends_is_skipped_and_named(self):
+        self.slurm.table["g1"].update(state=["IDLE", "DRAIN"], reason="bad fan")
+        for i, name in enumerate(("g2", "g3")):
+            self.move(NOW + i * HOUR)
+            self.back(name, NOW + i * HOUR + 600)
+        said = self.move(NOW + 2 * HOUR)
+        self.assertEqual(self.state["skipped"], [{"node": "g1", "reason": "bad fan"}])
+        self.assertEqual((self.state["pending"], self.state["current"]), ([], None))
+        self.assertIn("g1: skipped, out of service (bad fan)", said)
+        self.assertIn('rolling_updates_node{node="g1",state="skipped"} 1', ru.metrics(self.state, NOW))
+
+    def test_a_state_without_a_reason_is_named_by_its_state(self):
+        for state, said in ((["DOWN", "NOT_RESPONDING"], "down+not_responding"),
+                            (["IDLE", "MAINTENANCE"], "idle+maintenance"),
+                            (["IDLE", "REBOOT_REQUESTED"], "idle+reboot_requested"),
+                            (["SOMETHING_NEW"], "something_new")):  # fmt: skip
+            self.assertEqual(ru.out_of_service({"state": state, "reason": ""}), said)
+        for state in (["IDLE"], ["MIXED", "PLANNED"], ["ALLOCATED", "RESERVED"]):
+            self.assertEqual(ru.out_of_service({"state": state, "reason": ""}), "")
+
+    def test_a_pending_node_slurm_does_not_know_is_out(self):
+        self.state["pending"].insert(0, "g0")
+        self.move()
+        self.assertEqual(self.taken(), ["g1"])
+        self.assertEqual(self.state["passed_over"], {"g0": "out of service (not a node Slurm knows)"})
+
+    # --- a node with nothing to do -----------------------------------------------
+
+    def test_a_node_with_no_package_and_no_reboot_is_not_drained(self):
+        self.facts = {"g1": measured(), "g2": measured(pending=3), "g3": measured(reboot=1)}
+        said = self.move()
+        self.assertEqual(self.taken(), ["g2"])
+        self.assertEqual(self.state["current"]["why"], "3 packages pending")
+        self.assertEqual(self.state["passed_over"], {"g1": "no package pending, no reboot asked for"})
+        self.assertIn("g1: passed over for now, no package pending, no reboot asked for", said)
+        self.back("g2", NOW + 600)
+        self.facts["g2"] = measured()
+        self.move(NOW + HOUR)
+        self.assertEqual(self.taken(), ["g2", "g3"])
+        self.assertEqual(self.state["current"]["why"], "a reboot asked for")
+        self.back("g3", NOW + HOUR + 600)
+        self.facts["g3"] = measured()
+        said = self.move(NOW + 2 * HOUR)
+        self.assertEqual(self.taken(), ["g2", "g3"], "g1 was never asked to reboot")
+        self.assertEqual((self.state["up_to_date"], self.state["skipped"]), (["g1"], []))
+        self.assertEqual((self.state["pending"], self.state["passed_over"]), ([], {}))
+        self.assertIn("g1: up to date (no package pending, no reboot asked for)", said)
+        self.assertIn('rolling_updates_nodes{state="up_to_date"} 1', ru.metrics(self.state, NOW))
+        self.assertNotIn('node="g1"', ru.metrics(self.state, NOW), "up to date is not skipped")
+
+    def test_an_update_published_while_the_round_runs_still_reaches_the_node(self):
+        self.facts = {"g1": measured(), "g2": measured(pending=3), "g3": measured()}
+        self.move()
+        self.back("g2", NOW + 600)
+        self.facts = {"g1": measured(), "g2": measured(), "g3": measured(pending=1)}
+        self.move(NOW + HOUR)
+        self.assertEqual(self.taken(), ["g2", "g3"])
+
+    def test_a_round_where_every_node_is_level_ends_at_its_first_step(self):
+        self.facts = {n: measured() for n in ("g1", "g2", "g3")}
+        self.move()
+        self.assertEqual(self.taken(), [])
+        self.assertEqual(self.state["up_to_date"], ["g1", "g2", "g3"])
+        fresh = ru.start(self.state, ["g1", "g2", "g3"], NOW + 86400 * 31)
+        self.assertEqual(fresh["pending"], ["g1", "g2", "g3"], "the next month begins afresh")
+
+    # --- what cannot be read is never "nothing to do" -------------------------------
+
+    def test_without_an_answer_from_prometheus_every_node_is_taken_and_told_why(self):
+        self.facts = None
+        said = self.move()
+        self.assertEqual(self.taken(), ["g1"])
+        self.assertIn("its updates unknown (no answer): taken as pending", said[0])
+        self.assertEqual(self.state["current"]["why"], "its updates unknown (no answer): taken as pending")
+
+    def test_a_node_without_a_sample_is_taken(self):
+        self.facts = {"g2": measured(), "g3": measured()}
+        self.move()
+        self.assertEqual(self.taken(), ["g1"])
+        self.assertIn("no apt_ok, measured, pending, reboot in Prometheus", self.state["current"]["why"])
+
+    def test_a_partial_stale_or_failed_measurement_is_unknown(self):
+        whole = measured()
+        for facts, why in (
+            ({k: v for k, v in whole.items() if k != "reboot"}, "no reboot in Prometheus"),
+            ({k: v for k, v in whole.items() if k != "pending"}, "no pending in Prometheus"),
+            (measured(apt_ok=0), "apt could not simulate"),
+            (measured(at=NOW - ru.FRESH - 1), "measured 2 days ago"),
+        ):
+            todo, said = ru.judge(facts, "", NOW)
+            self.assertTrue(todo, why)
+            self.assertIn(why, said)
+            self.assertIn("taken as pending", said)
+        self.assertEqual(ru.judge(measured(at=NOW - ru.FRESH), "", NOW)[0], False, "fresh at the bound")
+        self.assertEqual(ru.judge(measured(pending=58, reboot=1), "", NOW),
+                         (True, "58 packages pending, a reboot asked for"))  # fmt: skip
+
+    # --- the order ---------------------------------------------------------------------
+
+    def test_the_node_whose_jobs_end_soonest_goes_first(self):
+        self.slurm.job_ends = {"g1": NOW + 50 * HOUR, "g2": NOW + 5 * HOUR, "g3": NOW + 20 * HOUR}
+        said = self.move()
+        self.assertEqual(self.taken(), ["g2"])
+        self.assertIn("its jobs end within 5 h", said[0])
+        self.back("g2", NOW + 6 * HOUR)
+        self.slurm.job_ends = {"g1": NOW + 50 * HOUR, "g2": NOW + 90 * HOUR, "g3": NOW + 70 * HOUR}
+        self.move(NOW + 7 * HOUR)
+        self.assertEqual(self.taken(), ["g2", "g1"], "read again at each pick, not once a round")
+
+    def test_an_idle_node_first_a_job_without_an_end_last_equals_in_the_configured_order(self):
+        self.slurm.job_ends = {"g1": math.inf, "g2": NOW + 5 * HOUR}
+        said = self.move()
+        self.assertEqual(self.taken(), ["g3"])
+        self.assertIn("no job on it", said[0])
+        self.back("g3", NOW + 600)
+        self.slurm.job_ends = {"g1": NOW + 9 * HOUR, "g2": NOW + 9 * HOUR}
+        self.move(NOW + HOUR)
+        self.assertEqual(self.taken(), ["g3", "g1"])
+        self.back("g1", NOW + HOUR + 600)
+        self.slurm.job_ends = {"g2": math.inf}
+        said = self.move(NOW + 2 * HOUR)
+        self.assertIn("a job on it has no end", said[1])
+
+    def test_the_order_is_among_the_nodes_with_something_to_do(self):
+        self.facts = {"g1": measured(pending=1), "g2": measured(), "g3": measured(pending=1)}
+        self.slurm.job_ends = {"g1": NOW + 9 * HOUR, "g3": NOW + 3 * HOUR}  # g2 idle and level
+        self.move()
+        self.assertEqual(self.taken(), ["g3"])
+
+    def test_nothing_is_read_of_updates_or_jobs_while_a_node_is_in_the_round(self):
+        self.move()
+        asked = []
+        self.slurm.ends = lambda: asked.append("jobs") or {}
+        ru.step(self.state, self.slurm, REASON, NOW + HOUR, lambda: asked.append("facts") or (None, ""))
+        self.assertEqual(asked, [])
+
+
+class SlurmJson(unittest.TestCase):
+    """What the round reads of Slurm's JSON (cluster_tools.slurm)."""
+
+    def test_a_node_record(self):
+        record = {"name": "g1", "state": ["IDLE", "DRAIN", "REBOOT_REQUESTED"],
+                  "reason": "deepops rolling update 2027-01",
+                  "boot_time": {"set": True, "infinite": False, "number": NOW}}  # fmt: skip
+        self.assertEqual(ru.node_of(record), {"state": ["IDLE", "DRAIN", "REBOOT_REQUESTED"],
+                                              "reason": "deepops rolling update 2027-01", "boot": NOW})  # fmt: skip
+        never = {**record, "boot_time": {"set": False, "infinite": False, "number": 0}}
+        self.assertEqual(ru.node_of(never)["boot"], 0)
+
+    def test_a_release_without_the_boot_time_is_refused_by_name(self):
+        with self.assertRaisesRegex(slurm.SchemaError, "g1 has no boot_time"):
+            ru.node_of({"name": "g1", "state": ["IDLE"], "reason": ""})
+
+    def test_the_end_of_each_nodes_jobs(self):
+        def job(state, nodes, end):
+            return {
+                "job_state": [state],
+                "nodes": nodes,
+                "end_time": {"set": True, "infinite": False, "number": end},
+            }
+
+        jobs = [
+            job("RUNNING", "g1", NOW + 100),
+            job("RUNNING", "g[1-2]", NOW + 300),
+            job("SUSPENDED", "g2", NOW + 500),
+            job("PENDING", "", 0),
+            job("COMPLETED", "g3", NOW - 5),
+            {"job_state": ["RUNNING"], "nodes": "g4"},  # a release without end_time: no end known
+            {
+                "job_state": ["RUNNING"],
+                "nodes": "g5",
+                "end_time": {"set": True, "infinite": True, "number": 0},
+            },
+        ]
+        self.assertEqual(ru.job_ends(jobs),
+                         {"g1": NOW + 300, "g2": NOW + 500, "g4": math.inf, "g5": math.inf})  # fmt: skip
+
+    def test_the_reboot_is_slurms_own_with_the_rounds_reason(self):
+        with mock.patch.object(slurm, "run") as run:
+            ru.Slurm().reboot("g1", "deepops rolling update 2027-01")
+        run.assert_called_once_with("scontrol", "reboot", "ASAP", "nextstate=RESUME",
+                                    "reason=deepops rolling update 2027-01", "g1")  # fmt: skip
+
+
+class Facts(unittest.TestCase):
+    """The update facts read from Prometheus (cluster_tools.prometheus)."""
+
+    def rows(self, *series):
+        return [{"metric": {"__name__": name, **labels}, "value": [NOW, str(value)]}
+                for name, labels, value in series]  # fmt: skip
+
+    def read(self, rows):
+        with mock.patch.object(ru.Prometheus, "query", return_value=rows) as query:
+            out = ru.read_facts("http://metrics:9090")
+        query.assert_called_once_with(ru.FACTS_QUERY)
+        return out
+
+    def test_one_query_gives_every_hosts_facts(self):
+        facts, why = self.read(self.rows(
+            ("os_updates_pending_packages", {"host": "g1", "kind": "all"}, 58),
+            ("os_updates_reboot_required", {"host": "g1"}, 1),
+            ("os_updates_apt_ok", {"host": "g1"}, 1),
+            ("os_updates_metrics_timestamp_seconds", {"host": "g1"}, NOW - 60),
+            ("os_updates_reboot_required", {"instance": "g2:9100"}, 0),
+        ))  # fmt: skip
+        self.assertEqual(why, "")
+        self.assertEqual(facts, {"g1": measured(pending=58, reboot=1, at=NOW - 60), "g2": {"reboot": 0}})
+
+    def test_the_query_takes_the_whole_upgrades_count_only(self):
+        self.assertIn('kind=~"all|"', ru.FACTS_QUERY)
+        for name in ru.FACTS:
+            self.assertIn(name, ru.FACTS_QUERY)
+
+    def test_a_host_two_targets_report_reads_at_its_worse_value(self):
+        facts, _ = self.read(self.rows(
+            ("os_updates_pending_packages", {"host": "g1", "instance": "a", "kind": "all"}, 0),
+            ("os_updates_pending_packages", {"host": "g1", "instance": "b", "kind": "all"}, 4),
+            ("os_updates_apt_ok", {"host": "g1", "instance": "a"}, 1),
+            ("os_updates_apt_ok", {"host": "g1", "instance": "b"}, 0),
+            ("os_updates_metrics_timestamp_seconds", {"host": "g1", "instance": "a"}, NOW),
+            ("os_updates_metrics_timestamp_seconds", {"host": "g1", "instance": "b"}, NOW - 9),
+            ("os_updates_reboot_required", {"host": "g1", "instance": "a"}, "NaN"),
+        ))  # fmt: skip
+        self.assertEqual(facts, {"g1": {"pending": 4, "apt_ok": 0, "measured": NOW - 9}})
+
+    def test_no_prometheus_or_no_answer_is_said_not_raised(self):
+        self.assertEqual(ru.read_facts(""), (None, "no Prometheus set"))
+        with mock.patch.object(ru.Prometheus, "query", side_effect=ru.PrometheusError("http://x: refused")):
+            self.assertEqual(ru.read_facts("http://x"), (None, "http://x: refused"))
 
 
 class Main(unittest.TestCase):
+    def config(self, d, **more):
+        cfg = Path(d, "cfg.json")
+        cfg.write_text(json.dumps({"nodes": ["g1", "g2"], "reason": REASON, "state": f"{d}/state.json",
+                                   "textfile": f"{d}/rolling-updates.prom", **more}))  # fmt: skip
+        return str(cfg)
+
     def test_start_step_status_write_state_and_metrics(self):
         with tempfile.TemporaryDirectory() as d:
-            cfg = Path(d, "cfg.json")
-            cfg.write_text(json.dumps({"nodes": ["g1"], "reason": REASON, "state": f"{d}/state.json",
-                                       "textfile": f"{d}/rolling-updates.prom"}))  # fmt: skip
-            slurm = FakeSlurm({"g1": {"state": {"IDLE"}}})
-            self.assertEqual(ru.main(["x", str(cfg), "start"], slurm, NOW), 0)
-            self.assertEqual(ru.main(["x", str(cfg), "step"], slurm, NOW), 0)
-            self.assertEqual(slurm.reboots[0][0], "g1")
+            cfg = self.config(d)
+            cluster = FakeSlurm(
+                {"g1": {"state": ["IDLE"]}, "g2": {"state": ["IDLE", "DRAIN"], "reason": "bad fan"}}
+            )
+            self.assertEqual(ru.main(["x", cfg, "start"], cluster, NOW), 0)
+            self.assertEqual(
+                ru.main(["x", cfg, "step"], cluster, NOW, lambda: ({"g1": measured(pending=2)}, "")), 0
+            )
+            self.assertEqual(cluster.reboots[0][0], "g1")
             prom = Path(d, "rolling-updates.prom").read_text()
             self.assertIn('rolling_updates_node{node="g1",state="current"} 1', prom)
-            self.assertEqual(ru.main(["x", str(cfg), "bogus"]), 2)
+            self.assertIn('rolling_updates_nodes{state="up_to_date"} 0', prom)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(ru.main(["x", cfg, "status"]), 0)
+            shown = json.loads(out.getvalue())
+            self.assertEqual(
+                shown["current"]["why"], "2 packages pending", "status says why a node was taken"
+            )
+            self.assertEqual(shown["passed_over"], {"g2": "out of service (bad fan)"}, "and why one was not")
+            self.assertEqual(ru.main(["x", cfg, "bogus"]), 2)
+
+    def test_a_step_reads_prometheus_where_the_config_names_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = self.config(d, prometheus_url="http://metrics:9090")
+            cluster = FakeSlurm({"g1": {"state": ["IDLE"]}, "g2": {"state": ["IDLE"]}})
+            ru.main(["x", cfg, "start"], cluster, NOW)
+            with mock.patch.object(ru, "read_facts", return_value=({"g2": measured(reboot=1)}, "")) as read:
+                self.assertEqual(ru.main(["x", cfg, "step"], cluster, NOW), 0)
+            read.assert_called_once_with("http://metrics:9090")
+            self.assertEqual([r[0] for r in cluster.reboots], ["g1"], "g1 has no sample: taken as pending")
+
+    def test_a_state_file_of_before_the_fourth_state_still_moves_on(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = self.config(d)
+            Path(d, "state.json").write_text(json.dumps({
+                "round": "2027-01", "started": NOW, "pending": ["g1", "g2"], "done": [], "skipped": [],
+                "current": None, "failed": None}))  # fmt: skip
+            cluster = FakeSlurm({"g1": {"state": ["IDLE"]}, "g2": {"state": ["IDLE"]}})
+            self.assertEqual(
+                ru.main(["x", cfg, "step"], cluster, NOW, lambda: ({"g1": measured(), "g2": measured()}, "")),
+                0,
+            )
+            self.assertEqual(json.loads(Path(d, "state.json").read_text())["up_to_date"], ["g1", "g2"])
+
+    def test_the_config_takes_the_prometheus_url_and_the_retired_scontrol(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertNotIn("scontrol", ru.load_config(self.config(d, scontrol="/usr/bin/scontrol")))
+            self.assertEqual(ru.load_config(self.config(d, prometheus_url=""))["prometheus_url"], "")
+            with self.assertRaises(config.ConfigError):
+                ru.load_config(self.config(d, prometheus_url=9090))
 
 
 if __name__ == "__main__":

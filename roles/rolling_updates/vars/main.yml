@@ -23,6 +23,7 @@ rolling_updates_items: >-
 _rolling_updates_cfg:
   nodes: "{{ rolling_updates_nodes }}"
   reason: "{{ os_updates_rolling_reason }}"
+  prometheus_url: "{{ rolling_updates_prometheus_url }}"
   state: "{{ _rolling_updates_state_file }}"
   textfile: "{{ _rolling_updates_textfile }}"
   textfile_kept: "{{ _rolling_updates_kept }}"
