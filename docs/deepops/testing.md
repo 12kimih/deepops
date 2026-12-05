@@ -14,12 +14,18 @@ DeepOps Testing, CI/CD, and Validation
 
 ## Linting
 
-`scripts/push.sh` pushes a checkout's commits to origin's main the safe way: it
-rebases onto origin/main and runs the full check without a lock, so worktrees check at
-the same time, then takes a lock in the clone's shared git directory and pushes at once
-if neither origin/main nor the site config's origin moved since its check. If one did,
-it rebases and checks again holding the lock, so what is pushed is always what was
-checked, and the next worktree waits only for pushes and re-checks.
+`scripts/push.sh` pushes a checkout's commits to origin's main the safe way: it takes
+its place in a queue in the clone's shared git directory, and when it is first it holds
+the lock through its rebase onto origin/main, the full check and the push, so worktrees
+push one at a time in the order they came, each checked once on what it is pushed onto
+and with the machine to itself. If origin/main or the site config's origin moved under
+the check all the same (a push made without the script), it rebases and checks again,
+so what is pushed is always what was checked. A waiting push says behind whom, and a
+push that died holds no place. Checking at the same time and pushing in turn was the
+earlier way: every push made the checks of the others stale, so the later of two
+always checked twice and ten starved each other. `scripts/check.sh` takes its share of
+the CPUs among the runs alive again before each step, so a run that began beside
+others speeds up when they end.
 
 The check reads the site config (`DEEPOPS_CONFIG_DIR`; by default the checkout's
 `config/`, else the clone's; `none` checks without one, and with no config at all the

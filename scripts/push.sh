@@ -4,14 +4,16 @@
 #   (DEEPOPS_CONFIG_DIR: the site config checkout, checked at its origin's main; by
 #   default the checkout's config/, else the clone's; none: check without a site config)
 #
-# Several checkouts of one clone (git worktrees) push to one main. Each rebases onto
-# origin/main and runs the full check without a lock, so checkouts check at the same
-# time; then it takes a lock in the clone's shared git directory and pushes at once when
-# neither origin (deepops, nor the site config's) moved since its check. Only when one
-# did does it rebase and check again, holding the lock, so what is pushed is always
-# what was checked. The lock is held for seconds unless a re-check is needed; the next
-# checkout waits (it says for whom). The lock goes with the process however it ends.
-# A push made without this script still races it; then the rebase and check run again.
+# Several checkouts of one clone (git worktrees) push to one main, one at a time and in
+# the order they came: a push takes its place in a queue, and when it is first it holds
+# the lock through its rebase onto origin/main, the full check and the push, so every
+# push is checked once, on what it is pushed onto, with the machine to itself. Checking
+# at the same time and pushing in turn made each push stale the checks of all the
+# others: with two the later one always checked twice, and with ten each check starved
+# the others and none ended (2026-12-06, a night of pushes that took hours each). A
+# waiting push says behind whom; its place goes with the process however it ends.
+# A push made without this script still moves origin under a check: the rebase and the
+# check then run again, so what is pushed is always what was checked.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -25,6 +27,7 @@ if [[ -n "$(git status --porcelain)" ]]; then
 fi
 
 lock="$(git rev-parse --git-common-dir)/deepops-push.lock"
+queue="$(git rev-parse --git-common-dir)/deepops-push.queue"
 # Fetches of several checkouts of one clone at once race for its refs: one at a time.
 fetch() {
     (flock 8; git -C "$1" fetch -q "${remote}" "${branch}") 8>>"$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)/deepops-fetch.lock"
@@ -77,7 +80,12 @@ drop_config_tree() {
         config_tree=""
     fi
 }
-trap drop_config_tree EXIT
+ticket=""
+leave() {
+    [[ -z "${ticket}" ]] || rm -f "${ticket}"
+    drop_config_tree
+}
+trap leave EXIT
 make_config_tree() {
     drop_config_tree
     config_pages=""
@@ -145,14 +153,38 @@ check_on_origin() {
     DEEPOPS_CONFIG_DIR="${config_tree_dir}" "${check[@]}"
 }
 
-check_on_origin
+# This push's place in the queue: a ticket named by when it came, so the oldest is first.
+# A ticket whose process is gone is taken away by whoever waits behind it.
+mkdir -p "${queue}"
+ticket="${queue}/$(date +%s%N)-$$"
+printf 'pid %s, %s, %s, since %s\n' "$$" "$(id -un)" "${PWD}" "$(date -Is)" > "${ticket}"
+ahead() {
+    local other
+    for other in "${queue}"/*; do
+        [[ "${other}" < "${ticket}" ]] || continue
+        if [[ -d "/proc/${other##*-}" ]]; then
+            echo "${other}"
+        else
+            rm -f "${other}"
+        fi
+    done
+}
+said=""
+while mapfile -t before < <(ahead) && ((${#before[@]} > 0)); do
+    if [[ "${before[0]}" != "${said}" ]]; then
+        echo "push.sh: waiting in the queue behind ${#before[@]} push(es); the first is $(cat "${before[0]}" 2>/dev/null || echo 'ending')" >&2
+        said="${before[0]}"
+    fi
+    sleep 2
+done
 exec 9>>"${lock}"
 if ! flock -n 9; then
-    echo "push.sh: checked; waiting to push for $(cat "${lock}" 2>/dev/null || echo 'another checkout')" >&2
+    echo "push.sh: waiting to check and push for $(cat "${lock}" 2>/dev/null || echo 'another checkout')" >&2
     flock 9
 fi
 printf 'pid %s, %s, %s, since %s\n' "$$" "$(id -un)" "${PWD}" "$(date -Is)" > "${lock}"
 while :; do
+    check_on_origin
     fetch .
     if [[ "$(git rev-parse "${remote}/${branch}")" == "${base}" && "$(config_origin)" == "${config_base}" ]]; then
         git push -q "${remote}" "HEAD:${branch}"
@@ -167,5 +199,4 @@ while :; do
         exit 0
     fi
     echo "push.sh: origin moved since the check; rebasing and checking again" >&2
-    check_on_origin
 done
