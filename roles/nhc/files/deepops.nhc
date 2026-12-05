@@ -213,6 +213,23 @@ check_shared_mount() {
     check_file_test -d "$mountpoint/." && check_fs_mount_rw -f "$mountpoint"
 }
 
+# The units the node kept up before a rolling update's upgrade run on the new boot
+# (roles/os_updates deepops-reboot took the snapshot; cluster_tools.units_kept). No
+# snapshot: no upgrade waits to be judged, and the program, which a node os_updates has
+# not reached lacks, is not asked. With one, a program that is missing, fails or says a
+# unit does not run fails the check: the node is not known to be as it was.
+check_units_kept() {
+    local out
+    [ -e "$2" ] || return 0
+    if ! out="$(timeout 60 "$1" verify "$2" 2>&1)"; then
+        out="${out:-$1 verify failed}"
+        out="${out//$'\n'/, }"
+        die 1 "${FUNCNAME[0]}: ${out//\'/}"
+        return 1
+    fi
+    return 0
+}
+
 check_pcie_acs() {
     local found
     # A program no longer there was removed with its component (pcie_acs absent) before

@@ -6,6 +6,10 @@ _cluster_tools_lib_shared_modules:
   - "{{ role_path }}/../../plugins/module_utils/host_audit.py"
   - "{{ role_path }}/../../plugins/module_utils/package_files.py"
   - "{{ role_path }}/../../plugins/module_utils/deepops_marks.py"
+  # unit_guard: which units a host keeps up, for Ansible's hold on a removal, an upgrade
+  # or a reboot (roles/host_baseline units_before.yml) and for the package's own
+  # units_kept (the rolling update's reboot) and host_evidence (a unit that was stopped).
+  - "{{ role_path }}/../../plugins/module_utils/unit_guard.py"
 # Where each role records its tool's config (cluster_tools.config RECORDS).
 cluster_tools_lib_config_records: "{{ cluster_tools_lib_config_dir }}/configs.d"
 # cluster_tools.config's command line with the package at a given path first on sys.path

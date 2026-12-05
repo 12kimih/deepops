@@ -42,6 +42,10 @@
  {{ ansible_facts.hostname }} || check_cmd_status -t 10 -r 0 systemctl is-active --quiet {{ units }}
 {% endfor %}
 
+# After a rolling update's upgrade and reboot, the units the node kept up before it run
+# again (roles/os_updates deepops-reboot's snapshot): passes when no upgrade waits.
+ {{ ansible_facts.hostname }} || check_units_kept {{ units_kept_program }} {{ units_kept_snapshot }}
+
 {% if ansible_facts.ansible_local.gpus.count > 0 %}
 #############################################################################
 # GPU-specific checks                                                       #

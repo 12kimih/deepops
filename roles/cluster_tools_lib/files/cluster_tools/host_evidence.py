@@ -64,7 +64,7 @@ import sys
 import time
 from collections import Counter
 
-from . import config, job_cgroup, proc, prom
+from . import config, job_cgroup, proc, prom, unit_guard
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import write_textfile
@@ -76,8 +76,6 @@ HELD = ("anon", "shmem")
 # How the main process of a unit ended (ExecMainCode: the CLD_* of waitid(2)).
 ENDED = {"1": "status", "2": "signal", "3": "signal"}
 TIMEOUT = 15
-# The units systemd is asked for among a target's dependencies, as it lists them.
-LISTED = re.compile(r"([A-Za-z0-9][A-Za-z0-9:_.@\\-]*\.(?:service|socket|timer|path))\s*$")
 # How long a unit must have run for its stop to be one: a job of the boot runs seconds.
 STOPPED_AFTER = 600
 STOPPED = "Id,LoadState,ActiveState,Type,RemainAfterExit,TriggeredBy,ActiveEnterTimestampMonotonic,InactiveEnterTimestampMonotonic"
@@ -252,14 +250,12 @@ def stopped_units(systemctl):
     text), or [] where SYSTEMCTL does not answer."""
     listed = answer([systemctl, "list-dependencies", "--plain", "--all", "--no-pager", "default.target"],
                     "systemctl list-dependencies")  # fmt: skip
-    names = sorted({found.group(1) for found in map(LISTED.search, lines(listed)) if found})
+    names = unit_guard.wanted(listed or "")  # the units Ansible's guard holds a change to
     if not names:
         return []
     shown = answer([systemctl, "show", "--no-pager", f"--property={STOPPED}", "--", *names], "systemctl show")
     out = []
-    for block in (shown or "").split("\n\n"):
-        unit = dict(line.partition("=")[::2] for line in lines(block))
-        name = unit.get("Id", "")
+    for name, unit in unit_guard.parse(shown or "").items():
         if unit.get("LoadState") != "loaded" or unit.get("ActiveState") != "inactive":
             continue
         try:  # microseconds since boot; 0 for never

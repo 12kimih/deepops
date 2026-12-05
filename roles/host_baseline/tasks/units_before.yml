@@ -1,0 +1,18 @@
+---
+# The units the host keeps up, read before a change that runs other people's scripts or
+# restarts the host (a package's removal or purge, an upgrade, a reboot); units_after.yml
+# reads them again. The one way a role holds such a change (library/unit_guard):
+#
+#   - block:
+#       - ansible.builtin.include_role: {name: host_baseline, tasks_from: units_before}
+#       - (the change)
+#     always:
+#       - ansible.builtin.include_role: {name: host_baseline, tasks_from: units_after}
+#         vars: {host_baseline_units_change: "removing a, b"}
+#
+# A package's script, run long after its release, stopped a unit that was not its own
+# and nothing started it again (2026-12-05).
+- name: Read the units the host keeps up before the change
+  unit_guard:
+    state: snapshot
+  register: host_baseline_units

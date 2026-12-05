@@ -37,7 +37,9 @@ def conf(varfile, family, gpus=0, record=None, **overrides):
         local["deepops_components"] = {
             "components": {k: {"state": v, "version": ""} for k, v in record.items()}
         }
+    paths = role_defaults("deepops_paths")
     variables = {
+        **{name: paths[name] for name in ("units_kept_program", "units_kept_snapshot")},
         **role_defaults("nhc"),
         **yaml.safe_load((ROLE / "vars" / varfile).read_text()),
         "ansible_managed": "",
@@ -83,6 +85,18 @@ class NhcConf(unittest.TestCase):
         text = conf("debian.yml", "Debian", gpus=8, nhc_gpu_drain_xids=[], nhc_gpu_check_remapped_rows=False)
         self.assertNotIn("check_nv_xid", text)
         self.assertNotIn("check_nv_remapped_rows", text)
+
+    def test_the_units_kept_before_an_upgrade_are_verified_on_every_node(self):
+        """After a rolling update's reboot the node takes jobs only when what it kept up
+        before the upgrade runs again; the check passes by itself where no upgrade waits."""
+        paths = role_defaults("deepops_paths")
+        line = f"check_units_kept {paths['units_kept_program']} {paths['units_kept_snapshot']}\n"
+        self.assertIn(line, conf("debian.yml", "Debian"))
+        self.assertIn(line, conf("redhat.yml", "RedHat", gpus=8))
+        reboot = (ROOT / "roles/os_updates/templates/deepops-reboot.j2").read_text()
+        snapshot = reboot.index("{{ units_kept_program }} snapshot {{ units_kept_snapshot }}")
+        self.assertLess(snapshot, reboot.index("{{ _os_updates_upgrade_command }}"), "before the upgrade")
+        self.assertIn("exit 1", reboot[snapshot : reboot.index("upgrading first")], "no snapshot, no upgrade")
 
     def test_acs_is_checked_where_its_component_is_installed(self):
         """The record says what a host has; the configured state only what it should get.

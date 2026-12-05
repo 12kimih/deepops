@@ -259,6 +259,32 @@ class FailedTools(unittest.TestCase):
         # for it would be the removal's fault, not theirs.
         self.assertEqual(run("check_pcie_acs", "/nonexistent/pcie-acs"), (0, ""))
 
+    def test_the_units_kept_before_an_upgrade(self):
+        """2026-12-05: a package's script stopped a unit that was not its own. A rolling
+        update's upgrade runs such scripts where no play watches, so the node's units are
+        compared on the new boot (cluster_tools.units_kept) before it takes jobs."""
+        with tempfile.TemporaryDirectory() as tmp:
+            snapshot = Path(tmp, "units.json")
+            # No snapshot: no upgrade waits, and a node without the program is not failed.
+            self.assertEqual(run("check_units_kept", f"/nonexistent/units-kept {snapshot}"), (0, ""))
+            snapshot.write_text("{}")
+            self.assertEqual(
+                run("check_units_kept", f"kept {snapshot}", tools={"kept": ("5 units run\n", 0)}), (0, "")
+            )
+            said = "ran before the upgrade of 2026-12-07 10:00 and not now: docker.service inactive\n"
+            self.assertEqual(
+                run("check_units_kept", f"kept {snapshot}", tools={"kept": (said, 1)}),
+                (
+                    1,
+                    "check_units_kept: ran before the upgrade of 2026-12-07 10:00 and not now: docker.service inactive",
+                ),
+            )
+            # A snapshot nobody can judge is not a pass: the program gone, or failing mute.
+            rc, out = run("check_units_kept", f"/nonexistent/units-kept {snapshot}")
+            self.assertEqual(rc, 1, out)
+            self.assertEqual(run("check_units_kept", f"kept {snapshot}", tools={"kept": ("", 2)}),
+                             (1, "check_units_kept: kept verify failed"))  # fmt: skip
+
     def test_a_shared_mount_is_checked_while_fstab_lists_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             fstab = Path(tmp, "fstab")

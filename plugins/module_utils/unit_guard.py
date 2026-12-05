@@ -16,7 +16,7 @@ running and is not, or was enabled and is not, is.
 
 import re
 
-PROPERTIES = ("Id", "LoadState", "ActiveState", "UnitFileState")
+PROPERTIES = ("Id", "LoadState", "ActiveState", "UnitFileState", "Job")
 # States a unit passes through on its way; a reader waits them out before judging.
 MOVING = ("activating", "deactivating", "reloading")
 ENABLED = ("enabled", "enabled-runtime")
@@ -49,23 +49,37 @@ def watched(shown):
     }
 
 
+def starting(fields):
+    """Whether a unit is on its way up: activating or reloading, or not yet active with a
+    job of systemd's queued for it (a boot that has not reached it, a restart)."""
+    active = fields.get("ActiveState")
+    return active in ("activating", "reloading") or (
+        active != "active" and fields.get("Job", "") not in ("", "0")
+    )
+
+
 def moving(before, shown):
     """The watched units still changing state."""
-    return sorted(name for name in before if shown.get(name, {}).get("ActiveState") in MOVING)
+    return sorted(
+        name
+        for name in before
+        if shown.get(name, {}).get("ActiveState") in MOVING or starting(shown.get(name, {}))
+    )
 
 
 def lost(before, shown):
     """(stopped, disabled) among BEFORE (watched's result): a unit still on the host that
     no longer runs (or is still stopping when judged), as {unit: its state now}, and the
-    units that were enabled and are not. A unit gone with its package (not-found) is neither; a masked one cannot run,
-    so it counts as stopped."""
+    units that were enabled and are not. A unit gone with its package (not-found) is
+    neither, nor is one on its way up (starting); a masked one cannot run, so it counts
+    as stopped."""
     stopped, disabled = {}, []
     for name, was in sorted(before.items()):
         now = shown.get(name, {})
         load, active = now.get("LoadState", "not-found"), now.get("ActiveState", "inactive")
         if load == "not-found":
             continue
-        if active not in ("active", "activating", "reloading"):
+        if active != "active" and not starting(now):
             stopped[name] = "masked" if load == "masked" else active
         if was.get("enabled") in ENABLED and now.get("UnitFileState") == "disabled":
             disabled.append(name)

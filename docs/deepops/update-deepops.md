@@ -377,6 +377,17 @@ one at a time, through Slurm itself:
   admin's `scontrol reboot`, only reboots.
 - Slurm puts the node back when slurmd registers and its health check (NHC: the GPUs,
   slurmd, the node's services) passes; the round takes the next node.
+- What the node kept up before the upgrade must run after it. A full upgrade may remove
+  packages and runs their scripts, so `deepops-reboot` first writes down the units the
+  boot target pulls in that run (`units-kept snapshot`, `cluster_tools.units_kept`; a
+  node that cannot take the snapshot is not upgraded), and NHC's `check_units_kept`
+  compares them on the new boot: a unit still on the node that neither runs nor has a
+  start job queued fails the check, Slurm drains the node with the units as the reason
+  and the round stops there. A unit the boot has not reached when the check first runs
+  (as slurmd starts) is judged at the next run. The maintenance playbook holds its own
+  upgrade and reboot to the same units (`roles/host_baseline` `units_before.yml` and
+  `units_after.yml`, as around every package removal), failing the play before it
+  returns the node.
 - A node already drained or down is skipped and named (`rolling_updates_node`). A node
   that does not come back stops the round (`RollingUpdateStopped`) and stays as it is.
 

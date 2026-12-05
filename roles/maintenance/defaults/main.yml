@@ -56,6 +56,10 @@ maintenance_dnf_nobest: false
 maintenance_detach_nfs: true
 # A GPU server can spend several minutes in POST and memory training.
 maintenance_reboot_timeout: 1800
+# How long, once the host answers again, a unit that ran before the reboot may still be
+# starting before the reboot counts as having left it down (roles/host_baseline
+# units_after.yml): seconds.
+maintenance_reboot_settle: 300
 # reboot_request: the role that asks (default: the one including it); its request
 # waits in maintenance_reboot_requests_dir (roles/deepops_paths), and the reboot step
 # runs each requesting role again after the reboot.

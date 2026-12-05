@@ -53,6 +53,14 @@
           drains it, reboots it and returns it; -e maintenance_reboot_undrained=true
           reboots it anyway, losing its jobs.
 
+    # What the host kept up before the reboot must be up after it, or the host does not
+    # go back to work: read here and again once it is back (roles/host_baseline
+    # units_before.yml, units_after.yml, the same hold as a package's removal).
+    - name: Read the units the host keeps up before the reboot
+      ansible.builtin.include_role:
+        name: host_baseline
+        tasks_from: units_before
+
     # Triggers first, or the umount re-arms a mount against a dying server.
     - name: Detach the shared filesystems before the reboot
       change_shell:
@@ -73,6 +81,16 @@
         post_reboot_delay: 15
         reboot_timeout: "{{ maintenance_reboot_timeout }}"
         connect_timeout: 5
+
+    # A unit still starting is waited for (maintenance_reboot_settle); one that ran
+    # before and does not now fails the run here, so the play never returns the node.
+    - name: Refuse a reboot that left a unit of the host down
+      ansible.builtin.include_role:
+        name: host_baseline
+        tasks_from: units_after
+      vars:
+        host_baseline_units_change: the reboot
+        host_baseline_units_settle: "{{ maintenance_reboot_settle }}"
 
     # The work the asking roles could only do on the new kernel or module (a driver's
     # persistence check, a kernel setting's check): each runs again, then its request

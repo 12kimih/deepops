@@ -35,6 +35,14 @@
         tasks_from: upgrade_command
         public: true
 
+    # A full upgrade may remove packages and runs every changed package's scripts: the
+    # units the host keeps up are read before it and again after (roles/host_baseline
+    # units_before.yml, units_after.yml, below in always), as around a removal.
+    - name: Read the units the host keeps up before the upgrade
+      ansible.builtin.include_role:
+        name: host_baseline
+        tasks_from: units_before
+
     - name: Upgrade every package
       change_command:
         argv: ["{{ _os_updates_upgrade_command }}"]
@@ -57,13 +65,34 @@
         name: quiet_install
         tasks_from: release
 
-- name: Upgrade every package (RHEL family)
-  ansible.builtin.dnf:
-    name: "*"
-    state: latest
-    update_only: true
-    nobest: "{{ maintenance_dnf_nobest | bool }}"
+    - name: Refuse an upgrade that left a unit of the host down
+      ansible.builtin.include_role:
+        name: host_baseline
+        tasks_from: units_after
+      vars:
+        host_baseline_units_change: the upgrade
+
+- name: Upgrade every package, holding the host's units (RHEL family)
   when: ansible_facts.os_family == 'RedHat'
+  block:
+    - name: Read the units the host keeps up before the upgrade (RHEL family)
+      ansible.builtin.include_role:
+        name: host_baseline
+        tasks_from: units_before
+
+    - name: Upgrade every package (RHEL family)
+      ansible.builtin.dnf:
+        name: "*"
+        state: latest
+        update_only: true
+        nobest: "{{ maintenance_dnf_nobest | bool }}"
+  always:
+    - name: Refuse an upgrade that left a unit of the host down (RHEL family)
+      ansible.builtin.include_role:
+        name: host_baseline
+        tasks_from: units_after
+      vars:
+        host_baseline_units_change: the upgrade
 
 # dnf writes no /var/run/reboot-required, the marker the reboot step and the os_updates
 # metrics read (Debian's packages write it): a new kernel was installed and never

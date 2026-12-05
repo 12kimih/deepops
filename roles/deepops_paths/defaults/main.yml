@@ -79,6 +79,12 @@ nvidia_power_limit_service_name: nvidia-power-limit.service
 # hand-installed one had (the old utilities/disable-acs.yml), so it is taken over in place.
 pcie_acs_program: /usr/local/sbin/pcie-acs
 pcie_acs_service: disable-acs.service
+# Writes the units a host keeps up before an upgrade that reboots it, and tells whether
+# they run on the new boot (cluster_tools.units_kept). Slurm's RebootProgram of a rolling
+# update takes the snapshot (roles/os_updates deepops-reboot) and NHC verifies it before
+# the node takes jobs again (roles/nhc check_units_kept).
+units_kept_program: /usr/local/libexec/units-kept
+units_kept_snapshot: /var/lib/os-updates/units-before-upgrade.json
 # Holds the host's power management at full performance, at boot and on a timer, and
 # reports what it found (roles/power_policy).
 power_policy_program: /usr/local/sbin/power-policy
