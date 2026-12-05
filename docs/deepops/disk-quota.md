@@ -81,7 +81,13 @@ disk_quota_filesystems:
 Until that day the limit is announced: its levels are exported with the day
 (`disk_quota_limit_from_timestamp_seconds`), so the daily disk report and its mentions,
 the DMs, `usage disk`, the bot's Home tab and the alerts tell people at once where they
-stand, each saying when the limit starts; nothing is refused and no job is held. On the
+stand, each saying when the limit starts; nothing is refused and no job is held. A
+person past a level is told in figures (`disk_report.dm_text`, and their `usage disk`
+row): the usage and the level, how far past it, the moment the limit starts (the day,
+and its time where the series holds one that is not the day's first minute:
+`disk_report.starts_at` is the one reading of it) and what the hard limit does from
+then, writes refused and, with the submit hold on disk, new jobs held
+(`disk_report.consequences`). On the
 day the metrics run (every `disk_quota_metrics_interval`) sets the limit in the kernel
 itself, with no deploy, on a filesystem whose quotas are on (it never turns quotas on or
 counts afresh: a filesystem not ready, its mount options missing, is left to

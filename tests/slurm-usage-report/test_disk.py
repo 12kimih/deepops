@@ -350,10 +350,10 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn("Slurm", text_of(card))
         self.assertIn("bob: 21G (한도 20G 도달)\n", rich.plain(text_of(card)))
         bob = disk_report.over_warn(data)[0]
-        self.assertEqual(disk_report.dm_text(bob, True).split("\n")[:2],
-                         ["`login:/` 사용량 21G: 한도 20G 도달",
-                          "새 잡 제출: 보류 중 (한도 아래로 내려가면 해제)"])  # fmt: skip
-        self.assertNotIn("보류", disk_report.dm_text(bob), "no holds: nothing said")
+        self.assertEqual(disk_report.dm_text(bob, True).split("\n"),
+                         ["`login:/` 사용량 21G: 한도 20G 도달", "- 초과량: 1G",
+                          "- 현재: 쓰기 거부, 새 잡 제출 보류 (한도 아래로 내려가면 해제)"])  # fmt: skip
+        self.assertEqual(disk_report.dm_text(bob).split("\n")[-1], "- 현재: 쓰기 거부", "no holds: none said")
 
     def test_an_announced_limit_is_told_now_its_day_said_once(self):
         """Owner 2026-11-28: people are told against the announced limits at once; writes
@@ -377,15 +377,25 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(text.count(start), 1, "the day once, in the note")
         self.assertIn(f"한도 적용 시작: {start} (login:/)", text)
         self.assertNotIn("도달", text, "nothing is refused yet")
+        # Owner 2026-12-05: the DM states in figures how far past, the moment the limit
+        # starts (its time too, where it is not the day's first minute) and what it
+        # does from then, each from its one source (margins, starts_at, consequences).
+        moment = f"{datetime.fromtimestamp(day):%Y-%m-%d %H:%M}"
+        self.assertEqual(disk_report.starts_at(bob[3]), moment)
         self.assertEqual(
-            disk_report.dm_text(bob, True).split("\n")[:2],
-            ["`login:/` 사용량 21G: 한도 20G 초과", f"한도 적용 시작: {start}"],
-            "facts only: no hold before the day, no advice",
-        )
+            disk_report.dm_text(bob, True).split("\n"),
+            ["`login:/` 사용량 21G: 한도 20G 초과", "- 초과량: 1G", f"- 한도 적용 시작: {moment}",
+             "- 적용 시작 시점부터: 쓰기 거부, 새 잡 제출 보류 (한도 아래로 내려가면 해제)"],
+            "facts only: nothing refused or held before the moment, no advice",
+        )  # fmt: skip
         self.assertEqual(
-            disk_report.dm_text(alice).split("\n")[:2],
-            ["`login:/` 사용량 18G: 경고 수준 15G 초과, 한도 20G", f"한도 적용 시작: {start}"],
-        )
+            disk_report.dm_text(alice).split("\n"),
+            ["`login:/` 사용량 18G: 경고 수준 15G 초과, 한도 20G", "- 초과량: 3G", "- 한도까지: 2G",
+             f"- 한도 적용 시작: {moment}", "- 한도 도달 시: 쓰기 거부"],
+        )  # fmt: skip
+        midnight = datetime.fromtimestamp(day).replace(hour=0, minute=0, second=0).timestamp()
+        self.assertEqual(disk_report.starts_at({"from": midnight}), start, "a day's first minute: the day")
+        self.assertEqual(rich.problems(rich.blocks(disk_report.dm_text(bob, True))), [])
 
     def test_change(self):
         self.assertEqual(disk_report.change(5 * G, None), "신규")
@@ -397,7 +407,7 @@ class RenderTests(unittest.TestCase):
         rows = disk_report.over_warn(data)
         self.assertEqual(
             disk_report.dm_text(rows[1]),
-            "`login:/` 사용량 18G: 경고 수준 15G 초과, 한도 20G",
+            "`login:/` 사용량 18G: 경고 수준 15G 초과, 한도 20G\n- 초과량: 3G\n- 한도까지: 2G\n- 한도 도달 시: 쓰기 거부",
         )
         self.assertEqual(
             disk_report.dm_text(rows[0]).split("\n")[0],

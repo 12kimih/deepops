@@ -296,6 +296,26 @@ class Rules(unittest.TestCase):
         self.assertEqual(rich.problems(m), [], "shown as written")
         self.assertEqual(restyle.restyled(m)[1], [], "once")
 
+    def test_a_disk_dm_takes_todays_bullets_with_the_facts_it_had(self):
+        """Owner 2026-12-05: the disk DM states its figures as bullets under where the
+        person stands. An earlier DM's copy in the DM log takes that frame with the two
+        facts it had; an amount it never stated is not made up, and the card's note,
+        which says the day for its places, is left."""
+        for old, new in (
+            ("`/home` 사용량 12T: 한도 10T 초과\n한도 적용 시작: 2026-12-09",
+             "`/home` 사용량 12T: 한도 10T 초과\n- 한도 적용 시작: 2026-12-09"),
+            ("`/home` 사용량 10T: 한도 10T 도달\n새 잡 제출: 보류 중 (한도 아래로 내려가면 해제)",
+             "`/home` 사용량 10T: 한도 10T 도달\n- 현재: 쓰기 거부, 새 잡 제출 보류 (한도 아래로 내려가면 해제)"),
+        ):  # fmt: skip
+            m, names = restyle.restyled(
+                {"text": old, "blocks": [cards.title("디스크 한도"), *rich.blocks(old)]}
+            )
+            self.assertEqual((names, m["text"]), (["today's words"], new))
+            self.assertEqual(rich.markdown(m["blocks"][1]), new, "the blocks say it too")
+            self.assertEqual(restyle.restyled(m)[1], [], "once")
+        note = "한도 적용 시작: 2026-12-09"
+        self.assertEqual(restyle.restyled({"text": note, "blocks": rich.blocks(note)})[1], [])
+
     def test_a_place_the_disk_report_no_longer_shows_goes_from_its_earlier_cards(self):
         """Owner 2026-12-02: a filesystem only counted (a login node's own disk) left the
         disk report; its part goes from the earlier cards, its tables and their small print

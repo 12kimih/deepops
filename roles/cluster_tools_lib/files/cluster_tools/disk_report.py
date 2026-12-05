@@ -220,14 +220,38 @@ def enforced(entry):
 
 
 def starts_day(entry):
-    """The day an announced limit starts: "2026-12-09" (on the day, until the metrics run
-    sets it, a few minutes)."""
+    """The day an announced limit starts, as the card's one note says it for its
+    filesystems: "2026-12-09" (on the day, until the metrics run sets it, a few minutes)."""
     return f"{datetime.fromtimestamp(entry['from']):%Y-%m-%d}"
+
+
+def starts_at(entry):
+    """The moment an announced limit starts, as every text says it: its day, "2026-12-09",
+    and its time too where it is not the day's first minute, "2026-12-09 18:00" (a limit
+    that starts when a maintenance window ends). The one reading of the limit's "from"
+    (disk_quota_limit_from_timestamp_seconds, the time roles/disk_quota enforces it
+    from): what a person is told of their own limit, by the DM and `usage disk`."""
+    at = datetime.fromtimestamp(entry["from"])
+    return f"{at:%Y-%m-%d}" if (at.hour, at.minute) == (0, 0) else f"{at:%Y-%m-%d %H:%M}"
 
 
 def starts_text(entry):
     """When an announced limit starts: "2026-12-09부터"."""
-    return f"{starts_day(entry)}부터"
+    return f"{starts_at(entry)}부터"
+
+
+# What an enforced hard limit means for the person at it, each said one way: the kernel
+# refuses the write that would pass it; the site holds their new jobs while its submit
+# hold on disk is on (cluster_tools.submit_holds), until they are under it again.
+REFUSED = "쓰기 거부"
+HELD = "새 잡 제출 보류"
+RELEASED = "한도 아래로 내려가면 해제"
+
+
+def consequences(holds):
+    """What a hard limit does once enforced, with HOLDS (the site's submit hold on disk):
+    "쓰기 거부, 새 잡 제출 보류 (한도 아래로 내려가면 해제)", or the refusal alone."""
+    return f"{REFUSED}, {HELD} ({RELEASED})" if holds else REFUSED
 
 
 def level_text(kind, level, hard, figure, enforced_now=True):
@@ -536,17 +560,38 @@ def render(data, *, people=(), stale_days=0):
     return (text, card), thread
 
 
+def margins(row):
+    """(over, left) of a row of over_warn, as texts ("" for none): how far past the level
+    it names the person is, and, past a warn level only, how much is left to the hard
+    limit. The figures a notice states beside the usage and the level (owner 2026-12-05)."""
+    _, what, used, level, kind, hard = amounts(row)
+    figure = size if what == "space" else (lambda n: f"파일 {n:,.0f}개")
+    over = figure(used - level) if used > level else ""
+    left = figure(hard - used) if kind == "warn" and hard > used else ""
+    return over, left
+
+
 def dm_text(row, holds=False):
-    """The note to someone past a level, facts only (owner 2026-11-29): where, how much,
-    the level passed, the day an announced limit starts and, with HOLDS at an enforced
-    hard limit, the hold on new Slurm jobs (cluster_tools.submit_holds)."""
+    """The note to someone past a level, facts only (owner 2026-11-29), in figures
+    (owner 2026-12-05): where, how much and the level passed; under it how far past it
+    (margins), the moment an announced limit starts (starts_at) and what the hard limit
+    does, with HOLDS the hold on new Slurm jobs too (consequences): from that moment
+    where the person is past a limit only announced, now where it is enforced, on
+    reaching it where they are past the warn level only."""
     place, amount, state, hard = describe(row)
     entry, limit = row[3], amounts(row)[5]
+    over, left = margins(row)
     facts = [f"`{place}` 사용량 {amount}: {state}"]
-    if limit and not enforced(entry):
-        facts.append(f"한도 적용 시작: {starts_day(entry)}")
-    elif hard and holds:
-        facts.append("새 잡 제출: 보류 중 (한도 아래로 내려가면 해제)")
+    if over:
+        facts.append(f"- 초과량: {over}")
+    if left:
+        facts.append(f"- 한도까지: {left}")
+    announced = bool(limit) and not enforced(entry)
+    if announced:
+        facts.append(f"- 한도 적용 시작: {starts_at(entry)}")
+    if limit:
+        when = "한도 도달 시" if not hard else "적용 시작 시점부터" if announced else "현재"
+        facts.append(f"- {when}: {consequences(holds)}")
     return "\n".join(facts)
 
 
