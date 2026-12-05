@@ -126,6 +126,30 @@ groups:
           # evidence: rows('Half-installed packages', 'os_updates_dpkg_problems{host=%q}', '{value}', by='host');
           #   units('unattended-upgrades|apt-daily-upgrade')
           evidence: "Half-installed packages: {{ with printf `os_updates_dpkg_problems{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(unattended-upgrades|apt-daily-upgrade)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+      # apt plans an upgrade from the package lists it last fetched, and plans with success
+      # from lists of any age: on a host that cannot refresh them (its mirror or proxy
+      # gone, no name service, a full disk) apt_ok stays 1 and nothing new is ever
+      # pending, so every alert above is quiet and the rolling update would pass the node
+      # over as up to date. The age is the host's own (os_updates_lists_max_age_days), the
+      # refresh the stamp apt's success hook writes; 0, no refresh on record, is as old.
+      - alert: OsPackageListsStale
+        expr: |
+          time() - os_updates_lists_last_success_timestamp_seconds
+          > on (instance) group_left () os_updates_lists_max_age_seconds
+        for: 1h
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.host }} has not refreshed its package lists within the declared age, so its pending-update counts mean nothing"
+          description: >-
+            `sudo apt-get update` on the host shows why (a source that does not answer, a
+            proxy, name service, a full disk). Until it succeeds no new update is seen
+            there, security fixes included, and unattended upgrades install none.
+          # evidence: rows('Last refresh', 'os_updates_lists_last_success_timestamp_seconds{host=%q} > 0', '{value:time}', by='host', none='none on record');
+          #   rows('Declared age', 'os_updates_lists_max_age_seconds{host=%q}', '{value:duration}', by='host');
+          #   pending_updates();
+          #   units('apt-daily|apt-daily-upgrade|unattended-upgrades')
+          evidence: "Last refresh: {{ with printf `os_updates_lists_last_success_timestamp_seconds{host=%q} > 0` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}none on record{{ end }}. Declared age: {{ with printf `os_updates_lists_max_age_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Pending packages: {{ with printf `os_updates_pending_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(apt-daily|apt-daily-upgrade|unattended-upgrades)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       # Hosts drift apart between maintenance windows: an update one node took and
       # another held back, a package or kernel changed by hand, a component's playbook
       # run on some of its hosts only. Unattended upgrades land on each node at its own

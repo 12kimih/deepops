@@ -375,7 +375,9 @@ one at a time, through Slurm itself:
   (`os_updates_pending_packages{kind="all"}`, `os_updates_reboot_required`) read from
   Prometheus (`rolling_updates_prometheus_url`). What cannot be read is never "nothing
   to do": without Prometheus, without a sample, with a measurement over two days old or
-  one apt could not make, the node is taken as having updates, and the journal says so.
+  one apt could not make, or with package lists not refreshed within the node's declared
+  age (`os_updates_lists_max_age_days`), the node is taken as having updates, and the
+  journal says so.
 - Slurm then runs the node's RebootProgram. Set `slurm_reboot_program` to
   `/usr/local/libexec/deepops-reboot` (installed by `roles/os_updates`) and give
   `slurm_resume_timeout` room for the upgrade and the boot (1800). With the round's
@@ -410,6 +412,15 @@ The controller and the NFS server are never in the round: their held-back stacks
 a maintenance window, and `OsUpdatesOverdue` says when any update has waited over 40
 days. `OsUnattendedUpgradesBehind` says when the daily unattended run left security
 fixes it installs itself (a failed or partial run); its debug log is on.
+
+apt plans an upgrade from the package lists it last fetched, and plans with success from
+lists of any age: a host that cannot refresh them reads nothing pending for ever. Each
+host therefore exports when its lists were last refreshed with success
+(`os_updates_lists_last_success_timestamp_seconds`: the stamp an apt hook of
+`roles/os_updates` writes after every `apt-get update` that fetched something, or the
+distribution's own `update-success-stamp`, whichever is newer) and the age it declares
+for them (`os_updates_lists_max_age_days`, 3). Past it `OsPackageListsStale` says so, and
+the rolling update no longer takes the host's "nothing pending" as known.
 
 #### On RHEL
 

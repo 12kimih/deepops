@@ -886,6 +886,16 @@ apt on {host} cannot plan an upgrade, so its pending-update counts mean nothing 
 
 Evidence: Half-installed packages, Units.
 
+### OsPackageListsStale
+
+{host} has not refreshed its package lists within the declared age, so its pending-update counts mean nothing (severity `warning`, after `1h`)
+
+`sudo apt-get update` on the host shows why (a source that does not answer, a proxy, name service, a full disk). Until it succeeds no new update is seen there, security fixes included, and unattended upgrades install none.
+
+Evidence: Last refresh, Declared age, Pending packages, Units.
+
+Why: apt plans an upgrade from the package lists it last fetched, and plans with success from lists of any age: on a host that cannot refresh them (its mirror or proxy gone, no name service, a full disk) apt_ok stays 1 and nothing new is ever pending, so every alert above is quiet and the rolling update would pass the node over as up to date. The age is the host's own (os_updates_lists_max_age_days), the refresh the stamp apt's success hook writes; 0, no refresh on record, is as old.
+
 ### OsPackageVersionsDiffer
 
 {package} is installed at {value} different versions across the hosts (severity `warning`, after `26h`)

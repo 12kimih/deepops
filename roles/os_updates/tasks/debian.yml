@@ -167,6 +167,7 @@
             Type=oneshot
             TimeoutStartSec=15min
             Environment=OS_UPDATES_COMPONENT_RECORD={{ deepops_component_record }}
+            Environment=OS_UPDATES_LISTS_MAX_AGE={{ os_updates_lists_max_age_days | int * 86400 }}
             ExecStart=/usr/local/sbin/os-updates-metrics {{ node_exporter_prom_dir }}
             Nice=10
           # At every boot: the kept metrics at once (the textfile directory is usually
@@ -184,6 +185,7 @@
             Type=oneshot
             TimeoutStartSec=15min
             Environment=OS_UPDATES_COMPONENT_RECORD={{ deepops_component_record }}
+            Environment=OS_UPDATES_LISTS_MAX_AGE={{ os_updates_lists_max_age_days | int * 86400 }}
             ExecStart=/usr/local/sbin/os-updates-metrics --publish {{ node_exporter_prom_dir }}
             ExecStart=/usr/local/sbin/os-updates-metrics {{ node_exporter_prom_dir }}
             Nice=10
@@ -219,12 +221,17 @@
     # upgrade): measure again, so the metrics never show what an upgrade replaced until
     # the next daily run. --no-block: dpkg does not wait, and a start while one runs is
     # a no-op; || true: a host without systemd (a container) still installs packages.
-    - name: Measure again after every package change
+    # After every refresh of the package lists that fetched something (apt runs
+    # Post-Invoke-Success unless every source failed): note when, the stamp the metrics
+    # read (os_updates_lists_last_success_timestamp_seconds), and measure again, since what
+    # is pending follows from the lists as much as from the packages.
+    - name: Measure again after every package change and every refresh of the package lists
       ansible.builtin.copy:
         dest: /etc/apt/apt.conf.d/54deepops-os-updates-metrics
         content: |
           // Managed by DeepOps (roles/os_updates).
           DPkg::Post-Invoke { "systemctl start --no-block os-updates-metrics.service >/dev/null 2>&1 || true"; };
+          APT::Update::Post-Invoke-Success { "mkdir -p /var/lib/os-updates && touch /var/lib/os-updates/lists-refreshed; systemctl start --no-block os-updates-metrics.service >/dev/null 2>&1 || true"; };
         owner: root
         group: root
         mode: "0644"

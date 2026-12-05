@@ -387,6 +387,48 @@ tests:
               summary: "apt on n2 cannot plan an upgrade, so its pending-update counts mean nothing"
               description: "`apt-get -s dist-upgrade` on the host shows why (broken sources, held or conflicting packages)."
 
+  - name: package lists past the host's declared age warn, as do lists with no refresh on record
+    interval: 1h
+    input_series:
+      # n1 refreshed at one day, n2 has no record, n3 declares no age (an older command)
+      - series: 'os_updates_lists_last_success_timestamp_seconds{host="n1", instance="n1:9100"}'
+        values: '86400x200'
+      - series: 'os_updates_lists_max_age_seconds{host="n1", instance="n1:9100"}'
+        values: '259200x200'
+      - series: 'os_updates_lists_last_success_timestamp_seconds{host="n2", instance="n2:9100"}'
+        values: '0x200'
+      - series: 'os_updates_lists_max_age_seconds{host="n2", instance="n2:9100"}'
+        values: '259200x200'
+      - series: 'os_updates_lists_last_success_timestamp_seconds{host="n3", instance="n3:9100"}'
+        values: '0x200'
+      - series: 'os_updates_apt_ok{host="n1", instance="n1:9100"}'
+        values: '1x200'
+    alert_rule_test:
+      - eval_time: 3d
+        alertname: OsPackageListsStale
+        exp_alerts: []
+      - eval_time: 4d
+        alertname: OsPackageListsStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n2, instance: "n2:9100"}
+            exp_annotations:
+              evidence: "Last refresh: none on record. Declared age: 3d 0h 0m 0s. Pending packages: no data. Units: no data."
+              summary: "n2 has not refreshed its package lists within the declared age, so its pending-update counts mean nothing"
+              description: "`sudo apt-get update` on the host shows why (a source that does not answer, a proxy, name service, a full disk). Until it succeeds no new update is seen there, security fixes included, and unattended upgrades install none."
+      - eval_time: 4d2h
+        alertname: OsPackageListsStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
+            exp_annotations:
+              evidence: "Last refresh: 1970-01-02 00:00:00 +0000 UTC. Declared age: 3d 0h 0m 0s. Pending packages: no data. Units: no data."
+              summary: "n1 has not refreshed its package lists within the declared age, so its pending-update counts mean nothing"
+              description: "`sudo apt-get update` on the host shows why (a source that does not answer, a proxy, name service, a full disk). Until it succeeds no new update is seen there, security fixes included, and unattended upgrades install none."
+          - exp_labels: {severity: warning, host: n2, instance: "n2:9100"}
+            exp_annotations:
+              evidence: "Last refresh: none on record. Declared age: 3d 0h 0m 0s. Pending packages: no data. Units: no data."
+              summary: "n2 has not refreshed its package lists within the declared age, so its pending-update counts mean nothing"
+              description: "`sudo apt-get update` on the host shows why (a source that does not answer, a proxy, name service, a full disk). Until it succeeds no new update is seen there, security fixes included, and unattended upgrades install none."
+
   - name: a TLS certificate is said once per stage before it lapses, and as an outage once it has
     interval: 1h
     input_series:

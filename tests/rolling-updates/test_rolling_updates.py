@@ -43,8 +43,12 @@ class FakeSlurm:
         self.table[name].update(state=["IDLE", "DRAIN", "REBOOT_REQUESTED"], reason=reason)
 
 
-def measured(pending=0, reboot=0, apt_ok=1, at=NOW - HOUR):
-    return {"pending": pending, "reboot": reboot, "apt_ok": apt_ok, "measured": at}
+DAY = 86400
+
+
+def measured(pending=0, reboot=0, apt_ok=1, at=NOW - HOUR, lists=NOW - 6 * HOUR, lists_max_age=3 * DAY):
+    return {"pending": pending, "reboot": reboot, "apt_ok": apt_ok, "measured": at,
+            "lists": lists, "lists_max_age": lists_max_age}  # fmt: skip
 
 
 class Round(unittest.TestCase):
@@ -211,7 +215,8 @@ class Round(unittest.TestCase):
         self.facts = {"g2": measured(), "g3": measured()}
         self.move()
         self.assertEqual(self.taken(), ["g1"])
-        self.assertIn("no apt_ok, measured, pending, reboot in Prometheus", self.state["current"]["why"])
+        self.assertIn("no apt_ok, lists, lists_max_age, measured, pending, reboot in Prometheus",
+                      self.state["current"]["why"])  # fmt: skip
 
     def test_a_partial_stale_or_failed_measurement_is_unknown(self):
         whole = measured()
@@ -220,12 +225,35 @@ class Round(unittest.TestCase):
             ({k: v for k, v in whole.items() if k != "pending"}, "no pending in Prometheus"),
             (measured(apt_ok=0), "apt could not simulate"),
             (measured(at=NOW - ru.FRESH - 1), "measured 2 days ago"),
+            # an older os-updates-metrics on the node exports neither fact of its lists
+            ({k: v for k, v in whole.items() if not k.startswith("lists")}, "no lists, lists_max_age in"),
+            ({k: v for k, v in whole.items() if k != "lists_max_age"}, "no lists_max_age in Prometheus"),
         ):
             todo, said = ru.judge(facts, "", NOW)
             self.assertTrue(todo, why)
             self.assertIn(why, said)
             self.assertIn("taken as pending", said)
         self.assertEqual(ru.judge(measured(at=NOW - ru.FRESH), "", NOW)[0], False, "fresh at the bound")
+
+    def test_package_lists_past_their_declared_age_are_unknown_whatever_apt_counted(self):
+        # apt plans with success from lists of any age: 0 pending and apt_ok 1 from lists
+        # a node could not refresh for a month say nothing.
+        self.assertEqual(
+            ru.judge(measured(lists=NOW - 30 * DAY), "", NOW),
+            (True, "its updates unknown (package lists last refreshed 30 days ago, over the declared 3): "
+                   "taken as pending"),
+        )  # fmt: skip
+        self.assertEqual(
+            ru.judge(measured(lists=0), "", NOW),
+            (True, "its updates unknown (no refresh of its package lists on record): taken as pending"),
+        )
+        self.assertEqual(ru.judge(measured(lists=NOW - 3 * DAY), "", NOW)[0], False, "within it at the bound")
+        self.assertEqual(ru.judge(measured(lists=NOW - 5 * DAY, lists_max_age=7 * DAY), "", NOW)[0], False,
+                         "the age is the node's own declared one")  # fmt: skip
+        self.facts = {"g1": measured(lists=NOW - 30 * DAY), "g2": measured(), "g3": measured()}
+        self.move()
+        self.assertEqual(self.taken(), ["g1"], "taken, not passed over as up to date")
+        self.assertIn("package lists last refreshed 30 days ago", self.state["current"]["why"])
         self.assertEqual(ru.judge(measured(pending=58, reboot=1), "", NOW),
                          (True, "58 packages pending, a reboot asked for"))  # fmt: skip
 
@@ -335,10 +363,13 @@ class Facts(unittest.TestCase):
             ("os_updates_reboot_required", {"host": "g1"}, 1),
             ("os_updates_apt_ok", {"host": "g1"}, 1),
             ("os_updates_metrics_timestamp_seconds", {"host": "g1"}, NOW - 60),
+            ("os_updates_lists_last_success_timestamp_seconds", {"host": "g1"}, NOW - 90),
+            ("os_updates_lists_max_age_seconds", {"host": "g1"}, 3 * DAY),
             ("os_updates_reboot_required", {"instance": "g2:9100"}, 0),
         ))  # fmt: skip
         self.assertEqual(why, "")
-        self.assertEqual(facts, {"g1": measured(pending=58, reboot=1, at=NOW - 60), "g2": {"reboot": 0}})
+        self.assertEqual(facts, {"g1": measured(pending=58, reboot=1, at=NOW - 60, lists=NOW - 90),
+                                 "g2": {"reboot": 0}})  # fmt: skip
 
     def test_the_query_takes_the_whole_upgrades_count_only(self):
         self.assertIn('kind=~"all|"', ru.FACTS_QUERY)

@@ -20,7 +20,8 @@ rolling_updates_state: present
 rolling_updates_nodes: "{{ groups['slurm-node'] | default([]) }}"
 # Where the round reads whether a node has anything to update (os_updates' metrics:
 # os_updates_pending_packages{kind="all"}, os_updates_reboot_required). Without it, or
-# for a node it has no fresh measurement of, the node is taken as having updates.
+# for a node it has no fresh measurement of, or whose package lists are older than the
+# node declares (os_updates_lists_max_age_days), the node is taken as having updates.
 rolling_updates_prometheus_url: "{{ prometheus_url }}"
 # When a round begins: the first Monday of each month, in the morning (systemd.time(7)).
 rolling_updates_start_on_calendar: "Mon *-*-01..07 10:00:00"

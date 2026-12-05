@@ -19,8 +19,10 @@ One node is in the round at a time. When none is, every node still pending is re
   over for now, as is one with nothing to do: no package a full upgrade would install
   and no reboot asked for (os_updates' metrics, read from Prometheus). Draining such a
   node would idle its GPUs for nothing. What cannot be read is never "nothing to do":
-  no Prometheus, no sample, a measurement older than FRESH or one apt could not make
-  takes the node as having updates, and says so;
+  no Prometheus, no sample, a measurement older than FRESH or one apt could not make,
+  package lists not refreshed within the node's declared age (apt plans from the lists
+  it last fetched, so a node that cannot refresh them reads nothing pending for ever)
+  take the node as having updates, and say so;
 - of the rest, the node whose jobs end soonest is taken (an idle one first, a job
   without an end last, the configured order between equals), so the round waits least.
 
@@ -66,13 +68,17 @@ NOT_BACK = {"DRAIN", "DRAINED", "DRAINING", "DOWN", "FAIL", "FAILING"}
 # What says whether a node has anything to update (roles/os_updates os-updates-metrics):
 # the packages a full upgrade would install (the simulation the upgrade itself runs,
 # held-back stacks included), whether a reboot is asked for (a package's, or a role's
-# through roles/maintenance reboot_request), whether apt could simulate, and when all
-# that was measured.
+# through roles/maintenance reboot_request), whether apt could simulate, when all that
+# was measured, and when the package lists the simulation read were last refreshed, with
+# the age past which the node declares them to say nothing (os_updates_lists_max_age_days,
+# the age OsPackageListsStale fires at).
 FACTS = {
     "os_updates_pending_packages": "pending",
     "os_updates_reboot_required": "reboot",
     "os_updates_apt_ok": "apt_ok",
     "os_updates_metrics_timestamp_seconds": "measured",
+    "os_updates_lists_last_success_timestamp_seconds": "lists",
+    "os_updates_lists_max_age_seconds": "lists_max_age",
 }
 FACTS_QUERY = f'{{__name__=~"{"|".join(FACTS)}", kind=~"all|"}}'
 # A measurement older than this says nothing of today: os_updates measures daily, at
@@ -93,9 +99,10 @@ def out_of_service(node):
 
 
 def judge(facts, why, now):
-    """(has updates, why) of a node whose update facts are FACTS ({pending, reboot,
-    apt_ok, measured}, or less) at NOW; WHY says why none could be read at all. Only a
-    fresh, whole measurement of no package and no reboot is "nothing to do"."""
+    """(has updates, why) of a node whose update facts are FACTS (FACTS' values, or fewer)
+    at NOW; WHY says why none could be read at all. Only a fresh, whole measurement, from
+    package lists within their declared age, of no package and no reboot is "nothing to
+    do"."""
     if facts is None:
         return True, f"its updates unknown ({why}): taken as pending"
     missing = sorted(set(FACTS.values()) - set(facts))
@@ -106,22 +113,37 @@ def judge(facts, why, now):
     age = now - facts["measured"]
     if age > FRESH:
         return True, f"its updates unknown (measured {age / 86400:.0f} days ago): taken as pending"
+    if not facts["lists"]:
+        return True, "its updates unknown (no refresh of its package lists on record): taken as pending"
+    age = now - facts["lists"]
+    if age > facts["lists_max_age"]:
+        return True, (
+            f"its updates unknown (package lists last refreshed {age / 86400:.0f} days ago, "
+            f"over the declared {facts['lists_max_age'] / 86400:.0f}): taken as pending"
+        )
     todo = [f"{facts['pending']:.0f} packages pending"] if facts["pending"] > 0 else []
     todo += ["a reboot asked for"] if facts["reboot"] > 0 else []
     return (True, ", ".join(todo)) if todo else (False, "no package pending, no reboot asked for")
 
 
 def read_facts(url):
-    """({host: {pending, reboot, apt_ok, measured}}, "") from the Prometheus at URL, or
-    (None, why) when it gave no answer or none is set. A host two targets report is read
-    at its worse value."""
+    """({host: {FACTS' values}}, "") from the Prometheus at URL, or (None, why) when it
+    gave no answer or none is set. A host two targets report is read at its worse
+    value."""
     if not url:
         return None, "no Prometheus set"
     try:
         rows = Prometheus(url).query(FACTS_QUERY)
     except PrometheusError as e:
         return None, str(e)
-    worse = {"pending": max, "reboot": max, "apt_ok": min, "measured": min}
+    worse = {
+        "pending": max,
+        "reboot": max,
+        "apt_ok": min,
+        "measured": min,
+        "lists": min,
+        "lists_max_age": min,
+    }
     out = {}
     for r in rows:
         fact = FACTS.get(r["metric"].get("__name__"))
