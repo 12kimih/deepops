@@ -84,5 +84,19 @@ class Mountstats(unittest.TestCase):
         self.assertEqual(out["mountpoint"], "/host/home")
 
 
+class Slurmctld(unittest.TestCase):
+    def test_each_set_is_scraped_at_the_interval_metrics_html_advises(self):
+        # metrics.html "Performance Impact": each request takes slurmctld's locks; 60-120 s.
+        values = {**role_defaults("prometheus_paths"), **role_defaults("prometheus"), "ansible_managed": "",
+                  "inventory_hostname": "m", "prometheus_slurmctld_targets": ["ctl:6817"]}  # fmt: skip
+        cfg = yaml.safe_load(render(TEMPLATE, values))
+        jobs = [j for j in cfg["scrape_configs"] if j["job_name"].startswith("slurmctld-")]
+        self.assertEqual(len(jobs), len(values["prometheus_slurmctld_metrics"]))
+        for job in jobs:
+            seconds = int(job["scrape_interval"].rstrip("s"))
+            self.assertTrue(60 <= seconds <= 120, job)
+        self.assertNotIn("scrape_interval", scrape_job(), "the other jobs keep the global interval")
+
+
 if __name__ == "__main__":
     unittest.main()

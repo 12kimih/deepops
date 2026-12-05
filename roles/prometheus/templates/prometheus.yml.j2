@@ -23,6 +23,7 @@ scrape_configs:
         labels: {host: '{{ inventory_hostname }}', module: alertmanager}
 {% for set in prometheus_slurmctld_metrics if prometheus_slurmctld_targets | length > 0 %}
   - job_name: slurmctld-{{ set }}
+    scrape_interval: {{ prometheus_slurmctld_scrape_interval }}
     metrics_path: /metrics/{{ set }}
     static_configs:
       - targets: {{ prometheus_slurmctld_targets | to_json }}
