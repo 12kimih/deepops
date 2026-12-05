@@ -478,7 +478,7 @@ def hour_line(report, cancelled=(), hot=()):
     if report["idle"]:
         parts.append(f"{IDLE_JOB} {len(report['idle'])}개 ({owners_text(report['idle'])})")
     if cancelled:
-        parts.append(f"{cards.TITLES['cancelled_jobs']} {len(cancelled)}개 ({owners_text(cancelled)})")
+        parts.append(f"{cards.TITLES['cancelled']} {len(cancelled)}개 ({owners_text(cancelled)})")
     for h, said in hot:
         # Each heavy disk with what was said of it (io_recent): the people past the share
         # with their I/O shares ("I/O 점유율 alice 71%"), or the disk's use when nobody was.
@@ -579,14 +579,14 @@ def day_summary(date, samples, dashboard_url="", hours=None):
             ("평균 GPU 사용률", util, ""),
             (cards.TITLES["peak_pending_jobs"], f"{max(s['pending'] for s in samples)}개", ""),
             (IDLE_JOB, f"{len(jobs)}개", "warn" if jobs else "ok"),
-            (cards.TITLES["cancelled_jobs"], f"{len(cancelled)}개", "act" if cancelled else "ok"),
+            (cards.TITLES["cancelled"], f"{len(cancelled)}개", "act" if cancelled else "ok"),
         ]),
     ]  # fmt: skip
     if hours is not None:
         blocks += hours_part(hours)
     if cancelled:
         lines = [f"- {escape(u)}: `{escape(j)}`" for u, j in cancelled]
-        blocks += cards.part(cards.TITLES["cancelled_jobs"], "\n".join(lines))
+        blocks += cards.part(cards.TITLES["cancelled"], "\n".join(lines))
     more = f"집계: 시간별 기록 {len(samples)}건, 1시간 단위."
     if dashboard_url:
         more += f" <{dashboard_url}|Grafana>"

@@ -22,6 +22,10 @@ import sys
 # The moment every case stands at: 1970-01-08 14:00 in Asia/Seoul.
 NOW = 7 * 86400 + 5 * 3600
 HOUR = 3600
+# When the cases' announced disk limit starts: 1970-01-17 00:00 in Asia/Seoul. Every
+# limit the earlier messages announced started with its day, so they say the day alone,
+# as today's code says a limit that starts at a day's first minute (disk_report.starts_at).
+LIMIT_FROM = NOW + 9 * 86400 - 14 * HOUR
 DASHBOARD = "https://grafana.example/d/gpu"
 
 # Slurm's JSON (scontrol --json show jobs, -d): bob's two GPUs idle for 5 hours, carol's
@@ -77,7 +81,7 @@ DISK = {
                               ({"filesystem": "/scratch", "user": "carol", "host": "m2"}, 2 * T, None)],
     "disk_quota_limit_bytes": [({"filesystem": "/home", "user": u, "kind": k}, v, None)
                                for u in ("bob", "alice") for k, v in (("warn", 9 * T), ("hard", 10 * T))],
-    "disk_quota_limit_from_timestamp_seconds": [({"filesystem": "/home", "user": u}, NOW + 9 * 86400, None)
+    "disk_quota_limit_from_timestamp_seconds": [({"filesystem": "/home", "user": u}, LIMIT_FROM, None)
                                                 for u in ("bob", "alice")],
     "disk_quota_used_inodes": [({"filesystem": "/home", "user": "bob"}, 1000, None)],
     "disk_quota_project_used_bytes": [({"filesystem": "/home", "project": "shared"}, 5 * T, 4 * T)],

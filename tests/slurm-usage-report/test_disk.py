@@ -374,13 +374,16 @@ class RenderTests(unittest.TestCase):
         text = text_of(card)
         self.assertIn("bob: 21G (한도 20G 초과)\n", rich.plain(text))
         self.assertIn("alice: 18G (경고 수준 15G 초과, 한도 20G)\n", rich.plain(text))
-        self.assertEqual(text.count(start), 1, "the day once, in the note")
-        self.assertIn(f"한도 적용 시작: {start} (login:/)", text)
-        self.assertNotIn("도달", text, "nothing is refused yet")
-        # Owner 2026-12-05: the DM states in figures how far past, the moment the limit
-        # starts (its time too, where it is not the day's first minute) and what it
-        # does from then, each from its one source (margins, starts_at, consequences).
+        # Owner 2026-12-05: every place a person reads says the moment the limit starts,
+        # its time too where it is not the day's first minute (a limit from 10:00 read
+        # "from the 9th" in the card while the DM said the hour): the card's note, the
+        # DM and `usage disk` take it from the one reading, starts_at.
         moment = f"{datetime.fromtimestamp(day):%Y-%m-%d %H:%M}"
+        self.assertEqual(text.count(start), 1, "the moment once, in the note")
+        self.assertIn(f"한도 적용 시작: {moment} (login:/)", text)
+        self.assertNotIn("도달", text, "nothing is refused yet")
+        # The DM states in figures how far past, the moment and what the limit does from
+        # then, each from its one source (margins, starts_at, consequences).
         self.assertEqual(disk_report.starts_at(bob[3]), moment)
         self.assertEqual(
             disk_report.dm_text(bob, True).split("\n"),
@@ -393,6 +396,19 @@ class RenderTests(unittest.TestCase):
             ["`login:/` 사용량 18G: 경고 수준 15G 초과, 한도 20G", "- 초과량: 3G", "- 한도까지: 2G",
              f"- 한도 적용 시작: {moment}", "- 한도 도달 시: 쓰기 거부"],
         )  # fmt: skip
+        # A site whose limits start at 10:00 of a day: the card, the DM and the row of
+        # `usage` each say that hour.
+        ten = datetime(2026, 12, 9, 10, 0).timestamp()
+        prom.now["disk_quota_limit_from_timestamp_seconds"] = [
+            row(ten, host="login", filesystem="/", user=u) for u in ("alice", "bob", "carol")
+        ]
+        at_ten = disk_report.collect(prom, NOW)
+        (_, card), _ = disk_report.render(at_ten)
+        self.assertIn("한도 적용 시작: 2026-12-09 10:00 (login:/)", text_of(card))
+        self.assertIn(
+            "- 한도 적용 시작: 2026-12-09 10:00", disk_report.dm_text(disk_report.over_warn(at_ten)[0], True)
+        )
+        self.assertEqual(disk_report.starts_text(disk_report.over_warn(at_ten)[0][3]), "2026-12-09 10:00부터")
         midnight = datetime.fromtimestamp(day).replace(hour=0, minute=0, second=0).timestamp()
         self.assertEqual(disk_report.starts_at({"from": midnight}), start, "a day's first minute: the day")
         self.assertEqual(rich.problems(rich.blocks(disk_report.dm_text(bob, True))), [])

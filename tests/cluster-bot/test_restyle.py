@@ -296,6 +296,20 @@ class Rules(unittest.TestCase):
         self.assertEqual(rich.problems(m), [], "shown as written")
         self.assertEqual(restyle.restyled(m)[1], [], "once")
 
+    def test_the_list_of_what_a_rule_ended_takes_its_title_of_both_kinds(self):
+        """2026-12-05: the list holds a login node's processes too (the I/O rule), so its
+        title names both; an earlier record takes it, once."""
+        title = cards.TITLES["cancelled"]
+        for old, new in (
+            ("**14:00** GPU 10/16장 할당 (63%), 평균 GPU 사용률 40%, 대기 중인 잡 3개, 자동 취소 잡 1개 (alice)",
+             f"**14:00** GPU 10/16장 할당 (63%), 평균 GPU 사용률 40%, 대기 중인 잡 3개, {title} 1개 (alice)"),
+            ("**자동 취소 잡**\n- alice: `101`", f"**{title}**\n- alice: `101`"),
+        ):  # fmt: skip
+            m, names = restyle.restyled({"text": old, "blocks": rich.blocks(old)})
+            shown = "\n".join(filter(None, (rich.markdown(b) for b in m["blocks"])))
+            self.assertEqual(shown, new)
+            self.assertEqual(restyle.restyled(m)[1], [], "once")
+
     def test_a_disk_dm_takes_todays_bullets_with_the_facts_it_had(self):
         """Owner 2026-12-05: the disk DM states its figures as bullets under where the
         person stands. An earlier DM's copy in the DM log takes that frame with the two

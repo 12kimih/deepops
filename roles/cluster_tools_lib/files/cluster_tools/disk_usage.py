@@ -6,7 +6,7 @@ All from Prometheus (prometheus_url in the site file), the series the cluster al
 keeps; nothing is measured here:
   space    roles/disk_quota's metrics: the bytes and files each person holds on each
            counted filesystem, the warn level (a notice) and the hard limit (the kernel
-           refuses the write that would pass it; an announced one from its day)
+           refuses the write that would pass it; an announced one from its moment)
   folders  the folders worth cleaning (cluster_tools.cleanup: unused past the stale
            period), the largest and longest unused first
   shared   the parts of a shared tree that are yours (the shared data you asked for,
@@ -26,7 +26,7 @@ from . import rules
 from .usage import JSON_NOTE
 from .cli import Command, Opt, opt_json, opt_user, run_main
 from .exits import CANNOT_RUN, UNKNOWN
-from .disk_report import USAGE, exports, host_of, place_key, where
+from .disk_report import USAGE, exports, host_of, place_key, starts_at, where
 from .io_report import quoted
 from .render import Grid, size, width
 
@@ -74,7 +74,7 @@ NOTES = [
     "Sources, all read from Prometheus (nothing is measured here):\n"
     "  space    the disk quota metrics: bytes and files on each counted filesystem, the warn\n"
     "           level (a notice) and the limit (the kernel refuses the write past it; a\n"
-    "           limit announced and not enforced yet, from the day shown with it).\n"
+    "           limit announced and not enforced yet, from the moment shown with it).\n"
     "           The host itself answers `quota -s` with the live figures.\n"
     "  folders  the folders worth cleaning: unused past the stale period, the largest and\n"
     "           longest unused first, from each filesystem's last scan (its time shown; the\n"
@@ -191,7 +191,7 @@ def render(data, theme):
                 align=["l", "r", "r", "r", "r", "r", "r"],
                 groups=[("SPACE", 1, 3), ("FILES", 4, 6)])  # fmt: skip
     for r in data["space"]:
-        start = f" from {time.strftime('%Y-%m-%d', time.localtime(r['from']))}" if r.get("from") else ""
+        start = f" from {starts_at(r)}" if r.get("from") else ""
         grid.row(
             [
                 (r["where"], "text"),
