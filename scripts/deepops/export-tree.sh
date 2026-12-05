@@ -12,6 +12,8 @@
 # config.
 export_tree() {
     local repo="$1" tree="$2" dir="$3" path
+    # A killed run's copy is swept with its directory (scratch.sh); its entry goes here.
+    git -C "${repo}" worktree prune
     git -C "${repo}" worktree add --quiet --detach --no-checkout "${dir}" HEAD
     git -C "${dir}" read-tree "${tree}"
     git -C "${dir}" checkout-index --all --force
