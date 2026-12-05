@@ -30,8 +30,23 @@ read them. Node_exporter textfile series, every minute:
       (2026-12-05): node_exporter gives a unit's state, not that it is meant to run.
       Left out: a oneshot that does not stay active, a service a timer, path or
       socket starts, and what ran only briefly (a boot-time job).
+  host_evidence_journal_wait_ratio{device,mountpoint,waits_on}
+      What each ext4 journal thread (jbd2/<device>) waited on, as the share of this
+      run's looks at its kernel stack (LOOKS, a second apart) it was found waiting
+      there: "data writeback" (a commit waits for file data to reach the disk: its
+      own ordered data, or data a throttled cgroup's writeback holds), "open handles",
+      "checkpoint", "the disk" (the journal's own blocks or a flush), "other". An idle
+      or running journal has no series. Every write on the filesystem waits behind a
+      waiting journal, on an NFS server each client's too.
+  host_evidence_nfsd_blocked{waits_on}
+      The NFS server threads in uninterruptible sleep, by what their kernel stack
+      waits on: "the journal", "the dirty limit", "data writeback", "a lock", "the
+      disk", "other".
   host_evidence_last_success_timestamp_seconds
       When this was measured.
+
+A waiting journal's stack is also written to stderr (the journal of this unit), so the
+frames are there to read after the stall.
 
 A source that is not there is left out and never fails the run: a host without NVIDIA
 GPUs has no nvidia-smi, cgroup v1 has no memory.stat of this layout. One that is there
@@ -39,7 +54,7 @@ and does not answer is said on stderr (the journal) and left out the same way, s
 hung nvidia-smi does not cost the other facts.
 
 CONFIG: proc_root, cgroup_root, textfile, and the commands nvidia_smi and systemctl.
-It reads and changes nothing. Python 3.9 or newer, standard library only.
+It reads and changes nothing; the kernel stacks need root. Python 3.9 or newer, standard library only.
 """
 
 import os
@@ -66,6 +81,30 @@ LISTED = re.compile(r"([A-Za-z0-9][A-Za-z0-9:_.@\\-]*\.(?:service|socket|timer|p
 # How long a unit must have run for its stop to be one: a job of the boot runs seconds.
 STOPPED_AFTER = 600
 STOPPED = "Id,LoadState,ActiveState,Type,RemainAfterExit,TriggeredBy,ActiveEnterTimestampMonotonic,InactiveEnterTimestampMonotonic"
+# How often a run looks at the journal threads' stacks, and how far apart (seconds): a
+# stall of a few seconds is seen by some of them.
+LOOKS = 5
+GAP = 1.0
+JOURNAL = re.compile(r"^jbd2/(.+)-\d+$")
+# A line of /proc/<pid>/stack: "[<0>] function+0x26d/0x280 [module]".
+FRAME = re.compile(r"\s*(?:\[<[^>]*>\]\s*)?([^\s+]+)")
+# What a kernel stack waits on, by a function named in it: the first entry that
+# matches, the narrower wait first (a wait for writeback also sleeps in io_schedule).
+JOURNAL_WAITS = (
+    ("data writeback", ("folio_wait_writeback", "wait_on_page_writeback", "filemap_fdatawait",
+                        "journal_finish_inode_data_buffers")),
+    ("open handles", ("jbd2_journal_wait_updates",)),
+    ("checkpoint", ("jbd2_log_do_checkpoint", "jbd2_cleanup_journal_tail")),
+    ("the disk", ("submit_bio_wait", "wait_on_buffer", "blkdev_issue_flush", "io_schedule", "bit_wait_io")),
+)  # fmt: skip
+NFSD_WAITS = (
+    ("the journal", ("wait_transaction_locked", "jbd2_log_wait_commit", "jbd2_log_wait_for_space",
+                     "jbd2_complete_transaction")),
+    ("the dirty limit", ("balance_dirty_pages",)),
+    ("data writeback", ("folio_wait_writeback", "wait_on_page_writeback", "filemap_fdatawait")),
+    ("a lock", ("rwsem_down_write_slowpath", "rwsem_down_read_slowpath", "mutex_lock_slowpath")),
+    ("the disk", ("submit_bio_wait", "wait_on_buffer", "io_schedule", "bit_wait_io")),
+)  # fmt: skip
 
 
 def load_config(path):
@@ -241,9 +280,83 @@ def stopped_units(systemctl):
     return out
 
 
-def collect(cfg, now=None):
+def frames(stack):
+    """The functions of a kernel stack as /proc/<pid>/stack prints it, innermost first:
+    "[<0>] kjournald2+0x26d/0x280" is kjournald2."""
+    return [m.group(1) for line in lines(stack) if (m := FRAME.match(line))]
+
+
+def waits_on(stack, table):
+    """What STACK (frames) waits on by TABLE, or "other"."""
+    for label, names in table:
+        if any(name in frame for frame in stack for name in names):
+            return label
+    return "other"
+
+
+def threads(proc_root):
+    """{pid: comm} of this host's processes."""
+    out = {}
+    for pid in os.listdir(proc_root):
+        if pid.isdigit():
+            comm = read(os.path.join(proc_root, pid, "comm"))
+            if comm:
+                out[pid] = comm.strip()
+    return out
+
+
+def mount_of(proc_root, device):
+    """Where DEVICE (sdb1) is mounted, by /proc/self/mountinfo, or ""."""
+    for line in lines(read(os.path.join(proc_root, "self", "mountinfo"))):
+        before, _, after = line.partition(" - ")
+        source = after.split()[1:2]
+        if source and os.path.basename(source[0]) == device:
+            return before.split()[4]
+    return ""
+
+
+def journal_waits(proc_root, names, looks=LOOKS, sleep=time.sleep):
+    """{(device, mountpoint, waits on): share of LOOKS} of the ext4 journal threads among
+    NAMES ({pid: comm}) found waiting. A thread asleep in kjournald2 itself has nothing
+    to commit; one whose stack cannot be read (not root, or it runs) is not waiting."""
+    journals = {pid: m.group(1) for pid, comm in names.items() if (m := JOURNAL.match(comm))}
+    seen, said = Counter(), set()
+    for look in range(looks if journals else 0):
+        if look:
+            sleep(GAP)
+        for pid, device in journals.items():
+            stack = frames(read(os.path.join(proc_root, pid, "stack")))
+            if not stack or stack[0] == "kjournald2":
+                continue
+            label = waits_on(stack, JOURNAL_WAITS)
+            seen[(device, label)] += 1
+            if (device, label) not in said:
+                said.add((device, label))
+                print(f"jbd2/{device} waits on {label}: {'; '.join(stack[:12])}", file=sys.stderr)
+    return {(device, mount_of(proc_root, device), label): n / looks for (device, label), n in seen.items()}
+
+
+def nfsd_blocked(proc_root, names):
+    """{waits on: threads} of the NFS server threads in uninterruptible sleep."""
+    out = Counter()
+    for pid, comm in names.items():
+        if comm != "nfsd":
+            continue
+        stat = read(os.path.join(proc_root, pid, "stat")) or ""
+        if stat.rpartition(")")[2].split()[:1] == ["D"]:
+            out[waits_on(frames(read(os.path.join(proc_root, pid, "stack"))), NFSD_WAITS)] += 1
+    return dict(out)
+
+
+def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep):
     """{series: value} of this host."""
     values = {}
+    names = threads(cfg["proc_root"])
+    for (device, mount, label), share in journal_waits(cfg["proc_root"], names, looks, sleep).items():
+        labels = {"device": device, "mountpoint": mount, "waits_on": label}
+        values[prom.key("host_evidence_journal_wait_ratio", **labels)] = round(share, 3)
+    for label, count in nfsd_blocked(cfg["proc_root"], names).items():
+        values[prom.key("host_evidence_nfsd_blocked", waits_on=label)] = count
     for (device, user, command), size in gpu_processes(cfg["nvidia_smi"], cfg["proc_root"]).items():
         values[prom.key("host_evidence_gpu_process_bytes", device=device, user=user, process=command)] = size
     for source, table in (("login", login_memory(cfg["cgroup_root"])),

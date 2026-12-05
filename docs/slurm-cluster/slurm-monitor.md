@@ -252,16 +252,21 @@ the same in every alert. A value takes a format: `{value:bytes}`, `percent`, `du
 script's `EXEMPT` (`tests/monitoring/test_alert_evidence.py`); every query is checked as
 PromQL, and the rule cases in `tests/monitoring/` hold what each renders with and without
 data. What Prometheus does not hold (a log line) is not in the evidence: the description
-names the command that shows it. Four facts no exporter gives are read on each host
+names the command that shows it. The facts no exporter gives are read on each host
 every minute by `roles/host_evidence` (`playbooks/slurm-cluster/host-evidence.yml`, on
 with the monitoring): the processes on a GPU in no Slurm job
 (`host_evidence_gpu_process_bytes{device,user,process}`), the memory each person's
 logins and jobs hold without the page cache
 (`host_evidence_user_memory_bytes{user,source}`, for `HostMemoryExhausted`), each
 failed unit's result and exit status (`host_evidence_unit_failed_info{name,result,detail}`,
-for `HostSystemdUnitFailed`) and each unit the host starts at boot that ran and was
+for `HostSystemdUnitFailed`), each unit the host starts at boot that ran and was
 stopped (`host_evidence_unit_stopped_info{name}`, for `HostServiceStopped`: a stopped
-unit is inactive, not failed, and no exporter says it was meant to run).
+unit is inactive, not failed, and no exporter says it was meant to run),
+and what each ext4 journal thread and the NFS server
+threads waited on, by their kernel stacks
+(`host_evidence_journal_wait_ratio{device,mountpoint,waits_on}`,
+`host_evidence_nfsd_blocked{waits_on}`, for `NfsClientStalled` and `NfsClientSlow`; a
+waiting journal's stack also goes to the unit's journal, `journalctl -u host-evidence`).
 `HostEvidenceStale` and `HostEvidenceNeverReported` warn when it stops.
 
 Slurm's accounting has its own two (`rules/slurm.yml`, group `slurm-accounting`): `SlurmAccountingQueued`

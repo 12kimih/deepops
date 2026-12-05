@@ -622,7 +622,7 @@ NFS {operation} on {mountpoint} answers {host} in {value} on average (severity `
 
 Past the threshold (prometheus_nfs_client_slow_ms) for 15 minutes, so every job on the node waits on its files. The dashboard Storage / NFS and disks shows which nodes and since when: all of them slow points at the server or its disks (Disk busy), one alone at its network or its own queue (NFS queue share).
 
-Evidence: Largest shares of the disk time behind  over 5 minutes.
+Evidence: Largest shares of the disk time behind  over 5 minutes, Its server's journal waited on, NFS server threads blocked.
 
 Why: A node's reads or writes on a watched mount slow for 15 minutes: the server, or the network to it, answers this node late.
 
@@ -632,7 +632,7 @@ NFS on {mountpoint} stalls on {value} nodes (severity `critical`, after `3m`)
 
 Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so the jobs on them wait on their files. The server or its disk is the cause: the dashboard Storage / NFS and disks shows the disk's load and whose it is, `usage io --user NAME` one person's.
 
-Evidence: Largest shares of the disk time behind  over 5 minutes.
+Evidence: Largest shares of the disk time behind  over 5 minutes, Its server's journal waited on, NFS server threads blocked.
 
 Why: NFS stalls: several nodes' reads or writes on a watched mount at once far past normal (deepops_nfs_client_stall_seconds, prometheus_nfs_client_stall_ms) for 3 minutes. A stall of 10 minutes (writes of 1.5 to 8.4 s on every node) ends before NfsClientSlow's 15 and was told by nothing.
 

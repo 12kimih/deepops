@@ -40,6 +40,14 @@ class Host:
         (d / "comm").write_text(comm + "\n")
         (d / "cgroup").write_text(cgroup + "\n")
 
+    def thread(self, pid, comm, state, stack):
+        """A kernel thread: its name, its state in stat and its kernel stack."""
+        d = self.d / "proc" / str(pid)
+        d.mkdir()
+        (d / "comm").write_text(comm + "\n")
+        (d / "stat").write_text(f"{pid} ({comm}) {state} 2 0 0 0 -1 2129984 0 0\n")
+        (d / "stack").write_text(stack)
+
     def memory(self, cgroup, anon, shmem, file=10**12):
         d = self.d / "cgroup" / cgroup.lstrip("/")
         d.mkdir(parents=True, exist_ok=True)
@@ -186,6 +194,141 @@ esac
 """
         he.collect(h.cfg(systemctl=h.command("systemctl", script)), now=5)
         self.assertEqual(log.read_text().split(" -- ")[1].split(), ["mariadb.service", "ssh.socket"])
+
+
+# The idle stack is as read on a home server's journal thread (2026-12-06); the waiting
+# ones are shaped as the kernel prints them for these waits (functions of fs/jbd2,
+# mm/filemap.c and fs/nfsd of Linux 6.8).
+IDLE = "[<0>] kjournald2+0x26d/0x280\n[<0>] kthread+0xf2/0x120\n[<0>] ret_from_fork+0x47/0x70\n[<0>] ret_from_fork_asm+0x1b/0x30\n"
+ORDERED = (
+    "[<0>] folio_wait_bit_common+0x13d/0x350\n[<0>] folio_wait_writeback+0x2c/0x90\n"
+    "[<0>] __filemap_fdatawait_range+0x7d/0xf0\n[<0>] filemap_fdatawait_range_keep_errors+0x12/0x50\n"
+    "[<0>] jbd2_journal_finish_inode_data_buffers+0x1e/0x30\n"
+    "[<0>] jbd2_journal_commit_transaction+0x7ef/0x1a40\n[<0>] kjournald2+0xab/0x280\n[<0>] kthread+0xf2/0x120\n"
+)
+LOG = (
+    "[<0>] io_schedule+0x46/0x80\n[<0>] bit_wait_io+0x11/0x80\n[<0>] __wait_on_buffer+0x33/0x50\n"
+    "[<0>] jbd2_journal_commit_transaction+0xfc7/0x1a40\n[<0>] kjournald2+0xab/0x280\n"
+)
+HANDLES = "[<0>] jbd2_journal_wait_updates+0x9a/0x100\n[<0>] jbd2_journal_commit_transaction+0x263/0x1a40\n[<0>] kjournald2+0xab/0x280\n"
+NFSD_JOURNAL = (
+    "[<0>] wait_transaction_locked+0x8a/0xd0\n[<0>] add_transaction_credits+0xd6/0x2a0\n"
+    "[<0>] start_this_handle+0xfb/0x520\n[<0>] jbd2__journal_start+0xfb/0x1e0\n"
+    "[<0>] ext4_dirty_inode+0x35/0x80\n[<0>] nfsd_vfs_write+0x2bd/0x6a0 [nfsd]\n[<0>] nfsd+0xd7/0x190 [nfsd]\n"
+)
+NFSD_DIRTY = "[<0>] balance_dirty_pages+0x4d9/0xa90\n[<0>] generic_perform_write+0x1a2/0x240\n[<0>] nfsd_vfs_write+0x2bd/0x6a0 [nfsd]\n"
+MOUNTINFO = (
+    "29 1 8:4 / / rw,relatime shared:1 - ext4 /dev/sda4 rw,errors=remount-ro\n"
+    "95 29 8:17 / /home rw,relatime shared:42 - ext4 /dev/sdb1 rw,stripe=256\n"
+)
+
+
+class Journal(unittest.TestCase):
+    """2026-12-06: every write on a home server stalled for minutes, the disk half idle,
+    and what the journal waited on had to be reasoned out afterwards. The collector
+    looks while it happens."""
+
+    def host(self, journal, nfsd=()):
+        h = Host(self)
+        me = h.d / "proc" / "self"
+        me.mkdir()
+        (me / "mountinfo").write_text(MOUNTINFO)
+        h.thread(1245, "jbd2/sdb1-8", "S", journal)
+        h.thread(791, "jbd2/sda4-8", "S", IDLE)
+        for i, (state, stack) in enumerate(nfsd):
+            h.thread(2000 + i, "nfsd", state, stack)
+        h.process(4000, UID, "nfsd", LOGIN)  # a person's program of that name: no stat, no stack
+        return h
+
+    def values(self, h, looks=1):
+        naps = []
+        found = he.collect(h.cfg(), now=1, looks=looks, sleep=naps.append)
+        return found, naps
+
+    def test_an_idle_journal_and_idle_servers_are_no_series(self):
+        found, naps = self.values(self.host(IDLE, [("I", ""), ("S", "")]), looks=5)
+        self.assertFalse(
+            [k for k in found if k[0].startswith(("host_evidence_journal", "host_evidence_nfsd"))]
+        )
+        self.assertEqual(naps, [he.GAP] * 4, "five looks, a second apart")
+
+    def test_a_commit_waiting_for_file_data_is_data_writeback(self):
+        h = self.host(ORDERED, [("D", NFSD_JOURNAL), ("D", NFSD_JOURNAL), ("D", NFSD_DIRTY), ("I", "")])
+        found, _ = self.values(h, looks=5)
+        key = prom.key(
+            "host_evidence_journal_wait_ratio", device="sdb1", mountpoint="/home", waits_on="data writeback"
+        )
+        self.assertEqual(found[key], 1.0)
+        self.assertEqual(
+            len([k for k in found if k[0] == "host_evidence_journal_wait_ratio"]),
+            1,
+            "the idle one is not there",
+        )
+        self.assertEqual(found[prom.key("host_evidence_nfsd_blocked", waits_on="the journal")], 2)
+        self.assertEqual(found[prom.key("host_evidence_nfsd_blocked", waits_on="the dirty limit")], 1)
+
+    def test_each_wait_has_its_name_the_narrower_first(self):
+        self.assertEqual(he.waits_on(he.frames(ORDERED), he.JOURNAL_WAITS), "data writeback")
+        self.assertEqual(he.waits_on(he.frames(LOG), he.JOURNAL_WAITS), "the disk")
+        self.assertEqual(he.waits_on(he.frames(HANDLES), he.JOURNAL_WAITS), "open handles")
+        self.assertEqual(
+            he.waits_on(["schedule", "jbd2_journal_commit_transaction"], he.JOURNAL_WAITS), "other"
+        )
+        self.assertEqual(he.waits_on(he.frames(NFSD_JOURNAL), he.NFSD_WAITS), "the journal")
+        self.assertEqual(he.frames(IDLE)[0], "kjournald2")
+        self.assertEqual(he.frames(NFSD_JOURNAL)[-1], "nfsd")
+
+    def test_the_share_of_the_looks_and_the_stack_in_the_units_journal(self):
+        h = self.host(ORDERED)
+        stacks = iter([ORDERED, IDLE, LOG, ORDERED, IDLE])
+
+        def nap(_):
+            (h.d / "proc/1245/stack").write_text(next(stacks))
+
+        (h.d / "proc/1245/stack").write_text(next(stacks))
+        import contextlib
+        import io
+
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            found = he.collect(h.cfg(), now=1, looks=5, sleep=nap)
+        labels = {"device": "sdb1", "mountpoint": "/home"}
+        self.assertEqual(
+            found[prom.key("host_evidence_journal_wait_ratio", waits_on="data writeback", **labels)], 0.4
+        )
+        self.assertEqual(
+            found[prom.key("host_evidence_journal_wait_ratio", waits_on="the disk", **labels)], 0.2
+        )
+        self.assertEqual(
+            said.getvalue().count(
+                "jbd2/sdb1 waits on data writeback: folio_wait_bit_common; folio_wait_writeback;"
+            ),
+            1,
+        )
+        self.assertEqual(said.getvalue().count("\n"), 2, "each wait once a run")
+
+    def test_a_stack_that_cannot_be_read_is_not_a_wait(self):
+        h = self.host(ORDERED, [("D", NFSD_JOURNAL)])
+        (h.d / "proc/1245/stack").unlink()  # not root, or the thread is gone
+        (h.d / "proc/2000/stack").unlink()
+        found, _ = self.values(h)
+        self.assertFalse([k for k in found if k[0] == "host_evidence_journal_wait_ratio"])
+        self.assertEqual(
+            found[prom.key("host_evidence_nfsd_blocked", waits_on="other")], 1, "blocked, on what unknown"
+        )
+
+    def test_a_device_with_no_mount_of_its_name_has_none(self):
+        h = self.host(IDLE)
+        h.thread(900, "jbd2/dm-3-8", "D", LOG)
+        found, _ = self.values(h)
+        self.assertEqual(
+            found[
+                prom.key(
+                    "host_evidence_journal_wait_ratio", device="dm-3", mountpoint="", waits_on="the disk"
+                )
+            ],
+            1.0,
+        )
 
 
 class Program(unittest.TestCase):
