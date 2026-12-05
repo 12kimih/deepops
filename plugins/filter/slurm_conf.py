@@ -20,15 +20,25 @@ false are YES and NO; a value with blanks is quoted.
 
 Reading. slurm_conf_parse(text, conf) -> {"global": {key: [values]}, "records": {(kind,
 name): {key: value}}}, keys lower-case, quotes stripped, comments and Jinja-free text
-only. slurm_conf_diff(old, new, conf) lists every setting that differs, for the
+only. slurm_conf_diff(old, new, conf) lists every setting that differs: for the
 equivalence check of a site's own file against the role's rendering
-(roles/slurm/tasks/conf-compare.yml).
+(roles/slurm/tasks/conf-compare.yml), and as what a deploy is about to change, the file
+on the controller against this run's rendering (roles/slurm/tasks/conf-change.yml). A
+secret's value (SECRETS) is never in it.
 
-Cluster. slurm_conf_cluster: the nodes (name, CPUs, memory, GPUs) and partitions (nodes,
-time limit) a slurm.conf's literal NodeName and PartitionName lines list, templates left
-out. The portal's overview page (open_ondemand_overview) and the admin docs
-(scripts/docs/site_facts.py cluster) both read it, so neither types the cluster.
+Risk. slurm_conf_risky(differences, accepted): the differences Slurm's manual says cost
+running jobs or the controller's state (RISKY, each with the manual's reason), as lines
+"where: Key=new"; a line listed in ACCEPTED (slurm_conf_accepted_changes) is the
+operator's decision and is left out.
 
+Cluster. The nodes (name, CPUs, memory, GPUs) and partitions (nodes, time limit), for
+the portal's overview page (open_ondemand_overview) and the admin docs
+(scripts/docs/site_facts.py cluster), so neither types the cluster. slurm_cluster reads
+the settings the role renders (each node's layers, slurm_partitions); slurm_conf_cluster
+reads the literal NodeName and PartitionName lines of a site's own slurm.conf template,
+templates left out.
+
+    {{ hostvars | slurm_cluster(groups['slurm-node'], slurm_partitions, slurm_partition_defaults) }}
     {{ lookup('file', slurm_conf_template) | slurm_conf_cluster }}       -> {nodes, partitions}
 
 Timers. slurm_timer_problems: Slurm's timers that must agree, on a rendered slurm.conf.
@@ -150,13 +160,25 @@ def slurm_record(settings, conf, part):
     return " ".join([f"{first}={_value(settings[first])}", *rest])
 
 
+def _gres_counts(host):
+    """Gres of a node's own gres.conf lines (slurm_gres), counted by name and type."""
+    counts = {}
+    for line in host.get("slurm_gres") or []:
+        n = int(line["Count"]) if "Count" in line else len(hostnames(str(line.get("File", ""))))
+        kind = ":".join(str(x) for x in (line["Name"], line.get("Type")) if x)
+        counts[kind] = counts.get(kind, 0) + n
+    return [f"{kind}:{n}" for kind, n in sorted(counts.items())]
+
+
 def slurm_node_hardware(host, manage_gpus=True, tmp_disk=None):
     """A node's measured slurm.conf fields, as `slurmd -C` prints them, from HOST (its
-    hostvars): the role's local facts (topology, memory), its gres.conf lines
+    hostvars): the role's local facts (topology, memory, gpus), its gres.conf lines
     (slurm_gres) and TMP_DISK (its job filesystem in MiB, slurm_tmp_disk). RealMemory is
     the measured total in whole GiB, rounded down: the total moves by a few MB with a
     kernel or firmware update, and every change rewrites slurm.conf and restarts every
-    daemon (a site fixes it with slurm_node_policy or slurm_node_conf)."""
+    daemon (a site fixes it with slurm_node_policy or slurm_node_conf). Without gres.conf
+    lines of its own, a node's Gres is the NVIDIA GPUs on its PCI buses (the gpus fact),
+    which slurmd then finds itself (AutoDetect)."""
     local = host["ansible_facts"]["ansible_local"]
     memory = local["memory"]
     if isinstance(memory, str):  # a fact that failed to parse as JSON: fail on it here
@@ -171,18 +193,72 @@ def slurm_node_hardware(host, manage_gpus=True, tmp_disk=None):
         "RealMemory": int(memory["total_mb"]) // 1024 * 1024,
     }
     if manage_gpus:
-        lines = host.get("slurm_gres") or []
-        if lines:
-            counts = {}
-            for line in lines:
-                n = int(line["Count"]) if "Count" in line else len(hostnames(str(line.get("File", ""))))
-                kind = ":".join(str(x) for x in (line["Name"], line.get("Type")) if x)
-                counts[kind] = counts.get(kind, 0) + n
-            out["Gres"] = [f"{kind}:{n}" for kind, n in sorted(counts.items())]
-        elif local["topology"]["gpu_topology"]:
-            out["Gres"] = f"gpu:{len(local['topology']['gpu_topology'])}"
+        counted = _gres_counts(host)
+        found = int((local.get("gpus") or {}).get("count") or 0)
+        if counted:
+            out["Gres"] = counted
+        elif found:
+            out["Gres"] = f"gpu:{found}"
     if tmp_disk:
         out["TmpDisk"] = int(tmp_disk)
+    return out
+
+
+def _measured(host):
+    local = (host.get("ansible_facts") or {}).get("ansible_local") or {}
+    return bool((local.get("topology") or {}).get("cpu_topology")) and bool(local.get("memory"))
+
+
+def slurm_node_settings(host, name, manage_gpus=True, tmp_disk=None, complete=True):
+    """NAME's slurm.conf record as settings, the one place its layers meet: what the
+    role measures on it (slurm_node_hardware; where the role's facts were not read, only
+    its Gres from its own gres.conf lines and TMP_DISK), under slurm_node_policy, under
+    the host's slurm_node_conf. COMPLETE (a record slurmctld is to read) refuses one
+    with neither measured nor declared CPUs and RealMemory: Slurm would take the node
+    for one CPU and one MiB."""
+    if _measured(host):
+        hardware = slurm_node_hardware(host, manage_gpus, tmp_disk)
+    else:
+        counted = _gres_counts(host) if manage_gpus else []
+        hardware = {
+            **({"Gres": counted} if counted else {}),
+            **({"TmpDisk": int(tmp_disk)} if tmp_disk else {}),
+        }
+    layers = [
+        {"NodeName": name},
+        hardware,
+        host.get("slurm_node_policy") or {},
+        host.get("slurm_node_conf") or {},
+    ]
+    out = slurm_settings(layers, "slurm.conf", "node")
+    missing = [k for k in ("CPUs", "RealMemory") if k not in out]
+    if complete and missing:
+        raise Error(
+            f"slurm.conf: node {name} has no {' or '.join(missing)}: its facts (roles/facts: topology, "
+            "memory) were not read and its slurm_node_conf declares none"
+        )
+    return out
+
+
+def slurm_cluster(hosts, nodes, partitions, partition_defaults=None, manage_gpus=True):
+    """{nodes: [{name, cpus, memory_mb, gres}], partitions: [{name, nodes, max_time}]}
+    of the settings roles/slurm renders: HOSTS {name: its variables} (hostvars, or a
+    site's host_vars over its group_vars), NODES the node names in order, PARTITIONS
+    (slurm_partitions) over PARTITION_DEFAULTS. A node nothing was measured on shows
+    what its settings declare."""
+    out = {"nodes": [], "partitions": []}
+    for name in nodes:
+        record = slurm_node_settings(hosts[name], name, manage_gpus, complete=False)
+        out["nodes"].append({
+            "name": name, "cpus": int(record.get("CPUs", 0) or 0),
+            "memory_mb": int(record.get("RealMemory", 0) or 0), "gres": _value(record.get("Gres", "")),
+        })  # fmt: skip
+    for partition in partitions or []:
+        record = slurm_settings([partition_defaults or {}, partition], "slurm.conf", "partition")
+        out["partitions"].append({
+            "name": str(record["PartitionName"]), "nodes": _value(record.get("Nodes", "")),
+            "max_time": _value(record.get("MaxTime", "")),
+        })  # fmt: skip
     return out
 
 
@@ -238,22 +314,37 @@ def slurm_conf_parse(text, conf):
 
 
 def slurm_conf_diff(old, new, conf):
-    """Each setting OLD and NEW (rendered texts) disagree on, as {"where", "key", "old",
-    "new"} (None where a side lacks it), sorted; [] when they say the same."""
+    """Each setting OLD and NEW (rendered texts) disagree on, as {"conf", "where", "key",
+    "old", "new"} (None where a side lacks it; "added" or "removed" true on the fields
+    of a node, partition or gres.conf line only one side has), sorted; [] when they say
+    the same. A secret's two values (SECRETS) are shown as that, never themselves."""
     a, b = slurm_conf_parse(old, conf), slurm_conf_parse(new, conf)
     out = []
     for key in sorted(set(a["global"]) | set(b["global"])):
         x, y = a["global"].get(key), b["global"].get(key)
         if x != y:
-            out.append({"where": conf, "key": _spelt(conf, "global", key), "old": _show(x), "new": _show(y)})
+            hidden = key in SECRETS
+            out.append({
+                "conf": conf, "where": conf, "key": _spelt(conf, "global", key),
+                "old": "(secret)" if hidden and x is not None else _show(x),
+                "new": "(another secret)" if hidden and y is not None else _show(y),
+            })  # fmt: skip
     for name in sorted(set(a["records"]) | set(b["records"]), key=str):
         x, y = a["records"].get(name, {}), b["records"].get(name, {})
         where = f"{name[0]} {' '.join(n for n in name[1] if n) if isinstance(name[1], tuple) else name[1]}"
+        whole = (
+            {"added": True}
+            if name not in a["records"]
+            else {"removed": True}
+            if name not in b["records"]
+            else {}
+        )
         for key in sorted(set(x) | set(y)):
             if x.get(key) != y.get(key):
-                out.append(
-                    {"where": where, "key": _spelt(conf, name[0], key), "old": x.get(key), "new": y.get(key)}
-                )
+                out.append({
+                    "conf": conf, "where": where, "key": _spelt(conf, name[0], key),
+                    "old": x.get(key), "new": y.get(key), **whole,
+                })  # fmt: skip
     return out
 
 
@@ -273,6 +364,110 @@ def slurm_conf_difference_line(d):
     """One slurm_conf_diff entry as a line: where, key, then each side or (unset)."""
     unset = "(unset)"
     return f"{d['where']}: {d['key']}: {d['old'] if d['old'] is not None else unset} -> {d['new'] if d['new'] is not None else unset}"
+
+
+# Values never shown: slurmdbd.conf's database password, the job completion
+# database's, and slurm.conf's password (or socket) for the accounting storage.
+SECRETS = {"storagepass", "jobcomppass", "accountingstoragepass"}
+
+# Changes Slurm's manual says cost running jobs or the controller's state, each with the
+# manual's words (slurm.conf(5), cgroup.conf(5), gres.conf(5), slurmdbd.conf(5)) or, where
+# it is silent, what the key holds. {file: {key (lower-case): why}}.
+RISKY = {
+    "slurm.conf": {
+        "clustername": "slurmctld refuses the state saved under another name, and accounting starts a new history",
+        "statesavelocation": "all running and pending job information is stored here; a new place is a start without it",
+        "selecttype": "when changed, all job information (running and pending) will be lost",
+        "selecttypeparameters": "how the running jobs' cores and memory are counted against each node",
+        "switchtype": "records of all jobs in any state may be lost",
+        "authtype": "interrupts outstanding job steps: no jobs should be running when this is changed",
+        "credtype": "signs the job credentials the running steps were launched with",
+        "proctracktype": "slurmd tracks each running step's processes through it",
+        "taskplugin": "fences the running tasks into their CPUs",
+        "slurmuser": "owns the saved state; another user cannot read it",
+        "slurmdspooldir": "holds each node's state of its running jobs",
+        "slurmctldport": "every daemon and command reaches slurmctld here",
+        "slurmdport": "slurmctld reaches every node here; unreached nodes go down with their jobs",
+        "accountingstoragetype": "the associations and limits every job is held to come from here",
+        "accountingstoragehost": "the associations and limits every job is held to come from here",
+        "accountingstorageport": "the associations and limits every job is held to come from here",
+        "accountingstoragebackuphost": "the associations and limits every job is held to come from here",
+        "accountingstorageexternalhost": "the jobs' records are sent there",
+        "accountingstorageparameters": "how slurmctld reaches the accounting storage",
+        "accountingstoragepass": "how slurmctld authenticates to the accounting storage",
+        "accountingstorageuser": "the associations and limits every job is held to come from here",
+        "accountingstorageenforce": "the limits every running and pending job is held to",
+        "accountingstoragetres": "the resources every job's usage is recorded against",
+    },
+    "cgroup.conf": {
+        "cgroupplugin": "the running steps live in the cgroups of the plugin that started them",
+        "cgroupmountpoint": "the running steps live in the cgroups under it",
+        "cgroupslice": "requires to stop all the slurmstepd scopes in the node and restart slurmd",
+        "ignoresystemd": "the cgroup can be modified by systemd and cause issues to jobs",
+    },
+    "gres.conf": {
+        "autodetect": "a count that differs from what is configured sets the node invalid and drains it",
+    },
+    "slurmdbd.conf": {
+        "storagetype": "the database holds every association and the accounting history",
+        "storagehost": "the database holds every association and the accounting history",
+        "storageport": "the database holds every association and the accounting history",
+        "storageloc": "the database holds every association and the accounting history",
+        "storageuser": "the database holds every association and the accounting history",
+        "authtype": "slurmctld and every command authenticate to slurmdbd with it",
+        "slurmuser": "owns the database connection and the daemon's files",
+    },
+}
+# A node's fields slurmd must register with: one that registers with less than is
+# configured is placed DOWN, and a changed GRES count aborts the jobs using it.
+RISKY_NODE = {
+    "cpus", "boards", "socketsperboard", "sockets", "corespersocket", "threadspercore", "realmemory", "gres",
+    "corespeccount", "cpuspeclist", "memspeclimit", "nodeaddr", "nodehostname", "port",
+}  # fmt: skip
+NODE_WHY = (
+    "a node that registers with less than is configured is placed DOWN; a changed GRES count aborts its jobs"
+)
+GRES_WHY = "changing a node's GRES records without draining it aborts the running jobs that use them"
+
+
+def _normal(conf, key, value):
+    """VALUE as Slurm reads it, for the keys it reads in more than one spelling."""
+    if value is not None and conf == "slurm.conf" and key == "taskplugin":
+        # read_config.c _sort_task_plugin: the "task/" prefix is optional, the order Slurm's own
+        return ",".join(sorted((x[5:] if x.startswith("task/") else x) for x in value.split(",") if x))
+    return value
+
+
+def slurm_conf_risky(differences, accepted=None):
+    """Of DIFFERENCES (slurm_conf_diff, each with its "conf"), those that cost running
+    jobs or state, as {"change": "where: Key=new", "old", "why"}; a change listed in
+    ACCEPTED is left out. A record's line that is new costs nothing; one that goes, or
+    whose registered fields change, does."""
+    accepted = {str(x).strip() for x in accepted or []}
+    new_nodes = {
+        d["where"].split(" ", 1)[1] for d in differences if d.get("added") and d["where"].startswith("node ")
+    }
+    out = []
+    for d in differences:
+        conf, key = d.get("conf", ""), d["key"].lower()
+        kind, _, name = d["where"].partition(" ")
+        if d["where"] == conf:
+            why = RISKY.get(conf, {}).get(key)
+            if why and _normal(conf, key, d["old"]) == _normal(conf, key, d["new"]):
+                why = None
+        elif conf == "gres.conf":  # its first name is the node (a host list, expanded), when it has one
+            of = set(name.split(" ", 1)[0].split(","))
+            why = None if d.get("added") and of <= new_nodes else GRES_WHY
+        elif d.get("added"):
+            why = None
+        elif kind == "node":
+            why = NODE_WHY if key in RISKY_NODE or d.get("removed") else None
+        else:
+            why = "the jobs of a partition that goes lose their partition" if d.get("removed") else None
+        change = f"{d['where']}: {d['key']}={d['new'] if d['new'] is not None else '(unset)'}"
+        if why and change not in accepted:
+            out.append({"change": change, "old": d["old"], "why": why})
+    return out
 
 
 MESSAGE_TIMEOUT = 10  # slurm.conf(5) defaults
@@ -346,7 +541,10 @@ class FilterModule:
             "slurm_lines": slurm_lines,
             "slurm_record": slurm_record,
             "slurm_node_hardware": slurm_node_hardware,
+            "slurm_node_settings": slurm_node_settings,
+            "slurm_cluster": slurm_cluster,
             "slurm_conf_diff": slurm_conf_diff,
+            "slurm_conf_risky": slurm_conf_risky,
             "slurm_conf_difference_line": slurm_conf_difference_line,
             "slurm_timer_problems": slurm_timer_problems,
             "slurm_conf_cluster": slurm_conf_cluster,

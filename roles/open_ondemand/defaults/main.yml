@@ -83,7 +83,10 @@ open_ondemand_nav_groups: [apps, files, jobs, clusters]
 
 # The cluster's overview, a portal page behind the login (OOD custom_pages and a
 # dashboard widget): {nodes: [{name, cpus, memory_mb, gres}], partitions: [{name, nodes,
-# max_time}]}, read from the site's slurm.conf, never typed:
+# max_time}]}, read from what the site's slurm.conf is made of, never typed: the
+# settings roles/slurm renders,
+# "{{ hostvars | slurm_cluster(groups['slurm-node'], slurm_partitions, slurm_partition_defaults) }}"
+# or, where slurm.conf is a site's own template,
 # "{{ lookup('ansible.builtin.file', slurm_conf_template) | slurm_conf_cluster }}"
 # (plugins/filter/slurm_conf.py). Empty: no page. The page also names the commands the
 # portal host's cluster_tools_commands publishes (roles/cluster_tools_defaults): set it

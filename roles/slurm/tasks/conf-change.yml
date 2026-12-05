@@ -1,0 +1,57 @@
+---
+# What this run is about to change in the controller's Slurm files, worked out before
+# any is written: each file on the controller against this run's rendering, setting by
+# setting (plugins/filter/slurm_conf.py slurm_conf_diff, the comparison conf-compare.yml
+# makes). It is shown, so the run's record says it; a change Slurm's manual says costs
+# running jobs or the controller's state is refused unless the operator lists it
+# (slurm_conf_accepted_changes); and what slurmctld holds now is read, to hold the
+# restart to it (controller_restart.yml). A first install has no file to compare and no
+# slurmctld to ask: nothing is held.
+- name: Read the accounting daemon's configuration this run may change
+  ansible.builtin.slurp:
+    src: "{{ slurm_config_dir }}/slurmdbd.conf"
+  register: slurm_dbd_conf_before
+  failed_when: false  # a file not written yet
+  no_log: true  # it holds the database password
+
+- name: Work out what this run changes in the Slurm config files
+  vars:
+    _before: "{{ slurm_conf_before.results | selectattr('item', 'eq', item.conf) | first | default(slurm_dbd_conf_before) }}"
+    _new: "{{ lookup('ansible.builtin.template', item.template) }}"
+  ansible.builtin.set_fact:
+    slurm_conf_declared: "{{ slurm_conf_declared | default([]) + (_before.content | b64decode | slurm_conf_diff(_new, item.conf)) }}"
+  loop:
+    - {conf: slurm.conf, template: "{{ slurm_conf_template }}"}
+    - {conf: cgroup.conf, template: "{{ slurm_cgroup_conf_template }}"}
+    - {conf: gres.conf, template: "{{ slurm_gres_conf_template }}"}
+    - {conf: slurmdbd.conf, template: "{{ slurm_dbd_conf_template }}"}
+  loop_control:
+    label: "{{ item.conf }}"
+  when: _before.content is defined
+
+- name: Show what this run changes in the Slurm config files
+  ansible.builtin.debug:
+    msg: "{{ slurm_conf_declared | map('slurm_conf_difference_line') | list }}"
+  when: slurm_conf_declared | default([]) | length > 0
+
+- name: Refuse a change that costs running jobs or the controller's state
+  vars:
+    _risky: "{{ slurm_conf_declared | default([]) | slurm_conf_risky(slurm_conf_accepted_changes) }}"
+  ansible.builtin.assert:
+    that: _risky | length == 0
+    fail_msg: |-
+      This run would change settings whose change Slurm's manual says costs running jobs or the controller's state:
+      {% for r in _risky %}
+        {{ r.change }} (now {{ r.old if r.old is not none else 'unset' }}): {{ r.why }}
+      {% endfor %}
+      Nothing was written. Where the change is meant (the nodes drained, or no job to lose), list each line as it
+      is printed above, with the value it accepts, in slurm_conf_accepted_changes for this run:
+        -e '{"slurm_conf_accepted_changes": {{ _risky | map(attribute='change') | list | to_json }}}'
+    quiet: true
+
+- name: Read what slurmctld holds before the change
+  slurm_conf_guard:
+    state: snapshot
+    bin: "{{ slurm_install_prefix }}/bin"
+  register: slurm_effective_before
+  check_mode: false  # read-only

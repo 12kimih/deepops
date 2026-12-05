@@ -598,9 +598,26 @@ def _slurm_conf_path(config):
 
 
 def cluster(config):
-    """{nodes: [{name, cpus, memory_mb, gres}], partitions: [{name, nodes, max_time}]} from
-    the literal NodeName and PartitionName lines of the site's slurm.conf template."""
-    return _slurm_conf.slurm_conf_cluster(_slurm_conf_path(config).read_text())
+    """{nodes: [{name, cpus, memory_mb, gres}], partitions: [{name, nodes, max_time}]}:
+    from the literal NodeName and PartitionName lines of the site's own slurm.conf
+    template while it has one (config/files/slurm/slurm.conf), else from the settings
+    roles/slurm renders (slurm_cluster): the inventory's slurm-node hosts, each with its
+    host_vars over the group's settings, and slurm_partitions. Nothing is measured
+    here, so a node shows the CPUs and memory its settings declare."""
+    site = Path(config) / "files/slurm/slurm.conf" if config else None
+    if site and site.exists():
+        return _slurm_conf.slurm_conf_cluster(site.read_text())
+    if not config:
+        return {"nodes": [], "partitions": []}
+    import settings as site_settings  # scripts/deepops: the inventory, as Ansible reads it
+
+    group = settings(config)
+    nodes = site_settings.Config(site_settings.site_tree(config)).group_hosts.get("slurm-node", [])
+    hosts = {name: {**group, **_yaml(Path(config) / "host_vars" / name)} for name in nodes}
+    return _slurm_conf.slurm_cluster(
+        hosts, nodes, group.get("slurm_partitions") or [], group.get("slurm_partition_defaults") or {},
+        bool(group.get("slurm_manage_gpus", True)),
+    )  # fmt: skip
 
 
 # Timings the admin docs state, as slurm.conf sets them literally (seconds).

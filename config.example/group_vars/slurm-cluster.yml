@@ -53,6 +53,12 @@ slurm_ha_state_save_location: "/sw/slurm"
 # A site's own complete template instead (the settings above then do not apply to that
 # file); playbooks/slurm-cluster/slurm-conf-compare.yml lists how it differs from them.
 #slurm_conf_template: "{{ inventory_dir }}/files/slurm/slurm.conf"  # example
+# A deploy that changes these files on a running controller is held to what the change
+# says (docs/slurm-cluster/slurm-conf.md): a change Slurm's manual says costs running
+# jobs or the controller's state is refused unless listed as the refusal prints it.
+#slurm_conf_accepted_changes: []
+#slurm_conf_accepted_effects: []
+#slurm_conf_settle: 120
 
 # --- Slack (empty = disabled) -------------------------------------------------
 # Vault secrets: ansible-vault encrypt_string --prompt --name <var>
