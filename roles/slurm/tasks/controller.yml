@@ -188,6 +188,15 @@
   tags:
     - always
 
+# Before any file is written: what this run changes, refused where it costs jobs or state.
+- name: Hold this run's configuration change to what it says
+  ansible.builtin.include_tasks:
+    file: conf-change.yml
+    apply:
+      tags: [always]
+  tags:
+    - always
+
 - name: Check slurm.conf's timers agree with each other
   ansible.builtin.assert:
     that: _problems | length == 0
@@ -210,11 +219,16 @@
   tags:
     - config
 
+# Slurm's own parser reads the file before it replaces the one in use (a client command
+# that parses slurm.conf and contacts nothing): a value or key it refuses stops here,
+# with the controller untouched. slurmctld's own checks (plugins, nodes) come at its
+# restart (controller_restart.yml).
 - name: Configure slurm.conf
   ansible.builtin.template:
     src: "{{ slurm_conf_template }}"
     dest: "{{ slurm_config_dir }}/slurm.conf"
     mode: "0644"
+    validate: "/usr/bin/env SLURM_CONF=%s {{ slurm_install_prefix }}/bin/scontrol show hostnames localhost"
   notify:
     - Restart slurmctld
     - Reconfigure slurmd
@@ -266,6 +280,7 @@
     dest: "{{ slurm_config_dir }}/slurmdbd.conf"
     owner: "{{ slurm_username }}"
     mode: "0600"
+  register: slurm_dbd_conf_written
   notify:
     - Restart slurmdbd
   tags:
@@ -344,20 +359,65 @@
 - name: Apply a pending slurmdbd restart
   ansible.builtin.meta: flush_handlers
 
-- name: Start slurmdbd
-  systemd_unit:
-    name: slurmdbd
-    state: started
-    enabled: true
-    daemon_reload: true
+# A slurmdbd.conf slurmdbd does not come up on, or comes up on with another database,
+# is put back, like slurmctld's files (controller_restart.yml): accounting would stay
+# down, or start over, behind a failed run otherwise. The associations are compared
+# here, before this run adds any account or user (the tasks below, and slurm_accounting
+# after slurmctld's restart), so only the file's own effect is judged.
+- name: Run slurmdbd on its configuration
+  block:
+    - name: Start slurmdbd
+      systemd_unit:
+        name: slurmdbd
+        state: started
+        enabled: true
+        daemon_reload: true
 
-# The packaged unit is Type=simple: the start returns at once, and after an upgrade
-# slurmdbd converts the database before it listens.
-- name: Wait for slurmdbd to be available
-  ansible.builtin.wait_for:
-    port: "{{ slurm_slurmdbd_port }}"
-    delay: 5
-    timeout: "{{ slurm_dbd_wait_timeout }}"
+    # The packaged unit is Type=simple: the start returns at once, and after an upgrade
+    # slurmdbd converts the database before it listens.
+    - name: Wait for slurmdbd to be available
+      ansible.builtin.wait_for:
+        port: "{{ slurm_slurmdbd_port }}"
+        delay: 5
+        timeout: "{{ slurm_dbd_wait_timeout }}"
+
+    - name: Hold slurmdbd to the accounting database it had
+      slurm_conf_guard:
+        state: accounting
+        before: "{{ slurm_effective_before.effective | default({}) }}"
+        settle: "{{ slurm_conf_settle }}"
+        bin: "{{ slurm_install_prefix }}/bin"
+      when:
+        - slurm_dbd_conf_written is changed
+        - not ansible_check_mode
+  rescue:
+    - name: Put the previous slurmdbd.conf back
+      ansible.builtin.copy:
+        content: "{{ slurm_dbd_conf_before.content | b64decode }}"
+        dest: "{{ slurm_config_dir }}/slurmdbd.conf"
+        owner: "{{ slurm_username }}"
+        mode: "0600"
+      diff: false
+      no_log: true  # it holds the database password
+      register: slurm_dbd_conf_restored
+      when:
+        - slurm_dbd_conf_written is changed
+        - slurm_dbd_conf_before.content is defined
+
+    - name: Restart slurmdbd on the previous configuration
+      systemd_unit:
+        name: slurmdbd
+        state: restarted
+      when: slurm_dbd_conf_restored is changed
+
+    - name: Report the refused accounting configuration
+      ansible.builtin.fail:
+        msg: >-
+          slurmdbd did not come up on this run's slurmdbd.conf, or not on the accounting database it had:
+          {{ ansible_failed_result.msg | default('') }}
+          {{ 'The previous slurmdbd.conf is back and slurmdbd was restarted on it.'
+             if slurm_dbd_conf_restored is changed else 'slurmdbd.conf is as it was before this run.' }}
+          Read `journalctl -u slurmdbd`.
 
 # Each add runs only when sacctmgr does not list it yet (unless: a read that runs under
 # --check too), so a preview shows only what a run adds.

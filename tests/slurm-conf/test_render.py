@@ -42,8 +42,8 @@ def facts(cpus=8, sockets=1, cores=4, threads=2, mb=2048, gpus=2):
                     "cores_per_socket": str(cores),
                     "threads_per_core": str(threads),
                 },
-                "gpu_topology": ["0-3"] * gpus,
             },
+            "gpus": {"count": gpus, "device_ids": ["0x0000"] * gpus},
         }
     }
 

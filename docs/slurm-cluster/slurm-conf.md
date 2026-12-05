@@ -59,7 +59,8 @@ is refused: change the setting it comes from.
 Each node's `NodeName=` line is what the role measures there, as `slurmd -C` reports it
 (`CPUs`, `Boards`, `SocketsPerBoard`, `CoresPerSocket`, `ThreadsPerCore`, `RealMemory`
 in whole GiB, `Gres`, and `TmpDisk` when it has a job filesystem), then
-`slurm_node_policy`, then the host's `slurm_node_conf`, each read for that node:
+`slurm_node_policy`, then the host's `slurm_node_conf`, each read for that node
+(`slurm_node_settings`, the one place the layers meet):
 
 ```yaml
 # config/group_vars/slurm-cluster.yml: every node
@@ -79,6 +80,14 @@ counts them by type (`gpu:gtype:8`). Without any, `Gres` is the GPUs the node ha
 slurmd finds them itself (`AutoDetect=nvml`); a site that lists every GPU sets
 `slurm_gres_conf: {AutoDetect: null}`. A MIG layout is a host's
 `slurm_node_conf: {Gres: "gpu:3g.40gb:8,gpu:1g.10gb:16"}` ([MIG](nvml.md)).
+
+A measured value follows the node: a deploy after a changed fact rewrites its line. A
+site that wants a baseline instead, as slurm.conf(5) advises (a node that registers
+with less than is configured is placed DOWN, so a lost DIMM or GPU shows), declares the
+fields in `slurm_node_conf` (`CPUs`, `SocketsPerBoard`, `CoresPerSocket`,
+`ThreadsPerCore`, `RealMemory`); the declared value wins, and the line no longer
+depends on the facts. The portal's overview and a site's docs read the cluster from the
+same settings (`slurm_cluster`), and show the CPUs and memory that are declared.
 
 ## Partitions
 
@@ -108,3 +117,59 @@ every setting they disagree on (every global key, and every node, partition and
 gres.conf line field by field), the site's file first; it fails on any. The database
 password is compared as a placeholder. When it lists nothing, drop the `*_template` line
 and the file.
+
+## A change on a running cluster
+
+slurmctld starts on any file it can parse, and a started unit says nothing about the
+nodes, the partitions or the jobs. A deploy that changes these files on a running
+controller is therefore held to what the change says, in this order:
+
+1. **The change is worked out before anything is written** (`tasks/conf-change.yml`):
+   each file on the controller against this run's rendering, setting by setting, the
+   comparison above. The run prints it (`Show what this run changes in the Slurm config
+   files`), so its record says what it did. No line: no setting changes.
+2. **A change the manual says costs jobs or state is refused**, with the manual's
+   reason, before anything is written: `ClusterName`, `StateSaveLocation`,
+   `SelectType` ("all job information (running and pending) will be lost"),
+   `SelectTypeParameters`, `SwitchType`, `AuthType`, `CredType`, `ProctrackType`,
+   `TaskPlugin`, `SlurmUser`, `SlurmdSpoolDir`, the ports, every `AccountingStorage*`
+   setting (where accounting is, how it is reached, what it enforces and records;
+   slurmdbd's `Storage*`, `AuthType`, `SlurmUser`), cgroup.conf's `CgroupPlugin`, `CgroupMountpoint`,
+   `CgroupSlice` and `IgnoreSystemd`, gres.conf's `AutoDetect` and any line of a node
+   in service, a node that goes or whose registered fields change (`CPUs`, the socket
+   and core counts, `RealMemory`, `Gres`, `CoreSpecCount`, `MemSpecLimit`, its
+   address), and a partition that goes. Another spelling of the same value
+   (`TaskPlugin=affinity,cgroup`) is no change. Where the change is meant (the nodes
+   drained, no job to lose), the refusal prints the line to pass for that run; a line
+   accepts one value:
+
+   ```bash
+   ansible-playbook playbooks/slurm-cluster/slurm.yml \
+     -e '{"slurm_conf_accepted_changes": ["node node01: RealMemory=64000"]}'
+   ```
+3. **Slurm's own parser reads the new slurm.conf before it replaces the old** (the
+   template's `validate`, a client command that parses the file and contacts nothing): a
+   key or value it refuses stops the run with the controller untouched.
+4. **What slurmctld holds is read before and after** (`library/slurm_conf_guard`): its
+   settings (`scontrol show config`), each node's configured fields and state, each
+   partition, the jobs it knows, the accounting database's associations. After the
+   restart, and again after the nodes fetched the files, the first four may differ only where the
+   files do (a setting by its key, a node by its line or its gres.conf lines, a partition
+   by its line); a node that was in service must still be; a job it knew must still be
+   known or have ended in the accounting database. It must stay so for 15 seconds within
+   `slurm_conf_settle` (120): a node's registration is what places it out of service.
+5. **On any failure the previous files come back** (`tasks/controller_restart.yml`),
+   slurmctld is restarted on them, the nodes fetch them again if they had fetched the
+   new ones, and the run fails with what was found and slurmctld's journal. A
+   slurmdbd.conf slurmdbd does not come up on is put back the same way, and so is one
+   it comes up on with other associations than before (another or an emptied
+   database): those are compared as soon as slurmdbd answers, before the run adds any
+   account or user, so the role's own additions never count against the change.
+
+A setting that follows another in a way the role does not know (the run names it as
+unexplained) is let through with `slurm_conf_accepted_effects: [ListedKey]`.
+
+What this cannot do: Slurm has no dry run (`slurmctld` has no test option), so a plugin
+it cannot load or a node line it rejects shows only at the restart, which the role then
+undoes; and the jobs' own behaviour under a changed setting is not read, only that
+slurmctld still holds them.

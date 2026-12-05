@@ -1,0 +1,560 @@
+#!/usr/bin/env python3
+"""A deploy that changes Slurm's config files on a running controller is held to what
+the change says (roles/slurm tasks/conf-change.yml, tasks/controller_restart.yml,
+library/slurm_conf_guard.py, plugins/module_utils/slurm_effective.py, and the filters of
+plugins/filter/slurm_conf.py).
+
+slurmctld starts on any file it can parse. Nothing in a started unit or an answered
+ping says that the nodes registered as configured, that the partitions are as they
+were, or that the jobs it knew are still there; and Slurm's manual names changes
+(SelectType, a node's GRES count) that lose jobs however cleanly the daemon starts.
+Three things hold: the files' differences are worked out before anything is written and
+the costly ones refused unless the operator lists them; Slurm's own parser reads the new
+slurm.conf before it replaces the old; and what slurmctld holds after the restart may
+differ from before only where the files do, else the previous files come back.
+"""
+
+import importlib.util
+import json
+import os
+import stat
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(os.environ.get("DEEPOPS_TEST_ROOT", Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import in_tree  # noqa: E402
+from ansible_yaml import load, same_name  # noqa: E402
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+spec = importlib.util.spec_from_file_location("slurm_conf", ROOT / "plugins/filter/slurm_conf.py")
+sc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sc)
+guard = in_tree.load("roles/slurm/library/slurm_conf_guard.py")
+se = sys.modules["ansible.module_utils.slurm_effective"]
+
+SHOW = """Configuration data as of 2026-01-01T00:00:00
+BOOT_TIME               = 2026-01-01T00:00:00
+MinJobAge               = 120 sec
+NEXT_JOB_ID             = 100
+Prolog[0]               = /etc/slurm/a.sh
+Prolog[1]               = /etc/slurm/b.sh
+PropagateResourceLimits = NONE
+PropagateResourceLimitsExcept = (null)
+SLURM_VERSION           = 26.05.6
+TaskPlugin              = task/cgroup,task/affinity
+
+Cgroup Support Configuration:
+AllowedRAMSpace         = 100.0%
+
+Slurmctld(primary) at ctl01 is UP
+"""
+
+
+def node(name="n1", state=("IDLE",), **fields):
+    return {"name": name, "state": list(state), "reason": "", "cpus": 8, "real_memory": 1024, "gres": "gpu:2",
+            "weight": 1, "partitions": ["p"], "alloc_cpus": 3, "cpu_load": 0.5, **fields}  # fmt: skip
+
+
+def partition(name="p", **fields):
+    return {"name": name, "nodes": {"configured": "n1", "total": 1}, "tres": {"configured": "cpu=8"},
+            "cpus": {"total": 8}, "maximums": {"time": {"set": True, "number": 60}}, **fields}  # fmt: skip
+
+
+def snapshot(show=SHOW, nodes=None, partitions=None, jobs=None, associations=(3, "abc")):
+    settings = se.config(show)
+    return {
+        "version": settings.pop("slurm_version", ""),
+        "config": settings,
+        "associations": list(associations),
+        "nodes": se.records({"nodes": nodes or [node()]}, "nodes"),
+        "partitions": se.records({"partitions": partitions or [partition()]}, "partitions"),
+        "jobs": se.jobs({"jobs": jobs or [{"job_id": 7, "job_state": ["RUNNING"]}]}),
+    }
+
+
+def diff(old, new, conf="slurm.conf"):
+    return sc.slurm_conf_diff(old, new, conf)
+
+
+class Reads(unittest.TestCase):
+    def test_the_settings_of_every_section_without_what_moves_by_itself(self):
+        got = se.config(SHOW)
+        self.assertEqual(got["minjobage"], "120 sec")
+        self.assertEqual(got["prolog"], "/etc/slurm/a.sh | /etc/slurm/b.sh")
+        self.assertEqual(got["allowedramspace"], "100.0%")
+        self.assertFalse({"boot_time", "next_job_id", "configuration data as of"} & set(got))
+
+    def test_a_nodes_configured_fields_and_state_not_its_load(self):
+        got = se.records({"nodes": [node(state=("MIXED", "DRAIN"))]}, "nodes")["n1"]
+        self.assertEqual((got["cpus"], got["partitions"], got["state"]), (8, "p", ["DRAIN", "MIXED"]))
+        self.assertFalse({"alloc_cpus", "cpu_load"} & set(got))
+
+    def test_a_partitions_every_field_flat(self):
+        got = se.records({"partitions": [partition()]}, "partitions")["p"]
+        self.assertEqual((got["nodes.configured"], got["maximums.time.number"]), ("n1", 60))
+
+
+class Undeclared(unittest.TestCase):
+    def test_the_same_twice_is_nothing(self):
+        self.assertEqual(se.undeclared(snapshot(), snapshot(), []), [])
+
+    def test_a_setting_that_moved_without_a_file_saying_so(self):
+        after = snapshot(SHOW.replace("120 sec", "300 sec"))
+        self.assertEqual(se.undeclared(snapshot(), after, []), ["setting minjobage: 120 sec -> 300 sec"])
+
+    def test_a_setting_the_files_changed_is_explained(self):
+        after = snapshot(SHOW.replace("120 sec", "300 sec"))
+        declared = diff("MinJobAge=120\n", "MinJobAge=300\n")
+        self.assertEqual(se.undeclared(snapshot(), after, declared), [])
+        self.assertEqual(se.undeclared(snapshot(), after, [], accepted=["MinJobAge"]), [])
+
+    def test_a_setting_that_follows_the_one_the_files_changed(self):
+        after = snapshot(SHOW.replace("= NONE", "= ALL").replace("Except = (null)", "Except = MEMLOCK"))
+        declared = diff("PropagateResourceLimits=NONE\n", "PropagateResourceLimitsExcept=MEMLOCK\n")
+        self.assertEqual(se.undeclared(snapshot(), after, declared), [])
+
+    def test_a_nodes_field_needs_a_difference_on_its_line_or_its_gres_lines(self):
+        after = snapshot(nodes=[node(real_memory=512, gres="gpu:1")])
+        self.assertEqual(
+            se.undeclared(snapshot(), after, []),
+            ["node n1: gres: gpu:2 -> gpu:1", "node n1: real_memory: 1024 -> 512"],
+        )
+        on_line = diff("NodeName=n1 RealMemory=1024\n", "NodeName=n1 RealMemory=512\n")
+        self.assertEqual(se.undeclared(snapshot(), after, on_line), [])
+        gres = diff(
+            "NodeName=n1 Name=gpu File=/dev/nvidia[0-1]\n",
+            "NodeName=n1 Name=gpu File=/dev/nvidia0\n",
+            "gres.conf",
+        )
+        self.assertEqual(se.undeclared(snapshot(), after, gres), [])
+        other = diff("NodeName=n2 RealMemory=1024\n", "NodeName=n2 RealMemory=512\n")
+        self.assertEqual(len(se.undeclared(snapshot(), after, other)), 2)
+
+    def test_a_node_gone_or_new(self):
+        after = snapshot(nodes=[node("n2")])
+        self.assertEqual(se.undeclared(snapshot(), after, []), ["node n1: gone", "node n2: new"])
+
+    def test_a_partition_needs_a_difference_on_its_line(self):
+        after = snapshot(partitions=[partition(maximums={"time": {"set": True, "number": 30}})])
+        self.assertEqual(
+            se.undeclared(snapshot(), after, []), ["partition p: maximums.time.number: 60 -> 30"]
+        )
+        declared = diff("PartitionName=p MaxTime=60\n", "PartitionName=p MaxTime=30\n")
+        self.assertEqual(se.undeclared(snapshot(), after, declared), [])
+
+    def test_a_partitions_totals_follow_a_nodes_line(self):
+        after = snapshot(
+            nodes=[node(cpus=4)], partitions=[partition(cpus={"total": 4}, tres={"configured": "cpu=4"})]
+        )
+        declared = diff("NodeName=n1 CPUs=8\n", "NodeName=n1 CPUs=4\n")
+        self.assertEqual(se.undeclared(snapshot(), after, declared), [])
+        self.assertEqual(len(se.undeclared(snapshot(), after, [])), 3)
+
+    def test_settings_are_not_compared_across_an_upgrade(self):
+        after = snapshot(SHOW.replace("26.05.6", "26.05.7").replace("120 sec", "120 seconds"))
+        self.assertEqual(se.undeclared(snapshot(), after, []), [])
+
+    def test_another_accounting_database(self):
+        after = snapshot(associations=(0, "e3b"))
+        self.assertIn("accounting: 3 associations before, 0 now", se.accounting(snapshot(), after)[0])
+        self.assertIn("does not now", se.accounting(snapshot(), snapshot(associations=()))[0])
+        self.assertEqual(
+            se.accounting(snapshot(associations=()), after), [], "slurmdbd did not answer before"
+        )
+        self.assertEqual(se.accounting(snapshot(), snapshot()), [])
+
+    def test_associations_are_not_the_restarts_business(self):
+        # The role adds accounts and users between the snapshot and slurmctld's restart
+        # (controller.yml); counted there they would fail a sound change and revert it.
+        self.assertEqual(se.undeclared(snapshot(), snapshot(associations=(5, "fff")), []), [])
+
+
+class NodesAndJobs(unittest.TestCase):
+    def test_a_node_in_service_before_and_out_after(self):
+        after = snapshot(
+            nodes=[node(state=("IDLE", "DRAIN", "INVALID_REG"), reason="gres/gpu count reported lower")]
+        )
+        self.assertEqual(
+            se.unwell(snapshot(), after),
+            ["node n1: IDLE -> DRAIN+IDLE+INVALID_REG (gres/gpu count reported lower)"],
+        )
+
+    def test_a_node_already_out_is_the_operators(self):
+        before = snapshot(nodes=[node(state=("DOWN", "DRAIN"))])
+        self.assertEqual(
+            se.unwell(before, snapshot(nodes=[node(state=("DOWN", "DRAIN", "NOT_RESPONDING"))])), []
+        )
+
+    def test_a_node_not_heard_from_yet_is_waited_for(self):
+        after = snapshot(nodes=[node(state=("IDLE", "NOT_RESPONDING"))])
+        self.assertEqual(se.unsettled(snapshot(), after), ["n1"])
+        self.assertEqual(se.unsettled(snapshot(), snapshot()), [])
+
+    def test_the_jobs_slurmctld_no_longer_lists(self):
+        before = snapshot(jobs=[{"job_id": 7, "job_state": ["RUNNING"]}, {"job_id": 8, "job_state": ["PENDING"]},
+                                {"job_id": 9, "job_state": ["COMPLETED"]}])  # fmt: skip
+        after = snapshot(jobs=[{"job_id": 7, "job_state": ["COMPLETED"]}])
+        self.assertEqual(se.missing(before, after), ["8"], "9 had ended; 7 is still listed")
+
+
+class Risky(unittest.TestCase):
+    def changes(self, old, new, conf="slurm.conf", accepted=None):
+        return [r["change"] for r in sc.slurm_conf_risky(diff(old, new, conf), accepted)]
+
+    def test_what_the_manual_says_loses_jobs_or_state(self):
+        old = "SelectType=select/cons_tres\nStateSaveLocation=/var/spool/a\nMinJobAge=120\n"
+        new = "SelectType=select/linear\nStateSaveLocation=/var/spool/b\nMinJobAge=300\n"
+        self.assertEqual(
+            self.changes(old, new),
+            ["slurm.conf: SelectType=select/linear", "slurm.conf: StateSaveLocation=/var/spool/b"],
+        )
+        why = sc.slurm_conf_risky(diff(old, new))[0]["why"]
+        self.assertIn("all job information (running and pending) will be lost", why)
+
+    def test_an_accepted_change_is_that_value_only(self):
+        old, new = "SelectType=select/cons_tres\n", "SelectType=select/linear\n"
+        self.assertEqual(self.changes(old, new, accepted=["slurm.conf: SelectType=select/linear"]), [])
+        self.assertEqual(len(self.changes(old, new, accepted=["slurm.conf: SelectType=select/cons_res"])), 1)
+
+    def test_another_spelling_of_the_same_task_plugins_is_no_change(self):
+        self.assertEqual(
+            self.changes("TaskPlugin=task/affinity,task/cgroup\n", "TaskPlugin=cgroup,affinity\n"), []
+        )
+        self.assertEqual(
+            len(self.changes("TaskPlugin=task/affinity,task/cgroup\n", "TaskPlugin=task/cgroup\n")), 1
+        )
+
+    def test_a_nodes_registered_fields_not_its_weight(self):
+        old = "NodeName=n1 CPUs=8 RealMemory=1024 Weight=1\n"
+        self.assertEqual(self.changes(old, "NodeName=n1 CPUs=8 RealMemory=1024 Weight=5\n"), [])
+        self.assertEqual(
+            self.changes(old, "NodeName=n1 CPUs=8 RealMemory=2048 Weight=1\n"), ["node n1: RealMemory=2048"]
+        )
+
+    def test_a_new_node_with_its_gres_lines_costs_nothing_a_node_that_goes_does(self):
+        old, new = "NodeName=n1 CPUs=8\n", "NodeName=n1 CPUs=8\nNodeName=n2 CPUs=8 Gres=gpu:1\n"
+        added = diff(old, new) + diff("", "NodeName=n2 Name=gpu File=/dev/nvidia0\n", "gres.conf")
+        self.assertEqual(sc.slurm_conf_risky(added), [])
+        self.assertEqual(
+            self.changes(new, old),
+            ["node n2: CPUs=(unset)", "node n2: Gres=(unset)", "node n2: NodeName=(unset)"],
+        )
+
+    def test_a_gres_line_of_a_node_in_service(self):
+        got = self.changes(
+            "NodeName=n1 Name=gpu File=/dev/nvidia[0-1]\n",
+            "NodeName=n1 Name=gpu File=/dev/nvidia0\n",
+            "gres.conf",
+        )
+        self.assertEqual(len(got), 6, got)  # the old line's three fields gone, the new line's three new
+        self.assertEqual(self.changes("", "AutoDetect=nvml\n", "gres.conf"), ["gres.conf: AutoDetect=nvml"])
+
+    def test_the_accounting_database_and_the_cgroup_plugin(self):
+        self.assertEqual(
+            self.changes("StorageLoc=a\n", "StorageLoc=b\n", "slurmdbd.conf"), ["slurmdbd.conf: StorageLoc=b"]
+        )
+        self.assertEqual(
+            self.changes("CgroupPlugin=cgroup/v2\n", "", "cgroup.conf"), ["cgroup.conf: CgroupPlugin=(unset)"]
+        )
+
+    def test_every_risky_key_is_one_slurm_reads(self):
+        for conf, keys in sc.RISKY.items():
+            known = {k.lower() for k in sc.PARAMETERS["files"][conf]["global"]}
+            self.assertEqual(set(keys) - known, set(), conf)
+        self.assertEqual(
+            sc.RISKY_NODE - {k.lower() for k in sc.PARAMETERS["files"]["slurm.conf"]["node"]}, set()
+        )
+
+    def test_a_secret_is_never_in_a_difference(self):
+        got = diff("StoragePass=first\n", "StoragePass=second\n", "slurmdbd.conf")
+        self.assertNotIn("first", json.dumps(got))
+        self.assertNotIn("second", json.dumps(got))
+        self.assertEqual(len(got), 1)
+
+
+class Cluster(unittest.TestCase):
+    """The portal and the docs read the cluster from the settings as from a site's file."""
+
+    def test_the_settings_say_what_the_sites_file_says(self):
+        settings = yaml.safe_load((FIXTURES / "settings.yml").read_text())
+        group = settings["group_vars"]
+        hosts = {name: {**group, **own} for name, own in settings["hosts"].items()}
+        got = sc.slurm_cluster(
+            hosts, list(hosts), group["slurm_partitions"], group["slurm_partition_defaults"]
+        )
+        want = sc.slurm_conf_cluster((FIXTURES / "slurm.conf").read_text())
+        self.assertEqual(got["partitions"], want["partitions"])
+        self.assertEqual(
+            [(n["name"], n["memory_mb"], n["gres"]) for n in got["nodes"]],
+            [(n["name"], n["memory_mb"], n["gres"]) for n in want["nodes"]],
+        )
+        self.assertEqual([n["cpus"] for n in got["nodes"]], [0, 0], "not measured here and not declared")
+
+    def test_declared_cpus_need_no_facts(self):
+        hosts = {"n1": {"slurm_node_conf": {"CPUs": 8, "RealMemory": 1024}}}
+        self.assertEqual(
+            sc.slurm_cluster(hosts, ["n1"], [])["nodes"],
+            [{"name": "n1", "cpus": 8, "memory_mb": 1024, "gres": ""}],
+        )
+        self.assertEqual(sc.slurm_node_settings(hosts["n1"], "n1")["CPUs"], 8)
+
+    def test_a_record_for_slurmctld_needs_cpus_and_memory(self):
+        with self.assertRaisesRegex(sc.Error, "node n1 has no CPUs or RealMemory"):
+            sc.slurm_node_settings({}, "n1")
+
+
+class Failed(Exception):
+    pass
+
+
+class Done(Exception):
+    pass
+
+
+class FakeModule:
+    def __init__(self, **params):
+        self.params, self.check_mode = params, False
+
+    def fail_json(self, **result):
+        raise Failed(result["msg"])
+
+    def exit_json(self, **result):
+        raise Done(result)
+
+
+class Guard(unittest.TestCase):
+    """slurm_conf_guard against a scontrol, sacctmgr and sacct that answer from files."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, self.root)
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        self.fake("scontrol", f"""
+case "$*" in
+  ping) [ ! -e {self.root}/down ] ;;
+  "show config") cat {self.root}/config ;;
+  "--json show nodes") cat {self.root}/nodes ;;
+  "--json show partitions") cat {self.root}/partitions ;;
+  "--json show jobs") cat {self.root}/jobs ;;
+  *) exit 2 ;;
+esac
+""")  # fmt: skip
+        self.fake("sacctmgr", "printf 'c|a|u|\\nc|a|v|\\n'\n")
+        self.fake("sacct", f"cat {self.root}/sacct 2>/dev/null || true\n")
+        self.say()
+
+    def fake(self, name, body):
+        path = self.bin / name
+        path.write_text("#!/bin/sh\n" + body)
+        path.chmod(path.stat().st_mode | stat.S_IXUSR)
+
+    def say(self, show=SHOW, nodes=None, jobs=None):
+        (self.root / "config").write_text(show)
+        (self.root / "nodes").write_text(json.dumps({"nodes": nodes or [node()]}))
+        (self.root / "partitions").write_text(json.dumps({"partitions": [partition()]}))
+        (self.root / "jobs").write_text(
+            json.dumps({"jobs": jobs or [{"job_id": 7, "job_state": ["RUNNING"]}]})
+        )
+
+    def module(self, **params):
+        return FakeModule(
+            **{
+                "bin": str(self.bin),
+                "before": {},
+                "declared": [],
+                "accepted": [],
+                "settle": 0,
+                "calm": 0,
+                **params,
+            }
+        )
+
+    def before(self):
+        return guard.effective(self.module())
+
+    def verify(self, before, **params):
+        with self.assertRaises((Failed, Done)) as ended:
+            guard.verify(self.module(before=before, **params))
+        return ended.exception
+
+    def test_the_snapshot_is_what_the_library_reads(self):
+        got = self.before()
+        self.assertEqual(
+            (got["version"], got["associations"][0], sorted(got["nodes"])), ("26.05.6", 2, ["n1"])
+        )
+        self.assertEqual(got["jobs"], {"7": ["RUNNING"]})
+
+    def test_no_slurmctld_is_nothing_to_hold_a_change_to(self):
+        (self.root / "down").write_text("")
+        self.assertEqual(self.before(), {})
+        self.assertIsInstance(self.verify({}), Done)
+
+    def test_nothing_changed_passes(self):
+        self.assertIsInstance(self.verify(self.before()), Done)
+
+    def test_a_setting_no_file_changed_fails_and_names_it(self):
+        before = self.before()
+        self.say(SHOW.replace("120 sec", "300 sec"))
+        ended = self.verify(before)
+        self.assertIsInstance(ended, Failed)
+        self.assertIn("setting minjobage: 120 sec -> 300 sec", str(ended))
+        self.assertIn("What the files said would differ: nothing", str(ended))
+        self.assertIsInstance(self.verify(before, declared=diff("MinJobAge=120\n", "MinJobAge=300\n")), Done)
+
+    def test_a_node_that_no_longer_registers_fails(self):
+        before = self.before()
+        self.say(nodes=[node(state=("IDLE", "DRAIN", "INVALID_REG"), reason="Low RealMemory")])
+        self.assertIn("node n1: IDLE -> DRAIN+IDLE+INVALID_REG (Low RealMemory)", str(self.verify(before)))
+
+    def test_a_job_gone_is_asked_of_the_accounting_database(self):
+        before = self.before()
+        self.say(jobs=[{"job_id": 99, "job_state": ["PENDING"]}])
+        self.assertIn(
+            "job 7: no longer known to slurmctld; accounting says nothing", str(self.verify(before))
+        )
+        (self.root / "sacct").write_text("7|RUNNING\n")
+        self.assertIn("accounting says RUNNING", str(self.verify(before)))
+        (self.root / "sacct").write_text("7|CANCELLED by 1000\n")
+        self.assertIsInstance(self.verify(before), Done)
+
+    def test_a_slurmctld_that_stopped_answering_fails(self):
+        before = self.before()
+        (self.root / "down").write_text("")
+        self.assertIn("does not now", str(self.verify(before)))
+
+    def accounting(self, before):
+        with self.assertRaises((Failed, Done)) as ended:
+            guard.accounting(self.module(before=before))
+        return ended.exception
+
+    def test_the_accounting_database_is_held_to_its_associations(self):
+        before = self.before()
+        self.assertIsInstance(self.accounting(before), Done)
+        self.fake("sacctmgr", "printf 'c|a|u|\\n'\n")
+        ended = self.accounting(before)
+        self.assertIsInstance(ended, Failed)
+        self.assertIn("2 associations before, 1 now", str(ended))
+        self.fake("sacctmgr", "exit 1\n")
+        self.assertIn("does not now", str(self.accounting(before)))
+        self.assertIsInstance(self.accounting({}), Done, "a first install has nothing to hold")
+
+    def test_verify_does_not_count_associations(self):
+        before = self.before()
+        self.fake("sacctmgr", "printf 'c|a|u|\\nc|a|v|\\nc|a|w|\\n'\n")
+        self.assertIsInstance(self.verify(before), Done)
+
+
+class Role(unittest.TestCase):
+    def restart(self):
+        block = next(t for t in load("roles/slurm/tasks/controller_restart.yml") if "block" in t)
+        return block["block"], block["rescue"]
+
+    def test_the_change_is_worked_out_and_refused_before_any_file_is_written(self):
+        names = [t.get("name") for t in load("roles/slurm/tasks/controller.yml")]
+        held = names.index("Hold this run's configuration change to what it says")
+        self.assertGreater(held, names.index("Read the controller configuration this run may change"))
+        for write in (
+            "Configure slurm.conf",
+            "Configure slurmdbd.conf",
+            "Configure cgroup.conf",
+            "Configure gres.conf",
+        ):
+            self.assertLess(held, names.index(write), write)
+        steps = [t.get("name") for t in load("roles/slurm/tasks/conf-change.yml")]
+        self.assertLess(
+            steps.index("Refuse a change that costs running jobs or the controller's state"),
+            steps.index("Read what slurmctld holds before the change"),
+        )
+
+    def test_the_four_files_are_compared_as_the_site_comparison_compares_them(self):
+        def files(path, name):
+            task = next(t for t in load(path) if same_name(t.get("name"), name))
+            return sorted(i["conf"] for i in task["loop"])
+
+        self.assertEqual(
+            files(
+                "roles/slurm/tasks/conf-change.yml",
+                "Work out what this run changes in the Slurm config files",
+            ),
+            files("roles/slurm/tasks/conf-compare.yml", "Compare each site file with the role's rendering"),
+        )
+
+    def test_slurmdbd_is_held_to_its_database_before_accounts_are_added(self):
+        names = [t.get("name") for t in load("roles/slurm/tasks/controller.yml")]
+        block = next(
+            t
+            for t in load("roles/slurm/tasks/controller.yml")
+            if same_name(t.get("name"), "Run slurmdbd on its configuration")
+        )
+        steps = [t.get("name") for t in block["block"]]
+        self.assertGreater(
+            steps.index("Hold slurmdbd to the accounting database it had"),
+            steps.index("Wait for slurmdbd to be available"),
+        )
+        held = next(t for t in block["block"] if "slurm_conf_guard" in t)
+        self.assertEqual(held["slurm_conf_guard"]["state"], "accounting")
+        self.assertIn("slurm_dbd_conf_written is changed", held["when"])
+        run = names.index("Run slurmdbd on its configuration")
+        for add in ("Create cluster", "Create account", "Create users", "Converge Slurm accounting"):
+            self.assertLess(run, names.index(add), add)
+
+    def test_secrets_are_never_shown(self):
+        d = sc.slurm_conf_diff(
+            "AccountingStoragePass=/run/a\n", "AccountingStoragePass=/run/b\n", "slurm.conf"
+        )
+        self.assertEqual((d[0]["old"], d[0]["new"]), ("(secret)", "(another secret)"))
+        self.assertTrue(sc.slurm_conf_risky(d))
+
+    def test_the_database_password_is_read_and_put_back_unseen(self):
+        read = next(
+            t for t in load("roles/slurm/tasks/conf-change.yml") if "slurmdbd.conf" in str(t.get("slurp"))
+        )
+        self.assertIs(read["no_log"], True)
+        block = next(
+            t
+            for t in load("roles/slurm/tasks/controller.yml")
+            if same_name(t.get("name"), "Run slurmdbd on its configuration")
+        )
+        back = next(t for t in block["rescue"] if "copy" in t)
+        self.assertIs(back["no_log"], True)
+        self.assertEqual(back["copy"]["mode"], "0600")
+
+    def test_slurms_parser_reads_slurm_conf_before_it_replaces_the_one_in_use(self):
+        task = next(
+            t
+            for t in load("roles/slurm/tasks/controller.yml")
+            if same_name(t.get("name"), "Configure slurm.conf")
+        )
+        self.assertIn("SLURM_CONF=%s", task["template"]["validate"])
+
+    def test_the_restart_and_the_nodes_fetch_are_each_verified(self):
+        block, _rescue = self.restart()
+        names = [t.get("name") for t in block]
+        order = [names.index(n) for n in (
+            "Start slurmctld, or restart it for a changed configuration or package", "Check slurmctld answers",
+            "Hold the restart to what the files said", "Tell the nodes to fetch the configuration",
+            "Hold the nodes' configuration to what the files said")]  # fmt: skip
+        self.assertEqual(order, sorted(order))
+        for task in block:
+            if "slurm_conf_guard" in task:
+                self.assertEqual(task["slurm_conf_guard"]["state"], "verify")
+                self.assertIn("slurm_conf_declared", task["slurm_conf_guard"]["declared"])
+
+    def test_a_failure_puts_the_files_back_for_the_controller_and_the_nodes(self):
+        _block, rescue = self.restart()
+        names = [t.get("name") for t in rescue]
+        order = [names.index(n) for n in (
+            "Put the previous controller configuration back", "Restart slurmctld on the previous configuration",
+            "Tell the nodes to fetch the previous configuration", "Report the refused configuration")]  # fmt: skip
+        self.assertEqual(order, sorted(order))
+        self.assertIn("fail", rescue[-1])
+
+
+if __name__ == "__main__":
+    unittest.main()

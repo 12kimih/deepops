@@ -161,10 +161,30 @@ class Cluster(unittest.TestCase):
         self.assertNotIn("192.0.2.1", json.dumps(got), "no address")
         self.assertNotIn("cluster", sf.PUBLIC, "infrastructure stays private")
 
-    def test_the_portal_reads_the_same_filter(self):
-        # open_ondemand_overview: "{{ lookup('file', slurm_conf_template) | slurm_conf_cluster }}"
+    def test_without_a_site_file_from_the_settings_the_role_renders(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(
+                tmp,
+                'slurm_node_policy: {NodeAddr: "{{ ansible_host }}", RealMemory: 1000}\n'
+                "slurm_partition_defaults: {MaxTime: 1-00:00:00, State: UP}\n"
+                "slurm_partitions: [{PartitionName: p, Nodes: n1}]\n",
+                {
+                    "n1": "slurm_node_conf: {CPUs: 8, Weight: 3}\n"
+                    'slurm_gres: [{Name: gpu, Type: t, File: "/dev/nvidia[0-1]"}]\n'
+                },  # fmt: skip
+            )
+            (config / "inventory").write_text("[slurm-master]\nc1\n[slurm-node]\nn1 ansible_host=192.0.2.1\n")
+            got = sf.cluster(config)
+        self.assertEqual(got["nodes"], [{"name": "n1", "cpus": 8, "memory_mb": 1000, "gres": "gpu:t:2"}])
+        self.assertEqual(got["partitions"], [{"name": "p", "nodes": "n1", "max_time": "1-00:00:00"}])
+        self.assertNotIn("192.0.2.1", json.dumps(got), "no address")
+
+    def test_the_portal_reads_the_same_filters(self):
+        # open_ondemand_overview: "{{ hostvars | slurm_cluster(groups['slurm-node'], slurm_partitions, slurm_partition_defaults) }}"
+        # or, of a site's own file: "{{ lookup('file', slurm_conf_template) | slurm_conf_cluster }}"
         filters = sf._slurm_conf.FilterModule().filters()
         self.assertIs(filters["slurm_conf_cluster"], sf._slurm_conf.slurm_conf_cluster)
+        self.assertIs(filters["slurm_cluster"], sf._slurm_conf.slurm_cluster)
 
 
 class Quota(unittest.TestCase):

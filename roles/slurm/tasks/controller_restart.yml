@@ -1,9 +1,15 @@
 ---
-# slurmctld runs on what this run wrote, proven by scontrol ping, and only then are the
-# nodes told to fetch it (configless). The handlers only note what is due (a handler
-# cannot be undone): a configuration slurmctld refuses would stop the scheduler and,
-# once served, every slurmd. So the files are put back as they were, slurmctld runs on
-# them again, and the run fails with slurmctld's journal.
+# slurmctld runs on what this run wrote, proven by scontrol ping and by what it then
+# holds, and only then are the nodes told to fetch it (configless). The handlers only
+# note what is due (a handler cannot be undone): a configuration slurmctld refuses
+# would stop the scheduler and, once served, every slurmd; one it takes may still do
+# more than the files said (a node that no longer registers, a partition that changed,
+# a job it no longer knows). What it holds is read before the files are written
+# (conf-change.yml) and again after the restart and after the nodes fetched it; a
+# difference the files' own differences do not explain fails the run (library/
+# slurm_conf_guard). On any failure the files are put back as they were, slurmctld runs
+# on them again, the nodes fetch them again if they had fetched the new ones, and the
+# run fails with what was found and slurmctld's journal.
 - name: Run slurmctld on its configuration
   block:
     - name: Start slurmctld, or restart it for a changed configuration or package
@@ -17,10 +23,35 @@
       ansible.builtin.include_tasks: controller_healthy.yml
       when: not ansible_check_mode
 
+    - name: Hold the restart to what the files said
+      slurm_conf_guard:
+        state: verify
+        before: "{{ slurm_effective_before.effective | default({}) }}"
+        declared: "{{ slurm_conf_declared | default([]) }}"
+        accepted: "{{ slurm_conf_accepted_effects }}"
+        settle: "{{ slurm_conf_settle }}"
+        bin: "{{ slurm_install_prefix }}/bin"
+      when:
+        - slurm_ctld_restart_pending | default(false) | bool
+        - not ansible_check_mode
+
     - name: Tell the nodes to fetch the configuration
       change_command:
         argv: ["{{ slurm_install_prefix }}/bin/scontrol", reconfigure]
+      register: slurm_nodes_told
       when: slurm_reconfigure_pending | default(false) | bool
+
+    - name: Hold the nodes' configuration to what the files said
+      slurm_conf_guard:
+        state: verify
+        before: "{{ slurm_effective_before.effective | default({}) }}"
+        declared: "{{ slurm_conf_declared | default([]) }}"
+        accepted: "{{ slurm_conf_accepted_effects }}"
+        settle: "{{ slurm_conf_settle }}"
+        bin: "{{ slurm_install_prefix }}/bin"
+      when:
+        - slurm_nodes_told is changed
+        - not ansible_check_mode
   rescue:
     - name: Read why slurmctld did not come up
       ansible.builtin.command:
@@ -54,14 +85,31 @@
         state: restarted
       when: slurm_conf_restored is changed or slurm_conf_unadded is changed
 
+    - name: Check slurmctld answers on the previous configuration
+      ansible.builtin.include_tasks: controller_healthy.yml
+      when:
+        - slurm_conf_restored is changed or slurm_conf_unadded is changed
+        - not ansible_check_mode
+
+    - name: Tell the nodes to fetch the previous configuration
+      change_command:
+        argv: ["{{ slurm_install_prefix }}/bin/scontrol", reconfigure]
+      when:
+        - slurm_conf_restored is changed or slurm_conf_unadded is changed
+        - slurm_nodes_told is defined
+        - slurm_nodes_told is changed
+
     - name: Report the refused configuration
+      vars:
+        _back: >-
+          {{ slurm_conf_restored.results | select('changed') | map(attribute='item.item') | list
+             + slurm_conf_unadded.results | select('changed') | map(attribute='item.item') | list }}
       ansible.builtin.fail:
         msg: |-
-          slurmctld did not answer on this run's configuration: {{ ansible_failed_result.msg | default('') }}
-          {{ 'The previous files (' ~ (slurm_conf_restored.results | select('changed') | map(attribute='item.item')
-             | list + slurm_conf_unadded.results | select('changed') | map(attribute='item.item') | list) | join(', ')
-             ~ ') are back and slurmctld was restarted on them; the nodes were not reconfigured.'
-             if slurm_conf_restored is changed or slurm_conf_unadded is changed
-             else 'No file this run wrote was put back.' }}
+          This run's Slurm configuration was not kept: {{ ansible_failed_result.msg | default('') }}
+          {{ 'The previous files (' ~ _back | join(', ') ~ ') are back and slurmctld was restarted on them; the nodes '
+             ~ ('were told to fetch them again.' if slurm_nodes_told is defined and slurm_nodes_told is changed
+                else 'were not reconfigured.')
+             if _back | length > 0 else 'No file this run wrote was put back.' }}
           slurmctld's journal:
           {{ slurm_ctld_journal.stdout }}

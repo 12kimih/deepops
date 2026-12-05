@@ -33,8 +33,8 @@ FACTS = {
                     "threads_per_core": "2",
                     "logical_cpus": "8",
                 },
-                "gpu_topology": ["0-3", "4-7"],
             },
+            "gpus": {"count": 2, "device_ids": ["0x0000", "0x0000"]},
         },
     }
 }
