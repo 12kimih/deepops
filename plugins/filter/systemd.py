@@ -15,6 +15,23 @@ def systemd_exec_arg(value):
     return f'"{escaped}"'
 
 
+# The resource-control settings that cap a cgroup's writes in the block layer
+# (systemd.resource-control(5); the BlockIO names are the cgroup v1 ones).
+WRITE_THROTTLES = ("IOWriteBandwidthMax", "IOWriteIOPSMax", "BlockIOWriteBandwidth")
+
+
+def systemd_write_throttles(settings):
+    """The keys of SETTINGS ({directive: value}, a unit's resource control) that cap its
+    writes in the block layer, sorted. Such a cap holds the cgroup's buffered writeback
+    while the filesystem's journal waits for it, so every other write on that filesystem
+    waits behind the journal (the kernel's cgroup-v2 guide, Writeback: priority
+    inversion); every local filesystem with a journal or a log is exposed. A read cap
+    (IOReadBandwidthMax, IOReadIOPSMax) holds no journal entry and is not listed."""
+    if not isinstance(settings, dict):
+        raise AnsibleFilterError(f"systemd_write_throttles: a mapping of directives, not {settings!r}")
+    return sorted(k for k in settings if str(k) in WRITE_THROTTLES)
+
+
 class FilterModule:
     def filters(self):
-        return {"systemd_exec_arg": systemd_exec_arg}
+        return {"systemd_exec_arg": systemd_exec_arg, "systemd_write_throttles": systemd_write_throttles}

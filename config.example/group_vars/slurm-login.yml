@@ -32,5 +32,9 @@
 #disk_quota_scan: {}
 #disk_quota_scan:  # example
 #  /home: ["/home/*", "/home/shared/projects/*"]
+# The most reads a second the scan makes on each filesystem's disk (about what one
+# person may take of its random reads); {} leaves it uncapped. Never a write cap.
+#disk_quota_scan_read_iops: {}
+#disk_quota_scan_read_iops: {"/home": 400}  # example
 #disk_quota_projects:  # example
 #  /home/shared/datasets: {id: 101, block_hard: 20T, owners: [alice]}

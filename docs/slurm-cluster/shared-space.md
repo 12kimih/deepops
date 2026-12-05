@@ -32,7 +32,7 @@ budget cannot take (counting downloads still running); otherwise an administrato
 approves it in the administrators' channel. Then the home server's
 `cluster-shared-data` (`cluster_tools.shared_data`, the bot's service there through
 `roles/cluster_bot_access`) checks it again and starts the download as a transient
-systemd unit running as `shared`, at the lowest best-effort I/O priority, into
+systemd unit running as `shared`, at a low CPU priority, into
 `/home/shared/<kind>/<name>/`. The requester gets a DM when it is there or failed.
 
 - Public sources only: `https`, no credentials in the URL, a host that resolves to

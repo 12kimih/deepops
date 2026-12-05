@@ -292,6 +292,24 @@
         label: "{{ item.name }}"
       when: cluster_tools_motd_news
 
+# A write cap in the block layer on the slices people log in to stalled every write on
+# a home server: the capped writeback waited in the block layer, the journal waited for
+# it, and each node's NFS writes waited for the journal (2026-12-02 to 2026-12-06).
+- name: Refuse a block-layer write cap on the user slices
+  ansible.builtin.assert:
+    that: cluster_tools_user_slice_limits | systemd_write_throttles | length == 0
+    fail_msg: >-
+      cluster_tools_user_slice_limits sets
+      {{ cluster_tools_user_slice_limits | systemd_write_throttles | join(', ') }}: a write
+      cap in the block layer holds a person's writeback while the filesystem's journal
+      waits for it, and every other write on that filesystem waits behind the journal
+      (the kernel's cgroup-v2 guide, Writeback: priority inversion). Any local
+      filesystem with a journal or a log is exposed. Take it out: writers are slowed in
+      their own write call by the dirty limits (vm.dirty_bytes; on an NFS server
+      nfs_server_dirty_bytes) and told and ended by the I/O rule. Read caps
+      (IOReadBandwidthMax, IOReadIOPSMax) hold no journal entry and may stay.
+    quiet: true
+
 # systemd re-applies a slice's resource-control properties on daemon-reload, so a
 # changed limit reaches sessions that are already open.
 - name: Publish the per-user resource limits

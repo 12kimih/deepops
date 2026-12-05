@@ -172,7 +172,7 @@ class Apply(unittest.TestCase):
             dq.Host().scan(["quotacheck", "-cum", "/home"])
         argv, kwargs = run.call_args
         self.assertEqual(argv[0], dq.LOW + ["quotacheck", "-cum", "/home"])
-        self.assertNotIn("3", argv[0][argv[0].index("-c") + 1], "never the idle class: it can starve")
+        self.assertEqual(dq.LOW, ["nice", "-n", "10"], "no I/O priority: the schedulers read only its class")
         self.assertEqual(kwargs["timeout"], dq.SCAN_TIMEOUT)
 
     def test_an_old_count_is_redone_before_quotas_go_on(self):

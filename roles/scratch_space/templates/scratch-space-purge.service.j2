@@ -12,8 +12,6 @@ StateDirectoryMode=0700
 # The directory may sit on /run, which is empty after a boot.
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
 ExecStart={{ _scratch_space_command }} {{ _scratch_space_config }} purge
-# Behind what people do, yet always moving: the lowest best-effort I/O priority, never
-# the idle class, which a busy disk can starve.
+# Behind what people do on the CPU. No I/O priority: the block layer's schedulers here
+# read only its class, and the idle class can starve (tests/background-priority).
 Nice=10
-IOSchedulingClass=best-effort
-IOSchedulingPriority=7
