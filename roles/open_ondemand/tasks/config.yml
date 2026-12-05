@@ -218,10 +218,12 @@
 
 # Apache's own pages (errors, listings) say no version or OS: Ubuntu's security.conf
 # says both (ServerTokens OS, ServerSignature On). This file sorts after it in
-# conf-enabled, and the last ServerTokens wins.
-- name: Keep Apache's version and OS off its pages
+# conf-enabled, and the last ServerTokens wins. It names the server too, the one name
+# the portal has (open_ondemand_servername): a host whose own name is not fully
+# qualified made Apache warn at every start and at the portal's daily reload (AH00558).
+- name: Write Apache's server-wide settings
   ansible.builtin.template:
-    src: apache-hardening.conf.j2
+    src: apache-server.conf.j2
     dest: "{{ open_ondemand_apache_conf }}"
     owner: root
     group: root

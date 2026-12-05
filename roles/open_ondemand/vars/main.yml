@@ -30,7 +30,8 @@ open_ondemand_generated_files: [/etc/apache2/sites-available/ood-portal.conf, /e
 open_ondemand_menu_file: /etc/ood/config/ondemand.d/deepops-menu.yml
 # The overview page's widget (the dashboard's config root views/widgets, a partial).
 open_ondemand_widget_file: /etc/ood/config/apps/dashboard/views/widgets/_cluster_overview.html.erb
-# Apache's server-wide hardening, sorting after Ubuntu's conf-enabled/security.conf.
+# Apache's server-wide settings (its name, and nothing of its version or OS on a page),
+# sorting after Ubuntu's conf-enabled/security.conf.
 open_ondemand_apache_conf: /etc/apache2/conf-available/zz-deepops-open-ondemand.conf
 # What this component installs, for its record (roles/component_record). apache2 comes
 # with ondemand as a dependency and stays when the component goes (other sites may use
