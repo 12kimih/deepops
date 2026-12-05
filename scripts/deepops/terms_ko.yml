@@ -87,8 +87,9 @@ terms:
     not:
       - 사람 명부
     why: The roster is 명부 in every other text.
-  - use: 계산 노드
+  - use: 컴퓨팅 노드
     not:
+      - 계산 노드
       - 컴퓨트 노드
       - 연산 노드
     why: The docs' word for the nodes jobs run on, beside 로그인 노드.
