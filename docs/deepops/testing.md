@@ -45,6 +45,13 @@ stashed or touched (a shared clone's other edits stay put), nothing untracked in
 counts, and a fix a hook would make is shown for you to apply. To skip roles that have known issues or are
 still in development, list them under `exclude_paths` in `.ansible-lint`.
 
+What a run of the check, the hooks or `scripts/push.sh` needs for its own time (the copy
+of the staged tree, the logs, the temporary files of the tests and of Ansible) lives in
+one directory of that run under `/tmp/repo-scratch-<uid>`
+([`scripts/deepops/scratch.sh`](../../scripts/deepops/scratch.sh)), removed when the run
+ends. A run that is killed outright cannot remove it: the next run does, as soon as no
+process of the killed run is left. `DEEPOPS_SCRATCH_ROOT` names another place.
+
 Do not run a whole-file `ansible-lint --fix`: it re-serializes every file it touches
 (it has folded long commands, capitalized a Jinja filter and renamed handlers
 without their `notify:` callers). Make targeted edits and read `git diff`.

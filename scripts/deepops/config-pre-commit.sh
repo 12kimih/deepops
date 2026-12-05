@@ -21,11 +21,14 @@ site="$(git rev-parse --show-toplevel)"
 deepops="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.." && pwd)"
 # shellcheck source=scripts/deepops/export-tree.sh
 . "${deepops}/scripts/deepops/export-tree.sh"
+# shellcheck source=scripts/deepops/scratch.sh
+. "${deepops}/scripts/deepops/scratch.sh"
 # The hook runs with this repository's GIT_DIR and index; the checks read deepops too.
 clear_git_env
 
-work="$(mktemp -d)"
-trap 'drop_tree "${deepops}" "${work}/deepops"; rm -rf "${work}"' EXIT
+work=""
+scratch_dir work config-hook
+trap 'drop_tree "${deepops}" "${work}/deepops"; scratch_drop "${work}"' EXIT
 rev="${DEEPOPS_REV:-}"
 if [ -z "${rev}" ]; then
     git -C "${deepops}" fetch -q origin main \

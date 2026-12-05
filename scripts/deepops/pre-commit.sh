@@ -10,6 +10,8 @@ set -euo pipefail
 here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 # shellcheck source=scripts/deepops/export-tree.sh
 . "${here}/export-tree.sh"
+# shellcheck source=scripts/deepops/scratch.sh
+. "${here}/scratch.sh"
 
 # Under git's own GIT_INDEX_FILE (a partial commit uses a temporary index).
 repo="$(git rev-parse --show-toplevel)"
@@ -17,8 +19,9 @@ tree="$(git write-tree)"
 mapfile -d '' -t files < <(git diff --cached --name-only --diff-filter=d -z)
 clear_git_env
 
-work="$(mktemp -d)"
-trap 'drop_tree "${repo}" "${work}/tree"; rm -rf "${work}"' EXIT
+work=""
+scratch_dir work hook
+trap 'drop_tree "${repo}" "${work}/tree"; scratch_drop "${work}"' EXIT
 export_tree "${repo}" "${tree}" "${work}/tree"
 cd "${work}/tree"
 # The file list keeps pre-commit from stashing; with nothing but deletions staged,

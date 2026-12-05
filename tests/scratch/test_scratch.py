@@ -1,0 +1,208 @@
+"""scripts/deepops/scratch.sh: the one throwaway directory of the repository's own
+scripts. A run's directory goes with the run, and a run that was killed outright has its
+directory removed by the next run, never a live run's (2026-12-06: thousands of mktemp
+directories and worktree copies of killed runs had stayed in /tmp)."""
+
+import os
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import bounds  # noqa: E402
+from repo_scan import tracked  # noqa: E402
+
+LIB = ROOT / "scripts" / "deepops" / "scratch.sh"
+# Says its directory, then waits for a line before it drops it and ends.
+RUN = f'set -euo pipefail; . "{LIB}"; scratch_dir dir run; echo "$dir"; read -r _; scratch_drop "$dir"'
+
+
+class Scratch(unittest.TestCase):
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.root = Path(holder.name) / "root"
+        self.env = {**os.environ, "DEEPOPS_SCRATCH_ROOT": str(self.root)}
+
+    def start(self, script=RUN):
+        proc = subprocess.Popen(
+            ["bash", "-c", script], env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+        )
+        self.addCleanup(self.end, proc)
+        return proc, Path(proc.stdout.readline().strip())
+
+    def end(self, proc):
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait(timeout=bounds.CHILD)
+        for stream in (proc.stdin, proc.stdout):
+            if stream:
+                stream.close()
+
+    def entries(self):
+        return sorted(p.name for p in self.root.iterdir())
+
+    def test_a_run_has_its_directory_under_the_one_root_and_takes_it_along(self):
+        proc, path = self.start()
+        self.assertEqual(path.parent, self.root)
+        self.assertTrue(path.is_dir())
+        self.assertEqual(self.entries(), [path.name, path.name + ".lock"])
+        self.assertEqual(self.root.stat().st_mode & 0o777, 0o700)
+        proc.stdin.write("\n")
+        proc.stdin.flush()
+        self.assertEqual(proc.wait(timeout=bounds.CHILD), 0)
+        self.assertEqual(self.entries(), [])
+
+    def test_a_killed_runs_directory_goes_at_the_next_run(self):
+        dead, left = self.start()
+        (left / "tree").mkdir()
+        (left / "tree" / "file").write_text("x")
+        # A read-only tree, as a copy of a Go module cache is.
+        (left / "tree").chmod(0o500)
+        dead.send_signal(signal.SIGKILL)
+        dead.wait(timeout=bounds.CHILD)
+        self.assertTrue(left.is_dir(), "nothing removed it: the run could not")
+        proc, path = self.start()
+        self.assertFalse(left.exists())
+        self.assertEqual(self.entries(), [path.name, path.name + ".lock"])
+
+    def test_a_live_runs_directory_stays(self):
+        first, kept = self.start()
+        second, other = self.start()
+        self.assertTrue(kept.is_dir())
+        self.assertNotEqual(kept, other)
+        second.stdin.write("\n")
+        second.stdin.flush()
+        self.assertEqual(second.wait(timeout=bounds.CHILD), 0)
+        self.assertTrue(kept.is_dir())
+        self.assertTrue((self.root / (kept.name + ".lock")).exists())
+
+    def test_a_directory_stays_while_a_process_the_run_started_lives(self):
+        # The script is killed; what it started still works in the directory.
+        script = f'set -euo pipefail; . "{LIB}"; scratch_dir dir run; echo "$dir"; sleep {bounds.CHILD} & echo $!; wait'
+        proc, path = self.start(script)
+        child = int(proc.stdout.readline())
+        self.addCleanup(lambda: os.kill(child, signal.SIGKILL) if _alive(child) else None)
+        proc.send_signal(signal.SIGKILL)
+        proc.wait(timeout=bounds.CHILD)
+        _, other = self.start()
+        self.assertTrue(path.is_dir(), "its child holds the lock")
+        os.kill(child, signal.SIGKILL)
+        _wait_gone(child)
+        _, third = self.start()
+        self.assertFalse(path.exists())
+
+    def test_nothing_outside_the_root_is_dropped(self):
+        outside = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: outside.rmdir() if outside.exists() else None)
+        subprocess.run(
+            ["bash", "-c", f'. "{LIB}"; scratch_drop "{outside}"; scratch_drop ""'],
+            env=self.env, check=True, timeout=bounds.CHILD,
+        )  # fmt: skip
+        self.assertTrue(outside.is_dir())
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def _wait_gone(pid):
+    """A killed child of a dead parent is reaped by init; until then it holds nothing."""
+    for _ in range(bounds.CHILD * 10):
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                if f.read().rsplit(")", 1)[1].split()[0] == "Z":
+                    return
+        except FileNotFoundError:
+            return
+        time.sleep(0.1)
+
+
+class Name(unittest.TestCase):
+    """What the names must survive: the tests' temporary files live under them."""
+
+    PLAIN = re.compile(r"/[A-Za-z0-9_/-]+")
+
+    def default_root(self):
+        env = {k: v for k, v in os.environ.items() if k != "DEEPOPS_SCRATCH_ROOT"}
+        return subprocess.run(
+            ["bash", "-c", f'. "{LIB}"; scratch_root'], env=env, check=True, capture_output=True, text=True,
+            timeout=bounds.CHILD,
+        ).stdout.strip()  # fmt: skip
+
+    def handed_out(self, name):
+        with tempfile.TemporaryDirectory() as holder:
+            root = Path(holder) / "root"
+            done = subprocess.run(
+                ["bash", "-c", f'. "{LIB}"; scratch_dir dir {name}; echo "$dir"; scratch_drop "$dir"'],
+                env={**os.environ, "DEEPOPS_SCRATCH_ROOT": str(root)}, check=True, capture_output=True, text=True,
+                timeout=bounds.CHILD,
+            )  # fmt: skip
+            return Path(done.stdout.strip()).relative_to(root)
+
+    def test_the_default_root_does_not_read_as_made_by_deepops(self):
+        """2026-12-06: under /tmp/deepops-<uid> every test file was "named deepops", and
+        the removals that tell deepops' files from a site's took the site's too."""
+        sys.path.insert(0, str(ROOT / "plugins" / "module_utils"))
+        import deepops_marks
+
+        root = self.default_root()
+        self.assertTrue(root.startswith("/tmp/"))
+        self.assertFalse(deepops_marks.named_deepops(root + "/check-abcdef/tmp/tmpabcd1234/site.allow"))
+
+    def test_the_names_are_plain_characters_only(self):
+        """2026-12-06: a run directory "check.XXXXXX" put a dot in every temporary path,
+        and a playbook that takes a mount of [A-Za-z0-9_/-] refused its test's fixture."""
+        self.assertRegex(self.default_root(), f"^{self.PLAIN.pattern}$")
+        for name in ("check", "hook", "config-hook", "push"):
+            with self.subTest(name=name):
+                self.assertRegex(str(self.handed_out(name)), rf"^{name}-[A-Za-z0-9]+$")
+
+    def test_a_socket_under_a_runs_temporary_directory_has_room(self):
+        """A unix socket's path is 108 bytes at most: the run's TMPDIR leaves a test's own
+        temporary directory and socket name at least 60 of them."""
+        longest = f"{self.default_root()}/config-hook-XXXXXX/tmp"
+        self.assertLessEqual(len(longest), 48)
+
+
+class OneWay(unittest.TestCase):
+    """The repository's own scripts make no throwaway directory another way."""
+
+    # A test script may use mktemp once it has put TMPDIR under a directory its EXIT trap
+    # removes; the role and deploy scripts (scripts/generic, scripts/k8s, ...) are not the
+    # repository's tooling and run once on a host.
+    TOOLING = ("scripts/check.sh", "scripts/push.sh", "scripts/deepops/")
+
+    def test_the_tooling_scripts_use_scratch_dir(self):
+        offenders = []
+        for path in tracked("*.sh"):
+            rel = str(path.relative_to(ROOT))
+            if not rel.startswith(self.TOOLING) or path == LIB:
+                continue
+            for number, line in enumerate(path.read_text().splitlines(), 1):
+                code = line.split("#", 1)[0]
+                if "mktemp -d" in code or "mktemp --directory" in code:
+                    offenders.append(f"{rel}:{number}")
+        self.assertEqual(offenders, [], "a directory of a run is scratch_dir's (scripts/deepops/scratch.sh)")
+
+    def test_a_test_script_removes_what_its_cases_make(self):
+        offenders = []
+        for path in tracked("tests/*/run-tests.sh"):
+            text = path.read_text()
+            if "mktemp" in text and not ("trap 'rm -rf" in text and "EXIT" in text):
+                offenders.append(str(path.relative_to(ROOT)))
+        self.assertEqual(offenders, [], "a test script's temporary directories go at its exit")
+
+
+if __name__ == "__main__":
+    unittest.main()

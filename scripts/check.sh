@@ -195,7 +195,10 @@ usable="$("${python}" roles/cluster_tools_lib/files/cluster_tools/cpus.py)"
 share=$((usable / running))
 jobs_max="${CHECK_JOBS:-$((share > 0 ? share : 1))}"
 export PYTHON_CPU_COUNT=1 GOMAXPROCS=1 OMP_NUM_THREADS=1
-logs="$(mktemp -d)"
+# shellcheck source=scripts/deepops/scratch.sh
+. scripts/deepops/scratch.sh
+logs=""
+scratch_dir logs check
 stop_steps() {
     local pid
     for pid in "${logs}"/*.pid; do
@@ -203,13 +206,20 @@ stop_steps() {
     done
     return 0
 }
-trap 'stop_steps; rm -rf "${logs}" "${slots}/$$"' EXIT
+trap 'stop_steps; scratch_drop "${logs}"; rm -f "${slots}/$$"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 # The test playbooks are not runs to keep: no callback plugin directory, no ARA record;
 # and they need no site secret: a throwaway vault password file for the one ansible.cfg
 # names, so the checks run where no site config is (scripts/deepops/unrecorded.py, the
 # same for a test run on its own).
+# What the checks and their tools leave in a temporary directory goes with the run too:
+# theirs is under this run's own (a killed run's is swept with it), Ansible's included,
+# whose ansible.cfg names /tmp for both ends of a local connection.
+mkdir "${logs}/tmp" "${logs}/ansible"
+export TMPDIR="${logs}/tmp" ANSIBLE_LOCAL_TEMP="${logs}/ansible" ANSIBLE_REMOTE_TEMP="${logs}/ansible"
+DEEPOPS_SCRATCH_ROOT="$(scratch_root)"
+export DEEPOPS_SCRATCH_ROOT
 mkdir "${logs}/no-callbacks"
 export ANSIBLE_CALLBACK_PLUGINS="${logs}/no-callbacks"
 (umask 077 && od -An -N16 -tx1 /dev/urandom | tr -d ' \n' >"${logs}/vault-pass")

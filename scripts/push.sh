@@ -67,10 +67,13 @@ python="${DEEPOPS_PYTHON:-.venv/bin/python}"
 config_pages=""
 config_tree=""
 config_base=""
+config_scratch=""
+# shellcheck source=scripts/deepops/scratch.sh
+. scripts/deepops/scratch.sh
 drop_config_tree() {
     if [[ -n "${config_tree}" ]]; then
         git -C "${config}" worktree remove --force "${config_tree}" >/dev/null 2>&1 || true
-        rm -rf "$(dirname "${config_tree}")"
+        scratch_drop "${config_scratch}"
         config_tree=""
     fi
 }
@@ -88,7 +91,10 @@ make_config_tree() {
     fi
     fetch "${config}"
     config_base="$(git -C "${config}" rev-parse "${remote}/${branch}")"
-    config_tree="$(mktemp -d)/config"
+    scratch_dir config_scratch push
+    config_tree="${config_scratch}/config"
+    # A killed run's tree is swept with its directory (scratch.sh); its entry goes here.
+    git -C "${config}" worktree prune
     git -C "${config}" worktree add -q --detach "${config_tree}" HEAD
     if ! git -C "${config_tree}" rebase -q "${config_base}" >/dev/null 2>&1; then
         git -C "${config_tree}" rebase --abort >/dev/null 2>&1 || true

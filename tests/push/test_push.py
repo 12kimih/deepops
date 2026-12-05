@@ -47,8 +47,11 @@ class Base(unittest.TestCase):
         git(self.tmp, "init", "-q", "--bare", "-b", "main", str(self.origin))
         self.clone = self.tmp / "clone"
         git(self.tmp, "clone", "-q", str(self.origin), str(self.clone))
-        (self.clone / "scripts").mkdir()
+        (self.clone / "scripts" / "deepops").mkdir(parents=True)
         shutil.copy(PUSH, self.clone / "scripts" / "push.sh")
+        shutil.copy(
+            ROOT / "scripts" / "deepops" / "scratch.sh", self.clone / "scripts" / "deepops" / "scratch.sh"
+        )
         self.check(self.clone, "true")
         git(self.clone, "add", "-A")
         git(self.clone, "commit", "-q", "-m", "base")

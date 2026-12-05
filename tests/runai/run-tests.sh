@@ -11,9 +11,12 @@ export ANSIBLE_CONFIG="$ROOT/ansible.cfg"
 export ANSIBLE_LOCALHOST_WARNING=False ANSIBLE_INVENTORY_UNPARSED_WARNING=False
 # Test runs leave no ARA record and share no cached facts (scripts/deepops/unrecorded.py):
 # no callback plugins, facts in memory only.
+# Every case makes its own state directory with mktemp: all of them under one, which
+# goes at exit (thousands had stayed in /tmp, 2026-12-06).
+TMPDIR="$(mktemp -d)"; export TMPDIR
+trap 'rm -rf "${TMPDIR}"' EXIT
 ANSIBLE_CALLBACK_PLUGINS="$(mktemp -d)"; export ANSIBLE_CALLBACK_PLUGINS
 export ANSIBLE_CACHE_PLUGIN=memory
-trap 'rm -rf "${ANSIBLE_CALLBACK_PLUGINS}"' EXIT
 fail=0
 pass() { echo "ok   - $1"; }
 # A failed case shows the run it judged: a failure once read only "FAIL - <case>" for

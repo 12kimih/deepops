@@ -66,7 +66,7 @@ class ConfigHook(unittest.TestCase):
         scripts = self.shared / "scripts"
         (scripts / "deepops").mkdir(parents=True)
         (scripts / "docs").mkdir()
-        for name in ("config-pre-commit.sh", "export-tree.sh"):
+        for name in ("config-pre-commit.sh", "export-tree.sh", "scratch.sh"):
             shutil.copy(ROOT / "scripts" / "deepops" / name, scripts / "deepops" / name)
         (scripts / "deepops" / "config_lint.py").write_text(LINT)
         (scripts / "deepops" / "terms.py").write_text(LINT)
