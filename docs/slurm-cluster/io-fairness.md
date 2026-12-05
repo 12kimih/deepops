@@ -117,8 +117,11 @@ which a job is never cancelled. The rule's steps count how long that held within
   `cluster_tools.login_procs`), lists them among the sources, and at the cancel's step
   ends the largest like a job: SIGTERM, SIGKILL ten seconds later, through a pidfd
   after checking it is still that process, that person's, in their user slice and in
-  no job. A session's leader (a login shell, a tmux pane or server) and what a session
-  stands on (sshd, `systemd --user`) are never ended; what the report cannot name
+  no job. The leader of a session on a terminal (a login shell, a tmux pane's shell)
+  and what a session stands on (sshd, a tmux or screen server, `systemd --user`, by the
+  process's name) are never ended: ending one ends the person's session, and the bytes
+  of the commands it ran are in its count. A person who means to can put either on a
+  process; the rule then still tells them, and names none. What the report cannot name
   stays a source that is told and never cancelled, and the login node's per-user
   limits bound it (`cluster_tools_user_slice_limits`).
 

@@ -2,6 +2,7 @@
 stand-in /proc, and ending one: a child this test starts, never another process."""
 
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -17,13 +18,24 @@ G = 2**30
 
 
 def proc(
-    root, pid, comm, uid=1003, slice_uid=1003, session=None, start=7, moved=(0, 0), cgroup=None, state="S"
+    root,
+    pid,
+    comm,
+    uid=1003,
+    slice_uid=1003,
+    session=None,
+    start=7,
+    moved=(0, 0),
+    cgroup=None,
+    state="S",
+    tty=0,
 ):
-    """A process under ROOT: its stat (COMM, its SESSION's leader pid, its START), its
-    status (UID), its io (bytes read and written) and its cgroup (SLICE_UID's slice)."""
+    """A process under ROOT: its stat (COMM, its SESSION's leader pid, its terminal TTY,
+    its START), its status (UID), its io (bytes read and written) and its cgroup
+    (SLICE_UID's slice)."""
     base = Path(root, str(pid))
     base.mkdir(parents=True)
-    rest = [state, "1", str(pid), str(session or 1)] + ["0"] * 15 + [str(start)] + ["0"] * 10
+    rest = [state, "1", str(pid), str(session or 1), str(tty)] + ["0"] * 14 + [str(start)] + ["0"] * 10
     (base / "stat").write_text(f"{pid} ({comm}) {' '.join(rest)}\n")
     (base / "status").write_text(f"Name:\t{comm}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
     (base / "io").write_text(f"rchar: 9\nread_bytes: {moved[0]}\nwrite_bytes: {moved[1]}\n")
@@ -34,7 +46,8 @@ class Sample(unittest.TestCase):
     def test_a_persons_login_processes_are_theirs_in_their_slice_and_in_no_job(self):
         with tempfile.TemporaryDirectory() as d:
             proc(d, 10, "rsync", moved=(3 * G, G))
-            proc(d, 11, "bash", session=11)  # a login shell: its session's leader
+            proc(d, 11, "bash", session=11, tty=34816)  # a login shell: its session's leader, on a terminal
+            proc(d, 20, "rsync", session=20)  # setsid rsync: a session's leader with no terminal
             proc(d, 12, "tmux: server", session=12)
             proc(d, 13, "sshd")
             proc(d, 14, "python", cgroup="0::/system.slice/slurmstepd.scope/job_5/step_0/user/task_0\n")
@@ -45,7 +58,7 @@ class Sample(unittest.TestCase):
             proc(d, 19, "cron-job", cgroup="0::/system.slice/cron.service\n")
             Path(d, "self").mkdir()
             got = login_procs.sample(1003, d)
-        self.assertEqual(sorted(got), ["10:7", "11:7", "12:7", "13:7", "17:7"])
+        self.assertEqual(sorted(got), ["10:7", "11:7", "12:7", "13:7", "17:7", "20:7"])
         self.assertEqual(got["10:7"], {"pid": 10, "comm": "rsync", "bytes": 4 * G, "keep": False})
         self.assertEqual(got["17:7"]["comm"], "tar (x) y")
         self.assertEqual({k for k, p in got.items() if p["keep"]}, {"11:7", "12:7", "13:7"},
@@ -107,15 +120,19 @@ class End(unittest.TestCase):
         key = self.key(child)
         with self.assertRaises(PermissionError, msg="another account's"):
             login_procs.end(key, os.getuid() + 1)
-        leader = self.child("sleep", "300", start_new_session=True)
-        with self.assertRaises(PermissionError, msg="a session's leader"):
-            login_procs.end(self.key(leader), os.getuid())
+        with tempfile.TemporaryDirectory() as d:  # what a session stands on, by its name
+            os.symlink(shutil.which("sleep"), f"{d}/screen")
+            kept = self.child(f"{d}/screen", "300")
+            with self.assertRaises(PermissionError, msg="what a session stands on"):
+                login_procs.end(self.key(kept), os.getuid())
+            self.assertIsNone(kept.poll())
+            kept.kill()
+            kept.wait()
         pid, start = key.split(":")
         self.assertTrue(
             login_procs.end(f"{pid}:{int(start) + 1}", os.getuid()), "another process had that pid: gone"
         )
         self.assertIsNone(child.poll(), "and the one that has it now is left alone")
-        self.assertIsNone(leader.poll())
 
 
 if __name__ == "__main__":
