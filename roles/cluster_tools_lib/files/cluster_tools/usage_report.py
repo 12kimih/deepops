@@ -1098,7 +1098,7 @@ def disk(cfg, args):
 
 def name_logins(people, host, kept):
     """Name the login processes behind the logins on HOST of each of PEOPLE (the I/O
-    rule's holders, by key): their "procs" ([(host, key, pid, comm, part)], io_report.parts)
+    rule's holders within its window, by key): their "procs" ([(host, key, pid, comm, part)], io_report.parts)
     and "uid". HOST is this node's name among Prometheus' series (io_login_host; ""
     names none): a login's I/O is counted by process only here, where /proc is, from one
     run to the next (cluster_tools.login_procs: KEPT, {user: the last run's sample},
@@ -1182,7 +1182,10 @@ def io(cfg, args):
     for jid in [k for k, v in cancelled.items() if now - v.get("t", 0) >= RECENT_HOURS * 3600]:
         del cancelled[jid]
     now_held = {io_report.user_key(p): p for p in report["people"] if p["now"]}
-    name_logins(now_held, cfg["io_login_host"], procs)
+    # Everyone who held a mount within the window, not only now: the state comes and
+    # goes, and a holder first sampled in the run of their DM would have no figure in it.
+    name_logins({io_report.user_key(p): p for p in report["people"] if p["now"] or p["held"] > 0},
+                cfg["io_login_host"], procs)  # fmt: skip
     records = ladder.track(now_held, holders, now, forget=window, stale=window,
                            held={k: p["held"] for k, p in now_held.items()})  # fmt: skip
     # Each holder's jobs the cancel would take (none while it is off).
