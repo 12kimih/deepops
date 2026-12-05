@@ -27,6 +27,11 @@ cd "${work}/tree"
 # The file list keeps pre-commit from stashing; with nothing but deletions staged,
 # every file is checked.
 if [ "${#files[@]}" -gt 0 ]; then args=(--files "${files[@]}"); else args=(--all-files); fi
+# The checkout's shared environment follows its lock before uv touches it
+# (scripts/deepops/worktree.py; a checkout of before that tool has none to move).
+if [ -L "${repo}/.venv" ] && [ -f "${repo}/scripts/deepops/worktree.py" ]; then
+    python3 "${repo}/scripts/deepops/worktree.py" env --quiet "${repo}"
+fi
 if ! UV_PROJECT_ENVIRONMENT="${repo}/.venv" uv run --project "${repo}" --locked -- \
         pre-commit run --hook-stage pre-commit --show-diff-on-failure "${args[@]}"; then
     echo "The checks ran on a copy of what is staged: make any fix shown above in your files and stage it." >&2
