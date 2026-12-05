@@ -9,6 +9,9 @@ keeps; nothing is measured here:
            refuses the write that would pass it; an announced one from its moment)
   folders  the folders worth cleaning (cluster_tools.cleanup: unused past the stale
            period), the largest and longest unused first
+  sizes    every folder of the person's (one level below their home or a collaboration
+           folder) with its size and files, the largest first, from the same scan: what
+           a du of the home would say, without its load on the disk
   shared   the parts of a shared tree that are yours (the shared data you asked for,
            by its ledger: cluster_tools.shared_data), the largest first
 and the scratch cleanup's list of your files (cluster_tools.scratch_space), each looked
@@ -44,6 +47,14 @@ SPACE = (
 # A limit announced and not enforced yet: the time the kernel holds it from (not drawn).
 STARTS = "disk_quota_limit_from_timestamp_seconds"
 FOLDERS = (("bytes", "disk_cleanup_candidate_bytes"), ("unused_days", "disk_cleanup_candidate_unused_days"))
+# Each person's folders by size (cluster_tools.cleanup Folders.sized: their largest one
+# by one, the rest of theirs as one figure).
+SIZES = (("bytes", "disk_folder_bytes"), ("files", "disk_folder_files"))
+REST = (
+    ("bytes", "disk_folder_rest_bytes"),
+    ("files", "disk_folder_rest_files"),
+    ("folders", "disk_folder_rest_folders"),
+)
 # When each filesystem's folders were last weighed (cluster_tools.cleanup): the folders
 # are as of then, and each filesystem is scanned on its own schedule.
 SCANNED = "max by (host, filesystem) (disk_cleanup_scan_timestamp_seconds)"
@@ -70,6 +81,16 @@ def folders(selector):
     return {figure: f"max by (host, filesystem, path) ({metric}{{{selector}}})" for figure, metric in FOLDERS}
 
 
+def sizes(selector):
+    """{figure: expr}: the person's folders by size, by host, filesystem and path."""
+    return {figure: f"max by (host, filesystem, path) ({metric}{{{selector}}})" for figure, metric in SIZES}
+
+
+def rest(selector):
+    """{figure: expr}: what the person's folders not listed one by one hold together."""
+    return {figure: f"max by (host, filesystem) ({metric}{{{selector}}})" for figure, metric in REST}
+
+
 NOTES = [
     "Sources, all read from Prometheus (nothing is measured here):\n"
     "  space    the disk quota metrics: bytes and files on each counted filesystem, the warn\n"
@@ -79,6 +100,11 @@ NOTES = [
     "  folders  the folders worth cleaning: unused past the stale period, the largest and\n"
     "           longest unused first, from each filesystem's last scan (its time shown; the\n"
     "           scans run on their own schedules, not daily everywhere).\n"
+    "  sizes    all your folders by size (one level below your home or a collaboration\n"
+    "           folder), the largest first, with their files, as of the same scan: read\n"
+    "           it instead of running du, which loads the disk for everyone. Your home's own\n"
+    "           files (not in a folder) are the row of the home itself; past the largest\n"
+    "           folders the rest are one row.\n"
     "  shared   the shared data you asked for (its ledger records who), the largest first:\n"
     "           what a notice about the shared data's budget is about.\n"
     "  scratch  the scratch cleanup's list of your files unused for its stale period, each\n"
@@ -98,7 +124,7 @@ COMMAND = Command(
             default=10,
             help="rows per table of folders and scratch files (default 10)",
         ),
-        opt_json("one object, schema 1 (below): space, folders, scans, scratch"),
+        opt_json("one object, schema 1 (below): space, folders, sizes, scans, scratch"),
     ],
     usage=f"{USAGE} [OPTIONS]",
     machine="--json",
@@ -150,12 +176,33 @@ def collect(api, user, top):
             _series(api, SCANNED, ("filesystem",)).items(), key=lambda r: place_key(r[0])
         )
     ]
+    sized = {}
+    for figure, expr in sizes(selector).items():
+        for k, v in _series(api, expr, ("filesystem", "path")).items():
+            sized.setdefault(k, {})[figure] = v
+    by_size = [
+        {"where": where(h, fs, (h, fs) in shared), "path": p,
+         "bytes": f.get("bytes") or 0, "files": int(f.get("files") or 0)}
+        for (h, fs, p), f in sized.items()
+    ]  # fmt: skip
+    by_size.sort(key=lambda c: (-c["bytes"], c["path"]))
+    others = {}
+    for figure, expr in rest(selector).items():
+        for k, v in _series(api, expr, ("filesystem",)).items():
+            others.setdefault(k, {})[figure] = v
+    by_size += [
+        {"where": where(h, fs, (h, fs) in shared), "path": "",
+         "folders": int(f.get("folders") or 0), "bytes": f.get("bytes") or 0, "files": int(f.get("files") or 0)}
+        for (h, fs), f in sorted(others.items(), key=lambda r: place_key(r[0]))
+    ]  # fmt: skip
     mine = [
         {"where": where(h, fs, (h, fs) in shared), "project": project, "part": part, "bytes": v}
         for (h, fs, project, part), v in _series(api, parts(user), ("filesystem", "project", "part")).items()
     ]
     mine.sort(key=lambda p: (-p["bytes"], p["project"], p["part"]))
-    return {"user": user, "space": rows, "folders": kept[:top], "scans": scans, "shared": mine[:top]}
+    return {
+        "user": user, "space": rows, "folders": kept[:top], "sizes": by_size, "scans": scans, "shared": mine[:top],
+    }  # fmt: skip
 
 
 def _level(used, warn, hard):
@@ -182,6 +229,13 @@ def _heading(theme, title, tally):
     """A section heading with nothing under it, its tally beside the title as a table's."""
     plain = "   ".join(t for t, _ in tally)
     return theme.section(title, 2 + width(theme.g["sec"]) + width(title) + 3 + width(plain), tally)
+
+
+def _scanned(data, rows):
+    """When the filesystems ROWS are on were scanned, as a tally entry, or []."""
+    shown = {c["where"] for c in rows}
+    scanned = [f"{s['where']} {_when(s['time'])}" for s in data.get("scans", []) if s["where"] in shown]
+    return [("scanned " + ", ".join(scanned), "muted")] if scanned else []
 
 
 def render(data, theme):
@@ -213,12 +267,16 @@ def render(data, theme):
         for c in data["folders"]:
             grid.row([(c["path"], "text"), (size(c["bytes"]), "text"),
                       (f"{c['unused_days']}d", "text"), (c["where"], "muted")])  # fmt: skip
-        shown = {c["where"] for c in data["folders"]}
-        scanned = [f"{s['where']} {_when(s['time'])}" for s in data.get("scans", []) if s["where"] in shown]
-        tally = [("unused the longest and largest first", "sub")]
-        if scanned:
-            tally.append(("scanned " + ", ".join(scanned), "muted"))
+        tally = [("unused the longest and largest first", "sub"), *_scanned(data, data["folders"])]
         out.append(grid.render("folders worth cleaning", tally))
+    if data.get("sizes"):
+        grid = Grid(theme, ["FOLDER", "SIZE", "FILES", "WHERE"], align=["l", "r", "r", "l"])
+        for c in data["sizes"]:
+            name = c["path"] or f"{c['folders']:,} smaller folders"
+            grid.row([(name, "text" if c["path"] else "muted"), (size(c["bytes"]), "text"),
+                      (_count(c["files"]), "text"), (c["where"], "muted")])  # fmt: skip
+        tally = [("the largest first, as of the scan: no du needed", "sub"), *_scanned(data, data["sizes"])]
+        out.append(grid.render("your folders by size", tally))
     if data.get("shared"):
         grid = Grid(theme, ["FOLDER", "SIZE", "PROJECT", "WHERE"], align=["l", "r", "l", "l"])
         for p in data["shared"]:

@@ -466,7 +466,10 @@ class Scan(unittest.TestCase):
             named = [line for line in text.splitlines() if line.startswith("disk_cleanup_candidate_bytes")]
             self.assertEqual(len(named), 2)
             self.assertTrue(any("/alice/old" in n for n in named) and any("/bob/stuff" in n for n in named))
-            self.assertNotIn("/alice/live", text)
+            self.assertFalse([n for n in named if "/alice/live" in n], "recent: never a candidate")
+            sized = [line for line in text.splitlines() if line.startswith("disk_folder_bytes")]
+            self.assertEqual(len(sized), 3, "every folder is sized, the recent one too, from the one walk")
+            self.assertTrue(any("/alice/live" in n for n in sized))
 
 
 if __name__ == "__main__":

@@ -85,7 +85,14 @@ class Cleanup(Base):
             f'disk_cleanup_candidate_unused_days{{filesystem="{self.root}",path="{self.root}/alice/old-runs",user="alice"}} 200',
             text,
         )
-        self.assertNotIn("/alice/live", text)
+        self.assertFalse(
+            [n for n in text.splitlines() if n.startswith("disk_cleanup_candidate") and "/alice/live" in n],
+            "recent: never a candidate",
+        )
+        self.assertIn(
+            f'disk_folder_bytes{{filesystem="{self.root}",path="{self.root}/alice/live",user="alice"}} 1',
+            text,
+        )
 
     def test_a_stale_file_is_listed_then_removed_after_the_grace_period(self):
         old = self.file("alice/run1/out.bin", 70, b"12345")

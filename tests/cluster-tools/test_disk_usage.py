@@ -74,6 +74,33 @@ SERIES = merged(
             {"host": "nfs1", "filesystem": "/home", "path": "/home/kim/big", "user": "kim", "value": 90},
             {"host": "nfs1", "filesystem": "/home", "path": "/home/lee/x", "user": "lee", "value": 90},
         ],
+        "disk_folder_bytes": [
+            {"host": "nfs1", "filesystem": "/home", "path": "/home/kim/big", "user": "kim", "value": 2**40},
+            {
+                "host": "nfs1",
+                "filesystem": "/home",
+                "path": "/home/kim/runs",
+                "user": "kim",
+                "value": 3 * 2**40,
+            },
+            {"host": "nfs1", "filesystem": "/home", "path": "/home/kim", "user": "kim", "value": 2**20},
+            {"host": "nfs1", "filesystem": "/home", "path": "/home/lee/x", "user": "lee", "value": 2**41},
+        ],
+        "disk_folder_files": [
+            {"host": "nfs1", "filesystem": "/home", "path": "/home/kim/big", "user": "kim", "value": 12},
+            {
+                "host": "nfs1",
+                "filesystem": "/home",
+                "path": "/home/kim/runs",
+                "user": "kim",
+                "value": 4_000_000,
+            },
+            {"host": "nfs1", "filesystem": "/home", "path": "/home/kim", "user": "kim", "value": 30},
+            {"host": "nfs1", "filesystem": "/home", "path": "/home/lee/x", "user": "lee", "value": 1},
+        ],
+        "disk_folder_rest_bytes": [{"host": "nfs1", "filesystem": "/home", "user": "kim", "value": 2**30}],
+        "disk_folder_rest_files": [{"host": "nfs1", "filesystem": "/home", "user": "kim", "value": 700}],
+        "disk_folder_rest_folders": [{"host": "nfs1", "filesystem": "/home", "user": "kim", "value": 120}],
         "disk_cleanup_scan_timestamp_seconds": [
             {"host": "nfs1", "filesystem": "/home", "value": 1_795_000_000},
             {"host": "scratch1", "filesystem": "/scratch", "value": 1_795_500_000},
@@ -131,6 +158,29 @@ class CollectTests(unittest.TestCase):
                  "files": 10, "file_warn": None, "file_hard": None},
             ],
         )  # fmt: skip
+
+    def test_every_folder_by_size_the_largest_first_then_the_rest(self):
+        """2026-12-06: the list of folders worth cleaning names only those long unused, so
+        a person far over a limit ran du on a home of tens of millions of files."""
+        data = disk_usage.collect(FakePrometheus(SERIES), "kim", 1)
+        self.assertEqual(
+            [(s["path"], s["bytes"], s["files"]) for s in data["sizes"]],
+            [
+                ("/home/kim/runs", 3 * T, 4_000_000),
+                ("/home/kim/big", T, 12),
+                ("/home/kim", 2**20, 30),
+                ("", 2**30, 700),
+            ],
+            "all of them whatever --top is, the rest of the person's last",
+        )
+        self.assertEqual(data["sizes"][-1]["folders"], 120)
+        text = disk_usage.render(data, render.Theme(color=False, cols=100))
+        self.assertIn("your folders by size", text)
+        self.assertRegex(text, r"/home/kim/runs +3T +4,000,000 +nfs1:/home")
+        self.assertRegex(text, r"120 smaller folders +1G +700 +nfs1:/home")
+        self.assertRegex(text, r"your folders by size .* scanned nfs1:/home 20")
+        self.assertNotIn("scratch1:/scratch 20", text, "only the filesystems whose folders are shown")
+        self.assertNotIn("/home/lee/x", text)
 
     def test_folders_longest_unused_and_largest_first(self):
         data = disk_usage.collect(FakePrometheus(SERIES), "kim", 10)

@@ -45,6 +45,8 @@ person once per new removal date, from this run's textfile metrics:
   scratch_space_last_success_timestamp_seconds
   disk_cleanup_candidate_bytes, disk_cleanup_candidate_unused_days (the cleanup_top
   folders most worth cleaning, cluster_tools.cleanup, from the same walk)
+  disk_folder_bytes, disk_folder_files, disk_folder_rest_* (each person's folders by
+  size, cluster_tools.cleanup Folders.sized, from the same walk)
 
 Python 3.9 or newer, standard library only.
 """
@@ -495,8 +497,8 @@ def write_lists(host, cfg, files, due, truncated, now, say):
             say(f"could not write the list of {login}: {e}")
 
 
-def metrics(cfg, due, removed, scanned, truncated, now, candidates=()):
-    values = cleanup.values(cfg["root"], candidates, now) if candidates is not None else {}
+def metrics(cfg, due, removed, scanned, truncated, now, candidates=(), sized=((), {})):
+    values = cleanup.values(cfg["root"], candidates, now, sized) if candidates is not None else {}
     per = defaultdict(lambda: [0, 0, None, 0])
     for entry in due.values():
         p = per[entry["user"]]
@@ -538,7 +540,7 @@ def purge(host, cfg, now, check=False, say=print):
     write_lists(host, cfg, files, due, truncated, now, say)
     write_textfile(
         cfg["textfile"],
-        metrics(cfg, due, removed, scanned, truncated, now, candidates),
+        metrics(cfg, due, removed, scanned, truncated, now, candidates, folders.sized()),
         cfg["textfile_kept"],
     )
 
