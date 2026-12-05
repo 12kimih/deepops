@@ -31,6 +31,10 @@ slurm_usage_report_items: >-
      + _slurm_usage_report_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
      + ['file:' ~ _slurm_usage_report_command, 'file:' ~ _slurm_usage_report_config,
         'file:' ~ cluster_tools_lib_config_records ~ '/slurm_usage_report.json',
-        'file:' ~ _slurm_usage_report_dm_metrics, 'file:' ~ _slurm_usage_report_dm_metrics ~ '.lock'] }}
+        'file:' ~ _slurm_usage_report_dm_metrics, 'file:' ~ _slurm_usage_report_dm_metrics ~ '.lock',
+        'file:' ~ _slurm_usage_report_purge_told] }}
 # What its DMs came to, for Prometheus (cluster_tools.slack.DmCounts); with the component.
 _slurm_usage_report_dm_metrics: "{{ node_exporter_unprivileged_dir }}/slack-dm-slurm-usage-report.prom"
+# When each person's notice of the scratch cleanup was delivered, for the cleanup to read
+# from Prometheus before it removes anything of theirs (cluster_tools.scratch_space).
+_slurm_usage_report_purge_told: "{{ node_exporter_unprivileged_dir }}/slurm-usage-report-purge-told.prom"

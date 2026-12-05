@@ -259,6 +259,9 @@
 # listed for its owner the grace period (cluster_user_grace_days) before it goes; people
 # see theirs with `usage disk` (cluster_tools_commands). Needs relatime on /scratch.
 #scratch_space_purge: true
+# A listed file goes only once a notice of it reached its owner (a DM Slack took,
+# recorded by the usage report), the grace period ago or more; no record, no removal.
+#scratch_space_purge_requires_notice: true
 #scratch_space_purge_on_calendar: "*-*-* 03:30:00"
 
 # NFS Server

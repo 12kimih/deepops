@@ -32,6 +32,12 @@ scratch_space_mode: "{{ people_home_mode }}"
 # written); the periods are the cluster's one stale period and one grace period
 # (scratch_space_stale_days and scratch_space_grace_days, roles/scratch_space_defaults).
 scratch_space_purge: true
+# A listed file is removed only once a notice of it reached its owner (a DM Slack took,
+# recorded by roles/slurm_usage_report and read from Prometheus), scratch_space_grace_days
+# ago or more: a person without a Slack member, or whose DM failed, loses nothing until
+# one is delivered, and while the record cannot be read nothing is removed. False only
+# where the site sends no such notice and says so to its people another way.
+scratch_space_purge_requires_notice: true
 # The collaboration folders' directory: each folder's files count to their owners.
 scratch_space_projects: "{{ scratch_space_root }}/projects"
 # When the timer runs (systemd OnCalendar), spread over the hour that follows.

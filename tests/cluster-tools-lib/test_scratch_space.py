@@ -21,11 +21,27 @@ NOW = 2_000_000_000
 ME = os.getuid()
 
 
+class Everyone(dict):
+    """A record in which everyone was told at NOW, when the tests' files are first listed."""
+
+    def get(self, key, default=None):
+        return NOW
+
+
+EVERYONE = Everyone()
+
+
 class Host(ss.Host):
     """The real filesystem, with paths that seem to be another filesystem."""
 
-    def __init__(self, other=(), busy=frozenset(), members=None):
+    def __init__(self, other=(), busy=frozenset(), members=None, told=EVERYONE):
         self.other, self.busy, self.members = set(other), busy, members or {}
+        self.told_at = told
+
+    def told(self, cfg):
+        """{login: when their notice was delivered}; EVERYONE: each as their files were
+        first listed (NOW); None: the record cannot be read."""
+        return self.told_at
 
     def running_users(self):
         return self.busy  # None: Slurm unreadable
@@ -52,6 +68,7 @@ class Base(unittest.TestCase):
             "cleanup_top": 5,
             "state": os.path.join(self.tmp.name, "state.json"), "textfile": os.path.join(self.tmp.name, "s.prom"),
             "textfile_kept": os.path.join(self.tmp.name, "keep", "s.prom"),
+            "notice_required": True, "prometheus_url": "", "notice_host": "",
         }  # fmt: skip
         self.said = []
 
@@ -110,6 +127,57 @@ class Cleanup(Base):
         self.assertTrue(os.path.exists(fresh) and os.path.isdir(os.path.join(self.root, "alice")))
         values = prom.parse(Path(self.cfg["textfile"]).read_text())
         self.assertEqual(values[prom.key("scratch_space_purge_removed_files")], "1")
+
+    def test_a_file_goes_only_once_its_owner_was_told(self):
+        """Owner 2026-12-06: the first real removal was four days off, of files of eleven
+        people, and nothing tied it to the notice having reached them: it went by the
+        day the file was listed. A notice promised must have been delivered."""
+        old = self.file("alice/run1/out.bin", 70)
+
+        def run(day, told, **cfg):
+            self.cfg.update(cfg)
+            self.run_at(NOW + day * DAY, host=Host(told=told))
+            values = prom.parse(Path(self.cfg["textfile"]).read_text())
+            return os.path.exists(old), values
+
+        run(0, {})
+        there, values = run(14, {})  # no Slack member, or the DM failed: no record
+        self.assertTrue(there)
+        self.assertEqual(values[prom.key("scratch_space_purge_untold_files", user="alice")], "1")
+        self.assertEqual(
+            values[prom.key("scratch_space_purge_listed_timestamp_seconds", user="alice")], str(NOW)
+        )
+        self.assertIn("keep 1 files of alice", " ".join(self.said))
+        there, values = run(15, None)  # the record cannot be read
+        self.assertTrue(there)
+        self.assertEqual(values[prom.key("scratch_space_purge_notice_known")], "0")
+        self.assertTrue(run(16, {"alice": NOW - DAY})[0], "told before the file was listed: not of this file")
+        self.assertTrue(run(20, {"alice": NOW + 10 * DAY})[0], "told on day 10: not before day 24")
+        self.assertTrue(run(23, {"alice": NOW + 10 * DAY})[0])
+        self.assertFalse(run(24, {"alice": NOW + 10 * DAY})[0], "the grace period after the notice")
+
+    def test_a_site_that_sends_no_notice_says_so_and_removes_by_the_list(self):
+        old = self.file("alice/run1/out.bin", 70)
+        self.cfg["notice_required"] = False
+        self.run_at(NOW, host=Host(told=None))
+        self.run_at(NOW + 14 * DAY, host=Host(told=None))
+        self.assertFalse(os.path.exists(old))
+
+    def test_the_record_is_read_from_prometheus_under_this_hosts_name(self):
+        rows = [{"metric": {"user": "alice", "scratch_host": "s1"}, "value": [0, "100"]},
+                {"metric": {"user": "alice", "scratch_host": "s1"}, "value": [0, "300"]},
+                {"metric": {"user": "bob", "scratch_host": "s2"}, "value": [0, "200"]}]  # fmt: skip
+        cfg = dict(self.cfg, prometheus_url="http://p", notice_host="s1")
+        with mock.patch.object(ss, "Prometheus", lambda url: mock.Mock(query=lambda expr: rows)):
+            self.assertEqual(ss.Host().told(cfg), {"alice": 300.0}, "another host's record is not this one's")
+            self.assertEqual(ss.Host().told(dict(cfg, notice_host="")), {"alice": 300.0, "bob": 200.0})
+        self.assertIsNone(ss.Host().told(self.cfg), "no Prometheus set: unknown, so nothing goes")
+
+        def down(url):
+            raise ss.PrometheusError("no answer")
+
+        with mock.patch.object(ss, "Prometheus", down):
+            self.assertIsNone(ss.Host().told(cfg))
 
     def test_a_running_jobs_files_are_deferred_once_then_go(self):
         # Over NFS a job re-reading a cached file leaves its server atime old: while its
@@ -182,7 +250,7 @@ class Cleanup(Base):
         due = self.scanned(NOW)
         new = self.file("alice/new.bin", 70, data=b"new")  # another inode, made to look old
         os.rename(new, old)
-        ss.remove(Host(), self.cfg, due, NOW, False, self.said.append)
+        ss.remove(Host(told={"alice": NOW - 14 * DAY}), self.cfg, due, NOW, False, self.said.append)
         self.assertTrue(os.path.exists(old))
         self.assertTrue(any("no longer the file that was listed" in s for s in self.said))
 

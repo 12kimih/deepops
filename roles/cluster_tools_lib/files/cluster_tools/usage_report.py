@@ -71,7 +71,7 @@ from . import (
     ssh_rate,
 )
 from .config import ConfigError
-from .files import write_atomic
+from .files import write_atomic, write_textfile
 from .prometheus import Prometheus
 from .render import span
 from .site import host_key
@@ -729,13 +729,13 @@ CONFIG_KEYS = {
 # No io_login_host: this node's logins are not named by process, and none is ended.
 CONFIG_DEFAULTS = {"io_mounts": [], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9,
                    "io_cancel_after_hours": 0, "io_cancel_warn_hours": 1, "io_cancel_window_hours": 3,
-                   "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False,
+                   "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False, "purge_told_textfile": "",
                    "notice_repeat_hours": {}, "io_login_host": "",
                    "io_cancel_jobs": "enforce", "io_end_processes": "enforce"}  # fmt: skip
 CONFIG_OPTIONAL = {"io_mounts": (list, dict), "io_share": (int, float), "io_minutes": int, "io_busy": (int, float),
                    "io_cancel_after_hours": (int, float), "io_cancel_warn_hours": (int, float),
                    "io_cancel_window_hours": (int, float),
-                   "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool,
+                   "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool, "purge_told_textfile": str,
                    "notice_repeat_hours": dict, "io_login_host": str,
                    "io_cancel_jobs": str, "io_end_processes": str}  # fmt: skip
 # What the I/O rule does with a kind of source once its cancel is due: it cancels
@@ -1541,16 +1541,22 @@ def alerts(cfg, args):
 
 def purge_notices(cfg, slack, cache, state, now, preview):
     """Tell each person once per removal date of the scratch cleanup (cluster_tools.
-    scratch_space) in a DM (it is their files going, not a disk card); the failures, as
-    text."""
+    scratch_space) in a DM (it is their files going, not a disk card), and again, a
+    week apart at least, when their list grew since: the cleanup removes a file only
+    once a notice reached its owner while the file was listed. What Slack took is the
+    record (purge_told), exported for the cleanup to read (purge_told_textfile); a DM
+    that failed, or a person with no Slack member, is no record, so nothing of theirs
+    goes. The failures, as text."""
     purge = disk_report.collect_purge(Prometheus(cfg["prometheus_url"]))
     told = state.setdefault("purge_told", {})
     entries = {disk_report.purge_key(k, e): (k, e) for k, e in purge["due"].items()}
-    keys = notices.due(
+    keys = set(notices.due(
         list(entries), told, now, notices.repeat_seconds("scratch-purge"), forget=disk_report.PURGE_FORGET
-    )
+    ))  # fmt: skip
+    last = disk_report.purge_told_at(told)
+    keys |= {key for key, (k, e) in entries.items() if disk_report.purge_again(e, last.get(k), now)}
     failures = []
-    for key in keys:
+    for key in sorted(keys):
         if preview:
             continue
         try:
@@ -1560,8 +1566,16 @@ def purge_notices(cfg, slack, cache, state, now, preview):
                 text = disk_report.purge_dm_text(k, entry)
                 slack.dm(member, *cards.notice("scratch-purge", text), kind="scratch-purge", login=k[1])
                 told[key] = int(now)
+            else:
+                print(f"slurm-usage-report: {k[1]} has no Slack member; not told of the scratch cleanup, "
+                      "so nothing of theirs is removed", file=sys.stderr)  # fmt: skip
         except (RuntimeError, OSError) as e:
             failures.append(f"scratch cleanup notice {key}: {e}")
+    if not preview and cfg.get("purge_told_textfile"):
+        try:
+            write_textfile(cfg["purge_told_textfile"], disk_report.purge_told_metrics(told))
+        except OSError as e:
+            failures.append(f"writing the record of delivered scratch cleanup notices: {e}")
     return failures
 
 
