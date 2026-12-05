@@ -100,6 +100,17 @@ _slurm_db_server: >-
 _slurm_db_dropin: >-
   {{ '/etc/mysql/mariadb.conf.d/zz-deepops-slurm.cnf' if ansible_facts.os_family == 'Debian' else '/etc/my.cnf.d/zz-deepops-slurm.cnf' }}
 _slurm_db_socket: "{{ '/run/mysqld/mysqld.sock' if ansible_facts.os_family == 'Debian' else '/var/lib/mysql/mysql.sock' }}"
+# The account lines node access appends to /etc/pam.d/sshd (tasks/node-access.yml): the
+# operators' list first, sufficient, then pam_slurm_adopt, required where node access is
+# restricted, refusing on its own failures (pam_slurm_adopt.html: deny "in production").
+slurm_pam_adopt_options: [action_adopt_failure=deny, action_generic_failure=deny]
+slurm_pam_account_block: |-
+  -account sufficient pam_listfile.so item=user sense=allow onerr=fail file=/etc/localusers
+  {% if slurm_restrict_node_access | bool -%}
+  -account required {{ slurm_pam_lib_dir }}/pam_slurm_adopt.so {{ slurm_pam_adopt_options | join(' ') }}
+  {%- else -%}
+  -account sufficient {{ slurm_pam_lib_dir }}/pam_slurm_adopt.so action_no_jobs=ignore {{ slurm_pam_adopt_options | join(' ') }}
+  {%- endif %}
 # What node access writes (tasks/node-access.yml, also run alone by playbooks/
 # slurm-cluster/node-access.yml), for its own claim: the operators' list, and the lines
 # it puts in the PAM files the packages ship (no drop-in directory): edit: items.
