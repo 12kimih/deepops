@@ -29,6 +29,15 @@ grafana_cfg_pass: deepops
 # Anonymous visitors can view dashboards but not edit them.
 grafana_anonymous_enabled: true
 grafana_anonymous_role: Viewer
+# Loggers held to a level of their own (grafana.ini [log] filters: logger: level).
+# Grafana 13.3's search manifest watcher warns at every poll that it found no app
+# manifests ("zero manifests, keeping previous set", twice in 45 seconds, 3,000 lines a
+# day), which is how a Grafana with no app plugins always is: the release has no setting
+# that stops the watcher (its [unified_storage] manifest_* keys point it at a remote
+# store's router), and upstream has since called the empty answer a normal steady state.
+# Its errors still show. Take the entry out with the Grafana release that stops warning.
+grafana_log_filters:
+  search-manifest-watcher: error
 
 grafana_dashboard_folder: Cluster
 # The folder's identity: renaming grafana_dashboard_folder renames this folder in place.
