@@ -18,17 +18,21 @@ person being awake (the window of 2026-12-05 passed unmet: every step was a hand
 02:00).
 
 Each work says what it needs stopped (needs()): all jobs, or the jobs working under a
-path; the login sessions of the people it changes something for. The window stops the
-union and nothing more, so a window whose works move a directory ends a few jobs and
-takes minutes, and only one that takes a filesystem away closes the cluster.
+path (a running job whose working directory, script, output or error file is the path
+or below it; nothing else of a job is known to Slurm); the login sessions of the people
+it changes something for. The window stops the union and nothing more, so a window
+whose works move a directory ends a few jobs and takes minutes, and only one that takes
+a filesystem away closes the cluster.
 
 The run, on the server at the start:
 
   1. says the start in Slack;
-  2. cancels the jobs the works need gone, and ends the login sessions they need ended;
-  3. carries each work in order (WORKS). A work that finds anything unexpected is
-     skipped: nothing is repaired and what it left is put back (Skip). A state nobody can
-     vouch for holds the cluster closed and calls the administrators (Hold);
+  2. cancels the jobs the works need gone;
+  3. carries each work in order (WORKS); a work ends the login sessions it needs ended
+     at the step its own order asks (end_sessions). A work that finds anything
+     unexpected is skipped: nothing is repaired and what it left is put back (Skip). A
+     state nobody can vouch for holds the cluster closed and calls the administrators
+     (Hold);
   4. finishes: each work's own finish (it follows what is there, not what the run meant
      to do, so it is the same after a work done, a work skipped and a run a reboot
      interrupted), a proof that logins work, then the reservation removed (the cluster
@@ -320,7 +324,10 @@ def job_states(job):
 
 def affected(jobs, need, start):
     """{user: [job id]} of the JOBS a window whose works need NEED (ALL, or paths) stopped
-    cancels at START: those running then, by their end time, that the need covers."""
+    cancels at START: those running then, by their end time, that the need covers. A
+    path covers a job whose working directory, script, output or error file (job_paths)
+    is the path or below it: what Slurm knows of where a job works. A job that only
+    reads there by a path inside its script is not known, and not cancelled."""
     out = {}
     for job in jobs:
         end = slurm.num(job.get("end_time"))
@@ -433,7 +440,27 @@ class MoveToOwners:
 class PrivateDirs:
     """Each login's own /tmp and /var/tmp from now on (cluster_tools.private_dirs): the
     settings pam_namespace reads are written, and each person's own entries of the shared
-    directories move into their instance, so every path they use stays."""
+    directories move into their instance, so every path they use stays.
+
+    The order leaves no session looking at the shared directories while its entries
+    move out of them, and nothing to undo by hand:
+
+      1. the settings are written: every session opened from here on is private (its
+         directories empty until step 4, for the seconds between);
+      2. a new session of each sample login is seen to get its own instance (su: the
+         session stack a login passes); if not, the settings are taken back and the work
+         is skipped with nothing ended and nothing moved;
+      3. every session still open is ended (but of the accounts that keep the shared
+         directories): the ones from before step 1 hold the shared view for as long as
+         they live, so none may outlive the switch;
+      4. each person's own entries are renamed into their instance; a session opened
+         meanwhile sees them appear.
+
+    A whole tree under a top-level entry moves by that one rename (a workspace of
+    thousands of files, its virtual environments and git worktrees): in the person's
+    next login it is at the same absolute path, so what is stored inside it still
+    points right. Outside a login (a service, cron, another person) the old path is gone.
+    """
 
     kind = "private_dirs"
 
@@ -456,7 +483,8 @@ class PrivateDirs:
 
     def needs(self):
         # A login keeps the /tmp it opened with: every session of a person whose
-        # directories change ends, so none is left looking at the shared ones.
+        # directories change ends (step 3 of carry), so none is left looking at the
+        # shared ones.
         return {"jobs": [], "sessions": list(self.work["excluded"])}
 
     def tells(self, run, jobs):
@@ -495,9 +523,6 @@ class PrivateDirs:
         if refused:
             raise Skip("; ".join(refused))
         try:
-            # In this order nothing needs undoing by hand: the instance parents are
-            # checked, the settings written and seen to work, and only then is anything
-            # of anyone's moved. Settings that do not work are taken back at once.
             private_dirs.check_parents(self.work["paths"], self.parent)
             wrote = private_dirs.activate(self.work["conf_file"], self.work["conf_text"])
             wrong = self.unproven(run)
@@ -507,6 +532,7 @@ class PrivateDirs:
                 raise Skip("; ".join(wrong))
             if not [u for u in run.cfg.get("login_users") or [] if u not in self.work["excluded"]]:
                 run.note(f"{self.label}: no login to prove it with (the window's login_users)")
+            run.end_sessions(self.work["excluded"])
             moved = private_dirs.migrate(self.work["paths"], self.work["excluded"], owned=self.parent)
             run.host.log(f"{self.label}: {len(moved['moved'])} entries moved into their owners' instances")
             for path in moved["blocked"]:
@@ -717,7 +743,10 @@ class Run:
 
     def end_sessions(self, keep):
         """Every login session (and own systemd manager) of a person ended, but of the
-        logins KEEP, of the system's accounts, and of whoever carries this run."""
+        logins KEEP, of the system's accounts, and of whoever carries this run. A work
+        calls it at the step its order asks; a rehearsal ends no one's."""
+        if self.rehearsal:
+            return
         mine, first = self.host.own_user(), self.host.first_uid()
         ended = []
         for uid, login in self.host.logged_in():
@@ -749,14 +778,12 @@ class Run:
     # the window
 
     def prepare(self):
-        """The start: said, then what the works need stopped is stopped."""
+        """The start: said, then the jobs the works need gone are cancelled. The sessions
+        a work needs ended are its own to end, where its order asks."""
         if self.rehearsal:
             raise Error("a rehearsal never cancels a job or ends a session")
-        need = self.needs()
         self.say(line_start(self.cfg["title"], self.start, self.end()))
-        self.cancel_jobs(need["jobs"])
-        if need["sessions"] is not None:
-            self.end_sessions(need["sessions"])
+        self.cancel_jobs(self.needs()["jobs"])
         self.state["prepared"] = True
         self.save()
 

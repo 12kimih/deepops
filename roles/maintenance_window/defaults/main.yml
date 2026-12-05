@@ -31,8 +31,10 @@ maintenance_window_title: 점검
 # site's to say; the rest comes from the roles that hold it (plugins/filter/maintenance_window.py):
 #   - {kind: move_to_owners, source: /home/data}   each entry into its owner's home
 #   - {kind: private_dirs}                         each login's own /tmp from then on
-# The window stops only what its works need stopped: the jobs working under a moved
-# directory, the login sessions of people whose /tmp changes.
+# The window stops only what its works need stopped: the running jobs whose working
+# directory, script or output files are under a moved directory, the login sessions of
+# people whose /tmp changes. Its end is the latest it is meant to take: it ends when
+# its works do.
 maintenance_window_works: []
 # The run carries the works itself. They are armed only once each kind has been
 # rehearsed on this host (playbooks/utilities/maintenance-rehearsal.yml); unarmed, the

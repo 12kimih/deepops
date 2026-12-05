@@ -63,7 +63,7 @@ class World(mw.Host):
         self.mine = None
         self.banners, self.unreadable = True, set()
         self.fail = {}
-        self.namespace_works, self.proved = True, []
+        self.namespace_works, self.proved, self.at_end = True, [], []
 
     def now(self):
         return self.t
@@ -101,6 +101,7 @@ class World(mw.Host):
         """As pam_namespace does for a new session: with the settings written, the
         person's instance (made when it is not there) over the directory."""
         self.proved.append((login, path))
+        self.calls.append(["prove", login])
         conf = self.dir / "namespace.conf"
         if self.namespace_works and conf.exists():
             theirs = Path(private_dirs.instance(path, login))
@@ -120,6 +121,10 @@ class World(mw.Host):
             self.queue = [j for j in self.queue if str(j["job_id"]) not in argv[1:]]
         elif argv[:2] == ["loginctl", "terminate-user"]:
             self.sessions = [s for s in self.sessions if str(s[0]) != argv[2]]
+            # what stood when a session was ended: the settings, and whether anything had moved
+            self.at_end.append(
+                ((self.dir / "namespace.conf").exists(), (self.dir / "tmp" / "mine.txt").exists())
+            )
         elif argv[:2] == ["scontrol", "show"]:
             if not self.reserved:
                 return 1, "", "Reservation maintenance not found"
@@ -440,8 +445,11 @@ class TheRun(Base):
         run, _ = self.started([self.move(), self.private()], rehearsal=True, token_file="/nonexistent")
         run._slack = None
         self.assertEqual(run.works_now(), 0)
-        self.assertEqual(self.w.calls, [])
+        self.assertEqual([c for c in self.w.calls if c[0] != "prove"], [], "no job, session or reservation")
         self.assertTrue((self.w.dir / "home" / "alice" / "from-data" / "alice").is_dir())
+        self.assertTrue(
+            (self.w.dir / "tmp-inst" / ME / "mine.txt").exists(), "the private directories are rehearsed"
+        )
         for forbidden in (run.tick_now, run.prepare):
             with self.assertRaises(mw.Error):
                 forbidden()
@@ -578,9 +586,21 @@ class Works(Base):
         tmp, inst = self.w.dir / "tmp", self.w.dir / "tmp-inst"
         (tmp / "work").mkdir()
         (tmp / "work" / "a").write_text("a")
+        # a workspace: a tree with a link that stores its own absolute path
+        (tmp / "work" / "venv").mkdir()
+        (tmp / "work" / "venv" / "python").symlink_to(tmp / "work" / "a")
+        tree = (tmp / "work").stat().st_ino
         moved = private_dirs.migrate([str(tmp)], ["root"], first_uid=0, owned=(UID, 0o755))
         self.assertEqual(sorted(Path(a).name for a, _ in moved["moved"]), ["mine.txt", "work"])
         self.assertEqual((inst / ME / "work" / "a").read_text(), "a")
+        self.assertEqual(
+            (inst / ME / "work").stat().st_ino, tree, "one rename of the top-level entry, whatever it holds"
+        )
+        self.assertEqual(
+            os.readlink(inst / ME / "work" / "venv" / "python"),
+            str(tmp / "work" / "a"),
+            "a stored absolute path is as it was: right again where the instance is the directory (the next login)",
+        )
         self.assertEqual(
             inst.joinpath(ME).stat().st_mode & 0o7777,
             tmp.stat().st_mode & 0o7777,
@@ -606,10 +626,26 @@ class Works(Base):
             (run.state["phase"], (self.w.dir / "tmp-inst" / ME / "mine.txt").exists()), ("done", True)
         )
 
+    def test_private_dirs_switch_first_then_end_the_sessions_then_move(self):
+        """2026-12-05: with the sessions ended first, a login in the seconds before the
+        switch kept the shared view while its entries moved out of it. The switch comes
+        first and is seen to work, then every session still open ends, then entries move."""
+        run, _ = self.started([self.private()])
+        run.tick_now()
+        words = self.words()
+        proved, ended = words.index(f"prove {ME}"), words.index("loginctl terminate-user 2001")
+        self.assertLess(proved, ended, "a session ends only once the switch is seen to work")
+        self.assertEqual(set(self.w.at_end), {(True, True)}, "the settings written, nothing moved yet")
+        self.assertFalse((self.w.dir / "tmp" / "mine.txt").exists(), "moved after the sessions ended")
+        self.assertEqual(
+            run.needs()["sessions"], ["admin1", "root"], "what the role and the docs say it ends"
+        )
+
     def test_private_dirs_a_login_does_not_follow_are_taken_back(self):
         self.w.namespace_works = False
         run, chat = self.started([self.private()])
         run.tick_now()
+        self.assertEqual(self.w.at_end, [], "no session is ended for a switch that does not work")
         self.assertEqual(run.state["phase"], "skipped")
         self.assertFalse((self.w.dir / "namespace.conf").exists(), "taken back")
         self.assertTrue((self.w.dir / "tmp" / "mine.txt").exists(), "nothing moved")
