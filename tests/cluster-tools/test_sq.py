@@ -135,14 +135,21 @@ class TableTests(unittest.TestCase):
         nodes = out("-d", "-N", "--no-queue", "--no-users")
         self.assertRegex(nodes, r"gpu7 +down\+not_responding")
 
-    def test_a_node_reads_as_sinfo_prints_it(self):
-        """2026-11-26: sinfo said idle* (not responding) where sq said down. A node's
-        state is sinfo's word; its colour and the free count still follow its class."""
+    def test_a_node_reads_as_one_of_five_states(self):
+        """2026-12-05: sinfo's codes (mix-, comp, drng, idle~) asked people to know its
+        suffixes. A node's state is its class, the word its colour and the free count
+        follow; --detail has Slurm's full state."""
         nodes = ANSI.sub("", out("-N", "--no-queue", "--no-users"))
-        for name, short in (("gpu7", "down*"), ("gpu5", "idle~"), ("gpu4", "drng"), ("gpu2", "alloc")):
+        for name, state in (
+            ("gpu7", "down"),
+            ("gpu5", row(model(), "node", "gpu5")["class"]),
+            ("gpu4", "drain"),
+            ("gpu2", "alloc"),
+        ):
             with self.subTest(node=name):
-                self.assertRegex(nodes, rf"(?m)^\W*{name} +{re.escape(short)} ")
-        self.assertEqual(row(model(), "node", "gpu7")["class"], "down")
+                self.assertRegex(nodes, rf"(?m)^\W*{name} +{state} ")
+        states = set(re.findall(r"(?m)^\W*gpu\d+ +(\S+) ", nodes))
+        self.assertLessEqual(states, set(vocab.NODE_CLASSES))
 
     def test_users_by_default_and_no_legends(self):
         text = out()
