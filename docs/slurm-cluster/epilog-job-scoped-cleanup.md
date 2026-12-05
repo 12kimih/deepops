@@ -124,10 +124,13 @@ prolog likewise leaves a path under a per-job directory (by default enroot's
 data path, `/tmp/enroot-data/user-<uid>`) to enroot, which creates it inside
 the job.
 
-Changing either setting restarts slurmd on every node (`scontrol reconfigure`).
-Deploy it while the nodes run no jobs: a running job's directories stay where
-the old settings put them. See `namespace.yaml(5)` and
-https://slurm.schedmd.com/namespace.yaml.html.
+Changing either setting changes `namespace.yaml`, which slurmd applies only when it
+restarts ("scontrol reconfigure is not sufficient") and which "can be disruptive to
+jobs already running on the node" (`namespace.yaml(5)`). The controller therefore
+refuses the change while any compute node is not drained or runs a job, naming them;
+with every node drained and empty, the run writes it and each node restarts slurmd,
+staying drained until you resume it. `-e slurm_namespace_undrained_ok=true` goes ahead
+anyway. https://slurm.schedmd.com/namespace.yaml.html
 
 ### A filesystem of their own (`--tmp`)
 

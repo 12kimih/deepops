@@ -48,9 +48,9 @@ dcgm_diag_timeout: {1: 600, 2: 1200, 3: 7200, 4: 28800}
 # job see the same. /dev/shm is always a fresh tmpfs; the others are bind mounts backed
 # by slurm_job_private_base, which must be node-local disk. Mounted nodev,nosuid.
 # roles/nhc drains a node whose base filesystem is nearly full (nhc_check_free_paths).
-# Needs cgroup v2. [] turns it off. A change restarts slurmd on every node (scontrol
-# reconfigure): deploy it while the nodes run no jobs, since a running job's
-# directories stay where the old settings put them.
+# Needs cgroup v2. [] turns it off. slurmd applies a change only at its restart, and a
+# change breaks running jobs (namespace.yaml(5)): roles/slurm refuses one until every
+# compute node is drained and empty, then restarts slurmd on them.
 # https://slurm.schedmd.com/namespace.yaml.html
 slurm_job_private_dirs: [/tmp, /var/tmp, /dev/shm]
 slurm_job_private_base: /var/spool/slurmd-private
