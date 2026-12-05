@@ -13,6 +13,7 @@
     that:
       - egress_policy_mode in ['reject', 'audit']
       - egress_policy_audit_timeout is match('^[0-9]+[smhd]$')
+      - egress_policy_log_level in ['emerg', 'alert', 'crit', 'err', 'warn', 'notice', 'info', 'debug']
       - cluster_networks | length > 0
       - cluster_networks | networks_invalid | length == 0
       - egress_policy_restricted_uids | reject('match', '^[0-9]+(-[0-9]+)?$') | list | length == 0
@@ -23,7 +24,7 @@
          | reject('match', '^[0-9]+/(second|minute|hour|day)$') | list | length == 0)
     fail_msg: >-
       egress_policy_mode is reject or audit, egress_policy_audit_timeout a number and
-      s, m, h or d; cluster_networks must list the cluster's networks as CIDRs
+      s, m, h or d, egress_policy_log_level one of nft's log levels; cluster_networks must list the cluster's networks as CIDRs
       (invalid: {{ cluster_networks | networks_invalid }}); uids are
       numbers or "A-B", ports numbers or "A-B", rates N/second|minute|hour|day.
 

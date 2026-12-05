@@ -162,6 +162,17 @@ class Ruleset(unittest.TestCase):
         self.assertNotIn("reject with", audit)
         self.assertNotIn("audit_", reject)
 
+    def test_a_refusal_is_logged_at_the_level_the_site_sets(self):
+        """2026-12-06: nft logs at warn unless told, so each refused connection counted
+        among the login node's warnings. The level is the role's setting (info), in
+        nft's own order of a log statement's parts: prefix, level, flags."""
+        for mode, word in (("reject", ""), ("audit", "audit ")):
+            text = self.nft(egress_policy_mode=mode)
+            for reason in ("port", "ssh user", "ssh node", "dns"):
+                self.assertIn(f'log prefix "egress-policy {word}{reason}: " level info flags skuid\n', text)
+        self.assertIn(" level notice flags skuid\n", self.nft(egress_policy_log_level="notice"))
+        self.assertEqual(self.nft().count(" log prefix "), self.nft().count(" level info flags skuid"))
+
     def test_reject_mode_keeps_who_it_refuses(self):
         """Owner 2026-12-04: the alert on rejected outbound SSH named no one. Before the
         reject, each reason's chain counts the packet's user in a set that lets go of them

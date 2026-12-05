@@ -13,7 +13,7 @@
 {% set reasons = ['port', 'ssh_user', 'ssh_node'] + (['dns'] if egress_policy_dns_local_only else []) %}
 {% macro refuse(reason) %}
 	chain {{ reason }}_reject {
-		limit rate {{ egress_policy_log_rate }} log prefix "egress-policy {{ 'audit ' if egress_policy_mode == 'audit' else '' }}{{ reason | replace('_', ' ') }}: " flags skuid
+		limit rate {{ egress_policy_log_rate }} log prefix "egress-policy {{ 'audit ' if egress_policy_mode == 'audit' else '' }}{{ reason | replace('_', ' ') }}: " level {{ egress_policy_log_level }} flags skuid
 {% if egress_policy_mode == 'audit' %}
 		meta l4proto { tcp, udp, sctp, dccp, udplite } update @audit_{{ reason }} { meta skuid . meta l4proto . th dport counter } accept
 		update @audit_{{ reason }} { meta skuid . meta l4proto . 0 counter } accept

@@ -245,7 +245,8 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 | `egress_policy_ssh_burst` | `30` |  |
 | `egress_policy_ssh_node_rate` | `'{{ ''600/minute'' if inventory_hostname in groups[''slurm-login''] \| default([]) else ''60/minute'' }}'` | The node-wide bucket is generous on login nodes, where many people work at once. |
 | `egress_policy_ssh_node_burst` | `'{{ 1200 if inventory_hostname in groups[''slurm-login''] \| default([]) else 120 }}'` |  |
-| `egress_policy_log_rate` | `10/minute` | Log rejected connections to the kernel log, with the uid (journalctl -k), at most this often. |
+| `egress_policy_log_rate` | `10/minute` | Log rejected connections to the kernel log, with the uid (journalctl -k), at most this often, and at this level (nft's names: emerg, alert, crit, err, warn, notice, info, debug). A refusal is the policy at work, not a fault of the kernel's: left to nft's own default (warn) each one counted among the host's warnings. |
+| `egress_policy_log_level` | `info` |  |
 | `egress_policy_ssh_client_options` | `{ConnectTimeout: 10, ConnectionAttempts: 1}` | Client SSH settings for every user (/etc/ssh/ssh_config.d; a user's ~/.ssh/config wins). One attempt with a timeout, so a script cannot retry in a tight loop. |
 | `egress_policy_ssh_multiplex_options` | `{ControlMaster: auto, ControlPath: ~/.ssh/cm-%C, ControlPersist: 10m}` | One connection per destination, reused by every later ssh, scp and rsync to it (`ssh -O exit HOST` ends it). Only where ~/.ssh is writable: ssh exits when it cannot make the socket. {} turns it off. |
 | `egress_policy_ssh_client_file` | `/etc/ssh/ssh_config.d/40-egress-policy.conf` |  |
