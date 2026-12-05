@@ -544,6 +544,16 @@ Evidence: Result, Failed units on the host, Host up for.
 
 Why: A user@<uid>.service is one person's own systemd manager: its failure is theirs (a unit of their own that will not stop), nothing an administrator fixes, so it is left out here. Several people's failing on one host is the system's (HostUserManagersFailed).
 
+### HostServiceStopped
+
+{name} is stopped on {host}, though the host starts it at boot (severity `warning`, after `5m`)
+
+It ran and something stopped it (a package's script, a person): `journalctl -b -u {name}` on {host} says what. `systemctl start {name}` brings it back; one meant to stay off is disabled or masked (host_baseline_masked_units).
+
+Evidence: Stopped units on the host, Failed units on the host, Host up for.
+
+Why: A unit the host starts at boot that ran and was stopped is inactive, not failed, so the alert above never sees it: a package's script stopped the accounting database that way for three hours (2026-12-05). roles/host_evidence names such units (a service, socket, timer or path among default.target's dependencies that ran ten minutes or more since boot); a unit meant to stay off is disabled or masked, and then is not among them.
+
 ### HostUserManagersFailed
 
 The systemd user managers of {value} people failed on {host} (severity `warning`, after `5m`)
@@ -1269,6 +1279,24 @@ Jobs there hold GPUs that have no job utilisation (job_device:dcgm_gpu_util_rati
 Evidence: GPUs allocated, Watched, Jobs holding its GPUs, Units.
 
 Why: The same in part: a node whose jobs hold more GPUs than have a job's utilisation (job_device:*), whatever breaks the join (the mapping, the job metrics). Those GPUs' idleness is not watched, so no notice or cancel reaches their jobs, silently. A job starting or ending leaves a gap for a minute or two; none held 30 minutes.
+
+### SlurmAccountingQueued
+
+Slurm's accounting records have been waiting at slurmctld on {host} for 10 minutes ({value} queued) (severity `critical`, after `10m`)
+
+slurmdbd is not taking them: it is down, or its database is. `systemctl status slurmdbd` and the database's unit on the accounting host, and `journalctl -u slurmdbd` there, say which; slurmctld sends the queue once slurmdbd answers and drops records past MaxDBDMsgs.
+
+Evidence: Units.
+
+### SlurmAccountingDatabaseDown
+
+{name}, the database of Slurm's accounting, is not running on {host} (severity `critical`, after `2m`)
+
+slurmdbd runs but cannot store or answer: sacct, sacctmgr and the tools that read accounts and QoS fail, and slurmctld queues its records. `systemctl status {name}` and `journalctl -b -u {name}` on {host} say what stopped it; `systemctl start {name}` brings it back and slurmdbd reconnects by itself.
+
+Evidence: Units, Records queued at slurmctld, Host up for.
+
+Why: The database beside slurmdbd is not running though slurmdbd is: named at once, before the queue's ten minutes. A database on another host has no unit here and is told by the queue alone.
 
 ## ssh-rate.yml
 

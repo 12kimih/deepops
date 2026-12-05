@@ -87,7 +87,14 @@ host_baseline_manual_packages_remove: true
 # Packages removed but not purged (dpkg state rc: their configuration and init scripts
 # stay, and a removed kernel's module tree), purged at each run (tasks_from:
 # purge_removed). Off by default; a site that wants every removal clean turns it on.
+# A purge runs the removed package's own postrm, so one whose purge would touch what an
+# installed package has since taken over (a successor that replaces it, a unit its
+# postrm names, a shared configuration file) is left and reported with the reason.
 host_baseline_purge_removed: false
+# Removed packages left by that rule which a person has cleared after reading their
+# postrm (/var/lib/dpkg/info/NAME.postrm): purged like the others, under the same guard
+# of the host's running units.
+host_baseline_purge_reviewed: []
 
 # The dpkg foreign architectures a host keeps (Debian family; i386 for 32-bit programs).
 # Another one is removed with its packages (through the absent removal and its

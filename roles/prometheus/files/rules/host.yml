@@ -212,6 +212,29 @@ groups:
           #   booted()
           evidence: "Result: {{ with printf `host_evidence_unit_failed_info{host=%q, name=%q}` $labels.host $labels.name | query }}{{ range $i, $s := sortByLabel \"detail\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.detail }}{{ end }}{{ else }}no data{{ end }}. Failed units on the host: {{ with printf `node_systemd_unit_state{host=%q, state=\"failed\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A unit the host starts at boot that ran and was stopped is inactive, not failed,
+      # so the alert above never sees it: a package's script stopped the accounting
+      # database that way for three hours (2026-12-05). roles/host_evidence names such
+      # units (a service, socket, timer or path among default.target's dependencies
+      # that ran ten minutes or more since boot); a unit meant to stay off is disabled
+      # or masked, and then is not among them.
+      - alert: HostServiceStopped
+        expr: host_evidence_unit_stopped_info == 1
+        for: 5m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.name }} is stopped on {{ $labels.host }}, though the host starts it at boot"
+          description: >-
+            It ran and something stopped it (a package's script, a person): `journalctl -b
+            -u {{ $labels.name }}` on {{ $labels.host }} says what. `systemctl start {{
+            $labels.name }}` brings it back; one meant to stay off is disabled or masked
+            (host_baseline_masked_units).
+          # evidence: rows('Stopped units on the host', 'host_evidence_unit_stopped_info{host=%q}', '{name}', by='host');
+          #   rows('Failed units on the host', 'node_systemd_unit_state{host=%q, state="failed"} == 1', '{name}', by='host', none='none');
+          #   booted()
+          evidence: "Stopped units on the host: {{ with printf `host_evidence_unit_stopped_info{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}no data{{ end }}. Failed units on the host: {{ with printf `node_systemd_unit_state{host=%q, state=\"failed\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}none{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # The user managers of this many people failed on one host at once
       # (prometheus_user_managers_failed, deepops_user_managers_failed_threshold): a
       # cause in the system (the PAM stack, logind, the home filesystem), not in each

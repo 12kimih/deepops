@@ -174,32 +174,51 @@
         - ansible_facts.os_family == 'Debian'
         - host_baseline_present | length > 0
 
-    - name: Take the snaps out before snapd
-      ansible.builtin.include_tasks: snaps.yml
-      when: "'snapd' in host_baseline_removal | default([]) | map('regex_replace', ':.*$', '') | list"
+    # The units the host keeps up are read before anything goes and again after, whatever
+    # happened in between (library/unit_guard): a package's script that stops or disables
+    # a unit which is not its own fails the run here, the unit started again, instead of
+    # leaving it down unseen. A unit whose file went with its package is the removal's.
+    - name: Remove them, holding the host's units
+      when: host_baseline_present | length > 0
+      block:
+        - name: Read the units the host keeps up before the removal
+          unit_guard:
+            state: snapshot
+          register: host_baseline_absent_units
 
-    - name: Remove the packages declared absent
-      ansible.builtin.package:
-        name: "{{ host_baseline_removal }}"
-        state: absent
-        purge: "{{ true if ansible_facts.os_family == 'Debian' else omit }}"
-      register: host_baseline_removed_native
-      when:
-        - host_baseline_present | length > 0
-        - not host_baseline_removal_foreign
+        - name: Take the snaps out before snapd
+          ansible.builtin.include_tasks: snaps.yml
+          when: "'snapd' in host_baseline_removal | default([]) | map('regex_replace', ':.*$', '') | list"
 
-    # Every package another architecture's (tasks_from: foreign_architectures): its
-    # Essential packages (libc6:i386) are essential to its own programs only, which go
-    # with them, and apt refuses them without being told; the module cannot tell it.
-    - name: Remove the packages of another architecture (Debian)
-      change_command:
-        argv: "{{ ['apt-get', 'purge', '-y', '-q', '--allow-remove-essential'] + host_baseline_removal }}"
-      environment:
-        DEBIAN_FRONTEND: noninteractive
-      register: host_baseline_removed_foreign
-      when:
-        - host_baseline_present | length > 0
-        - host_baseline_removal_foreign
+        - name: Remove the packages declared absent
+          ansible.builtin.package:
+            name: "{{ host_baseline_removal }}"
+            state: absent
+            purge: "{{ true if ansible_facts.os_family == 'Debian' else omit }}"
+          register: host_baseline_removed_native
+          when:
+            - host_baseline_present | length > 0
+            - not host_baseline_removal_foreign
+
+        # Every package another architecture's (tasks_from: foreign_architectures): its
+        # Essential packages (libc6:i386) are essential to its own programs only, which go
+        # with them, and apt refuses them without being told; the module cannot tell it.
+        - name: Remove the packages of another architecture (Debian)
+          change_command:
+            argv: "{{ ['apt-get', 'purge', '-y', '-q', '--allow-remove-essential'] + host_baseline_removal }}"
+          environment:
+            DEBIAN_FRONTEND: noninteractive
+          register: host_baseline_removed_foreign
+          when:
+            - host_baseline_present | length > 0
+            - host_baseline_removal_foreign
+      always:
+        - name: Refuse a removal that left a unit of the host down
+          unit_guard:
+            state: verify
+            before: "{{ host_baseline_absent_units.units }}"
+            packages: "{{ host_baseline_removal }}"
+          when: host_baseline_absent_units.units is defined
 
     # A preview removes nothing, so an install later in the run that needs the removal
     # (another driver's packages in the way) would fail its own preview: what the run

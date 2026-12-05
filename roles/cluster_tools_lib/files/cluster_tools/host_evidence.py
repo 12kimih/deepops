@@ -22,6 +22,14 @@ read them. Node_exporter textfile series, every minute:
       Each failed systemd unit: systemd's Result (exit-code, signal, timeout,
       oom-kill, start-limit-hit, ...) and, in detail, the main process's exit status
       or signal with it ("exit-code, status 1").
+  host_evidence_unit_stopped_info{name}  1
+      Each unit the host starts at boot (a service, socket, timer or path among
+      default.target's dependencies) that ran for STOPPED_AFTER seconds or more since
+      boot and is now neither running nor failed: something stopped it. A package's
+      script stopped the accounting database this way and no exporter said so
+      (2026-12-05): node_exporter gives a unit's state, not that it is meant to run.
+      Left out: a oneshot that does not stay active, a service a timer, path or
+      socket starts, and what ran only briefly (a boot-time job).
   host_evidence_last_success_timestamp_seconds
       When this was measured.
 
@@ -53,6 +61,11 @@ HELD = ("anon", "shmem")
 # How the main process of a unit ended (ExecMainCode: the CLD_* of waitid(2)).
 ENDED = {"1": "status", "2": "signal", "3": "signal"}
 TIMEOUT = 15
+# The units systemd is asked for among a target's dependencies, as it lists them.
+LISTED = re.compile(r"([A-Za-z0-9][A-Za-z0-9:_.@\\-]*\.(?:service|socket|timer|path))\s*$")
+# How long a unit must have run for its stop to be one: a job of the boot runs seconds.
+STOPPED_AFTER = 600
+STOPPED = "Id,LoadState,ActiveState,Type,RemainAfterExit,TriggeredBy,ActiveEnterTimestampMonotonic,InactiveEnterTimestampMonotonic"
 
 
 def load_config(path):
@@ -195,6 +208,39 @@ def failed_units(systemctl):
     return out
 
 
+def stopped_units(systemctl):
+    """The units the host starts at boot that ran and were stopped (see the module's
+    text), or [] where SYSTEMCTL does not answer."""
+    listed = answer([systemctl, "list-dependencies", "--plain", "--all", "--no-pager", "default.target"],
+                    "systemctl list-dependencies")  # fmt: skip
+    names = sorted({found.group(1) for found in map(LISTED.search, lines(listed)) if found})
+    if not names:
+        return []
+    shown = answer([systemctl, "show", "--no-pager", f"--property={STOPPED}", "--", *names], "systemctl show")
+    out = []
+    for block in (shown or "").split("\n\n"):
+        unit = dict(line.partition("=")[::2] for line in lines(block))
+        name = unit.get("Id", "")
+        if unit.get("LoadState") != "loaded" or unit.get("ActiveState") != "inactive":
+            continue
+        try:  # microseconds since boot; 0 for never
+            began, ended = (
+                int(unit["ActiveEnterTimestampMonotonic"]),
+                int(unit["InactiveEnterTimestampMonotonic"]),
+            )
+        except (KeyError, ValueError):
+            continue
+        if not began or ended - began < STOPPED_AFTER * 1_000_000:
+            continue
+        if name.endswith(".service") and (
+            unit.get("TriggeredBy")
+            or (unit.get("Type") == "oneshot" and unit.get("RemainAfterExit") != "yes")
+        ):
+            continue
+        out.append(name)
+    return out
+
+
 def collect(cfg, now=None):
     """{series: value} of this host."""
     values = {}
@@ -208,6 +254,8 @@ def collect(cfg, now=None):
         # "name" as node_exporter's unit series have it (prom.key takes the series' name first)
         labels = {"name": name, "result": result, "detail": detail}
         values[("host_evidence_unit_failed_info", tuple(sorted(labels.items())))] = 1
+    for name in stopped_units(cfg["systemctl"]):
+        values[("host_evidence_unit_stopped_info", (("name", name),))] = 1
     values[prom.key("host_evidence_last_success_timestamp_seconds")] = int(
         time.time() if now is None else now
     )
