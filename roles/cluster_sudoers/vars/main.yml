@@ -1,3 +1,8 @@
 ---
 # What this role writes, for its claim (roles/component_record tasks_from: claim).
-cluster_sudoers_items: ["file:/etc/sudoers.d/{{ cluster_sudoers_file }}"]
+cluster_sudoers_items: "{{ _cluster_sudoers_rule_items + _cluster_sudoers_mail_items }}"
+_cluster_sudoers_rule_items: ["file:/etc/sudoers.d/{{ cluster_sudoers_file }}"]
+_cluster_sudoers_mail_items: "{{ [] if cluster_sudoers_mail | bool else ['file:' ~ _cluster_sudoers_mail_file] }}"
+# Where sudo is told to send no mail (cluster_sudoers_mail false): a name sudo reads (no
+# dot), this role's own.
+_cluster_sudoers_mail_file: /etc/sudoers.d/deepops-no-mail

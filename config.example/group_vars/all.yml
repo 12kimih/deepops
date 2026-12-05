@@ -523,6 +523,10 @@ docker_iptables_enabled: true
 #  - README
 #  - root
 #  - 90-cloud-init-users
+# Whether sudo mails the administrator about a failed attempt, as the distribution's
+# sudoers has it. A site whose hosts keep no mail program sets false: sudo is told to
+# send none, where each attempt would only log that its mailer could not be run.
+#cluster_sudoers_mail: true
 
 # Break-glass root SSH (roles/root_access, playbooks/generic/root-access.yml): root on
 # these hosts may SSH in as root everywhere else, and no other key may. Their keys are
