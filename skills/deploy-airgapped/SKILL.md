@@ -180,19 +180,23 @@ reference host; distribution repositories remain a separate prerequisite.
    packages from `enroot_release_base_url` (NVIDIA's GitHub release by default),
    so mirror the release files and point that variable at the mirror. The file
    names follow `enroot_version` and `enroot_release` in
-   `roles/enroot/defaults/main.yml` (`enroot`, plus `enroot+caps` only with
-   `enroot_install_caps`); for Ubuntu on amd64:
+   `roles/enroot/defaults/main.yml`: `enroot` and `enroot+caps` (the second gives
+   users the right to import images; left out only with `enroot_install_caps: false`).
+   For Ubuntu on amd64:
 
    ```bash
    v=$(awk -F'"' '/^enroot_version:/ {print $2}' roles/enroot/defaults/main.yml)
    r=$(awk -F'"' '/^enroot_release:/ {print $2}' roles/enroot/defaults/main.yml)
    sudo install -d -m 0755 "/var/repos/downloads/enroot"
-   sudo curl -fL "https://github.com/NVIDIA/enroot/releases/download/v${v}/enroot_${v}-${r}_amd64.deb" \
-     -o "/var/repos/downloads/enroot/enroot_${v}-${r}_amd64.deb"
+   for p in enroot enroot+caps; do
+     sudo curl -fL "https://github.com/NVIDIA/enroot/releases/download/v${v}/${p}_${v}-${r}_amd64.deb" \
+       -o "/var/repos/downloads/enroot/${p}_${v}-${r}_amd64.deb"
+   done
    ```
 
    and set `enroot_release_base_url: "http://package-server/downloads/enroot"`.
-   Enterprise Linux uses `enroot-${v}-${r}.el8.<arch>.rpm` from the same release.
+   Enterprise Linux uses `enroot-${v}-${r}.el8.<arch>.rpm` and
+   `enroot+caps-${v}-${r}.el8.<arch>.rpm` from the same release.
 
    Replace `package-server` with the mirror host.
 

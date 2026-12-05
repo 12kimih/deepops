@@ -20,6 +20,16 @@
       user.max_mnt_namespaces: "{{ enroot_max_mnt_namespaces }}"
     host_baseline_sysctl_file: "{{ enroot_sysctl_file }}"
 
+# The set on the host is the one the settings name: the other flavor, or the +caps
+# package once enroot_install_caps is off, goes before the chosen ones are installed
+# (the flavors conflict; +caps takes its capabilities off the helpers as it leaves).
+- name: Remove the enroot packages not chosen
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: absent
+  vars:
+    host_baseline_absent_packages: "{{ enroot_packages_unwanted }}"
+
 - name: Install enroot (Ubuntu)
   ansible.builtin.include_tasks: ubuntu.yml
   when: ansible_facts.distribution == 'Ubuntu'
@@ -27,6 +37,9 @@
 - name: Install enroot (RHEL/Rocky)
   ansible.builtin.include_tasks: redhat.yml
   when: ansible_facts.os_family == 'RedHat'
+
+- name: Hold the image helpers to their file capabilities
+  ansible.builtin.include_tasks: capabilities.yml
 
 - name: Install enroot bash completion
   ansible.builtin.file:

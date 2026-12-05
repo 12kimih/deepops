@@ -7,3 +7,20 @@ enroot_items: >-
   {{ (enroot_packages | map('regex_replace', '^', 'package:') | list)
      + ['file:/etc/enroot/enroot.conf.d/90-deepops.conf', 'file:/etc/tmpfiles.d/enroot.conf',
         'file:' ~ enroot_sysctl_file, 'file:/etc/bash_completion.d/enroot.bash_completion'] }}
+# Every package enroot publishes (installation.md, "From packages"): two flavors, each
+# with its +caps companion. The ones not chosen go, so the set on a host is the one the
+# settings name: a flavor or the capabilities switched off is taken off again.
+enroot_packages_known: [enroot, enroot+caps, enroot-hardened, enroot-hardened+caps]
+enroot_packages_unwanted: "{{ enroot_packages_known | difference(enroot_packages) }}"
+# The file capabilities the +caps package's scripts set (pkg/deb/PACKAGE+caps.postinst,
+# pkg/rpm/SPECS/enroot.spec, the Makefile's setcap target): what each helper must hold
+# for an unprivileged user to import an image, and what the role checks after an install.
+enroot_helper_capabilities:
+  /usr/bin/enroot-aufs2ovlfs: [cap_mknod, cap_sys_admin]
+  /usr/bin/enroot-mksquashovlfs: [cap_sys_admin]
+# getcap and setcap, which read and take them off: the package the distribution has them in.
+enroot_capability_tools_package: "{{ 'libcap2-bin' if ansible_facts.os_family == 'Debian' else 'libcap' }}"
+# The same per helper as this host is to have them: none without the +caps package.
+enroot_helper_capabilities_wanted: >-
+  {{ enroot_helper_capabilities if enroot_install_caps | bool
+     else dict(enroot_helper_capabilities | list | zip_longest([], fillvalue=[])) }}

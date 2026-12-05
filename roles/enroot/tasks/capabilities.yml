@@ -1,0 +1,79 @@
+---
+# What the two image helpers hold is read from the files, never concluded from the
+# package list. The capabilities are set by the +caps package's scripts, not carried in
+# a package's files, so the companion can be "installed" over bare helpers: an update
+# once ran the old package's removal script after the new one's (NVIDIA/enroot#79), and
+# a base package put back by itself replaces the programs. Without them no user imports
+# an image (enroot_install_caps, defaults/main.yml).
+- name: Read the image helpers' file capabilities
+  ansible.builtin.command:
+    argv: "{{ ['getcap'] + enroot_helper_capabilities | list }}"
+  register: enroot_getcap
+  changed_when: false
+  failed_when: false  # a preview of a first install has neither getcap nor the helpers
+  check_mode: false  # read-only; --check needs the result
+
+- name: Note which helpers do not hold what they are to
+  ansible.builtin.set_fact:
+    enroot_helpers_off: >-
+      {{ enroot_getcap.stdout | default('') | file_capabilities
+         | capabilities_differing(enroot_helper_capabilities_wanted) }}
+
+# The package's own script, run again: its prerm takes the capabilities off and its
+# postinst sets them (dpkg-reconfigure runs both); rpm sets them in %posttrans, which
+# a reinstall of the same file runs.
+- name: Give the image helpers their capabilities again (Debian)
+  change_command:
+    argv: [dpkg-reconfigure, "{{ _enroot_caps_pkg }}"]
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+  when:
+    - enroot_install_caps | bool
+    - enroot_helpers_off | length > 0
+    - ansible_facts.os_family == 'Debian'
+    # There before this run: one installed just now had its script set them.
+    - _enroot_caps_pkg in ansible_facts.packages
+
+- name: Give the image helpers their capabilities again (RHEL/Rocky)
+  change_command:
+    argv: [dnf, -y, reinstall, "{{ deepops_cache_dir }}/{{ _enroot_files | select('search', '\\+caps') | first }}"]
+  when:
+    - enroot_install_caps | bool
+    - enroot_helpers_off | length > 0
+    - ansible_facts.os_family == 'RedHat'
+    - _enroot_caps_pkg in ansible_facts.packages
+
+# Without the +caps package nothing is to hold any: one a hand `setcap` or an
+# interrupted removal left is taken off, so the switch means what it says.
+- name: Take the capabilities off the image helpers
+  change_command:
+    argv: [setcap, -r, "{{ item }}"]
+  loop: "{{ enroot_helpers_off }}"
+  when: not enroot_install_caps | bool
+
+- name: Read the image helpers' file capabilities again
+  ansible.builtin.command:
+    argv: "{{ ['getcap'] + enroot_helper_capabilities | list }}"
+  register: enroot_getcap_after
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Check that the image helpers hold exactly their capabilities
+  ansible.builtin.assert:
+    that: enroot_helpers_still_off | length == 0
+    fail_msg: >-
+      {{ enroot_helpers_still_off | join(', ') }}
+      {{ 'lack their file capabilities' if enroot_install_caps | bool else 'still hold file capabilities' }}
+      (getcap: {{ enroot_getcap_after.stdout | default('') | trim or 'none' }}; wanted:
+      {{ enroot_helper_capabilities_wanted }}).
+      {{ 'No user can import a container image until they do: see that ' ~ _enroot_caps_pkg
+         ~ ' is installed and that the filesystem of /usr/bin keeps file capabilities.'
+         if enroot_install_caps | bool else '' }}
+    quiet: true
+  vars:
+    enroot_helpers_still_off: >-
+      {{ enroot_getcap_after.stdout | default('') | file_capabilities
+         | capabilities_differing(enroot_helper_capabilities_wanted) }}
+  # A preview has installed and reconfigured nothing, so it has nothing to hold them to.
+  when: not ansible_check_mode

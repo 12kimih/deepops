@@ -30,14 +30,22 @@ enroot_version_string: "{{ enroot_version }}-{{ enroot_release }}"
 # purpose: an AI/ML cluster of trusted users puts training performance first. Choose
 # hardened only for nodes shared with untrusted users.
 enroot_hardened: false
-# Also install the +caps package, which adds CAP_SYS_ADMIN file capabilities to
-# the two image-import helpers so unprivileged users can import images on the
-# node. NOT required for running containers; leave off unless on-node image
-# import is needed (enroot 4.x can import via `enroot load` without it).
-enroot_install_caps: false
+# The +caps package: "Grants extra capabilities to unprivileged users which allows them
+# to import and convert container images" (installation.md). Its scripts give the two
+# image helpers their file capabilities (enroot_helper_capabilities, vars/main.yml), and
+# both helpers raise them when they start and have no other way: the user namespace
+# path is compiled out (bin/enroot-aufs2ovlfs.c, bin/enroot-mksquashovlfs.c). Every
+# image taken from a registry passes through them (src/docker.sh: `enroot import
+# docker://` and `enroot load`, which Pyxis runs for --container-image=<registry image>),
+# so without the package those fail for every user with "enroot-aufs2ovlfs: failed to
+# set capabilities: Operation not permitted". create, start, export and an import from
+# a local engine (dockerd://, podman://) do not use the helpers. false only where users
+# are given finished .sqsh files and never import.
+enroot_install_caps: true
 
 _enroot_base_pkg: "{{ 'enroot-hardened' if (enroot_hardened | bool) else 'enroot' }}"
-enroot_packages: "{{ [_enroot_base_pkg] + ([_enroot_base_pkg ~ '+caps'] if (enroot_install_caps | bool) else []) }}"
+_enroot_caps_pkg: "{{ _enroot_base_pkg }}+caps"
+enroot_packages: "{{ [_enroot_base_pkg] + ([_enroot_caps_pkg] if (enroot_install_caps | bool) else []) }}"
 enroot_package_state: present
 
 # Direct release artifacts (no apt/dnf repo upstream). The amd64 .deb works on
