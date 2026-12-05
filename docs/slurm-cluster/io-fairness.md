@@ -195,6 +195,37 @@ so they rank the jobs on a busy node, they are not NFS bytes. A task that alread
 still counts: the kernel adds a reaped child's counts to its parent, and counts a
 process takes with it when it leaves the job are kept.
 
+## Caps on a cgroup's I/O: reads only
+
+A cap on what a cgroup reads (`IOReadIOPSMax`, `IOReadBandwidthMax`, the block layer's
+`io.max`) holds one reader back and nobody else: the per-user caps on a login node
+(`cluster_tools_user_slice_limits`) and the weekly scan's (`disk_quota_scan_read_iops`).
+A cap on what it writes is refused (`roles/cluster_tools`, the filter
+`systemd_write_throttles`). Buffered writes reach the disk later, as writeback charged
+to the cgroup that dirtied the pages, and a journaling filesystem's commit waits for
+that writeback (ext4's ordered mode; XFS and Btrfs hold their log the same way). With
+the writeback held in the block layer, the journal waits, and every other write on the
+filesystem waits behind the journal, on an NFS server each node's too; reads go on.
+The kernel's cgroup-v2 guide names it under Writeback: a writeback that holds a shared
+resource such as a journal entry "may lead to priority inversion". On a home server it
+read as stalls of all writes for 5 s to 468 s with the disk half idle, 77 times in 3.5
+days, 66 of them while one login wrote 50 or more a second into its cap of 150; under
+the read caps alone, 1 in 250.
+
+Writers are slowed where nothing is held, in their own `write` call, by the dirty
+limits (above), and told and ended by the I/O rule. An I/O priority holds nothing
+back either: mq-deadline reads only its class (the lowest best-effort level is
+everyone's, and the idle class waits for a disk nobody else wants), `none` reads
+nothing; so background units state none (`tests/background-priority`).
+
+While a filesystem's journal waits, the evidence collector records on what
+(`host_evidence_journal_wait_ratio{mountpoint, waits_on}`, and the NFS server threads
+blocked with it, `host_evidence_nfsd_blocked{waits_on}`; roles/host_evidence), and the
+NFS alerts say it in their evidence: a journal waiting on data writeback with the disk
+not busy is a writeback something holds. `scripts/deepops/nfs_stalls.py` counts the
+stalls under each condition and replays the I/O rule over any period, from Prometheus
+alone (`--split` at the time of a change compares before and after).
+
 ## Measure the disk
 
 The disk-time measure (and iocost, where it is on) charges each I/O what a cost model
