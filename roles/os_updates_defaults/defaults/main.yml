@@ -8,6 +8,21 @@ os_updates_policy: security
 # after it): Slurm's RebootProgram (os_updates' deepops-reboot) upgrades every package,
 # the held-back stacks included, only on a reboot with this reason.
 os_updates_rolling_reason: "deepops rolling update"
+# The program os_updates installs as that RebootProgram (templates/deepops-reboot.j2):
+# with slurm_enable_rolling_updates roles/slurm names it in slurm.conf, and the round
+# (roles/rolling_updates) asks for no reboot while slurmctld runs another.
+os_updates_reboot_program: /usr/local/libexec/deepops-reboot
+# How long a rolling update's reboot may take, in seconds, from Slurm issuing it to
+# slurmd registering again: the upgrade deepops-reboot runs first (apt's lock waits
+# included, up to 600 s twice; a kernel and driver stack), then the reboot (the server's
+# firmware, the boot, slurmd's first health check). Slurm runs RebootProgram with no
+# time limit and marks the node DOWN when it has not registered within ResumeTimeout
+# (slurm.conf(5)), so ResumeTimeout is their sum (os_updates_reboot_seconds, which
+# roles/slurm renders and the round requires of slurmctld). Measure both on the first
+# rounds: deepops-reboot logs the upgrade's start and end (journalctl -t deepops-reboot).
+os_updates_reboot_upgrade_seconds: 2700
+os_updates_reboot_boot_seconds: 1800
+os_updates_reboot_seconds: "{{ os_updates_reboot_upgrade_seconds | int + os_updates_reboot_boot_seconds | int }}"
 
 # Pending updates and whether a reboot is needed, as node_exporter textfile metrics
 # (os_updates_pending_packages{kind="security"|"all"}, os_updates_security_pending_since_seconds,

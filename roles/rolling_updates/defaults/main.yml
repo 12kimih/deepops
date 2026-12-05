@@ -4,8 +4,9 @@
 # timer begins each month's round (rolling_updates_start_on_calendar) and another moves
 # it on (rolling_updates_step_on_calendar): it asks Slurm to reboot the next compute node
 # once its jobs end (`scontrol reboot ASAP nextstate=RESUME`), with the reason
-# os_updates_rolling_reason. The node's RebootProgram (os_updates deepops-reboot; set
-# slurm_reboot_program to it) upgrades every package, the held-back stacks included
+# os_updates_rolling_reason. The node's RebootProgram (os_updates deepops-reboot, which
+# roles/slurm names with slurm_enable_rolling_updates; the round asks for no reboot while
+# slurmctld runs another) upgrades every package, the held-back stacks included
 # (os_updates_held_back), before the reboot; Slurm puts the node back when its health
 # check passes. One node at a time, the one whose jobs end soonest first; a node with no
 # package pending and no reboot asked for is not drained, and one already drained or down

@@ -23,6 +23,8 @@ rolling_updates_items: >-
 _rolling_updates_cfg:
   nodes: "{{ rolling_updates_nodes }}"
   reason: "{{ os_updates_rolling_reason }}"
+  reboot_program: "{{ os_updates_reboot_program }}"
+  resume_timeout: "{{ os_updates_reboot_seconds | int }}"
   prometheus_url: "{{ rolling_updates_prometheus_url }}"
   state: "{{ _rolling_updates_state_file }}"
   textfile: "{{ _rolling_updates_textfile }}"

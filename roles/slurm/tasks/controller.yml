@@ -132,6 +132,8 @@
     _health_timeout: "{{ _conf | regex_findall('(?m)^ *HealthCheckTimeout *= *([0-9]+)') | last | default(60) | int }}"
     _tmp_disk_set: "{{ _conf | regex_findall('(?m)^ *NodeName=(\\S+) .*\\bTmpDisk=([0-9]+)') | map('join', '=') | sort }}"
     _tmp_disk_wanted: "{{ slurm_tmp_disk | dict2items | map(attribute='key') | zip(slurm_tmp_disk | dict2items | map(attribute='value') | map('string')) | map('join', '=') | sort }}"
+    _reboot_program: "{{ _conf | regex_findall('(?m)^ *RebootProgram *= *(.+)') | map('trim') | map('replace', '\"', '') | last | default('') }}"
+    _resume_timeout: "{{ _conf | regex_findall('(?m)^ *ResumeTimeout *= *([0-9]+)') | last | default(60) | int }}"
   ansible.builtin.assert:
     that:
       - _conf | regex_findall('(?m)^ *ClusterName *= *(.+)') | map('trim') | list == [slurm_cluster_name]
@@ -144,6 +146,8 @@
       - slurm_health_check_program != nhc_program or nhc_timeout | int < _health_timeout | int
       - _namespace | length == 0 or _conf | regex_findall('(?m)^ *TmpFS *= *(.+)') | map('trim') | list == [slurm_job_private_base]
       - _tmp_disk_set == _tmp_disk_wanted
+      - not slurm_enable_rolling_updates | bool or _reboot_program == os_updates_reboot_program
+      - not slurm_enable_rolling_updates | bool or _resume_timeout | int >= os_updates_reboot_seconds | int
     fail_msg: >-
       {{ slurm_conf_template }} must set ClusterName={{ '{{' }} slurm_cluster_name {{ '}}' }}
       and include enable_configless in SlurmctldParameters (the nodes fetch their
@@ -160,6 +164,10 @@
       ({{ slurm_job_private_base }}), and on each node's line TmpDisk={{ '{{' }} slurm_tmp_disk[node] {{ '}}' }}
       where slurm_tmp_disk has the node, nowhere else (wanted {{ _tmp_disk_wanted }},
       found {{ _tmp_disk_set }}).
+      With the rolling update (slurm_enable_rolling_updates), RebootProgram={{ os_updates_reboot_program }}
+      (found {{ _reboot_program or 'none' }}: any other reboots without the upgrade) and
+      ResumeTimeout of at least {{ os_updates_reboot_seconds }} s, the upgrade and the reboot
+      (found {{ _resume_timeout }}).
     quiet: true
   tags:
     - config

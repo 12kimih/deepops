@@ -12,6 +12,13 @@
 # the upgrade may remove packages and runs their scripts, and NHC lets the node take jobs
 # again only when those units run on the new boot (check_units_kept). Without the
 # snapshot nothing could tell, so a node that cannot take it is not upgraded.
+# Slurm runs this with no time limit but marks the node DOWN when it has not registered
+# again within ResumeTimeout (os_updates_reboot_seconds), and with ReturnToService=2 a
+# registration of the still running slurmd then returns it to service unrebooted
+# (slurmctld node_mgr.c). So after a late upgrade the node is rebooted only while Slurm
+# still holds it for the reboot (REBOOT_ISSUED, or DOWN) with no job on it: a job Slurm
+# placed there meanwhile is not killed by the reboot. The upgrade's start and end are
+# logged, to measure os_updates_reboot_upgrade_seconds.
 set -u
 node=$(hostname -s)
 if scontrol show node -o "$node" 2>/dev/null | grep -q "Reason={{ os_updates_rolling_reason }} "; then
@@ -19,10 +26,22 @@ if scontrol show node -o "$node" 2>/dev/null | grep -q "Reason={{ os_updates_rol
         logger -p user.err -t deepops-reboot "no snapshot of the units $node keeps up: not upgrading (journalctl -t deepops-reboot)"
         exit 1
     fi
+    began=$(date +%s)
     logger -t deepops-reboot "the rolling update's reboot of $node: upgrading first"
     # systemd-cat runs the command, its output to the journal, and returns its status.
     if ! systemd-cat -t deepops-upgrade {{ _os_updates_upgrade_command }}; then
         logger -p user.err -t deepops-reboot "the upgrade failed on $node: not rebooting (journalctl -t deepops-upgrade)"
+        exit 1
+    fi
+    logger -t deepops-reboot "the upgrade of $node took $(( $(date +%s) - began )) s (budget {{ os_updates_reboot_upgrade_seconds }} s)"
+    state=$(scontrol show node -o "$node" 2>/dev/null | sed -n 's/.* State=\([^ ]*\).*/\1/p')
+    case "+$state+" in
+        *+ALLOCATED+*|*+MIXED+*|*+COMPLETING+*) held=no ;;
+        *+REBOOT_ISSUED+*|+DOWN+*) held=yes ;;
+        *) held=no ;;
+    esac
+    if [ "$held" = no ]; then
+        logger -p user.err -t deepops-reboot "Slurm no longer holds $node for its reboot (State=$state): upgraded, not rebooting"
         exit 1
     fi
 fi

@@ -8,6 +8,7 @@ dependencies:
   - role: nvidia_versions  # nvidia_driver_cuda_release (the NVML headers the build uses)
   - role: system_accounts  # system_accounts: the slurm and build accounts
   - role: user_environment_defaults  # user_environment_entries (the task prolog's job values)
+  - role: os_updates_defaults  # os_updates_reboot_program, os_updates_reboot_seconds
 
 galaxy_info:
   namespace: deepops

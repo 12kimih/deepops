@@ -3,6 +3,8 @@
     rolling-updates CONFIG.json start     begin this month's round (its timer, monthly)
     rolling-updates CONFIG.json step      move the round on (its timer, hourly)
     rolling-updates CONFIG.json status    say where the round stands; change nothing
+    rolling-updates CONFIG.json check     refuse (exit 1) unless slurmctld runs the
+                                          update's reboot program with its ResumeTimeout
 
 The held-back stacks (os_updates_held_back: the kernel, the driver, Slurm ...) change
 only with a reboot, and only on a node with no job. Each step asks Slurm to reboot the
@@ -33,6 +35,21 @@ ends: those still out are skipped and named, the others are up to date.
 A node that comes back drained or down for another reason (NHC found a GPU missing), or
 whose reboot Slurm gave up on, stops the round: it stays as it is for an admin, and the
 round goes on only after `start` for the next month.
+
+Armed only on the reboot program it was made for. With any other RebootProgram (Slurm's
+own `/bin/systemctl reboot`) each node would reboot without upgrading, and the round
+would count it done. So `check` (the role, before it enables the timers), `start` and
+every pick read slurmctld's own `scontrol show config` and refuse unless RebootProgram is
+the config's reboot_program and ResumeTimeout is at least its resume_timeout: the time
+the upgrade and the reboot may take together (roles/os_updates_defaults). Slurm runs
+RebootProgram with no time limit (slurmd req.c: max_wait -1) and marks a node DOWN,
+"reboot timed out", when it has not registered within ResumeTimeout (slurm.conf(5),
+scontrol(1); slurmctld power_save.c); the node keeps its drain and its nextstate, and
+with ReturnToService=2 the next registration returns it to service, booted or not
+(node_mgr.c validate_node_specs). A node whose reboot timed out, or that is in service
+again without having booted, stops the round with Slurm's reason: its update is not
+known to have happened, and a node that left the round late is not the next one's
+business.
 
 The state (the round, the nodes done, up to date, skipped, the one in progress and why
 it was taken, why each pending one was last passed over, a failure) is kept in a JSON
@@ -65,6 +82,9 @@ from .prometheus import Prometheus
 REBOOTING = {"REBOOT_REQUESTED", "REBOOT_ISSUED"}
 # States that, after the node came back, mean it did not return to service.
 NOT_BACK = {"DRAIN", "DRAINED", "DRAINING", "DOWN", "FAIL", "FAILING"}
+# What slurmctld appends to a node's reason when it has not registered within
+# ResumeTimeout of the reboot (scontrol(1) reboot; slurmctld power_save.c).
+TIMED_OUT = "reboot timed out"
 # What says whether a node has anything to update (roles/os_updates os-updates-metrics):
 # the packages a full upgrade would install (the simulation the upgrade itself runs,
 # held-back stacks included), whether a reboot is asked for (a package's, or a role's
@@ -170,6 +190,46 @@ class Slurm:
     def reboot(self, name, reason):
         slurm.run("scontrol", "reboot", "ASAP", "nextstate=RESUME", f"reason={reason}", name)
 
+    def settings(self):
+        """{RebootProgram, ResumeTimeout (seconds)} slurmctld runs on (scontrol show
+        config)."""
+        return reboot_settings(slurm.run("scontrol", "show", "config"))
+
+
+def reboot_settings(show):
+    """{RebootProgram, ResumeTimeout} of `scontrol show config` text: the program as
+    listed ("(null)" when unset: ""), the timeout in seconds ("900 sec"; INFINITE: inf)."""
+    out = {"RebootProgram": "", "ResumeTimeout": 0}
+    for line in show.splitlines():
+        key, sep, value = line.partition("=")
+        key, value = key.strip(), value.strip()
+        if sep and key == "RebootProgram":
+            out[key] = "" if value == "(null)" else value
+        elif sep and key == "ResumeTimeout":
+            word = value.split(" ", 1)[0]
+            out[key] = math.inf if word.upper() == "INFINITE" else int(word) if word.isdigit() else 0
+    return out
+
+
+def unarmed(cfg, settings):
+    """Why the round may not ask Slurm for a reboot on SETTINGS (reboot_settings) under
+    CFG, as lines; [] when it may."""
+    want, at_least = cfg.get("reboot_program", ""), cfg.get("resume_timeout", 0)
+    if not want:
+        return ["its config names no reboot_program: rerun playbooks/slurm-cluster/rolling-updates.yml"]
+    out = []
+    if settings["RebootProgram"] != want:
+        out.append(
+            f"slurmctld's RebootProgram is {settings['RebootProgram'] or 'unset'}, not {want}: "
+            "each node would reboot without its upgrade"
+        )
+    if settings["ResumeTimeout"] < at_least:
+        out.append(
+            f"slurmctld's ResumeTimeout is {settings['ResumeTimeout']} s, less than the {at_least} s "
+            "the upgrade and the reboot may take: a node still upgrading would be marked DOWN"
+        )
+    return out
+
 
 def node_of(record):
     """{state, reason, boot} of a node record of Slurm's JSON. A release without the boot
@@ -226,14 +286,33 @@ def start(state, nodes, now):
             "up_to_date": [], "skipped": [], "current": None, "failed": None}  # fmt: skip
 
 
-def step(state, cluster, reason, now, facts=lambda: (None, "not asked")):
+def gone_wrong(node, booted, reason):
+    """Why the node in the round did not come back as asked ("" when it may still), of its
+    Slurm record NODE, whether it BOOTED since the reboot was issued, and the round's
+    REASON."""
+    f = flags(node)
+    if booted and not f & (NOT_BACK | REBOOTING):
+        return ""
+    if f & REBOOTING:
+        return ""  # Slurm still waits for its jobs, or reboots it
+    if TIMED_OUT in node["reason"]:
+        return f"{node['reason']}: it did not register again within ResumeTimeout"
+    if booted and node["reason"].startswith(reason):
+        return ""  # back, its health check not run yet: Slurm resumes it
+    if not booted and not f & NOT_BACK:
+        return "in service again without having rebooted"
+    return node["reason"] or vocab.node_state(node["state"])
+
+
+def step(state, cluster, reason, now, facts=lambda: (None, "not asked"), cfg=None):
     """STATE moved on once: the node in progress read (back, still going, or failed), then
-    the next node asked for, if none is in progress. CLUSTER is a Slurm; FACTS() gives the
-    nodes' update facts (read_facts), asked only when a node is to be picked. Returns
-    (state, [what it did])."""
+    the next node asked for, if none is in progress and slurmctld runs the reboot program
+    CFG names (unarmed). CLUSTER is a Slurm; FACTS() gives the nodes' update facts
+    (read_facts), asked only when a node is to be picked. Returns (state, [what it did],
+    [why no node may be asked for])."""
     said = []
     if not state.get("round") or state.get("failed"):
-        return state, said
+        return state, said, []
     state = json.loads(json.dumps(state))
     nodes = cluster.nodes()
     current = state.get("current")
@@ -244,26 +323,22 @@ def step(state, cluster, reason, now, facts=lambda: (None, "not asked")):
             "boot": 0,
         }
         booted = node["boot"] > current["issued"]
-        if booted and not flags(node) & (NOT_BACK | REBOOTING):
-            state["done"].append(current["node"])
+        wrong = gone_wrong(node, booted, reason)
+        if wrong:
+            state["failed"] = {"node": current["node"], "reason": wrong}
             state["current"] = None
-            said.append(f"{current['node']}: updated and back")
-        elif flags(node) & REBOOTING or (not booted and not flags(node) & {"DOWN", "FAIL"}):
-            return state, said  # Slurm still waits for its jobs, or reboots it
-        elif node["reason"].startswith(reason):
-            return state, said  # back, its health check not run yet: Slurm resumes it
-        else:
-            state["failed"] = {
-                "node": current["node"],
-                "reason": node["reason"] or vocab.node_state(node["state"]),
-            }
-            state["current"] = None
-            said.append(
-                f"{current['node']}: did not come back ({state['failed']['reason']}): the round stops"
-            )
-            return state, said
+            said.append(f"{current['node']}: did not come back ({wrong}): the round stops")
+            return state, said, []
+        if not booted or flags(node) & (NOT_BACK | REBOOTING):
+            return state, said, []
+        state["done"].append(current["node"])
+        state["current"] = None
+        said.append(f"{current['node']}: updated and back")
     if not state["pending"]:
-        return state, said
+        return state, said, []
+    refused = unarmed(cfg, cluster.settings()) if cfg is not None else []
+    if refused:
+        return state, said + [f"no node asked to reboot: {why}" for why in refused], refused
     known, unread = facts()
     out, level, take = {}, {}, {}
     for name in state["pending"]:
@@ -279,7 +354,7 @@ def step(state, cluster, reason, now, facts=lambda: (None, "not asked")):
         state["pending"], state["passed_over"] = [], {}
         said += [f"{name}: skipped, out of service ({why})" for name, why in out.items()]
         said += [f"{name}: up to date ({why})" for name, why in level.items()]
-        return state, said
+        return state, said, []
     ends = cluster.ends()
     name = min(take, key=lambda n: (ends.get(n, 0), state["pending"].index(n)))
     cluster.reboot(name, f"{reason} {state['round']}")
@@ -288,7 +363,7 @@ def step(state, cluster, reason, now, facts=lambda: (None, "not asked")):
     state["passed_over"] = {**{n: f"out of service ({why})" for n, why in out.items()}, **level}
     said.append(f"{name}: asked to reboot when empty ({take[name]}; {jobs_until(ends.get(name, 0), now)})")
     said += [f"{n}: passed over for now, {why}" for n, why in state["passed_over"].items()]
-    return state, said
+    return state, said, []
 
 
 def jobs_until(end, now):
@@ -321,9 +396,11 @@ def metrics(state, now):
 
 
 CONFIG_KEYS = {"nodes": list, "reason": str, "state": str, "textfile": str}
-CONFIG_OPTIONAL = {"textfile_kept": str, "prometheus_url": str}
+# reboot_program and resume_timeout: the round is armed only where slurmctld runs that
+# program with at least that ResumeTimeout (unarmed); a config without them arms nothing.
+CONFIG_OPTIONAL = {"textfile_kept": str, "prometheus_url": str, "reboot_program": str, "resume_timeout": int}
 CONFIG_RETIRED = {"scontrol": "2026-12-06"}  # Slurm is read through cluster_tools.slurm
-USAGE = "usage: rolling-updates CONFIG.json start|step|status"
+USAGE = "usage: rolling-updates CONFIG.json start|step|status|check"
 
 
 def load_config(path):
@@ -336,7 +413,7 @@ def load_config(path):
 
 def main(argv=None, cluster=None, now=None, facts=None):
     argv = sys.argv if argv is None else argv
-    if len(argv) != 3 or argv[2] not in ("start", "step", "status"):
+    if len(argv) != 3 or argv[2] not in ("start", "step", "status", "check"):
         print(USAGE, file=sys.stderr)
         return CANNOT_RUN
 
@@ -347,20 +424,27 @@ def main(argv=None, cluster=None, now=None, facts=None):
         if argv[2] == "status":
             print(json.dumps(state, indent=1, sort_keys=True))
             return 0
-        if argv[2] == "start":
+        cluster_ = cluster or Slurm()
+        refused = []
+        if argv[2] in ("check", "start"):
+            refused = unarmed(cfg, cluster_.settings())
+            for why in refused:
+                print(f"rolling-updates: not armed: {why}", file=sys.stderr)
+            if argv[2] == "check" or refused:
+                return 1 if refused else 0
             new = start(state, cfg["nodes"], at)
             said = (
                 [f"round {new['round']} begins over {len(new['pending'])} nodes"] if new is not state else []
             )
             state = new
         else:
-            state, said = step(state, cluster or Slurm(), cfg["reason"], at,
-                               facts or (lambda: read_facts(cfg.get("prometheus_url", ""))))  # fmt: skip
+            state, said, refused = step(state, cluster_, cfg["reason"], at,
+                                        facts or (lambda: read_facts(cfg.get("prometheus_url", ""))), cfg)  # fmt: skip
         save(cfg["state"], state)
         for line in said:
             print(f"rolling-updates: {line}")
         write_textfile(cfg["textfile"], metrics(state, at), cfg.get("textfile_kept", ""))
-        return 0
+        return 1 if refused else 0
 
     return run_main("rolling-updates", body)
 

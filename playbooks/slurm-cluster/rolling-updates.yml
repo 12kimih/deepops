@@ -3,7 +3,7 @@
 # its timers and state on the controller. Every Slurm host converges: present where
 # deepops_components says so (slurm_enable_rolling_updates, the first slurm-master),
 # removed elsewhere. The nodes' side (the upgrade and Slurm's RebootProgram) is
-# roles/os_updates', and slurm_reboot_program names it.
+# roles/os_updates', and roles/slurm names it in slurm.conf (slurm_enable_rolling_updates).
 - hosts: "{{ hostlist | default('slurm-cluster') }}"
   become: true
   roles:

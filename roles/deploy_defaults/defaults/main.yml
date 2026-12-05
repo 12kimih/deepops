@@ -81,7 +81,8 @@ slurm_install_podman: true
 # The daily cleanup of users' podman storage and enroot cache (roles/container_storage_gc)
 slurm_enable_container_storage_gc: true
 # The compute nodes' monthly update through Slurm's own reboot, one node at a time
-# (roles/rolling_updates); needs slurm_reboot_program set to os_updates' deepops-reboot.
+# (roles/rolling_updates); slurm.conf then names os_updates' deepops-reboot as
+# RebootProgram, with a ResumeTimeout that fits it (roles/slurm slurm_reboot_program).
 slurm_enable_rolling_updates: false
 # What was changed on each host by hand, as metrics and alerts (roles/host_drift)
 slurm_enable_host_drift: true

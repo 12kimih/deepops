@@ -211,8 +211,14 @@ slurm_acct_users: []
 # on an unexpected reboot until manual review.
 # https://slurm.schedmd.com/slurm.conf.html#OPT_ReturnToService
 slurm_return_to_service: 2
-slurm_reboot_program: "/bin/systemctl reboot"
-slurm_resume_timeout: 900
+# What runs a node's reboot (scontrol reboot), and how long slurmctld waits for the node
+# to register again before it marks it DOWN (ResumeTimeout; Slurm runs RebootProgram
+# with no time limit). With the monthly rolling update (slurm_enable_rolling_updates)
+# both come from os_updates: its deepops-reboot, which upgrades first on the round's
+# reboots, and the time the upgrade and the reboot may take (os_updates_reboot_seconds,
+# roles/os_updates_defaults); the round refuses to ask for a reboot on any other.
+slurm_reboot_program: "{{ os_updates_reboot_program if slurm_enable_rolling_updates else '/bin/systemctl reboot' }}"
+slurm_resume_timeout: "{{ os_updates_reboot_seconds if slurm_enable_rolling_updates else 900 }}"
 
 # Sets: GresTypes=gpu
 # Sets: Gres=gpu:<the NVIDIA GPUs on the node's PCI buses>, and AutoDetect=nvml in gres.conf
