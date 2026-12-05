@@ -6,9 +6,12 @@ long they held it while others waited, and the rule's steps over that.
     targets(item, share)   -> their jobs to cancel, the largest first, until they are under SHARE
     saturated(report, busy, people) -> the mounts whose disk was busy past BUSY with nobody holding it
     user_key(item)         -> a person's notice key (cluster_tools.notices)
-    dm_text(item, share, minutes, slow, window, cancel)   cancel_lines(item, jobs, at, cfg)
+    parts(item)            -> their sources there, the largest first: jobs, login
+                              processes and the rest of each node's logins
+    dm_text(item, share, slow, window, cancel)   cancel_lines(jobs, at, after)
+    cancelled_text(item, jobs, share, slow, window, after)
     notice_seconds(minutes, after_hours, warn_hours) -> the time held their DM goes at
-    slow_words(at), condition(share, at), spared(share) -> the rule's terms, in figures
+    slow_words(at), over_words(share, at) -> the rule's terms, in figures
 
 Disk time is the one measure, and Prometheus does the sums (roles/prometheus rules
 io-usage.yml): every source's I/O costed by the disk's measured model (io_fairness_models,
@@ -33,7 +36,7 @@ from collections import defaultdict
 
 from .disk_report import host_of
 from .render import span
-from .vocab import IO_SHARE
+from .vocab import IO_OVER, IO_SHARE
 
 JOB = "job_mount:disk_seconds:rate5m"
 LOGIN = "host_user_mount:login_disk_seconds:rate5m"
@@ -48,6 +51,9 @@ SLOW = "host_mount_operation:nfs_response_seconds:slow"
 # slow).
 SLOW_AT = "deepops_nfs_client_slow_seconds"
 SLOW_MINUTES = 5
+# The minutes HEAVY judges over (the record's 15m: the share's mean, and a slow node
+# within them), as the docs' rule page states it.
+OVER_MINUTES = 15
 # How finely the time a person held a mount is counted, and how lately counts as now
 # (the records are 5-minute rates).
 STEP = 60
@@ -130,59 +136,75 @@ def heavy(report, seconds):
 # rule's share or more: cancelling a smaller one changes nothing for the others (a person
 # at the share by their logins, with jobs that hardly touch the mount, loses none).
 MATERIAL = 0.2
+# A node's logins as a source no process is named for, alone and beside named ones.
+LOGINS = "로그인 노드 프로세스"
+REST = f"그 외 {LOGINS}"
 
 
-def targets(item, share, gone=()):
-    """The jobs of the person of ITEM to cancel, the largest on the mount first (a job on
-    several nodes summed), until what is left of their share is under SHARE, and only
-    jobs that are a material part of it (MATERIAL of SHARE or more each): [{job, hosts,
-    share}]. A person loading the mount from logins alone, or mostly, has none. GONE:
-    the jobs cancelled already, whose I/O the window still holds."""
-    scale = item["share"] / item["seconds"] if item["seconds"] else 0.0
-    jobs = defaultdict(lambda: {"seconds": 0.0, "hosts": set()})
-    for host, job, seconds in item["jobs"]:
-        if job not in gone:
-            jobs[job]["seconds"] += seconds
-            jobs[job]["hosts"].add(host)
+def targets(item, share, gone=(), unnamed=()):
+    """The sources of the person of ITEM to cancel (parts), the largest on the mount
+    first, until what is left of their share is under SHARE, and only those that are a
+    material part of it (MATERIAL of SHARE or more each): the jobs, and the login
+    processes that are named (ITEM's procs, on the node that can end them). The rest of
+    a node's logins is no one process and is passed over, but on the nodes of UNNAMED:
+    a reader that cannot name processes (`usage io`, another account on another node)
+    says a cancel is ahead for the logins the report will name. GONE: the ids
+    (source_id) of the ones cancelled already, whose I/O the window still holds."""
     left, out = item["share"], []
-    for job, got in sorted(jobs.items(), key=lambda j: (-j[1]["seconds"], str(j[0]))):
-        part = got["seconds"] * scale
-        if left < share or part < MATERIAL * share:
+    for source in parts(item, gone):
+        if left < share or source["share"] < MATERIAL * share:
             break
-        out.append({"job": job, "hosts": sorted(got["hosts"]), "share": part})
-        left -= part
+        if "login" not in source or source["login"] in unnamed:
+            out.append(source)
+            left -= source["share"]
     return out
 
 
 def slow_words(at):
-    """What "slow" is, in figures: a mount's mean response over SLOW_MINUTES past AT
-    seconds (SLOW_AT); the bare word only where Prometheus names no figure."""
-    return f"{SLOW_MINUTES}분 평균 응답 시간 {at:g}초 초과" if at else "응답 지연"
+    """What "slow" is, in figures: a mount's mean response (over SLOW_MINUTES, the
+    docs' rule page says) past AT seconds (SLOW_AT); the bare word only where
+    Prometheus names no figure."""
+    return f"응답 시간 {at:g}초 초과" if at else "응답 지연"
 
 
-def condition(share, at):
-    """What the rule counts the time of, in figures: a share of SHARE or more while the
-    mount's response is past AT seconds (slow_words). The DM, the cancel's lines and
-    the rule's row (`usage io`, rules.io_limit) say it from here."""
-    return f"{IO_SHARE} {percent(share)} 이상, {slow_words(at)}"
+def over_words(share, at):
+    """What holding a mount (IO_OVER) is, in figures: a share of SHARE or more while a
+    node's response there is past AT seconds. The rule's row says it (`usage io`,
+    rules.io_limit); the DMs state the two measures beside it (measures)."""
+    return f"{IO_SHARE} {percent(share)} 이상, {slow_words(at)} 노드 1대 이상"
 
 
-def spared(share):
-    """The cancel's exception, in figures: a job under this share of the disk is never
-    cancelled (MATERIAL of SHARE)."""
-    return f"{IO_SHARE} {percent(MATERIAL * share)} 미만 잡"
+def measures(item, share, slow):
+    """The two measures of holding a mount, a bullet each, as the person of ITEM stands:
+    their share against the rule's SHARE, and the nodes whose response is slow (SLOW;
+    no line where none is named)."""
+    lines = [f"- 내 {IO_SHARE}: {percent(item['share'])} (기준 {percent(share)})"]
+    if slow:
+        lines.append(f"- {slow_words(item.get('slow_at'))} 노드: {len(slow)}대")
+    return lines
 
 
-def rule_line(item, share, cfg):
-    """The cancel's condition for the person of ITEM, as one fact."""
-    return (f"최근 {span(cfg['io_cancel_window_hours'] * 3600)} 안에 누적 {span(cfg['io_cancel_after_hours'] * 3600)} "
-            f"(`{item['mount']}` {condition(share, item.get('slow_at'))})")  # fmt: skip
+def source_id(source):
+    """A source's id among the ones cancelled: a job's id, or a process's node and key
+    ("pid:start time": a reused pid is another process)."""
+    return source["job"] if "job" in source else f"{source['hosts'][0]} {source['proc']}"
 
 
-def job_lines(jobs):
-    """JOBS (targets) a bullet each."""
-    return [f"- `{j['job']}` ({', '.join(f'`{h}`' for h in j['hosts'])}): {IO_SHARE} {percent(j['share'])}"
-            for j in jobs]  # fmt: skip
+def source_name(source):
+    """A source as a text names it: a job by its id, a login process by its program and
+    pid, and what of a node's logins no process is named for (LOGINS; REST beside named
+    ones)."""
+    if "job" in source:
+        return f"잡 `{source['job']}`"
+    if "proc" in source:
+        return f"프로세스 `{source['comm']}` (PID {source['pid']})"
+    return REST if source["named"] else LOGINS
+
+
+def source_line(source):
+    """A source (parts, targets) as a bullet: where it runs, what it is and its share."""
+    hosts = ", ".join(f"`{h}`" for h in source["hosts"])
+    return f"- {hosts} {source_name(source)}: {percent(source['share'])}"
 
 
 def notice_seconds(minutes, after_hours=0, warn_hours=0):
@@ -193,24 +215,27 @@ def notice_seconds(minutes, after_hours=0, warn_hours=0):
     return (after_hours - warn_hours) * 3600 if after_hours > 0 else minutes * 60
 
 
-def cancel_lines(item, jobs, at, cfg):
-    """What the DM adds for a person whose JOBS (targets) the rule will cancel, as facts:
-    the condition, the earliest time of the cancel (AT), the jobs and which are spared."""
-    return [
-        f"자동 취소 조건: {rule_line(item, cfg['io_share'], cfg)}",
-        f"취소 제외: {spared(cfg['io_share'])}",
-        f"가장 이른 취소 시각: {time.strftime('%H:%M', time.localtime(at))}",
-        "취소 대상 잡:",
-        *job_lines(jobs),
-    ]
+def cancel_lines(jobs, at, after):
+    """What the DM adds for a person whose sources JOBS (targets) the rule will cancel,
+    as facts: the time held the cancel comes at (AFTER seconds), the clock time that is
+    if they keep holding the mount (AT), and the jobs and processes. The cancel's guards (ladder.cancel_due,
+    MATERIAL) only ever spare a job, so the DM does not list them (owner 2026-12-05: the
+    conditions read as too many); the docs' rule page does."""
+    return [f"자동 취소: 누적 {span(after)} (지속 시 {time.strftime('%H:%M', time.localtime(at))})",
+            *(f"- {source_name(j)}" for j in jobs)]  # fmt: skip
 
 
-def cancelled_text(item, jobs, cfg):
-    """The DM once the I/O rule cancelled JOBS of the person of ITEM, as facts."""
+def cancelled_text(item, jobs, share, slow, window, after):
+    """The DM once the I/O rule cancelled JOBS of the person of ITEM, as facts: the time
+    held that did it (AFTER seconds within WINDOW), the two measures, what went and the
+    share they are left with."""
+    left = max(item["share"] - sum(j["share"] for j in jobs), 0.0)
     return "\n".join([
-        f"자동 취소 사유: {rule_line(item, cfg['io_share'], cfg)}",
-        "취소된 잡:",
-        *job_lines(jobs),
+        f"자동 취소: `{item['mount']}` {IO_OVER} 누적 {span(after)} (최근 {span(window)})",
+        *measures(item, share, slow),
+        "취소:",
+        *(source_line(j) for j in jobs),
+        f"남은 내 {IO_SHARE}: {percent(left)}",
     ])  # fmt: skip
 
 
@@ -230,35 +255,58 @@ def percent(fraction):
     return f"{100 * fraction:.0f}%"
 
 
-def sources(item, share_of):
-    """A person's sources on a mount, a bullet each: each node's jobs, then each login, with
-    their share (SHARE_OF: seconds to a fraction of the disk)."""
-    by_host = defaultdict(lambda: [[], 0.0])
+# The sources a DM lists by name; the rest are one line (a person's array of many jobs).
+LISTED = 5
+
+
+def parts(item, gone=()):
+    """A person's sources on a mount, the largest first, each with its share of the disk:
+    every job (its nodes summed: {job, hosts, share}), every login process that is named
+    (ITEM's procs, [(host, key, pid, comm, part of that node's logins)], an estimate:
+    cluster_tools.login_procs; {proc, pid, comm, hosts, share}) and what is left of each
+    node's logins ({login, named, hosts, share}). GONE: the ids (source_id) of the ones
+    cancelled already, whose I/O the window still holds."""
+    scale = item["share"] / item["seconds"] if item["seconds"] else 0.0
+    jobs = defaultdict(lambda: {"seconds": 0.0, "hosts": set()})
     for host, job, seconds in item["jobs"]:
-        by_host[host][0].append(job)
-        by_host[host][1] += seconds
-    lines = [f"- `{host}` 잡 {', '.join(f'`{j}`' for j in sorted(jobs, key=str))}: {percent(share_of(s))}"
-             for host, (jobs, s) in sorted(by_host.items(), key=lambda r: -r[1][1])]  # fmt: skip
-    lines += [f"- `{host}` 로그인 세션: {percent(share_of(s))}" for host, s in item["logins"]]
+        jobs[job]["seconds"] += seconds
+        jobs[job]["hosts"].add(host)
+    out = [{"job": job, "hosts": sorted(got["hosts"]), "share": got["seconds"] * scale}
+           for job, got in jobs.items()]  # fmt: skip
+    for host, seconds in item["logins"]:
+        named = [p for p in item.get("procs", ()) if p[0] == host]
+        out += [{"proc": key, "pid": pid, "comm": comm, "hosts": [host], "share": seconds * scale * part}
+                for _, key, pid, comm, part in named]  # fmt: skip
+        rest = seconds * scale * max(1 - sum(p[4] for p in named), 0.0)
+        if rest > 0:
+            out.append({"login": host, "named": bool(named), "hosts": [host], "share": rest})
+    out = [s for s in out if "login" in s or source_id(s) not in gone]
+    return sorted(out, key=lambda s: (-s["share"], "job" not in s, str(s.get("job", s["hosts"][0]))))
+
+
+def sources(item):
+    """A person's sources on a mount, a bullet each (parts): the LISTED largest by name,
+    the rest together."""
+    rows = parts(item)
+    lines = [source_line(r) for r in rows[:LISTED]]
+    if rows[LISTED:]:
+        lines.append(f"- 그 외 {len(rows) - LISTED}개: {percent(sum(r['share'] for r in rows[LISTED:]))}")
     return lines
 
 
-def dm_text(item, share, minutes, slow=(), window=0, cancel=()):
-    """The DM of the person of ITEM, as facts (owner 2026-11-29, worded 2026-12-03): their
-    I/O share of the mount over the last MINUTES against the rule's share, the nodes whose
-    reads or writes there were slow meanwhile (SLOW: why it was sent), how long they
-    held the mount within WINDOW seconds (what the rule's steps count), where it came
-    from, and with CANCEL (cancel_lines) the cancel ahead. How a job's part is estimated
-    is the docs' (the rule's page, linked from its name in the Home tab: rules.lines)."""
-    scale = item["share"] / item["seconds"] if item["seconds"] else 0.0
-    mount = item["mount"]
-    lines = [f"`{mount}` {IO_SHARE}: {percent(item['share'])} (최근 {minutes}분, 알림 기준 {percent(share)})"]
-    if slow:
-        lines.append(f"같은 시각 `{mount}` {slow_words(item.get('slow_at'))}: 노드 {len(slow)}대")
-    if window:
-        lines.append(
-            f"누적 시간 ({condition(share, item.get('slow_at'))}): 최근 {span(window)} 중 {span(item['held'])}"
-        )
-    lines += sources(item, lambda s: s * scale)
-    lines += cancel
-    return "\n".join(lines)
+def dm_text(item, share, slow=(), window=0, cancel=()):
+    """The DM of the person of ITEM, as facts (owner 2026-11-29, worded 2026-12-05): how
+    long they held the mount within WINDOW seconds (what the rule's steps count), the two
+    measures of holding it (their share against the rule's SHARE, the nodes whose reads
+    or writes there were slow: SLOW), where it came from, and with CANCEL (cancel_lines)
+    the cancel ahead. How a share is estimated and what the cancel spares is the docs'
+    (the rule's page, linked from its name in the Home tab: rules.lines). Without WINDOW
+    (an earlier DM, which counted no time: cluster_bot.restyle) the time is left out."""
+    held = f" 누적: {span(item['held'])} (최근 {span(window)})" if window else ""
+    return "\n".join([
+        f"`{item['mount']}` {IO_OVER}{held}",
+        *measures(item, share, slow),
+        "출처:",
+        *sources(item),
+        *cancel,
+    ])  # fmt: skip

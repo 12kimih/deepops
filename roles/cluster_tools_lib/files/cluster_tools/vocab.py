@@ -204,6 +204,9 @@ JOB_STATE_KO = {
 # The I/O rule's measure (cluster_tools.io_report): a person's or a job's share of the
 # time a shared disk spent on reads and writes.
 IO_SHARE = "I/O 점유율"
+# The state the I/O rule counts the time of: that share at the rule's level or more
+# while a node's reads or writes there are slow (io_report.over_words).
+IO_OVER = "I/O 과다 점유"
 
 
 def node_state_ko(state):

@@ -60,9 +60,15 @@ from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cl
     shows_alike,
     table,
 )
-from cluster_tools import disk_report, usage_report  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import (
+    disk_report,
+    io_report,
+    rules,
+    usage_report,
+)  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.render import span, width  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.vocab import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+    IO_OVER,
     IO_SHARE,
     NODE_STATE_KO,
     PENDING_REASON_KO,
@@ -238,6 +244,16 @@ WORDING = (
      rf"\1 {IO_SHARE}: \2 (최근 \3분, 알림 기준 \4)"),
     (r"\n잡별 몫: [^\n]*", ""),
     (r"(?m)^공유 스토리지 부하: (`[^`]+` (?:읽기|쓰기) 평균 )", r"\1"),
+    # 2026-12-05 (owner): the I/O rule is named by what it counts, 과다 점유 (IO_OVER);
+    # its DM leads with that, then the share and the slow nodes as bullets, then where
+    # it came from (cluster_tools.io_report.dm_text). An earlier DM counted no time.
+    (r"^공유 스토리지 부하$", rules.BY_ID["io-heavy"].title),
+    (r"(?m)^(`[^`]+`) " + re.escape(IO_SHARE) + r": (\d+%) \(최근 \d+분, 알림 기준 (\d+%)\)"
+     r"(?:\n같은 시각 `[^`]+` 응답 지연: 노드 (\d+)대)?$",
+     lambda m: "\n".join([f"{m[1]} {IO_OVER}", f"- 내 {IO_SHARE}: {m[2]} (기준 {m[3]})",
+                          *([f"- 응답 지연 노드: {m[4]}대"] if m[4] else []), "출처:"])),
+    # A node's logins are its login processes, named one by one where they can be ended.
+    (r"(?m)^(- `[^`]+`) 로그인 세션: ", rf"\1 {io_report.LOGINS}: "),
     (r"(?m)^(\s*- running now: 1) jobs$", r"\1 job"),
     (r"\b1 shared entries removed", "1 shared entry removed"),
 )  # fmt: skip

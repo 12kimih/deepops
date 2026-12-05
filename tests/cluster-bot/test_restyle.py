@@ -69,9 +69,9 @@ LACKING = {
 MEASURED = {
     "io-dm-2026-11-30-*.json": (
         "the byte measure: a node's share of the disk's throughput and its first jobs by bytes, "
-        "where today says the person's I/O share (their share of the disk's time)",
+        "where today says the person's I/O share (their share of the disk's time) and its sources",
         [(r"(?m)^(?:공유 스토리지 부하: )?(`/home` )[^\n]*$", r"\1<figures>"),
-         (r"(- `n1` 잡 `101`): [^\n]*", r"\1: <share>"), (r"(잡별 몫: 그 노드의 공유 스토리지 I/O를 잡별 )[^\n]*", r"\1<split>")]),
+         (r"\n- 내 I/O 점유율: [^\n]*\n출처:", ""), (r"(- `n1` 잡 `101`): [^\n]*", r"\1: <share>"), (r"(잡별 몫: 그 노드의 공유 스토리지 I/O를 잡별 )[^\n]*", r"\1<split>")]),
 }  # fmt: skip
 
 
@@ -276,6 +276,25 @@ class Rules(unittest.TestCase):
         )
         self.assertEqual([b["type"] for b in m["blocks"]], ["header", "rich_text"], "no step block left")
         self.assertEqual(rich.markdown(m["blocks"][1]), m["text"], "the blocks say it too")
+
+    def test_an_io_dm_of_the_share_takes_todays_name_and_bullets(self):
+        """Owner 2026-12-05: the rule is 과다 점유; an earlier DM's copy (the share on its
+        first line, the slow nodes on the next, the rule titled 공유 스토리지 부하) reads as
+        today's: the name first, the two measures as bullets, the sources under 출처."""
+        text = ("`/home` I/O 점유율: 71% (최근 15분, 알림 기준 40%)\n같은 시각 `/home` 응답 지연: 노드 2대\n"
+                "- `n1` 잡 `101`: 14%\n- `srv` 로그인 세션: 3%")  # fmt: skip
+        old = {"text": text, "blocks": [cards.title("공유 스토리지 부하"), *rich.blocks(text)]}
+        m, names = restyle.restyled(old)
+        self.assertEqual(names, ["today's words"])
+        self.assertEqual(
+            m["text"],
+            "`/home` I/O 과다 점유\n- 내 I/O 점유율: 71% (기준 40%)\n- 응답 지연 노드: 2대\n출처:\n"
+            "- `n1` 잡 `101`: 14%\n- `srv` 로그인 노드 프로세스: 3%",
+        )
+        self.assertEqual(m["blocks"][0]["text"]["text"], "공유 스토리지 I/O 과다 점유")
+        self.assertEqual(rich.markdown(m["blocks"][1]), m["text"], "the blocks say it too")
+        self.assertEqual(rich.problems(m), [], "shown as written")
+        self.assertEqual(restyle.restyled(m)[1], [], "once")
 
     def test_a_place_the_disk_report_no_longer_shows_goes_from_its_earlier_cards(self):
         """Owner 2026-12-02: a filesystem only counted (a login node's own disk) left the

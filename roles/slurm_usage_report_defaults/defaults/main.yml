@@ -34,9 +34,10 @@ slurm_usage_report_io_minutes: 15
 slurm_usage_report_io_busy: 0.9
 # io_cancel_after_hours of it (0 = never) and the person's jobs on that mount are
 # cancelled, the largest first until the rest is under io_share; their one DM goes
-# io_cancel_warn_hours of it ahead, with the jobs and the earliest time, and the cancel
+# io_cancel_warn_hours of it ahead, with the jobs and the time, and the cancel
 # that long after it at least; the same steps as the idle cancel (cluster_tools.ladder).
-# A person loading it from logins alone, or whose jobs hardly touch it, is only told.
+# Their login processes on the node the report runs on are ended the same way (never a
+# session's leader); a job or process that hardly touches the mount is left.
 # Announce the policy before enabling.
 slurm_usage_report_io_cancel_after_hours: 0
 slurm_usage_report_io_cancel_warn_hours: 1
