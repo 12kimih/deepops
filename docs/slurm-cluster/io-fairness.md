@@ -128,13 +128,29 @@ which a job is never cancelled. The rule's steps count how long that held within
   What a process's part is, is an estimate, and the texts leave how to the docs. The
   kernel counts a login's I/O per disk only for the whole user slice (`io.stat`); a
   process's own count (`/proc/<pid>/io` `read_bytes`, `write_bytes`) is of every disk
-  together. A process's part of its user's login share is its bytes between two runs
-  over the more of all their processes' and the slice's, so it is right where a
-  person's logins load one disk and names a process that loaded another local disk
-  beside it. A reaped child's bytes move into its parent's, so a loop of short
-  commands shows as the script running it, and as nothing where an interactive shell
-  runs it. A login on another node than the report's is not named: run the report on
-  the node whose logins are measured, or that login is told only.
+  together. So the estimate is held to what is known of the mount's own disk
+  (`login_procs.devices`): only a process that works in a directory of the mount's
+  filesystem or has a file of it open at the sample can be named; the whole is what
+  the user's slice moved on that disk between two runs, and where it moved nothing
+  nobody is named; a process weighs its bytes, at most what the slice moved there.
+  Between two processes that both hold files on the mount, one that moved its bytes
+  on another disk still weighs as much as the slice moved on this one, and a process
+  that opened and closed its files between two runs is not seen. A reaped child's
+  bytes move into its parent's, so a loop of short commands shows as the script
+  running it, and as nothing where an interactive shell runs it. A login on another
+  node than the report's is not named: run the report on the node whose logins are
+  measured, or that login is told only.
+
+- Each kind of source has its own mode: `slurm_usage_report_io_cancel_jobs` and
+  `slurm_usage_report_io_end_processes`, `enforce` (the default) or `report`. On
+  `report` the rule works everything out and acts on nothing of that kind: the
+  person's DM names what the cancel would take under a line that says it is not in
+  force (`io_report.report_lines`, no time of a cancel that will not come), nothing is
+  cancelled or ended, the hour's public record holds nothing of it, and the
+  administrators' channel gets the day's list at the first run of the next day (what
+  it would have cancelled, whose, when and its share). `usage io` and the docs' data
+  say which kind is on report. A way to watch a new cancel on the site's own load
+  before it acts: set a kind to `report`, read a week of lists, then enforce.
 
 Both cancels take the same steps (`cluster_tools.ladder`): the idle cancel counts from
 when its condition began, this one the time its condition held, added up. `usage io`
