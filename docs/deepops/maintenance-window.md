@@ -18,7 +18,7 @@ The schedule (`<config>/schedule.yml`) holds what the site announced. A value is
 |---|---|
 | `2030-01-09` | a day |
 | `2030-01-09T10:00` | a day and an hour |
-| `{start: 2030-01-09T02:00, end: 2030-01-09T10:00}` | a window |
+| `{start: 2030-01-09T02:00, end: 2030-01-09T03:00}` | a window: its end is the latest it is meant to take, and it ends when its works do |
 | `{after: downtime}` | the end of the window `downtime`, as scheduled |
 
 `after` ties a setting to a window without restating its hour, so moving the window
@@ -31,7 +31,7 @@ notice's day and hours and the reservation cannot differ:
 
 ```yaml
 # <config>/schedule.yml
-downtime: {start: 2030-01-09T02:00, end: 2030-01-09T10:00}
+downtime: {start: 2030-01-09T02:00, end: 2030-01-09T03:00}
 
 # <config>/group_vars/slurm-cluster.yml
 schedule: "{{ lookup('ansible.builtin.file', inventory_dir ~ '/schedule.yml') | from_yaml }}"
@@ -53,13 +53,25 @@ the role that already holds it (`plugins/filter/maintenance_window.py`).
 
 | Kind | What it does | What it needs stopped |
 |---|---|---|
-| `move_to_owners` | each top-level entry of `source` renamed into its owner's home, `<home>/<login>/from-<source's name>/<entry>`; the source removed once empty. `cluster_tools.move_to_owners`, the module `playbooks/utilities/move-to-owners.yml` runs too | the jobs working under `source` (their directory, script, output or error file) |
-| `private_dirs` | each login's own `/tmp` and `/var/tmp` from then on (`roles/login_private_dirs` with `login_private_dirs_activation: window`): the settings pam_namespace reads are written and seen to work (a new session of each of `maintenance_window_login_users` must see its own instance; settings that do not work are taken back), then each person's own entries of the shared directories are renamed into their instance, so every path they use stays | the login sessions of everyone but the accounts that keep the shared directories |
+| `move_to_owners` | each top-level entry of `source` renamed into its owner's home, `<home>/<login>/from-<source's name>/<entry>`; the source removed once empty. `cluster_tools.move_to_owners`, the module `playbooks/utilities/move-to-owners.yml` runs too | the running jobs whose working directory, script, output or error file is `source` or below it: what Slurm knows of where a job works. A job that only reads there by a path inside its script is not known, and not cancelled |
+| `private_dirs` | each login's own `/tmp` and `/var/tmp` from then on (`roles/login_private_dirs` with `login_private_dirs_activation: window`): the settings pam_namespace reads are written and seen to work (a new session of each of `maintenance_window_login_users` must see its own instance; settings that do not work are taken back), then each person's own entries of the shared directories are renamed into their instance, so every path they use stays | the login sessions of everyone but the accounts that keep the shared directories, ended by the work itself once the settings are seen to work and before anything moves |
 
 The window stops the union of what its works need stopped, and nothing more. A window
 of these two works ends a few jobs and the login sessions, and takes minutes. The Slurm
 reservation over the nodes (flags `MAINT`, `IGNORE_JOBS`, root only) is made only when a
 work needs every job stopped.
+
+The private directories are switched in an order that leaves no session looking at the
+shared `/tmp` while its entries move out of it: the settings first (a session opened
+from then on is private), the proof with a new session of each sample login (settings
+that do not work are taken back, with nothing ended and nothing moved), then every
+session still open ended, then the entries moved. Someone who logs in during those
+seconds finds their own, empty `/tmp`, and their entries appear in it. A whole tree
+under a top-level entry (a workspace under `/var/tmp/<login>` with its virtual
+environments and git worktrees) moves by that one rename and is at the same absolute
+path in the person's next login, so what is stored inside it still points right;
+outside a login (a service, cron, another account) that path is gone, so nothing a
+service runs from may live there.
 
 An entry that cannot move stays, and is said: one whose owner is not an active person of
 the roster, or whose destination exists (`move_to_owners`); one of root's or a system
@@ -72,10 +84,11 @@ by DM, the people whose jobs the window will cancel: once when the window is fir
 and once a day before. At the start the run:
 
 1. says the start in the status channel (`maintenance_window_channel`);
-2. cancels the jobs the works need gone and ends the login sessions they need ended
-   (never the session that carries the run, never a system account's);
-3. carries each work in order. A work that finds anything unexpected is skipped: nothing
-   is repaired, and the works after it are not carried;
+2. cancels the jobs the works need gone;
+3. carries each work in order. A work ends the login sessions it needs ended at the step
+   its own order asks (never the session that carries the run, never a system
+   account's). A work that finds anything unexpected is skipped: nothing is repaired,
+   and the works after it are not carried;
 4. finishes: proves that logins work (an SSH server answers on each of its ports, and
    each of `maintenance_window_login_users` can read their key file), removes the
    reservation, and says the end. The cluster is open as soon as the work ends.
