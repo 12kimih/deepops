@@ -11,8 +11,10 @@ import os
 import pwd
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
@@ -569,6 +571,36 @@ class Works(Base):
         )
         self.assertEqual(oct((self.w.dir / "home/alice/from-data").stat().st_mode & 0o777), "0o755")
 
+    def test_a_move_never_follows_what_a_person_put_in_its_way(self):
+        """2026-12-06: the move runs as root inside each owner's home, which the owner
+        writes in. A link named as the subdirectory took the rename (and the new
+        directory's chown) wherever its owner pointed it: another person's home, a file
+        of the system's. A subdirectory, or a home, that is not the owner's own directory
+        blocks the entry instead, and nothing is created, owned or moved through it."""
+        cfg = {k: v for k, v in self.move().items() if k != "kind"}
+        victim = self.w.dir / "home" / "victim"
+        victim.mkdir()
+        (self.w.dir / "home/alice/from-data").symlink_to(victim)
+        self.assertEqual(move_to_owners.plan(cfg)["move"], [], "a link is no destination")
+        done = move_to_owners.apply(cfg)
+        self.assertEqual((done["moved"], sorted(os.listdir(victim))), ([], []))
+        self.assertEqual(len(done["blocked"]), 3)
+        self.assertTrue((self.w.dir / "data/alice/set.tar").exists(), "the entries stay")
+        # the link put there after the plan was read: the move's own look refuses it
+        (self.w.dir / "home/alice/from-data").unlink()
+        planned = move_to_owners.plan(cfg)
+        self.assertEqual(len(planned["move"]), 3)
+        (self.w.dir / "home/alice/from-data").symlink_to(victim)
+        with mock.patch.object(move_to_owners, "plan", lambda _: planned):
+            done = move_to_owners.apply(cfg)
+        self.assertEqual((done["moved"], sorted(os.listdir(victim))), ([], []))
+        # a home that is a link is no home
+        (self.w.dir / "home/alice/from-data").unlink()
+        (self.w.dir / "home/alice").rename(self.w.dir / "home/real")
+        (self.w.dir / "home/alice").symlink_to(self.w.dir / "home/real")
+        self.assertEqual(move_to_owners.apply(cfg)["moved"], [])
+        self.assertFalse((self.w.dir / "home/real/from-data").exists(), "nothing made through the link")
+
     def test_a_move_across_filesystems_or_with_a_bad_name_is_refused(self):
         cfg = {k: v for k, v in self.move().items() if k != "kind"}
         for bad in (
@@ -651,11 +683,18 @@ class Works(Base):
         self.assertTrue((self.w.dir / "tmp" / "mine.txt").exists(), "nothing moved")
         self.assertTrue([t for c, _, t in chat.posts if c == "#admin" and "does not get its own" in t])
 
-    def test_private_dirs_with_no_one_to_prove_them_with_are_carried_and_said(self):
+    def test_private_dirs_with_no_one_to_prove_them_with_are_skipped(self):
+        """2026-12-06: carried without a proof, a switch that did not take would end
+        everyone's session and move their entries out of their sight. No login to prove
+        it with (none set, or every one excluded): nothing written, ended or moved."""
         run, chat = self.started([self.private()], login_users=[])
         run.tick_now()
         self.assertTrue([t for c, _, t in chat.posts if c == "#admin" and "no login to prove it with" in t])
-        self.assertTrue((self.w.dir / "tmp-inst" / ME / "mine.txt").exists())
+        self.assertFalse((self.w.dir / "namespace.conf").exists(), "never written")
+        self.assertTrue((self.w.dir / "tmp" / "mine.txt").exists(), "nothing moved")
+        with self.assertRaises(mw.Skip):  # the one login named keeps the shared directories
+            mw.PrivateDirs(self.private()).carry(types.SimpleNamespace(cfg={"login_users": ["admin1"]}))
+        self.assertFalse((self.w.dir / "namespace.conf").exists())
 
     def test_private_dirs_refuse_what_pam_namespace_would(self):
         with self.assertRaises(private_dirs.Error):  # the parent is not root's with mode 0000

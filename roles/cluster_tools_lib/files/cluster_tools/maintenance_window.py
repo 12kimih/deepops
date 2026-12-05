@@ -417,7 +417,7 @@ class MoveToOwners:
         except (OSError, CannotRun) as e:
             return [str(e)]
         return [f"stays, its owner is no active person: {p}" for p in plan["kept"]] + [
-            f"stays, its destination exists: {p}" for p in plan["blocked"]
+            f"stays, its destination exists or is not its owner's own directory: {p}" for p in plan["blocked"]
         ]
 
     def carry(self, run):
@@ -428,7 +428,9 @@ class MoveToOwners:
         for move in done["moved"]:
             run.host.log(f"{self.label}: {move['path']} -> {move['to']}")
         for path in done["kept"] + done["blocked"]:
-            run.note(f"{self.label}: {path} stays (owner not an active person, or its destination exists)")
+            run.note(
+                f"{self.label}: {path} stays (owner not an active person, its destination exists, or its place there is not the owner's own)"
+            )
 
     def finish(self, run):
         pass
@@ -522,6 +524,10 @@ class PrivateDirs:
         refused = self.refusals(run)
         if refused:
             raise Skip("; ".join(refused))
+        # Without a login to prove it with, nobody's session ends and nothing moves: a
+        # switch that did not take would leave every person's entries out of their sight.
+        if not [u for u in run.cfg.get("login_users") or [] if u not in self.work["excluded"]]:
+            raise Skip("no login to prove it with (the window's login_users, none of them excluded)")
         try:
             private_dirs.check_parents(self.work["paths"], self.parent)
             wrote = private_dirs.activate(self.work["conf_file"], self.work["conf_text"])
@@ -530,8 +536,6 @@ class PrivateDirs:
                 if wrote:
                     private_dirs.deactivate(self.work["conf_file"])
                 raise Skip("; ".join(wrong))
-            if not [u for u in run.cfg.get("login_users") or [] if u not in self.work["excluded"]]:
-                run.note(f"{self.label}: no login to prove it with (the window's login_users)")
             run.end_sessions(self.work["excluded"])
             moved = private_dirs.migrate(self.work["paths"], self.work["excluded"], owned=self.parent)
             run.host.log(f"{self.label}: {len(moved['moved'])} entries moved into their owners' instances")
