@@ -27,6 +27,7 @@
       - squashfuse
       - pigz
       - zstd
+      - "{{ enroot_capability_tools_package }}"
     state: present
     update_cache: true
 
@@ -43,8 +44,8 @@
   vars:
     host_baseline_absent_packages: "{{ enroot_packages }}"
   when:
-    - "'enroot' in ansible_facts.packages"
-    - ansible_facts.packages['enroot'][0]['version'] != enroot_version_string
+    - _enroot_base_pkg in ansible_facts.packages
+    - ansible_facts.packages[_enroot_base_pkg][0]['version'] != enroot_version_string
 
 - name: Ubuntu | fetch the enroot release files
   ansible.builtin.include_tasks: fetch.yml

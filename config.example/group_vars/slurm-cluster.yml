@@ -597,6 +597,10 @@ openmpi_configure: "./configure --prefix={{ openmpi_install_prefix }} --disable-
 ################################################################################
 #slurm_install_enroot: true
 #slurm_install_pyxis: true
+# enroot's +caps package, which lets users take images from a registry (enroot import,
+# enroot load, Pyxis --container-image=<registry image>); false only where users are
+# handed finished .sqsh files (roles/enroot/defaults/main.yml).
+#enroot_install_caps: true
 #slurm_pyxis_version: 0.24.0
 
 # /run is default partition of pyxis runtime_path
