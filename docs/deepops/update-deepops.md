@@ -378,12 +378,27 @@ one at a time, through Slurm itself:
   one apt could not make, or with package lists not refreshed within the node's declared
   age (`os_updates_lists_max_age_days`), the node is taken as having updates, and the
   journal says so.
-- Slurm then runs the node's RebootProgram. Set `slurm_reboot_program` to
-  `/usr/local/libexec/deepops-reboot` (installed by `roles/os_updates`) and give
-  `slurm_resume_timeout` room for the upgrade and the boot (1800). With the round's
+- Slurm then runs the node's RebootProgram, `/usr/local/libexec/deepops-reboot`
+  (`os_updates_reboot_program`, installed by `roles/os_updates`). With the round's
   reason it first upgrades every package, held-back stacks included, with the same
   command the maintenance playbook runs (`deepops-upgrade`); any other reboot, an
-  admin's `scontrol reboot`, only reboots.
+  admin's `scontrol reboot`, only reboots. With `slurm_enable_rolling_updates`,
+  `roles/slurm` renders that RebootProgram and a ResumeTimeout of
+  `os_updates_reboot_seconds`, the upgrade's and the reboot's budgets together
+  (`os_updates_reboot_upgrade_seconds`, 2700, and `os_updates_reboot_boot_seconds`,
+  1800): Slurm runs RebootProgram with no time limit and marks a node DOWN ("reboot
+  timed out") when it has not registered within ResumeTimeout. The round is armed only
+  on that: the role (`rolling-updates ... check`), each start and each pick read
+  `scontrol show config` and ask for no reboot while RebootProgram is another program
+  (each node would reboot without its upgrade) or ResumeTimeout is shorter; a site's
+  own slurm.conf template must say both, and slurm.yml refuses it otherwise.
+- A reboot that takes longer than ResumeTimeout stops the round on that node: slurmctld
+  marks it DOWN, and with ReturnToService=2 the next registration of a slurmd still
+  upgrading returns it to service unrebooted. `deepops-reboot` therefore reboots after
+  the upgrade only while Slurm still holds the node for it (REBOOT_ISSUED, or DOWN,
+  and no job): a job Slurm placed there meanwhile is never killed by the reboot. It
+  logs how long the upgrade took (`journalctl -t deepops-reboot`): read it on the first
+  rounds and set the budgets from it.
 - Slurm puts the node back when slurmd registers and its health check (NHC: the GPUs,
   slurmd, the node's services) passes; the round takes the next node.
 - What the node kept up before the upgrade must run after it. A full upgrade may remove

@@ -10,7 +10,7 @@ _os_updates_apt_origins:
 # The one full upgrade (roles/os_updates templates/deepops-upgrade.j2) and Slurm's
 # RebootProgram that runs it before a rolling update's reboot (templates/deepops-reboot.j2).
 _os_updates_upgrade_command: /usr/local/libexec/deepops-upgrade
-_os_updates_reboot_command: /usr/local/libexec/deepops-reboot
+_os_updates_reboot_command: "{{ os_updates_reboot_program }}"
 # What this role writes, for its claim in the component record (roles/component_record
 # tasks_from: claim): the hand-change report and stale_files read it as deepops' own.
 # 20auto-upgrades is unattended-upgrades' own file (its debconf answer) and dnf-automatic's

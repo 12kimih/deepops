@@ -20,14 +20,20 @@ from cluster_tools import rolling_updates as ru  # noqa: E402
 REASON = "deepops rolling update"
 NOW = 1_800_000_000
 HOUR = 3600
+PROGRAM = "/usr/local/libexec/deepops-reboot"
+ARMED = {"reboot_program": PROGRAM, "resume_timeout": 3600}
 
 
 class FakeSlurm:
     """A cluster as {name: {state, reason, boot}} and {name: when its jobs end}; the
     reboots asked for, in order."""
 
-    def __init__(self, table, job_ends=None):
+    def __init__(self, table, job_ends=None, settings=None):
         self.table, self.job_ends, self.reboots = table, job_ends or {}, []
+        self.conf = settings or {"RebootProgram": PROGRAM, "ResumeTimeout": 3600}
+
+    def settings(self):
+        return dict(self.conf)
 
     def nodes(self):
         return {
@@ -60,7 +66,9 @@ class Round(unittest.TestCase):
         self.facts = None  # {host: facts}; None: Prometheus gave no answer
 
     def move(self, at=NOW):
-        self.state, said = ru.step(self.state, self.slurm, REASON, at, lambda: (self.facts, "no answer"))
+        self.state, said, self.refused = ru.step(
+            self.state, self.slurm, REASON, at, lambda: (self.facts, "no answer"), ARMED
+        )
         return said
 
     def back(self, name, at, **node):
@@ -93,10 +101,64 @@ class Round(unittest.TestCase):
         self.assertIn('rolling_updates_failed{node="g1"', ru.metrics(self.state, NOW))
 
     def test_a_reboot_slurm_gave_up_on_stops_the_round(self):
+        # slurmctld appends to the round's reason (set_node_reason) and keeps the drain.
         self.move()
-        self.slurm.table["g1"].update(state=["DOWN"], reason="reboot timed out")
+        late = f"{REASON} {ru.round_of(NOW)} : reboot issued : reboot timed out"
+        self.slurm.table["g1"].update(state=["DOWN", "DRAIN"], reason=late)
+        said = self.move(NOW + 3600)
+        self.assertEqual(
+            self.state["failed"],
+            {"node": "g1", "reason": f"{late}: it did not register again within ResumeTimeout"},
+        )
+        self.assertIn("the round stops", said[0])
+        self.assertEqual(self.taken(), ["g1"])
+
+    def test_a_node_returned_to_service_without_its_reboot_stops_the_round(self):
+        # After ResumeTimeout, ReturnToService=2 returns a node that answers a
+        # registration request to service, rebooted or not (node_mgr.c).
+        self.move()
+        self.slurm.table["g1"].update(state=["IDLE"], reason="")
         self.move(NOW + 3600)
-        self.assertEqual(self.state["failed"], {"node": "g1", "reason": "reboot timed out"})
+        self.assertEqual(
+            self.state["failed"], {"node": "g1", "reason": "in service again without having rebooted"}
+        )
+
+    def test_a_late_reboot_seen_only_once_back_counts(self):
+        self.move()
+        self.back("g1", NOW + 5000, reason=f"{REASON} {ru.round_of(NOW)} : reboot issued : reboot timed out")
+        self.move(NOW + 7200)
+        self.assertEqual((self.state["done"], self.state["failed"]), (["g1"], None))
+
+    def test_no_node_is_asked_for_on_another_reboot_program(self):
+        self.slurm.conf = {"RebootProgram": "/bin/systemctl reboot", "ResumeTimeout": 900}
+        said = self.move()
+        self.assertEqual(self.taken(), [])
+        self.assertEqual(self.state["pending"], ["g1", "g2", "g3"], "the round waits, nothing lost")
+        self.assertEqual(len(self.refused), 2)
+        self.assertIn("RebootProgram is /bin/systemctl reboot, not " + PROGRAM, said[0])
+        self.assertIn("ResumeTimeout is 900 s, less than the 3600 s", said[1])
+        self.slurm.conf = {"RebootProgram": PROGRAM, "ResumeTimeout": 3600}
+        self.move(NOW + HOUR)
+        self.assertEqual(self.taken(), ["g1"])
+
+    def test_a_node_in_the_round_is_still_watched_while_unarmed(self):
+        self.move()
+        self.back("g1", NOW + 600)
+        self.slurm.conf = {"RebootProgram": "", "ResumeTimeout": 60}
+        self.move(NOW + HOUR)
+        self.assertEqual((self.state["done"], self.taken()), (["g1"], ["g1"]))
+
+    def test_the_reboot_settings_as_scontrol_lists_them(self):
+        show = "RebootProgram           = /bin/systemctl reboot\nResumeTimeout           = 900 sec\n"
+        self.assertEqual(
+            ru.reboot_settings(show), {"RebootProgram": "/bin/systemctl reboot", "ResumeTimeout": 900}
+        )
+        self.assertEqual(
+            ru.reboot_settings("RebootProgram = (null)\nResumeTimeout = INFINITE\n"),
+            {"RebootProgram": "", "ResumeTimeout": math.inf},
+        )
+        self.assertEqual(ru.unarmed({}, {"RebootProgram": PROGRAM, "ResumeTimeout": 9999})[0][:30],
+                         "its config names no reboot_pro")  # fmt: skip
 
     def test_a_node_slurm_no_longer_knows_stops_the_round(self):
         self.move()
@@ -293,7 +355,9 @@ class Round(unittest.TestCase):
         self.move()
         asked = []
         self.slurm.ends = lambda: asked.append("jobs") or {}
-        ru.step(self.state, self.slurm, REASON, NOW + HOUR, lambda: asked.append("facts") or (None, ""))
+        ru.step(
+            self.state, self.slurm, REASON, NOW + HOUR, lambda: asked.append("facts") or (None, ""), ARMED
+        )
         self.assertEqual(asked, [])
 
 
@@ -398,7 +462,7 @@ class Main(unittest.TestCase):
     def config(self, d, **more):
         cfg = Path(d, "cfg.json")
         cfg.write_text(json.dumps({"nodes": ["g1", "g2"], "reason": REASON, "state": f"{d}/state.json",
-                                   "textfile": f"{d}/rolling-updates.prom", **more}))  # fmt: skip
+                                   "textfile": f"{d}/rolling-updates.prom", **ARMED, **more}))  # fmt: skip
         return str(cfg)
 
     def test_start_step_status_write_state_and_metrics(self):
@@ -424,6 +488,22 @@ class Main(unittest.TestCase):
             )
             self.assertEqual(shown["passed_over"], {"g2": "out of service (bad fan)"}, "and why one was not")
             self.assertEqual(ru.main(["x", cfg, "bogus"]), 2)
+
+    def test_check_and_start_refuse_another_reboot_program(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = self.config(d)
+            plain = FakeSlurm({"g1": {"state": ["IDLE"]}}, settings={"RebootProgram": "/bin/systemctl reboot",
+                                                                     "ResumeTimeout": 900})  # fmt: skip
+            err = io.StringIO()
+            with mock.patch("sys.stderr", err):
+                self.assertEqual(ru.main(["x", cfg, "check"], plain, NOW), 1)
+                self.assertEqual(ru.main(["x", cfg, "start"], plain, NOW), 1)
+            self.assertIn("not armed: slurmctld's RebootProgram is /bin/systemctl reboot", err.getvalue())
+            self.assertFalse(Path(d, "state.json").exists(), "no round begun")
+            self.assertEqual(ru.main(["x", cfg, "check"], FakeSlurm({}), NOW), 0)
+            self.assertEqual(
+                ru.main(["x", self.config(d, reboot_program=""), "check"], FakeSlurm({}), NOW), 1
+            )
 
     def test_a_step_reads_prometheus_where_the_config_names_it(self):
         with tempfile.TemporaryDirectory() as d:

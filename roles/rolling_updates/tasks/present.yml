@@ -32,6 +32,29 @@
   vars:
     cluster_tools_lib_config: {role: rolling_updates, module: cluster_tools.rolling_updates, file: "{{ _rolling_updates_config }}", playbook: playbooks/slurm-cluster/rolling-updates.yml}
 
+# The round is armed only where slurmctld runs the update's reboot program with room
+# for the upgrade and the reboot: with Slurm's own reboot each node would come back not
+# upgraded and be counted done (cluster_tools.rolling_updates unarmed, which start and
+# every pick read again).
+- name: Refuse to arm the round unless slurmctld runs the update's reboot program
+  ansible.builtin.command:
+    argv: ["{{ _rolling_updates_command }}", "{{ _rolling_updates_config }}", check]
+  register: rolling_updates_armed
+  changed_when: false
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: Say why the round is not armed
+  ansible.builtin.assert:
+    that: rolling_updates_armed.rc == 0
+    fail_msg: >-
+      {{ rolling_updates_armed.stderr | trim }}. Deploy slurm.conf with
+      slurm_enable_rolling_updates first (playbooks/slurm-cluster/slurm.yml renders
+      RebootProgram={{ os_updates_reboot_program }} and ResumeTimeout={{ os_updates_reboot_seconds }}),
+      or, with a site's own slurm.conf, set both there.
+    quiet: true
+  when: not ansible_check_mode
+
 - name: Install the rolling update units
   ansible.builtin.template:
     src: "{{ item }}.j2"
