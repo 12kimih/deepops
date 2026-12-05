@@ -399,6 +399,19 @@ class Agreement(unittest.TestCase):
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1500)):
             self.assertEqual(rules.io("kim", cfg, object()).state, "ok", "one DM, at the warning's step")
 
+    def test_the_io_row_says_which_cancel_is_on_report_only(self):
+        """2026-12-06: a cancel the site only records for now is said as that wherever
+        the rule's levels are, so nobody reads a cancel that is not in force."""
+        both = rules.io_limit(0.25, 1800, 1, 3, 0.1)
+        self.assertNotIn("기록만", both)
+        self.assertEqual(
+            rules.io_limit(0.25, 1800, 1, 3, 0.1, rules.io_report_only({"end_processes": "report"})),
+            both + ", 로그인 노드 프로세스: 시행 전 (기록만)",
+        )
+        self.assertEqual(
+            rules.io_report_only({"cancel_jobs": "report", "end_processes": "report"}), ("job", "process")
+        )
+
     def test_io_says_a_cancel_ahead_for_logins_the_report_names_by_process(self):
         """Owner 2026-12-05: login processes are cancelled like jobs. `usage io` cannot
         name them (another account, another node), so a login on a node the report names

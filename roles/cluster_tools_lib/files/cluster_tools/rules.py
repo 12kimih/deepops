@@ -124,7 +124,8 @@ RULES = (
     Rule("io-heavy", f"공유 스토리지 {IO_OVER}", "notice, cancel", "io_report",
          ("slurm_usage_report_io_share", "slurm_usage_report_io_minutes", "io_fairness_models",
           "slurm_usage_report_io_cancel_after_hours", "slurm_usage_report_io_cancel_warn_hours",
-          "slurm_usage_report_io_cancel_window_hours", "prometheus_nfs_client_slow_ms"),
+          "slurm_usage_report_io_cancel_window_hours", "prometheus_nfs_client_slow_ms",
+          "slurm_usage_report_io_cancel_jobs", "slurm_usage_report_io_end_processes"),
          "usage io", "policy/rules/#io"),
     Rule("login-limits", "로그인 노드 한도", "limit", "user_slice",
          ("cluster_tools_user_slice_limits",), "usage login-node", "policy/rules/#login"),
@@ -402,18 +403,32 @@ def scratch(user, cfg, prom, now):
     )
 
 
-def io_limit(share, notice, cancel=0, window=0, slow_at=None):
+def io_limit(share, notice, cancel=0, window=0, slow_at=None, report=()):
     """The I/O rule's levels, as the rule row says them, in figures: what holding a
     mount is (io_report.over_words: the share, and the response time, SLOW_AT seconds,
     past which a node is slow), the time of it, added up within WINDOW hours, the DM
-    goes at (NOTICE seconds), and the cancel's (CANCEL hours, 0: none)."""
+    goes at (NOTICE seconds), and the cancel's (CANCEL hours, 0: none). REPORT: the
+    kinds of source ("job", "process") whose cancel the site only records for now."""
     from . import io_report
     from .render import span
 
     text = f"{io_report.over_words(share, slow_at)}: 누적 {span(notice)} DM 알림"
     if not cancel:
         return text
-    return f"{text}, {span(cancel * 3600)} 자동 취소 (최근 {span(window * 3600)})"
+    text = f"{text}, {span(cancel * 3600)} 자동 취소 (최근 {span(window * 3600)})"
+    kinds = [IO_KINDS[k] for k in ("job", "process") if k in report]
+    return f"{text}, {', '.join(kinds)}: {io_report.REPORT_ONLY}" if kinds else text
+
+
+# The I/O rule's two kinds of source, as its row names the ones on report only.
+IO_KINDS = {"job": "잡", "process": "로그인 노드 프로세스"}
+
+
+def io_report_only(rule):
+    """The kinds of source ("job", "process") whose cancel RULE (the io part of the
+    usage settings) has on report only."""
+    return tuple(kind for kind, name in (("job", "cancel_jobs"), ("process", "end_processes"))
+                 if rule.get(name) == "report")  # fmt: skip
 
 
 def io(user, cfg, prom):
@@ -438,7 +453,8 @@ def io(user, cfg, prom):
     mine = {p["mount"]: p for p in report["people"] if p["user"] == user}
 
     def part(mount):
-        limit = io_limit(share, notice, cancel, window, report["mounts"].get(mount, {}).get("slow_at"))
+        limit = io_limit(share, notice, cancel, window, report["mounts"].get(mount, {}).get("slow_at"),
+                         io_report_only(rule))  # fmt: skip
         p = mine.get(mount)
         if p is None:
             return Part(mount, f"{IO_SHARE} {io_report.percent(0.0)}", limit, "ok", "")

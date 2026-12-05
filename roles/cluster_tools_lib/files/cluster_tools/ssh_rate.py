@@ -65,17 +65,26 @@ def load_config(path):
     return cfg
 
 
-def uid_min(path="/etc/login.defs"):
-    """The first UID of a person's account, as the system's own tools read it."""
+def _login_defs(name, default, path="/etc/login.defs"):
     try:
         with open(path) as f:
             for line in f:
                 words = line.split()
-                if len(words) >= 2 and words[0] == "UID_MIN" and words[1].isdigit():
+                if len(words) >= 2 and words[0] == name and words[1].isdigit():
                     return int(words[1])
     except OSError:
         pass
-    return 1000
+    return default
+
+
+def uid_min(path="/etc/login.defs"):
+    """The first UID of a person's account, as the system's own tools read it."""
+    return _login_defs("UID_MIN", 1000, path)
+
+
+def uid_max(path="/etc/login.defs"):
+    """The last UID of a person's account (above it: nobody, and what a container maps)."""
+    return _login_defs("UID_MAX", 60000, path)
 
 
 def exempt(login, cfg):

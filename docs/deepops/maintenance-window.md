@@ -73,6 +73,13 @@ path in the person's next login, so what is stored inside it still points right;
 outside a login (a service, cron, another account) that path is gone, so nothing a
 service runs from may live there.
 
+What runs outside a login session is not ended: a person's cron job, a portal's per-user
+servers. No session stack gives it a directory of its own, so it keeps the shared one,
+without its owner's entries, which moved. The window's closing note to the
+administrators names whose processes these are. An entry moves only when an account
+that logs in owns it: one of the system's range, without a login shell, excluded or
+unknown stays.
+
 An entry that cannot move stays, and is said: one whose owner is not an active person of
 the roster, whose destination exists, or whose owner's home or folder there is a link or
 another's (`move_to_owners`: the move runs as root where its owner writes); one of

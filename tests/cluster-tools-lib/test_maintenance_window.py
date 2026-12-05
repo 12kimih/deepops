@@ -66,6 +66,7 @@ class World(mw.Host):
         self.banners, self.unreadable = True, set()
         self.fail = {}
         self.namespace_works, self.proved, self.at_end = True, [], []
+        self.stray = {}
 
     def now(self):
         return self.t
@@ -89,6 +90,9 @@ class World(mw.Host):
 
     def first_uid(self):
         return 1000
+
+    def outside_sessions(self, keep):
+        return {k: v for k, v in self.stray.items() if k not in keep}
 
     def banner(self, port):
         return self.banners
@@ -496,17 +500,22 @@ class TheRun(Base):
         run, chat = self.started([self.move()])
         run.tick_now()
         run.tick_now()
-        self.assertEqual(sorted(chat.dms), [(mw.NOTICE_KIND, "user2", True), (mw.MOVE_KIND, "user2", True)])
+        # 2026-12-06: one DM for the jobs a move touches, saying each one's fate by how
+        # it stands; the cancel's own notice no longer repeats the same job, and nobody
+        # reads a cancel into a job that is still to start.
+        self.assertEqual(sorted(chat.dms), [(mw.MOVE_KIND, "user2", True)])
         texts = [t for _, _, t in chat.posts]
-        self.assertIn(
-            mw.notice_text(mw.when(START), mw.when(END), ["11"]), texts, "only the running job is cancelled"
-        )
         self.assertIn(
             f"점검: 2026-12-09(수) 02:00부터 10:00까지\n"
             f"옛 경로: `{data}/alice`\n새 경로: `{home}/alice/from-data/alice`\n"
             f"옛 경로: `{data}/bob`\n새 경로: `{home}/alice/from-data/bob`\n"
-            "잡: `11`, `12`",
+            "점검 시작 시 실행 중인 잡: 2026-12-09(수) 02:00 취소\n- `11`\n"
+            "대기 중인 잡: 점검 시작 시 실행 중인 경우 취소, 점검 뒤 시작 시 옛 경로 없음\n- `12`",
             texts,
+        )
+        self.assertEqual(
+            mw.move_text(mw.when(START), mw.when(END), [("/a", "/b")], {"before": ["7"]}).splitlines()[-2:],
+            ["점검 전 시간 제한 종료 잡: 취소 없음", "- `7`"],
         )
         self.assertEqual(rich.problems(rich.message(texts[-1])), [])
 
@@ -672,6 +681,30 @@ class Works(Base):
         self.assertEqual(
             run.needs()["sessions"], ["admin1", "root"], "what the role and the docs say it ends"
         )
+
+    def test_private_dirs_move_only_what_an_account_that_logs_in_owns(self):
+        """2026-12-06: every UID from the first person's up moved, so nobody's entries
+        (65534) and a service account's with a person's UID would have left the shared
+        directory their processes keep using."""
+        account = types.SimpleNamespace(pw_name="svc", pw_shell="/usr/sbin/nologin")
+        with mock.patch.object(private_dirs.pwd, "getpwuid", lambda uid: account):
+            self.assertIsNone(private_dirs._login(2000, 1000, [], 60000), "no login shell")
+            account.pw_shell = "/bin/bash"
+            self.assertEqual(private_dirs._login(2000, 1000, [], 60000), "svc")
+            self.assertIsNone(private_dirs._login(65534, 1000, [], 60000), "past the last person's UID")
+            self.assertIsNone(private_dirs._login(2000, 1000, ["svc"], 60000))
+
+    def test_private_dirs_say_whose_processes_outside_a_session_keep_the_shared_view(self):
+        """What no session holds is not ended (a cron job, a portal's per-user servers)
+        and no stack gives it a directory of its own: its owner's entries move away from
+        under it, and the administrators hear whose."""
+        self.w.stray = {"alice": 3, "admin1": 1}
+        run, chat = self.started([self.private()])
+        run.tick_now()
+        said = [t for c, _, t in chat.posts if c == "#admin" and "outside a login session" in t]
+        self.assertEqual(len(said), 1)
+        self.assertIn("alice 3", said[0])
+        self.assertNotIn("admin1", said[0], "an excluded account keeps the shared directories anyway")
 
     def test_private_dirs_a_login_does_not_follow_are_taken_back(self):
         self.w.namespace_works = False

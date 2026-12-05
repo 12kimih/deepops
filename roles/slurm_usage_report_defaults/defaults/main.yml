@@ -42,6 +42,13 @@ slurm_usage_report_io_busy: 0.9
 slurm_usage_report_io_cancel_after_hours: 0
 slurm_usage_report_io_cancel_warn_hours: 1
 slurm_usage_report_io_cancel_window_hours: 3
+# What the rule does with each kind of source once its cancel is due: enforce (it
+# cancels the job, ends the login process), or report (everything is worked out, the
+# person's DM names what the cancel would take and says it is not in force, nothing is
+# cancelled, and the administrators get the day's list). A way to watch a new cancel on
+# the site's own load before it acts.
+slurm_usage_report_io_cancel_jobs: enforce
+slurm_usage_report_io_end_processes: enforce
 
 # How often each DM is told again while what it says lasts, in hours, by its tier
 # (owner 2026-12-03; cluster_tools.notices.KINDS puts each kind in one): a resource held

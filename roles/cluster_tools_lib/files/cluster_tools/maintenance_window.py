@@ -54,14 +54,14 @@ import socket
 import sys
 import time
 
-from . import config, move_to_owners, notices, private_dirs, proc, rich, slurm
+from . import config, job_cgroup, move_to_owners, notices, private_dirs, proc, rich, slurm
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun
 from .files import write_atomic, write_textfile
 from .prom import key, render
 from .slack import Error as SlackError
 from .slack import Slack, member
-from .ssh_rate import uid_min
+from .ssh_rate import uid_max, uid_min
 
 CONFIG_KEYS = {
     "name": str,  # the reservation's
@@ -182,12 +182,23 @@ def notice_text(start, end, jobs):
     return f"점검: {span(start, end)}\n취소 시각: {day(start)}\n잡: {listed}"
 
 
-def move_text(start, end, moves, jobs):
-    """The DM to a person whose JOBS (ids, running or still to start) work under a
-    directory the window moves: MOVES [(old path, new path)]."""
+def move_text(start, end, moves, fates):
+    """The DM to a person whose jobs work under a directory the window moves: MOVES
+    [(old path, new path)], and what happens to each job by how it stands (FATES:
+    "cancel" the ids running at the start by their time limit, "before" the ids whose
+    limit ends before it, "pending" the ids still to start), a line and a list each, so
+    nobody reads a cancel into a job that ends before the window or has not started."""
     paths = "\n".join(f"옛 경로: `{old}`\n새 경로: `{new}`" for old, new in moves)
-    listed = ", ".join(f"`{j}`" for j in jobs)
-    return f"점검: {span(start, end)}\n{paths}\n잡: {listed}"
+    groups = (
+        ("cancel", f"점검 시작 시 실행 중인 잡: {day(start)} 취소"),
+        ("before", "점검 전 시간 제한 종료 잡: 취소 없음"),
+        ("pending", "대기 중인 잡: 점검 시작 시 실행 중인 경우 취소, 점검 뒤 시작 시 옛 경로 없음"),
+    )
+    lines = [f"점검: {span(start, end)}", paths]
+    for name, said in groups:
+        if fates.get(name):
+            lines += [said, "- " + ", ".join(f"`{j}`" for j in fates[name])]
+    return "\n".join(lines)
 
 
 # --- Config -----------------------------------------------------------------------------
@@ -264,6 +275,32 @@ class Host:
 
     def first_uid(self):
         return uid_min()
+
+    def outside_sessions(self, keep):
+        """{login: count} of the processes of people (by UID, but the logins KEEP) that
+        run in no login session and no Slurm job: a cron job's, a portal's per-user
+        servers. `loginctl terminate-user` does not end them, and no session stack
+        gives them a directory of their own."""
+        out = {}
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                cgroup, status = self.read(f"/proc/{pid}/cgroup"), self.read(f"/proc/{pid}/status")
+            except OSError:  # gone meanwhile
+                continue
+            uid = next((int(line.split()[1]) for line in status.splitlines() if line.startswith("Uid:")), 0)
+            if uid < uid_min() or uid > uid_max() or job_cgroup.classify(cgroup)[0] != "none":
+                continue
+            if re.search(r"/user-\d+\.slice", cgroup):
+                continue
+            try:
+                login = pwd.getpwuid(uid).pw_name
+            except KeyError:
+                continue
+            if login not in keep:
+                out[login] = out.get(login, 0) + 1
+        return out
 
     def banner(self, port):
         """Whether an SSH server answers on PORT of this host (its banner: no login is
@@ -346,7 +383,8 @@ def affected(jobs, need, start):
 # refusals(run) what would refuse it now; carry(run) does it (Skip, Hold); finish(run)
 # puts back what it took away, whatever happened; after(run) follows a work done;
 # tells(run, jobs) is what people are told of it before the window, [(kind, user, title,
-# text)], each sent once when the window is first seen and once a day before.
+# text, the job ids it speaks of)], each sent once when the window is first seen and once
+# a day before.
 
 
 class MoveToOwners:
@@ -371,22 +409,35 @@ class MoveToOwners:
 
     def tells(self, run, jobs):
         """Each person with a job, running or still to start, that works under an entry
-        to be moved, with the entry's new path: a job script that names the old one fails
-        after the window."""
+        to be moved, with the entry's new path and what happens to each job (move_text): a
+        job script that names the old path fails after the window. Each message ends with
+        the ids it speaks of, so the window's own notice of a cancel leaves them out."""
         try:
             moves = {m["path"]: m["to"] for m in move_to_owners.plan(self.cfg)["move"]}
         except (OSError, CannotRun):
             return []
+        start, end = run.start, when(run.cfg["end"])
         told = {}
         for job in jobs:
-            if not job_states(job) & set(RUNNING + WAITING):
+            states = job_states(job)
+            if not states & set(RUNNING + WAITING):
                 continue
             hit = sorted(old for old in moves if any(under(p, [old]) for p in job_paths(job)))
-            if hit:
-                mine = told.setdefault(job["user_name"], {"jobs": [], "moves": set()})
-                mine["jobs"].append(str(job["job_id"]))
-                mine["moves"].update(hit)
-        start, end = run.start, when(run.cfg["end"])
+            if not hit:
+                continue
+            mine = told.setdefault(
+                job["user_name"], {"cancel": [], "before": [], "pending": [], "moves": set()}
+            )
+            limit = slurm.num(job.get("end_time"))
+            fate = (
+                "pending"
+                if not states & set(RUNNING)
+                else "before"
+                if limit is not None and limit <= start
+                else "cancel"
+            )
+            mine[fate].append(str(job["job_id"]))
+            mine["moves"].update(hit)
         return [
             (
                 MOVE_KIND,
@@ -396,8 +447,9 @@ class MoveToOwners:
                     start,
                     end,
                     [(old, moves[old]) for old in sorted(mine["moves"])],
-                    sorted(mine["jobs"], key=int),
+                    {k: sorted(mine[k], key=int) for k in ("cancel", "before", "pending")},
                 ),
+                {j for k in ("cancel", "before", "pending") for j in mine[k]},
             )
             for user, mine in sorted(told.items())
         ]
@@ -541,6 +593,15 @@ class PrivateDirs:
             run.host.log(f"{self.label}: {len(moved['moved'])} entries moved into their owners' instances")
             for path in moved["blocked"]:
                 run.note(f"{self.label}: {path} stays in the shared directory (the instance has the name)")
+            # What runs outside a session is not ended and keeps the shared directories:
+            # its owner's entries moved away from under it, so an administrator hears whose.
+            stray = {} if run.rehearsal else run.host.outside_sessions(self.work["excluded"])
+            if stray:
+                whose = ", ".join(f"{login} {n}" for login, n in sorted(stray.items()))
+                run.note(
+                    f"{self.label}: processes outside a login session (a cron job, a portal's servers) "
+                    f"still see the shared directories, without the entries moved: {whose}"
+                )
         except (OSError, CannotRun) as e:
             raise Skip(str(e)) from None
 
@@ -907,12 +968,16 @@ class Run:
             return
         self.state["looked"] = self.host.now()
         need, end = self.needs()["jobs"], when(self.cfg["end"])
-        messages = [
-            (NOTICE_KIND, user, NOTICE_TITLE, notice_text(self.start, end, sorted(ids, key=int)))
-            for user, ids in sorted(affected(jobs, need, self.start).items())
-        ]
+        # What a work tells of its own jobs says their cancel too: one fact, told once.
+        messages, spoken = [], set()
         for work in self.works:
-            messages += work.tells(self, jobs)
+            for kind, user, title, text, ids in work.tells(self, jobs):
+                messages.append((kind, user, title, text))
+                spoken |= {(user, j) for j in ids}
+        for user, ids in sorted(affected(jobs, need, self.start).items()):
+            left = sorted((j for j in ids if (user, j) not in spoken), key=int)
+            if left:
+                messages.append((NOTICE_KIND, user, NOTICE_TITLE, notice_text(self.start, end, left)))
         point = "day" if self.host.now() >= self.start - self.cfg["notify_day_hours"] * 3600 else "set"
         by_key = {
             f"{self.cfg['start']}|{point}|{kind}|{user}": (kind, user, title, text)

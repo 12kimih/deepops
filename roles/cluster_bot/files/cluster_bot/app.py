@@ -499,6 +499,17 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
         if req.get("slack_id"):
             tell(client, outcome.request["slack_id"], outcome, log=True)
 
+    # Registered last, so every handler above is asked first. A link button made
+    # elsewhere (a notice's, from the docs, under an action id Slack gave it) opens its
+    # address itself and still tells the app: unanswered, Slack shows the person a
+    # warning beside the button (2026-12-06, "Unhandled request" at each click of a
+    # notice's button). An action that is no link and has no handler is said.
+    @app.action(re.compile(r".*"))
+    def any_other(ack, action):
+        ack()
+        if not action.get("url"):
+            print(f"cluster-bot: no handler for the action {action.get('action_id')!r}", file=sys.stderr)
+
     return app
 
 
