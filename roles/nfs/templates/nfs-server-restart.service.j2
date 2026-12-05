@@ -1,8 +1,9 @@
 # {{ ansible_managed }}
 # deepops nfs role -- auto-recovery helper for nfs-server.service.
 #
-# nfs-server.service is Type=oneshot, so its own Restart= is ignored by systemd.
-# Instead nfs-server.service carries OnFailure=nfs-server-restart.service (installed
+# nfs-server.service is Type=oneshot: systemd.service(5) allows it Restart=on-failure
+# (not always or on-success), but that would also restart it after a stop that hung in
+# the kernel; this unit's guard (nfs-server-start-failed) refuses that. So nfs-server.service carries OnFailure=nfs-server-restart.service (installed
 # as a drop-in by this role), so a FAILED start of nfs-server starts this unit, which
 # waits and then restarts nfs-server. A bounded StartLimit stops it after a few tries
 # so a persistent failure surfaces to an operator instead of flapping forever.

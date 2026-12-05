@@ -26,3 +26,19 @@ raid_policy_vd:
 # One drive's own settings over raid_policy_vd, by its number or its OS device:
 # {"/dev/sdb": {disk_cache: off}}. A name no drive has stops the deploy.
 raid_policy_vds: {}
+
+# The controller's two background checks, each left as the controller has it while {}
+# (cluster_tools.raid_policy, docs/deepops/raid.md "Patrol read and consistency check"):
+#   raid_patrol_read:        {mode: auto|manual|off, delay_hours: N, start: "YYYY/MM/DD HH",
+#                             rate: percent}
+#   raid_consistency_check:  {mode: seq|conc|off, delay_hours: N, start: "YYYY/MM/DD HH",
+#                             rate: percent}
+# delay_hours is the time between scheduled runs and start the first (the controller's
+# clock); rate the share of the drives' time the check may take while the host uses them.
+# Both on: one delay_hours, starts at least raid_policy_check_gap_hours apart both ways
+# round, so neither's scheduled start falls beside the other's. Rates above
+# raid_policy_rate_max are refused.
+raid_patrol_read: {}
+raid_consistency_check: {}
+raid_policy_rate_max: 30
+raid_policy_check_gap_hours: 72

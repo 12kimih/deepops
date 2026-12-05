@@ -1135,3 +1135,68 @@ tests:
       - eval_time: 13h
         alertname: NfsClientStalled
         exp_alerts: []
+
+  - name: the weekly walk's count apart from the kernel's warns past a GiB and 1%, or ten thousand files and 1%
+    interval: 1h
+    input_series:
+      - series: 'disk_quota_accounting_drift_bytes{host="m", instance="m:9100", filesystem="/home", user="kim"}'
+        values: '-2147483648x3'
+      - series: 'disk_quota_used_bytes{host="m", instance="m:9100", filesystem="/home", user="kim"}'
+        values: '107374182400x3'
+      - series: 'disk_quota_accounting_drift_inodes{host="m", instance="m:9100", filesystem="/home", user="kim"}'
+        values: '0x3'
+      - series: 'disk_quota_used_inodes{host="m", instance="m:9100", filesystem="/home", user="kim"}'
+        values: '1000x3'
+      # 2 GiB of 1 TiB: under 1%, none.
+      - series: 'disk_quota_accounting_drift_bytes{host="m", instance="m:9100", filesystem="/home", user="lee"}'
+        values: '2147483648x3'
+      - series: 'disk_quota_used_bytes{host="m", instance="m:9100", filesystem="/home", user="lee"}'
+        values: '1099511627776x3'
+      - series: 'disk_quota_accounting_drift_inodes{host="m", instance="m:9100", filesystem="/home", user="lee"}'
+        values: '50000x3'
+      - series: 'disk_quota_used_inodes{host="m", instance="m:9100", filesystem="/home", user="lee"}'
+        values: '100000000x3'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: DiskQuotaAccountingDrift
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", filesystem: /home, user: kim}
+            exp_annotations:
+              evidence: "Walk minus kernel: -2GiB. Files: 0. Kernel now: 100GiB."
+              dashboard: "d/storage-person?var-user=kim&"
+              summary: "The quota accounting of kim on m:/home differs from what is on disk"
+              description: "The weekly walk found more than a GiB (or ten thousand files), and more than 1%, more or less than the kernel counts for them, beyond what changed while it walked: their limit and any submit hold act on a wrong count. On ext4 with journaled quota files a recount needs the quotas off (quotacheck(8)); the quota feature keeps its own count (docs/deepops/disk-quota.md, \"Accounting drift\")."
+
+  - name: a storcli part the collector cannot read warns; a patrol read and a check together warn after 6 hours
+    interval: 1h
+    input_series:
+      - series: 'raid_metrics_part_unread{host="m", instance="m:9100", controller="0", part="show prrate"}'
+        values: '1x10'
+      - series: 'raid_patrol_read_active{host="m", instance="m:9100", controller="0"}'
+        values: '1x10'
+      - series: 'raid_consistency_check_active{host="m", instance="m:9100", controller="0"}'
+        values: '1x10'
+      - series: 'raid_consistency_check_rate_percent{host="m", instance="m:9100", controller="0"}'
+        values: '30x10'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: RaidMetricsPartUnread
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", controller: "0", part: show prrate}
+            exp_annotations:
+              evidence: "Parts unread: show prrate."
+              dashboard: "d/storage-io?"
+              summary: "The RAID collector on m cannot read storcli's show prrate"
+              description: "Its series are missing, not guessed: run `storcli64 /c0 show prrate J` on m and fix the parser (cluster_tools.raid_metrics) and its test fixture."
+      - eval_time: 5h
+        alertname: RaidBackgroundChecksTogether
+        exp_alerts: []
+      - eval_time: 7h
+        alertname: RaidBackgroundChecksTogether
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", controller: "0"}
+            exp_annotations:
+              evidence: "Patrol read rate: no data. Check rate: 30%. Check progress: no data."
+              dashboard: "d/storage-io?"
+              summary: "A patrol read and a consistency check run together on RAID controller 0 of m"
+              description: "Both read every drive; together they take what NFS clients wait on. Declare their schedules apart (raid_patrol_read and raid_consistency_check, roles/raid_policy; docs/deepops/raid.md), or pause one by hand (`storcli64 /c0 pause patrolread`)."

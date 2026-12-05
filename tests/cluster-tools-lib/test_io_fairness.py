@@ -109,7 +109,9 @@ class Apply(unittest.TestCase):
                 self.assertIn("} 1", Path(d, "prom/io.prom").read_text())
                 iocost.apply(cfg(tree, d, enable=True), reset=True, out=devnull)
             self.assertEqual((tree.cg / "io.cost.model").read_text(), "8:16 ctrl=auto\n")
-            self.assertEqual((tree.cg / "io.cost.qos").read_text(), "8:16 enable=0\n")
+            self.assertEqual(
+                (tree.cg / "io.cost.qos").read_text(), "8:16 enable=0 ctrl=auto\n", "the targets too"
+            )
             self.assertIn("} 0", Path(d, "prom/io.prom").read_text())
 
     def test_a_kernel_that_keeps_another_value_fails_the_run(self):

@@ -18,22 +18,29 @@ nfs_state: present
 # cluster_networks is empty.
 nfs_export_clients: "{{ cluster_networks if cluster_networks | length > 0 else ['*'] }}"
 
-# Number of nfsd (kernel NFS server) threads. The Linux default is only 8, far too
-# few for many concurrent clients under heavy random I/O: each nfsd thread serves
-# one RPC at a time and blocks on disk, so too few threads serializes clients and
-# the server bottlenecks while CPU/disk sit idle. The NFS-HOWTO rule of thumb is
-# 4-8 threads per CPU core; busy servers run 64-256. We ship a fixed default of 128
-# (a solid baseline for a multi-core server under concurrent client load) and let you
-# set it explicitly in config/ - lower it on small or lightly-loaded servers, raise it
-# toward 256 on large, busy ones. We deliberately do NOT auto-size to
-# CPU count: on large hosts that yields very high counts (e.g. 4 x 48 vCPUs = 192)
-# that can fail to start with ENOMEM on a busy/long-running server, because each
-# thread reserves rsize/wsize-sized buffers that need contiguous pages under memory
-# fragmentation. Tune empirically by watching `sockets-enqueued` in
-# /proc/fs/nfsd/pool_stats under load (a growing value = too few threads); verify
-# the live count with `cat /proc/fs/nfsd/threads`. Do NOT use the
-# /proc/net/rpc/nfsd "th" histogram - it was removed in kernel 2.6.32 and always
-# reads zero. (rpc.nfsd(8); NFS-HOWTO 5.6; kernel knfsd-stats)
+# Number of nfsd (kernel NFS server) threads. rpc.nfsd(8): "By default, eight threads
+# are started", few for many concurrent clients under heavy random I/O: each nfsd thread
+# serves one RPC at a time and blocks on disk, so too few threads serializes clients
+# while CPU and disk sit idle. We ship a fixed 128 and let you set it in config/: lower
+# on small or lightly loaded servers, higher on large busy ones. Not sized by CPU count:
+# on large hosts that gives very high counts, and rpc.nfsd has been seen failing with
+# ENOMEM on a busy long-running server (the threads' buffers are order-0 pages,
+# net/sunrpc/svc.c svc_init_buffer in kernel 6.8, so the cause is not shown to be
+# fragmentation). The common "4-8 threads per core" rule of thumb (NFS-HOWTO) was not
+# checked against its source.
+#
+# How to tell whether the count is enough: the kernel (6.8) offers no counter of busy or
+# starved threads. /proc/fs/nfsd/pool_stats' sockets-enqueued is documented as the
+# enqueues that found no thread (Documentation/filesystems/nfs/knfsd-stats.rst), but
+# net/sunrpc/svc_xprt.c svc_xprt_enqueue counts every enqueue before it wakes a thread
+# (a host's figure exceeds packets-arrived), so it says nothing of the count; its
+# threads-timedout is a literal 0. /proc/net/rpc/nfsd's "th" line is the number of
+# threads followed by a histogram that always reads zero (fs/nfsd/stats.c). No trace event
+# records a transport left waiting with no idle thread either (include/trace/events/
+# sunrpc.h): the nearest, with root, is an svc_xprt_enqueue not followed by an
+# svc_wake_up. In practice: raise the count while clients see slow NFS calls (the
+# NfsClientSlow alert, nfsiostat on a client) and the server's disk is not busy. The live
+# count: `cat /proc/fs/nfsd/threads` (root).
 nfs_server_threads: 128
 
 # How much unwritten page cache the server may hold, in bytes (vm.dirty_background_bytes:
@@ -50,8 +57,9 @@ nfs_server_threads: 128
 nfs_server_dirty_background_bytes:
 nfs_server_dirty_bytes:
 
-# Auto-recovery for nfs-server.service. That unit is Type=oneshot, so systemd ignores
-# Restart=; instead we install an OnFailure= drop-in pointing at a small helper unit
+# Auto-recovery for nfs-server.service. That unit is Type=oneshot: systemd.service(5)
+# refuses Restart=always and on-success for it and allows on-failure, which cannot tell
+# a failed start from nfsd threads stuck in the kernel; instead we install an OnFailure= drop-in pointing at a small helper unit
 # (nfs-server-restart.service) that retries `systemctl restart nfs-server` a bounded
 # number of times. This turns a transient FAILED start -- classically rpc.nfsd exiting
 # ENOMEM when a package upgrade bounces the NFS stack -- from an indefinite outage into

@@ -66,3 +66,7 @@ scratch_space_purge_on_calendar: "*-*-* 03:30:00"
 # The most entries one run looks at (a bound on time and memory); files past it keep
 # their dates and are reached the next day.
 scratch_space_purge_max_entries: 50000000
+# What the cleanup's unit may hold in memory before the kernel reclaims from it
+# (MemoryHigh=): mostly the kernel's cache of the inodes and directory entries the walk
+# looked up (as roles/disk_quota's disk_quota_scan_memory_high); "infinity": no bound.
+scratch_space_purge_memory_high: 8G

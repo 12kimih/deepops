@@ -5,8 +5,10 @@ Description=Weigh the folders worth cleaning on the counted filesystems
 
 [Service]
 Type=oneshot
-# A walk of every file of a home server: hours.
-TimeoutStartSec=1d
+# A walk of every file of a home server: hours, more than a day under its read cap.
+TimeoutStartSec={{ disk_quota_scan_timeout }}
+# The inodes and directory entries it looks up are charged to it: reclaimed from here.
+MemoryHigh={{ disk_quota_scan_memory_high }}
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
 ExecStart={{ _disk_quota_command }} {{ _disk_quota_config }} scan
 # Behind what people do on the CPU. No I/O priority: the block layer's schedulers here

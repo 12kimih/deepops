@@ -143,6 +143,45 @@ class Collect(unittest.TestCase):
             k("raid_patrol_read_last_success_timestamp_seconds", controller="0"), v, "no state file"
         )
 
+    # UNVERIFIED shapes: no answer of `show prrate`, `show ccrate`, `/vall show cc` or
+    # `/vall show bgi` was captured (storcli needs root); these follow the shape of the
+    # captured `show` answers (Controller Properties rows; per-VD rows). Replace them with
+    # the owner's `storcli /c0 show prrate J` (ccrate, bgi, cc) when they come.
+    PRRATE = ok({"Controller Properties": [{"Ctrl_Prop": "Patrol Read Rate", "Value": "30%"}]})
+    CCRATE = ok({"Controller Properties": [{"Ctrl_Prop": "CC Rate", "Value": "30%"}]})
+    VALL_CC = ok({"VD Operation Status": [
+        {"VD": 238, "Operation": "CC", "Progress%": "-", "Status": "Not in progress", "Estimated Time Left": "-"},
+        {"VD": 239, "Operation": "CC", "Progress%": 41, "Status": "In progress", "Estimated Time Left": "2 Days"}]})  # fmt: skip
+
+    def test_the_rates_pauses_and_each_vds_progress(self):
+        paused = ok({"Controller Properties": [{"Ctrl_Prop": "PR Current State", "Value": "Active 3"},
+                                               {"Ctrl_Prop": "PR Execution Delay", "Value": "168 hours"}]})  # fmt: skip
+        answers = {**ANSWERS, "/c0 show patrolread": paused, "/c0 show prrate": self.PRRATE,
+                   "/c0 show ccrate": self.CCRATE, "/c0/vall show cc": self.VALL_CC}  # fmt: skip
+        v = rm.collect(self.storcli(answers), now=1)
+        k = prom.key
+        self.assertEqual(v[k("raid_patrol_read_drives_done", controller="0")], 3)
+        self.assertEqual(v[k("raid_patrol_read_delay_hours", controller="0")], 168)
+        self.assertEqual(v[k("raid_patrol_read_paused", controller="0")], 0)
+        self.assertEqual(v[k("raid_patrol_read_rate_percent", controller="0")], 30)
+        self.assertEqual(v[k("raid_consistency_check_rate_percent", controller="0")], 30)
+        op = {"controller": "0", "operation": "consistency_check"}
+        self.assertEqual(v[k("raid_vd_operation_active", vd="239", **op)], 1)
+        self.assertEqual(v[k("raid_vd_operation_progress_ratio", vd="239", **op)], 0.41)
+        self.assertEqual(v[k("raid_vd_operation_active", vd="238", **op)], 0)
+        self.assertNotIn(k("raid_vd_operation_progress_ratio", vd="238", **op), v, "none running: no figure")
+        self.assertFalse([x for x in v if x[0] == "raid_metrics_part_unread"])
+
+    def test_an_answer_without_what_is_read_is_said_never_guessed(self):
+        odd = ok({"Controller Properties": [{"Ctrl_Prop": "Something Else", "Value": "7"}]})
+        answers = {**ANSWERS, "/c0 show prrate": odd, "/c0/vall show cc": ok({"VD LIST": []})}
+        v = rm.collect(self.storcli(answers), now=1)
+        k = prom.key
+        self.assertEqual(v[k("raid_metrics_part_unread", controller="0", part="show prrate")], 1)
+        self.assertEqual(v[k("raid_metrics_part_unread", controller="0", part="/vall show cc")], 1)
+        self.assertNotIn(k("raid_patrol_read_rate_percent", controller="0"), v)
+        self.assertIn(k("raid_vd_optimal", controller="0", vd="239"), v, "the rest is still measured")
+
     def test_the_last_completed_run_is_when_the_count_last_rose(self):
         """The controller keeps no date of its last patrol read: the collector notes when
         its count of completed ones changed, from the day it began to watch."""

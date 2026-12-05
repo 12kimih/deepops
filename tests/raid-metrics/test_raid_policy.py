@@ -124,5 +124,92 @@ class Run(unittest.TestCase):
         self.assertEqual(done.returncode, 2)
 
 
+class Checks(unittest.TestCase):
+    """The patrol read's and the consistency check's schedules and rates, declared per
+    controller; nothing asked of them while undeclared. The answers of `show patrolread`,
+    `show cc`, `show prrate` and `show ccrate` below are UNVERIFIED: the rows' names come
+    from Broadcom's StorCLI guide and the earlier captured `show patrolread` (state only);
+    replace them with the owner's `storcli /c0 show patrolread J` (cc, prrate, ccrate)."""
+
+    PATROL = ok(
+        {
+            "Controller Properties": [
+                {"Ctrl_Prop": "PR Mode", "Value": "Auto"},
+                {"Ctrl_Prop": "PR Execution Delay", "Value": "168 hours"},
+                {"Ctrl_Prop": "PR Current State", "Value": "Active 0"},
+            ]
+        }
+    )
+    CC = ok(
+        {
+            "Controller Properties": [
+                {"Ctrl_Prop": "CC Operation Mode", "Value": "Concurrent"},
+                {"Ctrl_Prop": "CC Execution Delay", "Value": "168"},
+            ]
+        }
+    )
+    PRRATE = ok({"Controller Properties": [{"Ctrl_Prop": "Patrol Read Rate", "Value": "30%"}]})
+    CCRATE = ok({"Controller Properties": [{"Ctrl_Prop": "CC Rate", "Value": "30%"}]})  # fmt: skip
+
+    def config(self, **more):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, d)
+        (d / "c.json").write_text(json.dumps({"storcli": self.path, "vd": {}, **more}))
+        return rp.load_config(str(d / "c.json"))
+
+    def setUp(self):
+        self.path, self.d = fake_storcli.storcli(self, fake_storcli.answers(**{
+            "/c0 show patrolread": self.PATROL, "/c0 show cc": self.CC, "/c0 show prrate": self.PRRATE,
+            "/c0 show ccrate": self.CCRATE, "/c0 set patrolread delay=336": SET,
+            "/c0 set patrolread=on mode=auto": SET, "/c0 set patrolread starttime=2026/12/13 03": SET,
+            "/c0 set cc=seq delay=336 starttime=2026/12/20 03": SET, "/c0 set ccrate=20": SET}))  # fmt: skip
+
+    def test_undeclared_asks_nothing(self):
+        Run.run_tool(self, rp.check, self.config())
+        self.assertFalse([c for c in fake_storcli.calls(self.d) if "patrolread" in c or " cc" in c])
+
+    def test_declared_apart_is_checked_and_set_by_the_documented_commands(self):
+        cfg = self.config(
+            patrol_read={"mode": "auto", "delay_hours": 336, "start": "2026/12/13 03"},
+            consistency_check={"mode": "seq", "delay_hours": 336, "start": "2026/12/20 03", "rate": 20},
+        )
+        status, out, _ = Run.run_tool(self, rp.check, cfg)
+        self.assertEqual(status, rp.AT_RISK)
+        self.assertEqual(
+            out.splitlines(),
+            [
+                "/c0 patrol_read delay_hours: 168, wanted 336",
+                "/c0 consistency_check delay_hours: 168, wanted 336",
+                "/c0 consistency_check mode: conc, wanted seq",
+                "/c0 consistency_check rate: 30, wanted 20",
+            ],
+        )
+        Run.run_tool(self, rp.apply, cfg)
+        sets = [c for c in fake_storcli.calls(self.d) if " set " in c]
+        self.assertEqual(sets, ["/c0 set cc=seq delay=336 starttime=2026/12/20 03", "/c0 set ccrate=20",
+                                "/c0 set patrolread=on mode=auto", "/c0 set patrolread delay=336",
+                                "/c0 set patrolread starttime=2026/12/13 03"])  # fmt: skip
+
+    def test_schedules_that_would_start_together_or_rates_past_the_bound_are_refused(self):
+        pr = {"mode": "auto", "delay_hours": 168, "start": "2026/12/13 03"}
+        for cc, why in (({"mode": "conc", "delay_hours": 168, "start": "2026/12/13 23"}, "apart"),
+                        ({"mode": "conc", "delay_hours": 336, "start": "2026/12/17 03"}, "share one delay_hours"),
+                        ({"mode": "conc", "delay_hours": 168, "start": "2026/12/17 03", "rate": 90}, "rate_max"),
+                        ({"mode": "conc"}, "needs its delay_hours"),
+                        ({"mode": "on", "delay_hours": 168, "start": "2026/12/17 03"}, "one of seq")):  # fmt: skip
+            with self.subTest(why=why), self.assertRaisesRegex(ConfigError, why):
+                self.config(patrol_read=pr, consistency_check=cc)
+        self.config(
+            patrol_read=pr, consistency_check={"mode": "conc", "delay_hours": 168, "start": "2026/12/17 03"}
+        )
+
+    def test_a_row_not_read_as_expected_stops_the_run(self):
+        path, _ = fake_storcli.storcli(self, fake_storcli.answers(**{
+            "/c0 show patrolread": ok({"Controller Properties": [{"Ctrl_Prop": "PR Current State", "Value": "Active 0"}]})}))  # fmt: skip
+        self.path = path
+        with self.assertRaisesRegex(CannotRun, "PR Mode"):
+            rp.check(self.config(patrol_read={"mode": "off"}))
+
+
 if __name__ == "__main__":
     unittest.main()

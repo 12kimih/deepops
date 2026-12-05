@@ -181,15 +181,19 @@ hardware in `config/group_vars/slurm-cluster.yml`** (site-specific values belong
    `nfs_server_threads` defaults to **128** -- set it explicitly in `config/`
    (busy servers run 64-256; lower it on small servers, raise it if thread-starved). We do not
    auto-size to CPU count: very high counts (e.g. 192) can fail to start with ENOMEM
-   on a busy, long-running server. Verify with
-   `cat /proc/fs/nfsd/threads` and size it by watching `sockets-enqueued` grow in
-   `/proc/fs/nfsd/pool_stats` under load. Do **not** use the `/proc/net/rpc/nfsd` `th`
-   histogram -- it was removed in kernel 2.6.32 and always reads zero. (`rpc.nfsd(8)`)
+   on a busy, long-running server. Verify the live count with
+   `cat /proc/fs/nfsd/threads` (root). The kernel offers no counter of starved threads:
+   `sockets-enqueued` in `/proc/fs/nfsd/pool_stats` counts every enqueue in kernel 6.8
+   (net/sunrpc/svc_xprt.c), not only the ones that found no thread as
+   knfsd-stats.rst says, and the `th` line of `/proc/net/rpc/nfsd` is the thread count
+   followed by a histogram that always reads zero (fs/nfsd/stats.c). Raise the count
+   while clients see slow NFS calls and the server's disk is not busy
+   (`roles/nfs/defaults/main.yml` says what else there is). (`rpc.nfsd(8)`)
 
 4. **Server/client socket buffers.** DeepOps now raises the TCP buffers for the NFS
    data path automatically (`nfs_tune_network: true` -> `/etc/sysctl.d/zz-deepops-nfs_common.conf`:
    `net.core.{r,w}mem_max=2147483647` (~2 GiB, the ESnet 100G ceiling), 1 GiB
-   `tcp_{r,w}mem` autotune ceilings, `netdev_max_backlog=300000`). Set it false to
+   `tcp_{r,w}mem` autotune ceilings (ESnet's too), `netdev_max_backlog=300000` (ours, not ESnet's)). Set it false to
    opt out.
 
 5. **Jumbo frames (MTU 9000) -- often a top win on high-bandwidth networks.** This is a

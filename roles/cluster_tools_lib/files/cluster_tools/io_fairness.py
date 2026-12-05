@@ -110,7 +110,11 @@ def apply(cfg, reset=False, out=sys.stdout):
         enable = dev["enable"] and not reset
         try:
             if reset:
-                write(cfg["cgroup_root"], "qos", f"{device} enable=0")
+                # Off, and both back to the kernel's own parameters: a QoS left in
+                # ctrl=user keeps the targets an apply set, which a later enable=1 by
+                # hand would use (cgroup-v2.rst, io.cost.qos and io.cost.model: "The
+                # automatic mode can be restored by setting ctrl to auto").
+                write(cfg["cgroup_root"], "qos", f"{device} enable=0 ctrl=auto")
                 write(cfg["cgroup_root"], "model", f"{device} ctrl=auto")
             else:
                 # The model first: enabling with the old model would charge by it meanwhile.
