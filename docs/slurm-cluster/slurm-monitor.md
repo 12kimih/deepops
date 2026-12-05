@@ -397,13 +397,18 @@ The first notice, which the edit replaces and Alertmanager posts nowhere else, t
 bot copies into the thread before Alertmanager's first edit (`cluster_bot.alerts`, every
 minute, well within `group_interval`), so the thread holds every notice. A group that
 fires again after it resolved starts a new message, so an alert must not resolve on a
-missed scrape: every alert but `Watchdog` has `keep_firing_for: 15m` (Prometheus keeps
-it firing that long after its condition last held; `tests/monitoring/test_alert_rules.py`
-fails an alert without it, the value written once there). On 2026-12-02 an NFS stall
+missed scrape: every alert but `Watchdog` has `keep_firing_for`, `15m` but where said
+below (Prometheus keeps it firing that long after its condition last held;
+`tests/monitoring/test_alert_rules.py` fails an alert without it, the value written once
+there). On 2026-12-02 an NFS stall
 made the node exporters' scrapes time out on every host for a few minutes, and the alerts
 on their series resolved and fired again, a new message each. The resolved notice of a
-real end comes that much later. The node exporters' filesystem collector also leaves
-network filesystems out (`node_exporter_fs_types_exclude`): statfs on an NFS mount blocks
+real end comes that much later. An alert whose episodes come hours apart from one lasting
+cause holds longer, each named with its hold and why in the same test
+(`KEEP_FIRING_EPISODE`): `NfsClientStalled` for `6h`, so a run of stalls is one message
+and not a call to the administrators at each, and its resolved notice comes six hours
+after the last stall; `NfsClientSlow`, which it suppresses, is quiet that long too. The
+node exporters' filesystem collector also leaves network filesystems out (`node_exporter_fs_types_exclude`): statfs on an NFS mount blocks
 while its server stalls, which is what timed the scrapes out. Each notice lists every alert it
 carries, firing ones with when they started and resolved ones with when they fired and
 ended (Slack date tokens, in each reader's time zone). The channel is

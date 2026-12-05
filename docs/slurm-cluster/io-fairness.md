@@ -179,7 +179,8 @@ operation. NfsClientSlow warns when one node's READ or WRITE passes
 `prometheus_nfs_client_slow_ms` (100 ms) for 15 minutes; NfsClientStalled is critical
 when `prometheus_nfs_client_stall_hosts` (2) nodes or more pass
 `prometheus_nfs_client_stall_ms` (1 s) at once for 3 minutes: the server or its disk,
-in a stall too short for the first.
+in a stall too short for the first. It keeps firing for 6 hours after the last stall
+(the others for 15 minutes), so the stalls of one cause, hours apart, are one message.
 
 Both alerts carry their evidence (the `evidence` annotation, worked out as the alert
 fires): the three largest shares of the mount's disk time with each person's bytes a

@@ -644,7 +644,7 @@ Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so the
 
 Evidence: Largest shares of the disk time behind  over 5 minutes, Its server's journal waited on, NFS server threads blocked.
 
-Why: NFS stalls: several nodes' reads or writes on a watched mount at once far past normal (deepops_nfs_client_stall_seconds, prometheus_nfs_client_stall_ms) for 3 minutes. A stall of 10 minutes (writes of 1.5 to 8.4 s on every node) ends before NfsClientSlow's 15 and was told by nothing.
+Why: NFS stalls: several nodes' reads or writes on a watched mount at once far past normal (deepops_nfs_client_stall_seconds, prometheus_nfs_client_stall_ms) for 3 minutes. A stall of 10 minutes (writes of 1.5 to 8.4 s on every node) ends before NfsClientSlow's 15 and was told by nothing. It keeps firing 6 hours after the last stall, not the 15 minutes of the other alerts: the stalls of one cause come hours apart, each resolving within minutes, and each was a new message calling the administrators (12 in 72 hours, 2026-12-03 to 12-06, one cause); held, a run of them is one message, and its resolved notice comes 6 hours after the last.
 
 ### IoUsageStale
 

@@ -25,6 +25,13 @@ MAX_STEPS = 1500
 # is in each alert; this is the one it must be. Watchdog never resolves.
 KEEP_FIRING_FOR = "15m"
 KEEP_FIRING_EXEMPT = {"Watchdog": "always firing: the heartbeat, its absence is the alert"}
+# A symptom of one lasting cause fires and resolves once an episode, hours apart, and
+# Alertmanager has no quiet time after a resolve: each episode was a new message. Such
+# an alert keeps firing longer, so a run of episodes is one message; its resolved
+# notice comes that much after the last one. alert: (hold, why).
+KEEP_FIRING_EPISODE = {
+    "NfsClientStalled": ("6h", "stalls of one cause come hours apart; each called the administrators"),
+}
 UNITS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800, "y": 31536000}
 
 
@@ -74,15 +81,30 @@ class AlertRuleTests(unittest.TestCase):
             for group in yaml.safe_load(path.read_text())["groups"]:
                 for rule in group["rules"]:
                     if "alert" in rule and rule["alert"] not in KEEP_FIRING_EXEMPT:
-                        if rule.get("keep_firing_for") != KEEP_FIRING_FOR:
+                        want = KEEP_FIRING_EPISODE.get(rule["alert"], (KEEP_FIRING_FOR,))[0]
+                        if rule.get("keep_firing_for") != want:
                             missing.append(f"{path.name}: {rule['alert']}: {rule.get('keep_firing_for')}")
                     elif "keep_firing_for" in rule:
                         missing.append(
                             f"{path.name}: {rule.get('alert') or rule.get('record')}: not to have it"
                         )
         self.assertEqual(
-            missing, [], f"keep_firing_for: {KEEP_FIRING_FOR} on every alert but {sorted(KEEP_FIRING_EXEMPT)}"
+            missing,
+            [],
+            f"keep_firing_for: {KEEP_FIRING_FOR} on every alert but {sorted(KEEP_FIRING_EXEMPT)}, "
+            f"and the longer hold of each in {sorted(KEEP_FIRING_EPISODE)}",
         )
+
+    def test_a_longer_hold_is_an_alerts_and_says_why(self):
+        names = {r["alert"] for g in all_groups() for r in g["rules"] if "alert" in r}
+        self.assertEqual(sorted(set(KEEP_FIRING_EPISODE) - names), [], "no such alert")
+        self.assertEqual(sorted(set(KEEP_FIRING_EPISODE) & set(KEEP_FIRING_EXEMPT)), [])
+        for name, (hold, why) in KEEP_FIRING_EPISODE.items():
+            with self.subTest(alert=name):
+                self.assertGreater(
+                    seconds(hold), seconds(KEEP_FIRING_FOR), "a hold no longer than the default"
+                )
+                self.assertTrue(why.strip(), "why this alert holds longer")
 
     def test_recorded_series_are_fresh_where_read(self):
         # Each recording group comes before the groups that read it, with every group

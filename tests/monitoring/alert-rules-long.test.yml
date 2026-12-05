@@ -1,5 +1,5 @@
 ---
-# Cases that span days or weeks (backups, updates). promtool evaluates every rule at
+# Cases that span hours, days or weeks (backups, updates, a hold of hours). promtool evaluates every rule at
 # evaluation_interval over the whole span, so these run hourly; the minute-level cases
 # are in alert-rules.test.yml.
 rule_files:
@@ -943,3 +943,45 @@ tests:
               dashboard: "d/storage-io?"
               summary: "No consistency check has completed on RAID controller 0 of o for 30d 2h 0m 0s"
               description: "A stripe whose parity went wrong (a power cut during a write, with no cache protection) stays so until a rebuild computes a drive from it. `storcli64 /c0 show cc` on o shows its mode, its next start and whether one runs; the time counts from the last completed one the collector saw, or from when it began to watch."
+
+  # keep_firing_for 6h (tests/monitoring/test_alert_rules.py, KEEP_FIRING_EPISODE): the
+  # stalls of one cause come hours apart, and each was a new message.
+  - name: two NFS stalls three hours apart are one alert, resolved six hours after the second
+    interval: 1h
+    input_series:
+      - series: 'deepops_nfs_client_stall_seconds{host="prom", instance="prom:9100", mountpoint="/home"}'
+        values: '1x14'
+      - series: 'deepops_nfs_client_stall_hosts{host="prom", instance="prom:9100"}'
+        values: '2x14'
+      # stalled at 0h and 1h, quiet for three hours, stalled at 5h and 6h, quiet after
+      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n1", mountpoint="/home", operation="WRITE"}'
+        values: '8 8 0.01 0.01 0.01 8 8 0.01x7'
+      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n2", mountpoint="/home", operation="WRITE"}'
+        values: '8 8 0.01 0.01 0.01 8 8 0.01x7'
+    alert_rule_test:
+      - eval_time: 0h
+        alertname: NfsClientStalled
+        exp_alerts: []
+      - eval_time: 1h
+        alertname: NfsClientStalled
+        exp_alerts: &stalled
+          - exp_labels: {severity: critical, mountpoint: /home}
+            exp_annotations:
+              evidence: "No share of the disk time behind /home is recorded. Its server's journal waited on: nothing found. NFS server threads blocked: none found."
+              dashboard: "d/storage-io?"
+              summary: "NFS on /home stalls on 2 nodes"
+              description: "Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so the jobs on them wait on their files. The server or its disk is the cause: the dashboard Storage / NFS and disks shows the disk's load and whose it is, `usage io --user NAME` one person's."
+      # between the two: held, where the 15 minutes of the other alerts had resolved it
+      - eval_time: 4h
+        alertname: NfsClientStalled
+        exp_alerts: *stalled
+      - eval_time: 6h
+        alertname: NfsClientStalled
+        exp_alerts: *stalled
+      # quiet from 7h: still said at 12h, resolved at 13h
+      - eval_time: 12h
+        alertname: NfsClientStalled
+        exp_alerts: *stalled
+      - eval_time: 13h
+        alertname: NfsClientStalled
+        exp_alerts: []
