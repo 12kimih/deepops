@@ -1,13 +1,24 @@
 ---
-# A cluster maintenance window: the Slurm reservation (roles/maintenance_window) on the
-# controller. Moving the window updates it; a rerun changes nothing. The announcement is
-# the user docs' notice of kind maintenance, which the cluster bot posts.
+# A cluster maintenance window (roles/maintenance_window), on the host its works are done
+# on: the reservation when a work needs every job stopped, and the timer that carries the
+# window at its start with nobody there. The window is the site's schedule's; moving it
+# there and running this again moves everything (the reservation is updated in place). The
+# announcement is the user docs' notice, which the cluster bot posts.
 #
-#   ansible-playbook -K playbooks/utilities/maintenance-window.yml --check \
+#   ansible-playbook -K playbooks/utilities/maintenance-window.yml
+#   ansible-playbook -K playbooks/utilities/maintenance-window.yml \
 #     -e maintenance_window_start=2026-12-01T09:00 -e maintenance_window_end=2026-12-01T18:00
 #   ansible-playbook -K playbooks/utilities/maintenance-window.yml -e maintenance_window_state=absent
 - hosts: "{{ hostlist | default('slurm-master[0]') }}"
   become: true
   gather_facts: false
+  tags:
+    - maintenance-window
+    - people
   roles:
     - maintenance_window
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

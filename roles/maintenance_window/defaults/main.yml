@@ -1,19 +1,57 @@
 ---
-# maintenance_window -- a Slurm maintenance window
-# (playbooks/utilities/maintenance-window.yml, on the controller). A reservation over
-# the nodes (flags MAINT and IGNORE_JOBS, root only) from start to end: no job starts
-# that would still run at start, and none runs inside it but root's. Times are the
-# controller's local time, YYYY-MM-DDTHH:MM.
+# maintenance_window -- a maintenance window, stated once and carried out at its start
+# with nobody at the keyboard (playbooks/utilities/maintenance-window.yml, on the host
+# the works are done on, a Slurm client; docs/deepops/maintenance-window.md).
 #
-# The announcement is the user docs' notice of kind maintenance, the one way a notice
-# reaches the announce channel: the cluster bot posts it with slack_announce_mention,
-# edits it when the docs reword it and keeps it pinned until the window ends
-# (cluster_bot.notices). This role posts nothing of its own.
+# From the window's start and end and its works come: the Slurm reservation over the
+# nodes (flags MAINT and IGNORE_JOBS, root only: no job starts that would still run at
+# the start), made only when a work needs every job stopped; a timer that runs the
+# window at its start (cluster_tools.maintenance_window, from the local disk); its lines in
+# Slack; and metrics an alert reads when an announced window has no reservation or
+# passed without its run. Times are the host's local time, YYYY-MM-DDTHH:MM.
+#
+# The announcement is the user docs' notice, which the cluster bot posts in the announce
+# channel; this role posts nothing there. The start, an extension and the end go to
+# maintenance_window_channel, one plain line each.
 
-# The reservation's name: one window at a time, so moving it updates it.
+# The reservation's name, and the window's in the metrics: one window at a time.
 maintenance_window_name: maintenance
-# present (create or move it) or absent (cancel it).
+# present (the window as set below) or absent (no window, whatever the times say: the
+# reservation goes and the timer finds nothing to do).
 maintenance_window_state: present
+# The window. Empty: none is set (no reservation, the timer finds nothing to do). A site
+# states it once in its schedule and reads it here:
+#   maintenance_window_start: "{{ (schedule | schedule_window('home_downtime')).start }}"
 maintenance_window_start: ""
 maintenance_window_end: ""
 maintenance_window_nodes: ALL
+# What the Slack lines call it: "`/home` 점검 시작: ...".
+maintenance_window_title: 점검
+# The works, in order, each a kind of cluster_tools.maintenance_window.WORKS with what is the
+# site's to say; the rest comes from the roles that hold it (plugins/filter/maintenance_window.py):
+#   - {kind: move_to_owners, source: /home/data}   each entry into its owner's home
+#   - {kind: private_dirs}                         each login's own /tmp from then on
+# The window stops only what its works need stopped: the jobs working under a moved
+# directory, the login sessions of people whose /tmp changes.
+maintenance_window_works: []
+# The run carries the works itself. They are armed only once each kind has been
+# rehearsed on this host (playbooks/utilities/maintenance-rehearsal.yml); unarmed, the
+# run stops what the works need stopped and calls the administrators to run them.
+maintenance_window_armed: true
+# Where the start, an extension and the end are said (a slack_channels role).
+maintenance_window_channel: "{{ slack_channels.status }}"
+# Logins whose key file must be readable again before the end is said: a proof that
+# people can log in, without logging in as anyone. Empty: only the SSH ports are tried.
+maintenance_window_login_users: []
+# Minutes a work still running at the window's end extends it by (each time), and hours a
+# window that cannot end well stays closed until an administrator.
+maintenance_window_extend_minutes: 60
+maintenance_window_hold_hours: 24
+# How often the timer looks (a systemd time span): the run starts within this of the
+# window's start, and a window whose host was down at its start is taken up at boot.
+maintenance_window_interval: 1min
+# The longest a run may take before systemd ends it (a systemd time span).
+maintenance_window_run_timeout: 12h
+# The account a rehearsal's stand-in entries belong to (a person's, known on the host):
+# by default whoever runs the playbook.
+maintenance_window_rehearsal_user: "{{ lookup('ansible.builtin.env', 'USER') }}"

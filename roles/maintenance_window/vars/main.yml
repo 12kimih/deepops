@@ -1,0 +1,48 @@
+---
+_maintenance_window_command: /usr/local/libexec/maintenance-window
+_maintenance_window_config: "{{ cluster_tools_lib_config_dir }}/maintenance-window.json"
+_maintenance_window_token: "{{ cluster_tools_lib_config_dir }}/maintenance-window.token"
+_maintenance_window_state_dir: "{{ deepops_state_dir }}/maintenance-window"
+_maintenance_window_textfile: "{{ node_exporter_prom_dir }}/maintenance_window.prom"
+# Which kinds of work a rehearsal carried on this host (tasks/rehearse.yml writes it).
+_maintenance_window_rehearsed: "{{ _maintenance_window_state_dir }}/rehearsed.json"
+_maintenance_window_resolved_works: >-
+  {{ maintenance_window_works
+     | maintenance_works(dict(people | default({}) | people_active | dict2items | map(attribute='value.uid')
+                              | zip(people | default({}) | people_active | list)),
+                         people_home_root, people_home_mode, login_private_dirs_window_work | default({})) }}
+# The window as set, or none with maintenance_window_state absent.
+_maintenance_window_start: "{{ '' if maintenance_window_state == 'absent' else maintenance_window_start }}"
+_maintenance_window_end: "{{ '' if maintenance_window_state == 'absent' else maintenance_window_end }}"
+# The tool's configuration, as cluster_tools.maintenance_window reads it.
+_maintenance_window_cfg:
+  name: "{{ maintenance_window_name }}"
+  start: "{{ _maintenance_window_start }}"
+  end: "{{ _maintenance_window_end }}"
+  works: "{{ _maintenance_window_resolved_works }}"
+  armed: "{{ _maintenance_window_is_armed | default(false) | bool }}"
+  state_file: "{{ _maintenance_window_state_dir }}/state.json"
+  textfile: "{{ _maintenance_window_textfile }}"
+  title: "{{ maintenance_window_title }}"
+  token_file: "{{ _maintenance_window_token }}"
+  channel: "{{ maintenance_window_channel }}"
+  admin_channel: "{{ slack_channels.admin }}"
+  admin_group_id: "{{ slack_admin_group_id }}"
+  members: "{{ slack_members }}"
+  email_domain: "{{ slack_email_domain }}"
+  command: ["{{ _maintenance_window_command }}", "{{ _maintenance_window_config }}"]
+  sshd_ports: "{{ sshd_ports }}"
+  login_users: "{{ maintenance_window_login_users }}"
+  extend_minutes: "{{ maintenance_window_extend_minutes | int }}"
+  hold_hours: "{{ maintenance_window_hold_hours | int }}"
+# What the role installs, claimed as its own (roles/component_record, tasks_from claim).
+# The state (what a run did, who was told) is the record of a window.
+maintenance_window_items:
+  - unit:maintenance-window.timer
+  - file:/etc/systemd/system/maintenance-window.timer
+  - file:/etc/systemd/system/maintenance-window.service
+  - "file:{{ _maintenance_window_command }}"
+  - "file:{{ _maintenance_window_config }}"
+  - "file:{{ _maintenance_window_token }}"
+  - "file:{{ _maintenance_window_textfile }}"
+  - "file:{{ cluster_tools_lib_config_records }}/maintenance_window.json"

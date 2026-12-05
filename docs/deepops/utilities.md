@@ -24,7 +24,8 @@ See [out-of-band management](bmc.md).
 | Playbook | Default hosts | Does |
 | --- | --- | --- |
 | `utilities/reboot.yml` | all | detaches NFS, reboots and waits for the host (roles/maintenance). It does not drain Slurm, and must not target the control node it runs from |
-| `utilities/maintenance-window.yml` | slurm-master[0] | sets (or moves, or with `maintenance_window_state=absent` cancels) the Slurm maintenance reservation over the nodes, flags MAINT and IGNORE_JOBS; the announcement is the user docs' notice of kind maintenance, which the cluster bot posts (`cluster_bot.notices`); see `roles/maintenance_window` |
+| `utilities/maintenance-window.yml` | slurm-master[0] | a maintenance window stated in the site's schedule, carried out at its start with nobody there: the Slurm reservation when a work needs every job stopped, the timer that runs the works, the lines in the status channel, the alerts for a window not prepared or not run. See [maintenance windows](maintenance-window.md) |
+| `utilities/maintenance-rehearsal.yml` | slurm-master[0] | rehearses a window's works on a tree made for it, touching nothing of the cluster, and records the kinds it carried: a window's works are armed by that record |
 | `utilities/nfs-mount.yml` | all | mounts the NFS entries in each host's fstab that are not mounted, once their servers answer |
 
 For nodes running jobs, `scontrol reboot ASAP nextstate=RESUME <nodes>` drains them,

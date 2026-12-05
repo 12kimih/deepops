@@ -143,6 +143,8 @@ CLASSES = {
     "only post that may mention a group or everyone, as its channel's mention leads it",
     "log": "a day log's message (DailyLog)",
     "report": "a scheduled report (the GPU and disk reports)",
+    "event": "what the cluster does at a moment people were told of (a maintenance window's start, "
+    "extension and end): one plain line, mentioning no one",
     "action": "what an administrator must act on: the only post that may mention their group, "
     "sent once per its key within its repeat",
     "answer": "the answer to a person's request (the cluster bot)",

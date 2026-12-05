@@ -1,0 +1,11 @@
+# Managed by roles/maintenance_window.
+[Unit]
+Description=Look for a maintenance window's start (every {{ maintenance_window_interval }})
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec={{ maintenance_window_interval }}
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

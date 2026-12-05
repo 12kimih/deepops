@@ -186,11 +186,11 @@ file), with its kind and the one playbook that brings its hosts level:
 | kind | what it is | examples |
 |---|---|---|
 | component | present or absent, the interface above | chrony, prometheus, cluster_tools |
-| policy | a value the role keeps (an enum, a mode); another value instead of absent | os_updates, node_user_policy, ai_agent_rules, nvidia_ecc |
+| policy | a value the role keeps (an enum, a mode); another value instead of absent | os_updates, node_user_policy, ai_agent_rules, nvidia_ecc, maintenance_window (its window, or none) |
 | oneshot | a migration or a setting made once | deepops_hosts, move-home-dirs, site_secrets |
 | permanent | converged on every run, no removal path yet | slurm (with MUNGE), sshd, people, host_baseline, mofed |
 | shared | a role many roles pull in whole (a meta dependency), whose run is the same on a host whichever of them runs it: its own digest, left out of theirs | cluster_tools_lib |
-| operation | a step run on request; registered, never recorded | maintenance, maintenance_window, nvidia-dgx-firmware |
+| operation | a step run on request; registered, never recorded | maintenance, nvidia-dgx-firmware |
 
 Only components enter the present/absent map: the other kinds are never removed by a
 switch. Whole means the play's `roles:` or an include_role/import_role in its tasks

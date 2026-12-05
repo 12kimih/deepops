@@ -1,31 +1,142 @@
 ---
-- name: Require the window's times
+- name: Check the window's times
   ansible.builtin.assert:
     that:
       - maintenance_window_state in ['present', 'absent']
-      - maintenance_window_state == 'absent' or maintenance_window_start is match('^(now|[0-9]{4}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9](:[0-9][0-9])?)$')
-      - maintenance_window_state == 'absent' or maintenance_window_end is match('^[0-9]{4}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9](:[0-9][0-9])?$')
+      - (maintenance_window_start | length > 0) == (maintenance_window_end | length > 0)
+      - maintenance_window_start is match('^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2})?$')
+      - maintenance_window_end is match('^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2})?$')
     fail_msg: >-
-      Pass -e maintenance_window_start=YYYY-MM-DDTHH:MM (or now)
-      -e maintenance_window_end=YYYY-MM-DDTHH:MM, or -e maintenance_window_state=absent to cancel.
+      A window has a start and an end, each YYYY-MM-DDTHH:MM (maintenance_window_start
+      {{ maintenance_window_start }}, maintenance_window_end {{ maintenance_window_end }}),
+      or neither for no window; maintenance_window_state is present or absent (absent:
+      no window, whatever the times).
     quiet: true
+
+# A work's settings are its own role's to give (roles/login_private_dirs, tasks_from window).
+- name: Read the settings of the private directories work
+  ansible.builtin.include_role:
+    name: login_private_dirs
+    tasks_from: window
+    public: true
+  when: "'private_dirs' in maintenance_window_works | map(attribute='kind')"
+
+- name: Install the maintenance window command
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ _maintenance_window_command }}"
+      module: cluster_tools.maintenance_window
+
+- name: Create the window's state directory
+  ansible.builtin.file:
+    path: "{{ _maintenance_window_state_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# The works are armed only when a rehearsal carried each kind on this host.
+- name: Read which works were rehearsed here
+  ansible.builtin.slurp:
+    src: "{{ _maintenance_window_rehearsed }}"
+  register: maintenance_window_rehearsed
+  failed_when: false
+
+- name: Work out whether the works are armed
+  ansible.builtin.set_fact:
+    _maintenance_window_unrehearsed: "{{ _kinds | difference(_rehearsed) }}"
+    _maintenance_window_is_armed: "{{ maintenance_window_armed | bool and _kinds | difference(_rehearsed) | length == 0 }}"
+  vars:
+    _kinds: "{{ maintenance_window_works | map(attribute='kind') | unique | list }}"
+    _rehearsed: "{{ (maintenance_window_rehearsed.content | default('e30=') | b64decode | from_json).kinds | default([]) }}"
+
+- name: Say which works are not armed
+  ansible.builtin.debug:
+    msg: >-
+      Not rehearsed on this host: {{ _maintenance_window_unrehearsed | join(', ') }}. The
+      run at the window's start will stop what the works need stopped and call the
+      administrators to run them; rehearse them first
+      (playbooks/utilities/maintenance-rehearsal.yml), then run this playbook again.
+  when:
+    - maintenance_window_armed | bool
+    - _maintenance_window_unrehearsed | length > 0
+
+# Never on a command line or in the configuration; empty says nothing in Slack.
+- name: Write the Slack token
+  ansible.builtin.copy:
+    dest: "{{ _maintenance_window_token }}"
+    owner: root
+    group: root
+    mode: "0600"
+    content: "{{ slack_bot_token }}\n"
+  no_log: true
+
+# The validate refuses a window that is not whole and a work with a setting it does not know.
+- name: Write the window's configuration
+  ansible.builtin.copy:
+    dest: "{{ _maintenance_window_config }}"
+    owner: root
+    group: root
+    mode: "0600"
+    content: "{{ _maintenance_window_cfg | to_nice_json }}\n"
+    validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.maintenance_window %s"
+
+- name: Record the window's configuration
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: config
+  vars:
+    cluster_tools_lib_config: {role: maintenance_window, module: cluster_tools.maintenance_window, file: "{{ _maintenance_window_config }}", playbook: playbooks/utilities/maintenance-window.yml}
+
+# The works say what they need stopped; the nodes are reserved only when every job must
+# stop (a window that moves a directory ends the jobs working there and no other).
+- name: Read what the works need stopped
+  ansible.builtin.command:
+    argv: ["{{ _maintenance_window_command }}", "{{ _maintenance_window_config }}", needs]
+  register: maintenance_window_needs
+  changed_when: false
+  check_mode: false
 
 - name: Set the maintenance reservation
   slurm_reservation:
     name: "{{ maintenance_window_name }}"
-    state: "{{ maintenance_window_state }}"
-    start: "{{ maintenance_window_start or omit }}"
-    end: "{{ maintenance_window_end or omit }}"
+    state: "{{ 'present' if _reserve else 'absent' }}"
+    start: "{{ _maintenance_window_start or omit }}"
+    end: "{{ _maintenance_window_end or omit }}"
     nodes: "{{ maintenance_window_nodes }}"
     scontrol: "{{ slurm_install_prefix }}/bin/scontrol"
-  register: maintenance_window_result
+  vars:
+    _reserve: "{{ _maintenance_window_start | length > 0 and (maintenance_window_needs.stdout | from_json).jobs == 'all' }}"
+  when: not ansible_check_mode or maintenance_window_needs is not skipped
 
-- name: Say where the announcement goes
-  ansible.builtin.debug:
-    msg: >-
-      The reservation {{ maintenance_window_name }} is
-      {{ 'cancelled' if maintenance_window_state == 'absent'
-         else 'from ' ~ maintenance_window_start ~ ' to ' ~ maintenance_window_end }}.
-      Announce it with the user docs' notice of kind maintenance (its dates the same); the
-      cluster bot posts it in the announce channel.
-  when: maintenance_window_result is changed
+- name: Install the window's service and timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [maintenance-window.service, maintenance-window.timer]
+
+- name: Enable the window's timer
+  systemd_unit:
+    name: maintenance-window.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
+# What the role installs is claimed as its own: the hand-change report and stale_files
+# know it for deepops'.
+- name: Claim the window's files
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: maintenance_window
+    component_record_items: "{{ maintenance_window_items }}"
+  tags: [always]

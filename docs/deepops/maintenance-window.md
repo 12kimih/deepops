@@ -1,0 +1,143 @@
+# Maintenance windows
+
+A maintenance window is stated once, in the site's schedule, and carried out at its
+start by the cluster itself. Nothing in it waits for a person to be awake: the
+reservation, the run, the lines in Slack and the proof that people can log in again all
+come from the same two times, and a window that was announced and then not prepared or
+not run is an alert.
+
+`roles/maintenance_window` (`playbooks/utilities/maintenance-window.yml`) installs it on
+the host the works are done on (by default the first Slurm controller, which must be a
+Slurm client). The tool is `cluster_tools.maintenance_window`.
+
+## Stating a window
+
+The schedule (`<config>/schedule.yml`) holds what the site announced. A value is one of:
+
+| Value | Meaning |
+|---|---|
+| `2030-01-09` | a day |
+| `2030-01-09T10:00` | a day and an hour |
+| `{start: 2030-01-09T02:00, end: 2030-01-09T10:00}` | a window |
+| `{after: downtime}` | the end of the window `downtime`, as scheduled |
+
+`after` ties a setting to a window without restating its hour, so moving the window
+moves it too. It is the window's scheduled end whatever the run then does: a window
+that is cancelled, cut short or runs long does not move what follows it.
+
+The roles read the schedule through `plugins/filter/schedule.py`, the user docs through
+`scripts/docs/site_facts.py` (`dates`, `times`, `windows` of the site data), so the
+notice's day and hours and the reservation cannot differ:
+
+```yaml
+# <config>/schedule.yml
+downtime: {start: 2030-01-09T02:00, end: 2030-01-09T10:00}
+
+# <config>/group_vars/slurm-cluster.yml
+schedule: "{{ lookup('ansible.builtin.file', inventory_dir ~ '/schedule.yml') | from_yaml }}"
+maintenance_window_start: "{{ (schedule | schedule_window('downtime')).start }}"
+maintenance_window_end: "{{ (schedule | schedule_window('downtime')).end }}"
+maintenance_window_title: "`/home` 점검"
+maintenance_window_works:
+  - {kind: move_to_owners, source: /home/data}
+  - {kind: private_dirs}
+```
+
+No window: leave both times empty (or pass `-e maintenance_window_state=absent`). The
+reservation goes and the timer finds nothing to do.
+
+## The works
+
+Each work is a kind the tool knows, with what is the site's to say; the rest comes from
+the role that already holds it (`plugins/filter/maintenance_window.py`).
+
+| Kind | What it does | What it needs stopped |
+|---|---|---|
+| `move_to_owners` | each top-level entry of `source` renamed into its owner's home, `<home>/<login>/from-<source's name>/<entry>`; the source removed once empty. `cluster_tools.move_to_owners`, the module `playbooks/utilities/move-to-owners.yml` runs too | the jobs working under `source` (their directory, script, output or error file) |
+| `private_dirs` | each login's own `/tmp` and `/var/tmp` from then on (`roles/login_private_dirs` with `login_private_dirs_activation: window`): the settings pam_namespace reads are written and seen to work (a new session of each of `maintenance_window_login_users` must see its own instance; settings that do not work are taken back), then each person's own entries of the shared directories are renamed into their instance, so every path they use stays | the login sessions of everyone but the accounts that keep the shared directories |
+
+The window stops the union of what its works need stopped, and nothing more. A window
+of these two works ends a few jobs and the login sessions, and takes minutes. The Slurm
+reservation over the nodes (flags `MAINT`, `IGNORE_JOBS`, root only) is made only when a
+work needs every job stopped.
+
+An entry that cannot move stays, and is said: one whose owner is not an active person of
+the roster, or whose destination exists (`move_to_owners`); one of root's or a system
+account's, or whose name the instance already holds (`private_dirs`).
+
+## What happens at the start
+
+A timer looks every minute (`maintenance-window.timer`, `maintenance_window_interval`). Before the start it tells,
+by DM, the people whose jobs the window will cancel: once when the window is first seen
+and once a day before. At the start the run:
+
+1. says the start in the status channel (`maintenance_window_channel`);
+2. cancels the jobs the works need gone and ends the login sessions they need ended
+   (never the session that carries the run, never a system account's);
+3. carries each work in order. A work that finds anything unexpected is skipped: nothing
+   is repaired, and the works after it are not carried;
+4. finishes: proves that logins work (an SSH server answers on each of its ports, and
+   each of `maintenance_window_login_users` can read their key file), removes the
+   reservation, and says the end. The cluster is open as soon as the work ends.
+
+A work still running near the window's end extends the window by
+`maintenance_window_extend_minutes` and says so. A run that cannot end well (a fault of
+the tool, logins not proven) holds: the window's end moves `maintenance_window_hold_hours`
+out, the administrators' group is mentioned in their channel, and `maintenance-window
+<config> works` finishes and opens once someone has seen to it.
+
+The run never touches sshd, its settings or the PAM stack, and refuses no login. It runs
+from the local disk (`/usr/local/lib/cluster-tools`, `/etc/cluster-tools`,
+`/var/lib/deepops/maintenance-window`), as a system unit.
+
+## Rehearsal and arming
+
+```bash
+ansible-playbook -K playbooks/utilities/maintenance-rehearsal.yml
+```
+
+runs the same tool as root on a tree made for it and removed after: both kinds of work,
+then a move whose destination exists, which must refuse and leave the entry where it
+was. No job, session, reservation or Slack channel is touched. The private directories
+are rehearsed for real: pam_namespace is given the tree's own `tmp` for the time of the
+rehearsal, and a new session of the account running the playbook must see its instance
+there, so the PAM profile must be on first (`playbooks/generic/login-private-dirs.yml`
+with `login_private_dirs_activation: window`, which changes nothing for anyone until
+the window). It records the kinds it carried (`rehearsed.json` in the state directory).
+
+A window's works are armed only when each of their kinds is in that record. Unarmed,
+the run at the start stops what the works need stopped, calls the administrators, and
+waits for `maintenance-window <config> works`; at the window's end it finishes without
+them. Run the rehearsal, then `maintenance-window.yml` again.
+
+## Commands
+
+| Command | |
+|---|---|
+| `maintenance-window <config> check` | what would refuse each work now; changes nothing |
+| `maintenance-window <config> needs` | what the works need stopped, as JSON |
+| `maintenance-window <config> works` | the works now, then the finish |
+| `maintenance-window <config> tick` | what the timer runs |
+
+`<config>` is `/etc/cluster-tools/maintenance-window.json`.
+
+## Alerts
+
+`roles/prometheus/files/rules/maintenance-window.yml`, from the tool's metrics
+(`maintenance_window_*`):
+
+| Alert | When |
+|---|---|
+| `MaintenanceWindowUnreserved` | a window that needs every job stopped has no reservation covering it |
+| `MaintenanceWindowUnarmed` | a window starts within a day and its works are not armed |
+| `MaintenanceWindowNotRun` | the start passed and no run began |
+| `MaintenanceWindowHeld` | a run held |
+| `MaintenanceWindowWorkNotDone` | the window is over and a work was not done |
+| `MaintenanceWindowStale` | the tool has not looked for 20 minutes |
+
+## The announcement
+
+The user docs' notice is the announcement; the cluster bot posts it. This role posts
+nothing in the announce channel. The site data carries the window's times (`windows`)
+and where its lines are said (`events.maintenance`), so the notice and the channel's
+guide state them from the same source.

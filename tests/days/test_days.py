@@ -28,6 +28,22 @@ class Days(unittest.TestCase):
                 self.assertEqual(days.day(value), "2026-12-09")
                 self.assertEqual(days.day_start(value), MIDNIGHT)
 
+    def test_a_day_and_an_hour_begins_at_its_own_moment(self):
+        """Owner 2026-12-05: disk limits begin when a maintenance window ends, not at the
+        midnight before it."""
+        ten = MIDNIGHT + 10 * 3600
+        for value in ("2026-12-09T10:00", "2026-12-09 10:00", datetime.datetime(2026, 12, 9, 10, 0)):
+            with self.subTest(value=value):
+                self.assertEqual(days.moment_start(value), ten)
+                self.assertEqual(days.moment(value), ("time", "2026-12-09T10:00"))
+        self.assertEqual(days.day("2026-12-09T10:00"), "2026-12-09", "a day's reader takes its day")
+        self.assertEqual(days.moment_start("2026-12-09"), MIDNIGHT)
+        self.assertEqual(days.moment_start(datetime.date(2026, 12, 9)), MIDNIGHT)
+        self.assertEqual(days.moment_start(""), 0)
+        for bad in ("2026-12-09T25:00", "2026-12-09T10", "soon"):
+            with self.subTest(value=bad), self.assertRaisesRegex(Exception, "is not a day"):
+                days.moment_start(bad)
+
     def test_none_is_empty_and_garbage_is_named(self):
         self.assertEqual((days.day(""), days.day_start(None)), ("", 0))
         for bad in ("12/09/2026", 20261209, ["2026-12-09"]):
@@ -58,7 +74,8 @@ class Readers(unittest.TestCase):
         kernel enforces it and the holds start (it replaced submit_holds_from)."""
         people = in_tree.load("plugins/filter/people.py")
         roster = {"kim": {"uid": 5000, "status": "active"}}
-        for value, want in ((datetime.date(2026, 12, 9), MIDNIGHT), ("2026-12-09", MIDNIGHT), ("", 0)):
+        for value, want in ((datetime.date(2026, 12, 9), MIDNIGHT), ("2026-12-09", MIDNIGHT), ("", 0),
+                            ("2026-12-09T10:00", MIDNIGHT + 36000)):  # fmt: skip
             with self.subTest(value=value):
                 limits = people.people_disk_quotas(roster, {"/home": {"block_hard": "10T", "from": value}})
                 self.assertEqual(limits["/home"]["kim"]["from"], want)

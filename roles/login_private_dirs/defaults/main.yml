@@ -25,3 +25,12 @@ login_private_dirs_paths: [/tmp, /var/tmp]
 # Accounts whose logins keep the shared directories: root (sudo -i keeps the caller's)
 # and the service accounts, whose logins are keys with forced commands.
 login_private_dirs_excluded: "{{ ['root'] + system_accounts | list }}"
+
+# When each login starts getting its own directories: deploy (this role's run), or
+# window: a maintenance window's private_dirs work turns it on (roles/maintenance_window),
+# at a moment the login sessions were ended, and moves each person's own entries of the
+# shared directories into their instance, so the paths they use stay. Everything else is
+# deployed either way (the instance parents, the PAM profile, which does nothing while no
+# directory is named); with window, this role leaves the settings that name the
+# directories to that work, and keeps them once they are there.
+login_private_dirs_activation: deploy

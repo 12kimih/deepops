@@ -2581,3 +2581,102 @@ tests:
               dashboard: "d/node-exporter-hosts?var-nodename=n2&"
               summary: "The facts of n2 its alerts state were never read"
               description: "`journalctl -u host-evidence` on the host names why it failed."
+  # roles/maintenance_window: a window in the schedule must be reserved and armed before
+  # its start, run at it, and its works done at its end (owner 2026-12-05: the window of
+  # that day passed unmet and nothing said so).
+  - name: an announced maintenance window is seen to be prepared, run and done
+    interval: 1m
+    input_series:
+      # m1: a window from 3h to 4h whose works need every job stopped, never reserved,
+      # never armed, never run
+      - series: 'maintenance_window_start_timestamp_seconds{host="m1", instance="m1:9100", window="maintenance"}'
+        values: '10800x260'
+      - series: 'maintenance_window_end_timestamp_seconds{host="m1", instance="m1:9100", window="maintenance"}'
+        values: '14400x260'
+      - series: 'maintenance_window_reservation_needed{host="m1", instance="m1:9100", window="maintenance"}'
+        values: '1x260'
+      - series: 'maintenance_window_reserved{host="m1", instance="m1:9100", window="maintenance"}'
+        values: '0x260'
+      - series: 'maintenance_window_armed{host="m1", instance="m1:9100", window="maintenance"}'
+        values: '0x260'
+      - series: 'maintenance_window_phase{host="m1", instance="m1:9100", window="maintenance", phase="idle"}'
+        values: '1x260'
+      - series: 'maintenance_window_phase{host="m1", instance="m1:9100", window="maintenance", phase="held"}'
+        values: '0x260'
+      - series: 'maintenance_window_work_done{host="m1", instance="m1:9100", window="maintenance", work="move_to_owners /d"}'
+        values: '0x260'
+      - series: 'maintenance_window_last_success_timestamp_seconds{host="m1", instance="m1:9100", window="maintenance"}'
+        values: '0+60x260'
+      # m2: its tool stopped looking
+      - series: 'maintenance_window_last_success_timestamp_seconds{host="m2", instance="m2:9100", window="maintenance"}'
+        values: '0x260'
+      # m3: a run that held
+      - series: 'maintenance_window_phase{host="m3", instance="m3:9100", window="maintenance", phase="held"}'
+        values: '1x260'
+      - series: 'maintenance_window_work_done{host="m3", instance="m3:9100", window="maintenance", work="private_dirs"}'
+        values: '0x260'
+      - series: 'maintenance_window_end_timestamp_seconds{host="m3", instance="m3:9100", window="maintenance"}'
+        values: '90000x260'
+      - series: 'maintenance_window_last_success_timestamp_seconds{host="m3", instance="m3:9100", window="maintenance"}'
+        values: '0+60x260'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: MaintenanceWindowUnreserved
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: MaintenanceWindowUnreserved
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m1, instance: "m1:9100", window: maintenance}
+            exp_annotations:
+              evidence: "The window starts 1970-01-01 03:00:00 +0000 UTC."
+              summary: "The maintenance window maintenance has no Slurm reservation covering it"
+              description: "Run playbooks/utilities/maintenance-window.yml: it makes the reservation from the window's times (`scontrol show reservation maintenance` shows what is there now)."
+      - eval_time: 31m
+        alertname: MaintenanceWindowUnarmed
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m1, instance: "m1:9100", window: maintenance}
+            exp_annotations:
+              evidence: "Starts in 2h 29m 0s. Works: move_to_owners /d done 0."
+              summary: "The maintenance window maintenance starts within a day and its works are not armed"
+              description: "Rehearse the works on m1 (playbooks/utilities/maintenance-rehearsal.yml), then run playbooks/utilities/maintenance-window.yml again; or run the works by hand at the start (`maintenance-window <config> works`)."
+      - eval_time: 3h15m
+        alertname: MaintenanceWindowNotRun
+        exp_alerts: []
+      - eval_time: 3h16m
+        alertname: MaintenanceWindowNotRun
+        exp_alerts:
+          - exp_labels: {severity: critical, host: m1, instance: "m1:9100", window: maintenance}
+            exp_annotations:
+              evidence: "The start was 1970-01-01 03:00:00 +0000 UTC. Units: no data. Host up for: no data."
+              summary: "The maintenance window maintenance passed its start and was not run"
+              description: "`systemctl status maintenance-window.timer maintenance-window.service` and `journalctl -u maintenance-window` on m1. People were told of this window: run it (`maintenance-window <config> works`) or move it in the schedule and say so."
+      - eval_time: 4h9m
+        alertname: MaintenanceWindowWorkNotDone
+        exp_alerts: []
+      - eval_time: 4h11m
+        alertname: MaintenanceWindowWorkNotDone
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m1, instance: "m1:9100", window: maintenance, work: "move_to_owners /d"}
+            exp_annotations:
+              evidence: "The window ended: 1970-01-01 04:00:00 +0000 UTC. Works: move_to_owners /d done 0."
+              summary: "The work move_to_owners /d of the maintenance window maintenance was not done"
+              description: "`maintenance-window <config> check` on m1 says what refuses it. Do it in another window (the schedule) and tell people, or take the work out of the window."
+      - eval_time: 20m
+        alertname: MaintenanceWindowStale
+        exp_alerts: []
+      - eval_time: 21m
+        alertname: MaintenanceWindowStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m2, instance: "m2:9100", window: maintenance}
+            exp_annotations:
+              evidence: "Last success 21m 0s ago. Units: no data. Host up for: no data."
+              summary: "The maintenance window's tool on m2 has not looked for 20 minutes"
+              description: "A window's start would pass unseen: `systemctl list-timers maintenance-window.timer` and `journalctl -u maintenance-window` on the host."
+      - eval_time: 1m
+        alertname: MaintenanceWindowHeld
+        exp_alerts:
+          - exp_labels: {severity: critical, host: m3, instance: "m3:9100", window: maintenance, phase: held}
+            exp_annotations:
+              evidence: "Works: private_dirs done 0. Closed until: 1970-01-02 01:00:00 +0000 UTC."
+              summary: "The maintenance window maintenance is held: the cluster stays closed"
+              description: "`journalctl -u maintenance-window` on m3 says why, as does the administrators' channel. After seeing to it, `maintenance-window <config> works` finishes and opens."

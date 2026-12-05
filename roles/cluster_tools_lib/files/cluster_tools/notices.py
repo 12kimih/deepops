@@ -43,6 +43,10 @@ KINDS = {
     "disk-warn": "warning",  # a disk warn level passed
     "scratch-purge": EVENT,  # files to be removed on a date (cluster_tools.scratch_space)
     "gpu-cancel-warning": EVENT,  # jobs leaving their GPUs idle, to be cancelled (once per job)
+    # jobs a maintenance window will cancel at its start (cluster_tools.maintenance_window): once
+    # when the window is first seen, once a day before
+    "maintenance-cancel": EVENT,
+    "maintenance-move": EVENT,  # jobs working under a directory a window moves, with the new path
 }
 
 

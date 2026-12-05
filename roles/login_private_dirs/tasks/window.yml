@@ -1,0 +1,12 @@
+---
+# The settings of a maintenance window's private_dirs work (roles/maintenance_window
+# includes this; cluster_tools.private_dirs carries the work): the file that names the
+# directories with the text this role would write, so the work and a later deploy write
+# the same, and whose entries move where.
+- name: Give the maintenance window the private directories work
+  ansible.builtin.set_fact:
+    login_private_dirs_window_work:
+      conf_file: "{{ login_private_dirs_namespace_file }}"
+      conf_text: "{{ lookup('ansible.builtin.template', 'namespace.conf.j2') }}\n"
+      paths: "{{ login_private_dirs_paths }}"
+      excluded: "{{ login_private_dirs_excluded }}"

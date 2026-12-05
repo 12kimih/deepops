@@ -654,6 +654,66 @@ Evidence: Units, Host up for.
 
 Why: No timestamp at all where the unit is installed: the alert above has nothing to compare, so the unit's presence stands in.
 
+## maintenance-window.yml
+
+### MaintenanceWindowUnreserved
+
+The maintenance window {window} has no Slurm reservation covering it (severity `warning`, after `30m`)
+
+Run playbooks/utilities/maintenance-window.yml: it makes the reservation from the window's times (`scontrol show reservation {window}` shows what is there now).
+
+Why: A window whose works need every job stopped holds the nodes with a reservation, so no job starts that would still run at its start. Without it jobs keep starting, and each one is cancelled when the window opens.
+
+### MaintenanceWindowUnarmed
+
+The maintenance window {window} starts within a day and its works are not armed (severity `warning`, after `30m`)
+
+Rehearse the works on {host} (playbooks/utilities/maintenance-rehearsal.yml), then run playbooks/utilities/maintenance-window.yml again; or run the works by hand at the start (`maintenance-window <config> works`).
+
+Evidence: Works.
+
+Why: The run's works are carried by the tool only once each kind was rehearsed on the host; unarmed, the start stops what the works need stopped and waits for an administrator, who may not be awake.
+
+### MaintenanceWindowNotRun
+
+The maintenance window {window} passed its start and was not run (severity `critical`)
+
+`systemctl status maintenance-window.timer maintenance-window.service` and `journalctl -u maintenance-window` on {host}. People were told of this window: run it (`maintenance-window <config> works`) or move it in the schedule and say so.
+
+Evidence: Units, Host up for.
+
+Why: The start came and no run began: the timer is off, the tool failed before its first step, or the host was down. Nothing was stopped and nothing was done.
+
+### MaintenanceWindowHeld
+
+The maintenance window {window} is held: the cluster stays closed (severity `critical`)
+
+`journalctl -u maintenance-window` on {host} says why, as does the administrators' channel. After seeing to it, `maintenance-window <config> works` finishes and opens.
+
+Evidence: Works, Closed until.
+
+Why: A run ended in a state nobody can vouch for, or logins could not be proven: the window stays closed (its reservation moved far out) until an administrator.
+
+### MaintenanceWindowWorkNotDone
+
+The work {work} of the maintenance window {window} was not done (severity `warning`, after `10m`)
+
+`maintenance-window <config> check` on {host} says what refuses it. Do it in another window (the schedule) and tell people, or take the work out of the window.
+
+Evidence: The window ended, Works.
+
+Why: The window is over and a work it carried is not done (skipped: something was not as expected and nothing was changed). What was announced did not happen.
+
+### MaintenanceWindowStale
+
+The maintenance window's tool on {host} has not looked for 20 minutes (severity `warning`)
+
+A window's start would pass unseen: `systemctl list-timers maintenance-window.timer` and `journalctl -u maintenance-window` on the host.
+
+Evidence: Units, Host up for.
+
+Why: The tool looks every few minutes; when it stops, a window's start goes unseen.
+
 ## monitoring.yml
 
 ### Watchdog

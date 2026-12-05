@@ -1,0 +1,18 @@
+---
+# A rehearsal of a maintenance window's works (roles/maintenance_window, tasks_from
+# rehearse), on the host a window runs on: the same tool, as root, on a tree made for it
+# and removed after. Nothing of the cluster is touched: no job, no login session, no
+# reservation, no Slack channel. It records which kinds of work it carried; a window's
+# works are armed only when each of their kinds is in that record
+# (playbooks/utilities/maintenance-window.yml reads it).
+#
+#   ansible-playbook -K playbooks/utilities/maintenance-rehearsal.yml
+- hosts: "{{ hostlist | default('slurm-master[0]') }}"
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Rehearse the works of a maintenance window
+      ansible.builtin.include_role:
+        name: maintenance_window
+        tasks_from: rehearse
+        public: true

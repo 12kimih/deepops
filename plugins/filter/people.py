@@ -64,8 +64,8 @@ import days  # noqa: E402  (plugins/filter/days.py: the one reading of a day)
 STATUSES = ("active", "left")
 KEYS = {"uid", "name", "shell", "accounts", "default_account", "roles", "status", "disk_quota", "ends"}
 QUOTA_KEYS = ("block_hard", "inode_hard")  # warn levels: cluster_user_warn_fraction of them
-# A limit's keys: its hard limits, and the day the kernel enforces them from ("from",
-# plugins/filter/days.py; none: at once). Before it the limit is announced: shown and
+# A limit's keys: its hard limits, and when the kernel enforces them from ("from", a day
+# or a day and an hour, plugins/filter/days.py; none: at once). Before it the limit is announced: shown and
 # warned about, never set (roles/disk_quota).
 LIMIT_KEYS = QUOTA_KEYS + ("from",)
 # A filesystem's keys in disk_quota_filesystems beside its limits: the limits of the
@@ -685,8 +685,8 @@ def people_disk_quotas(people, filesystems):
     out = _disk_limits(people, filesystems)
     for mount, limits in out.items():
         for lim in limits.values():
-            if "from" in lim:  # the day as Unix time, the tool's reading
-                lim["from"] = days.day_start(lim["from"]) if _day_ok(lim["from"]) else _bad_day(mount)
+            if "from" in lim:  # as Unix time, the tool's reading: a day's midnight, an hour's own moment
+                lim["from"] = days.moment_start(lim["from"]) if _day_ok(lim["from"]) else _bad_day(mount)
     return out
 
 
@@ -762,7 +762,9 @@ def _day_ok(value):
 def _bad_day(mount):
     from ansible.errors import AnsibleFilterError
 
-    raise AnsibleFilterError(f"disk_quota_filesystems {mount}: from is a day, YYYY-MM-DD")
+    raise AnsibleFilterError(
+        f"disk_quota_filesystems {mount}: from is a day (YYYY-MM-DD) or a day and an hour (YYYY-MM-DDTHH:MM)"
+    )
 
 
 def people_disk_limited(people, filesystems_each):

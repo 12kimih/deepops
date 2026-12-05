@@ -70,8 +70,12 @@ know whom to ask without a `du` of a full disk.
 
 ## Announced first, enforced from a day
 
-A limit may name the day it is enforced from, `from` (YYYY-MM-DD), beside its hard
-limits, in `disk_quota_filesystems` or in a person's own `disk_quota`:
+A limit may name when it is enforced from, `from` (a day, YYYY-MM-DD: its midnight; or a
+day and an hour, YYYY-MM-DDTHH:MM), beside its hard limits, in `disk_quota_filesystems`
+or in a person's own `disk_quota`. A site that starts its limits when a
+[maintenance window](maintenance-window.md) ends states that in its schedule
+(`limits_from: {after: <the window>}`: the window's scheduled end) and reads it with
+`schedule_at`, so the two move together:
 
 ```yaml
 disk_quota_filesystems:

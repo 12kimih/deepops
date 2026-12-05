@@ -374,7 +374,7 @@ deepops_managed_roles:
   login_shells: {kind: permanent, playbook: playbooks/generic/software.yml}
   maas-controller: {kind: permanent, playbook: playbooks/provisioning/maas.yml}
   maintenance: {kind: operation}
-  maintenance_window: {kind: operation}
+  maintenance_window: {kind: policy, playbook: playbooks/utilities/maintenance-window.yml}
   mofed: {kind: permanent, playbook: playbooks/utilities/mofed.yml}
   move-home-dirs: {kind: oneshot, playbook: playbooks/generic/authentication.yml}
   netapp-trident: {kind: permanent, playbook: playbooks/k8s-cluster/netapp-trident.yml}

@@ -92,7 +92,7 @@ class Posts(unittest.TestCase):
 
     def test_every_class_and_the_folds_text_are_named(self):
         self.assertEqual(
-            set(slack.CLASSES), {"kept", "notice", "log", "report", "action", "answer", "restored"}
+            set(slack.CLASSES), {"kept", "notice", "log", "report", "event", "action", "answer", "restored"}
         )
         self.assertEqual(set(slack.FOLD_TEXT), set(slack.LANGUAGE.values()))
         for text in slack.FOLD_TEXT.values():

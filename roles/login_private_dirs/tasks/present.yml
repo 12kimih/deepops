@@ -61,6 +61,19 @@
     label: "{{ item.item }}"
   when: not ansible_check_mode
 
+- name: Check when the directories turn private
+  ansible.builtin.assert:
+    that: login_private_dirs_activation in ['deploy', 'window']
+    fail_msg: "login_private_dirs_activation is deploy or window, not {{ login_private_dirs_activation }}."
+    quiet: true
+
+- name: Read whether the directories are named already
+  ansible.builtin.stat:
+    path: "{{ login_private_dirs_namespace_file }}"
+  register: login_private_dirs_named
+
+# With activation window, naming the directories is the maintenance window's work
+# (cluster_tools.private_dirs): written here only once it has been, to keep it as set.
 - name: Configure which directories each login gets its own of
   ansible.builtin.template:
     src: namespace.conf.j2
@@ -68,6 +81,7 @@
     owner: root
     group: root
     mode: "0644"
+  when: login_private_dirs_activation == 'deploy' or login_private_dirs_named.stat.exists
 
 - name: Write the PAM profile
   ansible.builtin.template:
