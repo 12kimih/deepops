@@ -53,8 +53,11 @@ egress_policy_ssh_node_rate: "{{ '600/minute' if inventory_hostname in groups['s
 egress_policy_ssh_node_burst: "{{ 1200 if inventory_hostname in groups['slurm-login'] | default([]) else 120 }}"
 
 # Log rejected connections to the kernel log, with the uid (journalctl -k), at most
-# this often.
+# this often, and at this level (nft's names: emerg, alert, crit, err, warn, notice,
+# info, debug). A refusal is the policy at work, not a fault of the kernel's: left to
+# nft's own default (warn) each one counted among the host's warnings.
 egress_policy_log_rate: 10/minute
+egress_policy_log_level: info
 
 # Client SSH settings for every user (/etc/ssh/ssh_config.d; a user's ~/.ssh/config
 # wins). One attempt with a timeout, so a script cannot retry in a tight loop.
