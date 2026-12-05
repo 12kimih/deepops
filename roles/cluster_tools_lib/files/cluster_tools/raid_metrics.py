@@ -23,6 +23,29 @@ storcli's JSON output (`J`), and writes:
   raid_consistency_checks_completed{controller},
   raid_consistency_check_next_start_timestamp_seconds{controller}   the same of the
                                                          consistency check (`show cc`)
+  raid_patrol_read_delay_hours{controller}, raid_consistency_check_delay_hours{controller}
+                                                         the hours between scheduled runs
+  raid_patrol_read_paused{controller}, raid_consistency_check_paused{controller}
+                                                         1 while paused
+  raid_patrol_read_drives_done{controller}               of a running patrol read, the
+                                                         drives done ("Active N": the
+                                                         StorCLI guide says N drives
+                                                         completed)
+  raid_patrol_read_rate_percent{controller}, raid_consistency_check_rate_percent{controller},
+  raid_background_init_rate_percent{controller}, raid_rebuild_rate_percent{controller}
+                                                         the share of the drives' time each
+                                                         background task may take
+                                                         (`show prrate`, ccrate, bgirate,
+                                                         rebuildrate)
+  raid_vd_operation_active{controller,vd,operation}      1 while a consistency check or a
+                                                         background initialization runs
+                                                         on the VD (`/cN/vall show cc`,
+                                                         `show bgi`)
+  raid_vd_operation_progress_ratio{controller,vd,operation}  its progress, 0 to 1
+  raid_metrics_part_unread{controller,part}              1 when storcli answered a part
+                                                         and none of what this reads was
+                                                         in it: the parser is wrong for
+                                                         this storcli, never a guess
   raid_patrol_read_last_success_timestamp_seconds{controller},
   raid_consistency_check_last_success_timestamp_seconds{controller}
       When this collector last saw the controller's count of completed runs rise or,
@@ -50,7 +73,12 @@ controller that will never get one is declared so, and then only a module that a
 is told), patrol_read_days and consistency_check_days (within how many days each must
 complete, 0 for never asked), and state (the file the last completions are kept in).
 A field storcli does not report is left out, never guessed: the alerts (roles/prometheus
-rules raid-metrics.yml) read what is there. The file is written atomically. Python 3.9
+rules raid-metrics.yml) read what is there. The rates and the per-VD operations are read
+from their documented commands (Broadcom's StorCLI 12Gb/s MegaRAID Tri-Mode guide names
+`show prrate`, `show ccrate` and the rows "PR Mode", "PR Execution Delay", "CC Current
+State") in the answer's shape the other `show` commands have; no captured answer of
+them exists yet (storcli needs root), so a part answered without what is read is
+raid_metrics_part_unread 1 and a line on stderr, never a value made up. The file is written atomically. Python 3.9
 or newer, standard library only.
 """
 
@@ -76,11 +104,18 @@ CONFIG_OPTIONAL = {"cache_protection": bool, "patrol_read_days": NUMBER, "consis
 # start and whether one runs.
 CHECKS = (
     ("patrolread", "patrol_read", "patrol_reads_completed",
-     {"mode": "PR Mode", "completed": "PRs completed", "next": "PR Next Start time", "active": "PR Current State"}),
+     {"mode": "PR Mode", "completed": "PRs completed", "next": "PR Next Start time", "active": "PR Current State",
+      "delay": "PR Execution Delay"}),
     ("cc", "consistency_check", "consistency_checks_completed",
      {"mode": "CC Operation Mode", "completed": "CC Number of iterations", "next": "CC Next Starttime",
-      "active": "CC Current State"}),
+      "active": "CC Current State", "delay": "CC Execution Delay"}),
 )  # fmt: skip
+# The background tasks' rates: storcli's `show` word and the series' name. UNVERIFIED
+# against a real answer (tests/raid-metrics: fixtures marked so).
+RATES = (("prrate", "patrol_read"), ("ccrate", "consistency_check"), ("bgirate", "background_init"),
+         ("rebuildrate", "rebuild"))  # fmt: skip
+# The per-VD operations: `/cN/vall show WORD` and the operation label. UNVERIFIED likewise.
+VD_OPERATIONS = (("cc", "consistency_check"), ("bgi", "background_init"))
 # The PD states that mean a drive is out of the array (storcli's legend).
 FAILED = {"Offln", "UBad", "Failed", "UBUnsp"}
 
@@ -209,6 +244,13 @@ def check_metrics(values, cid, name, counter, rows, shown):
     state = shown.get(rows["active"])
     if state is not None:
         values[prom.key(f"raid_{name}_active", controller=c)] = int(str(state).startswith("Active"))
+        values[prom.key(f"raid_{name}_paused", controller=c)] = int(str(state).startswith("Paused"))
+        done = re.fullmatch(r"Active (\d+)", str(state).strip())
+        if done and name == "patrol_read":
+            values[prom.key("raid_patrol_read_drives_done", controller=c)] = int(done[1])
+    delay = number(shown.get(rows["delay"]))
+    if delay is not None:
+        values[prom.key(f"raid_{name}_delay_hours", controller=c)] = delay
     mode = shown.get(rows["mode"])
     if mode is not None:
         values[prom.key(f"raid_{name}_mode_info", controller=c, mode=str(mode))] = 1
@@ -219,6 +261,45 @@ def check_metrics(values, cid, name, counter, rows, shown):
     if completed is not None:
         values[prom.key(f"raid_{counter}", controller=c)] = int(completed)
     return None if completed is None else int(completed)
+
+
+def unread(values, cid, part):
+    """PART was answered and held nothing this reads: said, and exported, never guessed."""
+    print(f"raid-metrics: storcli /c{cid} {part} answered without what is read from it: "
+          "capture its J output and fix the parser (cluster_tools.raid_metrics)", file=sys.stderr)  # fmt: skip
+    values[prom.key("raid_metrics_part_unread", controller=str(cid), part=part)] = 1
+
+
+def rate(shown):
+    """The percent of a `show prrate` (ccrate, ...) answer's Controller Properties: the
+    one row whose name says rate, its value a number ("30", "30%"); None without one."""
+    found = [number(v) for k, v in shown.items() if "rate" in k.lower() and number(v) is not None]
+    return found[0] if len(found) == 1 else None
+
+
+def rate_metrics(values, cid, word, name, data):
+    value = rate(properties(data))
+    if value is None:
+        unread(values, cid, f"show {word}")
+    else:
+        values[prom.key(f"raid_{name}_rate_percent", controller=str(cid))] = value
+
+
+def operation_metrics(values, cid, word, operation, data):
+    """Each VD's operation from `/cN/vall show WORD` DATA: its "VD Operation Status" rows
+    ({"VD", "Operation", "Progress%", "Status"}, as storcli's other per-VD answers list
+    rows), progress "-" while none runs."""
+    rows = (data or {}).get("VD Operation Status")
+    if not isinstance(rows, list) or not all(isinstance(r, dict) and "VD" in r for r in rows):
+        unread(values, cid, f"/vall show {word}")
+        return
+    for r in rows:
+        labels = {"controller": str(cid), "vd": str(r["VD"]), "operation": operation}
+        status = str(r.get("Status", ""))
+        values[prom.key("raid_vd_operation_active", **labels)] = int(status.lower().startswith("in progress"))
+        progress = number(r.get("Progress%"))
+        if progress is not None:
+            values[prom.key("raid_vd_operation_progress_ratio", **labels)] = progress / 100
 
 
 def last_completed(seen, key, completed, now):
@@ -280,6 +361,14 @@ def collect(storcli, now=None, declared=None, seen=None):
                     values[prom.key(f"raid_{name}_last_success_timestamp_seconds", controller=str(cid))] = (
                         last_completed(seen, f"{cid}/{name}", completed, at)
                     )
+        for word, name in RATES:
+            for _, rdata, _ in optional(storcli, f"/c{cid}", "show", word):
+                if rdata is not None:
+                    rate_metrics(values, cid, word, name, rdata)
+        for word, operation in VD_OPERATIONS:
+            for _, odata, _ in optional(storcli, f"/c{cid}/vall", "show", word):
+                if odata is not None:
+                    operation_metrics(values, cid, word, operation, odata)
     for name in ("patrol_read", "consistency_check"):
         days = declared.get(f"{name}_days", 0)
         if days:

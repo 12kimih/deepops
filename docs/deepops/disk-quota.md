@@ -12,8 +12,18 @@ lists its filesystems in `disk_quota_filesystems`, each with its own limits (def
 
 | Level | Settings | What happens past it |
 |---|---|---|
-| hard | `block_hard`, `inode_hard` | The kernel refuses the write at once. The only limit enforced. |
+| hard | `block_hard`, `inode_hard` | The kernel refuses the write that would pass it (EDQUOT, "Disk quota exceeded"). The only limit enforced. Over NFS, see below. |
 | warn | `cluster_user_warn_fraction` (0.9) of each hard limit | Nothing is refused. The level is exported with the usage; an alert names who is past it, and the people's notices (Slack) read it. |
+
+On the filesystem itself the write that passes the limit fails. An NFS client (every
+compute node, and every user of an export from the login node) caches writes and sends
+them later, so the server's refusal reaches the program when the client writes them
+back: at a later `write`, at `fsync` or at `close`. nfs(5), "Close-to-open cache
+consistency": "When the application closes the file, the NFS client writes back any
+pending changes to the file so that the next opener can view the changes. This also
+gives the NFS client an opportunity to report write errors to the application via the
+return code from close(2)." A program that does not check `close` and `fsync` (a shell
+redirection that is not checked, much C and C++) can believe it wrote what was lost.
 
 A limit is set by its hard limits alone; every warn level is the one fraction of its hard
 limit, the same fraction every personal warning on the cluster uses, so the two never
@@ -133,9 +143,33 @@ quotas are on: every time the role turns them on it counts afresh first (quotach
 low priority, up to a day on a large filesystem). Writes during that count are still
 missed, so before limits go on, recount when the filesystem is quiet:
 `sudo quotaoff -u <mount>`, then `playbooks/generic/disk-quota.yml` for the host (it
-counts and turns quotas on again). ext4's quota feature (below) keeps exact counts in
-the kernel and never needs this; move to it at the next window that can unmount the
-filesystem.
+counts and turns quotas on again). quotacheck(8): "It is also unwise to run quotacheck on
+a live filesystem as actual usage may change during the scan. To prevent this,
+quotacheck tries to remount the filesystem read-only before starting the scan" (the role
+passes `-m`, which skips that, so a file changed while its directory is counted and
+before quotas go on is counted wrong until the next count). ext4's quota feature
+(below) keeps the counts in hidden inodes that the filesystem updates with every change
+(ext4(5): the quota files "to be hidden inodes", quotas "enabled automatically when the
+file system is mounted") and never needs this; move to it at the next window that can
+unmount the filesystem.
+
+### Accounting drift
+
+The weekly walk (`disk_quota_scan`, below) counts what each limited person holds on a
+filesystem whose quotas the role counts (allocated blocks, `st_blocks`, and inodes, a
+hard link once, a collaboration folder inside a home once) and compares it with the
+kernel's count, read just before and just after the walk: the drift is the walk's count
+minus the nearer of the two (0 between them, which a person writing during the walk
+lands in). Exported as `disk_quota_scan_used_bytes`, `disk_quota_scan_used_inodes`,
+`disk_quota_accounting_drift_bytes` and `disk_quota_accounting_drift_inodes`
+(`filesystem`, `user`), with `disk_quota_scan_complete{filesystem}` 0 when the walk
+stopped at `disk_quota_scan_max_entries` (then nothing is compared).
+`DiskQuotaAccountingDrift` (warning, the administrators') fires past a GiB and 1% of
+the person's usage, or ten thousand files and 1%: a count that hard limits and submit
+holds act on is wrong. With journaled quota files the fix is a recount with quotas off
+(above), in a quiet hour; with the quota feature the filesystem keeps its own count.
+What else can make a small drift: files of the person's outside the scanned bases, and a
+file written and removed again during the walk.
 
 A filesystem with `{}` (the default) only counts. A timer exports the usage
 every `disk_quota_metrics_interval`:
@@ -164,7 +198,14 @@ folder) unused past `cluster_user_stale_days`, the largest and longest unused fi
 runs it (`disk_quota_scan_on_calendar`) with its reads capped
 (`disk_quota_scan_read_iops`, `{"/home": 400}`: about what one person may take of the
 disk's random reads; an I/O priority would hold nothing back,
-`docs/slurm-cluster/io-fairness.md`). The scratch space is weighed by
+`docs/slurm-cluster/io-fairness.md`), for up to `disk_quota_scan_timeout` (6 days: under
+the cap a home server's walk takes more than a day). Its memory is bounded by
+`disk_quota_scan_memory_high` (systemd `MemoryHigh=`, 4G): the walk itself holds the
+directories still to enter and one entry at a time, but every inode and directory entry
+it looks up stays in the kernel's caches, charged to its cgroup
+(Documentation/admin-guide/cgroup-v2.rst, "Memory": "Kernel data structures such as
+dentries and inodes"); a walk of a home server without the bound peaked at 107 GiB of
+the server's memory, the page cache NFS serves from. The scratch space is weighed by
 its own daily cleanup walk (`roles/scratch_space`), never a second one: list it in
 `disk_quota_scan` never.
 

@@ -16,7 +16,8 @@ a level; in the thread its users among PEOPLE (the roster's active logins), ever
 largest first, with their day's growth and their levels, and everyone else (root, the
 services, people who left) in a table of their own; the projects (directory trees with
 one limit). Everyone past a warn level is named: the
-warn level only notifies, and the hard limit is the one the kernel enforces, at once.
+warn level only notifies, and the hard limit is the one the kernel enforces (over NFS the
+refusal reaches a program at a later write, fsync or close: docs/deepops/disk-quota.md).
 A person is told by DM when they first pass a level, every day at a hard limit, and
 again every repeat_days while past the same warn level; the card names everyone past a
 level every day, as text, never a mention. How full a filesystem is shows on its gauge
@@ -236,7 +237,8 @@ def starts_text(entry):
 
 
 # What an enforced hard limit means for the person at it, each said one way: the kernel
-# refuses the write that would pass it; the site holds their new jobs while its submit
+# refuses the write that would pass it (an NFS client learns of it when it writes back:
+# at a later write, fsync or close, nfs(5)); the site holds their new jobs while its submit
 # hold on disk is on (cluster_tools.submit_holds), until they are under it again.
 REFUSED = "쓰기 거부"
 HELD = "새 잡 제출 보류"

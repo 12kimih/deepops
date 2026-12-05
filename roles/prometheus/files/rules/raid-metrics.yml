@@ -250,3 +250,38 @@ groups:
           #   bmc_sensors()
           evidence: "Now: {{ $value }} C. Fans: {{ with printf `ipmi_fan_speed_rpm{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. Sensors not ok: {{ with printf `{__name__=~\"ipmi_(temperature|fan_speed|voltage|current|power|sensor)_state\", host=%q, type!=\"Physical Security\"} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}none{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # storcli answered a part and nothing the collector reads was in it: the parser is
+      # wrong for this storcli (the rates and per-VD operations are read from documented
+      # commands in an assumed shape until a real answer is captured).
+      - alert: RaidMetricsPartUnread
+        expr: raid_metrics_part_unread == 1
+        for: 1h
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The RAID collector on {{ $labels.host }} cannot read storcli's {{ $labels.part }}"
+          description: >-
+            Its series are missing, not guessed: run `storcli64 /c{{ $labels.controller }} {{ $labels.part }} J`
+            on {{ $labels.host }} and fix the parser (cluster_tools.raid_metrics) and its test fixture.
+          # evidence: rows('Parts unread', 'raid_metrics_part_unread{host=%q} == 1', '{part}', by='host')
+          evidence: "Parts unread: {{ with printf `raid_metrics_part_unread{host=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"part\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.part }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
+      # A patrol read and a consistency check both running read the same drives at once;
+      # on an array that is also what the NFS server writes through, both slow everyone.
+      - alert: RaidBackgroundChecksTogether
+        expr: raid_patrol_read_active == 1 and on (instance, controller) raid_consistency_check_active == 1
+        for: 6h
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "A patrol read and a consistency check run together on RAID controller {{ $labels.controller }} of {{ $labels.host }}"
+          description: >-
+            Both read every drive; together they take what NFS clients wait on. Declare their
+            schedules apart (raid_patrol_read and raid_consistency_check, roles/raid_policy;
+            docs/deepops/raid.md), or pause one by hand
+            (`storcli64 /c{{ $labels.controller }} pause patrolread`).
+          # evidence: rows('Patrol read rate', 'raid_patrol_read_rate_percent{host=%q, controller=%q}', '{value}%', by=('host', 'controller'));
+          #   rows('Check rate', 'raid_consistency_check_rate_percent{host=%q, controller=%q}', '{value}%', by=('host', 'controller'));
+          #   rows('Check progress', 'raid_vd_operation_progress_ratio{host=%q, controller=%q, operation="consistency_check"}', '{vd} {value:percent}', by=('host', 'controller'))
+          evidence: "Patrol read rate: {{ with printf `raid_patrol_read_rate_percent{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}%{{ end }}{{ else }}no data{{ end }}. Check rate: {{ with printf `raid_consistency_check_rate_percent{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}%{{ end }}{{ else }}no data{{ end }}. Check progress: {{ with printf `raid_vd_operation_progress_ratio{host=%q, controller=%q, operation=\"consistency_check\"}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"vd\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.vd }} {{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"

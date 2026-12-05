@@ -7,6 +7,8 @@ RequiresMountsFor={{ scratch_space_root }}
 Type=oneshot
 # A oneshot has no start timeout by default; one hang would stop its timer for good.
 TimeoutStartSec=12h
+# The inodes and directory entries the walk looks up are charged to it: reclaimed from here.
+MemoryHigh={{ scratch_space_purge_memory_high }}
 StateDirectory=scratch-space
 StateDirectoryMode=0700
 # The directory may sit on /run, which is empty after a boot.

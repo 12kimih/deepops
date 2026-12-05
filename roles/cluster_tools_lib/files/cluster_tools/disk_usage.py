@@ -6,7 +6,8 @@ All from Prometheus (prometheus_url in the site file), the series the cluster al
 keeps; nothing is measured here:
   space    roles/disk_quota's metrics: the bytes and files each person holds on each
            counted filesystem, the warn level (a notice) and the hard limit (the kernel
-           refuses the write that would pass it; an announced one from its moment)
+           refuses the write that would pass it, which over NFS a program sees at a later
+           write, fsync or close; an announced one from its moment)
   folders  the folders worth cleaning (cluster_tools.cleanup: unused past the stale
            period), the largest and longest unused first
   sizes    every folder of the person's (one level below their home or a collaboration
@@ -94,7 +95,8 @@ def rest(selector):
 NOTES = [
     "Sources, all read from Prometheus (nothing is measured here):\n"
     "  space    the disk quota metrics: bytes and files on each counted filesystem, the warn\n"
-    "           level (a notice) and the limit (the kernel refuses the write past it; a\n"
+    "           level (a notice) and the limit (the kernel refuses the write past it; over\n"
+    "           NFS the error comes at a later write, at fsync or at close, so check them; a\n"
     "           limit announced and not enforced yet, from the moment shown with it).\n"
     "           The host itself answers `quota -s` with the live figures.\n"
     "  folders  the folders worth cleaning: unused past the stale period, the largest and\n"

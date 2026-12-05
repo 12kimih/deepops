@@ -1,6 +1,6 @@
 """cleanup: the folders worth cleaning on a filesystem, one way for every scanner.
 
-    walk(host, top, dev, skip, budget)       -> (path, lstat) of every file under TOP
+    walk(host, top, dev, skip, budget[, dirs]) -> (path, lstat) of every file under TOP
     folders = Folders(bases)                 add(path, owner, size, used) per file
     folders.ranked(now, stale_days, top)     -> the TOP folders, most worth cleaning first
     values(filesystem, ranked, now)          -> their textfile metrics (cluster_tools.prom)
@@ -59,35 +59,54 @@ DAY = 86400
 SIZED_TOP = 50
 
 
-def walk(host, top, dev, skip, budget):
+def walk(host, top, dev, skip, budget, dirs=None):
     """(path, lstat) of every regular file and symbolic link under TOP (str) on device
     DEV, never following a link nor entering another filesystem, SKIP (paths) left out;
-    BUDGET ([n]) counts the entries looked at down to 0, which stops the walk. HOST has
-    scandir and lstat (os's, or a test's)."""
+    BUDGET ([n]) counts the entries looked at down to 0, which stops the walk. DIRS, when
+    given, is called (path, lstat) for each directory below TOP it enters. HOST has
+    scandir and lstat (os's, or a test's).
+
+    What it holds is the directories still to enter (depth first, so the siblings on
+    the way down) and one directory's entry at a time: a directory's listing is read as
+    it streams, never kept whole (a directory of millions of files is millions of
+    entries). Most of the memory a walk of a large tree is charged for is the kernel's,
+    not this: each inode and directory entry it looks up stays in the kernel's caches,
+    charged to the walk's cgroup (Documentation/admin-guide/cgroup-v2.rst, "Memory":
+    "Kernel data structures such as dentries and inodes"), which the units that walk
+    bound with MemoryHigh= (the weekly home scan's peaked at 107 GiB without it)."""
     stack = [top]
     while stack:
         path = stack.pop()
         try:
-            entries = list(host.scandir(path))
+            entries = host.scandir(path)
         except OSError:
             continue
-        for entry in entries:
-            if budget[0] <= 0:
-                return
-            budget[0] -= 1
-            child = os.path.join(path, entry.name)
-            if child in skip:
-                continue
-            try:
-                st = host.lstat(child)
-            except OSError:
-                continue
-            if st.st_dev != dev:
-                continue
-            if stat.S_ISDIR(st.st_mode):
-                stack.append(child)
-            elif stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode):
-                yield child, st
+        try:
+            for entry in entries:
+                if budget[0] <= 0:
+                    return
+                budget[0] -= 1
+                child = os.path.join(path, entry.name)
+                if child in skip:
+                    continue
+                try:
+                    st = host.lstat(child)
+                except OSError:
+                    continue
+                if st.st_dev != dev:
+                    continue
+                if stat.S_ISDIR(st.st_mode):
+                    stack.append(child)
+                    if dirs is not None:
+                        dirs(child, st)
+                elif stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode):
+                    yield child, st
+        except OSError:
+            continue  # the directory went while it was read
+        finally:
+            close = getattr(entries, "close", None)
+            if close:
+                close()
 
 
 # The clocks a cleanup may judge by, its setting's values (see the module's text).

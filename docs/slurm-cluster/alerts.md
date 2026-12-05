@@ -190,6 +190,16 @@ Evidence: Used, Levels, Owners.
 
 Why: A project's owners (disk_quota_projects owners, disk_quota_project_owner) are told by DM as a person past their own level is, and the daily disk card names the project: the alert then stays on the dashboards (class user). With no owner nobody is told, so it is the administrators'.
 
+### DiskQuotaAccountingDrift
+
+The quota accounting of {user} on {host}:{filesystem} differs from what is on disk (severity `warning`)
+
+The weekly walk found more than a GiB (or ten thousand files), and more than 1%, more or less than the kernel counts for them, beyond what changed while it walked: their limit and any submit hold act on a wrong count. On ext4 with journaled quota files a recount needs the quotas off (quotacheck(8)); the quota feature keeps its own count (docs/deepops/disk-quota.md, "Accounting drift").
+
+Evidence: Walk minus kernel, Files, Kernel now.
+
+Why: The weekly walk's count of a limited person against the kernel's accounting before and after it (cluster_tools.disk_quota scan): a gap past what changes during the walk explain is counts gone wrong, which a quotacheck on a live filesystem can leave for good, and which hard limits and submit holds act on.
+
 ## egress-policy.yml
 
 ### EgressPolicyNotLoaded
@@ -1181,6 +1191,26 @@ RAID controller {controller} on {host} is at {value} C (severity `warning`, afte
 The controller's chip runs hot: check the server's fans and airflow over the PCIe slot (`ipmitool sdr type Fan`). It throttles and then resets when hotter.
 
 Evidence: Now, Fans, Sensors not ok.
+
+### RaidMetricsPartUnread
+
+The RAID collector on {host} cannot read storcli's {part} (severity `warning`, after `1h`)
+
+Its series are missing, not guessed: run `storcli64 /c{controller} {part} J` on {host} and fix the parser (cluster_tools.raid_metrics) and its test fixture.
+
+Evidence: Parts unread.
+
+Why: storcli answered a part and nothing the collector reads was in it: the parser is wrong for this storcli (the rates and per-VD operations are read from documented commands in an assumed shape until a real answer is captured).
+
+### RaidBackgroundChecksTogether
+
+A patrol read and a consistency check run together on RAID controller {controller} of {host} (severity `warning`, after `6h`)
+
+Both read every drive; together they take what NFS clients wait on. Declare their schedules apart (raid_patrol_read and raid_consistency_check, roles/raid_policy; docs/deepops/raid.md), or pause one by hand (`storcli64 /c{controller} pause patrolread`).
+
+Evidence: Patrol read rate, Check rate, Check progress.
+
+Why: A patrol read and a consistency check both running read the same drives at once; on an array that is also what the NFS server writes through, both slow everyone.
 
 ## rolling-updates.yml
 

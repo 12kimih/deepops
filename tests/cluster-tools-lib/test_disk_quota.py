@@ -472,5 +472,101 @@ class Scan(unittest.TestCase):
             self.assertTrue(any("/alice/live" in n for n in sized))
 
 
+class Accounting(unittest.TestCase):
+    """The weekly walk adds up each limited person's blocks and inodes and compares them
+    with the kernel's accounting before and after it: a drift no unmount is needed to see."""
+
+    def tree(self, tmp):
+        import os
+
+        os.makedirs(os.path.join(tmp, "home", "me", "d"))
+        for name in ("a", "b"):
+            with open(os.path.join(tmp, "home", "me", "d", name), "wb") as f:
+                f.write(b"x" * 100000)
+        os.link(os.path.join(tmp, "home", "me", "d", "a"), os.path.join(tmp, "home", "me", "hard"))
+        # A base inside another: walked once, as itself.
+        os.makedirs(os.path.join(tmp, "home", "shared", "projects", "p"))
+        with open(os.path.join(tmp, "home", "shared", "projects", "p", "c"), "wb") as f:
+            f.write(b"y" * 100000)
+
+    def run_scan(self, tmp, kernel_kib, kernel_files, max_entries=1000):
+        import os
+
+        home = os.path.join(tmp, "home")
+        reads = []
+
+        class Real(dq.Host):
+            def owner(self, uid):
+                return "me" if uid == os.getuid() else str(uid)
+
+            def run(self, argv, check=True, timeout=None):
+                reads.append(argv)
+                k = kernel_kib[min(len(reads) - 1, len(kernel_kib) - 1)]
+                return CSV_HEAD + f"#{os.getuid()},--,--,{k},0,0,,{kernel_files},0,0,\n"
+
+        cfg = {"scan": {home: [os.path.join(home, "*"), os.path.join(home, "shared", "projects", "*")]},
+               "filesystems": {home: {"me": {"block_hard": "1T"}}},
+               "scan_top": 5, "scan_max_entries": max_entries, "stale_days": 60}  # fmt: skip
+        return dq.scan(Real(), cfg, NOW), reads
+
+    def blocks(self, tmp):
+        import os
+
+        seen, total, files = set(), 0, 0
+        for d, dirs, names in os.walk(os.path.join(tmp, "home")):
+            for n in [*dirs, *names]:
+                st = os.lstat(os.path.join(d, n))
+                if (st.st_dev, st.st_ino) in seen:
+                    continue
+                seen.add((st.st_dev, st.st_ino))
+                total, files = total + st.st_blocks * 512, files + 1
+        return total, files
+
+    def test_a_count_between_the_kernels_two_is_no_drift_and_one_outside_is(self):
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self.tree(tmp)
+            found, files = self.blocks(tmp)  # every directory and file below home, the link once
+            labels = {"filesystem": os.path.join(tmp, "home"), "user": "me"}
+            values, reads = self.run_scan(tmp, [found // 1024, found // 1024], files)
+            self.assertEqual(
+                [r[0] for r in reads], ["repquota", "repquota"], "read before and after the walk"
+            )
+            self.assertEqual(values[prom.key("disk_quota_scan_used_bytes", **labels)], found,
+                             "a hard link once, a nested base once, the directories too")  # fmt: skip
+            self.assertEqual(values[prom.key("disk_quota_scan_used_inodes", **labels)], files)
+            self.assertEqual(values[prom.key("disk_quota_accounting_drift_bytes", **labels)], 0)
+            self.assertEqual(values[prom.key("disk_quota_accounting_drift_inodes", **labels)], 0)
+            # The kernel says 1 GiB more than there is, before and after: drift.
+            values, _ = self.run_scan(tmp, [found // 1024 + 1048576] * 2, files + 7)
+            self.assertEqual(values[prom.key("disk_quota_accounting_drift_bytes", **labels)], -(1 << 30))
+            self.assertEqual(values[prom.key("disk_quota_accounting_drift_inodes", **labels)], -7)
+            # It grew during the walk from below to above the count: between, no drift.
+            values, _ = self.run_scan(tmp, [found // 1024 - 100, found // 1024 + 100], files)
+            self.assertEqual(values[prom.key("disk_quota_accounting_drift_bytes", **labels)], 0)
+
+    def test_a_walk_cut_short_compares_nothing(self):
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self.tree(tmp)
+            values, _ = self.run_scan(tmp, [1, 1], 1, max_entries=2)
+            home = os.path.join(tmp, "home")
+            self.assertEqual(values[prom.key("disk_quota_scan_complete", filesystem=home)], 0)
+            self.assertFalse([k for k in values if "accounting_drift" in k])
+
+    def test_a_repquota_without_a_column_is_an_error_never_a_zero(self):
+        with self.assertRaisesRegex(dq.Error, "BlockHardLimit"):
+            dq.report("User,BlockUsed,BlockSoftLimit,FileUsed,FileSoftLimit,FileHardLimit\n#1000,5,0,1,0,0\n")
+
+    def test_drift_is_the_distance_to_the_kernels_two_counts(self):
+        self.assertEqual(dq.drift(5, 4, 6), 0)
+        self.assertEqual(dq.drift(10, 4, 6), 4)
+        self.assertEqual(dq.drift(1, 6, 4), -3)
+
+
 if __name__ == "__main__":
     unittest.main()

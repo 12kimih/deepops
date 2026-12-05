@@ -17,6 +17,29 @@ set write-back with storcli). CONFIG declares it instead (roles/raid_policy):
             a setting left out is left as the drive has it
   vds       {VD number or OS device ("239", "/dev/sdb"): settings}, over vd for that one
 
+and, per controller, the two background checks' schedules and rates, each left as the
+controller has it while undeclared ({}):
+
+  patrol_read        {mode: auto, manual or off, delay_hours: hours between runs,
+                      start: "YYYY/MM/DD HH" of the first, rate: percent}
+  consistency_check  {mode: seq (one VD at a time), conc (all at once) or off,
+                      delay_hours, start, rate}
+  rate_max           the highest rate either may be declared (a bound: a high rate takes
+                     the drives' time from what the host reads and writes)
+  gap_hours          with both declared on: they share one period and start at least
+                     this many hours apart, both ways round, so a scheduled run of one
+                     never starts beside the other's (each still runs as long as it takes)
+
+The syntax is Broadcom's StorCLI 12Gb/s MegaRAID Tri-Mode guide's ("Patrol Read",
+"Consistency Check"): `set patrolread=on mode=auto|manual` or `=off`, `set patrolread
+delay=<hours>` and `starttime=<yyyy/mm/dd hh>`, `set cc=off|seq|conc delay=<hours>
+starttime=<yyyy/mm/dd hh>`, `show patrolread`, `show cc`, `show ccrate`. `show prrate`,
+`set prrate=` and `set ccrate=` are the same commands' rate forms, not on the pages read,
+and no answer of the rate or schedule commands has been captured (storcli needs root): a
+row read differently than expected stops the run (CannotRun), never a guess. A start is
+the schedule's anchor: set when the mode or the period changes, never compared after
+(the controller moves its next start each run).
+
 write is the policy the drive is set to: WB writes back only while the cache is
 protected (a CacheVault or BBU, healthy), through otherwise, so it is safe before the
 CacheVault is in (cluster_tools.storcli). read and io are what the drive does now (its
@@ -33,7 +56,25 @@ from .exits import AT_RISK, CANNOT_RUN, CannotRun, NoAnswer
 from .storcli import ask, cache_policy, vd_properties
 
 CONFIG_KEYS = {"storcli": str, "vd": dict}
-CONFIG_OPTIONAL = {"vds": dict}
+CONFIG_OPTIONAL = {
+    "vds": dict,
+    "patrol_read": dict,
+    "consistency_check": dict,
+    "rate_max": int,
+    "gap_hours": int,
+}
+# The background checks: storcli's show word, the modes, the rows of its answer, the
+# show and set words of its rate.
+CHECKS = {
+    "patrol_read": {"show": "patrolread", "modes": ("auto", "manual", "off"), "mode": "PR Mode",
+                    "delay": "PR Execution Delay", "rate": "prrate"},
+    "consistency_check": {"show": "cc", "modes": ("seq", "conc", "off"), "mode": "CC Operation Mode",
+                          "delay": "CC Execution Delay", "rate": "ccrate"},
+}  # fmt: skip
+# storcli's mode words as this tool's.
+_MODES = {"auto": "auto", "manual": "manual", "disable": "off", "disabled": "off", "off": "off",
+          "concurrent": "conc", "sequential": "seq"}  # fmt: skip
+START = re.compile(r"(\d{4})/(\d{2})/(\d{2}) (\d{2})")
 # Each setting: its allowed values, storcli's set argument and each value's word there.
 SETTINGS = {
     "write": ("wrcache", {"WB": "WB", "WT": "WT"}),
@@ -74,13 +115,65 @@ def _check_settings(path, where, settings):
             )
 
 
+def _start_hours(text):
+    """A start's hours since the epoch, by the calendar alone (the controller's clock)."""
+    import calendar
+
+    y, m, d, h = (int(x) for x in START.fullmatch(text).groups())
+    return calendar.timegm((y, m, d, h, 0, 0)) // 3600
+
+
+def _check_schedules(path, cfg):
+    """Each declared check's keys and values; with both on, one period, starts apart."""
+    for name, rules in CHECKS.items():
+        want = cfg[name]
+        unknown = sorted(set(want) - {"mode", "delay_hours", "start", "rate"})
+        if unknown:
+            raise config.ConfigError(
+                f"{path}: {name}.{unknown[0]} is no setting (mode, delay_hours, start, rate)"
+            )
+        if "mode" in want and want["mode"] not in rules["modes"]:
+            raise config.ConfigError(
+                f"{path}: {name}.mode is one of {', '.join(rules['modes'])}, not {want['mode']!r}"
+            )
+        delay = want.get("delay_hours")
+        if delay is not None and (not isinstance(delay, int) or isinstance(delay, bool) or delay < 1):
+            raise config.ConfigError(f"{path}: {name}.delay_hours is a whole number of hours, 1 or more")
+        if "start" in want and not START.fullmatch(str(want["start"])):
+            raise config.ConfigError(f'{path}: {name}.start is "YYYY/MM/DD HH", not {want["start"]!r}')
+        rate = want.get("rate")
+        if rate is not None and (
+            not isinstance(rate, int) or isinstance(rate, bool) or not 1 <= rate <= cfg["rate_max"]
+        ):
+            raise config.ConfigError(
+                f"{path}: {name}.rate is a percent from 1 to rate_max ({cfg['rate_max']})"
+            )
+        if want.get("mode", "off") != "off" and not {"delay_hours", "start"} <= set(want):
+            raise config.ConfigError(f"{path}: {name} on needs its delay_hours and start")
+    pr, cc = cfg["patrol_read"], cfg["consistency_check"]
+    if pr.get("mode", "off") != "off" and cc.get("mode", "off") != "off":
+        period, gap = pr["delay_hours"], cfg["gap_hours"]
+        if cc["delay_hours"] != period:
+            raise config.ConfigError(f"{path}: patrol_read and consistency_check on together share one delay_hours, "
+                                     "so their starts stay apart")  # fmt: skip
+        apart = (_start_hours(cc["start"]) - _start_hours(pr["start"])) % period
+        if not gap <= apart <= period - gap:
+            raise config.ConfigError(f"{path}: the consistency check starts {apart} hours after the patrol read in a "
+                                     f"{period}-hour period: keep them gap_hours ({gap}) apart both ways round")  # fmt: skip
+
+
 def load_config(path):
     """The config roles/raid_policy writes (cluster_tools.config), each setting checked."""
     cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
     cfg.setdefault("vds", {})
+    for name in CHECKS:
+        cfg.setdefault(name, {})
+    cfg.setdefault("rate_max", 30)
+    cfg.setdefault("gap_hours", 72)
     _check_settings(path, "vd", cfg["vd"])
     for name, settings in cfg["vds"].items():
         _check_settings(path, f"vds[{name}]", settings)
+    _check_schedules(path, cfg)
     return cfg
 
 
@@ -132,17 +225,100 @@ def wanted(cfg, found):
     return out
 
 
+def _answer(storcli, cid, *args):
+    """The Response Data of `storcli /cCID ARGS`, or CannotRun naming the command."""
+    for _, data, error in ask(storcli, f"/c{cid}", *args):
+        if data is None:
+            raise CannotRun(f"storcli /c{cid} {' '.join(args)}: {error}")
+        return data
+    raise NoAnswer(f"storcli /c{cid} {' '.join(args)}: no controller answered")
+
+
+def check_state(storcli, cid, name):
+    """What controller CID has of check NAME: {mode, delay_hours, rate}, only what its
+    declaration asks being read; a row not read as expected is CannotRun."""
+    from .raid_metrics import number, properties, rate
+
+    rules = CHECKS[name]
+    shown = properties(_answer(storcli, cid, "show", rules["show"]))
+    mode = _MODES.get(_words(shown.get(rules["mode"], "")))
+    delay = number(shown.get(rules["delay"]))
+    if mode is None or delay is None:
+        raise CannotRun(f"storcli /c{cid} show {rules['show']}: {rules['mode']!r} {shown.get(rules['mode'])!r}, "
+                        f"{rules['delay']!r} {shown.get(rules['delay'])!r}: not read as expected; capture its J output "
+                        "and fix cluster_tools.raid_policy")  # fmt: skip
+    got = rate(properties(_answer(storcli, cid, "show", rules["rate"])))
+    if got is None:
+        raise CannotRun(f"storcli /c{cid} show {rules['rate']}: no rate row read; capture its J output")
+    return {"mode": mode, "delay_hours": int(delay), "rate": int(got)}
+
+
+def check_wanted(cfg, controllers):
+    """[(controller, check, setting, has, wants)] of each declared schedule setting that
+    differs (the start never: an anchor)."""
+    out = []
+    for name in CHECKS:
+        want = {k: v for k, v in cfg[name].items() if k != "start"}
+        if want.get("mode") == "off":
+            want = {"mode": "off", **({"rate": want["rate"]} if "rate" in want else {})}
+        if not want:
+            continue
+        for cid in controllers:
+            has = check_state(cfg["storcli"], cid, name)
+            out += [(cid, name, k, has[k], v) for k, v in sorted(want.items()) if has[k] != v]
+    return out
+
+
+def check_commands(cfg, cid, name, settings):
+    """The storcli argument lists that set SETTINGS (the ones that differ) of check NAME."""
+    want, rules, out = cfg[name], CHECKS[name], []
+    if {"mode", "delay_hours"} & set(settings):
+        start = str(want.get("start", "")).split(" ")
+        if name == "patrol_read":
+            out.append(
+                ["set", "patrolread=off"]
+                if want["mode"] == "off"
+                else ["set", "patrolread=on", f"mode={want['mode']}"]
+            )
+            if want["mode"] != "off":
+                out.append(["set", "patrolread", f"delay={want['delay_hours']}"])
+                out.append(["set", "patrolread", f"starttime={start[0]}", start[1]])
+        elif want["mode"] == "off":
+            out.append(["set", "cc=off"])
+        else:
+            out.append(
+                [
+                    "set",
+                    f"cc={want['mode']}",
+                    f"delay={want['delay_hours']}",
+                    f"starttime={start[0]}",
+                    start[1],
+                ]
+            )
+    if "rate" in settings:
+        out.append(["set", f"{rules['rate']}={want['rate']}"])
+    return out
+
+
 def _line(d, name, has, wants):
     device = f" ({d['device']})" if d["device"] else ""
     return f"/c{d['controller']}/v{d['vd']}{device} {name}: {has}, wanted {wants}"
 
 
+def controllers(found):
+    return sorted({d["controller"] for d in found})
+
+
 def check(cfg):
     """Each setting that differs, one line; AT_RISK if any."""
-    differ = wanted(cfg, drives(cfg["storcli"]))
+    found = drives(cfg["storcli"])
+    differ = wanted(cfg, found)
+    checks = check_wanted(cfg, controllers(found))
     for item in differ:
         print(_line(*item))
-    return AT_RISK if differ else 0
+    for cid, name, setting, has, wants in checks:
+        print(f"/c{cid} {name} {setting}: {has}, wanted {wants}")
+    return AT_RISK if differ or checks else 0
 
 
 def apply(cfg):
@@ -155,10 +331,21 @@ def apply(cfg):
             if data is None:
                 raise CannotRun(f"storcli {target} set {option}={words[wants]}: {error}")
         print(f"set {_line(d, name, has, wants)}")
-    differ = wanted(cfg, drives(cfg["storcli"]))
+    found = drives(cfg["storcli"])
+    by_check = {}
+    for cid, name, setting, has, wants in check_wanted(cfg, controllers(found)):
+        by_check.setdefault((cid, name), set()).add(setting)
+    for (cid, name), settings in sorted(by_check.items()):
+        for args in check_commands(cfg, cid, name, settings):
+            _answer(cfg["storcli"], cid, *args)
+            print(f"set /c{cid} {' '.join(args)}")
+    differ = wanted(cfg, found)
+    checks = check_wanted(cfg, controllers(found))
     for item in differ:
         print(f"still {_line(*item)}", file=sys.stderr)
-    return AT_RISK if differ else 0
+    for cid, name, setting, has, wants in checks:
+        print(f"still /c{cid} {name} {setting}: {has}, wanted {wants}", file=sys.stderr)
+    return AT_RISK if differ or checks else 0
 
 
 def main(argv=None):

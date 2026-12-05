@@ -28,13 +28,37 @@ that a filesystem does not limit has whatever limit it had there lifted (the ros
 someone left, or limited no longer).
 
 scan walks each filesystem of "scan" ({filesystem: [base glob, ...]}, e.g. each home and
-each collaboration folder) and writes the scan_top folders most worth cleaning, unused
-past stale_days, to scan_textfile (cluster_tools.cleanup), at low priority: a home
-server's walk takes hours, so it runs weekly.
+each collaboration folder; a base inside another is walked once, as itself) and writes
+the scan_top folders most worth cleaning, unused past stale_days, to scan_textfile
+(cluster_tools.cleanup), at low priority: a home server's walk takes hours, so it runs
+weekly. On a filesystem whose user quotas this tool counts (in "filesystems"), the same
+walk adds up each limited person's allocated blocks and inodes (hard links once) and
+compares them with what the kernel's accounting says (repquota, read before and after
+the walk): a count of the kernel outside what it said at the two ends, by more than the
+walk can explain, is accounting gone wrong, which the counts made by quotacheck on a
+live filesystem can be (quotacheck(8): "unwise to run quotacheck on a live filesystem as
+actual usage may change during the scan"), and which no unmount is needed to see:
+
+  disk_quota_scan_used_bytes{filesystem,user}, disk_quota_scan_used_inodes{filesystem,user}
+  disk_quota_accounting_drift_bytes{filesystem,user}, disk_quota_accounting_drift_inodes{filesystem,user}
+      the walk's count minus the nearest of the kernel's two (0 between them); negative:
+      the kernel counts more than the walk found
+  disk_quota_scan_complete{filesystem}     0 when the walk stopped at scan_max_entries
+                                           (then no count or drift is exported)
+
+The drift is the walk's and the kernel's view of the same files, both of allocated
+blocks (st_blocks, and the blocks the quota code charges), so files outside the bases
+(none of a person's at the top of a home filesystem) and changes the two kernel reads
+miss (a file written and removed during the walk) are its only other sources; the alert
+(roles/prometheus rules disk-quota.yml, DiskQuotaAccountingDrift) allows for them.
 
 A limit is its hard limits: block_hard, and inode_hard, or else block_hard's TiB times
 inodes_per_tib (0: none), so the file count follows the space. The hard limit is the
-only one the kernel enforces: a write past it fails at once. Each has its warn level,
+only one the kernel enforces: a write past it fails (EDQUOT) on the filesystem itself;
+an NFS client caches writes and learns of the failure when it writes them back, at a
+later write, at fsync or at close (nfs(5): flushing at close "gives the NFS client an
+opportunity to report write errors to the application via the return code from
+close(2)"), so a program that does not check those loses data. Each has its warn level,
 warn_fraction of it, never sent to the kernel (its soft limit stays 0, so there is no
 grace period that turns into a refusal later); it is exported with the usage, for the
 alerts and the people's notices.
@@ -66,6 +90,7 @@ import io
 import os
 import pwd
 import re
+import stat
 import sys
 import time
 from pathlib import Path
@@ -182,26 +207,33 @@ def has_feature(tune2fs_output):
     return False
 
 
+# The columns of repquota -O csv this tool reads (repquota needs root: not captured here).
+REPORT_COLUMNS = (
+    "BlockUsed",
+    "BlockSoftLimit",
+    "BlockHardLimit",
+    "FileUsed",
+    "FileSoftLimit",
+    "FileHardLimit",
+)
+
+
 def report(text):
     """{name: (block_used, block_soft, block_hard, inode_used, inode_soft, inode_hard)}
     from repquota -u|-P -v -O csv (blocks in KiB); a name repquota cannot resolve (a
     project without /etc/projid) comes as its number."""
     out = {}
-    for row in csv.DictReader(io.StringIO(text)):
+    reader = csv.DictReader(io.StringIO(text))
+    # A column repquota no longer prints is an Error, never a 0: a limit read as none
+    # would be set again every run and shown as no limit (the audit of 2026-12-06).
+    missing = [c for c in REPORT_COLUMNS if c not in (reader.fieldnames or [])]
+    if text.strip() and missing:
+        raise Error(f"repquota -O csv printed no {', '.join(missing)} column: {(reader.fieldnames or [])!r}")
+    for row in reader:
         name = (row.get("User") or row.get("Project") or row.get("Name") or "").lstrip("#")
         if not name:
             continue
-        out[name] = tuple(
-            int(row.get(col) or 0)
-            for col in (
-                "BlockUsed",
-                "BlockSoftLimit",
-                "BlockHardLimit",
-                "FileUsed",
-                "FileSoftLimit",
-                "FileHardLimit",
-            )
-        )
+        out[name] = tuple(int(row[col] or 0) for col in REPORT_COLUMNS)
     return out
 
 
@@ -530,23 +562,98 @@ def metrics(host, cfg, now):
     return render(values)
 
 
+class Tally:
+    """Each owner's allocated bytes and inodes as a walk finds them, a hard-linked inode
+    once (the quota code charges an inode once, whatever its names)."""
+
+    def __init__(self):
+        self.bytes, self.inodes, self.linked = {}, {}, set()
+
+    def add(self, st):
+        if st.st_nlink > 1 and not stat.S_ISDIR(st.st_mode):
+            if (st.st_dev, st.st_ino) in self.linked:
+                return
+            self.linked.add((st.st_dev, st.st_ino))
+        self.bytes[st.st_uid] = self.bytes.get(st.st_uid, 0) + st.st_blocks * 512
+        self.inodes[st.st_uid] = self.inodes.get(st.st_uid, 0) + 1
+
+
+def drift(found, before, after):
+    """FOUND (the walk's count) minus the nearest of the kernel's counts BEFORE and AFTER
+    it; 0 when it lies between them."""
+    low, high = min(before, after), max(before, after)
+    return found - low if found < low else found - high if found > high else 0
+
+
+def accounting(filesystem, tally, owner, limited, before, after):
+    """{key: value} of the walk's count of each LIMITED person against the kernel's
+    (BEFORE and AFTER the walk: user_report, KiB and inodes)."""
+    values, by_user = {}, {}
+    for uid in set(tally.bytes):
+        login = owner(uid)
+        b, i = by_user.get(login, (0, 0))
+        by_user[login] = (b + tally.bytes[uid], i + tally.inodes[uid])
+    for login in sorted(limited):
+        found_b, found_i = by_user.get(login, (0, 0))
+        k0, k1 = before.get(login), after.get(login)
+        if k0 is None or k1 is None:
+            continue  # no quota record for them (nothing held): nothing to compare
+        labels = {"filesystem": filesystem, "user": login}
+        values[key("disk_quota_scan_used_bytes", **labels)] = found_b
+        values[key("disk_quota_scan_used_inodes", **labels)] = found_i
+        values[key("disk_quota_accounting_drift_bytes", **labels)] = drift(
+            found_b, k0[0] * 1024, k1[0] * 1024
+        )
+        values[key("disk_quota_accounting_drift_inodes", **labels)] = drift(found_i, k0[3], k1[3])
+    return values
+
+
 def scan(host, cfg, now):
-    """{key: value} of the folders worth cleaning on each filesystem of cfg's "scan", and
-    of each person's largest folders there, from the one walk."""
+    """{key: value} of the folders worth cleaning on each filesystem of cfg's "scan", of
+    each person's largest folders there and, where this tool counts its user quotas, of
+    each limited person's count against the kernel's, from the one walk."""
     values = {}
     names = {}
+
+    def owner(uid):
+        if uid not in names:
+            names[uid] = host.owner(uid)
+        return names[uid]
+
     for filesystem, patterns in sorted((cfg.get("scan") or {}).items()):
         dev = host.lstat(filesystem).st_dev
         bases = [b for pattern in patterns for b in host.glob(pattern)]
         folders = cleanup.Folders(bases)
         budget = [int(cfg["scan_max_entries"])]
+        limited = (cfg.get("filesystems") or {}).get(filesystem)
+        before = None
+        if limited:
+            try:
+                before = user_report(host, filesystem)
+            except (proc.CalledProcessError, proc.TimeoutExpired, OSError):
+                limited = None  # its quotas are not on: nothing to compare with
+        tally = Tally()
         for base in bases:
-            for path, st in cleanup.walk(host, base, dev, set(), budget):
-                if st.st_uid not in names:
-                    names[st.st_uid] = host.owner(st.st_uid)
-                folders.add(path, names[st.st_uid], st.st_size, cleanup.last_use(st))
+            # A base inside another (a collaboration folder in the shared account's
+            # home) is walked as itself, never twice.
+            inner = {b for b in bases if b != base and b.startswith(base.rstrip("/") + "/")}
+            try:
+                tally.add(host.lstat(base))
+            except OSError:
+                continue
+            for path, st in cleanup.walk(host, base, dev, inner, budget, dirs=lambda _, s: tally.add(s)):
+                tally.add(st)
+                folders.add(path, owner(st.st_uid), st.st_size, cleanup.last_use(st))
+        complete = budget[0] > 0
         ranked = folders.ranked(now, int(cfg["stale_days"]), int(cfg["scan_top"]))
         values.update(cleanup.values(filesystem, ranked, now, folders.sized()))
+        values[key("disk_quota_scan_complete", filesystem=filesystem)] = int(complete)
+        if limited and before is not None and complete:
+            try:
+                after = user_report(host, filesystem)
+            except (proc.CalledProcessError, proc.TimeoutExpired, OSError):
+                continue  # turned off during the walk: nothing to compare with
+            values.update(accounting(filesystem, tally, owner, limited, before, after))
     return values
 
 

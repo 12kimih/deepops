@@ -68,8 +68,47 @@ cache has no protection. In a parity array with no spare drive, what neither fou
 met during a rebuild, when a second error loses the array. The controller keeps no date
 of its last run, so the collector notes when its count of completed runs last rose
 (kept under `deepops_state_dir`), and before the first one counts from when it began to
-watch. The controller's own schedule stays the controller's: these alerts say it is not
-keeping one, they do not set it.
+watch. These alerts say a schedule is not being kept; `roles/raid_policy` sets one when
+declared (below).
+
+The collector also exports each check's period (`raid_patrol_read_delay_hours`,
+`raid_consistency_check_delay_hours`), whether it is paused, the drives a running patrol
+read has done (`raid_patrol_read_drives_done`: the StorCLI guide reads "Active 1" as one
+drive completed), the background rates (`raid_patrol_read_rate_percent`,
+`raid_consistency_check_rate_percent`, `raid_background_init_rate_percent`,
+`raid_rebuild_rate_percent`) and each virtual drive's running consistency check or
+background initialization with its progress (`raid_vd_operation_active`,
+`raid_vd_operation_progress_ratio`). The rate and per-drive answers have not been
+captured from a real controller yet (storcli needs root): the parsers follow the shape of
+the other `show` answers, and a part answered without what they read is
+`raid_metrics_part_unread{part}` 1 and `RaidMetricsPartUnread`, never a made-up value.
+`RaidBackgroundChecksTogether` fires when a patrol read and a consistency check have run
+together for 6 hours.
+
+### Patrol read and consistency check (roles/raid_policy)
+
+Undeclared (`{}`, the default), the controller keeps its own schedule and rates. A host
+declares them in its variables:
+
+```yaml
+raid_patrol_read: {mode: auto, delay_hours: 336, start: "2026/12/13 03"}
+raid_consistency_check: {mode: seq, delay_hours: 336, start: "2026/12/20 03"}
+# rate: a percent on either, at most raid_policy_rate_max (30)
+```
+
+`mode` is the StorCLI guide's: a patrol read `auto` (scheduled), `manual` or `off`; a
+consistency check `seq` (one virtual drive at a time), `conc` (all at once: the guide,
+"The concurrent mode slows I/O processing") or `off`. `delay_hours` is the time between
+scheduled runs, `start` the first (the controller's clock). With both on they share one
+period and their starts are at least `raid_policy_check_gap_hours` (72) apart both ways
+round, so neither's scheduled start falls beside the other's; a run that outlasts the gap
+still overlaps, which `RaidBackgroundChecksTogether` says. A start is set when the mode
+or the period changes and never compared after (the controller moves its next start).
+The commands: `set patrolread=on mode=auto`, `set patrolread delay=<h>`, `set patrolread
+starttime=<yyyy/mm/dd hh>`, `set cc=seq delay=<h> starttime=<yyyy/mm/dd hh>`, and for
+the rates `set prrate=<n>` and `set ccrate=<n>` (the guide shows `show ccrate`; the set
+forms and `show prrate` are not on its pages read). A row of `show patrolread`, `show
+cc` or a rate that is not read as expected stops `raid-policy` (no setting is guessed).
 
 ## The cache policy (roles/raid_policy)
 

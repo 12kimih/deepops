@@ -87,3 +87,35 @@ groups:
           #   rows('Owners', 'disk_quota_project_owner{host=%q, filesystem=%q, project=%q}', '{owner}', by=('host', 'filesystem', 'project'), none='none named')
           evidence: "Used: {{ $value | humanize1024 }}B. Levels: {{ with printf `disk_quota_project_limit_bytes{host=%q, filesystem=%q, project=%q}` $labels.host $labels.filesystem $labels.project | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Owners: {{ with printf `disk_quota_project_owner{host=%q, filesystem=%q, project=%q}` $labels.host $labels.filesystem $labels.project | query }}{{ range $i, $s := sortByLabel \"owner\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.owner }}{{ end }}{{ else }}none named{{ end }}."
           dashboard: "d/storage-person?{{ with $labels.user }}var-user={{ . | urlquery }}&{{ end }}"
+      # The weekly walk's count of a limited person against the kernel's accounting
+      # before and after it (cluster_tools.disk_quota scan): a gap past what changes during
+      # the walk explain is counts gone wrong, which a quotacheck on a live filesystem can
+      # leave for good, and which hard limits and submit holds act on.
+      - alert: DiskQuotaAccountingDrift
+        expr: |
+          (
+            (abs(disk_quota_accounting_drift_bytes) > 1073741824)
+            and on (instance, filesystem, user)
+            (abs(disk_quota_accounting_drift_bytes) > on (instance, filesystem, user) 0.01 * disk_quota_used_bytes)
+          )
+          or
+          (
+            (abs(disk_quota_accounting_drift_inodes) > 10000)
+            and on (instance, filesystem, user)
+            (abs(disk_quota_accounting_drift_inodes) > on (instance, filesystem, user) 0.01 * disk_quota_used_inodes)
+          )
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The quota accounting of {{ $labels.user }} on {{ $labels.host }}:{{ $labels.filesystem }} differs from what is on disk"
+          description: >-
+            The weekly walk found more than a GiB (or ten thousand files), and more than 1%,
+            more or less than the kernel counts for them, beyond what changed while it
+            walked: their limit and any submit hold act on a wrong count. On ext4 with
+            journaled quota files a recount needs the quotas off (quotacheck(8)); the quota
+            feature keeps its own count (docs/deepops/disk-quota.md, "Accounting drift").
+          # evidence: rows('Walk minus kernel', 'disk_quota_accounting_drift_bytes{host=%q, filesystem=%q, user=%q}', '{value:bytes}', by=('host', 'filesystem', 'user'));
+          #   rows('Files', 'disk_quota_accounting_drift_inodes{host=%q, filesystem=%q, user=%q}', '{value:si}', by=('host', 'filesystem', 'user'));
+          #   rows('Kernel now', 'disk_quota_used_bytes{host=%q, filesystem=%q, user=%q}', '{value:bytes}', by=('host', 'filesystem', 'user'))
+          evidence: "Walk minus kernel: {{ with printf `disk_quota_accounting_drift_bytes{host=%q, filesystem=%q, user=%q}` $labels.host $labels.filesystem $labels.user | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Files: {{ with printf `disk_quota_accounting_drift_inodes{host=%q, filesystem=%q, user=%q}` $labels.host $labels.filesystem $labels.user | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}. Kernel now: {{ with printf `disk_quota_used_bytes{host=%q, filesystem=%q, user=%q}` $labels.host $labels.filesystem $labels.user | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-person?{{ with $labels.user }}var-user={{ . | urlquery }}&{{ end }}"

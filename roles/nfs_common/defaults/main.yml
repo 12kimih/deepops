@@ -16,22 +16,26 @@ nfs_exports: []
 # them), so leaving them is fine on 10/25GbE too. Bigger buffers keep a single
 # high-bandwidth flow's window full across the bandwidth-delay product; the old
 # 16 MiB ceiling throttles single-stream throughput far below 100G line rate.
-# Values follow ESnet's Fasterdata 100G host-tuning guide. Applied on both NFS
-# servers and clients. Set nfs_tune_network=false to skip.
-# https://fasterdata.es.net/host-tuning/linux/
+# The buffer ceilings, optmem_max, tcp_mtu_probing and default_qdisc are ESnet's
+# Fasterdata Linux tuning for a 100G host on paths up to 200 ms RTT
+# (https://fasterdata.es.net/host-tuning/linux/, its "100G" block, written for data
+# transfer hosts); ESnet recommends tcp_mtu_probing "for hosts with jumbo frames
+# enabled". rmem_default, wmem_default, netdev_max_backlog and somaxconn are not on its
+# pages: they are this repository's own values. Applied on both NFS servers and clients.
+# Set nfs_tune_network=false to skip.
 nfs_tune_network: true
 nfs_network_sysctls:
   net.core.rmem_max: "2147483647"               # 2 GiB-1 max recv buffer (ESnet 100G)
-  net.core.wmem_max: "2147483647"               # 2 GiB-1 max send buffer
-  net.core.rmem_default: "262144"               # per-socket default; TCP autotunes up
-  net.core.wmem_default: "262144"
-  net.core.optmem_max: "1048576"                # ancillary buffer (MSG_ZEROCOPY)
-  net.ipv4.tcp_rmem: "4096 131072 1073741824"   # min/default/1 GiB autotune ceiling
-  net.ipv4.tcp_wmem: "4096 16384 1073741824"
-  net.core.netdev_max_backlog: "300000"         # default 1000 drops packets at 100G
-  net.ipv4.tcp_mtu_probing: "1"                 # use with jumbo frames (MTU 9000)
-  net.core.default_qdisc: "fq"                  # fair-queue pacing for fast flows
-  net.core.somaxconn: "4096"                    # larger listen backlog for many clients
+  net.core.wmem_max: "2147483647"               # 2 GiB-1 max send buffer (ESnet 100G)
+  net.core.rmem_default: "262144"               # per-socket default; TCP autotunes up (ours)
+  net.core.wmem_default: "262144"               # (ours)
+  net.core.optmem_max: "1048576"                # ancillary buffer, MSG_ZEROCOPY (ESnet 100G)
+  net.ipv4.tcp_rmem: "4096 131072 1073741824"   # min/default/1 GiB autotune ceiling (ESnet 100G)
+  net.ipv4.tcp_wmem: "4096 16384 1073741824"    # (ESnet 100G)
+  net.core.netdev_max_backlog: "300000"         # input queue per CPU (ours)
+  net.ipv4.tcp_mtu_probing: "1"                 # with jumbo frames (ESnet)
+  net.core.default_qdisc: "fq"                  # fair-queue pacing (ESnet)
+  net.core.somaxconn: "4096"                    # listen backlog for many clients (ours)
 # For peak single-mount throughput also set sunrpc.tcp_slot_table_entries=128
 # (and tcp_max_slot_table_entries=128). Not set here because the sunrpc module may
 # not be loaded yet at provision time; add it on the client once NFS is in use.

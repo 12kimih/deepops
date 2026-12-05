@@ -297,7 +297,8 @@
   tags:
     - nfs
 
-# nfs-server.service is Type=oneshot, so systemd ignores Restart=. To make a failed
+# nfs-server.service is Type=oneshot (systemd.service(5): Restart=on-failure only, and it
+# cannot tell a failed start from stuck nfsd threads). To make a failed
 # START self-heal (classically rpc.nfsd ENOMEM when a package upgrade bounces the NFS
 # stack) we point nfs-server's OnFailure= at a small helper unit that retries the
 # restart a bounded number of times. Tunables: nfs_server_autorestart* (defaults/main.yml).
