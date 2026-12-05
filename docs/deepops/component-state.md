@@ -130,9 +130,11 @@ or a run from another operator's machine.
   `shared`, next section, the cluster_tools package): a fix to the package is one
   playbook for the package, not one for every tool that pulls it in, while the parts a
   tool includes with `tasks_from` (its config, its command) stay that tool's. `ComponentNotDeployed` names each
-  host, after three days, whose recorded digest is not what the checkouts give now, with
-  the playbook; a host with no digest yet is not compared. `ComponentNeverDeployed` names
-  that host instead: the expected state carries the state the deploy gives each component
+  playbook, after three days, that has hosts whose recorded digest is not what the
+  checkouts give now, with those hosts in its command and the components beside it (one
+  alert a playbook: a change across the roles is a line a playbook, not one a host and
+  component); a host with no digest yet is not compared. `ComponentNeverDeployed` names
+  the playbook for those instead: the expected state carries the state the deploy gives each component
   on each host (`deepops_component_expected_state_info`, the registry's own
   `components_desired` over the switches as the config resolves them), and a component
   wanted present with no digest there, on a host that reports its record, warns after

@@ -202,53 +202,80 @@ groups:
       # host a digest of what decides it there (its roles, playbook, plugins and config:
       # scripts/deepops/component_source.py; a --tags, --check or partly failed run keeps
       # the old one); the checkouts' digest is deepops:component_source:info. A host with
-      # no digest yet is not compared. Three days: a sync is not an emergency, and a
-      # fresh deploy shows at the host's next os-updates run (daily).
-      - alert: ComponentNotDeployed
+      # no digest yet is not compared here (reason never is its line), and a component the
+      # site holds back (deepops_deploy_holds) is nobody's to deploy yet.
+      - record: deepops:component_pending:info
         expr: |
-          max by (host, component, source) (os_updates_component_source_info)
-          unless on (host, component, source) deepops:component_source:info
+          max by (host, component) (
+            os_updates_component_source_info
+            unless on (host, component, source) deepops:component_source:info
+          )
           and on (host, component) deepops:component_source:info
-        for: 3d
-        keep_firing_for: 15m
-        labels: {severity: warning}
-        annotations:
-          summary: "{{ $labels.host }} runs {{ $labels.component }} as deployed from older code or config"
-          description: >-
-            The checkouts now decide {{ $labels.component }} differently on {{ $labels.host }}
-            than its last whole deploy there.
-            {{ range printf "deepops:component_source:info{host=%q, component=%q}" $labels.host $labels.component | query }}
-            {{- if .Labels.playbook }}`ansible-playbook -K {{ .Labels.playbook }} -l {{ $labels.host }}` deploys it
-            {{- else }}The playbook that applies its role deploys it{{ end }}
-            (scripts/deepops/component_expected.py changes --from REV says what moved).{{ end }}
-          # evidence: spread('ComponentNotDeployed')
-          evidence: "ComponentNotDeployed by host: {{ with query `count by (host) (ALERTS{alertname=\"ComponentNotDeployed\"})` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
-      # The host ComponentNotDeployed cannot compare: a component the deploy wants present
-      # there (deepops:component_state:info, the registry's own map) with no digest, so
+          unless on (component) deepops_component_held_info
+        labels: {reason: older}
+      # What reason older cannot compare: a component the deploy wants present on a host
+      # (deepops:component_state:info, the registry's own map) with no digest there, so
       # never deployed whole since records began (2026-12-02: master's rsyslog config was
       # June's, imjournal holding 27G of deleted journals, and nothing said so). Only on a
-      # host that reports its record at all (one down is HostDown's), and never one the
-      # site holds back (deepops_deploy_holds). Three days, as the drift: a new component
-      # or host is deployed the same day, a sync is no emergency.
-      - alert: ComponentNeverDeployed
+      # host that reports its record at all (one down is HostDown's).
+      - record: deepops:component_pending:info
         expr: |
           max by (host, component) (deepops:component_state:info{state="present"})
           unless on (host, component) os_updates_component_source_info
           unless on (component) deepops_component_held_info
           and on (host) group by (host) (os_updates_component_source_info)
+        labels: {reason: never}
+      # Each pair with the playbook that deploys it (the checkouts' own word for it); one
+      # they name no playbook for (the recorder itself, which any whole run renews) is
+      # named by its role instead.
+      - record: deepops:component_behind:info
+        expr: |
+          (deepops:component_pending:info * on (host, component) group_left (playbook) deepops:component_source:info{playbook!=""})
+          or on (host, component) label_replace(deepops:component_pending:info, "role", "$1", "component", "(.+)")
+      # One alert a playbook to run, not one a host and component: a change across the
+      # roles left 298 host-and-component pairs behind at once (2026-12-05), each its own
+      # line of one message that grew at every pair's third day. Its value is the hosts
+      # behind; the notice names them in the command and the components beside it. Three
+      # days: a sync is not an emergency, and a fresh deploy shows at the host's next
+      # os-updates run (daily). Work waiting for a run, not a fault (class backlog,
+      # roles/alertmanager: said when it begins, then once a day).
+      - alert: ComponentNotDeployed
+        expr: count by (playbook, role) (count by (playbook, role, host) (deepops:component_behind:info{reason="older"}))
         for: 3d
         keep_firing_for: 15m
-        labels: {severity: warning}
+        labels: {severity: warning, class: backlog}
         annotations:
-          summary: "{{ $labels.host }} should have {{ $labels.component }} but no whole deploy of it is recorded there"
+          summary: >-
+            {{ $value }} host(s) run {{ $labels.playbook }}{{ $labels.role }} as deployed from older code or config
+          description: >-
+            {{ if $labels.playbook -}}
+            `ansible-playbook -K {{ $labels.playbook }} -l
+            {{ range $i, $s := sortByLabel "host" (printf "count by (host) (deepops:component_behind:info{reason=\"older\", playbook=%q, role=%q})" $labels.playbook $labels.role | query) }}{{ if $i }},{{ end }}{{ $s.Labels.host }}{{ end }}`
+            deploys what the checkouts now hold
+            {{- else }}The playbook that applies the role deploys it{{ end }}
+            (scripts/deepops/component_expected.py changes --from REV says what moved).
+          # evidence: rows('Components', 'count by (component) (deepops:component_behind:info{reason="older", playbook=%q, role=%q})', '{component}', by=('playbook', 'role'))
+          evidence: "Components: {{ with printf `count by (component) (deepops:component_behind:info{reason=\"older\", playbook=%q, role=%q})` $labels.playbook $labels.role | query }}{{ range $i, $s := sortByLabel \"component\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.component }}{{ end }}{{ else }}no data{{ end }}."
+      # Three days, as the drift: a new component or host is deployed the same day.
+      - alert: ComponentNeverDeployed
+        expr: count by (playbook, role) (count by (playbook, role, host) (deepops:component_behind:info{reason="never"}))
+        for: 3d
+        keep_firing_for: 15m
+        labels: {severity: warning, class: backlog}
+        annotations:
+          summary: >-
+            {{ $value }} host(s) should have what {{ $labels.playbook }}{{ $labels.role }} deploys but no whole
+            deploy of it is recorded there
           description: >-
             What runs there, if anything, is from before the component records or put there
             by hand.
-            {{ range printf "deepops:component_source:info{host=%q, component=%q}" $labels.host $labels.component | query }}
-            {{- if .Labels.playbook }}`ansible-playbook -K {{ .Labels.playbook }} -l {{ $labels.host }}` deploys it.
-            {{- else }}The playbook that applies its role deploys it.{{ end }}{{ end }}
-          # evidence: spread('ComponentNeverDeployed')
-          evidence: "ComponentNeverDeployed by host: {{ with query `count by (host) (ALERTS{alertname=\"ComponentNeverDeployed\"})` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+            {{ if $labels.playbook -}}
+            `ansible-playbook -K {{ $labels.playbook }} -l
+            {{ range $i, $s := sortByLabel "host" (printf "count by (host) (deepops:component_behind:info{reason=\"never\", playbook=%q, role=%q})" $labels.playbook $labels.role | query) }}{{ if $i }},{{ end }}{{ $s.Labels.host }}{{ end }}`
+            deploys it.
+            {{- else }}The playbook that applies the role deploys it.{{ end }}
+          # evidence: rows('Components', 'count by (component) (deepops:component_behind:info{reason="never", playbook=%q, role=%q})', '{component}', by=('playbook', 'role'))
+          evidence: "Components: {{ with printf `count by (component) (deepops:component_behind:info{reason=\"never\", playbook=%q, role=%q})` $labels.playbook $labels.role | query }}{{ range $i, $s := sortByLabel \"component\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.component }}{{ end }}{{ else }}no data{{ end }}."
       - alert: OsKernelsDiffer
         expr: count(count by (release) (max by (host, release) (node_uname_info))) > 1
         for: 26h

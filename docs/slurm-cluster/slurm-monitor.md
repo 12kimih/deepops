@@ -303,6 +303,7 @@ An alert reaches only whoever can act on it, by its `class` label:
 | Class | Example | Where it goes |
 |---|---|---|
 | (none): a fault | `HostDown`, `RaidCacheUnprotected` | Slack, reminded daily until fixed (a known fault awaiting a part: acknowledge it with an expiry, below) |
+| `backlog`: work waiting for a run | `ComponentNotDeployed`, `ComponentNeverDeployed` | Slack when it begins, then once a day with whatever joined or left since (`group_interval` is the reminder's interval on its route): its members change as commits land and playbooks run, and each change said at once was a notice a commit. One alert a playbook, the hosts in its command |
 | `user`: a person's own state | `DiskQuotaOverWarnLevel`, `SshLoginRefused`, `ContainerOutsideSlurm` and `DiskQuotaProjectOverWarnLevel` with an owner | nowhere: the person is told by DM and on the status cards (`cluster_tools.notices`); dashboards keep the alert |
 | `deadline`: a date coming | `TlsCertificateExpiring`, `PeopleFilesDueSoon` | once per stage, 30d info, 14d warning, 7d and 1d critical (`rules/deadlines.yml`, the one place the stages are set); past it, an outage reminded daily. A deadline that is a task, not an outage (a leaver's files), is one notice a week ahead at its alert's own severity |
 

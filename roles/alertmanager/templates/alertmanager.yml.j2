@@ -44,6 +44,13 @@ route:
       routes:
         - matchers: ['severity="critical"']
           receiver: slack-critical
+    # Work waiting for an administrator's run, not a fault (class backlog: what the
+    # checkouts hold and a host does not run yet). Said when it begins, then once a day
+    # with whatever joined or left since: its members come and go as commits land and
+    # playbooks run, and each change said at once was a message a commit.
+    - matchers: ['class="backlog"']
+      receiver: slack
+      group_interval: {{ slack_alert_repeat_hours | int }}h
     - matchers: ['severity="critical"']
       receiver: slack-critical
 
