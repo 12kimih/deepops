@@ -52,8 +52,9 @@
     group: root
     mode: "0644"
     content: |
-      # Managed by roles/rsyslog_server: client logs older than rsyslog_log_retention_days go.
-      e {{ rsyslog_log_file_path }} - - - {{ rsyslog_log_retention_days | int }}d
+      # Managed by roles/rsyslog_server: client logs last written more than
+      # rsyslog_log_retention_days ago go (by modification time only: a read keeps nothing).
+      e {{ rsyslog_log_file_path }} - - - mM:{{ rsyslog_log_retention_days | int }}d
 
 - name: Apply a changed configuration now
   ansible.builtin.meta: flush_handlers
