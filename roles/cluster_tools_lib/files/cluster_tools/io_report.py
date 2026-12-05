@@ -6,6 +6,7 @@ long they held it while others waited, and the rule's steps over that.
     targets(item, share)   -> their jobs to cancel, the largest first, until they are under SHARE
     saturated(report, busy, people) -> the mounts whose disk was busy past BUSY with nobody holding it
     user_key(item)         -> a person's notice key (cluster_tools.notices)
+    judged_share(prom)     -> the share Prometheus' rule judges by, None without its rule
     parts(item)            -> their sources there, the largest first: jobs, login
                               processes and the rest of each node's logins
     dm_text(item, share, slow, window, cancel)   cancel_lines(jobs, at, after)
@@ -36,6 +37,7 @@ from collections import defaultdict
 
 from .disk_report import host_of
 from .render import span
+from .slack import escape
 from .vocab import IO_OVER, IO_SHARE
 
 JOB = "job_mount:disk_seconds:rate5m"
@@ -127,6 +129,18 @@ def collect(prom, mounts, minutes, window=0, user=None):
     return {"minutes": minutes, "window": window, "mounts": disks, "people": rows}
 
 
+# The share HEAVY judges by, as Prometheus holds it (roles/prometheus publishes the
+# site's slurm_usage_report_io_share for the record's rule).
+JUDGED = "deepops_io_heavy_share"
+
+
+def judged_share(prom):
+    """The share Prometheus' rule judges holding a mount by (JUDGED), or None when it
+    has none: its rules are older than this tool, and say nothing of who holds a disk."""
+    rows = prom.query(f"max({JUDGED})")
+    return float(rows[0]["value"][1]) if rows else None
+
+
 def heavy(report, seconds):
     """The people who hold a mount now and held it SECONDS or more within the window."""
     return [p for p in report["people"] if p["now"] and p["held"] >= seconds]
@@ -149,8 +163,13 @@ def targets(item, share, gone=(), unnamed=()):
     a node's logins is no one process and is passed over, but on the nodes of UNNAMED:
     a reader that cannot name processes (`usage io`, another account on another node)
     says a cancel is ahead for the logins the report will name. GONE: the ids
-    (source_id) of the ones cancelled already, whose I/O the window still holds."""
-    left, out = item["share"], []
+    (source_id) of the ones cancelled or ended already, whose I/O the mean still holds:
+    no targets, and no part of what is left."""
+    # What went already is no part of what is left, though the mean still holds its I/O:
+    # counted in, the next largest source would be warned of a cancel for a share the
+    # person no longer has (a job cancelled or ended up to OVER_MINUTES ago).
+    left = item["share"] - sum(s["share"] for s in parts(item) if "login" not in s and source_id(s) in gone)
+    out = []
     for source in parts(item, gone):
         if left < share or source["share"] < MATERIAL * share:
             break
@@ -197,7 +216,7 @@ def source_name(source):
     if "job" in source:
         return f"잡 `{source['job']}`"
     if "proc" in source:
-        return f"프로세스 `{source['comm']}` (PID {source['pid']})"
+        return f"프로세스 `{escape(source['comm'])}` (PID {source['pid']})"
     return REST if source["named"] else LOGINS
 
 

@@ -1209,7 +1209,21 @@ def io(cfg, args):
         return
     window = cfg["io_cancel_window_hours"] * 3600
     after, warn = cfg["io_cancel_after_hours"] * 3600, cfg["io_cancel_warn_hours"] * 3600
-    report = io_report.collect(Prometheus(cfg["prometheus_url"]), cfg["io_mounts"], cfg["io_minutes"], window)
+    prom = Prometheus(cfg["prometheus_url"])
+    # The rule's judgement is Prometheus' (who holds a mount) and the cancel's is this
+    # tool's (which sources, under which share): one setting, deployed by two playbooks.
+    # Where they differ, or Prometheus' rules are older and judge nothing, nobody is
+    # told or cancelled by half a rule, and the run says so.
+    judged = io_report.judged_share(prom)
+    if judged is None or abs(judged - cfg["io_share"]) > 1e-9:
+        theirs = (
+            "unknown to Prometheus (its rules are older than this tool)"
+            if judged is None
+            else f"{judged:g} in Prometheus"
+        )
+        raise RuntimeError(f"the I/O rule's share is {cfg['io_share']:g} here and {theirs}: "
+                           "deploy the monitoring and the usage report together")  # fmt: skip
+    report = io_report.collect(prom, cfg["io_mounts"], cfg["io_minutes"], window)
     people = io_report.heavy(
         report,
         io_report.notice_seconds(
@@ -1231,8 +1245,19 @@ def io(cfg, args):
                 cfg["io_login_host"], procs)  # fmt: skip
     records = ladder.track(now_held, holders, now, forget=window, stale=window,
                            held={k: p["held"] for k, p in now_held.items()})  # fmt: skip
-    # Each holder's jobs the cancel would take (none while it is off).
-    jobs = {k: io_report.targets(p, cfg["io_share"], cancelled) if after > 0 else []
+    # Each holder's jobs the cancel would take (none while it is off). A job that ended
+    # by itself is no target: the mean still holds its I/O for a while, and a cancel of
+    # it would say the rule ended what had gone already. While Slurm does not say which
+    # jobs run, nothing is cancelled.
+    failures, ended, cancels = [], set(), after > 0
+    if cancels and now_held:
+        try:
+            running = set(run("squeue", "--noheader", "--states=RUNNING,SUSPENDED", "--format=%A").split())
+            ended = {job for p in now_held.values() for _, job, _ in p["jobs"]} - running
+        except Error as e:
+            failures.append(f"asking Slurm which jobs run, so nothing was cancelled: {e}")
+            cancels = False
+    jobs = {k: io_report.targets(p, cfg["io_share"], set(cancelled) | ended) if cancels else []
             for k, p in now_held.items()}  # fmt: skip
     for key, record in records.items():
         if now_held[key]["held"] < after - warn:
@@ -1257,7 +1282,6 @@ def io(cfg, args):
         for item in people:
             to_channel(slack, args.to, "", text(item), cls="report")
         return
-    failures = []
     # The cancels first: a person whose jobs go this run gets that DM, not the notice again.
     going = set() if preview else {k for k, r in records.items()
                                    if jobs[k] and ladder.cancel_due(r, now, after, warn, lead=warn)}  # fmt: skip

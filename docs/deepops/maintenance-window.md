@@ -74,8 +74,9 @@ outside a login (a service, cron, another account) that path is gone, so nothing
 service runs from may live there.
 
 An entry that cannot move stays, and is said: one whose owner is not an active person of
-the roster, or whose destination exists (`move_to_owners`); one of root's or a system
-account's, or whose name the instance already holds (`private_dirs`).
+the roster, whose destination exists, or whose owner's home or folder there is a link or
+another's (`move_to_owners`: the move runs as root where its owner writes); one of
+root's or a system account's, or whose name the instance already holds (`private_dirs`).
 
 ## What happens at the start
 

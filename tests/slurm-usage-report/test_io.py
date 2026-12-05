@@ -37,13 +37,21 @@ class Prom:
 
     HELD = {("alice", "/home"): 1800, ("carol", "/home"): 1200}
 
-    def __init__(self, busy=0.95, quiet=False, slow=("n1", "n2"), held=None, now=None, big=None):
+    # The jobs Slurm says are running (squeue), and the share Prometheus' rule judges by
+    # (None: the tool's own, set by the run).
+    RUNNING = ("101", "102", "103", "104", "105", "50", "51", "52")
+
+    def __init__(self, busy=0.95, quiet=False, slow=("n1", "n2"), held=None, now=None, big=None, judged=None,
+                 running=RUNNING):  # fmt: skip
         self.busy, self.quiet, self.slow, self.big, self.asked = busy, quiet, slow, big, []
+        self.judged, self.running = judged, running
         self.held = self.HELD if held is None else held
         self.now = set(self.held if slow else ()) if now is None else set(now)
 
     def query(self, expr, at=None):
         self.asked.append(expr)
+        if io_report.JUDGED in expr:
+            return [] if self.judged is False else [sample(self.judged)]
         if self.quiet:
             return []
         rest = expr.split("(", 1)[1]
@@ -182,9 +190,11 @@ class Collect(unittest.TestCase):
         alice = io_report.collect(Prom(), MOUNTS, 15, WINDOW)["people"][0]
         # 71 % over five jobs of 14 % each: under 40 % once three are gone
         self.assertEqual([j["job"] for j in io_report.targets(alice, 0.4)], ["101", "102", "103"])
-        self.assertEqual(
-            [j["job"] for j in io_report.targets(alice, 0.4, gone={"101"})], ["102", "103", "104"]
-        )
+        # 2026-12-06: a job cancelled or ended is no part of what is left, though the
+        # mean still holds its I/O; counted in, a third job was named for a share the
+        # person no longer had.
+        self.assertEqual([j["job"] for j in io_report.targets(alice, 0.4, gone={"101"})], ["102", "103"])
+        self.assertEqual(io_report.targets(alice, 0.4, gone={"101", "102", "103"}), [])
         big = io_report.collect(Prom(big=0.6), MOUNTS, 15, WINDOW)["people"][0]
         self.assertEqual(io_report.targets(big, 0.5)[0]["job"], "101", "the largest first")
         self.assertEqual(io_report.targets(big, 0.5)[0]["hosts"], ["n1"])
@@ -315,6 +325,8 @@ class Run(unittest.TestCase):
                 return "ts"
 
         cfg = dict(self.CFG, state_file=f"{state}/state.json", **cfg)
+        if prom.judged is None:
+            prom.judged = cfg["io_share"]
         args = mock.Mock(dry_run=False, to=to)
         with (
             mock.patch.object(report, "Prometheus", lambda url: prom),
@@ -433,16 +445,27 @@ class IoCancel(unittest.TestCase):
         cfg = dict(self.CFG, state_file=f"{d}/state.json", **cfg)
         if not member:
             cfg["user_map"] = {}
+        if prom.judged is None:
+            prom.judged = cfg["io_share"]
+
+        def slurm(*argv):
+            if argv[0] != "squeue":
+                return calls.append(argv)
+            if prom.running is None:
+                raise report.Error("squeue: slurmctld does not answer")
+            return "\n".join(prom.running) + "\n"
+
         with (
             mock.patch.object(report, "Prometheus", lambda url: prom),
             mock.patch.object(report, "Slack", Slack),
             mock.patch.object(report.time, "time", lambda: now),
-            mock.patch.object(report, "run", lambda *argv: calls.append(argv)),
+            mock.patch.object(report, "run", slurm),
         ):
             try:
                 report.io(cfg, mock.Mock(dry_run=False, to=None))
             except RuntimeError:
-                self.assertTrue(fail, "only a failed DM fails the run")
+                self.assertTrue(fail or prom.running is None or prom.judged != cfg["io_share"],
+                                "only a failed DM, a silent Slurm or a rule that disagrees fails the run")  # fmt: skip
         return posted, calls, json.loads(Path(f"{d}/io.json").read_text())
 
     def held(self, minutes, **kw):
@@ -543,12 +566,40 @@ class IoCancel(unittest.TestCase):
             self.run_io(self.held(30), d, NOW)
             self.run_io(self.held(60), d, NOW + 1800)
             posted, calls, _ = self.run_io(self.held(65), d, NOW + 2100)
+            # 2026-12-06: the three jobs gone took the person under the share; the mean
+            # of the last minutes still shows their I/O, and the two left were warned of
+            # a cancel five minutes after the DM that said what remained.
+            self.assertEqual((posted, calls), ([], []), "what is left is under the share: nobody is warned")
+
+    def test_a_job_that_ended_by_itself_is_no_target_and_no_cancel_is_said_of_it(self):
+        """2026-12-06: the 15-minute mean holds a job's I/O after it ended. scancel of
+        one Slurm still remembers succeeds, so the rule said it had cancelled a job that
+        had gone by itself; of one Slurm forgot it fails, every run until the mean lets go."""
+        with tempfile.TemporaryDirectory() as d:
+            self.run_io(self.held(30), d, NOW)
+            gone = self.held(60, running=("102", "103", "104", "105", "50"))
+            posted, calls, _ = self.run_io(gone, d, NOW + 1800)
+            self.assertEqual([c[-1] for c in calls if c[0] == "scancel"], ["102", "103"])
+            self.assertNotIn("`101`", posted[0][1].split("취소:", 1)[1])
+
+    def test_nothing_is_cancelled_while_slurm_does_not_say_which_jobs_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.run_io(self.held(30), d, NOW)
+            _, calls, _ = self.run_io(self.held(60, running=None), d, NOW + 1800)
             self.assertEqual(calls, [])
-            warn = [t for _, t in posted if "자동 취소: 누적" in t]
-            self.assertEqual(len(warn), 1, "the jobs left are warned anew, within the notice's repeat")
-            targets = warn[0].split("자동 취소: 누적", 1)[1]
-            self.assertNotIn("`101`", targets)
-            self.assertIn("- 잡 `104`", targets)
+            _, calls, _ = self.run_io(self.held(65), d, NOW + 2100)
+            self.assertEqual(calls, self.CANCELS, "the next run that knows cancels")
+
+    def test_a_rule_prometheus_judges_by_another_share_tells_and_cancels_nobody(self):
+        """2026-12-06: the tools package reached the server by another playbook while
+        Prometheus kept its older rules, which record nobody as holding a disk: the rule
+        was silently off. The share is one setting deployed by two playbooks; where they
+        disagree the run fails saying so, before anyone is told by half a rule."""
+        for judged in (False, 0.25):
+            with self.subTest(judged=judged), tempfile.TemporaryDirectory() as d:
+                Path(f"{d}/io.json").write_text("{}")
+                posted, calls, _ = self.run_io(self.held(60, judged=judged), d, NOW)
+                self.assertEqual((posted, calls), ([], []))
 
     def test_falling_under_the_warning_step_makes_the_next_warning_new(self):
         with tempfile.TemporaryDirectory() as d:
