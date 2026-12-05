@@ -254,6 +254,13 @@ WORDING = (
                           *([f"- 응답 지연 노드: {m[4]}대"] if m[4] else []), "출처:"])),
     # A node's logins are its login processes, named one by one where they can be ended.
     (r"(?m)^(- `[^`]+`) 로그인 세션: ", rf"\1 {io_report.LOGINS}: "),
+    # 2026-12-05 (owner): the disk DM states its figures as bullets under where the
+    # person stands (cluster_tools.disk_report.dm_text). An earlier DM's two facts take
+    # their places there; the amounts it did not state are not made up.
+    # Only under a DM's first line: the card's note says the day too, for its places.
+    (r"(?m)^(`[^`\n]+` 사용량 [^\n]+)\n한도 적용 시작: (\d{4}-\d\d-\d\d)$", r"\1\n- 한도 적용 시작: \2"),
+    (r"(?m)^(`[^`\n]+` 사용량 [^\n]+)\n새 잡 제출: 보류 중 \(한도 아래로 내려가면 해제\)$",
+     rf"\1\n- 현재: {disk_report.consequences(True)}"),
     (r"(?m)^(\s*- running now: 1) jobs$", r"\1 job"),
     (r"\b1 shared entries removed", "1 shared entry removed"),
 )  # fmt: skip

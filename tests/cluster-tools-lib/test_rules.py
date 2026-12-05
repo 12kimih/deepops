@@ -142,7 +142,8 @@ class Agreement(unittest.TestCase):
         with mock.patch.object(disk_report, "collect", return_value=data):
             self.assertEqual(disk_report.past(entry)[0][3], "hard")
             row = rules.disk("kim", {"disk": {"holds_on": True}}, object(), NOW)
-            self.assertEqual((row.state, row.when), ("act", "새 잡 제출 보류 (공간 확보까지)"))
+            self.assertEqual((row.state, row.when),
+                             ("act", "쓰기 거부, 새 잡 제출 보류 (한도 아래로 내려가면 해제)"))  # fmt: skip
             entry["used"] = 4.5
             self.assertEqual(disk_report.past(entry)[0][3], "warn")
             self.assertEqual(rules.disk("kim", {"disk": {"holds_on": True}}, object(), NOW).state, "warn")
@@ -152,7 +153,14 @@ class Agreement(unittest.TestCase):
             entry.update(used=5, **{"from": NOW + 86400})  # announced: its day to come
             row = rules.disk("kim", {"disk": {"holds_on": True}}, object(), NOW)
             self.assertEqual(row.state, "warn", "past an announced hard limit: told, nothing refused")
-            self.assertTrue(row.when.endswith("부터 쓰기 거부"), row.when)
+            # Owner 2026-12-05: the amount over, the moment and what happens then, as the DM says them.
+            self.assertEqual(row.when, f"{disk_report.starts_text(entry)} {disk_report.consequences(True)}")
+            entry["used"] = 7
+            row = rules.disk("kim", {"disk": {"holds_on": False}}, object(), NOW)
+            self.assertEqual(
+                (row.parts[0].mine, row.when), ("7B (2B 초과)", f"{disk_report.starts_text(entry)} 쓰기 거부")
+            )
+            entry["used"] = 5
             entry["used"] = 4.5  # past warn only: the state says where, the limit when it starts
             row = rules.disk("kim", {"disk": {"holds_on": True}}, object(), NOW)
             self.assertNotIn("부터", row.when)

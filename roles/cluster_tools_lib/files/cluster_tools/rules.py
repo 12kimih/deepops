@@ -328,13 +328,15 @@ def _disk_part(rule, key, entry):
     _, used, state, at_hard = disk_report.describe(found)
     _, what, _, _, _, hard = disk_report.amounts(found)
     figure = disk_report.size(hard) if what == "space" else f"파일 {hard:,.0f}개"
+    over = disk_report.margins(found)[0]
+    stands = f"{used} ({over} 초과)" if over else used
+    held = bool(rule.get("holds_on"))
     if at_hard and not disk_report.enforced(entry):
-        # Announced: told now, refused and held from its day (disk_quota "from").
-        return Part(name, used, _disk_limit(entry, hard and figure, False), "warn",
-                    f"{disk_report.starts_text(entry)} 쓰기 거부")  # fmt: skip
+        # Announced: told now, refused and held from its moment (disk_quota "from").
+        return Part(name, stands, _disk_limit(entry, hard and figure, False), "warn",
+                    f"{disk_report.starts_text(entry)} {disk_report.consequences(held)}")  # fmt: skip
     if at_hard:
-        when = "새 잡 제출 보류 (공간 확보까지)" if rule.get("holds_on") else "쓰기 거부"
-        return Part(name, used, figure, "act", when)
+        return Part(name, stands, figure, "act", disk_report.consequences(held))
     return Part(name, used, _disk_limit(entry, hard and figure, True), "warn", state)
 
 
@@ -352,7 +354,7 @@ def _project_part(key, entry, mine=()):
     if not levels:
         return Part(name, disk_report.size(entry["used"]), limit, "ok")
     _, used, state, at_hard = disk_report.describe((*key, entry, levels))
-    return Part(name, used, limit, "act" if at_hard else "warn", "쓰기 거부" if at_hard else state)
+    return Part(name, used, limit, "act" if at_hard else "warn", disk_report.REFUSED if at_hard else state)
 
 
 def _disk_limit(entry, hard, dated):
