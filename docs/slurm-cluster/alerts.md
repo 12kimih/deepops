@@ -574,6 +574,16 @@ Evidence: Collectors failing, Host up for.
 
 Why: PID 1 can hang (e.g. after a daemon-reexec) while running daemons keep working, so nothing else notices; the systemd collector is then the first thing to fail.
 
+### HostTextfileUnreadable
+
+node-exporter on {host} cannot read one of its textfiles (severity `warning`, after `10m`)
+
+The series of that file are gone and the alerts that read them are blind. `journalctl -u '*node*exporter*' --since -1h` on the host names the file and the line; the tool that writes it rewrites it at its next run.
+
+Evidence: Files read.
+
+Why: A textfile node-exporter cannot read (a half-written or malformed .prom) takes its series away, and every alert that reads them goes quiet with it: the stale-data alerts subtract a time that is no longer there, and a level read from the site's settings (the NFS stall's, the I/O rule's) compares with nothing. The collector says so in one series; the files it still reads are the evidence, the one missing from them the one to look at.
+
 ### HostMemoryUncorrectableErrors
 
 Uncorrectable ECC memory error on {host} (severity `critical`)
