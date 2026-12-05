@@ -76,6 +76,15 @@
     mode: "0644"
   notify: Restart grafana
 
+# The admin password is refused before its first use when it is empty or the defaults'
+# placeholder (required_secret): a site's own grafana_config_template need not filter it,
+# and the reset below would set it. Its own task, as the two uses below hide their
+# output (no_log) and with it the refusal's message.
+- name: Refuse a placeholder Grafana admin password
+  ansible.builtin.assert:
+    that: grafana_cfg_pass | required_secret('grafana_cfg_pass') | length > 0
+    quiet: true
+
 # Holds the admin password; the container runs as uid 472, gid 0.
 - name: Install config file
   diff: false  # the file holds a secret; --diff would print it

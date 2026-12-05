@@ -43,6 +43,36 @@ class RequiredSecret(unittest.TestCase):
             for name in names:
                 self.assertTrue(secrets.is_placeholder(data[name]), f"{path}: {name}")
 
+    def test_the_first_task_to_use_a_placeholder_secret_refuses_it(self):
+        # A default that is a placeholder must be refused where it is first used, not by a
+        # later file render: the slurm database account was created with the published
+        # password before slurmdbd.conf refused it.
+        import re
+
+        import yaml
+
+        sys.path.insert(0, str(ROOT / "tests" / "lib"))
+        from repo_scan import tracked
+
+        def tasks(items):
+            for t in items or []:
+                if isinstance(t, dict):
+                    yield t
+                    for key in ("block", "rescue", "always"):
+                        yield from tasks(t.get(key))
+
+        for role, name in (("slurm", "slurm_db_password"), ("grafana", "grafana_cfg_pass")):
+            # Read in an expression ({{ }}, or a condition's raw one), not set.
+            used = re.compile(r"\{\{[^}]*\b" + name + r"\b|\b" + name + r" \| required_secret")
+            for path in sorted(tracked(f"roles/{role}/tasks/*.yml")):
+                first = next(
+                    (t for t in tasks(yaml.safe_load(path.read_text())) if used.search(str(t))), None
+                )
+                if first is not None:
+                    self.assertIn(
+                        f"{name} | required_secret('{name}')", str(first), f"{path.name}: {first.get('name')}"
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()
