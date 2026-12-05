@@ -54,6 +54,13 @@ find the tmux or screen sessions an older one started (their sockets are in the 
 `/tmp`). Deploy while nobody is logged in. Files left in the shared `/tmp` stay there,
 out of the logins' view, until the host's cleanup or the next boot.
 
+With `login_private_dirs_activation: window` the role deploys everything but the
+settings that name the directories, so nothing changes for anyone, and a
+[maintenance window](../deepops/maintenance-window.md)'s `private_dirs` work writes them
+at a moment the login sessions were ended, moving each person's own entries of the
+shared `/tmp` and `/var/tmp` into their instance: the paths they use stay, and nobody
+finds an empty `/tmp`. The role keeps the settings once they are there.
+
 `absent` turns the profile off and removes the three files; logins open then keep their
 instances until they end. The instance directories stay, with people's files in them;
 an administrator moves what anyone still needs.

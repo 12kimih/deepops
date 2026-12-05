@@ -1,0 +1,651 @@
+"""cluster_tools.maintenance_window on a stand-in host and real directories: a maintenance window
+carried out at its start with nobody there (owner 2026-12-05: the window of that day
+passed unmet, every step a hand step at 02:00). The works are real (a directory moved
+into its owners' homes, each login's own /tmp turned on); Slurm, logind and Slack are
+stand-ins that keep what was asked of them, in order. What must hold: the window stops
+only what its works need stopped, the way in (sshd, the PAM stack) is never touched, a
+work is never carried twice, and a window that cannot end well stays closed and says so."""
+
+import json
+import os
+import pwd
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+from cluster_tools import maintenance_window as mw  # noqa: E402
+from cluster_tools import move_to_owners, notices, private_dirs, rich, slack  # noqa: E402
+from fake_slack import FakeDM  # noqa: E402
+
+START, END = "2026-12-09T02:00", "2026-12-09T10:00"
+ME = pwd.getpwuid(os.getuid()).pw_name
+UID = os.getuid()
+
+
+class FakeSlack(FakeDM):
+    def __init__(self):
+        self.posts = []
+
+    def post(
+        self, channel, text, blocks=None, thread_ts=None, metadata=None, *, cls=None, key=None, repeat=None
+    ):
+        self.posts.append((channel, cls, text))
+        return "1.0"
+
+    def call(self, method, **params):
+        return {"ok": True}
+
+
+def job(job_id, user, end, cwd="/home/x/work", state="RUNNING", **more):
+    return {
+        "job_id": job_id, "user_name": user, "job_state": [state], "current_working_directory": cwd,
+        "command": f"{cwd}/run.sh", "standard_output": f"{cwd}/out", "standard_error": "",
+        "end_time": {"set": True, "infinite": False, "number": mw.when(end)}, **more,
+    }  # fmt: skip
+
+
+class World(mw.Host):
+    """A host whose Slurm and logind answer as the real ones do and keep what was asked."""
+
+    def __init__(self, test):
+        tmp = tempfile.TemporaryDirectory()
+        test.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.t = mw.when(START)
+        self.calls, self.logged = [], []
+        self.reserved = True
+        self.queue = []
+        self.sessions = [(999, "svc"), (2001, "alice"), (2002, "bob"), (2003, "admin1")]
+        self.mine = None
+        self.banners, self.unreadable = True, set()
+        self.fail = {}
+        self.namespace_works, self.proved = True, []
+
+    def now(self):
+        return self.t
+
+    def sleep(self, seconds):
+        self.t += seconds
+
+    def log(self, text):
+        self.logged.append(text)
+
+    def jobs(self):
+        if self.queue is None:
+            raise mw.slurm.Failed("scontrol: no answer")
+        return list(self.queue)
+
+    def own_user(self):
+        return self.mine
+
+    def logged_in(self):
+        return list(self.sessions)
+
+    def first_uid(self):
+        return 1000
+
+    def banner(self, port):
+        return self.banners
+
+    def home(self, login):
+        return str(self.dir / "home" / login)
+
+    def readable_as(self, login, path):
+        return login not in self.unreadable
+
+    def inode_as(self, login, path):
+        """As pam_namespace does for a new session: with the settings written, the
+        person's instance (made when it is not there) over the directory."""
+        self.proved.append((login, path))
+        conf = self.dir / "namespace.conf"
+        if self.namespace_works and conf.exists():
+            theirs = Path(private_dirs.instance(path, login))
+            theirs.mkdir(exist_ok=True)
+            return theirs.stat().st_ino
+        return Path(path).stat().st_ino
+
+    def slurm(self, *cmd, timeout=120):
+        return self.outcome(cmd, timeout)
+
+    def outcome(self, argv, timeout=120):
+        argv = list(argv)
+        self.calls.append(argv)
+        if argv[0] in self.fail:
+            return self.fail[argv[0]], "", "refused"
+        if argv[0] == "scancel":
+            self.queue = [j for j in self.queue if str(j["job_id"]) not in argv[1:]]
+        elif argv[:2] == ["loginctl", "terminate-user"]:
+            self.sessions = [s for s in self.sessions if str(s[0]) != argv[2]]
+        elif argv[:2] == ["scontrol", "show"]:
+            if not self.reserved:
+                return 1, "", "Reservation maintenance not found"
+            return 0, f"ReservationName=maintenance StartTime={START}:00 EndTime={END}:00 Users=root", ""
+        elif argv[:2] == ["scontrol", "delete"]:
+            self.reserved = False
+        return 0, "", ""
+
+
+class Stop:
+    """A work that needs every job stopped, as one that takes a filesystem away does."""
+
+    kind = "stop"
+    label = "stop"
+    fate = None  # an exception carry raises
+    is_done = False
+    carried = 0
+
+    @staticmethod
+    def check(work):
+        pass
+
+    def __init__(self, work):
+        pass
+
+    def needs(self):
+        return {"jobs": mw.ALL, "sessions": None}
+
+    def tells(self, run, jobs):
+        return []
+
+    def done(self, run):
+        return Stop.is_done
+
+    def refusals(self, run):
+        return []
+
+    def carry(self, run):
+        Stop.carried += 1
+        if Stop.fate:
+            raise Stop.fate
+        Stop.is_done = True
+
+    def finish(self, run):
+        if run.interrupted("stop"):
+            raise mw.Hold("stop began and was not seen to end")
+
+    def after(self, run):
+        run.step("after stop")
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.w = World(self)
+        d = self.w.dir
+        for path in ("home/alice", "home/bob", "data/alice", "data/bob", "data/stranger", "tmp", "tmp-inst"):
+            (d / path).mkdir(parents=True)
+        (d / "home" / ME / ".ssh").mkdir(parents=True)
+        (d / "home" / ME / ".ssh" / "authorized_keys").write_text("ssh-ed25519 AAAA\n")
+        (d / "data" / "alice" / "set.tar").write_text("x")
+        (d / "tmp" / "mine.txt").write_text("x")
+        (d / "stack").write_text("session optional pam_namespace.so\n")
+        (d / "tmp-inst").chmod(0o755)
+        (d / "tmp").chmod(0o1777)
+        mw.WORKS["stop"] = Stop
+        self.addCleanup(mw.WORKS.pop, "stop")
+        Stop.fate, Stop.is_done, Stop.carried = None, False, 0
+
+    def move(self, **more):
+        return {
+            "kind": "move_to_owners", "source": str(self.w.dir / "data"), "home_root": str(self.w.dir / "home"),
+            "subdir": "from-data", "logins": {str(UID): "alice"}, "home_mode": "0750", "remove_source": True, **more,
+        }  # fmt: skip
+
+    def private(self, **more):
+        return {
+            "kind": "private_dirs", "conf_file": str(self.w.dir / "namespace.conf"),
+            "conf_text": f"{self.w.dir}/tmp {self.w.dir}/tmp-inst/ user root\n", "paths": [str(self.w.dir / "tmp")],
+            "excluded": ["root", "admin1"], "session_stack": str(self.w.dir / "stack"), **more,
+        }  # fmt: skip
+
+    def config(self, works, **more):
+        cfg = {
+            "name": "maintenance", "start": START, "end": END, "armed": True, "works": works,
+            "state_file": str(self.w.dir / "state" / "state.json"), "textfile": str(self.w.dir / "mw.prom"),
+            "title": "`/home` 점검", "channel": "#status", "admin_channel": "#admin", "admin_group_id": "S1",
+            "command": ["/usr/local/libexec/maintenance-window", "/etc/cluster-tools/maintenance-window.json"],
+            "sshd_ports": [22], "login_users": [ME], "members": {"user1": "U1", "user2": "U2"}, **more,
+        }  # fmt: skip
+        path = self.w.dir / "config.json"
+        path.write_text(json.dumps(cfg))
+        return mw.load_config(str(path))
+
+    def started(self, works, **more):
+        chat = FakeSlack()
+        run = mw.Run(self.config(works, **more), self.w, chat)
+        for work in run.works:
+            if isinstance(work, mw.PrivateDirs):
+                work.parent = (UID, 0o755)  # a test's instance parent is its own
+        return run, chat
+
+    def words(self):
+        return [" ".join(c) for c in self.w.calls]
+
+
+class Texts(unittest.TestCase):
+    def test_the_lines_people_read(self):
+        a, b = mw.when(START), mw.when(END)
+        self.assertEqual(
+            mw.line_start("`/home` 점검", a, b), "`/home` 점검 시작: 2026-12-09(수) 02:00, 종료 예정 10:00"
+        )
+        self.assertEqual(mw.line_end("`/home` 점검", mw.when("2026-12-09T07:42")),
+                         "`/home` 점검 종료: 2026-12-09(수) 07:42, 클러스터 사용 가능")  # fmt: skip
+        self.assertEqual(mw.line_extended("`/home` 점검", mw.when("2026-12-09T11:00")),
+                         "`/home` 점검 연장: 종료 예정 2026-12-09(수) 11:00")  # fmt: skip
+        self.assertEqual(
+            mw.notice_text(a, b, ["96398", "96423"]),
+            "점검: 2026-12-09(수) 02:00부터 10:00까지\n취소 시각: 2026-12-09(수) 02:00\n잡: `96398`, `96423`",
+        )
+        self.assertEqual(
+            mw.span(a, mw.when("2026-12-10T01:00")), "2026-12-09(수) 02:00부터 2026-12-10(목) 01:00까지"
+        )
+
+    def test_every_line_shows_in_slack_as_written_and_mentions_no_one(self):
+        a, b = mw.when(START), mw.when(END)
+        for text in (
+            mw.line_start("`/home` 점검", a, b),
+            mw.line_held("`/home` 점검"),
+            mw.notice_text(a, b, ["1"]),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(rich.problems(rich.message(text)), [])
+                self.assertEqual(slack.mentions(rich.message(text)), (False, False))
+
+    def test_the_notice_is_told_once_and_the_lines_are_events(self):
+        self.assertEqual(notices.KINDS[mw.NOTICE_KIND], notices.EVENT)
+        self.assertEqual(notices.KINDS[mw.MOVE_KIND], notices.EVENT)
+        self.assertIn(mw.EVENT, slack.CLASSES)
+
+    def test_the_jobs_a_need_covers(self):
+        jobs = [
+            job(1, "a", "2026-12-12T00:00"),
+            job(2, "a", "2026-12-09T01:00"),  # over before the start
+            job(3, "b", "2026-12-12T00:00", cwd="/home/data/b/exp"),
+            job(4, "b", "2026-12-12T00:00", cwd="/home/database"),  # another directory, not below
+            job(5, "c", "2026-12-12T00:00", cwd="/home/data/c", state="PENDING"),
+        ]
+        start = mw.when(START)
+        self.assertEqual(mw.affected(jobs, mw.ALL, start), {"a": ["1"], "b": ["3", "4"]})
+        self.assertEqual(mw.affected(jobs, ["/home/data"], start), {"b": ["3"]})
+        self.assertEqual(mw.affected(jobs, [], start), {})
+
+
+class Needs(Base):
+    def test_the_window_stops_the_union_of_what_its_works_need(self):
+        run, _ = self.started([self.move(), self.private()])
+        self.assertEqual(run.needs(), {"jobs": [str(self.w.dir / "data")], "sessions": ["admin1", "root"]})
+        run, _ = self.started([self.move()])
+        self.assertEqual(run.needs(), {"jobs": [str(self.w.dir / "data")], "sessions": None})
+        run, _ = self.started([self.move(), {"kind": "stop"}])
+        self.assertEqual(run.needs()["jobs"], mw.ALL)
+
+
+class TheRun(Base):
+    def test_a_window_that_moves_a_directory_ends_only_what_works_there(self):
+        data = str(self.w.dir / "data")
+        self.w.queue = [
+            job(1, "x", "2026-12-12T00:00"),
+            job(2, "user2", "2026-12-12T00:00", cwd=f"{data}/alice/exp"),
+        ]
+        self.w.reserved = False
+        run, chat = self.started([self.move(), self.private()])
+        self.assertEqual(run.tick_now(), 0)
+        self.assertEqual([c for c in self.words() if c.startswith("scancel")], ["scancel 2"])
+        self.assertEqual([j["job_id"] for j in self.w.queue], [1], "a job working elsewhere runs on")
+        self.assertEqual(
+            [c for c in self.words() if c.startswith("loginctl")],
+            ["loginctl terminate-user 2001", "loginctl terminate-user 2002"],
+            "the system's accounts and the excluded logins keep their sessions",
+        )
+        moved = self.w.dir / "home" / "alice" / "from-data" / "alice" / "set.tar"
+        self.assertEqual(moved.read_text(), "x")
+        self.assertFalse(
+            (self.w.dir / "data").exists(), "emptied, the directory goes: no path is left behind"
+        )
+        self.assertEqual((self.w.dir / "namespace.conf").read_text(), run.cfg["works"][1]["conf_text"])
+        self.assertEqual((self.w.dir / "tmp-inst" / ME / "mine.txt").read_text(), "x")
+        self.assertFalse((self.w.dir / "tmp" / "mine.txt").exists())
+        self.assertFalse(
+            [c for c in self.words() if c.startswith("scontrol delete")],
+            "no reservation was made, none removed",
+        )
+        self.assertEqual([t for c, _, t in chat.posts if c == "#status"],
+                         [mw.line_start("`/home` 점검", mw.when(START), mw.when(END)),
+                          mw.line_end("`/home` 점검", self.w.t)])  # fmt: skip
+        self.assertEqual({cls for c, cls, _ in chat.posts if c == "#status"}, {mw.EVENT})
+        self.assertEqual(run.state["phase"], "done")
+        self.assertFalse([t for c, _, t in chat.posts if c == "#admin"])
+
+    def test_an_entry_that_stays_keeps_the_directory_and_is_said(self):
+        run, chat = self.started([self.move(logins={"1": "alice"})])
+        run.tick_now()
+        self.assertTrue((self.w.dir / "data" / "stranger").is_dir(), "an entry of no active person stays")
+        self.assertEqual(run.state["phase"], "skipped")
+        self.assertTrue([t for c, _, t in chat.posts if c == "#admin" and "stranger" in t])
+
+    def test_the_way_in_is_never_touched(self):
+        run, _ = self.started([self.move(), self.private(), {"kind": "stop"}])
+        run.tick_now()
+        for call in self.words():
+            self.assertNotRegex(call, r"\bsshd?\b|pam|nologin|usermod|passwd|systemctl", call)
+
+    def test_the_run_never_ends_the_session_that_carries_it(self):
+        self.w.mine = 2002
+        run, _ = self.started([self.private()])
+        run.tick_now()
+        self.assertEqual(
+            [c for c in self.words() if c.startswith("loginctl")], ["loginctl terminate-user 2001"]
+        )
+
+    def test_a_work_that_needs_all_jobs_stopped_closes_and_opens_the_cluster(self):
+        self.w.queue = [job(1, "x", "2026-12-12T00:00"), job(2, "y", "2026-12-12T00:00", state="PENDING")]
+        run, _ = self.started([{"kind": "stop"}])
+        run.tick_now()
+        self.assertEqual(
+            [c for c in self.words() if c.startswith("scancel")], ["scancel 1"], "a pending job waits"
+        )
+        self.assertIn("scontrol delete ReservationName=maintenance", self.words())
+        self.assertEqual(run.state["phase"], "done")
+        self.assertIn("after stop", [s for _, s in run.state["steps"]])
+
+    def test_a_skipped_work_stops_the_ones_after_it_and_the_cluster_opens(self):
+        Stop.fate = mw.Skip("the filesystem recorded an error")
+        run, chat = self.started([{"kind": "stop"}, self.move()])
+        run.tick_now()
+        self.assertEqual(run.state["phase"], "skipped")
+        self.assertTrue((self.w.dir / "data" / "alice").is_dir(), "the work after it was not carried")
+        self.assertIn("scontrol delete ReservationName=maintenance", self.words())
+        admin = [t for c, _, t in chat.posts if c == "#admin"]
+        self.assertTrue(admin and "Not done: stop" in admin[-1] and "recorded an error" in admin[-1], admin)
+        self.assertEqual(rich.problems(rich.message(admin[-1])), [])
+
+    def test_a_state_nobody_vouches_for_holds_the_cluster_closed(self):
+        Stop.fate = mw.Hold("tune2fs ended with 1")
+        run, chat = self.started([{"kind": "stop"}])
+        self.assertEqual(run.tick_now(), 2)
+        self.assertEqual(run.state["phase"], "held")
+        self.assertFalse([c for c in self.words() if c.startswith("scontrol delete")])
+        self.assertIn("scontrol update ReservationName=maintenance EndTime=2026-12-10T02:00", self.words())
+        self.assertIn(mw.line_held("`/home` 점검"), [t for _, _, t in chat.posts])
+        self.assertTrue(
+            [t for c, cls, t in chat.posts if c == "#admin" and cls == "action" and "<!subteam^S1>" in t]
+        )
+        # a held window is left alone by the ticks; an administrator's `works` only finishes
+        Stop.fate = None
+        calls = len(self.w.calls)
+        again, _ = self.started([{"kind": "stop"}])
+        again.tick_now()
+        self.assertEqual([c for c in self.w.calls[calls:] if c[:2] != ["scontrol", "show"]], [])
+        self.assertEqual(again.works_now(), 0)
+        self.assertEqual(Stop.carried, 1, "a work is never carried twice")
+        self.assertEqual(again.state["phase"], "skipped")
+
+    def test_a_run_a_reboot_interrupted_only_finishes(self):
+        run, _ = self.started([{"kind": "stop"}])
+        run.state.update(phase="running", prepared=True, carried=True)
+        run.mark("stop", "begin")
+        again, _ = self.started([{"kind": "stop"}])
+        self.assertEqual(again.tick_now(), 2)
+        self.assertEqual((Stop.carried, again.state["phase"]), (0, "held"))
+        self.assertIn("not seen to end", again.state["why"])
+
+    def test_a_fault_of_the_tool_holds_too(self):
+        Stop.fate = RuntimeError("a bug")
+        run, _ = self.started([{"kind": "stop"}])
+        with self.assertRaises(RuntimeError):
+            run.tick_now()
+        self.assertEqual(run.state["phase"], "held")
+        self.assertFalse([c for c in self.words() if c.startswith("scontrol delete")])
+
+    def test_a_long_work_extends_the_window(self):
+        self.w.t = mw.when("2026-12-09T09:55")
+        run, chat = self.started([{"kind": "stop"}])
+        run.tick()
+        self.assertIn("scontrol update ReservationName=maintenance EndTime=2026-12-09T11:00", self.words())
+        self.assertIn(
+            mw.line_extended("`/home` 점검", mw.when("2026-12-09T11:00")), [t for _, _, t in chat.posts]
+        )
+        self.assertEqual(run.state["end"], "2026-12-09T11:00")
+
+    def test_unarmed_works_wait_for_an_administrator_and_lapse_at_the_end(self):
+        self.w.queue = [job(1, "x", "2026-12-12T00:00")]
+        run, chat = self.started([{"kind": "stop"}], armed=False)
+        run.tick_now()
+        self.assertEqual((run.state["phase"], Stop.carried), ("waiting", 0))
+        self.assertIn("scancel 1", self.words())
+        self.assertTrue([t for c, _, t in chat.posts if c == "#admin" and "works" in t])
+        self.w.t = mw.when(END) + 60
+        late, _ = self.started([{"kind": "stop"}], armed=False)
+        late.tick_now()
+        self.assertEqual((late.state["phase"], Stop.carried), ("skipped", 0))
+        self.assertIn("scontrol delete ReservationName=maintenance", self.words())
+
+    def test_logins_are_proven_before_the_end_is_said(self):
+        self.w.unreadable = {ME}
+        run, chat = self.started([{"kind": "stop"}])
+        run.tick_now()
+        self.assertEqual(run.state["phase"], "held")
+        self.assertIn(f"{ME} cannot read", run.state["why"])
+        self.assertFalse([c for c in self.words() if c.startswith("scontrol delete")])
+        self.assertFalse([t for _, _, t in chat.posts if "종료:" in t])
+        self.w.unreadable, self.w.banners = set(), False
+        self.assertEqual(
+            self.started([{"kind": "stop"}])[0].logins_work(), ["no SSH server answers on port 22"]
+        )
+
+    def test_a_rehearsal_never_reaches_slurm_logind_or_slack(self):
+        run, _ = self.started([self.move(), self.private()], rehearsal=True, token_file="/nonexistent")
+        run._slack = None
+        self.assertEqual(run.works_now(), 0)
+        self.assertEqual(self.w.calls, [])
+        self.assertTrue((self.w.dir / "home" / "alice" / "from-data" / "alice").is_dir())
+        for forbidden in (run.tick_now, run.prepare):
+            with self.assertRaises(mw.Error):
+                forbidden()
+
+    def test_people_whose_jobs_will_be_cancelled_are_told_once_per_point(self):
+        self.w.t = mw.when("2026-12-06T12:00")
+        self.w.queue = [job(96423, "user1", "2026-12-12T09:00"), job(96398, "user1", "2026-12-12T09:00"),
+                        job(7, "user1", "2026-12-08T09:00"), job(8, "nobody", "2026-12-12T09:00")]  # fmt: skip
+        run, chat = self.started([{"kind": "stop"}])
+        run.tick_now()
+        run.tick_now()
+        self.assertEqual(chat.dms, [(mw.NOTICE_KIND, "user1", True)])
+        self.assertEqual(chat.posts[0][2], mw.notice_text(mw.when(START), mw.when(END), ["96398", "96423"]))
+        self.w.t = mw.when("2026-12-08T03:00")
+        day, chat2 = self.started([{"kind": "stop"}])
+        day.tick_now()
+        day.tick_now()
+        self.assertEqual(len(chat2.dms), 1, "and once more a day before")
+        self.assertEqual(
+            self.w.calls,
+            [c for c in self.w.calls if c[0] == "scontrol"],
+            "nothing is stopped before the start",
+        )
+
+    def test_people_whose_jobs_work_under_a_moved_directory_are_told_the_new_path(self):
+        data = str(self.w.dir / "data")
+        home = str(self.w.dir / "home")
+        self.w.t = mw.when("2026-12-06T12:00")
+        self.w.queue = [
+            job(11, "user2", "2026-12-12T09:00", cwd=f"{data}/alice/exp"),
+            job(
+                12,
+                "user2",
+                "2026-12-12T09:00",
+                cwd="/elsewhere",
+                state="PENDING",
+                standard_output=f"{data}/bob/out",
+            ),
+            job(13, "user2", "2026-12-07T09:00", cwd="/elsewhere"),
+            job(14, "user1", "2026-12-12T09:00", cwd="/elsewhere"),
+        ]
+        run, chat = self.started([self.move()])
+        run.tick_now()
+        run.tick_now()
+        self.assertEqual(sorted(chat.dms), [(mw.NOTICE_KIND, "user2", True), (mw.MOVE_KIND, "user2", True)])
+        texts = [t for _, _, t in chat.posts]
+        self.assertIn(
+            mw.notice_text(mw.when(START), mw.when(END), ["11"]), texts, "only the running job is cancelled"
+        )
+        self.assertIn(
+            f"점검: 2026-12-09(수) 02:00부터 10:00까지\n"
+            f"옛 경로: `{data}/alice`\n새 경로: `{home}/alice/from-data/alice`\n"
+            f"옛 경로: `{data}/bob`\n새 경로: `{home}/alice/from-data/bob`\n"
+            "잡: `11`, `12`",
+            texts,
+        )
+        self.assertEqual(rich.problems(rich.message(texts[-1])), [])
+
+    def test_the_metrics_say_what_an_alert_needs(self):
+        self.w.t = mw.when("2026-12-06T12:00")
+        self.w.reserved = False
+        run, _ = self.started([{"kind": "stop"}])
+        run.tick_now()
+        text = Path(run.cfg["textfile"]).read_text()
+        for line in (
+            'maintenance_window_reservation_needed{window="maintenance"} 1',
+            'maintenance_window_reserved{window="maintenance"} 0',
+            'maintenance_window_phase{phase="idle",window="maintenance"} 1',
+            'maintenance_window_work_done{window="maintenance",work="stop"} 0',
+            'maintenance_window_armed{window="maintenance"} 1',
+            "maintenance_window_start_timestamp_seconds",
+            "maintenance_window_last_success_timestamp_seconds",
+        ):
+            self.assertIn(line, text)
+        run, _ = self.started([self.move()])
+        run.metrics()
+        self.assertIn(
+            'maintenance_window_reservation_needed{window="maintenance"} 0',
+            Path(run.cfg["textfile"]).read_text(),
+        )
+
+    def test_no_window_is_no_run(self):
+        run, _ = self.started([self.move()], start="", end="")
+        self.assertEqual(run.tick_now(), 0)
+        self.assertEqual(self.w.calls, [])
+        self.assertTrue((self.w.dir / "data" / "alice").is_dir())
+        self.assertIn(
+            "maintenance_window_last_success_timestamp_seconds", Path(run.cfg["textfile"]).read_text()
+        )
+
+    def test_slurm_silent_cancels_nothing_and_says_so(self):
+        self.w.queue = None
+        run, chat = self.started([self.move()])
+        run.tick_now()
+        self.assertFalse([c for c in self.words() if c.startswith("scancel")])
+        self.assertTrue([t for c, _, t in chat.posts if c == "#admin" and "Slurm did not answer" in t])
+
+
+class Works(Base):
+    def test_move_to_owners_is_the_one_module_the_playbook_runs_too(self):
+        cfg = {k: v for k, v in self.move().items() if k != "kind"}
+        plan = move_to_owners.plan(cfg)
+        self.assertEqual([m["to"] for m in plan["move"]],
+                         [str(self.w.dir / "home/alice/from-data" / n) for n in ("alice", "bob", "stranger")])  # fmt: skip
+        self.assertEqual({m["uid"] for m in plan["move"]}, {UID})
+        (self.w.dir / "home/alice/from-data").mkdir()
+        (self.w.dir / "home/alice/from-data/bob").mkdir()
+        done = move_to_owners.apply({**cfg, "logins": {str(UID): "alice"}})
+        self.assertEqual(
+            done["blocked"], [str(self.w.dir / "data/bob")], "a destination that exists is never written over"
+        )
+        self.assertEqual(done["removed"], "", "the directory stays while an entry does")
+        (self.w.dir / "data/bob").rmdir()
+        self.assertEqual(move_to_owners.apply(cfg)["removed"], str(self.w.dir / "data"))
+        self.assertEqual(
+            move_to_owners.plan(cfg), {"move": [], "kept": [], "blocked": []}, "gone: nothing to move"
+        )
+        self.assertEqual(oct((self.w.dir / "home/alice/from-data").stat().st_mode & 0o777), "0o755")
+
+    def test_a_move_across_filesystems_or_with_a_bad_name_is_refused(self):
+        cfg = {k: v for k, v in self.move().items() if k != "kind"}
+        for bad in (
+            {"subdir": "../x"},
+            {"source": "data"},
+            {"home_mode": "750"},
+            {"logins": {"alice": "alice"}},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(move_to_owners.Error):
+                move_to_owners.check({**cfg, **bad})
+        with self.assertRaises(move_to_owners.Error):
+            move_to_owners.plan({**cfg, "source": "/proc/self", "home_root": str(self.w.dir / "home")})
+
+    def test_private_dirs_keep_every_path_a_person_uses(self):
+        tmp, inst = self.w.dir / "tmp", self.w.dir / "tmp-inst"
+        (tmp / "work").mkdir()
+        (tmp / "work" / "a").write_text("a")
+        moved = private_dirs.migrate([str(tmp)], ["root"], first_uid=0, owned=(UID, 0o755))
+        self.assertEqual(sorted(Path(a).name for a, _ in moved["moved"]), ["mine.txt", "work"])
+        self.assertEqual((inst / ME / "work" / "a").read_text(), "a")
+        self.assertEqual(
+            inst.joinpath(ME).stat().st_mode & 0o7777,
+            tmp.stat().st_mode & 0o7777,
+            "as pam_namespace makes it",
+        )
+        (tmp / "work").mkdir()
+        again = private_dirs.migrate([str(tmp)], ["root"], first_uid=0, owned=(UID, 0o755))
+        self.assertEqual(
+            again,
+            {"moved": [], "blocked": [str(tmp / "work")]},
+            "a name the instance holds is not written over",
+        )
+        self.assertEqual(private_dirs.migrate([str(tmp)], [ME], first_uid=0, owned=(UID, 0o755))["moved"], [])
+        self.assertEqual(
+            private_dirs.migrate([str(tmp)], [], first_uid=UID + 1, owned=(UID, 0o755))["moved"], []
+        )
+
+    def test_private_dirs_are_seen_to_work_before_anything_of_anyones_moves(self):
+        run, _ = self.started([self.private()])
+        run.tick_now()
+        self.assertEqual(self.w.proved, [(ME, str(self.w.dir / "tmp"))])
+        self.assertEqual(
+            (run.state["phase"], (self.w.dir / "tmp-inst" / ME / "mine.txt").exists()), ("done", True)
+        )
+
+    def test_private_dirs_a_login_does_not_follow_are_taken_back(self):
+        self.w.namespace_works = False
+        run, chat = self.started([self.private()])
+        run.tick_now()
+        self.assertEqual(run.state["phase"], "skipped")
+        self.assertFalse((self.w.dir / "namespace.conf").exists(), "taken back")
+        self.assertTrue((self.w.dir / "tmp" / "mine.txt").exists(), "nothing moved")
+        self.assertTrue([t for c, _, t in chat.posts if c == "#admin" and "does not get its own" in t])
+
+    def test_private_dirs_with_no_one_to_prove_them_with_are_carried_and_said(self):
+        run, chat = self.started([self.private()], login_users=[])
+        run.tick_now()
+        self.assertTrue([t for c, _, t in chat.posts if c == "#admin" and "no login to prove it with" in t])
+        self.assertTrue((self.w.dir / "tmp-inst" / ME / "mine.txt").exists())
+
+    def test_private_dirs_refuse_what_pam_namespace_would(self):
+        with self.assertRaises(private_dirs.Error):  # the parent is not root's with mode 0000
+            private_dirs.migrate([str(self.w.dir / "tmp")], [])
+        self.assertTrue((self.w.dir / "tmp" / "mine.txt").exists(), "nothing moved")
+        run, _ = self.started([self.private(session_stack=str(self.w.dir / "nostack"))])
+        self.assertIn("pam_namespace is not in", run.works[0].refusals(run)[0])
+        self.assertTrue(private_dirs.activate(str(self.w.dir / "c"), "x\n"))
+        self.assertFalse(private_dirs.activate(str(self.w.dir / "c"), "x\n"))
+
+
+class Config(Base):
+    def test_a_window_is_whole_and_its_works_known(self):
+        for bad in (
+            {"start": START, "end": ""},
+            {"end": "2026-12-09T01:00"},
+            {"start": "2026-12-09 02:00"},
+            {"works": [{"kind": "reboot"}]},
+            {"works": [self.move(subdir="a/b")]},
+            {"works": [self.move(extra=1)]},
+            {"works": [self.private(paths=[])]},
+            {"works": [self.private(paths=["tmp"])]},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(mw.config.ConfigError):
+                self.config(bad.pop("works", [self.move()]), **bad)
+
+
+if __name__ == "__main__":
+    unittest.main()

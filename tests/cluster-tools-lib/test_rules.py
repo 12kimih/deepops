@@ -45,6 +45,7 @@ NOT_A_RULE = {
     "slack": "the Slack client every notice is sent through",
     "job_notice": "tells a job's owner the job ended (--mail-type): no limit",
     "ladder": "the steps every cancelling rule shares (gpu-idle, io-heavy), no rule of its own",
+    "maintenance_window": "cancels the jobs an announced window must stop, once: no level a person is measured against",
 }
 NOW = 1_800_000_000
 

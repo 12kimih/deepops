@@ -144,6 +144,7 @@ SOURCES = {
     "submit_holds": r"submit_holds_\w+",  # who may not submit (roles/submit_holds)
     "gpu_diag_idle": r"gpu_diag_idle_\w+",  # the weekly GPU diagnostics (roles/gpu_diag_idle)
     "host_evidence": r"host_evidence_\w+",  # the facts the alerts state (roles/host_evidence)
+    "maintenance_window": r"maintenance_window_\w+",  # a window's state (roles/maintenance_window)
     "io_usage": r"io_usage_\w+",  # each job's and login's I/O (roles/io_usage)
     "io_fairness": r"io_fairness_\w+",  # whether iocost shares a disk (roles/io_fairness)
     "power_policy": r"power_policy_\w+",  # the hosts' power settings held at performance (roles/power_policy)

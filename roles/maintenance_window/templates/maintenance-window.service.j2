@@ -1,0 +1,17 @@
+# Managed by roles/maintenance_window.
+[Unit]
+Description=A maintenance window's run, its notices and its metrics
+After=slurmctld.service network-online.target
+
+[Service]
+Type=oneshot
+# From the local disk, with its working directory there: a work may take a shared
+# filesystem away.
+WorkingDirectory=/
+ExecStart={{ _maintenance_window_command }} {{ _maintenance_window_config }} tick
+# Far longer than any work takes (each is a rename): a run that hangs is ended, and the
+# next look takes up what is left of it, the finish alone.
+TimeoutStartSec={{ maintenance_window_run_timeout }}
+# Every minute: only what the tool says is logged (what a run did), not each start and end.
+SyslogLevel=notice
+LogLevelMax=notice

@@ -54,8 +54,16 @@ Facts:
   quota     each counted filesystem with limits (the hosts' disk_quota_filesystems):
             block_hard and its warn level in TiB, inode_hard (its own, or block_hard's TiB
             times disk_quota_inodes_per_tib) and its warn level (cluster_user_warn_fraction)
-  dates     the site's announced dates (config schedule.yml, name: YYYY-MM-DD), so a
-            page states each once; only date values pass
+  dates     the site's announced dates (config schedule.yml), so a page states each
+            once: every name's day, YYYY-MM-DD; only date values pass
+  times     the names of the schedule that carry an hour, YYYY-MM-DDTHH:MM (a day and
+            hour, or {after: a window}: that window's end as scheduled)
+  windows   the schedule's windows, each {start, end} (a maintenance: the hours a notice
+            states and roles/maintenance_window carries); plugins/filter/schedule.py reads
+            the schedule for the roles too
+  events    what the cluster says in a channel at a moment people were told of, each
+            name with the channel's role: maintenance (a window's start, extension and
+            end, maintenance_window_channel)
   threads   the knobs that size work by the machine a login and a job get
             (user_environment_cpu_knobs): each one's name, kind (threads: a worker's
             share; build: the job's CPUs on the node), value ({n} the number), what reads
@@ -170,6 +178,9 @@ PUBLIC = {
     "paths": {"scratch", "software", "shared", "shared_data"},
     "slurm": {"kill_wait_seconds", "preempt_grace_seconds", "sigkill_after_seconds"},
     "dates": None,  # any name the site's schedule gives, its value a date
+    "times": None,  # those with an hour
+    "windows": None,  # those that are windows, each {start, end}
+    "events": {"maintenance"},
     "quota": None,  # each limited filesystem, its fields QUOTA_FIELDS
     "environment": {"name", "login", "job"},  # only entries whose values are paths or URLs
     "threads": {"variables"},
@@ -214,6 +225,9 @@ REPORTS = {
 }
 SCHEDULES = {"scratch_purge": "scratch_space_purge_on_calendar"}
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
+# The channels' roles (slack_channels' keys): what an event's channel may be.
+CHANNEL_ROLES = ("status", "admin", "help", "announce")
 QUOTA_FIELDS = {"block_hard_tib", "block_warn_tib", "inode_hard", "inode_warn"}
 _TIB = {"K": 1 / 1024**3, "M": 1 / 1024**2, "G": 1 / 1024, "T": 1}
 POLICY = {
@@ -583,14 +597,21 @@ def slurm_conf_settings(config):
 
 
 def schedule(config):
-    """{name: "YYYY-MM-DD"} from the site's schedule.yml; anything not a date is refused."""
-    out = {}
-    for name, value in (_yaml(Path(config) / "schedule.yml") if config else {}).items():
-        text = str(value)
-        if not DATE.fullmatch(text):
-            raise SystemExit(f"schedule.yml: {name}: {value!r} is not a date (YYYY-MM-DD)")
-        out[str(name)] = text
-    return out
+    """{"dates", "times", "windows"} of the site's schedule.yml (plugins/filter/schedule.py:
+    a day, a day and an hour, a window, or after a window); anything else is refused."""
+    try:
+        return _filter("schedule").resolve(_yaml(Path(config) / "schedule.yml") if config else {})
+    except ValueError as e:
+        raise SystemExit(f"schedule.yml: {e}") from None
+
+
+def events(settings_):
+    """{event: the role of the channel it is said in}: a maintenance window's lines go
+    where maintenance_window_channel says, by default the status channel."""
+    channels = settings_.get("slack_channels") or {}
+    said = settings_.get("maintenance_window_channel")
+    role = next((r for r, name in channels.items() if name == said), "status")
+    return {"maintenance": role}
 
 
 def quota_limits(config, settings_):
@@ -799,7 +820,8 @@ def facts(config):
         "terms": terms.public(terms.load()),
         "titles": terms.public_titles(terms.load()),
         "slurm": slurm_values(config),
-        "dates": schedule(config),
+        **schedule(config),
+        "events": events(s),
         "quota": quota_limits(config, s),
         "environment": environment(config),
         "threads": {"variables": threads(s.get("user_environment_cpu_knobs") or [])},
@@ -843,6 +865,17 @@ def public(every):
             out[key] = value if isinstance(value, str) else ""
         elif key == "commands_retired":
             out[key] = {old: new for old, new in (value or {}).items() if isinstance(new, str)}
+        elif key == "times":
+            out[key] = {f: v for f, v in (value or {}).items() if isinstance(v, str) and TIME.fullmatch(v)}
+        elif key == "windows":
+            out[key] = {
+                f: {edge: v[edge] for edge in ("start", "end")}
+                for f, v in (value or {}).items()
+                if isinstance(v, dict)
+                and all(TIME.fullmatch(str(v.get(edge, ""))) for edge in ("start", "end"))
+            }
+        elif key == "events":
+            out[key] = {f: v for f, v in (value or {}).items() if f in fields and v in CHANNEL_ROLES}
         elif fields is None:  # names the site chooses; the values are checked by kind
             out[key] = {f: v for f, v in (value or {}).items() if isinstance(v, str) and DATE.fullmatch(v)}
         else:

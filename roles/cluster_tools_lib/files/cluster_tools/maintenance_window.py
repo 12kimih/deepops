@@ -1,0 +1,1008 @@
+"""maintenance: a maintenance window carried out at its start with nobody at the keyboard
+(roles/maintenance_window, docs/deepops/maintenance-window.md).
+
+    maintenance-window CONFIG tick      every few minutes: the metrics, the notices to
+                                        people whose jobs it will cancel, and the run
+                                        when the window's start has come
+    maintenance-window CONFIG works     the works now (an administrator's command, when
+                                        the works are not armed)
+    maintenance-window CONFIG check     what would refuse a work now; changes nothing
+    maintenance-window CONFIG needs     what the works need stopped, as JSON (the role
+                                        reserves the nodes only when all jobs must stop)
+
+A window is stated once (the site's schedule): its start and end, and the works it
+carries. From that come the Slurm reservation (no job starts that would still run at the
+start), this tool's run, its lines in Slack and the docs' notice. A window that passed
+without its run, or was never reserved, is a metric an alert reads; nothing hangs on a
+person being awake (the window of 2026-12-05 passed unmet: every step was a hand step at
+02:00).
+
+Each work says what it needs stopped (needs()): all jobs, or the jobs working under a
+path; the login sessions of the people it changes something for. The window stops the
+union and nothing more, so a window whose works move a directory ends a few jobs and
+takes minutes, and only one that takes a filesystem away closes the cluster.
+
+The run, on the server at the start:
+
+  1. says the start in Slack;
+  2. cancels the jobs the works need gone, and ends the login sessions they need ended;
+  3. carries each work in order (WORKS). A work that finds anything unexpected is
+     skipped: nothing is repaired and what it left is put back (Skip). A state nobody can
+     vouch for holds the cluster closed and calls the administrators (Hold);
+  4. finishes: each work's own finish (it follows what is there, not what the run meant
+     to do, so it is the same after a work done, a work skipped and a run a reboot
+     interrupted), a proof that logins work, then the reservation removed (the cluster
+     is open as soon as the work ends) and the end said in Slack.
+
+Nothing here touches sshd, its settings or the PAM stack, and no login is refused: the
+window cannot lock anyone out. This run's own session is never ended.
+
+Everything this runs from is on the local disk: the package, the config, the state.
+Python 3.9 or newer, standard library only.
+"""
+
+import json
+import os
+import pwd
+import re
+import shlex
+import socket
+import sys
+import time
+
+from . import config, move_to_owners, notices, private_dirs, proc, rich, slurm
+from .cli import run_main
+from .exits import CANNOT_RUN, OK, CannotRun
+from .files import write_atomic, write_textfile
+from .prom import key, render
+from .slack import Error as SlackError
+from .slack import Slack, member
+from .ssh_rate import uid_min
+
+CONFIG_KEYS = {
+    "name": str,  # the reservation's
+    "start": str,  # YYYY-MM-DDTHH:MM, the host's local time; "" for no window
+    "end": str,
+    "works": list,
+    "armed": bool,  # the run carries the works itself; else an administrator runs `works`
+    "state_file": str,
+    "textfile": str,
+}
+CONFIG_OPTIONAL = {
+    "title": str,  # what the Slack lines call the window
+    "token_file": str,
+    "channel": str,  # where the start, an extension and the end are said
+    "admin_channel": str,
+    "admin_group_id": str,
+    "members": dict,  # {login: Slack member ID or email}, for the notices to job owners
+    "email_domain": str,
+    "command": list,  # this tool with its config, as an administrator runs it
+    "sshd_ports": list,
+    "login_users": list,  # logins whose key file must be readable at the end
+    "job_wait_seconds": int,
+    "extend_minutes": int,
+    "hold_hours": int,
+    "notify_day_hours": int,
+    "dry_run": bool,
+    # A rehearsal: the works on directories made for it. Slurm, Slack, people's sessions
+    # and the start of a window are never touched (roles/maintenance_window, rehearse.yml).
+    "rehearsal": bool,
+}
+PHASES = ("idle", "running", "waiting", "done", "skipped", "held")
+DEFAULTS = {
+    "title": "점검",
+    "job_wait_seconds": 300,
+    "extend_minutes": 60,
+    "hold_hours": 24,
+    "notify_day_hours": 24,
+}
+TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
+TIME_FORMAT = "%Y-%m-%dT%H:%M"
+WEEKDAYS = "월화수목금토일"
+TIMEOUT = 120
+POLL = 5
+NOTIFY_EVERY = 1800  # seconds between two looks for jobs whose owners are told
+ALL = "all"  # a work's need: every job stops
+NOTICE_KIND = "maintenance-cancel"
+NOTICE_TITLE = "점검으로 취소될 잡"
+MOVE_KIND = "maintenance-move"
+MOVE_TITLE = "점검으로 경로가 바뀔 잡"
+# The Slack post class of the window's own lines (cluster_tools.slack.CLASSES).
+EVENT = "event"
+# The states of a job that is running or holds its nodes, and of one still to start.
+RUNNING = ("RUNNING", "SUSPENDED", "COMPLETING")
+WAITING = ("PENDING",)
+
+
+class Skip(Exception):
+    """A work not carried: something was not as expected, and nothing was changed that
+    the finish does not put back. str() is one line on why."""
+
+
+class Hold(Exception):
+    """A state nobody can vouch for: the cluster stays closed and the administrators are
+    called. str() is one line on why."""
+
+
+class Error(CannotRun):
+    """A config or a host the tool refuses, said plainly."""
+
+
+# --- Times and texts ------------------------------------------------------------------
+
+
+def when(text):
+    """TEXT (YYYY-MM-DDTHH:MM, the host's local time) as Unix time."""
+    return time.mktime(time.strptime(text, TIME_FORMAT))
+
+
+def stamp(seconds):
+    return time.strftime(TIME_FORMAT, time.localtime(seconds))
+
+
+def day(seconds):
+    """ "2026-12-09(수) 02:00": a moment as every Korean message of the cluster writes it."""
+    t = time.localtime(seconds)
+    return f"{time.strftime('%Y-%m-%d', t)}({WEEKDAYS[t.tm_wday]}) {time.strftime('%H:%M', t)}"
+
+
+def clock(seconds):
+    return time.strftime("%H:%M", time.localtime(seconds))
+
+
+def span(start, end):
+    """ "2026-12-09(수) 02:00부터 10:00까지", the end's day too when it is another."""
+    same = time.localtime(start)[:3] == time.localtime(end)[:3]
+    return f"{day(start)}부터 {clock(end) if same else day(end)}까지"
+
+
+def line_start(title, start, end):
+    return f"{title} 시작: {day(start)}, 종료 예정 {clock(end)}"
+
+
+def line_extended(title, end):
+    return f"{title} 연장: 종료 예정 {day(end)}"
+
+
+def line_held(title):
+    return f"{title} 연장: 종료 시각 미정"
+
+
+def line_end(title, now):
+    return f"{title} 종료: {day(now)}, 클러스터 사용 가능"
+
+
+def notice_text(start, end, jobs):
+    """The DM to a person whose JOBS (ids) will still run at the window's start."""
+    listed = ", ".join(f"`{j}`" for j in jobs)
+    return f"점검: {span(start, end)}\n취소 시각: {day(start)}\n잡: {listed}"
+
+
+def move_text(start, end, moves, jobs):
+    """The DM to a person whose JOBS (ids, running or still to start) work under a
+    directory the window moves: MOVES [(old path, new path)]."""
+    paths = "\n".join(f"옛 경로: `{old}`\n새 경로: `{new}`" for old, new in moves)
+    listed = ", ".join(f"`{j}`" for j in jobs)
+    return f"점검: {span(start, end)}\n{paths}\n잡: {listed}"
+
+
+# --- Config -----------------------------------------------------------------------------
+
+
+def load_config(path):
+    cfg = {**DEFAULTS, **config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)}
+    for name in ("start", "end"):
+        if cfg[name] and not TIME.fullmatch(cfg[name]):
+            raise config.ConfigError(f"{path}: {name} is YYYY-MM-DDTHH:MM or empty, not {cfg[name]!r}")
+    if bool(cfg["start"]) != bool(cfg["end"]):
+        raise config.ConfigError(f"{path}: a window has a start and an end, or neither")
+    if cfg["start"] and when(cfg["end"]) <= when(cfg["start"]):
+        raise config.ConfigError(f"{path}: the window ends ({cfg['end']}) after it starts ({cfg['start']})")
+    for work in cfg["works"]:
+        if not isinstance(work, dict) or work.get("kind") not in WORKS:
+            raise config.ConfigError(f"{path}: a work is one of {', '.join(WORKS)}, not {work!r}")
+        try:
+            WORKS[work["kind"]].check(work)
+        except (KeyError, TypeError, ValueError, CannotRun) as e:
+            raise config.ConfigError(f"{path}: work {work['kind']}: {e}") from None
+    return cfg
+
+
+# --- The host: every side effect, so the run is tested without one ---------------------
+
+
+class Host:
+    def now(self):
+        return time.time()
+
+    def sleep(self, seconds):
+        time.sleep(seconds)
+
+    def log(self, text):
+        print(f"{stamp(self.now())} {text}", flush=True)
+
+    def run(self, argv, timeout=TIMEOUT, check=True):
+        return proc.run(argv, timeout=timeout, check=check, capture_output=True, text=True)
+
+    def outcome(self, argv, timeout=TIMEOUT):
+        return proc.outcome(argv, timeout=timeout)
+
+    def read(self, path):
+        with open(path, errors="replace") as f:
+            return f.read()
+
+    def write(self, path, text, mode=0o644):
+        write_atomic(path, text, mode)
+
+    def exists(self, path):
+        return os.path.lexists(path)
+
+    def jobs(self):
+        """Every job as Slurm's JSON gives it (scontrol show jobs)."""
+        return slurm.load("jobs")["jobs"]
+
+    def slurm(self, *cmd, timeout=TIMEOUT):
+        """(returncode, stdout, stderr) of a Slurm client command, through
+        cluster_tools.slurm, the one caller of Slurm; never raises."""
+        return slurm.step(*cmd, timeout=timeout)
+
+    def own_user(self):
+        """The UID whose login session this run is in, or None (a system unit's run):
+        that person's sessions are never ended by the run they carry."""
+        m = re.search(r"/user-(\d+)\.slice", self.read("/proc/self/cgroup"))
+        return int(m.group(1)) if m else None
+
+    def logged_in(self):
+        """[(uid, login)] of everyone with a session or a manager (loginctl)."""
+        rc, out, _ = self.outcome(["loginctl", "list-users", "--no-legend"], timeout=60)
+        rows = [line.split() for line in out.splitlines()] if rc == 0 else []
+        return [(int(r[0]), r[1]) for r in rows if len(r) >= 2 and r[0].isdigit()]
+
+    def first_uid(self):
+        return uid_min()
+
+    def banner(self, port):
+        """Whether an SSH server answers on PORT of this host (its banner: no login is
+        attempted, so nothing counts it as a failed one)."""
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
+                s.settimeout(10)
+                return s.recv(64).startswith(b"SSH-")
+        except OSError:
+            return False
+
+    def readable_as(self, login, path):
+        """Whether LOGIN can read PATH: sshd reads a person's key file as that person."""
+        rc, _, _ = self.outcome(["runuser", "-u", login, "--", "test", "-r", path], timeout=60)
+        return rc == 0
+
+    def home(self, login):
+        return pwd.getpwnam(login).pw_dir
+
+    def inode_as(self, login, path):
+        """PATH's inode as a new session of LOGIN sees it (su, as root: the interactive
+        session stack a login passes, with the plain shell so nothing of the person's
+        runs), or None when it could not be read."""
+        rc, out, _ = self.outcome(
+            ["su", "-s", "/bin/sh", login, "-c", f"stat -c %i {shlex.quote(path)}"], timeout=60
+        )
+        return int(out) if rc == 0 and out.strip().isdigit() else None
+
+
+# --- Reading what Slurm says -------------------------------------------------------------
+
+
+def reservation(text):
+    """{Key: value} of `scontrol show reservation NAME --oneliner`, {} for none."""
+    out = {}
+    for token in text.split():
+        name, sep, value = token.partition("=")
+        if sep:
+            out[name] = value
+    return out if out.get("ReservationName") else {}
+
+
+def under(path, roots):
+    """Whether PATH is one of ROOTS or below one, by whole components."""
+    path = str(path or "")
+    return any(path == root or path.startswith(root.rstrip("/") + "/") for root in roots)
+
+
+def job_paths(job):
+    """The paths a job works with: its directory, its script, its output and error files."""
+    return [job.get(k) for k in ("current_working_directory", "command", "standard_output", "standard_error")]
+
+
+def job_states(job):
+    states = job.get("job_state") or []
+    return set(states if isinstance(states, list) else [states])
+
+
+def affected(jobs, need, start):
+    """{user: [job id]} of the JOBS a window whose works need NEED (ALL, or paths) stopped
+    cancels at START: those running then, by their end time, that the need covers."""
+    out = {}
+    for job in jobs:
+        end = slurm.num(job.get("end_time"))
+        if not job_states(job) & set(RUNNING) or (end is not None and end <= start):
+            continue
+        if need == ALL or any(under(p, need) for p in job_paths(job)):
+            out.setdefault(job["user_name"], []).append(str(job["job_id"]))
+    return out
+
+
+# --- The works ---------------------------------------------------------------------------
+#
+# A work: check(settings) refuses a setting it does not know; needs() says what must
+# stop for it ({"jobs": ALL or [paths], "sessions": the logins that keep theirs, or None
+# when no session need end}); done(run) reads from the system whether it is done;
+# refusals(run) what would refuse it now; carry(run) does it (Skip, Hold); finish(run)
+# puts back what it took away, whatever happened; after(run) follows a work done;
+# tells(run, jobs) is what people are told of it before the window, [(kind, user, title,
+# text)], each sent once when the window is first seen and once a day before.
+
+
+class MoveToOwners:
+    """A directory everyone wrote into, each top-level entry moved into its owner's home
+    (cluster_tools.move_to_owners: a rename each), the empty directory removed."""
+
+    kind = "move_to_owners"
+
+    @staticmethod
+    def check(work):
+        extra = sorted(set(work) - {"kind", *move_to_owners.CONFIG_KEYS, *move_to_owners.CONFIG_OPTIONAL})
+        if extra:
+            raise ValueError(f"{', '.join(extra)}: not a setting of this work")
+        move_to_owners.check({k: work[k] for k in move_to_owners.CONFIG_KEYS}, "work")
+
+    def __init__(self, work):
+        self.cfg = {k: v for k, v in work.items() if k != "kind"}
+        self.label = f"{self.kind} {self.cfg['source']}"
+
+    def needs(self):
+        return {"jobs": [self.cfg["source"]], "sessions": None}
+
+    def tells(self, run, jobs):
+        """Each person with a job, running or still to start, that works under an entry
+        to be moved, with the entry's new path: a job script that names the old one fails
+        after the window."""
+        try:
+            moves = {m["path"]: m["to"] for m in move_to_owners.plan(self.cfg)["move"]}
+        except (OSError, CannotRun):
+            return []
+        told = {}
+        for job in jobs:
+            if not job_states(job) & set(RUNNING + WAITING):
+                continue
+            hit = sorted(old for old in moves if any(under(p, [old]) for p in job_paths(job)))
+            if hit:
+                mine = told.setdefault(job["user_name"], {"jobs": [], "moves": set()})
+                mine["jobs"].append(str(job["job_id"]))
+                mine["moves"].update(hit)
+        start, end = run.start, when(run.cfg["end"])
+        return [
+            (
+                MOVE_KIND,
+                user,
+                MOVE_TITLE,
+                move_text(
+                    start,
+                    end,
+                    [(old, moves[old]) for old in sorted(mine["moves"])],
+                    sorted(mine["jobs"], key=int),
+                ),
+            )
+            for user, mine in sorted(told.items())
+        ]
+
+    def done(self, run):
+        try:
+            plan = move_to_owners.plan(self.cfg)
+        except (OSError, CannotRun):
+            return False
+        return not plan["move"] and not (
+            self.cfg.get("remove_source") and os.path.lexists(self.cfg["source"])
+        )
+
+    def refusals(self, run):
+        try:
+            plan = move_to_owners.plan(self.cfg)
+        except (OSError, CannotRun) as e:
+            return [str(e)]
+        return [f"stays, its owner is no active person: {p}" for p in plan["kept"]] + [
+            f"stays, its destination exists: {p}" for p in plan["blocked"]
+        ]
+
+    def carry(self, run):
+        try:
+            done = move_to_owners.apply(self.cfg)
+        except (OSError, CannotRun) as e:
+            raise Skip(str(e)) from None
+        for move in done["moved"]:
+            run.host.log(f"{self.label}: {move['path']} -> {move['to']}")
+        for path in done["kept"] + done["blocked"]:
+            run.note(f"{self.label}: {path} stays (owner not an active person, or its destination exists)")
+
+    def finish(self, run):
+        pass
+
+    def after(self, run):
+        pass
+
+
+class PrivateDirs:
+    """Each login's own /tmp and /var/tmp from now on (cluster_tools.private_dirs): the
+    settings pam_namespace reads are written, and each person's own entries of the shared
+    directories move into their instance, so every path they use stays."""
+
+    kind = "private_dirs"
+
+    @staticmethod
+    def check(work):
+        extra = sorted(set(work) - {"kind", "conf_file", "conf_text", "paths", "excluded", "session_stack"})
+        if extra:
+            raise ValueError(f"{', '.join(extra)}: not a setting of this work")
+        if not str(work["conf_file"]).startswith("/") or not work["conf_text"].strip():
+            raise ValueError("conf_file is an absolute path and conf_text its content")
+        if not work["paths"] or not all(str(p).startswith("/") for p in work["paths"]):
+            raise ValueError("paths are absolute directories")
+        if not isinstance(work["excluded"], list):
+            raise ValueError("excluded is a list of logins")
+
+    def __init__(self, work):
+        self.work = work
+        self.label = self.kind
+        self.parent = private_dirs.PARENT
+
+    def needs(self):
+        # A login keeps the /tmp it opened with: every session of a person whose
+        # directories change ends, so none is left looking at the shared ones.
+        return {"jobs": [], "sessions": list(self.work["excluded"])}
+
+    def tells(self, run, jobs):
+        return []
+
+    def done(self, run):
+        return private_dirs.active(self.work["conf_file"])
+
+    def refusals(self, run):
+        out = []
+        for path in self.work["paths"]:
+            parent = private_dirs.instance_parent(path)
+            if not os.path.isdir(parent):
+                out.append(f"{parent} is missing (roles/login_private_dirs makes it)")
+        stack = self.work.get("session_stack", private_dirs.SESSION_STACK)
+        if not private_dirs.in_login_stack(stack):
+            out.append(f"pam_namespace is not in {stack} (roles/login_private_dirs turns it on at a deploy)")
+        return out
+
+    def unproven(self, run):
+        """Whose new session does not see their own instance, [] when each sample login
+        does (the window's login_users that get their own): the proof, without logging in
+        over the network as anyone, that pam_namespace does what the settings say."""
+        out = []
+        for login in run.cfg.get("login_users") or []:
+            if login in self.work["excluded"]:
+                continue
+            for path in self.work["paths"]:
+                seen, theirs = run.host.inode_as(login, path), private_dirs.instance(path, login)
+                if seen is None or not os.path.isdir(theirs) or seen != os.stat(theirs).st_ino:
+                    out.append(f"a new session of {login} does not get its own {path}")
+        return out
+
+    def carry(self, run):
+        refused = self.refusals(run)
+        if refused:
+            raise Skip("; ".join(refused))
+        try:
+            # In this order nothing needs undoing by hand: the instance parents are
+            # checked, the settings written and seen to work, and only then is anything
+            # of anyone's moved. Settings that do not work are taken back at once.
+            private_dirs.check_parents(self.work["paths"], self.parent)
+            wrote = private_dirs.activate(self.work["conf_file"], self.work["conf_text"])
+            wrong = self.unproven(run)
+            if wrong:
+                if wrote:
+                    private_dirs.deactivate(self.work["conf_file"])
+                raise Skip("; ".join(wrong))
+            if not [u for u in run.cfg.get("login_users") or [] if u not in self.work["excluded"]]:
+                run.note(f"{self.label}: no login to prove it with (the window's login_users)")
+            moved = private_dirs.migrate(self.work["paths"], self.work["excluded"], owned=self.parent)
+            run.host.log(f"{self.label}: {len(moved['moved'])} entries moved into their owners' instances")
+            for path in moved["blocked"]:
+                run.note(f"{self.label}: {path} stays in the shared directory (the instance has the name)")
+        except (OSError, CannotRun) as e:
+            raise Skip(str(e)) from None
+
+    def finish(self, run):
+        pass
+
+    def after(self, run):
+        pass
+
+
+WORKS = {w.kind: w for w in (MoveToOwners, PrivateDirs)}
+
+
+# --- The run -----------------------------------------------------------------------------
+
+
+class Run:
+    def __init__(self, cfg, host=None, slack=None):
+        self.cfg, self.host = cfg, host or Host()
+        self.works = [WORKS[w["kind"]](w) for w in cfg["works"]]
+        self.start = when(cfg["start"]) if cfg["start"] else None
+        # A rehearsal has no reservation, no jobs and no sessions of its own: every call
+        # to Slurm and logind is left out, so it can never reach the real window's.
+        self.rehearsal = bool(cfg.get("rehearsal"))
+        self.state = self.load()
+        self.notes = []
+        self._slack = slack
+
+    # what the works need stopped
+
+    def needs(self):
+        """The union of the works' needs: {"jobs": ALL or sorted paths, "sessions": None,
+        or the logins every work that ends sessions leaves alone}."""
+        jobs, keep = set(), None
+        for need in (w.needs() for w in self.works):
+            jobs = ALL if ALL in (jobs, need["jobs"]) else jobs | set(need["jobs"])
+            if need["sessions"] is not None:
+                keep = set(need["sessions"]) if keep is None else keep & set(need["sessions"])
+        return {
+            "jobs": jobs if jobs == ALL else sorted(jobs),
+            "sessions": None if keep is None else sorted(keep),
+        }
+
+    # state
+
+    def load(self):
+        try:
+            state = json.loads(self.host.read(self.cfg["state_file"]))
+        except (OSError, ValueError):
+            state = {}
+        if not isinstance(state, dict):
+            state = {}
+        if state.get("window") != self.cfg["start"]:
+            state = {"window": self.cfg["start"], "phase": "idle", "told": state.get("told", {})}
+        for name, empty in (("steps", []), ("marks", {}), ("told", {}), ("work", {})):
+            state.setdefault(name, empty)
+        state.setdefault("end", self.cfg["end"])
+        return state
+
+    def save(self):
+        os.makedirs(os.path.dirname(self.cfg["state_file"]), exist_ok=True)
+        self.host.write(
+            self.cfg["state_file"], json.dumps(self.state, indent=1, sort_keys=True) + "\n", 0o600
+        )
+
+    def phase(self, phase, why=""):
+        self.state.update(phase=phase, why=why, at=self.host.now())
+        self.save()
+        self.metrics()
+
+    def step(self, text):
+        self.host.log(text)
+        self.state["steps"].append([stamp(self.host.now()), text])
+        self.save()
+
+    def mark(self, name, edge):
+        """A step that must be seen to end: begun and not ended, the finish holds."""
+        self.state["marks"].setdefault(name, {})[edge] = self.host.now()
+        self.step(f"{name}: {edge}")
+
+    def interrupted(self, name):
+        mark = self.state["marks"].get(name, {})
+        return "begin" in mark and "end" not in mark
+
+    def note(self, text):
+        """Something an administrator should read that does not stop the window."""
+        self.host.log(f"note: {text}")
+        self.notes.append(text)
+
+    def end(self):
+        return when(self.state["end"])
+
+    # Slack: a window never fails for it
+
+    def slack(self):
+        if self._slack is None:
+            token = ""
+            if self.cfg.get("token_file") and not self.rehearsal:
+                try:
+                    token = self.host.read(self.cfg["token_file"]).strip()
+                except OSError:
+                    token = ""
+            places = {self.cfg.get("channel", ""): "status", self.cfg.get("admin_channel", ""): "admin"}
+            self._slack = (
+                Slack(token, dry_run=self.cfg.get("dry_run", False), places=places) if token else False
+            )
+        return self._slack
+
+    def say(self, text):
+        """One line in the status channel, as the notice promised."""
+        self.host.log(f"says: {text}")
+        if self.slack() and self.cfg.get("channel"):
+            try:
+                self.slack().post(self.cfg["channel"], text, cls=EVENT)
+            except (SlackError, OSError) as e:
+                self.host.log(f"slack: {e}")
+
+    def call(self, text):
+        """What the administrators must act on, mentioning their group, once an hour at most."""
+        self.host.log(f"calls the administrators: {text}")
+        if self.slack() and self.cfg.get("admin_channel"):
+            group = self.cfg.get("admin_group_id", "")
+            body = f"<!subteam^{group}> {text}" if group else text
+            try:
+                self.slack().post(
+                    self.cfg["admin_channel"],
+                    body,
+                    cls="action",
+                    key=f"maintenance:{self.cfg['start']}:{text[:40]}",
+                    repeat=3600,
+                )
+            except (SlackError, OSError) as e:
+                self.host.log(f"slack: {e}")
+
+    # Slurm
+
+    def jobs(self):
+        """Every job, or None when Slurm gives no answer."""
+        try:
+            return self.host.jobs()
+        except (slurm.Error, OSError) as e:
+            self.host.log(f"slurm: {e}")
+            return None
+
+    def cancel_jobs(self, need):
+        """The jobs NEED covers (ALL, or paths) cancelled, and waited for to be gone."""
+        if not need:
+            return
+        jobs = self.jobs()
+        if jobs is None:
+            self.note("Slurm did not answer: no job was cancelled")
+            return
+        ids = sorted({j for ids in affected(jobs, need, float("-inf")).values() for j in ids}, key=int)
+        if not ids:
+            return
+        self.step(f"cancel {len(ids)} jobs" + ("" if need == ALL else f" working under {', '.join(need)}"))
+        self.host.slurm("scancel", *ids)
+        deadline = self.host.now() + self.cfg["job_wait_seconds"]
+        while self.host.now() < deadline:
+            left = self.jobs()
+            if left is not None and not affected(
+                [j for j in left if str(j["job_id"]) in ids], ALL, float("-inf")
+            ):
+                return
+            self.host.sleep(POLL)
+        self.note("jobs were still ending when the works began")
+
+    def reservation(self):
+        if self.rehearsal:
+            return {}
+        rc, out, _ = self.host.slurm(
+            "scontrol", "show", "reservation", self.cfg["name"], "--oneliner", timeout=60
+        )
+        return reservation(out) if rc == 0 else {}
+
+    def extend(self, until):
+        """The window's end (and the reservation, when there is one) moved to UNTIL."""
+        self.state["end"] = stamp(until)
+        self.save()
+        if not self.reservation():
+            return
+        rc, _, err = self.host.slurm(
+            "scontrol", "update", f"ReservationName={self.cfg['name']}", f"EndTime={stamp(until)}"
+        )
+        if rc != 0:
+            self.note(f"the reservation {self.cfg['name']} was not extended: {err}")
+
+    def tick(self):
+        """Called while a long step runs: a work past the window's end extends it."""
+        if self.host.now() >= self.end() - 600:
+            until = self.end() + self.cfg["extend_minutes"] * 60
+            self.extend(until)
+            self.say(line_extended(self.cfg["title"], until))
+            self.metrics()
+
+    def open(self):
+        if self.reservation():
+            rc, _, err = self.host.slurm("scontrol", "delete", f"ReservationName={self.cfg['name']}")
+            if rc != 0:
+                raise Hold(f"the reservation {self.cfg['name']} could not be removed: {err}")
+            self.step("reservation removed")
+
+    # sessions
+
+    def end_sessions(self, keep):
+        """Every login session (and own systemd manager) of a person ended, but of the
+        logins KEEP, of the system's accounts, and of whoever carries this run."""
+        mine, first = self.host.own_user(), self.host.first_uid()
+        ended = []
+        for uid, login in self.host.logged_in():
+            if uid < first or login in keep or uid == mine:
+                continue
+            self.host.outcome(["loginctl", "terminate-user", str(uid)], timeout=TIMEOUT)
+            ended.append(login)
+        if ended:
+            self.step(f"ended the login sessions of {len(ended)} people")
+
+    # the proof that people can log in again
+
+    def logins_work(self):
+        """What stands between people and a login, [] for nothing: the SSH server answers
+        on each of its ports, and each sample person's key file is readable as them."""
+        out = []
+        for port in self.cfg.get("sshd_ports") or []:
+            if not self.host.banner(int(port)):
+                out.append(f"no SSH server answers on port {port}")
+        for login in self.cfg.get("login_users") or []:
+            try:
+                keys = os.path.join(self.host.home(login), ".ssh", "authorized_keys")
+            except KeyError:
+                continue
+            if self.host.exists(keys) and not self.host.readable_as(login, keys):
+                out.append(f"{login} cannot read {keys}")
+        return out
+
+    # the window
+
+    def prepare(self):
+        """The start: said, then what the works need stopped is stopped."""
+        if self.rehearsal:
+            raise Error("a rehearsal never cancels a job or ends a session")
+        need = self.needs()
+        self.say(line_start(self.cfg["title"], self.start, self.end()))
+        self.cancel_jobs(need["jobs"])
+        if need["sessions"] is not None:
+            self.end_sessions(need["sessions"])
+        self.state["prepared"] = True
+        self.save()
+
+    def carry(self):
+        """Each work in order; [(label, why)] of the one skipped. Hold passes up."""
+        for work in self.works:
+            if work.done(self):
+                self.host.log(f"{work.label}: done already")
+                continue
+            self.step(f"work {work.label}")
+            try:
+                work.carry(self)
+            except Skip as e:
+                self.host.log(f"{work.label}: skipped: {e}")
+                # what one work could not have, a later one may rely on: stop here
+                return [(work.label, str(e))]
+        return []
+
+    def finish(self, skipped=()):
+        """Everything back as its real state takes it, then the cluster opened. Hold
+        passes up: the caller keeps the cluster closed."""
+        for work in self.works:
+            work.finish(self)
+        for work in self.works:
+            if work.done(self):
+                work.after(self)
+        problems = self.logins_work()
+        if problems:
+            raise Hold("; ".join(problems))
+        self.open()
+        undone = [w.label for w in self.works if not w.done(self)]
+        self.say(line_end(self.cfg["title"], self.host.now()))
+        if undone or self.notes:
+            reasons = "; ".join(f"{label}: {why}" for label, why in skipped)
+            self.call(
+                f"Maintenance window {self.cfg['start']}: ended, the cluster is open."
+                + (
+                    f" Not done: {', '.join(undone)}{' (' + reasons + ')' if reasons else ''}."
+                    if undone
+                    else ""
+                )
+                + (f" Notes: {'; '.join(self.notes)}." if self.notes else "")
+            )
+        self.phase("skipped" if undone else "done", "; ".join(f"{a}: {b}" for a, b in skipped))
+
+    def hold(self, why):
+        """Closed until an administrator: the window's end far out, the administrators called."""
+        self.host.log(f"held: {why}")
+        self.extend(self.host.now() + self.cfg["hold_hours"] * 3600)
+        self.say(line_held(self.cfg["title"]))
+        self.call(
+            f"Maintenance window {self.cfg['start']} is HELD: {why}. "
+            f"After seeing to it, run `{self.command()} works` to finish and open."
+        )
+        self.phase("held", why)
+
+    def command(self):
+        return " ".join(self.cfg.get("command") or ["maintenance-window", "CONFIG"])
+
+    def works_now(self, finish_only=False):
+        """The works and the finish: the armed run's second half, or an administrator's
+        command. Never carries a work twice: a run interrupted after the works began
+        only finishes, as does one asked to (FINISH_ONLY)."""
+        resumed = finish_only or (self.state["phase"] in ("running", "held") and self.state.get("carried"))
+        self.phase("running")
+        try:
+            skipped = []
+            if not resumed:
+                self.state["carried"] = True
+                self.save()
+                skipped = self.carry()
+            self.finish(skipped)
+        except Hold as e:
+            self.hold(str(e))
+            return CANNOT_RUN
+        except Exception as e:  # noqa: BLE001  (a fault of this tool: closed and said, never half-open)
+            self.hold(f"{type(e).__name__}: {e}")
+            raise
+        return OK
+
+    def run(self):
+        """The window at its start (tick calls it once the start has come)."""
+        if not self.state.get("prepared"):
+            self.phase("running")
+            try:
+                self.prepare()
+            except Exception as e:  # noqa: BLE001
+                self.hold(f"{type(e).__name__}: {e}")
+                raise
+        if not self.cfg["armed"]:
+            if self.state["phase"] != "waiting":
+                self.call(
+                    f"Maintenance window {self.cfg['start']} is open and its works are not armed: "
+                    f"run `{self.command()} works`."
+                )
+                self.phase("waiting")
+            return OK
+        return self.works_now()
+
+    def lapse(self):
+        """A window whose end came with its works never run: finished as it stands."""
+        self.note("the window's end came and its works were never run")
+        return self.works_now(finish_only=True)
+
+    # the notice to people whose jobs the window cancels
+
+    def notify(self):
+        """Before the start: each person whose job the window cancels, and what each work
+        has to tell (tells()), once when the window is first seen and once a day before."""
+        if not (self.slack() and self.start and self.host.now() < self.start):
+            return
+        # Slurm is asked for every job only this often: the two points are days apart.
+        if self.host.now() - self.state.get("looked", 0) < NOTIFY_EVERY:
+            return
+        jobs = self.jobs()
+        if jobs is None:
+            return
+        self.state["looked"] = self.host.now()
+        need, end = self.needs()["jobs"], when(self.cfg["end"])
+        messages = [
+            (NOTICE_KIND, user, NOTICE_TITLE, notice_text(self.start, end, sorted(ids, key=int)))
+            for user, ids in sorted(affected(jobs, need, self.start).items())
+        ]
+        for work in self.works:
+            messages += work.tells(self, jobs)
+        point = "day" if self.host.now() >= self.start - self.cfg["notify_day_hours"] * 3600 else "set"
+        by_key = {
+            f"{self.cfg['start']}|{point}|{kind}|{user}": (kind, user, title, text)
+            for kind, user, title, text in messages
+        }
+        told, cache = self.state["told"], self.state.setdefault("members", {})
+        for told_key in notices.due(list(by_key), told, self.host.now(), None):
+            kind, user, title, text = by_key[told_key]
+            assert notices.KINDS[kind] == notices.EVENT, kind  # each is told once per point
+            try:
+                slack_id = member(
+                    self.slack(), user, self.cfg.get("members", {}), self.cfg.get("email_domain", ""), cache
+                )
+                if slack_id:
+                    self.slack().dm(
+                        slack_id, text, [rich.header(title), *rich.blocks(text)], kind=kind, login=user
+                    )
+                    told[told_key] = self.host.now()
+            except (SlackError, OSError) as e:
+                self.host.log(f"slack: {user}: {e}")
+        self.save()
+
+    # metrics
+
+    def metrics(self):
+        label = {"window": self.cfg["name"]}
+        values = {key("maintenance_window_last_success_timestamp_seconds", **label): self.host.now()}
+        if self.start:
+            needed = self.needs()["jobs"] == ALL
+            res = self.reservation() if needed else {}
+            reserved = (
+                bool(res)
+                and res.get("StartTime", "")[:16] <= self.cfg["start"]
+                and res.get("EndTime", "")[:16] >= self.cfg["end"]
+            )
+            values.update(
+                {
+                    key("maintenance_window_start_timestamp_seconds", **label): self.start,
+                    key("maintenance_window_end_timestamp_seconds", **label): self.end(),
+                    key("maintenance_window_reservation_needed", **label): int(needed),
+                    key("maintenance_window_reserved", **label): int(reserved),
+                    key("maintenance_window_armed", **label): int(self.cfg["armed"]),
+                }
+            )
+            for phase in PHASES:
+                values[key("maintenance_window_phase", phase=phase, **label)] = int(
+                    self.state["phase"] == phase
+                )
+            for work in self.works:
+                values[key("maintenance_window_work_done", work=work.label, **label)] = int(work.done(self))
+        write_textfile(self.cfg["textfile"], render(values))
+
+    def tick_now(self):
+        """One tick: the notices, the run when its time has come, the metrics."""
+        if self.rehearsal:
+            raise Error("a rehearsal runs its works alone (the works command)")
+        if not self.start:
+            self.metrics()
+            return OK
+        now, phase = self.host.now(), self.state["phase"]
+        status = OK
+        if phase in ("done", "skipped", "held"):
+            pass
+        elif now < self.start:
+            self.notify()
+        elif phase == "idle" and now < self.end():
+            status = self.run()
+        elif phase == "running":  # a run a reboot or a fault interrupted: what is left of it
+            status = self.works_now() if self.state.get("carried") else self.run()
+        elif phase == "waiting" and now >= self.end():
+            status = self.lapse()
+        self.metrics()
+        return status
+
+
+# --- Commands ----------------------------------------------------------------------------
+
+
+def check(cfg, host=None):
+    """What would refuse each work now, a line each; the status is 1 when anything would."""
+    run = Run(cfg, host)
+    refused = 0
+    for work in run.works:
+        if work.done(run):
+            print(f"{work.label}: done")
+            continue
+        try:
+            problems = work.refusals(run)
+        except Skip as e:
+            problems = [str(e)]
+        refused += bool(problems)
+        print(f"{work.label}: {'; '.join(problems) if problems else 'ready'}")
+    return 1 if refused else OK
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    usage = __doc__.split("\n\n")[1]
+    if len(argv) != 2 or argv[1] not in ("tick", "works", "check", "needs"):
+        print(usage, file=sys.stderr)
+        return CANNOT_RUN
+    path, command = argv
+
+    def go():
+        cfg = load_config(path)
+        if command == "check":
+            return check(cfg)
+        run = Run(cfg)
+        if command == "needs":
+            print(json.dumps(run.needs(), sort_keys=True))
+            return OK
+        if command == "works":
+            if not run.start:
+                raise Error(f"{path}: no window is set")
+            status = run.works_now()
+            run.metrics()
+            return status
+        return run.tick_now()
+
+    return run_main("maintenance-window", go)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

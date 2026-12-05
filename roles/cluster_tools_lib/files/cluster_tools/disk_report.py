@@ -221,7 +221,8 @@ def enforced(entry):
 
 def starts_day(entry):
     """The day an announced limit starts, as the card's one note says it for its
-    filesystems: "2026-12-09" (on the day, until the metrics run sets it, a few minutes)."""
+    filesystems: "2026-12-09" (on the day, until the metrics run sets it at the limit's
+    hour, or a few minutes after midnight for one without)."""
     return f"{datetime.fromtimestamp(entry['from']):%Y-%m-%d}"
 
 

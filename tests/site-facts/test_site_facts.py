@@ -197,6 +197,49 @@ class Dates(unittest.TestCase):
             sf.public({"dates": {"a": "2030-01-02", "b": "10.0.0.1"}})["dates"], {"a": "2030-01-02"}
         )
 
+    def test_the_schedule_carries_hours_windows_and_what_follows_a_window(self):
+        """Owner 2026-12-05: a window announced with its hours passed unmet; the schedule
+        held its day alone, so nothing but the notice read it. A window is stated once,
+        with its hours, and what begins when it ends says so instead of restating them."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp)
+            (config / "schedule.yml").write_text(
+                "notice_day: 2030-01-02\n"
+                "downtime: {start: 2030-01-09T02:00, end: 2030-01-09T10:00}\n"
+                "limits_from: {after: downtime}\n"
+                "opening: 2030-01-10 09:30\n"
+            )
+            got = sf.facts(config)
+            self.assertEqual(got["dates"], {"notice_day": "2030-01-02", "downtime": "2030-01-09",
+                                            "limits_from": "2030-01-09", "opening": "2030-01-10"})  # fmt: skip
+            self.assertEqual(got["times"], {"limits_from": "2030-01-09T10:00", "opening": "2030-01-10T09:30"})
+            self.assertEqual(
+                got["windows"], {"downtime": {"start": "2030-01-09T02:00", "end": "2030-01-09T10:00"}}
+            )
+            self.assertEqual(sf.public(got)["windows"], got["windows"])
+            self.assertEqual(sf.public(got)["times"], got["times"])
+            for bad in ("w: {start: 2030-01-09T10:00, end: 2030-01-09T02:00}\n", "a: {after: nothing}\n",
+                        "w: {start: 2030-01-09, end: 2030-01-10}\n", "t: 2030-01-09T25:00\n"):  # fmt: skip
+                (config / "schedule.yml").write_text(bad)
+                with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                    sf.facts(config)
+        self.assertEqual(
+            sf.public({"times": {"a": "soon"}, "windows": {"w": {"start": "x", "end": "y"}}})["times"], {}
+        )
+
+    def test_a_windows_lines_name_their_channels_role(self):
+        self.assertEqual(
+            sf.events({"slack_channels": {"status": "#s", "help": "#h"}}), {"maintenance": "status"}
+        )
+        self.assertEqual(
+            sf.events({"slack_channels": {"status": "#s", "help": "#h"}, "maintenance_window_channel": "#h"}),
+            {"maintenance": "help"},
+        )
+        self.assertEqual(
+            sf.public({"events": {"maintenance": "status", "other": "x"}})["events"],
+            {"maintenance": "status"},
+        )
+
 
 class ServicesAndPaths(unittest.TestCase):
     """What the pages say runs, from the switches that run it; never an address."""

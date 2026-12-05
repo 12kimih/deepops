@@ -1,0 +1,112 @@
+---
+# A maintenance window stated in the site's schedule (roles/maintenance_window, its
+# metrics from cluster_tools.maintenance_window every few minutes): what was announced for a
+# day and an hour must be seen to be prepared before it and done after it. The window of
+# 2026-12-05 passed unmet with nothing saying so: its day was in the schedule, read by
+# the notice alone.
+groups:
+  - name: maintenance-window
+    rules:
+      # A window whose works need every job stopped holds the nodes with a reservation, so
+      # no job starts that would still run at its start. Without it jobs keep starting,
+      # and each one is cancelled when the window opens.
+      - alert: MaintenanceWindowUnreserved
+        expr: |
+          (maintenance_window_start_timestamp_seconds > time())
+          and on (host, window) (maintenance_window_reservation_needed == 1)
+          and on (host, window) (maintenance_window_reserved == 0)
+        for: 30m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The maintenance window {{ $labels.window }} has no Slurm reservation covering it"
+          description: >-
+            Run playbooks/utilities/maintenance-window.yml: it makes the reservation from
+            the window's times (`scontrol show reservation {{ $labels.window }}` shows
+            what is there now).
+          # evidence: fact("The window starts {value:time}")
+          evidence: "The window starts {{ $value | humanizeTimestamp }}."
+      # The run's works are carried by the tool only once each kind was rehearsed on the
+      # host; unarmed, the start stops what the works need stopped and waits for an
+      # administrator, who may not be awake.
+      - alert: MaintenanceWindowUnarmed
+        expr: |
+          (maintenance_window_start_timestamp_seconds - time() < 86400)
+          and (maintenance_window_start_timestamp_seconds > time())
+          and on (host, window) (maintenance_window_armed == 0)
+        for: 30m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The maintenance window {{ $labels.window }} starts within a day and its works are not armed"
+          description: >-
+            Rehearse the works on {{ $labels.host }}
+            (playbooks/utilities/maintenance-rehearsal.yml), then run
+            playbooks/utilities/maintenance-window.yml again; or run the works by hand
+            at the start (`maintenance-window <config> works`).
+          # evidence: fact("Starts in {value:duration}");
+          #   rows('Works', 'maintenance_window_work_done{host=%q, window=%q}', '{work} done {value}', by=('host', 'window'))
+          evidence: "Starts in {{ $value | humanizeDuration }}. Works: {{ with printf `maintenance_window_work_done{host=%q, window=%q}` $labels.host $labels.window | query }}{{ range $i, $s := sortByLabel \"work\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.work }} done {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+      # The start came and no run began: the timer is off, the tool failed before its
+      # first step, or the host was down. Nothing was stopped and nothing was done.
+      - alert: MaintenanceWindowNotRun
+        expr: |
+          (maintenance_window_start_timestamp_seconds < time() - 900)
+          and on (host, window) (maintenance_window_phase{phase="idle"} == 1)
+        keep_firing_for: 15m
+        labels: {severity: critical}
+        annotations:
+          summary: "The maintenance window {{ $labels.window }} passed its start and was not run"
+          description: >-
+            `systemctl status maintenance-window.timer maintenance-window.service` and
+            `journalctl -u maintenance-window` on {{ $labels.host }}. People were told of
+            this window: run it (`maintenance-window <config> works`) or move it in the
+            schedule and say so.
+          # evidence: fact("The start was {value:time}"); units('maintenance-window'); booted()
+          evidence: "The start was {{ $value | humanizeTimestamp }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(maintenance-window)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+      # A run ended in a state nobody can vouch for, or logins could not be proven: the
+      # window stays closed (its reservation moved far out) until an administrator.
+      - alert: MaintenanceWindowHeld
+        expr: maintenance_window_phase{phase="held"} == 1
+        keep_firing_for: 15m
+        labels: {severity: critical}
+        annotations:
+          summary: "The maintenance window {{ $labels.window }} is held: the cluster stays closed"
+          description: >-
+            `journalctl -u maintenance-window` on {{ $labels.host }} says why, as does the
+            administrators' channel. After seeing to it, `maintenance-window <config>
+            works` finishes and opens.
+          # evidence: rows('Works', 'maintenance_window_work_done{host=%q, window=%q}', '{work} done {value}', by=('host', 'window'));
+          #   rows('Closed until', 'maintenance_window_end_timestamp_seconds{host=%q, window=%q}', '{value:time}', by=('host', 'window'))
+          evidence: "Works: {{ with printf `maintenance_window_work_done{host=%q, window=%q}` $labels.host $labels.window | query }}{{ range $i, $s := sortByLabel \"work\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.work }} done {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Closed until: {{ with printf `maintenance_window_end_timestamp_seconds{host=%q, window=%q}` $labels.host $labels.window | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
+      # The window is over and a work it carried is not done (skipped: something was not as
+      # expected and nothing was changed). What was announced did not happen.
+      - alert: MaintenanceWindowWorkNotDone
+        expr: |
+          (maintenance_window_work_done == 0)
+          and on (host, window) (time() > maintenance_window_end_timestamp_seconds)
+          and on (host, window) (maintenance_window_phase{phase=~"skipped|waiting|idle"} == 1)
+        for: 10m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The work {{ $labels.work }} of the maintenance window {{ $labels.window }} was not done"
+          description: >-
+            `maintenance-window <config> check` on {{ $labels.host }} says what refuses
+            it. Do it in another window (the schedule) and tell people, or take the work
+            out of the window.
+          # evidence: rows('The window ended', 'maintenance_window_end_timestamp_seconds{host=%q, window=%q}', '{value:time}', by=('host', 'window'));
+          #   rows('Works', 'maintenance_window_work_done{host=%q, window=%q}', '{work} done {value}', by=('host', 'window'))
+          evidence: "The window ended: {{ with printf `maintenance_window_end_timestamp_seconds{host=%q, window=%q}` $labels.host $labels.window | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Works: {{ with printf `maintenance_window_work_done{host=%q, window=%q}` $labels.host $labels.window | query }}{{ range $i, $s := sortByLabel \"work\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.work }} done {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+      # The tool looks every few minutes; when it stops, a window's start goes unseen.
+      - alert: MaintenanceWindowStale
+        expr: time() - maintenance_window_last_success_timestamp_seconds > 1200
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The maintenance window's tool on {{ $labels.host }} has not looked for 20 minutes"
+          description: >-
+            A window's start would pass unseen: `systemctl list-timers
+            maintenance-window.timer` and `journalctl -u maintenance-window` on the host.
+          # evidence: stale('maintenance-window')
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(maintenance-window)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

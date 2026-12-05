@@ -1,0 +1,211 @@
+---
+# A rehearsal of the works on this host, on a tree made for it and removed after
+# (playbooks/utilities/maintenance-rehearsal.yml): the tool a window runs, with the
+# settings a window gives it, as root, from the local disk. No job, no session, no
+# reservation and no Slack channel is touched (the tool's rehearsal mode leaves every
+# such call out). It carries each kind of work, then the branch where a work must refuse,
+# and records the kinds it carried: the window's works are armed by that record alone.
+#
+# The private directories are rehearsed for real: pam_namespace is given the tree's own
+# tmp for the time of the rehearsal (a settings file of its own, removed after), and a
+# new session of the rehearsal's account must see its instance there, as a window proves
+# it before it moves anything. So the PAM profile must be on already
+# (playbooks/generic/login-private-dirs.yml with login_private_dirs_activation: window).
+- name: Read whether a login passes pam_namespace
+  ansible.builtin.command:
+    argv: [grep, -qE, '^[^#]*pam_namespace\.so', /etc/pam.d/common-session]
+  register: maintenance_window_rehearsal_stack
+  changed_when: false
+  failed_when: maintenance_window_rehearsal_stack.rc not in [0, 1]
+  check_mode: false
+
+- name: Refuse a rehearsal before the PAM profile is on
+  ansible.builtin.assert:
+    that: maintenance_window_rehearsal_stack.rc == 0
+    fail_msg: >-
+      pam_namespace is not in /etc/pam.d/common-session: run
+      playbooks/generic/login-private-dirs.yml first (slurm_enable_login_private_dirs
+      on, login_private_dirs_activation: window), then this again.
+    quiet: true
+
+- name: Read the rehearsal's account
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ maintenance_window_rehearsal_user }}"
+
+- name: Name the rehearsal's tree
+  ansible.builtin.set_fact:
+    # Beside the state directory, not in it: a person's session must reach the tree.
+    _rehearsal: "{{ deepops_state_dir }}/maintenance-rehearsal"
+    _rehearsal_conf: /etc/security/namespace.d/deepops-maintenance-rehearsal.conf
+    _rehearsal_uid: "{{ ansible_facts.getent_passwd[maintenance_window_rehearsal_user][1] }}"
+
+- name: Install the maintenance window command
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ _maintenance_window_command }}"
+      module: cluster_tools.maintenance_window
+
+- name: Clear an earlier rehearsal's tree
+  ansible.builtin.file:
+    path: "{{ _rehearsal }}"
+    state: absent
+
+- name: Make the rehearsal's directories
+  ansible.builtin.file:
+    path: "{{ _rehearsal }}/{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default('root') }}"
+    group: root
+    mode: "{{ item.mode | default('0755') }}"
+  loop:
+    - {path: ""}
+    - {path: home}
+    - {path: "home/{{ maintenance_window_rehearsal_user }}", owner: "{{ maintenance_window_rehearsal_user }}", mode: "0750"}
+    - {path: data, mode: "1777"}
+    - {path: data/one, owner: "{{ maintenance_window_rehearsal_user }}"}
+    - {path: data/two, owner: "{{ maintenance_window_rehearsal_user }}"}
+    - {path: tmp, mode: "1777"}
+    - {path: tmp/mine, owner: "{{ maintenance_window_rehearsal_user }}"}
+    - {path: tmp/the-systems}
+    - {path: tmp-inst, mode: "0000"}
+    - {path: refuse}
+    - {path: refuse/data, mode: "1777"}
+    - {path: refuse/data/one, owner: "{{ maintenance_window_rehearsal_user }}"}
+    - {path: refuse/home}
+    - {path: "refuse/home/{{ maintenance_window_rehearsal_user }}", owner: "{{ maintenance_window_rehearsal_user }}", mode: "0750"}
+    - {path: "refuse/home/{{ maintenance_window_rehearsal_user }}/from-data", owner: "{{ maintenance_window_rehearsal_user }}", mode: "0750"}
+    - {path: "refuse/home/{{ maintenance_window_rehearsal_user }}/from-data/one", owner: "{{ maintenance_window_rehearsal_user }}"}
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Put a file in each stand-in entry
+  ansible.builtin.copy:
+    dest: "{{ _rehearsal }}/{{ item }}/file"
+    content: "{{ item }}\n"
+    owner: "{{ maintenance_window_rehearsal_user }}"
+    mode: "0644"
+  loop: [data/one, tmp/mine, refuse/data/one]
+
+- name: Write the rehearsals' configurations
+  ansible.builtin.copy:
+    dest: "{{ _rehearsal }}/{{ item.name }}.json"
+    mode: "0600"
+    content: "{{ _base | combine({'works': item.works, 'state_file': _rehearsal ~ '/' ~ item.name ~ '-state.json'}) | to_nice_json }}\n"
+    validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.maintenance_window %s"
+  loop:
+    - name: carry
+      works:
+        - "{{ _move | combine({'source': _rehearsal ~ '/data', 'home_root': _rehearsal ~ '/home'}) }}"
+        - kind: private_dirs
+          conf_file: "{{ _rehearsal_conf }}"
+          conf_text: "{{ _rehearsal }}/tmp  {{ _rehearsal }}/tmp-inst/  user  root\n"
+          paths: ["{{ _rehearsal }}/tmp"]
+          excluded: [root]
+    - name: refuse
+      works:
+        - "{{ _move | combine({'source': _rehearsal ~ '/refuse/data', 'home_root': _rehearsal ~ '/refuse/home'}) }}"
+  loop_control:
+    label: "{{ item.name }}"
+  vars:
+    _base:
+      name: maintenance-rehearsal
+      start: "{{ '%Y-%m-%dT%H:%M' | strftime }}"
+      end: "{{ '%Y-%m-%dT%H:%M' | strftime((now(fmt='%s') | int) + 3600) }}"
+      armed: true
+      rehearsal: true
+      textfile: "{{ _rehearsal }}/metrics.prom"
+      sshd_ports: "{{ sshd_ports }}"
+      login_users: ["{{ maintenance_window_rehearsal_user }}"]
+    _move:
+      kind: move_to_owners
+      subdir: from-data
+      home_mode: "0750"
+      remove_source: true
+      logins: "{{ {_rehearsal_uid: maintenance_window_rehearsal_user} }}"
+
+# Whatever happens, pam_namespace's settings for the tree and the tree itself go.
+- name: Rehearse, and leave nothing behind
+  block:
+    - name: Carry the works on the stand-in tree
+      change_command:
+        argv: ["{{ _maintenance_window_command }}", "{{ _rehearsal }}/carry.json", works]
+        chdir: /
+      register: maintenance_window_rehearsal_carry
+
+    - name: Carry them again (nothing is left to do)
+      ansible.builtin.command:
+        argv: ["{{ _maintenance_window_command }}", "{{ _rehearsal }}/carry.json", check]
+        chdir: /
+      register: maintenance_window_rehearsal_again
+      changed_when: false
+      check_mode: false
+
+    - name: Carry a move whose destination exists (it must refuse)
+      change_command:
+        argv: ["{{ _maintenance_window_command }}", "{{ _rehearsal }}/refuse.json", works]
+        chdir: /
+      register: maintenance_window_rehearsal_refuse
+
+    - name: Read what the rehearsal left
+      ansible.builtin.stat:
+        path: "{{ _rehearsal }}/{{ item }}"
+      loop:
+        - "home/{{ maintenance_window_rehearsal_user }}/from-data/one/file"
+        - "home/{{ maintenance_window_rehearsal_user }}/from-data/two"
+        - data
+        - "tmp-inst/{{ maintenance_window_rehearsal_user }}/mine/file"
+        - tmp/mine
+        - tmp/the-systems
+        - refuse/data/one/file
+      register: maintenance_window_rehearsal_left
+
+    - name: Read the rehearsals' states
+      ansible.builtin.slurp:
+        src: "{{ _rehearsal }}/{{ item }}-state.json"
+      loop: [carry, refuse]
+      register: maintenance_window_rehearsal_states
+
+    - name: Check the rehearsal
+      ansible.builtin.assert:
+        that:
+          - _left["home/" ~ maintenance_window_rehearsal_user ~ "/from-data/one/file"].exists
+          - _left["home/" ~ maintenance_window_rehearsal_user ~ "/from-data/two"].isdir
+          - _left["home/" ~ maintenance_window_rehearsal_user ~ "/from-data/one/file"].pw_name == maintenance_window_rehearsal_user
+          - not _left["data"].exists
+          - _left["tmp-inst/" ~ maintenance_window_rehearsal_user ~ "/mine/file"].exists
+          - not _left["tmp/mine"].exists
+          - _left["tmp/the-systems"].isdir
+          - _left["refuse/data/one/file"].exists
+          - _states.carry.phase == 'done'
+          - _states.refuse.phase == 'skipped'
+          - "'done' in maintenance_window_rehearsal_again.stdout"
+          - "'ready' not in maintenance_window_rehearsal_again.stdout"
+        fail_msg: >-
+          The rehearsal did not end as a window must: {{ _states | to_json }};
+          {{ maintenance_window_rehearsal_carry.stdout }} {{ maintenance_window_rehearsal_refuse.stdout }}
+        quiet: true
+      vars:
+        _left: "{{ dict(maintenance_window_rehearsal_left.results | map(attribute='item') | zip(maintenance_window_rehearsal_left.results | map(attribute='stat'))) }}"
+        _states: "{{ dict(['carry', 'refuse'] | zip(maintenance_window_rehearsal_states.results | map(attribute='content') | map('b64decode') | map('from_json'))) }}"
+
+    - name: Record the kinds of work rehearsed here
+      ansible.builtin.copy:
+        dest: "{{ _maintenance_window_rehearsed }}"
+        owner: root
+        group: root
+        mode: "0644"
+        content: "{{ {'kinds': ['move_to_owners', 'private_dirs'], 'at': '%Y-%m-%dT%H:%M' | strftime} | to_nice_json }}\n"
+  always:
+    - name: Take the rehearsal's directories from pam_namespace
+      ansible.builtin.file:
+        path: "{{ _rehearsal_conf }}"
+        state: absent
+
+    - name: Remove the rehearsal's tree
+      ansible.builtin.file:
+        path: "{{ _rehearsal }}"
+        state: absent

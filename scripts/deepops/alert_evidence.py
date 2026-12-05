@@ -69,6 +69,7 @@ DASHBOARDS = {
     "host-evidence.yml": "hosts()",
     "host.yml": "hosts()",
     "io-usage.yml": "storage()",
+    "maintenance-window.yml": None,
     "monitoring.yml": None,
     "node-user-policy.yml": "hosts()",
     "os-updates.yml": None,

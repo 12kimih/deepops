@@ -30,6 +30,8 @@ PROGRAMS = {
     "submit_holds",
     "gpu_diag_idle",
     "host_evidence",
+    "maintenance_window",
+    "move_to_owners",
     "io_fairness",
     "io_usage",
     "power_policy",
