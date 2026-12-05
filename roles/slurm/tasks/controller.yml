@@ -52,11 +52,13 @@
     daemon_reload: true
 
 # The database is MariaDB, whose modules are ansible.mariadb's (ansible.mysql warns
-# that it drops MariaDB in 6.0.0).
+# that it drops MariaDB in 6.0.0). The password is refused here, at its first use, when
+# it is empty or the defaults' placeholder (required_secret): a database account with a
+# published password would be left behind otherwise, slurmdbd.conf refusing it only later.
 - name: Setup slurm db user
   ansible.mariadb.mariadb_user:
     name: "{{ slurm_db_username }}"
-    password: "{{ slurm_db_password }}"
+    password: "{{ slurm_db_password | required_secret('slurm_db_password') }}"
     host: localhost
     priv: "*.*:USAGE/slurm_acct_db.*:ALL"
     state: present
