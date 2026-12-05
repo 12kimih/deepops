@@ -132,7 +132,7 @@ RULES = (
          ("ssh_rate_refuse_sessions", "ssh_rate_window_minutes", "ssh_rate_block_minutes",
           "ssh_rate_block_max_minutes", "ssh_rate_mode", "cluster_user_warn_fraction"),
          "usage login-node", "policy/rules/#ssh-rate"),
-    Rule("container-outside-slurm", "Slurm 밖 컨테이너", "notice", "person_alerts",
+    Rule("container-outside-slurm", "컴퓨팅 노드의 Slurm 잡 밖 컨테이너", "notice", "person_alerts",
          ("container_storage_gc_unused_days",), "usage", "policy/rules/#containers", forbids=True),
     Rule("container-login-node", "로그인 노드 컨테이너", "notice", "person_alerts",
          ("container_storage_gc_unused_days",), "usage", "policy/rules/#containers-login"),
@@ -177,15 +177,16 @@ def figures(rule_id, settings):
     seconds (io_slow_seconds, io_report.slow_words) and the minutes its mean is taken over
     (io_slow_minutes), the minutes holding a mount is judged over (io_over_minutes), and
     the share under which a job is never cancelled (io_cancel_spared_share,
-    io_report.MATERIAL)."""
+    io_report.MATERIAL), and the login node's programs it never ends, by name
+    (io_kept_processes, login_procs.NEVER)."""
     if rule_id != "io-heavy":
         return {}
-    from . import io_report
+    from . import io_report, login_procs
 
     mounts = sorted(settings.get("io_fairness_models") or {})
     slow = settings.get("prometheus_nfs_client_slow_ms") or {}
     out = {"io_mounts": mounts, "io_over_minutes": io_report.OVER_MINUTES,
-           "io_slow_minutes": io_report.SLOW_MINUTES,
+           "io_slow_minutes": io_report.SLOW_MINUTES, "io_kept_processes": sorted(login_procs.NEVER),
            "io_slow_seconds": {m: slow[m] / 1000 for m in mounts if isinstance(slow.get(m), (int, float))}}  # fmt: skip
     share = settings.get("slurm_usage_report_io_share")
     if isinstance(share, (int, float)) and not isinstance(share, bool):

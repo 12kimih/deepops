@@ -204,6 +204,7 @@ PUBLIC = {
         "repeat_hours",
         "alert",
         "after_seconds",
+        "admins_after_seconds",
     },  # cluster_tools.rules, each
     # {old: new} of the retired commands (cluster_tools_retired_builtin), for the docs' and
     # the site config's checks that refuse an old name (scripts/deepops/retired_names.py)
@@ -459,22 +460,53 @@ def _seconds(span):
     return sum(int(n) * _SPAN[unit] for n, unit in re.findall(r"(\d+)([smhdw])", str(span or "")))
 
 
-def person_alerts():
-    """{rule id: {alert, after_seconds}} of the rules an alert enforces by naming the
-    person: the alert of the rule files that says it is that rule's (its user_rule, a
-    label or set in its expression, as cluster_tools.person_alerts reads it) and how
-    long its condition holds before it fires (its `for`), the time after which the
-    person is told. Read from the rule files, where each is written once."""
-    out = {}
+def alert_rules():
+    """Every alert of the rule files (roles/prometheus/files/rules), as written."""
+    out = []
     for path in tracked("roles/prometheus/files/rules", root=ROOT):
         for group in _yaml(path).get("groups") or []:
-            for rule in group.get("rules") or []:
-                if "alert" not in rule:
-                    continue
-                named = {(rule.get("labels") or {}).get("user_rule")} - {None}
-                named |= set(re.findall(r'"user_rule", "([a-z-]+)"', rule.get("expr", "")))
-                for rule_id in named:
-                    out[rule_id] = {"alert": rule["alert"], "after_seconds": _seconds(rule.get("for"))}
+            out += [rule for rule in group.get("rules") or [] if "alert" in rule]
+    return out
+
+
+def person_alerts(alerts=None):
+    """{rule id: {alert, after_seconds, admins_after_seconds}} of the rules an alert
+    enforces by naming the person: the alert of the rule files that says it is that
+    rule's (its user_rule, a label or set in its expression, as
+    cluster_tools.person_alerts reads it) and how long its condition holds before it
+    fires (its `for`), the time after which the person is told. admins_after_seconds is
+    when the administrators hear of it, as the rule files route it (roles/alertmanager
+    sends class user nowhere): 0 for an alert that is not class user (they are told with
+    the person), the `for` of the alert that escalates it (one that is not class user
+    and whose expression reads this alert firing, ALERTS{alertname="..."}) for a class
+    user one that has such an alert, and none where nothing escalates it (the person
+    alone is told). Read from the rule files, where each is written once: an escalation
+    added there is in the docs' data with no other edit. ALERTS: the alerts to read
+    (alert_rules() by default)."""
+    alerts = alert_rules() if alerts is None else alerts
+
+    def class_user(rule):
+        return (rule.get("labels") or {}).get("class") == "user"
+
+    def escalation(name):
+        """The `for` of the alert that passes NAME on to the administrators, or none."""
+        reads = re.compile(r'ALERTS\{[^}]*alertname="%s"' % re.escape(name))
+        spans = [
+            _seconds(r.get("for")) for r in alerts if not class_user(r) and reads.search(r.get("expr", ""))
+        ]
+        return min(spans) if spans else None
+
+    out = {}
+    for rule in alerts:
+        expr, label = rule.get("expr", ""), (rule.get("labels") or {}).get("user_rule")
+        # A rule named in the expression carries its class there too, in the same branch.
+        named = {i: bool(re.search(r'"class", "user", "", ""\),\s*"user_rule", "%s"' % re.escape(i), expr))
+                 for i in re.findall(r'"user_rule", "([a-z-]+)"', expr)}  # fmt: skip
+        if label:
+            named[label] = class_user(rule)
+        for rule_id, private in named.items():
+            out[rule_id] = {"alert": rule["alert"], "after_seconds": _seconds(rule.get("for")),
+                            "admins_after_seconds": escalation(rule["alert"]) if private else 0}  # fmt: skip
     return out
 
 
@@ -488,8 +520,8 @@ def rules_table(settings_, config=None):
     own limits per filesystem, stays out), and the figures its texts state that no one
     setting holds (registry.figures). A rule whose notice repeats says how often
     (repeat_hours, its kind's tier in cluster_tools.notices over the site's table; none
-    for one told once), and one an alert enforces its alert and the time after which
-    the person is told (person_alerts)."""
+    for one told once), and one an alert enforces its alert, the time after which the
+    person is told and the time after which the administrators are (person_alerts)."""
     import cluster_tools.notices as notices
     import cluster_tools.rules as registry
 
