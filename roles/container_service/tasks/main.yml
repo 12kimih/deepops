@@ -34,6 +34,12 @@
   loop_control:
     label: "{{ item.dst }}"
 
+- name: Require each configuration file passed and mounted
+  ansible.builtin.assert:
+    that: _container_service | container_config_unread == []
+    fail_msg: "{{ _container_service.unit }}: {{ _container_service | container_config_unread | join('; ') }}"
+    quiet: true
+
 # A bind of one file pins that file as it was when the container started: a package or
 # a role that replaces it by a rename (dpkg, ansible's copy and template) leaves the
 # container the old one until it restarts (2026-12-02: the copies of /etc/hosts and

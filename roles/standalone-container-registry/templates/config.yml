@@ -4,6 +4,12 @@ version: 0.1
 storage:
   filesystem:
     rootdirectory: /var/lib/registry
+{% if standalone_container_registry_cache_enable | bool %}
+  # The cache's expiry (proxy.ttl) deletes through the storage driver; clients still
+  # cannot delete from a pull-through cache.
+  delete:
+    enabled: true
+{% endif %}
 http:
   addr: "0.0.0.0:{{ standalone_container_registry_port }}"
   # The debug server (pprof, metrics) is for this host only.
@@ -12,11 +18,12 @@ http:
 log:
   accesslog:
     disabled: false
-{% if standalone_container_registry_cache_enable -%}
+{% if standalone_container_registry_cache_enable | bool %}
 proxy:
-  remoteurl: {{ standalone_container_registry_cache_upstream }}
-  {% if standalone_container_registry_cache_username -%}
-  username: {{ standalone_container_registry_cache_username }}
-  password: {{ standalone_container_registry_cache_password }}
-  {% endif -%}
-{% endif -%}
+  remoteurl: {{ standalone_container_registry_cache_upstream | to_json }}
+  ttl: {{ standalone_container_registry_cache_ttl | to_json }}
+{% if standalone_container_registry_cache_username %}
+  username: {{ standalone_container_registry_cache_username | to_json }}
+  password: {{ standalone_container_registry_cache_password | to_json }}
+{% endif %}
+{% endif %}

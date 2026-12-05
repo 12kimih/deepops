@@ -50,3 +50,26 @@
         msg: "{{ [_container_service.unit ~ ' is not serving within ' ~ _container_service.health_timeout ~ ' s ('
                   ~ (ansible_failed_result.msg | default('not running')) ~ '); its journal:']
                  + container_service_journal.stdout_lines }}"
+
+# What a role mounts is read only if the program is told that path: an image whose
+# command names another file runs on that one (plugins/filter/container_config.py).
+- name: Check it reads the role's configuration, {{ _container_service.unit }}
+  when:
+    - _container_service.state == 'started'
+    - _container_service.config_files | length > 0
+    - not ansible_check_mode
+  block:
+    - name: Read the running container's arguments and mounts, {{ _container_service.unit }}
+      ansible.builtin.command:
+        argv: [docker, inspect, --format, "{{ '{{' }}json .{{ '}}' }}", "{{ _container_service.unit }}"]
+      register: container_service_inspect
+      changed_when: false
+      check_mode: false  # read-only
+
+    - name: Check the running container reads the role's configuration, {{ _container_service.unit }}
+      ansible.builtin.assert:
+        that: _unread == []
+        fail_msg: "{{ _container_service.unit }} does not read what the role wrote: {{ _unread | join('; ') }}"
+        quiet: true
+      vars:
+        _unread: "{{ _container_service | container_config_unread(container_service_inspect.stdout | from_json) }}"

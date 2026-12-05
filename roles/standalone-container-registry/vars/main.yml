@@ -1,4 +1,13 @@
 ---
+# Where the registry reads its configuration: the path the role passes as the image's
+# argument (its entrypoint runs `registry serve <file>` for an argument ending in .yml)
+# and the directory it mounts. registry:3 images read /etc/distribution/config.yml
+# (distribution's configuration.md, "Overriding the entire configuration file"; the
+# image's CMD). registry:2 read /etc/docker/registry/config.yml, where this role went on
+# mounting it after the pin moved to 3: the container ran on its image's example file
+# (no proxy, deletes on, the debug server on every address). roles/container_service
+# now checks what the running container reads (config_files).
+standalone_container_registry_config_path: /etc/distribution/config.yml
 # What the component installs, for its record (roles/component_record). The image store
 # (standalone_container_registry_data_dir) is data: never an item, never removed.
 standalone_container_registry_items:

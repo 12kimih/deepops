@@ -1,6 +1,6 @@
 ---
 
-standalone_container_registry_image: "registry:3.1.2@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c"
+standalone_container_registry_image: "registry:3.1.3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daacab52575e1bbc27469"
 standalone_container_registry_port: "5000"
 # Run as a systemd unit (roles/container_service), its container named after it.
 standalone_container_registry_svc_name: docker.registry.service
@@ -22,11 +22,19 @@ standalone_container_registry_config_dir: "{{ deepops_dir }}/registry"
 # in the image's anonymous volume it was orphaned whenever the container was recreated.
 standalone_container_registry_data_dir: "{{ standalone_container_registry_config_dir }}/data"
 
-# To configure the container registry as a pull-through cache, set
-# standalone_container_registry_cache_enable to true.
-# A username and password can optionally be configured to access private images
-# or take advantage of higher rate limits in a pro account.
+# true runs it as a pull-through cache of the upstream (proxy.remoteurl): it serves
+# pulls and refuses pushes ("Pushing to a registry configured as a pull-through cache is
+# unsupported", distribution's configuration.md; uploads answer 405 UNSUPPORTED), which
+# the role checks after every start. false: a registry that takes pushes from anyone who
+# reaches the port (no auth section). A username and password reach private images or a
+# paid account's higher rate limits; whatever that account can pull, anyone who reaches
+# the cache can.
 standalone_container_registry_cache_enable: false
 standalone_container_registry_cache_upstream: "https://registry-1.docker.io"
+# How long a cached image stays after its last pull from upstream (proxy.ttl; the
+# registry's default is 168h): the cache's disk use is what was pulled within it. The
+# expiry deletes through the storage driver, which needs storage.delete.enabled (on in
+# the cache's configuration; the API still refuses deletes from clients there).
+standalone_container_registry_cache_ttl: 168h
 standalone_container_registry_cache_username: ""
 standalone_container_registry_cache_password: ""
