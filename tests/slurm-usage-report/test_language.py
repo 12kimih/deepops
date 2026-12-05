@@ -150,11 +150,18 @@ class Language(unittest.TestCase):
         entry = {"files": 3, "bytes": 2**31, "next": disk_fixture.NOW, "stale_days": 60, "deferred": 2}
         self.assertKorean("purge DM", disk_report.purge_dm_text(("n1", "alice"), entry))
         self.assertShown("purge DM", disk_report.purge_dm_text(("n1", "alice"), entry))
-        jobs_and_login = {"user": "alice", "mount": "/home", "seconds": 0.6, "share": 0.6,
+        jobs_and_login = {"user": "alice", "mount": "/home", "seconds": 0.6, "share": 0.6, "held": 1800,
                           "jobs": [("n1", "10", 0.3), ("n2", "11", 0.1)], "logins": [("srv", 0.2)]}  # fmt: skip
         for item in (jobs_and_login, {**jobs_and_login, "jobs": []}):
-            self.assertKorean("I/O DM", io_report.dm_text(item, 0.4, 15))
-            self.assertShown("I/O DM", io_report.dm_text(item, 0.4, 15))
+            jobs = io_report.targets(item, 0.4)
+            said = io_report.dm_text(
+                item, 0.4, ["n1"], 10800, io_report.cancel_lines(jobs, 0, 3600) if jobs else ()
+            )
+            self.assertKorean("I/O DM", said)
+            self.assertShown("I/O DM", said)
+            gone = io_report.cancelled_text(item, jobs, 0.4, ["n1"], 10800, 3600)
+            self.assertKorean("I/O cancel DM", gone)
+            self.assertShown("I/O cancel DM", gone)
         defaults = yaml.safe_load((ROOT / "roles/slurm_usage_report/defaults/main.yml").read_text())
         jobs = report.job_lines([a_job("1", "alice", True)])
         for key in ("slurm_usage_report_dm_text", "slurm_usage_report_cancel_warn_text"):

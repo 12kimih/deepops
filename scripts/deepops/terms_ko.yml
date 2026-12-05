@@ -277,12 +277,20 @@ terms:
       - 스크래치 공간
     why: The scratch purge, named by the path people type; the place is /scratch in
       titles and sentences alike (owner 2026-12-03).
-  - use: 공유 스토리지 부하
+  - use: 공유 스토리지 I/O 과다 점유
     title_not:
       - ^공유 스토리지 I/O$
     not:
-      - I/O 과다
-    why: The rule is about the load one person's I/O puts on everyone's storage.
+      - 공유 스토리지 부하
+    why: The I/O rule, named by what it counts the time of (owner 2026-12-05; before, 공유
+      스토리지 부하, which did not say that only a person far over their part is meant).
+  - use: I/O 과다 점유
+    not:
+      - I/O 과다(?! 점유)
+      - I/O 과도
+    why: 'The state the I/O rule counts: a person''s I/O 점유율 at the rule''s share or
+      more while a node''s reads or writes there are slow. One name (owner 2026-12-05:
+      a second name, "점유 상태", read as another thing; a bare "I/O 과다" names no measure).'
   - use: 로그인 노드 한도
     not:
       - 로그인 노드 (?:제한|상한)

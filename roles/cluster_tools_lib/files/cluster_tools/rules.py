@@ -37,6 +37,7 @@ from datetime import date, timedelta
 from . import emoji, slurm
 from .config import require
 from .exits import AT_RISK, OK, UNKNOWN
+from .vocab import IO_OVER, IO_SHARE
 
 PATH = "/etc/cluster-tools/usage.json"
 # A job leaving its GPUs idle, the glossary's idle_job: one noun in titles and sentences
@@ -115,7 +116,7 @@ RULES = (
          "usage disk", "policy/rules/#disk"),
     Rule("scratch-purge", "/scratch 정리", "purge", "scratch_space",
          ("scratch_space_stale_days", "scratch_space_grace_days"), "usage disk", "policy/rules/#scratch"),
-    Rule("io-heavy", "공유 스토리지 부하", "notice, cancel", "io_report",
+    Rule("io-heavy", f"공유 스토리지 {IO_OVER}", "notice, cancel", "io_report",
          ("slurm_usage_report_io_share", "slurm_usage_report_io_minutes", "io_fairness_models",
           "slurm_usage_report_io_cancel_after_hours", "slurm_usage_report_io_cancel_warn_hours",
           "slurm_usage_report_io_cancel_window_hours", "prometheus_nfs_client_slow_ms"),
@@ -150,15 +151,18 @@ def figures(rule_id, settings):
     SETTINGS (the site's, by name): what the docs' data adds to the rule's values
     (scripts/docs/site_facts.py), so a page states them from where the tools do. The I/O
     rule's: the measured mounts (io_mounts), the response time past which each is slow, in
-    seconds (io_slow_seconds, io_report.slow_words), and the share under which a job is
-    never cancelled (io_cancel_spared_share, io_report.spared)."""
+    seconds (io_slow_seconds, io_report.slow_words) and the minutes its mean is taken over
+    (io_slow_minutes), the minutes holding a mount is judged over (io_over_minutes), and
+    the share under which a job is never cancelled (io_cancel_spared_share,
+    io_report.MATERIAL)."""
     if rule_id != "io-heavy":
         return {}
     from . import io_report
 
     mounts = sorted(settings.get("io_fairness_models") or {})
     slow = settings.get("prometheus_nfs_client_slow_ms") or {}
-    out = {"io_mounts": mounts,
+    out = {"io_mounts": mounts, "io_over_minutes": io_report.OVER_MINUTES,
+           "io_slow_minutes": io_report.SLOW_MINUTES,
            "io_slow_seconds": {m: slow[m] / 1000 for m in mounts if isinstance(slow.get(m), (int, float))}}  # fmt: skip
     share = settings.get("slurm_usage_report_io_share")
     if isinstance(share, (int, float)) and not isinstance(share, bool):
@@ -373,25 +377,26 @@ def scratch(user, cfg, prom, now):
 
 
 def io_limit(share, notice, cancel=0, window=0, slow_at=None):
-    """The I/O rule's levels, as the rule row says them, in figures (io_report.condition:
-    the share, and the response time, SLOW_AT seconds, past which the mount's clients
-    are slow): the time of it, added up within WINDOW hours, the DM goes at (NOTICE
-    seconds), and the cancel's (CANCEL hours, 0: none) with the jobs it spares."""
+    """The I/O rule's levels, as the rule row says them, in figures: what holding a
+    mount is (io_report.over_words: the share, and the response time, SLOW_AT seconds,
+    past which a node is slow), the time of it, added up within WINDOW hours, the DM
+    goes at (NOTICE seconds), and the cancel's (CANCEL hours, 0: none)."""
     from . import io_report
     from .render import span
 
-    text = f"{io_report.condition(share, slow_at)}: 누적 {span(notice)} 알림"
+    text = f"{io_report.over_words(share, slow_at)}: 누적 {span(notice)} DM 알림"
     if not cancel:
         return text
-    return (f"{text}, {span(cancel * 3600)} 자동 취소 "
-            f"(최근 {span(window * 3600)}, {io_report.spared(share)} 제외)")  # fmt: skip
+    return f"{text}, {span(cancel * 3600)} 자동 취소 (최근 {span(window * 3600)})"
 
 
 def io(user, cfg, prom):
     """Where the caller stands on each measured export against the I/O rule
     (cluster_tools.io_report), a part each: their share over the last minutes, and how
     long they held the mount (the share or more while its clients were slow) within the
-    rule's window, against the DM's and the cancel's time of it."""
+    rule's window, against the DM's and the cancel's time of it. Their logins on the
+    nodes the report names processes on (the rule's login_hosts) count toward a cancel
+    ahead like their jobs: which process it will be is the report's to say."""
     from . import io_report
     from .render import span
 
@@ -410,10 +415,10 @@ def io(user, cfg, prom):
         limit = io_limit(share, notice, cancel, window, report["mounts"].get(mount, {}).get("slow_at"))
         p = mine.get(mount)
         if p is None:
-            return Part(mount, io_report.percent(0.0), limit, "ok", "")
-        figure = f"{io_report.percent(p['share'])}, 누적 {span(p['held'])}"
+            return Part(mount, f"{IO_SHARE} {io_report.percent(0.0)}", limit, "ok", "")
+        figure = f"{IO_SHARE} {io_report.percent(p['share'])}, 누적 {span(p['held'])}"
         if p["now"] and p["held"] >= notice:
-            if cancel and io_report.targets(p, share):
+            if cancel and io_report.targets(p, share, unnamed=rule.get("login_hosts") or ()):
                 return Part(mount, figure, limit, "act", "자동 취소 대상")
             return Part(mount, figure, limit, "warn", "알림")
         return Part(mount, figure, limit, "ok", "")

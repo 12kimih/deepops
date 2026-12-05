@@ -72,24 +72,30 @@ the last 15 minutes is `slurm_usage_report_io_share` (0.4; the Prometheus host
 publishes it as `deepops_io_heavy_share`) or more and a client of that export was slow
 in those minutes (`host_mount_operation:nfs_response_seconds:slow`, the judgement
 `NfsClientSlow` fires on). The symptom, not the disk's own figures, decides: a disk
-that keeps up (its write cache on) holds nobody however much one person writes. Every
-text says the condition in figures, from one place (`io_report.condition`, `spared`):
-the share, the response time past which a client is slow (the alert's own threshold,
-`prometheus_nfs_client_slow_ms`, read from Prometheus as
-`deepops_nfs_client_slow_seconds`: "5분 평균 응답 시간 0.1초 초과", never "slow" alone)
-and the share under which a job is never cancelled. The
-rule's steps count how long that held within the last
+that keeps up (its write cache on) holds nobody however much one person writes. That
+state has one name in every text, "I/O 과다 점유" (`vocab.IO_OVER`, the glossary's;
+owner 2026-12-05), and every text says it in figures, from one place
+(`io_report.over_words`, `measures`): the share and the response time past which a node
+is slow (the alert's own threshold, `prometheus_nfs_client_slow_ms`, read from
+Prometheus as `deepops_nfs_client_slow_seconds`: "응답 시간 0.1초 초과", never "slow"
+alone). The user docs state the rest from the site facts (`rules.figures`): the minutes
+the state is judged over, the minutes a response is averaged over, and the share under
+which a job is never cancelled. The rule's steps count how long that held within the last
 `slurm_usage_report_io_cancel_window_hours` (3), added up, by
 `slurm-usage-report-io.timer` (every 5 minutes), for the people who hold the disk now:
 
-- One DM, with their share, the level, the time held, and each node's jobs and each
-  login with theirs, at once and then by the resource tier of
-  `slurm_usage_report_notice_repeat_hours` (1 hour) while it lasts. It goes at
-  `slurm_usage_report_io_minutes` (15) of it while the cancel is off; with the cancel
-  on it goes at the warning's step instead,
+- One DM (`io_report.dm_text`): the time held, the two measures of the state (their
+  share against the level, the nodes slow), and their sources, each job and each node's
+  logins with its share, the largest first (`io_report.parts`); at once and then by the
+  resource tier of `slurm_usage_report_notice_repeat_hours` (1 hour) while it lasts. It
+  goes at `slurm_usage_report_io_minutes` (15) of it while the cancel is off; with the
+  cancel on it goes at the warning's step instead,
   `slurm_usage_report_io_cancel_warn_hours` ahead of the cancel
-  (`io_report.notice_seconds`), and says the cancel too: the condition, the jobs and
-  the earliest time. A notice, then a warning, then the cancel within one hour was a
+  (`io_report.notice_seconds`), and says the cancel too: the time held it comes at, the
+  clock time that is if they keep holding the disk, and the jobs. The DM lists no
+  condition: the cancel's guards below only ever spare a job, and a list of them read
+  as too many conditions (owner 2026-12-05); the user docs' rule page states them. A
+  notice, then a warning, then the cancel within one hour was a
   message too many (owner 2026-12-04). The day message's hourly line names the people
   told with their shares; a disk busy `slurm_usage_report_io_busy` (0.9) or more with
   nobody holding it is said there without a name. Nothing goes to the administrators'
@@ -98,14 +104,34 @@ rule's steps count how long that held within the last
   are cancelled, the largest first until what is left of their share is under the
   level, and only jobs that are a material part of it (`io_report.targets`,
   `MATERIAL`: a fifth of the level each). The DM above is the warning: the cancel
-  comes `slurm_usage_report_io_cancel_warn_hours` (1) after it at the earliest, and a
-  DM that could not be delivered cancels nothing. They are told once the jobs went,
-  in place of the notice's repeat; each job is marked first like the idle cancel
+  comes `slurm_usage_report_io_cancel_warn_hours` (1) after it at the earliest, only
+  while they hold the disk, and a DM that could not be delivered cancels nothing. They
+  are told once the jobs went (`io_report.cancelled_text`: what went and the share they
+  are left with), in place of the notice's repeat; each job is marked first like the idle cancel
   (`vocab.RULE_CANCEL_MARK`, so no end mail of its own), and the hour's record names
-  it with the other cancellations. A person loading the disk from logins alone, or
-  with jobs that hardly touch it, has no job to cancel: the DM says their share only,
-  and the login node's per-user limits bound them
-  (`cluster_tools_user_slice_limits`).
+  it with the other cancellations.
+- Login processes are sources like jobs (owner 2026-12-05: a rule that only told the
+  people who load the disk from a login taught them to). On the node the report runs
+  on, where those logins are counted (the NFS server that is also the login node), the
+  report names the processes behind a holder's logins (`usage_report.name_logins`,
+  `cluster_tools.login_procs`), lists them among the sources, and at the cancel's step
+  ends the largest like a job: SIGTERM, SIGKILL ten seconds later, through a pidfd
+  after checking it is still that process, that person's, in their user slice and in
+  no job. A session's leader (a login shell, a tmux pane or server) and what a session
+  stands on (sshd, `systemd --user`) are never ended; what the report cannot name
+  stays a source that is told and never cancelled, and the login node's per-user
+  limits bound it (`cluster_tools_user_slice_limits`).
+
+  What a process's part is, is an estimate, and the texts leave how to the docs. The
+  kernel counts a login's I/O per disk only for the whole user slice (`io.stat`); a
+  process's own count (`/proc/<pid>/io` `read_bytes`, `write_bytes`) is of every disk
+  together. A process's part of its user's login share is its bytes between two runs
+  over the more of all their processes' and the slice's, so it is right where a
+  person's logins load one disk and names a process that loaded another local disk
+  beside it. A reaped child's bytes move into its parent's, so a loop of short
+  commands shows as the script running it, and as nothing where an interactive shell
+  runs it. A login on another node than the report's is not named: run the report on
+  the node whose logins are measured, or that login is told only.
 
 Both cancels take the same steps (`cluster_tools.ladder`): the idle cancel counts from
 when its condition began, this one the time its condition held, added up. `usage io`

@@ -402,7 +402,11 @@ def io_dm(pkg):
     (cards.notice) with the DM's text. The DMs themselves are in the people's own
     conversations, which the restyle does not read."""
     io = pkg.io_report
-    text = attempt(lambda: io.dm_text(IO_TIME, 0.4, 15), lambda: io.dm_text(IO_BYTES, 0))
+    text = attempt(
+        lambda: io.dm_text(IO_TIME, 0.4, window=0),
+        lambda: io.dm_text(IO_TIME, 0.4, 15),
+        lambda: io.dm_text(IO_BYTES, 0),
+    )
     return messages(pkg.cards.notice("io-heavy", text))
 
 

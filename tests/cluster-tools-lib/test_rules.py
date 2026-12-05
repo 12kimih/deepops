@@ -356,15 +356,17 @@ class Agreement(unittest.TestCase):
         self.assertEqual(kim.state, "warn")
         self.assertEqual(
             [(p.name, p.mine, p.state) for p in kim.parts],
-            [("/data", "0%", "ok"), ("/home", "52%, 누적 20분", "warn")],
+            [("/data", "I/O 점유율 0%", "ok"), ("/home", "I/O 점유율 52%, 누적 20분", "warn")],
         )
         self.assertEqual(
             kim.parts[1].limit,
-            "I/O 점유율 40% 이상, 5분 평균 응답 시간 0.1초 초과: 누적 15분 알림",
+            "I/O 점유율 40% 이상, 응답 시간 0.1초 초과 노드 1대 이상: 누적 15분 DM 알림",
             "how slow is slow, in figures (owner 2026-12-04)",
         )
         self.assertEqual(
-            kim.parts[0].limit, "I/O 점유율 40% 이상, 응답 지연: 누적 15분 알림", "no figure known"
+            kim.parts[0].limit,
+            "I/O 점유율 40% 이상, 응답 지연 노드 1대 이상: 누적 15분 DM 알림",
+            "no figure known",
         )
         self.assertEqual(park.state, "ok")
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(600)):
@@ -382,11 +384,26 @@ class Agreement(unittest.TestCase):
         self.assertEqual((kim.state, kim.when), ("act", "자동 취소 대상"))
         self.assertEqual(
             kim.limit,
-            "I/O 점유율 25% 이상, 5분 평균 응답 시간 0.1초 초과: 누적 30분 알림, 1시간 자동 취소 "
-            "(최근 3시간, I/O 점유율 5% 미만 잡 제외)",
+            "I/O 점유율 25% 이상, 응답 시간 0.1초 초과 노드 1대 이상: 누적 30분 DM 알림, 1시간 자동 취소 (최근 3시간)",
         )
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1500)):
             self.assertEqual(rules.io("kim", cfg, object()).state, "ok", "one DM, at the warning's step")
+
+    def test_io_says_a_cancel_ahead_for_logins_the_report_names_by_process(self):
+        """Owner 2026-12-05: login processes are cancelled like jobs. `usage io` cannot
+        name them (another account, another node), so a login on a node the report names
+        processes on (login_hosts) counts as one the cancel will take."""
+        people = [{"user": "kim", "mount": "/home", "share": 0.3, "seconds": 0.3, "held": 1800, "now": True,
+                   "jobs": [], "logins": [("srv", 0.3)]}]  # fmt: skip
+        data = {"minutes": 15, "window": 10800, "people": people,
+                "mounts": {"/home": {"total": 1.0, "slow": ["n1"], "slow_at": 0.1}}}  # fmt: skip
+        cfg = {"io": {"share": 0.25, "minutes": 15, "mounts": ["/home"], "cancel_after_hours": 1,
+                      "cancel_warn_hours": 0.5, "cancel_window_hours": 3}}  # fmt: skip
+        with mock.patch.object(io_report, "collect", return_value=data):
+            self.assertEqual(rules.io("kim", cfg, object()).state, "warn", "no node named: told only")
+            cfg["io"]["login_hosts"] = ["srv"]
+            kim = rules.io("kim", cfg, object())
+        self.assertEqual((kim.state, kim.when), ("act", "자동 취소 대상"))
 
     def test_login_reads_the_user_slice(self):
         with tempfile.TemporaryDirectory() as root:
@@ -453,8 +470,11 @@ class Overview(unittest.TestCase):
             "slurm_usage_report_io_share": 0.25,
         })  # fmt: skip
         self.assertEqual(got, {"io_mounts": ["/data", "/home"], "io_slow_seconds": {"/home": 0.1},
+                               "io_over_minutes": io_report.OVER_MINUTES, "io_slow_minutes": io_report.SLOW_MINUTES,
                                "io_cancel_spared_share": io_report.MATERIAL * 0.25})  # fmt: skip
-        self.assertEqual(rules.figures("io-heavy", {}), {"io_mounts": [], "io_slow_seconds": {}})
+        self.assertEqual(rules.figures("io-heavy", {}), {
+            "io_mounts": [], "io_slow_seconds": {}, "io_over_minutes": 15, "io_slow_minutes": 5,
+        })  # fmt: skip
         self.assertEqual(rules.figures("disk", {"io_fairness_models": {"/home": {}}}), {})
 
     def test_a_reader_who_is_not_the_person_gets_reasons_never_errors(self):

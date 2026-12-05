@@ -48,13 +48,26 @@ Standard library only.
 import argparse
 import json
 import os
+import pwd
 import re
 import sys
 import time
 from collections import Counter, defaultdict
 from datetime import datetime
 
-from . import cards, config, disk_report, io_report, ladder, notices, person_alerts, rich, rules, ssh_rate
+from . import (
+    cards,
+    config,
+    disk_report,
+    io_report,
+    ladder,
+    login_procs,
+    notices,
+    person_alerts,
+    rich,
+    rules,
+    ssh_rate,
+)
 from .config import ConfigError
 from .files import write_atomic
 from .prometheus import Prometheus
@@ -664,15 +677,16 @@ CONFIG_KEYS = {
 # No dm_metrics: they are not counted.
 # No notice_repeat_hours: each tier's default (cluster_tools.notices.DEFAULT_HOURS).
 # No io_cancel_after_hours: no job is cancelled for its I/O.
+# No io_login_host: this node's logins are not named by process, and none is ended.
 CONFIG_DEFAULTS = {"io_mounts": [], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9,
                    "io_cancel_after_hours": 0, "io_cancel_warn_hours": 1, "io_cancel_window_hours": 3,
                    "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False,
-                   "notice_repeat_hours": {}}  # fmt: skip
+                   "notice_repeat_hours": {}, "io_login_host": ""}  # fmt: skip
 CONFIG_OPTIONAL = {"io_mounts": (list, dict), "io_share": (int, float), "io_minutes": int, "io_busy": (int, float),
                    "io_cancel_after_hours": (int, float), "io_cancel_warn_hours": (int, float),
                    "io_cancel_window_hours": (int, float),
                    "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool,
-                   "notice_repeat_hours": dict}  # fmt: skip
+                   "notice_repeat_hours": dict, "io_login_host": str}  # fmt: skip
 # disk_top: the disk report lists every person. holds_from: each limit has its own day
 # (disk_quota_limit_from_timestamp_seconds). notify, disk_notify: a person is told by DM,
 # never mentioned (decision 12). disk_fill_mentions, disk_fill, disk_fill_top: a fuller
@@ -1082,6 +1096,47 @@ def disk(cfg, args):
         raise RuntimeError("; ".join(failures))
 
 
+def name_logins(people, host, kept):
+    """Name the login processes behind the logins on HOST of each of PEOPLE (the I/O
+    rule's holders, by key): their "procs" ([(host, key, pid, comm, part)], io_report.parts)
+    and "uid". HOST is this node's name among Prometheus' series (io_login_host; ""
+    names none): a login's I/O is counted by process only here, where /proc is, from one
+    run to the next (cluster_tools.login_procs: KEPT, {user: the last run's sample},
+    updated; a person first seen has no figure until the next run). An account this node
+    does not know is left as it is."""
+    seen = {}
+    for item in people.values():
+        user = item["user"]
+        if not host or user in seen or all(h != host for h, _ in item["logins"]):
+            continue
+        try:
+            uid = pwd.getpwnam(user).pw_uid
+        except KeyError:
+            continue
+        now, slice_now = login_procs.sample(uid), login_procs.slice_bytes(uid)
+        rows = login_procs.named(now, slice_now, kept[user]) if isinstance(kept.get(user), dict) else []
+        seen[user] = (uid, [(host, r["key"], r["pid"], r["comm"], r["part"]) for r in rows])
+        kept[user] = login_procs.remember(now, slice_now)
+    for user in set(kept) - set(seen):
+        del kept[user]
+    for item in people.values():
+        if item["user"] in seen:
+            item["uid"], item["procs"] = seen[item["user"]]
+
+
+def io_cancel(source, item, failures):
+    """Cancel SOURCE (io_report.targets) of the person of ITEM under the I/O rule: a job
+    through Slurm, marked first (ladder.cancel); a login process of this node by ending
+    it (login_procs.end). Whether it went; why not is said in FAILURES."""
+    if "job" in source:
+        return ladder.cancel(source["job"], "io-heavy", failures, run)
+    try:
+        return login_procs.end(source["proc"], item["uid"])
+    except OSError as e:
+        failures.append(f"ending {item['user']}'s process {source['pid']} ({source['comm']}): {e}")
+        return False
+
+
 def io(cfg, args):
     """The I/O rule: its DM and its cancel (owner 2026-12-03, by person and added-up time
     and one DM 2026-12-04). Each person who holds a measured export now
@@ -1091,12 +1146,15 @@ def io(cfg, args):
     with the cancel on its warning's step, io_cancel_warn_hours ahead of
     io_cancel_after_hours) is sent one DM when due (cluster_tools.notices: at once, then
     at its tier's repeat while it lasts): their share and where it came from, and, when
-    they have jobs the cancel would take (io_report.targets), those and the earliest
+    they have jobs the cancel would take (io_report.targets), those and the cancel's
     time. That DM is the cancel's warning, on the ladder every cancelling rule shares
     (cluster_tools.ladder): once they held the mount io_cancel_after_hours, and the
     warning reached them io_cancel_warn_hours ago at least, in an earlier run, those
-    jobs are cancelled and they are told that instead of the notice again. A person loading the mount from logins alone,
-    or whose jobs hardly touch it, is told and loses none. The people, with their
+    jobs are cancelled and they are told that instead of the notice again. Their login
+    processes on this node are sources like their jobs (name_logins: named by process
+    where io_login_host says which node this is) and are ended the same way (io_cancel;
+    owner 2026-12-05: a rule that only told people who load the disk from a login taught
+    them to). What of a login no process is named for is told and never cancelled. The people, with their
     shares, and each disk busy past io_busy with nobody holding it, are recorded
     (io.json "recent", RECENT_HOURS) for the hour's line in the status channel's day
     message (record_day), the cancelled jobs for the hour's record (io_cancelled):
@@ -1119,10 +1177,12 @@ def io(cfg, args):
     path, state = side_state(cfg, "io.json")
     cache, told = state.get("users", {}), state.get("told", {})
     holders, cancelled = state.get("holders", {}), state.get("cancelled", {})
+    procs = state.get("procs") if isinstance(state.get("procs"), dict) else {}
     preview = args.dry_run or bool(args.to)
     for jid in [k for k, v in cancelled.items() if now - v.get("t", 0) >= RECENT_HOURS * 3600]:
         del cancelled[jid]
     now_held = {io_report.user_key(p): p for p in report["people"] if p["now"]}
+    name_logins(now_held, cfg["io_login_host"], procs)
     records = ladder.track(now_held, holders, now, forget=window, stale=window,
                            held={k: p["held"] for k, p in now_held.items()})  # fmt: skip
     # Each holder's jobs the cancel would take (none while it is off).
@@ -1137,15 +1197,15 @@ def io(cfg, args):
                            notices.repeat_seconds("io-heavy", cfg["notice_repeat_hours"]), leeway=RUN_LEEWAY))  # fmt: skip
     keys |= warnings & {io_report.user_key(p) for p in people}
 
+    def slow(item):
+        return report["mounts"][item["mount"]]["slow"]
+
     def text(item):
         key = io_report.user_key(item)
         cancel = ()
         if jobs[key]:
-            at = max(ladder.at(records[key], after), now + warn)
-            cancel = io_report.cancel_lines(item, jobs[key], at, cfg)
-        return io_report.dm_text(
-            item, cfg["io_share"], cfg["io_minutes"], report["mounts"][item["mount"]]["slow"], window, cancel
-        )
+            cancel = io_report.cancel_lines(jobs[key], max(ladder.at(records[key], after), now + warn), after)
+        return io_report.dm_text(item, cfg["io_share"], slow(item), window, cancel)
 
     if args.to:
         for item in people:
@@ -1157,16 +1217,17 @@ def io(cfg, args):
                                    if jobs[k] and ladder.cancel_due(r, now, after, warn, lead=warn)}  # fmt: skip
     for key in sorted(going):
         item = now_held[key]
-        gone = [j for j in jobs[key] if ladder.cancel(j["job"], "io-heavy", failures, run)]
+        gone = [j for j in jobs[key] if io_cancel(j, item, failures)]
         if not gone:
             continue
         del holders[key]
         for j in gone:
-            cancelled[j["job"]] = {"t": int(now), "user": item["user"], "label": j["job"]}
+            label = j["job"] if "job" in j else f"프로세스 {j['comm']}"
+            cancelled[io_report.source_id(j)] = {"t": int(now), "user": item["user"], "label": label}
         try:
             member = slack_id(item["user"], cfg, slack, cache)
             if member:
-                said = io_report.cancelled_text(item, gone, cfg)
+                said = io_report.cancelled_text(item, gone, cfg["io_share"], slow(item), window, after)
                 slack.dm(member, *cards.notice("io-heavy", said), kind="io-cancelled", login=item["user"])
         except (RuntimeError, OSError) as e:
             failures.append(f"telling {item['user']} of the cancel: {e}")
@@ -1194,7 +1255,7 @@ def io(cfg, args):
                                            "said": f"디스크 사용률 {io_report.percent(disk['busy'])}"}  # fmt: skip
     if not preview:
         write_atomic(path, json.dumps({"users": cache, "told": told, "recent": recent, "holders": holders,
-                                       "cancelled": cancelled}), mode=0o600)  # fmt: skip
+                                       "cancelled": cancelled, "procs": procs}), mode=0o600)  # fmt: skip
     if failures:
         raise RuntimeError("; ".join(failures))
 

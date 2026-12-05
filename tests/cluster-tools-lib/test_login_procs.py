@@ -1,0 +1,122 @@
+"""cluster_tools.login_procs: which of a person's login processes moved how much, from a
+stand-in /proc, and ending one: a child this test starts, never another process."""
+
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+from cluster_tools import login_procs  # noqa: E402
+
+G = 2**30
+
+
+def proc(
+    root, pid, comm, uid=1003, slice_uid=1003, session=None, start=7, moved=(0, 0), cgroup=None, state="S"
+):
+    """A process under ROOT: its stat (COMM, its SESSION's leader pid, its START), its
+    status (UID), its io (bytes read and written) and its cgroup (SLICE_UID's slice)."""
+    base = Path(root, str(pid))
+    base.mkdir(parents=True)
+    rest = [state, "1", str(pid), str(session or 1)] + ["0"] * 15 + [str(start)] + ["0"] * 10
+    (base / "stat").write_text(f"{pid} ({comm}) {' '.join(rest)}\n")
+    (base / "status").write_text(f"Name:\t{comm}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
+    (base / "io").write_text(f"rchar: 9\nread_bytes: {moved[0]}\nwrite_bytes: {moved[1]}\n")
+    (base / "cgroup").write_text(cgroup or f"0::/user.slice/user-{slice_uid}.slice/session-3.scope\n")
+
+
+class Sample(unittest.TestCase):
+    def test_a_persons_login_processes_are_theirs_in_their_slice_and_in_no_job(self):
+        with tempfile.TemporaryDirectory() as d:
+            proc(d, 10, "rsync", moved=(3 * G, G))
+            proc(d, 11, "bash", session=11)  # a login shell: its session's leader
+            proc(d, 12, "tmux: server", session=12)
+            proc(d, 13, "sshd")
+            proc(d, 14, "python", cgroup="0::/system.slice/slurmstepd.scope/job_5/step_0/user/task_0\n")
+            proc(d, 15, "cp", uid=1004, slice_uid=1004)
+            proc(d, 16, "sudo", uid=0)  # root's, in their slice
+            proc(d, 17, "tar (x) y", moved=(1, 1))  # a name with spaces and parentheses
+            proc(d, 18, "cat", state="Z")  # ended, not yet reaped
+            proc(d, 19, "cron-job", cgroup="0::/system.slice/cron.service\n")
+            Path(d, "self").mkdir()
+            got = login_procs.sample(1003, d)
+        self.assertEqual(sorted(got), ["10:7", "11:7", "12:7", "13:7", "17:7"])
+        self.assertEqual(got["10:7"], {"pid": 10, "comm": "rsync", "bytes": 4 * G, "keep": False})
+        self.assertEqual(got["17:7"]["comm"], "tar (x) y")
+        self.assertEqual({k for k, p in got.items() if p["keep"]}, {"11:7", "12:7", "13:7"},
+                         "a session's leader and what a session stands on are never ended")  # fmt: skip
+
+    def test_each_ones_part_is_of_what_the_logins_moved_since_the_last_sample(self):
+        """The whole is the more of the processes' bytes and the slice's own: what a
+        process that ended since moved is no one's. A kept process counts in the whole
+        and is not named; one started since has no figure yet."""
+        before = {"bytes": {"10:7": 1 * G, "11:7": 0, "12:7": 5 * G}, "slice": 10 * G}
+        now = {"10:7": {"pid": 10, "comm": "rsync", "bytes": 7 * G, "keep": False},
+               "11:7": {"pid": 11, "comm": "bash", "bytes": 2 * G, "keep": True},
+               "12:7": {"pid": 12, "comm": "idle", "bytes": 5 * G, "keep": False},
+               "20:9": {"pid": 20, "comm": "new", "bytes": 9 * G, "keep": False}}  # fmt: skip
+        self.assertEqual(login_procs.named(now, 18 * G, before),
+                         [{"key": "10:7", "pid": 10, "comm": "rsync", "part": 0.75}])  # fmt: skip
+        self.assertEqual(login_procs.named(now, 30 * G, before)[0]["part"], 0.3, "the slice moved more")
+        self.assertEqual(login_procs.named(now, None, before)[0]["part"], 0.75, "no io.stat: the processes'")
+        self.assertEqual(login_procs.remember(now, 18 * G)["bytes"]["20:9"], 9 * G)
+
+    def test_the_slices_bytes_are_every_disks(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d, "user.slice", "user-1003.slice")
+            base.mkdir(parents=True)
+            (base / "io.stat").write_text("8:0 rbytes=10 wbytes=5 rios=1 wios=1\n8:16 rbytes=1 wbytes=2\n")
+            self.assertEqual(login_procs.slice_bytes(1003, d), 18)
+            self.assertIsNone(login_procs.slice_bytes(1004, d))
+
+
+@unittest.skipUnless(hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal"), "no pidfd here")
+class End(unittest.TestCase):
+    """On a child of this test, in this account's own slice."""
+
+    def child(self, *argv, **kw):
+        child = subprocess.Popen(argv, **kw)
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        return child
+
+    def key(self, child):
+        row = login_procs.describe("/proc", child.pid)
+        if row is None:
+            self.skipTest("this test does not run in a user slice")
+        return row["key"]
+
+    def test_it_is_told_to_end_then_made_to(self):
+        child = self.child("sleep", "300")
+        self.assertTrue(login_procs.end(self.key(child), os.getuid()))
+        self.assertEqual(child.wait(timeout=5), -signal.SIGTERM)
+        stubborn = self.child(sys.executable, "-c", "import signal,time; signal.signal(15, signal.SIG_IGN); "
+                              "print(1, flush=True); time.sleep(300)", stdout=subprocess.PIPE)  # fmt: skip
+        stubborn.stdout.read(1)  # it ignores SIGTERM by now
+        self.addCleanup(stubborn.stdout.close)
+        self.assertTrue(login_procs.end(self.key(stubborn), os.getuid(), grace=0.5))
+        self.assertEqual(stubborn.wait(timeout=5), -signal.SIGKILL)
+
+    def test_nothing_else_is_ever_signalled(self):
+        child = self.child("sleep", "300")
+        key = self.key(child)
+        with self.assertRaises(PermissionError, msg="another account's"):
+            login_procs.end(key, os.getuid() + 1)
+        leader = self.child("sleep", "300", start_new_session=True)
+        with self.assertRaises(PermissionError, msg="a session's leader"):
+            login_procs.end(self.key(leader), os.getuid())
+        pid, start = key.split(":")
+        self.assertTrue(
+            login_procs.end(f"{pid}:{int(start) + 1}", os.getuid()), "another process had that pid: gone"
+        )
+        self.assertIsNone(child.poll(), "and the one that has it now is left alone")
+        self.assertIsNone(leader.poll())
+
+
+if __name__ == "__main__":
+    unittest.main()

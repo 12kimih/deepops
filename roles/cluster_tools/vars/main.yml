@@ -35,6 +35,10 @@ _cluster_tools_ends: "{{ people | people_leaving(people_leave_grace_days) }}"
 # rule runs once someone is limited on some host's filesystem (people_disk_limited, as
 # roles/disk_quota limits them; a host without its own has the role's default, "/"):
 # quotas that only count warn no one.
+# The nodes whose logins the I/O rule names by process and ends (the usage report's
+# io_login_host: where it runs, roles/deploy_defaults), so `usage io` says a cancel ahead
+# for a login there as for a job.
+_cluster_tools_io_login_hosts: "{{ groups['slurm-metric'] | default([]) | sort }}"
 _cluster_tools_usage_active:
   gpu-idle: "{{ slurm_enable_monitoring | bool }}"
   disk: >-
@@ -68,7 +72,8 @@ _cluster_tools_usage_cfg:
         'cancel_after_hours': slurm_usage_report_io_cancel_after_hours | float,
         'cancel_warn_hours': slurm_usage_report_io_cancel_warn_hours | float,
         'cancel_window_hours': slurm_usage_report_io_cancel_window_hours | float,
-        'mounts': io_fairness_models | list | sort}
+        'mounts': io_fairness_models | list | sort,
+        'login_hosts': _cluster_tools_io_login_hosts}
        if _cluster_tools_usage_active['io-heavy'] else {} }}
   disk: >-
     {{ {'warn_fraction': cluster_user_warn_fraction | float,

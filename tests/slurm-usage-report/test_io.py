@@ -15,7 +15,7 @@ ROLES = Path(__file__).resolve().parents[2] / "roles"
 sys.path.insert(0, str(ROLES / "cluster_tools_lib/files"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/lib"))
 from fake_slack import FakeDM  # noqa: E402
-from cluster_tools import io_report  # noqa: E402
+from cluster_tools import cards, io_report, rich  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
 
 NOW = 1_800_000_000
@@ -204,28 +204,84 @@ class Collect(unittest.TestCase):
         no figure for keeps the word."""
         rep = io_report.collect(Prom(), MOUNTS, 15, WINDOW)
         self.assertEqual({m: d["slow_at"] for m, d in rep["mounts"].items()}, {"/data": None, "/home": 0.1})
-        self.assertEqual(io_report.slow_words(0.1), "5분 평균 응답 시간 0.1초 초과")
-        self.assertEqual(io_report.slow_words(2), "5분 평균 응답 시간 2초 초과")
+        self.assertEqual(io_report.slow_words(0.1), "응답 시간 0.1초 초과")
+        self.assertEqual(io_report.slow_words(2), "응답 시간 2초 초과")
         self.assertEqual(io_report.slow_words(None), "응답 지연")
-        self.assertEqual(io_report.condition(0.25, 0.1), "I/O 점유율 25% 이상, 5분 평균 응답 시간 0.1초 초과")
-        self.assertEqual(io_report.spared(0.25), "I/O 점유율 5% 미만 잡")
+        self.assertEqual(
+            io_report.over_words(0.25, 0.1), "I/O 점유율 25% 이상, 응답 시간 0.1초 초과 노드 1대 이상"
+        )
+
+    def test_the_minutes_the_texts_state_are_the_records(self):
+        """The docs state the minutes holding a mount is judged over and a response is
+        averaged over (rules.figures) from these constants: they are the rule file's."""
+        rules = (ROLES / "prometheus/files/rules/io-usage.yml").read_text()
+        heavy = rules.split("- record: user_mount:disk_share:heavy", 1)[1].split("- alert:", 1)[0]
+        self.assertEqual(
+            heavy.count(f"[{io_report.OVER_MINUTES}m]"), 2, "the share's mean and the slow nodes"
+        )
+        slow = rules.split(f"- record: {io_report.SLOW}", 1)[1].split("- alert:", 1)[0]
+        self.assertIn(f"nfs_response_seconds:mean{io_report.SLOW_MINUTES}m", slow)
 
     def test_the_dm_states_the_time_held_the_share_and_where_it_came_from(self):
+        """Owner 2026-12-05: the state has one name (과다 점유), the DM leads with the time
+        of it, then its two measures as bullets, then the sources; no line of conditions."""
         rep = io_report.collect(Prom(), MOUNTS, 15, WINDOW)
-        alice = io_report.dm_text(io_report.heavy(rep, 900)[0], 0.4, 15, ["n1", "n2"], WINDOW)
+        alice = io_report.dm_text(io_report.heavy(rep, 900)[0], 0.4, ["n1", "n2"], WINDOW)
         self.assertEqual(
-            alice.splitlines()[:3],
-            ["`/home` I/O 점유율: 71% (최근 15분, 알림 기준 40%)", "같은 시각 `/home` 5분 평균 응답 시간 0.1초 초과: 노드 2대",
-             "누적 시간 (I/O 점유율 40% 이상, 5분 평균 응답 시간 0.1초 초과): 최근 3시간 중 30분"],
-            "the figure first, never the title again; why it was sent (owner 2026-12-03); what the steps count, "
-            "and how slow is slow, in figures (owner 2026-12-04)",
+            alice.splitlines()[:5],
+            ["`/home` I/O 과다 점유 누적: 30분 (최근 3시간)", "- 내 I/O 점유율: 71% (기준 40%)",
+             "- 응답 시간 0.1초 초과 노드: 2대", "출처:", "- `n1` 잡 `101`: 14%"],
         )  # fmt: skip
-        self.assertIn("- `n1` 잡 `101`: 14%", alice)
         self.assertNotIn("추정", alice, "how a job's part is estimated is the docs'")
-        for gone in ("내 현황", "usage io", "문서"):
-            self.assertNotIn(gone, alice, "no line naming a command or a page (owner 2026-12-04)")
-        carol = io_report.dm_text(io_report.heavy(rep, 900)[1], 0.2, 15)
-        self.assertIn("- `srv` 로그인 세션: 24%", carol)
+        for gone in ("내 현황", "usage io", "문서", "조건", "제외", "가장 이른"):
+            self.assertNotIn(gone, alice, "no command, page or condition line (owner 2026-12-04, 12-05)")
+        carol = io_report.dm_text(io_report.heavy(rep, 900)[1], 0.2, (), WINDOW)
+        self.assertIn("- `srv` 로그인 노드 프로세스: 24%", carol)
+        self.assertNotIn("초과 노드", carol, "no slow node named: no line")
+
+    def test_the_sources_are_each_job_the_largest_first_and_the_rest_together(self):
+        """One list for the DM and the cancel (parts): a job on several nodes is one
+        source; past LISTED the rest are one line (an array of many jobs)."""
+        person = {"mount": "/home", "share": 0.8, "seconds": 0.8, "held": 1800, "logins": [("srv", 0.1)],
+                  "jobs": [("n1", "1", 0.2), ("n2", "1", 0.1), *[("n3", str(j), 0.05) for j in range(2, 10)]]}  # fmt: skip
+        parts = io_report.parts(person)
+        self.assertEqual(
+            (parts[0]["job"], parts[0]["hosts"], round(parts[0]["share"], 2)), ("1", ["n1", "n2"], 0.3)
+        )
+        self.assertEqual(parts[1], {"login": "srv", "named": False, "hosts": ["srv"], "share": 0.1})
+        lines = io_report.dm_text(person, 0.25, ["n1"], WINDOW).splitlines()
+        at = lines.index("출처:")
+        self.assertEqual(
+            lines[at + 1 : at + 3], ["- `n1`, `n2` 잡 `1`: 30%", "- `srv` 로그인 노드 프로세스: 10%"]
+        )
+        self.assertEqual(lines[at + 6 :], ["- 그 외 5개: 25%"])
+
+    def test_every_dm_shows_in_slack_as_written(self):
+        """Owner 2026-12-05: a message renders in Slack with no raw marker. Each line of a
+        list is a rich_text list item (cluster_tools.rich, the one renderer), a label a
+        paragraph; the card is the rule's title, then the text."""
+        rep = io_report.collect(Prom(), MOUNTS, 15, WINDOW)
+        alice = io_report.heavy(rep, 900)[0]
+        jobs = io_report.targets(alice, 0.4)
+        warn = io_report.dm_text(alice, 0.4, ["n1", "n2"], WINDOW, io_report.cancel_lines(jobs, NOW, 3600))
+        gone = io_report.cancelled_text(alice, jobs, 0.4, ["n1", "n2"], WINDOW, 3600)
+        for said in (warn, gone):
+            text, blocks = cards.notice("io-heavy", said)
+            self.assertEqual(rich.problems({"text": text, "blocks": blocks}), [])
+            self.assertEqual(blocks[0]["type"], "header")
+            self.assertEqual(blocks[0]["text"]["text"], "공유 스토리지 I/O 과다 점유")
+            kinds = [e["type"] for b in blocks[1:] for e in b["elements"]]
+            self.assertEqual(set(kinds), {"rich_text_section", "rich_text_list"})
+            self.assertNotIn("- ", rich.read(blocks).replace("\n- ", "\n"), "no bullet left as typed text")
+        kinds = [e["type"] for b in cards.notice("io-heavy", warn)[1][1:] for e in b["elements"]]
+        self.assertEqual(kinds, ["rich_text_section", "rich_text_list", "rich_text_section", "rich_text_list",
+                                 "rich_text_section", "rich_text_list"])  # fmt: skip
+        self.assertEqual(
+            gone.splitlines(),
+            ["자동 취소: `/home` I/O 과다 점유 누적 1시간 (최근 3시간)", "- 내 I/O 점유율: 71% (기준 40%)",
+             "- 응답 시간 0.1초 초과 노드: 2대", "취소:", "- `n1` 잡 `101`: 14%", "- `n2` 잡 `102`: 14%",
+             "- `n3` 잡 `103`: 14%", "남은 내 I/O 점유율: 29%"],
+        )  # fmt: skip
 
     def test_the_hours_line_says_each_disk_with_what_was_said_of_it(self):
         data = {"jobs": [], "idle": [], "total_gpus": 8, "now": NOW, "pending": {}}
@@ -240,7 +296,7 @@ class Run(unittest.TestCase):
                user_map={"alice": "UALICE", "bob": "UBOB", "carol": "UCAROL"},
                admin_channel="#admins", admin_mention="", io_mounts=MOUNTS, io_share=0.2, io_minutes=15,
                io_busy=0.9, io_cancel_after_hours=0, io_cancel_warn_hours=1, io_cancel_window_hours=3,
-               notice_repeat_hours={})  # fmt: skip
+               notice_repeat_hours={}, io_login_host="")  # fmt: skip
 
     def run_io(self, prom, state, now=NOW, to=None, fail=(), **cfg):
         posted = []
@@ -413,30 +469,29 @@ class IoCancel(unittest.TestCase):
             self.assertEqual([c for c, _ in posted], ["UALICE"], "one DM in the run")
             lines = posted[0][1].splitlines()
             self.assertEqual(
-                lines[:3],
-                ["`/home` I/O 점유율: 71% (최근 15분, 알림 기준 40%)", "같은 시각 `/home` 5분 평균 응답 시간 0.1초 초과: 노드 2대",
-                 "누적 시간 (I/O 점유율 40% 이상, 5분 평균 응답 시간 0.1초 초과): 최근 3시간 중 30분"],
+                lines[:4],
+                ["`/home` I/O 과다 점유 누적: 30분 (최근 3시간)", "- 내 I/O 점유율: 71% (기준 40%)",
+                 "- 응답 시간 0.1초 초과 노드: 2대", "출처:"],
             )  # fmt: skip
             at = lines.index(
-                "자동 취소 조건: 최근 3시간 안에 누적 1시간 (`/home` I/O 점유율 40% 이상, 5분 평균 응답 시간 0.1초 초과)"
+                f"자동 취소: 누적 1시간 (지속 시 {time.strftime('%H:%M', time.localtime(NOW + 3600))})"
             )
             self.assertEqual(
-                lines[at + 1], "취소 제외: I/O 점유율 8% 미만 잡", "MATERIAL of the share, in figures"
+                lines[at + 1 :], ["- 잡 `101`", "- 잡 `102`", "- 잡 `103`"], "the cancel's jobs, last"
             )
-            self.assertEqual(
-                lines[at + 2 : at + 5],
-                [f"가장 이른 취소 시각: {time.strftime('%H:%M', time.localtime(NOW + 3600))}",
-                 "취소 대상 잡:", "- `101` (`n1`): I/O 점유율 14%"],
-            )  # fmt: skip
-            self.assertNotIn("내 현황: `usage io`", lines, "no step line (owner 2026-12-04)")
+            for gone in ("조건", "제외", "가장 이른", "내 현황"):
+                self.assertNotIn(gone, posted[0][1], "the guards are the docs' (owner 2026-12-05)")
             self.assertEqual(calls, [], "warned, not cancelled")
             posted, calls, _ = self.steps(d, 55, start=35)
             self.assertEqual((posted, calls), ([], []), "nothing more until the cancel")
             posted, calls, saved = self.run_io(self.held(60), d, NOW + 3600)
             self.assertEqual(calls, self.CANCELS)
             self.assertEqual(len(posted), 1, "the cancel's DM alone, not the notice again at its repeat")
-            self.assertTrue(posted[0][1].startswith("자동 취소 사유"))
-            self.assertIn("취소된 잡:\n- `101` (`n1`)", posted[0][1])
+            self.assertTrue(
+                posted[0][1].startswith("자동 취소: `/home` I/O 과다 점유 누적 1시간 (최근 3시간)")
+            )
+            self.assertIn("취소:\n- `n1` 잡 `101`: 14%", posted[0][1])
+            self.assertTrue(posted[0][1].endswith("남은 내 I/O 점유율: 29%"))
             self.assertEqual(sorted(saved["cancelled"]), ["101", "102", "103"])
             self.assertEqual(saved["holders"], {})
 
@@ -456,7 +511,8 @@ class IoCancel(unittest.TestCase):
             posted, calls, _ = self.run_io(self.held(90), d, NOW)  # first seen past the cancel's time
             self.assertEqual((len(posted), calls), (1, []), "the one DM, no cancel")
             self.assertIn(
-                f"가장 이른 취소 시각: {time.strftime('%H:%M', time.localtime(NOW + 1800))}", posted[0][1]
+                f"자동 취소: 누적 1시간 (지속 시 {time.strftime('%H:%M', time.localtime(NOW + 1800))})",
+                posted[0][1],
             )
             _, calls, _ = self.run_io(self.held(95), d, NOW + 300)
             self.assertEqual(calls, [], "five minutes after the warning")
@@ -488,11 +544,11 @@ class IoCancel(unittest.TestCase):
             self.run_io(self.held(60), d, NOW + 1800)
             posted, calls, _ = self.run_io(self.held(65), d, NOW + 2100)
             self.assertEqual(calls, [])
-            warn = [t for _, t in posted if "자동 취소 조건" in t]
+            warn = [t for _, t in posted if "자동 취소: 누적" in t]
             self.assertEqual(len(warn), 1, "the jobs left are warned anew, within the notice's repeat")
-            targets = warn[0].split("취소 대상 잡:\n", 1)[1]
+            targets = warn[0].split("자동 취소: 누적", 1)[1]
             self.assertNotIn("`101`", targets)
-            self.assertIn("- `104` (`n4`)", targets)
+            self.assertIn("- 잡 `104`", targets)
 
     def test_falling_under_the_warning_step_makes_the_next_warning_new(self):
         with tempfile.TemporaryDirectory() as d:
@@ -500,14 +556,87 @@ class IoCancel(unittest.TestCase):
             _, _, saved = self.run_io(self.held(10), d, NOW + 7200)  # the window moved on
             self.assertIsNone(saved["holders"]["io alice /home"]["warned"])
             posted, _, _ = self.run_io(self.held(30), d, NOW + 9000)
-            self.assertEqual(len([t for _, t in posted if "자동 취소 조건" in t]), 1)
+            self.assertEqual(len([t for _, t in posted if "자동 취소: 누적" in t]), 1)
 
-    def test_a_person_loading_it_from_logins_alone_is_told_never_cancelled(self):
+    def test_logins_no_process_is_named_for_are_told_never_cancelled(self):
+        """Where this node is not the one the logins are on (no io_login_host), a login is
+        one source without a name: told, and nothing to end."""
         with tempfile.TemporaryDirectory() as d:
             prom = Prom(held={("carol", "/home"): 7200})
             posted, calls, _ = self.run_io(prom, d, NOW, io_share=0.2)
             self.assertEqual(([c for c, _ in posted], calls), (["UCAROL"], []))
             self.assertNotIn("자동 취소", posted[0][1])
+            self.assertIn("- `srv` 로그인 노드 프로세스: 24%", posted[0][1])
+
+    def logins(self, d, minutes, now, samples, ended):
+        """A run with carol holding /home from srv, this node: SAMPLES[0] is what her
+        login processes had moved by now ({key: (comm, bytes, keep)})."""
+        procs = {key: {"pid": int(key.split(":")[0]), "comm": comm, "bytes": moved, "keep": keep}
+                 for key, (comm, moved, keep) in samples.pop(0).items()}  # fmt: skip
+
+        def end(key, uid):
+            ended.append((key, uid))
+            return True
+
+        with (
+            mock.patch.object(report.pwd, "getpwnam", lambda user: mock.Mock(pw_uid=1003)),
+            mock.patch.object(report.login_procs, "sample", lambda uid: procs),
+            mock.patch.object(
+                report.login_procs, "slice_bytes", lambda uid: sum(p["bytes"] for p in procs.values())
+            ),
+            mock.patch.object(report.login_procs, "end", end),
+        ):
+            return self.run_io(Prom(held={("carol", "/home"): minutes * 60}), d, now, io_share=0.2,
+                               io_login_host="srv")  # fmt: skip
+
+    def test_a_login_process_is_a_source_like_a_job_and_is_ended_the_same_way(self):
+        """Owner 2026-12-05: a rule that only told people who load the disk from a login
+        taught them to. carol's logins on srv take 24 % of /home: rsync moved nine tenths
+        of it between the runs, her shell (a session's leader) the rest. The DM names
+        rsync and says the cancel; an hour held, and the DM half an hour old, rsync is
+        ended: the shell never."""
+        G = 2**30
+        samples = [{"51234:9": ("rsync", 1 * G, False), "400:1": ("bash", 0, True)},
+                   {"51234:9": ("rsync", 10 * G, False), "400:1": ("bash", 1 * G, True)},
+                   {"51234:9": ("rsync", 19 * G, False), "400:1": ("bash", 2 * G, True)}]  # fmt: skip
+        ended = []
+        with tempfile.TemporaryDirectory() as d:
+            posted, calls, saved = self.logins(d, 25, NOW, samples, ended)
+            self.assertEqual((posted, ended), ([], []), "the first sample: no figure yet, nothing said")
+            self.assertEqual(sorted(saved["procs"]["carol"]["bytes"]), ["400:1", "51234:9"])
+            posted, calls, _ = self.logins(d, 30, NOW + 300, samples, ended)
+            lines = posted[0][1].splitlines()
+            at = lines.index("출처:")
+            self.assertEqual(lines[at + 1 : at + 3], ["- `srv` 프로세스 `rsync` (PID 51234): 21%",
+                                                      "- `srv` 그 외 로그인 노드 프로세스: 2%"])  # fmt: skip
+            self.assertEqual(lines[-1], "- 프로세스 `rsync` (PID 51234)", "the cancel names it")
+            self.assertEqual(ended, [], "warned, not ended")
+            posted, calls, saved = self.logins(d, 60, NOW + 2100, samples, ended)
+            self.assertEqual((ended, calls), ([("51234:9", 1003)], []), "ended here, nothing asked of Slurm")
+            self.assertIn("취소:\n- `srv` 프로세스 `rsync` (PID 51234): 21%", posted[0][1])
+            self.assertTrue(posted[0][1].endswith("남은 내 I/O 점유율: 2%"))
+            self.assertEqual(
+                saved["cancelled"]["srv 51234:9"]["label"], "프로세스 rsync", "recorded like a job"
+            )
+
+    def test_a_process_that_cannot_be_ended_fails_the_run_and_is_not_said_gone(self):
+        G = 2**30
+        samples = [{"7:1": ("tar", 0, False)}, {"7:1": ("tar", 5 * G, False)}, {"7:1": ("tar", 9 * G, False)}]
+        with tempfile.TemporaryDirectory() as d:
+            self.logins(d, 25, NOW, samples, [])
+            self.logins(d, 30, NOW + 300, samples, [])
+            with mock.patch.object(report.login_procs, "end", side_effect=PermissionError("not theirs")):
+                procs = {"7:1": {"pid": 7, "comm": "tar", "bytes": 9 * G, "keep": False}}
+                with (
+                    mock.patch.object(report.pwd, "getpwnam", lambda user: mock.Mock(pw_uid=1003)),
+                    mock.patch.object(report.login_procs, "sample", lambda uid: procs),
+                    mock.patch.object(report.login_procs, "slice_bytes", lambda uid: 9 * G),
+                    self.assertRaisesRegex(AssertionError, "only a failed DM"),
+                ):
+                    self.run_io(Prom(held={("carol", "/home"): 3600}), d, NOW + 2100, io_share=0.2,
+                                io_login_host="srv")  # fmt: skip
+            saved = json.loads(Path(f"{d}/io.json").read_text())
+            self.assertEqual(saved["cancelled"], {})
 
     def test_the_hour_records_each_cancel_once(self):
         with tempfile.TemporaryDirectory() as d:
