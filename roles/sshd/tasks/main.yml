@@ -157,8 +157,11 @@
         - name: Let sshd check the whole configuration
           ansible.builtin.command:
             argv: [sshd, -t]
+          register: sshd_check
           changed_when: false
-          when: sshd_dropin is changed or sshd_main is changed or sshd_aside is changed
+          when:
+            - not ansible_check_mode  # a preview wrote nothing (a command is skipped there anyway)
+            - sshd_dropin is changed or sshd_main is changed or sshd_aside is changed
       rescue:
         - name: Put the drop-ins set aside back
           change_command:
@@ -183,9 +186,14 @@
             state: absent
           when: sshd_dropin | default({}) is changed and sshd_dropin.backup_file is not defined
 
+        # Which step failed, as it said it: only sshd -t's own refusal is called one.
         - name: Report the refused configuration
           ansible.builtin.fail:
-            msg: sshd refused the new configuration; the previous files are back in place.
+            msg: >-
+              {{ ('sshd -t refused the new configuration: ' ~ (sshd_check.stderr | default('') | trim))
+                 if sshd_check.rc | default(0) != 0
+                 else (ansible_failed_task.name ~ ' failed: ' ~ (ansible_failed_result.msg | default('') | trim)) }}
+              The previous files are back in place.
       # The copies exist only for the rollback.
       always:
         - name: Remove the copies kept for the rollback

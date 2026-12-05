@@ -39,10 +39,13 @@
       failed_when: false
       check_mode: false  # read-only; --check needs the result
 
-    # What apt itself asks for: finish the interrupted configuration first.
+    # What apt itself asks for: finish the interrupted configuration first. A changed
+    # conffile gets the answer apt's installs give it (Ansible's apt module default
+    # dpkg_options force-confdef,force-confold): without one dpkg asks and, with no
+    # terminal, stops ("end of file on stdin at conffile prompt"; dpkg(1) --force-confdef).
     - name: Finish what an interrupted dpkg run left
       change_command:
-        argv: [dpkg, --configure, -a]
+        argv: [dpkg, --force-confdef, --force-confold, --configure, -a]
       environment:
         DEBIAN_FRONTEND: noninteractive
       when: maintenance_dpkg_audit.stdout | trim | length > 0
