@@ -22,5 +22,6 @@
         that:
           - "'Target=\"logs.example.com\" Port=\"514\" Protocol=\"tcp\"' in content"
           - "'call deepops_forward' in content"
+          - "'queue.filename=\"deepops_forward\"' in content"
       vars:
         content: "{{ forward_conf.content | b64decode }}"

@@ -8,6 +8,13 @@ rsyslog_client_state: present
 rsyslog_client_tcp_host: ""
 
 rsyslog_client_tcp_port: "514"
+# The forward queue (rsyslog's queue parameters): lines held in memory, past 90% of
+# which they spill to disk files in rsyslog's work directory, up to queue_max_disk in all.
+# A head node's syslog ran about 700 lines a minute (210 bytes each), its
+# busiest minute 64,000: the memory queue alone holds a reboot's worth of minutes, the
+# disk part days of the usual rate, and bounds what a long outage can take of the disk.
+rsyslog_client_queue_size: 50000
+rsyslog_client_queue_max_disk: 1g
 # Log files forwarded with the syslog stream, tag -> path: Slurm's (roles/slurm_paths).
 # They are read only to be forwarded (a ruleset of their own), never written a second
 # time to the local syslog; a file a host does not have is waited for, not an error.

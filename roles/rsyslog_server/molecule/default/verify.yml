@@ -28,4 +28,4 @@
         that:
           - rsyslog_received.stdout_lines | length == 1
           - rsyslog_received.stdout is match('^/var/log/deepops-hosts/[^/]+/\\d{4}-\\d{2}-\\d{2}/syslog\\.log$')
-          - "'e /var/log/deepops-hosts - - - 90d' in (rsyslog_expiry.content | b64decode)"
+          - "'e /var/log/deepops-hosts - - - mM:90d' in (rsyslog_expiry.content | b64decode)"

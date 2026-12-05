@@ -56,7 +56,6 @@ component is placed:
 | 443/tcp | `open_ondemand_port` | `open_ondemand_defaults` |
 | 514/tcp | `rsyslog_client_tcp_port` | `rsyslog_client` |
 | 514/tcp | `rsyslog_server_tcp_port` | `rsyslog_server` |
-| 514/udp | `rsyslog_server_udp_port` | `rsyslog_server` |
 | 3000/tcp | `grafana_port` | `grafana` |
 | 3128/tcp | `nginx_docker_cache_port` | `nginx_docker_cache_defaults` |
 | 5000/tcp | `standalone_container_registry_port` | `standalone-container-registry` |
