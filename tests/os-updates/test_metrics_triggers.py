@@ -29,15 +29,32 @@ def task(name):
 
 
 UNITS = task("Install the pending-updates metrics units")["vars"]["units"]
+HOOK = "Measure again after every package change and every refresh of the package lists"
 
 
 class Triggers(unittest.TestCase):
     def test_every_dpkg_run_starts_a_measurement_without_waiting(self):
-        hook = task("Measure again after every package change")["copy"]
+        hook = task(HOOK)["copy"]
         self.assertEqual(hook["dest"], "/etc/apt/apt.conf.d/54deepops-os-updates-metrics")
         line = re.search(r'DPkg::Post-Invoke \{ "(.+)"; \};', hook["content"])[1]
         self.assertIn("systemctl start --no-block os-updates-metrics.service", line)
         self.assertTrue(line.endswith("|| true"), "a host without systemd still installs packages")
+
+    def test_every_refresh_of_the_lists_that_fetched_is_noted_and_measured(self):
+        # apt runs Post-Invoke-Success unless every source failed; its hook must never
+        # fail, or `apt-get update` itself would.
+        hook = task(HOOK)["copy"]
+        line = re.search(r'APT::Update::Post-Invoke-Success \{ "(.+)"; \};', hook["content"])[1]
+        self.assertIn("touch /var/lib/os-updates/lists-refreshed", line)
+        self.assertIn("systemctl start --no-block os-updates-metrics.service", line)
+        self.assertTrue(line.endswith("|| true"))
+        self.assertNotIn("update-stamp", hook["content"], "apt's own is written when no source answered too")
+
+    def test_the_units_that_measure_carry_the_declared_age_of_the_lists(self):
+        age = "Environment=OS_UPDATES_LISTS_MAX_AGE={{ os_updates_lists_max_age_days | int * 86400 }}"
+        self.assertIn(age, UNITS["service"])
+        self.assertIn(age, UNITS["publish.service"])
+        self.assertNotIn("LISTS_MAX_AGE", UNITS["components.service"], "it measures nothing")
 
     def test_boot_publishes_then_measures_after_the_network(self):
         boot = UNITS["publish.service"]

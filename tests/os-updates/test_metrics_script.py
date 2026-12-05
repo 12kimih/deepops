@@ -29,10 +29,11 @@ STUBS = {
 }
 
 
-def environment(bin_, state, run=None, flag=None, **stubs):
+def environment(bin_, state, run=None, flag=None, lists=None, **stubs):
     """The script's environment: the fake package tools (STUBS, overridden by STUBS) in
     BIN_ and TOOLS only on PATH, and every host path it reads or writes in the test's
-    directories (a reboot flag that does not exist unless FLAG is given)."""
+    directories (a reboot flag and a distribution's lists stamp that do not exist unless
+    FLAG and LISTS are given)."""
     bin_.mkdir(exist_ok=True)
     for name, body in {**STUBS, **stubs}.items():
         (bin_ / name).write_text("#!/bin/sh\n" + body)
@@ -43,6 +44,7 @@ def environment(bin_, state, run=None, flag=None, **stubs):
         "OS_UPDATES_STATE": str(state),
         "OS_UPDATES_RUN": str(run or state),
         "OS_UPDATES_REBOOT_FLAG": str(flag or Path(state, "no-reboot-required")),
+        "OS_UPDATES_LISTS_STAMP": str(lists or Path(state, "no-update-success-stamp")),
     }
 
 
@@ -63,6 +65,65 @@ class PendingSinceTests(unittest.TestCase):
                 self.run_with("echo 'Inst libfoo (1 Ubuntu:24.04/noble-security [amd64])'\n"), first
             )
             self.assertIsNone(self.run_with("exit 0\n"), "nothing pending ends it")
+
+
+class ListsTests(unittest.TestCase):
+    """apt plans from the lists it last fetched, with success whatever their age: a host
+    that cannot refresh them reads nothing pending and apt_ok 1. When they were last
+    refreshed is exported, with the declared age past which they say nothing."""
+
+    def measure(self, d, own=None, distribution=None, **env):
+        bin_, state, textfile = Path(d, "bin"), Path(d, "state"), Path(d, "textfile")
+        state.mkdir(exist_ok=True)
+        stamp = Path(d, "update-success-stamp")
+        for path, at in ((state / "lists-refreshed", own), (stamp, distribution)):
+            if at is not None:
+                path.touch()
+                os.utime(path, (at, at))
+        done = subprocess.run(
+            ["sh", str(SCRIPT), str(textfile)],
+            env={**environment(bin_, state, lists=stamp), **env},
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return (textfile / "os-updates.prom").read_text(), done.stderr
+
+    def test_no_record_is_zero_while_apt_still_plans_with_success(self):
+        with tempfile.TemporaryDirectory() as d:
+            prom, _ = self.measure(d)
+            self.assertIn("os_updates_lists_last_success_timestamp_seconds 0\n", prom)
+            self.assertIn("os_updates_apt_ok 1\n", prom, "the simulation says nothing of the lists' age")
+            self.assertIn('os_updates_pending_packages{kind="all"} 0\n', prom)
+
+    def test_the_newer_of_the_roles_stamp_and_the_distributions_is_the_refresh(self):
+        for own, distribution, want in ((1000, None, 1000), (None, 2000, 2000), (1000, 2000, 2000),
+                                        (3000, 2000, 3000)):  # fmt: skip
+            with self.subTest(own=own, distribution=distribution), tempfile.TemporaryDirectory() as d:
+                prom, _ = self.measure(d, own, distribution)
+                self.assertIn(f"os_updates_lists_last_success_timestamp_seconds {want}\n", prom)
+
+    def test_apts_own_update_stamp_is_not_read(self):
+        # Its daily script writes it whenever `apt-get update` exits 0, as it also does
+        # when no source could be reached.
+        self.assertNotIn("periodic/update-stamp", SCRIPT.read_text())
+
+    def test_the_declared_age_is_exported_beside_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            prom, _ = self.measure(d, own=1000, OS_UPDATES_LISTS_MAX_AGE="259200")
+            self.assertIn("os_updates_lists_max_age_seconds 259200\n", prom)
+            self.assertIn("# TYPE os_updates_lists_max_age_seconds gauge\n", prom)
+
+    def test_without_a_declared_age_or_with_one_that_is_no_number_there_is_no_series(self):
+        with tempfile.TemporaryDirectory() as d:
+            prom, _ = self.measure(d, own=1000)
+            self.assertNotIn("os_updates_lists_max_age_seconds", prom)
+            prom, said = self.measure(d, own=1000, OS_UPDATES_LISTS_MAX_AGE="3 days")
+            self.assertNotIn("os_updates_lists_max_age_seconds", prom)
+            self.assertIn(
+                "os_updates_lists_last_success_timestamp_seconds 1000\n", prom, "the rest still measured"
+            )
+            self.assertIn("OS_UPDATES_LISTS_MAX_AGE is not a number of seconds", said)
 
 
 class UnattendedTests(unittest.TestCase):

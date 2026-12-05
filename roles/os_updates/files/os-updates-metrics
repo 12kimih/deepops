@@ -1,8 +1,9 @@
 #!/bin/sh
 # Pending package updates and whether a reboot is needed, as node_exporter textfile
 # metrics (roles/os_updates). Simulates the full upgrade the maintenance window runs,
-# so held-back packages count too. Also every installed package and its version, so
-# Prometheus sees hosts drift apart the day it happens, not at the next maintenance.
+# so held-back packages count too, and when the package lists that simulation reads
+# were last refreshed. Also every installed package and its version, so Prometheus sees
+# hosts drift apart the day it happens, not at the next maintenance.
 #
 #   os-updates-metrics <textfile-dir>               measure, keep, publish
 #   os-updates-metrics --publish <textfile-dir>     publish the kept files only (at boot)
@@ -149,6 +150,30 @@ since() {  # since NAME COUNT: when NAME was first seen pending, kept while COUN
     fi
     cat "$state/$1-pending-since" 2>/dev/null || echo 0
 }
+# apt plans from the package lists it last fetched, and plans with success from lists
+# of any age: on a host that cannot refresh them the counts above read 0 and apt_ok 1.
+# When they were last refreshed with success is the stamp the role's apt hook writes
+# after every `apt-get update` that fetched something ($state/lists-refreshed), or the
+# distribution's own of the same event (update-notifier-common's, which Ansible's apt
+# module reads too), whichever is newer; 0 with neither. Not apt's update-stamp: its
+# daily script writes that whenever apt-get update exits 0, which it also does when no
+# source could be reached. OS_UPDATES_LISTS_MAX_AGE (seconds; its units set it from
+# os_updates_lists_max_age_days) is the age past which the lists say nothing of today,
+# exported beside it for the alert and the rolling update to judge by.
+lists=0
+for stamp in "$state/lists-refreshed" "${OS_UPDATES_LISTS_STAMP:-/var/lib/apt/periodic/update-success-stamp}"; do
+    [ -e "$stamp" ] || continue
+    at=$(date -r "$stamp" +%s 2>/dev/null || echo 0)
+    [ "$at" -gt "$lists" ] && lists=$at
+done
+lists_max_age=
+case ${OS_UPDATES_LISTS_MAX_AGE:-} in
+    '') ;;
+    *[!0-9]*) echo "os-updates-metrics: OS_UPDATES_LISTS_MAX_AGE is not a number of seconds: no declared age" >&2 ;;
+    *) lists_max_age="# HELP os_updates_lists_max_age_seconds The age past which the package lists say nothing of today.
+# TYPE os_updates_lists_max_age_seconds gauge
+os_updates_lists_max_age_seconds $OS_UPDATES_LISTS_MAX_AGE" ;;
+esac
 security_since=$(since security "$security")
 unattended_since=$(since unattended "$unattended")
 all_since=$(since all "$all")
@@ -191,6 +216,10 @@ os_updates_dpkg_problems $dpkg_problems
 # HELP os_updates_apt_ok Whether apt could simulate the upgrade (0: the counts above are not valid).
 # TYPE os_updates_apt_ok gauge
 os_updates_apt_ok $apt_ok
+# HELP os_updates_lists_last_success_timestamp_seconds When the package lists the simulation reads were last refreshed with success (0: no record).
+# TYPE os_updates_lists_last_success_timestamp_seconds gauge
+os_updates_lists_last_success_timestamp_seconds $lists
+$lists_max_age
 # HELP os_updates_package_info An installed package and its version (value always 1).
 # TYPE os_updates_package_info gauge
 $packages
