@@ -1,0 +1,67 @@
+---
+# The old login's Apache modules (open_ondemand_apache_modules_off) go off while the
+# configuration still loads without them. Apache keeps running with what it loaded
+# until its restart, so a site or a setting that still uses one (a hand-made virtual
+# host with that login) gets the modules back and stops the run, where the restart
+# would have left the portal down.
+- name: Find which of the old login's Apache modules are on
+  ansible.builtin.stat:
+    path: "{{ open_ondemand_apache_mods_enabled }}/{{ item }}.load"
+  loop: "{{ open_ondemand_apache_modules_off }}"
+  register: open_ondemand_modules_off_state
+
+# No force: a2dismod -f would also pass Debian's confirmation for its essential modules
+# and turn off every enabled module that depends on the one named (a2enmod source).
+- name: Turn the old login's Apache modules off, while the configuration loads without them
+  vars:
+    _open_ondemand_modules_on: "{{ open_ondemand_modules_off_state.results | selectattr('stat.exists') | map(attribute='item') | list }}"
+  when: _open_ondemand_modules_on | length > 0
+  block:
+    - name: Turn the old login's Apache modules off
+      community.general.apache2_module:
+        name: "{{ item }}"
+        state: absent
+      loop: "{{ _open_ondemand_modules_on }}"
+      register: open_ondemand_modules_off_result
+      notify: Restart apache2
+
+    - name: Read the Apache configuration without them
+      ansible.builtin.command:
+        argv: [apache2ctl, configtest]
+      register: open_ondemand_modules_off_configtest
+      changed_when: false
+      when: not ansible_check_mode  # a preview turned nothing off
+  rescue:
+    # The loop's result holds each item, also when an item failed.
+    - name: Turn back on what this block turned off
+      community.general.apache2_module:
+        name: "{{ item }}"
+        state: present
+      loop: >-
+        {{ open_ondemand_modules_off_result.results | default([])
+           | selectattr('changed') | map(attribute='item') | list }}
+
+    - name: Say what failed
+      vars:
+        _turned_back: >-
+          {{ open_ondemand_modules_off_result.results | default([])
+             | selectattr('changed') | map(attribute='item') | list }}
+        _configtest_failed: "{{ open_ondemand_modules_off_configtest.rc | default(0) != 0 }}"
+        _refused: >-
+          {{ open_ondemand_modules_off_result.results | default([]) | selectattr('failed', 'defined')
+             | selectattr('failed') | list }}
+      ansible.builtin.fail:
+        msg: >-
+          {% if _configtest_failed %}Apache's configuration does not load without
+          {{ _turned_back | join(', ') }}: apache2ctl configtest says
+          {{ open_ondemand_modules_off_configtest.stderr | default('') | trim }}.
+          Remove what still uses them, or take the module out of
+          open_ondemand_apache_modules_off, then run again.
+          {% elif _refused | length > 0 %}The module tool did not turn
+          {{ _refused | map(attribute='item') | join(', ') }} off:
+          {% for r in _refused %}{{ r.item }}: {{ r.msg | default('') | trim }} {% endfor %}
+          {% else %}{{ ansible_failed_task.name | default('') }} failed:
+          {{ ansible_failed_result.msg | default('') | trim }}
+          {% endif %}
+          {% if _turned_back | length > 0 %}Turned back on: {{ _turned_back | join(', ') }}.{% else %}No module was turned off.{% endif %}
+          Apache was not restarted (a failed host runs no handlers).
