@@ -2362,6 +2362,48 @@ tests:
               summary: "The rolling update stopped on g3"
               description: "g3 did not come back after its update (NHC: check_nv_gpu_count: 7 of 8 GPUs); it stays as it is, and no other node is taken this round. `journalctl -t deepops-upgrade` on the node says how its upgrade went; `scontrol show node g3`, then `scontrol update nodename=g3 state=resume` once it is right. The next month's round begins afresh."
 
+  - name: a controller declared to have no cache protection is told only when one appears
+    # 2026-12-06: the site cannot get a CacheVault for its controller. The absence is
+    # declared (raid_cache_protection: false), not silenced until a date: the alert is on
+    # the difference between what is declared and what is measured.
+    interval: 1m
+    input_series:
+      - series: 'raid_cache_protected{host="m", instance="m:9100", controller="0"}'
+        values: '0x90 1x90'
+      - series: 'raid_cache_protection_declared{host="m", instance="m:9100", controller="0"}'
+        values: '0x180'
+      - series: 'raid_cachevault_present{host="m", instance="m:9100", controller="0"}'
+        values: '0x90 1x90'
+      - series: 'raid_bbu_present{host="m", instance="m:9100", controller="0"}'
+        values: '0x180'
+      # Another host, declared protected and without it: told as before.
+      - series: 'raid_cache_protected{host="n", instance="n:9100", controller="0"}'
+        values: '0x180'
+      - series: 'raid_cache_protection_declared{host="n", instance="n:9100", controller="0"}'
+        values: '1x180'
+    alert_rule_test:
+      - eval_time: 61m
+        alertname: RaidCacheUnprotected
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n, instance: "n:9100", controller: "0"}
+            exp_annotations:
+              evidence: "CacheVault present: no data. BBU present: no data. Declared: 1. Virtual drives: no data. Drives not online: none. Rebuilding: none. Controller: no data."
+              dashboard: "d/storage-io?"
+              summary: "RAID controller 0 on n has no CacheVault or BBU"
+              description: "Its write cache cannot survive a power loss, so every virtual drive writes through to the disks, slowly. Install the controller's CacheVault module (`storcli64 /c0/cv show all` then answers): the drives set to write-back (raid_policy_vd, roles/raid_policy) use the cache once it is charged. Never always write-back (AWB) without it. A controller that will get none is declared so (raid_cache_protection: false for the host), and this alert ends."
+      - eval_time: 61m
+        alertname: RaidCacheProtectionUndeclared
+        exp_alerts: []
+      - eval_time: 152m
+        alertname: RaidCacheProtectionUndeclared
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", controller: "0"}
+            exp_annotations:
+              evidence: "CacheVault present: 1. BBU present: 0. Writing through: no data."
+              dashboard: "d/storage-io?"
+              summary: "RAID controller 0 on m has a CacheVault or BBU, and is declared to have none"
+              description: "Set raid_cache_protection: true for m (roles/raid_defaults) and run playbooks/generic/raid-metrics.yml: its absence is then told again. The drives set to write-back (raid_policy_vd, playbooks/generic/raid-policy.yml) use the cache by themselves once the module is charged."
+
   - name: a hardware RAID array as master's stood on 2026-12-03, then a failed drive
     interval: 1m
     input_series:
@@ -2394,10 +2436,10 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: m, instance: "m:9100", controller: "0"}
             exp_annotations:
-              evidence: "CacheVault present: no data. BBU present: no data. Virtual drives: 239 /dev/sdb RAID5 Dgrd, set WriteThrough, writes WT. Drives not online: :3 UBad (WUH721814ALE6L4). Rebuilding: none. Controller: no data."
+              evidence: "CacheVault present: no data. BBU present: no data. Declared: not said. Virtual drives: 239 /dev/sdb RAID5 Dgrd, set WriteThrough, writes WT. Drives not online: :3 UBad (WUH721814ALE6L4). Rebuilding: none. Controller: no data."
               dashboard: "d/storage-io?"
               summary: "RAID controller 0 on m has no CacheVault or BBU"
-              description: "Its write cache cannot survive a power loss, so every virtual drive writes through to the disks, slowly. Install the controller's CacheVault module (`storcli64 /c0/cv show all` then answers): the drives set to write-back (raid_policy_vd, roles/raid_policy) use the cache once it is charged. Never always write-back (AWB) without it."
+              description: "Its write cache cannot survive a power loss, so every virtual drive writes through to the disks, slowly. Install the controller's CacheVault module (`storcli64 /c0/cv show all` then answers): the drives set to write-back (raid_policy_vd, roles/raid_policy) use the cache once it is charged. Never always write-back (AWB) without it. A controller that will get none is declared so (raid_cache_protection: false for the host), and this alert ends."
       - eval_time: 61m
         alertname: RaidVirtualDriveWriteThrough
         exp_alerts: []

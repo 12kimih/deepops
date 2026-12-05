@@ -14,7 +14,22 @@ storcli's JSON output (`J`), and writes:
   raid_controller_cache_bytes{controller}                its write cache
   raid_cache_protected{controller}                       1 with a CacheVault or BBU present
   raid_cachevault_present{controller}, raid_bbu_present{controller}
+  raid_cache_protection_declared{controller}             what the site declares of it (below)
   raid_patrol_read_active{controller}                    1 while a patrol read runs
+  raid_patrol_read_mode_info{controller,mode}            1 (Auto, Manual, Disabled ...)
+  raid_patrol_reads_completed{controller}                the controller's count of them
+  raid_patrol_read_next_start_timestamp_seconds{controller}
+  raid_consistency_check_active{controller}, raid_consistency_check_mode_info{controller,mode},
+  raid_consistency_checks_completed{controller},
+  raid_consistency_check_next_start_timestamp_seconds{controller}   the same of the
+                                                         consistency check (`show cc`)
+  raid_patrol_read_last_success_timestamp_seconds{controller},
+  raid_consistency_check_last_success_timestamp_seconds{controller}
+      When this collector last saw the controller's count of completed runs rise or,
+      before the first, when it began to watch (the controller keeps no date of its
+      last run): kept in CONFIG's state file, and left out without one.
+  raid_patrol_read_max_age_seconds, raid_consistency_check_max_age_seconds
+      The declared periods (below), left out when 0.
   raid_vd_info{controller,vd,dg,type,state,read,write,io,configured_write,device}  1
   raid_vd_optimal{controller,vd}                         1 when Optl
   raid_vd_write_through{controller,vd}                   1 when its cache writes through
@@ -28,15 +43,23 @@ storcli's JSON output (`J`), and writes:
 configured_write is the policy the drive is set to (cluster_tools.storcli: it writes
 through anyway while the cache is unprotected); write is what it does now.
 
-CONFIG holds storcli (the CLI's path) and textfile (where the metrics go). A field
-storcli does not report is left out, never guessed: the alerts (roles/prometheus rules
-raid-metrics.yml) read what is there. The file is written atomically. Python 3.9 or
-newer, standard library only.
+CONFIG holds storcli (the CLI's path) and textfile (where the metrics go), and may hold
+what the site declares of the controller, for the alerts to compare with what is
+measured: cache_protection (whether it has a CacheVault or BBU, true unless said: a
+controller that will never get one is declared so, and then only a module that appears
+is told), patrol_read_days and consistency_check_days (within how many days each must
+complete, 0 for never asked), and state (the file the last completions are kept in).
+A field storcli does not report is left out, never guessed: the alerts (roles/prometheus
+rules raid-metrics.yml) read what is there. The file is written atomically. Python 3.9
+or newer, standard library only.
 """
 
+import json
+import os
 import re
 import sys
 import time
+from datetime import datetime
 
 from . import config, prom
 from .cli import run_main
@@ -45,13 +68,26 @@ from .files import write_atomic
 from .storcli import ask, cache_policy, optional, vd_properties
 
 CONFIG_KEYS = {"storcli": str, "textfile": str}
+NUMBER = (int, float)
+CONFIG_OPTIONAL = {"cache_protection": bool, "patrol_read_days": NUMBER, "consistency_check_days": NUMBER,
+                   "state": str}  # fmt: skip
+# The two background checks of a controller: storcli's `show` word, the series' name
+# and the rows of its answer holding the mode, the count of completed runs, the next
+# start and whether one runs.
+CHECKS = (
+    ("patrolread", "patrol_read", "patrol_reads_completed",
+     {"mode": "PR Mode", "completed": "PRs completed", "next": "PR Next Start time", "active": "PR Current State"}),
+    ("cc", "consistency_check", "consistency_checks_completed",
+     {"mode": "CC Operation Mode", "completed": "CC Number of iterations", "next": "CC Next Starttime",
+      "active": "CC Current State"}),
+)  # fmt: skip
 # The PD states that mean a drive is out of the array (storcli's legend).
 FAILED = {"Offln", "UBad", "Failed", "UBUnsp"}
 
 
 def load_config(path):
     """The config roles/raid_metrics writes (cluster_tools.config)."""
-    return config.require(path, CONFIG_KEYS)
+    return config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
 
 
 def number(value):
@@ -147,18 +183,70 @@ def drive_details(data):
     return out
 
 
-def patrol_active(data):
-    """Whether `/cN show patrolread` DATA says a patrol read runs ("PR Current State":
-    "Active ..."); None when it does not say."""
-    for row in (data or {}).get("Controller Properties") or []:
-        if isinstance(row, dict) and row.get("Ctrl_Prop") == "PR Current State":
-            return int(str(row.get("Value", "")).startswith("Active"))
-    return None
+def properties(data):
+    """{property: value} of a `show patrolread` or `show cc` answer's Controller
+    Properties rows."""
+    return {
+        row["Ctrl_Prop"]: row.get("Value")
+        for row in (data or {}).get("Controller Properties") or []
+        if isinstance(row, dict) and "Ctrl_Prop" in row
+    }
 
 
-def collect(storcli, now=None):
-    """{series: value} of every controller storcli answers for."""
+def when(value):
+    """The Unix time of a date as the controller prints it ("12/12/2026, 03:00:00", its
+    own clock, taken as this host's local time), None when it holds none."""
+    try:
+        return int(datetime.strptime(str(value).strip(), "%m/%d/%Y, %H:%M:%S").timestamp())
+    except ValueError:
+        return None
+
+
+def check_metrics(values, cid, name, counter, rows, shown):
+    """The series of one background check (CHECKS) from its properties SHOWN; returns
+    the controller's count of completed runs, None when it does not say."""
+    c = str(cid)
+    state = shown.get(rows["active"])
+    if state is not None:
+        values[prom.key(f"raid_{name}_active", controller=c)] = int(str(state).startswith("Active"))
+    mode = shown.get(rows["mode"])
+    if mode is not None:
+        values[prom.key(f"raid_{name}_mode_info", controller=c, mode=str(mode))] = 1
+    start = when(shown.get(rows["next"]))
+    if start is not None:
+        values[prom.key(f"raid_{name}_next_start_timestamp_seconds", controller=c)] = start
+    completed = number(shown.get(rows["completed"]))
+    if completed is not None:
+        values[prom.key(f"raid_{counter}", controller=c)] = int(completed)
+    return None if completed is None else int(completed)
+
+
+def last_completed(seen, key, completed, now):
+    """When KEY's count of completed runs last changed, by what an earlier run SEEN
+    ({key: {"count", "at"}}, updated here). The first sight of it starts the watch at
+    NOW, and so does a count that fell (a controller replaced)."""
+    was = seen.get(key)
+    if was is None or completed != was.get("count"):
+        seen[key] = {"count": completed, "at": int(now)}
+    return seen[key]["at"]
+
+
+def load_state(path):
+    try:
+        with open(path) as f:
+            state = json.load(f)
+        return state if isinstance(state, dict) else {}
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def collect(storcli, now=None, declared=None, seen=None):
+    """{series: value} of every controller storcli answers for. DECLARED: the config's
+    cache_protection, patrol_read_days and consistency_check_days. SEEN: the completions
+    an earlier run saw (the state file's content, updated here); None without one."""
     values = {}
+    declared = declared or {}
+    at = int(now or time.time())
     shown = ask(storcli, "/call", "show", "all")
     if not shown:
         raise NoAnswer("storcli found no controller")
@@ -182,11 +270,21 @@ def collect(storcli, now=None):
             present[what] = int(any(d is not None for _, d, _ in answers))
             values[prom.key(f"raid_{what}_present", controller=str(cid))] = present[what]
         values[prom.key("raid_cache_protected", controller=str(cid))] = int(any(present.values()))
-        for _, pdata, _ in optional(storcli, f"/c{cid}", "show", "patrolread"):
-            active = patrol_active(pdata)
-            if active is not None:
-                values[prom.key("raid_patrol_read_active", controller=str(cid))] = active
-    values[prom.key("raid_metrics_last_success_timestamp_seconds")] = int(now or time.time())
+        values[prom.key("raid_cache_protection_declared", controller=str(cid))] = int(
+            declared.get("cache_protection", True)
+        )
+        for word, name, counter, rows in CHECKS:
+            for _, pdata, _ in optional(storcli, f"/c{cid}", "show", word):
+                completed = check_metrics(values, cid, name, counter, rows, properties(pdata))
+                if completed is not None and seen is not None:
+                    values[prom.key(f"raid_{name}_last_success_timestamp_seconds", controller=str(cid))] = (
+                        last_completed(seen, f"{cid}/{name}", completed, at)
+                    )
+    for name in ("patrol_read", "consistency_check"):
+        days = declared.get(f"{name}_days", 0)
+        if days:
+            values[prom.key(f"raid_{name}_max_age_seconds")] = int(days * 86400)
+    values[prom.key("raid_metrics_last_success_timestamp_seconds")] = at
     return values
 
 
@@ -198,7 +296,12 @@ def main(argv=None):
 
     def body():
         cfg = load_config(argv[0])
-        write_atomic(cfg["textfile"], prom.render(collect(cfg["storcli"])))
+        seen = load_state(cfg["state"]) if cfg.get("state") else None
+        values = collect(cfg["storcli"], declared=cfg, seen=seen)
+        if seen is not None:
+            os.makedirs(os.path.dirname(os.path.abspath(cfg["state"])), exist_ok=True)
+            write_atomic(cfg["state"], json.dumps(seen, indent=1, sort_keys=True) + "\n")
+        write_atomic(cfg["textfile"], prom.render(values))
 
     return run_main("raid-metrics", body)
 

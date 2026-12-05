@@ -24,8 +24,10 @@ storcli writes `storcli.log` where it runs; the tools run it in a throwaway dire
 ## What it reports
 
 `cluster_tools.raid_metrics` lists each series. Per controller: its status, ROC
-temperature, cache size, whether a CacheVault or BBU is present, and a running patrol
-read. Per virtual drive: its state, its current cache policy (read, write, I/O) with
+temperature, cache size, whether a CacheVault or BBU is present (and what the site
+declares of it), and of the patrol read and the consistency check each: whether one
+runs, its mode, the controller's count of completed runs and its next start. Per virtual
+drive: its state, its current cache policy (read, write, I/O) with
 the configured write policy and the OS device. Per drive: its state and storcli path
 (`/c0/e252/s3`, `/c0/s3` without an enclosure), media and other error counts,
 predictive failures and the drive's own SMART alert. A field storcli does not report is
@@ -39,14 +41,35 @@ left out, never guessed.
 | `RaidVirtualDriveDegraded` | critical | a virtual drive is not Optl (degraded, rebuilding, offline) |
 | `RaidDriveFailed` | critical | a drive is Offln, UBad, UBUnsp or Failed |
 | `RaidDriveErrors` | warning | new media errors in a day, a predicted failure, or a SMART alert |
-| `RaidCacheUnprotected` | warning | no CacheVault and no BBU: every virtual drive writes through |
+| `RaidCacheUnprotected` | warning | no CacheVault and no BBU, on a controller not declared to have none: every virtual drive writes through |
+| `RaidCacheProtectionUndeclared` | warning | a CacheVault or BBU on a controller declared to have none |
+| `RaidPatrolReadOverdue`, `RaidConsistencyCheckOverdue` | warning | none completed within the declared days |
 | `RaidVirtualDriveWriteThrough` | warning | a protected cache, yet a virtual drive writes through |
 | `RaidControllerHot` | warning | the ROC above 95 C for 15 minutes |
 | `RaidMetricsStale`, `RaidMetricsNeverReported` | warning | storcli has not answered for 30 minutes |
 
-Each alert's text names the storcli command that shows more and the fix. A patrol
-read is reported, not alerted: the controller runs it on its own schedule and pauses it
-under load.
+Each alert's text names the storcli command that shows more and the fix.
+
+### What the site declares (roles/raid_defaults)
+
+`raid_cache_protection` says whether the host's controller has a CacheVault or BBU:
+true unless said. A controller that has none and will get none declares `false` in its
+host's variables. Its drives write through (WB falls back by itself, AWB stays
+refused), that absence alerts no one, and a module that appears is told
+(`RaidCacheProtectionUndeclared`) so the declaration follows the hardware. The alert is
+on the difference between the declared and the measured state, never a silence with a
+date: an accepted state is said once, in the config.
+
+`raid_patrol_read_days` and `raid_consistency_check_days` (30 each, 0 for never asked)
+are the days within which each must complete. The patrol read finds a drive's
+unreadable sectors while the array can still rewrite them; the consistency check finds
+a stripe whose parity went wrong, as a power cut during a write leaves it where the
+cache has no protection. In a parity array with no spare drive, what neither found is
+met during a rebuild, when a second error loses the array. The controller keeps no date
+of its last run, so the collector notes when its count of completed runs last rose
+(kept under `deepops_state_dir`), and before the first one counts from when it began to
+watch. The controller's own schedule stays the controller's: these alerts say it is not
+keeping one, they do not set it.
 
 ## The cache policy (roles/raid_policy)
 
@@ -81,3 +104,4 @@ is left as the drive has it.
 
 The fix for `RaidCacheUnprotected` is the controller's CacheVault module (supercapacitor
 and flash), installed while the host is off; the WB drives then write back on their own.
+Where no module will be installed, declare it (`raid_cache_protection: false`).
