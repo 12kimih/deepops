@@ -281,5 +281,39 @@ class SharedData(unittest.TestCase):
             shared_data.load_config(str(path))
 
 
+class Cleanup(SharedData):
+    """The cleanup's mode and its clock (cluster_tools.enforcement, cleanup.clock_known)."""
+
+    def test_on_report_a_removal_is_refused_and_the_listing_says_so(self):
+        where = os.path.join(self.root, "datasets", "keep")
+        os.makedirs(where)
+        with shared_data.ledger(self.cfg) as doc:
+            doc["datasets/keep"] = {"kind": "datasets", "name": "keep", "state": "done", "requester": "alice"}
+        self.cfg["cleanup"] = "report"
+        with self.assertRaises(shared_data.enforcement.NotEnforced):
+            shared_data.remove(self.cfg, "datasets", "keep")
+        self.assertTrue(os.path.isdir(where))
+        self.assertIn("datasets/keep", shared_data.read_ledger(self.cfg))
+        seen = shared_data.listing(self.cfg, clock_known=lambda root, clock: (True, "relatime"))
+        self.assertEqual((seen["cleanup"], seen["clock"], seen["clock_known"]), ("report", "access", True))
+
+    def test_a_noatime_filesystem_is_said_unknown(self):
+        seen = shared_data.listing(self.cfg, clock_known=lambda root, clock: (False, "noatime"))
+        self.assertFalse(seen["clock_known"])
+        shared_data.metrics(self.cfg, 1000, clock_known=lambda root, clock: (False, "noatime"))
+        self.assertIn("shared_data_clock_known{} 0", Path(self.cfg["textfile"]).read_text())
+
+    def test_the_mode_is_checked_at_load(self):
+        path = os.path.join(os.path.dirname(self.cfg["ledger"]), "c.json")
+        for value in ("report", "off", "enforce"):
+            Path(path).write_text(json.dumps({**self.cfg, "cleanup": value}))
+            self.assertEqual(shared_data.load_config(path)["cleanup"], value)
+        Path(path).write_text(json.dumps(self.cfg))
+        self.assertEqual(shared_data.load_config(path)["cleanup"], "enforce", "an older config: as before")
+        Path(path).write_text(json.dumps({**self.cfg, "cleanup": "maybe"}))
+        with self.assertRaises(shared_data.config.ConfigError):
+            shared_data.load_config(path)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -230,7 +230,9 @@ class Agreement(unittest.TestCase):
         due = {"/s/kim/a": {"user": "kim", "due": NOW + 9 * 86400, "bytes": 100},
                "/s/kim/b": {"user": "kim", "due": NOW + 2 * 86400, "bytes": 50},
                "/s/lee/c": {"user": "lee", "due": NOW + 86400, "bytes": 7}}  # fmt: skip
-        text = scratch_space.metrics({"root": "/s", "stale_days": 60}, due, (0, 0), 3, False, NOW, None)
+        text = scratch_space.metrics(
+            {"root": "/s", "stale_days": 60}, due, scratch_space.NOTHING_DONE, 3, False, NOW, None
+        )
         prom = FakeProm(text)
         row = rules.scratch("kim", cfg, prom, NOW)
         first = time.strftime("%Y-%m-%d", time.localtime(NOW + 2 * 86400))
@@ -242,6 +244,18 @@ class Agreement(unittest.TestCase):
             rules.scratch("kim", cfg, FakeProm(""), NOW).state, "off", "never ran: not in effect"
         )
         self.assertEqual(rules.scratch("kim", cfg, None, NOW).state, "?")
+        report = scratch_space.metrics(
+            {"root": "/s", "stale_days": 60, "mode": "report"},
+            due,
+            scratch_space.NOTHING_DONE,
+            3,
+            False,
+            NOW,
+            None,
+        )
+        row = rules.scratch("kim", cfg, FakeProm(report), NOW)
+        self.assertEqual(row.state, "warn", "on report: listed, nothing removed, no date")
+        self.assertIn("삭제 없음", row.when)
 
     def test_ssh_rate_is_the_login_nodes_own_counts(self):
         """The row reads what cluster_tools.ssh_rate publishes from the counts it decides
@@ -546,7 +560,9 @@ class Overview(unittest.TestCase):
                 "ssh_rate_refuse_sessions 100\nssh_rate_warn_sessions 90\nssh_rate_window_seconds 600\n"
             )
             answers = FakeProm(
-                scratch_space.metrics({"root": d, "stale_days": 60}, {}, (0, 0), 0, False, NOW, None)
+                scratch_space.metrics(
+                    {"root": d, "stale_days": 60}, {}, scratch_space.NOTHING_DONE, 0, False, NOW, None
+                )
                 + login_node
             )
             with mock.patch.object(

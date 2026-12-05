@@ -24,13 +24,20 @@ class Service:
 
     def __init__(self, entries=None, used=0, budget=100 * G):
         self.entries, self.used, self.budget, self.calls, self.broken = entries or {}, used, budget, [], set()
+        self.more = {}  # what a newer service's listing adds: cleanup, clock_known
 
     def __call__(self, *words):
         self.calls.append(words)
         if words[0] in self.broken:
             raise Failed("no answer")
         if words[0] == "list":
-            return {"entries": self.entries, "used": self.used, "budget": self.budget, "kinds": {}}
+            return {
+                "entries": self.entries,
+                "used": self.used,
+                "budget": self.budget,
+                "kinds": {},
+                **self.more,
+            }
         if words[0] == "remove":
             self.entries.pop(f"{words[1]}/{words[2]}")
         return {}
@@ -136,6 +143,36 @@ class Watch(unittest.TestCase):
         self.service.entries["datasets/coco"].update(state="done", ended=10 * DAY)
         self.assertEqual(self.round(69 * DAY), [("done", "datasets/coco")])
         self.assertEqual(self.round(71 * DAY), [("notice", "datasets/coco")])
+
+    def test_on_report_the_notice_says_nothing_goes_and_nothing_is_removed(self):
+        """cluster_tools.enforcement: the service's listing says the mode; on report the
+        round notifies (enforced False), tells the administrators once at the date, and
+        never asks for a removal; on enforce the entry gets a notice of a removal first."""
+        self.service.more = {"cleanup": "report", "clock_known": True}
+        self.round(0)
+        self.service.entries["datasets/coco"].update(state="done", ended=DAY, used=DAY)
+        self.round(DAY)
+        notices = []
+        data.watch(self.feature, self.seen, 61 * DAY, 60, 14,
+                   lambda event, key, entry, **more: notices.append((event, more.get("enforced"))))  # fmt: skip
+        self.assertEqual(notices, [("notice", False)])
+        self.assertEqual(self.round(75 * DAY), [("would_remove", "datasets/coco")])
+        self.assertEqual(self.round(76 * DAY), [], "told once")
+        self.assertNotIn(("remove", "datasets", "coco"), self.service.calls)
+        self.assertIn("datasets/coco", self.service.entries)
+        self.service.more = {"cleanup": "enforce", "clock_known": True}
+        self.assertEqual(self.round(77 * DAY), [("notice", "datasets/coco")], "a notice of a removal first")
+        self.assertEqual(self.round(90 * DAY), [])
+        self.assertEqual(self.round(91 * DAY), [("removed", "datasets/coco")])
+
+    def test_an_unknown_clock_sends_no_notice_and_removes_nothing(self):
+        self.service.more = {"cleanup": "enforce", "clock_known": False}
+        self.round(0)
+        self.service.entries["datasets/coco"].update(state="done", ended=DAY, used=DAY)
+        self.round(DAY)
+        self.assertEqual(self.round(61 * DAY), [])
+        self.assertEqual(self.round(200 * DAY), [])
+        self.assertIn("datasets/coco", self.service.entries)
 
     def test_an_unreadable_service_changes_nothing(self):
         self.service.broken.add("list")

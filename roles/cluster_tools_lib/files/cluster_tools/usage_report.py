@@ -61,6 +61,7 @@ from . import (
     cards,
     config,
     disk_report,
+    enforcement,
     io_report,
     ladder,
     login_procs,
@@ -740,8 +741,7 @@ CONFIG_OPTIONAL = {"io_mounts": (list, dict), "io_share": (int, float), "io_minu
                    "io_cancel_jobs": str, "io_end_processes": str}  # fmt: skip
 # What the I/O rule does with a kind of source once its cancel is due: it cancels
 # (enforce), or works everything out, tells the person and cancels nothing (report: the
-# administrators get the day's list of what it would have).
-IO_MODES = ("enforce", "report")
+# administrators get the day's list of what it would have); cluster_tools.enforcement.
 # disk_top: the disk report lists every person. holds_from: each limit has its own day
 # (disk_quota_limit_from_timestamp_seconds). notify, disk_notify: a person is told by DM,
 # never mentioned (decision 12). disk_fill_mentions, disk_fill, disk_fill_top: a fuller
@@ -791,8 +791,7 @@ def load_config(path):
         raise ConfigError(f"{path}: io_cancel_window_hours holds io_minutes and is a day at most")
     # The measured mounts; a config written before 2026-12-01 maps each to its throughput.
     for name in ("io_cancel_jobs", "io_end_processes"):
-        if cfg[name] not in IO_MODES:
-            raise ConfigError(f"{path}: {name} is one of {', '.join(IO_MODES)}, not {cfg[name]!r}")
+        cfg[name] = enforcement.mode(cfg[name], name, path)
     cfg["io_mounts"] = sorted(cfg["io_mounts"])
     if not all(isinstance(m, str) and m.startswith("/") for m in cfg["io_mounts"]):
         raise ConfigError(f"{path}: io_mounts are the measured mounts' paths")
@@ -1185,10 +1184,12 @@ def name_logins(people, host, kept):
             item["uid"], item["procs"] = seen[key]
 
 
-def io_cancel(source, item, failures):
+def io_cancel(source, item, failures, mode):
     """Cancel SOURCE (io_report.targets) of the person of ITEM under the I/O rule: a job
     through Slurm, marked first (ladder.cancel); a login process of this node by ending
-    it (login_procs.end). Whether it went; why not is said in FAILURES."""
+    it (login_procs.end). Whether it went; why not is said in FAILURES. Refused unless
+    MODE, the site's for SOURCE's kind, is enforce (cluster_tools.enforcement)."""
+    enforcement.require(mode, f"cancel {io_report.source_id(source)}")
     if "job" in source:
         return ladder.cancel(source["job"], "io-heavy", failures, run)
     try:
@@ -1289,9 +1290,12 @@ def io(cfg, args):
     def slow(item):
         return report["mounts"][item["mount"]]["slow"]
 
+    def mode_of(source):
+        """The site's mode for the cancel of SOURCE's kind (a job's, a login process's)."""
+        return cfg["io_cancel_jobs" if "job" in source else "io_end_processes"]
+
     def enforced(source):
-        """Whether the site has the cancel of SOURCE's kind on (a job's, a login process's)."""
-        return cfg["io_cancel_jobs" if "job" in source else "io_end_processes"] == "enforce"
+        return enforcement.acts(mode_of(source))
 
     def text(item):
         key = io_report.user_key(item)
@@ -1322,7 +1326,7 @@ def io(cfg, args):
                     "t": int(now), "user": item["user"], "mount": item["mount"], "share": round(j["share"], 4),
                     "what": f"job {j['job']}" if "job" in j else f"process {j['comm']} (PID {j['pid']}) on {j['hosts'][0]}",
                 })  # fmt: skip
-        gone = [j for j in jobs[key] if enforced(j) and io_cancel(j, item, failures)]
+        gone = [j for j in jobs[key] if enforced(j) and io_cancel(j, item, failures, mode_of(j))]
         if not gone:
             continue
         del holders[key]

@@ -49,3 +49,20 @@ groups:
           #   rows('Most files on the host', 'sort_desc(topk(5, disk_quota_used_inodes{host=%q}))', '{user} {filesystem} {value:si}', by='host', ordered=True)
           evidence: "Entries looked at: {{ with printf `scratch_space_purge_scanned_files{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}. Most files on the host: {{ with printf `sort_desc(topk(5, disk_quota_used_inodes{host=%q}))` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ $s.Labels.filesystem }} {{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
+      # The filesystem does not record what the cleanup's clock reads (noatime under the
+      # access clock, cluster_tools.cleanup clock_known): it lists and removes nothing.
+      - alert: ScratchSpaceCleanupClockUnknown
+        expr: scratch_space_purge_clock_known == 0
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The scratch space cleanup on {{ $labels.host }} cannot read its {{ $labels.clock }} clock"
+          description: >-
+            The scratch filesystem does not record what the cleanup judges by (mounted
+            noatime under the access clock), so it lists and removes nothing: mount it
+            relatime (host_baseline_mount_options) or set scratch_space_purge_clock.
+            `journalctl -u scratch-space-purge` names the mount.
+          # evidence: rows('Clock not recorded', 'scratch_space_purge_clock_known{host=%q} == 0', '{clock}', by='host');
+          #   rows('Units listed', 'sum(scratch_space_purge_due_files{host=%q})', '{value:si}', by='host')
+          evidence: "Clock not recorded: {{ with printf `scratch_space_purge_clock_known{host=%q} == 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"clock\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.clock }}{{ end }}{{ else }}no data{{ end }}. Units listed: {{ with printf `sum(scratch_space_purge_due_files{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"

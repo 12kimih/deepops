@@ -49,7 +49,7 @@
     shared_space_folders: "{{ shared_projects | people_projects_at('scratch') }}"
 
 - name: Set up the cleanup
-  when: scratch_space_purge | bool
+  when: _scratch_space_mode != 'off'
   block:
     - name: Install the scratch space command
       ansible.builtin.include_role:

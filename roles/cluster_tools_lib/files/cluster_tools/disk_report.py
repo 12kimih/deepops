@@ -33,6 +33,7 @@ from collections import defaultdict
 from datetime import datetime
 
 from . import cards, rules
+from .enforcement import REPORT_ONLY
 from .render import size
 from .site import host_key
 from .slack import bar, escape, pages, table
@@ -594,14 +595,17 @@ def dm_text(row, holds=False):
 
 
 def collect_purge(prom):
-    """{"due": {(host, user): {files, bytes, next, stale_days, deferred, listed}}}; listed:
-    when the person's newest entry was put on their list (None from an older tool)."""
+    """{"due": {(host, user): {files, bytes, next, stale_days, deferred, listed, enforced}}};
+    listed: when the person's newest entry was put on their list (None from an older
+    tool); enforced: whether that host's cleanup removes (cluster_tools.enforcement; an
+    older tool always did)."""
     files = series(prom, "scratch_space_purge_due_files", ("user",))
     nbytes = series(prom, "scratch_space_purge_due_bytes", ("user",))
     nxt = series(prom, "scratch_space_purge_next_timestamp_seconds", ("user",))
     held = series(prom, "scratch_space_purge_deferred_files", ("user",))
     listed = series(prom, "scratch_space_purge_listed_timestamp_seconds", ("user",))
     stale = {k[0]: v for k, v in series(prom, "scratch_space_purge_stale_days", ()).items()}
+    enforced = {k[0]: v for k, v in series(prom, "scratch_space_purge_enforced", ()).items()}
     due = {
         k: {
             "files": int(v),
@@ -610,6 +614,7 @@ def collect_purge(prom):
             "stale_days": int(stale.get(k[0], 0)),
             "deferred": int(held.get(k, 0)),
             "listed": listed.get(k),
+            "enforced": bool(enforced.get(k[0], 1)),
         }
         for k, v in files.items()
         if v > 0 and nxt.get(k)
@@ -623,8 +628,11 @@ PURGE_FORGET = 90 * DAY
 
 
 def purge_key(k, entry):
-    """A person is told once per removal date: a new date is a new notice."""
-    return f"purge {k[0]} {k[1]} {datetime.fromtimestamp(entry['next']).strftime('%Y-%m-%d')}"
+    """A person is told once per removal date: a new date is a new notice. A notice of a
+    cleanup on report ("purge-report ...") says nothing is removed, so it is never the
+    record a removal waits for (purge_told_at reads "purge" keys alone)."""
+    kind = "purge" if entry.get("enforced", True) else "purge-report"
+    return f"{kind} {k[0]} {k[1]} {datetime.fromtimestamp(entry['next']).strftime('%Y-%m-%d')}"
 
 
 # A person whose list grew since their last notice is told again, this far apart at
@@ -665,9 +673,11 @@ def purge_told_metrics(told):
 
 def purge_dm_text(k, entry):
     when = datetime.fromtimestamp(entry["next"]).strftime("%Y-%m-%d")
-    lines = [
-        f"삭제 예정: {entry['stale_days']}일 넘게 쓰지 않은 파일 {entry['files']:,}개 ({size(entry['bytes'])}), {when}부터"
-    ]
+    unused = f"{entry['stale_days']}일 넘게 쓰지 않은 파일 {entry['files']:,}개 ({size(entry['bytes'])})"
+    if entry.get("enforced", True):
+        lines = [f"삭제 예정: {unused}, {when}부터"]
+    else:
+        lines = [f"삭제 대상 {REPORT_ONLY}: {unused}, 삭제 없음"]
     if entry.get("deferred"):
         lines.append(
             f"그중 연기: {entry['deferred']:,}개 (실행 중인 잡이 쓰는 파일, {entry['stale_days']}일 연기)"

@@ -336,6 +336,8 @@ slurm_ha_state_save_location: "/sw/slurm"
 # it unless used meanwhile: the cluster's one rule for unused files, as on /scratch.
 #shared_space_data_stale_days: "{{ cluster_user_stale_days }}"
 #shared_space_data_grace_days: "{{ cluster_user_grace_days }}"
+# enforce removes an unused entry after its notice; report notifies and removes nothing.
+#shared_space_data_cleanup: enforce
 
 ################################################################################
 # NFS                                                                          #

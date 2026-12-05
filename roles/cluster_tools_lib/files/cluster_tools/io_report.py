@@ -36,6 +36,7 @@ status channel's day message. Python 3.9 or newer, standard library only.
 import time
 from collections import defaultdict
 
+from . import enforcement
 from .disk_report import host_of
 from .render import span
 from .slack import escape
@@ -246,7 +247,7 @@ def cancel_lines(jobs, at, after):
 
 
 # A cancel the site only records for now (the rule's mode for a kind of source: report).
-REPORT_ONLY = "시행 전 (기록만)"
+REPORT_ONLY = enforcement.REPORT_ONLY
 
 
 def report_lines(jobs, after):

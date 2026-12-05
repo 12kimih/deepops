@@ -36,6 +36,9 @@ _shared_space_data_cfg:
   declared: "{{ _shared_space_data_declared }}"
   people: "{{ _shared_space_data_people }}"
   usage_metrics: "{{ not (shared_space_data_quota | bool) }}"
+  # The cleanup's mode (cluster_tools.enforcement): the service refuses a removal on
+  # report, and the bot's round, which reads it from the listing, notifies without one.
+  cleanup: "{{ shared_space_data_cleanup | enforcement_mode('shared_space_data_cleanup') }}"
   # Offered to the bot: its cleanup rounds are exported for the staleness alert.
   bot_service: "{{ (cluster_bot_serve_dir ~ '/' ~ _shared_space_bot_service.name ~ '.json') if cluster_bot_host | length > 0 else '' }}"
   textfile: "{{ _shared_space_data_textfile }}"

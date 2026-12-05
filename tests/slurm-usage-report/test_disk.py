@@ -658,6 +658,30 @@ class RunTests(unittest.TestCase):
                 posted, _, _ = self.run_disk(prom, state=d, now=NOW + 30 * disk_report.DAY)
                 self.assertFalse([p for p in posted if p[0] == "UALICE" and "삭제 예정" in p[1]])
 
+    def test_a_cleanup_on_report_says_nothing_is_removed_and_is_no_record(self):
+        """cluster_tools.enforcement: on report the person is told what is listed, in
+        words that say nothing is removed, and that notice is never the record a removal
+        waits for (a removal later needs a notice of a removal)."""
+        prom = site()
+        prom.now.update({
+            "scratch_space_purge_due_files": [row(3, host="gpu8", user="alice")],
+            "scratch_space_purge_due_bytes": [row(2 * G, host="gpu8", user="alice")],
+            "scratch_space_purge_next_timestamp_seconds": [row(NOW + 14 * disk_report.DAY, host="gpu8", user="alice")],
+            "scratch_space_purge_stale_days": [row(60, host="gpu8")],
+            "scratch_space_purge_enforced": [row(0, host="gpu8")],
+        })  # fmt: skip
+        with tempfile.TemporaryDirectory() as d:
+            told = os.path.join(d, "told.prom")
+            with mock.patch.dict(self.CFG, {"purge_told_textfile": told}):
+                posted, _, saved = self.run_disk(prom, state=d)
+            dm = [p[1] for p in posted if p[0] == "UALICE" and "삭제 대상" in p[1]]
+            self.assertEqual(len(dm), 1)
+            self.assertIn("시행 전 (기록만)", dm[0])
+            self.assertIn("삭제 없음", dm[0])
+            self.assertNotIn("부터", dm[0], "no date of a removal that will not come")
+            self.assertNotIn("alice", Path(told).read_text(), "a report's notice is no record for a removal")
+            self.assertTrue(all(k.startswith("purge-report ") for k in saved["purge_told"]))
+
     def test_a_deferral_for_running_jobs_is_said_in_the_notice(self):
         prom = site()
         prom.now.update({

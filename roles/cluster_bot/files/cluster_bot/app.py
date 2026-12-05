@@ -563,15 +563,23 @@ def data_rounds(dms, data, cfg, slack_of):
     settings, channels = cfg["data"], cfg["channels"]
     stale, grace = settings["stale_days"], settings["grace_days"]
 
-    def say(event, key, entry, removal=0, error=""):
+    def say(event, key, entry, removal=0, error="", enforced=True):
         login = entry.get("requester")
         path, who = f"{data.root}/{key}", slack_of(login)
         if event in ("done", "failed") and who:
             dms.dm(who, data_blocks.ended(event, path, entry), kind=f"data-{event}", login=login)
         elif event == "notice":
             if who:
-                text, blocks = data_blocks.notice_dm(path, stale, removal)
+                text, blocks = data_blocks.notice_dm(path, stale, removal, enforced)
                 dms.dm(who, text, blocks, kind="data-unused", login=login)
+        elif event == "would_remove":
+            line = data_blocks.would_remove_admin(path, stale, grace)
+            DailyLog(
+                channels["admin"],
+                data_blocks.WOULD_LOG,
+                data_blocks.would_log_title,
+                data_blocks.WOULD_LOGGED,
+            ).record(dms, pages(line, rich.blocks(line)))
         elif event == "removed":
             text = data_blocks.removed(path, stale, grace)
             if who:

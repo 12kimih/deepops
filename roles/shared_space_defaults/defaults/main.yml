@@ -31,6 +31,13 @@ shared_space_data_sources: []
 # (cluster_bot.data): the cluster's one rule for unused files, as on /scratch.
 shared_space_data_stale_days: "{{ cluster_user_stale_days }}"
 shared_space_data_grace_days: "{{ cluster_user_grace_days }}"
+# The cleanup's mode (cluster_tools.enforcement): enforce removes after the notice;
+# report notifies, saying nothing is removed, tells the administrators what it would have
+# removed, and removes nothing; off sends no notice and removes nothing (the bot still
+# reports the downloads). true and false mean enforce and off. Use is read from the
+# files' access times on the home server, which reads served from an NFS client's cache
+# do not move (docs/slurm-cluster/shared-space.md).
+shared_space_data_cleanup: enforce
 
 # Collaboration folders (<shared_space_root>/projects/<name>): the people roster's
 # `projects` (checked with the roster, edited by the cluster bot's project requests), each

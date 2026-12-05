@@ -95,5 +95,47 @@ class Folders(unittest.TestCase):
         )
 
 
+MOUNTINFO = """\
+31 1 8:4 / / rw,relatime shared:1 - ext4 /dev/sda4 rw,errors=remount-ro
+51 31 8:17 / /home rw,relatime shared:50 - ext4 /dev/sdb1 rw,lazytime,errors=remount-ro
+60 31 8:33 / /data rw,noatime shared:51 - xfs /dev/sdc1 rw,usrquota
+61 31 8:34 / /strict rw shared:52 - xfs /dev/sdc2 rw
+62 31 8:35 / /with\\040space rw,noatime shared:53 - xfs /dev/sdc3 rw
+63 60 8:33 /sub /data/bind rw,relatime shared:54 - xfs /dev/sdc1 rw
+425 31 0:51 / /scratch rw,relatime shared:322 - nfs4 server:/scratch rw,vers=4.2
+"""
+
+
+class Clocks(unittest.TestCase):
+    """Which clock a cleanup judges by, and whether the filesystem records it."""
+
+    def test_the_clocks(self):
+        st = type("St", (), {"st_atime": 30, "st_mtime": 10, "st_ctime": 20})()
+        self.assertEqual(cleanup.last_use(st), 30, "access: the later of reading and writing")
+        self.assertEqual(cleanup.last_use(st, "modification"), 20, "modification: never a read")
+        self.assertEqual(cleanup.dir_use(st), 10, "a directory's access time moves with every listing")
+        self.assertEqual(cleanup.dir_use(st, "modification"), 20)
+
+    def test_the_mount_table_says_whether_reads_are_recorded(self):
+        def known(path, clock="access"):
+            return cleanup.clock_known(path, clock, MOUNTINFO)
+
+        self.assertEqual(known("/home/kim/x"), (True, "access and modification times, /home relatime"))
+        self.assertEqual(known("/strict/a")[1], "access and modification times, /strict strictatime")
+        self.assertFalse(known("/data/x")[0], "noatime: reads are not recorded")
+        self.assertIn("noatime", known("/data/x")[1])
+        self.assertTrue(known("/data/bind/x")[0], "a bind mount's own options, the deepest mount")
+        self.assertFalse(known("/with space/x")[0], "an escaped mount point")
+        self.assertFalse(known("/scratch/kim")[0], "NFS: the server keeps the times")
+        self.assertIn("kept by its server", known("/scratch/kim")[1])
+        self.assertTrue(known("/data/x", "modification")[0], "the modification clock needs no reads")
+
+    def test_a_folder_is_used_when_a_directory_in_it_changed(self):
+        f = cleanup.Folders(["/home/alice"])
+        f.add("/home/alice/old/a", "alice", 1, NOW - 200 * DAY)
+        f.touch("/home/alice/old/sub", NOW - DAY)
+        self.assertEqual(f.ranked(NOW, 60, 5), [], "an entry made in it yesterday")
+
+
 if __name__ == "__main__":
     unittest.main()

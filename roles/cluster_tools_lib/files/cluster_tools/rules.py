@@ -398,6 +398,12 @@ def scratch(user, cfg, prom, now):
     total = sum(series(prom, "scratch_space_purge_due_bytes" + who, ()).values())
     first = min(series(prom, "scratch_space_purge_next_timestamp_seconds" + who, ()).values(), default=now)
     day = time.strftime("%Y-%m-%d", time.localtime(first))
+    # A cleanup on report removes nothing (cluster_tools.enforcement): said, never a date.
+    if not all(series(prom, "scratch_space_purge_enforced", ()).values() or [1]):
+        from .enforcement import REPORT_ONLY
+
+        return row("scratch-purge", f"파일 {int(files):,}개 {size(total)}", f"{limit}, {REPORT_ONLY}", "warn",
+                   f"삭제 없음 ({REPORT_ONLY})")  # fmt: skip
     return row(
         "scratch-purge", f"파일 {int(files):,}개 {size(total)}", limit, "act", f"{day}부터 정리", first=day
     )

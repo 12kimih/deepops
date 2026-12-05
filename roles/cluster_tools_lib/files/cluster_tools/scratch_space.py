@@ -4,46 +4,67 @@
                     (root, a daily timer) find, list, remove
     show(...)       what of a person's is due to go, and when (usage disk)
 
-The scratch space is for data in use. A file nobody has used (read or written: the later of its
-access and modification times) for stale_days is due: it is listed in its owner's list
-file and removed grace_days after it was first listed, unless it is used before then.
+The scratch space is for data in use. What nobody has used for stale_days (by the
+cleanup's clock, cluster_tools.cleanup: by default the later of access and modification
+times) is due: it is listed in its owner's list file and removed grace_days after it was
+first listed, unless it is used before then.
+
+What goes is a unit, never part of one (docs/slurm-cluster/scratch.md, "What goes"):
+  - a directory whose every entry is unused (its files by the clock, its directories by
+    their modification time) and one person's: the highest such below the person's own
+    directory or a collaboration folder, removed whole;
+  - under a directory with anything in use, each stale file and each such directory of
+    its, one by one (mixed: split, the default), unless the directory, or one above it
+    below the top, is whole: it holds a marker (markers: a repository's .git, a Python
+    environment's pyvenv.cfg or conda-meta, a dataset's index, a project's build file;
+    or the keep marker, off by default): then nothing under it goes while any of it is
+    in use. With mixed keep no directory with anything in use loses anything.
+A unit goes only when it is still the one listed and, read whole again just before,
+nothing of it was used since: a file used meanwhile keeps all of it.
 
 A file read over NFS from a client's page cache is not seen as used: the client checks
-its attributes and reads its cached copy, so the server's access time stays. A job that
-keeps re-reading the same small files for weeks could have them taken mid-run. So a file
-whose date has come is not removed while its owner has a running or suspended Slurm
-job: it is deferred once, by stale_days more, marked so in the list and the metrics, and
-goes on that date whatever runs then (never a standing exemption). When Slurm cannot be
-read, nothing is removed that run.
-A file goes only once its owner was told: the notice that it is listed is a DM sent
+its attributes and reads its cached copy, so the server's access time stays (nfs(5),
+"File timestamp maintenance"). A job that keeps re-reading the same files for weeks
+could have them taken mid-run. So a unit whose date has come is not removed while its
+owner has a running or suspended Slurm job: it is deferred once, by stale_days more,
+marked so in the list and the metrics, and goes on that date whatever runs then (never
+a standing exemption). When Slurm cannot be read, nothing is removed that run. The
+clock must be one the filesystem records: on a noatime mount the access clock is unknown
+(cleanup.clock_known), and then nothing is listed or removed.
+A unit goes only once its owner was told: the notice that it is listed is a DM sent
 elsewhere (cluster_tools.usage_report --disk), which records each one Slack took and
-exports when (TOLD, read from Prometheus). A file is removed when that record shows a
-notice delivered while the file was on the list and grace_days or more ago; a person
+exports when (TOLD, read from Prometheus). A unit is removed when that record shows a
+notice delivered while it was on the list and grace_days or more ago; a person
 without one (no Slack member, a DM that failed) loses nothing and is counted
 (scratch_space_purge_untold_files) until a notice reaches them, and when the record
 cannot be read nothing is removed that run (owner 2026-12-06: a notice promised must
 have been delivered; notice_required false is for a site that sends none).
 Using it is the only way to keep it: the next run finds it in use and drops it from
-the list. The clock of a listed file is kept in the state file, so the grace period
-starts when its owner was first told, never earlier.
+the list. The clock of a listed unit is kept in the state file while the unit stays as
+it was (its files and bytes), so the grace period starts when its owner was first told
+of it, never earlier.
+
+mode (cluster_tools.enforcement): enforce removes; report does all of the above but
+remove: it lists, measures and notifies (the notice and the list say nothing is removed)
+and counts what it would have removed (scratch_space_purge_would_remove_*); the function
+that removes refuses but on enforce. Dates set on report are no notice of a removal:
+the first run on enforce starts every clock again.
 
 Only each active person's own directory (<root>/<login>) and the collaboration folders
 (<projects>/<name>/...) are looked at, every file counted to its owner. Nothing is
 followed through a symbolic link and nothing on another filesystem is entered; a person's
-own directory, a collaboration folder itself and the list files are never removed, and
-a directory is removed only when this run emptied it. Names may hold any bytes.
+own directory, a collaboration folder itself and the list files are never removed. Names
+may hold any bytes.
 
 The list file, <root>/<login>/<list_name>, is rewritten each run (gone when nothing is
-due): one line per entry, its removal date, its size, its file count and its path. A
-folder whose every file the walk saw is the person's, due on one date, is one entry (its
-path ends in /), the highest such folder; other files are one entry each. So a person's
-list stays small however many files they hold (a list of millions of lines was 600 MB).
-A walk cut short writes every file on its own line: what it did not reach is unknown.
-`usage disk` reads it, and looks at each file entry again, so a file used since the list
-was written shows as spared at once. The daily disk report (cluster_tools.usage_report --disk) tells each
-person once per new removal date, from this run's textfile metrics:
+due): one line per unit, its removal date, its size, its file count and its path (a
+folder's ends in /). A walk cut short leaves what it did not reach as it was listed,
+never removed until a walk sees it again. `usage disk` reads it, and looks at each file
+entry again, so a file used since the list was written shows as spared at once. The
+daily disk report (cluster_tools.usage_report --disk) tells each person once per new
+removal date, from this run's textfile metrics:
 
-  scratch_space_purge_due_files{user}               files listed
+  scratch_space_purge_due_files{user}               files listed (in their units)
   scratch_space_purge_deferred_files{user}          of them, deferred once for running jobs
   scratch_space_purge_due_bytes{user}               their size
   scratch_space_purge_next_timestamp_seconds{user}  the earliest removal date
@@ -51,7 +72,11 @@ person once per new removal date, from this run's textfile metrics:
   scratch_space_purge_untold_files{user}            files whose date has come, kept for
                                                     want of a delivered notice old enough
   scratch_space_purge_notice_known                  1 when the notices' record was read
+  scratch_space_purge_enforced                      1 on enforce, 0 on report
+  scratch_space_purge_clock_known{clock}            0 when the filesystem does not record it
   scratch_space_purge_removed_files, scratch_space_purge_removed_bytes   this run
+  scratch_space_purge_would_remove_files, scratch_space_purge_would_remove_bytes
+                                                    this run, on report
   scratch_space_purge_scanned_files, scratch_space_purge_truncated
   scratch_space_purge_stale_days
   scratch_space_last_success_timestamp_seconds
@@ -59,6 +84,10 @@ person once per new removal date, from this run's textfile metrics:
   folders most worth cleaning, cluster_tools.cleanup, from the same walk)
   disk_folder_bytes, disk_folder_files, disk_folder_rest_* (each person's folders by
   size, cluster_tools.cleanup Folders.sized, from the same walk)
+
+Memory: the walk holds the directories on its way down and, per directory, its stale
+units until the directory is read whole (a wholly stale tree collapses into one unit);
+max_entries bounds the entries one run looks at.
 
 Python 3.9 or newer, standard library only.
 """
@@ -72,8 +101,8 @@ import sys
 import time
 from collections import defaultdict
 
-from . import cleanup, config, slurm, vocab
-from .cleanup import last_use, walk
+from . import cleanup, config, enforcement, slurm, vocab
+from .cleanup import dir_use, last_use
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import write_atomic, write_textfile
@@ -99,11 +128,29 @@ CONFIG_KEYS = {
     "state": str,
     "textfile": str,
 }
-# notice_required (true): a file goes only once its owner's notice is recorded as
+# notice_required (true): a unit goes only once its owner's notice is recorded as
 # delivered; prometheus_url, where that record is read; notice_host, this host as the
-# record names it (none: any host's record of the person counts).
-CONFIG_OPTIONAL = {"notice_required": bool, "prometheus_url": str, "notice_host": str}
-CONFIG_DEFAULTS = {"notice_required": True, "prometheus_url": "", "notice_host": ""}
+# record names it (none: any host's record of the person counts). mode: enforce or
+# report (cluster_tools.enforcement). clock: cluster_tools.cleanup CLOCKS. markers: the
+# names that make the directory holding one whole (null: MARKERS). mixed: split or keep. keep_marker: a
+# name people may put in a directory to keep it whole ("": none).
+CONFIG_OPTIONAL = {"notice_required": bool, "prometheus_url": str, "notice_host": str, "mode": str,
+                   "clock": str, "markers": (list, type(None)), "mixed": str, "keep_marker": str}  # fmt: skip
+# A directory that holds one of these is one thing, never taken apart while any of it is
+# in use: version control (.git is a file in a worktree or submodule), Python
+# environments (venv's pyvenv.cfg, conda's conda-meta), JavaScript and Rust and
+# Python projects, build trees, and datasets with an index (Hugging Face datasets'
+# save_to_disk files and hub cache, Zarr v2 and v3, LMDB, Parquet dataset metadata). A
+# marker in a plain folder only keeps more: it never makes anything go.
+MARKERS = [".git", ".hg", ".svn", "pyvenv.cfg", "conda-meta", "node_modules", "package.json",
+           "pyproject.toml", "setup.py", "Cargo.toml", "CMakeLists.txt", "CMakeCache.txt",
+           "dataset_info.json", "dataset_dict.json", "snapshots", ".zgroup", ".zarray", "zarr.json",
+           "data.mdb", "_metadata", "_common_metadata"]  # fmt: skip
+MIXED_SPLIT, MIXED_KEEP = "split", "keep"
+CONFIG_DEFAULTS = {"notice_required": True, "prometheus_url": "", "notice_host": "", "mode": enforcement.ENFORCE,
+                   "clock": cleanup.ACCESS, "markers": MARKERS, "mixed": MIXED_SPLIT, "keep_marker": ""}  # fmt: skip
+# The state file's layout: 2 since the cleanup removes by unit (2026-12-06).
+STATE_VERSION = 2
 # When each person's latest notice of their listed files was delivered, as the sender
 # exports it (cluster_tools.usage_report purge_notices): {scratch_host, user}.
 TOLD = "slurm_usage_report_purge_told_timestamp_seconds"
@@ -118,6 +165,17 @@ def load_config(path):
         raise config.ConfigError(f"{path}: stale_days and grace_days are 1 or more")
     if not (cfg["root"].startswith("/") and cfg["projects"].startswith("/")):
         raise config.ConfigError(f"{path}: root and projects are absolute paths")
+    cfg["mode"] = enforcement.mode(cfg["mode"], "mode", path)
+    cfg["markers"] = MARKERS if cfg["markers"] is None else cfg["markers"]
+    if cfg["clock"] not in cleanup.CLOCKS or cfg["mixed"] not in (MIXED_SPLIT, MIXED_KEEP):
+        raise config.ConfigError(
+            f"{path}: clock is one of {', '.join(cleanup.CLOCKS)} and mixed split or keep"
+        )
+    if (
+        not all(isinstance(m, str) and m and "/" not in m for m in cfg["markers"])
+        or "/" in cfg["keep_marker"]
+    ):
+        raise config.ConfigError(f"{path}: markers and keep_marker are names, not paths")
     return cfg
 
 
@@ -203,18 +261,48 @@ class Host:
             raise
         return fd, parts[-1]
 
-    def unlink_same(self, root, path, ident, cutoff):
-        """Remove PATH only when it is still the file the scan saw (IDENT: device, inode,
-        owner), a file or link unused since CUTOFF; whether it went."""
+    def remove_unit(self, root, path, entry, judge, mode):
+        """Remove the unit at PATH (ENTRY: a file, or a directory with all under it) if it
+        is still the one the scan saw (device, inode, owner) and JUDGE (st, is_dir) finds
+        nothing of it used or another's: None when it went, else why not. A directory is
+        read whole first and removed only when all of it passes; then removed from its
+        deepest entries up, each judged again (a file used between the two reads stops it
+        there, the rest kept). Nothing is followed through a link nor another filesystem
+        entered. Refused unless MODE is enforce (cluster_tools.enforcement)."""
+        enforcement.require(mode, f"remove {escape(path)}")
         fd, name = self.open_parent(root, path)
         try:
             st = os.stat(name, dir_fd=fd, follow_symlinks=False)
-            if (st.st_dev, st.st_ino, st.st_uid) != tuple(ident) or last_use(st) >= cutoff:
-                return False
-            if not (stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode)):
-                return False
-            os.unlink(name, dir_fd=fd)
-            return True
+            kind = "folder" if entry.get("dir") else "file"
+            if (st.st_dev, st.st_ino, st.st_uid) != tuple(entry["ident"]):
+                return f"it is no longer the {kind} that was listed"
+            if not entry.get("dir"):
+                if not (stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode)):
+                    return f"it is no longer the {kind} that was listed"
+                why = judge(st, False)
+                if why:
+                    return why
+                os.unlink(name, dir_fd=fd)
+                return None
+            if not stat.S_ISDIR(st.st_mode):
+                return f"it is no longer the {kind} that was listed"
+            why = judge(st, True)
+            if why:
+                return why
+            dfd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            try:
+                why = _tree(dfd, st.st_dev, judge, remove=False)
+                if why:
+                    return why
+                why = _tree(dfd, st.st_dev, judge, remove=True)
+                if why:
+                    return f"{why} (found while removing: the rest of it is kept)"
+            except RecursionError:
+                return "nested too deep to read whole"
+            finally:
+                os.close(dfd)
+            os.rmdir(name, dir_fd=fd)
+            return None
         finally:
             os.close(fd)
 
@@ -267,6 +355,39 @@ class Host:
             os.close(dfd)
 
 
+def _tree(dfd, dev, judge, remove):
+    """Every entry under the open directory DFD on device DEV, judged (JUDGE(st, is_dir):
+    None or why it must stay), deepest first; with REMOVE each is removed once judged
+    (its contents first). None when all of it passed (and, with REMOVE, went), else why
+    not, at the first entry that did not."""
+    for e in list(os.scandir(dfd)):
+        st = os.stat(e.name, dir_fd=dfd, follow_symlinks=False)
+        if st.st_dev != dev:
+            return f"{e.name}: another filesystem"
+        if stat.S_ISDIR(st.st_mode):
+            why = judge(st, True)
+            if why:
+                return f"{e.name}: {why}"
+            cfd = os.open(e.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dfd)
+            try:
+                why = _tree(cfd, dev, judge, remove)
+            finally:
+                os.close(cfd)
+            if why:
+                return f"{e.name}/{why}"
+            if remove:
+                os.rmdir(e.name, dir_fd=dfd)
+        elif stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode):
+            why = judge(st, False)
+            if why:
+                return f"{e.name}: {why}"
+            if remove:
+                os.unlink(e.name, dir_fd=dfd)
+        else:
+            return f"{e.name}: neither a file nor a directory"
+    return None
+
+
 def escape(path):
     """PATH (str, any bytes as surrogates) on one line: backslash, tab and newline escaped."""
     return path.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
@@ -307,76 +428,225 @@ def tops(host, cfg):
     return out
 
 
-def scan(host, cfg, now):
-    """What the filesystem holds: ({path: (login, size, last_use, (dev, ino, uid))} of the
-    files with an owner in the roster, entries looked at, whether the budget ran out)."""
+def owner_rule(cfg, login, own):
+    """OWNER(uid): whose a file with that UID counts as under a top: the roster's person
+    with it, else in a person's own directory that person, else nobody (None, never
+    removed)."""
+    login_of = {int(uid): name for name, uid in cfg["people"].items()}
+    return lambda uid: login_of.get(uid, login if own else None)
+
+
+class _Dir:
+    """A directory of the walk while its entries are read: what is under it so far."""
+
+    __slots__ = ("path", "st", "todo", "units", "newest", "owners", "files", "bytes", "complete", "whole")
+
+    def __init__(self, path, st, owner):
+        self.path, self.st, self.todo, self.units = path, st, None, {}
+        self.newest, self.owners, self.files, self.bytes = 0.0, {owner}, 0, 0
+        self.complete = True  # every entry under it seen, all files or directories
+        self.whole = False  # a marker says it is one thing: never taken apart
+
+
+def scan(host, cfg, now, folders=None):
+    """What may go: ({path: unit} of the stale units, entries looked at, whether the
+    budget ran out, the paths the walk did not finish). A unit is {user, bytes, files,
+    used, ident, dir}: a directory whose every entry is unused since the cutoff and
+    one person's (the highest such below a top), or a stale file of a person's in a
+    directory that is not. Under a directory with anything in use (or unknown) what
+    else is stale goes unit by unit, except where the directory or one above it below
+    the top is whole (a marker in it: a repository, an environment, a dataset; or the
+    keep marker) or mixed is keep: then nothing under it goes. FOLDERS (cleanup.Folders)
+    is given every file and directory as the walk passes."""
+    clock, cutoff = cfg["clock"], now - cfg["stale_days"] * DAY
+    markers, keep = set(cfg["markers"]), cfg["keep_marker"]
     root_st = host.lstat(cfg["root"])
     dev = root_st.st_dev
     host.root = cfg["root"]
-    login_of = {int(uid): login for login, uid in cfg["people"].items()}
-    files = {}
+    units, unseen = {}, set()
     budget = [cfg["max_entries"]]
     for top, login, own in tops(host, cfg):
+        if budget[0] <= 0:
+            unseen.add(top)
+            continue
         try:
             st = host.lstat(top)
         except OSError:
             continue
         if not stat.S_ISDIR(st.st_mode) or st.st_dev != dev:
             continue
+        owner = owner_rule(cfg, login, own)
         skip = {os.path.join(top, cfg["list_name"])} if own else set()
-        for path, fst in walk(host, top, dev, skip, budget):
-            owner = login_of.get(fst.st_uid, login if own else None)
-            if owner is None:
+        stack = [_Dir(top, st, owner(st.st_uid))]
+        while stack:
+            d = stack[-1]
+            if d.todo is None:
+                d.todo = []
+                _read(host, d, dev, skip, budget, unseen, owner, clock, cutoff, markers, keep, folders)
+            if d.todo and budget[0] <= 0:
+                unseen.update(path for path, _ in d.todo)
+                d.todo, d.complete = [], False
+            if d.todo:
+                path, cst = d.todo.pop()
+                stack.append(_Dir(path, cst, owner(cst.st_uid)))
                 continue
-            files[path] = (owner, fst.st_size, last_use(fst), (fst.st_dev, fst.st_ino, fst.st_uid))
-    return files, cfg["max_entries"] - budget[0], budget[0] <= 0
+            stack.pop()
+            if not stack:  # the top: never a unit itself, each of its units its own
+                units.update(d.units)
+                continue
+            _close(d, stack[-1], cfg, clock, cutoff, folders)
+    return units, cfg["max_entries"] - budget[0], budget[0] <= 0, unseen
+
+
+def _read(host, d, dev, skip, budget, unseen, owner, clock, cutoff, markers, keep, folders):
+    """D's entries: its files counted (and each stale one of a known person a unit of its
+    own for now), its directories queued; the budget spent one entry each."""
+    try:
+        entries = host.scandir(d.path)
+    except OSError:
+        d.complete = False
+        return
+    for entry in entries:
+        if budget[0] <= 0:
+            d.complete = False
+            unseen.add(d.path)
+            return
+        budget[0] -= 1
+        child = os.path.join(d.path, entry.name)
+        if child in skip:
+            continue
+        if entry.name in markers:
+            d.whole = True
+        if keep and entry.name == keep:
+            d.whole, d.complete = True, False  # kept whole and never stale
+        try:
+            st = host.lstat(child)
+        except OSError:
+            d.complete = False
+            continue
+        if st.st_dev != dev:
+            d.complete = False  # another filesystem: never entered nor removed through
+            continue
+        if stat.S_ISDIR(st.st_mode):
+            d.todo.append((child, st))
+            continue
+        if not (stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode)):
+            d.complete = False  # a socket, a fifo, a device: not the cleanup's
+            continue
+        who, used = owner(st.st_uid), last_use(st, clock)
+        if folders is not None:
+            folders.add(child, who, st.st_size, used)
+        d.newest = max(d.newest, used)
+        d.owners.add(who)
+        d.files += 1
+        d.bytes += st.st_size
+        if used < cutoff and who is not None:
+            d.units[child] = (who, st.st_size, used, (st.st_dev, st.st_ino, st.st_uid))
+
+
+def _close(d, parent, cfg, clock, cutoff, folders):
+    """D read whole: what of it goes to PARENT. All of it stale and one person's: D is one
+    unit. Else, when D is whole (a marker) or mixed is keep, nothing of it; else its
+    units, each its own."""
+    own = dir_use(d.st, clock)
+    if folders is not None:
+        folders.touch(d.path, own)
+    newest = max(d.newest, own)
+    stale = d.complete and newest < cutoff
+    people = d.owners - {None}
+    if stale and len(d.owners) == 1 and people:
+        found = {
+            d.path: (next(iter(people)), d.bytes, newest, (d.st.st_dev, d.st.st_ino, d.st.st_uid), d.files)
+        }
+    elif d.whole or (not stale and cfg["mixed"] == MIXED_KEEP):
+        found = {}
+    else:
+        found = d.units
+    parent.units.update(found)
+    parent.newest = max(parent.newest, newest)
+    parent.owners |= d.owners
+    parent.files += d.files
+    parent.bytes += d.bytes
+    parent.complete = parent.complete and d.complete
+
+
+def unit_entry(found):
+    """A unit as scan's tuple -> the plan's fields."""
+    if len(found) == 5:
+        who, nbytes, used, ident, files = found
+        return {"user": who, "bytes": nbytes, "files": files, "used": used, "ident": list(ident), "dir": True}
+    who, nbytes, used, ident = found
+    return {"user": who, "bytes": nbytes, "files": 1, "used": used, "ident": list(ident), "dir": False}
 
 
 def load_state(path):
+    """The plan of the last run: {"version", "mode", "due"}; a state of the cleanup that
+    judged file by file (no version) is read as none: each clock starts again."""
     try:
         with open(path) as f:
             state = json.load(f)
     except FileNotFoundError:
-        return {"due": {}}
+        return {"version": STATE_VERSION, "mode": None, "due": {}}
     except (OSError, ValueError) as e:
         raise RuntimeError(f"{path}: {e}") from None
     if not isinstance(state.get("due"), dict):
         raise RuntimeError(f"{path}: no due mapping")
+    if state.get("version") != STATE_VERSION:
+        return {
+            "version": STATE_VERSION,
+            "mode": None,
+            "due": {},
+            "restarted": "the plan of an older cleanup",
+        }
     return state
 
 
-def plan(cfg, files, state, truncated, now):
-    """{path: {user, due, since}}: every stale file with its removal date, the date kept
-    from STATE for a file listed before (its owner was told then), now plus the grace
-    period for a new one. With TRUNCATED (the walk stopped early), files the walk did
-    not reach keep their entries."""
-    stale = now - cfg["stale_days"] * DAY
-    before = state.get("due", {})
+def restart_why(state, mode):
+    """Why every clock starts again this run, or None: the plan is an older cleanup's, or
+    the cleanup now removes and the dates were set while it only reported (a date said
+    with "nothing is removed" is no notice of a removal)."""
+    if state.get("restarted"):
+        return state["restarted"]
+    if enforcement.acts(mode) and state.get("due") and not enforcement.acts(state.get("mode")):
+        return f"the dates were set on {state.get('mode')}"
+    return None
+
+
+def under(path, prefixes):
+    """Whether PATH is one of PREFIXES or below one."""
+    d = path
+    while True:
+        if d in prefixes:
+            return True
+        up = os.path.dirname(d)
+        if up == d:
+            return False
+        d = up
+
+
+def plan(cfg, units, state, unseen, now, restart=False):
+    """{path: {user, due, since, bytes, files, ident, dir}}: every unit with its removal
+    date, kept from STATE for a unit listed before as it is now (same kind, files and
+    bytes: its owner was told of that), now plus the grace period for one new or
+    changed. With RESTART every date is new. An entry of STATE under a path the walk did
+    not finish (UNSEEN) stays as it was without its identity, so it cannot go until a
+    walk sees it again."""
+    before = {} if restart else state.get("due", {})
     due = {}
-    for path, (owner, nbytes, used, ident) in files.items():
-        if used >= stale:
-            continue
+    for path, found in units.items():
+        u = unit_entry(found)
         old = before.get(path)
-        when = old["due"] if isinstance(old, dict) and "due" in old else now + cfg["grace_days"] * DAY
-        since = old.get("since", now) if isinstance(old, dict) else now
-        due[path] = {"user": owner, "due": when, "since": since, "bytes": nbytes, "ident": list(ident)}
-        if isinstance(old, dict) and old.get("deferred"):
-            due[path]["deferred"] = old["deferred"]  # once only: the date it was moved
-    if truncated:
-        for path, old in before.items():
-            if path not in files and path not in due:
-                due[path] = old
+        same = isinstance(old, dict) and all(old.get(k) == u[k] for k in ("dir", "files", "bytes"))
+        u["due"] = old["due"] if same and "due" in old else now + cfg["grace_days"] * DAY
+        u["since"] = old.get("since", now) if same else now
+        if same and old.get("deferred"):
+            u["deferred"] = old["deferred"]  # once only: the date it was moved
+        del u["used"]
+        due[path] = u
+    for path, old in before.items():
+        if path not in due and isinstance(old, dict) and under(path, unseen):
+            due[path] = {**old, "ident": None}
     return due
-
-
-def still_stale(host, path, dev, cutoff):
-    """Whether PATH is still a file or link on DEV unused since CUTOFF, just before it goes."""
-    try:
-        st = host.lstat(path)
-    except OSError:
-        return False
-    kind_ok = stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode)
-    return kind_ok and st.st_dev == dev and last_use(st) < cutoff
 
 
 def listed_at(entry, grace):
@@ -384,29 +654,58 @@ def listed_at(entry, grace):
     return min(t for t in (entry.get("since"), entry.get("deferred"), entry["due"] - grace) if t is not None)
 
 
-def remove(host, cfg, due, now, check, say):
-    """Remove each due file whose date has come (looked at again first), then the
-    directories that removal emptied, deepest first; (files, bytes removed, {login: files
-    kept for want of a notice}, whether the notices' record was read). A file of a
-    person with a running job is deferred once instead; nothing goes when Slurm is
-    unreadable. With notice_required a file goes only when its owner's notice was
-    delivered while it was listed and grace_days or more ago (Host.told); nothing goes
-    when that record cannot be read."""
-    dev = host.lstat(cfg["root"]).st_dev
+def judge_for(cfg, entry, now):
+    """JUDGE(st, is_dir) for removing ENTRY: why an entry under it must stay (in use since
+    the cutoff by the cleanup's clock, another's, the keep marker's place), or None."""
     cutoff = now - cfg["stale_days"] * DAY
+    owners = {int(uid) for login, uid in cfg["people"].items() if login == entry["user"]}
+    others = {int(uid) for login, uid in cfg["people"].items() if login != entry["user"]}
+    in_own = os.path.dirname(entry_path_top(cfg, entry)) == cfg["root"]
+
+    def judge(st, is_dir):
+        used = dir_use(st, cfg["clock"]) if is_dir else last_use(st, cfg["clock"])
+        if used >= cutoff:
+            return f"used {time.strftime('%Y-%m-%d', time.localtime(used))}"
+        if st.st_uid in owners or (in_own and st.st_uid not in others):
+            return None
+        return "another person's"
+
+    return judge
+
+
+def entry_path_top(cfg, entry):
+    """The top (a person's directory or a collaboration folder) ENTRY's path is under."""
+    path = entry["path"]
+    base = cfg["projects"] if path.startswith(cfg["projects"] + os.sep) else cfg["root"]
+    return os.path.join(base, os.path.relpath(path, base).split(os.sep)[0])
+
+
+def remove(host, cfg, due, now, check, say):
+    """Remove each due unit whose date has come (read again first: a directory whole),
+    then the directories that removal emptied, deepest first. Returns {removed, bytes,
+    untold: {login: files kept for want of a notice}, known: whether the notices' record
+    was read, would: files a run on report would have removed, would_bytes}. A unit of
+    a person with a running job is deferred once instead; nothing goes when Slurm is
+    unreadable. With notice_required a unit goes only when its owner's notice was
+    delivered while it was listed and grace_days or more ago (Host.told); nothing goes
+    when that record cannot be read. On report (cluster_tools.enforcement) each unit
+    that would go is said and counted, and nothing is removed."""
+    out = {"removed": 0, "bytes": 0, "untold": {}, "known": True, "would": 0, "would_bytes": 0}
     grace = cfg["grace_days"] * DAY
-    removed, nbytes, parents, untold = 0, 0, set(), defaultdict(int)
+    parents, untold = set(), defaultdict(int)
+    acts = enforcement.acts(cfg["mode"])
     ready = [p for p in sorted(due) if due[p]["due"] <= now]
-    told = host.told(cfg) if cfg["notice_required"] else {}
+    told = host.told(cfg) if cfg["notice_required"] and acts else {}
     if told is None:
         if ready:
             say("the record of delivered notices could not be read: nothing is removed this run "
                 "(a file goes only once its owner was told)")  # fmt: skip
-        return removed, nbytes, {}, False
+        out["known"] = False
+        return out
     busy = host.running_users() if ready else set()
     if busy is None:
         say("Slurm could not be read: nothing is removed this run (a running job's files must not go)")
-        return removed, nbytes, {}, True
+        return out
     members = {}
 
     def busy_with(path, owner):
@@ -427,35 +726,39 @@ def remove(host, cfg, due, now, check, say):
 
     for path in ready:
         entry = due[path]
-        if not still_stale(host, path, dev, cutoff):
-            continue
-        if cfg["notice_required"]:
+        if not entry.get("ident"):
+            continue  # kept from a cut-short walk: removed only once a walk has seen it again
+        if cfg["notice_required"] and acts:
             at = told.get(entry["user"])
             if at is None or at < listed_at(entry, grace) or at + grace > now:
-                untold[entry["user"]] += 1
+                untold[entry["user"]] += entry.get("files", 1)
                 continue
         who = busy_with(path, entry["user"])
         if who and not entry.get("deferred"):
             entry["due"], entry["deferred"] = now + cfg["stale_days"] * DAY, now
-            say(f"defer {escape(path)}: {who} has running jobs; it goes on its new date")
+            say(f"defer {label(path, entry)}: {who} has running jobs; it goes on its new date")
             continue
-        if not entry.get("ident"):
-            continue  # kept from a cut-short walk: removed only once a scan has seen it again
-        say(f"remove {escape(path)}")
+        if not acts:
+            say(f"would remove {label(path, entry)} (on {cfg['mode']}: nothing is removed)")
+            out["would"] += entry.get("files", 1)
+            out["would_bytes"] += entry.get("bytes", 0)
+            continue
+        say(f"remove {label(path, entry)}")
         if not check:
             try:
-                gone = host.unlink_same(cfg["root"], path, entry["ident"], cutoff)
+                why = host.remove_unit(cfg["root"], path, entry, judge_for(cfg, {**entry, "path": path}, now),
+                                       cfg["mode"])  # fmt: skip
             except OSError as e:
                 say(f"could not remove {escape(path)}: {e.strerror}")
                 continue
-            if not gone:
-                say(f"keep {escape(path)}: it is no longer the file that was listed")
+            if why:
+                say(f"keep {escape(path)}: {why}")
                 continue
-        removed += 1
-        nbytes += entry.get("bytes", 0)
+        out["removed"] += entry.get("files", 1)
+        out["bytes"] += entry.get("bytes", 0)
         parents.add(os.path.dirname(path))
         del due[path]
-    if not check:
+    if not check and acts:
         keep = {os.path.join(cfg["root"], login) for login in cfg["people"]} | {cfg["root"], cfg["projects"]}
         for d in sorted(parents, key=len, reverse=True):
             # Up from each emptied directory to the person's own or the folder itself:
@@ -472,53 +775,22 @@ def remove(host, cfg, due, now, check, say):
     for login, n in sorted(untold.items()):
         say(f"keep {n} files of {login} whose date has come: no notice delivered while they were listed, "
             f"{cfg['grace_days']} days ago or more")  # fmt: skip
-    return removed, nbytes, dict(untold), True
+    out["untold"] = dict(untold)
+    return out
 
 
-def folders_up(cfg, path):
-    """PATH's folders a list entry may stand for, nearest first: up to and including the
-    person's own directory or the collaboration folder it is in, never above."""
-    stops = (cfg["root"], cfg["projects"])
-    d = os.path.dirname(path)
-    while d not in stops and os.path.dirname(d) != d:
-        yield d
-        if os.path.dirname(d) in stops:
-            return
-        d = os.path.dirname(d)
+def label(path, entry):
+    """A unit as the run says it: a folder with its files counted."""
+    return f"{escape(path)}/ ({entry.get('files', 1)} files)" if entry.get("dir") else escape(path)
 
 
-def list_entries(cfg, files, due, truncated):
-    """{login: [(due, bytes, files, path)]}: each person's list entries. A folder is one
-    entry when every file the walk saw under it is due, the same person's, on one date;
-    the highest such folder stands for its files (its path ends in /). A walk cut short
-    did not see every file, so then each due file is its own entry."""
-    seen = defaultdict(int)  # folder -> files the walk saw under it, anyone's
-    one = {}  # folder -> (user, due) of its due files, None once they differ
-    count = defaultdict(int)  # folder -> its due files
-    if not truncated:
-        for path in files:
-            for d in folders_up(cfg, path):
-                seen[d] += 1
-        for path, entry in due.items():
-            mark = (entry["user"], entry["due"])
-            for d in folders_up(cfg, path):
-                count[d] += 1
-                if one.setdefault(d, mark) != mark:
-                    one[d] = None
-    whole = {d for d, n in count.items() if one[d] is not None and n == seen[d]}
-    grouped = {}
-    for path, entry in due.items():
-        top = None
-        for d in folders_up(cfg, path):
-            if d in whole:
-                top = d
-        key = (entry["user"], top + os.sep if top else path)
-        e = grouped.setdefault(key, [entry["due"], 0, 0])
-        e[1] += entry.get("bytes", 0)
-        e[2] += 1
+def list_entries(due):
+    """{login: [(due, bytes, files, path)]}: each person's list entries, one per unit (a
+    folder's path ends in /)."""
     out = defaultdict(list)
-    for (user, path), (when, nbytes, n) in grouped.items():
-        out[user].append((when, nbytes, n, path))
+    for path, entry in due.items():
+        shown = path + os.sep if entry.get("dir") else path
+        out[entry["user"]].append((entry["due"], entry.get("bytes", 0), entry.get("files", 1), shown))
     return out
 
 
@@ -526,11 +798,13 @@ def list_text(cfg, entries, held, now):
     """A person's list file: a header, then one line per entry, earliest first."""
     head = [
         f"{HEADER}, written {time.strftime('%Y-%m-%d %H:%M', time.localtime(now))}",
-        f"# stale_days={cfg['stale_days']} grace_days={cfg['grace_days']}",
-        "# Each file goes on its date unless it is used before (read or written); `usage disk`",
-        "# shows the list with what was used since. A PATH ending in / is a folder: all FILES",
-        "# files under it, all going on DATE. DATE<TAB>BYTES<TAB>FILES<TAB>PATH",
+        f"# stale_days={cfg['stale_days']} grace_days={cfg['grace_days']} mode={cfg['mode']} clock={cfg['clock']}",
+        "# Each entry goes on its date unless used before (read or written). A PATH ending in /",
+        "# is a folder: it goes whole, with its FILES files, and using any file in it keeps it",
+        "# whole. `usage disk` shows the list with what was used since. DATE<TAB>BYTES<TAB>FILES<TAB>PATH",
     ]
+    if not enforcement.acts(cfg["mode"]):
+        head.append(f"# The cleanup is on {cfg['mode']}: nothing is removed. DATE is when it would go.")
     if held:
         head.append(f"# {held} were deferred once because you had running jobs: they go on their date"
                     " even if jobs still run then, unless used.")  # fmt: skip
@@ -541,12 +815,12 @@ def list_text(cfg, entries, held, now):
     return "\n".join(head + lines) + "\n"
 
 
-def write_lists(host, cfg, files, due, truncated, now, say):
+def write_lists(host, cfg, due, now, say):
     """Each active person's list file, or none where nothing of theirs is due."""
-    mine = list_entries(cfg, files, due, truncated)
+    mine = list_entries(due)
     held = defaultdict(int)
     for entry in due.values():
-        held[entry["user"]] += 1 if entry.get("deferred") else 0
+        held[entry["user"]] += entry.get("files", 1) if entry.get("deferred") else 0
     for login, uid in sorted(cfg["people"].items()):
         directory = os.path.join(cfg["root"], login)
         try:
@@ -561,28 +835,31 @@ def write_lists(host, cfg, files, due, truncated, now, say):
             say(f"could not write the list of {login}: {e}")
 
 
-def metrics(cfg, due, removed, scanned, truncated, now, candidates=(), sized=((), {})):
+def metrics(cfg, due, done, scanned, truncated, now, candidates=(), sized=((), {}), clock_known=True):
     values = cleanup.values(cfg["root"], candidates, now, sized) if candidates is not None else {}
     per = defaultdict(lambda: [0, 0, None, 0, 0])
     grace = cfg.get("grace_days", 0) * DAY  # a reader's figures name the run's stale period alone
     for entry in due.values():
         p = per[entry["user"]]
-        p[0] += 1
+        p[0] += entry.get("files", 1)
         p[1] += entry.get("bytes", 0)
         p[2] = entry["due"] if p[2] is None else min(p[2], entry["due"])
-        p[3] += 1 if entry.get("deferred") else 0
+        p[3] += entry.get("files", 1) if entry.get("deferred") else 0
         p[4] = max(p[4], listed_at(entry, grace))
-    untold, known = (removed[2], removed[3]) if len(removed) > 2 else ({}, True)
     for user, (n, nbytes, nxt, held, listed) in sorted(per.items()):
         values[key("scratch_space_purge_due_files", user=user)] = n
         values[key("scratch_space_purge_deferred_files", user=user)] = held
         values[key("scratch_space_purge_due_bytes", user=user)] = nbytes
         values[key("scratch_space_purge_next_timestamp_seconds", user=user)] = int(nxt)
         values[key("scratch_space_purge_listed_timestamp_seconds", user=user)] = int(listed)
-        values[key("scratch_space_purge_untold_files", user=user)] = untold.get(user, 0)
-    values[key("scratch_space_purge_notice_known")] = int(known)
-    values[key("scratch_space_purge_removed_files")] = removed[0]
-    values[key("scratch_space_purge_removed_bytes")] = removed[1]
+        values[key("scratch_space_purge_untold_files", user=user)] = done["untold"].get(user, 0)
+    values[key("scratch_space_purge_notice_known")] = int(done["known"])
+    values[key("scratch_space_purge_removed_files")] = done["removed"]
+    values[key("scratch_space_purge_removed_bytes")] = done["bytes"]
+    values[key("scratch_space_purge_would_remove_files")] = done["would"]
+    values[key("scratch_space_purge_would_remove_bytes")] = done["would_bytes"]
+    values[key("scratch_space_purge_enforced")] = int(enforcement.acts(cfg.get("mode", enforcement.ENFORCE)))
+    values[key("scratch_space_purge_clock_known", clock=cfg.get("clock", cleanup.ACCESS))] = int(clock_known)
     values[key("scratch_space_purge_scanned_files")] = scanned
     values[key("scratch_space_purge_truncated")] = int(truncated)
     values[key("scratch_space_purge_stale_days")] = cfg["stale_days"]
@@ -590,27 +867,41 @@ def metrics(cfg, due, removed, scanned, truncated, now, candidates=(), sized=(()
     return render(values)
 
 
-def purge(host, cfg, now, check=False, say=print):
-    """One daily run; with CHECK, says what it would remove and changes nothing."""
+NOTHING_DONE = {"removed": 0, "bytes": 0, "untold": {}, "known": True, "would": 0, "would_bytes": 0}
+
+
+def purge(host, cfg, now, check=False, say=print, clock_known=cleanup.clock_known):
+    """One daily run; with CHECK, says what it would remove and changes nothing. First of
+    all the filesystem must record what the clock reads (cleanup.clock_known): where it
+    does not, nothing is listed or removed, every list goes and every clock starts again
+    once it does."""
+    known, how = clock_known(cfg["root"], cfg["clock"])
+    say(f"clock: {cfg['clock']} ({how}); mode: {cfg['mode']}")
     state = load_state(cfg["state"])
-    files, scanned, truncated = scan(host, cfg, now)
-    # The folders worth cleaning, from the same walk (cluster_tools.cleanup).
     folders = cleanup.Folders([os.path.join(cfg["root"], login) for login in cfg["people"]]
                               + [os.path.join(cfg["projects"], d) for d in projects_of(host, cfg)])  # fmt: skip
-    for path, (owner, nbytes, used, _) in files.items():
-        folders.add(path, owner, nbytes, used)
-    candidates = folders.ranked(now, cfg["stale_days"], cfg["cleanup_top"])
-    due = plan(cfg, files, state, truncated, now)
-    removed = remove(host, cfg, due, now, check, say)
+    units, scanned, truncated, unseen = scan(host, cfg, now, folders)
+    if not known:
+        say(f"the {cfg['clock']} clock is unknown here: nothing is listed or removed this run")
+        due, done, candidates = {}, dict(NOTHING_DONE), []
+    else:
+        why = restart_why(state, cfg["mode"])
+        if why:
+            say(f"every date starts again: {why}")
+        candidates = folders.ranked(now, cfg["stale_days"], cfg["cleanup_top"])
+        due = plan(cfg, units, state, unseen, now, restart=bool(why))
+        done = remove(host, cfg, due, now, check, say)
     if truncated:
-        say(f"the walk stopped at max_entries ({cfg['max_entries']}): files past it keep their dates")
+        say(f"the walk stopped at max_entries ({cfg['max_entries']}): what it did not reach keeps its dates")
     if check:
         return
-    write_atomic(cfg["state"], json.dumps({"due": due}), mode=0o600)
-    write_lists(host, cfg, files, due, truncated, now, say)
+    write_atomic(
+        cfg["state"], json.dumps({"version": STATE_VERSION, "mode": cfg["mode"], "due": due}), mode=0o600
+    )
+    write_lists(host, cfg, due, now, say)
     write_textfile(
         cfg["textfile"],
-        metrics(cfg, due, removed, scanned, truncated, now, candidates, folders.sized()),
+        metrics(cfg, due, done, scanned, truncated, now, candidates, folders.sized(), known),
         cfg["textfile_kept"],
     )
 
@@ -629,14 +920,19 @@ def list_row(line):
     return parts[0], int(parts[1]), int(parts[2]), unescape(parts[3])
 
 
-def read_list(text):
-    """(stale_days, [(due date, bytes, files, path)]) of a list file's TEXT."""
+def read_list(text, settings=None):
+    """(stale_days, [(due date, bytes, files, path)]) of a list file's TEXT; SETTINGS
+    (a dict), when given, gets its header's words (stale_days, mode, clock)."""
     stale, rows = None, []
     for line in text.splitlines():
         if line.startswith("#"):
             for word in line[1:].split():
-                if word.startswith("stale_days="):
-                    stale = int(word.split("=", 1)[1])
+                name, sep, value = word.partition("=")
+                if sep and name in ("stale_days", "mode", "clock"):
+                    if settings is not None:
+                        settings[name] = value
+                    if name == "stale_days":
+                        stale = int(value)
             continue
         row = list_row(line)
         if row:
@@ -657,14 +953,16 @@ def summarize_list(lines):
 
 
 def show(host, root, login, now, list_name=LIST_NAME, top=None):
-    """What of LOGIN's is due to go, each file entry looked at again (a folder entry: whether
-    it is still there): (text, exit status). With TOP, only the first TOP entries are
+    """What of LOGIN's is due to go, each entry looked at again (a file by the list's
+    clock, a folder by its own modification time; a file used deep in a folder shows at
+    the next run): (text, exit status). With TOP, only the first TOP entries are
     looked at and listed (the counts say the rest)."""
     path = os.path.join(root, login, list_name)
+    said = {}
     try:
         with open(path, encoding="utf-8", errors="surrogateescape") as f:
             if top is None:
-                stale, rows = read_list(f.read())
+                stale, rows = read_list(f.read(), said)
                 listed = None
             else:
                 head_lines = []
@@ -672,7 +970,7 @@ def show(host, root, login, now, list_name=LIST_NAME, top=None):
                     head_lines.append(line)
                     if sum(1 for x in head_lines if not x.startswith("#")) >= top:
                         break
-                stale, rows = read_list("".join(head_lines))
+                stale, rows = read_list("".join(head_lines), said)
                 rest_n, rest_b, _ = summarize_list(f)
                 listed = (
                     (sum(r[2] for r in rows) + rest_n, sum(r[1] for r in rows) + rest_b) if rest_n else None
@@ -681,6 +979,8 @@ def show(host, root, login, now, list_name=LIST_NAME, top=None):
         return f"Nothing of yours on {root} is due for removal.\n", 0
     stale = stale or 60
     cutoff = now - stale * DAY
+    clock = said.get("clock", cleanup.ACCESS)
+    acts = enforcement.acts(said.get("mode", enforcement.ENFORCE))
     out, due_n, due_b, spared = [], 0, 0, 0
     for date, nbytes, n, p in rows:
         folder = p.endswith(os.sep)
@@ -689,24 +989,28 @@ def show(host, root, login, now, list_name=LIST_NAME, top=None):
         except OSError:
             status = "gone"
         else:
-            if not folder and last_use(st) >= cutoff:
-                status = f"spared (used {time.strftime('%Y-%m-%d', time.localtime(last_use(st)))})"
+            used = dir_use(st, clock) if folder else last_use(st, clock)
+            if used >= cutoff:
+                status = f"spared (used {time.strftime('%Y-%m-%d', time.localtime(used))})"
                 spared += 1
             else:
-                status = f"goes {date}"
+                status = f"goes {date}" if acts else f"would go {date}"
                 due_n += n
                 due_b += nbytes
         out.append(f"{status:<26} {size(nbytes):>8} {n:>9,}  {escape(p)}")
+    whole = " A folder (ending in /) goes whole, and using any file in it keeps it whole."
+    if not acts:
+        whole += f" The cleanup is on {said.get('mode')}: nothing is removed; each date is when it would go."
     head = (
         f"Files of yours on {root} unused for {stale} days: each goes on its date unless you use it"
         f" (read or write) before. {due_n:,} due ({size(due_b)}), {spared} spared since the list was written."
-        " A folder (ending in /) goes whole: a file in it you use is kept."
+        + whole
     )
     if listed:
         head = (
             f"Files of yours on {root} unused for {stale} days: {listed[0]:,} listed ({size(listed[1])}),"
-            f" each going on its date unless you use it (read or write) before. The first {len(rows)} entries"
-            " (a folder, ending in /, goes whole: a file in it you use is kept):"
+            f" each going on its date unless you use it (read or write) before.{whole} The first {len(rows)}"
+            " entries:"
         )
     return "\n".join([head, "", f"{'STATUS':<26} {'SIZE':>8} {'FILES':>9}  PATH", *out]) + "\n", 0
 

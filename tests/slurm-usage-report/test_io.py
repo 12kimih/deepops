@@ -762,5 +762,16 @@ class IoCancel(unittest.TestCase):
             self.assertFalse(any("자동 취소" in t for _, t in posted))
 
 
+class CancelMode(unittest.TestCase):
+    def test_the_cancel_refuses_but_on_enforce(self):
+        """cluster_tools.enforcement: the function that cancels asks the mode itself."""
+        failures = []
+        with mock.patch.object(report.ladder, "cancel", return_value=True) as cancel:
+            with self.assertRaises(report.enforcement.NotEnforced):
+                report.io_cancel({"job": "7"}, {"user": "kim", "uid": 1001}, failures, "report")
+            cancel.assert_not_called()
+            self.assertTrue(report.io_cancel({"job": "7"}, {"user": "kim", "uid": 1001}, failures, "enforce"))
+
+
 if __name__ == "__main__":
     unittest.main()

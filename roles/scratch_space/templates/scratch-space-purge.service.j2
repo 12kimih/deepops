@@ -1,6 +1,6 @@
 {{ ansible_managed | comment }}
 [Unit]
-Description=List the scratch space's files unused for {{ scratch_space_stale_days }} days and remove those listed {{ scratch_space_grace_days }} days ago
+Description=List what of the scratch space is unused for {{ scratch_space_stale_days }} days and {{ 'remove what was listed ' ~ scratch_space_grace_days ~ ' days ago' if _scratch_space_mode == 'enforce' else 'remove nothing (report)' }}
 RequiresMountsFor={{ scratch_space_root }}
 
 [Service]

@@ -32,9 +32,16 @@ The ledger records each entry: who asked, from where, its size and checksum, and
 came. Every change of it is one locked step. The listing adds when each entry was last
 used, read from its files the way every cleanup on the cluster reads it
 (cluster_tools.cleanup last_use: the later of access and modification time), which
-cluster_bot.data's cleanup goes by. Reads count only where the filesystem records them
-(relatime, never noatime: roles/host_baseline's mount options); an NFS client's read
-reaches the server's access time the same way.
+cluster_bot.data's cleanup goes by, and the cleanup's mode ("cleanup", enforce, report
+or off: cluster_tools.enforcement; remove refuses but on enforce) with whether the
+filesystem records reads at all ("clock_known", "clock": cluster_tools.cleanup
+clock_known reads the mount table: never on noatime). Even where it does, a read an NFS
+client serves from its own cache never reaches the server: nfs(5), "File timestamp
+maintenance": "application reads, which normally update atime, are not reflected to
+the server where a file's atime is actually maintained". Only the first read on a node
+without the file cached does, and relatime records it once the access time is a day old.
+A model or dataset read daily from the same nodes' caches can therefore look unused
+(docs/slurm-cluster/shared-space.md).
 
 Whose each part of the data is, is the ledger's fact: an entry is its requester's, as
 long as they are one of PEOPLE (the roster's active people; none: everyone who asked).
@@ -58,6 +65,7 @@ with a warn and a hard level):
   disk_quota_project_used_bytes{filesystem, project}
   disk_quota_project_limit_bytes{filesystem, project, kind}     warn, hard (the budget)
   shared_data_entries, shared_data_last_success_timestamp_seconds
+  shared_data_clock_known       0 when the filesystem records no reads (noatime)
 
 and, while the bot's service is offered (bot_service exists), when the bot last read the
 ledger (every cleanup round does): shared_data_bot_last_success_timestamp_seconds. The cleanup
@@ -83,7 +91,7 @@ import urllib.parse
 import urllib.request
 from contextlib import contextmanager
 
-from . import bot_serve, cleanup, config, proc
+from . import bot_serve, cleanup, config, enforcement, proc
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun, NoAnswer
 from .files import write_atomic, write_textfile
@@ -119,7 +127,8 @@ CONFIG_KEYS = {
 # bot_service: "" (no bot) when an older config lacks it. people: the roster's active
 # logins (absent or [], no roster: whoever asked is taken as active). declared: the "kind/name" another
 # role of the site writes.
-CONFIG_OPTIONAL = {"bot_service": str, "people": list, "declared": list}
+# cleanup: the cleanup's mode (cluster_tools.enforcement SETTINGS), enforce when absent.
+CONFIG_OPTIONAL = {"bot_service": str, "people": list, "declared": list, "cleanup": str}
 # owners: a list written by hand; the ledger says whose each entry is (2026-12-04).
 CONFIG_RETIRED = {"owners": "2026-12-04"}
 # The people who answer for the budget hold this fraction of what people hold, the
@@ -141,6 +150,9 @@ def load_config(path):
     cfg.setdefault("bot_service", "")
     cfg.setdefault("people", None)
     cfg.setdefault("declared", [])
+    cfg["cleanup"] = enforcement.mode(
+        cfg.get("cleanup", enforcement.ENFORCE), "cleanup", path, enforcement.SETTINGS
+    )
     if not cfg["root"].startswith("/") or not all(NAME.fullmatch(k) for k in cfg["kinds"]):
         raise config.ConfigError(f"{path}: root is an absolute path and kinds are plain names")
     if cfg["budget"] < 1 or not 0 < cfg["warn_fraction"] <= 1:
@@ -296,16 +308,19 @@ def last_used(cfg, entry):
     return int(newest)
 
 
-def listing(cfg):
-    """The ledger, each finished entry with when it was last used ("used"), and the
-    usage against the budget."""
+def listing(cfg, clock_known=cleanup.clock_known):
+    """The ledger, each finished entry with when it was last used ("used"), the usage
+    against the budget, the cleanup's mode and whether the access clock is recorded on
+    the data's filesystem (CLOCK_KNOWN, cleanup.clock_known)."""
     entries = read_ledger(cfg)
     for entry in entries.values():
         entry.pop("uses", None)  # recorded by a button before the access times counted
         if entry.get("state") == "done":
             entry["used"] = last_used(cfg, entry)
     kinds = usage(cfg)
-    return {"entries": entries, "kinds": kinds, "used": sum(kinds.values()), "budget": cfg["budget"]}
+    known, how = clock_known(cfg["root"], cleanup.ACCESS)
+    return {"entries": entries, "kinds": kinds, "used": sum(kinds.values()), "budget": cfg["budget"],
+            "cleanup": cfg.get("cleanup", enforcement.ENFORCE), "clock": cleanup.ACCESS, "clock_known": known, "clock_how": how}  # fmt: skip
 
 
 def unit_name(kind, name):
@@ -448,7 +463,10 @@ def download(cfg, kind, name, now=time.time, opener=None, resolve=socket.getaddr
 
 
 def remove(cfg, kind, name):
+    """An entry's directory and its ledger line go: the cleanup's removal, refused but on
+    enforce (cluster_tools.enforcement)."""
     where = path_of(cfg, kind, name)
+    enforcement.require(cfg.get("cleanup", enforcement.ENFORCE), f"remove {kind}/{name}")
     with ledger(cfg) as doc:
         if os.path.islink(where):
             os.unlink(where)
@@ -471,9 +489,10 @@ def round_file(cfg):
     return os.path.join(os.path.dirname(cfg["ledger"]), "bot-round")
 
 
-def metrics(cfg, now):
+def metrics(cfg, now, clock_known=cleanup.clock_known):
     values = {
         key("shared_data_entries"): len(read_ledger(cfg)),
+        key("shared_data_clock_known"): int(clock_known(cfg["root"], cleanup.ACCESS)[0]),
         key("shared_data_last_success_timestamp_seconds"): int(now),
     }
     if cfg["bot_service"] and os.path.exists(cfg["bot_service"]) and os.path.exists(round_file(cfg)):

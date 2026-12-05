@@ -10,12 +10,13 @@
 # a former member's goes with people-purge.yml (people_purge_paths).
 #
 # The space is for data in use: a daily timer (cluster_tools.scratch_space purge) lists
-# each file nobody used (read or written) for scratch_space_stale_days in its owner's
+# what nobody used for scratch_space_stale_days, a unit at a time (a wholly unused
+# folder whole; never a part of a repository or an environment in use), in its owner's
 # list file, <root>/<login>/.purge-list, and removes it scratch_space_grace_days after it
 # was first listed unless it is used before. `usage disk` (a command people run,
 # cluster_tools_builtin) shows the list, with what was used since; the daily disk report
-# tells each person once per removal date. Access times need relatime (or strictatime)
-# on the filesystem: under noatime a file only read looks unused.
+# tells each person once per removal date. docs/slurm-cluster/scratch.md says what goes
+# and what a read over NFS does to the access clock.
 scratch_space_state: present
 
 # The scratch filesystem's mount point (scratch_space_root) and its stale period
@@ -28,10 +29,30 @@ scratch_space_root_mode: "0755"
 # set to it, a stricter one (0700) is left as its owner chose.
 scratch_space_mode: "{{ people_home_mode }}"
 
-# The cleanup: off removes the timer and stops removing (the list files stay as last
-# written); the periods are the cluster's one stale period and one grace period
-# (scratch_space_stale_days and scratch_space_grace_days, roles/scratch_space_defaults).
-scratch_space_purge: true
+# The cleanup's mode (cluster_tools.enforcement): enforce removes; report lists,
+# measures and notifies, saying nothing is removed, and removes nothing; off removes the
+# timer (the list files stay as last written). true and false mean enforce and off. The
+# first run on enforce after report starts every date again. The periods are the
+# cluster's one stale period and one grace period (scratch_space_stale_days and
+# scratch_space_grace_days, roles/scratch_space_defaults).
+scratch_space_purge: enforce
+# When a file was last used (cluster_tools.cleanup CLOCKS): access (the later of access
+# and modification times: needs a filesystem that records reads, never noatime, and
+# misses reads NFS clients serve from their cache) or modification (writes, creation,
+# renames, copies in; reads never count). The run checks the mount first and removes
+# nothing where the clock is not recorded.
+scratch_space_purge_clock: access
+# The names that make the directory holding one a whole thing, never taken apart while
+# any of it is in use (a repository's .git, a Python environment's pyvenv.cfg, ...):
+# null takes the tool's list (cluster_tools.scratch_space MARKERS); [] judges every
+# folder as plain.
+scratch_space_purge_whole_markers: null
+# A folder with anything in use: split (its unused files and wholly unused folders go
+# one by one) or keep (nothing under it goes; only what is unused whole below a
+# person's own directory goes).
+scratch_space_purge_mixed: split
+# A name people may put in a folder to keep it whole and never listed ("": none).
+scratch_space_purge_keep_marker: ""
 # A listed file is removed only once a notice of it reached its owner (a DM Slack took,
 # recorded by roles/slurm_usage_report and read from Prometheus), scratch_space_grace_days
 # ago or more: a person without a Slack member, or whose DM failed, loses nothing until
