@@ -13,13 +13,13 @@ upgrade, and the node's health check (roles/nhc check_units_kept) verifies it on
 boot, so Slurm drains the node, with the units as the reason, instead of resuming it,
 and the round stops there.
 
-The units are the ones Ansible's own guard holds a removal to (plugins/module_utils
-unit_guard, shipped in this package: one reading for both): the services, sockets,
-timers and paths among default.target's dependencies that run. A unit whose file the
-upgrade removed is the upgrade's own and is not counted. One the boot has not reached
-(systemd has a start job queued for it, as for everything ordered after slurmd when the
-health check first runs) is not judged yet: the snapshot stays for the next run. One
-that is neither running nor about to is the fault.
+The snapshot is the one Ansible's own guard holds a removal to (plugins/module_utils
+unit_guard, shipped in this package: one reading for both); across the reboot only the
+units default.target pulls in are expected back. A unit whose file the upgrade removed
+is the upgrade's own and is not counted. One the boot has not reached (systemd has a
+start job queued for it, as for everything ordered after slurmd when the health check
+first runs) is not judged yet: the snapshot stays for the next run. One that is neither
+running, nor about to, nor started again on demand is the fault.
 
 verify judges only once the host has booted again since the snapshot (the kernel's
 boot id differs); until then, and with no snapshot, there is nothing to judge. When
@@ -51,22 +51,16 @@ def systemctl(*args, command="systemctl"):
     return proc.run([command, "--no-pager", *args], timeout=TIMEOUT, capture_output=True, text=True).stdout
 
 
-def shown(names, command="systemctl"):
-    if not names:
-        return {}
-    listed = systemctl("show", f"--property={','.join(unit_guard.PROPERTIES)}", "--", *names, command=command)
-    return unit_guard.parse(listed)
+def reader(command):
+    """systemctl as unit_guard calls it."""
+    return lambda *args: systemctl(*args, command=command)
 
 
 def snapshot(path, command="systemctl", boot=BOOT_ID, now=None):
-    """Write the running units the boot target keeps up, with the boot they ran in."""
-    wanted = unit_guard.wanted(
-        systemctl("list-dependencies", "--plain", "--all", "default.target", command=command)
-    )
+    """Write the units that run (unit_guard.snapshot), with the boot they ran in."""
     record = {
-        "boot_id": boot_id(boot),
+        **unit_guard.snapshot(reader(command), boot_id(boot)),
         "taken": int(time.time() if now is None else now),
-        "units": unit_guard.watched(shown(wanted, command)),
     }
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     write_atomic(path, json.dumps(record, indent=1, sort_keys=True) + "\n")
@@ -83,8 +77,9 @@ def verify(path, command="systemctl", boot=BOOT_ID):
     if record["boot_id"] == boot_id(boot):
         return True, "not rebooted since the snapshot: nothing to judge yet"
     before = record["units"]
-    now = shown(sorted(before), command)
-    stopped, disabled = unit_guard.lost(before, now)
+    now = unit_guard.read(reader(command), sorted(unit_guard.expected(before, rebooted=True)))
+    found = unit_guard.judge(before, now, rebooted=True, buses=unit_guard.activatable())
+    stopped, disabled = found["stopped"], found["disabled"]
     if stopped or disabled:
         taken = time.strftime("%Y-%m-%d %H:%M", time.localtime(record["taken"]))
         said = [f"{name} {state}" for name, state in stopped.items()] + [
@@ -92,11 +87,11 @@ def verify(path, command="systemctl", boot=BOOT_ID):
         ]
         return False, f"ran before the upgrade of {taken} and not now: {', '.join(said)}"
     # The boot has not reached them yet (a start job is queued): judged at the next run.
-    waiting = unit_guard.moving(before, now)
+    waiting = unit_guard.moving(before, now, rebooted=True)
     if waiting:
         return True, f"{len(waiting)} units still starting: not judged yet"
     os.replace(path, f"{path}.verified")
-    return True, f"{len(before)} units run as before the upgrade"
+    return True, f"{len(unit_guard.expected(before, rebooted=True))} units run as before the upgrade"
 
 
 def main(argv=None):

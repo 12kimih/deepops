@@ -275,8 +275,8 @@ endpoint) stays above zero for ten minutes, whatever the cause, and
 `SlurmAccountingDatabaseDown` when the database's unit beside a running slurmdbd is not
 active. A removed package's purge once stopped that database for three hours unseen
 (`roles/host_baseline` now holds every removal and purge to the units the host keeps
-up, `library/unit_guard`, and leaves a removed package whose purge would touch what an
-installed one took over, `library/purge_plan`).
+up, `library/unit_guard`, and purges a removed package only where its postrm is proven to
+stay within its own, `library/purge_plan`: others stay removed but not purged, reported).
 
 A notice also links where to look and what to do, with the site's addresses (set in the
 config, never in the rules): each alert's dashboard under `alertmanager_dashboard_url`

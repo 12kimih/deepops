@@ -1,13 +1,15 @@
 ---
 # The units read by units_before.yml, read again: one still on the host that no longer
-# runs is started and the task fails, naming it and the change
-# (host_baseline_units_change), so no run ends with a unit down unseen. A unit whose file
-# went with its package is the change's own. host_baseline_units_settle: how long a unit
-# still starting is waited for (after a reboot, the boot's own time).
+# runs, and does not start again when asked for, or that failed, is started and the task
+# fails, naming it and the change (host_baseline_units_change), so no run ends with a
+# unit down unseen. One restarted meanwhile is said, not refused. After a reboot only
+# what the boot starts is expected. host_baseline_units_settle: how long a unit still
+# starting is waited for (after a reboot, the boot's own time).
 - name: Refuse a change that left a unit of the host down
   unit_guard:
     state: verify
     before: "{{ host_baseline_units.units }}"
+    boot_id: "{{ host_baseline_units.boot_id | default('') }}"
     change: "{{ host_baseline_units_change }}"
     settle: "{{ host_baseline_units_settle | default(60) }}"
   when: host_baseline_units.units is defined

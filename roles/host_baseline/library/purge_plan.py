@@ -1,27 +1,39 @@
 #!/usr/bin/python
-"""Plan the purge of the packages removed but not purged (dpkg state rc)."""
+"""Plan a removal or purge of packages by what their maintainer scripts would do."""
 
 DOCUMENTATION = r"""
 module: purge_plan
-short_description: Tell the removed packages safe to purge from those something installed took over
+short_description: Tell which packages a run may remove and purge by itself
 description:
-  - Reads dpkg's database and systemd, changes nothing (its task sets check_mode false,
-    as every read does, so a preview has the plan too). Returns C(purge), the removed
-    packages (state rc) whose purge touches nothing an installed package has, and
-    C(held), the others with the reasons, as module_utils/package_purge.py reads them
-    (an installed successor, a unit their postrm names that is on the host now, a
-    configuration file an installed package also owns).
+  - Reads dpkg's database, the packages' maintainer scripts, systemd and the file system;
+    changes nothing (its task sets check_mode false, as every read does, so a preview has
+    the plan too). The judgment is module_utils/package_purge.py's.
+  - Without I(names), judges every removed package (state rc) for a purge. With I(names),
+    judges those of them on the host, an installed one for its removal (prerm and postrm
+    with remove) and its purge after it, one in rc for its purge.
+  - Returns C(purge), the packages whose purge is proven their own; C(held), {name:
+    reasons} of those left in rc; C(refused), {name: reasons} of installed ones whose
+    removal would act on what a staying package has; C(unjudged), {name: reasons} of
+    installed ones whose removal runs what is not known (removed, and reported);
+    C(removing), the installed ones among I(names); C(removed), the ones in rc now.
 options:
+  names:
+    description: Packages to judge (names as dpkg-query prints them); omitted, every one in rc.
+    type: list
+    elements: str
   reviewed:
-    description: Removed packages a person cleared after reading their postrm; purged whatever is read.
+    description: Packages a person cleared after reading their maintainer scripts; removed and purged whatever is read.
     type: list
     elements: str
     default: []
-  admindir: {description: dpkg's database directory., type: str, default: /var/lib/dpkg}
+  root: {description: "The installation the packages are in (dpkg --root): paths are read under it.", type: str, default: /}
+  admindir: {description: "dpkg's database directory; omitted, ROOT/var/lib/dpkg.", type: str}
 """
 
+import fnmatch
 import glob
 import os
+import pwd
 
 from ansible.module_utils import deepops_command, dpkg_status, package_purge
 from ansible.module_utils.basic import AnsibleModule
@@ -29,7 +41,13 @@ from ansible.module_utils.basic import AnsibleModule
 STATUS = "${db:Status-Abbrev}\t${binary:Package}\t${Replaces}\t${Conflicts}\t${Provides}\n"
 
 
+def admindir(module):
+    return module.params.get("admindir") or os.path.join(module.params.get("root") or "/", "var/lib/dpkg")
+
+
 def run(module, argv, ok=(0,)):
+    if argv[0] == "dpkg-query":
+        argv = ["dpkg-query", f"--admindir={admindir(module)}", *argv[1:]]
     rc, out, err = deepops_command.run(module, argv, environ_update={"LC_ALL": "C"})
     if rc not in ok:
         module.fail_json(msg=f"{' '.join(argv[:3])} failed ({rc}): {err.strip()}")
@@ -52,32 +70,38 @@ def packages(module):
     return removed, installed
 
 
-def script(admindir, name):
-    """The package's postrm, "" without one. dpkg names it NAME.postrm or, for a
-    Multi-Arch: same package, NAME:ARCH.postrm."""
-    stem = glob.escape(os.path.join(admindir, "info", package_purge.base(name)))
-    for path in [f"{stem}.postrm", *sorted(glob.glob(f"{stem}:*.postrm"))]:
+def script(admin, name, kind):
+    """The package's KIND script (prerm, postrm), "" without one. dpkg names it NAME.KIND
+    or, for a Multi-Arch: same package, NAME:ARCH.KIND."""
+    info = os.path.join(admin, "info")
+    stem = glob.escape(os.path.join(info, package_purge.base(name)))
+    for path in [
+        os.path.join(info, f"{name}.{kind}"),
+        f"{stem}.{kind}",
+        *sorted(glob.glob(f"{stem}:*.{kind}")),
+    ]:
         if os.path.isfile(path):
             with open(path, errors="replace") as f:
                 return f.read()
     return ""
 
 
-def owners(module, paths, installed):
-    """{path: [installed packages owning it]} by `dpkg-query -S`, which names every
-    package that lists the path (a removed one lists its configuration files still)."""
-    found = {path: [] for path in paths}
-    names = {package_purge.base(name) for name in installed}
-    for start in range(0, len(paths), 200):
-        out = run(module, ["dpkg-query", "-S", *paths[start : start + 200]], ok=(0, 1))
-        for line in out.splitlines():
+def owners(module, patterns):
+    """{pattern: [packages listing a path it matches]} by `dpkg-query -S` (a removed
+    package lists its configuration files still). A pattern starting with / is matched
+    whole, its * and ? matching a slash too (dpkg-query(1))."""
+    found = {p: set() for p in patterns}
+    for start in range(0, len(patterns), 200):
+        batch = patterns[start : start + 200]
+        for line in run(module, ["dpkg-query", "-S", *batch], ok=(0, 1)).splitlines():
             who, sep, path = line.partition(": ")
-            if not sep or path not in found:
+            if not sep or line.startswith("diversion "):
                 continue
-            found[path] = sorted(
-                {package_purge.base(p.strip()) for p in who.split(",")} & names | set(found[path])
-            )
-    return found
+            names = {package_purge.base(p.strip()) for p in who.split(",")}
+            for pattern in batch:
+                if path == pattern or fnmatch.fnmatchcase(path, pattern):
+                    found[pattern] |= names
+    return {p: sorted(n) for p, n in found.items()}
 
 
 def aliases(path):
@@ -91,13 +115,13 @@ def aliases(path):
     return [path]
 
 
-def conffiles(module, removed, installed):
-    """{removed package: {configuration file: [installed owners]}}."""
+def conffiles(module, names):
+    """{package: {configuration file: [other packages listing it]}}."""
     listed = {}
-    for start in range(0, len(removed), 200):
+    for start in range(0, len(names), 200):
         out = run(
             module,
-            ["dpkg-query", "-W", "-f", "${binary:Package}\n${Conffiles}\n", *removed[start : start + 200]],
+            ["dpkg-query", "-W", "-f", "${binary:Package}\n${Conffiles}\n", *names[start : start + 200]],
         )
         name = None
         for line in out.splitlines():
@@ -107,29 +131,26 @@ def conffiles(module, removed, installed):
             elif line.strip():
                 name = line.strip()
                 listed.setdefault(name, [])
-    owned = owners(module, sorted({p for paths in listed.values() for p in paths}), installed)
-    return {name: {path: owned.get(path, []) for path in paths} for name, paths in listed.items()}
+    owned = owners(module, sorted({p for paths in listed.values() for p in paths}))
+    return {
+        name: {path: [o for o in owned.get(path, []) if o != package_purge.base(name)] for path in paths}
+        for name, paths in listed.items()
+    }
 
 
-def units(module, names, installed):
-    """{unit: {"active": bool, "owners": [...]}} for the NAMES on the host now."""
+def units(module, names):
+    """{unit, under each of its names: {"active": bool, "owners": [...]}} for the NAMES
+    loaded on the host now: an alias (mysql.service of mariadb.service) answers for the
+    unit it names."""
     if not names:
         return {}
-    rc, out, err = deepops_command.run(
+    shown = run(
         module,
-        [
-            "systemctl",
-            "--no-pager",
-            "show",
-            "--property=Id,LoadState,ActiveState,FragmentPath,SourcePath",
-            "--",
-            *names,
-        ],
-    )
-    if rc != 0:
-        module.fail_json(msg=f"systemctl show failed ({rc}): {err.strip()}")
+        ["systemctl", "--no-pager", "show", "--property=Id,Names,LoadState,ActiveState,FragmentPath,SourcePath",
+         "--", *names],
+    )  # fmt: skip
     seen = {}
-    for block in out.split("\n\n"):
+    for block in shown.split("\n\n"):
         fields = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
         if fields.get("LoadState") == "loaded":
             seen[fields["Id"]] = fields
@@ -137,35 +158,88 @@ def units(module, names, installed):
         name: [p for k in ("FragmentPath", "SourcePath") if f.get(k) for p in aliases(f[k])]
         for name, f in seen.items()
     }
-    owned = owners(module, sorted({p for paths in files.values() for p in paths}), installed)
-    return {
-        name: {
+    owned = owners(module, sorted({p for paths in files.values() for p in paths}))
+    out = {}
+    for name, f in seen.items():
+        unit = {
             "active": f.get("ActiveState") in ("active", "activating", "reloading"),
             "owners": sorted({o for p in files[name] for o in owned.get(p, [])}),
         }
-        for name, f in seen.items()
+        for alias in {name, *f.get("Names", "").split()}:
+            out[alias] = unit
+    return out
+
+
+def paths(module, patterns):
+    """{path: {"exists": bool, "owners": [packages listing it or what is under it, under
+    either spelling of a merged /usr]}}."""
+    root = module.params.get("root") or "/"
+    asked = {p: [q for a in aliases(p) for q in (a, a.rstrip("/") + "/*")] for p in patterns}
+    owned = owners(module, sorted({q for qs in asked.values() for q in qs}))
+    under = {p: os.path.join(root, p.lstrip("/")) for p in patterns}
+    return {
+        p: {
+            "exists": bool(glob.glob(under[p])) or os.path.lexists(under[p]),
+            "owners": sorted({o for q in asked[p] for o in owned.get(q, [])}),
+        }
+        for p in patterns
     }
+
+
+def running(users):
+    """The USERS that run a process now (/proc/PID/status, Uid)."""
+    uids = {}
+    for user in users:
+        try:
+            uids[str(pwd.getpwnam(user).pw_uid)] = user
+        except KeyError:
+            continue
+    found = set()
+    for status in glob.glob("/proc/[0-9]*/status") if uids else []:
+        try:
+            with open(status) as f:
+                uid = next((line.split()[1] for line in f if line.startswith("Uid:")), None)
+        except OSError:  # the process ended meanwhile
+            continue
+        if uid in uids:
+            found.add(uids[uid])
+    return sorted(found)
+
+
+def judged(module, names, removing, installed, reviewed):
+    """package_purge.plan of NAMES with what it reads of the host."""
+    scripts = {
+        name: {kind: script(admindir(module), name, kind) for kind in ("prerm", "postrm")} for name in names
+    }
+    read = package_purge.wants(scripts, names)
+    facts = {
+        "units": units(module, read["units"]),
+        "paths": paths(module, read["paths"]),
+        "conffiles": conffiles(module, names) if names else {},
+        "running": running(read["users"]),
+    }
+    return package_purge.plan(names, removing, installed, scripts, facts, reviewed)
 
 
 def main():
     module = AnsibleModule(
         argument_spec={
+            "names": {"type": "list", "elements": "str"},
             "reviewed": {"type": "list", "elements": "str", "default": []},
-            "admindir": {"type": "str", "default": "/var/lib/dpkg"},
+            "root": {"type": "str", "default": "/"},
+            "admindir": {"type": "str"},
         },
     )
     removed, installed = packages(module)
-    scripts = {name: script(module.params["admindir"], name) for name in removed}
-    named = sorted({unit for text in scripts.values() for unit in package_purge.script_units(text)})
-    planned = package_purge.plan(
-        removed,
-        installed,
-        scripts,
-        conffiles(module, removed, installed) if removed else {},
-        units(module, named, installed),
-        module.params["reviewed"],
-    )
-    module.exit_json(changed=False, removed=sorted(removed), **planned)
+    asked = module.params["names"]
+    if asked is None:
+        names = removed
+    else:
+        wanted = set(asked)  # a name without its architecture names every one
+        names = [n for n in removed + list(installed) if n in wanted or package_purge.base(n) in wanted]
+    removing = [n for n in names if n in installed]
+    planned = judged(module, names, removing, installed, module.params["reviewed"])
+    module.exit_json(changed=False, removed=sorted(removed), removing=sorted(removing), **planned)
 
 
 if __name__ == "__main__":

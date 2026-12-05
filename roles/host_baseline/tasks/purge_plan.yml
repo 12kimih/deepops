@@ -1,0 +1,47 @@
+---
+# The one judgment of a purge, for purge_removed.yml (every package in rc) and absent.yml
+# (the packages it removes): library/purge_plan, by plugins/module_utils/package_purge.py.
+# host_baseline_purge_names: the packages to judge (omitted, every one in rc). Sets
+# host_baseline_purge. A package whose purge is not proven its own stays removed but not
+# purged (rc): said here, and kept with its reasons in _host_baseline_purge_held_record
+# until it is purged, or a person who read its scripts names it in
+# host_baseline_purge_reviewed. Debian family only.
+- name: Plan the purge
+  purge_plan:
+    names: "{{ host_baseline_purge_names | default(omit) }}"
+    reviewed: "{{ host_baseline_purge_reviewed }}"
+  register: host_baseline_purge
+  check_mode: false  # read-only; --check needs the result
+
+- name: Report what is purged and what stays removed but not purged
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }}: {{ host_baseline_purge.purge | length }} removed packages to
+      purge{{ ': ' ~ (host_baseline_purge.purge | join(', ')) if host_baseline_purge.purge else '' }};
+      left removed but not purged, their purge not proven their own (read their scripts,
+      then host_baseline_purge_reviewed):
+      {% for name, reasons in host_baseline_purge.held | dictsort %}{{ name }} ({{ reasons | join('; ') }}){{ ', ' if not loop.last }}{% else %}none{% endfor %}
+  when: host_baseline_purge.purge | length > 0 or host_baseline_purge.held | length > 0
+
+- name: Read the record of the packages left removed but not purged
+  ansible.builtin.slurp:
+    src: "{{ _host_baseline_purge_held_record }}"
+  register: host_baseline_purge_record
+  failed_when: false  # none yet
+
+# The packages judged now replace what the record said of them; one no longer in rc
+# (purged by hand, installed again) leaves it.
+- name: Record the packages left removed but not purged
+  ansible.builtin.copy:
+    dest: "{{ _host_baseline_purge_held_record }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ _host_baseline_purge_held | to_nice_json }}\n"
+  when: _host_baseline_purge_held | length > 0
+
+- name: Remove the record once nothing is left
+  ansible.builtin.file:
+    path: "{{ _host_baseline_purge_held_record }}"
+    state: absent
+  when: _host_baseline_purge_held | length == 0
