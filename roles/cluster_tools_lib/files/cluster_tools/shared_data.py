@@ -16,7 +16,7 @@ The shared data (<root>/<kind>/<name>, kinds: datasets, models, containers) is w
 by one account, the writer, and read by everyone. People ask the cluster bot for
 something public (cluster_bot.data); an administrator approves; fetch checks the request
 again here, records it and starts the download as a transient systemd unit running as
-the writer, at the lowest best-effort I/O priority, so a long download outlives the
+the writer, at a low CPU priority, so a long download outlives the
 bot's request and never runs as root.
 
 Public sources only: an https URL whose host resolves to global addresses alone (no
@@ -342,8 +342,7 @@ def fetch(cfg, kind, name, url, sha256, max_bytes, requester, now, start=None, r
                                  "state": "fetching"}  # fmt: skip
     argv = ["systemd-run", "--quiet", "--collect", f"--unit={unit_name(kind, name)}",
             f"--uid={cfg['writer']}", f"--gid={cfg['writer']}",
-            "--property=Nice=10", "--property=IOSchedulingClass=best-effort",
-            "--property=IOSchedulingPriority=7", "--property=RuntimeMaxSec=2d",
+            "--property=Nice=10", "--property=RuntimeMaxSec=2d",
             cfg["command"], cfg["config"], "download", kind, name]  # fmt: skip
     try:
         (start or (lambda a: proc.run(a, timeout=START_TIMEOUT, capture_output=True, text=True)))(argv)

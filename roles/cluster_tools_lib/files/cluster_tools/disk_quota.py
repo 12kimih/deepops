@@ -88,11 +88,11 @@ _UNITS = {"": 1, "K": 1, "M": 1024, "G": 1024**2, "T": 1024**3}
 _INODE_UNITS = {"": 1, "k": 10**3, "m": 10**6, "g": 10**9, "t": 10**12}
 TIMEOUT = 600
 # quotacheck and chattr -R read every inode of a filesystem or tree: hours for hundreds
-# of millions of files (a home server), so they get a day, at the lowest best-effort I/O
-# priority and a low CPU one: behind what people are doing, yet always moving (the idle
-# I/O class gets the disk only when nothing else wants it, never on a busy NFS server).
+# of millions of files (a home server), so they get a day, at a low CPU priority. No I/O
+# priority: mq-deadline and none read only its class, where best-effort is everyone's
+# and idle gets the disk only when nothing else wants it, never on a busy NFS server.
 SCAN_TIMEOUT = 86400
-LOW = ["nice", "-n", "10", "ionice", "-c", "2", "-n", "7"]
+LOW = ["nice", "-n", "10"]
 
 
 class Error(CannotRun):

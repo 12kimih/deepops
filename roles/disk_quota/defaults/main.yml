@@ -67,6 +67,13 @@ disk_quota_scan: {}
 disk_quota_scan_on_calendar: "Sun *-*-* 01:00:00"
 # The most entries one scan looks at (a bound on time and memory).
 disk_quota_scan_max_entries: 1000000000
+# The most reads a second the scan makes on each filesystem's disk ({"/home": 400};
+# systemd's IOReadIOPSMax on its unit): size it from the disk's measured random reads,
+# about what one person may take. {} leaves it uncapped: on a disk array of hard disks
+# the walk then takes what it can for hours, and no I/O priority holds it back (the
+# schedulers read only the class). Reads only: a write cap stalls a journaled
+# filesystem for everyone (docs/slurm-cluster/io-fairness.md).
+disk_quota_scan_read_iops: {}
 
 # How often every user's usage is exported, and an announced limit come due set (systemd
 # OnUnitActiveSec).

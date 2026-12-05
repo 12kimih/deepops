@@ -1,6 +1,14 @@
-"""Background work runs behind people at the lowest best-effort I/O priority, never in
-the idle class: the idle class gets the disk only when nothing else wants it, so on a
-busy disk (a home server's) a scan or a backup in it may never finish (2026-11-23)."""
+"""Background work states no I/O priority. On the block layer's schedulers these hosts
+use, mq-deadline and none, a priority protects nobody: mq-deadline reads only the class
+(block/mq-deadline.c, ioprio_class_to_prio), so the lowest best-effort level is
+everyone's level, and the idle class gets the disk only when nothing else wants it, so
+on a busy disk (a home server's) a scan or a backup in it may never finish
+(2026-11-23); none reads nothing. The lines read as a protection and were none
+(2026-12-06: a weekly walk of every file took a home server's disk for most of a day
+at "the lowest priority"). What holds a scan back is a cap on its reads
+(IOReadIOPSMax, roles/disk_quota disk_quota_scan_read_iops); never a cap on writes,
+which stalls a journaled filesystem for everyone (tests/systemd-unit
+test_write_throttles)."""
 
 import re
 import sys
@@ -11,19 +19,25 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/lib"))
 from repo_scan import tracked  # noqa: E402
 
-IDLE = re.compile(r"IOSchedulingClass\s*=\s*(idle|3)\b|ionice\s+(-c\s*3|--class[= ]3|-c3)\b|\"-c\",\s*\"3\"")
+PRIORITY = re.compile(r"IOSchedulingClass|IOSchedulingPriority|\bionice\b")
 
 
 class BackgroundPriority(unittest.TestCase):
-    def test_nothing_runs_in_the_idle_io_class(self):
+    def test_nothing_states_an_io_priority(self):
+        files = [p for p in tracked("roles") + tracked("playbooks") if p.is_file()]
+        self.assertGreater(len(files), 500, "the roles and playbooks were scanned")
         found = [
             f"{path.relative_to(ROOT)}:{n}"
-            for path in tracked("roles") + tracked("playbooks")
-            if path.is_file()
+            for path in files
             for n, line in enumerate(path.read_text(errors="replace").splitlines(), 1)
-            if IDLE.search(line)
+            if PRIORITY.search(line) and not line.lstrip().startswith("#")
         ]
-        self.assertEqual(found, [], "use IOSchedulingClass=best-effort with IOSchedulingPriority=7")
+        self.assertEqual(found, [], "an I/O priority holds nothing back here: cap the reads (IOReadIOPSMax)")
+
+    def test_the_weekly_scan_caps_its_reads(self):
+        unit = (ROOT / "roles/disk_quota/templates/disk-quota-scan.service.j2").read_text()
+        self.assertIn("IOReadIOPSMax={{ mount }} {{ iops | int }}", unit)
+        self.assertNotRegex(unit, r"IOWrite\w+Max")
 
 
 if __name__ == "__main__":

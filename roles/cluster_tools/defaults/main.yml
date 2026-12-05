@@ -98,6 +98,9 @@ cluster_tools_motd_news: true
 # either do nothing or fight the job's own accounting.
 #
 # Keys are [Slice] directives (CPUQuota, MemoryMax, TasksMax, ...); see systemd.resource-control(5).
+# A read cap on a disk (IOReadIOPSMax, IOReadBandwidthMax) is safe; a write cap
+# (IOWriteIOPSMax, IOWriteBandwidthMax) is refused: it stalls every write on that
+# filesystem through its journal (docs/slurm-cluster/io-fairness.md).
 # Emptying it removes the drop-in, so a node dropped from the config is cleaned up.
 # Setting it also adds pam_systemd to cron's PAM stack (Debian), so cron jobs run in
 # their owner's slice under the same limits instead of in cron.service.

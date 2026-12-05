@@ -9,8 +9,12 @@ Type=oneshot
 TimeoutStartSec=1d
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
 ExecStart={{ _disk_quota_command }} {{ _disk_quota_config }} scan
-# Behind what people do, yet always moving: the lowest best-effort I/O priority, never
-# the idle class, which a busy disk can starve.
+# Behind what people do on the CPU. No I/O priority: the block layer's schedulers here
+# read only its class, and the idle class can starve (tests/background-priority).
 Nice=10
-IOSchedulingClass=best-effort
-IOSchedulingPriority=7
+# Its reads are capped instead (disk_quota_scan_read_iops): a walk of every file took a
+# home server's disk for most of a day. A read cap holds no journal entry, unlike a
+# write cap, so nothing else waits behind it.
+{% for mount, iops in disk_quota_scan_read_iops | dictsort %}
+IOReadIOPSMax={{ mount }} {{ iops | int }}
+{% endfor %}
