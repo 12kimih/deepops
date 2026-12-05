@@ -11,11 +11,10 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
-import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
-from cluster_tools import disk_report, io_report, rich  # noqa: E402
+from cluster_tools import cards, disk_report, io_report, person_alerts, rich  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
 
 
@@ -25,7 +24,7 @@ disk_fixture = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(disk_fixture)
 
 # Names, not words: what the cluster and its tools are called.
-NAMES = {"GPU", "QoS", "Slurm", "Grafana", "DM", "drain", "down", "node_exporter", "normal"}
+NAMES = {"GPU", "QoS", "Slurm", "Grafana", "DM", "Docker", "SSH", "drain", "down", "node_exporter", "normal"}
 FIXTURE = {
     "alice",
     "bob",
@@ -93,6 +92,7 @@ class Language(unittest.TestCase):
                 "pending": {"carol": {"jobs": 1, "gpus": 2, "reasons": Counter({"Priority": 1}), "wait": 60}},
                 "dashboard_url": "https://grafana.example/"}  # fmt: skip
         cfg = {"idle_util_threshold": 5, "idle_hours": 2, "cancel_after_hours": 6}
+        idle = [dict(jobs[0], util_peak=0.0, state={"since": -9000, "notified": None})]
         text, summary = report.status_card(data, cfg)
         thread = report.hour_record(data, cfg, jobs[:1], [("n1", ["carol"]), ("n2", [])])
         sample = report.day_sample(data, jobs[:1])
@@ -101,13 +101,15 @@ class Language(unittest.TestCase):
         self.assertShown("day summary", day)
         for _, blocks in thread:
             self.assertShown("thread", blocks)
-        self.assertShown("cancel", report.cancelled_text(jobs[:1], cfg))
+        for kind in report.IDLE_LEADS:
+            self.assertShown(kind, report.idle_text(kind, idle, cfg, 0))
         self.assertKorean("text", text)
         self.assertKorean("card", strings(summary))
         self.assertKorean("day summary", strings(day))
         for _, blocks in thread:
             self.assertKorean("thread", strings(blocks))
-        self.assertKorean("cancel", report.cancelled_text(jobs[:1], cfg))
+        for kind in report.IDLE_LEADS:
+            self.assertKorean(kind, report.idle_text(kind, idle, cfg, 0))
 
     def test_the_weekly_summary(self):
         rows = [{"user": "alice", "held": 120, "idle": 90}, {"user": "bob", "held": 10, "idle": 0}]
@@ -150,6 +152,22 @@ class Language(unittest.TestCase):
         entry = {"files": 3, "bytes": 2**31, "next": disk_fixture.NOW, "stale_days": 60, "deferred": 2}
         self.assertKorean("purge DM", disk_report.purge_dm_text(("n1", "alice"), entry))
         self.assertShown("purge DM", disk_report.purge_dm_text(("n1", "alice"), entry))
+        # Every DM goes out through cards.notice: the rule's title, then its facts.
+        for item in (
+            {"rule": "gpu-outside-job", "host": "n1", "user": "alice",
+             "labels": {"process": "python", "device": "nvidia0"}},
+            {"rule": "container-outside-slurm", "host": "n1", "user": "alice",
+             "labels": {person_alerts.CONTAINERS: 2.0, person_alerts.CONTAINER_DAYS: 14.0}},
+            {"rule": "container-login-node", "host": "n1", "user": "alice", "labels": {}},
+            {"rule": "tunnel", "host": "n1", "user": "alice", "labels": {"process": "ngrok"}},
+            {"rule": "exposed-port", "host": "n1", "user": "alice",
+             "labels": {"process": "python", "port": "8888", "proto": "tcp", "address": "0.0.0.0"}},
+            {"rule": "outbound-ssh", "host": "n1", "user": "alice",
+             "labels": {person_alerts.SSH_LIMIT: (20.0, "minute", 30.0)}},
+        ):  # fmt: skip
+            text, blocks = cards.notice(item["rule"], person_alerts.dm_text(item))
+            self.assertKorean(item["rule"], text)
+            self.assertShown(item["rule"], (text, blocks))
         jobs_and_login = {"user": "alice", "mount": "/home", "seconds": 0.6, "share": 0.6, "held": 1800,
                           "jobs": [("n1", "10", 0.3), ("n2", "11", 0.1)], "logins": [("srv", 0.2)]}  # fmt: skip
         for item in (jobs_and_login, {**jobs_and_login, "jobs": []}):
@@ -162,12 +180,6 @@ class Language(unittest.TestCase):
             gone = io_report.cancelled_text(item, jobs, 0.4, ["n1"], 10800, 3600)
             self.assertKorean("I/O cancel DM", gone)
             self.assertShown("I/O cancel DM", gone)
-        defaults = yaml.safe_load((ROOT / "roles/slurm_usage_report/defaults/main.yml").read_text())
-        jobs = report.job_lines([a_job("1", "alice", True)])
-        for key in ("slurm_usage_report_dm_text", "slurm_usage_report_cancel_warn_text"):
-            text = defaults[key].format(jobs=jobs, count=1, hours="2", at="15:00")
-            self.assertKorean(key, text)
-            self.assertShown(key, text)
         self.assertKorean("cancelled", report.job_lines([a_job("1", "alice", True)], "실행 후 취소"))
 
 

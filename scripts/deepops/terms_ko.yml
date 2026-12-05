@@ -307,6 +307,11 @@ terms:
       - 미관리 컨테이너
     why: A container someone started on a node outside a Slurm job (owner 2026-12-04, the
       rule its owner is told of); Slurm 밖 is the rule's own word, as its alert's.
+  - use: 로그인 노드 컨테이너
+    title_not:
+      - 로그인 노드 밖 컨테이너
+    why: A container someone left running on a login node (owner 2026-12-05); its owner is
+      only told, where on a computing node it is forbidden as Slurm 밖 컨테이너.
   - use: 터널 프로그램
     title_not:
       - 터널링 프로그램

@@ -36,12 +36,22 @@ GPU = alert("gpu-outside-job", "kim", host="n3", alertname="GpuProcessOutsideJob
 SSH = alert("outbound-ssh", "lee", host="n2", alertname="EgressSshUserRejected", **{"class": "user"})
 
 
+LOGIN = alert("container-login-node", "lee", host="l1", alertname="ContainerOutsideSlurm")
+
+
 class Prom:
-    def __init__(self, series):
-        self.series = series
+    """The alerts SERIES to the query for them, and FIGURES ({query: series}) to the
+    queries for what the hosts publish (none: no host publishes any)."""
+
+    def __init__(self, series, figures=None):
+        self.series, self.figures = series, figures or {}
 
     def query(self, expr, at=None):
-        return list(self.series)
+        return list(self.series) if expr.startswith(person_alerts.ALERTS) else self.figures.get(expr, [])
+
+
+def gauge(value, **labels):
+    return {"metric": labels, "value": [0, str(value)]}
 
 
 class Texts(unittest.TestCase):
@@ -51,10 +61,46 @@ class Texts(unittest.TestCase):
         items = person_alerts.collect(Prom([TUNNEL, PORT, CONTAINER]))
         got = {i["rule"]: person_alerts.dm_text(i) for i in items}
         self.assertEqual(got, {
-            "container-outside-slurm": "`n2` Slurm 밖 Docker 컨테이너 실행 중",
+            "container-outside-slurm": f"`n2` Slurm 잡 밖 Docker 컨테이너 실행 중\n{rules.FORBIDDEN}",
             "exposed-port": "`n1` 외부 공개 포트 8888/tcp (`python`, 주소 0.0.0.0)",
             "tunnel": "`n1` 터널 프로그램 `ngrok` 실행 중",
         })  # fmt: skip
+
+    def test_a_rule_that_forbids_says_so_and_one_that_only_tells_states_the_fact(self):
+        """Owner 2026-12-05: a process on a GPU in no job and a container outside Slurm
+        on a computing node are forbidden; a container on a login node, a tunnel
+        program and a port open to the outside are only told of. The stance is the
+        rule's (rules.Rule.forbids), read by the DM, the row's level and its next step."""
+        self.assertEqual(sorted(r.id for r in rules.RULES if r.forbids),
+                         ["container-outside-slurm", "gpu-outside-job"])  # fmt: skip
+        items = {i["rule"]: i for i in person_alerts.collect(Prom([TUNNEL, PORT, CONTAINER, LOGIN, GPU]))}
+        for rule_id, item in items.items():
+            with self.subTest(rule=rule_id):
+                forbids = rules.BY_ID[rule_id].forbids
+                lines = person_alerts.dm_text(item).splitlines()
+                self.assertEqual(lines[1:], [rules.FORBIDDEN] if forbids else [])
+                self.assertEqual(lines[0], f"`{item['host']}` {person_alerts.fact(item)}")
+                self.assertTrue(person_alerts.limit(rule_id).endswith(" 금지" if forbids else " 알림"))
+                self.assertEqual(rules.follows(rule_id), "금지 (종료 필요)" if forbids else "알림")
+        self.assertEqual(rules.FORBIDDEN, "규정: 금지 (종료 필요)")
+        self.assertEqual(person_alerts.limit("gpu-outside-job"), "Slurm 잡 밖 GPU 프로세스 금지")
+        self.assertEqual(person_alerts.limit("exposed-port"), "외부 공개 포트 알림")
+
+    def test_a_container_is_told_with_how_many_and_how_old_as_its_host_counts(self):
+        """Owner 2026-12-05: a criterion is said in its figure. The host publishes the
+        count and the grace period (cluster_tools.container_gc); the bare words only
+        where it publishes none."""
+        figures = {
+            f"sum by (host, user) ({person_alerts.CONTAINERS})": [gauge(2, host="n2", user="lee")],
+            person_alerts.CONTAINER_DAYS: [gauge(14, host="n2"), gauge(14, host="l1")],
+        }
+        items = {i["rule"]: i for i in person_alerts.collect(Prom([CONTAINER, LOGIN], figures))}
+        self.assertEqual(person_alerts.fact(items["container-outside-slurm"]),
+                         "Slurm 잡 밖 Docker 컨테이너 2개 실행 중 (생성 14일 넘음)")  # fmt: skip
+        self.assertEqual(person_alerts.fact(items["container-login-node"]),
+                         "Docker 컨테이너 실행 중 (생성 14일 넘음)", "no count from l1: none said")  # fmt: skip
+        self.assertEqual(person_alerts.key(items["container-outside-slurm"]), "container-outside-slurm n2 lee",
+                         "the figures are no part of the key")  # fmt: skip
 
     def test_only_a_firing_alert_with_a_known_rule_and_a_person_is_told(self):
         series = [alert("tunnel", "kim", state="pending", process="ngrok"), alert("tunnel", "", process="x"),
@@ -120,7 +166,7 @@ class Texts(unittest.TestCase):
             person_alerts.limit("outbound-ssh", Same()), "새 접속: 같은 주소로 연속 30번, 그 뒤 분당 20번까지"
         )
         self.assertEqual(person_alerts.limit("outbound-ssh"), "같은 주소로의 새 접속 빈도 제한")
-        self.assertEqual(person_alerts.limit("tunnel", Same()), "터널 프로그램 실행 불가")
+        self.assertEqual(person_alerts.limit("tunnel", Same()), "터널 프로그램 알림")
 
     def test_every_rule_here_is_a_rule_with_a_notice_tier_and_this_enforcer(self):
         for rule_id in person_alerts.TEXTS:
@@ -186,7 +232,7 @@ class Run(unittest.TestCase):
             first = self.run_alerts([TUNNEL, PORT, CONTAINER], d)
             self.assertEqual(
                 first,
-                [("ULEE", "container-outside-slurm", "`n2` Slurm 밖 Docker 컨테이너 실행 중"),
+                [("ULEE", "container-outside-slurm", "`n2` Slurm 잡 밖 Docker 컨테이너 실행 중"),
                  ("UKIM", "exposed-port", "`n1` 외부 공개 포트 8888/tcp (`python`, 주소 0.0.0.0)"),
                  ("UKIM", "tunnel", "`n1` 터널 프로그램 `ngrok` 실행 중")],
             )  # fmt: skip

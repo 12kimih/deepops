@@ -92,6 +92,22 @@
       # TYPE deepops_user_managers_failed_threshold gauge
       deepops_user_managers_failed_threshold {{ prometheus_user_managers_failed | int }}
 
+# The hosts Slurm runs jobs on, by the inventory: what tells a computing node from a
+# login node in a rule (a container outside Slurm is forbidden on the one and only
+# told of on the other, container-storage.yml). Slurm's own node series would do
+# while slurmctld answers; the inventory says it whether or not it does.
+- name: Publish the computing nodes
+  ansible.builtin.include_role:
+    name: textfile_keep
+  vars:
+    textfile_keep_name: slurm-nodes
+    textfile_keep_content: |
+      # HELP deepops_slurm_node A host Slurm runs jobs on (the inventory's slurm-node group).
+      # TYPE deepops_slurm_node gauge
+      {% for node in groups['slurm-node'] | default([]) | sort %}
+      deepops_slurm_node{node="{{ node }}"} 1
+      {% endfor %}
+
 # What a byte and an I/O cost the disk behind each measured mount (io_fairness_models,
 # roles/io_defaults), the one model the rules estimate disk time with (io-usage.yml).
 - name: Name the disks' cost model

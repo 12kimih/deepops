@@ -377,6 +377,26 @@ class RulesActive(unittest.TestCase):
             self.assertFalse(self.active(config)["disk"], "no one active is limited")
             self.assertTrue(all(isinstance(r["active"], bool) for r in sf.public(sf.facts(config))["rules"]))
 
+    def test_a_rule_says_whether_it_forbids_and_when_and_how_often_it_tells(self):
+        """Owner 2026-12-05: forbidden or only told is the rule's, said once
+        (cluster_tools.rules Rule.forbids); the docs state it, the alert's time and the
+        notice's repeat from the same sources as the tools."""
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = {r["id"]: r for r in sf.public(sf.facts(site(tmp)))["rules"]}
+        self.assertEqual(sorted(i for i, r in rows.items() if r["forbids"]),
+                         ["container-outside-slurm", "gpu-outside-job"])  # fmt: skip
+        self.assertEqual(
+            {i: (rows[i]["alert"], rows[i]["after_seconds"], rows[i]["repeat_hours"])
+             for i in ("gpu-outside-job", "tunnel", "exposed-port", "container-outside-slurm",
+                       "container-login-node")},
+            {"gpu-outside-job": ("GpuProcessOutsideJob", 900, 1), "tunnel": ("EgressTunnelRunning", 300, 1),
+             "exposed-port": ("EgressListenerExposed", 1800, 1),
+             "container-outside-slurm": ("ContainerOutsideSlurm", 0, 24),
+             "container-login-node": ("ContainerOutsideSlurm", 0, 24)},
+        )  # fmt: skip
+        self.assertNotIn("alert", rows["disk"])
+        self.assertEqual(rows["gpu-idle"]["repeat_hours"], 1)
+
     def test_the_io_rule_carries_its_figures_to_the_public_data(self):
         """Owner 2026-12-04: a notice typed "0.1초" and "5%" by hand; the rule's values hold
         them (cluster_tools.rules.figures), from the settings and the code."""

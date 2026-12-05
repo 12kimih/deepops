@@ -131,6 +131,9 @@ SOURCES = {
     # How many people's failed user managers are a host's fault, the textfile each
     # prometheus.yml run writes (prometheus_user_managers_failed, rules host.yml).
     "user_managers_failed": r"deepops_user_managers_failed_threshold",
+    # The inventory's computing nodes, the textfile each prometheus.yml run writes (rules
+    # container-storage.yml: a container outside Slurm is forbidden on one, told of elsewhere).
+    "slurm_nodes": r"deepops_slurm_node",
     "cluster_bot": r"cluster_bot_\w+",  # the bot token's Slack scopes (roles/cluster_bot, cluster_bot.scopes)
     # Each sender's DMs and its last run, and its channel posts (cluster_tools.slack.DmCounts),
     # in node_exporter_unprivileged_dir.

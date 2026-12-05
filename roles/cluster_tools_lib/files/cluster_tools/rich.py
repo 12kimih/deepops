@@ -522,10 +522,13 @@ def read(blocks_):
 # --- What a message must never show (the tests, and the docs' notices at commit) ---
 
 # A marker in shown text: a style, a link or a reference typed out, an entity or an escape.
-# Markdown this grammar does not have, left as typed: *one star*, __two__, a heading.
+# Markdown this grammar does not have, left as typed: *one star*, __two__, ~~struck~~, a
+# heading, a table (a row between bars, its rule), a list item marked * or + (owner
+# 2026-12-05: Slack draws none of them, so a message that uses one shows its marks).
 _RAW = re.compile(
     r"\*\*|`|\]\(|<(?:https?:|mailto:|@|!|#)|&(?:lt|gt|amp);|\\[\\*_`\[\]<>:]"
-    r"|(?<!\*)\*(?=[^\s*])[^*\n]+?(?<=[^\s*])\*(?!\*)|(?<!\w)__\S|^#{1,6} ",
+    r"|(?<!\*)\*(?=[^\s*])[^*\n]+?(?<=[^\s*])\*(?!\*)|(?<!\w)__\S|^#{1,6} "
+    r"|~~|^[ \t]*\|.*\|[ \t]*$|\|[ \t]*:?-{3,}|^[ \t]*[*+] \S",
     re.M,
 )
 # mrkdwn: what Slack reads itself and is no style (links, references), then a styled span.

@@ -4,9 +4,10 @@
     key(item), rule_of(key)                  its notice key (cluster_tools.notices) and rule
     dm_text(item)                            what the person is told
 
-An alert about something one person runs (a container outside Slurm, a tunnel program, a
-port open to the outside, a process on a GPU in no job, outbound SSH connections past
-the limit) is acted on by that person, so they are told, not only the
+An alert about something one person runs (a container outside Slurm on a computing
+node, a container on a login node, a tunnel program, a port open to the outside, a
+process on a GPU in no job, outbound SSH connections past the limit) is acted on by that
+person, so they are told, not only the
 administrators who would have to pass it on (owner 2026-12-04). Such an alert says so in
 its rule file (roles/prometheus/files/rules): the label user_rule names the rule of
 cluster_tools.rules it is, and its user label the person. This reads the alerts
@@ -17,14 +18,22 @@ Whether the administrators are told too is the alert's class there (roles/alertm
 A rule with a figure says it (owner 2026-12-04: "빈도 초과" told no one how often): the
 outbound SSH limit is the one the hosts publish with their counts (SSH_LIMIT, SSH_BURST,
 cluster_tools.egress_metrics, from egress_policy_ssh_rate and egress_policy_ssh_burst),
-read here by host; the bare words stay only where no host publishes it.
+and a container's the count and the age its host publishes (CONTAINERS, CONTAINER_DAYS,
+cluster_tools.container_gc), read here by host; the bare words stay only where no host
+publishes it.
 
-TEXTS holds each rule's line and its level as `usage` shows it; tests/monitoring holds
-every user_rule label to an entry here and every entry to an alert. It reads Prometheus
+Whether what the alert names is forbidden or only told is the rule's, said once
+(cluster_tools.rules Rule.forbids, owner 2026-12-05): a forbidden one's DM ends with
+rules.FORBIDDEN and its level reads as forbidden; one only told states the fact and no
+more.
+
+TEXTS holds each rule's line and what it is about as `usage` shows it; tests/monitoring
+holds every user_rule label to an entry here and every entry to an alert. It reads Prometheus
 and changes nothing; cluster_tools.usage_report --alerts sends the DMs. Python 3.9 or
 newer, standard library only.
 """
 
+from . import rules
 from .disk_report import host_of
 from .io_report import quoted
 
@@ -32,8 +41,40 @@ ALERTS = "ALERTS"
 LABEL = "user_rule"
 
 
+# The containers of one person deepops did not start that run on a host past the grace
+# period, and that period in days, as the host publishes them (cluster_tools.container_gc).
+CONTAINERS = 'container_storage_gc_docker_unmanaged_stale{state="running", user!=""}'
+CONTAINER_DAYS = "container_storage_gc_unused_days"
+
+
+def container_figures(prom):
+    """({(host, user): containers}, {host: days}): the figures a container's line states."""
+    count, days = {}, {}
+    for r in prom.query(f"sum by (host, user) ({CONTAINERS})"):
+        count[(host_of(r["metric"]), r["metric"].get("user", ""))] = float(r["value"][1])
+    for r in prom.query(CONTAINER_DAYS):
+        days[host_of(r["metric"])] = float(r["value"][1])
+    return count, days
+
+
+def _containers(m, where):
+    """A container's line: WHERE it runs outside of, how many and how old, in the
+    figures its host publishes (the bare words where it publishes none)."""
+    n, days = m.get(CONTAINERS), m.get(CONTAINER_DAYS)
+    return (
+        f"{where}Docker 컨테이너"
+        + (f" {n:g}개" if n else "")
+        + " 실행 중"
+        + (f" (생성 {days:g}일 넘음)" if days else "")
+    )
+
+
 def _container(m):
-    return "Slurm 밖 Docker 컨테이너 실행 중"
+    return _containers(m, "Slurm 잡 밖 ")
+
+
+def _container_login(m):
+    return _containers(m, "")
 
 
 def _tunnel(m):
@@ -88,15 +129,18 @@ def _ssh_level(limits):
 
 
 # Each rule: what its DM and its `usage` row say of one alert (from the alert's labels),
-# and the rule's level as the row shows it (a text, or a function of the figures the
-# hosts publish). Facts only (owner 2026-11-29).
+# and what the rule is about as the row's level names it (a noun, which limit() ends
+# with the rule's stance; or a function of the figures the hosts publish, a level of
+# its own). Facts only (owner 2026-11-29).
 TEXTS = {
-    "container-outside-slurm": (_container, "Slurm 잡 안에서만 컨테이너 실행"),
-    "tunnel": (_tunnel, "터널 프로그램 실행 불가"),
-    "exposed-port": (_port, "외부 공개 불가 (127.0.0.1 바인딩)"),
-    "gpu-outside-job": (_gpu, "Slurm 잡 안에서만 GPU 사용"),
+    "container-outside-slurm": (_container, "컴퓨팅 노드의 Slurm 잡 밖 컨테이너"),
+    "container-login-node": (_container_login, "로그인 노드의 컨테이너"),
+    "tunnel": (_tunnel, "터널 프로그램"),
+    "exposed-port": (_port, "외부 공개 포트"),
+    "gpu-outside-job": (_gpu, "Slurm 잡 밖 GPU 프로세스"),
     "outbound-ssh": (_ssh, _ssh_level),
 }
+CONTAINER_RULES = ("container-outside-slurm", "container-login-node")
 
 
 def collect(prom, user=None):
@@ -104,7 +148,7 @@ def collect(prom, user=None):
     [{rule, user, host, labels}], by rule, host and person. An alert whose rule has no
     entry in TEXTS is left out (a rule file newer than this module)."""
     pick = f'{ALERTS}{{alertstate="firing", {LABEL}!=""' + (f", user={quoted(user)}" if user else "") + "}"
-    out, limits = [], None
+    out, limits, containers = [], None, None
     for r in prom.query(pick):
         m = r["metric"]
         if m.get("alertstate", "firing") != "firing" or m.get(LABEL) not in TEXTS or not m.get("user"):
@@ -115,6 +159,10 @@ def collect(prom, user=None):
         if m[LABEL] == "outbound-ssh":  # the figures of the host that refuses, for its line
             limits = ssh_limits(prom) if limits is None else limits
             labels[SSH_LIMIT] = limits.get(host_of(m))
+        elif m[LABEL] in CONTAINER_RULES:  # how many and how old, as the host counts them
+            containers = container_figures(prom) if containers is None else containers
+            labels[CONTAINERS] = containers[0].get((host_of(m), m["user"]))
+            labels[CONTAINER_DAYS] = containers[1].get(host_of(m))
         out.append({"rule": m[LABEL], "user": m["user"], "host": host_of(m), "labels": labels})
     out.sort(key=lambda i: (i["rule"], i["host"], i["user"], fact(i)))
     return out
@@ -126,10 +174,12 @@ def fact(item):
 
 
 def limit(rule_id, prom=None):
-    """RULE_ID's level, as its `usage` row shows it; one with figures reads them from PROM."""
+    """RULE_ID's level, as its `usage` row shows it: what it is about and the rule's
+    stance (rules.stance: forbidden, or only told); one with figures reads them from
+    PROM and is a level of its own."""
     level = TEXTS[rule_id][1]
     if not callable(level):
-        return level
+        return f"{level} {rules.stance(rule_id)}"
     return level(ssh_limits(prom) if prom is not None else {})
 
 
@@ -148,5 +198,7 @@ def rule_of(key_):
 
 
 def dm_text(item):
-    """The DM of ITEM: the host and the fact."""
-    return f"`{item['host']}` {fact(item)}"
+    """The DM of ITEM: the host and the fact, then, where the rule forbids what the
+    alert names, that it does (rules.FORBIDDEN)."""
+    text = f"`{item['host']}` {fact(item)}"
+    return f"{text}\n{rules.FORBIDDEN}" if rules.BY_ID[item["rule"]].forbids else text

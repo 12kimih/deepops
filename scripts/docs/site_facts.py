@@ -181,7 +181,19 @@ PUBLIC = {
     "storage": None,  # each measured mount, its fields STORAGE_FIELDS
     "terms": {"use", "not", "title_not", "why", "scope", "id", "code"},  # every glossary entry
     "titles": {"endings", "exempt"},  # the glossary's title rules
-    "rules": {"id", "title", "action", "check", "anchor", "active", "values"},  # cluster_tools.rules, each
+    "rules": {
+        "id",
+        "title",
+        "action",
+        "check",
+        "anchor",
+        "active",
+        "values",
+        "forbids",
+        "repeat_hours",
+        "alert",
+        "after_seconds",
+    },  # cluster_tools.rules, each
     # {old: new} of the retired commands (cluster_tools_retired_builtin), for the docs' and
     # the site config's checks that refuse an old name (scripts/deepops/retired_names.py)
     "commands_retired": None,
@@ -425,19 +437,62 @@ def rules_active(config):
     return out
 
 
+_SPAN = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+
+
+def _seconds(span):
+    """A rule file's duration ("15m", "1d", "1h30m"; none: 0) in seconds."""
+    return sum(int(n) * _SPAN[unit] for n, unit in re.findall(r"(\d+)([smhdw])", str(span or "")))
+
+
+def person_alerts():
+    """{rule id: {alert, after_seconds}} of the rules an alert enforces by naming the
+    person: the alert of the rule files that says it is that rule's (its user_rule, a
+    label or set in its expression, as cluster_tools.person_alerts reads it) and how
+    long its condition holds before it fires (its `for`), the time after which the
+    person is told. Read from the rule files, where each is written once."""
+    out = {}
+    for path in tracked("roles/prometheus/files/rules", root=ROOT):
+        for group in _yaml(path).get("groups") or []:
+            for rule in group.get("rules") or []:
+                if "alert" not in rule:
+                    continue
+                named = {(rule.get("labels") or {}).get("user_rule")} - {None}
+                named |= set(re.findall(r'"user_rule", "([a-z-]+)"', rule.get("expr", "")))
+                for rule_id in named:
+                    out[rule_id] = {"alert": rule["alert"], "after_seconds": _seconds(rule.get("for"))}
+    return out
+
+
 def rules_table(settings_, config=None):
-    """[{id, title, action, check, anchor, active, values}] of every rule that warns,
-    limits or cancels (cluster_tools.rules RULES, in order): what usage and the bot show,
-    and the docs' rules table. active: whether this cluster runs it (rules_active, CONFIG's).
-    values: each of the rule's settings this site resolves to a plain number, word or
-    switch (a mapping, a site's own limits per filesystem, stays out), and the figures
-    its texts state that no one setting holds (registry.figures)."""
+    """[{id, title, action, check, anchor, active, forbids, values}] of every rule that
+    warns, limits or cancels (cluster_tools.rules RULES, in order): what usage and the
+    bot show, and the docs' rules table. active: whether this cluster runs it
+    (rules_active, CONFIG's). forbids: whether what the rule names is forbidden or the
+    person is only told (the registry's, owner 2026-12-05). values: each of the rule's
+    settings this site resolves to a plain number, word or switch (a mapping, a site's
+    own limits per filesystem, stays out), and the figures its texts state that no one
+    setting holds (registry.figures). A rule whose notice repeats says how often
+    (repeat_hours, its kind's tier in cluster_tools.notices over the site's table; none
+    for one told once), and one an alert enforces its alert and the time after which
+    the person is told (person_alerts)."""
+    import cluster_tools.notices as notices
     import cluster_tools.rules as registry
 
     active = rules_active(config)
+    alerts = person_alerts()
+    table = settings_.get("slurm_usage_report_notice_repeat_hours")
+    table = table if isinstance(table, dict) else {}
+
+    def repeats(rule_id):
+        if rule_id not in notices.KINDS:
+            return {}
+        seconds = notices.repeat_seconds(rule_id, table)
+        return {"repeat_hours": None if seconds is None else seconds / 3600}
+
     return [
         {"id": r.id, "title": r.title, "action": r.action, "check": r.check, "anchor": r.anchor,
-         "active": active[r.id],
+         "active": active[r.id], "forbids": r.forbids, **repeats(r.id), **alerts.get(r.id, {}),
          "values": {**{n: settings_[n] for n in r.settings
                        if isinstance(settings_.get(n), (int, float, str, bool)) and settings_.get(n) != ""},
                     **registry.figures(r.id, settings_)}}
