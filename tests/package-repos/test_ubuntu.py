@@ -1,6 +1,6 @@
 """roles/package_repos tasks_from: ubuntu: the suites each source gets, with the
 -security suite apart only when different mirrors serve it, and each source naming the
-mirror list apt falls back along."""
+mirror list apt falls back along, in the listed order (a priority per mirror)."""
 
 import sys
 import unittest
@@ -55,7 +55,11 @@ class Ubuntu(unittest.TestCase):
         self.assertEqual(render(archive["uris"], v), ["mirror+file:/etc/apt/mirrors/ubuntu.list"])
         lists = TASKS["Write the mirror lists apt falls back along"]
         self.assertEqual(render(lists["loop"], v), ["ubuntu"])
-        self.assertEqual(render(lists["copy"]["content"], {**v, "item": "ubuntu"}), "\n".join(mirrors) + "\n")
+        # apt-transport-mirror(1): URI, a tab, then metadata; no priority means random order.
+        self.assertEqual(
+            render(lists["copy"]["content"], {**v, "item": "ubuntu"}),
+            "https://a.example/ubuntu/\tpriority:1\nhttp://archive.ubuntu.com/ubuntu/\tpriority:2\n",
+        )
 
     def test_no_mirror_leaves_the_os_alone(self):
         self.assertFalse(condition(BLOCK["when"], values()))

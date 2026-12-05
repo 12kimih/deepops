@@ -13,9 +13,10 @@
 
 # Ubuntu's archive (tasks_from: ubuntu): mirror URIs in order of preference (e.g. a
 # national mirror, then Canonical's country mirror and archive.ubuntu.com, or an
-# airgap's one); apt takes the first that answers and moves to the next on a failure
-# (its mirror method, apt-transport-mirror(1)), so one mirror's outage stops neither a
-# deploy nor the nightly updates (a national mirror's /ubuntu went 404, 2026-11-23).
+# airgap's one); apt tries them in this order (each gets a `priority`, without which
+# apt-transport-mirror(1) picks at random) and moves to the next on a failure, so one
+# mirror's outage stops neither a deploy nor the nightly updates (a national mirror's
+# /ubuntu went 404, 2026-11-23).
 # The -security suite comes from the same list by default; a list of just
 # http://security.ubuntu.com/ubuntu/ takes security fixes from Canonical directly, as
 # Ubuntu's own file does.

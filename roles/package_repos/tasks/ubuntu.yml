@@ -43,10 +43,12 @@
         state: directory
         mode: "0755"
 
+    # apt-transport-mirror(1): without a `priority` (metadata after a tab) mirrors are
+    # tried in random order; the lowest number first. So the list's order is written.
     - name: Write the mirror lists apt falls back along
       ansible.builtin.copy:
         dest: "{{ package_repos_ubuntu_mirror_dir }}/{{ item }}.list"
-        content: "{{ _lists[item] | join('\n') }}\n"
+        content: "{% for uri in _lists[item] %}{{ uri }}\tpriority:{{ loop.index }}\n{% endfor %}"
         mode: "0644"
       loop: "{{ ['ubuntu'] + (['ubuntu-security'] if _separate else []) }}"
       register: package_repos_ubuntu_mirror_lists
