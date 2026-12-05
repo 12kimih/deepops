@@ -1,0 +1,193 @@
+"""scripts/deepops/worktree.py: a worktree with what no commit holds, and one Python
+environment for the worktrees at the same uv.lock (2026-12-06: each worktree's own .venv
+was 12,800 files, ten of them a hundred thousand under a per-person file limit).
+
+Each test has a throwaway clone and a stand-in uv that makes the environment it is told
+to and records the call."""
+
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import bounds  # noqa: E402
+
+TOOL = ROOT / "scripts" / "deepops" / "worktree.py"
+UV = """#!/bin/sh
+echo "$PWD $UV_PROJECT_ENVIRONMENT $*" >> "$UV_CALLS"
+mkdir -p "$UV_PROJECT_ENVIRONMENT/bin" && : > "$UV_PROJECT_ENVIRONMENT/pyvenv.cfg"
+"""
+GIT = {
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_AUTHOR_NAME": "t",
+    "GIT_AUTHOR_EMAIL": "t@example.invalid",
+    "GIT_COMMITTER_NAME": "t",
+    "GIT_COMMITTER_EMAIL": "t@example.invalid",
+}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.tmp = Path(holder.name)
+        (self.tmp / "bin").mkdir()
+        (self.tmp / "bin" / "uv").write_text(UV)
+        (self.tmp / "bin" / "uv").chmod(0o755)
+        self.calls = self.tmp / "uv-calls"
+        self.env = {
+            **{
+                k: v
+                for k, v in os.environ.items()
+                if k != "DEEPOPS_WORKTREE_ENVS" and not k.startswith("GIT_")
+            },
+            **GIT,
+            "PATH": f"{self.tmp / 'bin'}:{os.environ['PATH']}",
+            "UV_CALLS": str(self.calls),
+        }
+        origin = self.tmp / "origin.git"
+        self.git(self.tmp, "init", "-q", "--bare", "-b", "main", str(origin))
+        self.clone = self.tmp / "clone"
+        self.git(self.tmp, "clone", "-q", str(origin), str(self.clone))
+        (self.clone / "uv.lock").write_text("lock 1\n")
+        (self.clone / ".gitignore").write_text((ROOT / ".gitignore").read_text())
+        self.git(self.clone, "add", "-A")
+        self.git(self.clone, "commit", "-q", "-m", "base")
+        self.git(self.clone, "push", "-q", "origin", "HEAD:main")
+        # What no commit holds, in the clone's own checkout.
+        (self.clone / "config").mkdir()
+        (self.clone / "collections").mkdir()
+        (self.clone / "roles" / "galaxy").mkdir(parents=True)
+        (self.clone / ".venv").mkdir()
+        self.envs = self.tmp / "clone.venvs"
+
+    def git(self, cwd, *args):
+        return subprocess.run(
+            ["git", *args], cwd=cwd, env=getattr(self, "env", {**os.environ, **GIT}), check=True,
+            capture_output=True, text=True, timeout=bounds.CHILD,
+        ).stdout.strip()  # fmt: skip
+
+    def tool(self, *args, cwd=None, check=True):
+        return subprocess.run(
+            [sys.executable, str(TOOL), *args], cwd=cwd or self.clone, env=self.env, check=check,
+            capture_output=True, text=True, timeout=bounds.CHILD,
+        )  # fmt: skip
+
+    def add(self, name):
+        self.tool("add", str(self.tmp / name))
+        return self.tmp / name
+
+
+class Add(Base):
+    def test_a_worktree_has_the_links_and_the_environment_of_its_lock(self):
+        tree = self.add("wt-a")
+        self.assertEqual(self.git(tree, "rev-parse", "--abbrev-ref", "HEAD"), "wt-a")
+        self.assertEqual(
+            self.git(tree, "rev-parse", "HEAD"), self.git(self.clone, "rev-parse", "origin/main")
+        )
+        for name in ("config", "collections", "roles/galaxy"):
+            with self.subTest(link=name):
+                self.assertEqual((tree / name).resolve(), (self.clone / name).resolve())
+        env = Path(os.readlink(tree / ".venv"))
+        self.assertEqual(env.parent, self.envs)
+        self.assertRegex(env.name, r"^[0-9a-f]{16}$")
+        self.assertTrue((env / "pyvenv.cfg").is_file())
+        self.assertEqual(
+            self.git(tree, "status", "--porcelain"), "", "the links are ignored: push.sh takes a clean tree"
+        )
+
+    def test_worktrees_at_one_lock_share_one_environment(self):
+        first, second = self.add("wt-a"), self.add("wt-b")
+        self.assertEqual(os.readlink(first / ".venv"), os.readlink(second / ".venv"))
+        self.assertEqual([p.name for p in self.envs.iterdir()], [Path(os.readlink(first / ".venv")).name])
+
+    def test_the_real_ignore_file_ignores_the_links(self):
+        for name in (".venv", "config", "collections", "roles/galaxy"):
+            with self.subTest(link=name):
+                done = subprocess.run(
+                    ["git", "check-ignore", "-q", name], cwd=ROOT, timeout=bounds.CHILD, check=False
+                )
+                self.assertEqual(
+                    done.returncode, 0, "a link is a file to git: no trailing slash in its pattern"
+                )
+
+    def test_a_path_that_is_there_is_refused(self):
+        (self.tmp / "taken").mkdir()
+        done = self.tool("add", str(self.tmp / "taken"), check=False)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("already there", done.stderr)
+
+
+class Env(Base):
+    def test_a_changed_lock_gets_its_own_environment_and_leaves_the_others(self):
+        first, second = self.add("wt-a"), self.add("wt-b")
+        shared = os.readlink(first / ".venv")
+        (second / "uv.lock").write_text("lock 2\n")
+        self.tool("env", "--quiet", str(second))
+        self.assertNotEqual(os.readlink(second / ".venv"), shared)
+        self.assertEqual(os.readlink(first / ".venv"), shared)
+        self.assertEqual(len(list(self.envs.iterdir())), 2)
+        last = self.calls.read_text().splitlines()[-1]
+        self.assertEqual(
+            last.split()[:2], [str(second), os.readlink(second / ".venv")], "uv worked on the new one"
+        )
+
+    def test_an_environment_in_step_is_not_touched(self):
+        tree = self.add("wt-a")
+        before = self.calls.read_text()
+        done = self.tool("env", "--quiet", str(tree))
+        self.assertEqual((done.stdout, self.calls.read_text()), ("", before))
+
+    def test_a_directory_of_its_own_and_a_link_elsewhere_are_left(self):
+        self.tool("env", "--quiet", str(self.clone))
+        self.assertTrue((self.clone / ".venv").is_dir() and not (self.clone / ".venv").is_symlink())
+        tree = self.add("wt-a")
+        (tree / ".venv").unlink()
+        (tree / ".venv").symlink_to(self.clone / ".venv")
+        self.tool("env", "--quiet", str(tree))
+        self.assertEqual(os.readlink(tree / ".venv"), str(self.clone / ".venv"))
+
+    def test_another_place_for_the_environments(self):
+        self.env["DEEPOPS_WORKTREE_ENVS"] = str(self.tmp / "elsewhere")
+        tree = self.add("wt-a")
+        self.assertEqual(Path(os.readlink(tree / ".venv")).parent, self.tmp / "elsewhere")
+
+
+class Prune(Base):
+    def test_only_an_environment_nobody_uses_goes(self):
+        first, second = self.add("wt-a"), self.add("wt-b")
+        (second / "uv.lock").write_text("lock 2\n")
+        self.tool("env", "--quiet", str(second))
+        old, new = Path(os.readlink(first / ".venv")), Path(os.readlink(second / ".venv"))
+        (self.envs / "notes").mkdir()
+        self.assertEqual(self.tool("prune").stdout, "", "both are used")
+        listed = self.tool("envs").stdout
+        self.assertIn(f"{old}: {first}", listed)
+        self.assertIn(f"{new}: {second}", listed)
+        self.git(self.clone, "worktree", "remove", "--force", str(first))
+        self.assertIn(f"{old}: unused", self.tool("envs").stdout)
+        self.assertEqual(self.tool("prune").stdout.strip(), f"removed {old}")
+        self.assertFalse(old.exists())
+        self.assertTrue(new.is_dir())
+        self.assertTrue((self.envs / "notes").is_dir(), "not an environment's name: not this tool's")
+
+    def test_a_worktree_whose_link_lags_its_lock_keeps_its_next_environment(self):
+        # The lock changed and the link has not moved yet: the environment of the new
+        # lock, made by another worktree, is wanted here too.
+        first, second = self.add("wt-a"), self.add("wt-b")
+        (second / "uv.lock").write_text("lock 2\n")
+        self.tool("env", "--quiet", str(second))
+        new = Path(os.readlink(second / ".venv"))
+        (first / "uv.lock").write_text("lock 2\n")
+        self.git(self.clone, "worktree", "remove", "--force", str(second))
+        self.assertEqual(self.tool("prune").stdout, "")
+        self.assertTrue(new.is_dir())
+
+
+if __name__ == "__main__":
+    unittest.main()

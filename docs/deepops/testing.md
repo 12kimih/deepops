@@ -51,6 +51,15 @@ stashed or touched (a shared clone's other edits stay put), nothing untracked in
 counts, and a fix a hook would make is shown for you to apply. To skip roles that have known issues or are
 still in development, list them under `exclude_paths` in `.ansible-lint`.
 
+A worktree for a change is made by
+[`scripts/deepops/worktree.py`](../../scripts/deepops/worktree.py): `worktree.py add
+<path>` starts it at origin's main with what no commit holds (links to the clone's site
+config and Galaxy content, the Kubespray checkout) and with `.venv` linked to the
+environment of its `uv.lock`, which the worktrees at the same lock share
+(`<clone>.venvs/<hash>`; an environment of its own in every worktree is some 12,800
+files). A branch that changes the lock gets its own environment at its next check;
+`worktree.py envs` lists them and `worktree.py prune` removes the ones no worktree uses.
+
 What a run of the check, the hooks or `scripts/push.sh` needs for its own time (the copy
 of the staged tree, the logs, the temporary files of the tests and of Ansible) lives in
 one directory of that run under `/tmp/repo-scratch-<uid>`

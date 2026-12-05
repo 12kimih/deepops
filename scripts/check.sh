@@ -41,6 +41,10 @@ fast=false
 # pinned ones however this script was started.
 if [ -z "${DEEPOPS_CHECK_UV:-}" ]; then
     command -v uv >/dev/null || { echo "uv is required; run scripts/setup.sh." >&2; exit 2; }
+    # A worktree's .venv is a link to the environment of its uv.lock, shared with the
+    # worktrees at the same lock: a changed lock moves the link first, so uv never
+    # changes an environment under the others (scripts/deepops/worktree.py).
+    if [ -L .venv ]; then python3 scripts/deepops/worktree.py env --quiet .; fi
     idle=(); command -v ionice >/dev/null && idle=(ionice -c 3)   # Linux; elsewhere plain
     DEEPOPS_CHECK_UV=1 exec "${idle[@]}" uv run --locked -- scripts/check.sh "$@"
 fi
