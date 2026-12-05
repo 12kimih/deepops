@@ -1,0 +1,30 @@
+---
+# The running registry is a cache only if it refuses an upload (a pull-through cache
+# answers 405 UNSUPPORTED: registry/proxy/proxyblobstore.go Create): an image whose
+# configuration path moves again, or a configuration it cannot read, shows here. An
+# upload it accepts is cancelled before the run stops.
+- name: Start an upload, as anyone who reaches the port can
+  ansible.builtin.uri:
+    url: "http://localhost:{{ standalone_container_registry_port }}/v2/deepops-probe/blobs/uploads/"
+    method: POST
+    status_code: [202, 405]
+  register: standalone_container_registry_upload
+
+- name: Cancel the upload it accepted
+  ansible.builtin.uri:
+    url: "{{ ('http://localhost:' ~ standalone_container_registry_port) if _location is match('/') else '' }}{{ _location }}"
+    method: DELETE
+    status_code: [204, 404]
+  vars:
+    _location: "{{ standalone_container_registry_upload.location }}"
+  when: standalone_container_registry_upload.status == 202
+
+- name: Stop when the cache takes uploads
+  ansible.builtin.assert:
+    that: standalone_container_registry_upload.status == 405
+    fail_msg: >-
+      The registry on port {{ standalone_container_registry_port }} accepted an upload, so
+      it does not run as the pull-through cache {{ standalone_container_registry_config_dir }}/config.yml
+      describes: compare what the container reads (docker inspect
+      {{ standalone_container_registry_svc_name }}, Args and Mounts).
+    quiet: true

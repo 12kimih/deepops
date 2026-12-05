@@ -25,6 +25,12 @@
 #   args         the container's arguments, one word each (["--flag", "value"] or
 #                "--flag=value"): each is passed exactly as given (systemd_exec_arg), so a
 #                space, %, $ or quote is the program's, never systemd's to split or expand
+#   config_files the configuration files the role gives the program, as paths in the
+#                container: each must be named in args and lie under a mount, checked
+#                before the unit is written and again on the running container
+#                (plugins/filter/container_config.py), so a role cannot mount a file
+#                where its image does not look (the registry ran on its image's own
+#                file after the image moved its default path)
 #   after        units it starts after at boot besides Docker (After= only: a unit not
 #                installed there is ignored): what writes a file the container needs
 #                then, such as the CDI specification its --device names
@@ -45,6 +51,7 @@ container_service_keys:
   env: {}
   mounts: []
   args: []
+  config_files: []
   after: []
   state: started
   enabled: true

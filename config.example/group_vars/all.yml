@@ -720,6 +720,8 @@ maas_region_controller_url: 'http://{{ maas_region_controller }}:5240/MAAS'
 ################################################################################
 standalone_container_registry_cache_enable: true
 #standalone_container_registry_port: "5000"
+# How long a cached image stays after its last pull from upstream: the cache's disk use.
+#standalone_container_registry_cache_ttl: 168h
 
 # Registries Docker pulls from over plain HTTP, and mirrors it tries before Docker Hub
 # (daemon.json, roles/docker). group_vars/slurm-cluster.yml and k8s_cluster.yml point

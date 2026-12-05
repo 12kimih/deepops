@@ -514,7 +514,7 @@ sha256sum -c SHA256SUMS
    docker load -i /tmp/images/deepops-images.tar   # every pin, the registry among them
    docker volume create registry-images
    docker run -d -p 5000:5000 --restart=always --name registry \
-     -v registry-images:/var/lib/registry registry:3.1.2
+     -v registry-images:/var/lib/registry registry:3.1.3
    ```
 
 4. Import, retag, and push every archived image on that registry host. Preserve

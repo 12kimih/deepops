@@ -1,0 +1,33 @@
+---
+# A cache serves what its storage holds for a tag the upstream does not answer for
+# (distribution's registry/proxy/proxytagservice.go), so content pushed while the
+# registry took pushes (registry:3 ran on its image's example file, which has no proxy
+# section, until this role mounted its own where the image reads it) must not be served
+# as the upstream's. The registry is stopped and the run fails, naming what was pushed;
+# the cache fetches again what is pulled once the store is emptied.
+- name: Look for content the cache did not fetch
+  ansible.builtin.command:
+    argv: [python3, -I, -c, "{{ lookup('ansible.builtin.file', 'pushed-content.py') }}", "{{ standalone_container_registry_data_dir }}"]
+  register: standalone_container_registry_pushed
+  changed_when: false
+  check_mode: false  # read-only
+
+- name: Stop a cache that holds pushed content
+  when: standalone_container_registry_pushed.stdout | from_json | length > 0
+  block:
+    - name: Stop the registry
+      systemd_unit:
+        name: "{{ standalone_container_registry_svc_name }}"
+        state: stopped
+      failed_when: false  # not there yet on a first run
+
+    - name: Report the pushed content
+      ansible.builtin.fail:
+        msg: >-
+          {{ standalone_container_registry_data_dir }} holds manifests the pull-through cache
+          did not fetch (no expiry entry in its scheduler-state.json), so they were pushed:
+          {{ standalone_container_registry_pushed.stdout | from_json | join(', ') }}. The
+          registry is stopped. Empty the store (remove
+          {{ standalone_container_registry_data_dir }}/docker and
+          {{ standalone_container_registry_data_dir }}/scheduler-state.json) and run this
+          again.

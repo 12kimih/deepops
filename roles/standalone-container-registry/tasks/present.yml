@@ -90,6 +90,10 @@
     - not docker_preview_installs | default(false)  # roles/docker
     - standalone_container_registry_earlier.exists | default(false)
 
+- name: Stop a cache that holds pushed content
+  ansible.builtin.include_tasks: pushed.yml
+  when: standalone_container_registry_cache_enable | bool
+
 - name: Run the registry
   ansible.builtin.include_role:
     name: container_service
@@ -104,11 +108,19 @@
       # The registry exports traces to localhost:4318 unless told not to (its docs).
       env: "{{ proxy_env | combine({'OTEL_TRACES_EXPORTER': 'none'}) }}"
       mounts:
-        - {src: "{{ standalone_container_registry_config_dir }}", dst: /etc/docker/registry, readonly: true}
+        - {src: "{{ standalone_container_registry_config_dir }}", dst: "{{ standalone_container_registry_config_path | dirname }}", readonly: true}
         - {src: "{{ standalone_container_registry_data_dir }}", dst: /var/lib/registry}
+      args: ["{{ standalone_container_registry_config_path }}"]
+      config_files: ["{{ standalone_container_registry_config_path }}"]
       # It reads its configuration only at start.
       notify: [Restart the registry]
       health_url: "http://localhost:{{ standalone_container_registry_port }}/v2/"
+
+- name: Check the cache refuses an upload
+  ansible.builtin.include_tasks: refuses-upload.yml
+  when:
+    - standalone_container_registry_cache_enable | bool
+    - not ansible_check_mode
 
 - name: Record the component as present
   ansible.builtin.include_role:
