@@ -140,6 +140,54 @@ class Units(unittest.TestCase):
             self.assertEqual(list(values), [prom.key("host_evidence_last_success_timestamp_seconds")])
 
 
+def shown(name, state, began, ended, kind="notify", remain="no", by="", load="loaded"):
+    return (f"Id={name}\\nLoadState={load}\\nActiveState={state}\\nType={kind}\\nRemainAfterExit={remain}\\n"
+            f"TriggeredBy={by}\\nActiveEnterTimestampMonotonic={began}\\nInactiveEnterTimestampMonotonic={ended}\\n\\n")  # fmt: skip
+
+
+HOUR = 3600 * 10**6
+STOPPED = "".join((
+    shown("mariadb.service", "inactive", 5 * 10**6, 9 * 24 * HOUR),  # ran nine days, stopped: the incident
+    shown("nfs-server.service", "active", 5 * 10**6, 0, kind="oneshot", remain="yes"),
+    shown("exports.service", "inactive", 5 * 10**6, 2 * HOUR, kind="oneshot", remain="yes"),  # stays active: stopped
+    shown("dmesg.service", "inactive", 5 * 10**6, 6 * 10**6, kind="idle"),  # a job of the boot
+    shown("e2scrub_reap.service", "inactive", 5 * 10**6, HOUR, kind="oneshot"),  # a oneshot that ends
+    shown("io-usage.service", "inactive", 5 * 10**6, HOUR, kind="simple", by="io-usage.timer"),
+    shown("io-usage.timer", "inactive", 5 * 10**6, HOUR, kind=""),  # the timer itself: stopped
+    shown("never.service", "inactive", 0, 0),  # never started this boot (held at install)
+    shown("broken.service", "failed", 5 * 10**6, HOUR),  # the failed units' own alert
+    shown("ufw.service", "inactive", 5 * 10**6, HOUR, load="masked"),
+    shown("gone.service", "inactive", 0, 0, load="not-found"),
+))  # fmt: skip
+SYSTEMCTL_STOPPED = f"""case "$*" in
+  list-dependencies*) printf 'default.target\\n  mariadb.service\\n  nfs-server.service\\n  system.slice\\n  io-usage.timer\\n' ;;
+  *LoadState*) printf '{STOPPED}' ;;
+esac
+"""
+
+
+class Stopped(unittest.TestCase):
+    def test_a_unit_the_boot_starts_that_ran_and_was_stopped(self):
+        """2026-12-05: a package's script stopped the accounting database; its unit was
+        inactive, not failed, and nothing said so for three hours."""
+        h = Host(self)
+        values = he.collect(h.cfg(systemctl=h.command("systemctl", SYSTEMCTL_STOPPED)), now=5)
+        stopped = sorted(dict(labels)["name"] for (name, labels), _ in values.items()
+                         if name == "host_evidence_unit_stopped_info")  # fmt: skip
+        self.assertEqual(stopped, ["exports.service", "io-usage.timer", "mariadb.service"])
+
+    def test_only_the_boot_targets_units_are_asked_for(self):
+        h = Host(self)
+        log = h.d / "asked"
+        script = f"""case "$*" in
+  list-dependencies*) printf 'default.target\\n  mariadb.service\\n  -.mount\\n  basic.target\\n    ssh.socket\\n' ;;
+  *LoadState*) echo "$*" > {log} ;;
+esac
+"""
+        he.collect(h.cfg(systemctl=h.command("systemctl", script)), now=5)
+        self.assertEqual(log.read_text().split(" -- ")[1].split(), ["mariadb.service", "ssh.socket"])
+
+
 class Program(unittest.TestCase):
     def test_the_command_writes_the_textfile_and_refuses_a_broken_config(self):
         h = Host(self)

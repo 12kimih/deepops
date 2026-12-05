@@ -605,6 +605,57 @@ tests:
               summary: "nfs-server.service failed on n1"
               description: "`systemctl status nfs-server.service` and `journalctl -b -u nfs-server.service` on n1 say why; once fixed, `systemctl reset-failed nfs-server.service` clears the alert."
 
+  - name: a unit the boot starts that was stopped is said, with the queue of Slurm's accounting
+    # 2026-12-05: a removed package's postrm stopped the accounting database when it was
+    # purged. Its unit was inactive, not failed, so nothing fired for three hours while
+    # slurmctld's queue to slurmdbd grew from the first minute.
+    interval: 1m
+    input_series:
+      - series: 'node_systemd_unit_state{host="m",instance="m:9100",name="mariadb.service",state="active",type="notify"}'
+        values: '0x20'
+      - series: 'node_systemd_unit_state{host="m",instance="m:9100",name="mariadb.service",state="inactive",type="notify"}'
+        values: '1x20'
+      - series: 'node_systemd_unit_state{host="m",instance="m:9100",name="slurmdbd.service",state="active",type="simple"}'
+        values: '1x20'
+      # A host whose database was never there runs none: no unit, no alert.
+      - series: 'node_systemd_unit_state{host="n1",instance="n1:9100",name="slurmd.service",state="active",type="notify"}'
+        values: '1x20'
+      - series: 'slurm_slurmdbd_queue_size{host="m",instance="m:6817",job="slurmctld-scheduler"}'
+        values: '0 28+20x20'
+      - series: 'host_evidence_unit_stopped_info{host="m",instance="m:9100",name="mariadb.service"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: SlurmAccountingDatabaseDown
+        exp_alerts:
+          - exp_labels: {host: "m", instance: "m:9100", name: "mariadb.service", severity: "critical", state: "active", type: "notify"}
+            exp_annotations:
+              evidence: "Units: mariadb.service inactive, slurmdbd.service active. Records queued at slurmctld: 68 on m. Host up for: no data."
+              dashboard: "d/slurm-scheduler?"
+              summary: "mariadb.service, the database of Slurm's accounting, is not running on m"
+              description: "slurmdbd runs but cannot store or answer: sacct, sacctmgr and the tools that read accounts and QoS fail, and slurmctld queues its records. `systemctl status mariadb.service` and `journalctl -b -u mariadb.service` on m say what stopped it; `systemctl start mariadb.service` brings it back and slurmdbd reconnects by itself."
+      - eval_time: 6m
+        alertname: HostServiceStopped
+        exp_alerts:
+          - exp_labels: {host: "m", instance: "m:9100", name: "mariadb.service", severity: "warning"}
+            exp_annotations:
+              evidence: "Stopped units on the host: mariadb.service. Failed units on the host: none. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=m&"
+              summary: "mariadb.service is stopped on m, though the host starts it at boot"
+              description: "It ran and something stopped it (a package's script, a person): `journalctl -b -u mariadb.service` on m says what. `systemctl start mariadb.service` brings it back; one meant to stay off is disabled or masked (host_baseline_masked_units)."
+      - eval_time: 9m
+        alertname: SlurmAccountingQueued
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: SlurmAccountingQueued
+        exp_alerts:
+          - exp_labels: {host: "m", instance: "m:6817", job: "slurmctld-scheduler", severity: "critical"}
+            exp_annotations:
+              evidence: "248 records queued. Units: mariadb.service on m inactive, slurmdbd.service on m active."
+              dashboard: "d/slurm-scheduler?"
+              summary: "Slurm's accounting records have been waiting at slurmctld on m for 10 minutes (248 queued)"
+              description: "slurmdbd is not taking them: it is down, or its database is. `systemctl status slurmdbd` and the database's unit on the accounting host, and `journalctl -u slurmdbd` there, say which; slurmctld sends the queue once slurmdbd answers and drops records past MaxDBDMsgs."
+
   - name: one person's failed user manager alerts no one; three people's on one host is the host's
     # 2026-12-03: one user@UID.service failed (a unit of the person's own that would not
     # stop) and reached the administrators, who can fix nothing in it; it also told of a

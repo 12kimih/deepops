@@ -252,15 +252,26 @@ the same in every alert. A value takes a format: `{value:bytes}`, `percent`, `du
 script's `EXEMPT` (`tests/monitoring/test_alert_evidence.py`); every query is checked as
 PromQL, and the rule cases in `tests/monitoring/` hold what each renders with and without
 data. What Prometheus does not hold (a log line) is not in the evidence: the description
-names the command that shows it. Three facts no exporter gives are read on each host
+names the command that shows it. Four facts no exporter gives are read on each host
 every minute by `roles/host_evidence` (`playbooks/slurm-cluster/host-evidence.yml`, on
 with the monitoring): the processes on a GPU in no Slurm job
 (`host_evidence_gpu_process_bytes{device,user,process}`), the memory each person's
 logins and jobs hold without the page cache
-(`host_evidence_user_memory_bytes{user,source}`, for `HostMemoryExhausted`) and each
+(`host_evidence_user_memory_bytes{user,source}`, for `HostMemoryExhausted`), each
 failed unit's result and exit status (`host_evidence_unit_failed_info{name,result,detail}`,
-for `HostSystemdUnitFailed`). `HostEvidenceStale` and `HostEvidenceNeverReported` warn
-when it stops.
+for `HostSystemdUnitFailed`) and each unit the host starts at boot that ran and was
+stopped (`host_evidence_unit_stopped_info{name}`, for `HostServiceStopped`: a stopped
+unit is inactive, not failed, and no exporter says it was meant to run).
+`HostEvidenceStale` and `HostEvidenceNeverReported` warn when it stops.
+
+Slurm's accounting has its own two (`rules/slurm.yml`, group `slurm-accounting`): `SlurmAccountingQueued`
+when slurmctld's queue to slurmdbd (`slurm_slurmdbd_queue_size`, on slurmctld's metrics
+endpoint) stays above zero for ten minutes, whatever the cause, and
+`SlurmAccountingDatabaseDown` when the database's unit beside a running slurmdbd is not
+active. A removed package's purge once stopped that database for three hours unseen
+(`roles/host_baseline` now holds every removal and purge to the units the host keeps
+up, `library/unit_guard`, and leaves a removed package whose purge would touch what an
+installed one took over, `library/purge_plan`).
 
 A notice also links where to look and what to do, with the site's addresses (set in the
 config, never in the rules): each alert's dashboard under `alertmanager_dashboard_url`

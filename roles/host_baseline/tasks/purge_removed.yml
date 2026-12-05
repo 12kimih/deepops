@@ -1,26 +1,62 @@
 ---
 # Packages removed but not purged (dpkg rc): their configuration, init scripts and, for a
-# kernel, its module tree stay behind; purging them takes only those (nothing installed
-# is touched). Debian family only.
-- name: Find the packages removed but not purged
-  ansible.builtin.command:
-    argv: [dpkg-query, -W, -f, '${db:Status-Abbrev} ${binary:Package}\n']
-  register: host_baseline_removed_state
-  changed_when: false
+# kernel, its module tree stay behind. Purging one deletes those and runs the package's
+# own postrm, written for the release it came from: where an installed package has since
+# taken over what that script touches (a successor that replaces it, a unit the script
+# names, a configuration file both list), the purge is not this run's to make. Such a
+# package is left and reported with the reason (library/purge_plan,
+# plugins/module_utils/package_purge.py); a person who has read its postrm names it in
+# host_baseline_purge_reviewed. An old release's database package, purged beside the
+# one that replaced it, stopped the accounting database (2026-12-05). Debian family only.
+- name: Plan the purge of the packages removed but not purged
+  purge_plan:
+    reviewed: "{{ host_baseline_purge_reviewed }}"
+  register: host_baseline_purge
   check_mode: false  # read-only; --check needs the result
 
-- name: Note them
-  ansible.builtin.set_fact:
-    host_baseline_unpurged: "{{ host_baseline_removed_state.stdout_lines | select('match', 'rc ') | map('split') | map('last') | list }}"
-
-- name: Report how many there are
+- name: Report what is purged and what is left for a person
   ansible.builtin.debug:
-    msg: "{{ inventory_hostname }}: {{ host_baseline_unpurged | length }} removed packages to purge"
-  when: host_baseline_unpurged | length > 0
+    msg: >-
+      {{ inventory_hostname }}: {{ host_baseline_purge.purge | length }} removed packages
+      to purge{{ ': ' ~ (host_baseline_purge.purge | join(', ')) if host_baseline_purge.purge else '' }};
+      left, their purge would touch what is installed (read the postrm, then
+      host_baseline_purge_reviewed):
+      {% for name, reasons in host_baseline_purge.held | dictsort %}{{ name }} ({{ reasons | join('; ') }}){{ ', ' if not loop.last }}{% else %}none{% endfor %}
+  when: host_baseline_purge.removed | length > 0
 
-- name: Purge them
-  change_command:
-    argv: "{{ ['dpkg', '--purge'] + host_baseline_unpurged }}"
-  environment:
-    DEBIAN_FRONTEND: noninteractive
-  when: host_baseline_unpurged | length > 0
+# A removed package has nothing of its own running, so no service is its to start, stop
+# or restart: the purge runs under the hold on service actions (roles/quiet_install: the
+# policy invoke-rc.d and deb-systemd-invoke ask), and a script that insists fails its own
+# purge instead of stopping a unit. The units the host keeps up are read first and again
+# after, whatever happened (library/unit_guard): what neither the plan nor the hold
+# stopped (a script calling systemctl itself) still cannot leave one down unseen.
+- name: Purge them, holding the host's units
+  when: host_baseline_purge.purge | length > 0
+  block:
+    - name: Read the units the host keeps up before the purge
+      unit_guard:
+        state: snapshot
+      register: host_baseline_purge_units
+
+    - name: Hold every service where it is for the purge
+      ansible.builtin.include_role:
+        name: quiet_install
+        tasks_from: hold
+
+    - name: Purge them
+      change_command:
+        argv: "{{ ['dpkg', '--purge'] + host_baseline_purge.purge }}"
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+  always:
+    - name: Let services start again
+      ansible.builtin.include_role:
+        name: quiet_install
+        tasks_from: release
+
+    - name: Refuse a purge that left a unit of the host down
+      unit_guard:
+        state: verify
+        before: "{{ host_baseline_purge_units.units }}"
+        packages: "{{ host_baseline_purge.purge }}"
+      when: host_baseline_purge_units.units is defined
