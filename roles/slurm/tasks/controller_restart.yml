@@ -99,17 +99,22 @@
         - slurm_nodes_told is defined
         - slurm_nodes_told is changed
 
+    # The step that failed and what it said: a failed scontrol reconfigure leaves unknown
+    # whether the nodes fetched this run's files.
     - name: Report the refused configuration
       vars:
         _back: >-
           {{ slurm_conf_restored.results | select('changed') | map(attribute='item.item') | list
              + slurm_conf_unadded.results | select('changed') | map(attribute='item.item') | list }}
+        _said: "{{ ansible_failed_result.stderr | default('', true) | trim or ansible_failed_result.msg | default('') }}"
+        _nodes: >-
+          {{ "were told to fetch them again." if slurm_nodes_told is defined and slurm_nodes_told is changed
+             else ("may or may not have fetched this run's (scontrol reconfigure failed)."
+                   if slurm_nodes_told is defined and slurm_nodes_told is failed else "were not reconfigured.") }}
       ansible.builtin.fail:
         msg: |-
-          This run's Slurm configuration was not kept: {{ ansible_failed_result.msg | default('') }}
+          This run's Slurm configuration was not kept ({{ ansible_failed_task.name }}): {{ _said }}
           {{ 'The previous files (' ~ _back | join(', ') ~ ') are back and slurmctld was restarted on them; the nodes '
-             ~ ('were told to fetch them again.' if slurm_nodes_told is defined and slurm_nodes_told is changed
-                else 'were not reconfigured.')
-             if _back | length > 0 else 'No file this run wrote was put back.' }}
+             ~ _nodes if _back | length > 0 else 'No file this run wrote was put back.' }}
           slurmctld's journal:
           {{ slurm_ctld_journal.stdout }}

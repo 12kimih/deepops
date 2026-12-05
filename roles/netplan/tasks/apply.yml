@@ -55,6 +55,7 @@
     - name: Check netplan accepts it
       ansible.builtin.command:
         argv: [netplan, generate]
+      register: netplan_generate
       changed_when: false
       when: not ansible_check_mode
   rescue:
@@ -68,9 +69,15 @@
           - "{{ netplan_rollback_dir }}"
           - "{{ netplan_dir }}"
 
+    # Which step failed, as it said it: only netplan generate's own refusal is called one.
     - name: Report that the configuration was refused
       ansible.builtin.fail:
-        msg: "netplan refused the change to {{ netplan_apply_file }}; the previous configuration is back in place"
+        msg: >-
+          {{ ('netplan generate refused the change to ' ~ netplan_apply_file ~ ': '
+              ~ (netplan_generate.stderr | default('') | trim))
+             if netplan_generate.rc | default(0) != 0
+             else (ansible_failed_task.name ~ ' failed: ' ~ (ansible_failed_result.msg | default('') | trim)) }}
+          The previous configuration is back in place.
 
 - name: Arm the way back
   change_command:
