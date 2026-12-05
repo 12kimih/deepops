@@ -238,7 +238,7 @@ groups:
       # behind; the notice names them in the command and the components beside it. Three
       # days: a sync is not an emergency, and a fresh deploy shows at the host's next
       # os-updates run (daily). Work waiting for a run, not a fault (class backlog,
-      # roles/alertmanager: said when it begins, then once a day).
+      # roles/alertmanager: said when it begins, then at most twice a day).
       - alert: ComponentNotDeployed
         expr: count by (playbook, role) (count by (playbook, role, host) (deepops:component_behind:info{reason="older"}))
         for: 3d
