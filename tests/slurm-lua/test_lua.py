@@ -377,20 +377,7 @@ class NodeAccess(unittest.TestCase):
     closed every SSH login to the nodes on 2026-11-20: the operators must never reach it,
     and the configuration it reads must not go before slurmd has its own copy."""
 
-    ACCESS = load("roles/slurm/tasks/node-access.yml")
-
-    def test_the_operators_list_comes_before_pam_slurm_adopt(self):
-        blocks = [
-            t["blockinfile"]["block"]
-            for t in self.ACCESS
-            if t.get("blockinfile", {}).get("path") == "/etc/pam.d/sshd"
-        ]
-        self.assertEqual(len(blocks), 2)
-        for block in blocks:
-            lines = block.splitlines()
-            self.assertIn("pam_listfile.so", lines[0])
-            self.assertTrue(all("pam_slurm_adopt" not in line for line in lines[:1]))
-            self.assertTrue(any("pam_slurm_adopt" in line for line in lines[1:]))
+    # The operators' list before pam_slurm_adopt: tests/slurm-node-access, on the rendered stack.
 
     def test_local_configuration_goes_only_after_the_daemon_has_its_copy(self):
         for path, daemon in (("compute.yml", "slurmd"), ("misc-node.yml", "sackd")):

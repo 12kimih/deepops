@@ -19,6 +19,22 @@
     - localusers
     - people
 
+# pam_slurm_adopt refuses on its own failures (action_adopt_failure=deny,
+# action_generic_failure=deny, below): only the operators' bypass, evaluated before it,
+# then lets anyone but root in. Without an operator listed, nobody but root would be.
+- name: Refuse node access that would keep out every operator
+  ansible.builtin.assert:
+    that: slurm_allow_ssh_user | length > 0
+    fail_msg: >-
+      slurm_allow_ssh_user is empty: pam_slurm_adopt on {{ inventory_hostname }} refuses
+      everyone without a job there, and on its own failures too, so only root could log
+      in. List the operators (for a roster, give them the admin role).
+    quiet: true
+  when: slurm_enable_pam_slurm_adopt
+  tags:
+    - localusers
+    - people
+
 - name: Install /etc/localusers
   ansible.builtin.template:
     src: etc/localusers
@@ -60,12 +76,35 @@
     - slurm_enable_pam_slurm_adopt
     - not slurm_pam_adopt_module.stat.exists or not (slurm_pam_adopt_module.stat.isreg | default(false))
 
+# The account stack sshd runs: its own lines and includes (common-account), then this
+# block at the end, the order pam_slurm_adopt.html asks (the module last; the includes
+# before it). Within the block the operators' list comes first, sufficient: one listed
+# never reaches pam_slurm_adopt (pam_slurm_adopt.html "Administrative Access", the
+# pam_listfile example, onerr=fail as there). For everyone else pam_slurm_adopt decides
+# (contribs/pam_slurm_adopt/pam_slurm_adopt.c, 26.05.6):
+#   root: let through before Slurm is read at all (PAM_IGNORE), whatever the options.
+#   no job of theirs on this node (none, or only on other nodes): refused
+#     (action_no_jobs, default deny).
+#   slurmd down: its RuntimeDirectory /run/slurm, the configuration cache, goes with
+#     it, so Slurm cannot be read and the module ends the sshd process (fatal) for any
+#     user it reaches: refused, as before. A user with a job is not adopted then either.
+#   slurmctld unreachable: not asked; the steps on this node are read locally (the
+#     slurmstepd sockets), so a user with a job is adopted and one without refused.
+#   the node's name not found (stepd_available fails): refused (action_generic_failure
+#     deny; the default ignore let the user in unconfined).
+#   a job here but the adoption into its extern step failing: refused
+#     (action_adopt_failure deny; the default allow let the user in unconfined).
+#   several jobs here and the source job unknown: the newest is taken (action_unknown,
+#     default newest; the docs give no production advice). disable_x11 (0, Slurm's X11
+#     forwarding kept), join_container (true, the job's namespace/linux private
+#     directories joined) and nodename (unset: NodeName is the host name here) keep their
+#     defaults; the docs advise none.
+# deny on both failures is what pam_slurm_adopt.html advises for production ("plugin
+# failures may allow users to log in unconfined"; owner 2026-12-06).
 - name: Configure /etc/pam.d/sshd to restrict node access without jobs
   ansible.builtin.blockinfile:
     path: /etc/pam.d/sshd
-    block: |
-      -account sufficient pam_listfile.so item=user sense=allow file=/etc/localusers
-      -account required {{ slurm_pam_lib_dir }}/pam_slurm_adopt.so
+    block: "{{ slurm_pam_account_block }}"
     insertafter: EOF
     marker: "# {mark} ANSIBLE MANAGED BLOCK (ansible-role-slurm)"
   tags:
@@ -74,12 +113,14 @@
     - slurm_enable_pam_slurm_adopt
     - slurm_restrict_node_access
 
+# The same, adopting a user's login into their job where one runs and refusing nobody:
+# pam_slurm_adopt is sufficient here, so its refusal is passed over (PAM: a sufficient
+# module's failure is ignored), and with action_no_jobs=ignore a user without a job
+# falls through to the stack's earlier result. The failure options are the same.
 - name: Configure /etc/pam.d/sshd to adopt processes but not otherwise deny access
   ansible.builtin.blockinfile:
     path: /etc/pam.d/sshd
-    block: |
-      -account sufficient pam_listfile.so item=user sense=allow file=/etc/localusers
-      -account sufficient {{ slurm_pam_lib_dir }}/pam_slurm_adopt.so action_no_jobs=ignore
+    block: "{{ slurm_pam_account_block }}"
     insertafter: EOF
     marker: "# {mark} ANSIBLE MANAGED BLOCK (ansible-role-slurm)"
   tags:

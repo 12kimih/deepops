@@ -193,7 +193,10 @@ slurm_contain_ssh: true
 # Users who may SSH to a compute node without a job there (pam_slurm_adopt with
 # slurm_restrict_node_access), besides root: /etc/localusers. The list is the whole
 # answer, the same whoever runs the play; the user Ansible connects as must be on it
-# (or be root), or the next run could not log in, and the play stops to say so.
+# (or be root), or the next run could not log in, and the play stops to say so. It must
+# name at least one operator: pam_slurm_adopt also refuses on its own failures
+# (action_adopt_failure and action_generic_failure deny, tasks/node-access.yml), and only
+# this list, evaluated before it, lets an operator in then.
 slurm_allow_ssh_user: []
 slurm_db_username: slurm
 # The accounting database's server settings (MariaDB), which accounting.html asks to
