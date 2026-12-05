@@ -55,54 +55,8 @@
   loop: "{{ open_ondemand_apache_modules }}"
   notify: Restart apache2
 
-- name: Find which of the old login's Apache modules are on
-  ansible.builtin.stat:
-    path: "/etc/apache2/mods-enabled/{{ item }}.load"
-  loop: "{{ open_ondemand_apache_modules_off }}"
-  register: open_ondemand_modules_off_state
-
-# a2dismod refuses a module whose package is gone, so only those still enabled. Apache
-# keeps running with what it loaded until its restart: the configuration is read
-# without the modules first, and a site or a setting that still uses one (a hand-made
-# virtual host with basic authentication) gets them back and stops the run, where the
-# restart would have left the portal down.
-- name: Turn the old login's Apache modules off, while the configuration loads without them
-  vars:
-    _open_ondemand_modules_on: "{{ open_ondemand_modules_off_state.results | selectattr('stat.exists') | list }}"
-  when: _open_ondemand_modules_on | length > 0
-  block:
-    - name: Turn the old login's Apache modules off
-      community.general.apache2_module:
-        name: "{{ item.item }}"
-        state: absent
-      loop: "{{ _open_ondemand_modules_on }}"
-      loop_control:
-        label: "{{ item.item }}"
-      notify: Restart apache2
-
-    - name: Read the Apache configuration without them
-      ansible.builtin.command:
-        argv: [apache2ctl, configtest]
-      changed_when: false
-      when: not ansible_check_mode  # a preview turned nothing off
-  rescue:
-    - name: Turn the modules the configuration still uses back on
-      community.general.apache2_module:
-        name: "{{ item.item }}"
-        state: present
-      loop: "{{ _open_ondemand_modules_on }}"
-      loop_control:
-        label: "{{ item.item }}"
-
-    - name: Say what keeps the old login's modules
-      ansible.builtin.fail:
-        msg: >-
-          Apache's configuration does not load without
-          {{ _open_ondemand_modules_on | map(attribute='item') | join(', ') }}
-          ({{ ansible_failed_result.stderr | default(ansible_failed_result.msg | default('')) | trim }}).
-          They are on again and Apache was not restarted. Remove what still uses them
-          (apache2ctl configtest names the file), or take the module out of
-          open_ondemand_apache_modules_off, then run again.
+- name: Turn the old login's Apache modules off
+  ansible.builtin.import_tasks: apache_modules_off.yml
 
 # Only while no enabled site or configuration names it.
 - name: Look for a configuration that still reads the old login file

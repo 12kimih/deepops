@@ -17,11 +17,16 @@ open_ondemand_packages:
   - libapache2-mod-auth-openidc
 # Apache modules the generated portal config and the proxied services need.
 open_ondemand_apache_modules: [ssl, rewrite, headers, proxy, proxy_http, proxy_wstunnel, lua, auth_openidc]
-# Apache modules of the portal's login before Dex (Basic and PAM authentication, with a
+# The portal's login before Dex (Basic authentication against PAM, mod_authnz_pam, or a
 # hand-made password file): the portal logs in through Dex alone (AuthType
-# openid-connect), so they stay off, and the password file goes (2026-12-03: both were
-# still there from 2025).
-open_ondemand_apache_modules_off: [authnz_pam, auth_basic, authn_file]
+# openid-connect, ood-portal-generator's Dex default), so authnz_pam stays off and the
+# password file goes. auth_basic and authn_file stay on: Debian's apache2 enables both
+# on every install (postinst enable_default_modules), a2dismod refuses them without -f
+# (its essential_module_list), and they act only where a configuration says AuthType
+# Basic (httpd docs: mod_authn_core AuthType, mod_authn_file AuthUserFile), which the
+# portal's does not.
+open_ondemand_apache_modules_off: [authnz_pam]
+open_ondemand_apache_mods_enabled: /etc/apache2/mods-enabled
 open_ondemand_old_login_file: /etc/apache2/.htpasswd
 open_ondemand_portal_generator: /opt/ood/ood-portal-generator/sbin/update_ood_portal
 # What the generator writes, each moved aside under a dated name when it is replaced.
