@@ -628,6 +628,10 @@ tests:
         values: '1x80'
       - series: 'scratch_space_purge_truncated{host="s", instance="s:9100"}'
         values: '1x80'
+      - series: 'scratch_space_purge_clock_known{host="u", instance="u:9100", clock="access"}'
+        values: '0x80'
+      - series: 'scratch_space_purge_clock_known{host="s", instance="s:9100", clock="access"}'
+        values: '1x80'
     alert_rule_test:
       - eval_time: 70h
         alertname: ScratchSpaceCleanupStale
@@ -662,6 +666,15 @@ tests:
               dashboard: "d/storage-io?"
               summary: "The scratch space cleanup on s stops at its entry bound"
               description: "Each run looked at scratch_space_purge_max_entries entries and stopped: raise it (roles/scratch_space) or find who holds the files (`quota -s`, disk report)."
+      - eval_time: 1h
+        alertname: ScratchSpaceCleanupClockUnknown
+        exp_alerts:
+          - exp_labels: {severity: warning, host: u, instance: "u:9100", clock: access}
+            exp_annotations:
+              evidence: "Clock not recorded: access. Units listed: no data."
+              dashboard: "d/storage-io?"
+              summary: "The scratch space cleanup on u cannot read its access clock"
+              description: "The scratch filesystem does not record what the cleanup judges by (mounted noatime under the access clock), so it lists and removes nothing: mount it relatime (host_baseline_mount_options) or set scratch_space_purge_clock. `journalctl -u scratch-space-purge` names the mount."
 
   - name: shared data nobody asked for is the administrators' after a day, named with what leavers hold
     # Owner 2026-12-04: each entry is its requester's (the ledger); a name no entry
@@ -699,7 +712,20 @@ tests:
         values: '1x10'
       - series: 'shared_data_bot_last_success_timestamp_seconds{host="h", instance="h:9100"}'
         values: '0x10'
+      - series: 'shared_data_clock_known{host="k", instance="k:9100"}'
+        values: '0x10'
+      - series: 'shared_data_entries{host="k", instance="k:9100"}'
+        values: '3x10'
     alert_rule_test:
+      - eval_time: 1h
+        alertname: SharedDataCleanupClockUnknown
+        exp_alerts:
+          - exp_labels: {severity: warning, host: k, instance: "k:9100"}
+            exp_annotations:
+              evidence: "Entries: 3."
+              dashboard: "d/storage-io?"
+              summary: "The shared data's filesystem on k records no reads"
+              description: "It is mounted noatime, so the cleanup cannot tell what is used and sends no notice and removes nothing: mount it relatime (host_baseline_mount_options)."
       - eval_time: 2h
         alertname: SharedDataUsageStale
         exp_alerts: []

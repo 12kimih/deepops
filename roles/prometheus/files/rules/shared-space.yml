@@ -18,6 +18,20 @@ groups:
           # evidence: stale('shared-data-metrics')
           evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(shared-data-metrics)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
+      # The data's filesystem records no reads (noatime): the cleanup judges nothing
+      # (cluster_tools.cleanup clock_known; the bot sends no notice, removes nothing).
+      - alert: SharedDataCleanupClockUnknown
+        expr: shared_data_clock_known == 0
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The shared data's filesystem on {{ $labels.host }} records no reads"
+          description: >-
+            It is mounted noatime, so the cleanup cannot tell what is used and sends no
+            notice and removes nothing: mount it relatime (host_baseline_mount_options).
+          # evidence: rows('Entries', 'shared_data_entries{host=%q}', '{value}', by='host')
+          evidence: "Entries: {{ with printf `shared_data_entries{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
       # No timestamp at all on a host with the unit installed: the alert above has
       # nothing to compare, so the unit's presence stands in.
       - alert: SharedDataUsageNeverReported

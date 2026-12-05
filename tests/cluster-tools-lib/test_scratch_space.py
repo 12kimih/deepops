@@ -1,7 +1,8 @@
-"""cluster_tools.scratch_space: files unused for stale_days are listed for their owner and
-removed grace_days after they were first listed, unless used before; nothing is
-followed through a link or across a filesystem; each person sees their list, files used
-since shown as spared; a folder all due on one date is one line of the list."""
+"""cluster_tools.scratch_space: what is unused for stale_days is listed for its owner, a
+unit at a time (a wholly unused folder whole, never part of a repository or an
+environment in use), and removed grace_days after it was first listed, unless used
+before, only on enforce; nothing is followed through a link or across a filesystem;
+each person sees their list, what was used since shown as spared."""
 
 import json
 import os
@@ -69,6 +70,7 @@ class Base(unittest.TestCase):
             "state": os.path.join(self.tmp.name, "state.json"), "textfile": os.path.join(self.tmp.name, "s.prom"),
             "textfile_kept": os.path.join(self.tmp.name, "keep", "s.prom"),
             "notice_required": True, "prometheus_url": "", "notice_host": "",
+            "mode": "enforce", "clock": "access", "markers": ss.MARKERS, "mixed": "split", "keep_marker": "",
         }  # fmt: skip
         self.said = []
 
@@ -84,8 +86,16 @@ class Base(unittest.TestCase):
         os.utime(path, (atime if atime is not None else t, t))
         return path
 
-    def run_at(self, now, host=None, check=False):
-        ss.purge(host or Host(), self.cfg, now, check=check, say=self.said.append)
+    def run_at(self, now, host=None, check=False, known=True):
+        ss.purge(host or Host(), self.cfg, now, check=check, say=self.said.append,
+                 clock_known=lambda root, clock: (known, "the test's"))  # fmt: skip
+
+    def path(self, rel):
+        return os.path.join(self.root, rel)
+
+    def touch_dir(self, rel, days_ago):
+        t = NOW - days_ago * DAY
+        os.utime(self.path(rel), (t, t))
 
     def due(self):
         return json.loads(Path(self.cfg["state"]).read_text())["due"]
@@ -111,19 +121,20 @@ class Cleanup(Base):
             text,
         )
 
-    def test_a_stale_file_is_listed_then_removed_after_the_grace_period(self):
+    def test_a_stale_folder_is_listed_then_removed_whole_after_the_grace_period(self):
         old = self.file("alice/run1/out.bin", 70, b"12345")
+        unit = os.path.dirname(old)
         fresh = self.file("alice/keep.txt", 3)
         self.run_at(NOW)
-        self.assertEqual(list(self.due()), [old])
-        self.assertEqual(self.due()[old]["due"], NOW + 14 * DAY, "the clock starts when it is first listed")
+        self.assertEqual(list(self.due()), [unit], "the folder all of whose files are unused is the unit")
+        self.assertEqual(self.due()[unit]["due"], NOW + 14 * DAY, "the clock starts when it is first listed")
+        self.assertEqual((self.due()[unit]["files"], self.due()[unit]["bytes"]), (1, 5))
         self.assertTrue(os.path.exists(old))
         self.run_at(NOW + 13 * DAY)
         self.assertTrue(os.path.exists(old), "not before its date")
-        self.assertEqual(self.due()[old]["due"], NOW + 14 * DAY, "the date is kept, not restarted")
+        self.assertEqual(self.due()[unit]["due"], NOW + 14 * DAY, "the date is kept, not restarted")
         self.run_at(NOW + 14 * DAY)
-        self.assertFalse(os.path.exists(old))
-        self.assertFalse(os.path.exists(os.path.dirname(old)), "the directory it emptied goes")
+        self.assertFalse(os.path.exists(unit), "the folder goes whole")
         self.assertTrue(os.path.exists(fresh) and os.path.isdir(os.path.join(self.root, "alice")))
         values = prom.parse(Path(self.cfg["textfile"]).read_text())
         self.assertEqual(values[prom.key("scratch_space_purge_removed_files")], "1")
@@ -134,7 +145,7 @@ class Cleanup(Base):
         day the file was listed. A notice promised must have been delivered."""
         old = self.file("alice/run1/out.bin", 70)
 
-        def run(day, told, **cfg):
+        def run(day, told, **cfg):  # noqa: E306
             self.cfg.update(cfg)
             self.run_at(NOW + day * DAY, host=Host(told=told))
             values = prom.parse(Path(self.cfg["textfile"]).read_text())
@@ -181,13 +192,14 @@ class Cleanup(Base):
 
     def test_a_running_jobs_files_are_deferred_once_then_go(self):
         # Over NFS a job re-reading a cached file leaves its server atime old: while its
-        # owner has a running job a due file is deferred, once, by stale_days.
+        # owner has a running job a due unit is deferred, once, by stale_days.
         old = self.file("alice/code/train.py", 70)
+        unit = os.path.dirname(old)
         self.run_at(NOW)
         self.run_at(NOW + 14 * DAY, host=Host(busy={"alice"}))
         self.assertTrue(os.path.exists(old))
-        self.assertEqual(self.due()[old]["due"], NOW + (14 + 60) * DAY)
-        self.assertEqual(self.due()[old]["deferred"], NOW + 14 * DAY)
+        self.assertEqual(self.due()[unit]["due"], NOW + (14 + 60) * DAY)
+        self.assertEqual(self.due()[unit]["deferred"], NOW + 14 * DAY)
         values = prom.parse(Path(self.cfg["textfile"]).read_text())
         self.assertEqual(values[prom.key("scratch_space_purge_deferred_files", user="alice")], "1")
         listing = Path(self.root, "alice", ".purge-list").read_text()
@@ -215,8 +227,8 @@ class Cleanup(Base):
 
     def scanned(self, now):
         """The due map of one run, its dates come: the removal still to do."""
-        files, *_, truncated = ss.scan(Host(), self.cfg, now)
-        due = ss.plan(self.cfg, files, {"due": {}}, truncated, now)
+        units, _, _, unseen = ss.scan(Host(), self.cfg, now)
+        due = ss.plan(self.cfg, units, {"due": {}}, unseen, now)
         for entry in due.values():
             entry["due"] = now
         return due
@@ -228,10 +240,12 @@ class Cleanup(Base):
         mine = self.file("alice/sub/x", 70)
         theirs = self.file("bob/data/x", 70)
         due = self.scanned(NOW)
+        self.assertEqual(list(due), [os.path.dirname(mine)])
         os.rename(os.path.dirname(mine), os.path.join(self.root, "alice", "sub.real"))
         os.symlink(os.path.dirname(theirs), os.path.dirname(mine))
-        ss.remove(Host(), self.cfg, due, NOW, False, self.said.append)
+        ss.remove(Host(told={"alice": NOW - 14 * DAY}), self.cfg, due, NOW, False, self.said.append)
         self.assertTrue(os.path.exists(theirs))
+        self.assertTrue(any("no longer the folder that was listed" in s for s in self.said))
         self.assertTrue(os.path.exists(os.path.join(self.root, "alice", "sub.real", "x")))
 
     def test_the_walk_lists_nothing_through_a_swapped_directory(self):
@@ -346,26 +360,32 @@ class Cleanup(Base):
         self.cfg["max_entries"] = 0
         self.run_at(NOW + DAY)
         self.assertIn(old, self.due())
+        self.assertIsNone(self.due()[old]["ident"], "not seen this run: it cannot go until a walk sees it")
+        self.run_at(NOW + 15 * DAY)
+        self.assertTrue(os.path.exists(old))
+        self.cfg["max_entries"] = 100000
+        self.run_at(NOW + 16 * DAY)
+        self.assertFalse(os.path.exists(old), "seen again with its date come: it goes")
 
 
 class Listing(Base):
-    """The list file stays small: a folder whose every file is due on one date is one line."""
+    """The list says what will go: one line per unit, a folder whole (ending in /)."""
 
     def rows(self, login="alice"):
         with open(os.path.join(self.root, login, ss.LIST_NAME), encoding="utf-8") as f:
             return ss.read_list(f.read())[1]
 
-    def test_a_folder_all_due_on_one_date_is_one_line(self):
+    def test_a_folder_all_unused_is_one_line_and_one_unit(self):
         for n in range(1000):
             self.file(f"alice/runs/old/r{n % 7}/f{n}", 70, b"ab")
         self.file("alice/live.txt", 1)
         self.run_at(NOW)
         when = ss.time.strftime("%Y-%m-%d", ss.time.localtime(NOW + 14 * DAY))
-        self.assertEqual(self.rows(), [(when, 2000, 1000, os.path.join(self.root, "alice", "runs") + os.sep)],
-                         "the highest folder that holds only due files")  # fmt: skip
-        self.assertEqual(len(self.due()), 1000, "the cleanup still keeps each file")
+        self.assertEqual(self.rows(), [(when, 2000, 1000, self.path("alice/runs") + os.sep)],
+                         "the highest folder all of whose entries are unused")  # fmt: skip
+        self.assertEqual(list(self.due()), [self.path("alice/runs")], "and the cleanup removes it as one")
 
-    def test_a_folder_with_a_file_in_use_lists_its_due_files_apart(self):
+    def test_a_folder_with_a_file_in_use_lists_its_unused_parts_apart(self):
         a = self.file("alice/d/a", 70)
         self.file("alice/d/b", 1)
         sub = self.file("alice/d/old/c", 70)
@@ -373,28 +393,29 @@ class Listing(Base):
         paths = [r[3] for r in self.rows()]
         self.assertEqual(sorted(paths), sorted([a, os.path.dirname(sub) + os.sep]))
 
-    def test_different_dates_split_the_folder(self):
-        first = self.file("alice/d/x/a", 70)
+    def test_a_unit_that_grows_starts_its_clock_again(self):
+        self.file("alice/d/x/a", 70)
         self.run_at(NOW)
-        second = self.file("alice/d/y/b", 70)
+        self.file("alice/d/y/b", 70)
         self.run_at(NOW + DAY)
-        self.assertEqual(
-            [r[3] for r in self.rows()], [os.path.dirname(first) + os.sep, os.path.dirname(second) + os.sep]
-        )
+        self.assertEqual([r[3] for r in self.rows()], [self.path("alice/d") + os.sep])
+        self.assertEqual(self.due()[self.path("alice/d")]["due"], NOW + 15 * DAY,
+                         "it is not what its owner was told of")  # fmt: skip
 
-    def test_a_whole_personal_directory_is_one_line(self):
+    def test_the_persons_own_directory_is_never_a_unit(self):
         self.file("alice/a", 70)
         self.file("alice/b/c", 70)
         self.run_at(NOW)
         self.assertEqual(
-            [(r[2], r[3]) for r in self.rows()], [(2, os.path.join(self.root, "alice") + os.sep)]
+            sorted((r[2], r[3]) for r in self.rows()),
+            [(1, self.path("alice/a")), (1, self.path("alice/b") + os.sep)],
         )
 
     def test_a_folder_shared_with_someone_else_is_not_one_persons_line(self):
         self.cfg["people"] = {"alice": ME, "bob": ME + 1}
         os.makedirs(os.path.join(self.root, "bob"))
-        mine = self.file("projects/p/mine", 70)
-        theirs = self.file("projects/p/theirs", 70)
+        mine = self.file("projects/p/sub/mine", 70)
+        theirs = self.file("projects/p/sub/theirs", 70)
         host = Host()
         real = host.lstat
 
@@ -405,17 +426,18 @@ class Listing(Base):
             return st
 
         host.lstat = lstat
-        with mock.patch.object(ss, "walk", side_effect=lambda h, top, dev, skip, budget: (
-                (p, h.lstat(p)) for p in [mine, theirs] if p.startswith(top + os.sep))):  # fmt: skip
-            self.run_at(NOW, host=host)
-        self.assertEqual([r[3] for r in self.rows()], [mine])
+        self.run_at(NOW, host=host)
+        self.assertEqual(
+            [r[3] for r in self.rows()], [mine], "each file to its owner, the folder not one unit"
+        )
+        self.assertEqual(self.due()[theirs]["user"], "bob")
 
-    def test_a_cut_short_walk_lists_each_file(self):
-        a = self.file("alice/d/a", 70)
+    def test_a_cut_short_walk_keeps_what_it_did_not_reach_as_listed(self):
+        self.file("alice/d/a", 70)
         self.run_at(NOW)
         self.cfg["max_entries"] = 0
         self.run_at(NOW + DAY)
-        self.assertEqual([r[3] for r in self.rows()], [a], "files it did not reach are unknown")
+        self.assertEqual([r[3] for r in self.rows()], [self.path("alice/d") + os.sep])
 
     def test_a_folder_entry_shows_whole_and_gone_once_removed(self):
         for n in range(3):
@@ -425,9 +447,184 @@ class Listing(Base):
         text, _ = ss.show(Host(), self.root, "alice", NOW)
         self.assertRegex(text, r"goes \d{4}-\d\d-\d\d +3K +3  " + os.path.join(self.root, "alice", "d") + "/")
         self.assertIn("3 due", text)
+        self.assertIn("using any file in it keeps it whole", text)
         shutil.rmtree(os.path.join(self.root, "alice", "d"))
         text, _ = ss.show(Host(), self.root, "alice", NOW)
         self.assertIn("gone", text)
+
+
+class Units(Base):
+    """What goes is a unit, never part of one: the proof on a synthetic tree."""
+
+    TREE = {
+        # A repository in use: one file of .git read two days ago, the rest old.
+        "alice/projects/aegis/.git/config": 70, "alice/projects/aegis/.git/description": 2,
+        "alice/projects/aegis/.git/objects/ab/cdef": 200, "alice/projects/aegis/src/main.py": 70,
+        # A repository nobody touched: all of it old.
+        "alice/projects/oldrepo/.git/HEAD": 100, "alice/projects/oldrepo/README": 100,
+        # A Python environment in daily use, most packages never imported.
+        "alice/env/pyvenv.cfg": 90, "alice/env/lib/site-packages/torch/__init__.py": 1,
+        "alice/env/lib/site-packages/unused/x.py": 90,
+        # A plain folder of independent outputs, old and new, and an old archive in it.
+        "alice/results/run-old-1.log": 80, "alice/results/run-old-2.log": 75,
+        "alice/results/run-new.log": 1, "alice/results/archive/a.tar": 120,
+        # A dataset nobody read.
+        "alice/datasets/imagenet-old/train/0.jpg": 150, "alice/datasets/imagenet-old/val/1.jpg": 150,
+    }  # fmt: skip
+
+    def build(self):
+        for rel, days in self.TREE.items():
+            self.file(rel, days)
+
+    def units(self):
+        return sorted(
+            os.path.relpath(p, self.root) + ("/" if e["dir"] else "") for p, e in self.due().items()
+        )
+
+    def test_the_synthetic_tree_by_unit(self):
+        self.build()
+        self.run_at(NOW)
+        self.assertEqual(self.units(), [
+            "alice/datasets/",                 # all of it unused: the highest such folder, whole
+            "alice/projects/oldrepo/",         # a repository all unused: whole
+            "alice/results/archive/",          # an unused folder beside files in use: whole
+            "alice/results/run-old-1.log",     # a plain folder's unused files: each its own
+            "alice/results/run-old-2.log",
+        ])  # fmt: skip
+        # aegis (a .git, one file in use) and env (pyvenv.cfg, torch in use) stay whole.
+        listed = self.units()
+        self.run_at(NOW + 14 * DAY, host=Host(told={"alice": NOW}))
+        for rel in self.TREE:
+            gone = any(rel == u or rel.startswith(u) for u in listed)
+            self.assertEqual(os.path.exists(self.path(rel)), not gone, rel)
+        self.assertEqual(self.units(), [], "every unit went")
+        for rel in ("alice/datasets", "alice/projects/oldrepo", "alice/results/archive"):
+            self.assertFalse(os.path.lexists(self.path(rel)), f"{rel}: the folder itself too")
+
+    def test_mixed_keep_takes_nothing_from_a_folder_with_anything_in_use(self):
+        self.build()
+        self.cfg["mixed"] = "keep"
+        self.run_at(NOW)
+        self.assertEqual(
+            self.units(), ["alice/datasets/"], "only what is unused whole below the person's own"
+        )
+
+    def test_a_file_used_after_the_listing_keeps_its_whole_unit(self):
+        self.build()
+        due = self.scanned(NOW)
+        readme = self.path("alice/projects/oldrepo/README")
+        os.utime(readme, (NOW + 13 * DAY, os.lstat(readme).st_mtime))  # read on day 13
+        ss.remove(
+            Host(told={"alice": NOW - 14 * DAY}), self.cfg, due, NOW + 14 * DAY, False, self.said.append
+        )
+        self.assertTrue(os.path.exists(self.path("alice/projects/oldrepo/.git/HEAD")), "nothing of it goes")
+        self.assertTrue(any("oldrepo: README: used" in s for s in self.said), self.said)
+
+    def test_another_persons_file_in_a_unit_keeps_it(self):
+        self.file("alice/old/a", 70)
+        due = self.scanned(NOW)
+        entry = due[self.path("alice/old")]
+        judge = ss.judge_for(
+            dict(self.cfg, people={"alice": ME + 5, "bob": ME}),
+            {**entry, "path": self.path("alice/old")},
+            NOW,
+        )
+        self.assertEqual(judge(os.lstat(self.path("alice/old/a")), False), "another person's")
+
+    def test_the_keep_marker_keeps_a_folder_whole_when_the_site_offers_it(self):
+        self.file("alice/data/a", 90)
+        self.file("alice/data/.keep-scratch", 90)
+        self.run_at(NOW)
+        self.assertEqual(self.units(), ["alice/data/"], "off by default: a name like any other")
+        self.cfg["keep_marker"] = ".keep-scratch"
+        self.run_at(NOW + DAY)
+        self.assertEqual(self.units(), [])
+
+    def test_the_modification_clock_ignores_reads(self):
+        self.file("alice/read-daily", 90, atime=NOW - DAY)
+        self.run_at(NOW)
+        self.assertEqual(self.units(), [], "the access clock sees the read")
+        self.cfg["clock"] = "modification"
+        self.run_at(NOW + DAY)
+        self.assertEqual(self.units(), ["alice/read-daily"])
+
+    def scanned(self, now):
+        units, _, _, unseen = ss.scan(Host(), self.cfg, now)
+        due = ss.plan(self.cfg, units, {"due": {}}, unseen, now)
+        for entry in due.values():
+            entry["due"] = now
+        return due
+
+
+class Modes(Base):
+    """enforce removes; report lists, measures and tells, and removes nothing."""
+
+    def test_report_removes_nothing_when_everything_else_says_remove(self):
+        old = self.file("alice/run1/out.bin", 70, b"12345")
+        loose = self.file("alice/loose", 70)
+        self.cfg["mode"] = "report"
+        long_ago = Host(told={"alice": NOW - 30 * DAY}, busy=set())
+        self.run_at(NOW, host=long_ago)
+        self.run_at(NOW + 30 * DAY, host=long_ago)
+        self.assertTrue(os.path.exists(old) and os.path.exists(loose))
+        values = prom.parse(Path(self.cfg["textfile"]).read_text())
+        self.assertEqual(values[prom.key("scratch_space_purge_enforced")], "0")
+        self.assertEqual(values[prom.key("scratch_space_purge_removed_files")], "0")
+        self.assertEqual(values[prom.key("scratch_space_purge_would_remove_files")], "2")
+        self.assertEqual(values[prom.key("scratch_space_purge_would_remove_bytes")], "6")
+        self.assertTrue(any(s.startswith("would remove") for s in self.said))
+        listing = Path(self.root, "alice", ".purge-list").read_text()
+        self.assertIn("mode=report", listing)
+        self.assertIn("nothing is removed", listing)
+        text, _ = ss.show(Host(), self.root, "alice", NOW + 30 * DAY)
+        self.assertIn("would go", text)
+        self.assertIn("nothing is removed", text)
+
+    def test_the_removing_function_refuses_but_on_enforce(self):
+        old = self.file("alice/run1/out.bin", 70)
+        units, *_ = ss.scan(Host(), self.cfg, NOW)
+        due = ss.plan(self.cfg, units, {"due": {}}, set(), NOW)
+        path = os.path.dirname(old)
+        judge = ss.judge_for(self.cfg, {**due[path], "path": path}, NOW)
+        with self.assertRaises(ss.enforcement.NotEnforced):
+            Host().remove_unit(self.root, path, due[path], judge, "report")
+        self.assertTrue(os.path.exists(old))
+        self.assertIsNone(Host().remove_unit(self.root, path, due[path], judge, "enforce"))
+        self.assertFalse(os.path.exists(path))
+
+    def test_the_first_run_on_enforce_starts_every_clock_again(self):
+        self.file("alice/run1/out.bin", 70)
+        unit = self.path("alice/run1")
+        self.cfg["mode"] = "report"
+        self.run_at(NOW)
+        self.assertEqual(self.due()[unit]["due"], NOW + 14 * DAY)
+        self.cfg["mode"] = "enforce"
+        self.run_at(NOW + 20 * DAY, host=Host(told={"alice": NOW}))
+        self.assertTrue(os.path.exists(unit), "a date said with nothing removed is no notice of a removal")
+        self.assertEqual(self.due()[unit]["due"], NOW + 34 * DAY)
+        self.assertTrue(any("every date starts again" in s for s in self.said))
+
+    def test_an_older_cleanups_plan_starts_every_clock_again(self):
+        old = self.file("alice/run1/out.bin", 70)
+        Path(self.cfg["state"]).write_text(json.dumps({"due": {old: {"user": "alice", "due": NOW - DAY}}}))
+        self.run_at(NOW)
+        self.assertEqual(self.due()[self.path("alice/run1")]["due"], NOW + 14 * DAY)
+
+    def test_an_unknown_clock_lists_and_removes_nothing(self):
+        old = self.file("alice/run1/out.bin", 70)
+        self.run_at(NOW)
+        self.assertTrue(Path(self.root, "alice", ".purge-list").exists())
+        self.run_at(NOW + 14 * DAY, host=Host(told={"alice": NOW}), known=False)
+        self.assertTrue(os.path.exists(old))
+        self.assertEqual(self.due(), {})
+        self.assertFalse(Path(self.root, "alice", ".purge-list").exists(), "nothing said to go")
+        values = prom.parse(Path(self.cfg["textfile"]).read_text())
+        self.assertEqual(values[prom.key("scratch_space_purge_clock_known", clock="access")], "0")
+        self.assertTrue(any("clock is unknown" in s for s in self.said))
+
+    def test_the_run_says_its_clock_and_mode(self):
+        self.run_at(NOW)
+        self.assertIn("clock: access (the test's); mode: enforce", self.said)
 
 
 class Show(Base):
@@ -485,11 +682,21 @@ class Cli(Base):
 
     def test_config_is_checked(self):
         path = os.path.join(self.tmp.name, "c.json")
-        Path(path).write_text(json.dumps({**self.cfg, "stale_days": 0}))
-        with self.assertRaises(ss.config.ConfigError):
-            ss.load_config(path)
+        for bad in ({"stale_days": 0}, {"mode": "off"}, {"mode": "dry"}, {"clock": "ctime"}, {"mixed": "x"},
+                    {"markers": ["a/b"]}, {"keep_marker": "../x"}):  # fmt: skip
+            Path(path).write_text(json.dumps({**self.cfg, **bad}))
+            with self.assertRaises(ss.config.ConfigError, msg=bad):
+                ss.load_config(path)
         Path(path).write_text(json.dumps(self.cfg))
         self.assertEqual(ss.load_config(path)["grace_days"], 14)
+        older = {
+            k: v for k, v in self.cfg.items() if k not in ("mode", "clock", "markers", "mixed", "keep_marker")
+        }
+        Path(path).write_text(json.dumps(older))
+        cfg = ss.load_config(path)
+        self.assertEqual(
+            (cfg["mode"], cfg["clock"], cfg["mixed"], cfg["keep_marker"]), ("enforce", "access", "split", "")
+        )
 
 
 if __name__ == "__main__":

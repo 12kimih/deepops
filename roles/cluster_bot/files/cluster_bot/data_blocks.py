@@ -3,6 +3,7 @@
 import time
 
 from cluster_tools import rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools.enforcement import REPORT_ONLY
 from cluster_tools.render import size
 
 from .blocks import field
@@ -49,11 +50,22 @@ def _date(ts):
     return time.strftime("%Y-%m-%d", time.localtime(ts))
 
 
-def notice_dm(path, stale_days, removal):
+def notice_dm(path, stale_days, removal, enforced=True):
     """The requester's notice: (text, blocks). Use is read from the files themselves, so
-    there is nothing to press: using it keeps it, and asking again brings it back."""
-    text = f"공유 데이터 정리 예정: {path}, {_date(removal)} ({stale_days}일 동안 읽기 없음)."
+    there is nothing to press: using it keeps it, and asking again brings it back. On
+    report (not ENFORCED, cluster_tools.enforcement) it says nothing is removed, and no
+    date."""
+    if enforced:
+        text = f"공유 데이터 정리 예정: {path}, {_date(removal)} ({stale_days}일 동안 읽기 없음)."
+    else:
+        text = f"공유 데이터 정리 대상 {REPORT_ONLY}: {path} ({stale_days}일 동안 읽기 없음), 삭제 없음."
     return text, [rich.section(text)]
+
+
+def would_remove_admin(path, stale_days, grace_days):
+    """The data log's line on an entry the cleanup on report would have removed (English)."""
+    return (f"Would remove {path} (report: nothing removed): no file read in {stale_days} days, "
+            f"nor within {grace_days} days of the notice")  # fmt: skip
 
 
 # The administrators' day log of the removed entries (cluster_tools.slack.DailyLog): its
@@ -66,6 +78,17 @@ def log_title(day, count):
     return (
         f"Data log {day}: {count} shared {'entry' if count == 1 else 'entries'} removed (each in the thread)"
     )
+
+
+# The day log of the entries a cleanup on report would have removed: its own message, so
+# the removed entries' log never counts one that stayed.
+WOULD_LOG, WOULD_LOGGED = "data-would-log", "cluster_data_would_logged"
+
+
+def would_log_title(day, count):
+    """The would-remove log's day message (English: the administrators' channel)."""
+    return (f"Data log {day}: {count} shared {'entry' if count == 1 else 'entries'} the cleanup would remove "
+            "(report: nothing removed; each in the thread)")  # fmt: skip
 
 
 def removed_admin(path, stale_days, grace_days):

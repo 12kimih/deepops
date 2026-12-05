@@ -7,8 +7,8 @@
 
 A folder is a directory one level below a base (a person's directory, a collaboration
 folder): /home/alice/old-runs, /scratch/projects/vision/cache. Its size is its files'
-total, its last use the newest of its files' (the later of access and modification
-time), its owner whoever holds most of its bytes. It is worth cleaning when it has gone
+total, its last use the newest of its files' (last_use: by its clock) and of its
+directories' (dir_use), its owner whoever holds most of its bytes. It is worth cleaning when it has gone
 unused past the stale period: ranked by size times the days past it, so a large folder
 long unused comes first. The figures are exported as metrics, one series per folder:
 
@@ -28,6 +28,22 @@ theirs as one figure, one series per folder:
 
 which `usage disk` lists (cluster_tools.disk_usage). The scanners: cluster_tools.disk_quota (scan, weekly, the home server) and
 cluster_tools.scratch_space (its daily purge walk, no second one).
+
+When a file was last used is a clock (CLOCKS), each cleanup's setting:
+  access         the later of its access and modification times (a directory: its
+                 modification time; its access time moves with every walk's listing)
+  modification   the later of its modification and status change times (a directory's
+                 too): writes, creation, renames and copies in; reads never count
+The access clock is only as good as the filesystem's record of reads, which
+clock_known() reads from the mount table (/proc/self/mountinfo) before anything is
+judged: noatime records none, so there it is unknown and a cleanup removes nothing; an
+NFS mount keeps its access times on its server, whose options this host cannot see, so
+there too. relatime (mount(8), the kernel's relatime_need_update) records a read when
+the access time is not later than the modification or change time, or is a day old or
+more; strictatime every read. Even a recorded clock misses reads an NFS client serves
+from its own cache: nfs(5), "File timestamp maintenance": "application reads, which
+normally update atime, are not reflected to the server where a file's atime is actually
+maintained" (docs/slurm-cluster/scratch.md says what that means for a cleanup).
 Python 3.9 or newer, standard library only.
 """
 
@@ -74,9 +90,88 @@ def walk(host, top, dev, skip, budget):
                 yield child, st
 
 
-def last_use(st):
-    """When a file was last used: read (its access time) or written."""
+# The clocks a cleanup may judge by, its setting's values (see the module's text).
+ACCESS, MODIFICATION = "access", "modification"
+CLOCKS = (ACCESS, MODIFICATION)
+# Filesystems whose access times live on another host: not knowable from here.
+REMOTE_TYPES = ("nfs", "nfs4", "cifs", "smb3", "ceph", "glusterfs", "lustre", "9p")
+MOUNTINFO = "/proc/self/mountinfo"
+
+
+def last_use(st, clock=ACCESS):
+    """When a file was last used by CLOCK: read (its access time) or written; or, by the
+    modification clock, written or its inode changed (created, renamed, copied in)."""
+    if clock == MODIFICATION:
+        return max(st.st_mtime, st.st_ctime)
     return max(st.st_atime, st.st_mtime)
+
+
+def dir_use(st, clock=ACCESS):
+    """When a directory was last used by CLOCK: an entry made, removed or renamed in it
+    (its modification time), and by the modification clock its inode changed too. Never
+    its access time: listing it (every walk, this one too) moves that."""
+    if clock == MODIFICATION:
+        return max(st.st_mtime, st.st_ctime)
+    return st.st_mtime
+
+
+def _unescape_mount(field):
+    """A mountinfo path field: spaces, tabs, newlines and backslashes are octal escapes."""
+    out, i = [], 0
+    while i < len(field):
+        if field[i] == "\\" and field[i + 1 : i + 4].isdigit():
+            out.append(chr(int(field[i + 1 : i + 4], 8)))
+            i += 4
+        else:
+            out.append(field[i])
+            i += 1
+    return "".join(out)
+
+
+def mount_of(path, text=None):
+    """(mount point, filesystem type, per-mount options, superblock options) of the mount
+    PATH is on, from /proc/self/mountinfo (TEXT, a test's): the longest mount point above
+    PATH, the last mounted where several share one. None when nothing matches."""
+    if text is None:
+        with open(MOUNTINFO, encoding="utf-8", errors="surrogateescape") as f:
+            text = f.read()
+    path = os.path.realpath(path)
+    best = None
+    for line in text.splitlines():
+        head, sep, tail = line.partition(" - ")
+        fields, rest = head.split(), tail.split()
+        if not sep or len(fields) < 6 or len(rest) < 3:
+            continue
+        point = _unescape_mount(fields[4])
+        if not (path == point or path.startswith(point.rstrip("/") + "/")):
+            continue
+        if best is None or len(point) >= len(best[0]):
+            best = (point, rest[0], set(fields[5].split(",")), set(rest[2].split(",")))
+    return best
+
+
+def clock_known(path, clock, text=None):
+    """(whether the filesystem PATH is on records what CLOCK reads, why not or how), from
+    the mount table. The modification clock always is; the access clock not on a noatime
+    mount (no reads recorded) nor on a network filesystem (its server keeps the times)."""
+    if clock == MODIFICATION:
+        return True, "modification and change times"
+    try:
+        found = mount_of(path, text)
+    except OSError as e:
+        return False, f"the mount table cannot be read: {e}"
+    if found is None:
+        return False, f"{path} is on no mount in {MOUNTINFO}"
+    point, fstype, opts, _ = found
+    if fstype in REMOTE_TYPES or fstype.startswith("fuse"):
+        return (
+            False,
+            f"{point} is {fstype}: its access times are kept by its server, whose options are not seen here",
+        )
+    if "noatime" in opts:
+        return False, f"{point} is mounted noatime: reads are not recorded"
+    kind = "relatime" if "relatime" in opts else "strictatime"
+    return True, f"access and modification times, {point} {kind}"
 
 
 class Folders:
@@ -107,6 +202,12 @@ class Folders:
         self.files[name] += 1
         self.used[name] = max(self.used[name], used)
         self.owners[name][owner] += size
+
+    def touch(self, path, used):
+        """A directory at PATH used at USED (dir_use): its folder's last use, no file."""
+        name = self.folder(path)
+        if name is not None:
+            self.used[name] = max(self.used[name], used)
 
     def owner(self, name):
         """Who holds most of folder NAME's bytes (the first by name where they tie)."""

@@ -17,9 +17,19 @@ to its requester; used again before grace_days pass, the notice is over, else it
 removed and the requester and the administrators are told. Nothing is lost for good:
 its source and checksum are known, so asking for it again brings the same file back. A
 removal that fails is told to the administrators once per reason, never every round.
+
+The service's listing says the cleanup's mode (cluster_tools.enforcement, the service's
+setting shared_space_data_cleanup) and whether the clock it reads is recorded there
+(cluster_tools.cleanup clock_known). On report the requester's notice says nothing is
+removed, and at its date the entry is told to the administrators once as one the cleanup
+would have removed ("would_remove"), never removed (the service refuses too); a notice
+sent on report is no notice of a removal, so on enforce the entry gets one first. On
+off, or while the clock is unknown, no notice goes and nothing is removed.
 """
 
 import re
+
+from cluster_tools import enforcement
 
 from .requests import Failed, Feature, Refused
 
@@ -112,28 +122,42 @@ def last_use(entry):
 def watch(feature, seen, now, stale_days, grace_days, say):
     """One round: SAY(event, key, entry, **more) for each download that ended since the
     last round ("done", "failed"), each entry newly due for a notice ("notice", with
-    removal: when it goes), each removed after its notice ("removed") and each removal
-    that failed for a reason not told yet ("failed_removal", with error). SEEN ({told,
-    notices, failed}, the caller keeps it) is updated; the first round only learns what
-    ended already. Failed when the service cannot be read: nothing changes."""
-    entries = feature.run("list")["entries"]
+    removal: when it goes, and enforced: whether it will), each removed after its notice
+    ("removed"), each that would have been on report ("would_remove", once) and each
+    removal that failed for a reason not told yet ("failed_removal", with error). SEEN
+    ({told, notices, reported, would, failed}, the caller keeps it) is updated; the first
+    round only learns what ended already. Failed when the service cannot be read: nothing
+    changes."""
+    listing = feature.run("list")
+    entries = listing["entries"]
+    # An older service says neither: it removed, and read its clock unchecked.
+    mode = listing.get("cleanup", enforcement.ENFORCE)
+    enforced = enforcement.acts(mode)
+    judged = listing.get("clock_known", True) and mode != enforcement.OFF
     first = "told" not in seen
     told, notices = seen.setdefault("told", {}), seen.setdefault("notices", {})
+    # Notices sent on report (no removal said), and the entries told as would-be removals.
+    reported, would = seen.setdefault("reported", {}), seen.setdefault("would", {})
     failed = seen.setdefault("failed", {})
+    marks = notices if enforced else reported
     for key, entry in sorted(entries.items()):
         state = entry.get("state")
         if state in ("done", "failed") and told.get(key) != entry.get("ended"):
             told[key] = entry.get("ended")
             if not first:
                 say(state, key, entry)
-        if state != "done":
+        if state != "done" or not judged:
             continue
         if now - last_use(entry) < stale_days * DAY:
-            notices.pop(key, None)  # used again: the notice is over
-            failed.pop(key, None)
-        elif key not in notices:
-            notices[key] = now
-            say("notice", key, entry, removal=now + grace_days * DAY)
+            for kept in (notices, reported, would, failed):
+                kept.pop(key, None)  # used again: the notice is over
+        elif key not in marks:
+            marks[key] = now
+            say("notice", key, entry, removal=now + grace_days * DAY, enforced=enforced)
+        elif not enforced:
+            if now - marks[key] >= grace_days * DAY and key not in would:
+                would[key] = now
+                say("would_remove", key, entry)
         elif now - notices[key] >= grace_days * DAY:
             try:
                 feature.run("remove", entry["kind"], entry["name"])
@@ -145,6 +169,6 @@ def watch(feature, seen, now, stale_days, grace_days, say):
             notices.pop(key)
             failed.pop(key, None)
             say("removed", key, entry)
-    for kept in (told, notices, failed):
+    for kept in (told, notices, reported, would, failed):
         for gone in set(kept) - set(entries):
             kept.pop(gone)

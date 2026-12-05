@@ -142,7 +142,9 @@ which a job is never cancelled. The rule's steps count how long that held within
   measured, or that login is told only.
 
 - Each kind of source has its own mode: `slurm_usage_report_io_cancel_jobs` and
-  `slurm_usage_report_io_end_processes`, `enforce` (the default) or `report`. On
+  `slurm_usage_report_io_end_processes`, `enforce` (the default) or `report`
+  (`cluster_tools.enforcement`, the switch the scratch and shared data cleanups use
+  too; the function that cancels refuses on anything but `enforce`). On
   `report` the rule works everything out and acts on nothing of that kind: the
   person's DM names what the cancel would take under a line that says it is not in
   force (`io_report.report_lines`, no time of a cancel that will not come), nothing is

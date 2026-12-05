@@ -5,6 +5,8 @@ _scratch_space_config: "{{ cluster_tools_lib_config_dir }}/scratch-space.json"
 _scratch_space_textfile: "{{ node_exporter_prom_dir }}/scratch-space.prom"
 _scratch_space_kept: "{{ node_exporter_prom_keep_dir }}/scratch-space.prom"
 _scratch_space_units: [scratch-space-purge.service, scratch-space-purge.timer]
+# enforce, report or off (cluster_tools.enforcement; true and false as before).
+_scratch_space_mode: "{{ scratch_space_purge | enforcement_mode('scratch_space_purge') }}"
 _scratch_space_cfg:
   root: "{{ scratch_space_root }}"
   projects: "{{ scratch_space_projects }}"
@@ -23,6 +25,11 @@ _scratch_space_cfg:
   notice_required: "{{ scratch_space_purge_requires_notice | bool }}"
   prometheus_url: "{{ prometheus_url }}"
   notice_host: "{{ inventory_hostname }}"
+  mode: "{{ _scratch_space_mode }}"
+  clock: "{{ scratch_space_purge_clock }}"
+  mixed: "{{ scratch_space_purge_mixed }}"
+  keep_marker: "{{ scratch_space_purge_keep_marker }}"
+  markers: "{{ scratch_space_purge_whole_markers }}"  # null: the tool's own list
 
 # What this component installs, for its record (roles/component_record): the cleanup's
 # timer, its service and files. Never the directories: they hold people's data.
@@ -32,4 +39,4 @@ scratch_space_items: >-
       + ['file:' ~ _scratch_space_command, 'file:' ~ _scratch_space_config, 'file:' ~ _scratch_space_textfile,
          'file:' ~ _scratch_space_kept, 'file:/etc/tmpfiles.d/deepops-textfile-scratch-space.conf',
          'file:' ~ cluster_tools_lib_config_records ~ '/scratch_space.json'])
-     if scratch_space_purge | bool else [] }}
+     if _scratch_space_mode != 'off' else [] }}

@@ -255,10 +255,17 @@
 # /scratch and its block_hard (and disk_quota_inodes_per_tib), and usrquota in its
 # host_baseline_mount_options.
 #scratch_space_root: /scratch
-# The daily cleanup of files unused for the stale period (cluster_user_stale_days), each
-# listed for its owner the grace period (cluster_user_grace_days) before it goes; people
-# see theirs with `usage disk` (cluster_tools_commands). Needs relatime on /scratch.
-#scratch_space_purge: true
+# The daily cleanup of what is unused for the stale period (cluster_user_stale_days), a
+# unit at a time (a wholly unused folder whole, never part of a repository or an
+# environment in use), each listed for its owner the grace period
+# (cluster_user_grace_days) before it goes; people see theirs with `usage disk`
+# (cluster_tools_commands). enforce removes, report lists and notifies and removes
+# nothing, off removes the timer. The access clock needs relatime on /scratch.
+#scratch_space_purge: enforce
+#scratch_space_purge_clock: access
+#scratch_space_purge_whole_markers: null
+#scratch_space_purge_mixed: split
+#scratch_space_purge_keep_marker: ""
 # A listed file goes only once a notice of it reached its owner (a DM Slack took,
 # recorded by the usage report), the grace period ago or more; no record, no removal.
 #scratch_space_purge_requires_notice: true

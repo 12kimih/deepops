@@ -1230,6 +1230,16 @@ Evidence: Entries looked at, Most files on the host.
 
 Why: The walk stopped at its bound: files past it are reached a day later, and a filesystem that always hits it is never cleaned whole.
 
+### ScratchSpaceCleanupClockUnknown
+
+The scratch space cleanup on {host} cannot read its {clock} clock (severity `warning`)
+
+The scratch filesystem does not record what the cleanup judges by (mounted noatime under the access clock), so it lists and removes nothing: mount it relatime (host_baseline_mount_options) or set scratch_space_purge_clock. `journalctl -u scratch-space-purge` names the mount.
+
+Evidence: Clock not recorded, Units listed.
+
+Why: The filesystem does not record what the cleanup's clock reads (noatime under the access clock, cluster_tools.cleanup clock_known): it lists and removes nothing.
+
 ## shared-space.yml
 
 ### SharedDataUsageStale
@@ -1239,6 +1249,16 @@ The shared data's usage on {host} has not been exported for 3 hours (severity `w
 The disk report and the budget alert show old figures: `journalctl -u shared-data-metrics` and `systemctl list-timers shared-data-metrics.timer` on the host.
 
 Evidence: Units, Host up for.
+
+### SharedDataCleanupClockUnknown
+
+The shared data's filesystem on {host} records no reads (severity `warning`)
+
+It is mounted noatime, so the cleanup cannot tell what is used and sends no notice and removes nothing: mount it relatime (host_baseline_mount_options).
+
+Evidence: Entries.
+
+Why: The data's filesystem records no reads (noatime): the cleanup judges nothing (cluster_tools.cleanup clock_known; the bot sends no notice, removes nothing).
 
 ### SharedDataUsageNeverReported
 

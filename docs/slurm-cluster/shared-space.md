@@ -85,12 +85,29 @@ and tells the requester and the administrators. Use is read from the entry's fil
 later of their access and modification time (`cluster_tools.cleanup`), so nobody records
 anything. That needs the filesystem to record reads: `/home` mounted `relatime` (with
 `lazytime`, so the access times cost the disks next to nothing), never `noatime`
-(`host_baseline_mount_options`). A node's read over NFS reaches the server's access time;
-one served from that node's cache does not, which over 60 days leaves at most an entry
-read only from one node's memory looking unused. The notice and the grace period cover
+(`host_baseline_mount_options`). The service reads the mount table each time it lists
+(`cluster_tools.cleanup` `clock_known`); where reads are not recorded the listing says so
+(`clock_known` false, `shared_data_clock_known` 0) and the bot sends no notice and
+removes nothing. Even where they are, a read over NFS reaches the server only when the
+node does not have the file in its page cache: nfs(5), "File timestamp maintenance":
+"application reads, which normally update atime, are not reflected to the server where
+a file's atime is actually maintained". A model or dataset that jobs read every day can
+therefore look unused for the whole stale period when every read came from nodes that
+kept it cached all that time (pages stay cached until memory pressure or a change of
+the file evicts them; nothing expires them by age), and the first read on another node
+moves it again (`relatime` records it when the access time is a day old or more,
+`docs/slurm-cluster/scratch.md`, "Last used"). The notice and the grace period cover
 it, and nothing is lost for good: the ledger keeps the source and the checksum, so a new
 request brings the same file back. A removal that fails is told to the administrators
 once per reason; the rounds keep retrying.
+
+`shared_space_data_cleanup` is the cleanup's mode (`cluster_tools.enforcement`):
+`enforce` (the default) removes; `report` sends the requester a notice that says nothing
+is removed ("시행 전 (기록만)", no date), tells the administrators once, in a day log of
+its own, each entry it would have removed, and removes nothing (the service refuses a
+removal on anything but `enforce`); `off` sends no notice and removes nothing. A notice
+sent on `report` is no notice of a removal: on `enforce` the entry gets one first and
+goes `shared_space_data_grace_days` after it.
 
 **Alerts** (`roles/prometheus` rules `shared-space.yml`): `SharedDataUsageStale` and
 `SharedDataUsageNeverReported` when the hourly export stops (the report's figures go
