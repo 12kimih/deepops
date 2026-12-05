@@ -58,6 +58,24 @@
   register: enroot_install
   when: not ansible_check_mode or enroot_fetched_all
 
+# Debian's kernels gate unprivileged user namespaces behind their own switch, which
+# enroot needs on (doc/requirements.md). Its default is on; the role states it so no
+# hand line in a package's file has to (two nodes carried one in /etc/sysctl.conf).
+- name: Ubuntu | check for the kernel's unprivileged user namespace switch
+  ansible.builtin.stat:
+    path: /proc/sys/kernel/unprivileged_userns_clone
+  register: enroot_userns_clone_knob
+
+- name: Ubuntu | allow unprivileged user namespaces
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: sysctl
+  vars:
+    host_baseline_sysctls:
+      kernel.unprivileged_userns_clone: "1"
+    host_baseline_sysctl_file: "{{ enroot_sysctl_file }}"
+  when: enroot_userns_clone_knob.stat.exists
+
 # The rest only matters where the kernel restricts unprivileged user namespaces.
 - name: Ubuntu | check for the AppArmor user namespace restriction
   ansible.builtin.stat:

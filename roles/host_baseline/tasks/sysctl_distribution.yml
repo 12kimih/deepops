@@ -39,12 +39,14 @@
       changed_when: false
       check_mode: false  # read-only; --check needs the result
 
+    # The directory is root's own, so apt is told to fetch as root: left to its
+    # sandbox user it cannot write there and warns at every run.
     - name: Read the changed files as their packages ship them
       ansible.builtin.shell:
         cmd: >-
           set -euo pipefail;
           dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT; cd "$dir";
-          apt-get download -q {{ (item.0 ~ '=' ~ item.2) | quote }} >/dev/null;
+          apt-get download -q -o APT::Sandbox::User=root {{ (item.0 ~ '=' ~ item.2) | quote }} >/dev/null;
           dpkg-deb --fsys-tarfile ./*.deb | tar -xO {{ ('.' ~ item.1) | quote }} > shipped;
           test "$(md5sum < shipped | cut -d' ' -f1)" = {{ item.3 | quote }};
           cat shipped
@@ -103,7 +105,7 @@
     cmd: >-
       set -euo pipefail;
       dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT; cd "$dir";
-      apt-get download -q {{ (item.0 ~ '=' ~ item.2) | quote }};
+      apt-get download -q -o APT::Sandbox::User=root {{ (item.0 ~ '=' ~ item.2) | quote }};
       dpkg-deb --fsys-tarfile ./*.deb | tar -xO {{ ('.' ~ item.1) | quote }} > shipped;
       test "$(md5sum < shipped | cut -d' ' -f1)" = {{ item.3 | quote }};
       cat shipped > {{ item.1 | quote }}
