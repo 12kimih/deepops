@@ -1325,7 +1325,7 @@ tests:
   - name: a scrape gap keeps an alert firing; its real end clears it keep_firing_for later
     # 2026-12-02 14:45-15:00: master's node_exporter timed out three times while an NFS
     # server stalled; every alert on its series resolved and fired again, a new Slack
-    # message each. keep_firing_for (15m, on every alert) carries it over the gap.
+    # message each. keep_firing_for (15m, or longer, on every alert) carries it over the gap.
     interval: 1m
     input_series:
       - series: 'egress_policy_tunnel_processes{host="n1", instance="n1:9100", user="bob", process="cloudflared"}'
