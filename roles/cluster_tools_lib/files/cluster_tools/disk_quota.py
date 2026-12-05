@@ -531,7 +531,8 @@ def metrics(host, cfg, now):
 
 
 def scan(host, cfg, now):
-    """{key: value} of the folders worth cleaning on each filesystem of cfg's "scan"."""
+    """{key: value} of the folders worth cleaning on each filesystem of cfg's "scan", and
+    of each person's largest folders there, from the one walk."""
     values = {}
     names = {}
     for filesystem, patterns in sorted((cfg.get("scan") or {}).items()):
@@ -544,9 +545,8 @@ def scan(host, cfg, now):
                 if st.st_uid not in names:
                     names[st.st_uid] = host.owner(st.st_uid)
                 folders.add(path, names[st.st_uid], st.st_size, cleanup.last_use(st))
-        values.update(
-            cleanup.values(filesystem, folders.ranked(now, int(cfg["stale_days"]), int(cfg["scan_top"])), now)
-        )
+        ranked = folders.ranked(now, int(cfg["stale_days"]), int(cfg["scan_top"]))
+        values.update(cleanup.values(filesystem, ranked, now, folders.sized()))
     return values
 
 

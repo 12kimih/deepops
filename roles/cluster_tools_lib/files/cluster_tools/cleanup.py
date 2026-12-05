@@ -17,7 +17,16 @@ long unused comes first. The figures are exported as metrics, one series per fol
   disk_cleanup_scan_timestamp_seconds{filesystem}
 
 and the daily disk report (cluster_tools.disk_report) lists them; nothing is removed
-here. The scanners: cluster_tools.disk_quota (scan, weekly, the home server) and
+here. The same walk sizes every folder, so nobody walks their own tree to find what
+is large (a du of a home on a server of hard disks is the load the scan exists to
+spare): each person's SIZED_TOP largest folders with their file counts, and the rest of
+theirs as one figure, one series per folder:
+
+  disk_folder_bytes{filesystem, path, user}    disk_folder_files{filesystem, path, user}
+  disk_folder_rest_bytes{filesystem, user}     disk_folder_rest_files{filesystem, user}
+  disk_folder_rest_folders{filesystem, user}
+
+which `usage disk` lists (cluster_tools.disk_usage). The scanners: cluster_tools.disk_quota (scan, weekly, the home server) and
 cluster_tools.scratch_space (its daily purge walk, no second one).
 Python 3.9 or newer, standard library only.
 """
@@ -29,6 +38,9 @@ from collections import defaultdict
 from .prom import key
 
 DAY = 86400
+# How many of a person's folders are sized one by one: a bound on the series a home
+# with thousands of entries makes; the rest of theirs is one figure, so the sum is whole.
+SIZED_TOP = 50
 
 
 def walk(host, top, dev, skip, budget):
@@ -74,6 +86,7 @@ class Folders:
         # Deepest first, so a base inside another (a projects directory) wins.
         self.bases = sorted((b.rstrip("/") for b in bases), key=lambda b: -len(b))
         self.size = defaultdict(int)
+        self.files = defaultdict(int)
         self.used = defaultdict(float)
         self.owners = defaultdict(lambda: defaultdict(int))
 
@@ -91,8 +104,13 @@ class Folders:
         if name is None:
             return
         self.size[name] += size
+        self.files[name] += 1
         self.used[name] = max(self.used[name], used)
         self.owners[name][owner] += size
+
+    def owner(self, name):
+        """Who holds most of folder NAME's bytes (the first by name where they tie)."""
+        return max(self.owners[name].items(), key=lambda kv: (kv[1], kv[0]))[0]
 
     def ranked(self, now, stale_days, top):
         """[{path, user, bytes, unused_days}] of the TOP folders unused past STALE_DAYS,
@@ -102,15 +120,45 @@ class Folders:
             unused = int((now - self.used[name]) // DAY)
             if unused <= stale_days or nbytes <= 0:
                 continue
-            user = max(self.owners[name].items(), key=lambda kv: (kv[1], kv[0]))[0]
-            out.append({"path": name, "user": user, "bytes": nbytes, "unused_days": unused})
+            out.append({"path": name, "user": self.owner(name), "bytes": nbytes, "unused_days": unused})
         out.sort(key=lambda c: (-(c["bytes"] * (c["unused_days"] - stale_days)), c["path"]))
         return out[:top]
 
+    def sized(self, top=SIZED_TOP):
+        """([{path, user, bytes, files}], {user: {folders, bytes, files}}): every person's
+        TOP largest folders, each person's largest first, and the rest of theirs summed.
+        A folder is its owner's (who holds most of its bytes); a base's own files (those
+        directly in it) are the folder of the base's path."""
+        mine = defaultdict(list)
+        for name, nbytes in self.size.items():
+            mine[self.owner(name)].append((nbytes, name))
+        listed, rest = [], {}
+        for user in sorted(mine):
+            ordered = sorted(mine[user], key=lambda f: (-f[0], f[1]))
+            listed += [
+                {"path": n, "user": user, "bytes": b, "files": self.files[n]} for b, n in ordered[:top]
+            ]
+            if ordered[top:]:
+                rest[user] = {
+                    "folders": len(ordered[top:]),
+                    "bytes": sum(b for b, _ in ordered[top:]),
+                    "files": sum(self.files[n] for _, n in ordered[top:]),
+                }
+        return listed, rest
 
-def values(filesystem, ranked, now):
-    """The metrics of FILESYSTEM's RANKED folders, as {key: value} (cluster_tools.prom)."""
+
+def values(filesystem, ranked, now, sized=((), {})):
+    """The metrics of FILESYSTEM's RANKED folders and of its SIZED ones (Folders.sized),
+    as {key: value} (cluster_tools.prom)."""
     out = {}
+    listed, rest = sized
+    for f in listed:
+        labels = {"filesystem": filesystem, "path": f["path"], "user": f["user"]}
+        out[key("disk_folder_bytes", **labels)] = f["bytes"]
+        out[key("disk_folder_files", **labels)] = f["files"]
+    for user, r in rest.items():
+        for figure in ("bytes", "files", "folders"):
+            out[key(f"disk_folder_rest_{figure}", filesystem=filesystem, user=user)] = r[figure]
     for c in ranked:
         labels = {"filesystem": filesystem, "path": c["path"], "user": c["user"]}
         out[key("disk_cleanup_candidate_bytes", **labels)] = c["bytes"]

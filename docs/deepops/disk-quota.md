@@ -161,13 +161,22 @@ folder) unused past `cluster_user_stale_days`, the largest and longest unused fi
 `cluster_cleanup_top` of them (`cluster_tools.cleanup`).
 `disk_quota_scan` names the base directories of each filesystem to weigh
 (`{"/home": ["/home/*"]}`); the walk takes hours on a large filesystem, so a weekly timer
-runs it at low priority (`disk_quota_scan_on_calendar`). The scratch space is weighed by
+runs it (`disk_quota_scan_on_calendar`) with its reads capped
+(`disk_quota_scan_read_iops`, `{"/home": 400}`: about what one person may take of the
+disk's random reads; an I/O priority would hold nothing back,
+`docs/slurm-cluster/io-fairness.md`). The scratch space is weighed by
 its own daily cleanup walk (`roles/scratch_space`), never a second one: list it in
 `disk_quota_scan` never.
 
+The same walk sizes every folder: each person's 50 largest with their file counts, the
+rest of theirs as one figure (`disk_folder_bytes`, `disk_folder_files`,
+`disk_folder_rest_*`). `usage disk` lists them, the largest first, so nobody runs `du`
+on a home to find what to delete: on a server of hard disks one `du` of tens of
+millions of files is an hour and a half of the disk's seeks.
+
 Each person sees their own share of the same figures with `usage disk` (the
 `usage` command of `cluster_tools_commands`, `cluster_tools.disk_usage`): their space and files on each
-counted filesystem against the warn level and the limit, their folders worth cleaning, and
+counted filesystem against the warn level and the limit, their folders by size, those worth cleaning, and
 how much their jobs and logins read and wrote over the last `--hours` (roles/io_usage).
 It reads Prometheus, as the report does. The Grafana dashboard Storage / per person
 (`storage-person`) draws the same queries over time, for the person its User variable picks.
