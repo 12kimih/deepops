@@ -13,6 +13,12 @@
 #slurm_munge_key_file: "{{ inventory_dir }}/files/munge/munge.key"
 #slurm_db_username: slurm
 #slurm_db_password: AlsoReplaceWithASecurePasswordInTheVault
+# The accounting database's server settings Slurm asks for (accounting.html): the buffer
+# pool as a share of the controller's memory, within 4 GiB and the cap; any server
+# variable by name (bytes for sizes; null drops one of the role's).
+#slurm_db_buffer_pool_percent: 5
+#slurm_db_buffer_pool_max_mb: 16384
+#slurm_db_server_settings: {}
 #slurm_max_job_timelimit: UNLIMITED  # example
 #slurm_default_job_timelimit:  # example
 

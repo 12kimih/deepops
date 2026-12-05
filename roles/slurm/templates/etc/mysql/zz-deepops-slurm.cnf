@@ -1,0 +1,9 @@
+{{ ansible_managed | comment }}
+# Slurm's accounting database (roles/slurm slurm_db_server_settings; accounting.html
+# "MySQL Configuration"). loose-: a server older than one of these variables starts and
+# warns instead of refusing to start (innodb_snapshot_isolation came in 10.6.18 and
+# 10.11.8; it was OFF before).
+[mariadbd]
+{% for name, value in _slurm_db_server | dictsort %}
+loose-{{ name }} = {{ value }}
+{% endfor %}

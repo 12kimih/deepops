@@ -196,6 +196,21 @@ slurm_contain_ssh: true
 # (or be root), or the next run could not log in, and the play stops to say so.
 slurm_allow_ssh_user: []
 slurm_db_username: slurm
+# The accounting database's server settings (MariaDB), which accounting.html asks to
+# review before slurmdbd first runs and upgrades.html before each upgrade (the database
+# is converted inside this buffer pool): innodb_buffer_pool_size between 5 and 50
+# percent of the server's memory and at least 4 GiB, innodb_log_file_size 25 percent of
+# it, innodb_lock_wait_timeout 900, max_allowed_packet at least 16M, and
+# innodb_snapshot_isolation OFF (ON, MariaDB's default from 11.6.2, makes slurmdbd stop
+# on the first write conflict). The buffer pool is slurm_db_buffer_pool_percent of the
+# controller's memory, at least 4 GiB, at most slurm_db_buffer_pool_max_mb and half the
+# memory, in whole GiB. Written to a drop-in of the server's (tasks/database.yml) and
+# set in the running server where MariaDB allows it, so no deploy restarts it; one it
+# allows only at a start waits for the next reboot, asked for as any role asks for one.
+# slurm_db_server_settings replaces or adds variables by name (null drops one).
+slurm_db_buffer_pool_percent: 5
+slurm_db_buffer_pool_max_mb: 16384
+slurm_db_server_settings: {}
 slurm_db_password: AlsoReplaceWithASecurePasswordInTheVault
 
 # sacctmgr accounting account new users are added to, and its Organization label.

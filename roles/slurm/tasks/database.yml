@@ -1,0 +1,70 @@
+---
+# The accounting database's server settings (defaults/main.yml slurm_db_server_settings):
+# written to the server's own drop-in, read at every start, and set in the running
+# server where MariaDB allows it (SET GLOBAL), so a changed value takes effect at once
+# and no deploy restarts the database under slurmdbd. In MariaDB 10.11 every default is
+# dynamic (MariaDB's InnoDB system variables page: innodb_buffer_pool_size and
+# innodb_lock_wait_timeout "Dynamic: Yes", innodb_log_file_size dynamic from 10.9,
+# innodb_snapshot_isolation "Dynamic: Yes"; max_allowed_packet a dynamic server
+# variable). One the server takes only at a start (information_schema.SYSTEM_VARIABLES
+# READ_ONLY) waits for the next reboot, asked for as any role asks for one
+# (roles/maintenance reboot_request: os_updates_reboot_required reports it, a
+# maintenance run reboots); one the server does not know stays in the drop-in only
+# (loose-).
+- name: Check the accounting database's setting names
+  ansible.builtin.assert:
+    that: _slurm_db_server.keys() | reject('match', '^[a-z0-9_]+$') | list | length == 0
+    fail_msg: "slurm_db_server_settings names server variables (lower case, digits, _): {{ _slurm_db_server.keys() | list }}"
+    quiet: true
+
+- name: Write the accounting database's settings
+  ansible.builtin.template:
+    src: etc/mysql/zz-deepops-slurm.cnf
+    dest: "{{ _slurm_db_dropin }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Read the accounting database's settings as the server holds them
+  ansible.mariadb.mariadb_query:
+    login_user: root
+    login_unix_socket: "{{ _slurm_db_socket }}"
+    query: >-
+      SELECT LOWER(VARIABLE_NAME) AS name, GLOBAL_VALUE AS value, READ_ONLY AS read_only
+      FROM information_schema.SYSTEM_VARIABLES
+      WHERE LOWER(VARIABLE_NAME) IN ('{{ _slurm_db_server.keys() | join("', '") }}')
+  register: slurm_db_server_now
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+# Compared as the server lists them, in upper case (OFF and off are one value).
+- name: Set the accounting database's settings in the running server
+  ansible.mariadb.mariadb_variables:
+    login_user: root
+    login_unix_socket: "{{ _slurm_db_socket }}"
+    variable: "{{ item.name }}"
+    value: "{{ _slurm_db_server[item.name] }}"
+    mode: global
+  loop: "{{ slurm_db_server_now.query_result[0] | selectattr('read_only', 'eq', 'NO') | list }}"
+  loop_control:
+    label: "{{ item.name }}={{ _slurm_db_server[item.name] }}"
+  when: item.value | string | upper != _slurm_db_server[item.name] | string | upper
+
+- name: Work out the settings the server takes only at a start
+  ansible.builtin.set_fact:
+    slurm_db_server_pending: >-
+      {%- set out = [] -%}
+      {%- for row in slurm_db_server_now.query_result[0] if row.read_only != 'NO'
+            and row.value | string | upper != _slurm_db_server[row.name] | string | upper -%}
+      {%- set _ = out.append(row.name) -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Ask for a reboot for the settings the server takes only at a start
+  ansible.builtin.include_role:
+    name: maintenance
+    tasks_from: reboot_request
+  vars:
+    maintenance_reason: "start the accounting database with {{ slurm_db_server_pending | join(', ') }} (roles/slurm database.yml)"
+    maintenance_reboot_requester: slurm
+  when: slurm_db_server_pending | length > 0

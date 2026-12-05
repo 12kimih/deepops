@@ -79,7 +79,25 @@ _slurm_repo:
 slurm_items: >-
   {{ ['file:/etc/logrotate.d/slurm']
      + (['file:' ~ _slurm_logind_dropin] if is_compute and slurm_fix_shm | bool else [])
-     + (['file:/etc/systemd/system/slurmdbd.service.d/10-start-timeout.conf'] if is_controller else []) }}
+     + (['file:/etc/systemd/system/slurmdbd.service.d/10-start-timeout.conf', 'file:' ~ _slurm_db_dropin] if is_controller else []) }}
+# The accounting database's server settings (defaults/main.yml slurm_db_buffer_pool_percent):
+# sizes in bytes, the form the server lists them in, so a value is compared as it is.
+_slurm_db_memory_mb: "{{ ansible_facts.memtotal_mb | int }}"
+_slurm_db_pool_mb: >-
+  {{ ([([(_slurm_db_memory_mb | int * slurm_db_buffer_pool_percent | int / 100) | int, 4096] | max),
+       slurm_db_buffer_pool_max_mb | int, (_slurm_db_memory_mb | int / 2) | int] | min) // 1024 * 1024 }}
+_slurm_db_server_defaults:
+  innodb_buffer_pool_size: "{{ _slurm_db_pool_mb | int * 1048576 }}"
+  innodb_log_file_size: "{{ _slurm_db_pool_mb | int * 1048576 // 4 }}"
+  innodb_lock_wait_timeout: 900
+  max_allowed_packet: 16777216
+  innodb_snapshot_isolation: "OFF"
+_slurm_db_server: >-
+  {{ _slurm_db_server_defaults | combine(slurm_db_server_settings) | dict2items | rejectattr('value', 'none') | list | items2dict }}
+# Where the distribution's server reads its drop-ins, last in name order.
+_slurm_db_dropin: >-
+  {{ '/etc/mysql/mariadb.conf.d/zz-deepops-slurm.cnf' if ansible_facts.os_family == 'Debian' else '/etc/my.cnf.d/zz-deepops-slurm.cnf' }}
+_slurm_db_socket: "{{ '/run/mysqld/mysqld.sock' if ansible_facts.os_family == 'Debian' else '/var/lib/mysql/mysql.sock' }}"
 # What node access writes (tasks/node-access.yml, also run alone by playbooks/
 # slurm-cluster/node-access.yml), for its own claim: the operators' list, and the lines
 # it puts in the PAM files the packages ship (no drop-in directory): edit: items.

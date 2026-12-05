@@ -51,6 +51,10 @@
     enabled: true
     daemon_reload: true
 
+# The settings Slurm's accounting guide asks of the database, applied without a restart.
+- name: Configure the accounting database
+  ansible.builtin.include_tasks: database.yml
+
 # The database is MariaDB, whose modules are ansible.mariadb's (ansible.mysql warns
 # that it drops MariaDB in 6.0.0). The password is refused here, at its first use, when
 # it is empty or the defaults' placeholder (required_secret): a database account with a
@@ -65,7 +69,7 @@
     # Authenticate over the local MariaDB unix socket -- on Debian/Ubuntu
     # root@localhost uses unix_socket auth by default. Path is OS-specific.
     login_user: root
-    login_unix_socket: "{{ '/var/run/mysqld/mysqld.sock' if ansible_facts.os_family == 'Debian' else '/var/lib/mysql/mysql.sock' }}"
+    login_unix_socket: "{{ _slurm_db_socket }}"
   become: true
 
 
