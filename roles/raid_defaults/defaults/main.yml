@@ -3,3 +3,19 @@
 # sets its virtual drives): Broadcom's MegaRAID CLI, as its package installs it. No
 # repository carries it: software_vendor_debs pins the site's package.
 raid_storcli: /opt/MegaRAID/storcli/storcli64
+
+# Whether this host's controller has a cache protection module (a CacheVault or BBU).
+# True unless said: RaidCacheUnprotected then tells of a controller without one. A host
+# whose controller has none and will get none declares false: its drives write through
+# (raid_policy_vd's WB falls back by itself, and AWB stays refused), nothing is alerted
+# for it, and only a module that appears is told (RaidCacheProtectionUndeclared), so the
+# declaration follows the hardware.
+raid_cache_protection: true
+# Within how many days a patrol read and a consistency check must each complete on the
+# controller (RaidPatrolReadOverdue, RaidConsistencyCheckOverdue); 0: never asked. A
+# patrol read finds a drive's unreadable sectors while the array can still rewrite them,
+# a consistency check a stripe whose parity went wrong (a power cut during a write, with
+# no cache protection): in a parity array either is otherwise found during a rebuild,
+# when nothing can repair it.
+raid_patrol_read_days: 30
+raid_consistency_check_days: 30

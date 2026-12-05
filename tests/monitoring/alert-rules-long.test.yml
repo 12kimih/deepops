@@ -889,3 +889,57 @@ tests:
               dashboard: "d/storage-person?var-user=olda&"
               summary: "/home/olda on m is due for removal"
               description: "olda's membership ended on 2026-01-01. Preview with playbooks/utilities/people-purge.yml --check, then run it with -e people_purge_confirm=<the logins due>."
+
+  - name: no patrol read or consistency check completed within the declared days
+    # No spare drive (2026-12-06): what neither finds is met during a rebuild. The
+    # controller keeps no date of its last run, so the collector's own note of when its
+    # count last rose is compared with the declared period.
+    interval: 1h
+    input_series:
+      - series: 'raid_patrol_read_last_success_timestamp_seconds{host="m", instance="m:9100", controller="0"}'
+        values: '0x800'
+      - series: 'raid_patrol_read_max_age_seconds{host="m", instance="m:9100"}'
+        values: '2592000x800'
+      - series: 'raid_patrol_read_mode_info{host="m", instance="m:9100", controller="0", mode="Disabled"}'
+        values: '1x800'
+      - series: 'raid_patrol_reads_completed{host="m", instance="m:9100", controller="0"}'
+        values: '86x800'
+      # Its consistency check keeps completing: nothing to say of it.
+      - series: 'raid_consistency_check_last_success_timestamp_seconds{host="m", instance="m:9100", controller="0"}'
+        values: '0+3600x800'
+      - series: 'raid_consistency_check_max_age_seconds{host="m", instance="m:9100"}'
+        values: '2592000x800'
+      # Another host's is off, and its cache has no protection.
+      - series: 'raid_consistency_check_last_success_timestamp_seconds{host="o", instance="o:9100", controller="0"}'
+        values: '0x800'
+      - series: 'raid_consistency_check_max_age_seconds{host="o", instance="o:9100"}'
+        values: '2592000x800'
+      - series: 'raid_consistency_check_mode_info{host="o", instance="o:9100", controller="0", mode="Disable"}'
+        values: '1x800'
+      - series: 'raid_cache_protection_declared{host="o", instance="o:9100", controller="0"}'
+        values: '0x800'
+      # A host that declares no period (0) exports none, and is never told.
+      - series: 'raid_patrol_read_last_success_timestamp_seconds{host="n", instance="n:9100", controller="0"}'
+        values: '0x800'
+    alert_rule_test:
+      - eval_time: 700h
+        alertname: RaidPatrolReadOverdue
+        exp_alerts: []
+      - eval_time: 722h
+        alertname: RaidPatrolReadOverdue
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", controller: "0"}
+            exp_annotations:
+              evidence: "Mode: Disabled. Running now: no data. Completed so far: 86. Next start: no data. Declared period: 30d 0h 0m 0s. Virtual drives: no data. Drives not online: none. Rebuilding: none."
+              dashboard: "d/storage-io?"
+              summary: "No patrol read has completed on RAID controller 0 of m for 30d 2h 0m 0s"
+              description: "Unreadable sectors on its drives stay unfound until a rebuild needs them. `storcli64 /c0 show patrolread` on m shows its mode, its next start and whether one runs; the time counts from the last completed one the collector saw, or from when it began to watch."
+      - eval_time: 722h
+        alertname: RaidConsistencyCheckOverdue
+        exp_alerts:
+          - exp_labels: {severity: warning, host: o, instance: "o:9100", controller: "0"}
+            exp_annotations:
+              evidence: "Mode: Disable. Running now: no data. Completed so far: no data. Next start: no data. Declared period: 30d 0h 0m 0s. Cache protection declared: 0."
+              dashboard: "d/storage-io?"
+              summary: "No consistency check has completed on RAID controller 0 of o for 30d 2h 0m 0s"
+              description: "A stripe whose parity went wrong (a power cut during a write, with no cache protection) stays so until a rebuild computes a drive from it. `storcli64 /c0 show cc` on o shows its mode, its next start and whether one runs; the time counts from the last completed one the collector saw, or from when it began to watch."

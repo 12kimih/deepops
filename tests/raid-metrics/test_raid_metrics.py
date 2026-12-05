@@ -103,6 +103,83 @@ class Collect(unittest.TestCase):
         rm.collect(self.storcli(ANSWERS), now=1)
         self.assertEqual(list(d.iterdir()), [])
 
+    # `show patrolread` and `show cc` as storcli prints their Controller Properties (the
+    # rows' names are the tool's; the captured answer of 2026-12-03 holds only the state).
+    PATROL = ok({"Controller Properties": [
+        {"Ctrl_Prop": "PR Mode", "Value": "Auto"}, {"Ctrl_Prop": "PR Execution Delay", "Value": "168 hours"},
+        {"Ctrl_Prop": "PRs completed", "Value": "86"},
+        {"Ctrl_Prop": "PR Next Start time", "Value": "12/12/2026, 03:00:00"},
+        {"Ctrl_Prop": "PR Current State", "Value": "Stopped"}]})  # fmt: skip
+    CC = ok({"Controller Properties": [
+        {"Ctrl_Prop": "CC Operation Mode", "Value": "Disable"}, {"Ctrl_Prop": "CC Execution Delay", "Value": "168"},
+        {"Ctrl_Prop": "CC Next Starttime", "Value": "07/28/2135, 02:00:00"},
+        {"Ctrl_Prop": "CC Current State", "Value": "Stopped"},
+        {"Ctrl_Prop": "CC Number of iterations", "Value": "0"}]})  # fmt: skip
+
+    def test_what_the_site_declares_of_the_cache_is_said_beside_what_is_measured(self):
+        """A controller that will get no CacheVault is declared so (owner 2026-12-06): the
+        alert compares the two, so the absence it was told of is no fault."""
+        k = prom.key("raid_cache_protection_declared", controller="0")
+        self.assertEqual(rm.collect(self.storcli(ANSWERS), now=1)[k], 1, "expected unless said")
+        self.assertEqual(rm.collect(self.storcli(ANSWERS), now=1, declared={"cache_protection": False})[k], 0)
+
+    def test_the_patrol_read_and_the_consistency_check(self):
+        answers = {**ANSWERS, "/c0 show patrolread": self.PATROL, "/c0 show cc": self.CC}
+        v = rm.collect(
+            self.storcli(answers), now=1, declared={"patrol_read_days": 30, "consistency_check_days": 0}
+        )
+        k = prom.key
+        self.assertEqual(v[k("raid_patrol_read_active", controller="0")], 0)
+        self.assertEqual(v[k("raid_patrol_read_mode_info", controller="0", mode="Auto")], 1)
+        self.assertEqual(v[k("raid_patrol_reads_completed", controller="0")], 86)
+        self.assertEqual(v[k("raid_patrol_read_next_start_timestamp_seconds", controller="0")],
+                         int(__import__("datetime").datetime(2026, 12, 12, 3).timestamp()))  # fmt: skip
+        self.assertEqual(v[k("raid_consistency_check_mode_info", controller="0", mode="Disable")], 1)
+        self.assertEqual(v[k("raid_consistency_checks_completed", controller="0")], 0)
+        self.assertEqual(v[k("raid_consistency_check_active", controller="0")], 0)
+        self.assertEqual(v[k("raid_patrol_read_max_age_seconds")], 30 * 86400)
+        self.assertNotIn(k("raid_consistency_check_max_age_seconds"), v, "0: never asked")
+        self.assertNotIn(
+            k("raid_patrol_read_last_success_timestamp_seconds", controller="0"), v, "no state file"
+        )
+
+    def test_the_last_completed_run_is_when_the_count_last_rose(self):
+        """The controller keeps no date of its last patrol read: the collector notes when
+        its count of completed ones changed, from the day it began to watch."""
+        answers = {**ANSWERS, "/c0 show patrolread": self.PATROL}
+        key, seen = prom.key("raid_patrol_read_last_success_timestamp_seconds", controller="0"), {}
+        self.assertEqual(rm.collect(self.storcli(answers), now=1000, seen=seen)[key], 1000, "began to watch")
+        self.assertEqual(rm.collect(self.storcli(answers), now=2000, seen=seen)[key], 1000, "nothing new")
+        more = json.loads(json.dumps(answers))
+        more["/c0 show patrolread"]["Controllers"][0]["Response Data"]["Controller Properties"][2][
+            "Value"
+        ] = "87"
+        self.assertEqual(rm.collect(self.storcli(more), now=3000, seen=seen)[key], 3000, "one completed")
+        self.assertEqual(seen, {"0/patrol_read": {"count": 87, "at": 3000}})
+        # A count the answer does not hold (the captured one) says nothing, and keeps nothing.
+        self.assertNotIn(key, rm.collect(self.storcli(ANSWERS), now=4000, seen={}))
+
+    def test_the_command_keeps_the_state_and_reads_the_declaration(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, d)
+        answers = {**ANSWERS, "/c0 show patrolread": self.PATROL}
+        (d / "c.json").write_text(json.dumps({
+            "storcli": self.storcli(answers), "textfile": str(d / "raid.prom"), "state": str(d / "state/s.json"),
+            "cache_protection": False, "patrol_read_days": 30.0, "consistency_check_days": 30.0}))  # fmt: skip
+        env = {**os.environ, "PYTHONPATH": str(ROOT / "roles/cluster_tools_lib/files")}
+        done = subprocess.run([sys.executable, "-m", "cluster_tools.raid_metrics", str(d / "c.json")],
+                              env=env, capture_output=True, text=True)  # fmt: skip
+        self.assertEqual(done.returncode, 0, done.stderr)
+        text = (d / "raid.prom").read_text()
+        self.assertIn('raid_cache_protection_declared{controller="0"} 0', text)
+        self.assertIn("raid_consistency_check_max_age_seconds{} 2592000", text)
+        self.assertEqual(json.loads((d / "state/s.json").read_text())["0/patrol_read"]["count"], 86)
+        # A config written before these keys reads as before.
+        (d / "old.json").write_text(
+            json.dumps({"storcli": self.storcli(ANSWERS), "textfile": str(d / "o.prom")})
+        )
+        rm.load_config(str(d / "old.json"))
+
     def test_cache_policies(self):
         self.assertEqual(rm.cache_policy("RWTD"), ("ahead", "WT", "direct"))
         self.assertEqual(rm.cache_policy("NRWBC"), ("none", "WB", "cached"))

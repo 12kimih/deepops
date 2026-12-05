@@ -12,8 +12,10 @@ raid_policy_state: present
 # The policy of every virtual drive; a setting left out is left as the drive has it.
 #   write       WB or WT. WB writes back only while the cache is protected (a healthy
 #               CacheVault or BBU) and through otherwise, so it is safe before the
-#               protection is in. AWB (always write-back) is refused: with no protection
-#               a power cut loses what the cache held.
+#               protection is in, and on a controller declared to have none
+#               (raid_cache_protection: false, roles/raid_defaults). AWB (always
+#               write-back) is refused: with no protection a power cut loses what the
+#               cache held.
 #   read        RA (read ahead) or NoRA
 #   io          direct or cached
 #   disk_cache  on, off or default: the drives' own write cache, which nothing

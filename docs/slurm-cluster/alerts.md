@@ -1108,11 +1108,39 @@ Why: Errors a drive counted lately, or one it predicts: a drive to replace befor
 
 RAID controller {controller} on {host} has no CacheVault or BBU (severity `warning`, after `1h`)
 
-Its write cache cannot survive a power loss, so every virtual drive writes through to the disks, slowly. Install the controller's CacheVault module (`storcli64 /c{controller}/cv show all` then answers): the drives set to write-back (raid_policy_vd, roles/raid_policy) use the cache once it is charged. Never always write-back (AWB) without it.
+Its write cache cannot survive a power loss, so every virtual drive writes through to the disks, slowly. Install the controller's CacheVault module (`storcli64 /c{controller}/cv show all` then answers): the drives set to write-back (raid_policy_vd, roles/raid_policy) use the cache once it is charged. Never always write-back (AWB) without it. A controller that will get none is declared so (raid_cache_protection: false for the host), and this alert ends.
 
-Evidence: CacheVault present, BBU present, Virtual drives, Drives not online, Rebuilding, Controller.
+Evidence: CacheVault present, BBU present, Declared, Virtual drives, Drives not online, Rebuilding, Controller.
 
-Why: Without a CacheVault (or BBU) the controller writes every block through to the drives (Cache When BBU Bad is off): a parity array then writes slowly, and an NFS server on it stalls its clients (2026-12-03).
+Why: Without a CacheVault (or BBU) the controller writes every block through to the drives (Cache When BBU Bad is off): a parity array then writes slowly, and an NFS server on it stalls its clients (2026-12-03). The site declares what the controller has (raid_cache_protection, roles/raid_defaults; the collector says it as raid_cache_protection_declared), and what is measured is told only when it differs: a controller declared to have none, for good, alerts no one for it. A collector that says no declaration (an older one) is taken to expect protection.
+
+### RaidCacheProtectionUndeclared
+
+RAID controller {controller} on {host} has a CacheVault or BBU, and is declared to have none (severity `warning`, after `1h`)
+
+Set raid_cache_protection: true for {host} (roles/raid_defaults) and run playbooks/generic/raid-metrics.yml: its absence is then told again. The drives set to write-back (raid_policy_vd, playbooks/generic/raid-policy.yml) use the cache by themselves once the module is charged.
+
+Evidence: CacheVault present, BBU present, Writing through.
+
+Why: The other way round: declared to have none, and a module is there. The declaration follows the hardware, or the day the module fails nothing says so.
+
+### RaidPatrolReadOverdue
+
+No patrol read has completed on RAID controller {controller} of {host} for {value} (severity `warning`, after `1h`)
+
+Unreadable sectors on its drives stay unfound until a rebuild needs them. `storcli64 /c{controller} show patrolread` on {host} shows its mode, its next start and whether one runs; the time counts from the last completed one the collector saw, or from when it began to watch.
+
+Evidence: Mode, Running now, Completed so far, Next start, Declared period, Virtual drives, Drives not online, Rebuilding.
+
+Why: A patrol read reads every sector of every drive and has the array rewrite the ones a drive can no longer read; a consistency check recomputes every stripe's parity. In a parity array with no spare drive, what neither found is met during a rebuild, when a second error loses the array. The controller keeps no date of its last run, so the collector notes when its count of completed runs last rose (raid_*_last_success_timestamp_seconds: before the first, when it began to watch), against the declared period (raid_patrol_read_days, raid_consistency_check_days; no series when 0).
+
+### RaidConsistencyCheckOverdue
+
+No consistency check has completed on RAID controller {controller} of {host} for {value} (severity `warning`, after `1h`)
+
+A stripe whose parity went wrong (a power cut during a write, with no cache protection) stays so until a rebuild computes a drive from it. `storcli64 /c{controller} show cc` on {host} shows its mode, its next start and whether one runs; the time counts from the last completed one the collector saw, or from when it began to watch.
+
+Evidence: Mode, Running now, Completed so far, Next start, Declared period, Cache protection declared.
 
 ### RaidVirtualDriveWriteThrough
 

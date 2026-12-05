@@ -3,13 +3,21 @@ _raid_metrics_command: /usr/local/libexec/raid-metrics
 _raid_metrics_config: "{{ cluster_tools_lib_config_dir }}/raid-metrics.json"
 _raid_metrics_textfile: "{{ node_exporter_prom_dir }}/raid-metrics.prom"
 _raid_metrics_units: [raid-metrics.service, raid-metrics.timer]
+# Where the collector keeps the last completed patrol read and consistency check it saw
+# (the controller keeps no date of them).
+_raid_metrics_state_file: "{{ deepops_state_dir }}/raid-metrics/state.json"
 _raid_metrics_cfg:
   storcli: "{{ raid_storcli }}"
   textfile: "{{ _raid_metrics_textfile }}"
+  state: "{{ _raid_metrics_state_file }}"
+  cache_protection: "{{ raid_cache_protection | bool }}"
+  patrol_read_days: "{{ raid_patrol_read_days | float }}"
+  consistency_check_days: "{{ raid_consistency_check_days | float }}"
 # What this component installs, for its record (roles/component_record): the timer and
 # its service before their files. The cluster tools' directory stays (shared).
 raid_metrics_items: >-
   {{ ['unit:raid-metrics.timer', 'unit:raid-metrics.service']
      + _raid_metrics_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
      + ['file:' ~ _raid_metrics_command, 'file:' ~ _raid_metrics_config, 'file:' ~ _raid_metrics_textfile,
+        'file:' ~ _raid_metrics_state_file,
         'file:' ~ cluster_tools_lib_config_records ~ '/raid_metrics.json'] }}
