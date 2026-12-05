@@ -130,6 +130,32 @@ tests:
               summary: "systemd on n1 is not answering"
               description: "node-exporter cannot read unit states from systemd (PID 1), so units cannot be started or stopped and failed-unit alerts are blind. Drain the node and reboot it."
 
+  - name: a textfile node-exporter cannot read warns, with the files it still reads
+    interval: 1m
+    input_series:
+      - series: 'node_textfile_scrape_error{host="n1", instance="n1:9100"}'
+        values: '0x3 1x15'
+      - series: 'node_textfile_mtime_seconds{host="n1", instance="n1:9100", file="/var/lib/node_exporter/a.prom"}'
+        values: '100x18'
+      - series: 'node_textfile_mtime_seconds{host="n1", instance="n1:9100", file="/var/lib/node_exporter/b.prom"}'
+        values: '100x18'
+      # another host reads all of its own: quiet
+      - series: 'node_textfile_scrape_error{host="n2", instance="n2:9100"}'
+        values: '0x18'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: HostTextfileUnreadable
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: HostTextfileUnreadable
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
+            exp_annotations:
+              evidence: "Files read: /var/lib/node_exporter/a.prom, /var/lib/node_exporter/b.prom."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "node-exporter on n1 cannot read one of its textfiles"
+              description: "The series of that file are gone and the alerts that read them are blind. `journalctl -u '*node*exporter*' --since -1h` on the host names the file and the line; the tool that writes it rewrites it at its next run."
+
   - name: chassis fault states are inverted (1 = no fault)
     interval: 1m
     input_series:

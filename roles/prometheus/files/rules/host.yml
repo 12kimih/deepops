@@ -273,6 +273,26 @@ groups:
           #   booted()
           evidence: "Collectors failing: {{ with printf `node_scrape_collector_success{host=%q} == 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"collector\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.collector }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A textfile node-exporter cannot read (a half-written or malformed .prom) takes its
+      # series away, and every alert that reads them goes quiet with it: the stale-data
+      # alerts subtract a time that is no longer there, and a level read from the site's
+      # settings (the NFS stall's, the I/O rule's) compares with nothing. The collector
+      # says so in one series; the files it still reads are the evidence, the one missing
+      # from them the one to look at.
+      - alert: HostTextfileUnreadable
+        expr: node_textfile_scrape_error > 0
+        for: 10m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "node-exporter on {{ $labels.host }} cannot read one of its textfiles"
+          description: >-
+            The series of that file are gone and the alerts that read them are blind.
+            `journalctl -u '*node*exporter*' --since -1h` on the host names the file and
+            the line; the tool that writes it rewrites it at its next run.
+          # evidence: rows('Files read', 'node_textfile_mtime_seconds{host=%q}', '{file}', by='host')
+          evidence: "Files read: {{ with printf `node_textfile_mtime_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"file\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.file }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: HostMemoryUncorrectableErrors
         expr: increase(node_edac_uncorrectable_errors_total[1h]) > 0
         keep_firing_for: 15m
