@@ -306,7 +306,8 @@ class Run(unittest.TestCase):
                user_map={"alice": "UALICE", "bob": "UBOB", "carol": "UCAROL"},
                admin_channel="#admins", admin_mention="", io_mounts=MOUNTS, io_share=0.2, io_minutes=15,
                io_busy=0.9, io_cancel_after_hours=0, io_cancel_warn_hours=1, io_cancel_window_hours=3,
-               notice_repeat_hours={}, io_login_host="")  # fmt: skip
+               notice_repeat_hours={}, io_login_host="", io_cancel_jobs="enforce",
+               io_end_processes="enforce")  # fmt: skip
 
     def run_io(self, prom, state, now=NOW, to=None, fail=(), **cfg):
         posted = []
@@ -582,6 +583,31 @@ class IoCancel(unittest.TestCase):
             self.assertEqual([c[-1] for c in calls if c[0] == "scancel"], ["102", "103"])
             self.assertNotIn("`101`", posted[0][1].split("취소:", 1)[1])
 
+    def test_a_cancel_on_report_only_is_worked_out_and_said_and_cancels_nothing(self):
+        """2026-12-06: a new cancel is watched on the site's own load before it acts.
+        With the jobs' cancel on report only the DM names the jobs it would take and
+        says it is not in force; at its time nothing is cancelled, the administrators
+        get the day's list once, and no job is in the public record of cancels."""
+        with tempfile.TemporaryDirectory() as d:
+            posted, calls, _ = self.run_io(self.held(30), d, NOW, io_cancel_jobs="report")
+            said = posted[0][1]
+            self.assertIn("자동 취소 시행 전 (기록만): 누적 1시간\n- 잡 `101`", said)
+            self.assertNotIn("지속 시", said, "no time of a cancel that will not come")
+            self.assertEqual(rich.problems(rich.message(said)), [])
+            posted, calls, saved = self.run_io(self.held(60), d, NOW + 1800, io_cancel_jobs="report")
+            self.assertEqual(calls, [], "nothing is cancelled")
+            self.assertEqual(saved["cancelled"], {}, "and nothing is in the record of cancels")
+            self.assertEqual(sorted(saved["would"]), ["101", "102", "103"])
+            # the next day's first run tells the administrators, once
+            day = 86400
+            posted, calls, saved = self.run_io(self.held(0, now=()), d, NOW + day, io_cancel_jobs="report")
+            lists = [t for c, t in posted if c == "#admins"]
+            self.assertEqual(len(lists), 1)
+            self.assertIn("would have cancelled (nothing was)", lists[0])
+            self.assertIn("alice: job 101", lists[0])
+            posted, _, saved = self.run_io(self.held(0, now=()), d, NOW + day + 300, io_cancel_jobs="report")
+            self.assertEqual(([t for c, t in posted if c == "#admins"], saved["would"]), ([], {}))
+
     def test_nothing_is_cancelled_while_slurm_does_not_say_which_jobs_run(self):
         with tempfile.TemporaryDirectory() as d:
             self.run_io(self.held(30), d, NOW)
@@ -631,9 +657,12 @@ class IoCancel(unittest.TestCase):
 
         with (
             mock.patch.object(report.pwd, "getpwnam", lambda user: mock.Mock(pw_uid=1003)),
-            mock.patch.object(report.login_procs, "sample", lambda uid: procs),
+            mock.patch.object(report.login_procs, "sample", lambda uid, device=None: procs),
+            mock.patch.object(report.login_procs, "devices", lambda mount: (2065, "8:16")),
             mock.patch.object(
-                report.login_procs, "slice_bytes", lambda uid: sum(p["bytes"] for p in procs.values())
+                report.login_procs,
+                "slice_bytes",
+                lambda uid, disk=None: sum(p["bytes"] for p in procs.values()),
             ),
             mock.patch.object(report.login_procs, "end", end),
         ):
@@ -654,7 +683,7 @@ class IoCancel(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             posted, calls, saved = self.logins(d, 25, NOW, samples, ended)
             self.assertEqual((posted, ended), ([], []), "the first sample: no figure yet, nothing said")
-            self.assertEqual(sorted(saved["procs"]["carol"]["bytes"]), ["400:1", "51234:9"])
+            self.assertEqual(sorted(saved["procs"]["carol /home"]["bytes"]), ["400:1", "51234:9"])
             posted, calls, _ = self.logins(d, 30, NOW + 300, samples, ended)
             lines = posted[0][1].splitlines()
             at = lines.index("출처:")
@@ -680,13 +709,14 @@ class IoCancel(unittest.TestCase):
             procs = {"7:1": {"pid": 7, "comm": "tar", "bytes": 0, "keep": False}}
             with (
                 mock.patch.object(report.pwd, "getpwnam", lambda user: mock.Mock(pw_uid=1003)),
-                mock.patch.object(report.login_procs, "sample", lambda uid: procs),
-                mock.patch.object(report.login_procs, "slice_bytes", lambda uid: 0),
+                mock.patch.object(report.login_procs, "sample", lambda uid, device=None: procs),
+                mock.patch.object(report.login_procs, "devices", lambda mount: (2065, "8:16")),
+                mock.patch.object(report.login_procs, "slice_bytes", lambda uid, disk=None: 0),
             ):
                 lull = Prom(held={("carol", "/home"): 1500}, now=())
                 posted, _, saved = self.run_io(lull, d, NOW, io_share=0.2, io_login_host="srv")
             self.assertEqual(
-                (posted, sorted(saved["procs"])), ([], ["carol"]), "not holding now: sampled, not told"
+                (posted, sorted(saved["procs"])), ([], ["carol /home"]), "not holding now: sampled, not told"
             )
             posted, _, _ = self.logins(d, 30, NOW + 300, samples[1:], [])
             self.assertIn("- `srv` 프로세스 `tar` (PID 7): 24%", posted[0][1])
@@ -702,8 +732,9 @@ class IoCancel(unittest.TestCase):
                 procs = {"7:1": {"pid": 7, "comm": "tar", "bytes": 9 * G, "keep": False}}
                 with (
                     mock.patch.object(report.pwd, "getpwnam", lambda user: mock.Mock(pw_uid=1003)),
-                    mock.patch.object(report.login_procs, "sample", lambda uid: procs),
-                    mock.patch.object(report.login_procs, "slice_bytes", lambda uid: 9 * G),
+                    mock.patch.object(report.login_procs, "sample", lambda uid, device=None: procs),
+                    mock.patch.object(report.login_procs, "devices", lambda mount: (2065, "8:16")),
+                    mock.patch.object(report.login_procs, "slice_bytes", lambda uid, disk=None: 9 * G),
                     self.assertRaisesRegex(AssertionError, "only a failed DM"),
                 ):
                     self.run_io(Prom(held={("carol", "/home"): 3600}), d, NOW + 2100, io_share=0.2,

@@ -730,12 +730,18 @@ CONFIG_KEYS = {
 CONFIG_DEFAULTS = {"io_mounts": [], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9,
                    "io_cancel_after_hours": 0, "io_cancel_warn_hours": 1, "io_cancel_window_hours": 3,
                    "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False,
-                   "notice_repeat_hours": {}, "io_login_host": ""}  # fmt: skip
+                   "notice_repeat_hours": {}, "io_login_host": "",
+                   "io_cancel_jobs": "enforce", "io_end_processes": "enforce"}  # fmt: skip
 CONFIG_OPTIONAL = {"io_mounts": (list, dict), "io_share": (int, float), "io_minutes": int, "io_busy": (int, float),
                    "io_cancel_after_hours": (int, float), "io_cancel_warn_hours": (int, float),
                    "io_cancel_window_hours": (int, float),
                    "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool,
-                   "notice_repeat_hours": dict, "io_login_host": str}  # fmt: skip
+                   "notice_repeat_hours": dict, "io_login_host": str,
+                   "io_cancel_jobs": str, "io_end_processes": str}  # fmt: skip
+# What the I/O rule does with a kind of source once its cancel is due: it cancels
+# (enforce), or works everything out, tells the person and cancels nothing (report: the
+# administrators get the day's list of what it would have).
+IO_MODES = ("enforce", "report")
 # disk_top: the disk report lists every person. holds_from: each limit has its own day
 # (disk_quota_limit_from_timestamp_seconds). notify, disk_notify: a person is told by DM,
 # never mentioned (decision 12). disk_fill_mentions, disk_fill, disk_fill_top: a fuller
@@ -784,6 +790,9 @@ def load_config(path):
     if not cfg["io_minutes"] * 60 <= cfg["io_cancel_window_hours"] * 3600 <= 86400:
         raise ConfigError(f"{path}: io_cancel_window_hours holds io_minutes and is a day at most")
     # The measured mounts; a config written before 2026-12-01 maps each to its throughput.
+    for name in ("io_cancel_jobs", "io_end_processes"):
+        if cfg[name] not in IO_MODES:
+            raise ConfigError(f"{path}: {name} is one of {', '.join(IO_MODES)}, not {cfg[name]!r}")
     cfg["io_mounts"] = sorted(cfg["io_mounts"])
     if not all(isinstance(m, str) and m.startswith("/") for m in cfg["io_mounts"]):
         raise ConfigError(f"{path}: io_mounts are the measured mounts' paths")
@@ -1144,27 +1153,36 @@ def name_logins(people, host, kept):
     rule's holders within its window, by key): their "procs" ([(host, key, pid, comm, part)], io_report.parts)
     and "uid". HOST is this node's name among Prometheus' series (io_login_host; ""
     names none): a login's I/O is counted by process only here, where /proc is, from one
-    run to the next (cluster_tools.login_procs: KEPT, {user: the last run's sample},
+    run to the next (cluster_tools.login_procs: KEPT, {"user mount": the last run's sample},
     updated; a person first seen has no figure until the next run). An account this node
     does not know is left as it is."""
     seen = {}
     for item in people.values():
-        user = item["user"]
-        if not host or user in seen or all(h != host for h, _ in item["logins"]):
+        user, mount = item["user"], item["mount"]
+        key = f"{user} {mount}"
+        if not host or key in seen or all(h != host for h, _ in item["logins"]):
             continue
+        # By the mount's own disk: only a process with a file there, against what the
+        # slice moved there (cluster_tools.login_procs). A mount on no disk of this node
+        # names none.
+        on = login_procs.devices(mount)
         try:
             uid = pwd.getpwnam(user).pw_uid
         except KeyError:
             continue
-        now, slice_now = login_procs.sample(uid), login_procs.slice_bytes(uid)
-        rows = login_procs.named(now, slice_now, kept[user]) if isinstance(kept.get(user), dict) else []
-        seen[user] = (uid, [(host, r["key"], r["pid"], r["comm"], r["part"]) for r in rows])
-        kept[user] = login_procs.remember(now, slice_now)
-    for user in set(kept) - set(seen):
-        del kept[user]
+        if on is None:
+            continue
+        device, disk = on
+        now, slice_now = login_procs.sample(uid, device=device), login_procs.slice_bytes(uid, disk=disk)
+        rows = login_procs.named(now, slice_now, kept[key]) if isinstance(kept.get(key), dict) else []
+        seen[key] = (uid, [(host, r["key"], r["pid"], r["comm"], r["part"]) for r in rows])
+        kept[key] = login_procs.remember(now, slice_now)
+    for key in set(kept) - set(seen):
+        del kept[key]
     for item in people.values():
-        if item["user"] in seen:
-            item["uid"], item["procs"] = seen[item["user"]]
+        key = f"{item['user']} {item['mount']}"
+        if key in seen:
+            item["uid"], item["procs"] = seen[key]
 
 
 def io_cancel(source, item, failures):
@@ -1271,11 +1289,19 @@ def io(cfg, args):
     def slow(item):
         return report["mounts"][item["mount"]]["slow"]
 
+    def enforced(source):
+        """Whether the site has the cancel of SOURCE's kind on (a job's, a login process's)."""
+        return cfg["io_cancel_jobs" if "job" in source else "io_end_processes"] == "enforce"
+
     def text(item):
         key = io_report.user_key(item)
-        cancel = ()
-        if jobs[key]:
-            cancel = io_report.cancel_lines(jobs[key], max(ladder.at(records[key], after), now + warn), after)
+        cancel = []
+        real = [j for j in jobs[key] if enforced(j)]
+        only_said = [j for j in jobs[key] if not enforced(j)]
+        if real:
+            cancel += io_report.cancel_lines(real, max(ladder.at(records[key], after), now + warn), after)
+        if only_said:
+            cancel += io_report.report_lines(only_said, after)
         return io_report.dm_text(item, cfg["io_share"], slow(item), window, cancel)
 
     if args.to:
@@ -1285,9 +1311,18 @@ def io(cfg, args):
     # The cancels first: a person whose jobs go this run gets that DM, not the notice again.
     going = set() if preview else {k for k, r in records.items()
                                    if jobs[k] and ladder.cancel_due(r, now, after, warn, lead=warn)}  # fmt: skip
+    would = state.get("would") if isinstance(state.get("would"), dict) else {}
     for key in sorted(going):
         item = now_held[key]
-        gone = [j for j in jobs[key] if io_cancel(j, item, failures)]
+        # On report only: worked out, recorded once for the administrators' day list,
+        # and nothing done; the person's DM said so with the sources.
+        for j in jobs[key]:
+            if not enforced(j):
+                would.setdefault(io_report.source_id(j), {
+                    "t": int(now), "user": item["user"], "mount": item["mount"], "share": round(j["share"], 4),
+                    "what": f"job {j['job']}" if "job" in j else f"process {j['comm']} (PID {j['pid']}) on {j['hosts'][0]}",
+                })  # fmt: skip
+        gone = [j for j in jobs[key] if enforced(j) and io_cancel(j, item, failures)]
         if not gone:
             continue
         del holders[key]
@@ -1323,11 +1358,47 @@ def io(cfg, args):
     for disk in io_report.saturated(report, cfg["io_busy"], people):
         recent[f"busy {disk['mount']}"] = {"t": int(now), "mount": disk["mount"],
                                            "said": f"디스크 사용률 {io_report.percent(disk['busy'])}"}  # fmt: skip
+    # The day's list of what a cancel on report only would have done, to the
+    # administrators once a day: the day before's, at the first run of a new day.
+    today = time.strftime("%Y-%m-%d", time.localtime(now))
+    said_day = (state.get("would_day") or {}).get("day") or today  # a dict: side_state keeps only those
+    if not preview and said_day != today:
+        text = io_would_text(would, said_day)
+        if text and cfg["admin_channel"]:
+            try:
+                slack.post(cfg["admin_channel"], text, cls="report")
+            except (RuntimeError, OSError) as e:
+                failures.append(f"posting the day's list of cancels on report only: {e}")
+                today = said_day  # the next run tries again
+        if today != said_day:
+            would = {k: v for k, v in would.items() if io_day(v) >= today}
     if not preview:
         write_atomic(path, json.dumps({"users": cache, "told": told, "recent": recent, "holders": holders,
-                                       "cancelled": cancelled, "procs": procs}), mode=0o600)  # fmt: skip
+                                       "cancelled": cancelled, "procs": procs, "would": would,
+                                       "would_day": {"day": today}}), mode=0o600)  # fmt: skip
     if failures:
         raise RuntimeError("; ".join(failures))
+
+
+def io_day(entry):
+    return time.strftime("%Y-%m-%d", time.localtime(entry.get("t", 0)))
+
+
+def io_would_text(would, day):
+    """The administrators' list of DAY: what the I/O rule would have cancelled or ended
+    with its cancel of that kind on (WOULD: io.json's record), or "" for nothing."""
+    rows = sorted((v["t"], v["user"], v["what"], v["mount"], v["share"]) for v in would.values()
+                  if isinstance(v, dict) and io_day(v) == day)  # fmt: skip
+    if not rows:
+        return ""
+    return "\n".join(
+        [f"I/O rule, on report only, {day}: would have cancelled (nothing was)"]
+        + [
+            f"- {time.strftime('%H:%M', time.localtime(t))} {escape(user)}: {escape(what)}, "
+            f"{io_report.percent(share)} of `{mount}`"
+            for t, user, what, mount, share in rows
+        ]  # fmt: skip
+    )
 
 
 def io_cancelled(cfg, recorded):

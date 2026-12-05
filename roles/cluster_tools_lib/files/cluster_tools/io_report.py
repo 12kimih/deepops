@@ -10,6 +10,7 @@ long they held it while others waited, and the rule's steps over that.
     parts(item)            -> their sources there, the largest first: jobs, login
                               processes and the rest of each node's logins
     dm_text(item, share, slow, window, cancel)   cancel_lines(jobs, at, after)
+    report_lines(jobs, after)   the same of a cancel on report only
     cancelled_text(item, jobs, share, slow, window, after)
     notice_seconds(minutes, after_hours, warn_hours) -> the time held their DM goes at
     slow_words(at), over_words(share, at) -> the rule's terms, in figures
@@ -242,6 +243,17 @@ def cancel_lines(jobs, at, after):
     conditions read as too many); the docs' rule page does."""
     return [f"자동 취소: 누적 {span(after)} (지속 시 {time.strftime('%H:%M', time.localtime(at))})",
             *(f"- {source_name(j)}" for j in jobs)]  # fmt: skip
+
+
+# A cancel the site only records for now (the rule's mode for a kind of source: report).
+REPORT_ONLY = "시행 전 (기록만)"
+
+
+def report_lines(jobs, after):
+    """What the DM adds for the sources JOBS (targets) the rule would cancel at AFTER
+    seconds held, where the site has the cancel of their kind on report only: it is
+    worked out and said, and nothing is cancelled."""
+    return [f"자동 취소 {REPORT_ONLY}: 누적 {span(after)}", *(f"- {source_name(j)}" for j in jobs)]
 
 
 def cancelled_text(item, jobs, share, slow, window, after):

@@ -18,7 +18,8 @@ it a first login after the switch finds an empty /tmp and /var/tmp, the files ou
 sight in the shared ones. An instance is made as pam_namespace makes it (the shared
 directory's owner and mode; instance name: the login, method user), and one it made
 already is used as it is. What stays in the shared directory: entries of root and the
-system's accounts (below UID_MIN), of the excluded accounts, of a UID no account has,
+system's accounts (below UID_MIN, above UID_MAX, or without a login shell: their
+processes keep the shared directory), of the excluded accounts, of a UID no account has,
 and one whose name the instance holds already (listed). Within one filesystem, so each
 move is a rename. Python 3.9 or newer, standard library only.
 """
@@ -29,7 +30,7 @@ import stat
 
 from .exits import CannotRun
 from .files import write_atomic
-from .ssh_rate import uid_min
+from .ssh_rate import uid_max, uid_min
 
 INSTANCE_SUFFIX = "-inst"
 # The interactive session stack a login passes (Debian's pam-auth-update writes it).
@@ -104,25 +105,35 @@ def check_parents(paths, owned=None):
             raise Error(f"{parent} is on another filesystem than {path}: a move would copy")
 
 
-def _login(uid, first, excluded):
-    """The login whose instance takes an entry of UID, or None when it stays."""
-    if uid < first:
+# The shells of an account nobody logs in with: it never gets an instance of its own.
+NO_LOGIN = frozenset({"/usr/sbin/nologin", "/sbin/nologin", "/bin/false", "/usr/bin/false"})
+
+
+def _login(uid, first, excluded, last=None):
+    """The login whose instance takes an entry of UID, or None when it stays: an account
+    below FIRST or above LAST (the system's, nobody), one without a login shell (a
+    service's: it keeps the shared directory, as its processes do), one EXCLUDED, a UID
+    with no account."""
+    if uid < first or (last is not None and uid > last):
         return None
     try:
-        login = pwd.getpwuid(uid).pw_name
+        account = pwd.getpwuid(uid)
     except KeyError:
         return None
-    return None if login in excluded else login
+    if account.pw_shell in NO_LOGIN or account.pw_name in excluded:
+        return None
+    return account.pw_name
 
 
 # An instance parent as pam_namespace requires it: its owner's UID and its mode.
 PARENT = (0, 0)
 
 
-def migrate(paths, excluded, first_uid=None, owned=PARENT):
+def migrate(paths, excluded, first_uid=None, owned=PARENT, last_uid=None):
     """{"moved": [[from, to]], "blocked": [path]}: see the module. Error before any move
     when a directory has no instance parent as check_parents() asks."""
     first_uid = uid_min() if first_uid is None else first_uid
+    last_uid = uid_max() if last_uid is None else last_uid
     check_parents(paths, owned)
     out = {"moved": [], "blocked": []}
     for path in paths:
@@ -130,7 +141,7 @@ def migrate(paths, excluded, first_uid=None, owned=PARENT):
         for name in sorted(os.listdir(path)):
             entry = os.path.join(path, name)
             try:
-                login = _login(os.lstat(entry).st_uid, first_uid, excluded)
+                login = _login(os.lstat(entry).st_uid, first_uid, excluded, last_uid)
             except FileNotFoundError:  # gone since the listing
                 continue
             if login is None:

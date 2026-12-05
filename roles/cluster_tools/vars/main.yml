@@ -74,7 +74,9 @@ _cluster_tools_usage_cfg:
         'cancel_warn_hours': slurm_usage_report_io_cancel_warn_hours | float,
         'cancel_window_hours': slurm_usage_report_io_cancel_window_hours | float,
         'mounts': io_fairness_models | list | sort,
-        'login_hosts': _cluster_tools_io_login_hosts}
+        'login_hosts': _cluster_tools_io_login_hosts,
+        'cancel_jobs': slurm_usage_report_io_cancel_jobs,
+        'end_processes': slurm_usage_report_io_end_processes}
        if _cluster_tools_usage_active['io-heavy'] else {} }}
   disk: >-
     {{ {'warn_fraction': cluster_user_warn_fraction | float,

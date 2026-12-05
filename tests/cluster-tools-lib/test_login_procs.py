@@ -79,12 +79,52 @@ class Sample(unittest.TestCase):
         self.assertEqual(login_procs.named(now, None, before)[0]["part"], 0.75, "no io.stat: the processes'")
         self.assertEqual(login_procs.remember(now, 18 * G)["bytes"]["20:9"], 9 * G)
 
-    def test_the_slices_bytes_are_every_disks(self):
+    def test_only_a_process_with_a_file_on_the_mount_is_named_for_its_load(self):
+        """2026-12-06: a process's bytes are every disk's, so a build on the local disk
+        was named for the shared disk's load. Whatever the bytes, a process that holds no
+        file on the mount is never chosen; the whole is what the slice moved on that
+        disk, a process weighs at most that, and where the slice moved nothing there
+        nobody is named."""
+        before = {"bytes": {"10:7": 0, "30:7": 0, "40:7": 0}, "slice": 100}
+        for build in (1, G, 500 * G):  # the property: at any size of the other disk's I/O
+            now = {"10:7": {"pid": 10, "comm": "rsync", "bytes": 4 * G, "keep": False, "on": True},
+                   "30:7": {"pid": 30, "comm": "cc1", "bytes": build, "keep": False, "on": False},
+                   "40:7": {"pid": 40, "comm": "idle", "bytes": 0, "keep": False, "on": True}}  # fmt: skip
+            with self.subTest(build=build):
+                got = login_procs.named(now, 100 + 4 * G, before)
+                self.assertEqual([(r["pid"], r["part"]) for r in got], [(10, 1.0)])
+                self.assertEqual(login_procs.named(now, 100, before), [], "nothing moved on that disk")
+        # both hold files there: neither weighs more than the slice moved on the disk
+        now = {"10:7": {"pid": 10, "comm": "rsync", "bytes": 1 * G, "keep": False, "on": True},
+               "30:7": {"pid": 30, "comm": "cc1", "bytes": 99 * G, "keep": False, "on": True}}  # fmt: skip
+        self.assertEqual([r["part"] for r in login_procs.named(now, 100 + G, before)], [0.5, 0.5])
+
+    def test_what_a_process_holds_is_its_directory_and_its_open_files(self):
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as mount:
+            proc(d, 10, "rsync")
+            proc(d, 11, "cc1")
+            proc(d, 12, "gone")
+            there = os.stat(mount).st_dev
+            os.symlink(mount, Path(d, "10", "cwd"))
+            Path(d, "10", "fd").mkdir()
+            os.symlink("/proc/self/status", Path(d, "11", "cwd"))  # on procfs: another device
+            Path(d, "11", "fd").mkdir()
+            os.symlink(Path(mount, "closed-meanwhile"), Path(d, "11", "fd", "3"))
+            self.assertEqual(
+                [login_procs.has_file_on(d, pid, there) for pid in (10, 11, 12)], [True, False, False],
+                "what cannot be read holds nothing",
+            )  # fmt: skip
+            self.assertEqual(login_procs.sample(1003, d, device=there)["10:7"]["on"], True)
+            self.assertNotIn("on", login_procs.sample(1003, d)["10:7"])
+
+    def test_the_slices_bytes_are_every_disks_or_one(self):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d, "user.slice", "user-1003.slice")
             base.mkdir(parents=True)
             (base / "io.stat").write_text("8:0 rbytes=10 wbytes=5 rios=1 wios=1\n8:16 rbytes=1 wbytes=2\n")
             self.assertEqual(login_procs.slice_bytes(1003, d), 18)
+            self.assertEqual(login_procs.slice_bytes(1003, d, disk="8:16"), 3)
+            self.assertEqual(login_procs.slice_bytes(1003, d, disk="9:0"), 0, "a disk it never touched")
             self.assertIsNone(login_procs.slice_bytes(1004, d))
 
 

@@ -133,6 +133,20 @@ class Handlers(unittest.TestCase):
         fn(**{k: v for k, v in offered.items() if k in inspect.signature(fn).parameters})
         return offered["ack"]
 
+    def test_a_link_button_made_elsewhere_is_answered_and_any_other_action_is_said(self):
+        """2026-12-06: a notice's link button carries an action id Slack gave it; each
+        click was an "Unhandled request" and a warning beside the button. The answer for
+        any action comes last, after every handler of its own."""
+        last = list(self.app.handlers)[-1]
+        self.assertEqual((last[0], last[1].pattern), ("action", ".*"), "registered after every other handler")
+        ack = mock.Mock()
+        with mock.patch("sys.stderr") as err:
+            self.app.handlers[last](ack=ack, action={"action_id": "/H4fM", "url": "https://docs.example/"})
+            self.assertFalse(err.write.called, "a link is nothing to say")
+            self.app.handlers[last](ack=ack, action={"action_id": "gone.button"})
+            self.assertIn("gone.button", "".join(c.args[0] for c in err.write.call_args_list))
+        self.assertEqual(ack.call_count, 2)
+
     def test_join_opens_its_form_and_a_submission_becomes_a_join_request(self):
         self.call(
             "command",
