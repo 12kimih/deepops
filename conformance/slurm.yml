@@ -1,0 +1,17 @@
+---
+upstreams:
+  - name: "Slurm"
+    pin: "roles/slurm/defaults/main.yml#slurm_version"
+    scheme: calendar
+    version: "26.05.6"
+    release_notes: https://github.com/SchedMD/slurm/blob/slurm-26.05/NEWS
+    audit: pending
+    reason: "Record pending: no conformance audit written for this version yet."
+  - name: "Ubuntu build images (Slurm packages)"
+    pin: "roles/slurm/defaults/main.yml#slurm_deb_build_images"
+    version_from: "\"(\\d+\\.\\d+)\": \"ubuntu:"
+    scheme: calendar
+    version: "24.04"
+    release_notes: https://documentation.ubuntu.com/release-notes/
+    audit: pending
+    reason: "The containers the Slurm packages are built in, one per Ubuntu release; their contents are not installed on hosts."

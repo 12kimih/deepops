@@ -1,0 +1,16 @@
+---
+upstreams:
+  - name: "Trident"
+    pin: "roles/netapp-trident/defaults/main.yml#trident_version"
+    scheme: calendar
+    version: "26.10.1"
+    release_notes: https://github.com/NetApp/trident/releases
+    audit: pending
+    reason: "Not deployed by the Slurm path; no conformance audit written yet."
+  - name: "Trident operator chart"
+    pin: "roles/netapp-trident/defaults/main.yml#trident_helm_chart_version"
+    scheme: semver
+    version: "100.2610.1"
+    release_notes: https://github.com/NetApp/trident/releases
+    audit: pending
+    reason: "Not deployed by the Slurm path; no conformance audit written yet."

@@ -1,0 +1,9 @@
+---
+upstreams:
+  - name: "DGX OS 6 driver branch"
+    pin: "roles/nvidia-dgx/defaults/main.yml#dgx_os6_driver_branch"
+    scheme: branch
+    version: "550"
+    release_notes: https://docs.nvidia.com/dgx/dgx-os-6-user-guide/release_notes.html
+    audit: pending
+    reason: "Not deployed on any audited site (no DGX); no conformance audit written yet."

@@ -1,0 +1,16 @@
+---
+upstreams:
+  - name: "Network Operator chart"
+    pin: "roles/nvidia-network-operator/defaults/main.yml#nvidia_network_operator_version"
+    scheme: calendar
+    version: "26.10.0"
+    release_notes: https://docs.nvidia.com/networking/display/kubernetes/release-notes
+    audit: pending
+    reason: "Not deployed by the Slurm path; no conformance audit written yet."
+  - name: "Kubeflow MPI Operator"
+    pin: "roles/nvidia-network-operator/defaults/main.yml#nvidia_network_operator_mpi_operator_version"
+    scheme: semver
+    version: "v0.8.2"
+    release_notes: https://github.com/kubeflow/mpi-operator/releases
+    audit: pending
+    reason: "Not deployed by the Slurm path; no conformance audit written yet."

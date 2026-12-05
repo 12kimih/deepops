@@ -1,0 +1,16 @@
+---
+upstreams:
+  - name: "EasyBuild"
+    pin: "roles/easy-build/defaults/main.yml#easybuild_version"
+    scheme: semver
+    version: "5.4.2"
+    release_notes: https://docs.easybuild.io/release-notes/
+    audit: pending
+    reason: "Record pending: no conformance audit written for this version yet."
+  - name: "setuptools (for EasyBuild)"
+    pin: "roles/easy-build/defaults/main.yml#easybuild_setuptools_version"
+    scheme: semver
+    version: "82.0.1"
+    release_notes: https://setuptools.pypa.io/en/latest/history.html
+    audit: pending
+    reason: "Record pending: no conformance audit written for this version yet."

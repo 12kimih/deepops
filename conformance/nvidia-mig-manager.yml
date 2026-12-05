@@ -1,0 +1,9 @@
+---
+upstreams:
+  - name: "mig-parted"
+    pin: "roles/nvidia-mig-manager/defaults/main.yml#mig_manager_version"
+    scheme: semver
+    version: "0.15.2"
+    release_notes: https://github.com/NVIDIA/mig-parted/releases
+    audit: pending
+    reason: "Not deployed on any audited site; no conformance audit written yet."

@@ -1,0 +1,154 @@
+---
+# enroot, NVIDIA's unprivileged container runtime (roles/enroot). Written from the
+# upstream conformance audit of 2026-12-06 (containers group) and the +caps fix.
+upstreams:
+  - name: enroot
+    pin: roles/enroot/defaults/main.yml#enroot_version
+    scheme: semver
+    version: "4.2.1"
+    roles: [enroot]
+    release_notes: https://github.com/NVIDIA/enroot/releases/tag/v4.2.1
+    documents:
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/README.md, title: README, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/installation.md, title: Installation, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md, title: Requirements, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/configuration.md, title: Configuration, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/usage.md, title: Usage, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/standard-hooks.md, title: Standard hooks, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/import.md, title: enroot import, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/load.md, title: enroot load, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/create.md, title: enroot create, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/start.md, title: enroot start, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/pkg/deb/PACKAGE+caps.postinst, title: +caps package scripts (deb), read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/pkg/rpm/SPECS/enroot.spec, title: RPM spec, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/bin/enroot-aufs2ovlfs.c, title: enroot-aufs2ovlfs source, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Setup.md, title: Pyxis wiki, Setup (enroot paths), read: 2026-12-06}
+    requirements:
+      - id: runtime-deps
+        text: Runtime dependencies curl, gawk, jq, squashfs-tools, parallel; optional fuse-overlayfs, pigz, squashfuse ("From source").
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/installation.md
+        code: [roles/enroot/tasks/ubuntu.yml#Ubuntu | install enroot dependencies, roles/enroot/tasks/redhat.yml#RHEL | install enroot dependencies]
+        verdict: conforms
+      - id: caps-package
+        text: The +caps package "Grants extra capabilities to unprivileged users which allows them to import and convert container images".
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/installation.md
+        code: [roles/enroot/defaults/main.yml#enroot_install_caps, roles/enroot/defaults/main.yml#enroot_packages]
+        expect: {enroot_install_caps: true}
+        verdict: conforms
+      - id: caps-scripts
+        text: The +caps package's scripts set cap_mknod,cap_sys_admin on enroot-aufs2ovlfs and cap_sys_admin on enroot-mksquashovlfs (postinst configure; prerm takes them off).
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/pkg/deb/PACKAGE+caps.postinst
+        code: [roles/enroot/vars/main.yml#enroot_helper_capabilities, roles/enroot/tasks/capabilities.yml#Check that the image helpers hold exactly their capabilities]
+        verdict: conforms
+      - id: flavor
+        text: Two flavors; the hardened one is "slightly more secure but ... larger overhead" (mitigations kept, no fd inheritance).
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/installation.md
+        code: [roles/enroot/defaults/main.yml#enroot_hardened]
+        expect: {enroot_hardened: false}
+        verdict: conforms
+      - id: namespaces
+        text: user.max_user_namespaces and user.max_mnt_namespaces greater than 1.
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md
+        code: [roles/enroot/defaults/main.yml#enroot_max_user_namespaces, roles/enroot/tasks/present.yml#Set the user and mount namespace limits]
+        verdict: conforms
+      - id: debian-userns-clone
+        text: On Debian-family kernels kernel.unprivileged_userns_clone = 1 where the switch exists.
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md
+        code: [roles/enroot/tasks/ubuntu.yml#Ubuntu | allow unprivileged user namespaces]
+        verdict: conforms
+      - id: apparmor-userns
+        text: Ubuntu's apparmor_restrict_unprivileged_userns must be 0 "unless {datadir}/enroot/apparmor.profile is installed"; the .deb installs the profile as /etc/apparmor.d/enroot.
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md
+        code: [roles/enroot/defaults/main.yml#enroot_apparmor_global_disable, roles/enroot/tasks/ubuntu.yml#Ubuntu | load enroot's AppArmor profile]
+        expect: {enroot_apparmor_global_disable: false}
+        verdict: conforms
+      - id: rhel-kernel-args
+        text: RHEL needs namespace.unpriv_enable=1 user_namespace.enable=1 on the kernel command line.
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md
+        code: [roles/enroot/defaults/main.yml#enroot_configure_kernel_options]
+        expect: {enroot_configure_kernel_options: true}
+        verdict: conforms
+      - id: check-tool
+        text: enroot-check --verify checks the host's prerequisites.
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md
+        code: [roles/enroot/defaults/main.yml#enroot_checksums]
+        verdict: open
+        finding: containers E5
+        until: 2027-01-05
+      - id: conf-d
+        text: enroot reads enroot.conf, then enroot.conf.d/*.conf.
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/configuration.md
+        code: [roles/enroot/tasks/present.yml#Configure enroot (/etc/enroot/enroot.conf.d/90-deepops.conf)]
+        verdict: conforms
+      - id: paths
+        text: ENROOT_RUNTIME_PATH on tmpfs, CACHE on persistent local storage, DATA on tmpfs or local disk.
+        source: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Setup.md
+        code: [roles/enroot/defaults/main.yml#enroot_runtime_path, roles/enroot/defaults/main.yml#enroot_cache_path, roles/enroot/defaults/main.yml#enroot_data_path]
+        verdict: conforms
+      - id: system-hooks
+        text: System hooks run "with full capabilities before the container has switched to its final root".
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/configuration.md
+        code: [roles/enroot/tasks/present.yml#Ensure enroot system extension directories are root-owned]
+        verdict: conforms
+      - id: squash-options
+        text: ENROOT_SQUASH_OPTIONS -comp zstd -Xcompression-level 3 -b 1M -exit-on-error, ENROOT_MOUNT_HOME n in the setup example.
+        source: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Setup.md
+        code: [roles/enroot/defaults/main.yml#enroot_config]
+        verdict: deviates
+        reason: ENROOT_MOUNT_HOME y on purpose; the homes are the shared NFS homes jobs expect inside containers too.
+      - id: native-overlayfs
+        text: enroot load requires ENROOT_NATIVE_OVERLAYFS (Linux 5.11+), default yes.
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/load.md
+        code: [roles/enroot/defaults/main.yml#enroot_config]
+        verdict: conforms
+      - id: credentials
+        text: Credentials in $ENROOT_CONFIG_PATH/.credentials; NGC needs both nvcr.io and authn.nvidia.com lines ("both endpoints are required").
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/cmd/import.md
+        code: [roles/enroot/defaults/main.yml#enroot_config, docs/container/docker-login.md]
+        verdict: open
+        finding: containers E2
+        until: 2027-01-05
+      - id: upgrade
+        text: A release is installed and upgraded with apt install ./*.deb.
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/installation.md
+        code: [roles/enroot/tasks/ubuntu.yml#Ubuntu | remove existing enroot before a version change]
+        verdict: open
+        finding: containers E4
+        until: 2027-01-05
+      - id: gpu-hook
+        text: GPU support needs libnvidia-container-tools 1.0 or newer.
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md
+        code: [playbooks/container/enroot.yml]
+        verdict: conforms
+    assumptions:
+      - id: apparmor-profile
+        kind: config-path
+        text: The .deb installs /etc/apparmor.d/enroot, which grants userns create to /usr/bin/enroot-nsenter only.
+        source: "observed: dpkg -L enroot and the profile's text, Ubuntu 24.04, 4.2.1-1"
+        code: [roles/enroot/tasks/ubuntu.yml#Ubuntu | check for enroot's AppArmor profile]
+      - id: helpers-capset
+        kind: file-capability
+        text: Both image helpers always call capset for their capabilities; the user namespace path is compiled out (#if 0).
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/bin/enroot-aufs2ovlfs.c
+        code: [roles/enroot/vars/main.yml#enroot_helper_capabilities]
+      - id: rpm-posttrans
+        kind: maintainer-script
+        text: The RPM sets the capabilities in %posttrans and takes them off in %preun (issue 79, an update lost them when it was %post).
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/pkg/rpm/SPECS/enroot.spec
+        code: [roles/enroot/tasks/capabilities.yml#Give the image helpers their capabilities again (RHEL/Rocky)]
+      - id: user-leaf
+        kind: path
+        text: enroot creates user-$(id -u) under each path parent with umask 077 and mkdir -p as the user, and does not check who owns an existing one.
+        source: "observed: /usr/bin/enroot line 106, 4.2.1-1"
+        code: [roles/enroot/tasks/present.yml#Provision sticky enroot runtime/cache/data parent dirs (tmpfiles.d)]
+      - id: config-dir
+        kind: config-path
+        text: enroot reads /etc/enroot/enroot.conf, enroot.conf.d, environ.d, hooks.d and mounts.d.
+        source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/configuration.md
+        code: [roles/enroot/tasks/present.yml#Configure enroot hooks.d files]
+    commands:
+      - {command: "enroot import docker://IMAGE", needs: [caps-package, caps-scripts]}
+      - {command: "enroot load docker://IMAGE", needs: [caps-package, caps-scripts, native-overlayfs]}
+      - {command: "enroot create IMAGE.sqsh", needs: [namespaces, apparmor-userns]}
+      - {command: "enroot start NAME", needs: [namespaces, apparmor-userns]}
+      - {command: "enroot import docker://nvcr.io#IMAGE (private NGC image)", needs: [credentials]}

@@ -1,0 +1,737 @@
+#!/usr/bin/env python3
+"""Each external component's conformance record, and the gate that keeps it true.
+
+    conformance.py check                 the gate (scripts/check.sh): exit 1 on a problem
+    conformance.py open                  every open requirement, by component, with its date
+    conformance.py list                  every record, and the registry's components without one
+    conformance.py bump NAME VERSION     what to re-read before moving NAME's pin to VERSION
+
+A record (conformance/<component>.yml, docs/deepops/conformance.md) says, for one
+piece of upstream software a component installs: where its version pin lives (the tool
+reads the pin itself), the version the record was written for, the official documents
+read for that version, the requirements taken from them with what in the code meets
+each and a verdict, the assumptions the role makes about the software (its config path,
+service name, ports, what its package scripts do), and the commands users run with it.
+
+The gate fails when
+  - a pin in the roles (upstream.py's `# upstream:` pins, image_pins.py's images) has no
+    record;
+  - a record's version is not its pin's: a feature release needs the record refreshed,
+    a patch release a `patches:` entry naming its release notes (each scheme below says
+    which is which);
+  - a code anchor (path#variable, path#task name, path#text) no longer resolves;
+  - a default of a recorded role that switches an upstream capability (a boolean, or a
+    name ending in _packages, _package, _plugins, _modules, _features, _caps) is named
+    by no requirement or assumption (own_settings may name a boolean that is deepops'
+    own, never a package list or an *_install_* switch);
+  - a conforming requirement on such a default (a value, not a Jinja expression over
+    others) lacks `expect`, or an `expect` of a conforming requirement does not hold;
+  - a requirement a user command needs deviates or is not applicable;
+  - an open requirement is past its `until` date.
+An open requirement (a reported finding being fixed) passes until its date: `open` lists
+them. A record with `audit: pending` tracks only the version, with the reason no audit
+has been written: `list` shows them.
+
+Version schemes (what counts as a patch release, needing only its release notes read):
+  semver    MAJOR.MINOR.PATCH[-REVISION]: the first two numbers unchanged
+  calendar  YY.MM[.PATCH] (Slurm, NGC containers): the first two numbers unchanged
+  paired    two versions joined by '-' (dcgm-exporter's DCGM-exporter): both semver patches
+  branch    one number or name (a driver branch): every change is a feature release
+  distro    the platforms in a role's meta (Ubuntu noble), or the keys of a mapping of
+            releases (slurm_deb_build_images: 24.04): every new one is a feature release
+"""
+
+import datetime
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import yaml  # noqa: E402
+
+import cli  # noqa: E402
+import component_playbooks  # noqa: E402
+import image_pins  # noqa: E402
+import upstream  # noqa: E402
+import yaml_load  # noqa: E402
+from repo_files import tracked  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+RECORDS = "conformance"
+SCHEMES = ("semver", "calendar", "paired", "branch", "distro")
+VERDICTS = ("conforms", "deviates", "not-applicable", "open")
+CAPABILITY_NAME = re.compile(r"_(packages?|plugins?|modules?|features?|caps|capabilities)$")
+# Names that switch upstream software in or out: never deepops' own setting.
+UPSTREAM_ONLY = re.compile(r"_packages?$|(^|_)install(_|$)|_caps$|_capabilities$")
+RECORD_KEYS = {
+    "name", "pin", "scheme", "version", "version_from", "release_notes", "audit", "reason",
+    "roles", "documents", "patches", "requirements", "assumptions", "commands", "own_settings",
+    "unaudited", "unaudited_reason",
+}  # fmt: skip
+ASSUMPTION_KINDS = ("config-path", "service", "port", "file-capability", "maintainer-script", "path", "other")
+
+
+class Loader(yaml_load.Loader):
+    """yaml_load's loader that reads Ansible's tags (!unsafe, !vault) as plain values."""
+
+
+def _tagged(loader, _suffix, node):
+    return loader.construct_scalar(node) if isinstance(node, yaml.ScalarNode) else None
+
+
+Loader.add_multi_constructor("!", _tagged)
+
+
+def parse(text):
+    return yaml.load(text, Loader=Loader)  # noqa: S506 - a safe loader
+
+
+# ---------------------------------------------------------------- versions
+
+
+def numbers(version):
+    return upstream.numbers(version)
+
+
+def feature(version):
+    """The text of VERSION up to its second number (v1.20.2-1 -> v1.20; 26.05.6 -> 26.05)."""
+    m = re.match(r"^\D*\d+(?:\D+\d+)?", str(version))
+    return m.group(0) if m else str(version)
+
+
+def bump_kind(scheme, old, new):
+    """'same', 'patch' or 'feature': what moving a pin from OLD to NEW asks of its record."""
+    if old == new:
+        return "same"
+    if scheme in ("branch", "distro"):
+        return "feature"
+    if scheme == "paired":
+        a, b = str(old).split("-", 2), str(new).split("-", 2)
+        if len(a) < 2 or len(b) < 2:
+            return "feature"
+        return "patch" if all(numbers(x)[:2] == numbers(y)[:2] for x, y in zip(a[:2], b[:2])) else "feature"
+    return "patch" if numbers(old)[:2] == numbers(new)[:2] and len(numbers(new)) > 2 else "feature"
+
+
+def derive(url, old, new):
+    """URL as it would read for version NEW, where it names version OLD; None if it names
+    no form of it."""
+    for a, b in (
+        (str(old), str(new)),
+        (str(old).lstrip("v"), str(new).lstrip("v")),
+        (feature(old), feature(new)),
+    ):
+        if a and re.search(rf"(?<![\d.]){re.escape(a)}(?![\d])", url):
+            return re.sub(rf"(?<![\d.]){re.escape(a)}(?![\d])", b, url)
+    return None
+
+
+# ---------------------------------------------------------------- the tree
+
+
+class Tree:
+    """The tracked files of a checkout, parsed once."""
+
+    def __init__(self, root=ROOT):
+        self.root = Path(root)
+        self.files = {p.relative_to(self.root).as_posix() for p in tracked(root=self.root)}
+        self.dirs = {str(Path(f).parent) for f in self.files}
+        self.dirs |= {"/".join(d.split("/")[:i]) for d in list(self.dirs) for i in range(1, d.count("/") + 1)}
+        self._text, self._parsed = {}, {}
+
+    def text(self, rel):
+        if rel not in self._text:
+            self._text[rel] = (self.root / rel).read_text(errors="replace")
+        return self._text[rel]
+
+    def parsed(self, rel):
+        if rel not in self._parsed:
+            try:
+                self._parsed[rel] = parse(self.text(rel))
+            except Exception:  # a file that is not YAML has no keys or names
+                self._parsed[rel] = None
+        return self._parsed[rel]
+
+    def top(self, rel):
+        data = self.parsed(rel)
+        return data if isinstance(data, dict) else {}
+
+    def block(self, rel, key):
+        """(first line, last line, text) of top-level KEY's block in YAML file REL."""
+        lines = self.text(rel).splitlines()
+        start = next((i for i, line in enumerate(lines) if re.match(rf"^{re.escape(key)}\s*:", line)), None)
+        if start is None:
+            return None
+        end = start + 1
+        while end < len(lines) and not re.match(r"^[^\s#]", lines[end]):
+            end += 1
+        return start + 1, end, "\n".join(lines[start:end])
+
+
+def walk(value):
+    """Every mapping in VALUE, to any depth."""
+    if isinstance(value, dict):
+        yield value
+        for v in value.values():
+            yield from walk(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from walk(v)
+
+
+def resolve(tree, anchor):
+    """None when ANCHOR (path, path#name) resolves, else why not. In a YAML file the name
+    is a key at any depth or a task's, handler's or play's name; elsewhere it is text the
+    file holds."""
+    path, _, name = str(anchor).partition("#")
+    if path not in tree.files and path.rstrip("/") not in tree.dirs:
+        return f"{path}: no such tracked file"
+    if not name:
+        return None
+    if path.endswith((".yml", ".yaml")):
+        data = tree.parsed(path)
+        for m in walk(data):
+            if name in m or m.get("name") == name:
+                return None
+        if data is None and name in tree.text(path):
+            return None  # a Jinja-templated YAML file: its text
+        return f"{path}: no key or task named {name!r}"
+    return None if name in tree.text(path) else f"{path}: no text {name!r}"
+
+
+def pin_value(tree, record):
+    """The version the record's pin says now (a list of platforms for scheme distro)."""
+    path, _, key = record["pin"].partition("#")
+    if path not in tree.files:
+        raise ValueError(f"pin {record['pin']}: no such tracked file")
+    if record.get("scheme") == "distro":
+        value = tree.top(path)
+        for part in key.split("."):
+            value = (value or {}).get(part) if isinstance(value, dict) else None
+        if isinstance(value, dict):  # releases as keys: slurm_deb_build_images
+            return sorted(str(k) for k in value)
+        if not isinstance(value, list):
+            raise ValueError(f"pin {record['pin']}: not a platforms list or a mapping of releases")
+        return sorted(f"{p['name']} {v}" for p in value for v in p.get("versions") or [])
+    if path.endswith((".yml", ".yaml")):
+        block = tree.block(path, key)
+        if block is None:
+            raise ValueError(f"pin {record['pin']}: no top-level {key}")
+        text, value = block[2], tree.top(path).get(key)
+    else:
+        text = "\n".join(line for line in tree.text(path).splitlines() if key in line)
+        if not text:
+            raise ValueError(f"pin {record['pin']}: no line holds {key!r}")
+        value = None
+    if record.get("version_from"):
+        found = [m.group(1) for m in re.finditer(record["version_from"], text)]
+        if not found:
+            raise ValueError(f"pin {record['pin']}: version_from matches nothing")
+        return max(found, key=numbers)
+    images = image_pins.PINNED.findall(text if value is None else str(value))
+    if images:
+        tags = sorted({ref.rsplit(":", 1)[1] for ref, _ in images})
+        if len(tags) > 1:
+            raise ValueError(f"pin {record['pin']}: several images; say version_from")
+        return tags[0]
+    if isinstance(value, (str, int, float)) and not isinstance(value, bool):
+        return str(value)
+    raise ValueError(f"pin {record['pin']}: not one version; say version_from")
+
+
+def pin_lines(tree, pin):
+    """(file, {line numbers}) a record's pin covers."""
+    path, _, key = pin.partition("#")
+    if path not in tree.files:
+        return path, set()
+    if path.endswith((".yml", ".yaml")):
+        block = tree.block(path, key.split(".")[0])
+        return path, set(range(block[0], block[1] + 1)) if block else set()
+    return path, {i for i, line in enumerate(tree.text(path).splitlines(), 1) if key in line}
+
+
+def catalog(root=ROOT):
+    """(file, line, what) of every version pin the roles hold (upstream.py, image_pins.py)."""
+    found = []
+    for name, value, _kind, _args, where in upstream.annotated_pins(root):
+        rel, line = where.rsplit(":", 1)
+        found.append((rel, int(line), f"{name} {value}"))
+    for ref, _sha, where in image_pins.pins(root):
+        rel, line = where.rsplit(":", 1)
+        if rel.startswith("roles/"):  # the molecule platform is the tests', not a host's
+            found.append((rel, int(line), ref))
+    return found
+
+
+def records(tree):
+    """{component: [record]} from conformance/*.yml; ValueError on a malformed file."""
+    out = {}
+    for rel in sorted(f for f in tree.files if re.fullmatch(rf"{RECORDS}/[\w-]+\.ya?ml", f)):
+        try:
+            data = parse(tree.text(rel))
+        except yaml.YAMLError as e:
+            raise ValueError(f"{rel}: not YAML: {str(e).splitlines()[-1].strip()}") from e
+        if not isinstance(data, dict) or not isinstance(data.get("upstreams"), list):
+            raise ValueError(f"{rel}: a mapping with an upstreams list")
+        out[Path(rel).stem] = [dict(r, _file=rel) for r in data["upstreams"]]
+    return out
+
+
+def registry(root):
+    reg = component_playbooks.registry(root) or {}
+    return reg, component_playbooks.managed(root) or {}
+
+
+def component_role(reg, name):
+    return (reg.get(name) or {}).get("role") or name
+
+
+# ---------------------------------------------------------------- the gate
+
+
+def defaults_value(tree, roles, var):
+    """(found, value) of VAR in ROLES' defaults or vars."""
+    for role in roles:
+        for rel in [f"roles/{role}/defaults/main.yml"] + sorted(
+            f for f in tree.files if f.startswith(f"roles/{role}/vars/") and f.endswith((".yml", ".yaml"))
+        ):
+            if rel in tree.files and var in tree.top(rel):
+                return True, tree.top(rel)[var]
+    return False, None
+
+
+def holds(value, want):
+    if isinstance(want, dict) and set(want) <= {"contains", "excludes"}:
+        have = value if isinstance(value, list) else []
+        return all(w in have for w in want.get("contains") or []) and not any(
+            w in have for w in want.get("excludes") or []
+        )
+    return value == want
+
+
+def literal(value):
+    """Whether a default is its own value, not a Jinja expression over others (those get
+    their expect)."""
+    return "{{" not in json.dumps(value, default=str)
+
+
+def capability_defaults(tree, role):
+    rel = f"roles/{role}/defaults/main.yml"
+    if rel not in tree.files:
+        return {}
+    return {k: v for k, v in tree.top(rel).items() if isinstance(v, bool) or CAPABILITY_NAME.search(str(k))}
+
+
+def as_date(value):
+    if isinstance(value, datetime.date):
+        return value
+    return datetime.date.fromisoformat(str(value))
+
+
+def check_record(tree, comp, r, today, problems, notes):
+    where = f"{r['_file']}: {r.get('name', '?')}"
+
+    def bad(msg):
+        problems.append(f"{where}: {msg}")
+
+    for k in ("name", "pin", "scheme", "version"):
+        if k not in r:
+            bad(f"needs {k}")
+    unknown = set(r) - RECORD_KEYS - {"_file"}
+    if unknown:
+        bad(f"unknown keys {sorted(unknown)}")
+    if r.get("scheme") not in SCHEMES:
+        bad(f"scheme is one of {', '.join(SCHEMES)}")
+        return
+    if "pin" not in r or "version" not in r:
+        return
+    try:
+        pinned = pin_value(tree, r)
+    except ValueError as e:
+        bad(str(e))
+        return
+    # The version against the pin.
+    if r["scheme"] == "distro":
+        wrote = sorted(r["version"]) if isinstance(r["version"], list) else [r["version"]]
+        unaudited = sorted(r.get("unaudited") or [])
+        if unaudited and not r.get("unaudited_reason"):
+            bad("unaudited platforms need unaudited_reason")
+        new = sorted(set(pinned) - set(wrote) - set(unaudited))
+        gone = sorted((set(wrote) | set(unaudited)) - set(pinned))
+        if new:
+            problems.append(
+                "\n".join(
+                    [
+                        f"{where}: {r['pin']} now names {', '.join(new)}, which the record was not written "
+                        "for: re-read the distribution's documents of the package for it"
+                    ]
+                    + reread(r, new[0].split()[-1], str(wrote[0]).split()[-1] if wrote else None)
+                )
+            )
+        if gone:
+            bad(f"{r['pin']} no longer names {', '.join(gone)}: take it out of the record")
+    else:
+        kind = bump_kind(r["scheme"], str(r["version"]), pinned)
+        acked = {str(p.get("version")) for p in r.get("patches") or []}
+        for p in r.get("patches") or []:
+            if bump_kind(r["scheme"], str(r["version"]), str(p.get("version"))) != "patch":
+                bad(f"patches: {p.get('version')} is not a patch release of {r['version']}")
+            if not p.get("notes") or not p.get("read"):
+                bad(f"patches: {p.get('version')} needs notes (the release notes URL) and read (a date)")
+        if kind == "patch" and pinned in acked:
+            pass
+        elif kind != "same":
+            problems.append(moved_message(r, pinned, kind))
+    if r.get("audit") == "pending":
+        if not r.get("reason"):
+            bad("audit: pending needs a reason")
+        return
+    if r.get("audit") not in (None, "pending"):
+        bad("audit is pending or left out")
+    # A full record.
+    docs = r.get("documents") or []
+    if not docs:
+        bad("lists no documents read (or say audit: pending)")
+    urls = set()
+    for d in docs:
+        if not (isinstance(d, dict) and d.get("url") and d.get("title") and d.get("read")):
+            bad(f"document {d!r}: needs url, title and read")
+            continue
+        urls.add(str(d["url"]).split("#")[0])
+    if not r.get("release_notes"):
+        bad("needs release_notes (the changelog or release notes URL)")
+    roles = r.get("roles") or []
+    if not roles:
+        bad("needs roles (the roles whose code it judges)")
+    for role in roles:
+        if f"roles/{role}" not in tree.dirs:
+            bad(f"roles: no role {role}")
+    ids, reqs = set(), r.get("requirements") or []
+    if not reqs:
+        bad("has no requirements")
+    for item in reqs + (r.get("assumptions") or []):
+        if item.get("id") in ids:
+            bad(f"id {item.get('id')} twice")
+        ids.add(item.get("id"))
+        if not item.get("id") or not item.get("text"):
+            bad(f"{item.get('id', '?')}: needs id and text")
+        src = str(item.get("source") or "")
+        if not (src.split("#")[0] in urls or src.startswith("observed:")):
+            bad(f"{item.get('id')}: source must be one of the documents' URLs (or 'observed: ...')")
+        for anchor in item.get("code") or []:
+            why = resolve(tree, anchor)
+            if why:
+                bad(f"{item.get('id')}: dead anchor {anchor} ({why})")
+    for a in r.get("assumptions") or []:
+        if a.get("kind", "other") not in ASSUMPTION_KINDS:
+            bad(f"{a.get('id')}: kind is one of {', '.join(ASSUMPTION_KINDS)}")
+    caps = {(role, k): v for role in roles for k, v in capability_defaults(tree, role).items()}
+    for q in reqs:
+        verdict = q.get("verdict")
+        if verdict not in VERDICTS:
+            bad(f"{q.get('id')}: verdict is one of {', '.join(VERDICTS)}")
+            continue
+        if verdict in ("deviates", "not-applicable") and not q.get("reason"):
+            bad(f"{q.get('id')}: {verdict} needs the reason written")
+        expect = q.get("expect") or {}
+        for var, want in expect.items():
+            found, value = defaults_value(tree, roles, var)
+            if not found:
+                bad(f"{q.get('id')}: expect names {var}, which no role of the record defines")
+            elif not holds(value, want):
+                if verdict == "conforms":
+                    bad(
+                        f"{q.get('id')}: expects {var} {json.dumps(want)}, the code has {json.dumps(value, default=str)}"
+                    )
+            elif verdict == "open":
+                notes.append(f"{where}: {q.get('id')}: open, but its expect now holds: judge it again")
+        if verdict == "conforms":
+            code = set(q.get("code") or [])
+            missing = sorted(
+                k
+                for (role, k), v in caps.items()
+                if f"roles/{role}/defaults/main.yml#{k}" in code and k not in expect and literal(v)
+            )
+            if missing:
+                bad(
+                    f"{q.get('id')}: conforms on {', '.join(missing)}: say the value the documents ask in expect"
+                )
+        if verdict == "open":
+            if not q.get("finding") or not q.get("until"):
+                bad(f"{q.get('id')}: open needs finding (the report's id) and until (a date)")
+            else:
+                try:
+                    if as_date(q["until"]) < today:
+                        bad(
+                            f"{q.get('id')}: open past its date {q['until']} ({q['finding']}): fix it or judge it again"
+                        )
+                except ValueError:
+                    bad(f"{q.get('id')}: until is a date (YYYY-MM-DD)")
+    verdicts = {q.get("id"): q.get("verdict") for q in reqs}
+    for c in r.get("commands") or []:
+        if not c.get("command"):
+            bad(f"command {c!r}: needs command")
+        for need in c.get("needs") or []:
+            if need not in verdicts:
+                bad(f"{c.get('command')}: needs {need}, no such requirement")
+            elif verdicts[need] in ("deviates", "not-applicable"):
+                bad(
+                    f"{c.get('command')}: users need {need}, which {verdicts[need]}: a deviation cannot break a user command"
+                )
+        if c.get("smoke"):
+            why = resolve(tree, c["smoke"])
+            if why:
+                bad(f"{c.get('command')}: dead smoke anchor {c['smoke']} ({why})")
+    for var, why in (r.get("own_settings") or {}).items():
+        if not why:
+            bad(f"own_settings.{var}: say why it is deepops' own")
+        if UPSTREAM_ONLY.search(str(var)):
+            bad(f"own_settings.{var}: a package or install switch is upstream's: name it in a requirement")
+        if not any((role, var) in caps for role in roles):
+            bad(f"own_settings.{var}: not a capability default of {', '.join(roles)}")
+
+
+def referenced(recs):
+    """{(role, variable)} named by any full record (code anchors, expect, own_settings)."""
+    out = set()
+    for comp_records in recs.values():
+        for r in comp_records:
+            if r.get("audit") == "pending":
+                continue
+            for item in (r.get("requirements") or []) + (r.get("assumptions") or []):
+                for anchor in item.get("code") or []:
+                    m = re.fullmatch(r"roles/([^/]+)/defaults/main\.ya?ml#(\w+)", str(anchor))
+                    if m:
+                        out.add(m.groups())
+                for var in item.get("expect") or {}:
+                    out |= {(role, var) for role in r.get("roles") or []}
+            out |= {(role, var) for role in r.get("roles") or [] for var in r.get("own_settings") or {}}
+    return out
+
+
+def check(root=ROOT, today=None):
+    """(problems, notes) of the records against the tree."""
+    today = today or datetime.date.today()
+    tree = Tree(root)
+    problems, notes = [], []
+    try:
+        recs = records(tree)
+    except ValueError as e:
+        return [str(e)], notes
+    reg, managed = registry(root)
+    for comp, rs in recs.items():
+        if comp not in reg and comp not in managed and f"roles/{comp}" not in tree.dirs:
+            problems.append(f"{RECORDS}/{comp}.yml: {comp} is no component of the registry and no role")
+        names = [r.get("name") for r in rs]
+        for n in {n for n in names if names.count(n) > 1}:
+            problems.append(f"{RECORDS}/{comp}.yml: {n} twice")
+        for r in rs:
+            check_record(tree, comp, r, today, problems, notes)
+    # Every pin has a record.
+    covered = {}
+    for rs in recs.values():
+        for r in rs:
+            if "pin" in r:
+                path, lines = pin_lines(tree, r["pin"])
+                covered.setdefault(path, set()).update(lines)
+    for rel, line, what in catalog(root):
+        if line not in covered.get(rel, set()):
+            problems.append(
+                f"{rel}:{line}: {what}: no conformance record pins it "
+                f"(add one to {RECORDS}/<component>.yml: docs/deepops/conformance.md)"
+            )
+    # Every capability default of a recorded role is named.
+    named = referenced(recs)
+    roles = sorted(
+        {
+            role
+            for rs in recs.values()
+            for r in rs
+            if r.get("audit") != "pending"
+            for role in r.get("roles") or []
+        }
+    )
+    for role in roles:
+        for var in capability_defaults(tree, role):
+            if (role, var) not in named:
+                problems.append(
+                    f"roles/{role}/defaults/main.yml: {var} switches what the role installs or enables, "
+                    f"and no conformance record names it: cite the requirement or assumption it serves "
+                    f"(or own_settings, for a boolean that is deepops' own)"
+                )
+    return problems, notes
+
+
+def moved_message(r, pinned, kind):
+    old = str(r["version"])
+    lines = [
+        f"{r['_file']}: {r['name']}: the pin moved {old} -> {pinned} ({r['pin']}), "
+        + (
+            "a patch release: read its release notes and add to patches: "
+            f'{{version: "{pinned}", notes: <URL>, read: <date>}} (or refresh the record)'
+            if kind == "patch"
+            else f"a feature release: refresh the record for {pinned} before the pin moves"
+        )
+    ]
+    lines += reread(r, pinned, kind=kind)
+    lines.append(
+        f"  (scripts/deepops/conformance.py bump {Path(r['_file']).stem} {pinned} lists what each document answers)"
+    )
+    return "\n".join(lines)
+
+
+def reread(r, new, old=None, kind="feature"):
+    old = old or r.get("version")
+    out = []
+    notes = str(r.get("release_notes") or "")
+    if notes:
+        out.append(f"  release notes: {derive(notes, old, new) or notes}")
+    docs = r.get("documents") or []
+    if docs:
+        out.append(
+            f"  re-read, for {new}:"
+            if kind != "patch"
+            else f"  where the release notes touch them, re-read for {new}:"
+        )
+        for d in docs:
+            url = derive(str(d.get("url")), old, new)
+            out.append(
+                f"    {url or d.get('url')}  ({d.get('title')}; read {d.get('read')} for {old}"
+                + ("" if url else "; names no version: check it covers the new one")
+                + ")"
+            )
+    else:
+        out.append("  the record lists no documents (audit pending): this is the moment to write them")
+    return out
+
+
+# ---------------------------------------------------------------- commands
+
+
+def find(recs, name):
+    name = name.lower()
+    hits = [(c, r) for c, rs in recs.items() for r in rs if str(r.get("name", "")).lower() == name]
+    hits = hits or [(c, r) for c, rs in recs.items() if c.lower() == name for r in rs]
+    hits = hits or [(c, r) for c, rs in recs.items() for r in rs if name in str(r.get("name", "")).lower()]
+    return hits
+
+
+def cmd_bump(root, name, new):
+    tree = Tree(root)
+    hits = find(records(tree), name)
+    if not hits:
+        print(f"no record names {name}: {RECORDS}/*.yml", file=sys.stderr)
+        return 1
+    for comp, r in hits:
+        old = str(r.get("version"))
+        kind = bump_kind(r.get("scheme"), old, new)
+        print(f"{r['name']} ({RECORDS}/{comp}.yml): {old} -> {new}, pin {r['pin']}")
+        print(
+            {
+                "same": "  the record is already written for it",
+                "patch": "  a patch release: reading its release notes is enough unless they change "
+                "something below; then add a patches: entry",
+                "feature": "  a feature release: refresh the whole record (documents, verdicts, version)",
+            }[kind]
+        )
+        for line in reread(r, new, kind=kind):
+            print(line)
+        if r.get("audit") == "pending":
+            print(f"  audit pending: {r.get('reason')}")
+            continue
+        by_doc = {}
+        for q in r.get("requirements") or []:
+            by_doc.setdefault(str(q.get("source", "")).split("#")[0], []).append(q)
+        print("  assumptions (what moves first in a new release; check each):")
+        for a in r.get("assumptions") or []:
+            print(f"    [{a.get('kind', 'other')}] {a['id']}: {a['text']}")
+            for anchor in a.get("code") or []:
+                print(f"        code: {anchor}")
+        print("  requirements, by the document that states them:")
+        for src, qs in by_doc.items():
+            print(f"    {derive(src, old, new) or src}")
+            for q in qs:
+                extra = f" ({q.get('finding')}, until {q.get('until')})" if q.get("verdict") == "open" else ""
+                print(f"      {q['verdict']:15} {q['id']}: {q['text']}{extra}")
+                for anchor in q.get("code") or []:
+                    print(f"          code: {anchor}")
+        needed = [c for c in r.get("commands") or [] if c.get("needs")]
+        if needed:
+            print("  user commands to run after the bump:")
+            for c in needed:
+                print(
+                    f"    {c['command']}  (needs {', '.join(c['needs'])}; smoke: {c.get('smoke') or 'none yet'})"
+                )
+    return 0
+
+
+def open_items(recs):
+    out = []
+    for comp, rs in sorted(recs.items()):
+        for r in rs:
+            for q in r.get("requirements") or []:
+                if q.get("verdict") == "open":
+                    out.append((comp, r["name"], q))
+    return out
+
+
+def cmd_open(root):
+    items = open_items(records(Tree(root)))
+    for comp, name, q in sorted(items, key=lambda i: (str(i[2].get("until")), i[0])):
+        print(f"{q.get('until')}  {comp}/{name}  {q['id']}  [{q.get('finding')}]  {q['text']}")
+    print(f"{len(items)} open")
+    return 0
+
+
+def cmd_list(root):
+    tree = Tree(root)
+    recs = records(tree)
+    reg, managed = registry(root)
+    for comp, rs in sorted(recs.items()):
+        for r in rs:
+            state = (
+                "pending: " + str(r.get("reason"))
+                if r.get("audit") == "pending"
+                else (
+                    f"{len(r.get('requirements') or [])} requirements, "
+                    f"{sum(q.get('verdict') == 'open' for q in r.get('requirements') or [])} open"
+                )
+            )
+            print(f"{comp:28} {r['name']:30} {str(r['version']):18} {state}")
+    missing = sorted(n for n, c in reg.items() if n not in recs and "retired" not in (c or {}))
+    missing += sorted(n for n, e in managed.items() if n not in recs and (e or {}).get("kind") != "operation")
+    print(f"\nRegistry components and managed roles with no record ({len(missing)}): " + ", ".join(missing))
+    return 0
+
+
+def main(argv):
+    parser = cli.parser(__doc__)
+    parser.add_argument("command", choices=["check", "open", "list", "bump"])
+    parser.add_argument("args", nargs="*", metavar="NAME VERSION")
+    args = parser.parse_args(argv)
+    if args.command == "bump":
+        if len(args.args) != 2:
+            parser.error("bump takes NAME VERSION")
+        return cmd_bump(ROOT, *args.args)
+    if args.args:
+        parser.error(f"{args.command} takes no arguments")
+    if args.command == "open":
+        return cmd_open(ROOT)
+    if args.command == "list":
+        return cmd_list(ROOT)
+    problems, notes = check(ROOT)
+    for n in notes:
+        print(f"note: {n}")
+    for p in problems:
+        print(p, file=sys.stderr)
+    if problems:
+        print(f"{len(problems)} conformance problem(s): docs/deepops/conformance.md", file=sys.stderr)
+        return 1
+    recs = records(Tree(ROOT))
+    print(f"{sum(map(len, recs.values()))} records, {len(open_items(recs))} open requirements")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

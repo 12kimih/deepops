@@ -176,13 +176,13 @@ def newest(kind, args):
     raise ValueError(f"unknown upstream kind {kind!r}")
 
 
-def annotated_pins():
+def annotated_pins(root=ROOT):
     """[(variable, value, kind, args, file:line)] for every `# upstream:` line in the
     roles' defaults and vars, with the pin on the line below it."""
     found = []
-    for path in tracked("roles/*/defaults/main.yml", "roles/*/vars/*.yml", "roles/*/vars/*.yaml"):
-        rel = path.relative_to(ROOT).as_posix()
-        lines = (ROOT / rel).read_text().splitlines()
+    for path in tracked("roles/*/defaults/main.yml", "roles/*/vars/*.yml", "roles/*/vars/*.yaml", root=root):
+        rel = path.relative_to(root).as_posix()
+        lines = path.read_text().splitlines()
         for number, line in enumerate(lines, 1):
             m = ANNOTATION.match(line)
             if not m or m.group(1) == "registry":

@@ -1,0 +1,9 @@
+---
+upstreams:
+  - name: "Prometheus"
+    pin: "roles/prometheus/defaults/main.yml#prometheus_container"
+    scheme: semver
+    version: "v3.16.0"
+    release_notes: https://github.com/prometheus/prometheus/releases
+    audit: pending
+    reason: "Record pending: no conformance audit written for this version yet."

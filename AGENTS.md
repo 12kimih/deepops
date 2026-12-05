@@ -22,6 +22,7 @@ handling.
 | `submodules/kubespray` | Kubernetes deployment engine. Must be initialized before Kubernetes work. |
 | `docs/` | Topic documentation: `deepops/`, `slurm-cluster/`, `k8s-cluster/`, `container/`, `airgap/`. |
 | `skills/` | Reusable agent procedures with preconditions, commands, expected output, and failure branches. |
+| `conformance/` | Per external component: the official documents read for its pinned version, the requirements and assumptions taken from them, and the code that meets each (`docs/deepops/conformance.md`). |
 
 ## First-time setup (once per provisioning machine)
 
@@ -141,6 +142,15 @@ limits, failure reasons and the distinction from training success.
    (`config.example` shows each default commented); before a deploy,
    `scripts/deepops/settings.py diff` lists what changes on each host since
    its last deploy (each host records it).
+7. **Install each external package as its own documentation for the pinned version
+   says.** Its record in `conformance/` lists the documents read for that version,
+   the requirements taken from them with the code that meets each, and the role's
+   assumptions about the software. Before moving a pin, run
+   `scripts/deepops/conformance.py bump <component> <version>` and read what it lists
+   (a patch release: its release notes); a comment in a role about upstream behavior
+   is a claim, true only with a source in the record. `scripts/check.sh` fails on a
+   pin the record was not written for, a dead code anchor, or a package switch in a
+   role's defaults that no requirement names.
 
 ## Optional: KAI Scheduler / Run:ai (off by default)
 

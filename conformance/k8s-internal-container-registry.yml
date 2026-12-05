@@ -1,0 +1,9 @@
+---
+upstreams:
+  - name: "twuni docker-registry chart"
+    pin: "roles/k8s-internal-container-registry/defaults/main.yml#container_registry_version"
+    scheme: semver
+    version: "2.1.0"
+    release_notes: https://github.com/twuni/docker-registry.helm/releases
+    audit: pending
+    reason: "Not deployed by the Slurm path; no conformance audit written yet."

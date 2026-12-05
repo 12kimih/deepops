@@ -1,0 +1,9 @@
+---
+upstreams:
+  - name: "node_exporter"
+    pin: "roles/prometheus-node-exporter/defaults/main.yml#node_exporter_container"
+    scheme: semver
+    version: "v1.13.1"
+    release_notes: https://github.com/prometheus/node_exporter/releases
+    audit: pending
+    reason: "Record pending: no conformance audit written for this version yet."

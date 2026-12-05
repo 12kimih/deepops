@@ -1,0 +1,9 @@
+---
+upstreams:
+  - name: "NVIDIA DOCA (MOFED)"
+    pin: "roles/mofed/defaults/main.yml#mofed_doca_version"
+    scheme: semver
+    version: "3.2.3"
+    release_notes: https://networking-docs.nvidia.com/software/lts-releases
+    audit: pending
+    reason: "Not deployed on any audited site; no conformance audit written yet."

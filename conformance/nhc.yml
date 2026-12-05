@@ -1,0 +1,9 @@
+---
+upstreams:
+  - name: "LBNL Node Health Check"
+    pin: "roles/nhc/defaults/main.yml#nhc_version"
+    scheme: semver
+    version: "1.5.1"
+    release_notes: https://github.com/mej/nhc/releases
+    audit: pending
+    reason: "Record pending: no conformance audit written for this version yet."

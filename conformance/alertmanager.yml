@@ -1,0 +1,9 @@
+---
+upstreams:
+  - name: "Alertmanager"
+    pin: "roles/alertmanager/defaults/main.yml#alertmanager_container"
+    scheme: semver
+    version: "v0.35.0"
+    release_notes: https://github.com/prometheus/alertmanager/releases
+    audit: pending
+    reason: "Record pending: no conformance audit written for this version yet."

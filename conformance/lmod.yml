@@ -1,0 +1,9 @@
+---
+upstreams:
+  - name: "Lmod"
+    pin: "roles/lmod/defaults/main.yml#lmod_version"
+    scheme: semver
+    version: "9.4.5"
+    release_notes: https://github.com/TACC/Lmod/releases
+    audit: pending
+    reason: "Record pending: no conformance audit written for this version yet."

@@ -1,0 +1,76 @@
+---
+# CUDA toolkits as Lmod modules (roles/nvidia_cuda_toolkit), from NVIDIA's runfiles.
+# From the upstream conformance audit of 2026-12-06 (NVIDIA group, section 3).
+upstreams:
+  - name: CUDA Toolkit (runfiles)
+    pin: roles/nvidia_cuda_toolkit/defaults/main.yml#cuda_releases
+    version_from: 'version: "(\d+\.\d+\.\d+)"'
+    scheme: semver
+    version: "13.5.0"
+    roles: [nvidia_cuda_toolkit]
+    release_notes: https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html
+    documents:
+      - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html, title: CUDA Installation Guide for Linux (v13.5), read: 2026-12-06}
+      - {url: https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html, title: CUDA minor version compatibility, read: 2026-12-06}
+      - {url: https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/cuda-platform.html, title: CUDA Programming Guide, the CUDA platform, read: 2026-12-06}
+      - {url: https://docs.nvidia.com/cuda/archive/12.3.2/cuda-installation-guide-linux/index.html, title: CUDA 12.3.2 Installation Guide (compilers), read: 2026-12-06}
+    requirements:
+      - id: runfile-options
+        text: Runfile advanced options --silent --toolkit --toolkitpath=<path> --override --no-man-page --tmpdir=<path>.
+        source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
+        code: [roles/nvidia_cuda_toolkit/tasks/install_one.yml]
+        verdict: conforms
+      - id: side-by-side
+        text: '"Side-by-side installations are supported."'
+        source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
+        code: [roles/nvidia_cuda_toolkit/defaults/main.yml#cuda_install_root, roles/nvidia_cuda_toolkit/templates/cuda.lua.j2]
+        verdict: conforms
+      - id: environment
+        text: PATH includes <toolkit>/bin; for a runfile install LD_LIBRARY_PATH includes <toolkit>/lib64.
+        source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
+        code: [roles/nvidia_cuda_toolkit/templates/cuda.lua.j2#LD_LIBRARY_PATH]
+        verdict: conforms
+      - id: usr-local-cuda
+        text: The runfile creates /usr/local/cuda and other host-wide files pointing at the install.
+        source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
+        code: [roles/nvidia_cuda_toolkit/tasks/system_files.yml#Find the host-wide files that point into the software tree]
+        verdict: deviates
+        reason: Side-by-side root installs overwrite each other's host-wide files and the host linker would find CUDA outside the modules, so the role removes them (tasks/present.yml, system_files.yml).
+      - id: checksum
+        text: NVIDIA publishes an md5 sum per runfile.
+        source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
+        code: [roles/nvidia_cuda_toolkit/defaults/main.yml#cuda_releases]
+        verdict: conforms
+      - id: host-compiler
+        text: NVCC checks the host compiler's major version and refuses one outside the supported range; CUDA 12.3.2 supports GCC 6.x to 12.2 and does not list Ubuntu 24.04 (GCC 13).
+        source: https://docs.nvidia.com/cuda/archive/12.3.2/cuda-installation-guide-linux/index.html
+        code: [roles/nvidia_cuda_toolkit/defaults/main.yml#cuda_toolkit_oldest]
+        verdict: open
+        finding: nvidia F13
+        until: 2027-01-05
+      - id: driver-bound
+        text: '"Applications that compile device code to PTX will not work on older drivers. If the application requires PTX then administrators have to upgrade the installed driver"; minor compatibility needs nvcc -arch=sm_xx.'
+        source: https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html
+        code: [roles/nvidia_cuda_toolkit/defaults/main.yml#cuda_versions, roles/nvidia_cuda_toolkit/templates/modulerc.lua.j2, roles/nvidia_cuda_toolkit/tasks/present.yml#Refuse toolkits the nodes' driver cannot run]
+        verdict: open
+        finding: nvidia F10
+        until: 2027-01-05
+      - id: free-space
+        text: Check disk space before installing (pre-installation actions).
+        source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
+        code: [roles/nvidia_cuda_toolkit/defaults/main.yml#cuda_install_free_gb]
+        verdict: conforms
+    assumptions:
+      - id: runfile-name
+        kind: path
+        text: Each runfile is cuda_<version>[_<driver>]_linux.run under developer.download.nvidia.com/compute/cuda/<version>/local_installers.
+        source: "observed: NVIDIA's redist and md5sum listings, scripts/deepops/cuda_releases.py"
+        code: [roles/nvidia_cuda_toolkit/defaults/main.yml#cuda_base_url]
+      - id: ptx-isa
+        kind: other
+        text: A toolkit's default nvcc output carries PTX of its own PTX ISA (13.5 emits ISA 9.5; the R580 driver JITs up to 9.0).
+        source: https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/cuda-platform.html
+        code: [roles/nvidia_cuda_toolkit/templates/modulerc.lua.j2]
+    commands:
+      - {command: "module load cuda && nvcc x.cu && ./a.out", needs: [environment, driver-bound, host-compiler]}
+      - {command: "module load cuda/<minor> && nvcc -arch=sm_XX x.cu", needs: [environment, host-compiler]}
