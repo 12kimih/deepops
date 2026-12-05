@@ -4,6 +4,15 @@
     name: ondemand-dex
     state: restarted
 
+# Handlers run in this order: a configuration Apache cannot read fails here, before the
+# restart that would leave the portal down with it (the running Apache keeps what it
+# loaded).
+- name: Read the Apache configuration before a restart
+  ansible.builtin.command:
+    argv: [apache2ctl, configtest]
+  changed_when: false
+  listen: Restart apache2
+
 - name: Restart apache2
   systemd_unit:
     name: apache2
