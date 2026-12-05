@@ -7,14 +7,21 @@
 # os_updates_rolling_reason. The node's RebootProgram (os_updates deepops-reboot; set
 # slurm_reboot_program to it) upgrades every package, the held-back stacks included
 # (os_updates_held_back), before the reboot; Slurm puts the node back when its health
-# check passes. One node at a time; a node already drained or down is skipped and named;
-# a node that does not come back stops the round (RollingUpdateStopped). The controller
-# and the NFS server are never in it: OsUpdatesOverdue names their maintenance window.
+# check passes. One node at a time, the one whose jobs end soonest first; a node with no
+# package pending and no reboot asked for is not drained, and one already drained or down
+# is passed over, both looked at again at each pick; at the round's end those still out
+# are skipped and named. A node that does not come back stops the round
+# (RollingUpdateStopped). The controller and the NFS server are never in it:
+# OsUpdatesOverdue names their maintenance window.
 # present, absent or kept (docs/deepops/component-state.md). A deploy sets it from
 # deepops_components (slurm_enable_rolling_updates).
 rolling_updates_state: present
-# The nodes of the round, in order.
+# The nodes of the round; the order decides only between nodes whose jobs end together.
 rolling_updates_nodes: "{{ groups['slurm-node'] | default([]) }}"
+# Where the round reads whether a node has anything to update (os_updates' metrics:
+# os_updates_pending_packages{kind="all"}, os_updates_reboot_required). Without it, or
+# for a node it has no fresh measurement of, the node is taken as having updates.
+rolling_updates_prometheus_url: "{{ prometheus_url }}"
 # When a round begins: the first Monday of each month, in the morning (systemd.time(7)).
 rolling_updates_start_on_calendar: "Mon *-*-01..07 10:00:00"
 # How often the round moves on: each step reads Slurm and acts once.

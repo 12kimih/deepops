@@ -366,9 +366,16 @@ one at a time, through Slurm itself:
 
 - On the first Monday (`rolling_updates_start_on_calendar`) a round begins; every hour
   (`rolling_updates_step_on_calendar`) it moves on.
-- It asks Slurm to reboot the next node once its jobs end
+- It asks Slurm to reboot one node once its jobs end
   (`scontrol reboot ASAP nextstate=RESUME`, with the reason `os_updates_rolling_reason`).
   Slurm drains the node and waits for its jobs (their own time limits bound the wait).
+- Which node: of those still pending, the one whose jobs end soonest (an idle node
+  first), so the round waits least. A node with nothing to do is not drained: no package
+  a full upgrade would install and no reboot asked for, by `os_updates`' metrics
+  (`os_updates_pending_packages{kind="all"}`, `os_updates_reboot_required`) read from
+  Prometheus (`rolling_updates_prometheus_url`). What cannot be read is never "nothing
+  to do": without Prometheus, without a sample, with a measurement over two days old or
+  one apt could not make, the node is taken as having updates, and the journal says so.
 - Slurm then runs the node's RebootProgram. Set `slurm_reboot_program` to
   `/usr/local/libexec/deepops-reboot` (installed by `roles/os_updates`) and give
   `slurm_resume_timeout` room for the upgrade and the boot (1800). With the round's
@@ -388,8 +395,16 @@ one at a time, through Slurm itself:
   upgrade and reboot to the same units (`roles/host_baseline` `units_before.yml` and
   `units_after.yml`, as around every package removal), failing the play before it
   returns the node.
-- A node already drained or down is skipped and named (`rolling_updates_node`). A node
-  that does not come back stops the round (`RollingUpdateStopped`) and stays as it is.
+- A node already drained or down is passed over, like one with nothing to do, and
+  looked at again each time a node is picked: a drain lifted or an update published
+  while the round runs still reaches it. When no node is left to take, the round ends:
+  those still out are skipped and named (`rolling_updates_node`), the others counted up
+  to date (`rolling_updates_nodes{state="up_to_date"}`). A node that does not come back
+  stops the round (`RollingUpdateStopped`) and stays as it is.
+- `sudo /usr/local/libexec/rolling-updates /etc/cluster-tools/rolling-updates.json status`
+  on the controller prints the round: the node in progress and why it was taken, each
+  pending node and why it was last passed over, the nodes done, up to date and skipped.
+  `systemctl start rolling-updates-start.service` begins a round before the first Monday.
 
 The controller and the NFS server are never in the round: their held-back stacks wait for
 a maintenance window, and `OsUpdatesOverdue` says when any update has waited over 40

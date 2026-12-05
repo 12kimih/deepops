@@ -633,7 +633,8 @@ openmpi_configure: "./configure --prefix={{ openmpi_install_prefix }} --disable-
 # The compute nodes' monthly update through Slurm's own reboot, one node at a time
 # (roles/rolling_updates): each node, once its jobs end, upgrades every package, the
 # held-back stacks included, and reboots; it returns when its health check passes. The
-# controller and the NFS server stay out (their maintenance window). Slurm must run the
+# node whose jobs end soonest goes first, and one with nothing to update is not drained.
+# The controller and the NFS server stay out (their maintenance window). Slurm must run the
 # nodes' upgrade before the reboot: point its RebootProgram at os_updates' command, and
 # give a node time to upgrade (a driver build) and boot.
 #slurm_enable_rolling_updates: false
@@ -641,6 +642,7 @@ openmpi_configure: "./configure --prefix={{ openmpi_install_prefix }} --disable-
 #slurm_resume_timeout: 1800  # example
 #rolling_updates_start_on_calendar: "Mon *-*-01..07 10:00:00"
 #rolling_updates_step_on_calendar: "hourly"
+#rolling_updates_prometheus_url: "{{ prometheus_url }}"
 
 # Each job user's runtime directory on a node, the job's XDG_RUNTIME_DIR (made by the
 # prolog, exported by the task prolog, removed with the user's last job there).
