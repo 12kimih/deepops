@@ -279,23 +279,46 @@ tests:
         values: '1x80'
       - series: 'deepops_component_expected_source_info{host="m", instance="m:9100", for_host="n1", component="chrony", source="cccc"}'
         values: '1x80'
+      # a role the checkouts name no playbook for: its own line, without the label
+      - series: 'os_updates_component_source_info{host="n1", instance="n1:9100", component="site_role", source="eeee"}'
+        values: '1x80'
+      - series: 'deepops_component_expected_source_info{host="m", instance="m:9100", for_host="n1", component="site_role", source="ffff"}'
+        values: '1x80'
+      # held back by the site (deepops_deploy_holds): nobody's to deploy yet, quiet
+      - series: 'os_updates_component_source_info{host="n1", instance="n1:9100", component="slurm", source="1111"}'
+        values: '1x80'
+      - series: 'deepops_component_expected_source_info{host="m", instance="m:9100", for_host="n1", component="slurm", source="2222", playbook="playbooks/slurm-cluster/slurm.yml"}'
+        values: '1x80'
+      - series: 'deepops_component_held_info{host="m", instance="m:9100", component="slurm", reason="the template window"}'
+        values: '1x80'
     alert_rule_test:
       - eval_time: 71h
         alertname: ComponentNotDeployed
         exp_alerts: []
+      # one alert a playbook, its hosts in the command: not one a host and component
       - eval_time: 78h
         alertname: ComponentNotDeployed
         exp_alerts:
-          - exp_labels: {severity: warning, host: n1, component: nvidia_power_limit, source: aaaa}
+          - exp_labels: {severity: warning, class: backlog, playbook: playbooks/nvidia-software/nvidia-power-limit.yml}
             exp_annotations:
-              evidence: "ComponentNotDeployed by host: no data."
-              summary: "n1 runs nvidia_power_limit as deployed from older code or config"
-              description: "The checkouts now decide nvidia_power_limit differently on n1 than its last whole deploy there. `ansible-playbook -K playbooks/nvidia-software/nvidia-power-limit.yml -l n1` deploys it (scripts/deepops/component_expected.py changes --from REV says what moved)."
-          - exp_labels: {severity: warning, host: n2, component: nvidia_power_limit, source: aaaa}
+              evidence: "Components: nvidia_power_limit."
+              summary: "2 host(s) run playbooks/nvidia-software/nvidia-power-limit.yml as deployed from older code or config"
+              description: "`ansible-playbook -K playbooks/nvidia-software/nvidia-power-limit.yml -l n1,n2` deploys what the checkouts now hold (scripts/deepops/component_expected.py changes --from REV says what moved)."
+          - exp_labels: {severity: warning, class: backlog, role: site_role}
             exp_annotations:
-              evidence: "ComponentNotDeployed by host: no data."
-              summary: "n2 runs nvidia_power_limit as deployed from older code or config"
-              description: "The checkouts now decide nvidia_power_limit differently on n2 than its last whole deploy there. `ansible-playbook -K playbooks/nvidia-software/nvidia-power-limit.yml -l n2` deploys it (scripts/deepops/component_expected.py changes --from REV says what moved)."
+              evidence: "Components: site_role."
+              summary: "1 host(s) run site_role as deployed from older code or config"
+              description: "The playbook that applies the role deploys it (scripts/deepops/component_expected.py changes --from REV says what moved)."
+    promql_expr_test:
+      - expr: deepops:component_behind:info
+        eval_time: 78h
+        exp_samples:
+          - labels: 'deepops:component_behind:info{host="n1", component="nvidia_power_limit", reason="older", playbook="playbooks/nvidia-software/nvidia-power-limit.yml"}'
+            value: 1
+          - labels: 'deepops:component_behind:info{host="n2", component="nvidia_power_limit", reason="older", playbook="playbooks/nvidia-software/nvidia-power-limit.yml"}'
+            value: 1
+          - labels: 'deepops:component_behind:info{host="n1", component="site_role", reason="older", role="site_role"}'
+            value: 1
 
   - name: a component the deploy wants present but never recorded on a host warns after 3 days
     interval: 1h
@@ -331,10 +354,10 @@ tests:
       - eval_time: 78h
         alertname: ComponentNeverDeployed
         exp_alerts:
-          - exp_labels: {severity: warning, host: n1, component: rsyslog_server}
+          - exp_labels: {severity: warning, class: backlog, playbook: playbooks/generic/rsyslog-server.yml}
             exp_annotations:
-              evidence: "ComponentNeverDeployed by host: no data."
-              summary: "n1 should have rsyslog_server but no whole deploy of it is recorded there"
+              evidence: "Components: rsyslog_server."
+              summary: "1 host(s) should have what playbooks/generic/rsyslog-server.yml deploys but no whole deploy of it is recorded there"
               description: "What runs there, if anything, is from before the component records or put there by hand. `ansible-playbook -K playbooks/generic/rsyslog-server.yml -l n1` deploys it."
 
   - name: a broken dpkg or apt warns after an hour

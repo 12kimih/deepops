@@ -96,8 +96,26 @@ class WhoCanAct(unittest.TestCase):
         self.assertEqual([r["receiver"] for r in route["routes"]], ["slack-critical"])
         self.assertEqual(route["routes"][0]["matchers"], ['severity="critical"'])
 
+    def test_a_backlog_is_said_when_it_begins_then_once_a_day(self):
+        """2026-12-05: a change across the roles left every component behind on every
+        host, and the message of what was not deployed grew at each one's third day: a
+        notice a commit. Work waiting for a run is said when it begins, then with the
+        daily reminder, whatever joined or left in between."""
+        cfg = config()
+        (route,) = [r for r in cfg["route"]["routes"] if 'class="backlog"' in r.get("matchers", [])]
+        self.assertEqual(route["receiver"], "slack")
+        self.assertEqual(route["group_interval"], cfg["route"]["repeat_interval"])
+        self.assertNotIn("repeat_interval", route, "the one reminder interval")
+        self.assertNotIn("group_wait", route, "the first notice is not held back")
+        self.assertEqual(
+            config(slack_alert_repeat_hours=48)["route"]["routes"][cfg["route"]["routes"].index(route)][
+                "group_interval"
+            ],
+            "48h",
+        )
+
     def test_every_class_is_one_routed(self):
-        allowed = {"user", "deadline"}
+        allowed = {"user", "deadline", "backlog"}
         rules = ROOT / "roles/prometheus/files/rules"
         found = {
             (r["alert"], r["labels"]["class"])
@@ -109,6 +127,8 @@ class WhoCanAct(unittest.TestCase):
         self.assertEqual({c for _, c in found} - allowed, set())
         self.assertIn(("TlsCertificateExpiring", "deadline"), found)
         self.assertIn(("DiskQuotaOverWarnLevel", "user"), found)
+        self.assertIn(("ComponentNotDeployed", "backlog"), found)
+        self.assertIn(("ComponentNeverDeployed", "backlog"), found)
 
 
 class Inhibition(unittest.TestCase):
@@ -171,7 +191,9 @@ class Transport(unittest.TestCase):
             for r in [root, *root.get("routes", [])]
             if r["receiver"] in receivers
         ]
-        self.assertEqual(len(intervals), 3, "the default, the deadlines' and the critical route")
+        self.assertEqual(
+            len(intervals), 4, "the default, the deadlines', the backlog's and the critical route"
+        )
         self.assertLessEqual(2 * app.ALERTS_EVERY, min(intervals))
 
     def test_neither_leaves_slack_out(self):

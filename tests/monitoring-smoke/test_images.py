@@ -231,6 +231,8 @@ class MonitoringImages(unittest.TestCase):
             (["alertname=DiskQuotaOverWarnLevel", "severity=info", "class=user", "user=u1"], "none"),
             (["alertname=SshLoginRefused", "severity=warning", "class=user", "user=u1"], "none"),
             (["alertname=TlsCertificateExpiring", "severity=info", "class=deadline", "stage=30d"], "slack"),
+            # work waiting for a run: Slack, without the pager
+            (["alertname=ComponentNotDeployed", "severity=warning", "class=backlog"], "slack"),
             (
                 ["alertname=TlsCertificateExpiring", "severity=critical", "class=deadline", "stage=7d"],
                 "slack-critical",

@@ -23,12 +23,15 @@ import yaml_load  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 PAGE = "docs/slurm-cluster/alerts.md"
 ACTION = re.compile(r"\{\{-?\s*(.*?)\s*-?\}\}", re.S)
-LABEL = re.compile(r"^\$labels\.(\w+)$|^\.Labels\.(\w+)$")
+LABEL = re.compile(r"^\$labels\.(\w+)$|^(?:\$\w+)?\.Labels\.(\w+)$")
+# A list's separator: written before every item but the first, so no part of the text.
+SEPARATOR = re.compile(r"\{\{-?\s*if \$i\s*-?\}\}.*?\{\{-?\s*end\s*-?\}\}", re.S)
 
 
 def plain(template):
     """TEMPLATE (an annotation) as a reader sees it: a label as {name}, the value as
-    {value}, and the template's own steps (if, range, with, end, a query) left out."""
+    {value}, and the template's own steps (if, range, with, end, a query, a list's
+    separator) left out."""
 
     def action(m):
         inner = m.group(1)
@@ -39,7 +42,7 @@ def plain(template):
             return "{value}"
         return ""
 
-    return " ".join(ACTION.sub(action, template).split())
+    return " ".join(ACTION.sub(action, SEPARATOR.sub("", template)).split())
 
 
 def comments(lines, index):

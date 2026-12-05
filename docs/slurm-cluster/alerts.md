@@ -908,23 +908,23 @@ Why: Every host at the same version can still be behind the repository: a pin bu
 
 ### ComponentNotDeployed
 
-{host} runs {component} as deployed from older code or config (severity `warning`, after `3d`)
+{value} host(s) run {playbook}{role} as deployed from older code or config (severity `warning`, class `backlog`, after `3d`)
 
-The checkouts now decide {component} differently on {host} than its last whole deploy there. `ansible-playbook -K {playbook} -l {host}` deploys it The playbook that applies its role deploys it (scripts/deepops/component_expected.py changes --from REV says what moved).
+`ansible-playbook -K {playbook} -l {host}` deploys what the checkouts now hold The playbook that applies the role deploys it (scripts/deepops/component_expected.py changes --from REV says what moved).
 
-Evidence: ComponentNotDeployed by host.
+Evidence: Components.
 
-Why: The same version can still run older code: a role fix (750eaf09, 2026-11-20) never reached the hosts that only limited runs touched since, and their single deploy commit made them look current. Each whole deploy of a component records on the host a digest of what decides it there (its roles, playbook, plugins and config: scripts/deepops/component_source.py; a --tags, --check or partly failed run keeps the old one); the checkouts' digest is deepops:component_source:info. A host with no digest yet is not compared. Three days: a sync is not an emergency, and a fresh deploy shows at the host's next os-updates run (daily).
+Why: One alert a playbook to run, not one a host and component: a change across the roles left 298 host-and-component pairs behind at once (2026-12-05), each its own line of one message that grew at every pair's third day. Its value is the hosts behind; the notice names them in the command and the components beside it. Three days: a sync is not an emergency, and a fresh deploy shows at the host's next os-updates run (daily). Work waiting for a run, not a fault (class backlog, roles/alertmanager: said when it begins, then once a day).
 
 ### ComponentNeverDeployed
 
-{host} should have {component} but no whole deploy of it is recorded there (severity `warning`, after `3d`)
+{value} host(s) should have what {playbook}{role} deploys but no whole deploy of it is recorded there (severity `warning`, class `backlog`, after `3d`)
 
-What runs there, if anything, is from before the component records or put there by hand. `ansible-playbook -K {playbook} -l {host}` deploys it. The playbook that applies its role deploys it.
+What runs there, if anything, is from before the component records or put there by hand. `ansible-playbook -K {playbook} -l {host}` deploys it. The playbook that applies the role deploys it.
 
-Evidence: ComponentNeverDeployed by host.
+Evidence: Components.
 
-Why: The host ComponentNotDeployed cannot compare: a component the deploy wants present there (deepops:component_state:info, the registry's own map) with no digest, so never deployed whole since records began (2026-12-02: master's rsyslog config was June's, imjournal holding 27G of deleted journals, and nothing said so). Only on a host that reports its record at all (one down is HostDown's), and never one the site holds back (deepops_deploy_holds). Three days, as the drift: a new component or host is deployed the same day, a sync is no emergency.
+Why: Three days, as the drift: a new component or host is deployed the same day.
 
 ### OsKernelsDiffer
 
