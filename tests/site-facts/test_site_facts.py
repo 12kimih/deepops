@@ -440,6 +440,45 @@ class RulesActive(unittest.TestCase):
         self.assertNotIn("alert", rows["disk"])
         self.assertEqual(rows["gpu-idle"]["repeat_hours"], 1)
 
+    def test_when_the_administrators_hear_of_a_persons_alert_is_read_from_the_rule_files(self):
+        """Owner 2026-12-05: asked who is told, the answer said the administrators hear
+        of a GPU process outside a job with the person, and the rule file said they never
+        do. The docs state it from the rule files: with the person (not class user), after
+        the alert that escalates it has held, or never."""
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = {r["id"]: r for r in sf.public(sf.facts(site(tmp)))["rules"]}
+        self.assertEqual(
+            {i: r["admins_after_seconds"] for i, r in rows.items() if "alert" in r},
+            {"container-outside-slurm": 86400, "container-login-node": 86400, "tunnel": 0,
+             "exposed-port": 0, "gpu-outside-job": None, "outbound-ssh": None},
+        )  # fmt: skip
+        self.assertNotIn("admins_after_seconds", rows["disk"])
+
+    def test_an_escalation_added_to_the_rule_files_is_all_it_takes(self):
+        own = {
+            "alert": "Mine",
+            "expr": "x > 0",
+            "for": "15m",
+            "labels": {"class": "user", "user_rule": "mine"},
+        }
+        both = {"alert": "Both", "expr": "y > 0", "labels": {"user_rule": "both"}}
+        branch = {"alert": "Branch", "expr": 'label_replace(label_replace(z > 0, "class", "user", "", ""),\n'
+                  ' "user_rule", "kept", "", "") or label_replace(w > 0, "user_rule", "open", "", "")'}  # fmt: skip
+        later = {
+            "alert": "MineUnattended",
+            "for": "1d",
+            "expr": 'ALERTS{alertname="Mine", alertstate="firing"} == 1',
+        }
+        quiet = {**later, "alert": "MineStill", "for": "1h", "labels": {"class": "user"}}
+        other = {**later, "alert": "MineLongUnattended", "expr": 'ALERTS{alertname="MineLong"} == 1'}
+
+        def told(*alerts):
+            return {i: a["admins_after_seconds"] for i, a in sf.person_alerts(list(alerts)).items()}
+
+        self.assertEqual(told(own, both, branch), {"mine": None, "both": 0, "kept": None, "open": 0})
+        self.assertEqual(told(own, later)["mine"], 86400)
+        self.assertEqual(told(own, quiet, other)["mine"], None, "one nobody hears, and another alert's")
+
     def test_the_io_rule_carries_its_figures_to_the_public_data(self):
         """Owner 2026-12-04: a notice typed "0.1초" and "5%" by hand; the rule's values hold
         them (cluster_tools.rules.figures), from the settings and the code."""
@@ -455,6 +494,10 @@ class RulesActive(unittest.TestCase):
                 (got["io_mounts"], got["io_slow_seconds"], got["io_cancel_spared_share"]),
                 (["/home"], {"/home": 0.25}, 0.1),
             )
+            from cluster_tools import login_procs
+
+            self.assertEqual(got["io_kept_processes"], sorted(login_procs.NEVER))
+            self.assertIn("tmux: server", got["io_kept_processes"])
             self.assertEqual(
                 (
                     values["outbound-ssh"]["egress_policy_ssh_rate"],

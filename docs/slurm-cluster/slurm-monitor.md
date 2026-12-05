@@ -315,7 +315,13 @@ the administrators see it:
 The stance is the rule's, said once (`cluster_tools.rules`, `Rule.forbids`): what a
 forbidden rule names has to stop, and its DM ends with that line, its `usage` row and
 the docs' data (`site.json`, `rules[].forbids`) say it; a rule that only tells states
-the fact and no more. Nothing is stopped for the person either way. A computing node is
+the fact and no more. Nothing is stopped for the person either way. When the
+administrators hear of the person's alert itself is read from the rule files into the
+docs' data (`rules[].admins_after_seconds`): 0 with the person (an alert that is not
+`class: user`), the `for` of the alert that escalates it (one whose expression reads it
+firing, `ALERTS{alertname="..."}`), and none where nothing does; the administrators'
+own alert of the same matter (`GpuBusyWithoutJob`, `EgressSshRejected`) has its own
+condition and is not that. A computing node is
 a host of the inventory's `slurm-node` group, which the Prometheus host publishes as
 `deepops_slurm_node` for the rule to tell the two apart. A container's DM states how
 many run and the grace period (`container_storage_gc_unused_days`, which each host

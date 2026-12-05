@@ -129,15 +129,16 @@ def _ssh_level(limits):
 
 
 # Each rule: what its DM and its `usage` row say of one alert (from the alert's labels),
-# and what the rule is about as the row's level names it (a noun, which limit() ends
+# and what the rule is about as the row's level names it: none for the rule's own title
+# (cluster_tools.rules, its one name), a noun of its own, either of which limit() ends
 # with the rule's stance; or a function of the figures the hosts publish, a level of
-# its own). Facts only (owner 2026-11-29).
+# its own. Facts only (owner 2026-11-29).
 TEXTS = {
-    "container-outside-slurm": (_container, "컴퓨팅 노드의 Slurm 잡 밖 컨테이너"),
+    "container-outside-slurm": (_container, None),
     "container-login-node": (_container_login, "로그인 노드의 컨테이너"),
-    "tunnel": (_tunnel, "터널 프로그램"),
-    "exposed-port": (_port, "외부 공개 포트"),
-    "gpu-outside-job": (_gpu, "Slurm 잡 밖 GPU 프로세스"),
+    "tunnel": (_tunnel, None),
+    "exposed-port": (_port, None),
+    "gpu-outside-job": (_gpu, None),
     "outbound-ssh": (_ssh, _ssh_level),
 }
 CONTAINER_RULES = ("container-outside-slurm", "container-login-node")
@@ -179,7 +180,7 @@ def limit(rule_id, prom=None):
     PROM and is a level of its own."""
     level = TEXTS[rule_id][1]
     if not callable(level):
-        return f"{level} {rules.stance(rule_id)}"
+        return f"{level or rules.BY_ID[rule_id].title} {rules.stance(rule_id)}"
     return level(ssh_limits(prom) if prom is not None else {})
 
 

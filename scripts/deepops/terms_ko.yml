@@ -301,17 +301,20 @@ terms:
       - SSH 접속 제한
       - 세션 제한
     why: The rule counts how often new SSH connections are opened, not whether one may log in.
-  - use: Slurm 밖 컨테이너
+  - use: 컴퓨팅 노드의 Slurm 잡 밖 컨테이너
     title_not:
-      - 잡 밖 컨테이너
+      - Slurm 밖 컨테이너
+      - (?<!Slurm )잡 밖 컨테이너
+      - (?<!컴퓨팅 노드의 )Slurm 잡 밖 컨테이너
       - 미관리 컨테이너
-    why: A container someone started on a node outside a Slurm job (owner 2026-12-04, the
-      rule its owner is told of); Slurm 밖 is the rule's own word, as its alert's.
+    why: A container someone started on a computing node outside a Slurm job, which is
+      forbidden (owner 2026-12-05); the title says where, as the notice does, and
+      Slurm 잡 밖 as the rule on a GPU process outside a job does.
   - use: 로그인 노드 컨테이너
     title_not:
       - 로그인 노드 밖 컨테이너
     why: A container someone left running on a login node (owner 2026-12-05); its owner is
-      only told, where on a computing node it is forbidden as Slurm 밖 컨테이너.
+      only told, where on a computing node it is forbidden.
   - use: 터널 프로그램
     title_not:
       - 터널링 프로그램
