@@ -1,0 +1,9 @@
+# {{ ansible_managed }}
+# The server-wide settings of the portal's Apache (roles/open_ondemand).
+# No Apache page (errors, listings) names the version or the OS.
+ServerTokens Prod
+ServerSignature Off
+# The server's own name is the portal's. Without one Apache works it out from the host
+# name at every start and reload, and where that is no fully qualified name it warns
+# that it could not (AH00558) and takes an address.
+ServerName {{ open_ondemand_servername }}

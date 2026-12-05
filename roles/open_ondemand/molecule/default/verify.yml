@@ -21,3 +21,16 @@
           - ood_version.stdout == '4.2.5'
           - (ood_record.content | b64decode | from_json).components.open_ondemand.state == 'present'
         fail_msg: "{{ ood_version.stdout }} / {{ ood_record.content | b64decode }}"
+
+    # Apache names itself (the role's server-wide settings): it never guesses from the
+    # host's name, which warned at every start and reload (AH00558).
+    - name: Read Apache's configuration
+      ansible.builtin.command:
+        argv: [apache2ctl, configtest]
+      register: ood_configtest
+      changed_when: false
+
+    - name: Check Apache reads it without guessing its own name
+      ansible.builtin.assert:
+        that: "'AH00558' not in ood_configtest.stdout ~ ood_configtest.stderr"
+        fail_msg: "{{ ood_configtest.stderr }}"
