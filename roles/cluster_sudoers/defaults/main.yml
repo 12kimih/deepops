@@ -75,3 +75,10 @@ cluster_sudoers_keep:
   - README
   - root
   - 90-cloud-init-users
+
+# Whether sudo mails the administrator (a wrong password, a user not in sudoers: the
+# distribution's sudoers turns mail_badpass on). true leaves sudo's own settings. On a
+# host with no mail program each such attempt only logs that the mailer could not be
+# run, so a site that keeps none sets false: sudo is told to send no mail (Defaults
+# !mailerpath, sudoers(5)) in a file of its own, which goes when this is true again.
+cluster_sudoers_mail: true

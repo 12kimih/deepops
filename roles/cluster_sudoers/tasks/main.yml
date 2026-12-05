@@ -1,4 +1,26 @@
 ---
+# sudo's mail first, whether or not the administrators' rule is on: it is the host's.
+# `validate` has visudo read the file before it is installed.
+- name: Tell sudo to send no mail
+  ansible.builtin.copy:
+    content: |
+      # Ansible managed -- edits will be overwritten (roles/cluster_sudoers).
+      # This host keeps no mail program: sudo sends no mail (sudoers(5), mailerpath),
+      # where it would only log that its mailer could not be run.
+      Defaults !mailerpath
+    dest: "{{ _cluster_sudoers_mail_file }}"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: "visudo -cf %s"
+  when: not cluster_sudoers_mail | bool
+
+- name: Leave sudo's mail as the distribution sets it
+  ansible.builtin.file:
+    path: "{{ _cluster_sudoers_mail_file }}"
+    state: absent
+  when: cluster_sudoers_mail | bool
+
 # Off: take our rule away (and nothing else), then stop.
 - name: Remove the administrator sudoers rule while cluster_sudoers_netgroup is empty
   when: cluster_sudoers_netgroup | length == 0
@@ -152,7 +174,8 @@
     cluster_sudoers_unmanaged_names: >-
       {{ cluster_sudoers_dropins.stdout_lines | select('match', '^no ')
          | map('regex_replace', '^no ', '') | list
-         | difference([cluster_sudoers_file]) | difference(cluster_sudoers_keep)
+         | difference([cluster_sudoers_file, _cluster_sudoers_mail_file | basename])
+         | difference(cluster_sudoers_keep)
          | difference(cluster_sudoers_recorded) | sort }}
     cluster_sudoers_recorded: >-
       {{ ((cluster_sudoers_records.content | default('e30=') | b64decode | from_json).get('items', {})).keys()
