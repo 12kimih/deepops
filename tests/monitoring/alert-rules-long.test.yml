@@ -815,6 +815,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, user: bob, host: n2, instance: "n2:9100"}
             exp_annotations:
+              person_alert: ContainerOutsideSlurm
               evidence: "Containers outside Slurm on the host: none. Past the grace period: bob running 1. Their jobs on the node: none holding a GPU."
               dashboard: "d/node-exporter-hosts?var-nodename=n2&"
               summary: "Containers of bob on n2 still run outside Slurm a day after they were told"

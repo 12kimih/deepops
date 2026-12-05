@@ -205,6 +205,7 @@ PUBLIC = {
         "alert",
         "after_seconds",
         "admins_after_seconds",
+        "admins_alerts",
     },  # cluster_tools.rules, each
     # {old: new} of the retired commands (cluster_tools_retired_builtin), for the docs' and
     # the site config's checks that refuse an old name (scripts/deepops/retired_names.py)
@@ -470,31 +471,35 @@ def alert_rules():
 
 
 def person_alerts(alerts=None):
-    """{rule id: {alert, after_seconds, admins_after_seconds}} of the rules an alert
-    enforces by naming the person: the alert of the rule files that says it is that
-    rule's (its user_rule, a label or set in its expression, as
+    """{rule id: {alert, after_seconds, admins_after_seconds, admins_alerts}} of the
+    rules an alert enforces by naming the person: the alert of the rule files that says
+    it is that rule's (its user_rule, a label or set in its expression, as
     cluster_tools.person_alerts reads it) and how long its condition holds before it
-    fires (its `for`), the time after which the person is told. admins_after_seconds is
-    when the administrators hear of it, as the rule files route it (roles/alertmanager
-    sends class user nowhere): 0 for an alert that is not class user (they are told with
-    the person), the `for` of the alert that escalates it (one that is not class user
-    and whose expression reads this alert firing, ALERTS{alertname="..."}) for a class
-    user one that has such an alert, and none where nothing escalates it (the person
-    alone is told). Read from the rule files, where each is written once: an escalation
-    added there is in the docs' data with no other edit. ALERTS: the alerts to read
+    fires (its `for`), the time after which the person is told.
+
+    What the administrators hear is the rule files' too. Their alert of the same matter
+    names the person's in its person_alert annotation, the one place the two are paired.
+    One that reads the person's alert firing (ALERTS{alertname="..."}) passes that very
+    alert on: admins_after_seconds is its `for`, 0 where the person's alert is not class
+    user (roles/alertmanager sends class user nowhere, anything else to the
+    administrators at once), none where nothing passes it on. One with a condition of
+    its own is listed in admins_alerts ([{alert, after_seconds}], by name): it can fire
+    without the person's and the person's without it. An alert added to a rule file with
+    the annotation is in the docs' data with no other edit. ALERTS: the alerts to read
     (alert_rules() by default)."""
     alerts = alert_rules() if alerts is None else alerts
 
     def class_user(rule):
         return (rule.get("labels") or {}).get("class") == "user"
 
-    def escalation(name):
-        """The `for` of the alert that passes NAME on to the administrators, or none."""
+    def theirs(name):
+        """The administrators' alerts of the person's alert NAME: (passing it on, their own)."""
         reads = re.compile(r'ALERTS\{[^}]*alertname="%s"' % re.escape(name))
-        spans = [
-            _seconds(r.get("for")) for r in alerts if not class_user(r) and reads.search(r.get("expr", ""))
-        ]
-        return min(spans) if spans else None
+        named = [r for r in alerts if (r.get("annotations") or {}).get("person_alert") == name]
+        return (
+            [r for r in named if reads.search(r.get("expr", ""))],
+            [r for r in named if not reads.search(r.get("expr", ""))],
+        )
 
     out = {}
     for rule in alerts:
@@ -504,9 +509,18 @@ def person_alerts(alerts=None):
                  for i in re.findall(r'"user_rule", "([a-z-]+)"', expr)}  # fmt: skip
         if label:
             named[label] = class_user(rule)
+        passing, own = theirs(rule["alert"])
+        later = min((_seconds(r.get("for")) for r in passing), default=None)
         for rule_id, private in named.items():
-            out[rule_id] = {"alert": rule["alert"], "after_seconds": _seconds(rule.get("for")),
-                            "admins_after_seconds": escalation(rule["alert"]) if private else 0}  # fmt: skip
+            out[rule_id] = {
+                "alert": rule["alert"],
+                "after_seconds": _seconds(rule.get("for")),
+                "admins_after_seconds": later if private else 0,
+                "admins_alerts": sorted(
+                    ({"alert": r["alert"], "after_seconds": _seconds(r.get("for"))} for r in own),
+                    key=lambda a: a["alert"],
+                ),
+            }
     return out
 
 
@@ -521,12 +535,17 @@ def rules_table(settings_, config=None):
     setting holds (registry.figures). A rule whose notice repeats says how often
     (repeat_hours, its kind's tier in cluster_tools.notices over the site's table; none
     for one told once), and one an alert enforces its alert, the time after which the
-    person is told and the time after which the administrators are (person_alerts)."""
+    person is told, the time after which the administrators are told of it and the
+    administrators' own alerts of the same matter (person_alerts), each with what it is
+    about and what reaches the person alone (cluster_tools.person_alerts ADMINS)."""
     import cluster_tools.notices as notices
+    import cluster_tools.person_alerts as told
     import cluster_tools.rules as registry
 
     active = rules_active(config)
     alerts = person_alerts()
+    for found in alerts.values():
+        found["admins_alerts"] = [{**a, **told.admins_words(a["alert"])} for a in found["admins_alerts"]]
     table = settings_.get("slurm_usage_report_notice_repeat_hours")
     table = table if isinstance(table, dict) else {}
 

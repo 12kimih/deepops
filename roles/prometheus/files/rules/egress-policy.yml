@@ -89,6 +89,9 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
+          # The administrators' alert of what the person's alert named here is about: by
+          # host, at once, whoever is refused.
+          person_alert: EgressSshUserRejected
           summary: "{{ $labels.host }} rejected outbound SSH connections over the {{ $labels.reason }} limit"
           description: >-
             A client is connecting faster than the policy allows, often a loop retrying a

@@ -13,7 +13,9 @@ its rule file (roles/prometheus/files/rules): the label user_rule names the rule
 cluster_tools.rules it is, and its user label the person. This reads the alerts
 Prometheus holds firing (the ALERTS series), so the DM and the alert are one judgement:
 the rule's expression, its `for` and its thresholds are written once, in the rule file.
-Whether the administrators are told too is the alert's class there (roles/alertmanager).
+Whether the administrators are told too is the alert's class there (roles/alertmanager),
+and their own alert of the same matter names the person's in its person_alert annotation
+(ADMINS: what each is about, as the docs say it).
 
 A rule with a figure says it (owner 2026-12-04: "빈도 초과" told no one how often): the
 outbound SSH limit is the one the hosts publish with their counts (SSH_LIMIT, SSH_BURST,
@@ -135,13 +137,28 @@ def _ssh_level(limits):
 # its own. Facts only (owner 2026-11-29).
 TEXTS = {
     "container-outside-slurm": (_container, None),
-    "container-login-node": (_container_login, "로그인 노드의 컨테이너"),
+    "container-login-node": (_container_login, None),
     "tunnel": (_tunnel, None),
     "exposed-port": (_port, None),
     "gpu-outside-job": (_gpu, None),
     "outbound-ssh": (_ssh, _ssh_level),
 }
 CONTAINER_RULES = ("container-outside-slurm", "container-login-node")
+# The administrators' own alert of what a person's alert is about (in the rule files, an
+# alert naming the person's in its person_alert annotation whose condition is its own),
+# as the docs say it (scripts/docs/site_facts.py): what it is about, and what reaches
+# the person alone because its condition is the narrower one (none: it leaves out
+# nothing the person is told of).
+ADMINS = {
+    "GpuBusyWithoutJob": ("Slurm 잡 없이 사용 중인 GPU", "GPU 메모리만 잡고 있는 프로세스"),
+    "EgressSshRejected": ("외부 SSH 새 접속을 거부한 노드", None),
+}
+
+
+def admins_words(alert):
+    """{about, person_only} of the administrators' own alert ALERT (ADMINS)."""
+    about, person_only = ADMINS[alert]
+    return {"about": about, "person_only": person_only}
 
 
 def collect(prom, user=None):

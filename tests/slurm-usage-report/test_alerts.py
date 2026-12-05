@@ -193,6 +193,58 @@ class Texts(unittest.TestCase):
                     named |= set(re.findall(r'"user_rule", "([a-z-]+)"', rule["expr"]))
         self.assertEqual(sorted(named), sorted(person_alerts.TEXTS))
 
+    def test_the_administrators_alert_of_a_persons_names_it(self):
+        """Owner 2026-12-05: asked who hears of a GPU process outside a job, one answer
+        said the administrators with the person and the next said never; the rule files
+        said a third thing in a comment (their own alert, once the card is in use). The
+        pairing is the alert's person_alert annotation: it names a person's alert, is not
+        class user itself (it would reach nobody), every alert that reads a person's
+        alert firing carries it, and each with a condition of its own has its words."""
+        import re
+
+        import yaml
+
+        alerts = [
+            rule
+            for path in tracked("roles/prometheus/files/rules")
+            for group in yaml.safe_load(path.read_text())["groups"]
+            for rule in group["rules"]
+            if "alert" in rule
+        ]
+        persons = {
+            r["alert"]
+            for r in alerts
+            if (r.get("labels") or {}).get("user_rule") or re.search(r'"user_rule", "[a-z-]+"', r["expr"])
+        }
+        paired = {
+            r["alert"]: r["annotations"]["person_alert"] for r in alerts if "person_alert" in r["annotations"]
+        }
+        self.assertEqual(
+            sorted(set(paired.values()) - persons), [], "each names an alert that names a person"
+        )
+        self.assertEqual(
+            [
+                r["alert"]
+                for r in alerts
+                if r["alert"] in paired and (r.get("labels") or {}).get("class") == "user"
+            ],
+            [],
+            "an alert of class user reaches no administrator",
+        )
+        reading = {
+            r["alert"]: name
+            for r in alerts
+            for name in re.findall(r'ALERTS\{[^}]*alertname="(\w+)"', r["expr"])
+            if name in persons
+        }
+        self.assertEqual({a: paired.get(a) for a in reading}, reading, "one that reads it firing says so")
+        self.assertEqual(sorted(set(paired) - set(reading)), sorted(person_alerts.ADMINS))
+        self.assertEqual(
+            paired,
+            {"ContainerOutsideSlurmUnattended": "ContainerOutsideSlurm", "GpuBusyWithoutJob": "GpuProcessOutsideJob",
+             "EgressSshRejected": "EgressSshUserRejected"},
+        )  # fmt: skip
+
 
 class Run(unittest.TestCase):
     CFG = dict(prometheus_url="", dm_log_channel="", slack_token="t", email_domain="", admin_channel="#admins",

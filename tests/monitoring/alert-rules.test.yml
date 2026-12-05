@@ -859,6 +859,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: n1, gpu: "1", device: nvidia0}
             exp_annotations:
+              person_alert: GpuProcessOutsideJob
               evidence: "Busy: 100%. Processes in no job: kim python 1GiB. Memory in use: no data. Power: no data. Last held by: no job in 6h. Slurm state: no data."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "GPU nvidia0 on n1 is 100% busy with no Slurm job holding it"
@@ -1008,6 +1009,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: n1, gpu: "1", device: nvidia1}
             exp_annotations:
+              person_alert: GpuProcessOutsideJob
               evidence: "Busy: 100%. Processes in no job: none. Memory in use: 0B. Power: no data. Last held by: no job in 6h. Slurm state: no data."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "GPU nvidia1 on n1 is 100% busy with no Slurm job holding it"
@@ -1321,6 +1323,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: n1, reason: ssh_node}
             exp_annotations:
+              person_alert: EgressSshUserRejected
               evidence: "Packets rejected in 10m: 9. Refused now: kim 9. SSH destinations in 10m: kim 4, lee 1. Rejected in 10m on the host: port 50, ssh_node 9. Hosts rejecting SSH now: n1 9."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "n1 rejected outbound SSH connections over the ssh_node limit"
