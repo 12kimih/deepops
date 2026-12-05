@@ -1,5 +1,5 @@
-"""scripts/push.sh: checkouts of one clone check at the same time and push one at a time;
-what is pushed is always what was checked.
+"""scripts/push.sh: checkouts of one clone check and push one at a time, in the order
+they came; what is pushed is always what was checked.
 
 Each test builds a throwaway origin (bare), a clone with a worktree beside it, and a
 stub scripts/check.sh, and runs the real push.sh copied into the clone.
@@ -136,7 +136,7 @@ class Push(Base):
         self.commit(self.wt, "b")
         out = self.push(self.wt)
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertIn("checked; waiting to push for pid 1, someone", out.stderr)
+        self.assertIn("waiting to check and push for pid 1, someone", out.stderr)
         self.assertIsNotNone(holder.poll(), "pushed only after the holder let go")
         self.assertEqual(self.origin_files(), ["b", "scripts"])
 
@@ -158,37 +158,66 @@ class Push(Base):
         self.assertIn("origin moved since the check", out.stderr)
         self.assertEqual(self.origin_files(), ["b", "c", "scripts"])
 
-    def test_checkouts_check_at_once_and_the_later_push_checks_again_on_the_first(self):
-        # Each check waits until both have started, on the other's marker and never on the
-        # clock: a loaded host may take long to reach a check, and a time limit there failed
-        # the push it waited for (2026-11-24, several checks at once). The old script held
-        # the lock through the check, so the second never started: the wait never ends
-        # and the test fails at its bound.
+    def test_checkouts_check_one_at_a_time_in_the_order_they_came_each_once(self):
+        """2026-12-06: checks ran at the same time and pushed in turn, so each push made
+        the checks of all the others stale: the later of two always checked twice, and
+        ten starved each other for hours. A push now waits its turn in a queue and holds
+        the lock through its one check: three checkouts, three checks, never two at
+        once, each on the push before it."""
         log = self.tmp / "log"
         log.mkdir()
         self.check(
             self.clone,
-            f"""touch {log}/$(basename "$PWD").started
-while [ "$(ls {log} | grep -c started)" -lt 2 ]; do sleep 0.1; done
-echo "$(basename "$PWD") $(git rev-parse HEAD^)" >> {log}/runs""",
+            f"""[ -z "$(ls {log} | grep running)" ] || echo overlap >> {log}/overlaps
+touch {log}/$(basename "$PWD").running
+sleep 0.5
+echo "$(basename "$PWD") $(git rev-parse HEAD^)" >> {log}/runs
+rm {log}/$(basename "$PWD").running""",
         )
-        git(self.clone, "commit", "-q", "-am", "check that needs a peer")
+        git(self.clone, "commit", "-q", "-am", "check that sees an overlap")
         git(self.clone, "push", "-q", "origin", "HEAD:main")
-        wt2 = self.tmp / "wt2"
-        git(self.clone, "worktree", "add", "-q", "--detach", str(wt2), "origin/main")
+        base = git(self.origin, "rev-parse", "main")
+        trees = [self.wt, self.tmp / "wt2", self.tmp / "wt3"]
+        for tree in trees[1:]:
+            git(self.clone, "worktree", "add", "-q", "--detach", str(tree), "origin/main")
         git(self.wt, "checkout", "-q", "--detach", "origin/main")
-        self.commit(self.wt, "b")
-        self.commit(wt2, "c")
-        runs = [self.spawn(["bash", "scripts/push.sh"], cwd=c, env={**ENV, "DEEPOPS_CONFIG_DIR": "none"}, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, text=True) for c in (self.wt, wt2)]  # fmt: skip
+        runs = []
+        for tree, name in zip(trees, "bcd"):
+            self.commit(tree, name)
+            runs.append(self.spawn(["bash", "scripts/push.sh"], cwd=tree, env={**ENV, "DEEPOPS_CONFIG_DIR": "none"},
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))  # fmt: skip
+            queue = Path(git(self.clone, "rev-parse", "--absolute-git-dir")) / "deepops-push.queue"
+            while not (
+                queue.is_dir()
+                and len(list(queue.iterdir())) + sum(p.poll() is not None for p in runs) >= len(runs)
+            ):
+                time.sleep(0.05)  # its ticket is taken before the next one starts: the order is the tests'
         outs = [p.communicate(timeout=bounds.CHILD) for p in runs]
-        self.assertEqual([p.returncode for p in runs], [0, 0], outs)
-        self.assertEqual(self.origin_files(), ["b", "c", "scripts"])
+        self.assertEqual([p.returncode for p in runs], [0, 0, 0], outs)
+        self.assertEqual(self.origin_files(), ["b", "c", "d", "scripts"])
+        self.assertFalse((log / "overlaps").exists(), "never two checks at once")
         lines = (log / "runs").read_text().splitlines()
-        self.assertEqual(len(lines), 3, "one check each, and one again for the later push")
-        first = git(self.origin, "rev-parse", "main~1")
-        self.assertEqual(lines[-1].split()[1], first, "the later push was checked on the first push")
-        self.assertEqual(sum("origin moved since the check" in err for _, err in outs), 1)
+        self.assertEqual(
+            [line.split()[0] for line in lines],
+            ["wt", "wt2", "wt3"],
+            "one check each, in the order they came",
+        )
+        pushed = [base, git(self.origin, "rev-parse", "main~2"), git(self.origin, "rev-parse", "main~1")]
+        self.assertEqual([line.split()[1] for line in lines], pushed, "each checked on the push before it")
+        self.assertFalse(any("origin moved since the check" in err for _, err in outs), "no check was wasted")
+        self.assertEqual(sum("waiting in the queue behind" in err for _, err in outs), 2)
+        self.assertEqual(list(queue.iterdir()), [], "a push leaves the queue when it ends")
+
+    def test_a_push_that_died_holds_no_place(self):
+        queue = Path(git(self.clone, "rev-parse", "--absolute-git-dir")) / "deepops-push.queue"
+        queue.mkdir()
+        dead = subprocess.Popen(["true"])
+        dead.wait()
+        (queue / f"1000000000000000000-{dead.pid}").write_text("pid of a push that was killed\n")
+        self.commit(self.wt, "b")
+        out = self.push(self.wt)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(list(queue.iterdir()), [])
 
     def test_an_unmoved_origin_pushes_without_checking_again(self):
         runs = self.tmp / "runs"

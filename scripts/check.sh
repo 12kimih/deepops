@@ -194,6 +194,19 @@ done
 usable="$("${python}" roles/cluster_tools_lib/files/cluster_tools/cpus.py)"
 share=$((usable / running))
 jobs_max="${CHECK_JOBS:-$((share > 0 ? share : 1))}"
+# The share is taken again before each step: a run that began beside four others kept
+# a quarter of the CPUs long after they had ended (2026-12-06).
+jobs_now() {
+    [ -z "${CHECK_JOBS:-}" ] || { echo "${CHECK_JOBS}"; return; }
+    local alive=0 slot now
+    for slot in "${slots}"/*; do
+        if [ "${slot}" = "${slots}/$$" ] || ! flock -n "${slot}" true 2>/dev/null; then
+            alive=$((alive + 1))
+        fi
+    done
+    now=$((usable / (alive > 0 ? alive : 1)))
+    echo $((now > 0 ? now : 1))
+}
 export PYTHON_CPU_COUNT=1 GOMAXPROCS=1 OMP_NUM_THREADS=1
 # shellcheck source=scripts/deepops/scratch.sh
 . scripts/deepops/scratch.sh
@@ -246,10 +259,10 @@ run_one() {
 # the run then ends about when its work per CPU does (scripts/deepops/check_times.py).
 # Outside a git checkout there are no times, and the order is the declared one.
 mapfile -t order < <(printf '%s\n' "${names[@]}" | "${python}" scripts/deepops/check_times.py order "${times}")
-echo "Running ${#names[@]} checks, ${jobs_max} at a time (${usable} usable CPUs, ${running} run(s) of this person)"
+echo "Running ${#names[@]} checks, ${jobs_max} at a time for now (${usable} usable CPUs, ${running} run(s) of this person)"
 started=${SECONDS}
 for i in "${order[@]}"; do
-    while [ "$(jobs -rp | wc -l)" -ge "${jobs_max}" ]; do wait -n || true; done
+    while [ "$(jobs -rp | wc -l)" -ge "$(jobs_now)" ]; do wait -n || true; done
     run_one "${i}" &
 done
 wait
