@@ -219,19 +219,12 @@ def enforced(entry):
     return not entry.get("from")
 
 
-def starts_day(entry):
-    """The day an announced limit starts, as the card's one note says it for its
-    filesystems: "2026-12-09" (on the day, until the metrics run sets it at the limit's
-    hour, or a few minutes after midnight for one without)."""
-    return f"{datetime.fromtimestamp(entry['from']):%Y-%m-%d}"
-
-
 def starts_at(entry):
     """The moment an announced limit starts, as every text says it: its day, "2026-12-09",
-    and its time too where it is not the day's first minute, "2026-12-09 18:00" (a limit
-    that starts when a maintenance window ends). The one reading of the limit's "from"
-    (disk_quota_limit_from_timestamp_seconds, the time roles/disk_quota enforces it
-    from): what a person is told of their own limit, by the DM and `usage disk`."""
+    and its time too where it is not the day's first minute, "2026-12-09 10:00" (a limit
+    that starts in working hours, after a maintenance). The one reading of the limit's
+    "from" (disk_quota_limit_from_timestamp_seconds, the time roles/disk_quota enforces
+    it from), for every place a person reads it: the DM, `usage disk`, the card's note."""
     at = datetime.fromtimestamp(entry["from"])
     return f"{at:%Y-%m-%d}" if (at.hour, at.minute) == (0, 0) else f"{at:%Y-%m-%d %H:%M}"
 
@@ -429,16 +422,16 @@ def past_line(row):
 
 
 def announced_note(data):
-    """The card's one line on limits announced but not yet enforced: on which day which
-    filesystems' limits start ("한도 적용 시작: 2026-12-09 (login:/)"), "" when none is.
-    Said once for the card, never per person (owner 2026-11-29)."""
-    days = {}
+    """The card's one line on limits announced but not yet enforced: from when which
+    filesystems' limits start ("한도 적용 시작: 2026-12-09 10:00 (login:/)", starts_at),
+    "" when none is. Said once for the card, never per person (owner 2026-11-29)."""
+    moments = {}
     for (host, filesystem, _), e in data["users"].items():
         if (e["hard"] or e["inode_hard"]) and not enforced(e):
-            days.setdefault(starts_day(e), set()).add((host, filesystem))
+            moments.setdefault((e["from"], starts_at(e)), set()).add((host, filesystem))
     return "\n".join(
-        f"한도 적용 시작: {day} ({', '.join(named(data, k) for k in sorted(places, key=place_key))})"
-        for day, places in sorted(days.items())
+        f"한도 적용 시작: {said} ({', '.join(named(data, k) for k in sorted(places, key=place_key))})"
+        for (_, said), places in sorted(moments.items())
     )
 
 

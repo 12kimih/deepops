@@ -330,6 +330,20 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn(cards.TOP_TITLE, rich.read(report.day_summary("2026-12-02", [report.day_sample(data)])[1]),
                          "Prometheus silent: left out")  # fmt: skip
 
+    def test_what_a_rule_ended_is_listed_under_a_title_true_of_jobs_and_processes(self):
+        """2026-12-05: a login node's process the I/O rule ended stood in the hour's and
+        the day's record under a title of jobs alone. The list holds both, so its one title
+        (cards.TITLES) names both."""
+        data = {"jobs": [], "idle": [], "total_gpus": 64, "reasons": [], "now": 0, "pending": {}}
+        ended = [
+            {"user": "alice", "label": "9001", "gpus": []},
+            {"user": "bob", "label": "프로세스 rsync", "gpus": []},
+        ]
+        self.assertEqual(cards.TITLES["cancelled"], "자동 취소 잡과 프로세스")
+        self.assertIn("자동 취소 잡과 프로세스 2개 (alice, bob)", report.hour_line(data, ended))
+        summary = rich.read(report.day_summary("2026-12-02", [report.day_sample(data, ended)])[1])
+        self.assertIn("자동 취소 잡과 프로세스\n- alice: `9001`\n- bob: `프로세스 rsync`", summary)
+
     def test_a_days_window_is_its_midnights_or_now(self):
         start, end = report.day_window("2026-12-02")
         self.assertEqual(end - start, 86400)

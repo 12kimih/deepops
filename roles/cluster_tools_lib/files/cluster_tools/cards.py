@@ -51,7 +51,10 @@ TITLES = {
     "other_accounts": "시스템 및 기타 계정",
     "cleanup": "정리 후보 폴더",
     "idle_jobs": rules.IDLE_JOB,
-    "cancelled_jobs": "자동 취소 잡",
+    # What a rule ended by itself: a job (GPU idle, the shared disk's I/O) or a login
+    # node's process (the I/O rule): one list, so its title names both (2026-12-05: a
+    # process ended for its I/O stood under a title of jobs alone).
+    "cancelled": "자동 취소 잡과 프로세스",
     "down_nodes": "중단 노드",
     "pending_jobs": "대기 중인 잡",
     "peak_pending_jobs": "최대 대기 중인 잡",

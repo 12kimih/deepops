@@ -197,7 +197,7 @@ WORDING = (
     # 시스템 및 기타 계정 (the total moves to the table's note: _others_total).
     (r"(\*\*[^*\n]* 사용자별 사용량) \((?:\d+명|계정 \d+개)\)\*\*", r"\1**"),
     (r"경고 수준 초과 사용량", cards.TITLES["past_users"]),
-    (r"(?m)^(\*{1,2})자동 취소(\*{1,2})$", rf"\1{cards.TITLES['cancelled_jobs']}\2"),
+    (r"(?m)^(\*{1,2})자동 취소(\*{1,2})$", rf"\1{cards.TITLES['cancelled']}\2"),
     (r"중단 노드 \(drain, down\)", cards.TITLES["down_nodes"]),
     (r"대기 중인 잡 \(최대\)", cards.TITLES["peak_pending_jobs"]),
     (r"사용자별 GPU 잡 \(실행 중\)", cards.TITLES["running_jobs"]),
@@ -208,7 +208,10 @@ WORDING = (
     # each Slurm word, one duration form, a figure's name before it, no title said again.
     (r"평균 사용률", "평균 GPU 사용률"),
     (r"(\d+) / (\d+)장", r"\1/\2장"),
-    (r"자동 취소 (\d+)개", rf"{cards.TITLES['cancelled_jobs']} \1개"),
+    (r"자동 취소 (\d+)개", rf"{cards.TITLES['cancelled']} \1개"),
+    # 2026-12-05: the list holds the login node's processes the I/O rule ended too, so its
+    # title names both; the records of before said the jobs alone.
+    (r"자동 취소 잡(?!과 프로세스)", cards.TITLES["cancelled"]),
     (r"공유 스토리지 부하 (`?[^`\s()]+`?) \(([^()]*)\)", lambda m: f"{m[1]} " + ", ".join(
         f"{IO_SHARE} {x}" if re.fullmatch(r"\S+ \d+%", x) else x for x in m[2].split(", "))),
     (r"설정자", "설정한 사람"),
@@ -233,8 +236,8 @@ WORDING = (
     (r"경고 수준\(([^()]*)\) 초과 \(한도 ([^()]*)\)", r"경고 수준 \1 초과, 한도 \2"),
     (r"경고 수준\(([^()]*)\) 초과", r"경고 수준 \1 초과"),
     (r"한도\(([^()]*)\) (초과|도달)", r"한도 \1 \2"),
-    (r"(한도 적용 시작: \S+ \([^()]*\))\. ", "\\1\n"),
-    (r"(한도 적용 시작: \S+ \([^()]*\))\.$", r"\1"),
+    (r"(한도 적용 시작: \S+(?: \d\d:\d\d)? \([^()]*\))\. ", "\\1\n"),
+    (r"(한도 적용 시작: \S+(?: \d\d:\d\d)? \([^()]*\))\.$", r"\1"),
     (r"예전 수치 \(최근 보고 없음\): (.*?)\. ", "최근 보고 없음: \\1\n"),
     (r"예전 수치 \(최근 보고 없음\): (.*?)\.$", r"최근 보고 없음: \1"),
     (r"\(마지막 (\d\d-\d\d \d\d:\d\d)\)", r"(마지막 보고 \1)"),

@@ -393,8 +393,9 @@ terms:
     why: root, the services and people who left, on a disk (owner 2026-12-03).
   # Owner 2026-12-03: a title is "[qualifier] [subject]", no count, unit or parentheses
   # (cluster_tools.cards.TITLES, check_label); these are its titles of before.
-  - use: 중단 노드, 자동 취소 잡, 최대 대기 중인 잡, 사용자별 실행 중인 GPU 잡, 프로젝트별 사용량
+  - use: 중단 노드, 자동 취소 잡과 프로세스, 최대 대기 중인 잡, 사용자별 실행 중인 GPU 잡, 프로젝트별 사용량
     not:
+      - 자동 취소 잡(?!과 프로세스)
       - 중단 노드 \(drain, down\)
       - 대기 중인 잡 \(최대\)
       - 사용자별 GPU 잡 \(실행 중\)
