@@ -19,9 +19,14 @@ wait()), so a loop of short commands shows as the script that runs it.
 
 A login process is one in the user's user-<uid>.slice (cgroup v2), in no Slurm job
 (cluster_tools.job_cgroup), running as that user. A key is "pid:start time", so a reused
-pid is another process. KEEP marks the ones never ended: a session's leader (a login
-shell, a terminal multiplexer's pane or server: ending it ends the person's session,
-not their I/O) and the programs a session stands on (NEVER). end() opens the process by
+pid is another process. KEEP marks the ones never ended: the leader of a session on a
+terminal (a login shell, a terminal multiplexer's pane: ending it ends the person's
+session, and the bytes of the commands it ran are in its count) and the programs a
+session stands on (NEVER, by the process's name: a closed pane's bytes move into the
+multiplexer's server). Both can be put on by a person who means to (a command run as a
+pane's own, a process renamed): the rule then still tells them, and names no process.
+A session's leader without a terminal (setsid, a command over SSH) is ended like any
+other. end() opens the process by
 pidfd, checks it is still that process and that user's, and signals through the pidfd,
 so nothing else can take the pid between the check and the signal. Python 3.9 or newer,
 standard library only.
@@ -70,7 +75,7 @@ def describe(proc_root, pid):
     # comm may hold spaces and parentheses: the fields after it follow its last ")".
     comm = stat[stat.index("(") + 1 : stat.rindex(")")]
     rest = stat[stat.rindex(")") + 1 :].split()
-    session, start = rest[3], rest[19]  # fields 6 and 22
+    session, terminal, start = rest[3], rest[4], rest[19]  # fields 6, 7 and 22
     io = _fields(_read(f"{base}/io"))
     try:
         moved_ = int(io.get("read_bytes", 0)) + int(io.get("write_bytes", 0))
@@ -78,7 +83,8 @@ def describe(proc_root, pid):
     except (ValueError, IndexError):
         return None
     return {"key": f"{pid}:{start}", "pid": int(pid), "uid": uid, "slice_uid": int(owner[1]), "comm": comm,
-            "bytes": moved_, "keep": session == str(pid) or comm in NEVER, "ended": rest[0] == "Z"}  # fmt: skip
+            "bytes": moved_, "keep": comm in NEVER or (session == str(pid) and terminal != "0"),
+            "ended": rest[0] == "Z"}  # fmt: skip
 
 
 def sample(uid, proc_root="/proc"):
