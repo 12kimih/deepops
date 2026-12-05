@@ -619,6 +619,28 @@ class IoCancel(unittest.TestCase):
                 saved["cancelled"]["srv 51234:9"]["label"], "프로세스 rsync", "recorded like a job"
             )
 
+    def test_a_holder_whose_state_came_and_went_is_still_sampled(self):
+        """The state comes and goes with the stalls: a person who held the mount within
+        the window keeps a fresh sample while it does not hold, so the DM of the run it
+        holds again names their processes."""
+        G = 2**30
+        samples = [{"7:1": ("tar", 0, False)}, {"7:1": ("tar", 5 * G, False)}]
+        with tempfile.TemporaryDirectory() as d:
+            procs = {"7:1": {"pid": 7, "comm": "tar", "bytes": 0, "keep": False}}
+            with (
+                mock.patch.object(report.pwd, "getpwnam", lambda user: mock.Mock(pw_uid=1003)),
+                mock.patch.object(report.login_procs, "sample", lambda uid: procs),
+                mock.patch.object(report.login_procs, "slice_bytes", lambda uid: 0),
+            ):
+                lull = Prom(held={("carol", "/home"): 1500}, now=())
+                posted, _, saved = self.run_io(lull, d, NOW, io_share=0.2, io_login_host="srv")
+            self.assertEqual(
+                (posted, sorted(saved["procs"])), ([], ["carol"]), "not holding now: sampled, not told"
+            )
+            posted, _, _ = self.logins(d, 30, NOW + 300, samples[1:], [])
+            self.assertIn("- `srv` 프로세스 `tar` (PID 7): 24%", posted[0][1])
+            self.assertEqual(posted[0][1].splitlines()[-1], "- 프로세스 `tar` (PID 7)")
+
     def test_a_process_that_cannot_be_ended_fails_the_run_and_is_not_said_gone(self):
         G = 2**30
         samples = [{"7:1": ("tar", 0, False)}, {"7:1": ("tar", 5 * G, False)}, {"7:1": ("tar", 9 * G, False)}]
