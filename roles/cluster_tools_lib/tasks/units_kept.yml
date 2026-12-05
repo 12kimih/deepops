@@ -1,0 +1,16 @@
+---
+# The command that writes down the units a host keeps up before an upgrade that reboots
+# it and tells whether they run on the new boot (cluster_tools.units_kept), at
+# units_kept_program (roles/deepops_paths). A tool of the package itself, shared by what
+# upgrades and reboots a host (roles/os_updates deepops-reboot takes the snapshot) and
+# what lets it take jobs again (roles/nhc check_units_kept verifies it); each such role
+# includes this:
+#   ansible.builtin.include_role:
+#     name: cluster_tools_lib
+#     tasks_from: units_kept
+- name: Install the command that reads the units a host keeps up
+  ansible.builtin.include_tasks: command.yml
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ units_kept_program }}"
+      module: cluster_tools.units_kept

@@ -8,9 +8,17 @@
 # reason never also changes the driver or Slurm underneath it. An upgrade that fails
 # does not reboot: the node stays as it was, Slurm marks it down when ResumeTimeout
 # passes, and the round stops on it.
+# Before the upgrade the units the node keeps up are written down ({{ units_kept_program }}):
+# the upgrade may remove packages and runs their scripts, and NHC lets the node take jobs
+# again only when those units run on the new boot (check_units_kept). Without the
+# snapshot nothing could tell, so a node that cannot take it is not upgraded.
 set -u
 node=$(hostname -s)
 if scontrol show node -o "$node" 2>/dev/null | grep -q "Reason={{ os_updates_rolling_reason }} "; then
+    if ! systemd-cat -t deepops-reboot {{ units_kept_program }} snapshot {{ units_kept_snapshot }}; then
+        logger -p user.err -t deepops-reboot "no snapshot of the units $node keeps up: not upgrading (journalctl -t deepops-reboot)"
+        exit 1
+    fi
     logger -t deepops-reboot "the rolling update's reboot of $node: upgrading first"
     # systemd-cat runs the command, its output to the journal, and returns its status.
     if ! systemd-cat -t deepops-upgrade {{ _os_updates_upgrade_command }}; then

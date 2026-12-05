@@ -9,6 +9,14 @@
     group: root
     mode: "0755"
 
+# What the reboot program snapshots before the upgrade and NHC verifies after the reboot
+# (units_kept_program, roles/deepops_paths): a command of the cluster tools' package,
+# installed the one way every role that needs it does.
+- name: Install the command that reads the units a host keeps up
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: units_kept
+
 - name: Install Slurm's reboot program
   ansible.builtin.template:
     src: deepops-reboot.j2

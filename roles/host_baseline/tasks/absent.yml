@@ -175,16 +175,15 @@
         - host_baseline_present | length > 0
 
     # The units the host keeps up are read before anything goes and again after, whatever
-    # happened in between (library/unit_guard): a package's script that stops or disables
-    # a unit which is not its own fails the run here, the unit started again, instead of
-    # leaving it down unseen. A unit whose file went with its package is the removal's.
+    # happened in between (units_before.yml, units_after.yml): a package's script that
+    # stops or disables a unit which is not its own fails the run here, the unit started
+    # again, instead of leaving it down unseen. A unit whose file went with its package
+    # is the removal's.
     - name: Remove them, holding the host's units
       when: host_baseline_present | length > 0
       block:
         - name: Read the units the host keeps up before the removal
-          unit_guard:
-            state: snapshot
-          register: host_baseline_absent_units
+          ansible.builtin.include_tasks: units_before.yml
 
         - name: Take the snaps out before snapd
           ansible.builtin.include_tasks: snaps.yml
@@ -214,11 +213,9 @@
             - host_baseline_removal_foreign
       always:
         - name: Refuse a removal that left a unit of the host down
-          unit_guard:
-            state: verify
-            before: "{{ host_baseline_absent_units.units }}"
-            packages: "{{ host_baseline_removal }}"
-          when: host_baseline_absent_units.units is defined
+          ansible.builtin.include_tasks: units_after.yml
+          vars:
+            host_baseline_units_change: "removing {{ host_baseline_removal | join(', ') }}"
 
     # A preview removes nothing, so an install later in the run that needs the removal
     # (another driver's packages in the way) would fail its own preview: what the run

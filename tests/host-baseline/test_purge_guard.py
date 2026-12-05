@@ -182,7 +182,7 @@ class Plan(unittest.TestCase):
 class Kept(unittest.TestCase):
     LISTING = "default.target\n● ├─mariadb.service\n  │ ├─system.slice\n  ○ nfs-server.service\n  ssh.socket\n  basic.target\n    fstrim.timer\n  -.mount\n"
     SHOW = (
-        "Id=mariadb.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\n\n"
+        "Id=mariadb.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\nJob=\n\n"
         "Id=nfs-server.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\n\n"
         "Id=ssh.socket\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\n\n"
         "Id=fwupd.service\nLoadState=loaded\nActiveState=active\nUnitFileState=static\n\n"
@@ -232,6 +232,15 @@ class Kept(unittest.TestCase):
         shown = self.after(mariadb_service={"ActiveState": "activating"})
         self.assertEqual(guard.moving(before, shown), ["mariadb.service"])
         self.assertEqual(guard.lost(before, shown), ({}, []))
+
+    def test_a_unit_with_a_start_job_queued_is_on_its_way(self):
+        """On a new boot what is ordered later is inactive with a job queued: not lost."""
+        before = guard.watched(guard.parse(self.SHOW))
+        shown = self.after(mariadb_service={"ActiveState": "inactive", "Job": "311"})
+        self.assertEqual(guard.moving(before, shown), ["mariadb.service"])
+        self.assertEqual(guard.lost(before, shown), ({}, []))
+        self.assertEqual(guard.lost(before, self.after(mariadb_service={"ActiveState": "inactive", "Job": ""}))[0],
+                         {"mariadb.service": "inactive"})  # fmt: skip
 
     def test_a_unit_no_longer_enabled_or_masked(self):
         before = guard.watched(guard.parse(self.SHOW))
@@ -380,13 +389,8 @@ esac
         self.before = {"mariadb.service": {"enabled": "enabled"}, "fwupd.service": {"enabled": "enabled"}}
 
     def module(self, check=False):
-        m = FakeModule(
-            state="verify",
-            before=self.before,
-            packages=["mariadb-server-10.6", "fwupd"],
-            target="default.target",
-            settle=0,
-        )
+        m = FakeModule(state="verify", before=self.before, change="removing mariadb-server-10.6, fwupd",
+                       target="default.target", settle=0)  # fmt: skip
         m.check_mode = check
         return m
 
@@ -411,9 +415,24 @@ esac
         self.assertEqual(done.exception.args[0], {"changed": False, "stopped": {}, "disabled": []})
 
 
+def includes(task, name):
+    """Whether TASK includes roles/host_baseline's task file NAME (units_before,
+    units_after), from inside the role or from another one."""
+    module_name, args = module(task)
+    if module_name == "include_tasks":
+        return str(args.get("_raw_params") or args.get("file") or "") == f"{name}.yml"
+    return (
+        module_name == "include_role"
+        and args.get("name") == "host_baseline"
+        and args.get("tasks_from") == name
+    )
+
+
 class EveryRemovalIsHeld(unittest.TestCase):
-    """Each task that removes or purges packages sits in a block that reads the host's
-    units first and verifies them in its always, so no removal path lacks the guard."""
+    """Each task that removes or purges packages, or upgrades them all, sits in a block
+    that reads the host's units first (units_before.yml) and verifies them in its always
+    (units_after.yml), so no such path lacks the guard; a reboot by Ansible has the
+    reading before it and the verification after it."""
 
     REMOVES = (
         "dpkg --purge",
@@ -435,12 +454,19 @@ class EveryRemovalIsHeld(unittest.TestCase):
                 else str(argv or args.get("cmd") or args.get("_raw_params") or "")
             )
             line = line.replace("'", "").replace(",", "").replace("[", "").replace("]", "")
-            return any(word in line for word in ("dpkg --purge", "apt-get purge", "apt-get remove")) or (
+            if any(word in line for word in ("dpkg --purge", "apt-get purge", "apt-get remove")) or (
                 "autoremove" in line
                 and " -s" not in line
                 and "--simulate" not in line
                 and "_simulation" not in line
-            )
+            ):
+                return True
+            if "deepops-upgrade" in line or "_os_updates_upgrade_command" in line or "dist-upgrade" in line:
+                return "-s " not in line  # the full upgrade, not its simulation
+        if name in ("apt", "dnf", "yum", "package") and (
+            args.get("state") == "latest" or args.get("upgrade")
+        ):
+            return args.get("name") in ("*", ["*"]) or bool(args.get("upgrade"))
         return False
 
     def test_every_removal_has_the_guard_around_it(self):
@@ -452,10 +478,10 @@ class EveryRemovalIsHeld(unittest.TestCase):
                 if not isinstance(task, dict):
                     continue
                 if "block" in task:
-                    inner = [module(t) for t in task["block"] if isinstance(t, dict) and "block" not in t]
-                    after = [module(t) for t in task.get("always") or [] if isinstance(t, dict)]
-                    held = any(n == "unit_guard" and a.get("state") == "snapshot" for n, a in inner) and any(
-                        n == "unit_guard" and a.get("state") == "verify" for n, a in after
+                    inner = [t for t in task["block"] if isinstance(t, dict) and "block" not in t]
+                    after = [t for t in task.get("always") or [] if isinstance(t, dict)]
+                    held = any(includes(t, "units_before") for t in inner) and any(
+                        includes(t, "units_after") for t in after
                     )
                     walk(task["block"], guarded or held)
                     walk(task.get("rescue"), guarded)
@@ -494,6 +520,33 @@ class EveryRemovalIsHeld(unittest.TestCase):
         self.assertEqual(
             after, ["Let services start again", "Refuse a purge that left a unit of the host down"]
         )
+
+    def test_only_the_two_task_files_use_the_module(self):
+        """One way in: a role holds a change through units_before.yml and units_after.yml."""
+        users = [
+            path.relative_to(ROOT).as_posix()
+            for path in ansible_files()
+            for task in tasks(path)
+            if module(task)[0] == "unit_guard"
+        ]
+        self.assertEqual(
+            sorted(users),
+            ["roles/host_baseline/tasks/units_after.yml", "roles/host_baseline/tasks/units_before.yml"],
+        )
+
+    def test_a_reboot_by_ansible_reads_the_units_before_and_verifies_after(self):
+        """What the host kept up before a reboot must be up after it, or the play stops
+        before it returns the node."""
+        seen = 0
+        for path in ansible_files():
+            flat = list(tasks(path))
+            for i, task in enumerate(flat):
+                if module(task)[0] != "reboot":
+                    continue
+                seen += 1
+                self.assertTrue(any(includes(t, "units_before") for t in flat[:i]), path)
+                self.assertTrue(any(includes(t, "units_after") for t in flat[i + 1 :]), path)
+        self.assertGreaterEqual(seen, 1)
 
     def test_the_walker_sees_what_the_repository_walks(self):
         self.assertTrue(any(True for _ in tasks(ROOT / "roles/host_baseline/tasks/absent.yml")))

@@ -1,21 +1,24 @@
 #!/usr/bin/python
-"""Hold a change that runs packages' scripts to the units the host keeps up."""
+"""Hold a change that runs other people's scripts (a removal, an upgrade, a reboot) to the
+units the host keeps up."""
 
 DOCUMENTATION = r"""
 module: unit_guard
-short_description: Read the running units before a package change and refuse one left down after it
+short_description: Read the running units before a change and refuse one left down after it
 description:
   - With C(state=snapshot), returns C(units), the service, socket, timer and path units
     the boot target pulls in that run now, each with whether it is enabled. Read-only.
   - With C(state=verify), reads the same units again. One that is still on the host and no
     longer runs is started, one no longer enabled is enabled again, and the task FAILS
-    naming them and I(packages), so a run never ends with a unit silently down. A unit
-    whose file went with its package is the removal's own and is not counted. Under
-    check mode nothing is started; a preview removes nothing, so nothing differs.
+    naming them and I(change), so a run never ends with a unit silently down. A unit
+    whose file went with its package is the change's own and is not counted. Under
+    check mode nothing is started; a preview changes nothing, so nothing differs.
+  - The tasks of roles/host_baseline units_before.yml and units_after.yml are the one way
+    a role uses it (a removal, a purge, an upgrade, a reboot).
 options:
   state: {description: snapshot or verify., type: str, required: true, choices: [snapshot, verify]}
   before: {description: "C(units) of the snapshot (verify).", type: dict, default: {}}
-  packages: {description: The packages the change took, for the message (verify)., type: list, elements: str, default: []}
+  change: {description: "What was done in between, for the message: C(removing a, b), C(the upgrade) (verify).", type: str, default: the change}
   target: {description: The unit whose dependencies are the units kept up., type: str, default: default.target}
   settle: {description: Seconds to wait for a unit that is still changing state (verify)., type: int, default: 60}
 """
@@ -54,7 +57,7 @@ def snapshot(module):
 
 
 def verify(module):
-    before, packages = module.params["before"], module.params["packages"]
+    before, what = module.params["before"], module.params["change"]
     names = sorted(before)
     deadline = time.monotonic() + module.params["settle"]
     now = shown(module, names)
@@ -64,7 +67,6 @@ def verify(module):
     stopped, disabled = unit_guard.lost(before, now)
     if not stopped and not disabled:
         module.exit_json(changed=False, stopped={}, disabled=[])
-    what = f"removing {', '.join(packages)}" if packages else "the package change"
     if module.check_mode:
         module.fail_json(msg=f"After {what}: not running {sorted(stopped)}, not enabled {disabled}.",
                          stopped=stopped, disabled=disabled)  # fmt: skip
@@ -87,8 +89,8 @@ def verify(module):
         )
     module.fail_json(
         msg=(
-            f"After {what}, units still on the host were left down, which no removal may do: "
-            f"{'; '.join(said)}. A package's script touched what is not its own: read "
+            f"After {what}, units still on the host were left down: "
+            f"{'; '.join(said)}. Something in it touched what is not its own: read "
             "`journalctl -b -u UNIT` for each, and run again once they are as they should be."
         ),
         changed=bool(steps),
@@ -103,7 +105,7 @@ def main():
         argument_spec={
             "state": {"type": "str", "required": True, "choices": ["snapshot", "verify"]},
             "before": {"type": "dict", "default": {}},
-            "packages": {"type": "list", "elements": "str", "default": []},
+            "change": {"type": "str", "default": "the change"},
             "target": {"type": "str", "default": "default.target"},
             "settle": {"type": "int", "default": 60},
         },
