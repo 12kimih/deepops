@@ -13,4 +13,15 @@ sssd_client_packages: >-
   {{ ['sssd-ldap', 'sssd-tools'] + (['libnss-sss', 'libpam-sss'] if ansible_facts.os_family == 'Debian' else []) }}
 sssd_client_items: >-
   {{ sssd_client_packages | map('regex_replace', '^', 'package:') | list
-  + ['unit:sssd', 'file:/etc/sssd/sssd.conf', 'file:' ~ ldap_ca_file] }}
+  + ['unit:sssd', 'file:/etc/sssd/sssd.conf', 'file:' ~ ldap_ca_file, 'edit:' ~ _sssd_client_apparmor_local] }}
+# sssd's AppArmor profile as the distribution ships it, and the profile's own include
+# for what a site adds (apparmor.d(5), local/): the lines below go there, between marks.
+# sssd watches the links and reads each interface's type as it appears; the profile
+# does not list that, and in complain mode (how Ubuntu loads it: nothing is denied)
+# every such read is an audit line, which without auditd is the kernel log's. A host
+# whose containers come and go wrote one per interface (1,200 in six hours on a login
+# node, enough for the kernel to drop other messages: kauditd_printk_skb).
+_sssd_client_apparmor_profile: /etc/apparmor.d/usr.sbin.sssd
+_sssd_client_apparmor_local: /etc/apparmor.d/local/usr.sbin.sssd
+_sssd_client_apparmor_rules: |
+  /sys/devices/**/net/*/type r,

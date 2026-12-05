@@ -50,6 +50,34 @@
   notify: Restart sssd
   when: sssd_client_conf is changed or (internal_ca_trust_result | default({})) is changed
 
+# Only where the distribution confines sssd (vars/main.yml says why). The profile is
+# loaded again at once when AppArmor is on, so the audit lines stop without a reboot;
+# the parser reads the whole profile then and fails the task on a line it cannot.
+- name: Look for sssd's AppArmor profile
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: ["{{ _sssd_client_apparmor_profile }}", /sys/kernel/security/apparmor/profiles]
+  register: sssd_client_apparmor
+
+- name: Let sssd read each network interface's type (AppArmor)
+  ansible.builtin.blockinfile:
+    path: "{{ _sssd_client_apparmor_local }}"
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+    marker: "# {mark} DeepOps (roles/sssd_client)"
+    block: "{{ _sssd_client_apparmor_rules }}"
+  register: sssd_client_apparmor_rules
+  when: sssd_client_apparmor.results[0].stat.exists
+
+- name: Load sssd's AppArmor profile with it
+  change_command:
+    argv: [apparmor_parser, --replace, "{{ _sssd_client_apparmor_profile }}"]
+  when:
+    - sssd_client_apparmor_rules is changed
+    - sssd_client_apparmor.results[1].stat.exists
+
 # Debian: libpam-sss's profile (pam-auth-update), enabled by default at install; turned
 # back on if someone took it off. Home directories are made on the account source, never
 # by pam_mkhomedir: over NFS with root_squash it would fail or leave root-owned homes.
