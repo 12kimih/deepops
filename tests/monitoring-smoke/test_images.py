@@ -110,6 +110,11 @@ class Container:
     def logs(self):
         return docker("logs", self.id, check=False).stderr[-3000:]
 
+    def all_logs(self):
+        """Everything the container wrote, both streams."""
+        done = docker("logs", self.id, check=False)
+        return done.stdout + done.stderr
+
     def __exit__(self, *exc):
         docker("stop", "-t", "5", self.id, check=False)
 
@@ -335,6 +340,12 @@ class MonitoringImages(unittest.TestCase):
                     break
                 time.sleep(1)
             self.assertEqual(expected - {d["uid"] for d in found}, set(), grafana.logs())
+            # 2026-12-06: the search manifest watcher warned at every poll (the first a
+            # few seconds after the start) until [log] filters held it to its errors.
+            noisy = [
+                line for line in grafana.all_logs().splitlines() if "logger=search-manifest-watcher" in line
+            ]
+            self.assertEqual(noisy, [], "grafana_log_filters keeps the manifest watcher to its errors")
             folder = default("grafana", "grafana_dashboard_folder_uid")
             self.assertEqual({d["folderUid"] for d in found if d["uid"] in expected}, {folder})
 

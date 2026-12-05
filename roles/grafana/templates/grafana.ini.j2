@@ -38,3 +38,9 @@ org_role = {{ grafana_anonymous_role }}
 reporting_enabled = false
 check_for_updates = false
 check_for_plugin_updates = false
+{% if grafana_log_filters | length > 0 %}
+
+[log]
+filters = {% for logger, level in grafana_log_filters | dictsort %}{{ logger }}:{{ level }}{{ ' ' if not loop.last }}{% endfor %}
+
+{% endif %}
