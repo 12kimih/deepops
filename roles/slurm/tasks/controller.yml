@@ -345,6 +345,60 @@
   tags:
     - config
 
+# namespace.yaml(5), 26.05: "If any parameters in namespace.yaml are changed while slurm
+# is running, then slurmd on the respective nodes will need to be restarted for changes
+# to take effect (scontrol reconfigure is not sufficient). Additionally this can be
+# disruptive to jobs already running on the node. So care must be taken to make sure no
+# jobs are running". The nodes fetch it with the rest (configless) at the reconfigure
+# below, and a later slurmd restart would apply it under running jobs. So a change of it
+# (written, rewritten or removed) is refused unless every compute node is drained or
+# down and no job runs anywhere (what slurmctld held before this run); then the nodes
+# restart slurmd (compute.yml) and stay drained for the operator to resume.
+# slurm_namespace_undrained_ok goes ahead anyway (the jobs' private directories may break).
+- name: Work out whether this run changes namespace.yaml
+  vars:
+    _before: "{{ slurm_conf_before.results | selectattr('item', 'eq', 'namespace.yaml') | first }}"
+    _now: "{{ (_before.content | b64decode) if _before.content is defined else none }}"
+    _new: "{{ lookup('ansible.builtin.template', 'etc/slurm/namespace.yaml') if slurm_job_private_dirs | length > 0 else none }}"
+  ansible.builtin.set_fact:
+    slurm_namespace_changed: "{{ _now != _new and (slurm_effective_before.effective | default({})) | length > 0 }}"
+  tags:
+    - config
+
+- name: Refuse a namespace.yaml change while nodes take or run jobs
+  vars:
+    _effective: "{{ slurm_effective_before.effective | default({}) }}"
+    _busy: >-
+      {%- set out = [] -%}
+      {%- for name, node in (_effective.nodes | default({})).items() -%}
+      {%- if not ('DRAIN' in node.state or 'DOWN' in node.state) or node.state | intersect(['ALLOCATED', 'MIXED', 'COMPLETING']) -%}
+      {%- set _ = out.append(name) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ out | sort }}
+    _jobs: >-
+      {%- set out = [] -%}
+      {%- for job, states in (_effective.jobs | default({})).items() if states | intersect(['RUNNING', 'SUSPENDED', 'COMPLETING', 'CONFIGURING', 'STOPPED']) -%}
+      {%- set _ = out.append(job) -%}
+      {%- endfor -%}
+      {{ out }}
+  ansible.builtin.assert:
+    that: (_busy + _jobs) | length == 0
+    fail_msg: >-
+      This run changes namespace.yaml, which slurmd applies only at a restart and which
+      breaks the private directories of jobs running across it (namespace.yaml(5)).
+      Nodes not drained or still running jobs: {{ _busy | join(', ') or 'none' }};
+      jobs running: {{ _jobs | join(', ') or 'none' }}. Drain every compute node and wait for
+      its jobs (playbooks/utilities/apt-upgrade.yml drains, or scontrol update
+      nodename=... state=drain reason=...), then run again: the nodes restart slurmd and
+      stay drained. -e slurm_namespace_undrained_ok=true goes ahead anyway.
+    quiet: true
+  when:
+    - slurm_namespace_changed | bool
+    - not slurm_namespace_undrained_ok | bool
+  tags:
+    - config
+
 - name: Configure namespace.yaml
   ansible.builtin.template:
     src: etc/slurm/namespace.yaml

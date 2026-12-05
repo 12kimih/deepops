@@ -344,6 +344,11 @@ slurm_conf_accepted_effects: []
 # How long the nodes slurmctld has not heard from since its restart are waited for,
 # in seconds, before they count as lost.
 slurm_conf_settle: 120
+# A namespace.yaml change (slurm_job_private_dirs, slurm_job_private_base) is refused
+# while any compute node is not drained or runs a job: slurmd applies it only at a
+# restart, and it breaks running jobs (namespace.yaml(5); tasks/controller.yml). True goes
+# ahead anyway, for one run.
+slurm_namespace_undrained_ok: false
 # How often slurmd runs the health check (slurm_health_check_program), in seconds.
 slurm_health_check_interval: 300
 

@@ -205,6 +205,19 @@
   tags:
     - always
 
+# A changed namespace.yaml takes effect only at a slurmd restart (namespace.yaml(5)); the
+# controller refused it unless every node was drained and idle (controller.yml).
+- name: Restart slurmd for a changed namespace.yaml
+  ansible.builtin.debug:
+    msg: >-
+      namespace.yaml changed on the controller: slurmd restarts to apply it. The node stays
+      drained; resume it once checked (scontrol update nodename={{ inventory_hostname }} state=resume).
+  changed_when: true
+  notify: Restart slurmd
+  when: hostvars[groups['slurm-master'][0]].slurm_namespace_changed | default(false) | bool
+  tags:
+    - config
+
 # state: started (not restarted) keeps re-runs idempotent; the "Restart slurmd"
 # handlers (configuration, binaries, unit files) restart it only when something
 # changed, flushed here so a new slurmd runs before the checks below.

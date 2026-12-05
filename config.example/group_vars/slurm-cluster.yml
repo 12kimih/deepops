@@ -270,6 +270,9 @@ slurm_ha_state_save_location: "/sw/slurm"
 # See docs/slurm-cluster/epilog-job-scoped-cleanup.md
 #slurm_job_private_dirs: [/tmp, /var/tmp, /dev/shm]
 #slurm_job_private_base: /var/spool/slurmd-private
+# A change of either is refused until every compute node is drained and empty (slurmd
+# applies it only at a restart); true goes ahead anyway.
+#slurm_namespace_undrained_ok: false
 # The base on an XFS filesystem of its own on every compute node (roles/job_scratch), an
 # image preallocated on the root filesystem: a job that fills its /tmp no longer fills
 # the OS's disk, and Slurm offers its size to --tmp (each node's TmpDisk). Deploy it
