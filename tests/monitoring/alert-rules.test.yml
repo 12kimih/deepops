@@ -1975,7 +1975,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: n1, mountpoint: /home, operation: WRITE}
             exp_annotations:
-              evidence: "No share of the disk time behind /home is recorded."
+              evidence: "No share of the disk time behind /home is recorded. Its server's journal waited on: nothing found. NFS server threads blocked: none found."
               dashboard: "d/storage-io?"
               summary: "NFS WRITE on /home answers n1 in 200ms on average"
               description: "Past the threshold (prometheus_nfs_client_slow_ms) for 15 minutes, so every job on the node waits on its files. The dashboard Storage / NFS and disks shows which nodes and since when: all of them slow points at the server or its disks (Disk busy), one alone at its network or its own queue (NFS queue share)."
@@ -2031,6 +2031,20 @@ tests:
         values: '0.7x10'
       - series: 'mount:server_dirty_bytes:max{mountpoint="/home"}'
         values: '6442450944x10'
+      # what the server waited on (roles/host_evidence): its journal on file data in
+      # four of five looks, its NFS threads on the journal; another host's are not it
+      - series: 'host_evidence_journal_wait_ratio{host="srv", instance="srv:9100", device="sdb1", mountpoint="/home", waits_on="data writeback"}'
+        values: '0.8x10'
+      - series: 'host_evidence_journal_wait_ratio{host="srv", instance="srv:9100", device="sda4", mountpoint="/", waits_on="the disk"}'
+        values: '0.2x10'
+      - series: 'host_device:io_model_mount:info{host="srv", device="sdb", mountpoint="/home"}'
+        values: '1x10'
+      - series: 'host_evidence_nfsd_blocked{host="srv", instance="srv:9100", waits_on="the journal"}'
+        values: '21x10'
+      - series: 'host_evidence_nfsd_blocked{host="srv", instance="srv:9100", waits_on="the dirty limit"}'
+        values: '3x10'
+      - series: 'host_evidence_nfsd_blocked{host="other", instance="other:9100", waits_on="the disk"}'
+        values: '9x10'
     alert_rule_test:
       - eval_time: 2m
         alertname: NfsClientStalled
@@ -2040,7 +2054,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, mountpoint: /home}
             exp_annotations:
-              evidence: "Largest shares of the disk time behind /home over 5 minutes: alice 42%, read 100MiB/s, write 2MiB/s, job 7 on n1, job 8 on n2, login; bob 20%, write 50MiB/s, job 9 on n2; carol 5%, login. None is at the I/O rule's share (50%). Its disk is 70% busy. Its server holds 6GiB of dirty page cache."
+              evidence: "Largest shares of the disk time behind /home over 5 minutes: alice 42%, read 100MiB/s, write 2MiB/s, job 7 on n1, job 8 on n2, login; bob 20%, write 50MiB/s, job 9 on n2; carol 5%, login. None is at the I/O rule's share (50%). Its disk is 70% busy. Its server holds 6GiB of dirty page cache. Its server's journal waited on: data writeback in 80% of the looks. NFS server threads blocked: 3 on the dirty limit, 21 on the journal."
               dashboard: "d/storage-io?"
               summary: "NFS on /home stalls on 2 nodes"
               description: "Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so the jobs on them wait on their files. The server or its disk is the cause: the dashboard Storage / NFS and disks shows the disk's load and whose it is, `usage io --user NAME` one person's."

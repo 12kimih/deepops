@@ -4,7 +4,8 @@
 # Slurm job with their user, command and GPU memory (GpuBusyWithoutJob,
 # GpuProcessOutsideJob), the memory each person's logins and jobs hold
 # (HostMemoryExhausted) and each failed unit's result and exit status
-# (HostSystemdUnitFailed). An alert names them in its evidence
+# (HostSystemdUnitFailed), and what each ext4 journal thread and the NFS server threads
+# waited on, by their kernel stacks (NfsClientStalled). An alert names them in its evidence
 # (scripts/deepops/alert_evidence.py), so the administrator reads who and what in the
 # message, not after logging in. docs/slurm-cluster/slurm-monitor.md.
 

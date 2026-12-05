@@ -313,6 +313,21 @@ def io_load():
     )  # fmt: skip
 
 
+def journal_wait():
+    """What the server of the alert's mount waited on as the alert fires
+    (roles/host_evidence): its filesystem's journal thread, behind which every write
+    waits, and its NFS server threads in uninterruptible sleep. The collector looks a
+    few times a minute, so a short wait may be missed: none found is said as that."""
+    return " ".join((
+        rows("Its server's journal waited on", "host_evidence_journal_wait_ratio{mountpoint=%q} > 0",
+             "{waits_on} in {value:percent} of the looks", by="mountpoint", none="nothing found"),
+        rows("NFS server threads blocked",
+             "sum by (waits_on) (host_evidence_nfsd_blocked * on (host) group_left () "
+             "max by (host) (host_device:io_model_mount:info{mountpoint=%q})) > 0",
+             "{value:count} on {waits_on}", by="mountpoint", none="none found"),
+    ))  # fmt: skip
+
+
 def pending_updates():
     return rows("Pending packages", "os_updates_pending_packages{host=%q}", "{kind} {value}",
                 by="host")  # fmt: skip
@@ -321,7 +336,7 @@ def pending_updates():
 FRAGMENTS = {f.__name__: f for f in (
     fact, rows, units, booted, stale, never, slurm_node, node_jobs, gpu_holder, gpu_last_holder,
     gpu_state, gpu_outside, memory_users, unit_result, gpu_temperatures, disk_free, disk_growth, disk_users, inode_users, siblings, spread,
-    raid_drives, bmc_sensors, pending_updates, io_load,
+    raid_drives, bmc_sensors, pending_updates, io_load, journal_wait,
 )}  # fmt: skip
 
 
