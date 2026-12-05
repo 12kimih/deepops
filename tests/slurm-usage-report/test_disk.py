@@ -2,6 +2,7 @@
 cluster_tools.usage_report --disk (no cluster needed)."""
 
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -616,6 +617,46 @@ class RunTests(unittest.TestCase):
             # The next day, the same date: told already.
             posted, _, _ = self.run_disk(prom, state=d, now=NOW + disk_report.DAY)
             self.assertFalse([p for p in posted if "삭제 예정" in p[1] and p[0] == "UALICE"])
+
+    def test_the_cleanup_reads_who_was_told_and_a_list_that_grew_is_told_again(self):
+        """Owner 2026-12-06: the cleanup removes a file only once a notice reached its
+        owner while it was listed, so what Slack took is exported for it, and a person
+        whose DM failed or who has no Slack member is no record: nothing of theirs goes.
+        Entries listed after the last notice are told again, a week apart at least."""
+        prom = site()
+        due = NOW + 14 * disk_report.DAY
+
+        def listed(at):
+            prom.now.update({
+                "scratch_space_purge_due_files": [row(3, host="gpu8", user=u) for u in ("alice", "bob", "zed")],
+                "scratch_space_purge_due_bytes": [row(G, host="gpu8", user=u) for u in ("alice", "bob", "zed")],
+                "scratch_space_purge_next_timestamp_seconds": [row(due, host="gpu8", user=u)
+                                                               for u in ("alice", "bob", "zed")],
+                "scratch_space_purge_listed_timestamp_seconds": [row(at, host="gpu8", user=u)
+                                                                 for u in ("alice", "bob", "zed")],
+                "scratch_space_purge_stale_days": [row(60, host="gpu8")],
+            })  # fmt: skip
+
+        listed(NOW - 3600)
+        with tempfile.TemporaryDirectory() as d:
+            told = os.path.join(d, "told.prom")
+            with mock.patch.dict(self.CFG, {"purge_told_textfile": told}):
+                self.run_disk(prom, state=d)
+                first = Path(told).read_text()
+                self.assertIn(f'{disk_report.PURGE_TOLD}{{scratch_host="gpu8",user="alice"}} {NOW}', first)
+                self.assertNotIn('user="bob"', first, "the DM failed: no record")
+                self.assertNotIn('user="zed"', first, "no Slack member: no record")
+                # entries listed since, three days on: not yet again
+                listed(NOW + 2 * disk_report.DAY)
+                posted, _, _ = self.run_disk(prom, state=d, now=NOW + 3 * disk_report.DAY)
+                self.assertFalse([p for p in posted if p[0] == "UALICE" and "삭제 예정" in p[1]])
+                posted, _, _ = self.run_disk(prom, state=d, now=NOW + 7 * disk_report.DAY)
+                self.assertEqual(len([p for p in posted if p[0] == "UALICE" and "삭제 예정" in p[1]]), 1)
+                again = NOW + 7 * disk_report.DAY
+                self.assertIn(f'user="alice"}} {again}', Path(told).read_text())
+                # nothing listed since the last notice: not again, however long
+                posted, _, _ = self.run_disk(prom, state=d, now=NOW + 30 * disk_report.DAY)
+                self.assertFalse([p for p in posted if p[0] == "UALICE" and "삭제 예정" in p[1]])
 
     def test_a_deferral_for_running_jobs_is_said_in_the_notice(self):
         prom = site()

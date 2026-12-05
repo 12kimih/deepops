@@ -17,6 +17,12 @@ _scratch_space_cfg:
   state: /var/lib/scratch-space/state.json
   textfile: "{{ _scratch_space_textfile }}"
   textfile_kept: "{{ _scratch_space_kept }}"
+  # A file goes only once its owner's notice is recorded as delivered: the record is
+  # the usage report's (roles/slurm_usage_report), read from Prometheus under this
+  # host's name.
+  notice_required: "{{ scratch_space_purge_requires_notice | bool }}"
+  prometheus_url: "{{ prometheus_url }}"
+  notice_host: "{{ inventory_hostname }}"
 
 # What this component installs, for its record (roles/component_record): the cleanup's
 # timer, its service and files. Never the directories: they hold people's data.

@@ -31,5 +31,6 @@
   "ssh_rate": slurm_enable_ssh_rate | bool,
   "notice_repeat_hours": slurm_usage_report_notice_repeat_hours,
   "dm_log_channel": slack_dm_log_channel,
-  "dm_metrics": _slurm_usage_report_dm_metrics
+  "dm_metrics": _slurm_usage_report_dm_metrics,
+  "purge_told_textfile": _slurm_usage_report_purge_told
 } | to_nice_json }}

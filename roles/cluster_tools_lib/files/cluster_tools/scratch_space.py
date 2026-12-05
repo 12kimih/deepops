@@ -15,6 +15,14 @@ whose date has come is not removed while its owner has a running or suspended Sl
 job: it is deferred once, by stale_days more, marked so in the list and the metrics, and
 goes on that date whatever runs then (never a standing exemption). When Slurm cannot be
 read, nothing is removed that run.
+A file goes only once its owner was told: the notice that it is listed is a DM sent
+elsewhere (cluster_tools.usage_report --disk), which records each one Slack took and
+exports when (TOLD, read from Prometheus). A file is removed when that record shows a
+notice delivered while the file was on the list and grace_days or more ago; a person
+without one (no Slack member, a DM that failed) loses nothing and is counted
+(scratch_space_purge_untold_files) until a notice reaches them, and when the record
+cannot be read nothing is removed that run (owner 2026-12-06: a notice promised must
+have been delivered; notice_required false is for a site that sends none).
 Using it is the only way to keep it: the next run finds it in use and drops it from
 the list. The clock of a listed file is kept in the state file, so the grace period
 starts when its owner was first told, never earlier.
@@ -39,6 +47,10 @@ person once per new removal date, from this run's textfile metrics:
   scratch_space_purge_deferred_files{user}          of them, deferred once for running jobs
   scratch_space_purge_due_bytes{user}               their size
   scratch_space_purge_next_timestamp_seconds{user}  the earliest removal date
+  scratch_space_purge_listed_timestamp_seconds{user} when their newest entry was listed
+  scratch_space_purge_untold_files{user}            files whose date has come, kept for
+                                                    want of a delivered notice old enough
+  scratch_space_purge_notice_known                  1 when the notices' record was read
   scratch_space_purge_removed_files, scratch_space_purge_removed_bytes   this run
   scratch_space_purge_scanned_files, scratch_space_purge_truncated
   scratch_space_purge_stale_days
@@ -66,6 +78,8 @@ from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import write_atomic, write_textfile
 from .prom import key, render
+from .prometheus import Error as PrometheusError
+from .prometheus import Prometheus
 from .render import size
 
 DAY = 86400
@@ -85,13 +99,21 @@ CONFIG_KEYS = {
     "state": str,
     "textfile": str,
 }
+# notice_required (true): a file goes only once its owner's notice is recorded as
+# delivered; prometheus_url, where that record is read; notice_host, this host as the
+# record names it (none: any host's record of the person counts).
+CONFIG_OPTIONAL = {"notice_required": bool, "prometheus_url": str, "notice_host": str}
+CONFIG_DEFAULTS = {"notice_required": True, "prometheus_url": "", "notice_host": ""}
+# When each person's latest notice of their listed files was delivered, as the sender
+# exports it (cluster_tools.usage_report purge_notices): {scratch_host, user}.
+TOLD = "slurm_usage_report_purge_told_timestamp_seconds"
 # The refresh watch, gone with the owner's decision (refreshing access times is allowed).
 CONFIG_RETIRED = {"burst_files": "2026-11-29", "burst_share": "2026-11-29", "burst_window": "2026-11-29"}
 
 
 def load_config(path):
     """The config roles/scratch_space writes (cluster_tools.config)."""
-    cfg = config.require(path, CONFIG_KEYS, retired=CONFIG_RETIRED)
+    cfg = {**CONFIG_DEFAULTS, **config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)}
     if cfg["stale_days"] < 1 or cfg["grace_days"] < 1:
         raise config.ConfigError(f"{path}: stale_days and grace_days are 1 or more")
     if not (cfg["root"].startswith("/") and cfg["projects"].startswith("/")):
@@ -114,6 +136,25 @@ class Host:
         except slurm.Error:
             return None
         return {j["user_name"] for j in jobs if vocab.job_holds(j["job_state"])}
+
+    def told(self, cfg):
+        """{login: when their latest notice of listed files was delivered}, or None when
+        the record cannot be read (no Prometheus set, no answer): the purge then removes
+        nothing."""
+        if not cfg["prometheus_url"]:
+            return None
+        try:
+            rows = Prometheus(cfg["prometheus_url"]).query(TOLD)
+        except PrometheusError:
+            return None
+        out = {}
+        for r in rows:
+            m = r["metric"]
+            if cfg["notice_host"] and m.get("scratch_host") != cfg["notice_host"]:
+                continue
+            if m.get("user"):
+                out[m["user"]] = max(out.get(m["user"], 0.0), float(r["value"][1]))
+        return out
 
     def folder_members(self, folder):
         """The logins of a collaboration folder's group (one group each), or None when it
@@ -338,19 +379,34 @@ def still_stale(host, path, dev, cutoff):
     return kind_ok and st.st_dev == dev and last_use(st) < cutoff
 
 
+def listed_at(entry, grace):
+    """When ENTRY was first on its owner's list: its clock's start, however it moved."""
+    return min(t for t in (entry.get("since"), entry.get("deferred"), entry["due"] - grace) if t is not None)
+
+
 def remove(host, cfg, due, now, check, say):
     """Remove each due file whose date has come (looked at again first), then the
-    directories that removal emptied, deepest first; (files, bytes) removed. A file of a
+    directories that removal emptied, deepest first; (files, bytes removed, {login: files
+    kept for want of a notice}, whether the notices' record was read). A file of a
     person with a running job is deferred once instead; nothing goes when Slurm is
-    unreadable."""
+    unreadable. With notice_required a file goes only when its owner's notice was
+    delivered while it was listed and grace_days or more ago (Host.told); nothing goes
+    when that record cannot be read."""
     dev = host.lstat(cfg["root"]).st_dev
     cutoff = now - cfg["stale_days"] * DAY
-    removed, nbytes, parents = 0, 0, set()
+    grace = cfg["grace_days"] * DAY
+    removed, nbytes, parents, untold = 0, 0, set(), defaultdict(int)
     ready = [p for p in sorted(due) if due[p]["due"] <= now]
+    told = host.told(cfg) if cfg["notice_required"] else {}
+    if told is None:
+        if ready:
+            say("the record of delivered notices could not be read: nothing is removed this run "
+                "(a file goes only once its owner was told)")  # fmt: skip
+        return removed, nbytes, {}, False
     busy = host.running_users() if ready else set()
     if busy is None:
         say("Slurm could not be read: nothing is removed this run (a running job's files must not go)")
-        return removed, nbytes
+        return removed, nbytes, {}, True
     members = {}
 
     def busy_with(path, owner):
@@ -373,6 +429,11 @@ def remove(host, cfg, due, now, check, say):
         entry = due[path]
         if not still_stale(host, path, dev, cutoff):
             continue
+        if cfg["notice_required"]:
+            at = told.get(entry["user"])
+            if at is None or at < listed_at(entry, grace) or at + grace > now:
+                untold[entry["user"]] += 1
+                continue
         who = busy_with(path, entry["user"])
         if who and not entry.get("deferred"):
             entry["due"], entry["deferred"] = now + cfg["stale_days"] * DAY, now
@@ -408,7 +469,10 @@ def remove(host, cfg, due, now, check, say):
                     break
                 say(f"remove the emptied directory {escape(d)}")
                 d = os.path.dirname(d)
-    return removed, nbytes
+    for login, n in sorted(untold.items()):
+        say(f"keep {n} files of {login} whose date has come: no notice delivered while they were listed, "
+            f"{cfg['grace_days']} days ago or more")  # fmt: skip
+    return removed, nbytes, dict(untold), True
 
 
 def folders_up(cfg, path):
@@ -499,18 +563,24 @@ def write_lists(host, cfg, files, due, truncated, now, say):
 
 def metrics(cfg, due, removed, scanned, truncated, now, candidates=(), sized=((), {})):
     values = cleanup.values(cfg["root"], candidates, now, sized) if candidates is not None else {}
-    per = defaultdict(lambda: [0, 0, None, 0])
+    per = defaultdict(lambda: [0, 0, None, 0, 0])
+    grace = cfg.get("grace_days", 0) * DAY  # a reader's figures name the run's stale period alone
     for entry in due.values():
         p = per[entry["user"]]
         p[0] += 1
         p[1] += entry.get("bytes", 0)
         p[2] = entry["due"] if p[2] is None else min(p[2], entry["due"])
         p[3] += 1 if entry.get("deferred") else 0
-    for user, (n, nbytes, nxt, held) in sorted(per.items()):
+        p[4] = max(p[4], listed_at(entry, grace))
+    untold, known = (removed[2], removed[3]) if len(removed) > 2 else ({}, True)
+    for user, (n, nbytes, nxt, held, listed) in sorted(per.items()):
         values[key("scratch_space_purge_due_files", user=user)] = n
         values[key("scratch_space_purge_deferred_files", user=user)] = held
         values[key("scratch_space_purge_due_bytes", user=user)] = nbytes
         values[key("scratch_space_purge_next_timestamp_seconds", user=user)] = int(nxt)
+        values[key("scratch_space_purge_listed_timestamp_seconds", user=user)] = int(listed)
+        values[key("scratch_space_purge_untold_files", user=user)] = untold.get(user, 0)
+    values[key("scratch_space_purge_notice_known")] = int(known)
     values[key("scratch_space_purge_removed_files")] = removed[0]
     values[key("scratch_space_purge_removed_bytes")] = removed[1]
     values[key("scratch_space_purge_scanned_files")] = scanned

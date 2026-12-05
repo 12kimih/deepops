@@ -60,6 +60,19 @@ collaboration folders (`/scratch/projects`, each file counted to its owner):
 5. Only the file that was listed goes: the removal reaches it without following a link
    and checks it is still the same file (device, inode and owner), so a directory
    swapped for a link, or a file replaced since the scan, is left alone.
+6. And only once its owner was told (`scratch_space_purge_requires_notice`, on by
+   default): the notice is the usage report's DM (`roles/slurm_usage_report`), which
+   records each one Slack took and exports when
+   (`slurm_usage_report_purge_told_timestamp_seconds{scratch_host, user}`); the cleanup
+   reads that record from Prometheus. A file goes when a notice was delivered while it
+   was listed and `cluster_user_grace_days` or more ago. A person with no Slack member,
+   or whose DM failed, loses nothing until one is delivered: their files stay listed
+   past their date, counted in `scratch_space_purge_untold_files{user}`, and the usage
+   report tells them at its next run; entries listed after a person's last notice are
+   told again a week later at the earliest and wait the grace period from then. While
+   the record cannot be read (`scratch_space_purge_notice_known` 0: no Prometheus, the
+   usage report not deployed) nothing is removed. So a date in a list or a DM is the
+   earliest a file goes, never a promise that it does.
 
 "Used" is the later of the file's access and modification times, so data a job only
 reads stays; the filesystem is mounted `relatime`, which keeps access times at the cost

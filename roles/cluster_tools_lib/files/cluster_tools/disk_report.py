@@ -594,11 +594,13 @@ def dm_text(row, holds=False):
 
 
 def collect_purge(prom):
-    """{"due": {(host, user): {files, bytes, next, stale_days, deferred}}}."""
+    """{"due": {(host, user): {files, bytes, next, stale_days, deferred, listed}}}; listed:
+    when the person's newest entry was put on their list (None from an older tool)."""
     files = series(prom, "scratch_space_purge_due_files", ("user",))
     nbytes = series(prom, "scratch_space_purge_due_bytes", ("user",))
     nxt = series(prom, "scratch_space_purge_next_timestamp_seconds", ("user",))
     held = series(prom, "scratch_space_purge_deferred_files", ("user",))
+    listed = series(prom, "scratch_space_purge_listed_timestamp_seconds", ("user",))
     stale = {k[0]: v for k, v in series(prom, "scratch_space_purge_stale_days", ()).items()}
     due = {
         k: {
@@ -607,6 +609,7 @@ def collect_purge(prom):
             "next": nxt.get(k),
             "stale_days": int(stale.get(k[0], 0)),
             "deferred": int(held.get(k, 0)),
+            "listed": listed.get(k),
         }
         for k, v in files.items()
         if v > 0 and nxt.get(k)
@@ -622,6 +625,42 @@ PURGE_FORGET = 90 * DAY
 def purge_key(k, entry):
     """A person is told once per removal date: a new date is a new notice."""
     return f"purge {k[0]} {k[1]} {datetime.fromtimestamp(entry['next']).strftime('%Y-%m-%d')}"
+
+
+# A person whose list grew since their last notice is told again, this far apart at
+# least: the cleanup removes a file only once a notice reached its owner while the file
+# was listed (cluster_tools.scratch_space), so entries listed later wait for this one.
+PURGE_AGAIN = 7 * DAY
+# When each person's latest notice was delivered, for the cleanup to read from Prometheus.
+PURGE_TOLD = "slurm_usage_report_purge_told_timestamp_seconds"
+
+
+def purge_told_at(told):
+    """{(host, user): when their latest notice was delivered} of the notices' record TOLD
+    ({purge_key: time}; a key is "purge HOST USER DATE")."""
+    out = {}
+    for key_, at in told.items():
+        words = key_.split(" ")
+        if len(words) == 4 and words[0] == "purge" and isinstance(at, (int, float)):
+            out[(words[1], words[2])] = max(out.get((words[1], words[2]), 0), at)
+    return out
+
+
+def purge_again(entry, last, now):
+    """Whether a person told at LAST has entries listed since (ENTRY, collect_purge) and
+    is due another notice by now."""
+    return bool(
+        entry.get("listed") and last is not None and entry["listed"] > last and now - last >= PURGE_AGAIN
+    )
+
+
+def purge_told_metrics(told):
+    """The textfile of the delivered notices (PURGE_TOLD{scratch_host, user})."""
+    from .prom import key as series_key
+    from .prom import render
+
+    return render({series_key(PURGE_TOLD, scratch_host=host, user=user): int(at)
+                   for (host, user), at in sorted(purge_told_at(told).items())})  # fmt: skip
 
 
 def purge_dm_text(k, entry):
