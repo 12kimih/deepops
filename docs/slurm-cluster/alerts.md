@@ -138,7 +138,7 @@ Docker containers deepops did not start have run on the node longer than the cle
 
 Evidence: Containers outside Slurm on the host, Past the grace period, Their jobs on the node.
 
-Why: A running container without deepops' label (roles/container_service sets it), created longer ago than the grace period: someone's own, outside Slurm, its limits and its cleanup. Containers belong in jobs (pyxis, or podman in a job). The person who can stop it is its owner (the user label, cluster_tools. container_gc.owner): they are told by DM (user_rule, cluster_tools. person_alerts) and the alert stays on the dashboards (class user). With no owner named nobody is told, so the alert is the administrators' at once.
+Why: A running container without deepops' label (roles/container_service sets it), created longer ago than the grace period: someone's own, outside Slurm, its limits and its cleanup. Containers belong in jobs (pyxis, or podman in a job). The person who can stop it is its owner (the user label, cluster_tools. container_gc.owner): they are told by DM (user_rule, cluster_tools. person_alerts) and the alert stays on the dashboards (class user). On a computing node it is forbidden (user_rule container-outside-slurm); on any other host, a login node, the person is only told (container-login-node: building and trying an image there is fair, owner 2026-12-05). With no owner named nobody is told, so the alert is the administrators' at once.
 
 ### ContainerOutsideSlurmUnattended
 

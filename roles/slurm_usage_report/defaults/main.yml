@@ -47,19 +47,9 @@ slurm_usage_report_prometheus_url: "http://localhost:{{ prometheus_port }}"
 # theirs first turns idle, then by the resource tier while any stays idle
 # (slurm_usage_report_notice_repeat_hours): the cancel below bounds how long that goes
 # on. The day message's hourly line names them as text.
-# The texts below are written in cluster_tools.rich's Markdown (**bold**, `code`,
-# [text](url), - lists): they are sent as Slack rich text, shown as written.
-# The DM: {jobs} (one line each), {count}, {hours} (idle_hours). Facts only (owner
-# 2026-11-29): what is so, never what to do about it.
-slurm_usage_report_dm_text: |-
-  GPU 유휴 {hours}시간 넘은 잡: {count}개
-  {jobs}
-# The DM before a cancel (cancel_warn_hours ahead): {jobs}, {count}, {hours}, {at} (the
-# cancel's clock time, HH:MM).
-slurm_usage_report_cancel_warn_text: |-
-  자동 취소 예정 시각: {at} ({hours}시간 뒤)
-  대상: GPU 유휴 잡 {count}개
-  {jobs}
+# Each DM of the rule states its criterion, what was measured of each job and when a
+# cancel follows (cluster_tools.usage_report.idle_text): the words are the tool's, as
+# every other rule's; a site sets the thresholds.
 
 # The I/O rule's run (systemd OnCalendar, every 5 minutes): the people holding a
 # measured export (io_fairness_models, roles/io_defaults; the rule and its steps are in

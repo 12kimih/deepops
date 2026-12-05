@@ -158,6 +158,29 @@ class AlertRuleTests(unittest.TestCase):
         ]
         self.assertEqual(bare, [], "give each alert a description: what to run, where")
 
+    def test_no_annotation_holds_markdown_slack_would_show_raw(self):
+        """Owner 2026-12-05: every message reads in Slack as it was meant. An alert's
+        notice is mrkdwn (roles/alertmanager slack.tmpl): its summary goes between stars
+        (bold) or tildes (struck), so it holds neither and no line break, which would
+        end the style; and no annotation holds Markdown mrkdwn draws nothing of (two
+        stars, a [text](link), a heading, a table)."""
+        raw = re.compile(r"\*\*|\]\(|^#{1,6} |^[ \t]*\|.*\|[ \t]*$|\|[ \t]*:?-{3,}", re.M)
+        found = []
+        for path in sorted(RULES.glob("*.yml")):
+            for group in yaml.safe_load(path.read_text())["groups"]:
+                for rule in group["rules"]:
+                    notes = rule.get("annotations") or {}
+                    for name in ("summary", "description", "evidence"):
+                        if raw.search(notes.get(name, "")):
+                            found.append(
+                                f"{path.name}: {rule['alert']}: {name} holds Markdown mrkdwn shows raw"
+                            )
+                    if re.search(r"[*~\n]", notes.get("summary", "").strip()):
+                        found.append(
+                            f"{path.name}: {rule['alert']}: a star, a tilde or a line break in the summary"
+                        )
+        self.assertEqual(found, [])
+
     def test_no_two_alerts_watch_the_same_condition(self):
         # Two sessions once each added "the hosts run different kernels": every mismatch
         # then paged twice. An alert is its metrics (with their selectors), its thresholds

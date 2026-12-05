@@ -11,6 +11,8 @@ GPUs idle, the jobs cancelled for it and the users of the nodes whose I/O was he
 first run after midnight edits the last day's message into the day's summary. Each
 person whose jobs' GPUs all stayed idle for the whole window gets a DM, once for all
 such jobs, again at its tier's repeat while any stays idle (cluster_tools.notices).
+Each DM of the rule states its criterion, what was measured and what follows when
+(idle_text: owner 2026-12-05, a message that judges a job says by which figures).
 Can optionally cancel such jobs once idle for longer, each only after its owner was told
 and warned by DM in earlier runs, and tells the owner by DM once it is done.
 
@@ -125,10 +127,6 @@ DAY_KEY = "gpu-day"
 DISK_KEY = "disk-day"
 # How far back the reports look for an earlier pin of theirs to take off (pin_only).
 PIN_LOOKBACK = 31 * 86400
-# The fields a DM text may use: the person's jobs, one line each, how many, the hours.
-DM_FIELDS = {"jobs": "- `1234_5` (GPU 8장, 1:00:00 실행 중)", "count": 1, "hours": "2"}
-# The cancel warning's: the same, {hours} the warning's lead, and {at} the cancel's clock time.
-WARN_FIELDS = {**DM_FIELDS, "at": "15:00"}
 # An hourly run starts a few seconds later some hours: a notice due every N hours may
 # go this much early, so it never slips to the next run.
 RUN_LEEWAY = 300
@@ -348,6 +346,8 @@ def analyze(jobs, gpu, window, threshold):
         j["mem_gib"] = sum(mem) if mem else None
         j["mem_known"] = len(mem)
         j["idle_gpus"] = sum(1 for v in peaks if v <= threshold)
+        # The highest any of its GPUs reached in the window: what the rule judged it by.
+        j["util_peak"] = max(peaks) if peaks else None
         j["idle"] = (
             j["running"]
             and bool(j["gpus"])
@@ -386,11 +386,60 @@ def by_owner(jobs):
     return dict(out)
 
 
+def job_line(j, cancelled=False):
+    """A job's line in a person's notice: its GPUs and how long it has run ("5시간째 실행
+    중"), or ran before it was CANCELLED ("8시간 10분 실행 후 취소")."""
+    ran = f"{span(j['runtime'])} 실행 후 취소" if cancelled else f"{span(j['runtime'])}째 실행 중"
+    return f"- `{escape(j['label'])}`: GPU {len(j['gpus'])}장, {ran}"
+
+
 def job_lines(jobs, cancelled=False):
-    """One line per job for a person's notice: its GPUs and how long it has run ("5시간째
-    실행 중"), or ran before it was CANCELLED ("8시간 10분 실행 후 취소")."""
-    ran = (lambda t: f"{span(t)} 실행 후 취소") if cancelled else (lambda t: f"{span(t)}째 실행 중")
-    return "\n".join(f"- `{escape(j['label'])}`: GPU {len(j['gpus'])}장, {ran(j['runtime'])}" for j in jobs)
+    """job_line() of each of JOBS, one a line."""
+    return "\n".join(job_line(j, cancelled) for j in jobs)
+
+
+# What each DM about jobs leaving their GPUs idle leads with, by its step (KIND of
+# idle_text): the count of the jobs it is about follows. The notice's does not say the
+# rule again: its title is the DM's header (cards.notice).
+IDLE_LEADS = {"notice": "해당 잡", "warning": "자동 취소 예정 잡", "cancelled": "자동 취소된 잡"}
+
+
+def idle_measured(j, cfg, now, cancelled=False):
+    """What was measured of J, a job leaving its GPUs idle, a level under its line: how long its GPUs have
+    been idle by the rule's own clock (its record's since, ladder), the highest any of
+    them reached in the rule's window, and, while the cancel is on and it still runs,
+    when it goes if that lasts."""
+    idle = span(max(now - j["state"]["since"], 0))
+    out = [f"  - GPU 유휴: {idle}" + ("" if cancelled else "째")]
+    if j.get("util_peak") is not None:
+        out.append(f"  - 최근 {cfg['idle_hours']:g}시간 최대 사용률: {j['util_peak']:g}%")
+    if cfg["cancel_after_hours"] > 0 and not cancelled:
+        at = time.localtime(ladder.at(j["state"], cfg["cancel_after_hours"] * 3600))
+        out.append(f"  - 자동 취소 예정: {time.strftime('%H:%M', at)} (유휴 지속 시)")
+    return out
+
+
+def idle_criteria(cfg):
+    """The criteria every DM about jobs leaving their GPUs idle ends with: what makes
+    a job one (idle_rule) and, while the cancel is on, the idle time that cancels it."""
+    lines = [f"- GPU 유휴: {idle_rule(cfg)}"]
+    if cfg["cancel_after_hours"] > 0:
+        lines.append(f"- 자동 취소: GPU 유휴 {cfg['cancel_after_hours']:g}시간")
+    return cards.sub("기준", "\n".join(lines))
+
+
+def idle_text(kind, jobs, cfg, now):
+    """The DM about jobs leaving their GPUs idle at step KIND (IDLE_LEADS: the notice, the warning before a
+    cancel, the cancel done) about a person's JOBS: how many, each with what was
+    measured of it (idle_measured), then the rule's criteria (idle_criteria). One frame
+    for the three (owner 2026-12-05: the criterion in figures, the measured value, what
+    follows when), written here as every other rule's DM is by its module: a site
+    changes the rule's settings, never its words."""
+    cancelled = kind == "cancelled"
+    lines = [f"{IDLE_LEADS[kind]}: {len(jobs)}개"]
+    for j in jobs:
+        lines += [job_line(j, cancelled), *idle_measured(j, cfg, now, cancelled)]
+    return "\n".join(lines) + "\n\n" + idle_criteria(cfg)
 
 
 # --- Rendering ------------------------------------------------------------------
@@ -662,10 +711,10 @@ SENDER = "slurm-usage-report"
 CONFIG_KEYS = {
     "slack_token": str, "channel": str, "prometheus_url": str, "idle_hours": (int, float),
     "idle_util_threshold": (int, float),
-    "dm_text": str, "cancel_after_hours": (int, float), "user_map": dict, "email_domain": str,
+    "cancel_after_hours": (int, float), "user_map": dict, "email_domain": str,
     "state_file": str, "admin_channel": str, "admin_mention": str, "repeat_idle_gpu_hours": (int, float),
     "repeat_idle_share": (int, float), "repeat_weeks": int,
-    "cancel_warn_hours": (int, float), "cancel_warn_text": str,
+    "cancel_warn_hours": (int, float),
     "people": list,
     "holds_on": bool,
     "stale_days": int,
@@ -695,13 +744,17 @@ CONFIG_OPTIONAL = {"io_mounts": (list, dict), "io_share": (int, float), "io_minu
 # I/O DM states facts only (owner 2026-11-29). io_top_jobs: a person is told by their own
 # share of the disk time, not as one of a hot node's top jobs (owner 2026-12-01).
 # notify_repeat_hours, disk_repeat_days, io_repeat_hours, ssh_repeat_hours: every DM
-# repeats by its kind's tier, notice_repeat_hours (owner 2026-12-03).
+# repeats by its kind's tier, notice_repeat_hours (owner 2026-12-03). dm_text,
+# cancel_warn_text: the DMs about jobs leaving their GPUs idle are written by idle_text, as every other rule's
+# are by its module (owner 2026-12-05: each states its criterion and what was measured,
+# which a template of three fields could not).
 CONFIG_RETIRED = {"disk_top": "2026-11-26", "holds_from": "2026-11-28", "notify": "2026-11-28",
                   "disk_notify": "2026-11-28", "disk_fill_mentions": "2026-11-28", "io_advice": "2026-11-29",
                   "disk_fill": "2026-12-01", "disk_fill_top": "2026-12-01",
                   "io_top_jobs": "2026-12-01", "notify_repeat_hours": "2026-12-03",
                   "disk_repeat_days": "2026-12-03", "io_repeat_hours": "2026-12-03",
-                  "ssh_repeat_hours": "2026-12-03"}  # fmt: skip
+                  "ssh_repeat_hours": "2026-12-03", "dm_text": "2026-12-05",
+                  "cancel_warn_text": "2026-12-05"}  # fmt: skip
 
 
 def load_config(path):
@@ -734,10 +787,6 @@ def load_config(path):
     cfg["io_mounts"] = sorted(cfg["io_mounts"])
     if not all(isinstance(m, str) and m.startswith("/") for m in cfg["io_mounts"]):
         raise ConfigError(f"{path}: io_mounts are the measured mounts' paths")
-    try:
-        cfg["dm_text"].format(**DM_FIELDS)
-    except (KeyError, IndexError, ValueError) as e:
-        raise ConfigError(f"{path}: dm_text: {e!r}; it may use only {{{'}, {'.join(DM_FIELDS)}}}") from None
     if cfg["cancel_after_hours"] > 0:
         # A job is cancelled only after its owner was told in an earlier run, so the
         # policy needs room between turning idle and being cancelled.
@@ -745,12 +794,6 @@ def load_config(path):
             raise ConfigError(f"{path}: cancel_after_hours must exceed idle_hours")
         if not 0 <= cfg["cancel_warn_hours"] < cfg["cancel_after_hours"] - cfg["idle_hours"]:
             raise ConfigError(f"{path}: cancel_warn_hours must be under cancel_after_hours minus idle_hours")
-        try:
-            cfg["cancel_warn_text"].format(**WARN_FIELDS)
-        except (KeyError, IndexError, ValueError) as e:
-            raise ConfigError(
-                f"{path}: cancel_warn_text: {e!r}; it may use only {{{'}, {'.join(WARN_FIELDS)}}}"
-            ) from None
     return cfg
 
 
@@ -1498,7 +1541,6 @@ def act(report, cfg, slack, cache, now, failures):
     one fact is told once (owner 2026-12-01: no notice twice through two paths). The jobs
     cancelled."""
     owners = by_owner(report["idle"])
-    hours = f"{cfg['idle_hours']:g}"
     limit, warn = cfg["cancel_after_hours"] * 3600, cfg["cancel_warn_hours"] * 3600
 
     def to_warn(j):
@@ -1522,7 +1564,7 @@ def act(report, cfg, slack, cache, now, failures):
             )
             continue  # so never cancelled either
         try:
-            text = cfg["dm_text"].format(jobs=job_lines(jobs), count=len(jobs), hours=hours)
+            text = idle_text("notice", jobs, cfg, now)
             slack.dm(member, *cards.notice("gpu-idle", text), kind="idle", login=user)
         except (RuntimeError, OSError) as e:
             failures.append(f"notifying {user}: {e}")
@@ -1543,13 +1585,7 @@ def act(report, cfg, slack, cache, now, failures):
         try:
             member = slack_id(user, cfg, slack, cache)
             if member:
-                at = min(ladder.at(j["state"], limit) for j in ahead)
-                text = cfg["cancel_warn_text"].format(
-                    jobs=job_lines(ahead),
-                    count=len(ahead),
-                    hours=f"{cfg['cancel_warn_hours']:g}",
-                    at=time.strftime("%H:%M", time.localtime(at)),
-                )
+                text = idle_text("warning", ahead, cfg, now)
                 slack.dm(member, *cards.notice("gpu-idle", text), kind="idle-cancel-warning", login=user)
                 for j in ahead:
                     j["state"]["warned"] = now
@@ -1567,19 +1603,11 @@ def act(report, cfg, slack, cache, now, failures):
         try:
             member = slack_id(user, cfg, slack, cache)
             if member:
-                text = cancelled_text(jobs, cfg)
+                text = idle_text("cancelled", jobs, cfg, now)
                 slack.dm(member, *cards.notice("gpu-idle", text), kind="idle-cancelled", login=user)
         except (RuntimeError, OSError) as e:
             failures.append(f"telling {user} of the cancel: {e}")
     return cancelled
-
-
-def cancelled_text(jobs, cfg):
-    """The DM to an owner whose JOBS were cancelled for leaving their GPUs idle."""
-    return (
-        f"자동 취소: {IDLE_JOB} {len(jobs)}개 (GPU 유휴 {cfg['cancel_after_hours']:g}시간 넘음)\n"
-        f"{job_lines(jobs, cancelled=True)}"
-    )
 
 
 def main():

@@ -73,7 +73,7 @@ class TierTests(unittest.TestCase):
         }
         self.assertEqual(hours, {"gpu-idle": 1, "io-heavy": 1, "ssh-warn": 1, "ssh-block": 1, "tunnel": 1,
                                  "exposed-port": 1, "gpu-outside-job": 1, "outbound-ssh": 1,
-                                 "container-outside-slurm": 24, "disk-hard": 24,
+                                 "container-outside-slurm": 24, "container-login-node": 24, "disk-hard": 24,
                                  "disk-warn": 168, "scratch-purge": None, "gpu-cancel-warning": None})  # fmt: skip
 
     def test_the_sites_table_sets_a_tiers_hours(self):

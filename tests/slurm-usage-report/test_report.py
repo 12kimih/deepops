@@ -3,6 +3,7 @@
 import json
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -381,9 +382,9 @@ class RenderTests(unittest.TestCase):
 CONFIG = {"channel": "#gpu", "idle_hours": 2, "idle_util_threshold": 1,
           "notice_repeat_hours": {"resource": 24}, "cancel_after_hours": 0, "prometheus_url": "",
           "slack_token": "t", "user_map": {"alice": "UALICE", "bob": "UBOB"}, "email_domain": "",
-          "dm_text": "{jobs}", "admin_channel": "#admin", "admin_mention": "",
+          "admin_channel": "#admin", "admin_mention": "",
           "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5, "repeat_weeks": 2,
-          "cancel_warn_hours": 1, "cancel_warn_text": "{jobs} {hours}",
+          "cancel_warn_hours": 1,
           "people": [], "holds_on": False, "stale_days": 60,
           "io_mounts": ["/home"], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9}  # fmt: skip
 
@@ -523,10 +524,10 @@ class GpuIndexTests(unittest.TestCase):
 class ConfigTests(unittest.TestCase):
     BASE = {"slack_token": "t", "channel": "#c", "prometheus_url": "", "idle_hours": 2,
             "idle_util_threshold": 0,
-            "dm_text": "{jobs} {count} {hours}", "cancel_after_hours": 0, "user_map": {},
+            "cancel_after_hours": 0, "user_map": {},
             "email_domain": "", "state_file": "/nonexistent", "admin_channel": "#admin", "admin_mention": "",
             "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5, "repeat_weeks": 2,
-            "cancel_warn_hours": 1, "cancel_warn_text": "{jobs} {hours}",
+            "cancel_warn_hours": 1,
             "people": ["alice"], "holds_on": False, "stale_days": 60,
             "io_mounts": ["/home"], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9}  # fmt: skip
 
@@ -576,11 +577,9 @@ class ConfigTests(unittest.TestCase):
         )
 
     def test_each_mistake_is_named_before_anything_runs(self):
-        for change, word in (({"dm_text": "{user}"}, "dm_text"), ({"dm_text": "{"}, "dm_text"),
-                             ({"idle_hours": "2"}, "idle_hours"),
+        for change, word in (({"idle_hours": "2"}, "idle_hours"),
                              ({"cancel_after_hours": 1}, "exceed"),
                              ({"cancel_after_hours": 12, "cancel_warn_hours": 10}, "cancel_warn_hours"),
-                             ({"cancel_after_hours": 12, "cancel_warn_text": "{user}"}, "cancel_warn_text"),
                              ({"channel": None}, "channel"),
                              ({"notice_repeat_hours": {"resource": 0}}, "notice_repeat_hours"),
                              ({"notice_repeat_hours": {"daily": 1}}, "unknown tiers"),
@@ -612,7 +611,7 @@ class CancelTests(unittest.TestCase):
     warned in earlier runs; one warning per person for all their jobs about to go."""
 
     CFG = {"cancel_after_hours": 24, "channel": "#c", "idle_hours": 2,
-           "cancel_warn_hours": 1, "cancel_warn_text": "{count}: {jobs} in {hours}h", "dm_text": "{jobs}"}  # fmt: skip
+           "idle_util_threshold": 0, "cancel_warn_hours": 1}  # fmt: skip
 
     def job(self, jid, notified, warned=None, user="u"):
         state = {"since": NOW - 30 * 3600, "notified": notified}
@@ -645,7 +644,7 @@ class CancelTests(unittest.TestCase):
         self.run_act(jobs)
         texts = [c.args[1] for c in self.slack.dm.call_args_list]
         self.assertEqual(len(texts), 2, "one DM to u, one to v")
-        self.assertTrue(texts[0].startswith("2: - `7`"), texts[0])
+        self.assertTrue(texts[0].startswith("자동 취소 예정 잡: 2개\n- `7`"), texts[0])
 
     def test_a_job_warned_this_run_is_not_in_its_reminder_too(self):
         """Owner 2026-12-01: no fact twice through two paths. A job due its warning and its
@@ -699,6 +698,34 @@ class CancelTests(unittest.TestCase):
         self.assertEqual(dm.kwargs["kind"], "idle-cancelled")
         self.assertIn("`7`", dm.args[1])
         self.slack.post.assert_not_called()
+
+    def test_each_dm_states_the_criterion_the_measure_and_what_follows(self):
+        """Owner 2026-12-05: a DM that judges a job says by which figures. The three
+        steps share one frame: how many jobs, each with how long its GPUs have been idle
+        by the rule's clock, the highest any reached in the window and when it goes,
+        then the criteria the rule's settings give."""
+        cfg = dict(self.CFG, cancel_after_hours=6, idle_util_threshold=5)
+        job = dict(self.job("7", NOW - 3600), runtime=5 * 3600, util_peak=3.0,
+                   state={"since": NOW - 3 * 3600 - 600, "notified": NOW - 3600})  # fmt: skip
+        at = time.strftime("%H:%M", time.localtime(NOW + 3 * 3600 - 600))
+        criteria = (
+            "**기준**\n- GPU 유휴: 할당 GPU 모두 사용률 5% 이하로 2시간 넘게\n- 자동 취소: GPU 유휴 6시간"
+        )
+        measured = (
+            "- `7`: GPU 1장, 5시간째 실행 중\n  - GPU 유휴: 3시간 10분째\n  - 최근 2시간 최대 사용률: 3%\n"
+        )
+        self.assertEqual(report.idle_text("notice", [job], cfg, NOW),
+                         f"해당 잡: 1개\n{measured}  - 자동 취소 예정: {at} (유휴 지속 시)\n\n{criteria}")  # fmt: skip
+        self.assertEqual(report.idle_text("warning", [job], cfg, NOW),
+                         f"자동 취소 예정 잡: 1개\n{measured}  - 자동 취소 예정: {at} (유휴 지속 시)\n\n{criteria}")  # fmt: skip
+        self.assertEqual(
+            report.idle_text("cancelled", [job], cfg, NOW),
+            "자동 취소된 잡: 1개\n- `7`: GPU 1장, 5시간 실행 후 취소\n  - GPU 유휴: 3시간 10분\n"
+            f"  - 최근 2시간 최대 사용률: 3%\n\n{criteria}",
+        )
+        off = report.idle_text("notice", [job], dict(cfg, cancel_after_hours=0), NOW)
+        self.assertNotIn("자동 취소", off, "no cancel, no word of one")
+        self.assertEqual(rich.problems(rich.blocks(off)), [])
 
     def test_told_once_per_person_and_every_job_of_theirs_counts_as_told(self):
         jobs = [self.job("7", None), self.job("8", None)]

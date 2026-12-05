@@ -22,6 +22,9 @@ prometheus_items:
   - "file:{{ node_exporter_prom_dir }}/user-managers-failed.prom"
   - "file:{{ node_exporter_prom_keep_dir }}/user-managers-failed.prom"
   - "file:/etc/tmpfiles.d/deepops-textfile-user-managers-failed.conf"
+  - "file:{{ node_exporter_prom_dir }}/slurm-nodes.prom"
+  - "file:{{ node_exporter_prom_keep_dir }}/slurm-nodes.prom"
+  - "file:/etc/tmpfiles.d/deepops-textfile-slurm-nodes.conf"
   - "dir:{{ component_expected_dir }}"
   - package:python3-docker
 # The alert rule files this run installs.

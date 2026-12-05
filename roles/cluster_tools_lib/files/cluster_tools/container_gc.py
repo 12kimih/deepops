@@ -31,6 +31,8 @@ made visible. docker-prune.timer (roles/docker) removes them once stopped and ol
   container_storage_gc_docker_unmanaged{state,user}        running or stopped
   container_storage_gc_docker_unmanaged_stale{state,user}  of those, created more than
                                                         unused_days ago
+  container_storage_gc_unused_days                         that period, the figure a
+                                                        person's notice states
 
 user is the container's owner, the one who can stop it and is told (roles/prometheus
 rules container-storage.yml): Docker records no creator, so it is the one person whose
@@ -415,6 +417,7 @@ def run(cfg, dry_run=False, now=None, proc_root="/proc"):
             containers = None
         if containers is not None:
             lines += unmanaged(containers, cfg["docker"]["label"], now - unused, homes(uid_min))
+            lines.append(series("container_storage_gc_unused_days", {}, cfg["unused_days"]))
     return lines, ok
 
 

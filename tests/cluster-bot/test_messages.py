@@ -101,6 +101,14 @@ class Messages(unittest.TestCase):
             ),
             [],
         )
+        # Markdown Slack draws nothing of: a table, a heading, a list marked * or +,
+        # ~~struck~~ (owner 2026-12-05). A fenced block shows as typed and is none.
+        for text in ("| 잡 | GPU |\n|---|---|\n| 1 | 8 |", "# 제목", "* 항목", "+ 항목", "~~지움~~"):
+            with self.subTest(text=text):
+                self.assertTrue(rich.problems(rich.blocks(text)), text)
+        for text in ("- 항목\n  - 아래 항목", "```\n| 잡 | GPU |\n```", "a | b", "1 + 2, 3 * 4"):
+            with self.subTest(text=text):
+                self.assertEqual(rich.problems(rich.blocks(text)), [], text)
 
     def test_a_value_is_shown_as_it_is(self):
         """A project's purpose with stars and brackets is its text, not a style or a link."""

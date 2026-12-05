@@ -1570,9 +1570,14 @@ tests:
         values: '0x5'
       - series: 'container_storage_gc_docker_unmanaged_stale{host="n2", instance="n2:9100", state="stopped", user=""}'
         values: '3x5'
-      # an owner: theirs (class user: no Slack), told by DM (user_rule)
+      # an owner: theirs (class user: no Slack), told by DM (user_rule): forbidden on
+      # a computing node (n2, by the inventory's series), only told of on a login node (l1)
       - series: 'container_storage_gc_docker_unmanaged_stale{host="n2", instance="n2:9100", state="running", user="bob"}'
         values: '2x5'
+      - series: 'container_storage_gc_docker_unmanaged_stale{host="l1", instance="l1:9100", state="running", user="bob"}'
+        values: '1x5'
+      - series: 'deepops_slurm_node{host="m", instance="m:9100", node="n2"}'
+        values: '1x5'
     alert_rule_test:
       - eval_time: 2m
         alertname: ContainerOutsideSlurm
@@ -1588,6 +1593,12 @@ tests:
               evidence: "Containers outside Slurm on the host: none. Past the grace period:  stopped 3, bob running 2. Their jobs on the node: none holding a GPU."
               dashboard: "d/node-exporter-hosts?var-nodename=n2&"
               summary: "2 container(s) of bob on n2 run outside Slurm past the grace period"
+              description: "Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. An owner named here is told by DM, and the administrators once it has stayed a day (ContainerOutsideSlurmUnattended); with none (neither bind mount names a person's home) stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
+          - exp_labels: {severity: warning, class: user, user_rule: container-login-node, user: bob, host: l1, instance: "l1:9100"}
+            exp_annotations:
+              evidence: "Containers outside Slurm on the host: none. Past the grace period: bob running 1. Their jobs on the node: none holding a GPU."
+              dashboard: "d/node-exporter-hosts?var-nodename=l1&"
+              summary: "1 container(s) of bob on l1 run outside Slurm past the grace period"
               description: "Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. An owner named here is told by DM, and the administrators once it has stayed a day (ContainerOutsideSlurmUnattended); with none (neither bind mount names a person's home) stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
       - eval_time: 2m
         alertname: ContainerOutsideSlurmUnattended

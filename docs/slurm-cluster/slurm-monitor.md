@@ -303,13 +303,23 @@ one judgement: the expression and its `for` are written once, in the rule file
 (`cluster_tools.person_alerts` reads the firing `ALERTS`). The class still says whether
 the administrators see it:
 
-| Alert | `user_rule` | The person | The administrators |
-|---|---|---|---|
-| `ContainerOutsideSlurm` | `container-outside-slurm` | DM, daily (it is counted daily) | only once it has stayed a day (`ContainerOutsideSlurmUnattended`), or at once when no owner can be named |
-| `EgressTunnelRunning` | `tunnel` | DM, hourly | Slack as before (security) |
-| `EgressListenerExposed` | `exposed-port` | DM, hourly | Slack as before (security) |
-| `GpuProcessOutsideJob` | `gpu-outside-job` | DM, hourly | `GpuBusyWithoutJob`, once the card is busy with no job holding it |
-| `EgressSshUserRejected` | `outbound-ssh` | DM, hourly | `EgressSshRejected`, as before |
+| Alert | `user_rule` | Stance | The person | The administrators |
+|---|---|---|---|---|
+| `ContainerOutsideSlurm` on a computing node | `container-outside-slurm` | forbidden | DM, daily (it is counted daily) | only once it has stayed a day (`ContainerOutsideSlurmUnattended`), or at once when no owner can be named |
+| `ContainerOutsideSlurm` on any other host | `container-login-node` | told | DM, daily | the same |
+| `EgressTunnelRunning` | `tunnel` | told | DM, hourly | Slack as before (security) |
+| `EgressListenerExposed` | `exposed-port` | told | DM, hourly | Slack as before (security) |
+| `GpuProcessOutsideJob` | `gpu-outside-job` | forbidden | DM, hourly | `GpuBusyWithoutJob`, once the card is busy with no job holding it |
+| `EgressSshUserRejected` | `outbound-ssh` | a limit | DM, hourly | `EgressSshRejected`, as before |
+
+The stance is the rule's, said once (`cluster_tools.rules`, `Rule.forbids`): what a
+forbidden rule names has to stop, and its DM ends with that line, its `usage` row and
+the docs' data (`site.json`, `rules[].forbids`) say it; a rule that only tells states
+the fact and no more. Nothing is stopped for the person either way. A computing node is
+a host of the inventory's `slurm-node` group, which the Prometheus host publishes as
+`deepops_slurm_node` for the rule to tell the two apart. A container's DM states how
+many run and the grace period (`container_storage_gc_unused_days`, which each host
+publishes with its count).
 
 A project past its warn level (`DiskQuotaProjectOverWarnLevel`) is its owners' to act
 on: `owners` in `disk_quota_projects` (active people of the roster; a deploy refuses
@@ -454,7 +464,12 @@ job is cancelled only after its owner was told of it by DM in an earlier report 
 warned `slurm_usage_report_cancel_warn_hours` ahead (one DM for all their jobs about to
 go; a job warned in a run is not in that run's reminder too: one fact, one DM), so the
 setting must exceed `slurm_usage_report_idle_hours`; the deploy checks the
-config and stops on a mistake.
+config and stops on a mistake. The three DMs (the notice, the warning, the cancel done)
+share one frame (`usage_report.idle_text`): how many jobs; each with how long its GPUs
+have been idle by the rule's own clock, the highest utilisation any of them reached in
+the rule's window and, while the cancel is on, the time it goes if that lasts; then the
+criteria in the settings' figures. The words are the tool's, as every other rule's: a
+site sets the thresholds.
 
 Every Monday (`slurm_usage_report_weekly_schedule`) it also posts the week ("주간 GPU
 사용"): the GPU-hours jobs held and how many sat idle (at or under the idle threshold
