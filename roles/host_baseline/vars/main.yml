@@ -31,6 +31,14 @@ _host_baseline_manual_claimed: >-
 # by it; a package apt marked automatic itself is not its business) and what was
 # installed by name again after it (named: kept), each with its day, as JSON.
 _host_baseline_unmarked_record: "{{ deepops_state_dir }}/manual-packages-unmarked"
+# The packages left removed but not purged, {name: [reasons]} (tasks/purge_plan.yml): what
+# the record said of packages still in rc and not judged now, and what this plan left.
+_host_baseline_purge_held_record: "{{ deepops_state_dir }}/packages-left-removed.json"
+_host_baseline_purge_held: >-
+  {{ ((host_baseline_purge_record.content | default('e30=') | b64decode | from_json) | dict2items
+      | selectattr('key', 'in', host_baseline_purge.removed)
+      | rejectattr('key', 'in', host_baseline_purge.purge + (host_baseline_purge.held | list))
+      | items2dict) | combine(host_baseline_purge.held) }}
 # The pin that keeps the site's absent packages out (tasks/main.yml).
 _host_baseline_absent_pin: /etc/apt/preferences.d/deepops-absent
 # The names a role's kernel settings had before they moved to deepops_sysctl_prefix<role>

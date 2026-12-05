@@ -250,7 +250,7 @@ def stopped_units(systemctl):
     text), or [] where SYSTEMCTL does not answer."""
     listed = answer([systemctl, "list-dependencies", "--plain", "--all", "--no-pager", "default.target"],
                     "systemctl list-dependencies")  # fmt: skip
-    names = unit_guard.wanted(listed or "")  # the units Ansible's guard holds a change to
+    names = unit_guard.wanted(listed or "")  # the units the boot target pulls in
     if not names:
         return []
     shown = answer([systemctl, "show", "--no-pager", f"--property={STOPPED}", "--", *names], "systemctl show")

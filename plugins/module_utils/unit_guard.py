@@ -1,32 +1,64 @@
-"""The units a host is meant to keep up, read before and after a change that runs other
-people's scripts (a package's removal or purge), so none is left down unseen.
+"""The units a host keeps up, read before and after a change that runs other people's
+scripts (a package's removal or purge, an upgrade, a reboot), so none is left down unseen.
 
-    wanted(dependencies)          the units the boot target pulls in, from
-                                  `systemctl list-dependencies --plain --all default.target`
-    parse(show)                   {unit: {property: value}} of `systemctl show` output
-    watched(shown)                {unit: {"enabled": state}} for those running now
-    lost(before, shown)           ({unit: state now} no longer running, [units no longer enabled])
+    snapshot(systemctl, boot_id, own)   {"boot_id", "units": {unit: {"enabled", "invocation",
+                                        "boot"}}}: what runs now
+    read(systemctl, names)              {unit: {property: value}} of NAMES and their triggers
+    judge(before, shown, rebooted, buses)
+                                        {"stopped", "disabled", "restarted", "on_demand"}
+    package_units(listing)              the units a package's file list ships
+    activatable()                       the bus names D-Bus starts on demand
+    wanted(dependencies)                the units in a `systemctl list-dependencies` listing
+    parse(show)                         {unit: {property: value}} of `systemctl show`
 
-A package's maintainer script may stop or disable a unit that is not its own: an old
-package's postrm, run at a purge long after a successor took the unit over, stopped the
-accounting database (2026-12-05). A unit whose file went with the package (LoadState
-not-found) is the removal's own and is not counted; one still on the host that was
-running and is not, or was enabled and is not, is.
+SYSTEMCTL is a callable taking systemctl's arguments and returning its output, so Ansible's
+module and the cluster tools (units_kept) read the host the same way.
+
+Watched: every unit of KINDS that runs now, not only those the boot target pulls in: a
+service a socket or D-Bus started (ssh by ssh.socket, polkit) is stopped by a script as
+easily as one the boot started. Left out: a transient unit, one in a user's slice (logind
+starts and stops those with the user's sessions), a mount systemd has no file for (made by
+a program, a container or a person, which owns it), and OWN, the units the change's own
+packages ship, which go with them.
+
+Judged after the change, on the same boot: a unit still on the host that no longer runs is
+STOPPED (the caller starts it again and fails), unless it starts again when asked for (a
+running socket, path or automount triggers it, or D-Bus activates its bus name): then it
+is ON_DEMAND, said but no fault. A failed unit is stopped whatever triggers it. A unit
+running under a new invocation was RESTARTED meanwhile: said, no fault. One no longer
+enabled is DISABLED. A unit whose file went with its package (not-found) is the change's
+own. After a reboot (the boot id differs) only the units the boot target pulls in are
+expected back, and every one runs anew. A package's maintainer script, run long after its
+release, stopped the accounting database and nothing started it again (2026-12-05).
 """
 
+import os
 import re
 
-PROPERTIES = ("Id", "LoadState", "ActiveState", "UnitFileState", "Job")
+PROPERTIES = (
+    "Id", "Names", "LoadState", "ActiveState", "UnitFileState", "Job", "InvocationID", "TriggeredBy",
+    "BusName", "Slice", "Transient", "FragmentPath", "SourcePath",
+)  # fmt: skip
+KINDS = ("service", "socket", "timer", "path", "mount")
 # States a unit passes through on its way; a reader waits them out before judging.
 MOVING = ("activating", "deactivating", "reloading")
 ENABLED = ("enabled", "enabled-runtime")
-_LISTED = re.compile(r"([A-Za-z0-9][A-Za-z0-9:_.@\\-]*\.(?:service|socket|timer|path))\s*$")
+# The system bus's service activation directories (dbus-daemon(1),
+# <standard_system_servicedirs/>): a file named after each bus name D-Bus starts on demand.
+BUS_DIRS = (
+    "/usr/local/share/dbus-1/system-services",
+    "/usr/share/dbus-1/system-services",
+    "/lib/dbus-1/system-services",
+)
+_LISTED = re.compile(r"([A-Za-z0-9][A-Za-z0-9:_.@\\-]*\.(service|socket|timer|path|mount))\s*$")
+_UNIT_FILE = re.compile(r"/(?:systemd/system|init\.d)/([^/]+)$")
 
 
-def wanted(dependencies):
-    """The service, socket, timer and path units in a `systemctl list-dependencies`
-    listing (one unit a line, indented; a state mark or a tree's branch may lead it)."""
-    return sorted({found.group(1) for found in map(_LISTED.search, dependencies.splitlines()) if found})
+def wanted(dependencies, kinds=("service", "socket", "timer", "path")):
+    """The units of KINDS in a `systemctl list-dependencies` listing (one unit a line,
+    indented; a state mark or a tree's branch may lead it)."""
+    found = (_LISTED.search(line) for line in dependencies.splitlines())
+    return sorted({m.group(1) for m in found if m and m.group(2) in kinds})
 
 
 def parse(show):
@@ -40,13 +72,93 @@ def parse(show):
     return units
 
 
-def watched(shown):
-    """The units to hold a change to: those on the host and running now."""
-    return {
-        name: {"enabled": fields.get("UnitFileState", "")}
-        for name, fields in sorted(shown.items())
-        if fields.get("LoadState") == "loaded" and fields.get("ActiveState") == "active"
-    }
+def package_units(listing):
+    """The units the files of a `dpkg-query -L` LISTING ship: a unit file's name, and
+    NAME.service for an init script /etc/init.d/NAME (systemd makes that unit of it)."""
+    units = set()
+    for line in listing.splitlines():
+        found = _UNIT_FILE.search(line.strip())
+        if not found:
+            continue
+        name = found.group(1)
+        if "/init.d/" in line:
+            units.add(f"{name}.service")
+        elif name.rsplit(".", 1)[-1] in KINDS + ("automount", "target"):
+            units.add(name)
+    return sorted(units)
+
+
+def activatable(dirs=BUS_DIRS):
+    """The bus names D-Bus starts on demand: each activation file is named after its bus
+    name with .service added (dbus-daemon(1))."""
+    names = set()
+    for d in dirs:
+        try:
+            names.update(f[: -len(".service")] for f in os.listdir(d) if f.endswith(".service"))
+        except OSError:
+            continue
+    return sorted(names)
+
+
+def _sessions(fields):
+    slice_ = fields.get("Slice", "")
+    return slice_ == "user.slice" or slice_.startswith("user-")
+
+
+def _unowned_mount(name, fields):
+    return name.endswith(".mount") and not fields.get("FragmentPath") and fields.get("SourcePath", "") in (
+        "", "/proc/self/mountinfo",
+    )  # fmt: skip
+
+
+def watched(shown, boot=(), own=()):
+    """{unit: {"enabled", "invocation", "boot"}}: the units of SHOWN a change is held to
+    (see the module's text). BOOT: the units the boot target pulls in; OWN: the change's
+    own units, by any of their names."""
+    own, boot = set(own), set(boot)
+    out = {}
+    for name, fields in sorted(shown.items()):
+        if fields.get("LoadState") != "loaded" or fields.get("ActiveState") != "active":
+            continue
+        if name.rsplit(".", 1)[-1] not in KINDS or own & set(fields.get("Names", "").split() + [name]):
+            continue
+        if fields.get("Transient") == "yes" or _sessions(fields):
+            continue
+        if _unowned_mount(name, fields) and name not in boot:
+            continue
+        out[name] = {
+            "enabled": fields.get("UnitFileState", ""),
+            "invocation": fields.get("InvocationID", ""),
+            "boot": name in boot,
+        }
+    return out
+
+
+def snapshot(systemctl, boot_id, own=()):
+    """What runs now (watched), with the boot it runs in."""
+    boot = wanted(systemctl("list-dependencies", "--plain", "--all", "default.target"), KINDS)
+    running = [
+        line.split()[0]
+        for line in systemctl(
+            "list-units", "--all", "--plain", "--no-legend", "--state=active", f"--type={','.join(KINDS)}"
+        ).splitlines()
+        if line.strip()
+    ]
+    names = sorted(set(boot) | set(running))
+    shown = parse(systemctl("show", f"--property={','.join(PROPERTIES)}", "--", *names)) if names else {}
+    return {"boot_id": boot_id, "units": watched(shown, boot, own)}
+
+
+def read(systemctl, names):
+    """`systemctl show` of NAMES and of the units that trigger them (whether those run
+    tells a unit started on demand). It answers for a unit it does not know too."""
+    if not names:
+        return {}
+    shown = parse(systemctl("show", f"--property={','.join(PROPERTIES)}", "--", *names))
+    triggers = sorted({t for f in shown.values() for t in f.get("TriggeredBy", "").split()} - set(shown))
+    if triggers:
+        shown.update(parse(systemctl("show", f"--property={','.join(PROPERTIES)}", "--", *triggers)))
+    return shown
 
 
 def starting(fields):
@@ -58,29 +170,47 @@ def starting(fields):
     )
 
 
-def moving(before, shown):
-    """The watched units still changing state."""
+def expected(before, rebooted=False):
+    """The units of BEFORE expected to run: after a reboot only those the boot pulls in
+    (a snapshot without the mark held only those)."""
+    return {name: was for name, was in before.items() if not rebooted or was.get("boot", True)}
+
+
+def moving(before, shown, rebooted=False):
+    """The expected units still changing state."""
     return sorted(
         name
-        for name in before
+        for name in expected(before, rebooted)
         if shown.get(name, {}).get("ActiveState") in MOVING or starting(shown.get(name, {}))
     )
 
 
-def lost(before, shown):
-    """(stopped, disabled) among BEFORE (watched's result): a unit still on the host that
-    no longer runs (or is still stopping when judged), as {unit: its state now}, and the
-    units that were enabled and are not. A unit gone with its package (not-found) is
-    neither, nor is one on its way up (starting); a masked one cannot run, so it counts
-    as stopped."""
-    stopped, disabled = {}, []
-    for name, was in sorted(before.items()):
+def on_demand(fields, shown, buses):
+    """Whether a stopped unit starts again when asked for: a unit triggering it runs, or
+    D-Bus activates its bus name."""
+    if any(shown.get(t, {}).get("ActiveState") == "active" for t in fields.get("TriggeredBy", "").split()):
+        return True
+    return bool(fields.get("BusName")) and fields["BusName"] in buses
+
+
+def judge(before, shown, rebooted=False, buses=()):
+    """{"stopped": {unit: its state now}, "disabled": [...], "restarted": [...],
+    "on_demand": [...]} among BEFORE (watched's result); see the module's text."""
+    out = {"stopped": {}, "disabled": [], "restarted": [], "on_demand": []}
+    for name, was in sorted(expected(before, rebooted).items()):
         now = shown.get(name, {})
         load, active = now.get("LoadState", "not-found"), now.get("ActiveState", "inactive")
         if load == "not-found":
             continue
-        if active != "active" and not starting(now):
-            stopped[name] = "masked" if load == "masked" else active
+        if active == "active":
+            invocation = now.get("InvocationID", "")
+            if not rebooted and was.get("invocation") and invocation and invocation != was["invocation"]:
+                out["restarted"].append(name)
+        elif not starting(now):
+            if load != "masked" and active != "failed" and on_demand(now, shown, buses):
+                out["on_demand"].append(name)
+            else:
+                out["stopped"][name] = "masked" if load == "masked" else active
         if was.get("enabled") in ENABLED and now.get("UnitFileState") == "disabled":
-            disabled.append(name)
-    return stopped, disabled
+            out["disabled"].append(name)
+    return out

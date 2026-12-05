@@ -1,0 +1,26 @@
+---
+# Purge what purge_plan.yml proved (host_baseline_purge.purge), the one way host_baseline
+# purges. A removed package has nothing of its own running, so no service is its to start,
+# stop or restart: the purge runs under the hold on service actions (roles/quiet_install:
+# the policy invoke-rc.d and deb-systemd-invoke ask), released whatever happened. The
+# caller holds it to the host's units (units_before.yml, units_after.yml): what neither
+# the plan nor the hold stops (a script calling systemctl itself) still cannot leave one
+# down unseen.
+- name: Purge the packages whose purge is proven their own
+  when: host_baseline_purge.purge | length > 0
+  block:
+    - name: Hold every service where it is for the purge
+      ansible.builtin.include_role:
+        name: quiet_install
+        tasks_from: hold
+
+    - name: Purge them
+      change_command:
+        argv: "{{ ['dpkg', '--purge'] + host_baseline_purge.purge }}"
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+  always:
+    - name: Let services start again
+      ansible.builtin.include_role:
+        name: quiet_install
+        tasks_from: release

@@ -210,10 +210,10 @@
 #host_baseline_manual_packages_only: null
 #host_baseline_manual_packages_grace_days: 7
 #host_baseline_manual_packages_remove: true
-# Packages removed but not purged (dpkg rc) purged at each run, except those whose purge
-# would touch what an installed package took over (left and reported with the reason).
+# Packages removed but not purged (dpkg rc) purged at each run, only where the postrm is
+# proven to stay within the package's own (the rest left in rc, reported with the reason).
 #host_baseline_purge_removed: false
-# The ones left that a person cleared after reading their postrm.
+# Packages a person cleared after reading their prerm and postrm: removed and purged.
 #host_baseline_purge_reviewed: []
 # The dpkg foreign architectures a host keeps (i386 for 32-bit programs); another one goes
 # with its packages.

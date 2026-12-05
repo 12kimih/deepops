@@ -121,19 +121,30 @@ class Relations(unittest.TestCase):
 
 
 class ScriptUnits(unittest.TestCase):
-    def test_the_units_a_postrm_names(self):
-        self.assertEqual(purge.script_units(MARIADB_POSTRM), ["mariadb.service", "mysql.service"])
-        self.assertEqual(purge.script_units(ACPID_POSTRM), ["acpid.path", "acpid.service", "acpid.socket"])
+    def units(self, text, argument="purge"):
+        return sorted(
+            {t for a in purge.actions(text, argument, "pkg") if a["kind"] == "unit" for t in a["targets"]}
+        )
 
-    def test_a_name_in_a_variable_or_a_path_is_not_a_unit(self):
-        text = 'invoke-rc.d "$NAME" stop\nrm -f /etc/systemd/system/x.service.d/y.conf\nsystemctl stop ${UNIT}.service\n'
-        self.assertEqual(purge.script_units(text), [])
-        self.assertEqual(purge.script_units(""), [])
+    def test_the_units_a_postrm_acts_on(self):
+        self.assertEqual(self.units(MARIADB_POSTRM), ["mariadb.service", "mysql.service"])
+        self.assertEqual(self.units(ACPID_POSTRM), ["acpid.path", "acpid.service", "acpid.socket"])
+
+    def test_a_name_in_a_variable_is_not_known(self):
+        found = purge.actions('invoke-rc.d "$NAME" stop\nsystemctl stop ${UNIT}.service\n', "purge", "pkg")
+        self.assertEqual([a["kind"] for a in found], ["unknown", "unknown"])
+        self.assertEqual(purge.actions("", "purge", "pkg"), [])
+
+
+def facts(units=None, paths=None, conffiles=None, running=()):
+    return {"units": units if units is not None else UNITS, "paths": paths or {}, "conffiles": conffiles or {},
+            "running": list(running)}  # fmt: skip
 
 
 class Plan(unittest.TestCase):
     def plan(self, removed, scripts=None, conffiles=None, reviewed=()):
-        return purge.plan(removed, INSTALLED, scripts or {}, conffiles or {}, UNITS, reviewed)
+        scripts = {n: {"postrm": t} for n, t in (scripts or {}).items()}
+        return purge.plan(removed, [], INSTALLED, scripts, facts(conffiles=conffiles), reviewed)
 
     def test_the_incident_is_held_with_its_reasons(self):
         got = self.plan(
@@ -143,17 +154,18 @@ class Plan(unittest.TestCase):
         reasons = got["held"]["mariadb-server-10.6"]
         self.assertTrue(any("mariadb-server replaced it" in r for r in reasons), reasons)
         self.assertTrue(
-            any("names mariadb.service, which mariadb-server ships now" in r for r in reasons), reasons
+            any("acts on mariadb.service, which mariadb-server ships" in r for r in reasons), reasons
         )
 
     def test_the_script_alone_holds_it_without_a_declared_successor(self):
-        got = purge.plan(["old-db"], {}, {"old-db": MARIADB_POSTRM}, {}, UNITS)
+        got = purge.plan(["old-db"], [], {}, {"old-db": {"postrm": MARIADB_POSTRM}}, facts())
         self.assertEqual(list(got["held"]), ["old-db"])
 
     def test_a_unit_that_only_runs_holds_it_too(self):
         units = {"mysql.service": {"active": True, "owners": []}}
-        got = purge.plan(["old-db"], {}, {"old-db": MARIADB_POSTRM}, {}, units)
-        self.assertIn("names mysql.service, which the host runs now", got["held"]["old-db"][0])
+        got = purge.plan(["old-db"], [], {}, {"old-db": {"postrm": MARIADB_POSTRM}}, facts(units))
+        self.assertTrue(any("acts on mysql.service, which runs and is not its own" in r
+                            for r in got["held"]["old-db"]), got)  # fmt: skip
 
     def test_leftovers_nothing_took_over_are_purged(self):
         # Desktop leftovers and an old kernel: scripts naming only their own, gone units.
@@ -165,7 +177,7 @@ class Plan(unittest.TestCase):
                 "systemd-timesyncd": "deb-systemd-helper purge 'systemd-timesyncd.service'\n",
             },
         )
-        self.assertEqual(got, {"purge": sorted(removed), "held": {}})
+        self.assertEqual(got, {"purge": sorted(removed), "held": {}, "refused": {}, "unjudged": {}})
 
     def test_a_shared_configuration_file_holds_it(self):
         got = self.plan(["old"], conffiles={"old": {"/etc/default/x": ["new"], "/etc/old.conf": []}})
@@ -179,83 +191,145 @@ class Plan(unittest.TestCase):
         self.assertEqual(got["purge"], ["mariadb-server-10.6"])
         self.assertEqual(list(got["held"]), ["mariadb-client-10.6"])
 
+    def test_a_removal_is_refused_only_on_what_stays(self):
+        """An installed package's own unit is its prerm's to stop; another's is refused,
+        and what cannot be read goes on, said."""
+        installed = {"web": {}, "portal": {}, "tool": {}}
+        units = {
+            "web.service": {"active": True, "owners": ["web"]},
+            "portal.service": {"active": True, "owners": ["portal"]},
+        }
+        scripts = {
+            "portal": {"prerm": "deb-systemd-invoke stop portal.service\n",
+                       "postrm": "systemctl try-restart web.service\n"},
+            "tool": {"prerm": "/opt/tool/bin/cleanup --all\n"},
+        }  # fmt: skip
+        got = purge.plan(["portal", "tool"], ["portal", "tool"], installed, scripts, facts(units))
+        self.assertEqual(list(got["refused"]), ["portal"])
+        self.assertIn("acts on web.service, which web ships", got["refused"]["portal"][0])
+        self.assertEqual(list(got["unjudged"]), ["tool"])
+        self.assertEqual(got["purge"], ["tool"])
+
 
 class Kept(unittest.TestCase):
-    LISTING = "default.target\n● ├─mariadb.service\n  │ ├─system.slice\n  ○ nfs-server.service\n  ssh.socket\n  basic.target\n    fstrim.timer\n  -.mount\n"
+    LISTING = "default.target\n● ├─mariadb.service\n  │ ├─system.slice\n  ○ nfs-server.service\n  ssh.socket\n  basic.target\n    fstrim.timer\n  -.mount\n  home.mount\n"
     SHOW = (
-        "Id=mariadb.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\nJob=\n\n"
-        "Id=nfs-server.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\n\n"
-        "Id=ssh.socket\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\n\n"
+        "Id=mariadb.service\nNames=mariadb.service mysql.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\nJob=\nInvocationID=a1\n\n"
+        "Id=nfs-server.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\nInvocationID=b1\n\n"
+        "Id=ssh.socket\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\nTriggers=ssh.service\n\n"
+        "Id=ssh.service\nLoadState=loaded\nActiveState=active\nUnitFileState=disabled\nTriggeredBy=ssh.socket\nInvocationID=c1\n\n"
+        "Id=polkit.service\nLoadState=loaded\nActiveState=active\nUnitFileState=static\nBusName=org.freedesktop.PolicyKit1\n\n"
         "Id=fwupd.service\nLoadState=loaded\nActiveState=active\nUnitFileState=static\n\n"
-        "Id=dmesg.service\nLoadState=loaded\nActiveState=inactive\nUnitFileState=enabled\n"
+        "Id=dmesg.service\nLoadState=loaded\nActiveState=inactive\nUnitFileState=enabled\n\n"
+        "Id=user@1000.service\nLoadState=loaded\nActiveState=active\nSlice=user-1000.slice\n\n"
+        "Id=run-user-1000.mount\nLoadState=loaded\nActiveState=active\nSourcePath=/proc/self/mountinfo\n\n"
+        "Id=home.mount\nLoadState=loaded\nActiveState=active\nFragmentPath=/run/systemd/generator/home.mount\nSourcePath=/etc/fstab\n\n"
+        "Id=run-r1.scope\nLoadState=loaded\nActiveState=active\nTransient=yes\n"
     )
+    BUSES = ["org.freedesktop.PolicyKit1"]
+
+    def before(self, own=()):
+        return guard.watched(guard.parse(self.SHOW), guard.wanted(self.LISTING, guard.KINDS), own)
 
     def after(self, **changed):
         shown = guard.parse(self.SHOW)
         for name, fields in changed.items():
-            shown[name.replace("_", ".")] = {**shown.get(name.replace("_", "."), {}), **fields}
+            name = name.replace("__", "@").replace("_", ".")
+            shown[name] = {**shown.get(name, {}), **fields}
         return shown
+
+    def judge(self, shown, rebooted=False):
+        return guard.judge(self.before(), shown, rebooted, self.BUSES)
 
     def test_the_units_of_a_dependency_listing(self):
         self.assertEqual(
             guard.wanted(self.LISTING),
             ["fstrim.timer", "mariadb.service", "nfs-server.service", "ssh.socket"],
         )
+        self.assertIn("home.mount", guard.wanted(self.LISTING, guard.KINDS))
 
-    def test_only_what_runs_now_is_watched(self):
-        before = guard.watched(guard.parse(self.SHOW))
-        self.assertEqual(
-            sorted(before), ["fwupd.service", "mariadb.service", "nfs-server.service", "ssh.socket"]
-        )
-        self.assertEqual(before["mariadb.service"], {"enabled": "enabled"})
+    def test_every_running_unit_is_watched_but_sessions_transients_and_unowned_mounts(self):
+        before = self.before()
+        self.assertEqual(sorted(before), ["fwupd.service", "home.mount", "mariadb.service", "nfs-server.service",
+                                          "polkit.service", "ssh.service", "ssh.socket"])  # fmt: skip
+        self.assertEqual(before["mariadb.service"], {"enabled": "enabled", "invocation": "a1", "boot": True})
+        self.assertFalse(before["ssh.service"]["boot"], "started by its socket, not by the boot")
+
+    def test_the_changes_own_units_are_not_watched_by_any_name(self):
+        self.assertNotIn("mariadb.service", self.before(own=["mysql.service"]))
 
     def test_the_incident_a_unit_still_on_the_host_stopped(self):
-        before = guard.watched(guard.parse(self.SHOW))
-        stopped, disabled = guard.lost(before, self.after(mariadb_service={"ActiveState": "inactive"}))
-        self.assertEqual((stopped, disabled), ({"mariadb.service": "inactive"}, []))
+        got = self.judge(self.after(mariadb_service={"ActiveState": "inactive"}))
+        self.assertEqual((got["stopped"], got["disabled"]), ({"mariadb.service": "inactive"}, []))
+
+    def test_a_service_its_socket_started_is_watched_and_starts_again_on_demand(self):
+        got = self.judge(self.after(ssh_service={"ActiveState": "inactive"}))
+        self.assertEqual((got["stopped"], got["on_demand"]), ({}, ["ssh.service"]))
+        got = self.judge(
+            self.after(ssh_service={"ActiveState": "inactive"}, ssh_socket={"ActiveState": "inactive"})
+        )
+        self.assertEqual(got["stopped"], {"ssh.service": "inactive", "ssh.socket": "inactive"})
+        got = self.judge(self.after(ssh_service={"ActiveState": "failed"}))
+        self.assertEqual(got["stopped"], {"ssh.service": "failed"}, "failed is a fault whatever triggers it")
+
+    def test_a_bus_activated_service_starts_again_on_demand(self):
+        got = self.judge(self.after(polkit_service={"ActiveState": "inactive"}))
+        self.assertEqual((got["stopped"], got["on_demand"]), ({}, ["polkit.service"]))
+        got = guard.judge(self.before(), self.after(polkit_service={"ActiveState": "inactive"}), False, [])
+        self.assertEqual(got["stopped"], {"polkit.service": "inactive"}, "no activation file: left down")
+
+    def test_a_unit_restarted_meanwhile_is_said_not_refused(self):
+        got = self.judge(self.after(mariadb_service={"InvocationID": "a2"}))
+        self.assertEqual((got["stopped"], got["restarted"]), ({}, ["mariadb.service"]))
+
+    def test_after_a_reboot_only_the_boots_units_are_expected_and_none_restarted(self):
+        shown = self.after(mariadb_service={"InvocationID": "a2"}, ssh_service={"ActiveState": "inactive"},
+                           polkit_service={"ActiveState": "inactive"}, fwupd_service={"ActiveState": "inactive"})  # fmt: skip
+        got = self.judge(shown, rebooted=True)
+        self.assertEqual(got, {"stopped": {}, "disabled": [], "restarted": [], "on_demand": []})
+        # A snapshot written before the boot mark was kept holds only the boot's units.
+        old = {"mariadb.service": {"enabled": "enabled"}}
+        self.assertEqual(guard.judge(old, self.after(mariadb_service={"ActiveState": "inactive"}), True)["stopped"],
+                         {"mariadb.service": "inactive"})  # fmt: skip
 
     def test_a_unit_gone_with_its_package_is_the_removals_own(self):
-        before = guard.watched(guard.parse(self.SHOW))
         gone = {
             "Id": "fwupd.service",
             "LoadState": "not-found",
             "ActiveState": "inactive",
             "UnitFileState": "",
         }
-        self.assertEqual(guard.lost(before, self.after(fwupd_service=gone)), ({}, []))
-        # systemctl show answers nothing for it at all: the same.
+        self.assertEqual(self.judge(self.after(fwupd_service=gone))["stopped"], {})
         shown = self.after()
         del shown["fwupd.service"]
-        self.assertEqual(guard.lost(before, shown), ({}, []))
+        self.assertEqual(self.judge(shown)["stopped"], {})
 
     def test_a_unit_restarting_is_waited_for_not_counted(self):
-        before = guard.watched(guard.parse(self.SHOW))
         shown = self.after(mariadb_service={"ActiveState": "activating"})
-        self.assertEqual(guard.moving(before, shown), ["mariadb.service"])
-        self.assertEqual(guard.lost(before, shown), ({}, []))
+        self.assertEqual(guard.moving(self.before(), shown), ["mariadb.service"])
+        self.assertEqual(self.judge(shown)["stopped"], {})
 
     def test_a_unit_with_a_start_job_queued_is_on_its_way(self):
         """On a new boot what is ordered later is inactive with a job queued: not lost."""
-        before = guard.watched(guard.parse(self.SHOW))
         shown = self.after(mariadb_service={"ActiveState": "inactive", "Job": "311"})
-        self.assertEqual(guard.moving(before, shown), ["mariadb.service"])
-        self.assertEqual(guard.lost(before, shown), ({}, []))
-        self.assertEqual(guard.lost(before, self.after(mariadb_service={"ActiveState": "inactive", "Job": ""}))[0],
+        self.assertEqual(guard.moving(self.before(), shown), ["mariadb.service"])
+        self.assertEqual(self.judge(shown)["stopped"], {})
+        self.assertEqual(self.judge(self.after(mariadb_service={"ActiveState": "inactive", "Job": ""}))["stopped"],
                          {"mariadb.service": "inactive"})  # fmt: skip
 
     def test_a_unit_no_longer_enabled_or_masked(self):
-        before = guard.watched(guard.parse(self.SHOW))
-        shown = self.after(
+        got = self.judge(self.after(
             mariadb_service={"UnitFileState": "disabled"},
             ssh_socket={"LoadState": "masked", "ActiveState": "inactive", "UnitFileState": "masked"},
-        )
-        self.assertEqual(guard.lost(before, shown), ({"ssh.socket": "masked"}, ["mariadb.service"]))
+        ))  # fmt: skip
+        self.assertEqual((got["stopped"], got["disabled"]), ({"ssh.socket": "masked"}, ["mariadb.service"]))
 
     def test_a_static_unit_is_never_said_to_be_disabled(self):
-        before = guard.watched(guard.parse(self.SHOW))
-        self.assertEqual(
-            guard.lost(before, self.after(fwupd_service={"UnitFileState": "disabled"})), ({}, [])
-        )
+        self.assertEqual(self.judge(self.after(fwupd_service={"UnitFileState": "disabled"}))["disabled"], [])
+
+    def test_a_packages_units_from_its_file_list(self):
+        listing = "/.\n/usr/lib/systemd/system/x.service\n/lib/systemd/system/x.socket\n/etc/init.d/x-old\n/usr/share/doc/x\n"
+        self.assertEqual(guard.package_units(listing), ["x-old.service", "x.service", "x.socket"])
 
 
 class Failed(Exception):
@@ -270,7 +344,10 @@ class FakeModule:
     """What the modules use of AnsibleModule."""
 
     def __init__(self, **params):
-        self.params, self.check_mode = params, False
+        self.params, self.check_mode, self.warnings = params, False, []
+
+    def warn(self, text):
+        self.warnings.append(text)
 
     def fail_json(self, **result):
         raise Failed(result["msg"])
@@ -293,6 +370,7 @@ class ReadsTheHost(unittest.TestCase):
         self.fake(
             fakes / "dpkg-query",
             r"""
+case "$1" in --admindir=*) shift ;; esac
 case "$1 $2" in
   "-W -f")
     case "$3" in
@@ -324,7 +402,7 @@ esac
             r"""
 for u in "$@"; do
   case "$u" in
-    mariadb.service) printf 'Id=%s\nLoadState=loaded\nActiveState=active\nFragmentPath=/lib/systemd/system/mariadb.service\nSourcePath=\n\n' "$u" ;;
+    mariadb.service|mysql.service) printf 'Id=mariadb.service\nNames=mariadb.service mysql.service\nLoadState=loaded\nActiveState=active\nFragmentPath=/lib/systemd/system/mariadb.service\nSourcePath=\n\n' ;;
     acpid.service) printf 'Id=%s\nLoadState=loaded\nActiveState=inactive\nFragmentPath=/run/systemd/generator.late/acpid.service\nSourcePath=/etc/init.d/acpid\n\n' "$u" ;;
     *.service|*.socket|*.path) printf 'Id=%s\nLoadState=not-found\nActiveState=inactive\nFragmentPath=\nSourcePath=\n\n' "$u" ;;
   esac
@@ -341,24 +419,30 @@ done
         path.chmod(path.stat().st_mode | stat.S_IXUSR)
 
     def test_the_removed_database_package_is_held_and_the_leftover_purged(self):
-        m = FakeModule(reviewed=[], admindir=str(self.root))
+        m = FakeModule(reviewed=[], admindir=str(self.root), root="/")
         removed, installed = plan_module.packages(m)
         self.assertEqual(removed, ["mariadb-server-10.6", "acpid"])
         self.assertEqual(sorted(installed), ["apache2", "mariadb-server"])
-        scripts = {name: plan_module.script(str(self.root), name) for name in removed}
-        named = sorted({u for text in scripts.values() for u in purge.script_units(text)})
-        units = plan_module.units(m, named, installed)
-        # The unit's file is found under either spelling of a merged /usr.
+        self.assertEqual(plan_module.script(str(self.root), "acpid", "postrm"), ACPID_POSTRM)
+        units = plan_module.units(m, ["acpid.service", "mariadb.service", "mysql.service"])
+        # The unit's file is found under either spelling of a merged /usr; an alias
+        # answers for the unit it names.
         self.assertEqual(units["mariadb.service"], {"active": True, "owners": ["mariadb-server"]})
-        self.assertEqual(units["acpid.service"], {"active": False, "owners": []})
-        conffiles = plan_module.conffiles(m, removed, installed)
+        self.assertEqual(units["mysql.service"], units["mariadb.service"])
+        self.assertEqual(units["acpid.service"], {"active": False, "owners": ["acpid"]})
+        conffiles = plan_module.conffiles(m, removed)
         self.assertEqual(
             conffiles["mariadb-server-10.6"],
             {"/etc/init.d/mariadb": ["mariadb-server"], "/etc/mysql/old.cnf": []},
         )
-        got = purge.plan(removed, installed, scripts, conffiles, units)
+        got = plan_module.judged(m, removed, [], installed, [])
         self.assertEqual(got["purge"], ["acpid"])
-        self.assertEqual(len(got["held"]["mariadb-server-10.6"]), 3, got["held"])
+        reasons = got["held"]["mariadb-server-10.6"]
+        self.assertTrue(any("replaced it" in r for r in reasons), reasons)
+        self.assertTrue(
+            any("acts on mariadb.service, which mariadb-server ships" in r for r in reasons), reasons
+        )
+        self.assertTrue(any("/etc/init.d/mariadb is also mariadb-server's" in r for r in reasons), reasons)
 
 
 class Verifies(unittest.TestCase):
@@ -377,7 +461,8 @@ shift  # --no-pager
 case "$1" in
   show)
     state=inactive; [ -e {self.root}/started ] && state=active
-    printf 'Id=mariadb.service\nLoadState=loaded\nActiveState=%s\nUnitFileState=enabled\n\n' "$state"
+    inv=a1; [ -e {self.root}/invocation ] && read -r inv < {self.root}/invocation
+    printf 'Id=mariadb.service\nLoadState=loaded\nActiveState=%s\nUnitFileState=enabled\nInvocationID=%s\n\n' "$state" "$inv"
     printf 'Id=fwupd.service\nLoadState=not-found\nActiveState=inactive\nUnitFileState=\n\n' ;;
   start) echo "$@" >> "$log"; : > {self.root}/started ;;
   *) echo "$@" >> "$log" ;;
@@ -387,11 +472,12 @@ esac
         path = os.environ["PATH"]
         os.environ["PATH"] = sandbox_path(fakes, ["sh"])
         self.addCleanup(os.environ.__setitem__, "PATH", path)
-        self.before = {"mariadb.service": {"enabled": "enabled"}, "fwupd.service": {"enabled": "enabled"}}
+        self.before = {"mariadb.service": {"enabled": "enabled", "invocation": "a1", "boot": True},
+                       "fwupd.service": {"enabled": "enabled", "invocation": "f1", "boot": True}}  # fmt: skip
 
-    def module(self, check=False):
+    def module(self, check=False, boot_id=""):
         m = FakeModule(state="verify", before=self.before, change="removing mariadb-server-10.6, fwupd",
-                       target="default.target", settle=0)  # fmt: skip
+                       boot_id=boot_id, settle=0)  # fmt: skip
         m.check_mode = check
         return m
 
@@ -413,7 +499,27 @@ esac
         (self.root / "started").write_text("")
         with self.assertRaises(Done) as done:
             guard_module.verify(self.module())
-        self.assertEqual(done.exception.args[0], {"changed": False, "stopped": {}, "disabled": []})
+        self.assertEqual(done.exception.args[0],
+                         {"changed": False, "stopped": {}, "disabled": [], "restarted": [], "on_demand": []})  # fmt: skip
+
+    def test_a_restart_meanwhile_is_a_warning_not_a_failure(self):
+        (self.root / "started").write_text("")
+        (self.root / "invocation").write_text("a2\n")
+        m = self.module()
+        with self.assertRaises(Done) as done:
+            guard_module.verify(m)
+        self.assertEqual(done.exception.args[0]["restarted"], ["mariadb.service"])
+        self.assertEqual(
+            m.warnings, ["After removing mariadb-server-10.6, fwupd, restarted meanwhile: mariadb.service."]
+        )
+
+    def test_after_a_reboot_a_new_invocation_is_no_restart(self):
+        (self.root / "started").write_text("")
+        (self.root / "invocation").write_text("a2\n")
+        m = self.module(boot_id="an-earlier-boot")
+        with self.assertRaises(Done) as done:
+            guard_module.verify(m)
+        self.assertEqual((done.exception.args[0]["restarted"], m.warnings), ([], []))
 
 
 def includes(task, name):
@@ -472,6 +578,10 @@ class EveryRemovalIsHeld(unittest.TestCase):
             return args.get("name") in ("*", ["*"]) or bool(args.get("upgrade"))
         return False
 
+    # Task files whose removals their callers hold: each include of one must sit in a
+    # held block itself.
+    HELD_BY_CALLER = ("purge",)
+
     def test_every_removal_has_the_guard_around_it(self):
         seen, offenders = 0, []
 
@@ -489,12 +599,17 @@ class EveryRemovalIsHeld(unittest.TestCase):
                     walk(task["block"], guarded or held)
                     walk(task.get("rescue"), guarded)
                     walk(task.get("always"), guarded)
-                elif self.removing(task):
+                elif self.removing(task) or (here and any(includes(task, f) for f in self.HELD_BY_CALLER)):
                     seen += 1
                     if not guarded:
                         offenders.append(task.get("name"))
 
         for path in ansible_files():
+            if path.relative_to(ROOT).as_posix() in [
+                f"roles/host_baseline/tasks/{f}.yml" for f in self.HELD_BY_CALLER
+            ]:
+                continue
+            here = path.relative_to(ROOT).as_posix().startswith("roles/host_baseline/")
             data = yaml.safe_load(path.read_text())
             if isinstance(data, list):
                 for play in data:
@@ -508,10 +623,10 @@ class EveryRemovalIsHeld(unittest.TestCase):
             offenders, [], "a removal sits in a block with unit_guard snapshot first and verify in always"
         )
 
-    def test_the_purge_of_removed_packages_runs_under_the_hold_on_services(self):
+    def test_the_purge_runs_under_the_hold_on_services(self):
         """A removed package has no service of its own: no script of its purge may start,
         stop or restart one (roles/quiet_install), and the hold goes whatever happened."""
-        doc = yaml.safe_load((ROOT / "roles/host_baseline/tasks/purge_removed.yml").read_text())
+        doc = yaml.safe_load((ROOT / "roles/host_baseline/tasks/purge.yml").read_text())
         block = next(t for t in doc if "block" in t)
         names = [t["name"] for t in block["block"]]
         self.assertLess(
@@ -519,10 +634,32 @@ class EveryRemovalIsHeld(unittest.TestCase):
         )
         self.assertEqual(block["block"][names.index("Purge them")]["change_command"]["argv"],
                          "{{ ['dpkg', '--purge'] + host_baseline_purge.purge }}", "only what the plan cleared")  # fmt: skip
-        after = [t["name"] for t in block["always"]]
-        self.assertEqual(
-            after, ["Let services start again", "Refuse a purge that left a unit of the host down"]
-        )
+        self.assertEqual([t["name"] for t in block["always"]], ["Let services start again"])
+
+    def test_one_way_to_purge_after_one_plan(self):
+        """purge.yml is the only purge, and each caller plans first (purge_plan.yml) and
+        holds it to the host's units; no task purges by apt (state absent with purge, or
+        apt-get purge), which would run a postrm the plan never read."""
+        callers = []
+        for path in ansible_files():
+            flat = list(tasks(path))
+            for i, task in enumerate(flat):
+                name, args = module(task)
+                if name in ("apt", "package") and args.get("purge") not in (None, False, "false"):
+                    self.fail(f"{path}: {task.get('name')} purges by apt")
+                if name in ("command", "change_command", "shell", "change_shell"):
+                    line = str(args.get("argv") or args.get("cmd") or args.get("_raw_params") or "")
+                    if ("dpkg" in line and "--purge" in line) or ("apt-get" in line and "purge" in line
+                                                                    and " -s" not in line and "'-s'" not in line):  # fmt: skip
+                        self.assertEqual(path.relative_to(ROOT).as_posix(), "roles/host_baseline/tasks/purge.yml",
+                                         task.get("name"))  # fmt: skip
+                if includes(task, "purge") and path.relative_to(ROOT).as_posix().startswith(
+                    "roles/host_baseline/"
+                ):
+                    callers.append(path.relative_to(ROOT).as_posix())
+                    self.assertTrue(any(includes(t, "purge_plan") for t in flat[:i]), path)
+        self.assertEqual(sorted(callers), ["roles/host_baseline/tasks/absent.yml",
+                                           "roles/host_baseline/tasks/purge_removed.yml"])  # fmt: skip
 
     def test_only_the_two_task_files_use_the_module(self):
         """One way in: a role holds a change through units_before.yml and units_after.yml."""

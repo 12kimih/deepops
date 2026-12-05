@@ -38,13 +38,18 @@ class Host:
         self.states({})
 
     def states(self, changed):
+        # ssh.service runs because its socket started it: not among the boot's units.
         units = {"docker.service": {}, "nvidia-persistenced.service": {}, "slurmd.service": {}, "ssh.socket": {},
-                 "fwupd.service": {}}  # fmt: skip
-        shown = "".join(block(name, **{**fields, **changed.get(name, {})}) for name, fields in units.items())
+                 "fwupd.service": {}, "ssh.service": {}}  # fmt: skip
+        states = {name: {**fields, **changed.get(name, {})} for name, fields in units.items()}
+        shown = "".join(block(name, **fields) for name, fields in states.items())
+        running = "".join(f"{name} loaded active running x\n" for name, f in states.items()
+                          if f.get("active", "active") == "active")  # fmt: skip
         path = self.d / "systemctl"
         path.write_text(
             '#!/bin/sh\ncase "$*" in\n'
             f"  *list-dependencies*) cat <<'END'\n{LISTING}END\n ;;\n"
+            f"  *list-units*) cat <<'END'\n{running}END\n ;;\n"
             f"  *show*) cat <<'END'\n{shown}END\n ;;\nesac\n"
         )
         path.chmod(path.stat().st_mode | stat.S_IXUSR)
@@ -62,7 +67,8 @@ class Kept(unittest.TestCase):
         h = Host(self)
         record = h.snapshot()
         self.assertEqual(sorted(record["units"]), ["docker.service", "fwupd.service", "nvidia-persistenced.service",
-                                                   "slurmd.service", "ssh.socket"])  # fmt: skip
+                                                   "slurmd.service", "ssh.service", "ssh.socket"])  # fmt: skip
+        self.assertFalse(record["units"]["ssh.service"]["boot"])
         self.assertEqual(json.loads(Path(h.file).read_text())["boot_id"], "boot-1")
 
     def test_nothing_is_judged_without_a_snapshot_or_before_the_reboot(self):
@@ -86,6 +92,14 @@ class Kept(unittest.TestCase):
         self.assertIn("docker.service inactive, nvidia-persistenced.service failed", said)
         self.assertIn("ran before the upgrade of 2026-", said)
         self.assertTrue(os.path.exists(h.file), "judged again until it is as before")
+
+    def test_after_the_reboot_only_the_boots_units_are_expected(self):
+        """A service its socket started ran before; the new boot starts it when asked."""
+        h = Host(self)
+        h.snapshot()
+        h.boot.write_text("boot-2\n")
+        h.states({"ssh.service": {"active": "inactive"}})
+        self.assertEqual(h.verify(), (True, "5 units run as before the upgrade"))
 
     def test_a_unit_the_upgrade_removed_is_its_own(self):
         h = Host(self)

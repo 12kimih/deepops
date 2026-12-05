@@ -402,16 +402,18 @@ one at a time, through Slurm itself:
 - Slurm puts the node back when slurmd registers and its health check (NHC: the GPUs,
   slurmd, the node's services) passes; the round takes the next node.
 - What the node kept up before the upgrade must run after it. A full upgrade may remove
-  packages and runs their scripts, so `deepops-reboot` first writes down the units the
-  boot target pulls in that run (`units-kept snapshot`, `cluster_tools.units_kept`; a
+  packages and runs their scripts, so `deepops-reboot` first writes down the units that
+  run (`units-kept snapshot`, `cluster_tools.units_kept`, the guard's own snapshot; a
   node that cannot take the snapshot is not upgraded), and NHC's `check_units_kept`
-  compares them on the new boot: a unit still on the node that neither runs nor has a
+  compares those the boot target pulls in on the new boot: a unit still on the node that neither runs nor has a
   start job queued fails the check, Slurm drains the node with the units as the reason
   and the round stops there. A unit the boot has not reached when the check first runs
   (as slurmd starts) is judged at the next run. The maintenance playbook holds its own
   upgrade and reboot to the same units (`roles/host_baseline` `units_before.yml` and
   `units_after.yml`, as around every package removal), failing the play before it
-  returns the node.
+  returns the node. Without a reboot in between that guard watches every service,
+  socket, timer, path and mount that ran (one a socket or D-Bus started included), says
+  a unit restarted meanwhile, and fails on one left down or failed.
 - A node already drained or down is passed over, like one with nothing to do, and
   looked at again each time a node is picked: a drain lifted or an update published
   while the round runs still reaches it. When no node is left to take, the round ends:

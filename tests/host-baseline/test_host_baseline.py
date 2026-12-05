@@ -319,6 +319,7 @@ class NeededPackagesStay(unittest.TestCase):
 
     def test_nothing_is_marked_or_installed_when_all_are_manual(self):
         values = {**self.facts(["ii  libc6:amd64"], []), "host_baseline_present": ["gdm3"],
+                  "host_baseline_installed": ["gdm3"],
                   "host_baseline_unmarked": self.unmarked(["ii  libc6:amd64"], [])}  # fmt: skip
         self.assertFalse(condition(self.TASKS[self.MARK]["when"], values))
 
@@ -327,10 +328,11 @@ class NeededPackagesStay(unittest.TestCase):
         # the marked packages' paragraphs (absent = manual). "<name>+" upgraded them.
         hb_vars = yaml.safe_load((ROOT / "roles/host_baseline/vars/main.yml").read_text())
         awk = (ROOT / "plugins/apt/paragraphs-without.awk").read_text()
-        values = {"host_baseline_present": ["gdm3"], "host_baseline_unmarked": ["libopengl0", "libgl1"],
+        values = {"host_baseline_present": ["gdm3"], "host_baseline_installed": ["gdm3"],
+                  "host_baseline_unmarked": ["libopengl0", "libgl1"],
                   "_host_baseline_simulate": hb_vars["_host_baseline_simulate"], "_host_baseline_without_awk": awk,
                   "_host_baseline_simulation": hb_vars["_host_baseline_simulation"]}  # fmt: skip
-        for name, tail in ((self.PLAN, ["purge", "--autoremove", "gdm3"]),
+        for name, tail in ((self.PLAN, ["remove", "--autoremove", "gdm3"]),
                            ("Note what was already unneeded (Debian)", ["autoremove"])):  # fmt: skip
             argv = render(self.TASKS[name]["ansible.builtin.command"]["argv"], values)
             self.assertEqual(argv[:2], ["sh", "-c"], name)
@@ -438,6 +440,46 @@ class OneRemovalPath(unittest.TestCase):
                         if isinstance(args, dict) and args.get("state") == "absent":
                             offenders.append(f"{path.relative_to(ROOT)}: {task.get('name')}")
         self.assertEqual(offenders, [], "remove packages with include_role host_baseline, tasks_from: absent")
+
+
+class RemovalJudged(unittest.TestCase):
+    """absent.yml judges what removing the packages would do (library/purge_plan) before
+    anything goes: a removal acting on what a staying package has fails, naming it; one
+    whose scripts run what is not known goes on, said in the report."""
+
+    TASKS = {t.get("name"): t for t in walk(yaml.safe_load(ABSENT.read_text()))}
+    REFUSE = "Refuse a removal that would act on what stays (Debian)"
+    REPORT = "Report the packages that will be removed or installed in their place"
+
+    def values(self, refused=None, unjudged=None):
+        return {"ansible_facts": {"os_family": "Debian"}, "inventory_hostname": "node1",
+                "host_baseline_present": ["portal"], "host_baseline_removal": ["portal", "tool"],
+                "host_baseline_plan": {"stdout": "Remv portal [1]\nRemv tool [1]\n"},
+                "host_baseline_judged": {"refused": refused or {}, "unjudged": unjudged or {}}}  # fmt: skip
+
+    def test_the_judgment_comes_after_the_protected_refusal_and_before_the_removal(self):
+        names = list(self.TASKS)
+        self.assertLess(names.index("Refuse a removal that takes a protected package with it"),
+                        names.index("Judge what removing them would do (Debian)"))  # fmt: skip
+        self.assertLess(names.index(self.REFUSE), names.index("Remove them, holding the host's units"))
+
+    def test_a_refused_removal_fails_naming_the_package_and_the_reason(self):
+        task = self.TASKS[self.REFUSE]["ansible.builtin.assert"]
+        values = self.values(
+            refused={"portal": ["its postrm: `systemctl try-restart web.service` acts on web.service"]}
+        )
+        self.assertFalse(condition(task["that"], values))
+        said = render(task["fail_msg"], values)
+        self.assertIn("portal (its postrm: `systemctl try-restart web.service` acts on web.service)", said)
+        self.assertIn("host_baseline_purge_reviewed", said)
+        self.assertTrue(condition(task["that"], self.values()))
+
+    def test_the_report_says_what_runs_unjudged(self):
+        msg = self.TASKS[self.REPORT]["ansible.builtin.debug"]["msg"]
+        said = render(msg, self.values(unjudged={"tool": ["its prerm: `/opt/tool/cleanup` is not known"]}))
+        self.assertIn("node1 will lose: portal, tool", said)
+        self.assertIn("tool (its prerm: `/opt/tool/cleanup` is not known)", said)
+        self.assertNotIn("not known to stay", render(msg, self.values()))
 
 
 if __name__ == "__main__":
