@@ -19,14 +19,17 @@ openmpi_checksums:
 # version builds in its own tree, so the installed version is uninstalled from the tree
 # that installed it; the older trees are removed.
 openmpi_install_prefix: /usr/local
-# Default builds OpenMPI's bundled (internal) PMIx. On 5.0.x that bundled PMIx is
-# 5.x -- the SAME major as the distribution PMIx Slurm loads (5.0 on Ubuntu 24.04) -- so they are
-# wire-compatible with no cross-version risk, and it builds anywhere without a
-# prebuilt external PMIx. For the tightest coupling you can instead build against
-# the SAME external PMIx + hwloc Slurm uses (SchedMD best practice); config.example
-# ships that override. Note v5 removed --with-pmi/--with-slurm; `srun --mpi=pmix`
-# needs only PMIx. https://slurm.schedmd.com/mpi_guide.html
-openmpi_configure: "./configure --prefix={{ openmpi_install_prefix }} --disable-dependency-tracking --disable-getpwuid --with-pmix=internal"
+# Built against the distribution's PMIx, hwloc and libevent, the ones Slurm's packages
+# use (openmpi_deps installs their headers): mpi_guide.html, "Any application compiled
+# against PMIx should use the same PMIx or at least a PMIx with the same security domain
+# than the one Slurm is using", and "if building OpenMPI using an external PMIx
+# installation, both OpenMPI and PMIx need to be built against the same libevent/hwloc
+# installations". Open MPI's required support libraries page: the run-time linker must
+# load "exactly one copy" of each. PRRTE stays bundled (built against these); srun
+# --mpi=pmix needs no PRRTE. Open MPI 5 has no PMI-1/2 support (its Slurm launch page:
+# "PMI-2 is not supported in Open MPI 5.0.0 and later"); --with-slurm still exists
+# (configure runtime options) and is the default where Slurm is found.
+openmpi_configure: "./configure --prefix={{ openmpi_install_prefix }} --disable-dependency-tracking --disable-getpwuid --with-pmix=external --with-hwloc=external --with-libevent=external"
 # Rebuild Open MPI even when the installed build matches its record.
 openmpi_force_rebuild: false
 # What the installed Open MPI was built from (roles/build_record).

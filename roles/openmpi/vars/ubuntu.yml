@@ -2,3 +2,7 @@
 openmpi_deps:
   - build-essential
   - libnuma-dev
+  # The PMIx, hwloc and libevent Slurm's packages use (openmpi_configure).
+  - libpmix-dev
+  - libhwloc-dev
+  - libevent-dev

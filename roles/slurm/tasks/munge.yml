@@ -16,6 +16,8 @@
   run_once: true
   delegate_to: localhost
 
+# 0400: MUNGE's installation guide says 0600; munged only reads the key, so read-only
+# for its owner is the stricter form of the same.
 - name: Install the MUNGE key
   diff: false  # the file holds a secret; --diff would print it
   ansible.builtin.copy:
