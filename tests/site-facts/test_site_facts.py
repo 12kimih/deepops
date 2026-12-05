@@ -453,8 +453,18 @@ class RulesActive(unittest.TestCase):
              "exposed-port": 0, "gpu-outside-job": None, "outbound-ssh": None},
         )  # fmt: skip
         self.assertNotIn("admins_after_seconds", rows["disk"])
+        # The administrators' own alert of the same matter, with its own condition: a
+        # card in use for a quarter of an hour, a host that refuses.
+        self.assertEqual(
+            {i: r["admins_alerts"] for i, r in rows.items() if r.get("admins_alerts")},
+            {"gpu-outside-job": [{"alert": "GpuBusyWithoutJob", "after_seconds": 900,
+                                  "about": "Slurm 잡 없이 사용 중인 GPU",
+                                  "person_only": "GPU 메모리만 잡고 있는 프로세스"}],
+             "outbound-ssh": [{"alert": "EgressSshRejected", "after_seconds": 0,
+                               "about": "외부 SSH 새 접속을 거부한 노드", "person_only": None}]},
+        )  # fmt: skip
 
-    def test_an_escalation_added_to_the_rule_files_is_all_it_takes(self):
+    def test_an_alert_added_to_the_rule_files_with_its_pairing_is_all_it_takes(self):
         own = {
             "alert": "Mine",
             "expr": "x > 0",
@@ -464,20 +474,32 @@ class RulesActive(unittest.TestCase):
         both = {"alert": "Both", "expr": "y > 0", "labels": {"user_rule": "both"}}
         branch = {"alert": "Branch", "expr": 'label_replace(label_replace(z > 0, "class", "user", "", ""),\n'
                   ' "user_rule", "kept", "", "") or label_replace(w > 0, "user_rule", "open", "", "")'}  # fmt: skip
-        later = {
-            "alert": "MineUnattended",
-            "for": "1d",
-            "expr": 'ALERTS{alertname="Mine", alertstate="firing"} == 1',
+        later = {"alert": "MineUnattended", "for": "1d", "annotations": {"person_alert": "Mine"},
+                 "expr": 'ALERTS{alertname="Mine", alertstate="firing"} == 1'}  # fmt: skip
+        theirs = {
+            "alert": "MineSeen",
+            "for": "5m",
+            "expr": "seen > 0",
+            "annotations": {"person_alert": "Mine"},
         }
-        quiet = {**later, "alert": "MineStill", "for": "1h", "labels": {"class": "user"}}
-        other = {**later, "alert": "MineLongUnattended", "expr": 'ALERTS{alertname="MineLong"} == 1'}
+        other = {**theirs, "alert": "OtherSeen", "annotations": {"person_alert": "Other"}}
 
         def told(*alerts):
-            return {i: a["admins_after_seconds"] for i, a in sf.person_alerts(list(alerts)).items()}
+            return {
+                i: (a["admins_after_seconds"], a["admins_alerts"])
+                for i, a in sf.person_alerts(list(alerts)).items()
+            }
 
-        self.assertEqual(told(own, both, branch), {"mine": None, "both": 0, "kept": None, "open": 0})
-        self.assertEqual(told(own, later)["mine"], 86400)
-        self.assertEqual(told(own, quiet, other)["mine"], None, "one nobody hears, and another alert's")
+        self.assertEqual(
+            told(own, both, branch),
+            {"mine": (None, []), "both": (0, []), "kept": (None, []), "open": (0, [])},
+        )
+        self.assertEqual(told(own, later)["mine"], (86400, []), "the one that reads it firing passes it on")
+        self.assertEqual(
+            told(own, later, theirs, other)["mine"],
+            (86400, [{"alert": "MineSeen", "after_seconds": 300}]),
+            "one with a condition of its own is the administrators' own, and another alert's is not this one's",
+        )
 
     def test_the_io_rule_carries_its_figures_to_the_public_data(self):
         """Owner 2026-12-04: a notice typed "0.1초" and "5%" by hand; the rule's values hold

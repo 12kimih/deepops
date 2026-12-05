@@ -134,7 +134,7 @@ RULES = (
          "usage login-node", "policy/rules/#ssh-rate"),
     Rule("container-outside-slurm", "컴퓨팅 노드의 Slurm 잡 밖 컨테이너", "notice", "person_alerts",
          ("container_storage_gc_unused_days",), "usage", "policy/rules/#containers", forbids=True),
-    Rule("container-login-node", "로그인 노드 컨테이너", "notice", "person_alerts",
+    Rule("container-login-node", "로그인 노드의 Slurm 잡 밖 컨테이너", "notice", "person_alerts",
          ("container_storage_gc_unused_days",), "usage", "policy/rules/#containers-login"),
     Rule("tunnel", "터널 프로그램", "notice", "person_alerts",
          ("egress_policy_tunnel_programs", "egress_policy_tunnel_programs_allowed"),

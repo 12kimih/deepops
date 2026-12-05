@@ -315,13 +315,17 @@ the administrators see it:
 The stance is the rule's, said once (`cluster_tools.rules`, `Rule.forbids`): what a
 forbidden rule names has to stop, and its DM ends with that line, its `usage` row and
 the docs' data (`site.json`, `rules[].forbids`) say it; a rule that only tells states
-the fact and no more. Nothing is stopped for the person either way. When the
-administrators hear of the person's alert itself is read from the rule files into the
-docs' data (`rules[].admins_after_seconds`): 0 with the person (an alert that is not
-`class: user`), the `for` of the alert that escalates it (one whose expression reads it
-firing, `ALERTS{alertname="..."}`), and none where nothing does; the administrators'
-own alert of the same matter (`GpuBusyWithoutJob`, `EgressSshRejected`) has its own
-condition and is not that. A computing node is
+the fact and no more. Nothing is stopped for the person either way. What the
+administrators hear is in the rule files too, and the docs' data read it from there.
+Their alert of the same matter names the person's in its `person_alert` annotation, the
+one place the two are paired. One that reads the person's alert firing
+(`ALERTS{alertname="..."}`) passes that alert on: `rules[].admins_after_seconds` is its
+`for`, 0 where the person's alert is not `class: user` (the administrators get it with
+the person), and none where nothing passes it on. One with a condition of its own
+(`GpuBusyWithoutJob`: a card in use, so a process that only holds memory reaches the
+person alone; `EgressSshRejected`: by host, at once) is listed in
+`rules[].admins_alerts` with its `for` and its words (`cluster_tools.person_alerts`,
+`ADMINS`): what it is about, and what reaches the person alone. A computing node is
 a host of the inventory's `slurm-node` group, which the Prometheus host publishes as
 `deepops_slurm_node` for the rule to tell the two apart. A container's DM states how
 many run and the grace period (`container_storage_gc_unused_days`, which each host

@@ -92,6 +92,9 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
+          # The person's alert this one passes on to the administrators (it reads it
+          # firing, so its `for` is how long after the person they hear).
+          person_alert: ContainerOutsideSlurm
           summary: "Containers of {{ $labels.user }} on {{ $labels.host }} still run outside Slurm a day after they were told"
           description: >-
             `docker ps --filter label!=deepops.unit` on the host shows them. Stop them,

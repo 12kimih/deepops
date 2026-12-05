@@ -108,6 +108,11 @@ groups:
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
+          # The administrators' alert of what the person's alert named here is about
+          # (scripts/docs/site_facts.py person_alerts reads the pairing): its own
+          # condition, a card in use, so a process that only holds memory reaches the
+          # person alone.
+          person_alert: GpuProcessOutsideJob
           summary: "GPU {{ $labels.device }} on {{ $labels.host }} is {{ $value | humanizePercentage }} busy with no Slurm job holding it"
           description: >-
             A process outside Slurm, or one left behind by a finished job: the evidence
