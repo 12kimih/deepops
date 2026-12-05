@@ -137,9 +137,10 @@ Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
 1. Every host: refuses a downgrade, and a jump of more than `slurm_upgrade_max_majors`
    major releases (two; Slurm itself allows three since 24.11).
 2. `slurm-master[0]`: builds and publishes the packages.
-3. Controllers: a backup now (`slurm-backup@backup.service`: the accounting database,
-   StateSaveLocation and the MUNGE key; `slurm_backup_destinations` must be set), stops
-   `slurmctld` and `slurmdbd`, installs, starts `slurmdbd` (the first start of a new
+3. Controllers: stops `slurmctld` and `slurmdbd`, then a backup
+   (`slurm-backup@backup.service`: the accounting database, StateSaveLocation and the
+   MUNGE key; `slurm_backup_destinations` must be set), taken with both stopped as
+   upgrades.html prefers (a failed backup starts them again and stops the run), installs, starts `slurmdbd` (the first start of a new
    major release converts the database first; the role waits up to
    `slurm_dbd_wait_timeout`) and then `slurmctld`; checks `scontrol version` and
    `ping`, `sinfo`, `sacct`, the accounting cluster and, with the Lua plugin, a
@@ -158,7 +159,9 @@ Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
 
 Slurm cannot go back once a new daemon has started: restore the backup taken in step 3
 (the database dump, StateSaveLocation), with the old packages, still in the
-repository, reinstalled by hand. Anything done after the backup is lost.
+repository, reinstalled by hand, and deploy the commit the upgrade started from for
+/etc/slurm (rendered from the repository and the site config, so not in the backup).
+Nothing is lost between the backup and the stop: the daemons were already stopped.
 
 ## Moving from the source build
 

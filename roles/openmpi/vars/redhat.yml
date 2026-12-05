@@ -1,3 +1,7 @@
 ---
 openmpi_deps:
   - "@Development Tools"
+  # The PMIx, hwloc and libevent Slurm's packages use (openmpi_configure).
+  - pmix-devel
+  - hwloc-devel
+  - libevent-devel

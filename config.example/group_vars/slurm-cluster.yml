@@ -503,11 +503,9 @@ hpcsdk_install_in_path: false
 #slurm_cluster_install_openmpi: false
 #openmpi_version: 5.0.11
 #openmpi_install_prefix: "/usr/local"
-# OpenMPI 5.0.x built against the distribution PMIx + hwloc that Slurm uses (SchedMD
-# best practice; libpmix-dev and libhwloc-dev on the build host). v5 removed
-# --with-pmi/--with-slurm; `srun --mpi=pmix` needs only --with-pmix. (On OpenMPI 4.x
-# add back --with-pmi/--with-slurm and give the PMIx, hwloc and libevent paths.)
-openmpi_configure: "./configure --prefix={{ openmpi_install_prefix }} --disable-dependency-tracking --disable-getpwuid --with-pmix=external --with-hwloc=external --with-libevent=external"
+# OpenMPI 5.0.x built against the distribution PMIx, hwloc and libevent that Slurm
+# uses (mpi_guide.html; the role installs their headers).
+#openmpi_configure: "./configure --prefix={{ openmpi_install_prefix }} --disable-dependency-tracking --disable-getpwuid --with-pmix=external --with-hwloc=external --with-libevent=external"
 
 ################################################################################
 # GPU Power Limit                                                              #

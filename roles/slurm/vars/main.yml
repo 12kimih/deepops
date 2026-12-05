@@ -35,8 +35,10 @@ _slurm_conf_computed:
   # Before every task of every step, as the job user: the job environment the parts in
   # task-prolog.d export.
   TaskProlog: "{{ slurm_config_dir ~ '/task-prolog.sh' if slurm_enable_prolog_epilog else '' }}"
-  # Every node, allocated ones too, spread over the interval rather than all at once
-  # (CYCLE), as NHC's README recommends. https://github.com/mej/nhc
+  # NHC as NHC's README sets it up for Slurm (HealthCheckProgram, HealthCheckInterval;
+  # https://github.com/mej/nhc). The node states are this role's choice, not the README's:
+  # every node, allocated ones too (ANY), each checked at its own time across the
+  # interval rather than all at once (CYCLE; slurm.conf(5) HealthCheckNodeState).
   HealthCheckProgram: "{{ slurm_health_check_program }}"
   HealthCheckInterval: "{{ slurm_health_check_interval if slurm_health_check_program else '' }}"
   HealthCheckNodeState: "{{ 'ANY,CYCLE' if slurm_health_check_program else '' }}"
