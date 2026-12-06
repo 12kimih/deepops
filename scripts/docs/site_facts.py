@@ -314,6 +314,16 @@ def settings(config, group=None):
 _JINJA = jinja2.nativetypes.NativeEnvironment(undefined=jinja2.StrictUndefined, autoescape=False)  # noqa: S701
 
 
+def _bool(value):
+    """Ansible's bool filter: a native value, or a word."""
+    return value if isinstance(value, bool) else str(value).strip().lower() in ("yes", "on", "1", "true", "y")
+
+
+# The role defaults use it everywhere (slurm_health_check_program: "... if slurm_install_nhc
+# | bool ..."): without it every value that follows from one stays unresolved.
+_JINJA.filters["bool"] = _bool
+
+
 @functools.cache
 def _template(text):
     """TEXT compiled once: settings() renders the same defaults on every call."""
@@ -424,9 +434,7 @@ def rules_active(config):
     # What the gates use of Ansible: bool (a native value or a word), extract, and the
     # roster's filter, over the site's roster and its hosts' own vars (host_vars; one
     # host more without any, as every host without a file has the role defaults).
-    env.filters["bool"] = lambda v: (
-        v if isinstance(v, bool) else str(v).strip().lower() in ("yes", "on", "1", "true", "y")
-    )
+    env.filters["bool"] = _bool
     env.filters["extract"] = lambda item, container: container[item]
     env.filters["people_disk_limited"] = _filter("people").people_disk_limited
     hosts = {p.name: _yaml(p) for p in sorted((Path(config) / "host_vars").glob("*"))} if config else {}
@@ -592,9 +600,12 @@ def commands(names):
     return out
 
 
+ROLE_SLURM_CONF = ROOT / "roles/slurm/templates/etc/slurm/slurm.conf"
+
+
 def _slurm_conf_path(config):
     site = Path(config) / "files/slurm/slurm.conf" if config else None
-    return site if site and site.exists() else ROOT / "roles/slurm/templates/etc/slurm/slurm.conf"
+    return site if site and site.exists() else ROLE_SLURM_CONF
 
 
 def cluster(config):
@@ -631,8 +642,11 @@ def slurm_values(config):
     """KillWait as slurm.conf says it, the preemption times that follow from it, and
     SLURM_SECONDS: from the site's own slurm.conf template while it has one
     (config/files/slurm/slurm.conf), else the settings roles/slurm renders."""
-    text = _slurm_conf_path(config).read_text()
-    rendered = slurm_conf_settings(config)
+    path = _slurm_conf_path(config)
+    text = path.read_text()
+    # A site's own template says it all (a key it leaves out is Slurm's default, not the
+    # role's); the role's template is Jinja, read through the settings it renders.
+    rendered = {} if path != ROLE_SLURM_CONF else slurm_conf_settings(config)
 
     def seconds(key):
         m = re.search(rf"(?m)^\s*{key}\s*=\s*(\d+)\s*$", text)
