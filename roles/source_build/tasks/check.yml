@@ -22,7 +22,10 @@
   vars:
     build_record_path: "{{ _source_build_request.record }}"
     build_record_key: "{{ _source_build_request.key }}"
-    build_record_installed: "{{ _source_build_request.installed }}"
+    # The manifest too: an install without one (built before manifests, or adopted) owns
+    # no file, so the hand-change report and stale_files read its files as nobody's
+    # (an NHC build left /etc/logrotate.d/nhc unowned); built once more, it has one.
+    build_record_installed: "{{ _source_build_request.installed + [source_build_manifests ~ '/' ~ _source_build_request.name ~ '.json'] }}"
     build_record_force: "{{ _source_build_request.force }}"
     build_record_adopt: "{{ _source_build_request.adopt }}"
 
