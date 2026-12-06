@@ -5,7 +5,7 @@ enroot_sysctl_file: "{{ deepops_sysctl_prefix }}enroot.conf"
 # writes in environ.d, hooks.d and mounts.d are recorded by roles/recorded_files.
 enroot_items: >-
   {{ (enroot_packages | map('regex_replace', '^', 'package:') | list)
-     + ['file:/etc/enroot/enroot.conf.d/90-deepops.conf', 'file:/etc/tmpfiles.d/enroot.conf',
+     + ['file:/etc/enroot/enroot.conf.d/90-deepops.conf', 'file:' ~ _enroot_tmpfiles_file,
         'file:' ~ enroot_sysctl_file, 'file:/etc/bash_completion.d/enroot.bash_completion'] }}
 # Every package enroot publishes (installation.md, "From packages"): two flavors, each
 # with its +caps companion. The ones not chosen go, so the set on a host is the one the
@@ -24,3 +24,13 @@ enroot_capability_tools_package: "{{ 'libcap2-bin' if ansible_facts.os_family ==
 enroot_helper_capabilities_wanted: >-
   {{ enroot_helper_capabilities if enroot_install_caps | bool
      else dict(enroot_helper_capabilities | list | zip_longest([], fillvalue=[])) }}
+# The per-user paths the role makes directories for: those of the form
+# <fixed parent>/<name with $(id -u)> (another form is the site's own layout, left to
+# enroot). Each person's is the path with their UID for $(id -u).
+_enroot_user_dirs: >-
+  {{ [enroot_runtime_path, enroot_cache_path, enroot_data_path]
+     | select('match', '^/[^$]*/[^/]*[$][(]id -u[)][^/$]*$') | unique | list }}
+# The active people's UIDs (their group: the user private group, as roles/podman has it).
+_enroot_user_dir_uids: "{{ enroot_people | people_active | dict2items | map(attribute='value.uid') | map('int') | sort }}"
+# The tmpfiles.d file that keeps them.
+_enroot_tmpfiles_file: /etc/tmpfiles.d/enroot.conf

@@ -625,7 +625,8 @@ hpcsdk_install_in_path: false
 #enroot_install_caps: true
 #slurm_pyxis_version: 0.24.0
 
-# /run is default partition of pyxis runtime_path
+# The size of /run (pyxis's runtime_path): only an image pyxis imports to a squashfs
+# file lands there (dockerd://, or slurm_pyxis_use_enroot_load off).
 #resize_run_partition: false
 
 # /run tmpfs size. ubuntu default is 10%

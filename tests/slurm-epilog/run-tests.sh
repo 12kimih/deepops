@@ -1214,6 +1214,18 @@ CONF
     else
         no "root clears only a path whose every parent is a real root-owned directory" "got: $got"
     fi
+    # Root makes a leaf only under a parent no one else may write to (/usr: root's, 0755;
+    # /tmp: root's, 1777; a directory of the test user's).
+    got=$(bash -c ". '$ed/lib.sh'
+        enroot_root_only_parent /usr/x; echo rc=\$?
+        enroot_root_only_parent /tmp/x; echo rc=\$?
+        enroot_root_only_parent '$ed/x'; echo rc=\$?" 2>&1 | tr '\n' ' ')
+    want="rc=0 rc=1 rc=1 "
+    if [ "$got" = "$want" ]; then
+        ok "root makes a leaf only under a root-owned parent closed to others"
+    else
+        no "root makes a leaf only under a root-owned parent closed to others" "got: $got"
+    fi
 else
     no "enroot-paths.sh renders" "render failed"
 fi

@@ -80,10 +80,12 @@ class Collect(unittest.TestCase):
             os.utime(p, (old, old))
         return path
 
-    def running(self, name):
-        d = self.proc / "4242"
+    def running(self, name, argv=None, pid="4242"):
+        d = self.proc / pid
         d.mkdir()
         (d / "status").write_text(f"Name:\t{name}\nUid:\t{ME}\t{ME}\t{ME}\t{ME}\n")
+        if argv is not None:
+            (d / "cmdline").write_bytes(b"".join(a.encode() + b"\0" for a in argv))
 
     def metrics(self, lines):
         return prom.parse("".join(line + "\n" for line in lines))
@@ -146,6 +148,31 @@ class Collect(unittest.TestCase):
         lines, _ = gc.run(self.cfg, proc_root=self.proc)
         self.assertTrue((path / "storage.lock").exists())
         self.assertEqual(self.metrics(lines)[prom.key("container_storage_gc_busy", store="podman")], "1")
+
+    def test_a_script_is_busy_by_its_name_though_its_interpreter_runs(self):
+        """enroot is a bash script (`#! /usr/bin/env bash`): while it downloads and
+        extracts layers only bash, curl, tar and the like run, all named by the kernel
+        after themselves, so a store was removed mid-import when the disk was full."""
+        self.cfg["stores"][0]["busy"] = ["enroot"]
+        path = self.store(20)
+        self.running("bash", ["bash", "/usr/bin/enroot", "import", "docker://ubuntu"])
+        lines, _ = gc.run(self.cfg, proc_root=self.proc)
+        self.assertTrue((path / "storage.lock").exists())
+        self.assertEqual(self.metrics(lines)[prom.key("container_storage_gc_busy", store="podman")], "1")
+
+    def test_a_shell_that_runs_no_such_script_is_not_busy(self):
+        self.cfg["stores"][0]["busy"] = ["enroot"]
+        path = self.store(20)
+        self.running("bash", ["-bash"])
+        self.running("bash", ["bash", "-c", "make"], pid="4243")
+        self.running("vim", ["vim", "notes.txt"], pid="4244")
+        gc.run(self.cfg, proc_root=self.proc)
+        self.assertFalse((path / "storage.lock").exists())
+
+    def test_program_names(self):
+        self.assertEqual(gc.program_names("bash", ["bash", "/usr/bin/enroot", "load"]), {"bash", "enroot"})
+        self.assertEqual(gc.program_names("enroot-nsenter", ["enroot-nsenter", "--user"]), {"enroot-nsenter"})
+        self.assertEqual(gc.program_names("kworker/0:1", []), {"kworker/0:1"})
 
     def test_a_user_who_left_loses_the_store_for_good(self):
         path = self.store(1)

@@ -8,3 +8,6 @@ log_driver = "k8s-file"
 [engine]
 cgroup_manager = "cgroupfs"
 events_logger = "file"
+# The OCI runtime: named, so a missing one fails plainly instead of podman taking
+# another it finds (podman_runtime).
+runtime = {{ podman_runtime | to_json }}

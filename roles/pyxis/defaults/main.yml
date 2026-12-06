@@ -7,18 +7,19 @@ pyxis_state: present
 
 # pyxis itself (package, plugstack entry and options) is roles/slurm's: it is packaged,
 # installed and configured with the Slurm it was built for. This role adds what pyxis
-# needs around it: its job-time helpers, enroot's Slurm hooks and the /run size.
+# needs around it: enroot's Slurm hooks and the /run size. pyxis runs no program but
+# enroot (pyxis 0.24.0 enroot.c, pyxis_slurmstepd.c); the `column` that `enroot list
+# --fancy` needs comes with enroot's own package (Depends: bsdmainutils; the RPM
+# Requires: util-linux).
 
-# Helpers pyxis runs at job time (column, hexdump).
-pyxis_ubuntu_deps:
-  - "bsdmainutils"
-
-pyxis_el_deps:
-  - "util-linux"
-
-# /run is default partition of pyxis runtime_path: true sizes its tmpfs in fstab (from
-# now on, and at every boot); false again takes that fstab entry out (the running /run
-# keeps its size until the next boot: a live /run is never remounted).
+# The size of /run, where pyxis's runtime_path (/run/pyxis) is: true sizes its tmpfs in
+# fstab (from now on, and at every boot); false again takes that fstab entry out (the
+# running /run keeps its size until the next boot: a live /run is never remounted).
+# Only an image pyxis imports to a squashfs file lands there (runtime_path/<uid>/
+# <job>.<step>.squashfs): a dockerd:// image, or every image with use_enroot_load off.
+# With it on (slurm_pyxis_use_enroot_load, roles/slurm's default) a registry image is
+# loaded straight into enroot's data path (pyxis_slurmstepd.c), and /run holds none
+# of it.
 resize_run_partition: false
 
 # /run tmpfs size. ubuntu default is 10% of physical memory

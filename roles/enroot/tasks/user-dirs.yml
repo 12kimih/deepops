@@ -1,0 +1,30 @@
+---
+- name: Close the parents of the per-user directories
+  ansible.builtin.file:
+    path: "{{ item | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ _enroot_user_dirs }}"
+
+- name: Clear what is in a person's place and is not theirs
+  ansible.builtin.include_tasks: user-dirs-clear.yml
+
+- name: Keep the per-user directories (tmpfiles.d)
+  ansible.builtin.template:
+    src: enroot-tmpfiles.conf.j2
+    dest: "{{ _enroot_tmpfiles_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+# --create alone makes what is missing and sets owners and modes; it removes nothing.
+# Run every time: a directory removed above or by a job's epilog is made again.
+- name: Make the missing ones now
+  ansible.builtin.command:
+    argv: [systemd-tmpfiles, --create, "{{ _enroot_tmpfiles_file }}"]
+  changed_when: false
+  when: not deepops_containerized | bool
+  tags:
+    - molecule-notest

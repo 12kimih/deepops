@@ -241,6 +241,14 @@
 - name: Prune what Docker keeps unused, on a schedule
   when: docker_prune_after | length > 0
   block:
+    - name: Install the image prune command
+      ansible.builtin.template:
+        src: docker-prune-images.j2
+        dest: "{{ _docker_prune_images_command }}"
+        owner: root
+        group: root
+        mode: "0755"
+
     - name: Install the prune service
       ansible.builtin.copy:
         dest: /etc/systemd/system/docker-prune.service
@@ -248,7 +256,7 @@
         content: |
           # Managed by roles/docker (docker_prune_after).
           [Unit]
-          Description=Remove what Docker keeps unused: stopped containers, images and build cache older than {{ docker_prune_after }}, anonymous volumes
+          Description=Remove what Docker keeps unused: stopped containers, images (but deepops services') and build cache older than {{ docker_prune_after }}, anonymous volumes
           # Only while Docker runs: a timer must not start a Docker stopped on purpose.
           Requisite=docker.service
           After=docker.service
@@ -257,7 +265,7 @@
           Type=oneshot
           TimeoutStartSec=1h
           ExecStart=/usr/bin/docker container prune --force --filter until={{ docker_prune_after }}
-          ExecStart=/usr/bin/docker image prune --all --force --filter until={{ docker_prune_after }}
+          ExecStart={{ _docker_prune_images_command }} {{ docker_prune_after }}
           ExecStart=/usr/bin/docker builder prune --all --force --filter until={{ docker_prune_after }}
           ExecStart=/usr/bin/docker volume prune --force
 

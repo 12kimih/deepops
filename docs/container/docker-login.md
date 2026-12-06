@@ -64,19 +64,31 @@ The [Singularity documentation](https://sylabs.io/guides/3.5/user-guide/singular
 In most Slurm installations, `ENROOT_CONFIG_PATH` will be `$HOME/.config/enroot`.
 Because Enroot pulls containers on the fly as Slurm jobs start, the credentials file needs to be accessible in a shared filesystem which all nodes can access at job start.
 
-The file format for the credentials file looks like this:
+The file is in netrc format, one line per host, and enroot reads two hosts from it for
+a registry whose tokens come from another host: it takes the user from the line of the
+registry it pulls from, and hands the file to curl for the token request, which goes to
+the authentication host the registry names and uses that host's line
+(`/usr/lib/enroot/docker.sh`, enroot 4.2.1). With only one of the two lines the pull is
+anonymous: public images still come, private ones are refused (401).
 
 ```bash
-machine <hostname> login <username> password <password>
+# NVIDIA GPU Cloud: both lines (enroot's import documentation). The login is literally $oauthtoken.
+machine nvcr.io login $oauthtoken password <NGC API key>
+machine authn.nvidia.com login $oauthtoken password <NGC API key>
+
+# Docker Hub: the registry, and the host its tokens come from.
+machine registry-1.docker.io login <username> password <access token>
+machine auth.docker.io login <username> password <access token>
+
+# A registry that issues its own tokens: its one line.
+machine <registry host> login <username> password <token>
 ```
 
-So, for example:
-
-```bash
-machine auth.docker.io login <username> password <password>
-```
-
-For more information, see the [Enroot documentation](https://github.com/NVIDIA/enroot/blob/main/doc/cmd/import.md#description).
+Keep the file readable by you alone (`chmod 600`). enroot's own example for Docker Hub
+shows only the `registry-1.docker.io` line; by the code above the token request then
+carries no password, so the `auth.docker.io` line is needed too (read from the source,
+not tried against a private image). See the
+[Enroot documentation](https://github.com/NVIDIA/enroot/blob/v4.2.1/doc/cmd/import.md).
 
 ## System containers using private registries
 

@@ -9,8 +9,8 @@
 # (equal to 0) UNLESS {datadir}/enroot/apparmor.profile is installed" (the .deb
 # installs it), so we do NOT disable it by default. enroot_apparmor_global_disable
 # is an opt-in escape hatch that strips userns hardening host-wide (every
-# unprivileged process, ~3.4x more reachable kernel attack surface) -- for
-# trusted/dev nodes only. The AppArmor tasks follow the package install.
+# unprivileged process may then create user namespaces with full capabilities in
+# them) -- for trusted/dev nodes only. The AppArmor tasks follow the package install.
 #   https://github.com/NVIDIA/enroot/blob/main/doc/requirements.md
 #   https://ubuntu.com/blog/ubuntu-23-10-restricted-unprivileged-user-namespaces
 - name: Ubuntu | install enroot dependencies
@@ -35,8 +35,13 @@
   ansible.builtin.package_facts:
     manager: apt
 
-# Direct .deb installs conflict on a version change, so remove first when the
-# installed version differs from the target.
+# The apt module installs a .deb only after python-apt checks it against what is
+# installed (apt.debfile.DebPackage.check), and +caps depends on its flavor at exactly
+# one version (Depends: enroot (= version)): a new base package is refused while the
+# old +caps is there. So a version change removes the installed packages first and the
+# host is without enroot until the install below (its AppArmor profile is loaded again
+# then): run it on a drained node. upstream installs a release with `apt install
+# ./*.deb`, which upgrades both in one transaction.
 - name: Ubuntu | remove existing enroot before a version change
   ansible.builtin.include_role:
     name: host_baseline

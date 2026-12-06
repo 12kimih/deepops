@@ -239,3 +239,5 @@ retired_settings:
   maintenance_reboot_method: "bmc_cold_reboot: true in the host's host_vars (roles/bmc): every reboot then ends in a BMC power cycle"
   package_repos_ubuntu_mirror: package_repos_ubuntu_mirrors in roles/package_repos, a list apt tries in order (each mirror gets a priority) and falls back along
   package_repos_ubuntu_security_mirror: package_repos_ubuntu_security_mirrors in roles/package_repos (a list, as package_repos_ubuntu_mirrors)
+  pyxis_ubuntu_deps: nothing; pyxis runs no program but enroot, whose package brings what `enroot list --fancy` needs (Debian bsdmainutils, RPM util-linux)
+  pyxis_el_deps: nothing; pyxis runs no program but enroot, whose package brings what `enroot list --fancy` needs (Debian bsdmainutils, RPM util-linux)

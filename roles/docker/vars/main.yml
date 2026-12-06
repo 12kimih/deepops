@@ -11,11 +11,13 @@ _docker_repo_items:
            "file:{{ deepops_cache_dir }}/package-repos/docker.key"]
   RedHat: [file:/etc/yum.repos.d/docker.repo, file:/etc/pki/rpm-gpg/RPM-GPG-KEY-docker,
            "file:{{ deepops_cache_dir }}/package-repos/docker.key"]
+_docker_prune_images_command: /usr/local/libexec/docker-prune-images
 _docker_prune_items:
   - unit:docker-prune.timer
   - unit:docker-prune.service
   - file:/etc/systemd/system/docker-prune.timer
   - file:/etc/systemd/system/docker-prune.service
+  - "file:{{ _docker_prune_images_command }}"
 # What restarts a container whose copy of the host's name files went stale: each file
 # Docker copies into a host-network container, with the docker inspect field naming
 # the copy (the watch and the command both read this).

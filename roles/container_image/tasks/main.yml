@@ -2,8 +2,9 @@
 # Pull one container image at deploy time, pinned by digest (repo:tag@sha256:...): the
 # tag documents the version, the digest is what runs, so a moved tag can never change a
 # service. Services then start from the local image and never pull, so a registry
-# outage or a rewritten tag cannot break or alter a restart. A converged run pulls
-# nothing.
+# outage or a rewritten tag cannot break or alter a restart: roles/docker's daily prune
+# keeps the images deepops' units name, stopped or not (docker-prune-images). A
+# converged run pulls nothing.
 #   ansible.builtin.include_role:
 #     name: container_image
 #   vars:

@@ -1,0 +1,21 @@
+---
+# A store keeps the network backend its podman first chose (containers/common:
+# defaultNetworkBackend in the store), CNI where podman ran before netavark was
+# installed. Its containers and networks are CNI's; moving it to netavark takes
+# `podman system reset` by its user (containers.conf(5) network_backend: stop every
+# container first), which removes all of that user's containers, images, networks and
+# volumes on the node. Never done here: the CNI plugins stay while any store uses them,
+# and the run names those stores. A store the daily cleanup removes is made again
+# empty and chooses netavark.
+- name: Find the stores whose network backend is CNI
+  find_present:
+    paths: ["{{ podman_storage_root }}", "{{ _podman_graphroot }}"]
+    patterns: ["{{ _podman_network_backend_file }}"]
+    depth: 2
+    recurse: true
+    contains: "^cni$"
+  register: podman_cni_found
+
+- name: Note the stores on CNI
+  ansible.builtin.set_fact:
+    _podman_cni_stores: "{{ podman_cni_found.files | map(attribute='path') | map('dirname') | sort }}"

@@ -9,9 +9,9 @@ name order by `shared/bin/run-parts.sh` (prolog, epilog) and `task-prolog.sh`.
 | Directory | Set by (one place) | Created | Removed |
 |---|---|---|---|
 | Job runtime dir, the job's `XDG_RUNTIME_DIR` (`/run/slurm-users/<uid>`) | `slurm_user_runtime_root` | prolog `40-all-runtime-dir` (root, 0700, owned by the user) | epilog `50-lastuserjob-runtime-dir`, with the user's last job on the node |
-| enroot runtime (`/run/enroot/user-<uid>`) | `enroot_runtime_path`, written to `/etc/enroot/enroot.conf.d/90-deepops.conf` | prolog `50-all-enroot-dirs` (as the user) | epilog `50-lastuserjob-all-enroot-dirs`, last job |
-| enroot data, unpacked containers (`/tmp/enroot-data/user-<uid>`) | `enroot_data_path` (same file) | prolog `50-all-enroot-dirs` | named containers of the job: pyxis (`container_scope=job`); the rest: epilog `50-lastuserjob-all-enroot-dirs`, last job |
-| enroot cache, image layers (`/var/lib/enroot-cache/user-<uid>`) | `enroot_cache_path` (same file) | prolog `50-all-enroot-dirs` | `container-storage-gc` daily: unused for `container_storage_gc_unused_days`, user left, or disk full |
+| enroot runtime (`/run/enroot/user-<uid>`) | `enroot_runtime_path`, written to `/etc/enroot/enroot.conf.d/90-deepops.conf` | `roles/enroot`, per roster person, at every boot (tmpfiles.d); prolog `50-all-enroot-dirs` when missing | epilog `50-lastuserjob-all-enroot-dirs`, last job |
+| enroot data, unpacked containers (`/tmp/enroot-data/user-<uid>`) | `enroot_data_path` (same file) | `roles/enroot`, per roster person (the host's `/tmp`); in a job enroot, in the job's `/tmp` | named containers of the job: pyxis (`container_scope=job`); the rest: epilog `50-lastuserjob-all-enroot-dirs`, last job |
+| enroot cache, image layers (`/var/lib/enroot-cache/user-<uid>`) | `enroot_cache_path` (same file) | `roles/enroot`, per roster person; prolog `50-all-enroot-dirs` when missing | `container-storage-gc` daily (made again empty): unused for `container_storage_gc_unused_days`, user left, or disk full |
 | pyxis runtime (`/run/pyxis/<uid>`) | `slurm_pyxis_runtime_path` (plugstack.conf) | pyxis | its squashfs files by pyxis; the directory is empty after each step |
 | podman storage (`/var/lib/podman-storage/<uid>`) | `podman_storage_root`, written to `/etc/containers/storage.conf` | `roles/podman`, per roster person | `container-storage-gc` daily, as for the enroot cache |
 | podman runtime (`$XDG_RUNTIME_DIR/containers`, `libpod`) | the job runtime dir | podman | with the job runtime dir |
@@ -19,6 +19,14 @@ name order by `shared/bin/run-parts.sh` (prolog, epilog) and `task-prolog.sh`.
 The prolog, epilog and cleanup read the enroot and podman paths from the tools' own
 files at run time (`shared/lib/enroot-paths.sh`, `cluster_tools.container_gc`), so a
 path changed in one setting is followed everywhere.
+
+The parents of the enroot and podman directories are root's, mode 0755, and each
+person's directory in them is theirs, mode 0700, made by the system (the roles, the
+prolog as root), never by the user: enroot uses whatever directory is in a user's place
+and takes cached layers by file name, so under a parent anyone could write to (as these
+were, 1777) one user could make another's directory first and plant layers in it. Under
+a parent others may write to (a site's own layout) the prolog leaves the directory to
+the user.
 
 ## Task prolog
 

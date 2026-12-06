@@ -7,23 +7,6 @@
     component_record_action: begin
     component_record_items: "{{ pyxis_items }}"
 
-- name: Install dependencies (Ubuntu)
-  repo_package:
-    use: apt
-    update_cache: true
-    cache_valid_time: 3600
-    name: "{{ item }}"
-    state: present
-  with_items: "{{ pyxis_ubuntu_deps }}"
-  when: ansible_facts.distribution == "Ubuntu"
-
-- name: Install dependencies (EL)
-  repo_package:
-    name: "{{ item }}"
-    state: present
-  with_items: "{{ pyxis_el_deps }}"
-  when: ansible_facts.os_family == "RedHat"
-
 # Link the hooks so they follow enroot package upgrades. force replaces the plain
 # copies earlier versions of this role installed.
 - name: Install slurm-pmi hook
@@ -42,9 +25,8 @@
     force: true
   when: is_compute
 
-# Resize /run temporary file system, which is used to import docker image.
-#  - Default pyxis runtime_path is: /run/pyxis
-# If image is bigger than the file system, the importing will be failed
+# An image pyxis imports to a squashfs file (resize_run_partition, defaults) must fit
+# in /run, where runtime_path is.
 - name: Resize /run partition
   ansible.posix.mount:
     name: /run

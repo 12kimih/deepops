@@ -6,8 +6,16 @@ _podman_runroot: /run/containers/storage
 _podman_graphroot: /var/lib/containers/storage
 # Root's podman database under the graph root: sqlite (podman 4.8 and newer) or BoltDB.
 _podman_root_databases: [db.sql, libpod/bolt_state.db]
-# The apparmor package's profiles that grant rootless podman user namespaces.
-podman_apparmor_profiles: [podman, crun, slirp4netns]
+# The apparmor package's profiles that grant rootless podman user namespaces: podman
+# makes the rootless one, the runtime (podman_runtime) one a container asks for, and
+# slirp4netns joins podman's. Each attaches to the distribution's path (/usr/bin/<name>).
+podman_apparmor_profiles: [podman, "{{ podman_runtime }}", slirp4netns]
+# The short-name drop-in (registries.conf.d is read in name order; Ubuntu's own file
+# there, shortnames.conf, sets only aliases).
+_podman_registries_dropin: /etc/containers/registries.conf.d/50-deepops-short-names.conf
+# The network backend each store chose the first time podman ran with it, kept in the
+# store (containers/common libnetwork: defaultNetworkBackend under the graph root).
+_podman_network_backend_file: defaultNetworkBackend
 # Where the retired docker-rootless role installed (its rootlessdocker_install_dir default).
 podman_retired_docker_rootless_dir: "{{ sm_software_path }}/rootless-docker"
 # What the component installs, for its record (roles/component_record): the packages
@@ -17,6 +25,8 @@ _podman_os_packages: [apparmor, shadow-utils]
 podman_items: >-
   {{ podman_packages[ansible_facts.os_family] | default([]) | reject('in', _podman_os_packages)
      | map('regex_replace', '^', 'package:') | list
+     + (['package:containernetworking-plugins'] if _podman_cni_stores | default([]) | length > 0 else [])
      + ['file:/etc/containers/storage.conf',
         'file:/etc/containers/containers.conf.d/50-deepops-rootless.conf',
-        'dir:/etc/containers/containers.conf.d'] }}
+        'dir:/etc/containers/containers.conf.d']
+     + (['file:' ~ _podman_registries_dropin] if podman_unqualified_search_registries | length > 0 else []) }}

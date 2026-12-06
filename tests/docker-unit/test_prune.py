@@ -20,12 +20,22 @@ BLOCK = next(
 UNIT = next(t for t in BLOCK["block"] if same_name(t.get("name"), "Install the prune service"))["copy"][
     "content"
 ]
-STEPS = re.findall(r"^ExecStart=/usr/bin/docker (\w+) prune (.*)$", UNIT, re.M)
+# The image step is docker-prune-images (templates/docker-prune-images.j2), which keeps
+# the images deepops' services run and then prunes the rest with the same arguments.
+IMAGES = (ROOT / "roles/docker/templates/docker-prune-images.j2").read_text()
+STEPS = [
+    ("image", re.search(r"^docker image prune (.*)$", IMAGES, re.M).group(1).replace('"until=$age"', "until={{ docker_prune_after }}"))
+    if line.startswith("{{ _docker_prune_images_command }} ") else re.match(r"/usr/bin/docker (\w+) prune (.*)$", line).groups()
+    for line in re.findall(r"^ExecStart=(.*)$", UNIT, re.M)
+]  # fmt: skip
 
 
 class PruneUnit(unittest.TestCase):
     def test_every_store_has_a_step(self):
         self.assertEqual([store for store, _ in STEPS], ["container", "image", "builder", "volume"])
+
+    def test_the_image_step_is_given_the_one_age(self):
+        self.assertIn("ExecStart={{ _docker_prune_images_command }} {{ docker_prune_after }}", UNIT)
 
     def test_aged_stores_use_the_one_age(self):
         for store, args in STEPS:

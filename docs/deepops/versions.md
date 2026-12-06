@@ -25,7 +25,7 @@ pin). Each component's update steps are in [update-deepops.md](update-deepops.md
 | deploy_defaults | `ngc_ready_tensorflow_container` | `nvcr.io/nvidia/tensorflow:25.02-tf2-py3@sha256:c83b37d26f19` |  |
 | deploy_defaults | `validation_python_container` | `python:3.15-slim@sha256:65a65fc7b30b` |  |
 | deploy_defaults | `validation_small_container` | `alpine:3.20@sha256:d9e853e87e55` |  |
-| docker | `docker_engine_version` | `29.10.0` |  |
+| docker | `docker_engine_version` | `29.10.1` |  |
 | easy-build | `easybuild_version` | `5.4.2` |  |
 | easy-build | `easybuild_setuptools_version` | `82.0.1` |  |
 | enroot | `enroot_version` | `4.2.1` |  |
