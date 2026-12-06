@@ -27,6 +27,14 @@ nft_table_description: ""
 # try-restart); unmasked for a site that keeps its own rules there.
 nft_table_distribution_service: masked
 
+# Seconds the host waits, after loading a changed table, for the run to reach it again
+# over a new connection before it puts the previous table back (roles/way_back: the
+# transaction roles/netplan uses). 0 loads without a way back. A table that can cut
+# Ansible off (what may reach the host, roles/ingress_policy) sets it.
+nft_table_way_back_seconds: 0
+# Where a changed table's predecessor is kept while the run confirms it.
+nft_table_way_back_dir: "/var/backups/nft-table/{{ nft_table_name }}"
+
 # tasks_from: port_owner: the declaring role's name and its ports (see that file).
 nft_table_port_owner: ""
 nft_table_port_owner_ports: []

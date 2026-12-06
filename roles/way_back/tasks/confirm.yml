@@ -1,0 +1,20 @@
+---
+# Over a new connection: one kept open from before the change (SSH multiplexing) could
+# outlive a change that refuses every new one.
+- name: Drop the connection to the host
+  ansible.builtin.meta: reset_connection
+
+- name: Reach the host again
+  ansible.builtin.wait_for_connection:
+    delay: 5
+    timeout: "{{ way_back_seconds | int - 60 }}"
+  when: not ansible_check_mode
+
+- name: Disarm the way back
+  change_command:
+    argv: [systemctl, stop, "{{ way_back_name }}.timer"]
+
+- name: Drop what was kept to go back to
+  ansible.builtin.file:
+    path: "{{ way_back_dir }}"
+    state: absent

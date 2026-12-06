@@ -1,0 +1,14 @@
+---
+galaxy_info:
+  namespace: deepops
+  author: DeepOps
+  role_name: way_back
+  description: A change that could cut Ansible off from a host, undone by the host itself unless the run reaches it again
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"
+  platforms:
+    - name: Ubuntu
+      versions: [jammy, noble]
+    - name: EL
+      versions: ["8", "9"]
+dependencies: []

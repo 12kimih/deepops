@@ -1,0 +1,40 @@
+---
+# way_back -- a change that could cut Ansible off from the host it changes (a network
+# configuration, a firewall table), made as a transaction the host itself can undo:
+#
+#   tasks_from: check    refuse while an earlier change is unfinished (its timer pending
+#                        or running, or its kept state still there: a rollback ran or a
+#                        run stopped half way), and clear a finished timer of the name
+#   tasks_from: arm      keep what to go back to (way_back_keep), then arm a timer that
+#                        runs way_back_restore after way_back_seconds and records what it
+#                        did in <way_back_dir>/rolled-back
+#   (the caller makes the change)
+#   tasks_from: confirm  reach the host again over a new connection, then disarm the
+#                        timer and drop the kept state
+#   tasks_from: abort    the change could not be made: put the kept state back at once
+#                        (way_back_undo), disarm, drop the kept state
+#
+# A change that cuts the host off is undone by the host after way_back_seconds, and the
+# next run refuses (check) until an operator has read what the rollback left. The timer
+# is the host's own (systemd-run), so a session that ends cannot take the way back with it.
+# A converged run, which changes nothing, never arms one: the caller includes arm and
+# confirm only for a change. roles/netplan and roles/nft_table use it.
+
+# The transient unit's name (<name>.timer, <name>.service).
+way_back_name: ""
+# Where the state to go back to is kept, and the rollback's record (rolled-back).
+way_back_dir: ""
+# How long the host waits for the run to reach it again before it goes back; the run
+# itself gives up reaching it a minute earlier.
+way_back_seconds: 300
+# Shell, with $1 the kept directory (made empty, mode 0700, before it runs): save what to
+# go back to.
+way_back_keep: ""
+# Shell, with $1 the kept directory: put the kept state back and make it live. Its output
+# goes into the record; its exit status is the rollback's.
+way_back_restore: ""
+# Shell, with $1 the kept directory: put the kept state back when the change failed before
+# it took effect (the rescue); way_back_restore when empty.
+way_back_undo: ""
+# What the refusal tells the operator to compare against the kept state.
+way_back_what: the host
