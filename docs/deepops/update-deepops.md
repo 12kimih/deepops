@@ -505,13 +505,13 @@ On DGX systems follow the DGX User Guide instead.
 CUDA is served as Lmod modules, one per CUDA minor, by default. When NVIDIA releases a new patch or minor, regenerate the role's catalog (it pins each runfile with NVIDIA's checksum) and re-run the playbook, in a maintenance window since the previous patch of a minor is removed:
 
 ```bash
-python3 scripts/deepops/cuda_releases.py      # rewrites cuda_releases in roles/nvidia_cuda_toolkit/defaults
+python3 scripts/deepops/cuda_releases.py      # rewrites cuda_releases in roles/cuda_toolkit_defaults/defaults
 ansible-playbook -K playbooks/slurm-cluster/nvidia-cuda-toolkit.yml   # slurm_install_cuda_toolkit: true
 ```
 
-The newest toolkits arrive by themselves up to the CUDA major the driver branch serves (`nvidia_driver_branch`); a new CUDA major needs the driver raised first. `cuda_toolkit_oldest` sets how far back the modules go.
+Every minor from `cuda_toolkit_oldest` through the driver branch's CUDA major is a module. The default is the newest up to the CUDA release the driver branch ships with (`nvidia_driver_branch`; each CUDA release's branch is the table `nvidia_cuda_release_driver_branch` in `roles/nvidia_versions`, which needs a row for every catalog minor and refuses a branch newer than its newest row), so a plain `module load cuda` builds what the driver runs. A newer minor runs on the driver through NVIDIA's forward compatibility libraries of its release (the catalog's `compat_deb`, unpacked into `<toolkit>/compat` where NVIDIA's matrix `nvidia_cuda_compat_driver_branches` supports the driver's branch), which its module puts first, so its programs need the module loaded when they run; the module skips them on a host whose running driver is at or past theirs. It is marked in `module avail`, says so when loaded, and is the default only with `cuda_toolkit_default_from: newest` (default `driver`). Raising the driver branch moves the default, the marks and the libraries. Each module gives nvcc a host compiler it accepts (`cuda_toolkit_host_gcc`, installed by `roles/cuda_host_compiler` on every host), a minor with none the distribution carries is not offered, and the role builds a CUDA program with every module as an unprivileged user after installing.
 
-For the single system-wide toolkit instead (`slurm_install_cuda: true`), set the package in `cuda_version`, for example `cuda-toolkit-13-2`, and re-run `playbooks/nvidia-software/nvidia-cuda.yml`.
+For the single system-wide toolkit instead (`slurm_install_cuda: true`), the package follows the driver's CUDA release (`cuda_version`, for example `cuda-toolkit-13-0` for R580; set it to pin another); re-run `playbooks/nvidia-software/nvidia-cuda.yml`.
 
 #### Updating the monitoring stack
 

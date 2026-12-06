@@ -22,7 +22,12 @@
 #   --silent       non-interactive
 #   --toolkit      install the CUDA Toolkit only (no driver -- host driver safe)
 #   --toolkitpath  per-version install location
-#   --override     ignore compiler/toolkit detection checks (newer host gcc)
+#   --override     "Ignores compiler, third-party library, and toolkit detection checks
+#                  which would prevent the CUDA Toolkit from installing": the compiler
+#                  check judges this host's default g++, which an older toolkit's nvcc
+#                  refuses though its module gives nvcc another ("the prerequisites will
+#                  still be required to use the NVIDIA CUDA Toolkit"); present.yml
+#                  proves each module compiles instead
 #   --no-man-page  skip man pages
 #   --tmpdir       scratch dir (in case /tmp is small)
 # The runfile writes nvcc early, so an install killed part-way (a full disk) would pass

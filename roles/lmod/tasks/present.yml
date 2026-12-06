@@ -93,6 +93,14 @@
     lmod_register_name: lmod
     lmod_register_paths: "{{ lmod_module_paths }}"
 
+- name: Write the site's module properties
+  ansible.builtin.template:
+    src: lmodrc.lua.j2
+    dest: "{{ lmod_properties_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+
 # The docs' shell integration (https://lmod.readthedocs.io/en/latest/030_installing.html):
 # init/profile and init/cshrc linked as z00_lmod.* define `module` in every login shell
 # (roles/login_shells makes each login read /etc/profile.d); the hooks below add the

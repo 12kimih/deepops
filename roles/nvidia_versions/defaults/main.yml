@@ -7,8 +7,13 @@
 nvidia_driver_branch: "580"
 
 # The driver branch each CUDA release (major.minor) ships with: CUDA toolkit release
-# notes, "CUDA Toolkit and Corresponding Driver Versions" (the runfile names carry it).
-# A new CUDA release is one more line here; every relation below is computed from it.
+# notes, "CUDA Toolkit and Corresponding Driver Branch" (13.5 R620, 13.4 R615, 13.3 R610,
+# 13.2 R595, 13.1 R590, 13.0 R580) and, before 13.0, the driver of each release's
+# runfile. A driver branch fully supports the toolkits up to its own release; the newer
+# minors of its major run under minor version compatibility only. A new CUDA release is
+# one more line here (every catalog minor needs one, tests/nvidia-versions), and a
+# driver branch newer than every line is refused until its release is added, so raising
+# nvidia_driver_branch restates what it supports.
 # https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html
 nvidia_cuda_release_driver_branch:
   "11.0": 450
@@ -33,6 +38,27 @@ nvidia_cuda_release_driver_branch:
   "13.1": 590
   "13.2": 595
   "13.3": 610
+  "13.4": 615
+  "13.5": 620
+# The driver branches each CUDA release's forward compatibility package (cuda-compat-X-Y,
+# the newer user-mode driver for an older kernel driver) supports: NVIDIA's support
+# matrix, the "C" (compatible) cells. A branch not listed for a release is not supported
+# ("Branches not listed in the table above are end of life and are not supported targets
+# for compatibility"); a release's own branch needs no package.
+# https://docs.nvidia.com/deploy/cuda-compatibility/forward-compatibility.html
+nvidia_cuda_compat_driver_branches:
+  "12.3": [535]
+  "12.4": [535]
+  "12.5": [535]
+  "12.6": [535]
+  "12.8": [535]
+  "12.9": [535, 570]
+  "13.0": [535, 570]
+  "13.1": [535, 570, 580]
+  "13.2": [535, 570, 580, 590]
+  "13.3": [535, 570, 580, 590, 595]
+  "13.4": [535, 570, 580, 590, 595, 610]
+  "13.5": [535, 580, 595, 610, 615]
 # The oldest driver branch each CUDA major runs on (minor version compatibility).
 nvidia_cuda_min_driver_branch: "{{ nvidia_cuda_release_driver_branch | cuda_min_driver_branch }}"
 # The CUDA release the driver branch ships with: what a build against NVML or the CUDA

@@ -295,13 +295,19 @@ deepops_component_registry:
     role: nvidia_cuda
     rules:
       - {switch: "{{ slurm_install_cuda }}", group: slurm-cluster}
+  # The host compiler each CUDA module gives nvcc, wherever the modules are seen.
+  cuda_host_compiler:
+    user: [cuda_compile]
+    rules:
+      - {switch: "{{ slurm_install_cuda_toolkit }}", group: slurm-cluster}
   # CUDA toolkits as Lmod modules, installed by the first controller into the shared
-  # software tree every node mounts.
+  # software tree every node mounts; it proves each module compiles with its compiler.
   cuda_toolkit:
     user: [cuda_compile, cuda_default_vs_driver, job_modules, gpu_cuda_default]
     role: nvidia_cuda_toolkit
     rules:
       - {switch: "{{ slurm_install_cuda_toolkit }}", group: slurm-master, first: true}
+    needs: [cuda_host_compiler]
   # EasyBuild, installed by the first controller into the shared software tree; what it
   # built is data.
   easybuild:

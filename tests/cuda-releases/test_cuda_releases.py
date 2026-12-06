@@ -44,6 +44,38 @@ class Generator(unittest.TestCase):
         )
 
 
+class Compat(unittest.TestCase):
+    INDEX = (
+        "Package: cuda-compat-13-5\nVersion: 620.70.06-1ubuntu1\nFilename: ./cuda-compat-13-5_620.70.06-1ubuntu1_amd64.deb\nSHA256: aa\n\n"
+        "Package: cuda-compat-13-5\nVersion: 620.70.10-1ubuntu1\nFilename: ./cuda-compat-13-5_620.70.10-1ubuntu1_amd64.deb\nSHA256: bb\n\n"
+        "Package: cuda-compat-13-4\nVersion: 615.71.09-2ubuntu1\nFilename: ./a_615.71.09-2.deb\nSHA256: cc\n\n"
+        "Package: cuda-compat-13-4\nVersion: 615.71.10-1ubuntu1\nFilename: ./b_615.71.10-1.deb\nSHA256: dd\n\n"
+        "Package: cuda-compat-13-4-dev\nVersion: 999-1\nFilename: ./x.deb\nSHA256: ee\n"
+    )
+
+    def test_the_newest_package_of_each_minor(self):
+        self.assertEqual(
+            cr.compat_in(self.INDEX),
+            {
+                (13, 5): ("cuda-compat-13-5_620.70.10-1ubuntu1_amd64.deb", "bb", "620.70.10"),
+                (13, 4): ("b_615.71.10-1.deb", "dd", "615.71.10"),
+            },
+        )
+
+    def test_rendered_beside_its_toolkit(self):
+        block = cr.render(
+            [((13, 5, 0), "cuda_13.5.0_linux.run", "6c"), ((13, 0, 3), "r.run", "13")],
+            {(13, 5): ("c.deb", "bb", "620.70.10")},
+        )
+        rows = yaml.safe_load(block.replace(cr.BEGIN, "").replace(cr.END, ""))["cuda_releases"]
+        self.assertEqual(rows[0]["compat_checksum"], "sha256:bb")
+        self.assertNotIn("compat_deb", rows[1])
+
+    def test_the_role_downloads_from_the_index_it_was_read_from(self):
+        defaults = yaml.safe_load(cr.DEFAULTS.read_text())
+        self.assertEqual(defaults["cuda_toolkit_compat_url"], cr.COMPAT_REPO)
+
+
 class Catalog(unittest.TestCase):
     def setUp(self):
         self.defaults = yaml.safe_load(cr.DEFAULTS.read_text())

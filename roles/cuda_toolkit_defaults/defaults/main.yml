@@ -1,0 +1,90 @@
+---
+# The CUDA toolkits a cluster offers as Lmod modules, named once: roles/nvidia_cuda_toolkit
+# installs them into the shared tree and writes their modulefiles, roles/cuda_host_compiler
+# installs the host compiler each one needs on every host that sees the modules.
+
+# Which toolkits: the newest patch of every CUDA minor release from cuda_toolkit_oldest
+# through the CUDA major of the nodes' driver (people need the version their framework
+# was built with). Users pick a minor (`module load cuda/12.4`); a patch release replaces
+# the previous patch of its minor in place. A minor newer than the driver's CUDA release
+# (nvidia_driver_cuda_release, roles/nvidia_versions) runs on the driver through NVIDIA's
+# forward compatibility libraries of its release, put first by its module where NVIDIA
+# supports them on the driver's branch (nvidia_cuda_compat_driver_branches), so its
+# programs need the module loaded when they run; elsewhere only under minor version
+# compatibility (code built for the GPU's architecture, no PTX JIT). Such a module is
+# marked in `module avail` and says so when loaded. Raising the driver branch moves the
+# marks and the libraries by itself.
+# https://docs.nvidia.com/deploy/cuda-compatibility/forward-compatibility.html
+cuda_toolkit_oldest: "11.8"
+cuda_versions: >-
+  {{ cuda_releases | cuda_toolkits_offered(cuda_toolkit_oldest, nvidia_driver_cuda_release,
+                                           nvidia_driver_branch, nvidia_cuda_compat_driver_branches) }}
+# The default module (`module load cuda`): driver, the newest release the driver itself
+# supports (a program built with it runs without the module loaded); or newest, the
+# newest offered that runs, through its forward compatibility libraries (its programs
+# need the module loaded when they run).
+cuda_toolkit_default_from: driver
+# Where the forward compatibility packages come from (the catalog names each one and
+# its checksum; unpacked into the toolkit's tree, never installed).
+cuda_toolkit_compat_url: "https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64"
+
+# The newest GCC major each CUDA minor's nvcc accepts: the "Supported Compilers" table
+# (GCC, x86_64) of that release's CUDA Installation Guide for Linux; nvcc checks the major
+# only ("NVCC performs a version check on the host compiler's major version") and its
+# crt/host_config.h refuses a newer one ("#error -- unsupported GNU version!"). Every
+# release lists GCC 6 as the oldest. A minor without a row is not offered (11.0 to 11.3:
+# 11.0's guide is no longer published); every later catalog minor needs one
+# (tests/cuda-releases).
+# https://docs.nvidia.com/cuda/archive/<release>/cuda-installation-guide-linux/index.html
+cuda_toolkit_host_gcc:
+  "11.4": 11
+  "11.5": 11
+  "11.6": 11
+  "11.7": 11
+  "11.8": 11
+  "12.0": 12
+  "12.1": 12
+  "12.2": 12
+  "12.3": 12
+  "12.4": 13
+  "12.5": 13
+  "12.6": 13
+  "12.8": 14
+  "12.9": 14
+  "13.0": 15
+  "13.1": 15
+  "13.2": 15
+  "13.3": 15
+  "13.4": 16
+  "13.5": 16
+
+# Every CUDA minor release NVIDIA publishes (newest patch), its x86_64 runfile and
+# NVIDIA's checksum for it (docs/sidebar/md5sum.txt, the only one published for
+# runfiles). Regenerate with scripts/deepops/cuda_releases.py; never edit by hand.
+# BEGIN GENERATED: cuda_releases (scripts/deepops/cuda_releases.py)
+cuda_releases:
+  - {version: "11.0.3", runfile: "cuda_11.0.3_450.51.06_linux.run", checksum: "md5:70af4cebe30549b9995fb9c57d538214"}
+  - {version: "11.1.1", runfile: "cuda_11.1.1_455.32.00_linux.run", checksum: "md5:c24e2755e3868692051a38797ce01044"}
+  - {version: "11.2.2", runfile: "cuda_11.2.2_460.32.03_linux.run", checksum: "md5:955ae5d59531923d32a3bfe3f68a7dfe"}
+  - {version: "11.3.1", runfile: "cuda_11.3.1_465.19.01_linux.run", checksum: "md5:065d2a85decd34afab7e135c009830ee"}
+  - {version: "11.4.4", runfile: "cuda_11.4.4_470.82.01_linux.run", checksum: "md5:21e66ea7ea4f0e39f752a7f6269614ab"}
+  - {version: "11.5.2", runfile: "cuda_11.5.2_495.29.05_linux.run", checksum: "md5:2c33591bb5b33a3d4bffafdc7da76fe4"}
+  - {version: "11.6.2", runfile: "cuda_11.6.2_510.47.03_linux.run", checksum: "md5:2989d2d2a943fa5e2a1f29f660221788"}
+  - {version: "11.7.1", runfile: "cuda_11.7.1_515.65.01_linux.run", checksum: "md5:cd470869c316fb7f389b3fdf34edec5f"}
+  - {version: "11.8.0", runfile: "cuda_11.8.0_520.61.05_linux.run", checksum: "md5:d6cf26349e5a4104b8683e26b717fa22"}
+  - {version: "12.0.1", runfile: "cuda_12.0.1_525.85.12_linux.run", checksum: "md5:2a5b80f322151e25ed792029e4571318"}
+  - {version: "12.1.1", runfile: "cuda_12.1.1_530.30.02_linux.run", checksum: "md5:2f0a4127bf797bf4eab0be2a547cb8d0"}
+  - {version: "12.2.2", runfile: "cuda_12.2.2_535.104.05_linux.run", checksum: "md5:a32d82924645e0369c14acaebd54bff1"}
+  - {version: "12.3.2", runfile: "cuda_12.3.2_545.23.08_linux.run", checksum: "md5:9d3585b651f4909f72c4db379beb3e01"}
+  - {version: "12.4.1", runfile: "cuda_12.4.1_550.54.15_linux.run", checksum: "md5:afc99bab1d8c6579395d851d948ca3c1", compat_deb: "cuda-compat-12-4_550.163.01-0ubuntu1_amd64.deb", compat_checksum: "sha256:e80aa09b12f22238f9fa36b8793bcb7cbca9c2e152fe153de4a4588841e18551", compat_driver: "550.163.01"}
+  - {version: "12.5.1", runfile: "cuda_12.5.1_555.42.06_linux.run", checksum: "md5:6521c4c2f3872e40e2c18ddf685b62bf", compat_deb: "cuda-compat-12-5_555.42.06-1_amd64.deb", compat_checksum: "sha256:39a8c24f7df653c3a07e24073656233b78c463997cc5e92c343c2c5c1cf89cb9", compat_driver: "555.42.06"}
+  - {version: "12.6.3", runfile: "cuda_12.6.3_560.35.05_linux.run", checksum: "md5:29d297908c72b810c9ceaa5177142abd", compat_deb: "cuda-compat-12-6_560.35.05-0ubuntu1_amd64.deb", compat_checksum: "sha256:bdd89d12cf194736916af2ae58632021f24d960b2aed0be2f96b439cc7b1838e", compat_driver: "560.35.05"}
+  - {version: "12.8.2", runfile: "cuda_12.8.2_570.211.01_linux.run", checksum: "md5:82a348acc1271169ce3d2126f941f65f", compat_deb: "cuda-compat-12-8_570.211.01-0ubuntu1_amd64.deb", compat_checksum: "sha256:e980bf55b8d1f6390f07968df46644c971a52f4e4129067d33d1445fac716893", compat_driver: "570.211.01"}
+  - {version: "12.9.2", runfile: "cuda_12.9.2_575.57.08_linux.run", checksum: "md5:9b91ed7b1fb15f2ba42b94135dbc95b8", compat_deb: "cuda-compat-12-9_575.57.08-0ubuntu1_amd64.deb", compat_checksum: "sha256:d6571727935e52731a415e22df4d0f0a8717f35c9937d4c4a9fe286297dceaab", compat_driver: "575.57.08"}
+  - {version: "13.0.3", runfile: "cuda_13.0.3_580.126.20_linux.run", checksum: "md5:13acdcabcb9e939f716c29eff8c12181", compat_deb: "cuda-compat-13-0_580.196.11-1ubuntu1_amd64.deb", compat_checksum: "sha256:c0b46764a398c80fee02b6d7befec4f943e76b8b94f58cdac7b02bf4709efab7", compat_driver: "580.196.11"}
+  - {version: "13.1.2", runfile: "cuda_13.1.2_590.48.01_linux.run", checksum: "md5:30335614adb11ca310c61ba1105de4fc", compat_deb: "cuda-compat-13-1_590.48.01-0ubuntu1_amd64.deb", compat_checksum: "sha256:5d63a1fd4806c60b82d3f93bdcb6eb8e2b56b4ee4900c1ce5a98e8312d5bcf98", compat_driver: "590.48.01"}
+  - {version: "13.2.2", runfile: "cuda_13.2.2_595.71.05_linux.run", checksum: "md5:5d7a0bc1f719655f2083fc711cacf7cf", compat_deb: "cuda-compat-13-2_595.112.13-1ubuntu1_amd64.deb", compat_checksum: "sha256:4f9da9a375d81919a7013ea0281d0c12318566e0470285783e741cde61916dee", compat_driver: "595.112.13"}
+  - {version: "13.3.1", runfile: "cuda_13.3.1_610.43.02_linux.run", checksum: "md5:7c8d3eca60ee10d2c290bdc045f88f09", compat_deb: "cuda-compat-13-3_610.57.04-1ubuntu1_amd64.deb", compat_checksum: "sha256:5150dbbe6376c29a53ec01730aa1b335f192d5965e95be71a448a719f10044a4", compat_driver: "610.57.04"}
+  - {version: "13.4.3", runfile: "cuda_13.4.3_linux.run", checksum: "md5:d79b49d3ab39f5d45d48d91b31275de4", compat_deb: "cuda-compat-13-4_615.71.10-1ubuntu1_amd64.deb", compat_checksum: "sha256:f62ed0d30d8939bba3a7b55727e3fd70d657ae4973fa2875e775068a2c305f30", compat_driver: "615.71.10"}
+  - {version: "13.5.0", runfile: "cuda_13.5.0_linux.run", checksum: "md5:6c1f56882ef5804043b15ff09e75d630", compat_deb: "cuda-compat-13-5_620.70.10-1ubuntu1_amd64.deb", compat_checksum: "sha256:d492fd9012688107c3593effaa07d62a4ab246158aaff67d1ef905a69eed342a", compat_driver: "620.70.10"}
+# END GENERATED: cuda_releases

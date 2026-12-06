@@ -1,0 +1,17 @@
+---
+# The host compiler each CUDA module gives nvcc, on every host that sees the modules
+# (roles/cuda_host_compiler): present on slurm-cluster while slurm_install_cuda_toolkit is
+# on, removed elsewhere. The toolkits' own play (nvidia-cuda-toolkit.yml) runs after it
+# and proves each module compiles with them.
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  roles:
+    - role: deploy_defaults
+    - role: cuda_host_compiler
+      cuda_host_compiler_state: "{{ deepops_components.cuda_host_compiler | component_phase(deepops_phase) }}"
+  environment: "{{ proxy_env }}"
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

@@ -52,11 +52,19 @@ For **CUDA specifically**, the `nvidia_cuda_toolkit` role
 (`slurm_install_cuda_toolkit: true`; `slurm-cluster.yml` or
 `playbooks/slurm-cluster/nvidia-cuda-toolkit.yml` deploys it on the first slurm-master,
 which owns the shared tree, and turning it off removes the toolkits) installs the newest patch of every
-CUDA minor from `cuda_toolkit_oldest` (default 11.8) up to the newest the driver branch
-runs, from the official NVIDIA runfiles into a shared `/sw/cuda/<version>` tree, with one
+CUDA minor from `cuda_toolkit_oldest` (default 11.8) through the driver branch's CUDA
+major, from the official NVIDIA runfiles into a shared `/sw/cuda/<version>` tree, with one
 Lmod modulefile per minor: users `module load cuda/12.4` on any node (`cuda/12.4.1` loads
-the same toolkit, and a bare `module load cuda` the newest; the host driver is never
-touched). A patch release replaces the previous patch of its minor without changing the
+the same toolkit; the host driver is never touched). A bare `module load cuda` loads the
+newest minor up to the CUDA release the driver branch ships with (`cuda_toolkit_default_from:
+driver`; `newest` takes the newest minor that runs). A newer minor runs on the driver
+through NVIDIA's forward compatibility libraries of its release, unpacked into its tree
+where NVIDIA supports them on the driver's branch and put first by its module, so its
+programs need the module loaded when they run; it is marked `(N)` in `module avail` and
+says so when loaded. Each module gives nvcc a host compiler it
+accepts (`cuda_toolkit_host_gcc`; `roles/cuda_host_compiler` installs it on every host),
+and the role builds a CUDA program with every module as an unprivileged user after
+installing. A patch release replaces the previous patch of its minor without changing the
 module name a job script loads. A toolkit exists only in its tree: the role installs one at a
 time after checking free space (`cuda_install_free_gb`), deletes each runfile once installed,
 and removes what the runfile writes host-wide (`/usr/local/cuda`, `/etc/ld.so.conf.d/cuda-*.conf`,

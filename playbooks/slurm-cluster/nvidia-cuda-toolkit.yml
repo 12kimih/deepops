@@ -9,8 +9,14 @@
 # slurm-master while slurm_install_cuda_toolkit is on (it owns the shared tree, so
 # `module avail cuda` lists them everywhere), absent elsewhere (the tree goes only
 # from the host that installed it). Which toolkits: cuda_toolkit_oldest and the
-# driver branch (roles/nvidia_cuda_toolkit/defaults/main.yml). Users see them through
+# driver branch (roles/cuda_toolkit_defaults). Users see them through
 # Lmod (slurm-cluster/lmod.yml), which reads the tree they land in.
+# Run alone it brings the host compilers the modules need (its compile check uses them);
+# a deploy imports that play itself, before it.
+- name: The host compilers the CUDA modules give nvcc
+  import_playbook: cuda-host-compiler.yml
+  when: deepops_phase == 'converge'
+
 - name: CUDA toolkits in the shared software tree
   hosts: "{{ hostlist | default('slurm-cluster') }}"
   become: true

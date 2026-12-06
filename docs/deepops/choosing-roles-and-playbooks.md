@@ -141,7 +141,8 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `power_policy` | `power_policy` | `slurm_enable_power_policy` | `slurm-cluster` | - | with its switch |
 | `hpcsdk` | `nvidia_hpc_sdk` | `slurm_install_hpcsdk` | the first `slurm-login` | - | with its switch |
 | `cuda` | `nvidia_cuda` | `slurm_install_cuda` | `slurm-cluster` | - | with its switch |
-| `cuda_toolkit` | `nvidia_cuda_toolkit` | `slurm_install_cuda_toolkit` | the first `slurm-master` | - | with its switch |
+| `cuda_host_compiler` | `cuda_host_compiler` | `slurm_install_cuda_toolkit` | `slurm-cluster` | - | with its switch |
+| `cuda_toolkit` | `nvidia_cuda_toolkit` | `slurm_install_cuda_toolkit` | the first `slurm-master` | `cuda_host_compiler` | with its switch |
 | `easybuild` | `easy-build` | `slurm_install_easybuild` | the first `slurm-master` | - | with its switch |
 | `enroot` | `enroot` | `slurm_install_enroot` | `slurm-cluster` | `nvidia_container_toolkit` | with its switch |
 | `pyxis` | `pyxis` | `slurm_install_enroot`, `slurm_install_pyxis` | `slurm-cluster` | `enroot` | with its switch |

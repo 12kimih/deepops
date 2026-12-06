@@ -1,0 +1,34 @@
+---
+# The host compiler each offered toolkit uses on this host (cuda_host_compilers,
+# plugins/filter/cuda_toolkit.py), from what the distribution carries: the default g++
+# and, on the Debian family, the versioned g++-N packages (none are looked for elsewhere
+# yet). Sets cuda_toolkit_compilers: cuda_versions, each entry with its compiler (gcc,
+# gcc_package, ccbin) or why it has none (no_compiler). Read-only: both roles that need
+# the answer run it, the toolkit host for the modulefiles and every host for the packages.
+
+# apt-cache pkgnames matches a prefix literally (policy and show read "g++-15" as a regular
+# expression and answer for clang-15).
+- name: List the versioned g++ packages the distribution carries
+  ansible.builtin.command: apt-cache pkgnames g++-
+  register: _cuda_gxx_names
+  changed_when: false
+  check_mode: false  # read-only
+  when: ansible_facts.os_family == "Debian"
+
+- name: Read the version of the distribution's default g++
+  ansible.builtin.command: >-
+    {{ 'apt-cache show --no-all-versions g++' if ansible_facts.os_family == 'Debian'
+       else 'dnf repoquery --quiet --latest-limit 1 --queryformat %{version} gcc-c++' }}
+  register: _cuda_gxx_default
+  changed_when: false
+  check_mode: false  # read-only
+
+- name: Choose the host compiler of each toolkit
+  ansible.builtin.set_fact:
+    cuda_toolkit_compilers: >-
+      {{ cuda_versions | cuda_host_compilers(cuda_toolkit_host_gcc, _cuda_gxx_default.stdout | cuda_gcc_major(_gxx), _available) }}
+  vars:
+    _gxx: "{{ 'g++' if ansible_facts.os_family == 'Debian' else 'gcc-c++' }}"
+    _available: >-
+      {{ _cuda_gxx_names.stdout_lines | default([]) | select('match', '^g\+\+-[0-9]+$')
+         | map('regex_replace', '^g\+\+-', '') | map('int') | list }}

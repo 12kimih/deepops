@@ -1,0 +1,16 @@
+---
+dependencies:
+  - role: cuda_toolkit_defaults  # cuda_versions, cuda_toolkit_host_gcc, tasks_from host_compilers
+
+galaxy_info:
+  namespace: deepops
+  role_name: cuda_host_compiler
+  author: DeepOps
+  description: The host compilers the CUDA toolkit modules give nvcc (a component)
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"
+  platforms:
+    - name: Ubuntu
+      versions: [jammy, noble]
+    - name: EL
+      versions: ["8", "9"]

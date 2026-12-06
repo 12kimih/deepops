@@ -3,10 +3,12 @@
 # slurm_install_cuda (roles/deploy_defaults).
 cuda_state: present
 
-# The newest toolkit of the CUDA major the driver branch serves (nvidia_versions):
-# the unversioned cuda-toolkit would follow NVIDIA's newest release past what the
-# driver runs. A specific version looks like cuda-toolkit-13-2.
-cuda_version: "cuda-toolkit-{{ nvidia_driver_cuda_major }}"
+# The toolkit of the CUDA release the driver branch ships with (nvidia_driver_cuda_release,
+# roles/nvidia_versions), e.g. cuda-toolkit-13-0 for R580. cuda-toolkit-<major> and
+# cuda-toolkit follow NVIDIA's newest release past it, whose nvcc output carries PTX the
+# older driver cannot compile ("Applications that compile device code to PTX will not
+# work on older drivers", https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html).
+cuda_version: "cuda-toolkit-{{ nvidia_driver_cuda_release | replace('.', '-') }}"
 
 # DGX-specific vars may be used to target specific models,
 # because available versions for DGX may differ from the generic repo

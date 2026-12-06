@@ -1,13 +1,25 @@
 -- -*- lua -*-
--- NVIDIA CUDA Toolkit {{ item.version }}, loaded as cuda/{{ item.version | regex_replace("\\.[0-9]+$", "") }} (managed by the deepops nvidia_cuda_toolkit role)
+-- NVIDIA CUDA Toolkit {{ item.version }}, loaded as cuda/{{ item.version | cuda_minor }} (managed by the deepops nvidia_cuda_toolkit role)
 -- Lean, standard environment: CUDA_HOME, PATH (bin), LD_LIBRARY_PATH (lib64).
 -- CPATH / LIBRARY_PATH are intentionally NOT set -- injecting them into the
 -- global compiler search path causes cross-version header/lib conflicts; nvcc
 -- already finds its own headers and libraries.
+{% set minor = item.version | cuda_minor %}
+{% set driver = "CUDA " ~ minor ~ " is newer than the GPU driver (driver branch R" ~ nvidia_driver_branch ~ ", CUDA " ~ nvidia_driver_cuda_release ~ "; CUDA " ~ minor ~ " ships with R" ~ (nvidia_cuda_release_driver_branch[minor] | default('?')) ~ ")." %}
+{% set arch = "build for each GPU's architecture with nvcc -arch=sm_XY (XY: the compute capability without the dot, from nvidia-smi --query-gpu=name,compute_cap --format=csv in a job; -arch=native builds for the GPUs of the node you build on)" %}
+{% if item.compat %}
+{%   set driver_note = "Programs built with this module need it loaded when they run, in the job script too. " ~ driver ~ " The module puts NVIDIA's forward compatibility libraries for CUDA " ~ minor ~ " first, which lets them run on this driver. Not covered: OpenGL and Vulkan interop, and containers, which bring their own CUDA libraries. A GPU without forward compatibility support fails such a program with error 804; then " ~ arch ~ ", and load the module with CUDA_MODULE_NO_COMPAT=1 set. A program built with module load cuda (CUDA " ~ cuda_offered_default ~ ") runs without it." %}
+{% else %}
+{%   set driver_note = driver ~ " NVIDIA offers no forward compatibility libraries of CUDA " ~ minor ~ " for this driver branch, so its programs run here only under minor version compatibility: " ~ arch ~ ", because PTX from this toolkit does not run on the older driver, and features that need the newer driver fail with cudaErrorCallRequiresNewerDriver. For a build that runs as is: module load cuda (CUDA " ~ cuda_offered_default ~ ")." %}
+{% endif %}
 whatis("Name        : CUDA")
 whatis("Version     : {{ item.version }}")
-whatis("Description : NVIDIA CUDA Toolkit {{ item.version }} (official runfile, toolkit only)")
-help([[ NVIDIA CUDA Toolkit {{ item.version }}. Sets CUDA_HOME, PATH (bin), LD_LIBRARY_PATH (lib64). ]])
+whatis("Description : NVIDIA CUDA Toolkit {{ item.version }} (official runfile, toolkit only){{ '; newer than the GPU driver, see module help' if item.newer_than_driver else '' }}")
+help([[ NVIDIA CUDA Toolkit {{ item.version }}. Sets CUDA_HOME, PATH (bin), LD_LIBRARY_PATH (lib64){{ (', and nvcc\'s host compiler ' ~ item.ccbin) if item.ccbin else '' }}.
+{% if item.newer_than_driver %}
+{{ driver_note }}
+{% endif %}
+]])
 
 family("cuda")    -- loading another cuda version auto-swaps this one
 
@@ -15,3 +27,66 @@ local root = "{{ cuda_install_root }}/{{ item.version }}"
 setenv("CUDA_HOME", root)
 prepend_path("PATH",            pathJoin(root, "bin"))
 prepend_path("LD_LIBRARY_PATH", pathJoin(root, "lib64"))
+{% if item.ccbin %}
+
+-- This nvcc accepts GCC {{ cuda_toolkit_host_gcc[minor] }} at most, older than the distribution's
+-- default g++: it builds with {{ item.ccbin }} (roles/cuda_host_compiler installs it). A
+-- -ccbin of the user's own still wins.
+{%   if minor is version('12.5', '>=') %}
+pushenv("NVCC_CCBIN", "{{ item.ccbin }}")
+{%   else %}
+-- NVCC_CCBIN arrived in 12.5; before it the flag goes in first among the injected ones.
+prepend_path("NVCC_PREPEND_FLAGS", "-ccbin={{ item.ccbin }}", " ")
+{%   endif %}
+{% endif %}
+{% if item.newer_than_driver %}
+{%   if item.compat %}
+
+-- NVIDIA's forward compatibility libraries (cuda-compat, driver {{ item.compat_driver }}): a newer
+-- user-mode driver over the older kernel driver, first on the library path. Never over a
+-- kernel driver at or past their own: "older forward compatibility packages are not
+-- supported on new driver versions. Therefore the module load scripts should proactively
+-- query the system for whether the compatibility package can be used". A host without
+-- the driver (a login node) gets them, so a build there finds what a job will.
+local compat_driver = "{{ item.compat_driver }}"
+local function older(a, b)
+  local x, y = {}, {}
+  for n in a:gmatch("%d+") do x[#x + 1] = tonumber(n) end
+  for n in b:gmatch("%d+") do y[#y + 1] = tonumber(n) end
+  for i = 1, math.max(#x, #y) do
+    if (x[i] or 0) ~= (y[i] or 0) then return (x[i] or 0) < (y[i] or 0) end
+  end
+  return false
+end
+local running = nil
+local current = false
+local file = io.open("{{ cuda_driver_version_file }}", "r")
+if file then
+  running = (file:read("*a") or ""):match("%s(%d+%.%d+[%.%d]*)%s")
+  file:close()
+end
+if running and not older(running, compat_driver) then
+  current = true
+  if (mode() == "load") then
+    LmodMessage("The GPU driver " .. running .. " already supports CUDA {{ minor }}: its own libraries are used.")
+  end
+elseif os.getenv("CUDA_MODULE_NO_COMPAT") == "1" then
+  if (mode() == "load") then
+    LmodMessage("CUDA_MODULE_NO_COMPAT=1: the forward compatibility libraries are left out.")
+  end
+else
+  prepend_path("LD_LIBRARY_PATH", pathJoin(root, "compat"))
+end
+{%   else %}
+local current = false
+{%   endif %}
+
+-- Marked in `module avail` (Lmod's legend explains the mark). A module may name only a
+-- property Lmod knows, which roles/lmod writes into this file.
+if isFile("{{ lmod_properties_file }}") then
+  add_property("gpu_driver", "newer")
+end
+if (mode() == "load") and not current then
+  LmodMessage([[{{ driver_note }}]])
+end
+{% endif %}

@@ -4,7 +4,8 @@
     {{ table | cuda_min_driver_branch }}        -> {12: 525, 13: 580}: the oldest branch
                                                    each CUDA major runs on
     {{ table | cuda_release_for_driver(580) }}  -> "13.0": the newest CUDA release the
-                                                   driver branch ships with
+                                                   driver branch ships with (a branch
+                                                   past the table's newest is refused)
 
 NVIDIA's release notes pair every CUDA release with the driver branch it ships with
 (minor version compatibility: a major runs on the branch of its first release). Every
@@ -48,9 +49,15 @@ def cuda_min_driver_branch(table):
 
 
 def cuda_release_for_driver(table, branch):
-    served = [release for release, needs in _releases(table) if needs <= int(branch)]
+    releases = _releases(table)
+    served = [release for release, needs in releases if needs <= int(branch)]
     if not served:
         raise ValueError(f"no CUDA release in the table runs on driver branch {branch}")
+    if int(branch) > max(needs for _release, needs in releases):
+        raise ValueError(
+            f"driver branch {branch} is newer than every CUDA release in the table: add the release "
+            "it ships with (CUDA release notes, Corresponding Driver Branch)"
+        )
     major, minor = served[-1]
     return f"{major}.{minor}"
 
