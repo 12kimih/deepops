@@ -14,6 +14,8 @@ Private: Slack only, never the public docs.
 An empty fact is left out. Nothing here names a host, port or address: a test holds it.
 """
 
+import sys
+
 from . import commands, state
 
 
@@ -52,7 +54,8 @@ def welcome_round(members, seen_path, exists, dms, connect, command):
     """MEMBERS ({Slack member ID: login}): DM each login whose account EXISTS(login) and
     that SEEN_PATH does not list (through DMS, a cluster_tools.slack.Slack: logged for
     the administrators), then list it. The first look (no file) only records
-    the accounts there are, so a new bot does not greet everyone."""
+    the accounts there are, so a new bot does not greet everyone. A DM that fails is said
+    and left unlisted, tried again next round; it never stops the others."""
     with state.locked(seen_path, {}) as seen:
         first = "logins" not in seen
         known = set(seen.get("logins", []))
@@ -60,6 +63,10 @@ def welcome_round(members, seen_path, exists, dms, connect, command):
             if login in known or not exists(login):
                 continue
             if not first:
-                dms.dm(slack_id, welcome(connect, command, login), kind="welcome", login=login)
+                try:
+                    dms.dm(slack_id, welcome(connect, command, login), kind="welcome", login=login)
+                except Exception as e:  # noqa: BLE001 - tried again next round, never stops the others
+                    print(f"cluster-bot: account notice {login}: {e}", file=sys.stderr)
+                    continue
             known.add(login)
         seen["logins"] = sorted(known)

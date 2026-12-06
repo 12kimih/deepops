@@ -4,6 +4,7 @@ request.deny whatever the feature: in Korean to the people it is held for (a pro
 owners, by DM), in English in the administrators' channel (held_admin, decided_admin)."""
 
 from cluster_tools import rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools.slack import escape
 
 
 def button(text, action, value, style=None, confirm=None):
@@ -39,7 +40,8 @@ def held(user_mention, text, key):
 
 def held_admin(who, what, key):
     """(text, blocks) of a request held for the administrators, in their channel: WHO
-    asked (a login, as text), WHAT (the feature's describe_en)."""
+    asked (a login, as text), WHAT (the feature's describe_en); both escaped by the caller
+    (cluster_tools.slack.escape)."""
     text = f"Approval needed: {what} (asked by {who})"
     return text, [
         rich.section(f"**Approval needed**: {what}\nAsked by {who}"),
@@ -57,9 +59,9 @@ def decided_admin(outcome, approved, by):
     if not outcome.request:
         return "Already decided."
     if not approved:
-        return f"Denied by {by}."
-    error = outcome.data.get("error")
-    return f"Approved by {by}. " + (f"Failed: {error}" if error else "Done.")
+        return f"Denied by {escape(by)}."
+    error = outcome.data.get("error")  # what the system acted on answered
+    return f"Approved by {escape(by)}. " + (f"Failed: {escape(error)}" if error else "Done.")
 
 
 def decided(message, line):

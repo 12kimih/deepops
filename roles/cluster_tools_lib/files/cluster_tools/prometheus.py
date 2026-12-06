@@ -19,6 +19,7 @@ import urllib.parse
 import urllib.request
 
 from .exits import NoAnswer
+from .render import printable
 
 TIMEOUT = 30
 
@@ -55,10 +56,12 @@ class Prometheus:
             raise Error(f"{self.url}{path}: unreadable JSON: {e}") from None
 
     def query(self, expr, at=None):
-        """The result list of the instant query EXPR, now or AT (Unix time)."""
+        """The result list of the instant query EXPR, now or AT (Unix time), every label
+        made safe to print (render.printable): a label is what a host or a person named (a
+        process's name, a folder), shown in terminals and messages."""
         params = {"query": expr} if at is None else {"query": expr, "time": at}
         reply = self.get("/api/v1/query", **params)
         if not isinstance(reply, dict) or reply.get("status") != "success":
             why = reply.get("error") if isinstance(reply, dict) else reply[:200]
             raise Error(f"Prometheus query failed: {expr}: {why}")
-        return reply["data"]["result"]
+        return printable(reply["data"]["result"])

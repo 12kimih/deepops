@@ -1,10 +1,13 @@
-"""The Slack form and messages of shared data requests (cluster_bot.data)."""
+"""The Slack form and messages of shared data requests (cluster_bot.data). A path, a
+file name and an error are the home server's answer: each escaped into the text
+(cluster_tools.slack.escape)."""
 
 import time
 
 from cluster_tools import rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.enforcement import REPORT_ONLY
 from cluster_tools.render import size
+from cluster_tools.slack import escape
 
 from .blocks import field
 
@@ -42,8 +45,9 @@ def form(kinds):
 def ended(state, path, entry):
     """The requester's DM when a download ended."""
     if state == "done":
-        return f"내려받기 완료: {path} ({entry.get('file')}, {size(entry.get('bytes', 0))}), 모든 사용자 읽기 가능."
-    return f"내려받기 실패: {path} ({entry.get('error') or '알 수 없는 이유'})."
+        return (f"내려받기 완료: {escape(path)} ({escape(entry.get('file'))}, {size(entry.get('bytes', 0))}), "
+                "모든 사용자 읽기 가능.")  # fmt: skip
+    return f"내려받기 실패: {escape(path)} ({escape(entry.get('error') or '알 수 없는 이유')})."
 
 
 def _date(ts):
@@ -56,15 +60,17 @@ def notice_dm(path, stale_days, removal, enforced=True):
     report (not ENFORCED, cluster_tools.enforcement) it says nothing is removed, and no
     date."""
     if enforced:
-        text = f"공유 데이터 정리 예정: {path}, {_date(removal)} ({stale_days}일 동안 읽기 없음)."
+        text = f"공유 데이터 정리 예정: {escape(path)}, {_date(removal)} ({stale_days}일 동안 읽기 없음)."
     else:
-        text = f"공유 데이터 정리 대상 {REPORT_ONLY}: {path} ({stale_days}일 동안 읽기 없음), 삭제 없음."
+        text = (
+            f"공유 데이터 정리 대상 {REPORT_ONLY}: {escape(path)} ({stale_days}일 동안 읽기 없음), 삭제 없음."
+        )
     return text, [rich.section(text)]
 
 
 def would_remove_admin(path, stale_days, grace_days):
     """The data log's line on an entry the cleanup on report would have removed (English)."""
-    return (f"Would remove {path} (report: nothing removed): no file read in {stale_days} days, "
+    return (f"Would remove {escape(path)} (report: nothing removed): no file read in {stale_days} days, "
             f"nor within {grace_days} days of the notice")  # fmt: skip
 
 
@@ -93,14 +99,14 @@ def would_log_title(day, count):
 
 def removed_admin(path, stale_days, grace_days):
     """The data log's line on a removed entry (English)."""
-    return f"Removed {path}: no file read in {stale_days} days, nor within {grace_days} days of the notice"
+    return f"Removed {escape(path)}: no file read in {stale_days} days, nor within {grace_days} days of the notice"
 
 
 def failed_removal_admin(path, error):
     """The administrators' notice of an entry that could not be removed (English)."""
-    return f"Shared data not removed: {path}: {error}"
+    return f"Shared data not removed: {escape(path)}: {escape(error)}"
 
 
 def removed(path, stale_days, grace_days):
-    return (f"공유 데이터 정리 완료: {path} ({stale_days}일 동안 읽기 없음, "
+    return (f"공유 데이터 정리 완료: {escape(path)} ({stale_days}일 동안 읽기 없음, "
             f"알림 후 {grace_days}일 동안도 읽기 없음).")  # fmt: skip

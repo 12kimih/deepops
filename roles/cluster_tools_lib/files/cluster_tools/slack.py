@@ -7,6 +7,7 @@
     slack.update(channel, ts, text, blocks=None)                  -> edits a message
     member(slack, user, user_map, email_domain, cache) -> a person's Slack member ID
     slack.call(method, **params)            -> any other method, parsed
+    cursored(slack, method, key, **params)  -> every item of a list Slack pages, to its end
     sections(text), table(header, rows)     -> message blocks within Slack's limits
                                                (cluster_tools.rich: the Markdown every
                                                text is written in, sent as rich text)
@@ -93,7 +94,7 @@ import urllib.request
 from . import rich
 from .files import count_in_textfile
 from .prom import key
-from .render import width
+from .render import printable, width
 
 API = "https://slack.com/api/"
 TIMEOUT = 30
@@ -118,6 +119,10 @@ MEMBER = re.compile(r"[UW][A-Z0-9]+")
 MENTIONED = re.compile(r"(<(?:@[UW][A-Z0-9]+|!subteam\^[A-Z0-9]+|![a-z]+)(?:\|[^>]*)?>)(?: |$)")
 # How long a looked-up member ID is trusted (seconds).
 MEMBER_TTL = 86400
+# The page size of a list read with a cursor: Slack recommends 100 to 200 (its pagination
+# guide; conversations.list: "Must be an integer under 1000"). A page may hold fewer and
+# still not be the last: only an empty next_cursor ends a list (cursored()).
+PAGE = 200
 MAX_BLOCKS = 45  # Slack allows 50 blocks per message
 MAX_SECTION = 2900  # and 3000 characters per section text
 # The characters of shown text one thread reply holds: Slack refuses a message far
@@ -174,7 +179,13 @@ FOLD_TEXT = {
 
 
 class Error(RuntimeError):
-    """Slack refused or could not be reached; str() says which method and why."""
+    """Slack refused or could not be reached; str() says which method and why. CODE is
+    Slack's error when it answered and refused (ok false: invalid_auth, token_revoked),
+    None when no answer came (a timeout, HTTP 5xx), which a later try may not meet."""
+
+    def __init__(self, message, code=None):
+        super().__init__(message)
+        self.code = code
 
 
 class DailyLog:
@@ -331,7 +342,10 @@ class Slack:
         if not isinstance(body, dict):
             raise Error(f"Slack {method} failed: the answer is not a JSON object")
         if not body.get("ok") and body.get("error") != "users_not_found":
-            raise Error(f"Slack {method} failed: {body.get('error')} {body.get('response_metadata', '')}")
+            raise Error(
+                f"Slack {method} failed: {body.get('error')} {body.get('response_metadata', '')}",
+                code=str(body.get("error")),
+            )
         return body
 
     def granted_scopes(self):
@@ -548,10 +562,23 @@ class Slack:
         return self.call("chat.update", **params)
 
 
+# The fields of an untyped object (the message's fallback text, a legacy attachment, an
+# attachment's field) that Slack reads as mrkdwn, mentions written out included. A typed
+# object is read only as mrkdwn (rich.MRKDWN): a rich text element shows its text as
+# it is (a mention there is an element of its own: user, usergroup, broadcast), and so
+# does plain_text, so what escape() kept literal ("<!here>") mentions no one.
+READ = ("text", "value", *rich.ATTACHMENT_TEXT)
+
+
 def mentions(msg):
     """(a person, a group or everyone) mentioned in MSG (rich.message: text and blocks, and
-    attachments when it has any)."""
+    attachments when it has any): a mention element, or a mention written out in a text
+    Slack reads (READ); a value shown literally mentions no one, whatever it spells."""
     found = {"person": False, "group": False}
+
+    def read(text):
+        found["person"] |= bool(PERSON.search(text))
+        found["group"] |= bool(GROUP.search(text))
 
     def walk(node):
         if isinstance(node, list):
@@ -561,9 +588,9 @@ def mentions(msg):
             kind = node.get("type")
             found["person"] |= kind == "user"
             found["group"] |= kind in ("usergroup", "broadcast")
-            if isinstance(node.get("text"), str):
-                found["person"] |= bool(PERSON.search(node["text"]))
-                found["group"] |= bool(GROUP.search(node["text"]))
+            for k in READ if kind is None else ("text",) if kind == rich.MRKDWN else ():
+                if isinstance(node.get(k), str):
+                    read(node[k])
             for v in node.values():
                 if isinstance(v, (list, dict)):
                     walk(v)
@@ -612,10 +639,21 @@ def _retry_after(error):
     return wait if 0 <= wait <= RETRY_MAX else None
 
 
-def escape(text):
+def escape(text, code=False):
     """TEXT shown as itself in a message (cluster_tools.rich): &, < and > as Slack's
     entities (a job name with <!channel> would mention everyone), and the Markdown's own
-    characters escaped, so a value is never read as a style or a link."""
+    characters escaped, so a value is never read as a style or a link. The one way a
+    value from outside (a name, a path, a reason, a host's answer) enters a message's
+    Markdown (tests/cluster-tools-lib/test_slack_escape.py and
+    tests/cluster-bot/test_outside_text.py hold each builder to it).
+    CODE: TEXT goes between backticks, where nothing is read but the backslash and the
+    backtick that would end the span, so only those are escaped and the text reads the
+    same in a terminal that prints the Markdown as it is (cluster_tools.usage); a line
+    break, which would end the span's line, is a space (render.printable), and & an
+    entity only where the text holds what reads as one (&lt;), as rich writes it back."""
+    if code:
+        text = re.sub(r"([\\`])", r"\\\1", printable(str(text)))
+        return text.replace("&", "&amp;") if rich.ENTITY.search(text) else text
     text = str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     return re.sub(r"([\\*_`\[\]:])", r"\\\1", text)
 
@@ -807,19 +845,31 @@ def channel_id(slack, channel):
     return known[channel]
 
 
-def _look_up(slack, channel):
+def cursored(slack, method, key, **params):
+    """Every item under KEY in METHOD's answers, page after page (PAGE each), up to the
+    answer whose next_cursor is empty, null or absent (Slack's pagination guide: only that
+    ends a list; a page may hold fewer than asked and not be the last). A page that cannot
+    be read raises (Error): a list cut short is never taken for the whole."""
     cursor = ""
     while True:
-        params = {"types": "public_channel,private_channel", "exclude_archived": "true", "limit": 1000}
-        if cursor:
-            params["cursor"] = cursor
-        body = slack.call("conversations.list", **params)
-        for c in body.get("channels", []):
-            if c.get("name") == channel[1:]:
-                return c["id"]
-        cursor = (body.get("response_metadata") or {}).get("next_cursor", "")
+        body = slack.call(method, **params, limit=PAGE, **({"cursor": cursor} if cursor else {}))
+        yield from body.get(key) or []
+        cursor = (body.get("response_metadata") or {}).get("next_cursor") or ""
         if not cursor:
-            raise Error(f"Slack conversations.list: no channel {channel} the bot can see (invite it)")
+            return
+
+
+def channels(slack):
+    """The channels the bot can see (conversations.list, archived ones left out), every page."""
+    return cursored(slack, "conversations.list", "channels",
+                    types="public_channel,private_channel", exclude_archived="true")  # fmt: skip
+
+
+def _look_up(slack, channel):
+    for c in channels(slack):
+        if c.get("name") == channel[1:]:
+            return c["id"]
+    raise Error(f"Slack conversations.list: no channel {channel} the bot can see (invite it)")
 
 
 def own(slack):
@@ -855,32 +905,15 @@ def is_own(message, ids):
 def history(slack, channel, oldest=None):
     """Every message in CHANNEL (an ID), newest first, with its metadata; with OLDEST (a
     Unix time) only those since."""
-    out, cursor = [], ""
-    while True:
-        params = {"channel": channel, "limit": 200, "include_all_metadata": "true"}
-        if oldest is not None:
-            params["oldest"] = f"{oldest:.6f}"
-        if cursor:
-            params["cursor"] = cursor
-        body = slack.call("conversations.history", **params)
-        out += body.get("messages", [])
-        cursor = (body.get("response_metadata") or {}).get("next_cursor") or ""
-        if not cursor:
-            return out
+    since = {} if oldest is None else {"oldest": f"{oldest:.6f}"}
+    return list(cursored(slack, "conversations.history", "messages", channel=channel,
+                         include_all_metadata="true", **since))  # fmt: skip
 
 
 def replies(slack, channel, ts):
     """The replies under TS in CHANNEL (an ID), oldest first, with their metadata."""
-    out, cursor = [], ""
-    while True:
-        params = {"channel": channel, "ts": ts, "limit": 200, "include_all_metadata": "true"}
-        if cursor:
-            params["cursor"] = cursor
-        body = slack.call("conversations.replies", **params)
-        out += [m for m in body.get("messages", []) if m.get("ts") != ts]
-        cursor = (body.get("response_metadata") or {}).get("next_cursor") or ""
-        if not cursor:
-            return out
+    return [m for m in cursored(slack, "conversations.replies", "messages", channel=channel, ts=ts,
+                                include_all_metadata="true") if m.get("ts") != ts]  # fmt: skip
 
 
 def gone(error):

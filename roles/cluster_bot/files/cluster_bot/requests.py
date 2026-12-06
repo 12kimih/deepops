@@ -14,6 +14,7 @@ A feature adds only its policy and its action; the flow is the same for all.
 
 import secrets
 import time
+import traceback
 from dataclasses import dataclass, field
 
 from . import state
@@ -70,10 +71,18 @@ class Engine:
         return self.features[req["kind"]].describe_en(req)
 
     def _apply(self, req):
+        """The outcome of applying REQ. Anything apply raises is a failure of the request,
+        said as Failed is (a GitHub answer of another shape, a date it cannot read): the
+        request was taken from the held ones, so its asker and its approver are told
+        rather than left with a held message whose buttons answer "decided already"."""
         try:
             text, data = self.features[req["kind"]].apply(req)
         except (Failed, Refused) as e:
             return Outcome("refused", f"처리 실패: {e}", {"error": str(e)}, request=req)
+        except Exception as e:  # noqa: BLE001 - see above; the traceback goes to the journal
+            traceback.print_exc()
+            why = str(e) or type(e).__name__
+            return Outcome("refused", f"처리 실패: {why}", {"error": why}, request=req)
         return Outcome("done", text, data, req)
 
     def submit(self, req):
@@ -109,6 +118,12 @@ class Engine:
         with state.locked(self.pending_path, {}) as pending:
             if key in pending:
                 pending[key].update(info)
+
+    def withdraw(self, key):
+        """Take the held request KEY back, unasked: nobody who could approve it was told
+        (cluster_bot.app), so it would stand held for good and refuse the same request
+        asked again."""
+        return self._take(key)
 
     def _take(self, key):
         """The held request KEY, taken out under the lock: of two approvals at once, one

@@ -27,7 +27,7 @@ import hashlib
 import json
 import re
 
-from cluster_tools.slack import own, own_user  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools.slack import channels, own, own_user  # the cluster's library (PYTHONPATH)
 
 from . import state
 
@@ -37,16 +37,7 @@ URL = re.compile(r"\[\[url:([a-z]+)\]\]")
 
 def channel_ids(slack):
     """{channel name without '#': ID} of the channels the bot can see."""
-    out, cursor = {}, ""
-    while True:
-        params = {"types": "public_channel,private_channel", "exclude_archived": "true", "limit": 1000}
-        if cursor:
-            params["cursor"] = cursor
-        body = slack.call("conversations.list", **params)
-        out.update({c["name"]: c["id"] for c in body.get("channels", [])})
-        cursor = (body.get("response_metadata") or {}).get("next_cursor", "")
-        if not cursor:
-            return out
+    return {c["name"]: c["id"] for c in channels(slack)}
 
 
 def _text(text, names, ids=None, urls=None):

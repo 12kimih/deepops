@@ -6,6 +6,12 @@ Wants=network-online.target
 After=network-online.target
 # It imports cluster_tools (its DMs): a new package restarts it (roles/cluster_tools_lib, release.py stale).
 X-Imports-Cluster-Tools=yes
+# A failure that comes back is left failed, not retried for good: more than 6 starts
+# within an hour (every start counts, a deploy's restart too: systemd.unit(5)) and
+# systemd starts it no more; HostSystemdUnitFailed then names it. The defaults (5 within
+# 10s) never trip with RestartSec=30. `systemctl reset-failed` clears it.
+StartLimitIntervalSec=1h
+StartLimitBurst=6
 
 [Service]
 User={{ cluster_bot_user }}
@@ -14,6 +20,13 @@ Environment=PYTHONPATH={{ _cluster_bot_pythonpath }}
 ExecStart={{ _cluster_bot_python }} -m cluster_bot.app {{ _cluster_bot_config }}
 Restart=on-failure
 RestartSec=30
+# Each restart waits longer, up to 5 min (systemd.service(5), RestartSteps, 254+): a
+# Slack outage of minutes is waited out within the start limit.
+RestartSteps=4
+RestartMaxDelaySec=5min
+# EX_CONFIG (cluster_bot.app): a config it cannot use or a token Slack refuses, which no
+# retry mends; failed at once.
+RestartPreventExitStatus=78
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

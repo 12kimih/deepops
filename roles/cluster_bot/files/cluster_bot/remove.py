@@ -141,7 +141,8 @@ def delete_logged(slack, channel, found, ids, name, deletes):
         deletes.record(
             slack,
             pages(
-                f"The delete of {ts} failed", rich.blocks(f"Slack refused the delete of {ts}: {e}; it stands")
+                f"The delete of {ts} failed",
+                rich.blocks(f"Slack refused the delete of {ts}: {escape(e)}; it stands"),
             ),
         )
         raise
@@ -159,7 +160,7 @@ def run(slack, *, user, name, channel, ts, thread_ts, group_id, known, deletes):
     try:
         found = message(slack, channel, ts, thread_ts)
     except Error as e:
-        return f"메시지를 읽지 못했습니다: {e}"
+        return f"메시지를 읽지 못했습니다: {escape(e)}"
     if found is None:
         return GONE
     why = decide(found, ids, known)
@@ -170,5 +171,5 @@ def run(slack, *, user, name, channel, ts, thread_ts, group_id, known, deletes):
     try:
         delete_logged(slack, channel, found, ids, name, deletes)
     except (Error, OSError) as e:
-        return f"삭제하지 못했습니다: {e}"
+        return f"삭제하지 못했습니다: {escape(e)}"
     return DONE

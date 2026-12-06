@@ -28,6 +28,7 @@ off, or while the clock is unknown, no notice goes and nothing is removed.
 """
 
 import re
+import sys
 
 from cluster_tools import enforcement
 
@@ -40,6 +41,7 @@ NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 _UNITS = {"": 1, "B": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}
 # A download may come out a little larger than the size asked for (it is a guess).
 SLACK = 1.1
+_UNSET = object()
 
 
 def size_of(text):
@@ -119,7 +121,7 @@ def last_use(entry):
     return entry.get("used") or entry.get("ended") or entry.get("asked") or 0
 
 
-def watch(feature, seen, now, stale_days, grace_days, say):
+def watch(feature, seen, now, stale_days, grace_days, say, log=None):
     """One round: SAY(event, key, entry, **more) for each download that ended since the
     last round ("done", "failed"), each entry newly due for a notice ("notice", with
     removal: when it goes, and enforced: whether it will), each removed after its notice
@@ -127,7 +129,29 @@ def watch(feature, seen, now, stale_days, grace_days, say):
     removal that failed for a reason not told yet ("failed_removal", with error). SEEN
     ({told, notices, reported, would, failed}, the caller keeps it) is updated; the first
     round only learns what ended already. Failed when the service cannot be read: nothing
-    changes."""
+    changes. A SAY that raises is said (LOG) and its mark taken back, so the next round
+    tells that one again; it never stops the round nor repeats what was told. A removal
+    is done whatever its telling comes to (the next round cannot remove it again)."""
+    log = log or (lambda line: print(f"cluster-bot: shared data: {line}", file=sys.stderr))
+
+    def told_ok(event, key, entry, **more):
+        try:
+            say(event, key, entry, **more)
+        except Exception as e:  # noqa: BLE001 - one message failing never stops the round
+            log(f"{event} {key} not told: {e}")
+            return False
+        return True
+
+    def mark(kept, key, value, event, entry, **more):
+        """KEPT[KEY] = VALUE once EVENT is told, else as it was."""
+        before = kept.get(key, _UNSET)
+        kept[key] = value
+        if not told_ok(event, key, entry, **more):
+            if before is _UNSET:
+                kept.pop(key)
+            else:
+                kept[key] = before
+
     listing = feature.run("list")
     entries = listing["entries"]
     # An older service says neither: it removed, and read its clock unchecked.
@@ -143,32 +167,30 @@ def watch(feature, seen, now, stale_days, grace_days, say):
     for key, entry in sorted(entries.items()):
         state = entry.get("state")
         if state in ("done", "failed") and told.get(key) != entry.get("ended"):
-            told[key] = entry.get("ended")
-            if not first:
-                say(state, key, entry)
+            if first:
+                told[key] = entry.get("ended")
+            else:
+                mark(told, key, entry.get("ended"), state, entry)
         if state != "done" or not judged:
             continue
         if now - last_use(entry) < stale_days * DAY:
             for kept in (notices, reported, would, failed):
                 kept.pop(key, None)  # used again: the notice is over
         elif key not in marks:
-            marks[key] = now
-            say("notice", key, entry, removal=now + grace_days * DAY, enforced=enforced)
+            mark(marks, key, now, "notice", entry, removal=now + grace_days * DAY, enforced=enforced)
         elif not enforced:
             if now - marks[key] >= grace_days * DAY and key not in would:
-                would[key] = now
-                say("would_remove", key, entry)
+                mark(would, key, now, "would_remove", entry)
         elif now - notices[key] >= grace_days * DAY:
             try:
                 feature.run("remove", entry["kind"], entry["name"])
             except Failed as e:
                 if failed.get(key) != str(e):  # told once per reason, the next rounds retry
-                    failed[key] = str(e)
-                    say("failed_removal", key, entry, error=str(e))
+                    mark(failed, key, str(e), "failed_removal", entry, error=str(e))
                 continue
             notices.pop(key)
             failed.pop(key, None)
-            say("removed", key, entry)
+            told_ok("removed", key, entry)
     for kept in (told, notices, reported, would, failed):
         for gone in set(kept) - set(entries):
             kept.pop(gone)

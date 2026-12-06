@@ -103,7 +103,8 @@ def ban_list(bans, errors, command="/cluster", read=True):
         blocks, thread = [cards.title(text)], []
     if errors:
         shown = [
-            f"- {escape(hosts)}: {reason}" + (f" (to fix: {fix})" if fix else "")
+            f"- {escape(hosts)}: {escape(reason)}"
+            + (f" (to fix: {fix})" if fix else "")  # FIX: the bot's own Markdown
             for hosts, reason, fix in unread(errors)
         ]
         blocks += cards.part("Hosts not read", "\n".join(shown))
