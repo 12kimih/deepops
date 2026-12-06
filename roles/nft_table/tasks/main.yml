@@ -43,50 +43,122 @@
     name: nftables.service
     masked: "{{ nft_table_distribution_service == 'masked' }}"
 
-- name: Write the ruleset of table {{ nft_table_name }}
-  ansible.builtin.copy:
-    content: "{{ nft_table_ruleset }}"
-    dest: "{{ (nft_table_name | nft_table_paths).ruleset }}"
-    owner: root
-    group: root
-    mode: "0644"
-    validate: nft -c -f %s
-
-- name: Install the boot unit of table {{ nft_table_name }}
-  ansible.builtin.template:
-    src: nft-table.service.j2
-    dest: "/etc/systemd/system/{{ (nft_table_name | nft_table_paths).unit }}"
-    owner: root
-    group: root
-    mode: "0644"
-
-- name: Load now and at boot table {{ nft_table_name }}
-  systemd_unit:
-    name: "{{ (nft_table_name | nft_table_paths).unit }}"
-    enabled: true
-    state: started
-    daemon_reload: true
-
-# What the kernel holds against the file, not whether this run wrote it: a run that
-# failed after writing would otherwise leave the old table loaded until a reboot.
-- name: Read the checksum the kernel holds of table {{ nft_table_name }}
+# A changed table loads with a way back (nft_table_way_back_seconds): what the kernel
+# holds is compared with the new ruleset before anything is written, so a converged run
+# arms nothing.
+- name: Read what the kernel holds before the change of table {{ nft_table_name }}
   ansible.builtin.command:
     argv: [cat, "{{ (nft_table_name | nft_table_paths).loaded }}"]
-  register: nft_table_loaded
+  register: nft_table_loaded_before
   changed_when: false
   failed_when: false
   check_mode: false  # read-only; --check needs the result
+  when: nft_table_way_back_seconds | int > 0
 
-- name: Read the checksum of the ruleset file of table {{ nft_table_name }}
-  ansible.builtin.stat:
-    path: "{{ (nft_table_name | nft_table_paths).ruleset }}"
-    checksum_algorithm: sha256
-  register: nft_table_file
+- name: Decide whether a way back guards the change of table {{ nft_table_name }}
+  ansible.builtin.set_fact:
+    nft_table_way_back: >-
+      {{ nft_table_way_back_seconds | int > 0
+         and (nft_table_loaded_before.stdout | default('')).split()[:1] != [nft_table_ruleset | hash('sha256')] }}
 
-# Reload replaces the table in one transaction; there is no moment without it.
-- name: Load the ruleset the kernel does not hold yet of table {{ nft_table_name }}
-  systemd_unit:
-    name: "{{ (nft_table_name | nft_table_paths).unit }}"
-    state: reloaded
-  when:
-    - (nft_table_loaded.stdout.split() + [''])[0] != nft_table_file.stat.checksum | default('')
+# The previous ruleset file is what goes back (the unit reloads it); with none (a first
+# install) the table goes and its unit stops loading it at boot.
+- name: Refuse while an earlier change is unfinished of table {{ nft_table_name }}
+  ansible.builtin.include_role:
+    name: way_back
+    tasks_from: check
+  vars: &nft_table_way_back
+    way_back_name: "deepops-{{ (nft_table_name | nft_table_paths).unit | regex_replace('[.]service$', '') }}-way-back"
+    way_back_dir: "{{ nft_table_way_back_dir }}"
+    way_back_seconds: "{{ nft_table_way_back_seconds }}"
+    way_back_what: "the nftables table {{ nft_table_name }} (nft list table inet {{ nft_table_name }})"
+    way_back_keep: >-
+      if [ -f {{ (nft_table_name | nft_table_paths).ruleset | quote }} ]; then
+      cp -a {{ (nft_table_name | nft_table_paths).ruleset | quote }} "$1/ruleset"; fi
+    way_back_restore: >-
+      if [ -f "$1/ruleset" ]; then
+      cp -a "$1/ruleset" {{ (nft_table_name | nft_table_paths).ruleset | quote }}.way-back &&
+      mv -f {{ (nft_table_name | nft_table_paths).ruleset | quote }}.way-back {{ (nft_table_name | nft_table_paths).ruleset | quote }} &&
+      systemctl reload-or-restart {{ (nft_table_name | nft_table_paths).unit | quote }} && echo "the previous table is back";
+      else
+      systemctl disable --now {{ (nft_table_name | nft_table_paths).unit | quote }};
+      rm -f {{ (nft_table_name | nft_table_paths).ruleset | quote }} && echo "the table is gone, as before the change";
+      fi
+  when: nft_table_way_back | bool
+
+- name: Arm the way back of table {{ nft_table_name }}
+  ansible.builtin.include_role:
+    name: way_back
+    tasks_from: arm
+  vars: *nft_table_way_back
+  when: nft_table_way_back | bool
+
+- name: Install and load table {{ nft_table_name }}
+  block:
+    - name: Write the ruleset of table {{ nft_table_name }}
+      ansible.builtin.copy:
+        content: "{{ nft_table_ruleset }}"
+        dest: "{{ (nft_table_name | nft_table_paths).ruleset }}"
+        owner: root
+        group: root
+        mode: "0644"
+        validate: nft -c -f %s
+
+    - name: Install the boot unit of table {{ nft_table_name }}
+      ansible.builtin.template:
+        src: nft-table.service.j2
+        dest: "/etc/systemd/system/{{ (nft_table_name | nft_table_paths).unit }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Load now and at boot table {{ nft_table_name }}
+      systemd_unit:
+        name: "{{ (nft_table_name | nft_table_paths).unit }}"
+        enabled: true
+        state: started
+        daemon_reload: true
+
+    # What the kernel holds against the file, not whether this run wrote it: a run that
+    # failed after writing would otherwise leave the old table loaded until a reboot.
+    - name: Read the checksum the kernel holds of table {{ nft_table_name }}
+      ansible.builtin.command:
+        argv: [cat, "{{ (nft_table_name | nft_table_paths).loaded }}"]
+      register: nft_table_loaded
+      changed_when: false
+      failed_when: false
+      check_mode: false  # read-only; --check needs the result
+
+    - name: Read the checksum of the ruleset file of table {{ nft_table_name }}
+      ansible.builtin.stat:
+        path: "{{ (nft_table_name | nft_table_paths).ruleset }}"
+        checksum_algorithm: sha256
+      register: nft_table_file
+
+    # Reload replaces the table in one transaction; there is no moment without it.
+    - name: Load the ruleset the kernel does not hold yet of table {{ nft_table_name }}
+      systemd_unit:
+        name: "{{ (nft_table_name | nft_table_paths).unit }}"
+        state: reloaded
+      when:
+        - (nft_table_loaded.stdout.split() + [''])[0] != nft_table_file.stat.checksum | default('')
+  rescue:
+    - name: Disarm the way back and put back the previous table {{ nft_table_name }}
+      ansible.builtin.include_role:
+        name: way_back
+        tasks_from: abort
+      vars: *nft_table_way_back
+      when: nft_table_way_back | bool
+
+    - name: Report the failed load of table {{ nft_table_name }}
+      ansible.builtin.fail:
+        msg: >-
+          {{ ansible_failed_task.name }} failed: {{ ansible_failed_result.msg | default('') | trim }}
+          {{ 'The previous table is back and the way back disarmed.' if nft_table_way_back | bool else '' }}
+
+- name: Reach the host again and keep table {{ nft_table_name }}
+  ansible.builtin.include_role:
+    name: way_back
+    tasks_from: confirm
+  vars: *nft_table_way_back
+  when: nft_table_way_back | bool

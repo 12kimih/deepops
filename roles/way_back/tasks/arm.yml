@@ -1,0 +1,33 @@
+---
+- name: Keep what to go back to
+  change_command:
+    argv:
+      - sh
+      - -c
+      - |-
+        rm -rf -- "$1" && mkdir -p -m 0700 -- "$1" && { {{ way_back_keep }}
+        }
+      - way-back-keep
+      - "{{ way_back_dir }}"
+
+# Armed before anything changes. --collect: a failed rollback unit is unloaded instead of
+# kept until reset-failed (systemd-run(1)); RemainAfterElapse=no unloads the elapsed timer
+# (systemd.timer(5)): the next run's systemd-run never meets a leftover of the same name.
+# The rollback's output and exit status go into the record the next run reads (check).
+- name: Arm the way back
+  change_command:
+    argv:
+      - systemd-run
+      - --collect
+      - "--unit={{ way_back_name }}"
+      - "--on-active={{ way_back_seconds | int }}"
+      - --timer-property=AccuracySec=1s
+      - --timer-property=RemainAfterElapse=no
+      - sh
+      - -c
+      - |-
+        out=$( { {{ way_back_restore }}
+        } 2>&1 ); rc=$?
+        printf 'rolled back at %s: exited %s\n%s\n' "$(date -Is)" "$rc" "$out" > "$1/rolled-back"; exit $rc
+      - way-back
+      - "{{ way_back_dir }}"

@@ -45,7 +45,7 @@ upstreams:
       - id: validate
         text: netplan generate exits non-zero on a parse error; the role runs it before applying and puts the copy back when it is refused.
         source: https://manpages.ubuntu.com/manpages/noble/man8/netplan-generate.8.html
-        code: ["roles/netplan/tasks/apply.yml", "roles/netplan/tasks/apply.yml#Put the previous configuration back"]
+        code: ["roles/netplan/tasks/apply.yml", "roles/netplan/tasks/apply.yml#Put the previous configuration back and disarm the way back"]
         verdict: conforms
       - id: one-manager
         text: Do not run two network managers on the links netplan renders; netplan apply restarts NetworkManager when its files change.

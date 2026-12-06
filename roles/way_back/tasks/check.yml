@@ -1,0 +1,61 @@
+---
+- name: Check the way back request
+  ansible.builtin.assert:
+    that:
+      - way_back_name is match('^[A-Za-z0-9_.@-]+$')
+      - way_back_dir is match('^/.+')
+      - way_back_seconds | int >= 120
+    fail_msg: >-
+      way_back needs a unit name, an absolute directory and at least 120 seconds (the run
+      waits a minute less than the host).
+    quiet: true
+
+# Timer's SubState and LoadState, the service's ActiveState and LoadState.
+- name: Read the state of an earlier way back
+  ansible.builtin.shell:
+    cmd: >-
+      u={{ way_back_name | quote }};
+      echo "$(systemctl show -p SubState --value "$u.timer") $(systemctl show -p LoadState --value "$u.timer")
+      $(systemctl show -p ActiveState --value "$u.service") $(systemctl show -p LoadState --value "$u.service")"
+  register: way_back_state
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Look for what an earlier change left
+  ansible.builtin.stat:
+    path: "{{ way_back_dir }}"
+  register: way_back_kept_before
+
+- name: Read the result of an earlier rollback
+  ansible.builtin.slurp:
+    src: "{{ way_back_dir }}/rolled-back"
+  register: way_back_rolled_back
+  failed_when: false
+  when: way_back_kept_before.stat.exists
+
+# A pending timer would fire in the middle of this change; a kept copy means a rollback
+# ran or a run stopped half way: the host may not be what its files say.
+- name: Refuse while an earlier change is unfinished
+  ansible.builtin.assert:
+    that:
+      - _state[0] not in ['waiting', 'running']
+      - _state[2] not in ['active', 'activating', 'deactivating', 'reloading']
+      - not way_back_kept_before.stat.exists
+    fail_msg: >-
+      An earlier change of {{ way_back_what }} is unfinished on {{ inventory_hostname }}
+      (way back: {{ way_back_state.stdout | trim }};
+      {{ (way_back_rolled_back.content | default('') | b64decode | trim) or 'no rollback has run' }}).
+      Compare {{ way_back_what }} with what {{ way_back_dir }} kept and read `journalctl -u
+      {{ way_back_name }}`, then `systemctl stop {{ way_back_name }}.timer` and remove
+      {{ way_back_dir }}.
+    quiet: true
+  vars:
+    _state: "{{ way_back_state.stdout.split() + ['', '', '', ''] }}"
+
+# A unit of the same name, finished or failed, would make systemd-run refuse.
+- name: Clear a finished way back
+  ansible.builtin.command:
+    argv: [systemctl, reset-failed, "{{ way_back_name }}.timer", "{{ way_back_name }}.service"]
+  changed_when: false
+  failed_when: false
+  when: "'loaded' in way_back_state.stdout.split()"

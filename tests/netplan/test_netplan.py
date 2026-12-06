@@ -91,14 +91,16 @@ class Netplan(unittest.TestCase):
         decided, out = self.check()
         self.assertEqual(decided, {"differs": False, "foreign": ["90-NM-x.yaml"]})
         self.assertIn("Arm the way back", out)
-        self.assertNotIn("Write ", out.split("Set aside the files", 1)[0].split("Keep the current", 1)[1])
+        self.assertNotIn(
+            "Write ", out.split("Set aside the files", 1)[0].split("Keep what to go back to", 1)[1]
+        )
 
     def test_a_change_is_written_and_applied_with_the_way_back(self):
         (self.dir / "01-netcfg.yaml").write_text(HAND % "10.0.0.9/16")
         decided, out = self.check()
         self.assertEqual(decided, {"differs": True, "foreign": []})
         steps = ["Check netplan accepts the staged configuration", "Refuse a change to the link",
-                 "Keep the current configuration", "Arm the way back", "Write ", "Preview applying",
+                 "Keep what to go back to", "way_back : Arm the way back", "Write ", "Preview applying",
                  "Disarm the way back"]  # fmt: skip
         positions = [out.index(step) for step in steps]
         self.assertEqual(positions, sorted(positions), "staged and checked, then armed, then written")
@@ -128,7 +130,7 @@ class Netplan(unittest.TestCase):
         (self.dir / "01-netcfg.yaml").write_text(HAND % "10.0.0.9/16")
         (self.base / "rollback").mkdir()
         (self.base / "rollback" / "rolled-back").write_text("rolled back at T: netplan apply exited 1\n")
-        out = self.refused("An earlier netplan change is unfinished")
+        out = self.refused("An earlier change of the network")
         self.assertIn("netplan apply exited 1", out)
 
     def test_two_hosts_at_once_are_refused(self):
@@ -185,8 +187,9 @@ class ConnectionChanges(unittest.TestCase):
 
 
 class WayBack(unittest.TestCase):
-    """The rollback the timer runs and the restore the rescue runs, as apply.yml renders
-    them, on scratch directories with a stand-in for netplan."""
+    """The rollback the timer runs and the undo the rescue runs (roles/way_back with
+    netplan's scripts, as apply.yml gives them), on scratch directories with a stand-in
+    for netplan."""
 
     def setUp(self):
         import yaml
@@ -194,11 +197,27 @@ class WayBack(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)
-        self.restore = yaml.safe_load((ROOT / "roles/netplan/vars/main.yml").read_text())["_netplan_restore"]
-        tasks = yaml.safe_load((ROOT / "roles/netplan/tasks/apply.yml").read_text())
-        armed = next(t for t in tasks if t.get("name") == "Arm the way back")["change_command"]["argv"]
-        self.rollback = armed[armed.index("-c") + 1].replace("{{ _netplan_restore }}", self.restore)
         self.keep, self.dir, self.bin = self.base / "kept", self.base / "netplan", self.base / "bin"
+        restore = yaml.safe_load((ROOT / "roles/netplan/vars/main.yml").read_text())["_netplan_restore"]
+        tasks = yaml.safe_load((ROOT / "roles/netplan/tasks/apply.yml").read_text())
+        given = next(t for t in tasks if t.get("name") == "Refuse while an earlier change is unfinished")[
+            "vars"
+        ]
+
+        def render(text):
+            text = text.replace("{{ _netplan_restore }}", restore)
+            return text.replace("{{ netplan_dir | quote }}", str(self.dir))
+
+        arm = yaml.safe_load((ROOT / "roles/way_back/tasks/arm.yml").read_text())
+        armed = next(t for t in arm if t.get("name") == "Arm the way back")["change_command"]["argv"]
+        self.rollback = armed[armed.index("-c") + 1].replace(
+            "{{ way_back_restore }}", render(given["way_back_restore"])
+        )
+        abort = yaml.safe_load((ROOT / "roles/way_back/tasks/abort.yml").read_text())
+        undo = next(t for t in abort if t.get("name") == "Put back what was kept")["change_command"]["argv"]
+        self.undo = undo[undo.index("-c") + 1].replace(
+            "{{ way_back_undo or way_back_restore }}", render(given["way_back_undo"])
+        )
         (self.keep / "etc/netplan").mkdir(parents=True)
         self.dir.mkdir()
         self.bin.mkdir()
@@ -213,15 +232,16 @@ class WayBack(unittest.TestCase):
         stub.chmod(0o755)
         env = {"PATH": f"{self.bin}:/usr/bin:/bin"}
         return subprocess.run(
-            ["sh", "-c", script, "x", str(self.keep), str(self.dir)], env=env, capture_output=True, text=True
+            ["sh", "-c", script, "x", str(self.keep)], env=env, capture_output=True, text=True
         )
 
     def files(self, path):
         return {p.name: p.read_text() for p in sorted(path.iterdir()) if p.is_file()}
 
-    def test_restore_puts_back_every_kept_file_and_only_those(self):
-        self.assertEqual(self.sh(self.restore).returncode, 0)
+    def test_undo_puts_back_every_kept_file_and_only_those_and_applies_nothing(self):
+        self.assertEqual(self.sh(self.undo).returncode, 0)
         self.assertEqual(self.files(self.dir), {"01.yaml": "old 01\n", "60.yaml": "old 60\n"})
+        self.assertFalse((self.base / "netplan-args").exists())
 
     def test_the_rollback_keeps_the_tried_files_applies_with_them_and_records_the_result(self):
         for code in (0, 1):
@@ -235,7 +255,9 @@ class WayBack(unittest.TestCase):
                     (self.base / "netplan-args").read_text().split(),
                     ["apply", "--state", f"{self.keep}/tried"],
                 )
-                self.assertRegex((self.keep / "rolled-back").read_text(), rf"netplan apply exited {code}")
+                record = (self.keep / "rolled-back").read_text()
+                self.assertRegex(record, rf"rolled back at .*: exited {code}")
+                self.assertIn(f"netplan apply exited {code}", record)
 
     def test_a_restore_that_cannot_copy_is_recorded_and_applies_nothing(self):
         (self.keep / "etc/netplan/01.yaml").chmod(0)

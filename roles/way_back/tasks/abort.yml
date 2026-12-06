@@ -1,0 +1,20 @@
+---
+- name: Put back what was kept
+  change_command:
+    argv:
+      - sh
+      - -c
+      - |-
+        { {{ way_back_undo or way_back_restore }}
+        }
+      - way-back-undo
+      - "{{ way_back_dir }}"
+
+- name: Disarm the way back of the change not made
+  change_command:
+    argv: [systemctl, stop, "{{ way_back_name }}.timer"]
+
+- name: Drop what was kept for the change not made
+  ansible.builtin.file:
+    path: "{{ way_back_dir }}"
+    state: absent

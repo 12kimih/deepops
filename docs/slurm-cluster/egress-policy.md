@@ -155,6 +155,15 @@ before it. Switching back is the
 setting off and the same playbook run; at once on one host, `sudo systemctl stop
 ingress-policy` removes the table (both families) until the next start or deploy.
 
+**The way back.** A changed ingress table loads as a transaction (roles/way_back, the
+one roles/netplan uses): the previous ruleset file is kept and the host arms a timer
+(`deepops-ingress-policy-way-back`) that puts it back and reloads it after
+`ingress_policy_way_back_seconds` (300); the run disarms it only once it has reached the
+host again over a new SSH connection. A table that cuts Ansible off is therefore undone
+by the host itself, and the next run refuses until an operator has read
+/var/backups/nft-table/ingress_policy/rolled-back and removed that directory. A first
+install goes back to no table. A converged run arms nothing.
+
 **Ports only their owner answers from.** Any user may bind an unprivileged port while
 the service that owns it restarts and then answer its clients. A role declares its
 ports (`include_role: nft_table, tasks_from: port_owner` with
@@ -342,6 +351,7 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 | `ingress_policy_neighbour_metrics_interval` | `60s` |  |
 | `ingress_policy_neighbour_recent_seconds` | `900` | A neighbour counts as answered across interfaces while its entry is younger than this. |
 | `ingress_policy_lockout_check` | `true` | Refuse to turn the filter on when the SSH session Ansible (or its operator) came in on would be cut: neither from the cluster's networks or a trusted interface nor to an open port. |
+| `ingress_policy_way_back_seconds` | `300` | A changed table loads with a way back (roles/way_back through roles/nft_table): the host puts the previous table back after this many seconds unless the run reaches it again over a new connection first; a converged run arms nothing. 0 loads without one. |
 <!-- END GENERATED: role-variables:ingress_policy -->
 
 <!-- BEGIN GENERATED: role-variables:dns_resolver -->
