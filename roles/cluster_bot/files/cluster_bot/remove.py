@@ -2,8 +2,9 @@
 member delete only their own messages, and an app's only a workspace owner or admin, so
 the cluster's administrators had no way to remove what the bot posted.
 
-Only a member of the administrators' user group (admin_group_id, read live from Slack
-each time) may use it. What it may delete is what Slack lets the bot's token delete,
+Only an administrator may use it: the roster's (role admin, mapped to a Slack member: the
+bot's config `admins`), the same people who decide the requests, so the bot knows one set
+of administrators (the Slack user group only gets their mentions). What it may delete is what Slack lets the bot's token delete,
 the rule `cluster-bot tidy` decides by (cluster_tools.slack is_own): the bot's own
 message, with the bot's replies under it. An integration's or a person's message is
 refused, saying who posted it. A message a feature keeps up to date (marked KEPT: the
@@ -38,7 +39,6 @@ from cluster_tools.slack import (
 from .commands import SHORTCUT  # noqa: F401 - the app registers its handler by it
 
 NOT_ADMIN = "봇 메시지는 관리자 그룹만 삭제할 수 있습니다."
-NO_GROUP = "관리자 그룹이 설정되지 않아 아무도 봇 메시지를 삭제할 수 없습니다."
 KEPT_TEXT = "봇이 계속 갱신하는 메시지라 삭제하지 않았습니다. 삭제해도 다음 갱신 때 다시 올라옵니다."
 GONE = "이미 삭제된 메시지입니다."
 NO_LOG = "삭제 기록 채널이 설정되지 않아 삭제하지 않았습니다."
@@ -117,13 +117,6 @@ def decide(message, ids, known):
     return None
 
 
-def admin(slack, group_id, user):
-    """USER is a member of the administrators' user group, as Slack says now."""
-    if not group_id:
-        return False
-    return user in (slack.call("usergroups.users.list", usergroup=group_id).get("users") or [])
-
-
 def delete_logged(slack, channel, found, ids, name, deletes):
     """Delete the bot's message FOUND (as Slack holds it) in CHANNEL (an ID) with the
     bot's replies under it, logged whole first in DELETES (log()) as done by NAME: the one
@@ -148,13 +141,12 @@ def delete_logged(slack, channel, found, ids, name, deletes):
         raise
 
 
-def run(slack, *, user, name, channel, ts, thread_ts, group_id, known, deletes):
+def run(slack, *, user, name, channel, ts, thread_ts, admins, known, deletes):
     """What the shortcut USER (NAME: their login, as the log names them) used on the
     message TS in CHANNEL comes to: the text to tell them (only they see it). Deletes,
-    logged whole first in DELETES (log(); with none, deletes nothing), when allowed."""
-    if not group_id:
-        return NO_GROUP
-    if not admin(slack, group_id, user):
+    logged whole first in DELETES (log(); with none, deletes nothing), when USER is one
+    of ADMINS (the administrators' Slack member IDs)."""
+    if user not in admins:
         return NOT_ADMIN
     ids = own(slack)
     try:

@@ -1,5 +1,5 @@
 """cluster_bot.remove: the message shortcut by which an administrator deletes one of the
-bot's messages. Only a member of the administrators' user group (read live), only what
+bot's messages. Only an administrator (the roster's, as for requests), only what
 Slack lets the bot delete (its own, the rule tidy decides by), never what a feature keeps
 up to date (it would come back), every delete logged like the DMs (one day message in
 the administrators' channel, each delete whole in its thread, naming who as text, never
@@ -18,7 +18,7 @@ from cluster_tools import rich  # noqa: E402
 from cluster_tools.slack import KEPT, marked  # noqa: E402
 from fake_slack import FakeChannel  # noqa: E402
 
-GROUP, ADMIN, OTHER = "S0ADMINS", "U0ADMIN", "U0OTHER"
+ADMIN, OTHER = "U0ADMIN", "U0OTHER"
 WEBHOOK = ("B9", "A1")  # the app's incoming webhook: its own bot_id, the app's app_id
 KNOWN = {"BOLD": "the retired notice webhook"}
 
@@ -26,16 +26,15 @@ KNOWN = {"BOLD": "the retired notice webhook"}
 class Shortcut(unittest.TestCase):
     def setUp(self):
         self.slack = FakeChannel()
-        self.slack.usergroups[GROUP] = [ADMIN]
         self.mine = self.slack.add("이번 주 사용량", "#news")
         self.reply = self.slack.add("자세히", "#news", thread_ts=self.mine)
         self.person_reply = self.slack.add(
             "고맙습니다", "#news", bot=("", ""), user="U3", thread_ts=self.mine
         )
 
-    def run_on(self, ts, user=ADMIN, group=GROUP, thread_ts=None):
+    def run_on(self, ts, user=ADMIN, admins=(ADMIN,), thread_ts=None):
         return remove.run(self.slack, user=user, name="admin1", channel="CNEWS", ts=ts, thread_ts=thread_ts,
-                          group_id=group, known=KNOWN, deletes=remove.log("CADMIN"))  # fmt: skip
+                          admins=set(admins), known=KNOWN, deletes=remove.log("CADMIN"))  # fmt: skip
 
     def day_messages(self):
         return [m for m in self.slack.posts("CADMIN") if (m.get("metadata") or {}).get("event_type") == KEPT]
@@ -73,11 +72,13 @@ class Shortcut(unittest.TestCase):
         self.assertEqual(self.run_on(self.reply, thread_ts=self.mine), remove.DONE)
         self.assertEqual(self.kept() & {self.mine, self.reply}, {self.mine})
 
-    def test_only_a_member_of_the_administrators_group_may(self):
+    def test_only_an_administrator_may_the_same_ones_who_decide_requests(self):
         self.assertEqual(self.run_on(self.mine, user=OTHER), remove.NOT_ADMIN)
-        self.assertEqual(self.run_on(self.mine, group=""), remove.NO_GROUP)
+        self.assertEqual(self.run_on(self.mine, admins=()), remove.NOT_ADMIN)
         self.assertIn(self.mine, self.kept())
         self.assertEqual(self.slack.did("chat.delete"), [])
+        # One set of administrators: Slack's user group is never asked (it may differ).
+        self.assertEqual(self.slack.did("usergroups.users.list"), [])
 
     def test_another_posters_message_is_refused_saying_who_and_never_tried(self):
         webhook = self.slack.add("[FIRING:1] DiskFull", "#news", bot=WEBHOOK)

@@ -56,7 +56,17 @@ def home(login, projects, root):
     return blocks
 
 
-def _modal(callback, title, blocks, submit="신청", metadata=""):
+# Slack's limit on a modal's title (and its submit and close labels): "Must be a
+# plain_text text element with a max length of 24 characters" (Block Kit reference, modal
+# views). A longer one makes views.open fail, and the click opens nothing.
+TITLE_MAX = 24
+
+
+def _modal(callback, title, blocks, submit="신청", metadata="", short=None):
+    """A modal titled TITLE, or SHORT where TITLE is past Slack's limit (a long project
+    name)."""
+    if len(title) > TITLE_MAX and short is not None:
+        title = short
     return {"type": "modal", "callback_id": callback, "private_metadata": metadata,
             "title": {"type": "plain_text", "text": title}, "submit": {"type": "plain_text", "text": submit},
             "close": {"type": "plain_text", "text": "취소"}, "blocks": blocks}  # fmt: skip
@@ -125,7 +135,7 @@ def manage_form(name):
     return _modal("project.manage.submit", f"{name}: 사람과 역할", [
         field("person", "사람", {"type": "users_select"}),
         field("role", "역할", {"type": "static_select", "options": choices}),
-    ], metadata=name)  # fmt: skip
+    ], metadata=name, short="사람과 역할")  # fmt: skip
 
 
 def purpose_form(name, purpose):
@@ -134,7 +144,7 @@ def purpose_form(name, purpose):
         element["initial_value"] = purpose
     return _modal("project.purpose.submit", f"{name}: 설명", [
         field("purpose", "폴더 설명 (비우면 지움)", element, optional=True),
-    ], submit="저장", metadata=name)  # fmt: skip
+    ], submit="저장", metadata=name, short="설명")  # fmt: skip
 
 
 def notice(name, before, after, root):

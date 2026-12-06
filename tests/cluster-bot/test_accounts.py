@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
@@ -98,6 +99,15 @@ class Accounts(unittest.TestCase):
         self.assertEqual(
             self.engine.submit({"kind": "leave", "user": "nobody", "ends": "2027-01-01"}).status, "refused"
         )
+
+    def test_the_form_opens_on_the_teams_last_read_without_asking_github(self):
+        """Slack gives a command's trigger_id 3 seconds; the form opened only after a
+        GitHub read (a token, then the file) and could miss it. The round reads ahead
+        (cluster_bot.app TEAMS_EVERY); a command reads only when no round has yet."""
+        join = accounts.JoinFeature(self.repo, people, SETTINGS)
+        self.assertEqual(join.read_teams(), ["team-a", "team-b"])
+        with mock.patch.object(self.repo, "read", side_effect=AssertionError("read at the command")):
+            self.assertEqual(join.teams(), ["team-a", "team-b"])
 
     def test_the_form_offers_the_leaf_teams_and_names_what_the_handler_reads(self):
         teams = accounts.JoinFeature(self.repo, people, SETTINGS).teams()

@@ -91,11 +91,10 @@ class Builders(unittest.TestCase):
         for v in VALUES:
             with self.subTest(v=v):
                 slack = mock.Mock()
-                with mock.patch.object(remove, "admin", return_value=True), \
-                        mock.patch.object(remove, "own", return_value=("B1", "A1")), \
+                with mock.patch.object(remove, "own", return_value=("B1", "A1")), \
                         mock.patch.object(remove, "message", side_effect=Error(v)):  # fmt: skip
                     said = remove.run(slack, user="U1", name="boss", channel="C1", ts="1", thread_ts=None,
-                                      group_id="S1", known={}, deletes=None)  # fmt: skip
+                                      admins={"U1"}, known={}, deletes=None)  # fmt: skip
                 self.check(said, v)
 
 
