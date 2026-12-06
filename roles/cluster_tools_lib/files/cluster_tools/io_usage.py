@@ -19,6 +19,22 @@ Node_exporter textfile series:
       count every read and write call, page cache, pipes and sockets included: they
       rank jobs by how much they read and write, they are not bytes on a disk or on
       the NFS wire (node_exporter's mountstats counts those per mount).
+  io_usage_job_storage_read_bytes_total, io_usage_job_storage_written_bytes_total
+  {job_id, cgroup, user}
+      What the same processes fetched from storage and dirtied for it: read_bytes, and
+      write_bytes less cancelled_write_bytes, of /proc/<pid>/io. The kernel counts a read
+      there where it misses the page cache and goes to a block device (submit_bio) or
+      to an NFS server (the NFS client's read_folio, readahead and direct reads), mmap
+      faults included, and a write where a page is first dirtied (any filesystem that
+      writes back: local or NFS). A page cache hit, tmpfs, a pipe or a socket counts in
+      rchar and wchar and not here: what a job read through the cache from its local
+      /tmp says nothing of the NFS server.
+  io_usage_job_local_read_bytes_total, io_usage_job_local_written_bytes_total
+  {job_id, cgroup, user, device}
+      The job cgroup's block I/O on each local disk (rbytes and wbytes of its io.stat),
+      where Slurm enabled the io controller for job cgroups (cgroup.conf
+      EnableExtraControllers): with the storage counts above, what of a job's storage
+      I/O was not local. Without the controller there is no io.stat and no series.
   io_usage_login_read_bytes_total, io_usage_login_written_bytes_total,
   io_usage_login_read_ios_total, io_usage_login_written_ios_total {user, device}
       Each login's block I/O per disk (rbytes, wbytes, rios and wios of io.stat in the
@@ -37,7 +53,7 @@ Node_exporter textfile series:
       How long tasks of each slice waited for I/O (io.pressure: some, full).
 
 and io_usage_job_unmapped (the job cgroups counted with no job id: listpids failed or
-did not list them) and io_usage_last_success_timestamp_seconds. The state file keeps
+did not list them), io_usage_job_local_unmeasured (the job cgroups with no io.stat) and io_usage_last_success_timestamp_seconds. The state file keeps
 each job's counter and id across runs. CONFIG: proc_root, cgroup_root, sys_root, slices
 (cgroups, relative to cgroup_root, whose pressure is reported), textfile, state_file;
 scontrol (the command, the Slurm install's; default: scontrol on PATH); mounts (the
@@ -66,13 +82,14 @@ CONFIG_OPTIONAL = {"scontrol": str, "mounts": list}
 LISTPIDS_TIMEOUT = 15
 USER_SLICE = re.compile(r"^user-(\d+)\.slice$")
 # /proc/<pid>/io's counts a job sums, in the order a process's entry keeps them, around
-# its parent's pid: [rchar, wchar, ppid, syscr, syscw] (the order of a state file of before
-# 2026-12-01, which kept the first three).
-PROC_IO = ("rchar", "wchar", "syscr", "syscw")
+# its parent's pid: [rchar, wchar, ppid, syscr, syscw, read_bytes, write_bytes less
+# cancelled_write_bytes] (a state file of before 2026-12-01 kept the first three, one of
+# before the storage counts the first five: what it lacks counts from 0).
+PROC_IO = ("rchar", "wchar", "syscr", "syscw", "read_bytes")
 PPID = 2
 # Each count a job reports, and where a process's entry holds it.
-COUNTS = ("read", "written", "read_calls", "written_calls")
-AT = (0, 1, 3, 4)
+COUNTS = ("read", "written", "read_calls", "written_calls", "storage_read", "storage_written")
+AT = (0, 1, 3, 4, 5, 6)
 
 
 def load_config(path):
@@ -98,9 +115,13 @@ def name_of(uid):
 
 
 def process(proc_root, pid):
-    """(job cgroup, key, ppid, uid, [rchar, wchar, syscr, syscw]) of PID, or None when it is in no job or
-    gone. A key is "pid:start time", so a reused pid is another process."""
-    kind, cgroups = job_cgroup.classify(read(os.path.join(proc_root, pid, "cgroup")))
+    """(job cgroup, key, ppid, uid, [rchar, wchar, syscr, syscw, read_bytes, written], the
+    job's directory under the cgroup v2 root or None) of PID, or None when it is in no job
+    or gone. WRITTEN is write_bytes less cancelled_write_bytes (a page dirtied, then
+    truncated or deleted before it was written back, never reached a disk). A key is
+    "pid:start time", so a reused pid is another process."""
+    text = read(os.path.join(proc_root, pid, "cgroup"))
+    kind, cgroups = job_cgroup.classify(text)
     if kind != "job":
         return None
     io, status = read(os.path.join(proc_root, pid, "io")), read(os.path.join(proc_root, pid, "status"))
@@ -112,13 +133,16 @@ def process(proc_root, pid):
     uid = int(status_fields.get("Uid", "0").split()[0])
     ppid = status_fields.get("PPid", "0").strip()
     start = stat.rsplit(")", 1)[-1].split()[19]  # field 22, after the command's parentheses
-    return cgroups[0], f"{pid}:{start}", ppid, uid, [int(fields.get(k, 0)) for k in PROC_IO]
+    written = max(int(fields.get("write_bytes", 0)) - int(fields.get("cancelled_write_bytes", 0)), 0)
+    counts = [int(fields.get(k, 0)) for k in PROC_IO] + [written]
+    return cgroups[0], f"{pid}:{start}", ppid, uid, counts, job_cgroup.job_path(text)
 
 
 def jobs(proc_root):
-    """{job cgroup: {"procs": {key: [rchar, wchar, ppid, syscr, syscw]}, "uid"}}: the job's live
-    processes, and its user, the most common uid among them other than root (root's:
-    slurmstepd)."""
+    """{job cgroup: {"procs": {key: [rchar, wchar, ppid, syscr, syscw, read_bytes, written]},
+    "uid", "path"}}: the job's live processes, its user, the most common uid among them
+    other than root (root's: slurmstepd), and its directory under the cgroup v2 root (None
+    on cgroup v1)."""
     out, uids = {}, {}
     for pid in os.listdir(proc_root):
         if not pid.isdigit():
@@ -126,8 +150,10 @@ def jobs(proc_root):
         row = process(proc_root, pid)
         if row is None:
             continue
-        job, key, ppid, uid, (rchar, wchar, syscr, syscw) = row
-        out.setdefault(job, {"procs": {}})["procs"][key] = [rchar, wchar, ppid, syscr, syscw]
+        job, key, ppid, uid, (rchar, wchar, syscr, syscw, storage_read, storage_written), path = row
+        entry = out.setdefault(job, {"procs": {}, "path": None})
+        entry["procs"][key] = [rchar, wchar, ppid, syscr, syscw, storage_read, storage_written]
+        entry["path"] = entry["path"] or path
         uids.setdefault(job, Counter())[uid] += 1
     for job, counts in uids.items():
         out[job]["uid"] = job_cgroup.owner(counts)
@@ -211,6 +237,29 @@ def logins(cgroup_root, sys_root):
     return rows
 
 
+def job_local(cgroup_root, sys_root, live):
+    """{job cgroup: [(device name, rbytes, wbytes)] or None}: each job's block I/O on each
+    disk, from its cgroup's io.stat (hierarchical in cgroup v2: its steps' included). None
+    where the job has no io.stat (Slurm left the io controller off in job cgroups, or
+    cgroup v1): what of its storage I/O was local is then not known."""
+    out = {}
+    for job, seen in live.items():
+        stat = (
+            read(os.path.join(cgroup_root, seen["path"].lstrip("/"), "io.stat")) if seen.get("path") else None
+        )
+        if stat is None:
+            out[job] = None
+            continue
+        rows = []
+        for line in stat.splitlines():
+            device, *pairs = line.split()
+            values = dict(pair.split("=", 1) for pair in pairs if "=" in pair)
+            if values.get("rbytes", "").isdigit() and values.get("wbytes", "").isdigit():
+                rows.append((device_name(sys_root, device), int(values["rbytes"]), int(values["wbytes"])))
+        out[job] = rows
+    return out
+
+
 def device_mounts(mounts, sys_root):
     """[(device name, mount)]: the whole disk under each of MOUNTS that has one here."""
     rows = []
@@ -271,8 +320,8 @@ def label(value):
     return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
 
-def textfile(job_rows, login_rows, pressure_rows, now, ids=None, mount_rows=()):
-    out, ids = [], ids or {}
+def textfile(job_rows, login_rows, pressure_rows, now, ids=None, mount_rows=(), local=None):
+    out, ids, local = [], ids or {}, local or {}
 
     def family(name, kind, text, rows):
         out.extend([f"# HELP {name} {text}", f"# TYPE {name} {kind}"])
@@ -290,6 +339,21 @@ def textfile(job_rows, login_rows, pressure_rows, now, ids=None, mount_rows=()):
                f"The job's processes' {side.replace('written', 'write')} system calls ({counter}): with the bytes, how small its I/Os are.",
                [({"job_id": ids.get(job, ""), "cgroup": job, "user": name_of(v["uid"])}, v[f"{side}_calls"])
                 for job, v in sorted(job_rows.items())])  # fmt: skip
+    for side, verb in (
+        ("read", "fetched from storage (read_bytes)"),
+        ("written", "dirtied for storage (write_bytes less cancelled_write_bytes)"),
+    ):
+        family(f"io_usage_job_storage_{side}_bytes_total", "counter",
+               f"Bytes the job's processes {verb}: page cache misses to a disk or an NFS server, not hits.",
+               [({"job_id": ids.get(job, ""), "cgroup": job, "user": name_of(v["uid"])}, v[f"storage_{side}"])
+                for job, v in sorted(job_rows.items())])  # fmt: skip
+    for side, at in (("read", 1), ("written", 2)):
+        family(f"io_usage_job_local_{side}_bytes_total", "counter",
+               f"Bytes the job cgroup {side} on the local disk (io.stat {'rbytes' if at == 1 else 'wbytes'}).",
+               [({"job_id": ids.get(job, ""), "cgroup": job, "user": name_of(job_rows[job]["uid"]), "device": row[0]},
+                 row[at]) for job, rows in sorted(local.items()) if job in job_rows for row in rows or ()])  # fmt: skip
+    family("io_usage_job_local_unmeasured", "gauge", "Job cgroups counted with no io.stat (the io controller off for jobs).",
+           [({}, sum(1 for job in job_rows if local.get(job) is None))])  # fmt: skip
     family("io_usage_job_unmapped", "gauge", "Job cgroups counted whose job id Slurm did not give (scontrol listpids).",
            [({}, sum(1 for job in job_rows if not ids.get(job)))])  # fmt: skip
     for name, key, text, scale in LOGIN_FAMILIES:
@@ -319,7 +383,8 @@ def run(cfg, now=None):
     for cgroup, job_id in ids.items():
         state[cgroup]["job_id"] = job_id
     text = textfile(counted, logins(cfg["cgroup_root"], cfg["sys_root"]), pressure(cfg["cgroup_root"], cfg["slices"]),
-                    now, ids, device_mounts(cfg.get("mounts", []), cfg["sys_root"]))  # fmt: skip
+                    now, ids, device_mounts(cfg.get("mounts", []), cfg["sys_root"]),
+                    job_local(cfg["cgroup_root"], cfg["sys_root"], live))  # fmt: skip
     os.makedirs(os.path.dirname(os.path.abspath(cfg["state_file"])), exist_ok=True)
     write_atomic(cfg["state_file"], json.dumps(state), mode=0o600)
     write_textfile(cfg["textfile"], text)

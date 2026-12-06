@@ -54,7 +54,22 @@ class Host:
         path = self.d / "calls"
         return path.read_text().splitlines() if path.exists() else []
 
-    def pid(self, pid, cgroup, rchar, wchar, uid=UID, ppid=1, start=100, job=None, syscr=1, syscw=1):
+    def pid(
+        self,
+        pid,
+        cgroup,
+        rchar,
+        wchar,
+        uid=UID,
+        ppid=1,
+        start=100,
+        job=None,
+        syscr=1,
+        syscw=1,
+        read_bytes=0,
+        write_bytes=0,
+        cancelled=0,
+    ):
         """A process; JOB: the job id listpids gives it."""
         if job is not None:
             self.listed[str(pid)] = str(job)
@@ -63,7 +78,11 @@ class Host:
         p.mkdir(exist_ok=True)
         (p / "stat").write_text(f"{pid} (a b) S {ppid} " + " ".join(["0"] * 17) + f" {start} 0 0\n")
         (p / "cgroup").write_text(f"0::{cgroup}\n")
-        (p / "io").write_text(f"rchar: {rchar}\nwchar: {wchar}\nsyscr: {syscr}\nsyscw: {syscw}\n")
+        (p / "io").write_text(
+            f"rchar: {rchar}\nwchar: {wchar}\nsyscr: {syscr}\nsyscw: {syscw}\n"
+            f"read_bytes: {read_bytes}\nwrite_bytes: {write_bytes}\n"
+            f"cancelled_write_bytes: {cancelled}\n"
+        )
         (p / "status").write_text(f"Name:\tx\nPPid:\t{ppid}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
 
     def gone(self, pid):
@@ -141,6 +160,40 @@ class Jobs(unittest.TestCase):
             self.assertIn(
                 f"io_usage_job_read_syscalls_total{{{series(7)}}} 31", h.text(), "the gone one's kept"
             )
+
+    def test_what_a_job_fetched_from_storage_is_counted_apart_from_its_calls(self):
+        """read_bytes and write_bytes less cancelled_write_bytes: a job reading its local
+        /tmp through the page cache moves much through rchar and fetches nothing, so its
+        syscall volume is no proof of NFS traffic (the I/O rule's guard)."""
+        with tempfile.TemporaryDirectory() as d:
+            h = Host(d)
+            h.task(10, 7, 10_000, 500, read_bytes=300, write_bytes=200, cancelled=50)
+            h.task(11, 7, 1, 1, read_bytes=20, write_bytes=10, cancelled=30)  # more cancelled: 0, never below
+            io_usage.run(h.cfg())
+            self.assertIn(f"io_usage_job_storage_read_bytes_total{{{series(7)}}} 320", h.text())
+            self.assertIn(f"io_usage_job_storage_written_bytes_total{{{series(7)}}} 150", h.text())
+            h.gone(11)
+            h.task(10, 7, 10_000, 500, read_bytes=400, write_bytes=200, cancelled=50)
+            io_usage.run(h.cfg())
+            self.assertIn(
+                f"io_usage_job_storage_read_bytes_total{{{series(7)}}} 420", h.text(), "the gone one's kept"
+            )
+
+    def test_a_jobs_local_disk_io_comes_from_its_cgroup_io_stat_where_there_is_one(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = Host(d)
+            h.task(10, 7, 100, 10)
+            h.task(11, 8, 100, 10)
+            job7 = h.cg / f"system.slice/slurmstepd.scope/{sluid(7)}"
+            job7.mkdir(parents=True)
+            (job7 / "io.stat").write_text("259:0 rbytes=4096 wbytes=8192 rios=1 wios=2 dbytes=0 dios=0\n")
+            io_usage.run(h.cfg())
+            text = h.text()
+            labels = series(7) + ',device="259:0"'
+            self.assertIn(f"io_usage_job_local_read_bytes_total{{{labels}}} 4096", text)
+            self.assertIn(f"io_usage_job_local_written_bytes_total{{{labels}}} 8192", text)
+            self.assertNotIn(f'cgroup="{sluid(8)}",user="{NAME}",device', text, "no io.stat, no series")
+            self.assertIn("io_usage_job_local_unmeasured{} 1", text)
 
     def test_a_state_of_bytes_only_still_counts_on(self):
         """A state file written before the calls were counted: [rchar, wchar, ppid] each."""

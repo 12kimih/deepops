@@ -238,6 +238,62 @@ groups:
       # random here). Here, every measured mount together.
       - record: job:nfs_disk_seconds:rate5m
         expr: sum by (host, job_id, cgroup, user) (job_mount:disk_seconds:rate5m)
+      # Whether a job's part of its node's NFS time is proven, not only estimated (1) or
+      # not (0): the I/O rule cancels a job only on its proven part
+      # (job_mount:disk_seconds_proven:rate5m, cluster_tools.io_report.targets). It is
+      # proven where the node ran no other person's job (the split stays within one
+      # person), or where the job itself fetched from storage and dirtied for it, less
+      # what its cgroup moved on local disks, at least half the NFS bytes the split
+      # charges it (its weight's share of everything the node sent to and read from NFS,
+      # every mount). A job reading a dataset from its local /tmp through the page cache
+      # weighs much by its calls and fetches nothing: its share of another person's NFS
+      # traffic is then no proof. The kernel counts a fetch in the job's own processes,
+      # NFS reads (read_folio, readahead, direct I/O) as well as block reads, and a write
+      # where a page is first dirtied (fs/nfs/read.c, block/blk-core.c submit_bio,
+      # mm/page-writeback.c folio_account_dirtied). Without io.stat in job cgroups (the
+      # io controller off for jobs) a local block read counts as a fetch: the guard then
+      # still catches what the page cache served, not what a cold local disk did.
+      - record: host_direction:nfs_bytes:rate5m
+        expr: |
+          label_replace(sum by (host) (host_mount:nfs_read_bytes:rate5m), "direction", "read", "", "")
+          or
+          label_replace(sum by (host) (host_mount:nfs_write_bytes:rate5m), "direction", "write", "", "")
+      - record: job:nfs_charged_bytes:rate5m
+        expr: |
+          sum by (host, job_id, cgroup, user) (
+            job_direction:io_weight:ratio5m * on (host, direction) group_left () host_direction:nfs_bytes:rate5m
+          )
+      - record: job:nfs_fetch_bytes:rate5m
+        expr: |
+          clamp_min(
+            sum by (host, job_id, cgroup, user) (
+              rate(io_usage_job_storage_read_bytes_total[5m]) + on (host, job_id, cgroup, user) rate(io_usage_job_storage_written_bytes_total[5m])
+            )
+            - on (host, job_id, cgroup, user)
+            sum by (host, job_id, cgroup, user) (
+              rate(io_usage_job_local_read_bytes_total[5m]) + on (host, job_id, cgroup, user, device) rate(io_usage_job_local_written_bytes_total[5m])
+            ),
+            0
+          )
+          or
+          sum by (host, job_id, cgroup, user) (
+            rate(io_usage_job_storage_read_bytes_total[5m]) + on (host, job_id, cgroup, user) rate(io_usage_job_storage_written_bytes_total[5m])
+          )
+      - record: job:io_split:proven
+        expr: |
+          (
+            sum by (host, job_id, cgroup, user) (job_direction:io_weight:rate5m) * 0 + 1
+            and on (host) (count by (host) (count by (host, user) (job_direction:io_weight:rate5m)) == 1)
+          )
+          or
+          (job:nfs_fetch_bytes:rate5m >= on (host, job_id, cgroup, user) 0.5 * job:nfs_charged_bytes:rate5m) * 0 + 1
+          or
+          sum by (host, job_id, cgroup, user) (job_direction:io_weight:rate5m) * 0
+      # Each job's part of each measured mount's disk time that is proven (the guard
+      # above), 0 for a job whose part is only an estimate.
+      - record: job_mount:disk_seconds_proven:rate5m
+        expr: |
+          job_mount:disk_seconds:rate5m * on (host, job_id, cgroup, user) group_left () job:io_split:proven
       # Which local disk holds each measured mount (io_usage_device_mount, roles/io_usage
       # on every node: on the NFS server, the disk under the export), so the server's own
       # logins are charged too. It does not need iocost (roles/io_fairness).
@@ -331,6 +387,16 @@ groups:
           sum by (user, mountpoint) (user_source_mount:disk_seconds:rate5m)
           / on (mountpoint) group_left ()
           clamp_min(mount:disk_seconds:rate5m, 1)
+      # The same share on what is proven only (job_mount:disk_seconds_proven:rate5m,
+      # their logins on the server measured): what the I/O rule's cancel stands on.
+      - record: user_mount:disk_share_proven:ratio5m
+        expr: |
+          sum by (user, mountpoint) (
+            job_mount:disk_seconds_proven:rate5m{user!="", user!="root"}
+            or host_user_mount:login_disk_seconds:rate5m{user!="", user!="root"}
+          )
+          / on (mountpoint) group_left ()
+          clamp_min(mount:disk_seconds:rate5m, 1)
       # Each person's bytes a second, their jobs' reads and writes (every file, as the
       # jobs' counters hold them) and their logins' on the measured disks: what an
       # alert's evidence says beside a share.
@@ -375,6 +441,32 @@ groups:
         expr: |
           (avg_over_time(user_mount:disk_share:ratio5m[15m]) >= scalar(max(deepops_io_heavy_share)))
           and on (mountpoint) (max_over_time(mount:nfs_slow_hosts:count[15m]) > 0)
+      # A person holds a measured disk by the estimate, but not on what is proven: a part
+      # of their share is their jobs' split of nodes they shared with other people, which
+      # their own fetches from storage do not bear out (job:io_split:proven). They are
+      # told as usual; no job of theirs is cancelled on that part
+      # (cluster_tools.io_report.targets), so the administrators look at whose the load is.
+      - alert: IoCancelUnproven
+        expr: |
+          user_mount:disk_share:heavy
+          and on (user, mountpoint)
+          (avg_over_time(user_mount:disk_share_proven:ratio5m[15m]) < scalar(max(deepops_io_heavy_share)))
+        for: 15m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.user }} holds {{ $labels.mountpoint }} by the estimate ({{ $value | humanizePercentage }}), not on what is proven"
+          description: >-
+            Their share rests on the split of nodes they shared with other people, which
+            their jobs' own fetches from storage do not bear out, so the I/O rule cancels
+            none of those jobs. `usage io --user NAME` shows their share and sources; the
+            dashboard Storage / NFS and disks the nodes' NFS traffic.
+          # evidence: rows("Proven share", 'avg_over_time(user_mount:disk_share_proven:ratio5m{user=%q, mountpoint=%q}[15m])', "{value:percent}", by=("user", "mountpoint"));
+          #   rows("Their jobs not proven, the NFS bytes the split charges them", 'job:nfs_charged_bytes:rate5m{user=%q} and on (host, job_id, cgroup, user) (job:io_split:proven == 0)', "job {job_id} on {host} {value:bytes}/s", by="user");
+          #   rows("What those jobs fetched from storage", 'job:nfs_fetch_bytes:rate5m{user=%q} and on (host, job_id, cgroup, user) (job:io_split:proven == 0)', "job {job_id} on {host} {value:bytes}/s", by="user");
+          #   rows("Other people's jobs on those nodes", 'count by (host, user) (job_direction:io_weight:rate5m{user!=%q}) and on (host) (job:io_split:proven{user=%q} == 0)', "{user} on {host}", by=("user", "user"))
+          evidence: "Proven share: {{ with printf `avg_over_time(user_mount:disk_share_proven:ratio5m{user=%q, mountpoint=%q}[15m])` $labels.user $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}. Their jobs not proven, the NFS bytes the split charges them: {{ with printf `job:nfs_charged_bytes:rate5m{user=%q} and on (host, job_id, cgroup, user) (job:io_split:proven == 0)` $labels.user | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} on {{ $s.Labels.host }} {{ $s.Value | humanize1024 }}B/s{{ end }}{{ else }}no data{{ end }}. What those jobs fetched from storage: {{ with printf `job:nfs_fetch_bytes:rate5m{user=%q} and on (host, job_id, cgroup, user) (job:io_split:proven == 0)` $labels.user | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} on {{ $s.Labels.host }} {{ $s.Value | humanize1024 }}B/s{{ end }}{{ else }}no data{{ end }}. Other people's jobs on those nodes: {{ with printf `count by (host, user) (job_direction:io_weight:rate5m{user!=%q}) and on (host) (job:io_split:proven{user=%q} == 0)` $labels.user $labels.user | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} on {{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
       - alert: IoUsageStale
         expr: time() - io_usage_last_success_timestamp_seconds > 600
         keep_firing_for: 15m

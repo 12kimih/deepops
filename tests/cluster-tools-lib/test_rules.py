@@ -358,14 +358,16 @@ class Agreement(unittest.TestCase):
         )
 
     @staticmethod
-    def io_report_of(held, now=True):
+    def io_report_of(held, now=True, proven=True):
+        kim = [("n1", "7", 0.3), ("n2", "8", 0.22)]
         return {"minutes": 15, "window": 10800,
                 "mounts": {"/home": {"total": 1.0, "slow": ["n4"], "slow_at": 0.1},
                            "/data": {"total": 0.0, "slow": [], "slow_at": None}},
                 "people": [{"user": "kim", "mount": "/home", "share": 0.52, "seconds": 0.52, "held": held,
-                            "now": now, "jobs": [("n1", "7", 0.3), ("n2", "8", 0.22)], "logins": []},
+                            "now": now, "jobs": kim, "logins": [],
+                            "proven": kim if proven else [(h, j, 0.0) for h, j, _ in kim]},
                            {"user": "lee", "mount": "/home", "share": 0.1, "seconds": 0.1, "held": 0.0,
-                            "now": False, "jobs": [("n3", "9", 0.1)], "logins": []}]}  # fmt: skip
+                            "now": False, "jobs": [("n3", "9", 0.1)], "proven": [("n3", "9", 0.1)], "logins": []}]}  # fmt: skip
 
     def test_io_is_the_callers_share_and_time_held_of_each_measured_disk(self):
         """A part per measured mount: the caller's share of its disk time and how long
@@ -403,6 +405,8 @@ class Agreement(unittest.TestCase):
         step the caller's jobs there are on their way to the cancel."""
         cfg = {"io": {"share": 0.25, "minutes": 15, "mounts": ["/home"], "cancel_after_hours": 1,
                       "cancel_warn_hours": 0.5, "cancel_window_hours": 3}}  # fmt: skip
+        with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1800, proven=False)):
+            self.assertEqual(rules.io("kim", cfg, object()).state, "warn", "no proven part: no cancel ahead")
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1800)):
             kim = rules.io("kim", cfg, object())
         self.assertEqual((kim.state, kim.when), ("act", "자동 취소 대상"))
