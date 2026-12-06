@@ -26,5 +26,3 @@
     argv: [systemd-tmpfiles, --create, "{{ _enroot_tmpfiles_file }}"]
   changed_when: false
   when: not deepops_containerized | bool
-  tags:
-    - molecule-notest
