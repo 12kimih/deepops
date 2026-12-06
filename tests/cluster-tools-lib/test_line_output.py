@@ -15,21 +15,13 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests/lib"))
+from command_launcher import install  # noqa: E402
+
 LIB = ROOT / "roles/cluster_tools_lib/files"
 BOT = ROOT / "roles/cluster_bot/files"
 LINE = "dm welcome user1 D0123ABCD 1.2"
 SPEAKER = f"import time\n\n\ndef main():\n    print({LINE!r})\n    time.sleep(60)\n"
-
-
-def launcher(lib_dir, module):
-    """templates/command.j2 as the role renders it for MODULE."""
-    text = (ROOT / "roles/cluster_tools_lib/templates/command.j2").read_text()
-    text = "\n".join(line for line in text.splitlines() if "ansible_managed" not in line)
-    return (
-        text.replace("{{ cluster_tools_lib_python }}", sys.executable)
-        .replace("{{ cluster_tools_lib_dir }}", str(lib_dir))
-        .replace("{{ cluster_tools_lib_command.module }}", module)
-    )
 
 
 def first_line(argv, env=None):
@@ -50,9 +42,7 @@ class LineOutput(unittest.TestCase):
             lib = Path(d)
             (lib / "cluster_tools").symlink_to(LIB / "cluster_tools")
             (lib / "speaker.py").write_text(SPEAKER)
-            command = lib / "command"
-            command.write_text(launcher(lib, "speaker"))
-            command.chmod(0o755)
+            command = install(lib / "command", {"module": "speaker"}, lib)
             self.assertEqual(first_line([str(command)]), LINE)
 
     def test_every_bot_program_writes_each_line_at_once(self):

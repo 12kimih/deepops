@@ -4,8 +4,21 @@
 #     name: cluster_tools_lib
 #     tasks_from: command
 #   vars:
-#     cluster_tools_lib_command: {dest: /usr/local/bin/NAME, module: MODULE}
+#     cluster_tools_lib_command: {dest: /usr/local/bin/NAME, module: MODULE, args: [ARG, ...]}
 # MODULE is a module on cluster_tools_lib_dir that defines main() -> exit status.
+# args (optional): strings the command passes before its caller's own arguments, for a
+# command another program runs with that program's fixed argv (Slurm's MailProg), which
+# can carry no argument of ours (tests/cluster-tools-lib/test_command_callers.py).
+- name: Check the arguments of a cluster command ({{ cluster_tools_lib_command.dest | basename }})
+  ansible.builtin.assert:
+    that:
+      - _args is sequence and _args is not string and _args is not mapping
+      - _args | reject('string') | list | length == 0
+    fail_msg: "cluster_tools_lib_command.args of {{ cluster_tools_lib_command.dest }} must be a list of strings, not {{ _args }}."
+    quiet: true
+  vars:
+    _args: "{{ cluster_tools_lib_command.args | default([]) }}"
+
 # The destination directory may not exist on a fresh host (/usr/local/libexec, for one).
 # No owner or mode: an existing shared directory (/usr/local/bin) keeps its own; a new
 # one is root's with the default 0755.

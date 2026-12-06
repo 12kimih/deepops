@@ -347,6 +347,11 @@ upstreams:
         text: slurmd runs RebootProgram with no time bound (run_args.max_wait = -1).
         source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/slurmd/slurmd/req.c
         code: [roles/slurm/defaults/main.yml#slurm_reboot_program]
+      - id: mailprog-argv
+        kind: other
+        text: "slurmctld runs MailProg as SlurmUser with the argv `MailProg -s SUBJECT MAIL_USER` and nothing else, in an environment of the job's variables alone (no PATH; a job's SPANK variables carry the SPANK_ prefix); a nonzero exit is only logged (MailProg returned error)."
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/slurmctld/agent.c
+        code: [roles/slurm/vars/main.yml#MailProg, roles/job_notice/tasks/present.yml#Install the notice command, tests/cluster-tools-lib/test_command_callers.py#SLURM_CALLS]
       - id: healthcheck-at-start
         kind: other
         text: HealthCheckProgram runs when slurmd starts, before it registers, so a node coming back unhealthy is drained before it takes jobs.

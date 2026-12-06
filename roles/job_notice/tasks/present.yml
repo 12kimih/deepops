@@ -22,7 +22,9 @@
     tasks_from: unprivileged
 
 # slurmctld runs MailProg as SlurmUser: the command, its configuration and the token
-# are readable by that group, writable by root alone (slurm.conf(5): MailProg).
+# are readable by that group, writable by root alone (slurm.conf(5): MailProg). It runs
+# it as `MailProg -s SUBJECT USER` and nothing else (src/slurmctld/agent.c _mail_proc),
+# so the command passes its configuration itself.
 - name: Install the notice command
   ansible.builtin.include_role:
     name: cluster_tools_lib
@@ -31,6 +33,7 @@
     cluster_tools_lib_command:
       dest: "{{ job_notice_command }}"
       module: cluster_tools.job_notice
+      args: ["{{ _job_notice_config }}"]
 
 - name: Write the notice configuration
   ansible.builtin.copy:
