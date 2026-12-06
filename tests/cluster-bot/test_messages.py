@@ -17,6 +17,7 @@ from cluster_bot import (  # noqa: E402
     home_blocks,
     onboarding,
     projects_blocks,
+    remove,
 )
 from cluster_bot.requests import Failed  # noqa: E402
 from cluster_tools import rich  # noqa: E402
@@ -78,6 +79,7 @@ def messages():
         "data ended": data_blocks.ended("failed", "/home/shared/data/x", {"error": "없음"}),
         "data removed": data_blocks.removed("/home/shared/data/x", 60, 14),
         "help": home_blocks.help_text("<#C1>", "<!subteam^S1>"),
+        "delete, not an administrator": remove.NOT_ADMIN,
     }
     for name, text in texts.items():
         msg = rich.message(text)

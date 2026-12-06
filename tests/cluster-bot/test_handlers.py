@@ -148,9 +148,10 @@ class Handlers(unittest.TestCase):
             self.assertIn("gone.button", "".join(c.args[0] for c in err.write.call_args_list))
         self.assertEqual(ack.call_count, 2)
 
-    def test_join_with_teams_unread_opens_nothing_and_says_why_in_the_log(self):
+    def test_join_with_teams_unread_opens_nothing_and_tells_the_person(self):
         """A GitHub read that fails (JoinFeature.teams before its round read them) raised
-        out of the handler: the person saw nothing and nothing said why."""
+        out of the handler: the person saw nothing and nothing said why. They are told,
+        and the cause goes to the log."""
         self.join.teams.side_effect = RuntimeError("GitHub answered 502")
         with mock.patch("sys.stderr") as err:
             self.call(
@@ -160,6 +161,9 @@ class Handlers(unittest.TestCase):
             )
             self.assertIn("GitHub answered 502", "".join(c.args[0] for c in err.write.call_args_list))
         self.client.views_open.assert_not_called()
+        said = self.client.chat_postEphemeral.call_args.kwargs
+        self.assertEqual((said["channel"], said["user"]), ("C", "UNEW"))
+        self.assertIn("팀 목록을 읽지 못했습니다. 잠시 뒤 다시 시도하세요.", said["text"])
 
     def test_join_opens_its_form_and_a_submission_becomes_a_join_request(self):
         self.call(
