@@ -1,7 +1,8 @@
 # {{ ansible_managed }}
-# roles/sshd: the site's sshd settings (sshd_ports, sshd_hostbased_group, sshd_settings).
-# sshd reads this before the rest of sshd_config, and the first value of a setting wins.
-{% for port in sshd_ports %}
+# roles/sshd: the site's sshd settings (sshd_ports, sshd_door_port, sshd_hostbased_group,
+# sshd_settings). sshd reads this before the rest of sshd_config, and the first value of
+# a setting wins.
+{% for port in sshd_listen_ports %}
 Port {{ port }}
 {% endfor %}
 {% if sshd_hostbased_group %}
@@ -20,3 +21,17 @@ AcceptEnv COLORTERM NO_COLOR
 {{ key }} {{ ('yes' if item else 'no') if item is boolean else item }}
 {% endfor %}
 {% endfor %}
+{% if sshd_door_port | int > 0 %}
+# The last-resort door: on port {{ sshd_door_port | int }} only {{ sshd_door_users | join(', ') }},
+# by public key only, the keys from {{ sshd_door_keys_dir }}/<login> (root's). A Match block
+# runs to the end of the file it is in (sshd_config(5)), so it stays the last.
+Match LocalPort {{ sshd_door_port | int }}
+	AllowUsers {{ sshd_door_users | join(' ') }}
+	AuthenticationMethods publickey
+	PubkeyAuthentication yes
+	PasswordAuthentication no
+	KbdInteractiveAuthentication no
+	HostbasedAuthentication no
+	AuthorizedKeysFile {{ sshd_door_keys_dir }}/%u
+	AuthorizedKeysCommand none
+{% endif %}

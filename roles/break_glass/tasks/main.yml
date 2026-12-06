@@ -112,7 +112,9 @@
 
     - name: Check each last-resort login needs no network filesystem and no directory server
       ansible.builtin.command:
-        argv: "{{ [_break_glass_check] + (break_glass_users | list) }}"
+        argv: >-
+          {{ [_break_glass_check] + (['--door-port', sshd_door_port | int | string] if sshd_door_port | int > 0 else [])
+             + (break_glass_users | list) }}
       register: break_glass_offline
       changed_when: false
       failed_when: break_glass_offline.rc not in [0, 1]
@@ -126,12 +128,12 @@
         - name: Say what the last-resort login needs
           warn:
             msg: "{{ _said }}"
-          when: break_glass_home_root | length == 0
+          when: break_glass_home_root | length == 0 and sshd_door_port | int == 0
 
         - name: Refuse it
           ansible.builtin.fail:
             msg: "{{ _said }}"
-          when: break_glass_home_root | length > 0
+          when: break_glass_home_root | length > 0 or sshd_door_port | int > 0
 
 # No last-resort account: the hook off first, then its files.
 - name: Take the session report away

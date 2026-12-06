@@ -9,6 +9,7 @@
     - role: sshd
   tags:
     - sshd
+    - people  # the last-resort door's accounts and keys come from the roster
   post_tasks:
     - name: Record what this play deployed
       ansible.builtin.include_role:

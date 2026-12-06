@@ -130,8 +130,10 @@ class InventoryTests(unittest.TestCase):
         ports = gen.gen_ports("")
         for role in gen.roles():
             for name, value in gen.defaults(role).items():
-                if name.endswith("_port") and str(value).isdigit():
+                if name.endswith("_port") and str(value).isdigit() and int(value) > 0:
                     self.assertIn(f"| {value}/", ports.split(f"`{name}`")[0].rsplit("\n", 1)[-1])
+                elif name.endswith("_port") and str(value) == "0":
+                    self.assertNotIn(f"`{name}`", ports, "a port off by default has no row")
         page = (ROOT / "docs/misc/network-ports.md").read_text()
         self.assertIn("<!-- BEGIN GENERATED: ports -->", page)
 

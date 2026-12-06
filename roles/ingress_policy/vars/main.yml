@@ -5,6 +5,9 @@ _ingress_policy_metrics_command: /usr/local/libexec/neighbour-metrics
 _ingress_policy_metrics_config: "{{ cluster_tools_lib_config_dir }}/neighbour-metrics.json"
 _ingress_policy_metrics_units: [neighbour-metrics.service, neighbour-metrics.timer]
 _ingress_policy_textfile: neighbours.prom
+# The TCP ports open to everyone: ingress_policy_tcp_ports and a last-resort door sshd
+# listens on (sshd_door_port, roles/network_defaults: one setting for both roles).
+_ingress_policy_tcp_open: "{{ ingress_policy_tcp_ports + ([sshd_door_port | int] if sshd_door_port | int > 0 else []) }}"
 
 # ingress_policy_arp_strict, as the kernel's ip-sysctl document states each key:
 # arp_ignore and arp_announce take the larger of conf/all and the interface's, so all

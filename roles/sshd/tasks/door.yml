@@ -1,0 +1,59 @@
+---
+# The last-resort door's keys (sshd_door_port, sshd_door_users, sshd_door_keys): one
+# root-owned file per account in sshd_door_keys_dir, exactly the roster's keys, written
+# before sshd checks the configuration that names them. With the door off the directory
+# goes. A key file is root's and sshd reads it as such (StrictModes: no part of its path
+# may be writable by another than root or the account).
+- name: Refuse a door that would let nobody in, or share a port
+  ansible.builtin.assert:
+    that:
+      - sshd_door_port | int > 0 and sshd_door_port | int < 65536
+      - sshd_door_port | int not in sshd_ports | map('int') | list
+      - sshd_door_users | length > 0
+      - sshd_door_keys | length > 0
+    fail_msg: >-
+      sshd_door_port {{ sshd_door_port }} needs a port of its own (1-65535, not one of
+      sshd_ports {{ sshd_ports }}), a last-resort account (people.yml role break_glass:
+      {{ sshd_door_users | join(', ') or 'none' }}) and at least one key (people.yml ssh_keys of
+      the people with the admin role: {{ sshd_door_keys | length }}).
+    quiet: true
+  when: sshd_door_port | int > 0
+
+- name: Keep the door's keys
+  when: sshd_door_port | int > 0
+  block:
+    - name: Make the directory of the door's keys
+      ansible.builtin.file:
+        path: "{{ sshd_door_keys_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Write the keys each last-resort account is let in with
+      ansible.builtin.copy:
+        dest: "{{ sshd_door_keys_dir }}/{{ item }}"
+        content: "{{ sshd_door_keys | join('\n') }}\n"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ sshd_door_users }}"
+
+    - name: Find the key files of accounts no longer let in
+      find_present:
+        paths: "{{ sshd_door_keys_dir }}"
+        file_type: any
+        hidden: true
+      register: sshd_door_files
+
+    - name: Remove them
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ sshd_door_files.files | map(attribute='path') | reject('in', sshd_door_users | map('regex_replace', '^', sshd_door_keys_dir ~ '/') | list) | list }}"
+
+- name: Take the door's keys away
+  ansible.builtin.file:
+    path: "{{ sshd_door_keys_dir }}"
+    state: absent
+  when: sshd_door_port | int == 0

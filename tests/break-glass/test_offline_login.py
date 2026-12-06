@@ -137,5 +137,75 @@ class Checks(unittest.TestCase):
         self.assertFalse(out["logins"]["user"]["home"]["ok"])
 
 
+LISTEN = "port 22\nport 2222\n"
+DOOR = (
+    "passwordauthentication no\nkbdinteractiveauthentication no\nauthenticationmethods publickey\n"
+    "allowusers user\nauthorizedkeysfile /etc/ssh/door_keys/%u\n"
+)
+NFT = "table inet ingress_policy {\n\tset inbound_tcp {\n\t\telements = { 22, 2222, 8000-8010 }\n\t}\n}\n"
+KEYS = "ssh-ed25519 AAAA admin@laptop\n"
+
+
+class Door(unittest.TestCase):
+    def door(self, **kw):
+        args = {
+            "listening": LISTEN,
+            "door_sshd": DOOR,
+            "keys_text": KEYS,
+            "keys_problems": [],
+            "nft": NFT,
+            **kw,
+        }
+        return bg.check_door("user", 2222, **args)
+
+    def failing(self, **kw):
+        return sorted(name for name, c in self.door(**kw).items() if c["ok"] is not True)
+
+    def test_a_door_as_built_passes(self):
+        self.assertEqual(self.failing(), [])
+        self.assertEqual(self.failing(nft=None), [], "a host without the ingress table filters nothing")
+
+    def test_each_way_a_door_fails(self):
+        self.assertEqual(self.failing(listening="port 22\n"), ["door_listen"])
+        self.assertEqual(
+            self.failing(door_sshd=DOOR.replace("passwordauthentication no", "passwordauthentication yes")),
+            ["door_auth"],
+        )
+        self.assertEqual(
+            self.failing(door_sshd=DOOR.replace("allowusers user", "allowusers other")), ["door_auth"]
+        )
+        self.assertEqual(
+            self.failing(
+                door_sshd=DOOR.replace("authenticationmethods publickey", "authenticationmethods any")
+            ),
+            ["door_auth"],
+        )
+        self.assertEqual(self.failing(keys_text="# none\n"), ["door_keys"])
+        self.assertEqual(self.failing(keys_problems=["/etc/ssh/door_keys/user is uid 1000's"]), ["door_keys"])
+        self.assertEqual(self.failing(nft="elements = { 22 }"), ["door_open"])
+        self.assertEqual(self.failing(nft=""), ["door_open"], "an unread ingress table is not open")
+
+    def test_ports_in_an_nft_set(self):
+        self.assertEqual(bg.ports_in_set(NFT), {22, 2222, *range(8000, 8011)})
+
+    def test_root_only_walks_up_to_the_root(self):
+        import stat as st
+        from types import SimpleNamespace
+
+        modes = {"/": 0o755, "/etc": 0o755, "/etc/ssh": 0o775, "/etc/ssh/k": 0o644}
+        owners = {"/etc/ssh/k": 1000}
+
+        def lstat(path):
+            if path not in modes:
+                raise FileNotFoundError(2, "No such file or directory")
+            return SimpleNamespace(st_uid=owners.get(path, 0), st_mode=st.S_IFDIR | modes[path])
+
+        got = bg.root_only("/etc/ssh/k", lstat=lstat)
+        self.assertEqual(got, ["/etc/ssh/k is uid 1000's", "/etc/ssh is writable by group or others (0o775)"])
+        owners.clear()
+        modes["/etc/ssh"] = 0o755
+        self.assertEqual(bg.root_only("/etc/ssh/k", lstat=lstat), [])
+
+
 if __name__ == "__main__":
     unittest.main()

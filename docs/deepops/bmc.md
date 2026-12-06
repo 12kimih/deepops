@@ -243,9 +243,30 @@ come back from a reboot needs nobody at the rack:
 - **A login that needs no head node.** The last-resort account (`roles/break_glass`) is
   local on every host; with `break_glass_home_root` its home is on the host's own disk,
   and the role proves on every host that its login reads nothing from a network
-  filesystem and needs nothing from the directory (`break-glass-check`). Log in so the
-  shell reads no profile (a profile may reach for `/sw` or a module tree on NFS):
-  `ssh -t <account>@<second host> bash --noprofile --norc`.
+  filesystem and needs nothing from the directory (`break-glass-check`).
+- **A door from outside.** The administrators' keys live in their NFS homes and the
+  ingress policy lets nothing new in from outside but the login node's ports, so the
+  second host declares `sshd_door_port` (`roles/network_defaults`): sshd listens there
+  too and the ingress policy opens it, from that one setting. On that port only the
+  last-resort accounts log in, by public key only (`Match LocalPort`), with the public
+  keys of the people holding the admin role (`people.yml` `ssh_keys`), written by
+  `roles/sshd` to a root-owned file per account under `/etc/ssh/door_keys`. A key gone
+  from the roster goes at the next `playbooks/generic/sshd.yml`; `sshd_door_port: 0`
+  takes the port, the block, the keys and the opening away. fail2ban bans an address on
+  every port, the door's included, and the ingress policy's per-address meter of new
+  SSH connections counts it. Every session raises `BreakGlassLogin`. `break-glass-check`
+  proves the door on the host (listening, key only, keys root's, port opened); whether
+  the site's own firewall passes the port to the host it cannot show.
+
+Log in through the door so the shell reads no profile (a profile may reach for `/sw` or
+a module tree on NFS), with an administrator's key from the roster:
+
+```bash
+ssh -p <sshd_door_port> -t <last-resort account>@<second host> bash --noprofile --norc
+```
+
+Try it while everything is up, from outside the cluster's networks: it is the same login
+that has to work when the head node is down.
 
 Then, from that host, with the BMC password typed rather than stored (`read -rs`):
 

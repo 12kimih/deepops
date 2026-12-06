@@ -284,7 +284,8 @@ def gen_ports(_arg, _page=None):
     rows = []
     for role in roles():
         for name, value in defaults(role).items():
-            if name.endswith("_port") and str(value).isdigit():
+            # 0 is a port that is off by default (sshd_door_port): no row.
+            if name.endswith("_port") and str(value).isdigit() and int(value) > 0:
                 protocol = "udp" if "_udp_" in name else "tcp"
                 rows.append((int(value), protocol, name, role))
     lines = ["| Port | Setting | Role |", "|---|---|---|"]
