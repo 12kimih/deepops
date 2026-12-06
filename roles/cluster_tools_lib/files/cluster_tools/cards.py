@@ -2,7 +2,10 @@
 bot's alike, so a disk report, the hourly GPU status, a rule's DM and the bot's Home tab
 read the same way (owner, 2026-11-27: "structured, eye-catching, easy to read").
 
-    title(name, when)          -> a header block: the message's noun and its time
+    title(name, when)          -> a header block: the message's noun and its time; every
+                                  header the code builds is built here (rich.header is
+                                  called nowhere else), so each title is checked
+    announcement(title)        -> the header of a notice the user docs wrote (their checks)
     status(report, when)       -> a status message's header: emoji.REPORT, its title
                                   (status_title) and its time
     status_title(report), status_titles(report)
@@ -106,8 +109,20 @@ def mark(state):
 
 
 def title(name, when=""):
-    """The message's header: NAME, a noun, then WHEN (its date or time) if given."""
+    """The message's header: NAME, a noun (check_label), then WHEN (its date or time) if
+    given. The one builder of a header the code titles (a test fails on any other)."""
+    return _header(check_label(name), when)
+
+
+def _header(name, when=""):
     return rich.header(f"{name}  {when}" if when else name)
+
+
+def announcement(title):
+    """The header of a notice the user docs wrote (cluster_bot.notices): its title as
+    written there, held to the docs' own checks, not to this module's title rule (a
+    notice may name its day: "12월 9일 점검")."""
+    return rich.header(title)
 
 
 def status_title(report):
@@ -126,8 +141,7 @@ def status_titles(report):
 def status(report, when=""):
     """The header of REPORT's status message: emoji.REPORT, its title, then WHEN (its date,
     time or period) if given. A status message is titled here alone."""
-    name = f"{emoji.REPORT} {status_title(report)}"
-    return rich.header(f"{name}  {when}" if when else name)
+    return _header(f"{emoji.REPORT} {check_label(status_title(report))}", when)
 
 
 def part(label, *pieces):

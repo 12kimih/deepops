@@ -56,7 +56,7 @@ from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
-from cluster_tools import rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import cards, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import (
     Error,
     Slack,
@@ -105,7 +105,7 @@ def render(notice):
     if "markdown" not in notice:
         return {"text": notice["text"], "blocks": notice["blocks"]}
     title = notice.get("title") or notice["text"]
-    blocks = [rich.header(title)]
+    blocks = [cards.announcement(title)]
     blocks += rich.blocks(notice["markdown"])
     link = notice.get("link") or {}
     if link.get("url"):

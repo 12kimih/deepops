@@ -1,6 +1,6 @@
 """The bot's Home tab: a person's own view of the cluster, opened from the bot's profile."""
 
-from cluster_tools import rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import cards, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 
 from . import commands
 from .blocks import button
@@ -55,13 +55,13 @@ def home(
     (FEATURES: the request kinds this cluster runs, and CLUSTER: the cluster commands, as
     cluster_bot.commands groups); how to ask for help (help_text). Everything goes through
     cluster_tools.rich; the collaboration folders follow (projects_blocks.home)."""
-    blocks = [rich.header(f"{login}님의 클러스터")]
+    blocks = [cards.title(f"{login}님의 클러스터")]
     if web:
         blocks.append({"type": "actions", "elements": [
             {"type": "button", "text": {"type": "plain_text", "text": label}, "url": url, "action_id": f"home.link.{i}"}
             for i, (label, url) in enumerate(web)]})  # fmt: skip
     if usage:
-        blocks += [{"type": "divider"}, rich.header(USAGE_TITLE), *rich.blocks("\n".join(usage)),
+        blocks += [{"type": "divider"}, cards.title(USAGE_TITLE), *rich.blocks("\n".join(usage)),
                    rich.context(USAGE_NOTE)]  # fmt: skip
     state = "받지 않음" if muted else "받음"
     commands_text = "\n\n".join(
@@ -69,7 +69,7 @@ def home(
     )
     blocks += [
         {"type": "divider"},
-        rich.header(NOTICES_TITLE),
+        cards.title(NOTICES_TITLE),
         # Beside a button Slack takes only mrkdwn, which cannot show a command before a
         # particle: the state goes there, the explanation in rich text of its own.
         rich.section(f"상태: **{state}**", accessory=button("알림 켜기" if muted else "알림 끄기", "home.notices",
@@ -77,11 +77,11 @@ def home(
         *rich.blocks("- 대상: `--mail-type=END,FAIL` 지정 잡의 종료\n- 짧은 시간 안의 여러 알림: 한 메시지로 묶음"),
     ]  # fmt: skip
     if commands_text:
-        blocks += [{"type": "divider"}, rich.header(COMMANDS_TITLE), *rich.blocks(commands_text)]
+        blocks += [{"type": "divider"}, cards.title(COMMANDS_TITLE), *rich.blocks(commands_text)]
     if help_channel:
         blocks += [
             {"type": "divider"},
-            rich.header(HELP_TITLE),
+            cards.title(HELP_TITLE),
             *rich.blocks(help_text(help_channel, admin_group)),
         ]
     return {"type": "home", "blocks": blocks}
