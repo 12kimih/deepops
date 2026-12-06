@@ -6,9 +6,13 @@ ansible-playbook that is not --check takes an exclusive lock for its whole life 
 flock, released by the kernel when the process ends, however it ends); a second one
 against the same inventory stops before its first play and names the run holding it.
 Previews (--check), ad-hoc commands and runs against another inventory (molecule's)
-take no lock. The locks live in the operator's own ~/.cache/deepops/run-locks (0700),
-like the fact cache: in a directory others can write, any user could hold one and stop
-every deploy.
+are not held back. Every ansible-playbook run, previews too, also holds the checkouts
+lock shared, which scripts/deepops/sync.py holds exclusive while it moves the
+checkouts the run reads: a run starting then stops, and sync.py refuses while a run is
+under way. Ad-hoc commands take neither. The locks live in the operator's own
+~/.cache/deepops/run-locks (0700), like the fact cache: in a directory others can
+write, any user could hold one and stop every deploy. A run under another account, or
+under sudo with another HOME, holds its own and is not seen.
 
 ansible.cfg loads this file (callback_plugins = ./plugins/callback); it needs no
 enabling.
@@ -27,7 +31,8 @@ import sys
 sys.path.insert(
     0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "scripts", "deepops")
 )
-from deploy_lock import LOCKS, acquire, lock_path  # noqa: E402,F401  (re-exported for tests)
+import deploy_lock  # noqa: E402,F401  (re-exported for tests)
+from deploy_lock import LOCKS, acquire, lock_path, share_checkouts  # noqa: E402,F401
 
 from ansible import context
 from ansible.plugins.callback import CallbackBase
@@ -55,11 +60,19 @@ class CallbackModule(CallbackBase):
     def __init__(self):
         super().__init__()
         self._fd = None  # held open, and so locked, until the process ends
+        self._checkouts = None
 
     def v2_playbook_on_start(self, playbook):
-        if self._fd is not None or getattr(playbook, "_file_name", "") == ADHOC:
+        if getattr(playbook, "_file_name", "") == ADHOC:
             return
-        if context.CLIARGS.get("check"):
+        if self._checkouts is None:
+            self._checkouts, moving = share_checkouts()
+            if moving is not None:
+                display.error(
+                    f"The checkouts this run reads are being moved ({moving}): run again once that has ended."
+                )
+                raise SystemExit(4)
+        if self._fd is not None or context.CLIARGS.get("check"):
             return
         path = lock_path(context.CLIARGS.get("inventory"))
         started = datetime.datetime.now().astimezone().isoformat(timespec="seconds")

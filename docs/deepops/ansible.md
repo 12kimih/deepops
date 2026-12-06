@@ -149,8 +149,12 @@ its inventory until it ends (`plugins/callback/run_lock.py`). A second such run 
 before its first play and names the run holding the lock: two runs at once interfere,
 as when a rolling upgrade rebooted a node a Slurm deploy beside it was configuring.
 Previews, ad-hoc commands and runs against another inventory (molecule) are not held
-back. The lock goes with the process however it ends, so nothing is left to clean up;
-the locks live in `~/.cache/deepops/run-locks`.
+back. Every `ansible-playbook` run, previews too, also shares one checkouts lock, which
+`scripts/deepops/sync.py` holds alone while it moves the shared checkouts: a run does
+not start while they move, and sync.py refuses while any run reads them. The locks go
+with the process however it ends, so nothing is left to clean up; they live in
+`~/.cache/deepops/run-locks`, one operator's: a run under another account, or under
+sudo with another home, is not seen.
 
 ### Run history (ARA)
 

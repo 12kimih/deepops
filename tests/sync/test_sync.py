@@ -62,6 +62,38 @@ class Locks(unittest.TestCase):
             os.close(fd)
 
 
+class Checkouts(unittest.TestCase):
+    """The one lock every run shares: a run against an inventory no run used before has
+    no per-inventory file for hold_all to find, and still holds sync back."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.base = self.dir.name
+        self.addCleanup(self.dir.cleanup)
+
+    def test_a_run_sharing_it_stops_the_sync_and_the_sync_stops_a_run(self):
+        fd, moving = sync.deploy_lock.share_checkouts(self.base)
+        self.assertIsNone(moving)
+        second, _ = sync.deploy_lock.share_checkouts(self.base)  # runs do not hold each other back
+        self.assertIsNone(sync.deploy_lock.hold_checkouts("sync", self.base))
+        os.close(fd)
+        os.close(second)
+        held = sync.deploy_lock.hold_checkouts("pid 9, sync", self.base)
+        self.assertIsNotNone(held)
+        self.assertEqual(sync.deploy_lock.share_checkouts(self.base), (None, "pid 9, sync"))
+        os.close(held)
+
+    def test_main_refuses_while_a_run_holds_it(self):
+        locks = os.path.join(self.base, "locks")
+        orig = sync.deploy_lock.LOCKS
+        sync.deploy_lock.LOCKS = locks
+        self.addCleanup(setattr, sync.deploy_lock, "LOCKS", orig)
+        fd, _ = sync.deploy_lock.share_checkouts()
+        self.addCleanup(os.close, fd)
+        self.assertEqual(os.listdir(locks), [sync.deploy_lock.CHECKOUTS])  # no inventory lock file
+        self.assertEqual(sync.main(["sync.py", "--dry-run"]), 1)
+
+
 class Forward(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
