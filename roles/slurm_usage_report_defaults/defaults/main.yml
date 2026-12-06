@@ -28,6 +28,13 @@ slurm_usage_report_cancel_warn_hours: 1
 # and the person is told (roles/slurm_usage_report), or, with the cancel below on, at
 # its warning's step instead: one DM says the share and the cancel ahead.
 slurm_usage_report_io_share: 0.4
+# What a person's share is measured on: estimate, each node's NFS traffic split among
+# its jobs by their system calls (a part of a node shared with other people counts
+# toward a cancel only where the job's own fetches bear it out); or measured, what the
+# NFS server's nfsd did for each person from each node (roles/nfsd_usage, which must
+# run on the server: without its counts a mount is judged by the estimate again).
+# Watch the two side by side first: scripts/deepops/nfs_stalls.py --bases.
+slurm_usage_report_io_basis: estimate
 slurm_usage_report_io_minutes: 15
 # A disk busy this much over the last io_minutes with nobody holding it: said, without a
 # name, in the day message's hourly line (the load of many).

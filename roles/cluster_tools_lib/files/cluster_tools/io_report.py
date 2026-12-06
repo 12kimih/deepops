@@ -48,6 +48,10 @@ JOB = "job_mount:disk_seconds:rate5m"
 # cancel stands on (roles/prometheus rules io-usage.yml, job:io_split:proven).
 PROVEN = "job_mount:disk_seconds_proven:rate5m"
 LOGIN = "host_user_mount:login_disk_seconds:rate5m"
+# A person's time the NFS server measured from a node they run no job on (a process
+# outside Slurm there), where the rule judges by the server's measure: told, never
+# cancelled (no job to cancel).
+NODE = "host_user_mount:unjobbed_disk_seconds:rate5m"
 SHARE = "user_mount:disk_share:ratio5m"
 HEAVY = "user_mount:disk_share:heavy"
 TOTAL = "mount:disk_seconds:rate5m"
@@ -88,8 +92,8 @@ def held(prom, seconds, selector=""):
 def collect(prom, mounts, minutes, window=0, user=None):
     """{"minutes", "window", "proven_known", "mounts": {mount: {"total", "busy", "slow":
     [host], "slow_at"}}, "people": [{user, mount, seconds, share, jobs: [(host, job_id,
-    seconds)], proven: [(host, job_id, seconds)], logins: [(host, seconds)], held, now,
-    slow_at}]}: every person with any disk time on a mount of
+    seconds)], proven: [(host, job_id, seconds)], logins: [(host, seconds)], nodes:
+    [(host, seconds)], held, now, slow_at}]}: every person with any disk time on a mount of
     MOUNTS over the last MINUTES minutes (only USER's when given), the heaviest share
     first; held is how long they held the mount within the last WINDOW seconds, now
     whether they hold it at present; slow_at the response time (seconds) past which
@@ -98,7 +102,7 @@ def collect(prom, mounts, minutes, window=0, user=None):
     at all (False: they are older than this tool, and no part is proven)."""
     mounts = set(mounts)
     pick = f"{{user={quoted(user)}}}" if user else ""
-    people = defaultdict(lambda: {"jobs": [], "logins": [], "proven": []})
+    people = defaultdict(lambda: {"jobs": [], "logins": [], "proven": [], "nodes": []})
     job_rows, proven_rows = _avg(prom, JOB, minutes, pick), _avg(prom, PROVEN, minutes, pick)
     for rows, key in ((job_rows, "jobs"), (proven_rows, "proven")):
         for r in rows:
@@ -107,10 +111,11 @@ def collect(prom, mounts, minutes, window=0, user=None):
                 people[(m.get("user", ""), m["mountpoint"])][key].append(
                     (host_of(m), m.get("job_id", ""), float(r["value"][1]))
                 )
-    for r in _avg(prom, LOGIN, minutes, pick):
-        m = r["metric"]
-        if m.get("mountpoint") in mounts:
-            people[(m.get("user", ""), m["mountpoint"])]["logins"].append((host_of(m), float(r["value"][1])))
+    for record, key in ((LOGIN, "logins"), (NODE, "nodes")):
+        for r in _avg(prom, record, minutes, pick):
+            m = r["metric"]
+            if m.get("mountpoint") in mounts:
+                people[(m.get("user", ""), m["mountpoint"])][key].append((host_of(m), float(r["value"][1])))
     shares = {(r["metric"].get("user", ""), r["metric"].get("mountpoint", "")): float(r["value"][1])
               for r in _avg(prom, SHARE, minutes, pick)}  # fmt: skip
     disks = {mount: {"total": 0.0, "busy": None, "slow": [], "slow_at": None} for mount in sorted(mounts)}
@@ -128,12 +133,13 @@ def collect(prom, mounts, minutes, window=0, user=None):
     lately = held(prom, NOW, pick) if window else {}
     rows = []
     for (who, mount), got in people.items():
-        seconds = sum(s for *_, s in got["jobs"]) + sum(s for _, s in got["logins"])
+        seconds = sum(s for *_, s in got["jobs"]) + sum(s for _, s in got["logins"] + got["nodes"])
         if not who or who == "root" or seconds <= 0:
             continue
         rows.append({"user": who, "mount": mount, "seconds": seconds, "share": shares.get((who, mount), 0.0),
                      "jobs": sorted(got["jobs"], key=lambda j: -j[2]), "proven": got["proven"],
                      "logins": sorted(got["logins"], key=lambda g: -g[1]),
+                     "nodes": sorted(got["nodes"], key=lambda g: -g[1]),
                      "held": long.get((who, mount), 0.0), "slow_at": disks[mount]["slow_at"],
                      "now": lately.get((who, mount), 0.0) > 0})  # fmt: skip
     rows.sort(key=lambda r: (-r["share"], r["user"], r["mount"]))
@@ -170,6 +176,8 @@ MATERIAL = 0.2
 # A node's logins as a source no process is named for, alone and beside named ones.
 LOGINS = "로그인 노드 프로세스"
 REST = f"그 외 {LOGINS}"
+# A person's I/O the server measured from a computing node they run no job on.
+OUTSIDE = "Slurm 잡 밖 프로세스"
 
 
 def targets(item, share, gone=(), unnamed=(), unmeasured=None, unproven=None):
@@ -212,7 +220,7 @@ def _pick(item, share, gone, unnamed, unmeasured, by):
             if unmeasured is not None:
                 unmeasured.append(source)
             continue
-        if "login" not in source or source["login"] in unnamed:
+        if "job" in source or "proc" in source or source.get("login") in unnamed:
             out.append(source)
             left -= source[by]
     return out
@@ -244,8 +252,13 @@ def measures(item, share, slow):
 
 def source_id(source):
     """A source's id among the ones cancelled: a job's id, or a process's node and key
-    ("pid:start time": a reused pid is another process)."""
-    return source["job"] if "job" in source else f"{source['hosts'][0]} {source['proc']}"
+    ("pid:start time": a reused pid is another process); a node's or a login's own, which
+    is never cancelled, by its kind and node."""
+    if "job" in source:
+        return source["job"]
+    if "proc" in source:
+        return f"{source['hosts'][0]} {source['proc']}"
+    return f"{source['hosts'][0]} {'node' if 'node' in source else 'login'}"
 
 
 def source_name(source):
@@ -256,6 +269,8 @@ def source_name(source):
         return f"잡 `{source['job']}`"
     if "proc" in source:
         return f"프로세스 `{escape(source['comm'])}` (PID {source['pid']})"
+    if "node" in source:
+        return OUTSIDE
     return REST if source["named"] else LOGINS
 
 
@@ -334,7 +349,8 @@ def parts(item, gone=()):
     measured on the server): every job (its nodes summed: {job, hosts, share}), every login process that is named
     (ITEM's procs, [(host, key, pid, comm, part of that node's logins, measured)], an
     estimate: cluster_tools.login_procs; {proc, pid, comm, hosts, share, measured}) and
-    what is left of each node's logins ({login, named, hosts, share}). GONE: the ids (source_id) of the ones
+    what is left of each node's logins ({login, named, hosts, share}), and what the server
+    measured from a node they run no job on ({node, hosts, share}). GONE: the ids (source_id) of the ones
     cancelled already, whose I/O the window still holds."""
     scale = item["share"] / item["seconds"] if item["seconds"] else 0.0
     jobs = defaultdict(lambda: {"seconds": 0.0, "proven": 0.0, "hosts": set()})
@@ -354,7 +370,9 @@ def parts(item, gone=()):
         rest = seconds * scale * max(1 - sum(p[4] for p in named), 0.0)
         if rest > 0:
             out.append({"login": host, "named": bool(named), "hosts": [host], "share": rest, "proven": rest})
-    out = [s for s in out if "login" in s or source_id(s) not in gone]
+    out += [{"node": host, "hosts": [host], "share": seconds * scale, "proven": seconds * scale}
+            for host, seconds in item.get("nodes", ())]  # fmt: skip
+    out = [s for s in out if not ("job" in s or "proc" in s) or source_id(s) not in gone]
     return sorted(out, key=lambda s: (-s["share"], "job" not in s, str(s.get("job", s["hosts"][0]))))
 
 

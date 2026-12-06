@@ -1,0 +1,141 @@
+"""cluster_tools.nfsd_usage: what the NFS server's nfsd did for each client and person,
+from a stand-in bpftrace that prints what the role's program prints (its maps in text,
+then the end marker)."""
+
+import json
+import os
+import struct
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+from cluster_tools import nfsd_usage  # noqa: E402
+
+UID = os.getuid()
+NAME = nfsd_usage.user_of(UID, {})
+HOME = (8 << 20) | 17  # the kernel's dev_t of 8:17
+
+
+def key(ip):
+    """The program's key of IPv4 address IP: its bytes read as a little-endian u32."""
+    return struct.unpack("<I", bytes(int(b) for b in ip.split(".")))[0]
+
+
+def block(rows, n=1):
+    lines = [
+        f"@{name}[{key(ip) if ip else 0}, {uid}, {dev}]: {value * n}" for name, ip, uid, dev, value in rows
+    ]
+    return "\n".join(["", *lines, "", f"nfsd-usage end {n}"])
+
+
+ROWS = [
+    ("requests", "10.9.0.1", UID, HOME, 40),
+    ("service_ns", "10.9.0.1", UID, HOME, 2_000_000_000),
+    ("read_bytes", "10.9.0.1", UID, HOME, 4096),
+    ("reads", "10.9.0.1", UID, HOME, 1),
+    ("requests", "10.9.0.1", UID, 7, 5),  # another filesystem
+    ("requests", "10.9.0.1", UID, 0, 3),  # no file: counted with the other filesystems
+    ("written_bytes", "10.9.0.2", 0, HOME, 100),
+    ("requests", "10.9.0.9", UID, HOME, 1),  # no inventory host
+]
+
+
+class Host:
+    def __init__(self, d, prints=2, tail="sleep 30"):
+        self.d = Path(d)
+        body = "\n".join(f"cat <<'EOF'\n{block(ROWS, n + 1)}\nEOF\nsleep 0.2" for n in range(prints))
+        self.bpftrace = self.d / "bpftrace"
+        self.bpftrace.write_text(f"#!/bin/sh\n{body}\n{tail}\n")
+        self.bpftrace.chmod(0o755)
+        (self.d / "mountinfo").write_text(
+            "29 1 8:4 / / rw,relatime shared:1 - ext4 /dev/sda4 rw\n"
+            "40 29 8:17 / /home rw,relatime shared:20 - ext4 /dev/sdb1 rw\n"
+        )
+
+    def cfg(self, **kw):
+        return {"bpftrace": str(self.bpftrace), "program": "nfsd-usage.bt", "textfile": str(self.d / "nfsd-usage.prom"),
+                "clients": {"10.9.0.1": "n1", "10.9.0.2": "n2"}, "mounts": ["/home"],
+                "mountinfo": str(self.d / "mountinfo"), **kw}  # fmt: skip
+
+
+class Parse(unittest.TestCase):
+    def test_keys_become_hosts_logins_and_mounts(self):
+        rows, unknown = nfsd_usage.series(nfsd_usage.parse(block(ROWS).splitlines()), {"10.9.0.1": "n1", "10.9.0.2": "n2"},
+                                          {"8:17": "/home"})  # fmt: skip
+        self.assertEqual(rows["requests"][("n1", NAME, "/home")], 40)
+        self.assertEqual(rows["requests"][("n1", NAME, "")], 8, "another filesystem and no file: one row")
+        self.assertEqual(rows["written_bytes"][("n2", "root", "/home")], 100)
+        self.assertEqual(rows["requests"][("10.9.0.9", NAME, "/home")], 1, "an unknown client by its address")
+        self.assertEqual(unknown, {"10.9.0.9"})
+
+    def test_the_kernels_device_numbers(self):
+        self.assertEqual(nfsd_usage.kernel_device(HOME), "8:17")
+        self.assertEqual(nfsd_usage.address(key("10.0.2.1")), "10.0.2.1")
+        self.assertEqual(nfsd_usage.address(0), "")
+
+
+class Run(unittest.TestCase):
+    def test_the_textfile_holds_the_last_print_then_goes_when_the_program_exits(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = Host(d, tail="exit 3")
+            seen = []
+            real = nfsd_usage.write_textfile
+
+            def keep(path, text, *a):
+                seen.append(text)
+                real(path, text, *a)
+
+            nfsd_usage.write_textfile = keep
+            try:
+                self.assertEqual(
+                    nfsd_usage.run(h.cfg()), 1, "the program exited: so does this, its unit restarts it"
+                )
+            finally:
+                nfsd_usage.write_textfile = real
+            self.assertEqual(len(seen), 2)
+            labels = f'client_host="n1",user="{NAME}",mountpoint="/home"'
+            self.assertIn(
+                f"nfsd_usage_requests_total{{{labels}}} 80", seen[-1], "the totals of the last print"
+            )
+            self.assertIn(f"nfsd_usage_service_seconds_total{{{labels}}} 4", seen[-1])
+            self.assertIn("nfsd_usage_unknown_clients 1", seen[-1])
+            self.assertIn("nfsd_usage_up 1", seen[-1])
+            self.assertFalse(Path(h.cfg()["textfile"]).exists(), "no frozen counts once it stopped")
+
+    def test_a_program_that_stops_printing_is_stopped(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = Host(d, prints=1, tail="sleep 60")
+            self.assertEqual(nfsd_usage.run(h.cfg(stall_seconds=1)), 1)
+            self.assertFalse(Path(h.cfg()["textfile"]).exists())
+
+    def test_once_prints_the_totals_and_writes_no_textfile(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = Host(d, prints=2)
+            out = Path(d) / "out"
+            with open(out, "w") as f:
+                stdout, sys.stdout = sys.stdout, f
+                try:
+                    self.assertEqual(nfsd_usage.run(h.cfg(), once=0), 0)
+                finally:
+                    sys.stdout = stdout
+            got = json.loads(out.read_text())
+            self.assertEqual(got["devices"], {"8:17": "/home"})
+            self.assertIn(
+                {"client_host": "n1", "user": NAME, "mountpoint": "/home", "value": 40},
+                got["totals"]["requests"],
+            )
+            self.assertFalse(Path(h.cfg()["textfile"]).exists())
+
+    def test_a_config_maps_addresses_to_hosts_and_names_mounts(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "c.json"
+            path.write_text(json.dumps(Host(d).cfg(mounts=["home"])))
+            with self.assertRaises(nfsd_usage.config.ConfigError):
+                nfsd_usage.load_config(str(path))
+
+
+if __name__ == "__main__":
+    unittest.main()

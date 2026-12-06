@@ -2272,6 +2272,298 @@ tests:
           - labels: '{host="n1", job_id="7", cgroup="s7", user="alice", mountpoint="/home"}'
             value: 9623418
 
+  - name: the measured basis, per person from the NFS server, split only among a person's own jobs
+    interval: 1m
+    input_series:
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="read", per="byte"}'
+        values: '1e-9x12'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="read", per="seqio"}'
+        values: '1e-5x12'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="read", per="randio"}'
+        values: '1e-3x12'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="write", per="byte"}'
+        values: '2e-9x12'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="write", per="seqio"}'
+        values: '2e-3x12'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="write", per="randio"}'
+        values: '3e-3x12'
+      - series: 'deepops_io_sequential_bytes{host="prom", instance="prom:9100"}'
+        values: '131072x12'
+      - series: 'host_device:io_model_mount:info{host="srv", device="sdb", mountpoint="/home"}'
+        values: '1x12'
+      # the server's nfsd: alice reads 1 MiB/s from n1 in 1 MiB reads, bob writes 400 KiB/s
+      # from n1 in 4 KiB writes with 2 commits a second, carol reads from n2, where she
+      # runs no job; a request on another filesystem is no measured mount's
+      - series: 'nfsd_usage_read_bytes_total{host="srv", instance="srv:9100", client_host="n1", user="alice", mountpoint="/home"}'
+        values: '0+62914560x12'
+      - series: 'nfsd_usage_reads_total{host="srv", instance="srv:9100", client_host="n1", user="alice", mountpoint="/home"}'
+        values: '0+60x12'
+      - series: 'nfsd_usage_written_bytes_total{host="srv", instance="srv:9100", client_host="n1", user="bob", mountpoint="/home"}'
+        values: '0+24576000x12'
+      - series: 'nfsd_usage_writes_total{host="srv", instance="srv:9100", client_host="n1", user="bob", mountpoint="/home"}'
+        values: '0+6000x12'
+      - series: 'nfsd_usage_commits_total{host="srv", instance="srv:9100", client_host="n1", user="bob", mountpoint="/home"}'
+        values: '0+120x12'
+      - series: 'nfsd_usage_read_bytes_total{host="srv", instance="srv:9100", client_host="n2", user="carol", mountpoint="/home"}'
+        values: '0+62914560x12'
+      - series: 'nfsd_usage_reads_total{host="srv", instance="srv:9100", client_host="n2", user="carol", mountpoint="/home"}'
+        values: '0+60x12'
+      - series: 'nfsd_usage_read_bytes_total{host="srv", instance="srv:9100", client_host="n1", user="alice", mountpoint=""}'
+        values: '0+999999x12'
+      # n1's own NFS traffic, as its mountstats has it, and its jobs' weights: alice's
+      # jobs 7 and 9 read (1 to 3), bob's job 8 writes, and weighs most of the node
+      - series: 'host_mount_direction:nfs_disk_seconds:rate5m{host="n1", mountpoint="/home", direction="read"}'
+        values: '0.3x12'
+      - series: 'host_mount_direction:nfs_disk_seconds:rate5m{host="n1", mountpoint="/home", direction="write"}'
+        values: '0.4x12'
+      - series: 'job_direction:io_weight:rate5m{host="n1", job_id="7", cgroup="s7", user="alice", direction="read"}'
+        values: '0.5x12'
+      - series: 'job_direction:io_weight:rate5m{host="n1", job_id="9", cgroup="s9", user="alice", direction="read"}'
+        values: '1.5x12'
+      - series: 'job_direction:io_weight:rate5m{host="n1", job_id="8", cgroup="s8", user="bob", direction="write"}'
+        values: '0.2x12'
+      - series: 'nfsd_usage_last_success_timestamp_seconds{host="srv", instance="srv:9100"}'
+        values: '0+60x12'
+      - series: 'deepops_io_basis_measured{host="prom", instance="prom:9100"}'
+        values: '1x12'
+    promql_expr_test:
+      # alice: 1 MiB/s x 1 ns + 1 sequential read x 10 us; bob: 400 KiB/s x 2 ns + 100
+      # random writes x 3 ms + 2 commits x 3 ms
+      - expr: round(host_user_mount:nfsd_disk_seconds:rate5m * 1e9)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{host="n1", user="alice", mountpoint="/home"}'
+            value: 1058576
+          - labels: '{host="n1", user="bob", mountpoint="/home"}'
+            value: 306819200
+          - labels: '{host="n2", user="carol", mountpoint="/home"}'
+            value: 1058576
+      # alice's time split 1 to 3 between her own jobs; bob's all his job's, however
+      # much alice's jobs weigh on the node
+      - expr: round(job_mount:disk_seconds:rate5m * 1e9)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{host="n1", job_id="7", cgroup="s7", user="alice", mountpoint="/home"}'
+            value: 264644
+          - labels: '{host="n1", job_id="9", cgroup="s9", user="alice", mountpoint="/home"}'
+            value: 793932
+          - labels: '{host="n1", job_id="8", cgroup="s8", user="bob", mountpoint="/home"}'
+            value: 306819200
+      - expr: job_mount:disk_seconds_proven:rate5m{user="bob"} == bool job_mount:disk_seconds:rate5m{user="bob"}
+        eval_time: 10m
+        exp_samples:
+          - labels: '{host="n1", job_id="8", cgroup="s8", user="bob", mountpoint="/home"}'
+            value: 1
+      # carol from a node she runs no job on: her own source
+      - expr: round(user_source_mount:disk_seconds:rate5m{user="carol"} * 1e9)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{user="carol", mountpoint="/home", source="node"}'
+            value: 1058576
+      - expr: round(user_mount:disk_share_measured:ratio5m * 1e9)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{user="alice", mountpoint="/home"}'
+            value: 1058576
+          - labels: '{user="bob", mountpoint="/home"}'
+            value: 306819200
+          - labels: '{user="carol", mountpoint="/home"}'
+            value: 1058576
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: IoBasisMeasuredMissing
+        exp_alerts: []
+
+  - name: without fresh counts from the server the rule judges by the estimate and says so
+    interval: 1m
+    input_series:
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="read", per="byte"}'
+        values: '1e-9x12'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="read", per="seqio"}'
+        values: '1e-5x12'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="read", per="randio"}'
+        values: '1e-3x12'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="write", per="byte"}'
+        values: '2e-9x12'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="write", per="seqio"}'
+        values: '2e-3x12'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="write", per="randio"}'
+        values: '3e-3x12'
+      - series: 'deepops_io_sequential_bytes{host="prom", instance="prom:9100"}'
+        values: '131072x12'
+      - series: 'host_device:io_model_mount:info{host="srv", device="sdb", mountpoint="/home"}'
+        values: '1x12'
+      # the server's nfsd: alice reads 1 MiB/s from n1 in 1 MiB reads, bob writes 400 KiB/s
+      # from n1 in 4 KiB writes with 2 commits a second, carol reads from n2, where she
+      # runs no job; a request on another filesystem is no measured mount's
+      - series: 'nfsd_usage_read_bytes_total{host="srv", instance="srv:9100", client_host="n1", user="alice", mountpoint="/home"}'
+        values: '0+62914560x12'
+      - series: 'nfsd_usage_reads_total{host="srv", instance="srv:9100", client_host="n1", user="alice", mountpoint="/home"}'
+        values: '0+60x12'
+      - series: 'nfsd_usage_written_bytes_total{host="srv", instance="srv:9100", client_host="n1", user="bob", mountpoint="/home"}'
+        values: '0+24576000x12'
+      - series: 'nfsd_usage_writes_total{host="srv", instance="srv:9100", client_host="n1", user="bob", mountpoint="/home"}'
+        values: '0+6000x12'
+      - series: 'nfsd_usage_commits_total{host="srv", instance="srv:9100", client_host="n1", user="bob", mountpoint="/home"}'
+        values: '0+120x12'
+      - series: 'nfsd_usage_read_bytes_total{host="srv", instance="srv:9100", client_host="n2", user="carol", mountpoint="/home"}'
+        values: '0+62914560x12'
+      - series: 'nfsd_usage_reads_total{host="srv", instance="srv:9100", client_host="n2", user="carol", mountpoint="/home"}'
+        values: '0+60x12'
+      - series: 'nfsd_usage_read_bytes_total{host="srv", instance="srv:9100", client_host="n1", user="alice", mountpoint=""}'
+        values: '0+999999x12'
+      # n1's own NFS traffic, as its mountstats has it, and its jobs' weights: alice's
+      # jobs 7 and 9 read (1 to 3), bob's job 8 writes, and weighs most of the node
+      - series: 'host_mount_direction:nfs_disk_seconds:rate5m{host="n1", mountpoint="/home", direction="read"}'
+        values: '0.3x12'
+      - series: 'host_mount_direction:nfs_disk_seconds:rate5m{host="n1", mountpoint="/home", direction="write"}'
+        values: '0.4x12'
+      - series: 'job_direction:io_weight:rate5m{host="n1", job_id="7", cgroup="s7", user="alice", direction="read"}'
+        values: '0.5x12'
+      - series: 'job_direction:io_weight:rate5m{host="n1", job_id="9", cgroup="s9", user="alice", direction="read"}'
+        values: '1.5x12'
+      - series: 'job_direction:io_weight:rate5m{host="n1", job_id="8", cgroup="s8", user="bob", direction="write"}'
+        values: '0.2x12'
+      # nfsd-usage wrote last at minute 1
+      - series: 'nfsd_usage_last_success_timestamp_seconds{host="srv", instance="srv:9100"}'
+        values: '60x12'
+      - series: 'deepops_io_basis_measured{host="prom", instance="prom:9100"}'
+        values: '1x12'
+      - series: 'node_systemd_unit_state{host="srv", instance="srv:9100", name="nfsd-usage.service", state="activating"}'
+        values: '1x12'
+    promql_expr_test:
+      # n1's write time 0.4 all bob's (his job alone writes), its read time 0.3 alice's
+      - expr: round(job_mount:disk_seconds:rate5m * 1e9)
+        eval_time: 12m
+        exp_samples:
+          - labels: '{host="n1", job_id="7", cgroup="s7", user="alice", mountpoint="/home"}'
+            value: 75000000
+          - labels: '{host="n1", job_id="9", cgroup="s9", user="alice", mountpoint="/home"}'
+            value: 225000000
+          - labels: '{host="n1", job_id="8", cgroup="s8", user="bob", mountpoint="/home"}'
+            value: 400000000
+      - expr: user_source_mount:disk_seconds:rate5m{source="node"}
+        eval_time: 12m
+        exp_samples: []
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: IoBasisMeasuredMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, mountpoint: /home}
+            exp_annotations:
+              evidence: "Its server: srv. Units: nfsd-usage.service on srv activating."
+              dashboard: "d/storage-io?"
+              summary: "The I/O rule judges /home by the estimate: its server's nfsd counts are missing"
+              description: "slurm_usage_report_io_basis is measured, but nfsd-usage on the server of the mount wrote nothing for two minutes, so people's shares there are the client-side estimate again and a job is cancelled only on its proven part: `systemctl status nfsd-usage` and `journalctl -u nfsd-usage` on the server."
+      - eval_time: 12m
+        alertname: NfsdUsageStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: srv, instance: "srv:9100"}
+            exp_annotations:
+              evidence: "Last success 11m 0s ago. Units: nfsd-usage.service activating. Host up for: no data."
+              dashboard: "d/storage-io?"
+              summary: "nfsd usage on srv has not been counted for 5 minutes"
+              description: "What the NFS server does for each person is not known: the I/O rule's measured basis falls back to the estimate. `journalctl -u nfsd-usage` on the host (bpftrace could not attach, stopped printing, or the NFS server is down)."
+
+  - name: the estimate is the basis while the setting says so, the measure recorded beside it
+    interval: 1m
+    input_series:
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="read", per="byte"}'
+        values: '1e-9x12'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="read", per="seqio"}'
+        values: '1e-5x12'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="read", per="randio"}'
+        values: '1e-3x12'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="write", per="byte"}'
+        values: '2e-9x12'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="write", per="seqio"}'
+        values: '2e-3x12'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="write", per="randio"}'
+        values: '3e-3x12'
+      - series: 'deepops_io_sequential_bytes{host="prom", instance="prom:9100"}'
+        values: '131072x12'
+      - series: 'host_device:io_model_mount:info{host="srv", device="sdb", mountpoint="/home"}'
+        values: '1x12'
+      # the server's nfsd: alice reads 1 MiB/s from n1 in 1 MiB reads, bob writes 400 KiB/s
+      # from n1 in 4 KiB writes with 2 commits a second, carol reads from n2, where she
+      # runs no job; a request on another filesystem is no measured mount's
+      - series: 'nfsd_usage_read_bytes_total{host="srv", instance="srv:9100", client_host="n1", user="alice", mountpoint="/home"}'
+        values: '0+62914560x12'
+      - series: 'nfsd_usage_reads_total{host="srv", instance="srv:9100", client_host="n1", user="alice", mountpoint="/home"}'
+        values: '0+60x12'
+      - series: 'nfsd_usage_written_bytes_total{host="srv", instance="srv:9100", client_host="n1", user="bob", mountpoint="/home"}'
+        values: '0+24576000x12'
+      - series: 'nfsd_usage_writes_total{host="srv", instance="srv:9100", client_host="n1", user="bob", mountpoint="/home"}'
+        values: '0+6000x12'
+      - series: 'nfsd_usage_commits_total{host="srv", instance="srv:9100", client_host="n1", user="bob", mountpoint="/home"}'
+        values: '0+120x12'
+      - series: 'nfsd_usage_read_bytes_total{host="srv", instance="srv:9100", client_host="n2", user="carol", mountpoint="/home"}'
+        values: '0+62914560x12'
+      - series: 'nfsd_usage_reads_total{host="srv", instance="srv:9100", client_host="n2", user="carol", mountpoint="/home"}'
+        values: '0+60x12'
+      - series: 'nfsd_usage_read_bytes_total{host="srv", instance="srv:9100", client_host="n1", user="alice", mountpoint=""}'
+        values: '0+999999x12'
+      # n1's own NFS traffic, as its mountstats has it, and its jobs' weights: alice's
+      # jobs 7 and 9 read (1 to 3), bob's job 8 writes, and weighs most of the node
+      - series: 'host_mount_direction:nfs_disk_seconds:rate5m{host="n1", mountpoint="/home", direction="read"}'
+        values: '0.3x12'
+      - series: 'host_mount_direction:nfs_disk_seconds:rate5m{host="n1", mountpoint="/home", direction="write"}'
+        values: '0.4x12'
+      - series: 'job_direction:io_weight:rate5m{host="n1", job_id="7", cgroup="s7", user="alice", direction="read"}'
+        values: '0.5x12'
+      - series: 'job_direction:io_weight:rate5m{host="n1", job_id="9", cgroup="s9", user="alice", direction="read"}'
+        values: '1.5x12'
+      - series: 'job_direction:io_weight:rate5m{host="n1", job_id="8", cgroup="s8", user="bob", direction="write"}'
+        values: '0.2x12'
+      - series: 'nfsd_usage_last_success_timestamp_seconds{host="srv", instance="srv:9100"}'
+        values: '0+60x12'
+      - series: 'deepops_io_basis_measured{host="prom", instance="prom:9100"}'
+        values: '0x12'
+      - series: 'nfsd_usage_unknown_clients{host="srv", instance="srv:9100"}'
+        values: '1x40'
+      - series: 'nfsd_usage_requests_total{host="srv", instance="srv:9100", client_host="10.9.9.9", user="dave", mountpoint="/home"}'
+        values: '0+600x40'
+    promql_expr_test:
+      - expr: round(job_mount:disk_seconds:rate5m{user="bob"} * 1e9)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{host="n1", job_id="8", cgroup="s8", user="bob", mountpoint="/home"}'
+            value: 400000000
+      - expr: round(user_mount:disk_share_measured:ratio5m{user="bob"} * 1e7)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{user="bob", mountpoint="/home"}'
+            value: 3068192
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: IoBasisMeasuredMissing
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: NfsdUsageClientsUnknown
+        exp_alerts:
+          - exp_labels: {severity: warning, host: srv}
+            exp_annotations:
+              evidence: "Addresses: 10.9.9.9 10.0 requests/s."
+              dashboard: "d/storage-io?"
+              summary: "nfsd on srv serves 1 client addresses no inventory host has"
+              description: "nfsd_usage_clients maps each client's address to its host (by default each host's ansible_host); a node reaching the server from another address is counted by that address and its people's jobs get no measured share."
+
+  - name: an nfsd-usage unit that never reported
+    interval: 1m
+    input_series:
+      - series: 'node_systemd_unit_state{host="srv", instance="srv:9100", name="nfsd-usage.service", state="failed"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: NfsdUsageNeverReported
+        exp_alerts:
+          - exp_labels: {severity: warning, host: srv, instance: "srv:9100"}
+            exp_annotations:
+              evidence: "Units: nfsd-usage.service failed. Host up for: no data."
+              dashboard: "d/storage-io?"
+              summary: "nfsd usage on srv has reported nothing for 30 minutes"
+              description: "`journalctl -u nfsd-usage` on the host: bpftrace failed to compile or attach the program, or it removed its counts when it stopped."
+
   - name: a person who holds a disk by the estimate and not on what is proven is told to the administrators
     interval: 1m
     input_series:

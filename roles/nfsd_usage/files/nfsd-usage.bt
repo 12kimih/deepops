@@ -1,0 +1,107 @@
+// nfsd-usage: what this NFS server's nfsd does for each client address and uid, by the
+// filesystem of the file it served (roles/nfsd_usage, cluster_tools.nfsd_usage reads
+// the maps it prints). Linux 6.8 (fs/nfsd, net/sunrpc), bpftrace 0.20:
+//
+// - svc_process starts a request in an nfsd thread (svc_handle_xprt, right after it was
+//   received), svc_send sends its reply (net/sunrpc/svc_xprt.c): the request's time in
+//   the thread is between the two, on one clock (nsecs).
+// - rq_cred holds the credential of the request as the client sent it (AUTH_SYS:
+//   svcauth_unix_accept); root_squash maps a copy (nfsd_setuser, fs/nfsd/auth.c).
+// - fh_verify checks the file handle each operation works on; its superblock's device
+//   is the export's filesystem. The request is counted under the last one it verified
+//   (a COMPOUND's operations work on one export in practice), 0 where none.
+// - nfsd_iter_read and nfsd_splice_read return the bytes read in *count; nfsd_vfs_write
+//   the bytes written in *cnt; nfsd_commit flushes a range (fs/nfsd/vfs.c).
+// - rq_addr is the client's sockaddr: a sockaddr_in (family 2, AF_INET) holds the
+//   address at byte 4, in network order.
+// Maps keyed by [the IPv4 address's 4 bytes read as a u32 (0: not IPv4), uid, device].
+// Nothing is cleared: each print is the total since this program started.
+
+kfunc:sunrpc:svc_process
+{
+	delete(@dev[tid]);
+	@start[tid] = nsecs;
+}
+
+kretfunc:nfsd:fh_verify
+/retval == 0/
+{
+	@dev[tid] = args.fhp->fh_dentry->d_sb->s_dev;
+}
+
+kretfunc:nfsd:nfsd_iter_read
+/retval == 0/
+{
+	$r = args.rqstp;
+	$sa = (uint64)$r + offsetof(struct svc_rqst, rq_addr);
+	$a = *(uint16 *)$sa == 2 ? *(uint32 *)($sa + 4) : (uint32)0;
+	$u = $r->rq_cred.cr_uid.val;
+	$d = args.fhp->fh_dentry->d_sb->s_dev;
+	@read_bytes[$a, $u, $d] = sum(*args.count);
+	@reads[$a, $u, $d] = count();
+}
+
+kretfunc:nfsd:nfsd_splice_read
+/retval == 0/
+{
+	$r = args.rqstp;
+	$sa = (uint64)$r + offsetof(struct svc_rqst, rq_addr);
+	$a = *(uint16 *)$sa == 2 ? *(uint32 *)($sa + 4) : (uint32)0;
+	$u = $r->rq_cred.cr_uid.val;
+	$d = args.fhp->fh_dentry->d_sb->s_dev;
+	@read_bytes[$a, $u, $d] = sum(*args.count);
+	@reads[$a, $u, $d] = count();
+}
+
+kretfunc:nfsd:nfsd_vfs_write
+/retval == 0/
+{
+	$r = args.rqstp;
+	$sa = (uint64)$r + offsetof(struct svc_rqst, rq_addr);
+	$a = *(uint16 *)$sa == 2 ? *(uint32 *)($sa + 4) : (uint32)0;
+	$u = $r->rq_cred.cr_uid.val;
+	$d = args.fhp->fh_dentry->d_sb->s_dev;
+	@written_bytes[$a, $u, $d] = sum(*args.cnt);
+	@writes[$a, $u, $d] = count();
+}
+
+kfunc:nfsd:nfsd_commit
+{
+	$r = args.rqstp;
+	$sa = (uint64)$r + offsetof(struct svc_rqst, rq_addr);
+	$a = *(uint16 *)$sa == 2 ? *(uint32 *)($sa + 4) : (uint32)0;
+	@commits[$a, $r->rq_cred.cr_uid.val, args.fhp->fh_dentry->d_sb->s_dev] = count();
+}
+
+// Every NFS request (program 100003), metadata ones included, with its time in the thread.
+kfunc:sunrpc:svc_send
+/args.rqstp->rq_prog == 100003/
+{
+	$r = args.rqstp;
+	$sa = (uint64)$r + offsetof(struct svc_rqst, rq_addr);
+	$a = *(uint16 *)$sa == 2 ? *(uint32 *)($sa + 4) : (uint32)0;
+	@requests[$a, $r->rq_cred.cr_uid.val, @dev[tid]] = count();
+	if (@start[tid] != 0) {
+		@service_ns[$a, $r->rq_cred.cr_uid.val, @dev[tid]] = sum(nsecs - @start[tid]);
+	}
+	delete(@dev[tid]);
+	delete(@start[tid]);
+}
+
+interval:s:30
+{
+	print(@requests);
+	print(@service_ns);
+	print(@read_bytes);
+	print(@reads);
+	print(@written_bytes);
+	print(@writes);
+	print(@commits);
+	printf("nfsd-usage end %llu\n", nsecs);
+}
+
+END
+{
+	clear(@dev);
+	clear(@start);
+}

@@ -125,6 +125,7 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `slurm_metrics` | `slurm_metrics` | `slurm_enable_monitoring` | `slurm-metric` | `node_exporter` | with its switch |
 | `slurm_backup` | `slurm_backup` | `slurm_enable_backup` | the first `slurm-master` | - | with its switch |
 | `gpu_diag_idle` | `gpu_diag_idle` | `install_dcgm`, `slurm_enable_gpu_diag_idle` | the first `slurm-master` | - | with its switch |
+| `nfsd_usage` | `nfsd_usage` | `slurm_enable_monitoring`, `slurm_enable_nfsd_usage` | `slurm-nfs` | `node_exporter` | with its switch |
 | `io_fairness` | `io_fairness` | `slurm_enable_io_fairness` | `slurm-nfs` | - | with its switch |
 | `job_notice` | `job_notice` | `slurm_enable_job_notices` | `slurm-master` | - | with its switch |
 | `submit_holds` | `submit_holds` | `slurm_enable_submit_holds` | `slurm-master` | - | with its switch |

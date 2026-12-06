@@ -201,6 +201,48 @@ level while `mount:nfs_slow_hosts:count` was above 0, within each 3 hours. A lev
 right when it names the people an operator would have called, and nobody on a day
 without one.
 
+## The measured basis: the NFS server counts per person
+
+The estimate above splits a node's NFS traffic among its jobs; who loads the server is
+counted exactly only where the load lands. `roles/nfsd_usage` (off by default,
+`slurm_enable_nfsd_usage`, on the NFS servers of `slurm-nfs`) runs a bpftrace program on
+nfsd (`roles/nfsd_usage/files/nfsd-usage.bt`, `cluster_tools.nfsd_usage`) that counts,
+per client address, uid and the filesystem of the file served: every NFS request and
+its time in an nfsd thread (metadata requests included), the bytes and calls of READ
+and WRITE, and the COMMITs. A uid is the one the client sent with the request
+(AUTH_SYS), the credential of the process that opened the file, before root_squash.
+Prometheus costs a person's reads, writes and commits from each node by the same disk
+model (`host_user_mount:nfsd_disk_seconds:rate5m`) and splits it only among that
+person's own jobs on the node (`job_mount:disk_seconds_measured:rate5m`): no estimate
+ever moves load from one person to another. Their time from a node where they run no
+job (a process outside Slurm) is their own source, `Slurm 잡 밖 프로세스`, told and never
+cancelled.
+
+`slurm_usage_report_io_basis` (`estimate`, the default, or `measured`) says which the
+rule judges by. Both are recorded side by side whichever is in force
+(`user_mount:disk_share_{estimated,proven,measured}:ratio5m` and `:heavy`), so a week of
+both can be read before the switch:
+
+```bash
+scripts/deepops/nfs_stalls.py --bases --since "YYYY-MM-DD HH:MM"
+```
+
+lists each person's minutes holding the disk on the estimate, its proven part and the
+measure, and every sample where the estimate and the measure name different people.
+On `measured`, a mount whose server wrote no counts for two minutes
+(`mount:nfsd_usage:fresh`) is judged by the estimate again, its cancel by the proven
+part only, and `IoBasisMeasuredMissing` fires; `NfsdUsageStale`,
+`NfsdUsageNeverReported` and `NfsdUsageClientsUnknown` watch the collector. The
+collector removes its counts when bpftrace stops printing or exits, and systemd starts
+it again a minute later: no frozen counts that would read as nobody.
+
+The first run is the probe alone, which installs nothing and records what bpftrace
+printed in the run history:
+
+```bash
+uv run ansible-playbook -l <nfs server> playbooks/slurm-cluster/nfsd-usage-probe.yml
+```
+
 ## NFS latency
 
 `host_mount_operation:nfs_response_seconds:mean5m` is each node's mean wait for each

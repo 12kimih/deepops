@@ -37,6 +37,34 @@ def data(write, writer=(), reader=(), busy=()):
     }
 
 
+class Bases(unittest.TestCase):
+    """--bases: who held the disk on the estimate, its proven part and the NFS server's
+    measure, and where the estimate and the measure name different people."""
+
+    def test_the_minutes_held_and_the_samples_that_differ(self):
+        step = nfs_stalls.RULE_STEP
+        data = {
+            "estimate": {"kim": series([1, 1], step), "lee": series([1], step, T0 + 2 * step)},
+            "proven": {"lee": series([1], step, T0 + 2 * step)},
+            "measured": {"lee": series([1, 1, 1], step)},
+            "fresh": series([1, 1, 1], step),
+        }
+        held, differ = nfs_stalls.compare_bases(data)
+        self.assertEqual(held["kim"], {"estimate": 2 * step, "proven": 0, "measured": 0})
+        self.assertEqual(held["lee"], {"estimate": step, "proven": step, "measured": 3 * step})
+        self.assertEqual([t for t, _ in differ], [T0, T0 + step], "the third names lee on both")
+        self.assertEqual(differ[0][1]["estimate"], ["kim"])
+        out = io.StringIO()
+        nfs_stalls.report_bases(data, out)
+        self.assertIn("samples where the estimate and the measure name different people: 2", out.getvalue())
+
+    def test_no_difference_is_counted_where_the_measure_was_not_there(self):
+        step = nfs_stalls.RULE_STEP
+        data = {"estimate": {"kim": series([1, 1], step)}, "proven": {}, "measured": {},
+                "fresh": series([1], step, T0 + step)}  # fmt: skip
+        self.assertEqual([t for t, _ in nfs_stalls.compare_bases(data)[1]], [T0 + step])
+
+
 class Samples(unittest.TestCase):
     def test_a_stall_is_three_nodes_past_the_threshold(self):
         d = data([0.05, 5.0, 0.05])

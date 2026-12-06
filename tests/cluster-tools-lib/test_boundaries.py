@@ -62,6 +62,33 @@ class BoundaryTests(unittest.TestCase):
             time.sleep(0.1)
         self.assertEqual(alive.stdout, "")
 
+    def test_a_stream_gives_lines_as_printed_and_ends_its_session(self):
+        """proc.stream: a program that runs until stopped (the nfsd probe) is bounded by its
+        silence; whatever the block's end, nothing it started survives."""
+        marker = f"{os.getpid()}.31"
+        with proc.stream(["bash", "-c", 'printf "a\\377\\nb\\n"; sleep "$0" & wait', marker], silence=5) as (
+            child,
+            lines,
+        ):
+            self.assertEqual([next(lines), next(lines)], ["a\ufffd", "b"])
+        self.assertIsNotNone(child.poll(), "the program ended with the block")
+        deadline = time.monotonic() + 10
+        while True:
+            alive = subprocess.run(["pgrep", "-x", "-f", f"sleep {marker}"], capture_output=True, text=True)
+            if not alive.stdout or time.monotonic() > deadline:
+                break
+            time.sleep(0.1)
+        self.assertEqual(alive.stdout, "", "what it started is gone too")
+        with self.assertRaises(proc.TimeoutExpired):
+            with proc.stream(["sleep", "30"], silence=0.3) as (_, lines):
+                list(lines)
+        with proc.stream(["printf", "last"], silence=5) as (child, lines):
+            self.assertEqual(list(lines), [], "a line with no newline is not a line")
+            self.assertEqual(child.wait(), 0)
+        with self.assertRaises(ValueError):
+            with proc.stream(["true"], silence=0):
+                pass
+
     def test_proc_refuses_an_unbounded_call(self):
         for timeout in (None, 0, -1):
             with self.subTest(timeout=timeout), self.assertRaises(ValueError):

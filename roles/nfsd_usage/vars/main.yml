@@ -1,0 +1,23 @@
+---
+_nfsd_usage_command: /usr/local/libexec/nfsd-usage
+_nfsd_usage_config: "{{ cluster_tools_lib_config_dir }}/nfsd-usage.json"
+_nfsd_usage_program: /usr/local/share/nfsd-usage/nfsd-usage.bt
+_nfsd_usage_textfile: "{{ node_exporter_prom_dir }}/nfsd-usage.prom"
+_nfsd_usage_units: [nfsd-usage.service]
+# Ubuntu's bpftrace runs the program. It is not an item of the record: Ubuntu 24.04
+# installs it with ubuntu-kernel-accessories, and removing it would take that with it.
+_nfsd_usage_package: bpftrace
+# What this component installs, for its record (roles/component_record).
+nfsd_usage_items: >-
+  {{ ['unit:nfsd-usage.service']
+     + _nfsd_usage_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
+     + ['file:' ~ _nfsd_usage_command, 'file:' ~ _nfsd_usage_config, 'file:' ~ _nfsd_usage_program,
+        'dir:' ~ (_nfsd_usage_program | dirname), 'file:' ~ _nfsd_usage_textfile,
+        'file:' ~ cluster_tools_lib_config_records ~ '/nfsd_usage.json'] }}
+_nfsd_usage_cfg:
+  bpftrace: /usr/bin/bpftrace
+  program: "{{ _nfsd_usage_program }}"
+  textfile: "{{ _nfsd_usage_textfile }}"
+  clients: "{{ nfsd_usage_clients }}"
+  # The measured mounts (roles/io_defaults): the exports whose load is told by person.
+  mounts: "{{ io_fairness_models | list | sort }}"

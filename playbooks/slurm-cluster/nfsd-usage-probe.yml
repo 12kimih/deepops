@@ -1,0 +1,72 @@
+---
+# The nfsd probe's first run, observation only (roles/nfsd_usage): bpftrace runs the
+# role's program (roles/nfsd_usage/files/nfsd-usage.bt) for a minute on the NFS server
+# and the run history keeps what it printed. It installs nothing, starts no unit and
+# leaves nothing behind (the program's copy goes when the play ends). bpftrace stops on
+# SIGINT, detaching every probe, and prints its maps.
+#   uv run ansible-playbook -l <nfs server> playbooks/slurm-cluster/nfsd-usage-probe.yml
+- hosts: "{{ hostlist | default('slurm-nfs') }}"
+  become: true
+  gather_facts: false
+  vars:
+    nfsd_usage_probe_seconds: 60
+  tasks:
+    - name: Refuse a host where the probe cannot attach
+      check_mode: false
+      ansible.builtin.command: test -e /sys/kernel/btf/nfsd -a -x /usr/bin/bpftrace
+      changed_when: false
+
+    - name: Say the kernel and bpftrace
+      check_mode: false
+      ansible.builtin.command: /usr/bin/bpftrace --info
+      changed_when: false
+      register: nfsd_usage_probe_info
+
+    - name: Probe
+      block:
+        - name: Make a directory for the program's copy
+          check_mode: false
+          ansible.builtin.tempfile:
+            state: directory
+            suffix: .nfsd-usage-probe
+          register: nfsd_usage_probe_dir
+
+        - name: Copy the program
+          check_mode: false
+          ansible.builtin.copy:
+            src: ../../roles/nfsd_usage/files/nfsd-usage.bt
+            dest: "{{ nfsd_usage_probe_dir.path }}/nfsd-usage.bt"
+            mode: "0600"
+
+        - name: Run the program, its CPU time and the NFS server's state before and after
+          check_mode: false
+          ansible.builtin.shell: |
+            set -o pipefail
+            systemctl is-active nfs-server || true
+            grep -E '^(th|rpc) ' /proc/net/rpc/nfsd
+            TIMEFORMAT='bpftrace cpu: %U s user, %S s system, %R s elapsed'
+            time timeout --signal=INT --kill-after=30 {{ nfsd_usage_probe_seconds }} \
+              /usr/bin/bpftrace -q {{ nfsd_usage_probe_dir.path }}/nfsd-usage.bt
+            grep -E '^(th|rpc) ' /proc/net/rpc/nfsd
+            systemctl is-active nfs-server || true
+          args:
+            executable: /bin/bash
+          changed_when: false
+          register: nfsd_usage_probe_run
+      always:
+        - name: Remove the program's copy
+          check_mode: false
+          ansible.builtin.file:
+            path: "{{ nfsd_usage_probe_dir.path }}"
+            state: absent
+          when: nfsd_usage_probe_dir.path is defined
+
+    - name: What the probe printed (also in the run history)
+      ansible.builtin.debug:
+        msg: "{{ nfsd_usage_probe_run.stdout_lines + nfsd_usage_probe_run.stderr_lines }}"
+
+    - name: Refuse a probe that printed nothing (bpftrace did not compile or attach the program)
+      ansible.builtin.assert:
+        that: "'nfsd-usage end' in nfsd_usage_probe_run.stdout"
+        fail_msg: "The program never printed its totals: read its errors above."
+        quiet: true
