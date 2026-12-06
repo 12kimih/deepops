@@ -178,14 +178,15 @@ security_since=$(since security "$security")
 unattended_since=$(since unattended "$unattended")
 all_since=$(since all "$all")
 reboot_state
-# One series per installed package ("?i": held ones too); label values escaped as the
+# One series per installed package (the status's second character, the package state, is
+# i: held ones too; dpkg-query(1) db:Status-Abbrev); label values escaped as the
 # format requires. source: "local" when no configured apt source offers the installed
 # version (apt list's [installed,local]: a .deb installed by hand or from a URL, which only
 # the role that installed it can change), "repo" otherwise.
 packages=$( { apt list --installed 2>/dev/null | awk -F/ '/\[installed,local\]/ { print "L|" $1 }'
               dpkg-query -W -f '${db:Status-Abbrev}|${binary:Package}|${Version}\n' 2>/dev/null; } \
     | awk -F'|' '$1 == "L" { local[$2] = 1; next }
-        $1 ~ /^.i/ { name = $2; sub(/:.*/, "", name); gsub(/\\/, "\\\\", $3); gsub(/"/, "\\\"", $3);
+        substr($1, 2, 1) == "i" { name = $2; sub(/:.*/, "", name); gsub(/\\/, "\\\\", $3); gsub(/"/, "\\\"", $3);
         printf "os_updates_package_info{package=\"%s\",version=\"%s\",source=\"%s\"} 1\n", $2, $3,
                (name in local) ? "local" : "repo" }')
 tmp=$(mktemp "$state/.os-updates.XXXXXX")

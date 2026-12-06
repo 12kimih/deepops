@@ -48,6 +48,47 @@ class Login(unittest.TestCase):
         self.assertTrue(result["errors"])
 
 
+class Packages(unittest.TestCase):
+    def test_only_installed_packages_count(self):
+        # dpkg-query output as it is: three status characters, then the fields.
+        listing = (
+            "ii  ondemand 4.2.5\nii  ondemand-dex 2.45.1.2\nrc  ondemand-nginx 1.28.0\nii  nodejs 22.23.5-1\n"
+        )
+
+        def run(argv):
+            return (0, listing, "") if argv[0] == "dpkg-query" else (0, "", "")
+
+        result = {"errors": []}
+        with mock.patch.object(vood, "run", side_effect=run):
+            vood.check_packages(result, "4.2.5")
+        self.assertEqual(
+            result["packages"], {"ondemand": "4.2.5", "ondemand-dex": "2.45.1.2", "nodejs": "22.23.5-1"}
+        )
+        self.assertEqual(
+            result["errors"], ["ondemand-nginx is not installed", "ondemand-passenger is not installed"]
+        )
+
+
+class Ports(unittest.TestCase):
+    def check(self, listing):
+        result = {"errors": []}
+        with mock.patch.object(vood, "run", return_value=(0, listing, "")):
+            vood.check_ports(result, 8443)
+        return result["errors"]
+
+    def test_dex_on_loopback_passes_and_on_every_address_fails(self):
+        # ss -Hlnt as it prints them.
+        good = ("LISTEN 0 511 *:8443 *:*\nLISTEN 0 4096 127.0.0.1:5556 0.0.0.0:*\n"
+                "LISTEN 0 4096 127.0.0.1:5558 0.0.0.0:*\nLISTEN 0 4096 [::1]:5558 [::]:*\n")  # fmt: skip
+        self.assertEqual(self.check(good), [])
+        bad = "LISTEN 0 511 *:8443 *:*\nLISTEN 0 4096 127.0.0.1:5556 0.0.0.0:*\nLISTEN 0 4096 *:5558 *:*\n"
+        self.assertEqual(self.check(bad), ["Dex listens on *:5558; it serves on loopback only"])
+        self.assertTrue(self.check("LISTEN 0 4096 [::]:5558 [::]:*\nLISTEN 0 511 *:8443 *:*\n"))
+        self.assertEqual(
+            self.check("LISTEN 0 4096 127.0.0.1:5558 0.0.0.0:*\n"), ["nothing listens on port 8443"]
+        )
+
+
 class Privilege(unittest.TestCase):
     def test_unprivileged_it_refuses_instead_of_reporting_differences(self):
         err = io.StringIO()

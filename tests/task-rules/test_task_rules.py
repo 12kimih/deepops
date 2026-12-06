@@ -34,10 +34,12 @@
 11. A tag on a dynamic include (include_tasks, include_role) other than `always` is
    also passed on with apply: tags on the include select only the include itself, so
    `--tags build` ran the include and none of the tasks it loads.
-12. A dpkg status abbreviation (${db:Status-Abbrev}) is read by its second letter, the
-   package's state: installed is "?i". The first is only what is wanted (h for a held
-   package), so matching "ii" missed held packages: the Slurm version guards and the
-   package metrics skipped them.
+12. A dpkg status abbreviation (${db:Status-Abbrev}) is read through
+   plugins/module_utils/dpkg_status.py (the dpkg_status and dpkg_packages filters):
+   three characters, the second the package's state (installed is "?i"). Matching "ii"
+   missed held packages (the Slurm version guards and the package metrics skipped
+   them), and a pattern with one space after it never matched ("ii  name": the portal's
+   rebuild never ran). A shell script reads the second character by position.
 13. A template in a YAML value (`{{ }}`, `{% %}`) holds single backslashes once YAML is
    read: ansible-core passes its string literals to the filter as written, so `'\\1'`
    or `'\\.'` reached regex_search and match doubled (a backreference that failed the
@@ -510,6 +512,14 @@ def lines_of(path):
     for number, line in enumerate(text.splitlines(), 1):
         if not line.lstrip().startswith("#"):
             yield number, re.sub(r"\s+#\s.*$", "", line) if path.suffix in (".yml", ".yaml") else line
+
+
+# Rule 12: a pattern or a slice of a dpkg status in Ansible or Python (dpkg_status reads it).
+DPKG_STATUS_BY_HAND = re.compile(
+    r"""(?:match|search)\(\s*['"](?:\(\?m\))?\^?\.[a-zA-Z]"""
+    r"""|(?:match|search)['"]\s*,\s*['"](?:\(\?m\))?\^?(?:\.[a-zA-Z]|rc |ii |hi |un )"""
+    r"""|\[1:2\]\s*(?:==|!=|in\b)|startswith\(\s*['"](?:rc|ii|hi|un)\b|\$1\s*!?~\s*/\^\."""
+)
 
 
 class TaskRules(unittest.TestCase):
@@ -1154,12 +1164,21 @@ class TaskRules(unittest.TestCase):
     def test_dpkg_status_is_read_by_the_package_state(self):
         wanted = re.compile(r"""\^ii\b|\^\[[a-z]+\]i\b|['"]ii['" ]|match\(['"]\[[a-z]+\]i['"]""")
         offenders = []
-        for path in tracked("roles"):
+        for path in [*tracked("roles"), *tracked("plugins"), *tracked("playbooks")]:
+            if rel(path) == "plugins/module_utils/dpkg_status.py":  # the reader itself
+                continue
             if path.suffix in ("", ".yml", ".sh", ".j2", ".py") and "molecule" not in path.parts:
                 text = path.read_text(errors="ignore")
                 if "Status-Abbrev" in text or "dpkg-query" in text:
                     offenders += [f"{rel(path)}: {m.group(0)}" for m in wanted.finditer(text)]
-        self.assertEqual(offenders, [], "installed is the second letter: '.i', [1:2] == 'i'")
+                    offenders += [f"{rel(path)}: {m.group(0)}" for m in DPKG_STATUS_BY_HAND.finditer(text)]
+        self.assertEqual(offenders, [], "read it with dpkg_packages / dpkg_status (rule 12)")
+
+    def test_the_dpkg_status_rule_sees_the_readings_it_replaced(self):
+        for old in ("stdout is search('(?m)^.i ondemand ')", "stdout | default('') is match('.i')",
+                    "stdout[1:2] == 'i'", "reject('match', '.n')", "select('match', '^rc ')",
+                    'ln.startswith("rc")', "awk '$1 ~ /^.i/ {print $2}'"):  # fmt: skip
+            self.assertRegex(old, DPKG_STATUS_BY_HAND)
 
     def test_inventory_groups_are_named_not_held_in_settings(self):
         inventory = (ROOT / "config.example" / "inventory").read_text()

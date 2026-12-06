@@ -26,7 +26,7 @@
     - name: Note the packages to remove
       ansible.builtin.set_fact:
         host_baseline_present: >-
-          {{ host_baseline_query.stdout_lines | reject('match', '.n') | map('split') | map('last') | unique | list
+          {{ host_baseline_query.stdout_lines | dpkg_packages('known')
           if ansible_facts.os_family == 'Debian' else host_baseline_absent_packages }}
 
     # ufw's removal stops it first when it is enabled (its prerm runs ufw-init stop),
@@ -86,7 +86,7 @@
     - name: Note the needed packages still marked automatic (Debian)
       ansible.builtin.set_fact:
         host_baseline_unmarked: >-
-          {{ host_baseline_needed.stdout_lines | select('match', '.i ') | map('split') | map('last')
+          {{ host_baseline_needed.stdout_lines | dpkg_packages('installed')
              | map('regex_replace', ':.*$', '') | unique | intersect(host_baseline_auto.stdout_lines) | list
              if ansible_facts.os_family == 'Debian' else [] }}
       when: host_baseline_present | length > 0

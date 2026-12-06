@@ -82,9 +82,11 @@
     mode: "0600"
   diff: false  # holds the OIDC passphrase and the LDAP bind password
 
-# A per-user server reads nginx_stage.yml and the cluster files when it starts: one
-# already running keeps what it read (OOD's docs: restart the per-user servers after
-# either changes), so a change stops them and each user's next request starts a new one.
+# A per-user server reads nginx_stage.yml and the cluster files when it starts
+# (nginx_stage puts pun_custom_env into the environment it starts it with,
+# nginx_stage/lib/nginx_stage.rb): one already running keeps what it read, so a change
+# stops them (nginx_stage nginx_clean, as OOD's upgrade steps end) and each user's next
+# request starts a new one.
 - name: Configure the per-user servers
   ansible.builtin.template:
     src: nginx_stage.yml.j2
@@ -263,6 +265,37 @@
   loop: >-
     {{ open_ondemand_generated_copies.files | map(attribute='path') | list
        | open_ondemand_copies_to_remove(open_ondemand_generated_files) }}
+
+# Dex's telemetry on open_ondemand_dex_telemetry_addr, by its command line: the drop-in
+# clears the package's ExecStart and repeats it with --telemetry-addr (an empty
+# ExecStart= resets the list, systemd.service(5)), so a package whose unit starts Dex
+# another way is refused before the drop-in would replace that.
+- name: Read how the ondemand-dex package starts Dex
+  ansible.builtin.command:
+    argv: [grep, -qxF, "ExecStart={{ open_ondemand_dex_exec }}", "{{ open_ondemand_dex_unit_file }}"]
+  register: open_ondemand_dex_unit
+  changed_when: false
+  failed_when: open_ondemand_dex_unit.rc > 1
+  check_mode: false  # read-only; --check needs the result
+
+- name: Require the start command the telemetry drop-in repeats
+  ansible.builtin.assert:
+    that: open_ondemand_dex_unit.rc == 0
+    fail_msg: >-
+      {{ open_ondemand_dex_unit_file }} does not say ExecStart={{ open_ondemand_dex_exec }}:
+      set open_ondemand_dex_exec (roles/open_ondemand/vars) to the package's command.
+    quiet: true
+
+- name: Serve Dex's telemetry on {{ open_ondemand_dex_telemetry_addr }}
+  systemd_dropin:
+    path: "{{ open_ondemand_dex_dropin }}"
+    content: |
+      # Managed by DeepOps (roles/open_ondemand): Dex's telemetry (/metrics, /healthz)
+      # on {{ open_ondemand_dex_telemetry_addr }}, not the 0.0.0.0:5558 OOD's generator writes.
+      [Service]
+      ExecStart=
+      ExecStart={{ open_ondemand_dex_exec }} --telemetry-addr {{ open_ondemand_dex_telemetry_addr }}
+  notify: Restart ondemand-dex
 
 - name: Start the portal and Dex
   systemd_unit:

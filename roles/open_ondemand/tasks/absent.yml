@@ -1,7 +1,7 @@
 ---
 - name: Look for an Open OnDemand install
   ansible.builtin.command:
-    argv: [dpkg-query, -W, -f, '${db:Status-Abbrev}', ondemand]
+    argv: [dpkg-query, -W, -f, '${db:Status-Abbrev} ${binary:Package}\n', ondemand]
   register: open_ondemand_absent_pkg
   changed_when: false
   failed_when: false
@@ -11,7 +11,7 @@
 # The configuration goes with the package's purge: keep a copy first (data, never removed).
 - name: Archive the configuration before removing it
   when:
-    - open_ondemand_absent_pkg.stdout | default('') is match('.i')
+    - open_ondemand_absent_pkg.stdout_lines | default([]) | dpkg_packages('installed') | length > 0
     - not ansible_check_mode
   block:
     - name: Create the backup directory

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Check an Open OnDemand portal on its host: services, the one listening port, TLS,
-the login redirect, package integrity and the Slurm cluster file. Submits no job.
+"""Check an Open OnDemand portal on its host: services, the one listening port and Dex on
+loopback only, TLS, the login redirect, package integrity and the Slurm cluster file.
+Submits no job and logs in as no one.
 
 Run as root on the portal host:
     validate_open_ondemand.py --url https://portal.example.com:443 --json
@@ -8,6 +9,7 @@ Run as root on the portal host:
 
 import argparse
 import functools
+import ipaddress
 import json
 import os
 import re
@@ -25,11 +27,19 @@ from urllib.parse import urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
 from cluster_tools import proc  # noqa: E402
 
+# dpkg-query's status, read one way (plugins/module_utils/dpkg_status.py).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins/module_utils"))
+import dpkg_status  # noqa: E402
+
 PACKAGES = ["ondemand", "ondemand-dex", "ondemand-nginx", "ondemand-passenger", "nodejs"]
 # The role installs this check with its package and conffile lists (one source).
 DPKG_VERIFY = "/usr/local/sbin/open-ondemand-dpkg-verify"
 BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 CLUSTERS_D = Path("/etc/ood/config/clusters.d")
+# Dex's own listeners: its web port behind Apache (ood-portal-generator dex.rb http_port
+# 5556) and its telemetry (roles/open_ondemand open_ondemand_dex_telemetry_addr). The
+# portal port is the only one others reach.
+DEX_PORTS = (5556, 5558)
 
 
 # (rc, stdout, stderr), never raising; bounded (cluster_tools.proc).
@@ -44,30 +54,44 @@ def check_services(result):
             result["errors"].append(f"{unit} is not active")
 
 
-def listening_ports():
+def listeners():
+    """[(address, port)] of every listening TCP socket, as ss prints them ("*", "0.0.0.0",
+    "[::]", "127.0.0.1%lo")."""
     rc, out, err = run(["ss", "-Hlnt"])
     if rc != 0:
         raise RuntimeError(f"ss failed: {err.strip()}")
-    ports = set()
+    found = []
     for line in out.splitlines():
         fields = line.split()
         if len(fields) >= 4:
-            ports.add(int(fields[3].rsplit(":", 1)[1]))
-    return ports
+            addr, _, port = fields[3].rpartition(":")
+            found.append((addr, int(port)))
+    return found
+
+
+def loopback(addr):
+    try:
+        return ipaddress.ip_address(addr.strip("[]").split("%", 1)[0]).is_loopback
+    except ValueError:  # "*": every address
+        return False
 
 
 def check_ports(result, port):
     try:
-        ports = listening_ports()
+        found = listeners()
     except RuntimeError as exc:
         result["errors"].append(str(exc))
         return
+    ports = {p for _, p in found}
     result["port_listening"] = port in ports
     if port not in ports:
         result["errors"].append(f"nothing listens on port {port}")
     for other in (80, 443):
         if other != port and other in ports:
             result["errors"].append(f"port {other} is open; the portal should be the only listener")
+    for addr, p in found:
+        if p in DEX_PORTS and p != port and not loopback(addr):
+            result["errors"].append(f"Dex listens on {addr}:{p}; it serves on loopback only")
 
 
 def check_tls_and_login(result, url, host, port, min_days):
@@ -114,8 +138,16 @@ def check_tls_and_login(result, url, host, port, min_days):
 
 
 def check_packages(result, version):
-    rc, out, _ = run(["dpkg-query", "-W", "-f", "${Package} ${Version}\\n", *PACKAGES])
-    installed = dict(line.split(" ", 1) for line in out.splitlines() if " " in line)
+    # Installed by the package's state: one removed with its configuration kept (rc)
+    # still has a version in dpkg's database.
+    rc, out, _ = run(
+        ["dpkg-query", "-W", "-f", "${db:Status-Abbrev} ${binary:Package} ${Version}\\n", *PACKAGES]
+    )
+    installed = {
+        e["fields"][0]: " ".join(e["fields"][1:])
+        for e in dpkg_status.entries(out)
+        if dpkg_status.has(e, dpkg_status.INSTALLED) and e["fields"]
+    }
     result["packages"] = installed
     for pkg in PACKAGES:
         if pkg not in installed:

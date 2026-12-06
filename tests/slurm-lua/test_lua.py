@@ -197,9 +197,12 @@ class VersionCheck(unittest.TestCase):
 
     def test_a_packaging_revision_is_no_version_change(self):
         note = find(VERSION, "Note the installed Slurm")
-        values = variables(slurm_installed_deb={"rc": 0, "stdout": "ii 26.05.6-1"})
-        values["_deb"] = render(note["vars"]["_deb"], values)
-        self.assertEqual(render(note["vars"]["_deb_version"], values), "26.05.6")
+        # dpkg-query's ${db:Status-Abbrev} is three characters: two spaces after "ii".
+        for status, version in (("ii ", "26.05.6"), ("hi ", "26.05.6"), ("rc ", ""), ("un ", "")):
+            line = f"{status} slurm-smd {'26.05.6-1' if version else ''}"
+            values = variables(slurm_installed_deb={"rc": 0, "stdout_lines": [line]})
+            values["_deb"] = render(note["vars"]["_deb"], values)
+            self.assertEqual(render(note["vars"]["_deb_version"], values), version, line)
         self.assertTrue(self.allowed("26.05.6", "26.05.6", upgrade=False))
 
     def test_a_change_needs_the_upgrade_playbook(self):
