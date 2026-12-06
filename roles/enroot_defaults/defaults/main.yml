@@ -8,8 +8,15 @@
 # parent root's, mode 0755, and each person's directory in it, theirs, mode 0700
 # (its templates/enroot-tmpfiles.conf.j2): enroot uses whatever directory is in a user's
 # place and trusts cached layers by file name, so a parent anyone could write to let
-# one user plant another's layers. Inside a job the Slurm prolog makes the job user's
-# (roles/slurm), and /tmp is the job's own there.
+# one user plant another's layers.
+# Each directory, once made, stays: enroot makes all three paths with `mkdir -p` as the
+# user before any command (enroot.in), and Pyxis's job epilog runs `enroot list` as the
+# job user on the host, outside the job (pyxis_slurmd.c), so a missing one under a
+# root-only parent fails every job end and drains the node. The Slurm prolog makes the
+# job user's on the host for every path, also one under a per-job private directory
+# (where the job has its own copy and enroot makes the path itself); the epilog of the
+# user's last job empties the runtime and data directories and never removes them
+# (roles/slurm, prolog.d and epilog.d *-enroot-dirs).
 enroot_runtime_path: "/run/enroot/user-$(id -u)"
 enroot_cache_path: "/var/lib/enroot-cache/user-$(id -u)"
 enroot_data_path: "/tmp/enroot-data/user-$(id -u)"

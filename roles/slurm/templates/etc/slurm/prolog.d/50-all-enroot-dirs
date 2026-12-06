@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# The job user's enroot directories, private to them. Whatever is in the user's place
-# and is not their own directory is cleared. Under a parent only root may write to
-# (roles/enroot makes the parents so, and each person's directory in them) root makes a
-# missing one for the user: nobody can race it there. Under a parent others may write
-# to (a site's own layout) root never creates, chowns or chmods a path; the user makes it.
+# The job user's enroot directories on the host, every one of them, also one under a
+# per-job private directory (roles/enroot_defaults: enroot outside the job needs it).
+# Whatever is in the user's place and is not their own directory is cleared. Under a
+# parent only root may write to (roles/enroot makes the parents so) root makes a missing
+# one for the user: nobody can race it there. Under a parent others may write to (a
+# site's own layout) root never creates, chowns or chmods a path; the user makes it.
 # Nothing here fails the prolog, which would drain the node: a problem is logged and
 # enroot then reports it to that one job.
 set -u
@@ -13,13 +14,6 @@ command -v enroot >/dev/null || exit 0  # enroot not installed
 
 for key in ENROOT_RUNTIME_PATH ENROOT_CACHE_PATH ENROOT_DATA_PATH; do
     path=$(enroot_user_path "$key") || continue
-{% if slurm_job_private_dirs | length > 0 %}
-    # The job sees its own empty copy of a per-job private directory (the prolog runs
-    # outside it), and enroot makes its paths there itself (umask 077).
-    case "$path" in
-        {{ slurm_job_private_dirs | join('/* | ') }}/*) continue ;;
-    esac
-{% endif %}
     if [ -e "$path" ] || [ -L "$path" ]; then
         enroot_owned_dir "$path" || enroot_clear "$path" || enroot_log "cannot clear $path"
     fi

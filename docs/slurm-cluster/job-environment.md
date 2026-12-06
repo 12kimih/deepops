@@ -9,8 +9,8 @@ name order by `shared/bin/run-parts.sh` (prolog, epilog) and `task-prolog.sh`.
 | Directory | Set by (one place) | Created | Removed |
 |---|---|---|---|
 | Job runtime dir, the job's `XDG_RUNTIME_DIR` (`/run/slurm-users/<uid>`) | `slurm_user_runtime_root` | prolog `40-all-runtime-dir` (root, 0700, owned by the user) | epilog `50-lastuserjob-runtime-dir`, with the user's last job on the node |
-| enroot runtime (`/run/enroot/user-<uid>`) | `enroot_runtime_path`, written to `/etc/enroot/enroot.conf.d/90-deepops.conf` | `roles/enroot`, per roster person, at every boot (tmpfiles.d); prolog `50-all-enroot-dirs` when missing | epilog `50-lastuserjob-all-enroot-dirs`, last job |
-| enroot data, unpacked containers (`/tmp/enroot-data/user-<uid>`) | `enroot_data_path` (same file) | `roles/enroot`, per roster person (the host's `/tmp`); in a job enroot, in the job's `/tmp` | named containers of the job: pyxis (`container_scope=job`); the rest: epilog `50-lastuserjob-all-enroot-dirs`, last job |
+| enroot runtime (`/run/enroot/user-<uid>`) | `enroot_runtime_path`, written to `/etc/enroot/enroot.conf.d/90-deepops.conf` | `roles/enroot`, per roster person, at every boot (tmpfiles.d); prolog `50-all-enroot-dirs` when missing | its contents: epilog `50-lastuserjob-all-enroot-dirs`, last job; the directory stays |
+| enroot data, unpacked containers (`/tmp/enroot-data/user-<uid>`) | `enroot_data_path` (same file) | the host's: `roles/enroot`, per roster person; prolog `50-all-enroot-dirs` when missing. In a job: enroot, in the job's `/tmp` | in a job: with the job's `/tmp`; the host's contents: epilog `50-lastuserjob-all-enroot-dirs`, last job; the directory stays |
 | enroot cache, image layers (`/var/lib/enroot-cache/user-<uid>`) | `enroot_cache_path` (same file) | `roles/enroot`, per roster person; prolog `50-all-enroot-dirs` when missing | `container-storage-gc` daily (made again empty): unused for `container_storage_gc_unused_days`, user left, or disk full |
 | pyxis runtime (`/run/pyxis/<uid>`) | `slurm_pyxis_runtime_path` (plugstack.conf) | pyxis | its squashfs files by pyxis; the directory is empty after each step |
 | podman storage (`/var/lib/podman-storage/<uid>`) | `podman_storage_root`, written to `/etc/containers/storage.conf` | `roles/podman`, per roster person | `container-storage-gc` daily, as for the enroot cache |
@@ -27,6 +27,15 @@ and takes cached layers by file name, so under a parent anyone could write to (a
 were, 1777) one user could make another's directory first and plant layers in it. Under
 a parent others may write to (a site's own layout) the prolog leaves the directory to
 the user.
+
+An enroot directory, once made, stays, and every job's prolog makes the job user's on
+the host when it is missing, the data path too although a job has its own `/tmp`:
+enroot makes all three paths (`mkdir -p`, as the user) before any command, and Pyxis's
+job epilog runs `enroot list` as the job user on the host, outside the job, at every job
+end (`container_scope=job`). A path missing under a parent only root may write to fails
+that epilog, and Slurm drains the node ("Epilog error"). The last job's epilog
+therefore empties the runtime and data directories instead of removing them (the rule
+is stated once, in `roles/enroot_defaults`).
 
 ## Task prolog
 
@@ -78,9 +87,11 @@ none.
   [pyxis setup guide](https://github.com/NVIDIA/pyxis/wiki/Setup) recommends, except
   `ENROOT_MOUNT_HOME y` (the NFS homes are expected inside containers). The layer
   cache had no cleanup before `container-storage-gc`.
-- **Pyxis** (packaged and configured by `roles/slurm`, `slurm_pyxis_version`): `container_scope=job` removes a job's named
-  containers in pyxis' own job epilog, which runs enroot as the job user, so the
-  `$(id -u)` paths expand correctly. `use_enroot_load=1` takes only registry images
+- **Pyxis** (packaged and configured by `roles/slurm`, `slurm_pyxis_version`): `container_scope=job` names a job's
+  containers after the job and removes them in pyxis' own job epilog, which runs
+  `enroot list` and `enroot remove` as the job user on the host (`pyxis_slurmd.c`).
+  With the data path in a per-job `/tmp` that epilog sees only the host's directory,
+  never the job's containers: those go with the job's `/tmp`. `use_enroot_load=1` takes only registry images
   and squashfs files: a `podman://` image is imported to a squashfs file first
   (`enroot import`, see [rootless Podman](../container/podman.md)). The PMIx settings
   for slurmd (`roles/slurm/tasks/compute.yml`) are the guide's, by owner decision.
