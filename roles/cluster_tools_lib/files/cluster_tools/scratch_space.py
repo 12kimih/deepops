@@ -39,6 +39,14 @@ without one (no Slack member, a DM that failed) loses nothing and is counted
 (scratch_space_purge_untold_files) until a notice reaches them, and when the record
 cannot be read nothing is removed that run (owner 2026-12-06: a notice promised must
 have been delivered; notice_required false is for a site that sends none).
+With above_fill (a fraction of the filesystem; null: off), a unit whose date has come
+goes only while the filesystem is fuller than that: the units unused longest first,
+each counted off the fill by its size, until the fill is at the level or below; the
+rest stay listed past their date, counted (scratch_space_purge_fill_kept_files), and go
+on a later run that finds the filesystem fuller than the level again, by the notice
+they had (owner 2026-12-06: more lenient than the date alone). A run that cannot read
+the fill removes nothing. Nothing goes earlier than without it: every other condition
+above holds as well.
 Using it is the only way to keep it: the next run finds it in use and drops it from
 the list. The clock of a listed unit is kept in the state file while the unit stays as
 it was (its files and bytes), so the grace period starts when its owner was first told
@@ -71,6 +79,10 @@ removal date, from this run's textfile metrics:
   scratch_space_purge_listed_timestamp_seconds{user} when their newest entry was listed
   scratch_space_purge_untold_files{user}            files whose date has come, kept for
                                                     want of a delivered notice old enough
+  scratch_space_purge_fill_kept_files{user}         files whose date has come, kept while
+                                                    the filesystem is at above_fill or under
+  scratch_space_purge_above_fill                    above_fill (0: off)
+  scratch_space_purge_fill_ratio                    the fill the run judged by (above_fill set)
   scratch_space_purge_notice_known                  1 when the notices' record was read
   scratch_space_purge_enforced                      1 on enforce, 0 on report
   scratch_space_purge_clock_known{clock}            0 when the filesystem does not record it
@@ -133,9 +145,11 @@ CONFIG_KEYS = {
 # record names it (none: any host's record of the person counts). mode: enforce or
 # report (cluster_tools.enforcement). clock: cluster_tools.cleanup CLOCKS. markers: the
 # names that make the directory holding one whole (null: MARKERS). mixed: split or keep. keep_marker: a
-# name people may put in a directory to keep it whole ("": none).
+# name people may put in a directory to keep it whole ("": none). above_fill: a unit past
+# its date goes only while the filesystem is fuller than this fraction (null: off).
 CONFIG_OPTIONAL = {"notice_required": bool, "prometheus_url": str, "notice_host": str, "mode": str,
-                   "clock": str, "markers": (list, type(None)), "mixed": str, "keep_marker": str}  # fmt: skip
+                   "clock": str, "markers": (list, type(None)), "mixed": str, "keep_marker": str,
+                   "above_fill": (int, float, type(None))}  # fmt: skip
 # A directory that holds one of these is one thing, never taken apart while any of it is
 # in use: version control (.git is a file in a worktree or submodule), Python
 # environments (venv's pyvenv.cfg, conda's conda-meta), JavaScript and Rust and
@@ -148,7 +162,8 @@ MARKERS = [".git", ".hg", ".svn", "pyvenv.cfg", "conda-meta", "node_modules", "p
            "data.mdb", "_metadata", "_common_metadata"]  # fmt: skip
 MIXED_SPLIT, MIXED_KEEP = "split", "keep"
 CONFIG_DEFAULTS = {"notice_required": True, "prometheus_url": "", "notice_host": "", "mode": enforcement.ENFORCE,
-                   "clock": cleanup.ACCESS, "markers": MARKERS, "mixed": MIXED_SPLIT, "keep_marker": ""}  # fmt: skip
+                   "clock": cleanup.ACCESS, "markers": MARKERS, "mixed": MIXED_SPLIT, "keep_marker": "",
+                   "above_fill": None}  # fmt: skip
 # The state file's layout: 2 since the cleanup removes by unit (2026-12-06).
 STATE_VERSION = 2
 # When each person's latest notice of their listed files was delivered, as the sender
@@ -176,6 +191,9 @@ def load_config(path):
         or "/" in cfg["keep_marker"]
     ):
         raise config.ConfigError(f"{path}: markers and keep_marker are names, not paths")
+    level = cfg["above_fill"]
+    if level is not None and (isinstance(level, bool) or not 0 < level < 1):
+        raise config.ConfigError(f"{path}: above_fill is null (off) or a fraction above 0 and below 1")
     return cfg
 
 
@@ -213,6 +231,12 @@ class Host:
             if m.get("user"):
                 out[m["user"]] = max(out.get(m["user"], 0.0), float(r["value"][1]))
         return out
+
+    def fill(self, root):
+        """(bytes in use, bytes in all) of the filesystem ROOT is on, as df counts its use:
+        in use is what is not available to an unprivileged writer (statvfs f_bavail)."""
+        st = os.statvfs(root)
+        return (st.f_blocks - st.f_bavail) * st.f_frsize, st.f_blocks * st.f_frsize
 
     def folder_members(self, folder):
         """The logins of a collaboration folder's group (one group each), or None when it
@@ -641,8 +665,7 @@ def plan(cfg, units, state, unseen, now, restart=False):
         u["since"] = old.get("since", now) if same else now
         if same and old.get("deferred"):
             u["deferred"] = old["deferred"]  # once only: the date it was moved
-        del u["used"]
-        due[path] = u
+        due[path] = u  # used: when it was last used, for the fill's order (oldest first)
     for path, old in before.items():
         if path not in due and isinstance(old, dict) and under(path, unseen):
             due[path] = {**old, "ident": None}
@@ -688,13 +711,20 @@ def remove(host, cfg, due, now, check, say):
     a person with a running job is deferred once instead; nothing goes when Slurm is
     unreadable. With notice_required a unit goes only when its owner's notice was
     delivered while it was listed and grace_days or more ago (Host.told); nothing goes
-    when that record cannot be read. On report (cluster_tools.enforcement) each unit
-    that would go is said and counted, and nothing is removed."""
-    out = {"removed": 0, "bytes": 0, "untold": {}, "known": True, "would": 0, "would_bytes": 0}
+    when that record cannot be read. With above_fill the units whose date has come are
+    taken unused longest first and go only while the filesystem is fuller than it, each
+    counted off the fill by its size (the rest kept: fill_kept); nothing goes when the
+    fill cannot be read. On report (cluster_tools.enforcement) each unit that would go is
+    said and counted, and nothing is removed."""
+    out = {"removed": 0, "bytes": 0, "untold": {}, "known": True, "would": 0, "would_bytes": 0,
+           "fill_kept": {}, "fill": None}  # fmt: skip
     grace = cfg["grace_days"] * DAY
-    parents, untold = set(), defaultdict(int)
+    parents, untold, fill_kept = set(), defaultdict(int), defaultdict(int)
     acts = enforcement.acts(cfg["mode"])
+    level = cfg.get("above_fill")
     ready = [p for p in sorted(due) if due[p]["due"] <= now]
+    if level is not None:
+        ready.sort(key=lambda p: due[p].get("used", 0.0))  # unused longest first
     told = host.told(cfg) if cfg["notice_required"] and acts else {}
     if told is None:
         if ready:
@@ -702,6 +732,19 @@ def remove(host, cfg, due, now, check, say):
                 "(a file goes only once its owner was told)")  # fmt: skip
         out["known"] = False
         return out
+    used_bytes = total_bytes = None
+    if level is not None and ready:
+        try:
+            used_bytes, total_bytes = host.fill(cfg["root"])
+        except OSError as e:
+            say(f"the fill of {cfg['root']} could not be read ({e.strerror}): nothing is removed this run")
+            return out
+        if total_bytes <= 0:
+            say(f"{cfg['root']} reports no size: nothing is removed this run")
+            return out
+        out["fill"] = used_bytes / total_bytes
+        say(f"{cfg['root']} is {100 * out['fill']:.1f}% full; units past their date go while it is over "
+            f"{100 * level:g}%, unused longest first")  # fmt: skip
     busy = host.running_users() if ready else set()
     if busy is None:
         say("Slurm could not be read: nothing is removed this run (a running job's files must not go)")
@@ -733,6 +776,9 @@ def remove(host, cfg, due, now, check, say):
             if at is None or at < listed_at(entry, grace) or at + grace > now:
                 untold[entry["user"]] += entry.get("files", 1)
                 continue
+        if level is not None and used_bytes <= level * total_bytes:
+            fill_kept[entry["user"]] += entry.get("files", 1)
+            continue
         who = busy_with(path, entry["user"])
         if who and not entry.get("deferred"):
             entry["due"], entry["deferred"] = now + cfg["stale_days"] * DAY, now
@@ -742,6 +788,8 @@ def remove(host, cfg, due, now, check, say):
             say(f"would remove {label(path, entry)} (on {cfg['mode']}: nothing is removed)")
             out["would"] += entry.get("files", 1)
             out["would_bytes"] += entry.get("bytes", 0)
+            if used_bytes is not None:
+                used_bytes -= entry.get("bytes", 0)
             continue
         say(f"remove {label(path, entry)}")
         if not check:
@@ -756,6 +804,8 @@ def remove(host, cfg, due, now, check, say):
                 continue
         out["removed"] += entry.get("files", 1)
         out["bytes"] += entry.get("bytes", 0)
+        if used_bytes is not None:
+            used_bytes -= entry.get("bytes", 0)  # its size: the next run measures again
         parents.add(os.path.dirname(path))
         del due[path]
     if not check and acts:
@@ -775,7 +825,11 @@ def remove(host, cfg, due, now, check, say):
     for login, n in sorted(untold.items()):
         say(f"keep {n} files of {login} whose date has come: no notice delivered while they were listed, "
             f"{cfg['grace_days']} days ago or more")  # fmt: skip
-    out["untold"] = dict(untold)
+    for login, n in sorted(fill_kept.items()):
+        say(
+            f"keep {n} files of {login} whose date has come: {cfg['root']} is at {100 * level:g}% full or under"
+        )
+    out["untold"], out["fill_kept"] = dict(untold), dict(fill_kept)
     return out
 
 
@@ -798,11 +852,15 @@ def list_text(cfg, entries, held, now):
     """A person's list file: a header, then one line per entry, earliest first."""
     head = [
         f"{HEADER}, written {time.strftime('%Y-%m-%d %H:%M', time.localtime(now))}",
-        f"# stale_days={cfg['stale_days']} grace_days={cfg['grace_days']} mode={cfg['mode']} clock={cfg['clock']}",
+        f"# stale_days={cfg['stale_days']} grace_days={cfg['grace_days']} mode={cfg['mode']} clock={cfg['clock']}"
+        + (f" above_fill={cfg['above_fill']:g}" if cfg.get("above_fill") is not None else ""),
         "# Each entry goes on its date unless used before (read or written). A PATH ending in /",
         "# is a folder: it goes whole, with its FILES files, and using any file in it keeps it",
         "# whole. `usage disk` shows the list with what was used since. DATE<TAB>BYTES<TAB>FILES<TAB>PATH",
     ]
+    if cfg.get("above_fill") is not None:
+        head.append(f"# Past its DATE an entry goes only while the filesystem is over {100 * cfg['above_fill']:g}%"
+                    " full, unused longest first.")  # fmt: skip
     if not enforcement.acts(cfg["mode"]):
         head.append(f"# The cleanup is on {cfg['mode']}: nothing is removed. DATE is when it would go.")
     if held:
@@ -853,7 +911,11 @@ def metrics(cfg, due, done, scanned, truncated, now, candidates=(), sized=((), {
         values[key("scratch_space_purge_next_timestamp_seconds", user=user)] = int(nxt)
         values[key("scratch_space_purge_listed_timestamp_seconds", user=user)] = int(listed)
         values[key("scratch_space_purge_untold_files", user=user)] = done["untold"].get(user, 0)
+        values[key("scratch_space_purge_fill_kept_files", user=user)] = done.get("fill_kept", {}).get(user, 0)
     values[key("scratch_space_purge_notice_known")] = int(done["known"])
+    values[key("scratch_space_purge_above_fill")] = cfg.get("above_fill") or 0
+    if done.get("fill") is not None:
+        values[key("scratch_space_purge_fill_ratio")] = round(done["fill"], 4)
     values[key("scratch_space_purge_removed_files")] = done["removed"]
     values[key("scratch_space_purge_removed_bytes")] = done["bytes"]
     values[key("scratch_space_purge_would_remove_files")] = done["would"]
@@ -867,7 +929,8 @@ def metrics(cfg, due, done, scanned, truncated, now, candidates=(), sized=((), {
     return render(values)
 
 
-NOTHING_DONE = {"removed": 0, "bytes": 0, "untold": {}, "known": True, "would": 0, "would_bytes": 0}
+NOTHING_DONE = {"removed": 0, "bytes": 0, "untold": {}, "known": True, "would": 0, "would_bytes": 0,
+                "fill_kept": {}, "fill": None}  # fmt: skip
 
 
 def purge(host, cfg, now, check=False, say=print, clock_known=cleanup.clock_known):
@@ -922,13 +985,13 @@ def list_row(line):
 
 def read_list(text, settings=None):
     """(stale_days, [(due date, bytes, files, path)]) of a list file's TEXT; SETTINGS
-    (a dict), when given, gets its header's words (stale_days, mode, clock)."""
+    (a dict), when given, gets its header's words (stale_days, mode, clock, above_fill)."""
     stale, rows = None, []
     for line in text.splitlines():
         if line.startswith("#"):
             for word in line[1:].split():
                 name, sep, value = word.partition("=")
-                if sep and name in ("stale_days", "mode", "clock"):
+                if sep and name in ("stale_days", "mode", "clock", "above_fill"):
                     if settings is not None:
                         settings[name] = value
                     if name == "stale_days":
@@ -999,6 +1062,12 @@ def show(host, root, login, now, list_name=LIST_NAME, top=None):
                 due_b += nbytes
         out.append(f"{status:<26} {size(nbytes):>8} {n:>9,}  {escape(p)}")
     whole = " A folder (ending in /) goes whole, and using any file in it keeps it whole."
+    try:  # the list is its owner's file: a header word they changed is no level
+        level = float(said.get("above_fill", ""))
+    except ValueError:
+        level = None
+    if level:
+        whole += f" Past its date a file goes only while {root} is over {100 * level:g}% full, unused longest first."
     if not acts:
         whole += f" The cleanup is on {said.get('mode')}: nothing is removed; each date is when it would go."
     head = (
