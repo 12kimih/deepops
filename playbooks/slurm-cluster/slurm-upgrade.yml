@@ -13,6 +13,7 @@
 #      install (pyxis comes with Slurm) and restart slurmd, check the node, resume it
 #   5. the other hosts (login): install, sackd
 #   6. every slurmd reports the new version
+#   7. one GPU job runs and ends (scripts/validation/validate_slurm.py, as root)
 #
 # A failed node stops the run with that node still drained. Nothing can go back once a
 # daemon has started: the way back is the backup (docs/slurm-cluster/slurm-upgrade.md).
@@ -199,4 +200,13 @@
         name: slurm
         public: true
         tasks_from: upgrade-nodes
+      when: not ansible_check_mode
+
+    # upgrades.html: validate "a job's ability to successfully start and finish".
+    - name: Run a job through the upgraded cluster
+      ansible.builtin.include_role:
+        name: slurm
+        public: true
+        tasks_from: upgrade-job
+      run_once: true
       when: not ansible_check_mode

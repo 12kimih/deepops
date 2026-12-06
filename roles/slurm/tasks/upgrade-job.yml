@@ -1,0 +1,59 @@
+---
+# After an upgrade, a job through the whole cluster: upgrades.html (26.05) asks to
+# "validate proper operation, such as communication with nodes and a job's ability to
+# successfully start and finish" after slurmctld and after the slurmd. The repository's
+# validator (scripts/validation/validate_slurm.py) runs one single-GPU job with srun and
+# waits for it (bounded, cancelled when it times out), as root, whom the submit policy
+# lets start a GPU session on any QoS. It runs on a controller from a copy of the files
+# it reads, removed after. Nodes out of service for other reasons do not fail it
+# (--allow-unavailable-nodes); a job that cannot start within its bound does.
+- name: Make a directory for the validator
+  ansible.builtin.tempfile:
+    state: directory
+    prefix: deepops-validate.
+  register: _slurm_validator_dir
+  check_mode: false  # the scratch exists in a preview too
+
+- name: Run a job through the upgraded cluster
+  block:
+    - name: Copy the validator and the cluster tools it reads
+      ansible.builtin.copy:
+        src: "{{ role_path }}/../../{{ item }}"
+        dest: "{{ _slurm_validator_dir.path }}/{{ item | dirname }}/"
+        mode: preserve
+      loop:
+        - scripts/validation/validate_slurm.py
+        - scripts/validation/slurm_job.py
+        - roles/cluster_tools_lib/files/cluster_tools
+
+    - name: Run the validator's job
+      # The job waits at most 300 s (the validator's bound) after the node reads.
+      timeout: 900
+      ansible.builtin.command:
+        argv: [python3, "{{ _slurm_validator_dir.path }}/scripts/validation/validate_slurm.py", --json,
+               --allow-unavailable-nodes]
+      register: _slurm_validator
+      changed_when: false
+      failed_when: false
+      # A real job: never under --check (the playbook leaves this file out then too).
+      when: not ansible_check_mode
+
+    - name: Check the job ran
+      vars:
+        _verdict: "{{ _slurm_validator.stdout | from_json if _slurm_validator.stdout is match('\\s*\\{') else {} }}"
+      ansible.builtin.assert:
+        that:
+          - _slurm_validator.rc == 0
+          - _verdict.ok | default(false)
+          - _verdict.gpu_job_ok | default(false)
+        fail_msg: >-
+          After the upgrade the validator's job did not pass (rc {{ _slurm_validator.rc }}):
+          {{ (_verdict.failures | default([])) | join('; ') or (_slurm_validator.stderr | default('') | trim) or 'no output' }}
+        success_msg: "A job ran and saw {{ _verdict.gpus_visible_in_job }} GPU(s)."
+        quiet: true
+  always:
+    - name: Remove the validator's copy
+      ansible.builtin.file:
+        path: "{{ _slurm_validator_dir.path }}"
+        state: absent
+      check_mode: false
