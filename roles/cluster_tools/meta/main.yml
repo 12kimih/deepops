@@ -9,6 +9,7 @@ dependencies:
   - role: io_defaults  # io_fairness_models (the I/O rule's mounts)
   - role: scratch_space_defaults  # the scratch rule's root and periods
   - role: people_defaults  # people, people_leave_grace_days (each person's membership end)
+  - role: slurm_paths  # slurm_job_submit_policy (the GPUs-per-node rule)
 
 galaxy_info:
   namespace: deepops

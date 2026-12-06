@@ -958,6 +958,62 @@ tests:
         alertname: SlurmGpuMetricsStale
         exp_alerts: []
 
+  # GPUs per node judged on the allocation: 3 of job 7 is outside 1, 2, 4, 8 (the mask's
+  # bits 1, 2, 4 and 8: 278); 2 of job 8 is inside; root's 7 are no one's. Without the
+  # mask (any count allowed) nothing fires.
+  - name: a job holding GPUs per node outside the allowed counts
+    interval: 1m
+    input_series:
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="0", gpu_type="t", user="kim", account="a", partition="p", job_id="7"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="1", gpu_type="t", user="kim", account="a", partition="p", job_id="7"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="2", gpu_type="t", user="kim", account="a", partition="p", job_id="7"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="3", gpu_type="t", user="lee", account="a", partition="p", job_id="8"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="4", gpu_type="t", user="lee", account="a", partition="p", job_id="8"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="0", gpu_type="t", user="root", account="a", partition="p", job_id="9"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="1", gpu_type="t", user="root", account="a", partition="p", job_id="9"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="2", gpu_type="t", user="root", account="a", partition="p", job_id="9"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="3", gpu_type="t", user="root", account="a", partition="p", job_id="9"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="4", gpu_type="t", user="root", account="a", partition="p", job_id="9"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="5", gpu_type="t", user="root", account="a", partition="p", job_id="9"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="6", gpu_type="t", user="root", account="a", partition="p", job_id="9"}'
+        values: '1x30'
+      - series: 'deepops_slurm_gpus_per_node_allowed_mask{host="m", instance="m:9100"}'
+        values: '278x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: GpuJobPerNodeCount
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: GpuJobPerNodeCount
+        exp_alerts:
+          - exp_labels: {severity: warning, class: user, user_rule: gpu-per-node, host: n1, node: n1, user: kim, account: a, partition: p, job_id: "7", gpu_type: t}
+            exp_annotations:
+              evidence: "3 GPUs on n1, job 7 of kim (a, p). Their GPU jobs: job 7 3 on n1."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
+              summary: "Job 7 of kim holds 3 GPUs on n1"
+              description: "The per-node GPU counts are the site's rule (slurm_job_submit_policy gpus_per_node); the submit filter refuses the requests it reads, and this alert finds an allocation outside them however it was asked for. kim is told by DM (user_rule, cluster_tools.person_alerts). `scontrol show job 7` shows the request."
+
+  - name: no allowed counts published, no GPUs-per-node alert
+    interval: 1m
+    input_series:
+      - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="0", gpu_type="t", user="kim", account="a", partition="p", job_id="7"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: GpuJobPerNodeCount
+        exp_alerts: []
+
   # Slurm's IDX 1 holds GPU 1 for job 7 (NVML index and minor number agree): the job's
   # usage is GPU 1's, never GPU 0's (no job holds it).
   - name: a job's GPU usage is the GPU its allocation names

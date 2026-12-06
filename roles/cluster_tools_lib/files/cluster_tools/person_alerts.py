@@ -6,8 +6,8 @@
 
 An alert about something one person runs (a container outside Slurm on a computing
 node, a container on a login node, a tunnel program, a port open to the outside, a
-process on a GPU in no job, outbound SSH connections past the limit) is acted on by that
-person, so they are told, not only the
+process on a GPU in no job, outbound SSH connections past the limit, a job holding GPUs on
+a node outside the site's counts) is acted on by that person, so they are told, not only the
 administrators who would have to pass it on (owner 2026-12-04). Such an alert says so in
 its rule file (roles/prometheus/files/rules): the label user_rule names the rule of
 cluster_tools.rules it is, and its user label the person. This reads the alerts
@@ -104,6 +104,24 @@ def _gpu(m):
     return f"Slurm 잡 밖 GPU 프로세스 `{_code(m, 'process')}` 실행 중 (`{_code(m, 'device')}`)"
 
 
+# The GPUs each job holds on each node, as the alert counts them (rules/slurm.yml
+# GpuJobPerNodeCount, from cluster_tools.metrics' series per allocated GPU).
+JOB_NODE_GPUS = 'count by (job_id, node) (slurm_gpu_allocated{user!="root"})'
+
+
+def job_node_gpus(prom):
+    """{(job_id, node): GPUs}: the figure a GPUs-per-node line states."""
+    return {
+        (r["metric"].get("job_id", ""), r["metric"].get("node", "")): float(r["value"][1])
+        for r in prom.query(JOB_NODE_GPUS)
+    }
+
+
+def _gpus_per_node(m):
+    n = m.get(JOB_NODE_GPUS)
+    return f"잡 `{_code(m, 'job_id')}` GPU {n:g}장 할당" if n else f"잡 `{_code(m, 'job_id')}` GPU 할당"
+
+
 # The per-user outbound SSH limit each host publishes: new connections of one user to
 # one address, SSH_BURST at once and then SSH_LIMIT each `per`.
 SSH_LIMIT = "egress_policy_ssh_user_limit"
@@ -155,6 +173,7 @@ TEXTS = {
     "exposed-port": (_port, None),
     "gpu-outside-job": (_gpu, None),
     "outbound-ssh": (_ssh, _ssh_level),
+    "gpu-per-node": (_gpus_per_node, None),
 }
 CONTAINER_RULES = ("container-outside-slurm", "container-login-node")
 # The administrators' own alert of what a person's alert is about (in the rule files, an
@@ -179,7 +198,7 @@ def collect(prom, user=None):
     [{rule, user, host, labels}], by rule, host and person. An alert whose rule has no
     entry in TEXTS is left out (a rule file newer than this module)."""
     pick = f'{ALERTS}{{alertstate="firing", {LABEL}!=""' + (f", user={quoted(user)}" if user else "") + "}"
-    out, limits, containers = [], None, None
+    out, limits, containers, held = [], None, None, None
     for r in prom.query(pick):
         m = r["metric"]
         if m.get("alertstate", "firing") != "firing" or m.get(LABEL) not in TEXTS or not m.get("user"):
@@ -194,6 +213,9 @@ def collect(prom, user=None):
             containers = container_figures(prom) if containers is None else containers
             labels[CONTAINERS] = containers[0].get((host_of(m), m["user"]))
             labels[CONTAINER_DAYS] = containers[1].get(host_of(m))
+        elif m[LABEL] == "gpu-per-node":  # how many, as the alert counts them
+            held = job_node_gpus(prom) if held is None else held
+            labels[JOB_NODE_GPUS] = held.get((m.get("job_id", ""), m.get("node", "")))
         out.append({"rule": m[LABEL], "user": m["user"], "host": host_of(m), "labels": labels})
     out.sort(key=lambda i: (i["rule"], i["host"], i["user"], fact(i)))
     return out
@@ -219,7 +241,9 @@ def key(item):
     it is about, so each tunnel program, each port and each process on a GPU is told
     once and again by its tier."""
     m = item["labels"]
-    about = " ".join(str(m[k]) for k in ("process", "address", "port", "proto", "device") if m.get(k))
+    about = " ".join(
+        str(m[k]) for k in ("process", "address", "port", "proto", "device", "job_id") if m.get(k)
+    )
     return " ".join(x for x in (item["rule"], item["host"], item["user"], about) if x)
 
 

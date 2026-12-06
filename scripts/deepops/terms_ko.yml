@@ -335,6 +335,12 @@ terms:
       - 미할당 GPU 사용
     why: A process holding a GPU in no Slurm job (owner 2026-12-04, the rule its owner is
       told of); the process is the thing the person stops, as 터널 프로그램.
+  - use: 노드당 GPU 수
+    title_not:
+      - 노드별 GPU 수
+      - GPU 요청 크기
+    why: The GPUs one job holds on one node, judged on Slurm's allocation against the
+      site's counts (1, 2, 4 or 8); the user docs' word for the rule.
   - use: 외부 SSH 접속 빈도
     title_not:
       - 외부 SSH 제한

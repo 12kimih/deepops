@@ -1494,6 +1494,16 @@ Evidence: GPU memory, Their processes on GPUs in no job, Held by.
 
 Why: A person's process holds a GPU in no Slurm job (roles/host_evidence: nvidia-smi's compute processes whose cgroup is no job's): started outside Slurm (a container, a service of their own) or left behind by a job that ended. The person who can stop it is told by DM (user_rule, cluster_tools.person_alerts); the alert stays on the dashboards (class user), and the administrators' is GpuBusyWithoutJob above, once the card is busy with no job holding it. root's are not a person's (a diagnostic, a burn-in).
 
+### GpuJobPerNodeCount
+
+Job {job_id} of {user} holds {value} GPUs on {node} (severity `warning`, class `user`, after `10m`)
+
+The per-node GPU counts are the site's rule (slurm_job_submit_policy gpus_per_node); the submit filter refuses the requests it reads, and this alert finds an allocation outside them however it was asked for. {user} is told by DM (user_rule, cluster_tools.person_alerts). `scontrol show job {job_id}` shows the request.
+
+Evidence: Their GPU jobs.
+
+Why: A job holding a number of GPUs on a node outside the site's per-node counts (slurm_job_submit_policy gpus_per_node, 1, 2, 4 or 8 by the site's rule), judged on the allocation Slurm made (cluster_tools.metrics: a series per GPU a job holds), whatever the request's spelling. The counts allowed are the bits of deepops_slurm_gpus_per_node_allowed_mask (roles/prometheus publishes it; absent when any count is allowed, and then nothing fires). The person is told by DM (user_rule, cluster_tools.person_alerts); nothing is cancelled. root's jobs are not a person's (the GPU diagnostics hold a node's every GPU).
+
 ### GpuStuck
 
 GPU {device} on {host} is busy with no job and no memory in use: hung (severity `critical`, after `10m`)

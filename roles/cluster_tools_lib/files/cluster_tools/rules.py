@@ -146,6 +146,8 @@ RULES = (
          ("slurm_enable_monitoring",), "usage", "policy/rules/#gpu-outside-job", forbids=True),
     Rule("outbound-ssh", "외부 SSH 접속 빈도", "notice, refuse", "person_alerts",
          ("egress_policy_ssh_rate", "egress_policy_ssh_burst"), "usage", "policy/rules/#outbound-ssh"),
+    Rule("gpu-per-node", "노드당 GPU 수", "notice", "person_alerts",
+         ("slurm_job_submit_policy",), "usage", "policy/rules/#gpu-per-node"),
     Rule("queued-jobs", "제출 잡 한도", "refuse", "slurm",
          ("max_submit_jobs (accounting.yml)",), "usage submit", "policy/rules/#submit"),
     Rule("membership-end", "소속 기간 종료", "hold", "submit_holds",
@@ -712,6 +714,7 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
         ("exposed-port", lambda: person_alert("exposed-port", user, cfg, prom)),
         ("gpu-outside-job", lambda: person_alert("gpu-outside-job", user, cfg, prom)),
         ("outbound-ssh", lambda: person_alert("outbound-ssh", user, cfg, prom)),
+        ("gpu-per-node", lambda: person_alert("gpu-per-node", user, cfg, prom)),
         ("queued-jobs", lambda: queued(user, jobs, load("associations"), near(cfg))),
         ("membership-end", lambda: membership(user, cfg, now, ends)),
     ):  # fmt: skip

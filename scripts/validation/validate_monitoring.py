@@ -137,6 +137,10 @@ SOURCES = {
     # The inventory's computing nodes, the textfile each prometheus.yml run writes (rules
     # container-storage.yml: a container outside Slurm is forbidden on one, told of elsewhere).
     "slurm_nodes": r"deepops_slurm_node",
+    # The GPU counts a job may hold on a node, the textfile each prometheus.yml run writes
+    # from slurm_job_submit_policy (rules slurm.yml GpuJobPerNodeCount); no sample while
+    # any count is allowed.
+    "slurm_gpus_per_node": r"deepops_slurm_gpus_per_node_allowed_mask",
     "cluster_bot": r"cluster_bot_\w+",  # the bot token's Slack scopes (roles/cluster_bot, cluster_bot.scopes)
     # Each sender's DMs and its last run, and its channel posts (cluster_tools.slack.DmCounts),
     # in node_exporter_unprivileged_dir.

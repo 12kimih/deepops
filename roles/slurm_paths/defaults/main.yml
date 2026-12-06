@@ -116,3 +116,20 @@ slurm_submit_holds_file: "{{ slurm_config_dir }}/submit-holds"
 # database to it with the slurm_accounting module (roles/slurm); the cluster bot's
 # account requests read its teams. Empty = accounting is not managed.
 slurm_accounting_file: ""
+# The site's submit policy, the [1] block of roles/slurm's job_submit.lua template (its
+# comments explain each); the GPU allocation alert (roles/prometheus) reads gpus_per_node:
+# cpu_partitions (comma-separated), gpu_partitions (GPU type -> partitions, in fill
+# order), default_gpu_type, strict_gpu_type, force_gpu_partition, gpu_jobs_use_defaults,
+# gpus_per_node (allowed per-node counts, [] = any), gpu_nodes_shared, and
+# interactive_gpu_qos (a Lua pattern an srun/salloc GPU job's QoS must match, "" = no
+# rule). The default routes nothing and refuses nothing.
+slurm_job_submit_policy:
+  cpu_partitions: ""
+  gpu_partitions: {}
+  default_gpu_type: ""
+  strict_gpu_type: false
+  force_gpu_partition: false
+  gpu_jobs_use_defaults: false
+  gpus_per_node: []
+  gpu_nodes_shared: false
+  interactive_gpu_qos: ""
