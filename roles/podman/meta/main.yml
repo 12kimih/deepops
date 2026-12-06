@@ -3,6 +3,8 @@ dependencies:
   - role: retired_settings  # rootlessdocker_install_dir (roles/docker-rootless, retired)
   - role: deepops_paths  # sm_software_path, where docker-rootless installed
   - role: people_defaults  # people (podman_people)
+  # nvidia_container_toolkit_ctk, nvidia_container_toolkit_cdi_spec (tasks/cdi.yml)
+  - role: nvidia_container_toolkit_defaults
 
 galaxy_info:
   namespace: deepops

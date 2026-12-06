@@ -52,7 +52,7 @@ podman_short_name_mode: enforcing
 # service's output), and the newest CDI specification version this podman reads: podman
 # 4.9 on Ubuntu 24.04 is built with the CDI library 0.6.2, which takes 0.3.0 to 0.6.0.
 # The role stops when the specification is missing, unreadable or newer (tasks/cdi.yml).
-podman_cdi_spec: /var/run/cdi/nvidia.yaml
+podman_cdi_spec: "{{ nvidia_container_toolkit_cdi_spec }}"
 podman_cdi_spec_newest: 0.6.0
 
 # Roster-shaped mapping (login -> {uid, status}) of the people who get a range (default:

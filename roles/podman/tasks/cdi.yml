@@ -9,7 +9,7 @@
 # processes stay in the job's cgroup (containers.conf cgroupfs), under its device filter.
 - name: Look for the NVIDIA Container Toolkit
   ansible.builtin.stat:
-    path: "{{ _podman_nvidia_ctk }}"
+    path: "{{ nvidia_container_toolkit_ctk }}"
   register: podman_nvidia_ctk
 
 - name: Read the GPUs' CDI specification

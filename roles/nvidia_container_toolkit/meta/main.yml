@@ -4,6 +4,7 @@ dependencies:
   # A site still setting a name this role read before stops the deploy.
   - role: retired_settings
   - role: proxy_defaults  # proxy_env
+  - role: nvidia_container_toolkit_defaults  # nvidia_container_toolkit_cdi_spec
 
 galaxy_info:
   namespace: deepops

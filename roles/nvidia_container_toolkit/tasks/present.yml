@@ -64,7 +64,7 @@
 
 - name: Check for the CDI specification
   ansible.builtin.stat:
-    path: /var/run/cdi/nvidia.yaml
+    path: "{{ nvidia_container_toolkit_cdi_spec }}"
   register: nvidia_container_toolkit_cdi_spec
   when: nvidia_container_toolkit_cdi | bool
 
