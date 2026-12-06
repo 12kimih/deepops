@@ -2,12 +2,15 @@
 # A suite left out of bmc_cipher_suites stops the role's own out-of-band calls
 # (chassis.yml, power.yml); the KCS interface this role configures through never uses
 # one, so a mistake stays repairable in-band.
-- name: Require the out-of-band cipher suite among those left open
+- name: Require the out-of-band cipher suite among those left open, all encrypted
   ansible.builtin.assert:
-    that: (bmc_cipher_suite | int) in (bmc_cipher_suites | map('int'))
+    that:
+      - (bmc_cipher_suite | int) in (bmc_cipher_suites | map('int'))
+      - bmc_cipher_suites | bmc_cipher_unencrypted | length == 0
     fail_msg: >-
       bmc_cipher_suites {{ bmc_cipher_suites }} must hold bmc_cipher_suite
-      ({{ bmc_cipher_suite }}), which out-of-band power control uses.
+      ({{ bmc_cipher_suite }}), which out-of-band power control uses, and no suite
+      without encryption ({{ bmc_cipher_suites | bmc_cipher_unencrypted }}).
     quiet: true
   tags:
     - bmc
@@ -15,7 +18,7 @@
 # bmc_cipher_privs refuses a suite the BMC does not list.
 - name: Work out the cipher suite privileges
   ansible.builtin.set_fact:
-    bmc_cipher_privs_want: "{{ bmc_lan_now | bmc_cipher_privs(bmc_cipher_suites) }}"
+    bmc_cipher_privs_want: "{{ bmc_lan_now | bmc_cipher_privs(bmc_cipher_suites, bmc_cipher_index) }}"
   tags:
     - bmc
 

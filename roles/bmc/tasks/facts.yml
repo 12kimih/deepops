@@ -1,0 +1,24 @@
+---
+# Read-only, for playbooks/utilities/site-facts.yml: this host's BMC cipher suites and the
+# sessions each one opens (cipher_check.yml, reporting without failing), where the host
+# has a BMC, its address and its password.
+- name: Look for the BMC device
+  ansible.builtin.stat:
+    path: /dev/ipmi0
+  register: bmc_facts_device
+  tags:
+    - bmc
+
+- name: Read the BMC's cipher suites and try a session with each
+  ansible.builtin.include_tasks:
+    file: cipher_check.yml
+    apply:
+      tags: [bmc]
+  tags:
+    - bmc
+  vars:
+    bmc_cipher_check_fail: false
+  when:
+    - bmc_facts_device.stat.exists
+    - bmc_ipaddr | length > 0
+    - bmc_password | length > 0

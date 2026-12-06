@@ -114,6 +114,10 @@
           health_url: "http://localhost:{{ ipmi_exporter_port }}/metrics"
           health_auth: "{{ {'user': monitoring_web_user, 'password': ipmi_exporter_web_password} if ipmi_exporter_web_password | length > 0 else {} }}"
 
+- name: Publish whether each BMC answers on this host's BMC network leg
+  ansible.builtin.include_tasks: reachability.yml
+  when: _ipmi_exporter_reach | bool
+
 - name: Record the component as present
   ansible.builtin.include_role:
     name: component_record

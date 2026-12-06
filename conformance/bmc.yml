@@ -39,12 +39,10 @@ upstreams:
         verdict: deviates
         reason: lan set auth cannot name the OEM level and compares each level and type with strcasecmp against the rest of its comma list, so of callback,user,operator,admin it sets admin alone (lib/ipmi_lanp.c at IPMITOOL_1_8_19).
       - id: cipher-privs
-        text: 'lan set <channel> cipher_privs takes 15 characters where "the character position identifies the cipher suite number ... the first character represents cipher suite 0"; the role writes one character per entry of the BMC''s suite list, not per suite ID (ipmitool passes the 15 characters through, so the IPMI specification decides).'
+        text: 'lan set <channel> cipher_privs takes 15 characters, passed through in order as the nibbles of LAN parameter 24 (lib/ipmi_lanp.c); the man page reads a position as the suite number ("the first character represents cipher suite 0"), the IPMI 2.0 specification (rev 1.1, table 23-4) numbers the levels per entry of parameter 23 ("1st" to "16th Cipher Suite"), and firmware differs. The role writes per entry or per number as bmc_cipher_index says, and opens a session with each listed suite from the controller to see which ones a client can use, failing on one without encryption (table 22-20: 0, 1, 2, 6, 7, 11, 15, 16).'
         source: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
-        code: [plugins/filter/bmc.py, roles/bmc/defaults/main.yml#bmc_cipher_suites, "roles/bmc/tasks/ciphers.yml#Close every other cipher suite"]
-        verdict: open
-        finding: "os-base BMC cipher_privs: written per suite-list entry, ipmitool(1) says per suite number (unverified claim in plugins/filter/bmc.py)"
-        until: 2027-01-05
+        code: [plugins/filter/bmc.py, roles/bmc/defaults/main.yml#bmc_cipher_suites, roles/bmc/defaults/main.yml#bmc_cipher_index, "roles/bmc/tasks/ciphers.yml#Close every other cipher suite", "roles/bmc/tasks/cipher_check.yml#Refuse a BMC that opens a session without encryption"]
+        verdict: conforms
       - id: user-password
         text: user test <id> <16|20> [<password>] and user set password <id> [<password> [<16|20>]].
         source: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
@@ -97,6 +95,7 @@ upstreams:
     own_settings:
       bmc_configure_mgmt_network: "whether this role configures the management leg itself or leaves it to a serial play; no upstream capability"
       bmc_power_undrained: deepops' own refusal to cut a Slurm node's jobs with a power action; no ipmitool capability.
+      bmc_cipher_readback: deepops' own check after closing suites, a session with each listed suite from the controller that fails on one without encryption; no ipmitool capability.
       bmc_cold_reboot: deepops' own per-host choice to end every clean reboot in a power cycle (its hook is judged in the systemd-shutdown record); no ipmitool capability.
 
   - name: systemd-shutdown (cold reboot hook)

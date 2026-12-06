@@ -122,6 +122,60 @@ class CipherPrivs(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"\[0\]"):
             bmc.bmc_cipher_privs(bmc.bmc_lan(LAN_PRINT), [0, 3])
 
+    def test_by_number(self):
+        lan = bmc.bmc_lan(LAN_PRINT)
+        self.assertEqual(bmc.bmc_cipher_privs(lan, [3, 12], "number"), "XXXaXXXXXXXXaXX")
+
+    def test_by_number_a_suite_past_the_positions_is_refused(self):
+        with self.assertRaisesRegex(ValueError, r"\[17\] have no position"):
+            bmc.bmc_cipher_privs(bmc.bmc_lan(LAN_PRINT), [3, 17], "number")
+
+    def test_an_unknown_index_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "entry"):
+            bmc.bmc_cipher_privs(bmc.bmc_lan(LAN_PRINT), [3], "id")
+
+
+class Addresses(unittest.TestCase):
+    def test_hosts_with_a_bmc_address(self):
+        hostvars = {"node-a": {"bmc_ipaddr": "192.0.2.11"}, "node-b": {"bmc_ipaddr": ""}, "node-c": {}}
+        self.assertEqual(
+            bmc.bmc_addresses(hostvars, ["node-a", "node-b", "node-c", "node-d"]), {"node-a": "192.0.2.11"}
+        )
+
+
+class Leg(unittest.TestCase):
+    def test_a_leg_needs_its_interface_and_address(self):
+        hostvars = {
+            "head": {"bmc_mgmt_interface": "eth1", "bmc_mgmt_address": "192.0.2.1/24"},
+            "half": {"bmc_mgmt_interface": "eth1", "bmc_mgmt_address": ""},
+            "node": {},
+        }
+        self.assertEqual(
+            [h for h in ("head", "half", "node", "gone") if bmc.bmc_has_leg(hostvars, h)], ["head"]
+        )
+
+
+class CipherReadback(unittest.TestCase):
+    # The list written for [3, 17] by entry: under the number reading it opens 2 and 10.
+    LAN = bmc.bmc_lan(LAN_PRINT.replace("aaaaaaaaaaaXXXX", "XXaXXXXXXXaXXXX"))
+
+    def test_sessions_that_fit_the_entry_reading(self):
+        usable = {0: False, 1: False, 2: False, 3: True, 17: True}
+        self.assertEqual(bmc.bmc_cipher_readings(self.LAN, usable), {"entry": True, "number": False})
+
+    def test_sessions_that_fit_the_number_reading(self):
+        # 3 closed, 2 open (no encryption), 17 has no position by number: either way.
+        usable = {0: False, 1: False, 2: True, 3: False, 17: True}
+        self.assertEqual(bmc.bmc_cipher_readings(self.LAN, usable), {"entry": False, "number": True})
+        self.assertEqual(bmc.bmc_cipher_unencrypted([s for s, ok in usable.items() if ok]), [2])
+
+    def test_an_unlisted_suite_that_opens_fits_neither(self):
+        usable = {0: True, 3: True, 17: True}
+        self.assertEqual(bmc.bmc_cipher_readings(self.LAN, usable), {"entry": False, "number": False})
+
+    def test_the_unencrypted_suites(self):
+        self.assertEqual(bmc.bmc_cipher_unencrypted(range(20)), [0, 1, 2, 6, 7, 11, 15, 16])
+
 
 if __name__ == "__main__":
     unittest.main()

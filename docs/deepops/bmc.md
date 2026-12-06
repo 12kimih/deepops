@@ -43,6 +43,8 @@ when they are not.
 | `bmc_snmp_community` | site | an explicit community instead (vault it); both empty leave it alone |
 | `bmc_auth_types` | site | IPMI 1.5 authentication types left enabled at every level: `[]` turns IPMI 1.5 sessions off, `[md5]` keeps MD5 only; `null` (default) leaves them alone |
 | `bmc_cipher_suites` | site | RMCP+ suites left open (up to ADMIN), e.g. `[3, 17]`; every other one is closed; `null` (default) leaves them alone |
+| `bmc_cipher_index` | site or **host** | how the firmware reads the privilege list: `entry` (default) or `number` |
+| `bmc_cipher_readback` | site | open a session with each listed suite after closing them and fail on one without encryption (`true`) |
 | `bmc_cipher_suite` | site | the one suite out-of-band calls (power, SOL) use, `3` by default; `bmc_cipher_suites` must keep it open |
 | `bmc_mgmt_interface`, `bmc_mgmt_address` | **host** | this host's leg on the management network |
 
@@ -292,35 +294,34 @@ agree:
 ipmitool -I open lan print 1 | grep -E "Cipher Suites|Cipher Suite Priv"
 ```
 
-How `Cipher Suite Priv Max` maps onto suites is **not settled**. The role reads it
-positionally onto the `RMCP+ Cipher Suites` list (with a list of
-`1,2,3,6,7,8,11,12,15,16,17`, `aaaaaaaaXXXXXXX` would mean the first eight of those are
-administrator-capable), which a firmware printing eleven levels for eleven listed suites
-fits. ipmitool's man page and source comment, FreeIPMI and OpenBMC read a position as
-the suite number (the first character is suite 0), under which the role's string opens
-other suites than intended. The IPMI 2.0 specification (LAN configuration parameters 23
-and 24) decides and could not be fetched. On a board where the role has written
-`bmc_cipher_suites: [3, 17]`, this tells which reading the firmware applies, without
-changing anything (root on the node, then from the management host with the BMC
-password in `IPMI_PASSWORD`):
+How `Cipher Suite Priv Max` maps onto suites depends on the firmware. The IPMI 2.0
+specification (rev 1.1, table 23-4) numbers parameter 24's levels "1st ... 16th Cipher
+Suite", as parameter 23 numbers the listed suites "entry A" to "entry P": a position per entry
+of the `RMCP+ Cipher Suites` list (with `1,2,3,6,7,8,11,12,15,16,17`, `XXaXXXXXXXaXXXX`
+opens 3 and 17), which Intel's BMCs follow (Intel TA-1143). ipmitool's man page ("the
+first character represents cipher suite 0"), FreeIPMI and OpenBMC read a position as the
+suite number instead (the same string opens 2 and 10, and 17 has no position), and so
+does other vendors' firmware (Launchpad bug 1916860). `bmc_cipher_index` (`entry` by
+default, or `number`) says which one a host's firmware applies.
 
-```bash
-sudo ipmitool -I open lan print 1 | grep -E "RMCP\+ Cipher Suites|Cipher Suite Priv Max"
-ipmitool -I lanplus -H <bmc> -U <user> -E -C 3 chassis power status   # opens: positional
-ipmitool -I lanplus -H <bmc> -U <user> -E -C 2 chassis power status   # opens: by number
-```
-
-Exactly one of the two opens. If it is `-C 2`, the role's strings are wrong for that
-firmware: set `bmc_cipher_suites: null` there until the role is changed.
+Only a session tells for certain, so after closing suites the role opens one with each
+suite the BMC lists, and suite 0, from the controller (`tasks/cipher_check.yml`, `chassis
+power status` at USER level), and fails when a suite without encryption (0, 1, 2, 6, 7,
+11, 15 or 16, the specification's table 22-20) opens or `bmc_cipher_suite` does not; the
+message names the reading the sessions fit. `bmc_cipher_readback: false` skips it where
+the controller does not reach the BMC network. `playbooks/utilities/site-facts.yml` runs
+the same sessions on every host without failing and without changing anything.
 
 Suite 3 (HMAC-SHA1 + AES-128) is the default here because it is the one every IPMI 2.0
 implementation offers. Raise it only after checking that every board in the fleet lists
 the suite you pick.
 
-`bmc_cipher_suites` closes every suite it does not list, computed from that list in the
-positional way (`plugins/filter/bmc.py`): `[3, 17]` on the board above writes
-`XXaXXXXXXXaXXXX`. The role refuses a suite the board does not offer, and a list without
-`bmc_cipher_suite`, which would cut off its own out-of-band power control. It configures
+`bmc_cipher_suites` closes every suite it does not list, computed from that list as
+`bmc_cipher_index` reads it (`plugins/filter/bmc.py`): `[3, 17]` on the board above
+writes `XXaXXXXXXXaXXXX` by entry; by number only suites 0 to 14 have a position, so a
+list naming 17 is refused there. The role refuses a suite the board does not offer, a
+suite without encryption, and a list without `bmc_cipher_suite`, which would cut off its
+own out-of-band power control. It configures
 over KCS, which uses no suite, so a mistake stays repairable in-band.
 
 ## Hardening

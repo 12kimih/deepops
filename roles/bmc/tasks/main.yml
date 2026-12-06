@@ -151,6 +151,13 @@
       ansible.builtin.include_tasks: password.yml
       when: bmc_password | length > 0
 
+    - name: Read back which cipher suites open a session
+      ansible.builtin.include_tasks: cipher_check.yml
+      when:
+        - bmc_cipher_suites is not none
+        - bmc_cipher_readback | bool
+        - not ansible_check_mode
+
 - name: Configure this host's leg on the BMC network
   ansible.builtin.include_tasks:
     file: mgmt_network.yml

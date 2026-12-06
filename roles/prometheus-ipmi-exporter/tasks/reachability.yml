@@ -1,0 +1,48 @@
+---
+# Whether each inventory host's BMC answers on this host's BMC network leg (every host
+# that declares bmc_mgmt_interface and bmc_mgmt_address, roles/bmc), as metrics
+# (cluster_tools.bmc_reachability): an RMCP presence ping to every bmc_ipaddr each
+# ipmi_exporter_reachability_interval, alerted by BmcLanUnreachable (roles/prometheus
+# rules/power.yml). A BMC cable out, a BMC port down or a hung BMC is otherwise found
+# only when someone needs it.
+- name: Install the BMC reachability command
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ _ipmi_exporter_reach_command }}"
+      module: cluster_tools.bmc_reachability
+
+- name: Write the BMC reachability configuration
+  ansible.builtin.copy:
+    dest: "{{ _ipmi_exporter_reach_config }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ {'targets': hostvars | bmc_addresses(groups['all'])} | to_nice_json }}\n"
+    validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.bmc_reachability %s"
+
+- name: Record the BMC reachability configuration
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: config
+  vars:
+    cluster_tools_lib_config: {role: prometheus-ipmi-exporter, module: cluster_tools.bmc_reachability, file: "{{ _ipmi_exporter_reach_config }}", playbook: playbooks/slurm-cluster/prometheus-ipmi-exporter.yml}
+
+- name: Install the BMC reachability units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ _ipmi_exporter_reach_units }}"
+  register: ipmi_exporter_reach_units
+
+- name: Enable the BMC reachability timer
+  systemd_unit:
+    name: bmc-reachability.timer
+    enabled: true
+    state: "{{ 'restarted' if ipmi_exporter_reach_units is changed else 'started' }}"
+    daemon_reload: true

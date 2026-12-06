@@ -3,6 +3,7 @@
 dependencies:
   - role: prometheus_paths
   - role: deploy_defaults  # the component map: where Prometheus runs
+  - role: cluster_tools_lib  # the BMC reachability program
 
 galaxy_info:
   namespace: deepops
