@@ -12,6 +12,7 @@ commands print.
 
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -21,6 +22,8 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE.parents[2] / "tests" / "lib"))
+import bounds  # noqa: E402
 import validate_user_paths as vup  # noqa: E402
 
 FIXTURES = HERE / "fixtures" / "user-paths"
@@ -226,13 +229,19 @@ class Submitting(unittest.TestCase):
         with self.assertRaises(ValueError):
             vup.submit(ctx, ["sbatch"], "n", 5, {}, jobs=vup.MAX_QUEUED + 1)
 
-    def test_the_cpu_tier_waits_pins_and_never_polls(self):
+    def cpu_tier(self, *flags):
+        """tier_job_cpu against the fakes: (ctx, every sbatch/srun, ran by ctx.run, work)."""
         ctx = vup.Context(
-            args("--tiers", "job-cpu", "--qos", "smoke", "--start-within", "0"), Path(tempfile.gettempdir())
+            args("--tiers", "job-cpu", "--qos", "smoke", "--start-within", "0", *flags),
+            Path(tempfile.gettempdir()),
         )
         fake, ran = FakeSlurm(), []
         work = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: __import__("shutil").rmtree(work, ignore_errors=True))
+        # what slurmd writes into an output it cannot chdir for, around the task's own line
+        noise = "error: couldn't chdir to `/nowhere': No such file or directory: going to /tmp instead\n"
+        for i in (0, 1):
+            (work / f"array-{i}.out").write_text(f"{noise}{noise}task={i}\n")
 
         def run(argv, timeout=60, env=None, input=None):
             ran.append(argv)
@@ -255,10 +264,15 @@ class Submitting(unittest.TestCase):
             mock.patch.object(ctx, "run", run),
         ):
             vup.tier_job_cpu(ctx)
+        return ctx, fake, ran, work
+
+    def test_the_cpu_tier_waits_pins_and_never_polls(self):
+        ctx, fake, ran, work = self.cpu_tier("--no-operator")
         jobs = [a for a in fake.calls + ran if a[0] in ("sbatch", "srun")]
         self.assertTrue(fake.submitted())
         for argv in jobs:
             self.assertIn("--qos=smoke", argv)
+            self.assertIn("--chdir=" + str(work), argv, "a node has no copy of the submitting directory")
             self.assertNotEqual(argv[0], "srun", "every job is a batch job")
             self.assertTrue({"--wait", "--hold", "--test-only"} & set(argv), argv)
             if "--hold" not in argv:
@@ -269,6 +283,35 @@ class Submitting(unittest.TestCase):
         self.assertFalse([a for a in fake.calls + ran if a[0] == "sq"])
         self.assertEqual(ctx.results["job_ssh_refused"]["status"], "pass")
         self.assertEqual(ctx.results["job_scancel"]["status"], "pass")
+        self.assertEqual(ctx.results["job_array"]["status"], "pass", "slurmd's own lines are not the tasks'")
+        script = (work / "job-cpu.sh").read_text()
+        self.assertIn("@@begin job_ssh_adopt", script)
+
+    def test_an_operator_makes_no_ssh_connection_and_proves_nothing_about_it(self):
+        ctx, fake, ran, work = self.cpu_tier("--operator")
+        self.assertFalse([a for a in fake.calls + ran if a[0] == "ssh"])
+        self.assertNotIn("job_ssh_adopt", (work / "job-cpu.sh").read_text(), "not in the job either")
+        for name in vup.SSH_STEPS:
+            self.assertEqual(ctx.results[name]["status"], "skip")
+            self.assertIn("an operator bypasses pam_slurm_adopt", ctx.results[name]["reason"])
+            self.assertIn("(--operator)", ctx.results[name]["reason"])
+
+    def test_operators_are_found_by_their_groups(self):
+        import grp
+
+        group = mock.Mock(gr_name="sudo")
+        with (
+            mock.patch.object(vup.os, "getgroups", return_value=[27]),
+            mock.patch.object(grp, "getgrgid", return_value=group),
+        ):
+            self.assertEqual(vup.operator(args()), (True, "member of sudo"))
+            self.assertEqual(vup.operator(args("--no-operator")), (False, "--no-operator"))
+        group.gr_name = "users"
+        with (
+            mock.patch.object(vup.os, "getgroups", return_value=[100]),
+            mock.patch.object(grp, "getgrgid", return_value=group),
+        ):
+            self.assertEqual(vup.operator(args()), (False, "in no operator group"))
 
     def test_the_cpu_tier_queues_nothing_without_a_node(self):
         # node1 as it was when a smoke job sat pending on it: 40 CPUs idle, but every
@@ -282,6 +325,41 @@ class Submitting(unittest.TestCase):
         ):
             vup.tier_job_cpu(ctx)
         self.assertEqual({r["status"] for r in ctx.results.values()}, {"skip"})
+
+
+class EnvironmentProbe(unittest.TestCase):
+    """job_environment's probe run by bash: the knobs against cluster_tools.cpus' answer
+    (per_worker, per_node), else Slurm's figures. A job of 2 tasks x 2 CPUs: threads 2,
+    builds 4 (the first real run's figures)."""
+
+    def probe(self, cpus_command, **env):
+        import subprocess
+
+        env = {"PATH": "/usr/bin:/bin", "CPUS_COMMAND": cpus_command, "UV_CACHE_DIR": "/tmp/uv-cache",
+               "PIP_CACHE_DIR": "/tmp/pip-cache", "SHARED_HF_HUB_CACHE": "/h", **env}  # fmt: skip
+        out = subprocess.run(
+            ["bash", "-c", vup.STEPS["job_environment"].probe],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=bounds.CHILD,
+        ).stdout
+        return vup.STEPS["job_environment"].func(None, out, 0)
+
+    def test_the_deployed_command_decides(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as f:
+            f.write('#!/bin/sh\n[ "$1" = --job ] && echo "2 4"\n')
+        self.addCleanup(os.unlink, f.name)
+        os.chmod(f.name, 0o755)
+        self.assertIn("knobs=match", self.probe(f.name, OMP_NUM_THREADS="2", MAX_JOBS="4"))
+        with self.assertRaises(vup.Fail):
+            self.probe(f.name, OMP_NUM_THREADS="4", MAX_JOBS="4")
+
+    def test_without_it_slurms_figures_stand_in(self):
+        env = {"SLURM_CPUS_PER_TASK": "2", "SLURM_CPUS_ON_NODE": "4", "MAX_JOBS": "4"}
+        self.assertIn("knobs=match", self.probe("/nonexistent", OMP_NUM_THREADS="2", **env))
+        with self.assertRaises(vup.Fail):
+            self.probe("/nonexistent", OMP_NUM_THREADS="4", **env)
 
 
 class NodeChoice(unittest.TestCase):
@@ -301,6 +379,27 @@ class NodeChoice(unittest.TestCase):
         node, how = vup.choose_node(NODES, JOBS, 4, 8192)
         self.assertEqual(node, "node4")
         self.assertIn("unrestricted CPUs", how)
+
+    def test_named_nodes_only_and_never_another(self):
+        self.assertEqual(args("--node", "node1,node4", "--node", "node8").node, ["node1", "node4", "node8"])
+        self.assertEqual(vup.choose_node(NODES, JOBS, 4, 8192, only=["node4"])[0], "node4")
+        with self.assertRaisesRegex(vup.Skip, "node1 busy"):
+            vup.choose_node(NODES, JOBS, 4, 8192, only=["node1"])  # node4 fits, but was not named
+        with self.assertRaisesRegex(vup.Skip, "Slurm has no node node9"):
+            vup.choose_node(NODES, JOBS, 4, 8192, only=["node4", "node9"])
+        node, _ = vup.choose_node(NODES, JOBS, None, None, "a100", 1, only=["node3"], defaults=DEFAULTS)
+        self.assertEqual(node, "node3", "the canary, not the first idle node by name")
+
+    def test_a_named_node_that_does_not_fit_queues_nothing(self):
+        ctx = vup.Context(args("--tiers", "job-cpu", "--node", "node1"), Path(tempfile.gettempdir()))
+        with (
+            mock.patch.object(vup, "read_cluster", return_value=(NODES, JOBS)),
+            mock.patch.object(vup, "work_dir", return_value=Path(tempfile.gettempdir())),
+            mock.patch.object(vup.proc, "outcome", side_effect=AssertionError("submitted")),
+        ):
+            vup.tier_job_cpu(ctx)
+        self.assertEqual({r["status"] for r in ctx.results.values()}, {"skip"})
+        self.assertIn("node1 busy", ctx.results["job_batch"]["reason"])
 
     def test_an_idle_gpu_with_free_restricted_cores_is_chosen(self):
         node, how = vup.choose_node(NODES, JOBS, None, None, "a100", 1, defaults=DEFAULTS)
@@ -404,7 +503,13 @@ class GpuTier(unittest.TestCase):
             vup.tier_job_gpu(ctx)
         self.assertEqual(len(fake.submitted()), 1)
         job = fake.submitted()[0]
-        for flag in ("--gres=gpu:a100:1", "--nodelist=node1", "--qos=smoke", "--wait"):
+        for flag in (
+            "--gres=gpu:a100:1",
+            "--nodelist=node1",
+            "--qos=smoke",
+            "--wait",
+            "--chdir=" + str(work),
+        ):
             self.assertIn(flag, job)
         rules = {n: r["status"] for n, r in ctx.results.items() if n.startswith("gpu_rule_")}
         self.assertEqual(set(rules.values()), {"pass"}, rules)
