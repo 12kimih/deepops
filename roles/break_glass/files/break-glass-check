@@ -24,6 +24,17 @@ The path of such a login, and what each check proves of it:
   motd            every script pam_motd runs (/etc/update-motd.d, links followed) on a
                   local filesystem
 
+With --door-port (roles/sshd's last-resort door), for that port too:
+  door_listen     sshd listens on it (sshd -T's ports)
+  door_auth       on it only public keys let the login in (no password, no
+                  keyboard-interactive, AuthenticationMethods publickey) and AllowUsers
+                  names the login
+  door_keys       the keys file sshd reads there holds at least one key, and the file and
+                  every directory above it are root's and writable by nobody else
+  door_open       the ingress policy lets the port in (its table's inbound_tcp set; a
+                  host without that table filters nothing)
+Whether the campus lets the port reach the host is outside what a host can show.
+
 What a static proof cannot show, only a real outage can: whether sssd, its server
 gone, answers a local user's account check "unknown" in time; whether a motd script
 waits on the network at run time (landscape-sysinfo reads only local filesystem types);
@@ -232,6 +243,73 @@ def check(login, *, passwd, shadow, nsswitch, mountinfo, sshd, pamdir, motd_dir)
     return out
 
 
+def root_only(path, lstat=os.lstat):
+    """Problems with PATH and each directory above it: not root's, or writable by group
+    or others (sshd's StrictModes reads the same)."""
+    bad, path = [], os.path.abspath(path)
+    while True:
+        try:
+            st = lstat(path)
+        except OSError as e:
+            return [f"{path}: {e.strerror}"]
+        if st.st_uid != 0:
+            bad.append(f"{path} is uid {st.st_uid}'s")
+        if st.st_mode & 0o022 and not (os.path.islink(path)):
+            bad.append(f"{path} is writable by group or others ({oct(st.st_mode & 0o7777)})")
+        if path == "/":
+            return bad
+        path = os.path.dirname(path)
+
+
+def ports_in_set(text):
+    """The ports of an nft set listing ("elements = { 22, 8000-8010 }"), ranges expanded."""
+    out = set()
+    body = text.split("elements = {", 1)[1].split("}", 1)[0] if "elements = {" in text else ""
+    for item in body.replace("\n", " ").split(","):
+        item = item.strip()
+        if "-" in item:
+            low, high = item.split("-", 1)
+            if low.strip().isdigit() and high.strip().isdigit():
+                out.update(range(int(low), int(high) + 1))
+        elif item.isdigit():
+            out.add(int(item))
+    return out
+
+
+def check_door(login, port, *, listening, door_sshd, keys_text, keys_problems, nft):
+    """The door's checks: LISTENING, sshd -T's global output; DOOR_SSHD, its output for a
+    connection to PORT as LOGIN; KEYS_TEXT and KEYS_PROBLEMS, the keys file's content
+    and root_only()'s answer; NFT, the inbound_tcp set's listing, or None without the
+    ingress table."""
+    out = {}
+    ports = {int(v) for v in sshd_settings(listening).get("port", []) if v.isdigit()}
+    out["door_listen"] = {"ok": port in ports, "detail": f"sshd listens on {sorted(ports)}"}
+    s = sshd_settings(door_sshd)
+    bad = []
+    if "no" not in s.get("passwordauthentication", ["?"]):
+        bad.append("password login allowed")
+    if "no" not in s.get("kbdinteractiveauthentication", ["?"]):
+        bad.append("keyboard-interactive login allowed")
+    if s.get("authenticationmethods", [""])[0] != "publickey":
+        bad.append(f"AuthenticationMethods {' '.join(s.get('authenticationmethods', ['any']))}")
+    allowed = " ".join(s.get("allowusers", [])).split()
+    if login not in allowed:
+        bad.append(f"AllowUsers {' '.join(allowed) or 'unset'} does not name {login}")
+    out["door_auth"] = {
+        "ok": not bad,
+        "detail": "; ".join(bad) or f"public key only, AllowUsers {' '.join(allowed)}",
+    }
+    keys = [line for line in (keys_text or "").splitlines() if line.strip() and not line.startswith("#")]
+    problems = list(keys_problems) + ([] if keys else ["no key in it"])
+    out["door_keys"] = {"ok": not problems, "detail": "; ".join(problems) or f"{len(keys)} keys, root's"}
+    if nft is None:
+        out["door_open"] = {"ok": True, "detail": "no ingress filter on this host"}
+    else:
+        opened = ports_in_set(nft)
+        out["door_open"] = {"ok": port in opened, "detail": f"the ingress policy opens {sorted(opened)}"}
+    return out
+
+
 def read(path):
     try:
         with open(path) as f:
@@ -242,11 +320,41 @@ def read(path):
         return ""
 
 
+def sshd_t(spec=None):
+    argv = ["sshd", "-T"] + (["-C", spec] if spec else [])
+    return subprocess.run(argv, capture_output=True, text=True, timeout=30, check=False).stdout
+
+
+def door(login, port):
+    """check_door() on this host: sshd, the keys file it names, the ingress table."""
+    door_sshd = sshd_t(f"user={login},host=localhost,addr=127.0.0.1,lport={port}")
+    files = [f for f in sshd_settings(door_sshd).get("authorizedkeysfile", [""])[0].split() if f]
+    path = files[0].replace("%u", login) if files else ""
+    keys_text, problems = "", ["no AuthorizedKeysFile for the door"]
+    if path.startswith("/"):
+        keys_text, problems = read(path) or "", root_only(path)
+    elif path:
+        problems = [f"AuthorizedKeysFile {path} is in the home"]
+    # No ingress table (or no nft) on the host: it filters nothing. Any other failure
+    # is not taken as open.
+    try:
+        done = subprocess.run(
+            ["nft", "list", "set", "inet", "ingress_policy", "inbound_tcp"],
+            capture_output=True, text=True, timeout=30, check=False,
+        )  # fmt: skip
+        nft = done.stdout if done.returncode == 0 else (None if "No such file" in done.stderr else "")
+    except FileNotFoundError:
+        nft = None
+    return check_door(login, port, listening=sshd_t(), door_sshd=door_sshd, keys_text=keys_text,
+                      keys_problems=problems, nft=nft)  # fmt: skip
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("logins", nargs="+")
     p.add_argument("--root", default="/", help="read /etc and /proc under this directory (tests)")
     p.add_argument("--sshd-config", default="", help="sshd -T output to read instead of running sshd")
+    p.add_argument("--door-port", type=int, default=0, help="roles/sshd's last-resort door, checked too")
     args = p.parse_args(argv)
     root = args.root
     result = {"ok": True, "logins": {}}
@@ -269,6 +377,8 @@ def main(argv=None):
             pamdir=os.path.join(root, "etc/pam.d"),
             motd_dir=os.path.join(root, "etc/update-motd.d"),
         )
+        if args.door_port:
+            checks.update(door(login, args.door_port))
         result["logins"][login] = checks
         if any(c["ok"] is not True for c in checks.values()):
             result["ok"] = False

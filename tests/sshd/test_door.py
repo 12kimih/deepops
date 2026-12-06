@@ -1,0 +1,159 @@
+"""roles/sshd's last-resort door (sshd_door_port, roles/network_defaults): the drop-in as
+the role renders it, checked by sshd itself (sshd -t, then sshd -T for a connection to
+each port), with the package's own sshd_config after it as on a host; the door's keys
+tasks run on localhost with the keys directory moved; and the roster's keys."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
+import bounds  # noqa: E402
+import in_tree  # noqa: E402
+import unrecorded  # noqa: E402
+from ansible_yaml import render, role_variables  # noqa: E402
+
+people = in_tree.load("plugins/filter/people.py")
+SSHD = shutil.which("sshd") or "/usr/sbin/sshd"
+PACKAGE = Path("/usr/share/openssh/sshd_config")
+KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeFakeFakeFakeFakeFakeFakeFakeFakeFakeFake admin@laptop"
+ROSTER = {
+    "admin": {"uid": 1001, "roles": ["admin"], "ssh_keys": [KEY]},
+    "user": {"uid": 1000, "roles": ["admin", "break_glass"]},
+    "kim": {"uid": 1002, "roles": [], "ssh_keys": ["ssh-ed25519 AAAAkim kim@x"]},
+}
+
+
+def dropin(**site):
+    variables = {**role_variables("sshd"), "ansible_managed": "test", "people": ROSTER, **site}
+    template = (ROOT / "roles/sshd/templates/10-deepops.conf.j2").read_text()
+    return render(template, variables)
+
+
+class Roster(unittest.TestCase):
+    def test_the_admins_keys_once_each(self):
+        self.assertEqual(people.people_ssh_keys(ROSTER, "admin"), [KEY])
+
+    def test_a_key_with_options_or_not_a_key_is_refused(self):
+        roster = {"roles": {"admin": {}}, "people": {"a": {"uid": 1001, "ssh_keys": ['from="x" ' + KEY]}}}
+        self.assertEqual(
+            people.check(roster),
+            ["people.a.ssh_keys: a list of OpenSSH public keys, one line each, no options"],
+        )
+        roster["people"]["a"]["ssh_keys"] = [KEY]
+        self.assertEqual(people.check(roster), [])
+
+
+@unittest.skipUnless(
+    os.access(SSHD, os.X_OK) and PACKAGE.is_file(), "needs OpenSSH's sshd and its package config"
+)
+class Rendered(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(self.dir / "hostkey")],
+                       check=True, timeout=bounds.CHILD)  # fmt: skip
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def config(self, text):
+        (self.dir / "10-deepops.conf").write_text(text)
+        main = [line for line in PACKAGE.read_text().splitlines() if not line.startswith("Include ")]
+        (self.dir / "sshd_config").write_text(
+            f"Include {self.dir}/10-deepops.conf\n" + "\n".join(main) + "\n"
+        )
+        return str(self.dir / "sshd_config")
+
+    def sshd(self, config, *args):
+        return subprocess.run([SSHD, "-f", config, "-h", str(self.dir / "hostkey"), *args],
+                              capture_output=True, text=True, timeout=bounds.CHILD)  # fmt: skip
+
+    def effective(self, config, port, user="user"):
+        done = self.sshd(
+            config, "-T", "-C", f"user={user},host=h,addr=192.0.2.1,laddr=192.0.2.2,lport={port}"
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = {}
+        for line in done.stdout.splitlines():
+            key, _, value = line.partition(" ")
+            out.setdefault(key, []).append(value)
+        return out
+
+    def test_the_door_takes_keys_only_from_root_and_lets_in_the_last_resort_accounts_alone(self):
+        config = self.config(dropin(sshd_ports=[22], sshd_door_port=2222))
+        done = self.sshd(config, "-t")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        door = self.effective(config, 2222)
+        self.assertEqual(door["port"], ["22", "2222"])
+        self.assertEqual(door["allowusers"], ["user"])
+        self.assertEqual(door["authenticationmethods"], ["publickey"])
+        self.assertEqual(door["passwordauthentication"], ["no"])
+        self.assertEqual(door["kbdinteractiveauthentication"], ["no"])
+        self.assertEqual(door["authorizedkeysfile"], ["/etc/ssh/door_keys/%u"])
+        main = self.effective(config, 22)
+        self.assertNotIn("allowusers", main, "the main port lets in whom it did")
+        self.assertEqual(main["authorizedkeysfile"], [".ssh/authorized_keys .ssh/authorized_keys2"])
+
+    def test_no_door_no_block_and_one_port(self):
+        text = dropin(sshd_ports=[22], sshd_door_port=0)
+        self.assertNotIn("Match", text)
+        config = self.config(text)
+        self.assertEqual(self.sshd(config, "-t").returncode, 0)
+        self.assertEqual(self.effective(config, 22)["port"], ["22"])
+
+
+class KeysTasks(unittest.TestCase):
+    """tasks/door.yml on localhost, under --check (root owns the files on a host): a
+    door declared writes the directory and one file per account, a key file of an
+    account no longer let in goes, and a door switched off takes the directory away."""
+
+    PLAY = textwrap.dedent("""\
+        - hosts: localhost
+          gather_facts: false
+          tasks:
+            - ansible.builtin.include_role:
+                name: sshd
+                tasks_from: door
+        """)
+
+    def run_door(self, keys_dir, port, check=True):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "play.yml").write_text(self.PLAY)
+            argv = [str(Path(sys.executable).parent / "ansible-playbook"), "-i", "localhost,", "-c", "local",
+                    str(Path(d) / "play.yml"), "-e", f"sshd_door_keys_dir={keys_dir}", "-e", f"sshd_door_port={port}",
+                    "-e", '{"people": ' + json.dumps(ROSTER) + "}"] + (["--check"] if check else [])  # fmt: skip
+            return subprocess.run(argv, cwd=ROOT, env=unrecorded.env(ANSIBLE_STDOUT_CALLBACK="default"),
+                                  capture_output=True, text=True, timeout=unrecorded.TIMEOUT)  # fmt: skip
+
+    def test_declared_writes_off_removes_and_a_stale_account_goes(self):
+        with tempfile.TemporaryDirectory() as d:
+            keys = Path(d) / "door_keys"
+            done = self.run_door(keys, 2222)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertIn("changed: [localhost] => (item=user)", done.stdout)
+            keys.mkdir()
+            (keys / "someone-gone").write_text(KEY + "\n")
+            done = self.run_door(keys, 2222)
+            self.assertIn(f"(item={keys}/someone-gone)", done.stdout)
+            off = self.run_door(keys, 0, check=False)
+            self.assertEqual(off.returncode, 0, off.stdout + off.stderr)
+            self.assertFalse(keys.exists(), "the door off takes its keys away")
+
+    def test_a_door_without_a_key_or_on_a_main_port_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            done = self.run_door(Path(d) / "k", 22)
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("needs a port of its own", done.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

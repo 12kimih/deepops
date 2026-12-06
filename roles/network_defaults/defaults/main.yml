@@ -49,3 +49,12 @@ egress_policy_mode: reject
 # The ports sshd listens on (roles/sshd), which roles/ingress_policy meters too. Ubuntu 24.04+ starts sshd from ssh.socket, whose listening
 # ports a generator takes from these; a change restarts the socket, never a session.
 sshd_ports: [22]
+# A last-resort door (0: none): one more port sshd listens on, open to everyone through
+# the ingress policy, where only the last-resort accounts (people.yml role break_glass)
+# log in, by public key only, with the keys of the people holding the admin role
+# (people.yml ssh_keys) from a root-owned file on the host's own disk (roles/sshd). For a
+# host reached from outside while the head node, its NFS homes and its directory are
+# down: a second host with a leg on the BMC network (docs/deepops/bmc.md).
+sshd_door_port: 0
+# Every port sshd listens on: the ports and the door.
+sshd_listen_ports: "{{ sshd_ports + ([sshd_door_port | int] if sshd_door_port | int > 0 else []) }}"

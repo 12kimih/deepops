@@ -13,4 +13,5 @@ galaxy_info:
       versions: ["8", "9"]
 dependencies:
   - role: system_accounts  # sshd_hostbased_exclude_users
-  - role: network_defaults  # cluster_networks, for sshd_hostbased_group
+  - role: network_defaults  # cluster_networks, for sshd_hostbased_group; sshd_door_port
+  - role: people_defaults  # people, for the door's accounts and keys

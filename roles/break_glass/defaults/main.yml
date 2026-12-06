@@ -18,5 +18,6 @@ break_glass_users: "{{ people | default({}) | people_with_role('break_glass') }}
 # of the home changes: who may log in, and how, stays as the roster and sshd say. The
 # role then proves the login (files/break-glass-check: account, password, NSS order,
 # home, keys, PAM, motd, none on a network filesystem or the directory server), and with
-# a directory set refuses a host where the proof fails.
+# a directory set, or a last-resort door on the host (sshd_door_port, roles/sshd, whose
+# keys, port and opening the proof checks too), refuses a host where the proof fails.
 break_glass_home_root: ""

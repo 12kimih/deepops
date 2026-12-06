@@ -37,6 +37,8 @@ A roster file declares the roles a site uses and the people:
           /home: {block_hard: 20T}  # there (roles/disk_quota)
         status: active            # active (default) or left
         ends: 2027-02-28          # optional: the last day of membership (graduation)
+        ssh_keys:                 # optional: their OpenSSH public keys, one line each,
+          - ssh-ed25519 AAAA... alice@laptop  # no options; for a door roles/sshd opens
 
 Every list a role consumes (sudo netgroup, group members, Slurm associations,
 chat IDs, subordinate IDs) is computed from `people` with the filters below, so access is granted
@@ -62,7 +64,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import days  # noqa: E402  (plugins/filter/days.py: the one reading of a day)
 
 STATUSES = ("active", "left")
-KEYS = {"uid", "name", "shell", "accounts", "default_account", "roles", "status", "disk_quota", "ends"}
+KEYS = {
+    "uid",
+    "name",
+    "shell",
+    "accounts",
+    "default_account",
+    "roles",
+    "status",
+    "disk_quota",
+    "ends",
+    "ssh_keys",
+}
+# One public key as an authorized_keys line takes it, without options: a key type, its
+# base64 body, an optional comment (sshd(8) AUTHORIZED_KEYS FILE FORMAT).
+SSH_KEY = re.compile(
+    r"^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com"
+    r"|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+={0,3}( [^\n]*)?$"
+)
 QUOTA_KEYS = ("block_hard", "inode_hard")  # warn levels: cluster_user_warn_fraction of them
 # A limit's keys: its hard limits, and when the kernel enforces them from ("from", a day
 # or a day and an hour, plugins/filter/days.py; none: at once). Before it the limit is announced: shown and
@@ -239,6 +258,15 @@ def people_uids(people, role, today=None):
     return sorted(p["uid"] for n, p in _member(people, today).items() if role in (p.get("roles") or []))
 
 
+def people_ssh_keys(people, role, today=None):
+    """The public keys of the members holding ROLE, one line each, sorted, each once."""
+    keys = set()
+    for n, p in _member(people, today).items():
+        if role in (p.get("roles") or []):
+            keys.update(str(k).strip() for k in p.get("ssh_keys") or [])
+    return sorted(keys)
+
+
 def people_attr(people, key):
     """{login: value} of key for active people who set it."""
     return {n: p[key] for n, p in sorted(_active(people).items()) if p.get(key) not in (None, "")}
@@ -372,6 +400,11 @@ def check(roster, uid_min=UID_MIN):
             req = (roles[role] or {}).get("requires")
             if req and req not in held:
                 problems.append(f"{where}.roles: {role} requires {req}")
+        keys = p.get("ssh_keys")
+        if keys is not None and not (
+            isinstance(keys, list) and all(isinstance(k, str) and SSH_KEY.match(k.strip()) for k in keys)
+        ):
+            problems.append(f"{where}.ssh_keys: a list of OpenSSH public keys, one line each, no options")
         quota = p.get("disk_quota")
         if quota is not None and not (
             isinstance(quota, dict)
@@ -800,6 +833,7 @@ class FilterModule:
             "people_with_role": people_with_role,
             "people_uids": people_uids,
             "people_attr": people_attr,
+            "people_ssh_keys": people_ssh_keys,
             "people_accounting": people_accounting,
             "people_local_accounts": people_local_accounts,
             "people_shells": people_shells,

@@ -78,6 +78,9 @@
     - name: Trust the cluster's hosts, or stop trusting them
       ansible.builtin.include_tasks: hostbased.yml
 
+    - name: Keep the last-resort door's keys, or take them away
+      ansible.builtin.include_tasks: door.yml
+
     # Anything else in sshd_config.d is read beside the drop-in and may set what it leaves
     # to the defaults: the directory holds the drop-in alone.
     - name: Find the drop-ins this role did not write

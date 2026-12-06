@@ -177,6 +177,10 @@
 # sshd_config.d (cloud-init's) are moved to sshd_backup_dir and reported.
 #sshd_manage: false
 #sshd_ports: [22]
+# A last-resort door on a host (roles/network_defaults): one more port, open to everyone
+# through the ingress policy, where only the break_glass accounts log in, by public key
+# only, with the admins' people.yml ssh_keys from a root-owned file. 0: none.
+#sshd_door_port: 0
 #sshd_settings: {}  # e.g. {LoginGraceTime: 20}
 # Host-based authentication among the hosts of one group: users reach the others as
 # themselves without keys of their own (never root); retires the login scripts that made

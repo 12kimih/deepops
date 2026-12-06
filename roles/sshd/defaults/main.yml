@@ -12,6 +12,15 @@ sshd_backup_dir: /var/backups/sshd
 
 # sshd_ports: roles/network_defaults (the inbound filter meters them too).
 
+# A last-resort door: sshd_door_port (roles/network_defaults, where the inbound filter
+# reads it too; 0: none). On that port a Match LocalPort block lets in only these
+# accounts, by public key only, whatever the main settings allow, with these keys from a
+# root-owned file per account in sshd_door_keys_dir (the host's own disk, not the
+# home). A key gone from the roster goes at the next run; the door switched off takes
+# the port, the block and the files away.
+sshd_door_users: "{{ people | default({}) | people_with_role('break_glass') }}"
+sshd_door_keys: "{{ people | default({}) | people_ssh_keys('admin') }}"
+
 # Host-based authentication inside the cluster: a user logged in on one host of this
 # inventory group reaches the others as themselves, without a key of their own (the
 # Slurm node's PAM still admits only users with a job there). Root never: shosts.equiv

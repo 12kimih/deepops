@@ -286,6 +286,18 @@ class Ingress(unittest.TestCase):
         self.assertNotIn("iifname", self.nft())
         self.assertNotIn("hook output", text)
 
+    def test_a_last_resort_door_is_opened_and_metered_from_its_one_setting(self):
+        """sshd_door_port (roles/network_defaults) is the port sshd listens on and the
+        port this table opens and meters: one setting, read by both roles."""
+        text = self.nft(ingress_policy_tcp_ports=[], sshd_ports=[22], sshd_door_port=2222)
+        self.assertIn(
+            "set inbound_tcp { type inet_service; flags interval; auto-merge; elements = { 2222 }; }", text
+        )
+        self.assertIn("tcp dport { 22, 2222 } ct state new meter ssh_new4", text)
+        off = self.nft(ingress_policy_tcp_ports=[], sshd_ports=[22], sshd_door_port=0)
+        self.assertNotIn("2222", off)
+        self.assertIn("tcp dport { 22 } ct state new meter ssh_new4", off)
+
     def test_the_trusted_sources_may_be_the_inventory_hosts_alone(self):
         text = self.nft(ingress_policy_internal_sources=["192.0.2.7", "192.0.2.8"])
         self.assertIn(

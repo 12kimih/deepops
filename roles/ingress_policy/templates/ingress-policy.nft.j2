@@ -28,7 +28,7 @@ table inet ingress_policy {
 
 	set internal4 { type ipv4_addr; flags interval; auto-merge;{{ elements(ingress_policy_internal_sources | networks_of_version(4)) }} }
 	set internal6 { type ipv6_addr; flags interval; auto-merge;{{ elements(ingress_policy_internal_sources | networks_of_version(6)) }} }
-	set inbound_tcp { type inet_service; flags interval; auto-merge;{{ elements(ingress_policy_tcp_ports) }} }
+	set inbound_tcp { type inet_service; flags interval; auto-merge;{{ elements(_ingress_policy_tcp_open) }} }
 	set inbound_udp { type inet_service; flags interval; auto-merge;{{ elements(ingress_policy_udp_ports) }} }
 {% if bound %}
 	set bound4 { type ether_addr . ipv4_addr;{{ elements(pairs | dictsort | map('reverse') | map('join', ' . ') | list) }} }
@@ -53,8 +53,8 @@ table inet ingress_policy {
 		iifname { {{ ingress_policy_trusted_interfaces | map('to_json') | join(', ') }} } accept
 {% endif %}
 {% if ingress_policy_ssh_new_per_minute | int > 0 %}
-		tcp dport { {{ sshd_ports | join(', ') }} } ct state new meter ssh_new4 { ip saddr limit rate over {{ ingress_policy_ssh_new_per_minute | int }}/minute burst {{ ingress_policy_ssh_new_burst | int }} packets } counter name "dropped_ssh_rate" drop
-		tcp dport { {{ sshd_ports | join(', ') }} } ct state new meter ssh_new6 { ip6 saddr limit rate over {{ ingress_policy_ssh_new_per_minute | int }}/minute burst {{ ingress_policy_ssh_new_burst | int }} packets } counter name "dropped_ssh_rate" drop
+		tcp dport { {{ sshd_listen_ports | join(', ') }} } ct state new meter ssh_new4 { ip saddr limit rate over {{ ingress_policy_ssh_new_per_minute | int }}/minute burst {{ ingress_policy_ssh_new_burst | int }} packets } counter name "dropped_ssh_rate" drop
+		tcp dport { {{ sshd_listen_ports | join(', ') }} } ct state new meter ssh_new6 { ip6 saddr limit rate over {{ ingress_policy_ssh_new_per_minute | int }}/minute burst {{ ingress_policy_ssh_new_burst | int }} packets } counter name "dropped_ssh_rate" drop
 {% endif %}
 		tcp dport @inbound_tcp accept
 		udp dport @inbound_udp accept
