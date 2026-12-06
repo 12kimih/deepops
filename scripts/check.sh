@@ -187,35 +187,27 @@ fi
 
 # Run them: each in the background with its own log, at most CHECK_JOBS at once.
 # nproc counts the CPUs a process may run on, never a quota: 48 steps in an 8-CPU login
-# slice throttled the whole slice, its owner's shell included. Each run holds a slot (a
-# locked file per run in a per-person directory) and takes its share of the CPUs.
+# slice throttled the whole slice, its owner's shell included. usable is the CPUs this
+# account may use (cpus.py: the cgroup v2 cpu.max quotas up to the root, the affinity).
+# A run first takes one of the account's check slots (scratch.sh check_slot_take): one
+# per CHECK_SLOT_CPUS (4) usable CPUs, at least one, and one more kept for push.sh's check.
+# A run that finds them all held waits, saying for whom. Then it takes its share of
+# the CPUs among the slots held, again before each step: at most a few checks share
+# them, each with whole CPUs, rather than every check on one CPU's share or less.
 # shellcheck source=scripts/deepops/scratch.sh
 . scripts/deepops/scratch.sh
-slots="${XDG_RUNTIME_DIR:-/tmp}/deepops-check-slots-$(id -u)"
-private_dir "${slots}" || exit 2
-exec 7>"${slots}/$$"
-flock 7
-running=0
-for slot in "${slots}"/*; do
-    if [ "${slot}" = "${slots}/$$" ] || ! flock -n "${slot}" true 2>/dev/null; then
-        running=$((running + 1))
-    else
-        rm -f "${slot}"  # a run that ended without removing its slot
-    fi
-done
 usable="$("${python}" roles/cluster_tools_lib/files/cluster_tools/cpus.py)"
-share=$((usable / running))
+general=$((usable / ${CHECK_SLOT_CPUS:-4}))
+check_slot_take slot_fd $((general > 0 ? general : 1)) || exit 2
+running="$(check_slots_held)"
+share=$((usable / (running > 0 ? running : 1)))
 jobs_max="${CHECK_JOBS:-$((share > 0 ? share : 1))}"
-# The share is taken again before each step: a run that began beside four others kept
-# a quarter of the CPUs long after they had ended (2026-12-06).
+# The share is taken again before each step: a run that began beside others kept their
+# share long after they had ended (2026-12-06).
 jobs_now() {
     [ -z "${CHECK_JOBS:-}" ] || { echo "${CHECK_JOBS}"; return; }
-    local alive=0 slot now
-    for slot in "${slots}"/*; do
-        if [ "${slot}" = "${slots}/$$" ] || ! flock -n "${slot}" true 2>/dev/null; then
-            alive=$((alive + 1))
-        fi
-    done
+    local alive now
+    alive="$(check_slots_held)"
     now=$((usable / (alive > 0 ? alive : 1)))
     echo $((now > 0 ? now : 1))
 }
@@ -229,7 +221,7 @@ stop_steps() {
     done
     return 0
 }
-trap 'stop_steps; scratch_drop "${logs}"; rm -f "${slots}/$$"' EXIT
+trap 'stop_steps; scratch_drop "${logs}"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 # The test playbooks are not runs to keep: no callback plugin directory, no ARA record;
@@ -273,7 +265,7 @@ run_one() {
 # the run then ends about when its work per CPU does (scripts/deepops/check_times.py).
 # Outside a git checkout there are no times, and the order is the declared one.
 mapfile -t order < <(printf '%s\n' "${names[@]}" | "${python}" scripts/deepops/check_times.py order "${times}")
-echo "Running ${#names[@]} checks, ${jobs_max} at a time for now (${usable} usable CPUs, ${running} run(s) of this person)"
+echo "Running ${#names[@]} checks, ${jobs_max} at a time for now (${usable} usable CPUs, ${running} check slot(s) held)"
 started=${SECONDS}
 for i in "${order[@]}"; do
     while [ "$(jobs -rp | wc -l)" -ge "$(jobs_now)" ]; do wait -n || true; done
