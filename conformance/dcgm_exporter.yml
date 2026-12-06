@@ -1,9 +1,73 @@
 ---
+# dcgm-exporter (roles/nvidia-dcgm-exporter), a container pinned by tag and digest
+# (exporter 4.9.0 with its embedded DCGM 4.7.0). From the upstream conformance audit of
+# 2026-12-06 (NVIDIA group, section 5). Not a requirement here: 4.10.0 (DCGM 4.8.0) was
+# released after the pin (F18); see the assumption on what it removes.
 upstreams:
   - name: "dcgm-exporter"
     pin: "roles/nvidia-dcgm-exporter/defaults/main.yml#dcgm_exporter_container"
     scheme: paired
     version: "4.7.0-4.9.0-distroless"
+    roles: [nvidia-dcgm-exporter]
     release_notes: https://github.com/NVIDIA/dcgm-exporter/releases
-    audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    documents:
+      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/installation/install-dcgm-exporter.html, title: Installing DCGM Exporter, read: 2026-12-06}
+      - {url: https://github.com/NVIDIA/dcgm-exporter/blob/main/README.md, title: dcgm-exporter README, read: 2026-12-06}
+      - {url: https://github.com/NVIDIA/dcgm-exporter/releases, title: dcgm-exporter releases, read: 2026-12-06}
+      - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/feature-overview.html, title: DCGM User Guide (Feature overview; the tail not read), read: 2026-12-06}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/troubleshooting.html, title: NVIDIA Container Toolkit troubleshooting, read: 2026-12-06}
+    requirements:
+      - id: host-engine
+        text: 'DCGM "generally recommends" standalone mode (nv-hostengine); the exporter "By default ... initializes an embedded DCGM host engine" and connects to a separately managed one with --remote-hostengine-info; 4.10.0 says "Match a separate host engine to the exporter''s DCGM library". The nodes run both (nv-hostengine from roles/nvidia_dcgm and the embedded engine), with no reason written.'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/feature-overview.html
+        code: [roles/nvidia-dcgm-exporter/tasks/present.yml]
+        verdict: open
+        finding: nvidia F17
+        until: 2027-01-05
+      - id: gpus-sys-admin
+        text: Run with the GPUs and --cap-add SYS_ADMIN (DCGM_FI_PROF_* fields need SYS_ADMIN), the counters file given with --collectors.
+        source: https://github.com/NVIDIA/dcgm-exporter/blob/main/README.md
+        code: [roles/nvidia-dcgm-exporter/tasks/present.yml#Run dcgm-exporter, roles/nvidia-dcgm-exporter/defaults/main.yml#dcgm_exporter_counters_file]
+        verdict: conforms
+      - id: version-pair
+        text: '"Use the tested DCGM and DCGM Exporter version pair listed in the release notes"; the image pairs exporter 4.9.0 with its embedded DCGM 4.7.0.'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/installation/install-dcgm-exporter.html
+        code: [roles/nvidia-dcgm-exporter/defaults/main.yml#dcgm_exporter_container]
+        verdict: conforms
+      - id: profiling-conflict
+        text: '"collection of profiling metrics with DCGM will conflict with usage of other developer tools from NVIDIA" (Nsight Systems, Nsight Compute); "it is recommended to pause metrics collection with DCGM when the tools are in use" (dcgmi profile --pause). The exporter collects DCGM_FI_PROF_* all the time and the pause cannot reach its embedded engine.'
+        source: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/feature-overview.html
+        code: [roles/nvidia-dcgm-exporter/files/dcgm-custom-metrics.csv, roles/nvidia-dcgm-exporter/tasks/present.yml]
+        verdict: open
+        finding: nvidia F16
+        until: 2027-01-05
+      - id: claim-counters-file
+        text: The counters file is said to be this release's default-counters.csv with deepops' rows enabled; the upstream 4.9.0 file was not fetched for a diff.
+        source: "observed: files/dcgm-custom-metrics.csv header; upstream 4.9.0 default-counters.csv not read"
+        code: [roles/nvidia-dcgm-exporter/files/dcgm-custom-metrics.csv]
+        verdict: open
+        finding: nvidia F21 unverified claim (G-C5)
+        until: 2027-01-05
+      - id: claim-host-label
+        text: The role says that on the host network the node's own name labels the series.
+        source: "observed: the exporter's series in Prometheus carry instance and no Hostname label"
+        code: [roles/nvidia-dcgm-exporter/tasks/present.yml#Run dcgm-exporter]
+        verdict: open
+        finding: "cannot verify: the series carry instance, no Hostname label was present to check (nvidia G-C4)"
+        until: 2027-01-05
+    assumptions:
+      - id: cdi-not-hook
+        kind: other
+        text: A container given its GPUs by the legacy hook loses them on every systemd daemon-reload; CDI devices (--device nvidia.com/gpu=all) do not.
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/troubleshooting.html
+        code: [roles/nvidia-dcgm-exporter/tasks/present.yml#Run dcgm-exporter]
+      - id: endpoints
+        kind: other
+        text: The role probes /metrics; 4.10.0 removes /health and --config-file.
+        source: https://github.com/NVIDIA/dcgm-exporter/releases
+        code: [roles/nvidia-dcgm-exporter/tasks/present.yml#Run dcgm-exporter]
+    commands:
+      - {command: "module load cuda && ncu --metrics sm__cycles_elapsed.avg ./a.out (inside a Slurm job)", needs: [profiling-conflict]}
+    own_settings:
+      dcgm_exporter_service_enabled: deepops' own switch for starting its exporter unit at boot.
+      has_gpus: deepops' own gate, set by the playbook on GPU hosts; no upstream capability behind it.

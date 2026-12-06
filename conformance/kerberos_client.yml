@@ -1,0 +1,65 @@
+---
+# The MIT Kerberos client (roles/kerberos_client), off unless a realm is set: krb5-user
+# and its PAM and SASL modules from the distribution, unpinned. From the upstream
+# conformance audit (identity group, section 3), which read MIT's krb5.conf page for
+# krb5 1.22.3. The role's meta still lists the platforms of its 2016 Galaxy import
+# (identity KRB-1), none of which the audit read, so the record was written for none.
+upstreams:
+  - name: MIT Kerberos client (krb5-user)
+    pin: roles/kerberos_client/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: []
+    unaudited: [EL 5, EL 6, Fedora 16, Fedora 17, Fedora 18, Ubuntu precise, Ubuntu quantal, Ubuntu raring, Ubuntu saucy]
+    unaudited_reason: the meta lists only the 2016 Galaxy import's platforms; the audit read MIT krb5 1.22.3's documents, not these releases' packages
+    roles: [kerberos_client]
+    release_notes: https://documentation.ubuntu.com/release-notes/
+    documents:
+      - {url: "https://web.mit.edu/kerberos/krb5-latest/doc/admin/conf_files/krb5_conf.html", title: "MIT Kerberos krb5.conf (krb5 1.22.3)", read: 2026-12-06}
+    requirements:
+      - id: role-state
+        text: The role is a 2016 Galaxy import (min_ansible_version 1.4, Ubuntu precise to saucy) with no state (present, absent, kept), no component record and no removal path.
+        source: "observed: roles/kerberos_client/meta/main.yml and meta/.galaxy_install_info"
+        code: [roles/kerberos_client/meta/main.yml, roles/kerberos_client/tasks/main.yml]
+        verdict: open
+        finding: identity KRB-1
+        until: 2027-01-05
+      - id: logging-section
+        text: The template writes a [logging] section with kdc and admin_server log files; the krb5.conf page lists no [logging] section (it belongs to the KDC's configuration).
+        source: https://web.mit.edu/kerberos/krb5-latest/doc/admin/conf_files/krb5_conf.html
+        code: ["roles/kerberos_client/templates/krb5.conf.j2#[logging]"]
+        verdict: deviates
+        reason: Harmless on a client (identity KRB-2 a).
+      - id: pam-profile
+        text: libpam-krb5 adds its own pam-auth-update profile when installed, outside roles/pam_profile's record.
+        source: "observed: roles/kerberos_client/vars/main.yml (libpam-krb5 not installed, Ubuntu 24.04)"
+        code: [roles/kerberos_client/vars/main.yml#kerberos_client_ubuntu_pkg]
+        verdict: open
+        finding: "cannot verify: the profile's Default: was not read, the package is not installed (identity KRB-2 b)"
+        until: 2027-01-05
+      - id: selinux-package
+        text: python3-selinux is installed on Ubuntu, where it has no use.
+        source: "observed: roles/kerberos_client/vars/main.yml, Ubuntu 24.04 (AppArmor, not SELinux)"
+        code: [roles/kerberos_client/vars/main.yml#kerberos_client_ubuntu_pkg]
+        verdict: open
+        finding: identity KRB-2 c
+        until: 2027-01-05
+      - id: boolean-syntax
+        text: forwardable = {{ true }} renders True; the krb5.conf page does not define boolean syntax or case.
+        source: https://web.mit.edu/kerberos/krb5-latest/doc/admin/conf_files/krb5_conf.html
+        code: [roles/kerberos_client/defaults/main.yml#kerberos_client_forwardable, roles/kerberos_client/templates/krb5.conf.j2#forwardable]
+        verdict: open
+        finding: "cannot verify: the krb5.conf page does not say whether True is read as true (identity KRB-2 d)"
+        until: 2027-01-05
+    assumptions:
+      - id: dns-lookups
+        kind: other
+        text: The role writes dns_lookup_realm and dns_lookup_kdc into [libdefaults], rendered False (the case question of boolean-syntax); the audit judged neither value against the krb5.conf page.
+        source: https://web.mit.edu/kerberos/krb5-latest/doc/admin/conf_files/krb5_conf.html
+        code: [roles/kerberos_client/defaults/main.yml#kerberos_client_dns_lookup_realm, roles/kerberos_client/defaults/main.yml#kerberos_client_dns_lookup_kdc]
+      - id: config-path
+        kind: config-path
+        text: The client reads /etc/krb5.conf.
+        source: https://web.mit.edu/kerberos/krb5-latest/doc/admin/conf_files/krb5_conf.html
+        code: [roles/kerberos_client/tasks/main.yml#Copy the client configuration file]
+    commands:
+      - {command: "kinit USER", needs: [boolean-syntax, pam-profile]}

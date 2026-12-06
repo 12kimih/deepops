@@ -1,9 +1,81 @@
 ---
+# Grafana (roles/grafana), run as a container by roles/container_service. From the
+# upstream conformance audit of 2026-12-06 (monitoring group, Grafana section).
 upstreams:
   - name: "Grafana"
     pin: "roles/grafana/defaults/main.yml#grafana_container"
     scheme: semver
     version: "13.3.1"
+    roles: [grafana]
     release_notes: https://grafana.com/docs/grafana/latest/release-notes/
-    audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    patches:
+      - {version: "13.3.2", notes: https://github.com/grafana/grafana/releases/tag/v13.3.2, read: 2026-12-06, note: "two security fixes; provisioning keeps existing folder identities (requirements security-fixes, provisioning-folders-claim)"}
+    documents:
+      - {url: https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/auth-proxy/, title: Auth proxy authentication, read: 2026-12-06}
+      - {url: https://grafana.com/docs/grafana/latest/administration/provisioning/, title: Provisioning, read: 2026-12-06}
+      - {url: https://grafana.com/docs/grafana/latest/upgrade-guide/, title: Upgrade guide, read: 2026-12-06}
+      - {url: https://grafana.com/docs/grafana/latest/upgrade-guide/upgrade-v13.0/, title: Upgrade to Grafana v13.0, read: 2026-12-06}
+      - {url: https://github.com/grafana/grafana/releases/tag/v13.3.2, title: "Release notes v13.3.2 (read through the GitHub releases API)", read: 2026-12-06}
+    requirements:
+      - id: security-fixes
+        text: '13.3.2: "Security: Fix CVE-2026-107561", "Security: Fix CVE-2026-88960"; which components they affect was not assessed.'
+        source: https://github.com/grafana/grafana/releases/tag/v13.3.2
+        code: [roles/grafana/defaults/main.yml#grafana_container]
+        verdict: open
+        finding: monitoring Grafana STALE-VERSION (13.3.2 security fixes)
+        until: 2027-01-05
+      - id: auth-proxy
+        text: 'The auth proxy whitelist "can be used to prevent users spoofing the X-WEBAUTH-USER header". With Grafana on 127.0.0.1 and the whitelist 127.0.0.1, every user of the host it runs on also connects from 127.0.0.1 and can claim any identity, the server admin too (auto_sign_up on); "the proxy is the only way in" is not true on a host users log into.'
+        source: https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/auth-proxy/
+        code: [roles/grafana/defaults/main.yml#grafana_auth_proxy_whitelist, roles/grafana/defaults/main.yml#grafana_listen_address, roles/grafana/defaults/main.yml#grafana_auth_proxy_header, roles/grafana/templates/grafana.ini.j2#auth.proxy]
+        verdict: open
+        finding: monitoring Grafana RISK (auth proxy header spoofable by local users)
+        until: 2027-01-05
+      - id: database-backup
+        text: '"We recommend that you back up your Grafana database so that you can roll back", "shut down your Grafana service before backing up the SQLite database"; v13.0 migrates folders and dashboards to unified storage on startup and can fail with "database is locked". The role restarts a new image on the same data directory, and nothing backs it up.'
+        source: https://grafana.com/docs/grafana/latest/upgrade-guide/upgrade-v13.0/
+        code: [roles/grafana/defaults/main.yml#grafana_data_dir, roles/grafana/tasks/present.yml#Run Grafana]
+        verdict: open
+        finding: monitoring Grafana DEVIATION (no database backup before an upgrade)
+        until: 2027-01-05
+      - id: admin-password
+        text: admin_password applies only at the first start; the role checks /api/user and resets it with grafana cli admin reset-admin-password --password-from-stdin; required_secret refuses the placeholder.
+        source: "observed: the role's check against the deployed 13.3.1"
+        code: [roles/grafana/tasks/present.yml#Check the admin password, roles/grafana/tasks/present.yml#Reset the admin password, roles/grafana/defaults/main.yml#grafana_cfg_pass]
+        verdict: conforms
+      - id: provisioning
+        text: deleteDatasources are "deleted before adding"; the fixed datasource uid, disableDeletion false and allowUiUpdates false as documented.
+        source: https://grafana.com/docs/grafana/latest/administration/provisioning/
+        code: [roles/grafana/templates/prometheus-dashboard.yml.j2#disableDeletion, roles/grafana/templates/prometheus-datasource.yml.j2]
+        verdict: conforms
+      - id: log-filter-claim
+        text: The role's claim that 13.3's search-manifest-watcher warns at every poll, that no setting stops it and that upstream calls the empty answer a normal steady state was read from no source.
+        source: "observed: the role's comment on grafana_log_filters; the audit read no source for it"
+        code: [roles/grafana/defaults/main.yml#grafana_log_filters]
+        verdict: open
+        finding: monitoring Grafana unverified claim (search-manifest-watcher)
+        until: 2027-01-05
+      - id: provisioning-folders-claim
+        text: 'The role''s claim that provisioning never moves a dashboard to a changed folder, renames the folder or removes a dashboard it stopped managing: the provisioning doc is silent, and 13.3.2 changes folder handling ("Provisioning: Preserve existing folder identities when creating children").'
+        source: https://grafana.com/docs/grafana/latest/administration/provisioning/
+        code: [roles/grafana/tasks/present.yml#Reconcile dashboards and folders]
+        verdict: open
+        finding: monitoring Grafana unverified claim (provisioning and folders)
+        until: 2027-01-05
+      - id: user-path
+        text: The user path (portal login, Grafana menu, dashboards as an auth-proxy Viewer) is run end to end by no repository test.
+        source: https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/auth-proxy/
+        code: [roles/grafana/defaults/main.yml#grafana_auth_proxy_header]
+        verdict: open
+        finding: monitoring Grafana NO-SMOKE-TEST (portal user path)
+        until: 2027-01-05
+    assumptions:
+      - id: anonymous-viewer
+        kind: other
+        text: Anonymous visitors get the Viewer role on the dashboards, the intended setting; the documents read do not speak to it.
+        source: "observed: anonymous /api/search answered 200 on the deployed 13.3.1"
+        code: [roles/grafana/defaults/main.yml#grafana_anonymous_enabled, roles/grafana/defaults/main.yml#grafana_anonymous_role]
+    commands:
+      - {command: "GET /grafana/api/user through the portal (expects the user's own login, role Viewer)", needs: [auth-proxy, user-path]}
+    own_settings:
+      grafana_service_enabled: Whether systemd starts deepops' container unit at boot; a service toggle of our own, no upstream capability.

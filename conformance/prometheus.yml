@@ -1,9 +1,80 @@
 ---
+# Prometheus (roles/prometheus), run as a container by roles/container_service. From the
+# upstream conformance audit of 2026-12-06 (monitoring group, Prometheus section).
 upstreams:
   - name: "Prometheus"
     pin: "roles/prometheus/defaults/main.yml#prometheus_container"
     scheme: semver
     version: "v3.16.0"
+    roles: [prometheus]
     release_notes: https://github.com/prometheus/prometheus/releases
-    audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    documents:
+      - {url: https://prometheus.io/docs/operating/security/, title: Security model, read: 2026-12-06}
+      - {url: https://prometheus.io/docs/prometheus/3.16/storage/, title: Storage, read: 2026-12-06}
+      - {url: https://prometheus.io/docs/prometheus/3.16/configuration/configuration/, title: "Configuration (read in part, the first 100k of 237k characters)", read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/metrics.html, title: "Slurm metrics guide (the current page, labelled 26.11)", read: 2026-12-06}
+    requirements:
+      - id: reload-sighup
+        text: 'Reload by SIGHUP; "If the new configuration is not well-formed, the changes will not be applied", and the reload "will also reload any configured rule files".'
+        source: https://prometheus.io/docs/prometheus/3.16/configuration/configuration/
+        code: [roles/prometheus/handlers/main.yml#Reload prometheus, roles/prometheus/tasks/present.yml#Check Prometheus took the configuration]
+        verdict: conforms
+      - id: lifecycle-admin-off
+        text: --web.enable-lifecycle and --web.enable-admin-api stay off unless needed.
+        source: https://prometheus.io/docs/operating/security/
+        code: [roles/prometheus/tasks/present.yml#Run Prometheus]
+        verdict: conforms
+      - id: endpoint-untrusted
+        text: '"It is presumed that untrusted users have access to the Prometheus HTTP endpoint"; it listens on every address, the ingress policy limits it to the cluster networks, and users'' tools read it by design.'
+        source: https://prometheus.io/docs/operating/security/
+        code: [roles/prometheus/tasks/present.yml#Run Prometheus]
+        verdict: conforms
+      - id: retention
+        text: 'Retention by time or size, "whichever triggers first"; size units are powers of 2; set the retention size to "at most, 80-85% of your allocated Prometheus disk space"; NFS is not supported.'
+        source: https://prometheus.io/docs/prometheus/3.16/storage/
+        code: [roles/prometheus/defaults/main.yml#prometheus_retention_time, roles/prometheus/defaults/main.yml#prometheus_retention_size, roles/prometheus/defaults/main.yml#prometheus_docker_volume_name]
+        verdict: conforms
+      - id: rule-files
+        text: rule_files are globs; each rule file is promtool-checked before it is installed, and the configuration with promtool check config --syntax-only.
+        source: https://prometheus.io/docs/prometheus/3.16/configuration/configuration/
+        code: [roles/prometheus/templates/prometheus.yml.j2#rules/*.yml, roles/prometheus/tasks/present.yml#Install alert rules, roles/prometheus/tasks/present.yml#Install config file]
+        verdict: conforms
+      - id: slurm-scrape-interval
+        text: '"Querying metrics requires acquiring various locks within slurmctld"; the guide recommends scrape intervals of about 60 to 120 seconds. The slurmctld jobs inherit the global 15s interval, with no reason written (observed cost small).'
+        source: https://slurm.schedmd.com/metrics.html
+        code: [roles/prometheus/templates/prometheus.yml.j2#slurmctld-, roles/prometheus_paths/defaults/main.yml#prometheus_cfg_scrape_interval]
+        verdict: open
+        finding: monitoring Prometheus DEVIATION (slurmctld scrape interval)
+        until: 2027-01-05
+      - id: backups
+        text: '"Snapshots are recommended for backups"; nothing snapshots or copies the TSDB volume, the admin API (snapshot endpoint) is off, and nothing writes that the history is the only copy.'
+        source: https://prometheus.io/docs/prometheus/3.16/storage/
+        code: [roles/prometheus/defaults/main.yml#prometheus_docker_volume_name]
+        verdict: open
+        finding: monitoring Prometheus DEVIATION (no TSDB backup)
+        until: 2027-01-05
+      - id: slurm-unbounded-set
+        text: The jobs-users-accts metrics set is unbounded (one series per user and account); it is not scraped, with the reason written.
+        source: https://slurm.schedmd.com/metrics.html
+        code: [roles/prometheus/defaults/main.yml#prometheus_slurmctld_metrics]
+        verdict: conforms
+    assumptions:
+      - id: http-reload-needs-lifecycle
+        kind: other
+        text: The HTTP /-/reload needs --web.enable-lifecycle, which "controls HTTP reloads and shutdowns" (an unauthenticated /-/quit too).
+        source: https://prometheus.io/docs/operating/security/
+        code: [roles/prometheus/handlers/main.yml#Reload prometheus]
+      - id: sighup-keeps-old-config
+        kind: other
+        text: SIGHUP succeeds even when the new configuration is rejected; the old one keeps running and prometheus_config_last_reload_successful says which.
+        source: https://prometheus.io/docs/prometheus/3.16/configuration/configuration/
+        code: [roles/prometheus/tasks/present.yml#Check Prometheus took the configuration]
+      - id: gomemlimit
+        kind: other
+        text: Prometheus sets GOMEMLIMIT from the container's cgroup memory limit.
+        source: "observed: GOMEMLIMIT of the deployed v3.16.0 container, under its memory limit"
+        code: [roles/prometheus/defaults/main.yml#prometheus_max_memory]
+    commands:
+      - {command: "scripts/validation/validate_monitoring.py --json", needs: [endpoint-untrusted, rule-files, reload-sighup], smoke: scripts/validation/validate_monitoring.py}
+    own_settings:
+      prometheus_service_enabled: Whether systemd starts deepops' container unit at boot; a service toggle of our own, no upstream capability.

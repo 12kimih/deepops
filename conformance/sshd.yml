@@ -1,0 +1,107 @@
+---
+# The OpenSSH server's settings (roles/sshd): Ubuntu's openssh-server 9.6p1, unpinned.
+# From the upstream conformance audit (identity group, section 7). Man pages are the
+# installed ones of the audited package; README.Debian and the host's files are
+# observed: sources.
+upstreams:
+  - name: OpenSSH server
+    pin: roles/sshd/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    unaudited: [Ubuntu jammy, EL 8, EL 9]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [sshd]
+    release_notes: https://www.openssh.org/releasenotes.html
+    documents:
+      - {url: "https://ubuntu.com/server/docs/how-to/security/openssh-server/", title: "Ubuntu Server, OpenSSH server", read: 2026-12-06}
+      - {url: "https://raw.githubusercontent.com/openssh/openssh-portable/V_9_6_P1/auth-rhosts.c", title: "OpenSSH 9.6p1, auth-rhosts.c", read: 2026-12-06}
+      - {url: "https://www.openssh.org/releasenotes.html", title: "OpenSSH release notes (first 100k characters)", read: 2026-12-06}
+      - {url: "man:sshd_config(5)", title: "sshd_config(5), openssh-server 1:9.6p1-3ubuntu13.20 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:sshd(8)", title: "sshd(8), openssh-server 1:9.6p1-3ubuntu13.20 (Ubuntu 24.04)", read: 2026-12-06}
+    requirements:
+      - id: first-value-wins
+        text: The first obtained value of a setting wins, and the drop-ins are included first.
+        source: "man:sshd_config(5)"
+        code: [roles/sshd/tasks/main.yml#Write the site's settings, roles/sshd/tasks/main.yml#Set aside the drop-ins this role did not write]
+        verdict: conforms
+      - id: test-first
+        text: Test a configuration with sshd -t before applying it.
+        source: https://ubuntu.com/server/docs/how-to/security/openssh-server/
+        code: [roles/sshd/tasks/main.yml#Let sshd check the whole configuration, roles/sshd/tasks/main.yml]
+        verdict: conforms
+      - id: socket-ports
+        text: 'With socket activation a port change takes "systemctl daemon-reload; systemctl restart ssh.socket".'
+        source: "observed: /usr/share/doc/openssh-server/README.Debian, openssh-server 1:9.6p1-3ubuntu13.20, Ubuntu 24.04"
+        code: [roles/sshd/tasks/main.yml]
+        verdict: conforms
+      - id: socket-rollback
+        text: sshd -t cannot know whether systemd can bind a new ListenStream (a port another service holds, an address not on the host); if ssh.socket then fails, the host takes no new SSH connection on any port, and the final check fails the play but restores nothing (the rescue covers only the syntax step). Whether a partly failing socket unit fails whole was not read (systemd.socket(5)).
+        source: "observed: /usr/share/doc/openssh-server/README.Debian, openssh-server 1:9.6p1-3ubuntu13.20, Ubuntu 24.04"
+        code: [roles/sshd/tasks/main.yml, roles/sshd/tasks/main.yml]
+        verdict: open
+        finding: identity SSH-1
+        until: 2027-01-05
+      - id: socket-not-service
+        text: ssh.service is not enabled beside ssh.socket.
+        source: "observed: /usr/share/doc/openssh-server/README.Debian, openssh-server 1:9.6p1-3ubuntu13.20, Ubuntu 24.04"
+        code: [roles/sshd/tasks/main.yml#Leave starting sshd to ssh.socket]
+        verdict: conforms
+      - id: usedns-addresses
+        text: With UseDNS no, only addresses match in from= and Match Host; the host-based trust lists each member's address.
+        source: "man:sshd_config(5)"
+        code: [roles/sshd/templates/shosts.equiv.j2, roles/sshd/defaults/main.yml#sshd_hostbased_group]
+        verdict: conforms
+      - id: shosts-root
+        text: 'shosts.equiv never admits root (pw_uid 0: "ignoring system hosts files"), and a -user line negates and is final (IgnoreRhosts defaults to yes).'
+        source: https://raw.githubusercontent.com/openssh/openssh-portable/V_9_6_P1/auth-rhosts.c
+        code: [roles/sshd/defaults/main.yml#sshd_hostbased_exclude_users, roles/sshd/templates/shosts.equiv.j2]
+        verdict: conforms
+      - id: keysign
+        text: Host-based clients need ssh-keysign setuid and EnableSSHKeysign yes.
+        source: "observed: ls -l /usr/lib/openssh/ssh-keysign and ssh -G, openssh 1:9.6p1-3ubuntu13.20, Ubuntu 24.04"
+        code: [roles/sshd/tasks/hostbased.yml#Let the members' clients sign with their host key]
+        verdict: conforms
+      - id: crypto-defaults
+        text: The package's ciphers and key exchange (no Ciphers or KexAlgorithms override), kept current by Ubuntu's security updates.
+        source: "man:sshd_config(5)"
+        code: [roles/sshd/templates/10-deepops.conf.j2]
+        verdict: conforms
+      - id: hosts-equiv
+        text: /etc/hosts.equiv is checked before /etc/ssh/shosts.equiv and is not managed; a matching line there would admit an excluded service account before the -user lines are read.
+        source: https://raw.githubusercontent.com/openssh/openssh-portable/V_9_6_P1/auth-rhosts.c
+        code: [roles/sshd/templates/shosts.equiv.j2]
+        verdict: open
+        finding: identity SSH-2
+        until: 2027-01-05
+      - id: accept-env
+        text: 'The role says Debian''s newer default accepts COLORTERM and NO_COLOR (not checked against a Debian changelog); the mechanism holds: variables "may be ... spread across multiple AcceptEnv directives".'
+        source: "man:sshd_config(5)"
+        code: [roles/sshd/templates/10-deepops.conf.j2#AcceptEnv COLORTERM NO_COLOR]
+        verdict: open
+        finding: identity SSH-3 unverified claim
+        until: 2027-01-05
+    assumptions:
+      - id: package-config
+        kind: config-path
+        text: Debian ships /etc/ssh/sshd_config as /usr/share/openssh/sshd_config (managed with ucf, not a dpkg conffile; not re-read), and sshd reads /etc/ssh/sshd_config.d/*.conf first.
+        source: "observed: cmp /etc/ssh/sshd_config /usr/share/openssh/sshd_config, openssh-server 1:9.6p1-3ubuntu13.20, Ubuntu 24.04"
+        code: [roles/sshd/tasks/main.yml#Put back the package's own sshd_config (Debian family)]
+      - id: socket-activation
+        kind: service
+        text: Ubuntu 24.04 starts sshd from ssh.socket, which listens on the ports and addresses a generator takes from sshd_config.
+        source: "observed: /usr/share/doc/openssh-server/README.Debian, openssh-server 1:9.6p1-3ubuntu13.20, Ubuntu 24.04"
+        code: [roles/sshd/tasks/main.yml#Look for socket activation]
+      - id: per-source-startups
+        kind: other
+        text: PerSourceMaxStartups defaults to none.
+        source: "man:sshd_config(5)"
+      - id: upgrade
+        kind: maintainer-script
+        text: The package's postinst restarts sshd on upgrade; open sessions stay.
+        source: "observed: openssh-server 1:9.6p1-3ubuntu13.20 upgrades, Ubuntu 24.04"
+        code: [roles/sshd/tasks/main.yml#Install the OpenSSH server (Debian family)]
+    commands:
+      - {command: "ssh -o BatchMode=yes -o PreferredAuthentications=hostbased NODE true (inside a job on NODE)", needs: [usedns-addresses, shosts-root, keysign]}
+      - {command: "ssh LOGIN-NODE (a key login and a password login, on each port)", needs: [first-value-wins, socket-ports, socket-rollback]}
+    own_settings:
+      sshd_manage: deepops' switch for owning sshd's settings at all (off leaves sshd as the host has it), no OpenSSH capability

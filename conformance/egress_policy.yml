@@ -1,0 +1,98 @@
+---
+# The host firewall's nftables tables: roles/nft_table loads each, roles/egress_policy
+# (what users reach outside) and roles/ingress_policy (what reaches the host) write them.
+# One record for both policies. Ubuntu 24.04's nftables. From the upstream conformance
+# audit of 2026-12-06 (os-base group, "Firewall"). No changelog was read: release_notes
+# names nft(8).
+upstreams:
+  - name: nftables
+    pin: roles/nft_table/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    unaudited: [Ubuntu jammy, EL 8, EL 9]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [nft_table, egress_policy, ingress_policy]
+    release_notes: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html
+    documents:
+      - {url: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html, title: nft(8) (nftables 1.0.9), read: 2026-12-06}
+      - {url: https://wiki.nftables.org/wiki-nftables/index.php/Atomic_rule_replacement, title: Atomic rule replacement (nftables wiki), read: 2026-12-06}
+      - {url: https://docs.docker.com/engine/network/packet-filtering-firewalls/, title: Docker packet filtering and firewalls, read: 2026-12-06}
+    requirements:
+      - id: atomic-replace
+        text: nft -f swaps in the whole file in one step; the table may have to exist first; flush table does not flush sets. Each ruleset creates, deletes and defines its table in one file, so its sets are replaced too.
+        source: https://wiki.nftables.org/wiki-nftables/index.php/Atomic_rule_replacement
+        code: [roles/egress_policy/templates/egress-policy.nft.j2#delete table inet egress_policy, roles/ingress_policy/templates/ingress-policy.nft.j2#delete table inet ingress_policy]
+        verdict: conforms
+      - id: check-first
+        text: A ruleset is checked (nft -c) before it is loaded.
+        source: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html
+        code: ["roles/nft_table/tasks/main.yml#Write the ruleset of table {{ nft_table_name }}"]
+        verdict: conforms
+      - id: boot-order
+        text: Load before the network comes up, as nftables.service does (Before=network-pre.target, DefaultDependencies=no).
+        source: "observed: the packaged nftables.service, nftables 1.0.9-1ubuntu0.1"
+        code: [roles/nft_table/templates/nft-table.service.j2#Before=network-pre.target]
+        verdict: conforms
+      - id: own-table
+        text: Docker's rules are not to be modified by a host firewall; each role owns one inet table and nothing flushes the ruleset.
+        source: https://docs.docker.com/engine/network/packet-filtering-firewalls/
+        code: [roles/nft_table/defaults/main.yml#nft_table_name, roles/nft_table/defaults/main.yml#nft_table_ruleset]
+        verdict: conforms
+      - id: docker-published
+        text: 'Published container ports are diverted in the nat table before INPUT; "No rules are created for ipvlan, macvlan or host networking", so host-network containers are filtered by INPUT.'
+        source: https://docs.docker.com/engine/network/packet-filtering-firewalls/
+        code: [roles/ingress_policy/defaults/main.yml#ingress_policy_tcp_ports]
+        verdict: conforms
+      - id: no-ufw
+        text: ufw is incompatible with Docker's rules; the ingress policy disables ufw and takes over inbound filtering.
+        source: https://docs.docker.com/engine/network/packet-filtering-firewalls/
+        code: ["roles/ingress_policy/tasks/present.yml#Hand inbound filtering over from ufw"]
+        verdict: conforms
+      - id: nftables-service
+        text: nftables.service's config begins with flush ruleset and its ExecStop is nft flush ruleset; the table units are After=, PartOf= and WantedBy nftables.service, so they load again after it starts.
+        source: "observed: the packaged /etc/nftables.conf and nftables.service, nftables 1.0.9-1ubuntu0.1"
+        code: [roles/nft_table/templates/nft-table.service.j2#PartOf=nftables.service]
+        verdict: conforms
+      - id: flush-others
+        text: A start or restart of nftables.service (by hand, or enabling it) flushes Docker's and Tailscale's rules too, and nothing restores them until those daemons restart; nothing masks nftables.service or documents it.
+        source: "observed: the packaged /etc/nftables.conf and nftables.service, nftables 1.0.9-1ubuntu0.1"
+        code: [roles/nft_table/templates/nft-table.service.j2]
+        verdict: open
+        finding: os-base F3
+        until: 2027-01-05
+      - id: established
+        text: Established sessions survive a reload; the input chain accepts ct state established,related first.
+        source: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html
+        code: ["roles/ingress_policy/templates/ingress-policy.nft.j2#ct state established,related accept"]
+        verdict: conforms
+      - id: dynamic-sets
+        text: The ingress SSH limit uses meter, which nft(8) 1.0.9 does not document; it documents dynamic sets with add and update (as the egress table uses).
+        source: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html
+        code: [roles/ingress_policy/templates/ingress-policy.nft.j2]
+        verdict: open
+        finding: os-base F6
+        until: 2027-01-05
+    assumptions:
+      - id: skuid
+        kind: other
+        text: skuid is the UID of the originating socket; forwarded traffic and kernel replies have none and never match a uid rule, so containers on a Docker bridge network are never limited.
+        source: https://manpages.ubuntu.com/manpages/noble/man8/nft.8.html
+        code: [roles/egress_policy/defaults/main.yml#egress_policy_restricted_uids]
+      - id: packaged-flush
+        kind: config-path
+        text: The packaged /etc/nftables.conf begins with flush ruleset.
+        source: "observed: the packaged /etc/nftables.conf, nftables 1.0.9-1ubuntu0.1"
+        code: [roles/nft_table/templates/nft-table.service.j2#PartOf=nftables.service]
+      - id: postinst-try-restart
+        kind: maintainer-script
+        text: An nftables upgrade try-restarts nftables.service, only while it is active.
+        source: "observed: /var/lib/dpkg/info/nftables.postinst, nftables 1.0.9-1ubuntu0.1"
+        code: [roles/nft_table/templates/nft-table.service.j2]
+    commands:
+      - {command: "a user's TCP connection to an outside host on port 8080 (refused at once)", needs: [atomic-replace, check-first, boot-order]}
+      - {command: "a user's TCP connection to an outside host on port 443 (connects)", needs: [atomic-replace, check-first, own-table]}
+    own_settings:
+      egress_policy_dns_local_only: deepops' own policy, users send DNS only to the host's resolver (roles/dns_resolver); no nftables capability.
+      egress_policy_allow_ping: deepops' own policy, users may ping outside hosts; no nftables capability.
+      egress_policy_metrics: deepops' own listener and tunnel metrics (node_exporter textfile); no nftables capability.
+      ingress_policy_lockout_check: deepops' own refusal to cut the SSH session the run came in on; no nftables capability.

@@ -1,0 +1,145 @@
+---
+# What must not be on a host, and the one way roles set kernel settings
+# (roles/host_baseline): apt's pins and package removal, and sysctl.d. From the upstream
+# conformance audit of 2026-12-06 (os-base group, "Host baseline" and "Kernel modules and
+# sysctl"). The sysctl man pages were read installed; their noble pages are the same text.
+upstreams:
+  - name: apt (absent pins and package removal)
+    pin: roles/slurm/defaults/main.yml#slurm_deb_build_images
+    scheme: distro
+    version: ["24.04"]
+    unaudited: ["22.04"]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [host_baseline]
+    release_notes: https://manpages.ubuntu.com/manpages/noble/man5/apt_preferences.5.html
+    documents:
+      - {url: https://manpages.ubuntu.com/manpages/noble/man5/apt_preferences.5.html, title: apt_preferences(5) (apt 2.8.4), read: 2026-12-06}
+      - {url: https://salsa.debian.org/hpc-team/slurm-wlm/-/raw/master/debian/slurmctld.postrm, title: Debian slurmctld.postrm (master branch), read: 2026-12-06}
+      - {url: "https://git.launchpad.net/ubuntu/+source/mysql-8.0/plain/debian/mysql-server-8.0.postrm?h=ubuntu/noble-updates", title: Ubuntu noble mysql-server-8.0.postrm, read: 2026-12-06}
+    requirements:
+      - id: absent-pin
+        text: '"P < 0 prevents the version from being installed"; "By default, only packages of the native architecture are matched. To match binary packages of any architecture, add the :any suffix"; a regex in Package matches native only.'
+        source: https://manpages.ubuntu.com/manpages/noble/man5/apt_preferences.5.html
+        code: ["roles/host_baseline/tasks/main.yml#Keep the packages declared absent out (Debian)", plugins/filter/apt.py]
+        verdict: conforms
+      - id: purge-postrm
+        text: A purge runs the package's postrm with "purge" and deletes its conffiles; the purge plan is written around that.
+        source: "observed: the maintainer scripts in /var/lib/dpkg/info, Ubuntu 24.04 (apt 2.8.4ubuntu0.1)"
+        code: [plugins/module_utils/package_purge.py, "roles/host_baseline/tasks/purge_removed.yml#Plan the purge of the packages removed but not purged"]
+        verdict: conforms
+      - id: policy-rc-d
+        text: policy-rc.d exiting 101 refuses service actions asked through invoke-rc.d and deb-systemd-invoke; scripts that call systemctl or pkill directly bypass it.
+        source: "observed: the maintainer scripts in /var/lib/dpkg/info, Ubuntu 24.04 (apt 2.8.4ubuntu0.1)"
+        code: [roles/quiet_install/vars/main.yml#_quiet_install_policy, "roles/host_baseline/tasks/purge_removed.yml"]
+        verdict: conforms
+      - id: removal-stops-service
+        text: Removing a service package stops that service (its prerm); the unit guard snapshots the active units, starts a stopped one again and fails the run (detection and repair, not prevention).
+        source: "observed: the maintainer scripts in /var/lib/dpkg/info, Ubuntu 24.04 (apt 2.8.4ubuntu0.1)"
+        code: [plugins/module_utils/unit_guard.py, "roles/host_baseline/tasks/absent.yml#Refuse a removal that left a unit of the host down"]
+        verdict: conforms
+      - id: rc-purge-unguarded
+        text: The absent removal purges packages in dpkg state rc too, without the purge plan and without the policy-rc.d hold; Ubuntu's mysql-server-8.0.postrm on purge runs invoke-rc.d mysql stop (an alias of a MariaDB server's unit) and may remove /var/lib/mysql, and Debian's slurmctld.postrm runs pkill -9 -u slurm slurmctld.
+        source: "https://git.launchpad.net/ubuntu/+source/mysql-8.0/plain/debian/mysql-server-8.0.postrm?h=ubuntu/noble-updates"
+        code: [roles/host_baseline/tasks/absent.yml, roles/host_baseline/defaults/main.yml#host_baseline_absent_packages]
+        verdict: open
+        finding: os-base HB-1
+        until: 2027-01-05
+      - id: postrm-blind-spots
+        text: The purge plan reads only unit names and invoke-rc.d, service and update-rc.d calls; a postrm that kills by process (pkill -9 -u slurm slurmctld) or deletes a shared data directory is invisible to it.
+        source: https://salsa.debian.org/hpc-team/slurm-wlm/-/raw/master/debian/slurmctld.postrm
+        code: [plugins/module_utils/package_purge.py]
+        verdict: open
+        finding: os-base HB-2
+        until: 2027-01-05
+      - id: guard-scope
+        text: The unit guard watches only active units in default.target's tree; ssh.service (socket-started), polkit (D-Bus activated) and getty instances are outside it, and a unit stopped and started again by a package is not reported.
+        source: "observed: systemctl list-dependencies --all default.target, Ubuntu 24.04 (systemd 255)"
+        code: [plugins/module_utils/unit_guard.py]
+        verdict: open
+        finding: os-base HB-3
+        until: 2027-01-05
+      - id: ufw-prerm
+        text: '"ufw''s removal stops it first when it is enabled (its prerm runs ufw-init stop), which resets the iptables filter policies to ACCEPT"; ufw''s prerm was not read.'
+        source: "observed: ufw is not installed on the audited Ubuntu 24.04 host; its prerm was not read"
+        code: ["roles/host_baseline/tasks/absent.yml#Read whether ufw is enabled before removing it"]
+        verdict: open
+        finding: os-base HB unverified claim (ufw prerm)
+        until: 2027-01-05
+      - id: xfs-remount
+        text: '"an XFS quota, which a remount accepts and ignores; a data= mode, which it refuses": not read in xfs(5) or the kernel documents (the code reads the mount table back and does not rely on it).'
+        source: "observed: xfs(5) is not installed on the audited Ubuntu 24.04 host"
+        code: [roles/host_baseline/tasks/mount_options.yml]
+        verdict: open
+        finding: os-base HB unverified claim (XFS remount)
+        until: 2027-01-05
+    assumptions:
+      - id: slurmctld-postrm
+        kind: maintainer-script
+        text: Debian's slurmctld.postrm on purge runs pkill -9 -u slurm slurmctld and deletes /var/lib/slurm/slurmctld (master branch, not necessarily noble's).
+        source: https://salsa.debian.org/hpc-team/slurm-wlm/-/raw/master/debian/slurmctld.postrm
+        code: [roles/slurm/defaults/main.yml#slurm_distro_packages]
+      - id: mysql-postrm
+        kind: maintainer-script
+        text: mysql-server-8.0.postrm on purge pings the server and runs invoke-rc.d mysql stop; with the debconf answer postrm_remove_databases true it runs rm -rf /var/lib/mysql.
+        source: "https://git.launchpad.net/ubuntu/+source/mysql-8.0/plain/debian/mysql-server-8.0.postrm?h=ubuntu/noble-updates"
+        code: [roles/host_baseline/defaults/main.yml#host_baseline_absent_packages]
+      - id: successors
+        kind: maintainer-script
+        text: slurm-smd-slurmctld declares Conflicts slurmctld and mariadb-server Replaces mysql-server-8.0 and mariadb-server-10.6, so the purge plan's successor check holds both; the 10.6 postrm itself was not read.
+        source: "observed: dpkg-query of the installed mariadb-server, Ubuntu 24.04"
+        code: [plugins/module_utils/package_purge.py]
+      - id: protected-list
+        kind: other
+        text: apt removes reverse dependencies and freed dependencies with a package; the documents read do not speak to which packages must never go with a removal, so the protected list is deepops' own refusal list.
+        source: "observed: apt 2.8.4ubuntu0.1, Ubuntu 24.04 (no document read names such a list)"
+        code: [roles/host_baseline/defaults/main.yml#host_baseline_protected_packages, "roles/host_baseline/tasks/absent.yml#Refuse a removal that takes a protected package with it"]
+      - id: kernel-packages
+        kind: other
+        text: Packages built per kernel (tools, headers) are named for the running kernel and its flavour; the documents read do not speak to them.
+        source: "observed: apt 2.8.4ubuntu0.1, Ubuntu 24.04 (no document read covers kernel_packages)"
+        code: [roles/host_baseline/defaults/main.yml#host_baseline_kernel_packages, roles/host_baseline/tasks/kernel_packages.yml]
+    own_settings:
+      host_baseline_manual_packages_remove: deepops' own switch between reporting and removing what it marked automatic; no apt capability.
+      host_baseline_purge_removed: deepops' own cleanup switch for packages left in dpkg state rc; the purge itself is judged in purge-postrm.
+
+  - name: systemd-sysctl and procps sysctl (sysctl.d)
+    pin: roles/slurm/defaults/main.yml#slurm_deb_build_images
+    scheme: distro
+    version: ["24.04"]
+    unaudited: ["22.04"]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [host_baseline]
+    release_notes: https://manpages.ubuntu.com/manpages/noble/man5/sysctl.d.5.html
+    documents:
+      - {url: https://manpages.ubuntu.com/manpages/noble/man5/sysctl.d.5.html, title: sysctl.d(5) (systemd 255), read: 2026-12-06}
+      - {url: https://manpages.ubuntu.com/manpages/noble/man8/sysctl.8.html, title: sysctl(8) (procps 4.0.4), read: 2026-12-06}
+    requirements:
+      - id: precedence
+        text: '"All configuration files are sorted by their filename in lexicographic order, regardless of which of the directories they reside in ... the lexicographically latest name will take precedence"; deepops files sort last (zz-deepops-).'
+        source: https://manpages.ubuntu.com/manpages/noble/man5/sysctl.d.5.html
+        code: [roles/deepops_paths/defaults/main.yml#deepops_sysctl_prefix, "roles/host_baseline/tasks/sysctl.yml#Check the file of the kernel settings"]
+        verdict: conforms
+      - id: system-order
+        text: sysctl --system applies the same lexicographic rule across the directories.
+        source: https://manpages.ubuntu.com/manpages/noble/man8/sysctl.8.html
+        code: [roles/deepops_paths/defaults/main.yml#deepops_sysctl_prefix]
+        verdict: conforms
+      - id: apply-now
+        text: Settings are applied now as well as at boot (ansible.posix.sysctl sysctl_set and reload, sysctl -p on the role's own file).
+        source: "observed: ansible.posix 2.2.2 plugins/modules/sysctl.py (reload is sysctl -p <file>)"
+        code: ["roles/host_baseline/tasks/sysctl.yml#Write and apply the kernel settings"]
+        verdict: conforms
+      - id: key-syntax
+        text: '"If the first separator is a slash, remaining slashes and dots are left intact. If the first separator is a dot, dots and slashes are interchanged"; globs and "-key" exclusions; the boot-mismatch filter replaces every slash with a dot and treats a glob as a plain key (no role sets such a key today).'
+        source: https://manpages.ubuntu.com/manpages/noble/man5/sysctl.d.5.html
+        code: [plugins/filter/sysctl.py]
+        verdict: open
+        finding: os-base sysctl key normalisation
+        until: 2027-01-05
+      - id: coredump-postinst
+        text: systemd-coredump's postinst runs systemd-sysctl on 50-coredump.conf at every upgrade, setting kernel.core_pattern back to the package's value at runtime until the next boot or deploy.
+        source: "observed: /var/lib/dpkg/info/systemd-coredump.postinst, Ubuntu 24.04 (systemd 255.4-1ubuntu8.19)"
+        code: [roles/coredump/vars/main.yml#coredump_core_pattern]
+        verdict: open
+        finding: os-base sysctl core_pattern reset by systemd-coredump upgrade
+        until: 2027-01-05

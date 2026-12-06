@@ -9,6 +9,8 @@ upstreams:
     version: "3.1.2"
     roles: [standalone-container-registry]
     release_notes: https://github.com/distribution/distribution/releases/tag/v3.1.2
+    patches:
+      - {version: "3.1.3", notes: https://github.com/distribution/distribution/releases/tag/v3.1.3, read: 2026-12-06, note: "proxy Bearer auth needs the upstream HTTPS origin (Docker Hub still supported); proxy.rangepassthrough is new and opt-in; no config path, port or storage change"}
     documents:
       - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/about/configuration.md, title: Configuration, read: 2026-12-06}
       - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/about/deploying.md, title: Deploying a registry server, read: 2026-12-06}

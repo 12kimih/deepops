@@ -1,9 +1,48 @@
 ---
+# LBNL Node Health Check (roles/nhc), the health check slurmd runs. From the upstream
+# conformance audit of 2026-12-06 (scheduler group, section 4; S13 from section 1).
 upstreams:
   - name: "LBNL Node Health Check"
     pin: "roles/nhc/defaults/main.yml#nhc_version"
     scheme: semver
     version: "1.5.1"
+    roles: [nhc]
     release_notes: https://github.com/mej/nhc/releases
-    audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    documents:
+      - {url: https://raw.githubusercontent.com/mej/nhc/1.5.1/README.md, title: "README (Slurm integration, configuration)", read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/mej/nhc/1.5.1/nhc, title: nhc script 1.5.1 (directory logic), read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/mej/nhc/1.5.1/ChangeLog, title: ChangeLog, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/mej/nhc/1.4.3/nhc, title: nhc script 1.4.3 (directory logic), read: 2026-12-06}
+    requirements:
+      - id: slurm-integration
+        text: 'Slurm runs NHC as HealthCheckProgram=/usr/sbin/nhc with HealthCheckInterval=300 ("Slurm Integration").'
+        source: https://raw.githubusercontent.com/mej/nhc/1.5.1/README.md
+        code: [roles/slurm/vars/main.yml#HealthCheckProgram, roles/slurm/defaults/main.yml#slurm_health_check_interval, roles/slurm_paths/defaults/main.yml#nhc_program]
+        verdict: conforms
+      - id: version-for-slurm
+        text: NHC 1.3 or newer is recommended for Slurm.
+        source: https://raw.githubusercontent.com/mej/nhc/1.5.1/README.md
+        code: [roles/nhc/defaults/main.yml#nhc_version]
+        verdict: conforms
+      - id: directories
+        text: The installed nhc reads its settings from SYSCONFIGDIR=/etc/sysconfig, its helpers from LIBEXECDIR=/usr/libexec, with RM slurm and the offline helper present.
+        source: https://raw.githubusercontent.com/mej/nhc/1.5.1/nhc
+        code: [roles/nhc/defaults/main.yml#nhc_sysconfig_dir, roles/nhc/defaults/main.yml#nhc_libexec_dir, roles/nhc/tasks/present.yml#Refuse an NHC that is not this version or reads other directories]
+        verdict: conforms
+      - id: cycle-claim
+        text: The role says HealthCheckNodeState ANY,CYCLE is what "NHC's README recommends"; the README's Slurm Integration gives only HealthCheckProgram and HealthCheckInterval, and neither README nor ChangeLog mentions HealthCheckNodeState or CYCLE (the setting itself is valid in slurm.conf).
+        source: https://raw.githubusercontent.com/mej/nhc/1.5.1/README.md
+        code: [roles/slurm/vars/main.yml#HealthCheckNodeState]
+        verdict: open
+        finding: scheduler S13 unverified claim
+        until: 2027-01-05
+    assumptions:
+      - id: debian-directories-1-4
+        kind: path
+        text: NHC 1.4 set SYSCONFIGDIR=/etc/default when /etc/debian_version exists, so on Debian and Ubuntu it never read /etc/sysconfig.
+        source: https://raw.githubusercontent.com/mej/nhc/1.4.3/nhc
+        code: [roles/nhc/defaults/main.yml#nhc_sysconfig_dir]
+    own_settings:
+      nhc_run_test: Runs NHC's own make test during deepops' build; it changes nothing installed.
+      nhc_force_reinstall: Rebuilds NHC even when deepops' build record matches; no NHC capability.
+      nhc_gpu_check_remapped_rows: Turns on a GPU check deepops adds to NHC (roles/nhc/files/deepops.nhc), not one of NHC's own.

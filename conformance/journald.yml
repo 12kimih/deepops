@@ -1,0 +1,38 @@
+---
+# The system journal's size on every host (roles/journald): the distribution's
+# systemd-journald. From the upstream conformance audit of 2026-12-06 (monitoring group,
+# journald section).
+upstreams:
+  - name: systemd-journald
+    pin: roles/journald/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    unaudited: [EL 8, EL 9, Ubuntu jammy]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [journald]
+    release_notes: https://launchpad.net/ubuntu/noble/+source/systemd/+changelog
+    documents:
+      - {url: https://www.freedesktop.org/software/systemd/man/255/journald.conf.html, title: journald.conf(5) (systemd 255), read: 2026-12-06}
+    requirements:
+      - id: keep-free-cap
+        text: '"each of the calculated default values is capped to 4G": SystemKeepFree keeps 4G free on any filesystem above about 27 GB, not 15%; the role''s comment says 15% still stops the journal before a small disk fills, and with SystemMaxUse=32G on a small root the journal can take the disk down to its last 4G.'
+        source: https://www.freedesktop.org/software/systemd/man/255/journald.conf.html
+        code: [roles/journald/defaults/main.yml#journald_system_max_use]
+        verdict: open
+        finding: monitoring journald CONTRADICTS-DOCS (SystemKeepFree capped at 4G)
+        until: 2027-01-05
+      - id: limits-and-split
+        text: 'SystemMaxFiles defaults to 100 and SystemMaxUse to 10% capped at 4G; "SplitMode ... Defaults to uid", and "the journal daemon will assign users read access to their journal files".'
+        source: https://www.freedesktop.org/software/systemd/man/255/journald.conf.html
+        code: [roles/journald/defaults/main.yml#journald_system_max_files, roles/journald/templates/journald.conf.j2#SystemMaxFiles]
+        verdict: conforms
+      - id: storage-persistent
+        text: Storage=persistent is set explicitly (the default is auto).
+        source: https://www.freedesktop.org/software/systemd/man/255/journald.conf.html
+        code: [roles/journald/templates/journald.conf.j2#Storage=persistent]
+        verdict: conforms
+      - id: retention-check
+        text: journal-retention.timer measures the journal's reach every 15 minutes (JournalRetentionShort).
+        source: "observed: journal-retention.timer active on the head node, Ubuntu 24.04, systemd 255.4-1ubuntu8.19"
+        code: [roles/journald/tasks/main.yml#Measure the journal's reach every 15 minutes, roles/journald/defaults/main.yml#journald_retention_days]
+        verdict: conforms

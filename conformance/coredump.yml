@@ -1,0 +1,56 @@
+---
+# Crashes to systemd-coredump (roles/coredump): the distribution's systemd-coredump. From
+# the upstream conformance audit of 2026-12-06 (monitoring group, core dumps section).
+upstreams:
+  - name: systemd-coredump
+    pin: roles/coredump/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    unaudited: [EL 8, EL 9, Ubuntu jammy]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [coredump]
+    release_notes: https://launchpad.net/ubuntu/noble/+source/systemd/+changelog
+    documents:
+      - {url: https://www.freedesktop.org/software/systemd/man/255/coredump.conf.html, title: coredump.conf(5) (systemd 255), read: 2026-12-06}
+      - {url: https://www.freedesktop.org/software/systemd/man/255/systemd-coredump.html, title: systemd-coredump(8) (systemd 255), read: 2026-12-06}
+      - {url: https://www.freedesktop.org/software/systemd/man/255/tmpfiles.d.html, title: tmpfiles.d(5) (systemd 255), read: 2026-12-06}
+    requirements:
+      - id: stored-cores-age
+        text: 'Ubuntu''s /usr/lib/tmpfiles.d/systemd.conf has "d /var/lib/systemd/coredump 0755 root root 2w", so stored cores stay two weeks, not the three days the role''s comment says (aged by atime too, so a core someone reads stays longer).'
+        source: "observed: /usr/lib/tmpfiles.d/systemd.conf, Ubuntu 24.04, systemd 255.4-1ubuntu8.19"
+        code: [roles/coredump/defaults/main.yml#coredump_state]
+        verdict: open
+        finding: monitoring coredump CONTRADICTS-DOCS (cores stay two weeks)
+        until: 2027-01-05
+      - id: size-bounds
+        text: The size bounds MaxUse (10%) and KeepFree (15%) of the core directory's filesystem apply; the role adds no settings by default.
+        source: https://www.freedesktop.org/software/systemd/man/255/coredump.conf.html
+        code: [roles/coredump/defaults/main.yml#coredump_settings, roles/coredump/tasks/present.yml#Configure systemd-coredump]
+        verdict: conforms
+      - id: core-pattern-limit
+        text: '"the core dump will only be processed when the related resource limits are sufficient"; the package''s 50-coredump.conf passes the largest number where the role passes %c.'
+        source: https://www.freedesktop.org/software/systemd/man/255/systemd-coredump.html
+        code: [roles/coredump/vars/main.yml#coredump_core_pattern, roles/coredump/tasks/present.yml#Hand crashes to systemd-coredump within the core size limit]
+        verdict: deviates
+        reason: '%c passes the crashing process''s own core size limit, so the user''s ulimit -c decides again, as core(5) has it; written in vars/main.yml.'
+      - id: job-core-limit
+        text: 'The role''s claim that the limit is "ulimit -c, which a Slurm job takes from where it was submitted" holds only with PropagateResourceLimits that includes CORE (the repository default); with PropagateResourceLimits=NONE a job gets slurmd''s limits and a user must raise ulimit -c inside the job.'
+        source: "observed: scontrol show config on a cluster with PropagateResourceLimits=NONE, Slurm 26.05.6"
+        code: [roles/coredump/defaults/main.yml#coredump_state, roles/slurm/defaults/main.yml]
+        verdict: open
+        finding: monitoring coredump unverified claim (job core size limit)
+        until: 2027-01-05
+      - id: user-path
+        text: A user's core from a job is listed to them by coredumpctl; no test runs this as an ordinary user (not in adm) in a job, and the user docs never mention cores.
+        source: https://www.freedesktop.org/software/systemd/man/255/systemd-coredump.html
+        code: [roles/coredump/molecule/default/verify.yml]
+        verdict: open
+        finding: monitoring coredump NO-SMOKE-TEST (user path)
+        until: 2027-01-05
+      - id: apport-hook-masked
+        text: apport's coredump hook drop-in is masked (linked to /dev/null), so no second handler runs after systemd-coredump.
+        source: "observed: /etc/systemd/system/systemd-coredump@.service.d/apport-coredump-hook.conf -> /dev/null, Ubuntu 24.04"
+        code: [roles/coredump/vars/main.yml#coredump_apport_hook_dropin, roles/coredump/tasks/present.yml#Keep apport's coredump hook from running after systemd-coredump]
+        verdict: conforms
+    commands:
+      - {command: "srun bash -c 'ulimit -c unlimited; sh -c \"kill -SEGV $$\"; coredumpctl list --since=-5min --no-legend'", needs: [job-core-limit, user-path, size-bounds]}

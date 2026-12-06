@@ -1,0 +1,58 @@
+---
+# The serial console over the BMC's SOL (roles/serial_console, through roles/host_baseline
+# kernel_args): GRUB's serial terminal from Ubuntu 24.04 (2.12) and the kernel's console=.
+# From the upstream conformance audit of 2026-12-06 (os-base group, "Serial console and
+# GRUB"). The GNU GRUB manual online documents the newest GRUB (2.16).
+upstreams:
+  - name: GRUB serial terminal and kernel console
+    pin: roles/slurm/defaults/main.yml#slurm_deb_build_images
+    scheme: distro
+    version: ["24.04"]
+    unaudited: ["22.04"]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [serial_console]
+    release_notes: https://www.gnu.org/software/grub/manual/grub/grub.html
+    documents:
+      - {url: https://www.gnu.org/software/grub/manual/grub/grub.html, title: GNU GRUB manual, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/admin-guide/kernel-parameters.txt, title: Linux v6.8 kernel-parameters.txt, read: 2026-12-06}
+    requirements:
+      - id: grub-terminal
+        text: GRUB_TERMINAL "overrides both GRUB_TERMINAL_INPUT and GRUB_TERMINAL_OUTPUT"; values console and serial.
+        source: https://www.gnu.org/software/grub/manual/grub/grub.html
+        code: ["roles/serial_console/tasks/main.yml#Configure the serial console"]
+        verdict: conforms
+      - id: grub-serial
+        text: 'serial [--unit] [--speed] [--word] [--parity] [--stop]; "COM2 ... --unit=1"; --unit comes from ttyS<n>, which assumes the legacy COM numbering (an MMIO or PCI UART would need --port).'
+        source: https://www.gnu.org/software/grub/manual/grub/grub.html
+        code: [roles/serial_console/defaults/main.yml#serial_console_port, roles/serial_console/defaults/main.yml#serial_console_speed]
+        verdict: conforms
+      - id: grub-menu
+        text: GRUB_TIMEOUT_STYLE menu and GRUB_TIMEOUT, so the menu can be caught over the serial line.
+        source: https://www.gnu.org/software/grub/manual/grub/grub.html
+        code: [roles/serial_console/defaults/main.yml#serial_console_grub_menu, roles/serial_console/defaults/main.yml#serial_console_grub_timeout]
+        expect: {serial_console_grub_menu: true}
+        verdict: conforms
+      - id: kernel-console
+        text: console=ttyS<n>,<baud><parity><bits>; the last console= is /dev/console (console=tty0 console=ttyS1,115200n8).
+        source: https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/admin-guide/kernel-parameters.txt
+        code: ["roles/serial_console/tasks/main.yml#Configure the serial console"]
+        verdict: conforms
+      - id: grub-d-drop-in
+        text: Settings in /etc/default/grub.d/*.cfg, which grub-mkconfig sources after /etc/default/grub on Ubuntu, then update-grub.
+        source: "observed: /etc/grub.d/00_header and the rebuilt grub.cfg, grub2-common 2.12-1ubuntu7.3"
+        code: ["roles/host_baseline/tasks/kernel_args.yml#Write the boot loader settings", "roles/host_baseline/tasks/kernel_args.yml#Rebuild the boot configuration"]
+        verdict: conforms
+      - id: old-block-removed
+        text: The block earlier versions appended to /etc/default/grub is removed.
+        source: "observed: /etc/grub.d/00_header and the rebuilt grub.cfg, grub2-common 2.12-1ubuntu7.3"
+        code: ["roles/serial_console/tasks/main.yml#Remove the serial console block from the grub defaults"]
+        verdict: conforms
+      - id: mkconfig-new
+        text: '"grub-mkconfig builds grub.cfg.new and checks it before moving it into place": not checked in grub-mkconfig''s source.'
+        source: "observed: /etc/grub.d/00_header and the rebuilt grub.cfg, grub2-common 2.12-1ubuntu7.3"
+        code: ["roles/host_baseline/tasks/kernel_args.yml#Rebuild the boot configuration"]
+        verdict: open
+        finding: os-base serial console unverified claim (grub.cfg.new)
+        until: 2027-01-05
+    own_settings:
+      serial_console_enabled: deepops' own switch, off by default because which port SOL is wired to is a BIOS setting the site confirms; no GRUB capability.

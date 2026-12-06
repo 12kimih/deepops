@@ -1,4 +1,8 @@
 ---
+# The cluster bot's Python libraries (roles/cluster_bot). The upstream conformance audit
+# of 2026-12-06 (user environment group, section 7) read Slack's Web API pages for the
+# calls the cluster tools' own client makes (standard library urllib, no pinned package)
+# and no document of these three libraries, so their records stay pending.
 upstreams:
   - name: "slack-bolt"
     pin: "roles/cluster_bot/defaults/main.yml#cluster_bot_slack_bolt_version"
@@ -6,18 +10,18 @@ upstreams:
     version: "1.30.0"
     release_notes: https://github.com/slackapi/bolt-python/releases
     audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    reason: "The audit read no slack-bolt document: Bolt for Python, Socket Mode and the release notes were not fetched (the Socket Mode token row rests on the role's own text)."
   - name: "slack-sdk"
     pin: "roles/cluster_bot/defaults/main.yml#cluster_bot_slack_sdk_version"
     scheme: semver
     version: "3.48.0"
     release_notes: https://github.com/slackapi/python-slack-sdk/releases
     audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    reason: "The audit read no slack-sdk document; its Slack Web API pages judged the cluster tools' own client, and the release notes were not read."
   - name: "ruamel.yaml"
     pin: "roles/cluster_bot/defaults/main.yml#cluster_bot_ruamel_yaml_version"
     scheme: semver
     version: "0.19.1"
     release_notes: https://sourceforge.net/p/ruamel-yaml/code/ci/default/tree/CHANGES
     audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    reason: "The audit read no ruamel.yaml document (only the installed and latest versions were compared)."

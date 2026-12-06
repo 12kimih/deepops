@@ -1,16 +1,53 @@
 ---
+# The NVIDIA HPC SDK (roles/nvidia_hpc_sdk), a tarball installed into shared storage.
+# From the upstream conformance audit of 2026-12-06 (NVIDIA group, section 9), against
+# the installation guide of the pinned 26.9. The release is two pins (major, minor): the
+# requirements are judged in the first record; the second tracks the minor so its move
+# re-reads the same guide.
 upstreams:
   - name: "NVIDIA HPC SDK"
     pin: "roles/nvidia_hpc_sdk/defaults/main.yml#hpcsdk_major_version"
     scheme: branch
     version: "26"
+    roles: [nvidia_hpc_sdk]
     release_notes: https://docs.nvidia.com/hpc-sdk/hpc-sdk-release-notes/index.html
-    audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    documents:
+      - {url: https://docs.nvidia.com/hpc-sdk/archive/26.9/installation-guide/index.html, title: HPC SDK Installation Guide (26.9), read: 2026-12-06}
+    requirements:
+      - id: compilers
+        text: gcc, g++ and gfortran in $PATH before the install.
+        source: https://docs.nvidia.com/hpc-sdk/archive/26.9/installation-guide/index.html
+        code: [roles/nvidia_hpc_sdk/tasks/present.yml#Install the compilers makelocalrc configures for (ubuntu), roles/nvidia_hpc_sdk/tasks/present.yml#Install the compilers makelocalrc configures for (rhel)]
+        verdict: conforms
+      - id: silent-install
+        text: 'Silent install: NVHPC_SILENT=true, NVHPC_INSTALL_DIR and NVHPC_INSTALL_TYPE (single, network or auto) required; NVHPC_DEFAULT_CUDA optional.'
+        source: https://docs.nvidia.com/hpc-sdk/archive/26.9/installation-guide/index.html
+        code: [roles/nvidia_hpc_sdk/tasks/present.yml#Run the installer, roles/nvidia_hpc_sdk/defaults/main.yml#hpcsdk_install_type, roles/nvidia_hpc_sdk/defaults/main.yml#hpcsdk_default_cuda]
+        verdict: conforms
+      - id: user-environment
+        text: End users set PATH and MANPATH, or module load nvhpc through MODULEPATH.
+        source: https://docs.nvidia.com/hpc-sdk/archive/26.9/installation-guide/index.html
+        code: [roles/nvidia_hpc_sdk/defaults/main.yml#hpcsdk_install_in_path, roles/nvidia_hpc_sdk/defaults/main.yml#hpcsdk_install_as_modules]
+        expect: {hpcsdk_install_in_path: true, hpcsdk_install_as_modules: false}
+        verdict: conforms
+      - id: no-checksum
+        text: The page publishes no checksum for the tarball; the role requires a sha256 recorded by the site before it downloads.
+        source: https://docs.nvidia.com/hpc-sdk/archive/26.9/installation-guide/index.html
+        code: [roles/nvidia_hpc_sdk/defaults/main.yml#hpcsdk_checksums]
+        verdict: conforms
+    own_settings:
+      hpcsdk_clean_up_temp_dir: deepops' own cleanup of its download directory after the install.
   - name: "NVIDIA HPC SDK (minor)"
     pin: "roles/nvidia_hpc_sdk/defaults/main.yml#hpcsdk_minor_version"
     scheme: branch
     version: "9"
+    roles: [nvidia_hpc_sdk]
     release_notes: https://docs.nvidia.com/hpc-sdk/hpc-sdk-release-notes/index.html
-    audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    documents:
+      - {url: https://docs.nvidia.com/hpc-sdk/archive/26.9/installation-guide/index.html, title: HPC SDK Installation Guide (26.9), read: 2026-12-06}
+    requirements:
+      - id: per-release-guide
+        text: The installation guide is published per release (archive/<major>.<minor>); this release's requirements are judged in the NVIDIA HPC SDK record above.
+        source: https://docs.nvidia.com/hpc-sdk/archive/26.9/installation-guide/index.html
+        code: [roles/nvidia_hpc_sdk/defaults/main.yml#hpcsdk_minor_version, roles/nvidia_hpc_sdk/defaults/main.yml#hpcsdk_download_url]
+        verdict: conforms

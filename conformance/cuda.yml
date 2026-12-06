@@ -1,0 +1,57 @@
+---
+# The CUDA apt repository (roles/package_repos, tasks/cuda.yml, shared with the driver's
+# nvidia_repo path and DCGM) and the system-wide CUDA toolkit (roles/nvidia_cuda). From
+# the upstream conformance audit of 2026-12-06 (NVIDIA group, section 2). The toolkit
+# package is cuda-toolkit-<nvidia_driver_cuda_major>: it moves with the driver branch,
+# so the record is pinned to the branch (a new branch can mean a new CUDA major).
+upstreams:
+  - name: "CUDA toolkit (system, the driver branch's CUDA major)"
+    pin: roles/nvidia_versions/defaults/main.yml#nvidia_driver_branch
+    scheme: branch
+    version: "580"
+    roles: [nvidia_cuda]
+    release_notes: https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html
+    documents:
+      - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html, title: CUDA Installation Guide for Linux (v13.5; the FAQ and appendix tail not read), read: 2026-12-06}
+      - {url: https://docs.nvidia.com/cuda/archive/12.3.2/cuda-installation-guide-linux/index.html, title: CUDA 12.3.2 Installation Guide (system requirements and compilers), read: 2026-12-06}
+      - {url: https://docs.nvidia.com/deploy/cuda-compatibility/index.html, title: CUDA Compatibility, read: 2026-12-06}
+      - {url: https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html, title: CUDA minor version compatibility, read: 2026-12-06}
+      - {url: https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/cuda-platform.html, title: CUDA Programming Guide (the CUDA platform), read: 2026-12-06}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/version-locking.html, title: Driver Installation Guide (Version locking; the repository's driver packages), read: 2026-12-06}
+    requirements:
+      - id: network-repo
+        text: 'Network repository on Ubuntu: install cuda-keyring, apt update, install the packages.'
+        source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
+        code: [roles/package_repos/tasks/cuda.yml#Install the CUDA keyring, roles/package_repos/tasks/cuda.yml#Point the CUDA repository source at package_repos_cuda_url, roles/package_repos/defaults/main.yml#package_repos_cuda_keyring_checksums]
+        verdict: conforms
+      - id: environment
+        text: PATH includes <toolkit>/bin; a runfile install also needs LD_LIBRARY_PATH with <toolkit>/lib64.
+        source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
+        code: [roles/nvidia_cuda/defaults/main.yml#cuda_toolkit_add_profile_script, roles/nvidia_cuda/files/cuda-vars.sh]
+        expect: {cuda_toolkit_add_profile_script: true}
+        verdict: conforms
+      - id: repo-driver-packages
+        text: The CUDA repository also publishes driver packages, which would replace the Ubuntu archive driver; a host that has the repository but not the driver role gets no archive-only pin, so a *nvidia* dependency there comes from NVIDIA's repository unpinned.
+        source: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/version-locking.html
+        code: [roles/package_repos/tasks/cuda.yml]
+        verdict: open
+        finding: nvidia F12
+        until: 2027-01-05
+      - id: driver-bound
+        text: 'cuda-toolkit-<major> is a moving metapackage (13.5 now) and follows past the driver''s CUDA release (13.0 for R580): "Applications that compile device code to PTX will not work on older drivers".'
+        source: https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html
+        code: [roles/nvidia_cuda/defaults/main.yml#cuda_version, roles/nvidia_versions/defaults/main.yml#nvidia_driver_cuda_release]
+        verdict: open
+        finding: nvidia F11
+        until: 2027-01-05
+    assumptions:
+      - id: keyring-source
+        kind: config-path
+        text: cuda-keyring installs /usr/share/keyrings/cuda-archive-keyring.gpg and a source in /etc/apt/sources.list.d with signed-by; the role rewrites that source (a conffile of the package) to the same URL.
+        source: "observed: /etc/apt/sources.list.d/cuda-ubuntu2404-x86_64.list and cuda-keyring 1.1-1, Ubuntu 24.04"
+        code: [roles/package_repos/defaults/main.yml#package_repos_cuda_keyring_file, roles/package_repos/defaults/main.yml#package_repos_cuda_source_file]
+      - id: toolkit-metapackage
+        kind: other
+        text: cuda-toolkit-13 depends on the newest cuda-toolkit-13-<minor> (13.5.0-1 now).
+        source: "observed: apt-cache policy cuda-toolkit-13, Ubuntu 24.04"
+        code: [roles/nvidia_cuda/defaults/main.yml#cuda_version]

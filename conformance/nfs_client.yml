@@ -1,0 +1,51 @@
+---
+# The NFS mounts of a client (roles/nfs_client), with Ubuntu's nfs-common (the shared
+# part, roles/nfs_common, is judged in nfs.yml). From the upstream conformance audit
+# (storage group, section 1). Man pages are the installed ones of the audited packages.
+upstreams:
+  - name: NFS client (nfs-common)
+    pin: roles/nfs_client/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    unaudited: [Ubuntu jammy, EL 8, EL 9]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [nfs_client]
+    release_notes: https://documentation.ubuntu.com/release-notes/
+    documents:
+      - {url: "https://ubuntu.com/server/docs/how-to/networking/install-nfs/", title: "Ubuntu Server, Network File System (NFS)", read: 2026-12-06}
+      - {url: "man:nfs(5)", title: "nfs(5), nfs-utils 1:2.6.4-3ubuntu5.1 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:systemd.mount(5)", title: "systemd.mount(5), systemd 255.4-1ubuntu8.19 (Ubuntu 24.04)", read: 2026-12-06}
+    requirements:
+      - id: fstab-reload
+        text: After editing /etc/fstab, run systemctl daemon-reload.
+        source: https://ubuntu.com/server/docs/how-to/networking/install-nfs/
+        code: [roles/nfs_client/tasks/client.yml#Regenerate the mount units from /etc/fstab]
+        verdict: conforms
+      - id: mount-options
+        text: hard is the default; timeo=600 and retrans=2 are the TCP defaults; rsize and wsize go up to 1048576; nconnect up to 16.
+        source: "man:nfs(5)"
+        code: [roles/nfs_client/defaults/main.yml#nfs_mount_options]
+        verdict: conforms
+      - id: no-atime
+        text: Atime options "have no effect on NFS mounts"; the role's default carries none.
+        source: "man:nfs(5)"
+        code: [roles/nfs_client/defaults/main.yml#nfs_mount_options]
+        verdict: conforms
+      - id: nofail
+        text: 'nofail: "the boot will continue without waiting for the mount unit"; _netdev orders the mount after the network.'
+        source: "man:systemd.mount(5)"
+        code: [roles/nfs_client/defaults/main.yml#nfs_mount_options]
+        verdict: conforms
+      - id: no-automount-home
+        text: 'The role says an automounted /home makes units with ProtectHome= fail ("No such device", 226/NAMESPACE); not stated in systemd.mount(5) or systemd.exec(5) as read.'
+        source: "man:systemd.mount(5)"
+        code: [roles/nfs_client/defaults/main.yml#nfs_mount_options]
+        verdict: open
+        finding: storage N8 unverified claim
+        until: 2027-01-05
+    commands:
+      - {command: "srun -N1 sh -c 'id; touch $HOME/.nfs-probe && stat -c \"%U %G\" $HOME/.nfs-probe && rm $HOME/.nfs-probe; flock -n $HOME/.lk true && echo lock-ok'", needs: [mount-options, nofail]}
+      - {command: "df -h /home /scratch", needs: [mount-options, nofail]}
+    own_settings:
+      nfs_detach_on_shutdown: deepops' own unit that lazily detaches the NFS mounts at shutdown, no nfs-utils capability
+      nfs_client_retry: deepops' own timer that retries fstab NFS mounts boot left behind, no nfs-utils capability

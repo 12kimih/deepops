@@ -1,0 +1,136 @@
+---
+# Each host's BMC over in-band KCS (roles/bmc, plugins/filter/bmc.py): ipmitool from
+# Ubuntu 24.04 (1.8.19, the newest upstream tag), and the systemd-shutdown hook of the
+# cold reboot. From the upstream conformance audit of 2026-12-06 (os-base group,
+# "BMC / IPMI"). The IPMI 2.0 specification could not be fetched: what rests on it alone
+# stays open as cannot verify. No changelog was read: release_notes names ipmitool(1).
+upstreams:
+  - name: ipmitool
+    pin: roles/bmc/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    unaudited: [Ubuntu jammy, EL 8, EL 9]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [bmc]
+    release_notes: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
+    documents:
+      - {url: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html, title: ipmitool(1) (1.8.19), read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/lib/ipmi_lanp.c, title: ipmitool source lib/ipmi_lanp.c, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/src/ipmishell.c, title: ipmitool source src/ipmishell.c, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/lib/ipmi_user.c, title: ipmitool source lib/ipmi_user.c, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/lib/ipmi_main.c, title: ipmitool source lib/ipmi_main.c, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/lib/ipmi_chassis.c, title: ipmitool source lib/ipmi_chassis.c, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/src/plugins/lanplus/lanplus.c, title: ipmitool source src/plugins/lanplus/lanplus.c, read: 2026-12-06}
+    requirements:
+      - id: in-band-device
+        text: In-band access through OpenIPMI needs ipmi_si and ipmi_devintf (/dev/ipmi0).
+        source: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
+        code: ["roles/bmc/tasks/main.yml#Load the in-band IPMI modules", "roles/bmc/tasks/main.yml#Require the in-band IPMI device on a host with a BMC address"]
+        verdict: conforms
+      - id: lan-set
+        text: lan set <channel> ipsrc, ipaddr, netmask and defgw ipaddr, changed only where lan print differs.
+        source: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
+        code: ["roles/bmc/tasks/lan.yml#Set the BMC address source", "roles/bmc/tasks/lan.yml#Set the BMC LAN address", roles/bmc/defaults/main.yml#bmc_ipaddr]
+        verdict: conforms
+      - id: lan-auth
+        text: lan set <channel> auth <level> <type,...>; the role writes Set LAN Configuration Parameter 2 raw instead.
+        source: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/lib/ipmi_lanp.c
+        code: ["roles/bmc/tasks/auth.yml#Set the IPMI 1.5 authentication types", plugins/filter/bmc.py, roles/bmc/defaults/main.yml#bmc_auth_types]
+        verdict: deviates
+        reason: lan set auth cannot name the OEM level and compares each level and type with strcasecmp against the rest of its comma list, so of callback,user,operator,admin it sets admin alone (lib/ipmi_lanp.c at IPMITOOL_1_8_19).
+      - id: cipher-privs
+        text: 'lan set <channel> cipher_privs takes 15 characters where "the character position identifies the cipher suite number ... the first character represents cipher suite 0"; the role writes one character per entry of the BMC''s suite list, not per suite ID (ipmitool passes the 15 characters through, so the IPMI specification decides).'
+        source: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
+        code: [plugins/filter/bmc.py, roles/bmc/defaults/main.yml#bmc_cipher_suites, "roles/bmc/tasks/ciphers.yml#Close every other cipher suite"]
+        verdict: open
+        finding: "os-base BMC cipher_privs: written per suite-list entry, ipmitool(1) says per suite number (unverified claim in plugins/filter/bmc.py)"
+        until: 2027-01-05
+      - id: user-password
+        text: user test <id> <16|20> [<password>] and user set password <id> [<password> [<16|20>]].
+        source: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
+        code: ["roles/bmc/tasks/password.yml#Test the configured BMC password", roles/bmc/tasks/password.yml]
+        verdict: conforms
+      - id: env-password
+        text: '-E reads the password from IPMI_PASSWORD or IPMITOOL_PASSWORD, "IPMITOOL_PASSWORD takes precedence"; the role exports IPMI_PASSWORD only (an IPMITOOL_PASSWORD already in the controller''s environment would win).'
+        source: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
+        code: ["roles/bmc/tasks/chassis.yml#Chassis power {{ bmc_power_action }}"]
+        verdict: conforms
+      - id: cipher-suite
+        text: '-C <ciphersuite>: "The default is 17"; 1.8.19 asks the BMC for its suite list and picks 17, else 3, falling back to 3 when the list cannot be read. The role pins 3, with the reason that ipmitool "asks for the strongest suite it knows, and a BMC that does not offer it answers invalid role instead of falling back", which lanplus.c contradicts.'
+        source: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/src/plugins/lanplus/lanplus.c
+        code: [roles/bmc/defaults/main.yml#bmc_cipher_suite]
+        verdict: open
+        finding: "os-base BMC cipher suite pinned to 3: its reason is an unverified claim contradicted by lanplus.c"
+        until: 2027-01-05
+      - id: exec-quotes
+        text: The comment that exec's parser "honours only double quotes" is wrong; single quotes are handled the same way (the assert refuses both, so harmless).
+        source: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/src/ipmishell.c
+        code: ["roles/bmc/tasks/password.yml#Require a BMC password exec passes through unchanged"]
+        verdict: open
+        finding: os-base BMC unverified claim (exec honours only double quotes)
+        until: 2027-01-05
+      - id: kcs-password-format
+        text: Setting the password over KCS needs no BMC credentials, and newer BMCs need the 20-byte format; ipmitool(1) documents the <16|20> choice but not which BMCs need which.
+        source: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
+        code: [roles/bmc/defaults/main.yml#bmc_password_format]
+        verdict: open
+        finding: "cannot verify: the IPMI 2.0 specification could not be fetched (KCS without credentials, 16 or 20-byte passwords)"
+        until: 2027-01-05
+      - id: raw-layouts
+        text: The cold reboot hook's raw commands (Add SEL Entry 0x0a 0x44, Set Power Cycle Interval 0x00 0x0b).
+        source: https://manpages.ubuntu.com/manpages/noble/man1/ipmitool.1.html
+        code: [roles/bmc/templates/bmc-cold-reboot.j2, roles/bmc/defaults/main.yml#bmc_cold_reboot_off_seconds]
+        verdict: open
+        finding: "cannot verify: the IPMI 2.0 specification could not be fetched (raw command layouts)"
+        until: 2027-01-05
+    assumptions:
+      - id: exec-parser
+        kind: other
+        text: exec's parser cuts a line at #, turns ~ inside quotes into a space and folds tabs.
+        source: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/src/ipmishell.c
+        code: ["roles/bmc/tasks/password.yml#Require a BMC password exec passes through unchanged"]
+      - id: auth-strcasecmp
+        kind: other
+        text: lan set auth has no OEM level branch and matches levels and types with strcasecmp on the remaining string.
+        source: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/lib/ipmi_lanp.c
+        code: [plugins/filter/bmc.py]
+    own_settings:
+      bmc_power_undrained: deepops' own refusal to cut a Slurm node's jobs with a power action; no ipmitool capability.
+      bmc_cold_reboot: deepops' own per-host choice to end every clean reboot in a power cycle (its hook is judged in the systemd-shutdown record); no ipmitool capability.
+
+  - name: systemd-shutdown (cold reboot hook)
+    pin: roles/bmc/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    unaudited: [Ubuntu jammy, EL 8, EL 9]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [bmc]
+    release_notes: https://raw.githubusercontent.com/systemd/systemd/v255/src/shutdown/shutdown.c
+    documents:
+      - {url: https://raw.githubusercontent.com/systemd/systemd/v255/src/shutdown/shutdown.c, title: systemd v255 src/shutdown/shutdown.c, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/systemd/systemd/v255/src/basic/constants.h, title: systemd v255 src/basic/constants.h, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/systemd/systemd/v255/meson_options.txt, title: systemd v255 meson_options.txt, read: 2026-12-06}
+    requirements:
+      - id: hook-directory
+        text: systemd-shutdown runs every executable in /usr/lib/systemd/system-shutdown/ with the verb, in parallel, after services stop.
+        source: https://raw.githubusercontent.com/systemd/systemd/v255/src/shutdown/shutdown.c
+        code: [roles/bmc/vars/main.yml#bmc_cold_reboot_hook, roles/bmc/templates/bmc-cold-reboot.j2]
+        verdict: conforms
+      - id: hook-time-limit
+        text: The hooks run under DEFAULT_TIMEOUT_USEC (meson default-timeout-sec 90); the hook's worst case of four 5 s BMC calls and its 45 s wait is 65 s.
+        source: https://raw.githubusercontent.com/systemd/systemd/v255/src/basic/constants.h
+        code: ["roles/bmc/templates/bmc-cold-reboot.j2#systemd-shutdown's 90 s limit"]
+        verdict: conforms
+      - id: parallel-mdadm
+        text: The hook runs in parallel with mdadm.shutdown, so the power cut can land while mdadm --wait-clean waits for an external-metadata (IMSM/DDF) array; matters only where the cold-reboot host has one.
+        source: https://raw.githubusercontent.com/systemd/systemd/v255/src/shutdown/shutdown.c
+        code: [roles/bmc/templates/bmc-cold-reboot.j2]
+        verdict: open
+        finding: "cannot verify: whether a cold-reboot host has an external-metadata RAID array (the node was unreachable)"
+        until: 2027-01-05
+    assumptions:
+      - id: hook-dir-not-shipped
+        kind: path
+        text: systemd reads /usr/lib/systemd/system-shutdown but does not ship it; only packages that drop a hook make it (mdadm).
+        source: "observed: dpkg -L systemd and dpkg -S mdadm.shutdown, Ubuntu 24.04 (systemd 255.4-1ubuntu8.19)"
+        code: ["roles/bmc/tasks/main.yml#Create the directory of the shutdown hooks"]

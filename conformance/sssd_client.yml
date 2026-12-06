@@ -1,0 +1,104 @@
+---
+# Accounts and passwords from the cluster's directory (roles/sssd_client): Ubuntu's SSSD
+# 2.9, unpinned. From the upstream conformance audit (identity group, sections 2 and 5).
+# Man pages are the installed ones of the audited packages.
+upstreams:
+  - name: SSSD
+    pin: roles/sssd_client/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    unaudited: [Ubuntu jammy, EL 8, EL 9]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [sssd_client]
+    release_notes: https://github.com/SSSD/sssd/releases
+    documents:
+      - {url: "https://ubuntu.com/server/docs/how-to/sssd/with-ldap/", title: "Ubuntu Server, SSSD with LDAP", read: 2026-12-06}
+      - {url: "https://github.com/SSSD/sssd/releases", title: "SSSD releases", read: 2026-12-06}
+      - {url: "man:sssd.conf(5)", title: "sssd.conf(5), sssd 2.9.4-1.1ubuntu6.9 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:sssd-ldap(5)", title: "sssd-ldap(5), sssd 2.9.4-1.1ubuntu6.9 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:sssd(8)", title: "sssd(8), sssd 2.9.4-1.1ubuntu6.9 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:apparmor_parser(8)", title: "apparmor_parser(8) (Ubuntu 24.04)", read: 2026-12-06}
+    requirements:
+      - id: conf-mode
+        text: sssd.conf is root:root, mode 0600 (step 2).
+        source: https://ubuntu.com/server/docs/how-to/sssd/with-ldap/
+        code: [roles/sssd_client/tasks/present.yml#Configure SSSD]
+        verdict: conforms
+      - id: start-tls
+        text: StartTLS for the id provider, ldap_id_use_start_tls = true.
+        source: https://ubuntu.com/server/docs/how-to/sssd/with-ldap/
+        code: [roles/sssd_client/templates/sssd.conf.j2#ldap_id_use_start_tls]
+        verdict: conforms
+      - id: cert-check
+        text: Full certificate checking (step 5).
+        source: https://ubuntu.com/server/docs/how-to/sssd/with-ldap/
+        code: [roles/sssd_client/templates/sssd.conf.j2#ldap_tls_reqcert = demand, roles/sssd_client/templates/sssd.conf.j2#ldap_tls_cacert]
+        verdict: conforms
+      - id: cache-credentials
+        text: cache_credentials, as in the guide's sample.
+        source: https://ubuntu.com/server/docs/how-to/sssd/with-ldap/
+        code: [roles/sssd_client/templates/sssd.conf.j2#cache_credentials = true]
+        verdict: conforms
+      - id: refresh-interval
+        text: refresh_expired_interval of "3/4 * entry_cache_timeout".
+        source: "man:sssd.conf(5)"
+        code: [roles/sssd_client/templates/sssd.conf.j2#refresh_expired_interval, roles/sssd_client/defaults/main.yml#sssd_client_cache_timeout]
+        verdict: conforms
+      - id: responders
+        text: A responder runs from the services line or by socket activation, not both (SERVICES SECTIONS; not re-read beyond the role's citation).
+        source: "man:sssd.conf(5)"
+        code: [roles/sssd_client/vars/main.yml#sssd_client_responders, roles/sssd_client/vars/main.yml#sssd_client_responder_sockets, roles/sssd_client/tasks/present.yml#Leave the socket units of the monitor's responders off]
+        verdict: conforms
+      - id: mkhomedir
+        text: The guide enables pam_mkhomedir.
+        source: https://ubuntu.com/server/docs/how-to/sssd/with-ldap/
+        code: [roles/sssd_client/tasks/present.yml#Let PAM ask SSSD (Debian)]
+        verdict: deviates
+        reason: Homes are made on the account source (the NFS server); with root_squash a node's root cannot create them on the export.
+      - id: server-side-access
+        text: Server-side access control is "always recommended"; SSSD alone refuses an expired account (ldap_account_expire_policy shadow).
+        source: "man:sssd-ldap(5)"
+        code: [roles/sssd_client/templates/sssd.conf.j2#ldap_account_expire_policy]
+        verdict: open
+        finding: identity LDAP-3
+        until: 2027-01-05
+      - id: nsswitch-online
+        text: The sss source enters nsswitch only once SSSD is online, so no lookup gap opens; files stay first.
+        source: "observed: /etc/nsswitch.conf (passwd, group, shadow: files sss), Ubuntu 24.04"
+        code: [roles/sssd_client/tasks/present.yml#Wait for SSSD to reach the directory, roles/sssd_client/tasks/present.yml#Read accounts from SSSD (Debian)]
+        verdict: conforms
+      - id: reader-password
+        text: sssd-ldap(5) offers obfuscated_password (sss_obfuscate), which is obfuscation only; the reader's password is plain text in sssd.conf.
+        source: "man:sssd-ldap(5)"
+        code: [roles/sssd_client/templates/sssd.conf.j2#ldap_default_authtok_type]
+        verdict: deviates
+        reason: The file is root's with mode 0600, which makes plain text acceptable; sss_obfuscate is obfuscation only (identity SSSD-3).
+      - id: no-nscd
+        text: 'The role says SSSD''s "docs say not to run nscd beside it"; nothing on nscd is in the installed sssd.conf(5), sssd-ldap(5) or sssd(8). Removing nscd stays sound for the stated reason (a revoked sudo kept for an hour).'
+        source: "man:sssd.conf(5)"
+        code: [roles/directory_defaults/defaults/main.yml#directory_remove_caches]
+        verdict: open
+        finding: identity SSSD-2 unverified claim
+        until: 2027-01-05
+      - id: nss-databases
+        text: The role says the databases it gives the sss source are the ones libnss-sss's own postinst adds; the deployed nsswitch shows them, the package script was not read.
+        source: "observed: /etc/nsswitch.conf as deployed, libnss-sss 2.9.4-1.1ubuntu6.9, Ubuntu 24.04"
+        code: [roles/sssd_client/defaults/main.yml#sssd_client_databases]
+        verdict: open
+        finding: identity section 5 (nsswitch) unverified claim
+        until: 2027-01-05
+    assumptions:
+      - id: apparmor-complain
+        kind: config-path
+        text: Ubuntu loads sssd's AppArmor profile in complain mode through /etc/apparmor.d/force-complain/usr.sbin.sssd, and apparmor_parser --replace keeps it so ("found %s in %s/force-complain, forcing complain mode"); site rules go in /etc/apparmor.d/local/usr.sbin.sssd.
+        source: "man:apparmor_parser(8)"
+        code: [roles/sssd_client/vars/main.yml#_sssd_client_apparmor_local, roles/sssd_client/tasks/present.yml#Load sssd's AppArmor profile with it]
+      - id: config-path
+        kind: config-path
+        text: SSSD reads /etc/sssd/sssd.conf.
+        source: "man:sssd.conf(5)"
+        code: [roles/sssd_client/vars/main.yml#sssd_client_items]
+    commands:
+      - {command: "getent passwd USER; id USER", needs: [start-tls, cert-check, nsswitch-online]}
+      - {command: "getent netgroup NETGROUP", needs: [start-tls, cert-check, nsswitch-online]}
+      - {command: "passwd", needs: [start-tls, cert-check]}

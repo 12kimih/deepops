@@ -1,0 +1,50 @@
+---
+# The head node's rsyslog listener for the other hosts' logs (roles/rsyslog_server, with
+# roles/rsyslog_defaults): the distribution's rsyslog. From the upstream conformance audit
+# of 2026-12-06 (monitoring group, rsyslog section).
+upstreams:
+  - name: rsyslog (server)
+    pin: roles/rsyslog_server/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    unaudited: [EL 8, EL 9, Ubuntu jammy]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [rsyslog_server, rsyslog_defaults]
+    release_notes: https://github.com/rsyslog/rsyslog/releases
+    documents:
+      - {url: https://docs.rsyslog.com/doc/configuration/input_directives/rsconf1_allowedsender.html, title: "$AllowedSender (current docs)", read: 2026-12-06}
+      - {url: https://www.freedesktop.org/software/systemd/man/255/tmpfiles.d.html, title: tmpfiles.d(5) (systemd 255), read: 2026-12-06}
+    requirements:
+      - id: retention
+        text: '"If not specified, the age-by field defaults to abcmABM", so access time counts for files and directories; the 90-day rule on the client logs keeps every directory someone reads (relatime renews atime once a day), and the logs are not removed. Aging by modification only (mM:90d) is the likely fix; the mechanism needs root to confirm.'
+        source: https://www.freedesktop.org/software/systemd/man/255/tmpfiles.d.html
+        code: [roles/rsyslog_server/defaults/main.yml#rsyslog_log_retention_days, roles/rsyslog_server/tasks/present.yml#Expire old client logs]
+        verdict: open
+        finding: monitoring rsyslog RISK (client log retention not taking effect)
+        until: 2027-01-05
+      - id: udp-listener
+        text: '"by UDP design, rsyslogd can not identify a spoofed sender address in UDP syslog packets"; the doc recommends TCP only. The UDP listener is on by default though every client forwards over TCP, with no reason written.'
+        source: https://docs.rsyslog.com/doc/configuration/input_directives/rsconf1_allowedsender.html
+        code: [roles/rsyslog_server/defaults/main.yml]
+        verdict: open
+        finding: monitoring rsyslog DEVIATION (unused UDP listener)
+        until: 2027-01-05
+      - id: allowed-sender-legacy
+        text: '"newer configurations should use the modern imtcp and imudp AllowedSender parameters"; the listener uses the legacy $AllowedSender.'
+        source: https://docs.rsyslog.com/doc/configuration/input_directives/rsconf1_allowedsender.html
+        code: [roles/rsyslog_server/templates/01-deepops-listen.conf#$AllowedSender, roles/rsyslog_server/defaults/main.yml#rsyslog_allowed_senders]
+        verdict: open
+        finding: "cannot verify: whether the imtcp and imudp AllowedSender parameters exist in 8.2312 (only the current docs were read)"
+        until: 2027-01-05
+      - id: validated-dropins
+        text: A candidate drop-in is checked inside the whole configuration (rsyslogd -N1) before it replaces the running one.
+        source: "observed: the role and the deployed drop-ins, Ubuntu 24.04, rsyslog 8.2312.0-3ubuntu9.6"
+        code: [roles/rsyslog_defaults/defaults/main.yml#rsyslog_validate, roles/rsyslog_server/tasks/present.yml#Configure syslog listener]
+        verdict: conforms
+      - id: sender-name
+        text: The sender's host name in the per-host path goes through secpath-replace.
+        source: "observed: the role and the deployed drop-ins, Ubuntu 24.04, rsyslog 8.2312.0-3ubuntu9.6"
+        code: [roles/rsyslog_server/defaults/main.yml#rsyslog_log_file_path_pattern]
+        verdict: conforms
+    own_settings:
+      rsyslog_enable_journal: The audit read no document on imjournal; off because journald already forwards to rsyslog on Ubuntu and RHEL's rsyslog.conf loads imjournal itself (loading it here too logged every line twice), as the role's comment says.

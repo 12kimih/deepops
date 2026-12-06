@@ -1,12 +1,378 @@
 ---
+# Slurm (roles/slurm), the MUNGE it authenticates with and the PMIx and hwloc it runs
+# on. From the upstream conformance audit of 2026-12-06 (scheduler group, sections 1-3).
+# The 26.05 pages were read from the pinned release tarball's doc/ tree, which is what
+# slurm.schedmd.com serves for that release; the man pages and sources from the tarball.
 upstreams:
   - name: "Slurm"
     pin: "roles/slurm/defaults/main.yml#slurm_version"
     scheme: calendar
     version: "26.05.6"
+    roles: [slurm]
     release_notes: https://github.com/SchedMD/slurm/blob/slurm-26.05/NEWS
-    audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    documents:
+      - {url: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2, title: "Release tarball 26.05.6 (doc/man, debian/, etc/, src/)", read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/quickstart_admin.html, title: Quick Start Administrator Guide (26.05), read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/upgrades.html, title: Upgrade Guide (26.05), read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/accounting.html, title: "Accounting, MySQL configuration (26.05)", read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/pam_slurm_adopt.html, title: pam_slurm_adopt (26.05), read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/cgroup_v2.html, title: cgroup v2 plugin (26.05), read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/configless_slurm.html, title: Configless Slurm (26.05), read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/prolog_epilog.html, title: Prolog and Epilog Guide (26.05), read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/job_submit_plugins.html, title: Job Submit Plugin API (26.05), read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/mpi_guide.html, title: MPI Users Guide (26.05), read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/metrics.html, title: Metrics (26.05), read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/preempt.html, title: Preemption (26.05), read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/gres.html, title: Generic Resource Scheduling (26.05), read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/namespace.html, title: Namespace plugin (26.05), read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/news.html, title: News (current releases), read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/linux-pam/linux-pam/v1.5.3/modules/pam_listfile/pam_listfile.c, title: Linux-PAM pam_listfile.c (onerr default), read: 2026-12-06}
+    requirements:
+      - id: debuild
+        text: Build DEB packages with SchedMD's debian/ directory (build-essential, fakeroot, devscripts, equivs, mk-build-deps, debuild -b -uc -us).
+        source: https://slurm.schedmd.com/quickstart_admin.html#debuild
+        code: [roles/slurm/tasks/packages-build.yml#Build the packages]
+        verdict: conforms
+      - id: plugin-prereqs
+        text: Install each plugin's development libraries before building, or the plugin is silently not built ("Installing Prerequisites").
+        source: https://slurm.schedmd.com/quickstart_admin.html
+        code: [roles/slurm/defaults/main.yml#slurm_deb_build_extra_deps, roles/slurm/defaults/main.yml#slurm_deb_required_plugins, roles/slurm/tasks/packages-build.yml#Check the packages hold every required plugin]
+        expect: {slurm_deb_required_plugins: {contains: [auth_munge.so, cgroup_v2.so, job_submit_lua.so, mpi_pmix.so, task_cgroup.so]}}
+        verdict: conforms
+      - id: apt-together
+        text: Install with apt rather than dpkg, and upgrade all Slurm packages of a system together ("Handling Dependencies"; upgrades.html NOTE).
+        source: https://slurm.schedmd.com/quickstart_admin.html
+        code: [roles/slurm/tasks/packages.yml#Install the Slurm packages, roles/slurm/defaults/main.yml#slurm_packages_common]
+        verdict: conforms
+      - id: distro-conflict
+        text: The distribution's Slurm packages conflict with slurm-smd.
+        source: https://slurm.schedmd.com/quickstart_admin.html
+        code: [roles/slurm/defaults/main.yml#slurm_distro_packages, "roles/slurm/tasks/packages.yml#Remove the distribution's Slurm, which would conflict with the packages"]
+        expect: {slurm_distro_packages: {Debian: [slurm, slurm-wlm, slurmctld, slurmdbd, slurmd], RedHat: [slurm]}}
+        verdict: conforms
+      - id: slurm-user
+        text: SlurmUser exists on all nodes with one UID; its log and pid directories are created writable by SlurmUser.
+        source: https://slurm.schedmd.com/quickstart_admin.html
+        code: [roles/slurm/vars/main.yml#_slurm_user_account, roles/slurm/tasks/controller.yml#Create slurm directories, roles/slurm/tasks/compute.yml#Create slurm directories]
+        verdict: conforms
+      - id: munge-auth
+        text: MUNGE has the same key on all nodes, munged starts before the Slurm daemons, and the clocks are synchronized ("Authentication").
+        source: https://slurm.schedmd.com/quickstart_admin.html
+        code: [roles/slurm/tasks/main.yml#Setup munge, roles/slurm/tasks/munge.yml#Check MUNGE on its key, roles/deepops_chrony]
+        verdict: conforms
+      - id: slurmdbd-conf-mode
+        text: slurmdbd.conf is owned by SlurmUser with mode 0600.
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurmdbd.conf.5
+        code: [roles/slurm/tasks/controller.yml#Configure slurmdbd.conf]
+        verdict: conforms
+      - id: state-save-local
+        text: StateSaveLocation on a low-latency local disk.
+        source: https://slurm.schedmd.com/quickstart_admin.html
+        code: [roles/slurm/tasks/controller.yml#Create the slurm state directory]
+        verdict: conforms
+      - id: mysql-settings
+        text: 'Review the MySQL/MariaDB settings before the first slurmdbd start: innodb_buffer_pool_size 5-50% of RAM and at least 4 GiB, innodb_log_file_size 25% of it, innodb_lock_wait_timeout=900, max_allowed_packet 16M or more, innodb_snapshot_isolation=OFF; before an upgrade "Verify that the innodb_buffer_pool_size in my.cnf is greater than the default". Nothing in the repository configures the database server.'
+        source: https://slurm.schedmd.com/accounting.html
+        code: [roles/slurm/tasks/controller.yml]
+        verdict: open
+        finding: scheduler S1
+        until: 2027-01-05
+      - id: cgroup-v2
+        text: cgroup v2 (autodetect recommended, forcing cgroup/v2 allowed); slurmd runs under systemd with Delegate=yes; dbus and eBPF at build time.
+        source: https://slurm.schedmd.com/cgroup_v2.html
+        code: [roles/slurm/defaults/main.yml#slurm_cgroup_conf_defaults, roles/slurm/tasks/compute.yml#Check for the unified cgroup v2 hierarchy]
+        verdict: conforms
+      - id: cgroup-sluid
+        text: From 26.05 job cgroup directories are named by SLUID, not job_<id> (CgroupJobIdPaths); the epilog reads the structure, not the name.
+        source: https://slurm.schedmd.com/cgroup_v2.html
+        code: [roles/slurm/templates/etc/slurm/shared/lib/epilog-job-scope.sh]
+        verdict: conforms
+      - id: adopt-config
+        text: pam_slurm_adopt needs PrologFlags=contain, task/cgroup and proctrack/cgroup ("Slurm Configuration").
+        source: https://slurm.schedmd.com/pam_slurm_adopt.html
+        code: [roles/slurm/vars/main.yml#PrologFlags, roles/slurm/defaults/main.yml#ProctrackType, roles/slurm/defaults/main.yml#TaskPlugin, roles/slurm/defaults/main.yml#slurm_contain_ssh]
+        expect: {slurm_contain_ssh: true}
+        verdict: conforms
+      - id: adopt-last
+        text: pam_slurm_adopt is the last module of the account stack; -account is allowed.
+        source: https://slurm.schedmd.com/pam_slurm_adopt.html
+        code: [roles/slurm/tasks/node-access.yml, roles/slurm/defaults/main.yml#slurm_enable_pam_slurm_adopt, roles/slurm/defaults/main.yml#slurm_restrict_node_access]
+        expect: {slurm_enable_pam_slurm_adopt: true, slurm_restrict_node_access: true}
+        verdict: conforms
+      - id: pam-systemd-off
+        text: pam_systemd is disabled in every PAM file sshd includes.
+        source: https://slurm.schedmd.com/pam_slurm_adopt.html
+        code: [roles/slurm/tasks/node-access.yml#Turn pam_systemd off for pam_slurm_adopt (Debian)]
+        verdict: conforms
+      - id: adopt-deny
+        text: '"Production environments should consider setting both action_adopt_failure and action_generic_failure to deny after successful testing; otherwise, plugin failures may allow users to log in unconfined." The module line sets neither, in the restricting and the unrestricted variant.'
+        source: https://slurm.schedmd.com/pam_slurm_adopt.html
+        code: [roles/slurm/tasks/node-access.yml]
+        verdict: open
+        finding: scheduler S2
+        until: 2027-01-05
+      - id: admin-bypass
+        text: Operators keep access through pam_listfile stacked before pam_slurm_adopt ("Administrative Access"); the doc's onerr=fail equals Linux-PAM's default (PAM_SERVICE_ERR).
+        source: https://slurm.schedmd.com/pam_slurm_adopt.html
+        code: [roles/slurm/tasks/node-access.yml#Install /etc/localusers, roles/slurm/defaults/main.yml#slurm_allow_ssh_user]
+        verdict: conforms
+      - id: sshd-usepam
+        text: sshd has UsePAM on and keyboard-interactive removed from AuthenticationMethods ("SSH Configuration").
+        source: https://slurm.schedmd.com/pam_slurm_adopt.html
+        code: [roles/slurm/tasks/node-access.yml]
+        verdict: open
+        finding: "cannot verify: the repository does not manage sshd's UsePAM or AuthenticationMethods (Ubuntu defaults UsePAM yes, KbdInteractiveAuthentication no) and the compute nodes were not reachable"
+        until: 2027-01-05
+      - id: firewall-slurmd
+        text: slurmd is reachable from where users ssh, and connections are rejected rather than dropped where no slurmd runs ("Firewalls").
+        source: https://slurm.schedmd.com/pam_slurm_adopt.html
+        code: [roles/ingress_policy]
+        verdict: open
+        finding: "cannot verify: the ingress policy is another group's role"
+        until: 2027-01-05
+      - id: prolog-no-slurm-commands
+        text: 'Prolog and Epilog scripts "should not call Slurm commands (e.g. squeue, scontrol, sacctmgr, etc)"; the shared run-parts calls squeue for the lastuserjob and exclusive parts.'
+        source: https://slurm.schedmd.com/prolog_epilog.html
+        code: [roles/slurm/templates/etc/slurm/shared/bin/run-parts.sh]
+        verdict: open
+        finding: scheduler S3
+        until: 2027-01-05
+      - id: prologflags-serial
+        text: PrologFlags=Serial runs the scripts serially "with a significant penalty to job throughput on each node"; the role sets it with no reason written.
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [roles/slurm/vars/main.yml#PrologFlags]
+        verdict: open
+        finding: scheduler S4
+        until: 2027-01-05
+      - id: configless-scripts
+        text: Configless ships Prolog, Epilog and TaskProlog only when named without a path ("Limitations"); the role installs them on every node and names them by absolute path.
+        source: https://slurm.schedmd.com/configless_slurm.html
+        code: [roles/slurm/tasks/compute.yml#Include prolog/epilog, roles/slurm/vars/main.yml#TaskProlog]
+        verdict: conforms
+      - id: configless-includes
+        text: Configless ships included files only without path separators; plugstack.conf includes plugstack.conf.d by absolute path, written on every host.
+        source: https://slurm.schedmd.com/configless_slurm.html
+        code: [roles/slurm/tasks/plugstack.yml#Create the plugstack.conf.d directory]
+        verdict: conforms
+      - id: namespace-restart
+        text: 'namespace.yaml: PrologFlags=Contain and a base_path that is none of the dirs; after a change "slurmd on the respective nodes will need to be restarted ... (scontrol reconfigure is not sufficient)", and "care must be taken to make sure no jobs are running". The role checks the paths, then only restarts slurmctld and reconfigures slurmd.'
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/namespace.yaml.5
+        code: [roles/slurm/tasks/controller.yml, roles/slurm/templates/etc/slurm/namespace.yaml]
+        verdict: open
+        finding: scheduler S5
+        until: 2027-01-05
+      - id: gres-cores
+        text: gres.conf Cores align with sockets; a Cores change needs a slurmctld restart.
+        source: https://slurm.schedmd.com/gres.html
+        code: [roles/slurm/tasks/controller.yml#Configure gres.conf]
+        verdict: conforms
+      - id: gres-file-order
+        text: File= entries in increasing numeric order.
+        source: https://slurm.schedmd.com/gres.html
+        code: [roles/slurm/templates/etc/slurm/gres.conf]
+        verdict: conforms
+      - id: cuda-device-order
+        text: 'For NVML and CUDA numbering to match, "the CUDA_DEVICE_ORDER environmental variable must be set to CUDA_DEVICE_ORDER=PCI_BUS_ID"; nothing in the task prolog or the user environment sets it.'
+        source: https://slurm.schedmd.com/gres.html
+        code: [roles/slurm/templates/etc/slurm/task-prolog.d]
+        verdict: open
+        finding: scheduler S12
+        until: 2027-01-05
+      - id: restricted-cores
+        text: RestrictedCoresPerGPU needs autodetected GPUs or valid gres.conf Cores.
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [roles/slurm/templates/etc/slurm/gres.conf]
+        verdict: conforms
+      - id: healthcheck-timeout
+        text: HealthCheckProgram is killed after HealthCheckTimeout (default 60; 0 is reset to the default); NHC's own bound stays below it.
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [roles/slurm_paths/defaults/main.yml#nhc_timeout, roles/slurm/tasks/controller.yml#Check the slurm.conf template]
+        verdict: conforms
+      - id: unkillable-timeout
+        text: UnkillableStepTimeout at least 5 x MessageTimeout.
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [roles/slurm/defaults/main.yml#slurm_conf_defaults]
+        verdict: conforms
+      - id: upgrade-order
+        text: Upgrade slurmdbd, then slurmctld, then slurmd, then login nodes, within the compatibility window (3 prior releases from 24.11).
+        source: https://slurm.schedmd.com/upgrades.html
+        code: [playbooks/slurm-cluster/slurm-upgrade.yml, roles/slurm/tasks/version.yml#Refuse a Slurm version change Slurm does not support, roles/slurm/defaults/main.yml#slurm_upgrade_max_majors]
+        verdict: conforms
+      - id: upgrade-backup
+        text: 'Back up StateSaveLocation, the "Entire slurm configuration directory" and the database before upgrading, the database "preferably" after shutting down slurmdbd; the upgrade playbook backs up while the daemons run, and the backup has no /etc/slurm.'
+        source: https://slurm.schedmd.com/upgrades.html
+        code: [playbooks/slurm-cluster/slurm-upgrade.yml, roles/slurm_backup/defaults/main.yml]
+        verdict: open
+        finding: scheduler S8
+        until: 2027-01-05
+      - id: upgrade-timeouts
+        text: '"Increase configured SlurmdTimeout and SlurmctldTimeout values" for the upgrade, and restore them after.'
+        source: https://slurm.schedmd.com/upgrades.html
+        code: [playbooks/slurm-cluster/slurm-upgrade.yml, roles/slurm/defaults/main.yml#SlurmdTimeout]
+        verdict: deviates
+        reason: The upgrade drains each compute node before its slurmd is touched, so no running job can be killed by a node marked DOWN; the risk the guide names is limited to the controller's downtime, during which slurmctld marks no node.
+      - id: dbd-first-start
+        text: The first slurmdbd start after an upgrade (a database conversion) must not be killed by a systemd timeout.
+        source: https://slurm.schedmd.com/upgrades.html
+        code: [roles/slurm/tasks/service-files.yml#Let slurmdbd finish a database conversion, roles/slurm/defaults/main.yml#slurm_dbd_wait_timeout]
+        verdict: conforms
+      - id: recompile-plugins
+        text: Plugins built against Slurm are rebuilt after a major upgrade ("Customized Slurm Plugins").
+        source: https://slurm.schedmd.com/upgrades.html
+        code: [roles/slurm/defaults/main.yml#slurm_pyxis_deb_version, roles/slurm/tasks/packages-build.yml#Make pyxis depend on this Slurm]
+        verdict: conforms
+      - id: no-dpkg-restart
+        text: The daemons are not restarted by dpkg in the middle of an ordered upgrade (--no-start --no-stop-on-upgrade; handlers in Slurm's order).
+        source: https://slurm.schedmd.com/upgrades.html
+        code: [roles/slurm/tasks/packages-build.yml#Leave the daemons to the role]
+        verdict: conforms
+      - id: reboot-resume-timeout
+        text: '"A node will be marked DOWN if it doesn''t reboot within ResumeTimeout"; rolling updates need RebootProgram to be the upgrading reboot (deepops-reboot), which no task checks and a site''s own slurm.conf copy does not take from slurm_reboot_program, and an upgrade plus a GPU server''s reboot can outlast ResumeTimeout.'
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [roles/slurm/defaults/main.yml#slurm_reboot_program, roles/slurm/defaults/main.yml#slurm_resume_timeout, roles/rolling_updates/defaults/main.yml]
+        verdict: open
+        finding: scheduler S17
+        until: 2027-01-05
+      - id: return-to-service
+        text: ReturnToService=2 returns a DOWN node to service when it registers with a valid configuration, whatever set it DOWN.
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [roles/slurm/defaults/main.yml#slurm_return_to_service]
+        verdict: conforms
+      - id: job-submit-lua
+        text: job_submit.lua sits in the slurm.conf directory, must be fast (it runs under slurmctld's locks) and is reloaded when its mtime changes.
+        source: https://slurm.schedmd.com/job_submit_plugins.html
+        code: [roles/slurm/tasks/controller.yml#Configure job_submit.lua, roles/slurm/templates/etc/slurm/job_submit.lua.j2]
+        verdict: conforms
+      - id: authinfo-format
+        text: slurmdbd.conf documents AuthInfo as socket=<path>; a bare socket path (and AccountingStoragePass naming the socket) is the old format.
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurmdbd.conf.5
+        code: [roles/slurm/defaults/main.yml#AccountingStoragePass]
+        verdict: deviates
+        reason: src/interfaces/auth.c still reads a value without socket= and without = as the old format, and the path named is MUNGE's default socket, so the line changes nothing and can simply go.
+      - id: metrics-interval
+        text: 'Querying metrics takes slurmctld locks; "Configure appropriate scrape intervals in monitoring systems (e.g., 60-120 seconds)". The slurmctld sets are scraped at the global 15 s interval.'
+        source: https://slurm.schedmd.com/metrics.html
+        code: [roles/prometheus_paths/defaults/main.yml#prometheus_cfg_scrape_interval, roles/prometheus/templates/prometheus.yml.j2]
+        verdict: open
+        finding: scheduler S6
+        until: 2027-01-05
+      - id: metrics-endpoints
+        text: Avoid the jobs-users-accts set ("Performance Impact"); metrics/openmetrics is the prerequisite.
+        source: https://slurm.schedmd.com/metrics.html
+        code: [roles/prometheus/defaults/main.yml#prometheus_slurmctld_metrics, roles/slurm/defaults/main.yml#MetricsType]
+        verdict: conforms
+      - id: keys-documented
+        text: Every slurm.conf, cgroup.conf and slurmdbd.conf key set exists in the 26.05 man pages (the parser is case-insensitive).
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [plugins/filter/slurm_parameters.json, roles/slurm/defaults/main.yml#slurm_conf_defaults]
+        verdict: conforms
+      - id: db-placeholder-password
+        text: The placeholder slurm_db_password reaches MariaDB (the database user is created with it) before the slurmdbd.conf render refuses it.
+        source: "observed: roles/slurm/tasks/controller.yml and roles/slurm/vars/main.yml at the audited commit"
+        code: [roles/slurm/defaults/main.yml#slurm_db_password, roles/slurm/tasks/controller.yml]
+        verdict: open
+        finding: scheduler S14
+        until: 2027-01-05
+      - id: prolog-timeout-claim
+        text: '"Slurm waits for a prolog or epilog for ever by default" (the reason for PrologEpilogTimeout), not checked against the man page.'
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [roles/slurm/defaults/main.yml#PrologEpilogTimeout]
+        verdict: open
+        finding: scheduler 1.4 unverified claim (PrologEpilogTimeout default)
+        until: 2027-01-05
+      - id: adopt-fatal-claim
+        text: pam_slurm_adopt "fatal()s the sshd process" when it cannot initialise Slurm; observed on a node, not in the docs, not checked against the source.
+        source: "observed: an SSH login to a node without Slurm's configuration, Ubuntu 24.04, Slurm 26.05"
+        code: [roles/slurm/tasks/node-access.yml]
+        verdict: open
+        finding: scheduler 1.4 unverified claim (pam_slurm_adopt fatal)
+        until: 2027-01-05
+      - id: removeipc-claim
+        text: RemoveIPC=no keeps a job's IPC objects "(Slurm's FAQ)"; the FAQ was not read.
+        source: "observed: roles/slurm/tasks/shmfix.yml cites Slurm's FAQ"
+        code: [roles/slurm/defaults/main.yml#slurm_fix_shm, roles/slurm/tasks/shmfix.yml]
+        verdict: open
+        finding: scheduler 1.4 unverified claim (RemoveIPC, Slurm FAQ not read)
+        until: 2027-01-05
+      - id: autodetect-claim
+        text: With AutoDetect=nvml (slurm_manage_gpus) "a node without one only logs that it found none"; not verified.
+        source: https://slurm.schedmd.com/gres.html#AutoDetect
+        code: [roles/slurm/defaults/main.yml#slurm_gres_conf_defaults, roles/slurm/defaults/main.yml#slurm_manage_gpus]
+        verdict: open
+        finding: scheduler 1.4 unverified claim (AutoDetect=nvml)
+        until: 2027-01-05
+    assumptions:
+      - id: upgrade-window
+        kind: other
+        text: SchedMD supports upgrading across three prior major releases from 24.11 on.
+        source: https://slurm.schedmd.com/upgrades.html
+        code: [roles/slurm/defaults/main.yml#slurm_upgrade_max_majors]
+      - id: debian-control
+        kind: other
+        text: The shipped debian/control builds with Lua 5.3, has libdbus-1-dev, and no libbpf or libnuma build dependency.
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#debian/control
+        code: [roles/slurm/defaults/main.yml#slurm_deb_build_extra_deps, roles/slurm/defaults/main.yml#slurm_deb_lua_dev]
+      - id: slurmd-unit
+        kind: service
+        text: The packaged slurmd.service has Delegate=yes and KillMode=process.
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#etc/slurmd.service.in
+        code: [roles/slurm/tasks/compute.yml#Start slurmd]
+      - id: slurmdbd-type-simple
+        kind: service
+        text: The packaged slurmdbd unit is Type=simple, so it does not wait for readiness.
+        source: "observed: systemctl cat slurmdbd, Ubuntu 24.04, slurm-smd 26.05.6"
+        code: [roles/slurm/tasks/service-files.yml#Let slurmdbd finish a database conversion]
+      - id: unit-order
+        kind: service
+        text: slurmdbd orders after mariadb, and the Slurm units after munge.service.
+        source: "observed: systemctl cat slurmdbd slurmctld munge, Ubuntu 24.04, slurm-smd 26.05.6"
+        code: [roles/slurm/tasks/main.yml#Setup munge]
+      - id: munge-socket
+        kind: config-path
+        text: AuthInfo without socket= and without = is read as the old format, a socket path; MUNGE's default socket is /var/run/munge/munge.socket.2.
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/interfaces/auth.c
+        code: [roles/slurm/defaults/main.yml#AccountingStoragePass]
+      - id: lua-reload
+        kind: other
+        text: slurmctld reloads job_submit.lua only when its mtime is newer, so the script's state is kept between calls.
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/lua/slurm_lua.c
+        code: [roles/slurm/templates/etc/slurm/job_submit.lua.j2]
+      - id: job-submit-plugin
+        kind: other
+        text: JobSubmitPlugins empty loads no plugin; lua loads job_submit.lua from the slurm.conf directory.
+        source: https://slurm.schedmd.com/job_submit_plugins.html
+        code: [roles/slurm/defaults/main.yml#slurm_job_submit_plugins]
+      - id: reboot-unbounded
+        kind: other
+        text: slurmd runs RebootProgram with no time bound (run_args.max_wait = -1).
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/slurmd/slurmd/req.c
+        code: [roles/slurm/defaults/main.yml#slurm_reboot_program]
+      - id: healthcheck-at-start
+        kind: other
+        text: HealthCheckProgram runs when slurmd starts, before it registers, so a node coming back unhealthy is drained before it takes jobs.
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurm.conf.5
+        code: [roles/slurm/vars/main.yml#HealthCheckProgram]
+      - id: preempt-signals
+        kind: other
+        text: A preempted job gets SIGCONT and SIGTERM at once, then SIGCONT, SIGTERM and SIGKILL at its new end time after GraceTime (KillWait after); --signal is sent at preemption only with PreemptParameters=send_user_signal; batch jobs requeue with JobRequeue=1.
+        source: https://slurm.schedmd.com/preempt.html
+        code: [roles/slurm/defaults/main.yml#KillWait]
+    commands:
+      - {command: "sinfo; squeue --me", needs: [munge-auth]}
+      - {command: "sbatch --qos=QOS --gres=gpu:TYPE:N job.sbatch", needs: [munge-auth, apt-together, cgroup-v2, gres-cores]}
+      - {command: "srun --qos=QOS --time=T --gres=gpu:TYPE:1 --pty bash -i", needs: [munge-auth, cgroup-v2, gres-cores]}
+      - {command: "scancel JOBID; scontrol show job JOBID", needs: [munge-auth]}
+      - {command: "sacct -j JOBID --format=...; sacct -D; sreport; sshare; sprio", needs: [munge-auth, mysql-settings]}
+      - {command: "sacctmgr show assoc; sacctmgr show qos", needs: [munge-auth, mysql-settings]}
+      - {command: "sstat -j JOBID", needs: [munge-auth]}
+      - {command: "seff JOBID", needs: [apt-together]}
+      - {command: "ssh NODE (with a job of the user's on it)", needs: [adopt-config, adopt-last, pam-systemd-off, adopt-deny]}
+    own_settings:
+      slurm_force_rebuild: Rebuilds deepops' own package build when the repository already holds the version; no Slurm capability.
+      slurm_upgrade: Set only by deepops' upgrade playbook to let the role change the installed version in its order; no Slurm capability.
+      slurm_accounting_prune: Whether deepops' accounting convergence deletes QoS, accounts and associations its file does not list; no Slurm capability.
+      slurm_enable_prolog_epilog: Installs deepops' own prolog, epilog and task prolog scripts; Slurm runs none by default.
+      slurm_clear_old_prolog_epilog: Deletes files earlier deepops versions left in the prolog and epilog directories.
   - name: "Ubuntu build images (Slurm packages)"
     pin: "roles/slurm/defaults/main.yml#slurm_deb_build_images"
     version_from: "\"(\\d+\\.\\d+)\": \"ubuntu:"
@@ -15,3 +381,93 @@ upstreams:
     release_notes: https://documentation.ubuntu.com/release-notes/
     audit: pending
     reason: "The containers the Slurm packages are built in, one per Ubuntu release; their contents are not installed on hosts."
+  - name: "MUNGE"
+    pin: "roles/slurm/defaults/main.yml#slurm_deb_build_images"
+    scheme: distro
+    version: ["24.04"]
+    unaudited: ["22.04"]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [slurm]
+    release_notes: https://github.com/dun/munge/tags
+    documents:
+      - {url: https://github.com/dun/munge/wiki/Installation-Guide, title: MUNGE Installation Guide, read: 2026-12-06}
+    requirements:
+      - id: key-mode
+        text: 'The key "permissions should be set to 0600".'
+        source: https://github.com/dun/munge/wiki/Installation-Guide
+        code: [roles/slurm/tasks/munge.yml#Install the MUNGE key]
+        verdict: deviates
+        reason: The role sets 0400, owner munge, which is stricter; munged only reads the key.
+      - id: directories
+        text: /etc/munge 0700, /var/lib/munge 0711, /var/log/munge 0700 and /run/munge 0755, all owned by munge.
+        source: https://github.com/dun/munge/wiki/Installation-Guide
+        code: [roles/slurm/tasks/munge.yml#Install munge]
+        verdict: conforms
+      - id: clock-sync
+        text: The hosts' clocks agree within the credential TTL.
+        source: https://github.com/dun/munge/wiki/Installation-Guide
+        code: [roles/deepops_chrony]
+        verdict: conforms
+      - id: testing
+        text: The guide's tests, munge -n | unmunge on each host and decoding a credential made on another host.
+        source: https://github.com/dun/munge/wiki/Installation-Guide
+        code: [roles/slurm/tasks/munge.yml#Check MUNGE on its key]
+        verdict: conforms
+    assumptions:
+      - id: key-path
+        kind: config-path
+        text: munged reads its key from /etc/munge/munge.key.
+        source: https://github.com/dun/munge/wiki/Installation-Guide
+        code: [roles/slurm/tasks/munge.yml#Install the MUNGE key, roles/slurm_backup/defaults/main.yml#slurm_backup_munge_key]
+      - id: service
+        kind: service
+        text: Ubuntu's package runs munged as munge.service; Ubuntu 24.04 ships upstream 0.5.15 (0.5.15-4ubuntu0.1).
+        source: "observed: systemctl cat munge and dpkg -l munge, Ubuntu 24.04, 0.5.15-4ubuntu0.1"
+        code: [roles/slurm/tasks/munge.yml#Start munge]
+  - name: "PMIx and hwloc (Slurm runtime)"
+    pin: "roles/slurm/defaults/main.yml#slurm_deb_build_images"
+    scheme: distro
+    version: ["24.04"]
+    unaudited: ["22.04"]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [slurm]
+    release_notes: https://slurm.schedmd.com/mpi_guide.html
+    documents:
+      - {url: https://slurm.schedmd.com/mpi_guide.html, title: MPI Users Guide (26.05), read: 2026-12-06}
+      - {url: https://github.com/NVIDIA/pyxis/wiki/Setup, title: "Pyxis wiki, Setup (PMIx)", read: 2026-12-06}
+      - {url: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2, title: "Slurm release tarball 26.05.6 (debian/control)", read: 2026-12-06}
+    requirements:
+      - id: runtime-library
+        text: Slurm builds against the distribution's libpmix-dev and libhwloc-dev, and its packages do not depend on the PMIx runtime library, so the role installs it (libpmix2t64 on 24.04) on every host srun runs on.
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#debian/control
+        code: [roles/slurm/defaults/main.yml#slurm_pmix_runtime_package, roles/slurm/tasks/packages.yml#Install the Slurm packages]
+        verdict: conforms
+      - id: hwloc-version
+        text: The MPI guide warns against hwloc 2.5.0 to 2.7.0; Ubuntu 24.04 ships 2.10.0.
+        source: https://slurm.schedmd.com/mpi_guide.html
+        code: [roles/slurm/defaults/main.yml#slurm_deb_build_images]
+        verdict: conforms
+      - id: pyxis-pmix-env
+        text: The pyxis wiki's PMIx settings for containers in slurmd's environment, PMIX_MCA_ptl=^usock, PMIX_MCA_psec=none, PMIX_SYSTEM_TMPDIR=/var/empty, PMIX_MCA_gds=hash.
+        source: https://github.com/NVIDIA/pyxis/wiki/Setup
+        code: [roles/slurm/tasks/compute.yml#Configure slurmd for configless and pmix]
+        verdict: conforms
+      - id: same-security-domain
+        text: '"Any application compiled against PMIx should use the same PMIx or at least a PMIx with the same security domain than the one Slurm is using"; slurmd runs with PMIX_MCA_psec=none.'
+        source: https://slurm.schedmd.com/mpi_guide.html
+        code: [roles/slurm/tasks/compute.yml#Configure slurmd for configless and pmix]
+        verdict: deviates
+        reason: The pyxis wiki's set, so MPI jobs work inside enroot containers; the wiki's warning that psec=none "might be detrimental to security in a multi-tenant Slurm cluster" is accepted as written in the comment of roles/slurm/tasks/compute.yml.
+    assumptions:
+      - id: pmix-plugin
+        kind: other
+        text: With the distribution's PMIx 5.0.1, srun --mpi=list shows pmix with plugin version pmix_v5.
+        source: "observed: srun --mpi=list, Ubuntu 24.04, Slurm 26.05.6, libpmix2t64 5.0.1"
+        code: [roles/slurm/defaults/main.yml#slurm_deb_required_plugins]
+      - id: libraries-not-held
+        kind: other
+        text: libpmix2t64 and libhwloc15 follow Ubuntu's updates (same ABI within a release); running daemons keep the library they mapped, new steps load the new one.
+        source: "observed: dpkg -l and the unattended-upgrades hold list, Ubuntu 24.04"
+        code: [roles/os_updates/defaults/main.yml#os_updates_held_back]
+    commands:
+      - {command: "srun --mpi=pmix -N1 -n2 PROGRAM", needs: [runtime-library, pyxis-pmix-env]}

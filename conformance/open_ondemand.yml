@@ -1,23 +1,295 @@
 ---
+# The Open OnDemand portal (roles/open_ondemand, roles/open_ondemand_defaults): OSC's
+# ondemand and ondemand-dex packages and NodeSource's Node.js. From the upstream
+# conformance audit of 2026-12-06 (user environment group, section 3). The docs are the
+# ood-documentation branch latest (version 4.2), which osc.github.io serves; the source
+# is the OSC/ondemand tag of the pinned release.
 upstreams:
   - name: "Open OnDemand"
     pin: "roles/open_ondemand/defaults/main.yml#open_ondemand_version"
     scheme: semver
     version: "4.2.5"
+    roles: [open_ondemand, open_ondemand_defaults]
     release_notes: https://osc.github.io/ood-documentation/latest/release-notes.html
-    audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    documents:
+      - {url: https://osc.github.io/ood-documentation/latest/requirements.html, title: Requirements, read: 2026-12-06}
+      - {url: https://osc.github.io/ood-documentation/latest/installation/install-software.html, title: Install software, read: 2026-12-06}
+      - {url: https://osc.github.io/ood-documentation/latest/installation/modify-system-security.html, title: Modify system security, read: 2026-12-06}
+      - {url: https://osc.github.io/ood-documentation/latest/installation/add-ssl.html, title: Secure Apache httpd (add SSL), read: 2026-12-06}
+      - {url: https://osc.github.io/ood-documentation/latest/installation/add-cluster-config.html, title: Add cluster configuration, read: 2026-12-06}
+      - {url: https://osc.github.io/ood-documentation/latest/installation/resource-manager/slurm.html, title: Configure Slurm, read: 2026-12-06}
+      - {url: https://osc.github.io/ood-documentation/latest/security.html, title: Security, read: 2026-12-06}
+      - {url: https://osc.github.io/ood-documentation/latest/release-notes/v4.2-release-notes.html, title: v4.2 release notes (with upgrade instructions), read: 2026-12-06}
+      - {url: https://osc.github.io/ood-documentation/latest/release-notes/v4.1-release-notes.html, title: "v4.1 release notes (cluster name, NodeJS 22, job composer)", read: 2026-12-06}
+      - {url: https://osc.github.io/ood-documentation/latest/reference/files/ood-portal-yml.html, title: "ood_portal.yml reference (listen_addr_port, use_rewrites, security_strict_transport, custom_vhost_directives, host_regex)", read: 2026-12-06}
+      - {url: https://osc.github.io/ood-documentation/latest/reference/files/ondemand-d-ymls.html, title: "ondemand.d reference (nav_bar, custom_pages)", read: 2026-12-06}
+      - {url: https://osc.github.io/ood-documentation/latest/customizations.html, title: "Customizations (allowlist, SSH allowlist, shell, widgets)", read: 2026-12-06}
+      - {url: https://github.com/OSC/ood-documentation/tree/latest, title: "ood-documentation, branch latest (authentication/oidc_crypto.inc)", read: 2026-12-06}
+      - {url: https://github.com/OSC/ondemand/blob/v4.2.5/ood-portal-generator/lib/ood_portal_generator/view.rb, title: ood-portal-generator view.rb (v4.2.5), read: 2026-12-06}
+      - {url: https://github.com/OSC/ondemand/blob/v4.2.5/ood-portal-generator/lib/ood_portal_generator/application.rb, title: ood-portal-generator application.rb (v4.2.5), read: 2026-12-06}
+      - {url: https://github.com/OSC/ondemand/blob/v4.2.5/packaging/deb/postinst, title: Debian package postinst (v4.2.5), read: 2026-12-06}
+      - {url: https://apt.osc.edu/ondemand/4.2/web/apt/dists/noble/main/binary-amd64/Packages, title: "OSC apt index, 4.2 noble", read: 2026-12-06}
+    requirements:
+      - id: supported-os
+        text: Ubuntu 24.04 x86_64 is supported; 4.2 drops 22.04.
+        source: https://osc.github.io/ood-documentation/latest/requirements.html
+        code: [roles/open_ondemand/meta/main.yml#platforms, roles/open_ondemand/tasks/present.yml#Check the portal settings]
+        verdict: conforms
+      - id: release-package
+        text: Step 2 "Add repository" installs ondemand-release-web_4.2.0-noble_all.deb, which writes the ondemand-web and NodeSource (node_22.x nodistro main) sources.
+        source: https://osc.github.io/ood-documentation/latest/installation/install-software.html
+        code: [roles/open_ondemand/tasks/repos.yml#Add the package repositories, roles/open_ondemand/defaults/main.yml#open_ondemand_repo_key_url]
+        verdict: deviates
+        reason: 'The role writes the same two repositories itself as deb822 sources with signed-by keys (checksum and fingerprint checked) and pins, as the 4.2 notes allow: "If not using OnDemand''s release packages, the DEB-GPG-KEY-ondemand-SHA512 should be downloaded and used by the OnDemand repository''s signed-by".'
+      - id: install
+        text: Step 4 apt install ondemand.
+        source: https://osc.github.io/ood-documentation/latest/installation/install-software.html
+        code: [roles/open_ondemand/vars/main.yml#open_ondemand_packages, roles/open_ondemand/tasks/install.yml#Install the pinned packages]
+        verdict: conforms
+      - id: start-apache
+        text: Step 5 start and enable apache2.
+        source: https://osc.github.io/ood-documentation/latest/installation/install-software.html
+        code: [roles/open_ondemand/tasks/config.yml#Start the portal and Dex]
+        verdict: conforms
+      - id: apache-modules
+        text: The package's postinst enables rewrite, lua, headers, proxy, proxy_http and proxy_wstunnel.
+        source: https://github.com/OSC/ondemand/blob/v4.2.5/packaging/deb/postinst
+        code: [roles/open_ondemand/vars/main.yml#open_ondemand_apache_modules]
+        verdict: conforms
+      - id: ssl
+        text: '"Secure Apache httpd": servername and an ssl: list in ood_portal.yml (the full chain in SSLCertificateFile, read by Apache 2.4.8 and later).'
+        source: https://osc.github.io/ood-documentation/latest/installation/add-ssl.html
+        code: [roles/open_ondemand/templates/ood_portal.yml.j2#SSLCertificateFile, roles/open_ondemand_defaults/defaults/main.yml#open_ondemand_servername]
+        verdict: conforms
+      - id: https-redirect
+        text: Plain HTTP "should redirect you to the HTTP over SSL" (a port 80 virtual host, use_rewrites true by default).
+        source: https://osc.github.io/ood-documentation/latest/installation/add-ssl.html
+        code: [roles/open_ondemand/templates/ood_portal.yml.j2#use_rewrites, roles/open_ondemand/templates/ood_portal.yml.j2#ErrorDocument 400]
+        verdict: deviates
+        reason: The portal serves one port only, with TLS; plain HTTP on that port gets mod_ssl's 400, which ErrorDocument 400 turns into a redirect to the https URL (shown with curl).
+      - id: oidc-passphrase
+        text: 'oidc_crypto_passphrase must be set ("Centers must provide this or the program will fail"), and the generator raises "oidc_crypto_passphrase must be set when using OIDC."'
+        source: https://github.com/OSC/ondemand/blob/v4.2.5/ood-portal-generator/lib/ood_portal_generator/view.rb
+        code: [roles/open_ondemand/defaults/main.yml#open_ondemand_oidc_crypto_passphrase, roles/open_ondemand/tasks/present.yml#Check the portal settings, roles/open_ondemand/tasks/config.yml#Generate the Apache and Dex configuration]
+        verdict: conforms
+      - id: cluster-file-name
+        text: The cluster file is named after Slurm's ClusterName ("important"); from 4.1 OnDemand passes the file name to Slurm.
+        source: https://osc.github.io/ood-documentation/latest/installation/resource-manager/slurm.html
+        code: [roles/open_ondemand/tasks/config.yml#Describe the Slurm cluster, roles/open_ondemand/defaults/main.yml#open_ondemand_cluster_name]
+        verdict: conforms
+      - id: cluster-options
+        text: The cluster option is discouraged, conf is optional, copy_environment defaults to false.
+        source: https://osc.github.io/ood-documentation/latest/installation/add-cluster-config.html
+        code: [roles/open_ondemand/templates/cluster.yml.j2#copy_environment]
+        verdict: conforms
+      - id: export-none
+        text: 'The Slurm adapter "defaults to issuing CLI commands with the --export flag set to NONE ... This can cause issues with jobs that require srun"; the workaround is export SLURM_EXPORT_ENV=ALL in a script_wrapper. The role writes neither a script_wrapper nor copy_environment true.'
+        source: https://osc.github.io/ood-documentation/latest/installation/resource-manager/slurm.html
+        code: [roles/open_ondemand/templates/cluster.yml.j2]
+        verdict: open
+        finding: user-env O3
+        until: 2027-01-05
+      - id: allowlist-env
+        text: OOD_ALLOWLIST_PATH in nginx_stage.yml pun_custom_env ("We recommend setting this environment variable in /etc/ood/config/nginx_stage.yml").
+        source: https://osc.github.io/ood-documentation/latest/customizations.html
+        code: [roles/open_ondemand/templates/nginx_stage.yml.j2#OOD_ALLOWLIST_PATH, roles/open_ondemand/defaults/main.yml#open_ondemand_allowlist_paths]
+        verdict: conforms
+      - id: allowlist-scope
+        text: '"the Job Composer, File Editor, and Files app respect the allowlist", and it "is not enforced across every action a user can take in an app"; the role''s comments say the file browser and shell open only these directories, but the shell app is an SSH session the allowlist does not restrict.'
+        source: https://osc.github.io/ood-documentation/latest/customizations.html
+        code: [roles/open_ondemand/defaults/main.yml#open_ondemand_allowlist_paths, roles/open_ondemand/templates/nginx_stage.yml.j2]
+        verdict: open
+        finding: user-env O6 (C6)
+        until: 2027-01-05
+      - id: host-regex
+        text: host_regex "should always have a domain name that your center owns"; the default allows all hosts.
+        source: https://osc.github.io/ood-documentation/latest/reference/files/ood-portal-yml.html
+        code: [roles/open_ondemand/defaults/main.yml#open_ondemand_host_regex]
+        verdict: conforms
+      - id: upgrade
+        text: 'Upgrade: the repository, apt --only-upgrade install ondemand and ondemand-dex, update_ood_portal, try-restart apache2, try-restart ondemand-dex, nginx_stage nginx_clean -f. A change of the ondemand-dex package alone does not restart ondemand-dex (only a change the generator makes does); whether the package''s own scripts restart it was not checked.'
+        source: https://osc.github.io/ood-documentation/latest/release-notes/v4.2-release-notes.html
+        code: [roles/open_ondemand/tasks/install.yml, roles/open_ondemand/tasks/config.yml#Generate the Apache and Dex configuration]
+        verdict: open
+        finding: user-env O5
+        until: 2027-01-05
+      - id: shell-allowlist
+        text: Hosts named as v2.login.host are on the shell app's SSH allowlist automatically; the default port is 22.
+        source: https://osc.github.io/ood-documentation/latest/customizations.html
+        code: [roles/open_ondemand/templates/cluster.yml.j2#login, roles/open_ondemand/defaults/main.yml#open_ondemand_login_host]
+        verdict: conforms
+      - id: system-security
+        text: SELinux and firewalld steps are for RHEL; on Ubuntu the host's ingress policy opens the portal's port.
+        source: https://osc.github.io/ood-documentation/latest/installation/modify-system-security.html
+        code: [roles/ingress_policy]
+        verdict: conforms
+      - id: rebuild-branch
+        text: 'dpkg-query''s ${db:Status-Abbrev} is three characters, so a line reads "ii  ondemand 4.2.5" with two spaces; the install task''s tests look for one space, so dpkg -V ondemand never runs and the rebuild of a broken install (or of another release''s release package) never happens.'
+        source: "observed: dpkg-query -W -f '${db:Status-Abbrev} ${binary:Package} ${Version}\\n' ondemand ondemand-release-web, Ubuntu 24.04"
+        code: [roles/open_ondemand/tasks/install.yml]
+        verdict: open
+        finding: user-env O1
+        until: 2027-01-05
+      - id: restart-puns-claim
+        text: '"OOD''s docs: restart the per-user servers after either changes" (nginx_stage.yml, cluster files): the sentence was not found in the pages read; the upgrade notes do end with nginx_clean -f.'
+        source: https://osc.github.io/ood-documentation/latest/release-notes/v4.2-release-notes.html
+        code: [roles/open_ondemand/tasks/config.yml#Configure the per-user servers]
+        verdict: open
+        finding: user-env C11 unverified claim
+        until: 2027-01-05
+      - id: apt-delay-claim
+        text: '"OSC publishes each release there some days after its git tag": consistent with the apt index lagging the newest git tag, but no upstream statement found.'
+        source: https://apt.osc.edu/ondemand/4.2/web/apt/dists/noble/main/binary-amd64/Packages
+        code: [roles/open_ondemand/defaults/main.yml#open_ondemand_version]
+        verdict: open
+        finding: user-env C12 unverified claim
+        until: 2027-01-05
+      - id: sudoers-claim
+        text: The www-data sudo rule in /etc/sudoers.d/ood belongs to the ondemand package and nothing else (roles/open_ondemand/README.md); /etc/sudoers.d was not readable and the packaging was not checked for the file.
+        source: "observed: roles/open_ondemand/README.md, Ubuntu 24.04"
+        code: [roles/open_ondemand/README.md]
+        verdict: open
+        finding: user-env C13 unverified claim
+        until: 2027-01-05
+      - id: a2dismod-claim
+        text: '"a2dismod refuses a module whose package is gone": Apache and Debian tooling, outside the docs read.'
+        source: "observed: roles/open_ondemand/tasks/config.yml comment"
+        code: [roles/open_ondemand/tasks/config.yml]
+        verdict: open
+        finding: user-env C14 unverified claim
+        until: 2027-01-05
+      - id: nav-bar-claim
+        text: '"a list replaces OOD''s own menu" (nav_bar): the reference entry was found, its text not read in full.'
+        source: https://osc.github.io/ood-documentation/latest/reference/files/ondemand-d-ymls.html
+        code: [roles/open_ondemand/defaults/main.yml#open_ondemand_nav_groups]
+        verdict: open
+        finding: user-env C15 unverified claim
+        until: 2027-01-05
+    assumptions:
+      - id: drops-jammy
+        kind: other
+        text: '"Open OnDemand version 4.2 drops support for Ubuntu 22.04."'
+        source: https://osc.github.io/ood-documentation/latest/release-notes/v4.2-release-notes.html
+        code: [roles/open_ondemand/meta/main.yml#platforms]
+      - id: generator-checksum
+        kind: other
+        text: The generator keeps the checksum of what it last wrote and, without --force, refuses a file that differs (exit 4) and writes <file>.new.
+        source: https://github.com/OSC/ondemand/blob/v4.2.5/ood-portal-generator/lib/ood_portal_generator/application.rb
+        code: [roles/open_ondemand/tasks/config.yml#Read the portal's Apache config and the checksum the generator last wrote]
+      - id: generator-copies
+        kind: path
+        text: The generator moves the file it replaces to <file>.<YYYYmmddTHHMMSS> at every change, with no option not to.
+        source: https://github.com/OSC/ondemand/blob/v4.2.5/ood-portal-generator/lib/ood_portal_generator/application.rb
+        code: [roles/open_ondemand/tasks/config.yml#Remove all but the newest replaced copy of the portal's configuration]
+      - id: execstartpre-ignored
+        kind: service
+        text: '"The systemd unit for httd and apache2 ignore this failure" (the generator run before Apache starts).'
+        source: https://github.com/OSC/ood-documentation/tree/latest#authentication/oidc_crypto.inc
+        code: [roles/open_ondemand/tasks/config.yml#Generate the Apache and Dex configuration]
+      - id: cluster-name-passed
+        kind: config-path
+        text: '"The value passed is the configuration''s filename"; /etc/ood/config/clusters.d/<ClusterName>.yml.'
+        source: https://osc.github.io/ood-documentation/latest/release-notes/v4.1-release-notes.html
+        code: [roles/open_ondemand/defaults/main.yml#open_ondemand_cluster_name]
+    commands:
+      - {command: "Files app in the portal", needs: [allowlist-env, allowlist-scope]}
+      - {command: "Jobs > Job Composer: a job that runs srun", needs: [cluster-file-name, export-none]}
+      - {command: "Clusters > Shell Access", needs: [shell-allowlist]}
+    own_settings:
+      open_ondemand_tls_metrics: deepops' own certificate-expiry metric and its timer; no Open OnDemand feature.
   - name: "ondemand-dex"
     pin: "roles/open_ondemand/defaults/main.yml#open_ondemand_dex_version"
     scheme: semver
     version: "2.45.1.2"
+    roles: [open_ondemand]
     release_notes: https://github.com/dexidp/dex/releases
-    audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    documents:
+      - {url: https://osc.github.io/ood-documentation/latest/authentication/dex.html, title: OnDemand authentication with Dex, read: 2026-12-06}
+      - {url: https://dexidp.io/docs/connectors/ldap/, title: Dex LDAP connector (fetch summary), read: 2026-12-06}
+      - {url: https://github.com/OSC/ondemand/blob/v4.2.5/ood-portal-generator/lib/ood_portal_generator/dex.rb, title: ood-portal-generator dex.rb (v4.2.5), read: 2026-12-06}
+      - {url: https://github.com/OSC/ondemand/blob/v4.2.5/ood-portal-generator/lib/ood_portal_generator/view.rb, title: ood-portal-generator view.rb (v4.2.5), read: 2026-12-06}
+    requirements:
+      - id: install-start
+        text: apt-get install ondemand-dex, then enable and start ondemand-dex.
+        source: https://osc.github.io/ood-documentation/latest/authentication/dex.html
+        code: [roles/open_ondemand/vars/main.yml#open_ondemand_packages, roles/open_ondemand/tasks/config.yml#Start the portal and Dex]
+        verdict: conforms
+      - id: connectors
+        text: '"If this value is not provided the default behavior is to set a static password of `password` for user `ood@localhost`"; the role refuses an empty connector list.'
+        source: https://osc.github.io/ood-documentation/latest/authentication/dex.html
+        code: [roles/open_ondemand/defaults/main.yml#open_ondemand_dex_connectors, roles/open_ondemand/tasks/present.yml#Check the portal settings]
+        verdict: conforms
+      - id: ldap-tls
+        text: LDAP "preferably with SSL"; with bindPW in it, ood_portal.yml is chmod 0600 root:root.
+        source: https://osc.github.io/ood-documentation/latest/authentication/dex.html
+        code: [roles/open_ondemand/vars/main.yml#startTLS, roles/open_ondemand/tasks/config.yml#Configure the portal]
+        verdict: conforms
+      - id: ldap-port-bindpw
+        text: Port 389 is "for insecure or StartTLS connections"; bindPW must not contain $ (the generated password uses letters, digits, - and _).
+        source: https://dexidp.io/docs/connectors/ldap/
+        code: [roles/open_ondemand/vars/main.yml#bindPW, roles/site_secrets/library/site_secret.py]
+        verdict: conforms
+      - id: email-attr
+        text: 'emailAttr: "Required. Attribute to map to Email."'
+        source: https://dexidp.io/docs/connectors/ldap/
+        code: [roles/open_ondemand/vars/main.yml#emailAttr]
+        verdict: conforms
+      - id: localhost-only
+        text: Behind Apache (dex_uri default /dex), Dex should "listen only on localhost and only via HTTP".
+        source: https://osc.github.io/ood-documentation/latest/authentication/dex.html
+        code: [roles/open_ondemand/templates/ood_portal.yml.j2]
+        verdict: conforms
+      - id: remote-user-claim
+        text: The role's comment says the portal maps the email claim to the local account; the generator maps oidc_remote_user_claim, default preferred_username, and sets it to email only without connectors. The role does set preferredUsernameAttr uid, so only the comment is wrong.
+        source: https://github.com/OSC/ondemand/blob/v4.2.5/ood-portal-generator/lib/ood_portal_generator/view.rb
+        code: [roles/open_ondemand/vars/main.yml#open_ondemand_dex_ldap_connector]
+        verdict: open
+        finding: user-env O6 (C3)
+        until: 2027-01-05
+      - id: telemetry-all-interfaces
+        text: 'The generator hard-codes Dex telemetry on 0.0.0.0:5558 (dex.rb, no ood_portal.yml key); the role''s "one port" statement holds for Apache only and the validator does not look at it.'
+        source: https://github.com/OSC/ondemand/blob/v4.2.5/ood-portal-generator/lib/ood_portal_generator/dex.rb
+        code: [roles/open_ondemand_defaults/defaults/main.yml#open_ondemand_port]
+        verdict: open
+        finding: user-env O4
+        until: 2027-01-05
+    assumptions:
+      - id: dex-port
+        kind: port
+        text: Dex listens on 127.0.0.1:5556 behind Apache, and its telemetry on all interfaces at 5558.
+        source: "observed: ss -ltn and curl http://127.0.0.1:5558/healthz, Ubuntu 24.04, ondemand-dex 2.45.1.2"
+        code: [roles/open_ondemand/templates/ood_portal.yml.j2]
+      - id: certificate-not-copied
+        kind: other
+        text: Behind Apache (dex_uri set) Dex does not use the certificate (ssl? false), so a certificate change needs no Dex restart.
+        source: https://github.com/OSC/ondemand/blob/v4.2.5/ood-portal-generator/lib/ood_portal_generator/dex.rb
+        code: [roles/open_ondemand/defaults/main.yml#open_ondemand_tls_cert_src]
+      - id: static-fallback
+        kind: other
+        text: Without connectors the generator adds Dex's static_passwords user ood@localhost.
+        source: https://github.com/OSC/ondemand/blob/v4.2.5/ood-portal-generator/lib/ood_portal_generator/dex.rb
+        code: [roles/open_ondemand/defaults/main.yml#open_ondemand_dex_connectors]
+    commands:
+      - {command: "log in to the portal (Dex, a directory user)", needs: [connectors, ldap-tls, email-attr]}
   - name: "Node.js (NodeSource)"
     pin: "roles/open_ondemand/defaults/main.yml#open_ondemand_nodejs_version"
     scheme: semver
     version: "22.23.5-1nodesource1"
+    roles: [open_ondemand]
     release_notes: https://nodejs.org/en/blog/release
-    audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    documents:
+      - {url: https://osc.github.io/ood-documentation/latest/release-notes/v4.1-release-notes.html, title: "v4.1 release notes (NodeJS 22)", read: 2026-12-06}
+      - {url: https://apt.osc.edu/ondemand/4.2/web/apt/dists/noble/main/binary-amd64/Packages, title: "OSC apt index, 4.2 noble (ondemand's Depends)", read: 2026-12-06}
+      - {url: https://osc.github.io/ood-documentation/latest/requirements.html, title: Requirements, read: 2026-12-06}
+    requirements:
+      - id: nodejs-22
+        text: NodeJS 22 "(Every OS)"; the ondemand package depends on nodejs (>= 22.0), (<< 23.0).
+        source: https://osc.github.io/ood-documentation/latest/release-notes/v4.1-release-notes.html
+        code: [roles/open_ondemand/defaults/main.yml#open_ondemand_nodejs_version, roles/open_ondemand/defaults/main.yml#open_ondemand_nodejs_repo_url]
+        verdict: conforms
+    assumptions:
+      - id: depends
+        kind: other
+        text: 'ondemand 4.2.5 depends on "nodejs (>= 22.0), nodejs (<< 23.0)", which Ubuntu does not ship; the requirements page''s Ubuntu 24.04 list (nodejs 20, ondemand-nginx 1.26) is stale, the index is authoritative.'
+        source: https://apt.osc.edu/ondemand/4.2/web/apt/dists/noble/main/binary-amd64/Packages
+        code: [roles/open_ondemand/tasks/repos.yml#Add the package repositories]

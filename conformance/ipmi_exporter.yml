@@ -1,9 +1,37 @@
 ---
+# The IPMI exporter (roles/prometheus-ipmi-exporter), in-band through /dev/ipmi0. From the
+# upstream conformance audit of 2026-12-06 (monitoring group, IPMI exporter section).
+# The upstream configuration and privileges pages were not read.
 upstreams:
   - name: "IPMI exporter"
     pin: "roles/prometheus-ipmi-exporter/defaults/main.yml#ipmi_exporter_container"
     scheme: semver
     version: "v1.10.1"
+    roles: [prometheus-ipmi-exporter]
     release_notes: https://github.com/prometheus-community/ipmi_exporter/releases
-    audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    documents:
+      - {url: https://raw.githubusercontent.com/prometheus-community/ipmi_exporter/v1.10.1/README.md, title: README, read: 2026-12-06}
+      - {url: https://prometheus.io/docs/operating/security/, title: Prometheus security model (exporters), read: 2026-12-06}
+    requirements:
+      - id: local-metrics-container
+        text: '"NOTE: you should only use containers for collecting remote metrics"; "Collecting host-local IPMI metrics requires root privileges". The role runs the container for local metrics as root (--user 0 --device /dev/ipmi0), with no reason written.'
+        source: https://raw.githubusercontent.com/prometheus-community/ipmi_exporter/v1.10.1/README.md
+        code: [roles/prometheus-ipmi-exporter/tasks/present.yml#Run ipmi-exporter]
+        verdict: open
+        finding: monitoring IPMI exporter DEVIATION (local metrics from a root container)
+        until: 2027-01-05
+      - id: remote-endpoint
+        text: '"anyone with HTTP access to these exporters can make them send requests to arbitrary endpoints"; the exporter also serves /ipmi?target= on every host, as root, so users of a host can make it run FreeIPMI against any address. Not considered in the role.'
+        source: https://prometheus.io/docs/operating/security/
+        code: [roles/prometheus-ipmi-exporter/templates/config.yml.j2, roles/prometheus-ipmi-exporter/tasks/present.yml#Run ipmi-exporter]
+        verdict: open
+        finding: monitoring IPMI exporter DEVIATION (multi-target endpoint open)
+        until: 2027-01-05
+      - id: in-band
+        text: The in-band collectors through /dev/ipmi0 with the kernel modules ipmi_devintf and ipmi_si; hosts without /dev/ipmi0 are skipped.
+        source: https://raw.githubusercontent.com/prometheus-community/ipmi_exporter/v1.10.1/README.md
+        code: [roles/prometheus-ipmi-exporter/defaults/main.yml#ipmi_exporter_kernel_modules, roles/prometheus-ipmi-exporter/defaults/main.yml#ipmi_exporter_collectors, roles/prometheus-ipmi-exporter/tasks/present.yml#Skip hosts without a BMC]
+        expect: {ipmi_exporter_kernel_modules: {contains: [ipmi_devintf, ipmi_si]}}
+        verdict: conforms
+    own_settings:
+      ipmi_exporter_service_enabled: Whether systemd starts deepops' container unit at boot; a service toggle of our own, no upstream capability.

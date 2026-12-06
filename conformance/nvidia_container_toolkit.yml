@@ -1,9 +1,102 @@
 ---
+# The NVIDIA Container Toolkit (roles/nvidia_container_toolkit): its install, and its use
+# by enroot's GPU hook, Podman (CDI) and Docker. Written from the upstream conformance
+# audit of 2026-12-06 (nvidia group, section 4: install; containers group, section 5:
+# runtime use).
 upstreams:
   - name: "NVIDIA Container Toolkit"
     pin: "roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_version"
     scheme: semver
     version: "1.20.2-1"
+    roles: [nvidia_container_toolkit]
     release_notes: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/release-notes.html
-    audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    documents:
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html, title: Installing the NVIDIA Container Toolkit, read: 2026-12-06}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html, title: Support for Container Device Interface, read: 2026-12-06}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/troubleshooting.html, title: Troubleshooting, read: 2026-12-06}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/release-notes.html, title: Release notes, read: 2026-12-06}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html, title: Specialized configurations with Docker, read: 2026-12-06}
+    requirements:
+      - id: prerequisites
+        text: The driver is installed first; ca-certificates, curl and gnupg2 are prerequisites (curl is replaced by get_url, reason written).
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
+        code: [roles/nvidia_container_toolkit/tasks/ubuntu.yml#Ubuntu | install repository prerequisites]
+        verdict: conforms
+      - id: repository
+        text: The repository from nvidia.github.io with a signed-by keyring; the role signs it by the downloaded key only, checked by sha256.
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
+        code:
+          - roles/nvidia_container_toolkit/tasks/ubuntu.yml#Ubuntu | add the NVIDIA Container Toolkit repository
+          - roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_repo_gpg_checksum
+        verdict: conforms
+      - id: packages
+        text: Install nvidia-container-toolkit, nvidia-container-toolkit-base, libnvidia-container-tools and libnvidia-container1 at one NVIDIA_CONTAINER_TOOLKIT_VERSION.
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
+        code:
+          - roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_packages
+          - roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_version
+          - roles/nvidia_container_toolkit/tasks/ubuntu.yml#Ubuntu | install NVIDIA Container Toolkit
+        expect:
+          nvidia_container_toolkit_packages: {contains: [nvidia-container-toolkit, nvidia-container-toolkit-base, libnvidia-container-tools, libnvidia-container1]}
+        verdict: conforms
+      - id: docker-runtime
+        text: For Docker, nvidia-ctk runtime configure --runtime=docker writes the runtime, then Docker restarts; the guide does not set the NVIDIA runtime as the default.
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
+        code:
+          - roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_configure_docker
+          - roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_set_as_default_runtime
+          - roles/nvidia_container_toolkit/vars/main.yml#_nvidia_container_toolkit_docker_runtime
+          - roles/nvidia_container_toolkit/tasks/docker.yml#Docker | register the NVIDIA runtime
+        expect: {nvidia_container_toolkit_configure_docker: true, nvidia_container_toolkit_set_as_default_runtime: false}
+        verdict: conforms
+      - id: cdi-refresh
+        text: CDI for Podman; nvidia-cdi-refresh regenerates /var/run/cdi/nvidia.yaml on toolkit or driver install and at boot, not on driver removal or MIG reconfiguration ("restart the nvidia-cdi-refresh.service").
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html
+        code:
+          - roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_cdi
+          - roles/nvidia_container_toolkit/tasks/present.yml#Keep the CDI specification refreshed
+          - roles/nvidia_container_toolkit/tasks/present.yml#Refresh the CDI specification after every package change (Debian family)
+          - roles/nvidia_container_toolkit/tasks/present.yml#Generate the CDI specification
+        expect: {nvidia_container_toolkit_cdi: true}
+        verdict: conforms
+      - id: daemon-reload
+        text: 'Known issue: containers given GPUs by the legacy hook lose them after systemctl daemon-reload; workarounds are the cgroupfs driver, explicit device nodes, or CDI.'
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/troubleshooting.html
+        code: [roles/nvidia-dcgm-exporter/tasks/present.yml#Run dcgm-exporter]
+        verdict: conforms
+      - id: enroot-hook
+        text: enroot's GPU hook uses libnvidia-container (nvidia-container-cli --user configure --no-cgroups), so libnvidia-container-tools is installed where enroot runs GPU containers.
+        source: "observed: /etc/enroot/hooks.d/98-nvidia.sh of the enroot 4.2.1-1 package, Ubuntu 24.04"
+        code: [roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_packages]
+        expect:
+          nvidia_container_toolkit_packages: {contains: [libnvidia-container-tools]}
+        verdict: conforms
+      - id: rootless-docker
+        text: Rootless Docker needs nvidia-container-cli.no-cgroups.
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
+        verdict: not-applicable
+        reason: No rootless Docker on the cluster (the docker-rootless role is retired); rootless Podman on the nodes gets GPUs through CDI.
+      - id: eol-packages
+        text: The role's comment "nvidia-docker2 / nvidia-container-runtime are end-of-life and replaced by these" was not re-read (consistent with the guide installing only the four packages).
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
+        code: [roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_packages]
+        verdict: open
+        finding: nvidia K-C3 unverified claim
+        until: 2027-01-05
+    assumptions:
+      - id: cdi-units
+        kind: service
+        text: The package's nvidia-cdi-refresh path and service units write /var/run/cdi/nvidia.yaml on install, driver changes and boot (the release that brought them, 1.18 in the role's comment, was not checked).
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html
+        code: [roles/nvidia_container_toolkit/tasks/present.yml#Keep the CDI specification refreshed]
+      - id: legacy-hook-reload
+        kind: other
+        text: A container given GPUs by the legacy hook loses them on every systemd daemon-reload, so dcgm-exporter takes its GPUs as a CDI device.
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/troubleshooting.html
+        code: [roles/nvidia-dcgm-exporter/tasks/present.yml#Run dcgm-exporter]
+    commands:
+      - {command: "srun --gres=gpu:TYPE:1 --container-image=nvcr.io#nvidia/cuda:TAG nvidia-smi -L", needs: [packages, enroot-hook]}
+      - {command: "podman run --rm --device nvidia.com/gpu=all IMAGE nvidia-smi -L", needs: [packages, cdi-refresh]}
+      - {command: "docker run --rm --gpus 1 IMAGE nvidia-smi -L (admins on a node)", needs: [packages, docker-runtime]}
+    own_settings:
+      nvidia_container_toolkit_set_docker_tuning: Merges deepops' own daemon.json defaults (shm size, memlock and stack ulimits) for plain docker run of NGC containers; the audit judged no document row on it.

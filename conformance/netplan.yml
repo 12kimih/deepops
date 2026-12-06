@@ -1,0 +1,92 @@
+---
+# netplan (roles/netplan; also the BMC leg roles/bmc writes through it), Ubuntu 24.04's
+# netplan.io. From the upstream conformance audit of 2026-12-06 (os-base group,
+# "netplan"). The man pages were read installed; their noble pages are the same text.
+upstreams:
+  - name: netplan.io
+    pin: roles/netplan/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    unaudited: [Ubuntu jammy]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [netplan]
+    release_notes: https://manpages.ubuntu.com/manpages/noble/man8/netplan-apply.8.html
+    documents:
+      - {url: https://manpages.ubuntu.com/manpages/noble/man8/netplan-try.8.html, title: netplan-try(8), read: 2026-12-06}
+      - {url: https://manpages.ubuntu.com/manpages/noble/man8/netplan-apply.8.html, title: netplan-apply(8), read: 2026-12-06}
+      - {url: https://manpages.ubuntu.com/manpages/noble/man8/netplan-generate.8.html, title: netplan-generate(8), read: 2026-12-06}
+    requirements:
+      - id: try-rollback
+        text: 'A remote change uses netplan try so a bad configuration rolls back, to "prevent an administrator being permanently locked out"; the role re-implements it (copy aside, a systemd-run timer that restores and applies, then disarm), with the reason that try "waits for a key press", while netplan-try(8) says a configuration "can be confirmed or rejected interactively or by sending the SIGUSR1 or SIGINT signals".'
+        source: https://manpages.ubuntu.com/manpages/noble/man8/netplan-try.8.html
+        code: [roles/netplan/tasks/apply.yml, roles/netplan/defaults/main.yml#netplan_rollback_seconds]
+        verdict: open
+        finding: os-base N1
+        until: 2027-01-05
+      - id: state-virtual-devices
+        text: 'Known issue: virtual devices (bond, bridge, vlan) dropped from the YAML are not removed; use --state with a backup of the old YAML. The role runs plain netplan apply although it keeps the previous YAML.'
+        source: https://manpages.ubuntu.com/manpages/noble/man8/netplan-apply.8.html
+        code: [roles/netplan/tasks/apply.yml, roles/netplan/vars/main.yml#netplan_rollback_dir]
+        verdict: open
+        finding: os-base N4
+        until: 2027-01-05
+      - id: verify-revert
+        text: 'Known issue: after a try timeout, verify the network was in fact reverted; nothing checks or reports the rollback''s result.'
+        source: https://manpages.ubuntu.com/manpages/noble/man8/netplan-try.8.html
+        code: [roles/netplan/tasks/apply.yml, roles/netplan/vars/main.yml#netplan_rollback_unit]
+        verdict: open
+        finding: os-base N5
+        until: 2027-01-05
+      - id: file-mode
+        text: netplan YAML readable by root only (netplan warns on world-readable files); written 0600.
+        source: "observed: netplan.io 1.1.2-8ubuntu1~24.04.3 CLI source under /usr/share/netplan/netplan_cli"
+        code: [roles/netplan/tasks/apply.yml]
+        verdict: conforms
+      - id: validate
+        text: netplan generate exits non-zero on a parse error; the role runs it before applying and puts the copy back when it is refused.
+        source: https://manpages.ubuntu.com/manpages/noble/man8/netplan-generate.8.html
+        code: ["roles/netplan/tasks/apply.yml", "roles/netplan/tasks/apply.yml#Put the previous configuration back"]
+        verdict: conforms
+      - id: one-manager
+        text: Do not run two network managers on the links netplan renders; netplan apply restarts NetworkManager when its files change.
+        source: "observed: netplan.io 1.1.2 cli/commands/apply.py"
+        code: [roles/netplan/defaults/main.yml#netplan_conflicting_manager, "roles/netplan/tasks/main.yml#Keep the other network manager out of the way"]
+        verdict: conforms
+      - id: wait-online
+        text: Boot waits for the configured links (systemd-networkd-wait-online enabled where netplan renders to networkd).
+        source: "observed: systemd-networkd-wait-online enabled on the audited Ubuntu 24.04 host (systemd 255)"
+        code: [roles/netplan/defaults/main.yml#netplan_wait_online, "roles/netplan/tasks/main.yml#Let boot wait for the configured links"]
+        expect: {netplan_wait_online: true}
+        verdict: conforms
+      - id: arm-first-collect
+        text: 'The new file is written before the way back is armed, and systemd-run runs without --collect: "units that ran and failed are kept in memory until the user explicitly resets their failure state", so after one failed rollback the next run fails at arming with the new file in place and no way back.'
+        source: "observed: man systemd-run(1) (-G, --collect), systemd 255"
+        code: [roles/netplan/tasks/apply.yml, roles/netplan/vars/main.yml#netplan_rollback_unit]
+        verdict: open
+        finding: os-base N2
+        until: 2027-01-05
+      - id: one-host-at-a-time
+        text: netplan apply reconfigures every networkd link, the uplink included; playbooks/generic/netplan.yml applies one host at a time, playbooks/utilities/bmc.yml applies through the same tasks on all hosts in parallel.
+        source: "observed: netplan.io 1.1.2 cli/commands/apply.py (networkctl reconfigure on every managed link)"
+        code: [playbooks/utilities/bmc.yml, playbooks/generic/netplan.yml]
+        verdict: open
+        finding: os-base N3
+        until: 2027-01-05
+      - id: reconfigure-blip
+        text: Whether networkctl reconfigure drops a link's addresses for a moment.
+        source: "observed: man networkctl(1), systemd 255"
+        code: [roles/netplan/tasks/apply.yml]
+        verdict: open
+        finding: "cannot verify: networkctl(1) does not say whether reconfigure drops a link's addresses for a moment"
+        until: 2027-01-05
+    assumptions:
+      - id: apply-actions
+        kind: other
+        text: netplan apply runs systemctl daemon-reload, networkctl reload and networkctl reconfigure on every link networkd manages, falls back to restarting systemd-networkd, and restarts NetworkManager when its files changed.
+        source: "observed: netplan.io 1.1.2 cli/commands/apply.py and cli/utils.py"
+        code: [roles/netplan/tasks/apply.yml]
+      - id: package-upgrade
+        kind: maintainer-script
+        text: A netplan.io upgrade does not restart networking (no restart in its postinst); the generator runs at boot.
+        source: "observed: /var/lib/dpkg/info netplan.io scripts, netplan.io 1.1.2-8ubuntu1~24.04.3"
+        code: [roles/netplan/defaults/main.yml#netplan_config]
