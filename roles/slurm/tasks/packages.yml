@@ -24,16 +24,7 @@
     name: package_repos
     tasks_from: repo
   vars:
-    package_repos_repo:
-      name: deepops-slurm
-      uris: "file:{{ slurm_repo_dir }}"
-      suites: [./]
-      key_src: "{{ slurm_repo_signing_pubkey_file }}"
-      pin:
-        - {packages: slurm-smd slurm-smd-*, pin: "version {{ slurm_deb_version }}", priority: 990}
-        - {packages: "{{ slurm_pyxis_package }}", pin: "version {{ slurm_pyxis_deb_version }}", priority: 990}
-      # The one-line source and the extensionless hold this role wrote before.
-      legacy_files: [/etc/apt/sources.list.d/deepops-slurm.list, /etc/apt/preferences.d/deepops-slurm]
+    package_repos_repo: "{{ _slurm_repo }}"
 
 - name: Remove the distribution's Slurm, which would conflict with the packages
   ansible.builtin.include_role:

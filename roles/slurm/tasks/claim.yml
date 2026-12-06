@@ -1,0 +1,25 @@
+---
+# What this role writes, recorded (roles/component_record tasks_from: claim): its own files
+# (slurm_items) and the Slurm repository's (by the repository's name). Reads settings and
+# writes nothing but the record, so it also runs alone, record-only, while the site holds
+# the role back from its deploy (playbooks/utilities/record-claims.yml).
+- name: Record what this role writes
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: slurm
+    component_record_items: "{{ slurm_items }}"
+  tags: [always]
+
+- name: Record the Slurm repository's files
+  ansible.builtin.include_role:
+    name: package_repos
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    package_repos_repo: "{{ _slurm_repo }}"
+  tags: [always]

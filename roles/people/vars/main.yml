@@ -1,5 +1,10 @@
 ---
 # What this role writes, for its claim (roles/component_record tasks_from: claim):
 # useradd's HOME_MODE is a line in the package's /etc/login.defs, which has no drop-in
-# directory: an edit: item, never removed.
-people_items: ["edit:/etc/login.defs"]
+# directory: an edit: item, never removed. And the textfile of when each person's files
+# here fall due (tasks/purge_metric.yml, roles/textfile_keep), where one is written.
+people_items:
+  - "edit:/etc/login.defs"
+  - "file:{{ node_exporter_prom_dir }}/people-purge.prom"
+  - "file:{{ node_exporter_prom_keep_dir }}/people-purge.prom"
+  - "file:/etc/tmpfiles.d/deepops-textfile-people-purge.conf"
