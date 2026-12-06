@@ -265,9 +265,12 @@ A short description of the historical Jenkins test matrix is outlined below. The
 
 Roles can carry [Ansible Molecule](https://molecule.readthedocs.io/en/latest/) scenarios,
 which run the role alone in a container and catch what the end-to-end tests do not.
-Every role with a scenario (`roles/<role>/molecule/<scenario>/molecule.yml`) is tested
-for each pull request: the CI matrix is `scripts/deepops/molecule.py list`, never a hand
-list.
+Every scenario (`roles/<role>/molecule/<scenario>/molecule.yml`) is tested for each push
+and pull request, one CI job each: the matrix is `scripts/deepops/molecule.py list`, never
+a hand list, and a scenario CI leaves out is in its `EXCLUDED` with the reason. Molecule
+runs only in CI or on a workstation: `scripts/check.sh` and the commit hooks never start
+it, and `molecule.py test` refuses on a host DeepOps deployed (one with its component or
+deploy record), because the container gets `SYS_ADMIN` and the host's cgroup tree.
 
 Molecule runs the role in a Docker container with systemd, so services start and
 restart as on a node. The container is never privileged and gets no host devices: it
@@ -285,8 +288,8 @@ scenario: Docker inside the container needs the privilege it never gets, and
 From the repository root, after `scripts/setup.sh` (Docker, `.venv`, Galaxy content):
 
 ```bash
-uv run scripts/deepops/molecule.py test              # every role
-uv run scripts/deepops/molecule.py test sshd nhc     # some roles
+uv run scripts/deepops/molecule.py test                  # every scenario
+uv run scripts/deepops/molecule.py test sshd nhc/absent  # a role's, or one
 ```
 
 Each role's containers are named after the role, so two roles can run at once on one
@@ -310,7 +313,7 @@ adds:
    scenario replaces the shared one.
 3. A component's removal is a scenario of its own (`molecule/absent/`): present, then
    absent, then a rerun that changes nothing.
-4. Run `uv run scripts/deepops/molecule.py test <role>`; CI picks the role up by itself.
+4. Run `uv run scripts/deepops/molecule.py test <role>`; CI picks the scenario up by itself.
 
 ## DeepOps Deployment Validation
 
