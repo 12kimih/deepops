@@ -1,0 +1,18 @@
+---
+# bubblewrap (roles/bubblewrap): users' own sandboxes, AI coding agents' among them, with
+# the AppArmor profile that lets bwrap create user namespaces where Ubuntu restricts
+# them. Every host it runs on converges to deepops_components (present on slurm-cluster
+# while slurm_enable_bubblewrap is on, removed elsewhere).
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  tags:
+    - bubblewrap
+  roles:
+    - role: deploy_defaults
+    - role: bubblewrap
+      bubblewrap_state: "{{ deepops_components.bubblewrap | component_phase(deepops_phase) }}"
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

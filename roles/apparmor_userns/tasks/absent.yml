@@ -1,0 +1,48 @@
+---
+# Only the profiles this role wrote, by their mark: a package's go with their package, a
+# site's own file of the same name stays loaded and in place. Unloaded first, while the
+# file still says which profiles it holds.
+- name: Check for the profiles this role wrote
+  ansible.builtin.stat:
+    path: "{{ _apparmor_userns_dir }}/{{ item.file }}"
+  loop: "{{ _apparmor_userns_written }}"
+  loop_control:
+    label: "{{ item.file }}"
+  register: apparmor_userns_files
+
+- name: Read the profiles
+  ansible.builtin.slurp:
+    src: "{{ item.stat.path }}"
+  loop: "{{ apparmor_userns_files.results | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item.file }}"
+  register: apparmor_userns_texts
+
+- name: Read the names of the profiles
+  ansible.builtin.command:
+    argv: ["{{ _apparmor_userns_parser }}", --names, "{{ item.source }}"]
+  loop: "{{ apparmor_userns_texts.results }}"
+  loop_control:
+    label: "{{ item.source }}"
+  register: apparmor_userns_names
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+  when: (item.content | b64decode) is search('roles/apparmor_userns')
+
+- name: Unload the profiles the kernel lists
+  change_command:
+    argv: ["{{ _apparmor_userns_parser }}", --remove, "{{ item.item.source }}"]
+  loop: "{{ apparmor_userns_names.results | selectattr('stdout_lines', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.item.source }}"
+  vars:
+    _loaded: "{{ apparmor_userns_loaded.content | default('') | b64decode }}"
+  when:
+    - apparmor_userns_fs.stat.exists
+    - item.stdout_lines | select('in', _loaded | regex_findall('(?m)^(\\S+) \\(')) | list | length > 0
+
+- name: Remove the profiles this role wrote
+  ansible.builtin.include_role:
+    name: marked_files
+  vars:
+    marked_files_absent: "{{ _apparmor_userns_written | map(attribute='file') | map('regex_replace', '^', _apparmor_userns_dir ~ '/') | list }}"

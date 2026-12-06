@@ -147,6 +147,7 @@ hosts it no longer belongs on (with its switch, or only when it is named in
 | `enroot` | `enroot` | `slurm_install_enroot` | `slurm-cluster` | `nvidia_container_toolkit` | with its switch |
 | `pyxis` | `pyxis` | `slurm_install_enroot`, `slurm_install_pyxis` | `slurm-cluster` | `enroot` | with its switch |
 | `podman` | `podman` | `slurm_install_podman` | `slurm-node` | - | with its switch |
+| `bubblewrap` | `bubblewrap` | `slurm_enable_bubblewrap` | `slurm-cluster` | - | with its switch |
 | `container_storage_gc` | `container_storage_gc` | `slurm_enable_container_storage_gc` | `slurm-cluster` | - | with its switch |
 | `rolling_updates` | `rolling_updates` | `slurm_enable_rolling_updates` | the first `slurm-master` | - | with its switch |
 | `openmpi` | `openmpi` | `slurm_cluster_install_openmpi` | `slurm-cluster` | - | with its switch |

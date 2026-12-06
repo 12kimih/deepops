@@ -1,0 +1,9 @@
+---
+# Where AppArmor keeps its profiles, the kernel's switch and list, its parser and the
+# profiles' owner: variables so a test plays the role against a directory of its own.
+_apparmor_userns_dir: /etc/apparmor.d
+_apparmor_userns_knob: /proc/sys/kernel/apparmor_restrict_unprivileged_userns
+_apparmor_userns_loaded: /sys/kernel/security/apparmor/profiles
+_apparmor_userns_parser: apparmor_parser
+_apparmor_userns_owner: root
+_apparmor_userns_written: "{{ apparmor_userns_profiles | selectattr('program', 'defined') | list }}"

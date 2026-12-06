@@ -1,0 +1,27 @@
+---
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: bubblewrap
+    component_record_action: begin
+    component_record_items: "{{ bubblewrap_items }}"
+
+- name: Install bubblewrap
+  repo_package:
+    name: "{{ bubblewrap_packages }}"
+    state: present
+
+- name: Let bwrap create user namespaces
+  ansible.builtin.include_role:
+    name: apparmor_userns
+  vars:
+    apparmor_userns_profiles: "{{ _bubblewrap_profiles }}"
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: bubblewrap
+    component_record_action: present
+    component_record_items: "{{ bubblewrap_items }}"

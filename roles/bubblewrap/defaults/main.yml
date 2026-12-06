@@ -1,0 +1,16 @@
+---
+# present, absent or kept (docs/deepops/component-state.md): bubblewrap (bwrap), the
+# unprivileged sandbox programs build their own sandboxes with (AI coding agents'
+# sandboxes among them), for every user on every host of the cluster. A deploy sets it
+# from deepops_components (slurm_enable_bubblewrap).
+#
+# Installing the package is not enough where the kernel restricts unprivileged user
+# namespaces (Ubuntu 23.10 and later, kept on: roles/enroot): bwrap is moved to the
+# profile that denies it every capability in its namespace and stops at "bwrap: setting
+# up uid map: Permission denied". It gets the profile Ubuntu's release notes and Claude
+# Code's sandboxing guide give for such a program (roles/apparmor_userns): unconfined,
+# with `userns`, attached to the installed path only. What a user can do with it, a
+# user can already do with rootless podman (its own profiles grant the same); bwrap
+# turns setuid programs off inside (PR_SET_NO_NEW_PRIVS) and reaches the filesystem as
+# the user who runs it.
+bubblewrap_state: present

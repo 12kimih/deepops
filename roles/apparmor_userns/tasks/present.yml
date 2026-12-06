@@ -1,0 +1,61 @@
+---
+- name: Write the profiles of the programs that may create user namespaces
+  ansible.builtin.template:
+    src: profile.j2
+    dest: "{{ _apparmor_userns_dir }}/{{ item.file }}"
+    owner: "{{ _apparmor_userns_owner }}"
+    group: "{{ _apparmor_userns_owner }}"
+    mode: "0644"
+  loop: "{{ _apparmor_userns_written }}"
+  loop_control:
+    label: "{{ item.file }}"
+  register: apparmor_userns_templates
+
+- name: Check for the profiles
+  ansible.builtin.stat:
+    path: "{{ _apparmor_userns_dir }}/{{ item.file }}"
+  loop: "{{ apparmor_userns_profiles }}"
+  loop_control:
+    label: "{{ item.file }}"
+  register: apparmor_userns_files
+
+# A --check preview writes nothing: the profiles this role would write are not there yet.
+- name: Fail without a profile its package ships
+  ansible.builtin.fail:
+    msg: >-
+      The kernel restricts unprivileged user namespaces, but
+      {{ _missing | map(attribute='item.file') | join(', ') }} is missing from
+      {{ _apparmor_userns_dir }}, so the program it names cannot create one. Reinstall
+      the package that ships it.
+  vars:
+    _missing: "{{ apparmor_userns_files.results | rejectattr('stat.exists') | rejectattr('item.program', 'defined') | list }}"
+  when:
+    - _missing | length > 0
+    - not apparmor_userns_package_pending | bool
+
+# The names the kernel lists a file's profiles by (podman's is podman, enroot's the path
+# it attaches to); apparmor_parser --names reads the file and loads nothing.
+- name: Read the names of the profiles
+  ansible.builtin.command:
+    argv: ["{{ _apparmor_userns_parser }}", --names, "{{ item.stat.path }}"]
+  loop: "{{ apparmor_userns_files.results | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item.file }}"
+  register: apparmor_userns_names
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Load the profiles the kernel does not list or that changed
+  change_command:
+    argv: ["{{ _apparmor_userns_parser }}", --replace, --write-cache, "{{ item.item.stat.path }}"]
+  loop: "{{ apparmor_userns_names.results }}"
+  loop_control:
+    label: "{{ item.item.item.file }}"
+  vars:
+    _loaded: "{{ apparmor_userns_loaded.content | default('') | b64decode }}"
+    _changed: "{{ apparmor_userns_templates.results | selectattr('changed') | map(attribute='item.file') | list }}"
+  when:
+    - apparmor_userns_fs.stat.exists
+    - apparmor_userns_reload | bool
+      or item.item.item.file in _changed
+      or item.stdout_lines | reject('in', _loaded | regex_findall('(?m)^(\\S+) \\(')) | list | length > 0

@@ -786,6 +786,25 @@ def podman_local(ctx):
     return "podman runs"
 
 
+# The sandbox an AI coding agent makes: its own user, PID and network namespaces over a
+# read-only root (roles/bubblewrap gives bwrap the AppArmor profile Ubuntu's restriction
+# of user namespaces asks for).
+BWRAP = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+         "--unshare-user", "--unshare-pid", "--unshare-net", "--die-with-parent"]  # fmt: skip
+
+
+@step("bwrap_local", "local", covers=[r"bwrap .*"])
+def bwrap_local(ctx):
+    """bubblewrap makes an unprivileged sandbox as a user, where the kernel restricts
+    user namespaces too (roles/bubblewrap)."""
+    if not shutil.which("bwrap"):
+        raise Skip("bubblewrap is not installed on this host (roles/bubblewrap)")
+    out = ctx.must([*BWRAP, "sh", "-c", "echo inside"], timeout=60, what="bwrap")
+    if out.strip() != "inside":
+        raise Fail(f"bwrap ran, but its command said {last_line(out)!r}")
+    return "a sandbox with its own user, PID and network namespaces"
+
+
 def netrc(text):
     """[(machine, login)] of a netrc file's lines; passwords are never kept."""
     entries, tokens = [], text.split()
@@ -1083,6 +1102,7 @@ JOB_DOCS = {
     "job_pyxis_save_name": "--container-name reuse across steps and --container-save",
     "job_podman": "podman build and run, and enroot import podman://",
     "job_podman_short_name": "podman build of a Dockerfile with a Docker Hub short name",
+    "job_bwrap": "bwrap makes a sandbox with its own user, PID and network namespaces",
     "gpu_visible": "nvidia-smi sees exactly the allocated GPU",
     "gpu_cuda_default": "a CUDA program built with the default module runs on the GPU",
     "gpu_pyxis": "a GPU container through Pyxis sees the GPU",
@@ -1239,6 +1259,14 @@ job_step(
     ' && echo "built=1"',
     judge_keys(built="1"),
 )
+job_step(
+    "job_bwrap",
+    "job-cpu",
+    'command -v bwrap >/dev/null || { echo "bwrap=absent"; exit 1; };'
+    ' echo "inside=$(' + shlex.join(BWRAP) + ' sh -c "echo 1")"',
+    judge_keys(inside="1"),
+)
+
 
 # job-gpu: the one GPU job (G1)
 job_step(

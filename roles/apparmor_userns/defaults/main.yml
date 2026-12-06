@@ -1,0 +1,34 @@
+---
+# apparmor_userns -- the one way a role lets a program create unprivileged user
+# namespaces where the kernel restricts them (Ubuntu 23.10 and later,
+# kernel.apparmor_restrict_unprivileged_userns=1, which the restriction stays at). Ubuntu
+# 24.04's release notes: the kernel "restricts the use of unprivileged user namespaces",
+# an unconfined program that makes one is moved to a profile that denies "the subsequent
+# use of any capabilities within the user namespace", and a program that builds its own
+# sandbox is given a profile with the `unconfined` flag and the `userns,` permission,
+# as the apparmor package's own profiles for podman, crun and flatpak are. Included by a
+# role with its programs:
+#
+#   - ansible.builtin.include_role:
+#       name: apparmor_userns
+#     vars:
+#       apparmor_userns_profiles:
+#         - {file: podman}                          # a package ships it: it must be there
+#         - {file: bwrap, program: /usr/bin/bwrap}  # this role writes it
+#
+# Each profile is loaded where the kernel restricts user namespaces and AppArmor is
+# visible, by what the kernel lists (its names from `apparmor_parser --names`), so one
+# unloaded by hand or failed at a package's install is loaded again. Elsewhere (an older
+# kernel, a container) nothing is written or loaded.
+
+# The profiles, each by its file under /etc/apparmor.d; with `program` this role writes
+# it for that path (marked as roles/apparmor_userns), without one a package ships it.
+apparmor_userns_profiles: []
+# present, or absent: the profiles this role wrote are unloaded and removed (a package's
+# stay with their package).
+apparmor_userns_state: present
+# Load them again even where loaded: the package that ships them was just replaced.
+apparmor_userns_reload: false
+# The package that ships them is not installed yet (a --check preview of a first
+# install): a missing file is then no failure.
+apparmor_userns_package_pending: false

@@ -59,7 +59,7 @@ upstreams:
       - id: apparmor-userns
         text: Ubuntu's apparmor_restrict_unprivileged_userns must be 0 "unless {datadir}/enroot/apparmor.profile is installed"; the .deb installs the profile as /etc/apparmor.d/enroot.
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md
-        code: [roles/enroot/defaults/main.yml#enroot_apparmor_global_disable, roles/enroot/tasks/ubuntu.yml#Ubuntu | load enroot's AppArmor profile]
+        code: [roles/enroot/defaults/main.yml#enroot_apparmor_global_disable, roles/enroot/tasks/ubuntu.yml#Ubuntu | let enroot-nsenter create user namespaces, roles/apparmor_userns/tasks/present.yml#Load the profiles the kernel does not list or that changed]
         expect: {enroot_apparmor_global_disable: false}
         verdict: conforms
       - id: rhel-kernel-args
@@ -125,7 +125,7 @@ upstreams:
         kind: config-path
         text: The .deb installs /etc/apparmor.d/enroot, which grants userns create to /usr/bin/enroot-nsenter only.
         source: "observed: dpkg -L enroot and the profile's text, Ubuntu 24.04, 4.2.1-1"
-        code: [roles/enroot/tasks/ubuntu.yml#Ubuntu | check for enroot's AppArmor profile]
+        code: [roles/enroot/tasks/ubuntu.yml#Ubuntu | let enroot-nsenter create user namespaces, roles/apparmor_userns/tasks/present.yml#Fail without a profile its package ships]
       - id: helpers-capset
         kind: file-capability
         text: Both image helpers always call capset for their capabilities; the user namespace path is compiled out (#if 0).

@@ -1,0 +1,11 @@
+# Managed by roles/apparmor_userns: {{ item.program }} may create user namespaces and is
+# otherwise unconfined, as the apparmor package's profiles for podman, crun and flatpak.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile {{ item.file }} {{ item.program }} flags=(unconfined) {
+  userns,
+
+  # Site-specific additions and overrides. See local/README for details.
+  include if exists <local/{{ item.file }}>
+}

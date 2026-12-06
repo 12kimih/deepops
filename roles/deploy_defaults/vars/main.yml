@@ -345,6 +345,11 @@ deepops_component_registry:
     user: [podman_local, job_podman, job_podman_short_name, gpu_podman_cdi]
     rules:
       - {switch: "{{ slurm_install_podman }}", group: slurm-node}
+  # bubblewrap for users' own sandboxes on every host, with its user namespace profile.
+  bubblewrap:
+    user: [bwrap_local, job_bwrap]
+    rules:
+      - {switch: "{{ slurm_enable_bubblewrap }}", group: slurm-cluster}
   # The daily cleanup of users' podman storage and enroot cache; the stores themselves
   # are users' data and stay when it goes.
   container_storage_gc:
