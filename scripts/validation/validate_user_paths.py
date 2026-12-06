@@ -30,8 +30,12 @@ Tiers (only local runs unless named):
 Every job is a batch job that waits for itself (sbatch --wait), on the QoS --qos names
 (a smoke job must not take a team's quota; a site may refuse interactive GPU jobs on any
 other QoS). Before each job one read of the nodes and jobs picks the node it is pinned
-to: one with idle resources, or, with --may-preempt QOS, one where every running job is
-of that QoS; none, and the step is skipped.
+to: one whose free cores of the kind the job may use (a CPU job never gets the cores
+RestrictedCoresPerGPU keeps for GPU jobs), memory and GPUs cover it, or, with
+--may-preempt QOS, one where every running job is of that QoS; none, and the step is
+skipped. Slurm is then asked the same request with --test-only: it must start now and
+preempt no job of another QoS, or the job is not submitted; a job not started within
+--start-within seconds is cancelled.
 
 Steps that need a directory the compute nodes see work in a mktemp directory under the
 user's scratch directory (the site's scratch root), removed at the end; local steps work
@@ -123,6 +127,7 @@ class Context:
     output: str = ""
     cleanups: list = field(default_factory=list)
     queued: int = 0
+    jobs: list = field(default_factory=list)  # the last read of Slurm's jobs
 
     def run(self, argv, timeout=60, env=None, input=None):
         """(rc, out, err) of ARGV, bounded (cluster_tools.proc); remembered as the step's
@@ -1426,18 +1431,47 @@ def job_env(ctx, work, name, **extra):
     }
 
 
+# How far in the future a dry run may place the start and still mean "now" (seconds).
+START_SLACK = 60
+
+
 def submit(ctx, argv, name, timeout, env, jobs=1):
-    """Run a job that waits for itself (sbatch --wait / srun) under the queue cap; the
-    job is cancelled on a timeout or an interrupt (slurm_job)."""
+    """Run a job that waits for itself (sbatch --wait) under the queue cap, only where it
+    starts at once and displaces no one it may not: (rc, out, err, skipped), SKIPPED
+    saying why it was not run or not kept.
+      1. Slurm is asked the same request with --test-only first: it must start now and
+         preempt only jobs of a --may-preempt QoS (none by default).
+      2. The job must start within --start-within seconds (one read of its state);
+         still pending, it is cancelled with Slurm's reason.
+    It is cancelled on a timeout or an interrupt (slurm_job)."""
     if jobs > MAX_QUEUED:
         raise ValueError(f"{jobs} jobs at once is more than {MAX_QUEUED}")
+
+    def run(a, timeout):
+        return proc.outcome(a, timeout=timeout, env={**env, "SLURM_TIME_FORMAT": "standard"})
+
+    rc, start, preempts, text = slurm_job.will_run(run, argv)
+    if rc != 0:
+        return rc, "", text, f"Slurm would not take it: {last_line(text)}"
+    if start is None or start > time.time() + START_SLACK:
+        return 1, "", text, f"Slurm would not start it now: {last_line(text)}"
+    qos_of = {j["job_id"]: j["qos"] for j in ctx.jobs}
+    outside = [f"{i} ({qos_of.get(i, '?')})" for i in preempts if qos_of.get(i) not in ctx.args.may_preempt]
+    if outside:
+        return 1, "", text, "Slurm would preempt " + ", ".join(outside)
+
+    def state(job_name):
+        rc, out, _ = proc.outcome(["squeue", "--me", "--name=" + job_name, "-h", "-o", "%T|%r"], timeout=60)
+        return [tuple(ln.split("|", 1)) for ln in out.splitlines() if "|" in ln] if rc == 0 else []
+
     ctx.queued = jobs
     try:
-        return slurm_job.run_job(
-            lambda a, timeout: proc.outcome(a, timeout=timeout, env=env), argv, name, timeout
-        )
+        rc, out, err, pending = slurm_job.run_started(run, argv, name, timeout, ctx.args.start_within, state)
     finally:
         ctx.queued = 0
+    if pending:
+        return rc, out, err, f"not started within {ctx.args.start_within} s ({pending}): cancelled"
+    return rc, out, err, ""
 
 
 def sacct_states(ctx, job_id):
@@ -1482,7 +1516,11 @@ def tier_job_cpu(ctx):
         "--nodes=1", "--nodelist=" + node, "--ntasks=2", "--cpus-per-task=2", "--mem=8G", "--time=30", *qos, str(script),
     ]  # fmt: skip
     started = time.monotonic()
-    rc, out, err = submit(ctx, argv, name, 35 * 60, env)
+    rc, out, err, skipped = submit(ctx, argv, name, 35 * 60, env)
+    if skipped:
+        for s in [*steps, *meta.values()]:
+            record(ctx, s, "skip", f"{node}: {skipped}", shlex.join(argv), err or out)
+        return
     output = (work / "job-cpu.out").read_text(errors="replace") if (work / "job-cpu.out").exists() else ""
     job_id = out.strip().split(";")[0] if out.strip() else ""
     if rc != 0 and not job_id:
@@ -1557,10 +1595,12 @@ def tier_job_cpu(ctx):
     except Skip as e:
         record(ctx, meta["job_tmp_gone"], "skip", str(e), shlex.join(check), "")
     else:
-        rc, out, err = submit(ctx, check, name, 10 * 60, env)
+        rc, out, err, skipped = submit(ctx, check, name, 10 * 60, env)
         said = (work / "tmp-gone.out").read_text(errors="replace") if (work / "tmp-gone.out").exists() else ""
         gone = re.search(r"gone=(\S+)", said)
-        status = {"1": "pass", "0": "fail"}.get(gone.group(1) if gone else "", "skip" if rc == 0 else "fail")
+        status = {"1": "pass", "0": "fail"}.get(
+            gone.group(1) if gone else "", "skip" if rc == 0 or skipped else "fail"
+        )
         record(
             ctx,
             meta["job_tmp_gone"],
@@ -1600,7 +1640,11 @@ def tier_job_cpu(ctx):
         "sbatch", "--wait", "--parsable", "--job-name=" + name, "--array=0-1%1", "--time=3", "-n1", "--cpus-per-task=1",
         "--mem=1G", "--nodelist=" + anode, "--output=" + str(work / "array-%a.out"), *qos, "--wrap", "echo task=$SLURM_ARRAY_TASK_ID",
     ]  # fmt: skip
-    rc, out, err = submit(ctx, array, name, 15 * 60, env, jobs=2)
+    rc, out, err, skipped = submit(ctx, array, name, 15 * 60, env, jobs=2)
+    if skipped:
+        record(ctx, meta["job_array"], "skip", f"{anode}: {skipped}", shlex.join(array), err or out)
+        job_scancel(ctx, name, qos, env)
+        return
     said = sorted(
         (work / f"array-{i}.out").read_text().strip() for i in (0, 1) if (work / f"array-{i}.out").exists()
     )
@@ -1818,11 +1862,15 @@ STEPS["gpu_job"] = Step("gpu_job", "job-gpu", None, (), (), "", "the one GPU job
 # reorders them, and "may preempt jobs which are not strictly in preemption priority
 # order" (Slurm 26.05 doc/html/preempt.shtml, Preemption Design and Operation). So the
 # suite picks the node itself, from one read of nodes and jobs, and pins the job to it
-# (--nodelist): a node whose free CPUs, memory and GPUs cover the job, or, only with
-# --may-preempt, a node where EVERY running job is of a QoS named there (any job on the
-# node holds CPUs and memory, so any could be chosen). No qualifying node: the step is
-# skipped, never submitted. Left open: a job that starts on the node between the read
-# and the submission (no sbatch option makes an allocation fail instead of preempt).
+# (--nodelist): a node whose free cores (of the kind the job may use: node_free),
+# memory and GPUs cover the job, or, only with --may-preempt, a node where EVERY running
+# job is of a QoS named there (any job on the node holds CPUs and memory, so any could
+# be chosen). No qualifying node: the step is skipped, never submitted. Then submit()
+# asks Slurm the same request with --test-only (it must start now and preempt no job
+# of another QoS) and cancels a job not started within --start-within seconds. What
+# stays open: a job that starts on the node between the dry run and the submission,
+# until the --start-within bound cancels ours (sbatch 26.05 has no option that makes an
+# allocation fail instead of wait).
 
 
 def gpus_used(node, gpu_type):
@@ -1832,18 +1880,62 @@ def gpus_used(node, gpu_type):
     return int(used or 0)
 
 
-def node_free(node, gpu_type=""):
-    """(CPUs, memory MiB, GPUs of GPU_TYPE) no job holds on NODE."""
-    cpus = (slurm.num(node.get("effective_cpus")) or slurm.num(node["cpus"]) or 0) - (
-        slurm.num(node["alloc_cpus"]) or 0
-    )
+def node_cores(node):
+    """(usable core ids, those restricted to GPU jobs, threads per core), or None when
+    Slurm's reply lacks the layout. A node's cores are numbered socket by socket
+    (sockets x cores per socket); specialized_cpus are CPU ids of cores no job gets
+    (CoreSpecCount, CpuSpecList); gpu_spec the cores RestrictedCoresPerGPU keeps for
+    GPU jobs: "If a job does not request a GPU it will not have access to these cores"
+    (slurm.conf(5), 26.05)."""
+    try:
+        per, sockets, threads = int(node["cores"]), int(node["sockets"]), int(node["threads"]) or 1
+        restricted = set(slurm.expand_ranges(node["gpu_spec"])) if node.get("gpu_spec") else set()
+        spec_cpus = slurm.expand_ranges(node["specialized_cpus"]) if node.get("specialized_cpus") else []
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not spec_cpus and slurm.num(node.get("specialized_cores")):
+        return None  # a CoreSpecCount without its list: which cores Slurm took is not said
+    usable = set(range(per * sockets)) - {cpu // threads for cpu in spec_cpus}
+    return usable, restricted & usable, threads
+
+
+def cores_held(jobs, name, per_socket):
+    """The core ids the jobs on node NAME hold (scontrol -d --json show jobs,
+    job_resources), or None when a job holding resources there does not say which."""
+    held = set()
+    for job in running_on(jobs, name):
+        allocation = ((job.get("job_resources") or {}).get("nodes") or {}).get("allocation")
+        if allocation is None:
+            return None
+        for node in allocation:
+            if node.get("name") != name:
+                continue
+            for board in node.get("sockets") or []:
+                for core in board.get("cores") or []:
+                    if "ALLOCATED" in (core.get("status") or []):
+                        held.add(board["index"] * per_socket + core["index"])
+    return held
+
+
+def node_free(node, jobs, gpu_type=""):
+    """(CPUs, memory MiB, GPUs of GPU_TYPE) free on NODE for a job of that kind, or None
+    when Slurm's replies do not show it. A job without GPUs gets only cores neither
+    specialized nor restricted to GPU jobs; a GPU job is counted on the restricted
+    ones alone (which of them pair with which GPU is gres.conf's, not in the reply).
+    Memory: what neither the jobs nor MemSpecLimit (specialized_memory) take."""
+    layout = node_cores(node)
+    held = cores_held(jobs, node["name"], int(node.get("cores") or 0)) if layout else None
+    if layout is None or held is None:
+        return None
+    usable, restricted, threads = layout
+    cores = (restricted if gpu_type else usable - restricted) - held
     mem = (
         (slurm.num(node["real_memory"]) or 0)
         - (slurm.num(node.get("specialized_memory")) or 0)
         - (slurm.num(node["alloc_memory"]) or 0)
     )
     gpus = slurm.node_gpus(node["gres"]).get(gpu_type, 0) - gpus_used(node, gpu_type) if gpu_type else 0
-    return cpus, mem, gpus
+    return len(cores) * threads, mem, gpus
 
 
 def partition_defaults(text):
@@ -1895,12 +1987,16 @@ def choose_node(nodes, jobs, cpus, mem, gpu_type="", gpus=0, may_preempt=(), onl
             why[name] = f"no {gpus} {gpu_type} GPU"
             continue
         need_cpus, need_mem = (cpus, mem) if cpus is not None else gpu_need(n, defaults or {}, gpus)
-        free_cpus, free_mem, free_gpus = node_free(n, gpu_type)
+        free = node_free(n, jobs, gpu_type)
+        if free is None:
+            why[name] = "its cores or the jobs' cores are not in Slurm's reply"
+            continue
+        free_cpus, free_mem, free_gpus = free
         if free_cpus >= need_cpus and free_mem >= need_mem and free_gpus >= gpus:
             idle.append(
                 (
                     name,
-                    f"idle: {free_cpus} CPUs, {free_mem} MiB"
+                    f"idle: {free_cpus} {'GPU-restricted' if gpu_type else 'unrestricted'} CPUs, {free_mem} MiB"
                     + (f", {free_gpus} {gpu_type} GPUs" if gpu_type else "")
                     + " free",
                 )
@@ -1931,7 +2027,8 @@ def choose_node(nodes, jobs, cpus, mem, gpu_type="", gpus=0, may_preempt=(), onl
 def read_cluster(ctx):
     """One read of the nodes and the jobs on them (the cluster tools' Slurm module)."""
     try:
-        return slurm.load("nodes")["nodes"], slurm.load("jobs_detail")["jobs"]
+        nodes, ctx.jobs = slurm.load("nodes")["nodes"], slurm.load("jobs_detail")["jobs"]
+        return nodes, ctx.jobs
     except slurm.Error as e:
         raise Skip(f"Slurm did not answer: {e}") from None
 
@@ -2027,7 +2124,13 @@ def tier_job_gpu(ctx):
         "sbatch", "--wait", "--parsable", "--job-name=" + name, "--output=" + str(work / "job-gpu.out"),
         "--gres=gpu:%s:1" % gpu_type, "--nodes=1", "--nodelist=" + node, "--time=20", *qos, str(script),
     ]  # fmt: skip
-    rc, out, err = submit(ctx, argv, name, 25 * 60, job_env(ctx, work, name, CUDA_LIB=lib, CUDA_BUILD=built))
+    rc, out, err, skipped = submit(
+        ctx, argv, name, 25 * 60, job_env(ctx, work, name, CUDA_LIB=lib, CUDA_BUILD=built)
+    )
+    if skipped:
+        for s in [STEPS["gpu_job"], *gpu_steps]:
+            record(ctx, s, "skip", f"{node}: {skipped}", shlex.join(argv), err or out)
+        return
     output = (work / "job-gpu.out").read_text(errors="replace") if (work / "job-gpu.out").exists() else ""
     record(
         ctx,
@@ -2116,6 +2219,12 @@ def parse_args(argv):
         default=[],
         metavar="PLACE=SIZE",
         help="a documented disk limit (e.g. /home=10T)",
+    )
+    p.add_argument(
+        "--start-within",
+        type=int,
+        default=15,
+        help="seconds a submitted job may wait to start before it is cancelled (default 15)",
     )
     p.add_argument(
         "--headless", action="store_true", help="the driver is the compute-only set: no GPU graphics"

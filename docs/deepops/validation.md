@@ -121,11 +121,16 @@ interactive GPU job off a team QoS): the refusal, or not, is the answer.
 The job tiers run only when named, on the QoS `--qos` names (a smoke job must not take a
 team's quota). Every job is a batch job that waits for itself (`sbatch --wait`; a site
 may refuse interactive GPU jobs off a team QoS). Before each job the suite reads the
-nodes and jobs once and pins the job (`--nodelist`) to a node whose free CPUs, memory and
-GPUs cover it, or, with `--may-preempt QOS`, a node where every running job is of that
-QoS (Slurm orders preemption candidates by QoS priority, partition and size, and may
+nodes and jobs once and pins the job (`--nodelist`) to a node whose free cores of the kind
+the job may use (a CPU job never gets the cores `RestrictedCoresPerGPU` keeps for GPU
+jobs, nor specialized ones), memory and GPUs cover it, or, with `--may-preempt QOS`, a
+node where every running job is of that QoS (Slurm orders preemption candidates by QoS priority, partition and size, and may
 preempt "not strictly in preemption priority order", so any job on the node could be
-chosen); with no such node the step is skipped, never queued. `job-cpu` runs small CPU
+chosen); with no such node the step is skipped, never queued. Slurm is then asked the
+same request with `--test-only`: unless it starts now and preempts no job of another QoS
+(sbatch's `Preempts:` line), the job is not submitted; a job not started within
+`--start-within` seconds (default 15; one read of its state) is cancelled with Slurm's
+pending reason. `job-cpu` runs small CPU
 jobs one after another (one batch job with its probes, one on the same node after it, a
 two-task array capped at one, a held job it cancels); `job-gpu` builds a CUDA program
 with the default module here, then runs one job with one GPU. A job is cancelled on a
