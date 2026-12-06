@@ -13,6 +13,11 @@
 # deepops_components.
 container_storage_gc_state: present
 
+# Whether it removes (cluster_tools.enforcement): enforce removes; report works out the
+# same, logs what it would remove and removes nothing. To turn it off, set
+# container_storage_gc_state absent.
+container_storage_gc_mode: enforce
+
 # Days a store may go unused before it is removed: the site's one cleanup period.
 container_storage_gc_unused_days: "{{ cluster_user_grace_days }}"
 container_storage_gc_max_used_percent: 80

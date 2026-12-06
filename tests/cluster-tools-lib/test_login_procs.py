@@ -29,6 +29,7 @@ def proc(
     cgroup=None,
     state="S",
     tty=0,
+    io=True,
 ):
     """A process under ROOT: its stat (COMM, its SESSION's leader pid, its terminal TTY,
     its START), its status (UID), its io (bytes read and written) and its cgroup
@@ -38,7 +39,8 @@ def proc(
     rest = [state, "1", str(pid), str(session or 1), str(tty)] + ["0"] * 14 + [str(start)] + ["0"] * 10
     (base / "stat").write_text(f"{pid} ({comm}) {' '.join(rest)}\n")
     (base / "status").write_text(f"Name:\t{comm}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
-    (base / "io").write_text(f"rchar: 9\nread_bytes: {moved[0]}\nwrite_bytes: {moved[1]}\n")
+    if io:  # else unreadable, as another's /proc/<pid>/io is to anyone but root
+        (base / "io").write_text(f"rchar: 9\nread_bytes: {moved[0]}\nwrite_bytes: {moved[1]}\n")
     (base / "cgroup").write_text(cgroup or f"0::/user.slice/user-{slice_uid}.slice/session-3.scope\n")
 
 
@@ -74,10 +76,35 @@ class Sample(unittest.TestCase):
                "12:7": {"pid": 12, "comm": "idle", "bytes": 5 * G, "keep": False},
                "20:9": {"pid": 20, "comm": "new", "bytes": 9 * G, "keep": False}}  # fmt: skip
         self.assertEqual(login_procs.named(now, 18 * G, before),
-                         [{"key": "10:7", "pid": 10, "comm": "rsync", "part": 0.75}])  # fmt: skip
+                         [{"key": "10:7", "pid": 10, "comm": "rsync", "part": 0.75, "measured": True}])  # fmt: skip
         self.assertEqual(login_procs.named(now, 30 * G, before)[0]["part"], 0.3, "the slice moved more")
-        self.assertEqual(login_procs.named(now, None, before)[0]["part"], 0.75, "no io.stat: the processes'")
+        self.assertEqual([(r["part"], r["measured"]) for r in login_procs.named(now, None, before)], [(0.75, False)],
+                         "no io.stat: the processes' bytes alone, not measured")  # fmt: skip
         self.assertEqual(login_procs.remember(now, 18 * G)["bytes"]["20:9"], 9 * G)
+
+    def test_an_unread_figure_is_unknown_never_zero_and_leaves_the_parts_unmeasured(self):
+        """An unreadable /proc/<pid>/io was 0 bytes: the process was never named and the
+        others' parts grew by its I/O. Unknown now stays unknown (None), and one unknown
+        figure of a process on the mount, now or before, or of the slice, leaves every
+        part of the person's unmeasured: said, never acted on."""
+        with tempfile.TemporaryDirectory() as d:
+            proc(d, 10, "rsync", moved=(G, 0))
+            proc(d, 11, "cp", io=False)
+            got = login_procs.sample(1003, d)
+        self.assertEqual((got["10:7"]["bytes"], got["11:7"]["bytes"]), (G, None))
+        before = {"bytes": {"10:7": 0, "11:7": 0}, "slice": 0}
+        now = {"10:7": {"pid": 10, "comm": "rsync", "bytes": G, "keep": False, "on": True},
+               "11:7": {"pid": 11, "comm": "cp", "bytes": None, "keep": False, "on": True}}  # fmt: skip
+        self.assertEqual(
+            [(r["pid"], r["measured"]) for r in login_procs.named(now, 4 * G, before)], [(10, False)]
+        )
+        now["11:7"]["on"] = False  # holds no file on the mount: not a part of it
+        self.assertEqual([r["measured"] for r in login_procs.named(now, 4 * G, before)], [True])
+        now["11:7"].update(on=True, bytes=G)
+        self.assertEqual([r["measured"] for r in login_procs.named(now, 4 * G, dict(before, slice=None))],
+                         [False, False], "the slice's figure at the last sample unread")  # fmt: skip
+        self.assertEqual([r["measured"] for r in login_procs.named(now, 4 * G, {"bytes": {"10:7": 0, "11:7": None},
+                                                                              "slice": 0})], [False])  # fmt: skip
 
     def test_only_a_process_with_a_file_on_the_mount_is_named_for_its_load(self):
         """2026-12-06: a process's bytes are every disk's, so a build on the local disk
@@ -154,6 +181,21 @@ class End(unittest.TestCase):
         self.addCleanup(stubborn.stdout.close)
         self.assertTrue(login_procs.end(self.key(stubborn), os.getuid(), grace=0.5))
         self.assertEqual(stubborn.wait(timeout=5), -signal.SIGKILL)
+
+    def test_a_process_still_there_after_sigkill_is_not_gone(self):
+        """A task in uninterruptible sleep takes no signal until its wait ends: end()
+        waits after SIGKILL too, and says it is not gone. Here a stand-in /proc keeps
+        showing the child (signalled for real) as running."""
+        child = self.child("sleep", "300")
+        key = self.key(child)
+        start = int(key.split(":")[1])
+        clock = iter(range(0, 1000))
+        with tempfile.TemporaryDirectory() as d:
+            proc(d, child.pid, "sleep", uid=os.getuid(), slice_uid=os.getuid(), start=start, state="D")
+            got = login_procs.end(key, os.getuid(), proc_root=d, grace=3, clock=lambda: next(clock),
+                                  sleep=lambda s: None)  # fmt: skip
+        self.assertFalse(got)
+        self.assertEqual(child.wait(timeout=5), -signal.SIGTERM, "it was signalled through its pidfd")
 
     def test_nothing_else_is_ever_signalled(self):
         child = self.child("sleep", "300")

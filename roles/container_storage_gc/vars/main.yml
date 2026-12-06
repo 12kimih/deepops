@@ -31,6 +31,7 @@ _container_storage_gc_stores:
     recreate: true
     busy: [enroot, mksquashfs, unsquashfs]
 _container_storage_gc_cfg:
+  mode: "{{ container_storage_gc_mode | enforcement_mode('container_storage_gc_mode') }}"
   textfile: "{{ _container_storage_gc_textfile }}"
   textfile_kept: "{{ _container_storage_gc_kept }}"
   unused_days: "{{ container_storage_gc_unused_days | int }}"

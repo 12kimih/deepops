@@ -120,6 +120,16 @@ The daily cleanup failed or did not run, so podman storage and the enroot cache 
 
 Evidence: Units, Host up for, Store use.
 
+### ContainerStorageCleanupClockUnknown
+
+The container store cleanup on {host} cannot tell when {store} stores were last read (severity `warning`)
+
+The filesystem of the {store} stores is mounted noatime, so no store is removed as unused: mount it relatime (host_baseline_mount_options). `journalctl -u container-storage-gc` names the mount.
+
+Evidence: Store use.
+
+Why: The stores' filesystem records no reads (noatime): the cleanup cannot tell a store only read from one unused, so none goes as unused (cluster_tools.cleanup clock_known); a full disk and a user who left still free space.
+
 ### ContainerStorageCleanupNeverReported
 
 The container storage cleanup on {host} has reported no success for 3 days (severity `warning`, after `3d`)
@@ -743,6 +753,16 @@ The node runs jobs but io-usage found none of their processes, so the I/O notice
 Evidence: Job cgroups with no job id, Jobs holding its GPUs, Units.
 
 Why: It counts, but no job: a node with jobs where io-usage succeeds yet exports no job series. Slurm 26.05 named job cgroups by an opaque id, not job_<id>, and the count found no job on any node for 8 days unnoticed (2026-11-27): the alert above only proves the count ran, not that it saw what it is for.
+
+### IoUsageJobsUnmapped
+
+I/O usage on {host} counts {value} jobs whose job id Slurm does not give (severity `warning`, after `15m`)
+
+io-usage found processes in job cgroups that `scontrol listpids` did not map to a job, so the I/O rule can neither name nor cancel those jobs: `journalctl -u io-usage` on the host shows why listpids failed.
+
+Evidence: Job cgroups with no job id, Jobs holding its GPUs, Units.
+
+Why: It counts a job's processes, but Slurm did not say whose job they are (scontrol listpids failed or did not list them): the job's I/O has id "", so the I/O rule names no job for it and never cancels it, and its owner's other jobs are judged without it. A job starting has no id for a run or two; none held 15 minutes.
 
 ### IoUsageNeverReported
 
@@ -1437,6 +1457,16 @@ Its metrics file lacks DCGM_FI_DEV_GPU_MINOR_NUMBER. `ansible-playbook -K -l {ho
 Evidence: GPUs DCGM reports, With a minor number, Units.
 
 Why: The join above needs the DCGM fields of roles/nvidia-dcgm-exporter's metrics file. A GPU node still running an older file reports utilisation without them, which silently turns GpuBusyWithoutJob and the allocation dashboard's utilisation off.
+
+### GpuSlurmIndexUnproven
+
+Which GPU each Slurm GPU index on {host} is cannot be shown (severity `warning`, after `30m`)
+
+A GPU's NVML index differs from its minor number (/dev/nvidiaN), or DCGM reports a different number of GPUs than Slurm configures there, so Slurm's index does not name a GPU DCGM measures: compare `nvidia-smi --query-gpu=index,minor_number --format=csv` and `slurmd -G` on the host.
+
+Evidence: NVML index and minor number, GPUs Slurm configures.
+
+Why: The fields are there, but the host's GPU numbering does not show which GPU each of Slurm's indexes is (host_gpu:dcgm_slurm_device:info above): its GPUs are left out of every join with Slurm, so the idle notices and cancel never judge its jobs and the alerts on GPUs outside Slurm do not watch it.
 
 ### JobGpusNotWatched
 

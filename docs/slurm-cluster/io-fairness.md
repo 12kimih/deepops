@@ -117,7 +117,8 @@ which a job is never cancelled. The rule's steps count how long that held within
   `cluster_tools.login_procs`), lists them among the sources, and at the cancel's step
   ends the largest like a job: SIGTERM, SIGKILL ten seconds later, through a pidfd
   after checking it is still that process, that person's, in their user slice and in
-  no job. The leader of a session on a terminal (a login shell, a tmux pane's shell)
+  no job; one still there ten seconds after SIGKILL (a process waiting on the disk takes
+  no signal until that wait ends) is not counted as ended and the run fails saying so. The leader of a session on a terminal (a login shell, a tmux pane's shell)
   and what a session stands on (sshd, a tmux or screen server, `systemd --user`, by the
   process's name) are never ended: ending one ends the person's session, and the bytes
   of the commands it ran are in its count. A person who means to can put either on a
@@ -133,6 +134,9 @@ which a job is never cancelled. The rule's steps count how long that held within
   filesystem or has a file of it open at the sample can be named; the whole is what
   the user's slice moved on that disk between two runs, and where it moved nothing
   nobody is named; a process weighs its bytes, at most what the slice moved there.
+  Where a figure behind the parts was not read (the slice's `io.stat`, or a process's
+  `/proc/<pid>/io`), the processes are still listed, but none is warned of or ended,
+  and the run fails saying so.
   Between two processes that both hold files on the mount, one that moved its bytes
   on another disk still weighs as much as the slice moved on this one, and a process
   that opened and closed its files between two runs is not seen. A reaped child's

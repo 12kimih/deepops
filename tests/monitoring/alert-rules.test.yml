@@ -910,9 +910,9 @@ tests:
       - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{host="n1", instance="n1:9400", gpu="1", device="nvidia1"}'
         values: '1x30'
       - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n1", instance="n1:9400", gpu="0", device="nvidia0"}'
-        values: '1x30'
-      - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n1", instance="n1:9400", gpu="1", device="nvidia1"}'
         values: '0x30'
+      - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n1", instance="n1:9400", gpu="1", device="nvidia1"}'
+        values: '1x30'
       - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="1", gpu_type="t", user="u", account="a", partition="p", job_id="7"}'
         values: '1x30'
       # Any file name: the rules read the timestamp the writer puts in the file.
@@ -934,7 +934,7 @@ tests:
       - eval_time: 20m
         alertname: GpuBusyWithoutJob
         exp_alerts:
-          - exp_labels: {severity: warning, host: n1, gpu: "1", device: nvidia0}
+          - exp_labels: {severity: warning, host: n1, gpu: "0", device: nvidia0}
             exp_annotations:
               person_alert: GpuProcessOutsideJob
               evidence: "Busy: 100%. Processes in no job: kim python 1GiB. Memory in use: no data. Power: no data. Last held by: no job in 6h. Slurm state: no data."
@@ -958,23 +958,23 @@ tests:
         alertname: SlurmGpuMetricsStale
         exp_alerts: []
 
-  # NVML GPU 0 is /dev/nvidia1, the one Slurm's IDX 1 holds for job 7: the job's usage
-  # is NVML 0's, never NVML 1's (no job holds it).
+  # Slurm's IDX 1 holds GPU 1 for job 7 (NVML index and minor number agree): the job's
+  # usage is GPU 1's, never GPU 0's (no job holds it).
   - name: a job's GPU usage is the GPU its allocation names
     interval: 1m
     input_series:
       - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{host="n1", instance="n1:9400", gpu="0", device="nvidia0"}'
-        values: '0.25x10'
+        values: '1x10'
       - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{host="n1", instance="n1:9400", gpu="1", device="nvidia1"}'
-        values: '1x10'
+        values: '0.25x10'
       - series: 'DCGM_FI_DEV_FB_USED_BYTES{host="n1", instance="n1:9400", gpu="0", device="nvidia0"}'
-        values: '1024x10'
-      - series: 'DCGM_FI_DEV_FB_USED_BYTES{host="n1", instance="n1:9400", gpu="1", device="nvidia1"}'
         values: '4096x10'
+      - series: 'DCGM_FI_DEV_FB_USED_BYTES{host="n1", instance="n1:9400", gpu="1", device="nvidia1"}'
+        values: '1024x10'
       - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n1", instance="n1:9400", gpu="0", device="nvidia0"}'
-        values: '1x10'
-      - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n1", instance="n1:9400", gpu="1", device="nvidia1"}'
         values: '0x10'
+      - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n1", instance="n1:9400", gpu="1", device="nvidia1"}'
+        values: '1x10'
       - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="1", gpu_type="t", user="u", account="a", partition="p", job_id="7"}'
         values: '1x10'
     promql_expr_test:
@@ -989,9 +989,9 @@ tests:
           - labels: 'job_device:dcgm_fb_used_bytes:max{host="n1", device="nvidia1", node="n1", gpu="1", gpu_type="t", user="u", account="a", partition="p", job_id="7"}'
             value: 1024
 
-  # NVML order swapped as above. Both unheld GPUs are fully busy; NVML 1 (Slurm's nvidia0)
-  # holds no memory (hung), NVML 0 (nvidia1) is held by job 7, and a third (NVML 2,
-  # nvidia2) has memory in use (a process outside Slurm, not a hang).
+  # Both unheld GPUs are fully busy; GPU 0 (nvidia0) holds hardly any memory (hung),
+  # GPU 1 (nvidia1) is held by job 7, and a third (nvidia2) has memory in use (a process
+  # outside Slurm, not a hang).
   - name: a busy GPU no job holds with no memory in use is hung; one with memory is not
     interval: 1m
     input_series:
@@ -1002,9 +1002,9 @@ tests:
       - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{host="n1", instance="n1:9400", gpu="2", device="nvidia2"}'
         values: '1x30'
       - series: 'DCGM_FI_DEV_FB_USED_BYTES{host="n1", instance="n1:9400", gpu="0", device="nvidia0"}'
-        values: '0x30'
-      - series: 'DCGM_FI_DEV_FB_USED_BYTES{host="n1", instance="n1:9400", gpu="1", device="nvidia1"}'
         values: '500x30'
+      - series: 'DCGM_FI_DEV_FB_USED_BYTES{host="n1", instance="n1:9400", gpu="1", device="nvidia1"}'
+        values: '0x30'
       - series: 'DCGM_FI_DEV_FB_USED_BYTES{host="n1", instance="n1:9400", gpu="2", device="nvidia2"}'
         values: '40000x30'
       - series: 'DCGM_FI_DEV_FB_CAPACITY_BYTES{host="n1", instance="n1:9400", gpu="0", device="nvidia0"}'
@@ -1014,9 +1014,9 @@ tests:
       - series: 'DCGM_FI_DEV_FB_CAPACITY_BYTES{host="n1", instance="n1:9400", gpu="2", device="nvidia2"}'
         values: '48000x30'
       - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n1", instance="n1:9400", gpu="0", device="nvidia0"}'
-        values: '1x30'
-      - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n1", instance="n1:9400", gpu="1", device="nvidia1"}'
         values: '0x30'
+      - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n1", instance="n1:9400", gpu="1", device="nvidia1"}'
+        values: '1x30'
       - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n1", instance="n1:9400", gpu="2", device="nvidia2"}'
         values: '2x30'
       - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="1", gpu_type="t", user="u", account="a", partition="p", job_id="7"}'
@@ -1030,7 +1030,7 @@ tests:
       - eval_time: 15m
         alertname: GpuStuck
         exp_alerts:
-          - exp_labels: {severity: critical, host: n1, gpu: "1", device: nvidia0}
+          - exp_labels: {severity: critical, host: n1, gpu: "0", device: nvidia0}
             exp_annotations:
               evidence: "Busy: 100%. Memory in use: 500B. Power: no data. Last held by: no job in 6h. Slurm state: no data."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
@@ -1096,9 +1096,11 @@ tests:
                 GpuProcessOutsideJob). With none listed, as root on the host
                 `fuser -v /dev/nvidia*` finds it; a GPU reset or reboot clears a hung one.
 
-  # A job's SM activity and power are those of the GPU its allocation names (NVML 0 is
-  # Slurm's nvidia1, held by job 7).
-  - name: a job's SM activity and power are the GPU its allocation names
+  # NVML 0 has minor 1 here. Slurm's index 1 is the GPU NVML enumerates second with
+  # AutoDetect and the second device file without it: which one it is cannot be shown, so
+  # job 7's GPU is read as no GPU rather than as another (the mapping read NVML 0 as
+  # Slurm's 1 before; GpuSlurmIndexUnproven says so instead).
+  - name: a job's SM activity and power are never another GPU's where the numbering disagrees
     interval: 1m
     input_series:
       - series: 'DCGM_FI_PROF_SM_UTIL_RATIO{host="n1", instance="n1:9400", gpu="0", device="nvidia0"}'
@@ -1118,14 +1120,10 @@ tests:
     promql_expr_test:
       - expr: job_device:dcgm_sm_util_ratio:max
         eval_time: 5m
-        exp_samples:
-          - labels: 'job_device:dcgm_sm_util_ratio:max{host="n1", device="nvidia1", node="n1", gpu="1", gpu_type="t", user="u", account="a", partition="p", job_id="7"}'
-            value: 0.4
+        exp_samples: []
       - expr: job_device:dcgm_power_watts:max
         eval_time: 5m
-        exp_samples:
-          - labels: 'job_device:dcgm_power_watts:max{host="n1", device="nvidia1", node="n1", gpu="1", gpu_type="t", user="u", account="a", partition="p", job_id="7"}'
-            value: 250
+        exp_samples: []
 
   # Only an exported filesystem warns at 80%; the root filesystem at the same fill does not.
   - name: an exported filesystem over 80% full warns once, an unexported one not at all
@@ -1252,6 +1250,78 @@ tests:
               dashboard: "d/gpu-nodes?var-hostname=n1&"
               summary: "DCGM on n1 does not export the fields the Slurm GPU join needs"
               description: "Its metrics file lacks DCGM_FI_DEV_GPU_MINOR_NUMBER. `ansible-playbook -K -l n1 playbooks/slurm-cluster/nvidia-dcgm-exporter.yml` installs the current one."
+
+  - name: Slurm's GPU index maps to a device only where NVML index, minor number and Slurm's count agree
+    interval: 1m
+    input_series:
+      # n1: index and minor agree, as many GPUs as Slurm configures: mapped
+      - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n1", instance="n1:9400", gpu="0"}'
+        values: '0x40'
+      - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n1", instance="n1:9400", gpu="1"}'
+        values: '1x40'
+      - series: 'slurm_gpu_configured{host="m1", instance="m1:9100", node="n1", gpu_type="a10"}'
+        values: '2x40'
+      # n2: a GPU gone from the bus; NVML numbers the rest 0 to 2, their minors stay 0, 2, 3
+      - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n2", instance="n2:9400", gpu="0"}'
+        values: '0x40'
+      - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n2", instance="n2:9400", gpu="1"}'
+        values: '2x40'
+      - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n2", instance="n2:9400", gpu="2"}'
+        values: '3x40'
+      # n3: index and minor agree, but Slurm configures more GPUs than DCGM reports
+      - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n3", instance="n3:9400", gpu="0"}'
+        values: '0x40'
+      - series: 'slurm_gpu_configured{host="m1", instance="m1:9100", node="n3", gpu_type="a10"}'
+        values: '1x40'
+      - series: 'slurm_gpu_configured{host="m1", instance="m1:9100", node="n3", gpu_type="b10"}'
+        values: '1x40'
+    promql_expr_test:
+      - expr: host_gpu:dcgm_slurm_device:info
+        eval_time: 5m
+        exp_samples:
+          - labels: 'host_gpu:dcgm_slurm_device:info{host="n1", gpu="0", device="nvidia0"}'
+            value: 1
+          - labels: 'host_gpu:dcgm_slurm_device:info{host="n1", gpu="1", device="nvidia1"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: DcgmFieldsMissing
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: GpuSlurmIndexUnproven
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n2}
+            exp_annotations:
+              evidence: "NVML index and minor number: GPU 0 minor 0, GPU 1 minor 2, GPU 2 minor 3. GPUs Slurm configures: no data."
+              dashboard: "d/gpu-nodes?var-hostname=n2&"
+              summary: "Which GPU each Slurm GPU index on n2 is cannot be shown"
+              description: "A GPU's NVML index differs from its minor number (/dev/nvidiaN), or DCGM reports a different number of GPUs than Slurm configures there, so Slurm's index does not name a GPU DCGM measures: compare `nvidia-smi --query-gpu=index,minor_number --format=csv` and `slurmd -G` on the host."
+          - exp_labels: {severity: warning, host: n3}
+            exp_annotations:
+              evidence: "NVML index and minor number: GPU 0 minor 0. GPUs Slurm configures: 2."
+              dashboard: "d/gpu-nodes?var-hostname=n3&"
+              summary: "Which GPU each Slurm GPU index on n3 is cannot be shown"
+              description: "A GPU's NVML index differs from its minor number (/dev/nvidiaN), or DCGM reports a different number of GPUs than Slurm configures there, so Slurm's index does not name a GPU DCGM measures: compare `nvidia-smi --query-gpu=index,minor_number --format=csv` and `slurmd -G` on the host."
+
+  - name: a container store cleanup that cannot read when stores were read warns
+    interval: 1m
+    input_series:
+      - series: 'container_storage_gc_clock_known{host="n1", instance="n1:9100", store="enroot"}'
+        values: '0x5'
+      - series: 'container_storage_gc_clock_known{host="n1", instance="n1:9100", store="podman"}'
+        values: '1x5'
+      - series: 'container_storage_gc_used_ratio{host="n1", instance="n1:9100", store="enroot"}'
+        values: '0.5x5'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ContainerStorageCleanupClockUnknown
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9100", store: enroot}
+            exp_annotations:
+              evidence: "Store use: 50%."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "The container store cleanup on n1 cannot tell when enroot stores were last read"
+              description: "The filesystem of the enroot stores is mounted noatime, so no store is removed as unused: mount it relatime (host_baseline_mount_options). `journalctl -u container-storage-gc` names the mount."
 
   - name: a textfile error elsewhere does not call the Slurm allocation data stale
     interval: 1m
@@ -1813,6 +1883,27 @@ tests:
               dashboard: "d/storage-io?"
               summary: "I/O usage on n1 counts no job though jobs run there"
               description: "The node runs jobs but io-usage found none of their processes, so the I/O notices cannot name them: compare a job process's /proc/<pid>/cgroup on the host with what roles/io_usage recognizes as a job's cgroup."
+
+  - name: job processes Slurm gives no job id for warn once it lasts, a job starting does not
+    interval: 1m
+    input_series:
+      - series: 'io_usage_job_unmapped{host="n1", instance="n1:9100"}'
+        values: '0 0 2x30'
+      - series: 'io_usage_job_unmapped{host="n2", instance="n2:9100"}'
+        values: '1x5 0x26'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: IoUsageJobsUnmapped
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: IoUsageJobsUnmapped
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1}
+            exp_annotations:
+              evidence: "Job cgroups with no job id: 2. Jobs holding its GPUs: none. Units: no data."
+              dashboard: "d/storage-io?"
+              summary: "I/O usage on n1 counts 2 jobs whose job id Slurm does not give"
+              description: "io-usage found processes in job cgroups that `scontrol listpids` did not map to a job, so the I/O rule can neither name nor cancel those jobs: `journalctl -u io-usage` on the host shows why listpids failed."
 
   - name: a node's NFS traffic is recorded by the mountpoint the host gives the export
     interval: 1m

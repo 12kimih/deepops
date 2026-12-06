@@ -214,11 +214,11 @@ def collect_slurm(now):
 def per_gpu(prom, expr):
     """{(host, Slurm GPU index): value} for a per-GPU DCGM expression.
 
-    Slurm numbers GPUs by device minor number (/dev/nvidiaN); dcgm-exporter's gpu and
-    device labels are both the NVML index, in PCI order, which can differ. Keyed on
-    either, a busy job could read another GPU's idleness and be cancelled. So the
+    Slurm's GPU index is a GPU's place in slurmd's list, which need not be the NVML
+    index dcgm-exporter labels it with nor its device minor number: keyed on the wrong
+    one, a busy job could read another GPU's idleness and be cancelled. So the
     expression is relabelled through host_gpu:dcgm_slurm_device:info (rules/slurm.yml),
-    made from the minor number DCGM reports: one mapping for the alerts, the
+    which maps only a host where the three agree: one mapping for the alerts, the
     dashboard and this report. A GPU the mapping lacks has no data, never idle."""
     expr = f"max by (host, gpu) ({expr}) * on (host, gpu) group_left (device) host_gpu:dcgm_slurm_device:info"
     out = {}
@@ -1149,8 +1149,8 @@ def disk(cfg, args):
 
 def name_logins(people, host, kept):
     """Name the login processes behind the logins on HOST of each of PEOPLE (the I/O
-    rule's holders within its window, by key): their "procs" ([(host, key, pid, comm, part)], io_report.parts)
-    and "uid". HOST is this node's name among Prometheus' series (io_login_host; ""
+    rule's holders within its window, by key): their "procs" ([(host, key, pid, comm,
+    part, measured)], io_report.parts) and "uid". HOST is this node's name among Prometheus' series (io_login_host; ""
     names none): a login's I/O is counted by process only here, where /proc is, from one
     run to the next (cluster_tools.login_procs: KEPT, {"user mount": the last run's sample},
     updated; a person first seen has no figure until the next run). An account this node
@@ -1174,7 +1174,7 @@ def name_logins(people, host, kept):
         device, disk = on
         now, slice_now = login_procs.sample(uid, device=device), login_procs.slice_bytes(uid, disk=disk)
         rows = login_procs.named(now, slice_now, kept[key]) if isinstance(kept.get(key), dict) else []
-        seen[key] = (uid, [(host, r["key"], r["pid"], r["comm"], r["part"]) for r in rows])
+        seen[key] = (uid, [(host, r["key"], r["pid"], r["comm"], r["part"], r["measured"]) for r in rows])
         kept[key] = login_procs.remember(now, slice_now)
     for key in set(kept) - set(seen):
         del kept[key]
@@ -1192,11 +1192,14 @@ def io_cancel(source, item, failures, mode):
     enforcement.require(mode, f"cancel {io_report.source_id(source)}")
     if "job" in source:
         return ladder.cancel(source["job"], "io-heavy", failures, run)
+    what = f"{item['user']}'s process {source['pid']} ({source['comm']})"
     try:
-        return login_procs.end(source["proc"], item["uid"])
+        if login_procs.end(source["proc"], item["uid"]):
+            return True
+        failures.append(f"ending {what}: still there after SIGKILL")
     except OSError as e:
-        failures.append(f"ending {item['user']}'s process {source['pid']} ({source['comm']}): {e}")
-        return False
+        failures.append(f"ending {what}: {e}")
+    return False
 
 
 def io(cfg, args):
@@ -1276,8 +1279,16 @@ def io(cfg, args):
         except Error as e:
             failures.append(f"asking Slurm which jobs run, so nothing was cancelled: {e}")
             cancels = False
-    jobs = {k: io_report.targets(p, cfg["io_share"], set(cancelled) | ended) if cancels else []
+    unmeasured = {k: [] for k in now_held}
+    jobs = {k: io_report.targets(p, cfg["io_share"], set(cancelled) | ended, unmeasured=unmeasured[k]) if cancels else []
             for k, p in now_held.items()}  # fmt: skip
+    # A login process the cancel would take but whose part rests on a figure not read is
+    # neither warned of nor ended, and the run says so (the unit's failure is alerted).
+    if enforcement.acts(cfg["io_end_processes"]):
+        for key, passed in unmeasured.items():
+            for p in passed:
+                failures.append(f"{now_held[key]['user']}'s process {p['pid']} ({p['comm']}) on {p['hosts'][0]} "
+                                "is not ended: its I/O was not measured (a /proc/<pid>/io or the user slice's io.stat unread)")  # fmt: skip
     for key, record in records.items():
         if now_held[key]["held"] < after - warn:
             record["warned"] = None  # under the warning's step again: the next one is new

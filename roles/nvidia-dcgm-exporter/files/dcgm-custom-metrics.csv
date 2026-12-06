@@ -186,6 +186,7 @@ DCGM_FI_PROF_PCIE_RX_BYTES,      gauge, The rate of data received over the PCIe 
 # DCGM_FI_PROF_FP32_CYCLES_ACTIVE_TOTAL, counter, Total FP32 pipe cycles active.
 # DCGM_FI_PROF_FP16_CYCLES_ACTIVE_TOTAL, counter, Total FP16 pipe cycles active.
 
-# deepops: the device minor number (/dev/nvidiaN), which Slurm numbers GPUs by; the gpu
-# label is the NVML index. Prometheus joins the two (rules/slurm.yml host_gpu:dcgm_slurm_device).
+# deepops: the device minor number (/dev/nvidiaN), the file Slurm gives a job; the gpu
+# label is the NVML index. Prometheus maps Slurm's GPU index where the two agree
+# (rules/slurm.yml host_gpu:dcgm_slurm_device).
 DCGM_FI_DEV_GPU_MINOR_NUMBER, gauge, Device node minor number (/dev/nvidiaN).

@@ -268,9 +268,12 @@ class Host:
         return int(m.group(1)) if m else None
 
     def logged_in(self):
-        """[(uid, login)] of everyone with a session or a manager (loginctl)."""
+        """[(uid, login)] of everyone with a session or a manager (loginctl), or None
+        when loginctl does not answer: unknown, never nobody."""
         rc, out, _ = self.outcome(["loginctl", "list-users", "--no-legend"], timeout=60)
-        rows = [line.split() for line in out.splitlines()] if rc == 0 else []
+        if rc != 0:
+            return None
+        rows = [line.split() for line in out.splitlines()]
         return [(int(r[0]), r[1]) for r in rows if len(r) >= 2 and r[0].isdigit()]
 
     def first_uid(self):
@@ -758,7 +761,11 @@ class Run:
         if not ids:
             return
         self.step(f"cancel {len(ids)} jobs" + ("" if need == ALL else f" working under {', '.join(need)}"))
-        self.host.slurm("scancel", *ids)
+        rc, _, err = self.host.slurm("scancel", *ids)
+        if rc != 0:
+            self.note(
+                f"scancel failed ({(err.strip().splitlines() or [f'exit {rc}'])[-1]}): the jobs still running are waited for"
+            )
         deadline = self.host.now() + self.cfg["job_wait_seconds"]
         while self.host.now() < deadline:
             left = self.jobs()
@@ -813,14 +820,20 @@ class Run:
         if self.rehearsal:
             return
         mine, first = self.host.own_user(), self.host.first_uid()
-        ended = []
-        for uid, login in self.host.logged_in():
+        users = self.host.logged_in()
+        if users is None:
+            self.note("loginctl did not list who is logged in: no login session was ended")
+            return
+        ended, failed = [], []
+        for uid, login in users:
             if uid < first or login in keep or uid == mine:
                 continue
-            self.host.outcome(["loginctl", "terminate-user", str(uid)], timeout=TIMEOUT)
-            ended.append(login)
+            rc, _, err = self.host.outcome(["loginctl", "terminate-user", str(uid)], timeout=TIMEOUT)
+            (ended if rc == 0 else failed).append(login)
         if ended:
             self.step(f"ended the login sessions of {len(ended)} people")
+        if failed:
+            self.note(f"loginctl terminate-user failed for {', '.join(failed)}: their sessions may still run")
 
     # the proof that people can log in again
 

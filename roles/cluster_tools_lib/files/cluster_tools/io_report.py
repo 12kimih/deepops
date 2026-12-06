@@ -157,7 +157,7 @@ LOGINS = "로그인 노드 프로세스"
 REST = f"그 외 {LOGINS}"
 
 
-def targets(item, share, gone=(), unnamed=()):
+def targets(item, share, gone=(), unnamed=(), unmeasured=None):
     """The sources of the person of ITEM to cancel (parts), the largest on the mount
     first, until what is left of their share is under SHARE, and only those that are a
     material part of it (MATERIAL of SHARE or more each): the jobs, and the login
@@ -166,7 +166,9 @@ def targets(item, share, gone=(), unnamed=()):
     a reader that cannot name processes (`usage io`, another account on another node)
     says a cancel is ahead for the logins the report will name. GONE: the ids
     (source_id) of the ones cancelled or ended already, whose I/O the mean still holds:
-    no targets, and no part of what is left."""
+    no targets, and no part of what is left. A named process whose part is not measured
+    (cluster_tools.login_procs: a figure behind it unread) is passed over too, and put
+    in UNMEASURED (a list) when given: the cancel never rests on an unread figure."""
     # What went already is no part of what is left, though the mean still holds its I/O:
     # counted in, the next largest source would be warned of a cancel for a share the
     # person no longer has (a job cancelled or ended up to OVER_MINUTES ago).
@@ -175,6 +177,10 @@ def targets(item, share, gone=(), unnamed=()):
     for source in parts(item, gone):
         if left < share or source["share"] < MATERIAL * share:
             break
+        if "proc" in source and not source["measured"]:
+            if unmeasured is not None:
+                unmeasured.append(source)
+            continue
         if "login" not in source or source["login"] in unnamed:
             out.append(source)
             left -= source["share"]
@@ -294,9 +300,9 @@ LISTED = 5
 def parts(item, gone=()):
     """A person's sources on a mount, the largest first, each with its share of the disk:
     every job (its nodes summed: {job, hosts, share}), every login process that is named
-    (ITEM's procs, [(host, key, pid, comm, part of that node's logins)], an estimate:
-    cluster_tools.login_procs; {proc, pid, comm, hosts, share}) and what is left of each
-    node's logins ({login, named, hosts, share}). GONE: the ids (source_id) of the ones
+    (ITEM's procs, [(host, key, pid, comm, part of that node's logins, measured)], an
+    estimate: cluster_tools.login_procs; {proc, pid, comm, hosts, share, measured}) and
+    what is left of each node's logins ({login, named, hosts, share}). GONE: the ids (source_id) of the ones
     cancelled already, whose I/O the window still holds."""
     scale = item["share"] / item["seconds"] if item["seconds"] else 0.0
     jobs = defaultdict(lambda: {"seconds": 0.0, "hosts": set()})
@@ -307,8 +313,8 @@ def parts(item, gone=()):
            for job, got in jobs.items()]  # fmt: skip
     for host, seconds in item["logins"]:
         named = [p for p in item.get("procs", ()) if p[0] == host]
-        out += [{"proc": key, "pid": pid, "comm": comm, "hosts": [host], "share": seconds * scale * part}
-                for _, key, pid, comm, part in named]  # fmt: skip
+        out += [{"proc": key, "pid": pid, "comm": comm, "hosts": [host], "share": seconds * scale * part,
+                 "measured": measured} for _, key, pid, comm, part, measured in named]  # fmt: skip
         rest = seconds * scale * max(1 - sum(p[4] for p in named), 0.0)
         if rest > 0:
             out.append({"login": host, "named": bool(named), "hosts": [host], "share": rest})
