@@ -139,7 +139,7 @@ def cluster_mac_problems(hostvars, hosts, networks):
         elif not MAC.match(mac):
             problems.append(f"{host}: cluster_mac {mac!r} is not a MAC like aa:bb:cc:dd:ee:ff")
         elif not facts.get("interfaces"):
-            problems.append(f"{host}: no facts to compare cluster_mac with (run without --limit)")
+            problems.append(f"{host}: no facts to compare cluster_mac with (its facts could not be read)")
         else:
             seen = _fact_mac(facts, address)
             if seen is None:

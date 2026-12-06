@@ -120,8 +120,9 @@ host. Four settings, each off by default, narrow what is trusted; none changes w
 host of the inventory can reach:
 
 - `cluster_trusted_sources: "{{ cluster_host_addresses }}"` (roles/network_defaults):
-  the ingress table, the NFS export clients (`nfs_export_clients`) and fail2ban trust
-  the inventory's host addresses (each host's `cluster_address`, else its `ansible_host`
+  the ingress table, the NFS export clients (`nfs_export_clients`), fail2ban, the log
+  server (`rsyslog_allowed_senders`), a serving chrony and the NIS server trust the
+  inventory's host addresses (each host's `cluster_address`, else its `ansible_host`
   inside `cluster_networks`; never facts) instead of the whole range. A machine that
   gives itself a free address of the range is then not let in; the next server is not
   trusted until it is in the inventory.
@@ -146,7 +147,11 @@ that are no inventory host's, a host's address seen at another MAC than its
 (roles/prometheus/files/rules/ingress-policy.yml).
 
 Before switching any of these on, render the ruleset and have the kernel check it as
-root on the host (nothing is loaded): `sudo nft -c -f <file>`. Switching back is the
+root on the host (nothing is loaded): `sudo nft -c -f <file>`. One host can go first
+(`-l <host>`): it trusts every inventory host by address and MAC while the others still
+trust the whole range, so neither side is cut off. The MAC check needs every host's
+facts; the play reads the network facts of the hosts left out of the limit (read-only)
+before it. Switching back is the
 setting off and the same playbook run; at once on one host, `sudo systemctl stop
 ingress-policy` removes the table (both families) until the next start or deploy.
 
