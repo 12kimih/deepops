@@ -1284,9 +1284,22 @@ def io(cfg, args):
         except Error as e:
             failures.append(f"asking Slurm which jobs run, so nothing was cancelled: {e}")
             cancels = False
-    unmeasured = {k: [] for k in now_held}
-    jobs = {k: io_report.targets(p, cfg["io_share"], set(cancelled) | ended, unmeasured=unmeasured[k]) if cancels else []
+    # A job is cancelled on its proven part only (io_report.targets); rules that record no
+    # proven part at all are older than this tool, and nothing is cancelled by them.
+    if cancels and not report["proven_known"] and any(p["jobs"] for p in now_held.values()):
+        failures.append("Prometheus records no proven part of any job (job_mount:disk_seconds_proven:rate5m), "
+                        "its rules are older than this tool, so no job was cancelled: deploy the monitoring")  # fmt: skip
+    unmeasured, unproven = {k: [] for k in now_held}, {k: [] for k in now_held}
+    jobs = {k: io_report.targets(p, cfg["io_share"], set(cancelled) | ended, unmeasured=unmeasured[k],
+                                 unproven=unproven[k]) if cancels else []
             for k, p in now_held.items()}  # fmt: skip
+    # The jobs the estimate alone would take are neither warned of nor cancelled; the
+    # administrators are told by Prometheus (IoCancelUnproven) and the journal names them.
+    for key, passed in unproven.items():
+        if passed:
+            print(f"usage-report: {now_held[key]['user']}'s jobs {', '.join(j['job'] for j in passed)} are not cancelled: "
+                  "their part of nodes shared with others is an estimate their own fetches do not bear out",
+                  file=sys.stderr)  # fmt: skip
     # A login process the cancel would take but whose part rests on a figure not read is
     # neither warned of nor ended, and the run says so (the unit's failure is alerted).
     if enforcement.acts(cfg["io_end_processes"]):

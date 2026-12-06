@@ -2176,6 +2176,146 @@ tests:
               summary: "NFS on /home stalls on 2 nodes"
               description: "Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so the jobs on them wait on their files. The server or its disk is the cause: the dashboard Storage / NFS and disks shows the disk's load and whose it is, `usage io --user NAME` one person's."
 
+  - name: a job's part of a node shared with other people is proven only by its own fetches
+    interval: 1m
+    input_series:
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="read", per="byte"}'
+        values: '1e-9x10'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="read", per="seqio"}'
+        values: '1e-5x10'
+      - series: 'deepops_io_cost_seconds{host="prom", instance="prom:9100", mountpoint="/home", direction="read", per="randio"}'
+        values: '1e-3x10'
+      - series: 'deepops_io_sequential_bytes{host="prom", instance="prom:9100"}'
+        values: '131072x10'
+      # n1 reads 10 MiB/s from /home, n2 1 MiB/s, in 1 MiB requests
+      - series: 'host_mount:nfs_read_bytes:rate5m{host="n1", mountpoint="/home"}'
+        values: '10485760x10'
+      - series: 'host_mount:nfs_read_ios:rate5m{host="n1", mountpoint="/home"}'
+        values: '10x10'
+      - series: 'host_mount:nfs_read_bytes:rate5m{host="n2", mountpoint="/home"}'
+        values: '1048576x10'
+      - series: 'host_mount:nfs_read_ios:rate5m{host="n2", mountpoint="/home"}'
+        values: '1x10'
+      # n1: alice reads 100 MiB/s from her local /tmp through the page cache (fetching
+      # 4 KiB/s, all of it from her local disk), bob 10 MiB/s from /home, fetched; both in
+      # 128 KiB calls, so the split gives alice ten parts of n1's NFS time to bob's one
+      - series: 'io_usage_job_read_bytes_total{host="n1", instance="n1:9100", job_id="7", cgroup="s7", user="alice"}'
+        values: '0+6291456000x10'
+      - series: 'io_usage_job_read_syscalls_total{host="n1", instance="n1:9100", job_id="7", cgroup="s7", user="alice"}'
+        values: '0+48000x10'
+      - series: 'io_usage_job_storage_read_bytes_total{host="n1", instance="n1:9100", job_id="7", cgroup="s7", user="alice"}'
+        values: '0+245760x10'
+      - series: 'io_usage_job_storage_written_bytes_total{host="n1", instance="n1:9100", job_id="7", cgroup="s7", user="alice"}'
+        values: '0x10'
+      - series: 'io_usage_job_local_read_bytes_total{host="n1", instance="n1:9100", job_id="7", cgroup="s7", user="alice", device="nvme0n1"}'
+        values: '0+245760x10'
+      - series: 'io_usage_job_local_written_bytes_total{host="n1", instance="n1:9100", job_id="7", cgroup="s7", user="alice", device="nvme0n1"}'
+        values: '0x10'
+      - series: 'io_usage_job_read_bytes_total{host="n1", instance="n1:9100", job_id="8", cgroup="s8", user="bob"}'
+        values: '0+629145600x10'
+      - series: 'io_usage_job_read_syscalls_total{host="n1", instance="n1:9100", job_id="8", cgroup="s8", user="bob"}'
+        values: '0+4800x10'
+      - series: 'io_usage_job_storage_read_bytes_total{host="n1", instance="n1:9100", job_id="8", cgroup="s8", user="bob"}'
+        values: '0+629145600x10'
+      - series: 'io_usage_job_storage_written_bytes_total{host="n1", instance="n1:9100", job_id="8", cgroup="s8", user="bob"}'
+        values: '0x10'
+      # n2: carol alone, fetching nothing: the node's time is hers whatever she fetched
+      - series: 'io_usage_job_read_bytes_total{host="n2", instance="n2:9100", job_id="9", cgroup="s9", user="carol"}'
+        values: '0+62914560x10'
+      - series: 'io_usage_job_read_syscalls_total{host="n2", instance="n2:9100", job_id="9", cgroup="s9", user="carol"}'
+        values: '0+480x10'
+      - series: 'io_usage_job_storage_read_bytes_total{host="n2", instance="n2:9100", job_id="9", cgroup="s9", user="carol"}'
+        values: '0x10'
+      - series: 'io_usage_job_storage_written_bytes_total{host="n2", instance="n2:9100", job_id="9", cgroup="s9", user="carol"}'
+        values: '0x10'
+    promql_expr_test:
+      - expr: round(job:nfs_charged_bytes:rate5m)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{host="n1", job_id="7", cgroup="s7", user="alice"}'
+            value: 9532509
+          - labels: '{host="n1", job_id="8", cgroup="s8", user="bob"}'
+            value: 953251
+          - labels: '{host="n2", job_id="9", cgroup="s9", user="carol"}'
+            value: 1048576
+      - expr: job:nfs_fetch_bytes:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'job:nfs_fetch_bytes:rate5m{host="n1", job_id="7", cgroup="s7", user="alice"}'
+            value: 0
+          - labels: 'job:nfs_fetch_bytes:rate5m{host="n1", job_id="8", cgroup="s8", user="bob"}'
+            value: 10485760
+          - labels: 'job:nfs_fetch_bytes:rate5m{host="n2", job_id="9", cgroup="s9", user="carol"}'
+            value: 0
+      - expr: job:io_split:proven
+        eval_time: 10m
+        exp_samples:
+          - labels: 'job:io_split:proven{host="n1", job_id="7", cgroup="s7", user="alice"}'
+            value: 0
+          - labels: 'job:io_split:proven{host="n1", job_id="8", cgroup="s8", user="bob"}'
+            value: 1
+          - labels: 'job:io_split:proven{host="n2", job_id="9", cgroup="s9", user="carol"}'
+            value: 1
+      # n1's 0.01058576 s/s split 10 to 1, alice's part not proven; n2's carol's alone
+      - expr: round(job_mount:disk_seconds_proven:rate5m * 1e9)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{host="n1", job_id="7", cgroup="s7", user="alice", mountpoint="/home"}'
+            value: 0
+          - labels: '{host="n1", job_id="8", cgroup="s8", user="bob", mountpoint="/home"}'
+            value: 962342
+          - labels: '{host="n2", job_id="9", cgroup="s9", user="carol", mountpoint="/home"}'
+            value: 1058576
+      - expr: round(job_mount:disk_seconds:rate5m{user="alice"} * 1e9)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{host="n1", job_id="7", cgroup="s7", user="alice", mountpoint="/home"}'
+            value: 9623418
+
+  - name: a person who holds a disk by the estimate and not on what is proven is told to the administrators
+    interval: 1m
+    input_series:
+      - series: 'deepops_io_heavy_share{host="prom", instance="prom:9100"}'
+        values: '0.25x40'
+      - series: 'deepops_nfs_client_slow_seconds{host="prom", instance="prom:9100", mountpoint="/home"}'
+        values: '0.1x40'
+      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n1", mountpoint="/home", operation="WRITE"}'
+        values: '0.5x40'
+      # alice at 40 % by the estimate, 10 % proven; bob at 30 %, all of it proven
+      - series: 'user_mount:disk_share:ratio5m{user="alice", mountpoint="/home"}'
+        values: '0.4x40'
+      - series: 'user_mount:disk_share_proven:ratio5m{user="alice", mountpoint="/home"}'
+        values: '0.1x40'
+      - series: 'user_mount:disk_share:ratio5m{user="bob", mountpoint="/home"}'
+        values: '0.3x40'
+      - series: 'user_mount:disk_share_proven:ratio5m{user="bob", mountpoint="/home"}'
+        values: '0.3x40'
+      - series: 'job:io_split:proven{host="n1", job_id="7", cgroup="s7", user="alice"}'
+        values: '0x40'
+      - series: 'job:io_split:proven{host="n2", job_id="10", cgroup="s10", user="alice"}'
+        values: '1x40'
+      - series: 'job:nfs_charged_bytes:rate5m{host="n1", job_id="7", cgroup="s7", user="alice"}'
+        values: '9532509x40'
+      - series: 'job:nfs_fetch_bytes:rate5m{host="n1", job_id="7", cgroup="s7", user="alice"}'
+        values: '0x40'
+      - series: 'job_direction:io_weight:rate5m{host="n1", job_id="7", cgroup="s7", user="alice", direction="read"}'
+        values: '0.11x40'
+      - series: 'job_direction:io_weight:rate5m{host="n1", job_id="8", cgroup="s8", user="bob", direction="read"}'
+        values: '0.011x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: IoCancelUnproven
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: IoCancelUnproven
+        exp_alerts:
+          - exp_labels: {severity: warning, user: alice, mountpoint: /home}
+            exp_annotations:
+              evidence: "Proven share: 10%. Their jobs not proven, the NFS bytes the split charges them: job 7 on n1 9.091MiB/s. What those jobs fetched from storage: job 7 on n1 0B/s. Other people's jobs on those nodes: bob on n1."
+              dashboard: "d/storage-io?"
+              summary: "alice holds /home by the estimate (40%), not on what is proven"
+              description: "Their share rests on the split of nodes they shared with other people, which their jobs' own fetches from storage do not bear out, so the I/O rule cancels none of those jobs. `usage io --user NAME` shows their share and sources; the dashboard Storage / NFS and disks the nodes' NFS traffic."
+
   - name: a person holds a disk while their share is the rule's or more and a client was slow lately
     interval: 1m
     input_series:

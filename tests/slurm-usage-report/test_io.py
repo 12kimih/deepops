@@ -34,7 +34,10 @@ class Prom:
     /data. Everyone on /home costs 1.26 s a second by the model, past the disk's one:
     the shares are over that. /home's clients n1 and n2 were slow in the window (SLOW),
     unless told none were. HELD: how long each person held a mount within the rule's
-    window ({(user, mount): seconds}); they hold it now unless NOW says who does."""
+    window ({(user, mount): seconds}); they hold it now unless NOW says who does.
+    UNPROVEN: the jobs whose part is only an estimate (PROVEN 0: a node shared with other
+    people whose split the job's own fetches do not bear out); PROVEN False: rules older
+    than the guard, which record no proven part at all."""
 
     HELD = {("alice", "/home"): 1800, ("carol", "/home"): 1200}
 
@@ -43,8 +46,9 @@ class Prom:
     RUNNING = ("101", "102", "103", "104", "105", "50", "51", "52")
 
     def __init__(self, busy=0.95, quiet=False, slow=("n1", "n2"), held=None, now=None, big=None, judged=None,
-                 running=RUNNING):  # fmt: skip
+                 running=RUNNING, unproven=(), proven=True):  # fmt: skip
         self.busy, self.quiet, self.slow, self.big, self.asked = busy, quiet, slow, big, []
+        self.unproven, self.proven = set(unproven), proven
         self.judged, self.running = judged, running
         self.held = self.HELD if held is None else held
         self.now = set(self.held if slow else ()) if now is None else set(now)
@@ -62,6 +66,15 @@ class Prom:
         def mine(rows):
             return [r for r in rows if 'user="' not in expr or f'user="{r["metric"]["user"]}"' in expr]
 
+        if record == io_report.PROVEN:
+            if not self.proven:
+                return []
+            rows = self.query(expr.replace(io_report.PROVEN, io_report.JOB, 1))
+            self.asked.pop()
+            for r in rows:
+                if r["metric"]["job_id"] in self.unproven:
+                    r["value"] = [NOW, "0"]
+            return rows
         if record == io_report.JOB:
             rows = [sample(0.18, host=f"n{i}", job_id=str(100 + i), user="alice", mountpoint="/home")
                     for i in range(1, 6)]  # fmt: skip
@@ -205,9 +218,33 @@ class Collect(unittest.TestCase):
         jobs that hardly wrote there; cancelling those would take nothing off the disk."""
         person = {"share": 0.30, "seconds": 0.30,
                   "jobs": [("n1", "7", 0.01), ("n2", "8", 0.02)], "logins": [("srv", 0.27)]}  # fmt: skip
+        person["proven"] = person["jobs"]
         self.assertEqual(io_report.targets(person, 0.25), [])
-        mixed = {**person, "share": 0.45, "seconds": 0.45, "jobs": [("n1", "7", 0.01), ("n2", "8", 0.17)]}
+        jobs = [("n1", "7", 0.01), ("n2", "8", 0.17)]
+        mixed = {**person, "share": 0.45, "seconds": 0.45, "jobs": jobs, "proven": jobs}
         self.assertEqual([j["job"] for j in io_report.targets(mixed, 0.25)], ["8"], "the one that matters")
+
+    def test_a_job_whose_part_is_only_an_estimate_is_not_cancelled(self):
+        """Owner 2026-12-06: a job reading its dataset from its local /tmp weighs much by
+        its calls, so the split of a node it shares with others charges it their NFS
+        traffic. Only a proven part (Prometheus' job:io_split:proven) is a cancel's ground;
+        the jobs the estimate alone would take are named to the caller."""
+        alice = io_report.collect(Prom(big=0.6, unproven={"101"}), MOUNTS, 15, WINDOW)["people"][0]
+        unproven = []
+        # without 101's 0.6 s, alice's proven 0.72 s of 1.26 is under 60 %: nothing to take
+        self.assertEqual(io_report.targets(alice, 0.6, unproven=unproven), [])
+        self.assertEqual([j["job"] for j in unproven], ["101"])
+        unproven = []
+        took = io_report.targets(alice, 0.4, unproven=unproven)
+        self.assertNotIn("101", [j["job"] for j in took], "never the unproven one")
+        self.assertEqual([j["job"] for j in took], ["102", "103"], "the proven ones, until under the share")
+        self.assertEqual([j["job"] for j in unproven], ["101"])
+        whole = io_report.collect(Prom(big=0.6), MOUNTS, 15, WINDOW)["people"][0]
+        self.assertEqual(
+            [j["job"] for j in io_report.targets(whole, 0.4)], ["101", "102", "103"], "proven: as before"
+        )
+        self.assertFalse(io_report.collect(Prom(proven=False), MOUNTS, 15, WINDOW)["proven_known"])
+        self.assertTrue(io_report.collect(Prom(), MOUNTS, 15, WINDOW)["proven_known"])
 
     def test_slow_is_said_in_figures_from_the_alerts_own_threshold(self):
         """Owner 2026-12-04: "응답 지연" told no one how slow. The threshold is the
@@ -259,7 +296,9 @@ class Collect(unittest.TestCase):
         self.assertEqual(
             (parts[0]["job"], parts[0]["hosts"], round(parts[0]["share"], 2)), ("1", ["n1", "n2"], 0.3)
         )
-        self.assertEqual(parts[1], {"login": "srv", "named": False, "hosts": ["srv"], "share": 0.1})
+        self.assertEqual(
+            parts[1], {"login": "srv", "named": False, "hosts": ["srv"], "share": 0.1, "proven": 0.1}
+        )
         lines = io_report.dm_text(person, 0.25, ["n1"], WINDOW).splitlines()
         at = lines.index("출처:")
         self.assertEqual(
@@ -472,8 +511,8 @@ class IoCancel(unittest.TestCase):
             try:
                 report.io(cfg, mock.Mock(dry_run=False, to=None))
             except RuntimeError:
-                self.assertTrue(fail or prom.running is None or prom.judged != cfg["io_share"],
-                                "only a failed DM, a silent Slurm or a rule that disagrees fails the run")  # fmt: skip
+                self.assertTrue(fail or prom.running is None or prom.judged != cfg["io_share"] or not prom.proven,
+                                "only a failed DM, a silent Slurm or a rule that disagrees or is older fails the run")  # fmt: skip
         return posted, calls, json.loads(Path(f"{d}/io.json").read_text())
 
     def held(self, minutes, **kw):
@@ -622,6 +661,26 @@ class IoCancel(unittest.TestCase):
             self.assertEqual(calls, [])
             _, calls, _ = self.run_io(self.held(65), d, NOW + 2100)
             self.assertEqual(calls, self.CANCELS, "the next run that knows cancels")
+
+    def test_jobs_whose_part_is_only_an_estimate_are_told_of_and_never_cancelled(self):
+        """Owner 2026-12-06: cancel stays on, on what is proven. alice's five jobs each
+        share their node with another person and fetch nothing of the NFS traffic the
+        split charges them: she is told her share, and no job is warned of or cancelled."""
+        everyone = {str(100 + i) for i in range(1, 6)}
+        with tempfile.TemporaryDirectory() as d:
+            posted, calls, _ = self.run_io(self.held(30, unproven=everyone), d, NOW)
+            self.assertEqual([c for c, _ in posted], ["UALICE"], "the DM still goes")
+            self.assertNotIn("자동 취소", posted[0][1], "no cancel said")
+            for m in range(35, 125, 5):
+                _, calls, saved = self.run_io(self.held(m, unproven=everyone), d, NOW + (m - 30) * 60)
+                self.assertEqual(calls, [], "nothing cancelled")
+            self.assertNotIn("cancelled", {k for k, v in saved.items() if v})
+
+    def test_rules_that_record_no_proven_part_cancel_nothing_and_fail_the_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.run_io(self.held(30), d, NOW)
+            _, calls, _ = self.run_io(self.held(60, proven=False), d, NOW + 1800)
+            self.assertEqual(calls, [])
 
     def test_a_rule_prometheus_judges_by_another_share_tells_and_cancels_nobody(self):
         """2026-12-06: the tools package reached the server by another playbook while

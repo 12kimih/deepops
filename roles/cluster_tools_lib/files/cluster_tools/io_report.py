@@ -43,6 +43,10 @@ from .slack import escape
 from .vocab import IO_OVER, IO_SHARE
 
 JOB = "job_mount:disk_seconds:rate5m"
+# Each job's part that is proven, not only estimated (0 where its node ran other
+# people's jobs and its own fetches from storage do not bear the split out): what a
+# cancel stands on (roles/prometheus rules io-usage.yml, job:io_split:proven).
+PROVEN = "job_mount:disk_seconds_proven:rate5m"
 LOGIN = "host_user_mount:login_disk_seconds:rate5m"
 SHARE = "user_mount:disk_share:ratio5m"
 HEAVY = "user_mount:disk_share:heavy"
@@ -82,22 +86,27 @@ def held(prom, seconds, selector=""):
 
 
 def collect(prom, mounts, minutes, window=0, user=None):
-    """{"minutes", "window", "mounts": {mount: {"total", "busy", "slow": [host], "slow_at"}},
-    "people": [{user, mount, seconds, share, jobs: [(host, job_id, seconds)], logins:
-    [(host, seconds)], held, now, slow_at}]}: every person with any disk time on a mount of
+    """{"minutes", "window", "proven_known", "mounts": {mount: {"total", "busy", "slow":
+    [host], "slow_at"}}, "people": [{user, mount, seconds, share, jobs: [(host, job_id,
+    seconds)], proven: [(host, job_id, seconds)], logins: [(host, seconds)], held, now,
+    slow_at}]}: every person with any disk time on a mount of
     MOUNTS over the last MINUTES minutes (only USER's when given), the heaviest share
     first; held is how long they held the mount within the last WINDOW seconds, now
     whether they hold it at present; slow_at the response time (seconds) past which
-    that mount's clients count as slow, None where Prometheus does not say."""
+    that mount's clients count as slow, None where Prometheus does not say; proven each
+    job's part that is proven (PROVEN), and proven_known whether Prometheus' rules say it
+    at all (False: they are older than this tool, and no part is proven)."""
     mounts = set(mounts)
     pick = f"{{user={quoted(user)}}}" if user else ""
-    people = defaultdict(lambda: {"jobs": [], "logins": []})
-    for r in _avg(prom, JOB, minutes, pick):
-        m = r["metric"]
-        if m.get("mountpoint") in mounts:
-            people[(m.get("user", ""), m["mountpoint"])]["jobs"].append(
-                (host_of(m), m.get("job_id", ""), float(r["value"][1]))
-            )
+    people = defaultdict(lambda: {"jobs": [], "logins": [], "proven": []})
+    job_rows, proven_rows = _avg(prom, JOB, minutes, pick), _avg(prom, PROVEN, minutes, pick)
+    for rows, key in ((job_rows, "jobs"), (proven_rows, "proven")):
+        for r in rows:
+            m = r["metric"]
+            if m.get("mountpoint") in mounts:
+                people[(m.get("user", ""), m["mountpoint"])][key].append(
+                    (host_of(m), m.get("job_id", ""), float(r["value"][1]))
+                )
     for r in _avg(prom, LOGIN, minutes, pick):
         m = r["metric"]
         if m.get("mountpoint") in mounts:
@@ -123,12 +132,18 @@ def collect(prom, mounts, minutes, window=0, user=None):
         if not who or who == "root" or seconds <= 0:
             continue
         rows.append({"user": who, "mount": mount, "seconds": seconds, "share": shares.get((who, mount), 0.0),
-                     "jobs": sorted(got["jobs"], key=lambda j: -j[2]),
+                     "jobs": sorted(got["jobs"], key=lambda j: -j[2]), "proven": got["proven"],
                      "logins": sorted(got["logins"], key=lambda g: -g[1]),
                      "held": long.get((who, mount), 0.0), "slow_at": disks[mount]["slow_at"],
                      "now": lately.get((who, mount), 0.0) > 0})  # fmt: skip
     rows.sort(key=lambda r: (-r["share"], r["user"], r["mount"]))
-    return {"minutes": minutes, "window": window, "mounts": disks, "people": rows}
+    return {
+        "minutes": minutes,
+        "window": window,
+        "mounts": disks,
+        "people": rows,
+        "proven_known": bool(proven_rows) or not job_rows,
+    }
 
 
 # The share HEAVY judges by, as Prometheus holds it (roles/prometheus publishes the
@@ -157,7 +172,7 @@ LOGINS = "로그인 노드 프로세스"
 REST = f"그 외 {LOGINS}"
 
 
-def targets(item, share, gone=(), unnamed=(), unmeasured=None):
+def targets(item, share, gone=(), unnamed=(), unmeasured=None, unproven=None):
     """The sources of the person of ITEM to cancel (parts), the largest on the mount
     first, until what is left of their share is under SHARE, and only those that are a
     material part of it (MATERIAL of SHARE or more each): the jobs, and the login
@@ -168,14 +183,30 @@ def targets(item, share, gone=(), unnamed=(), unmeasured=None):
     (source_id) of the ones cancelled or ended already, whose I/O the mean still holds:
     no targets, and no part of what is left. A named process whose part is not measured
     (cluster_tools.login_procs: a figure behind it unread) is passed over too, and put
-    in UNMEASURED (a list) when given: the cancel never rests on an unread figure."""
+    in UNMEASURED (a list) when given: the cancel never rests on an unread figure.
+    A job counts by its proven part only (its "proven"): its part of a node shared with
+    other people that its own fetches do not bear out is no ground for a cancel; the
+    jobs the estimate alone would have taken are put in UNPROVEN (a list) when given."""
+    out = _pick(item, share, gone, unnamed, unmeasured, "proven")
+    if unproven is not None:
+        taken = {source_id(s) for s in out}
+        unproven.extend(s for s in _pick(item, share, gone, unnamed, None, "share")
+                        if "job" in s and source_id(s) not in taken)  # fmt: skip
+    return out
+
+
+def _pick(item, share, gone, unnamed, unmeasured, by):
+    """targets() by each source's BY: "share" (the estimate) or "proven"."""
     # What went already is no part of what is left, though the mean still holds its I/O:
     # counted in, the next largest source would be warned of a cancel for a share the
     # person no longer has (a job cancelled or ended up to OVER_MINUTES ago).
-    left = item["share"] - sum(s["share"] for s in parts(item) if "login" not in s and source_id(s) in gone)
+    sources = parts(item)
+    left = sum(s[by] for s in sources) - sum(
+        s[by] for s in sources if "login" not in s and source_id(s) in gone
+    )
     out = []
-    for source in parts(item, gone):
-        if left < share or source["share"] < MATERIAL * share:
+    for source in sorted(parts(item, gone), key=lambda s: -s[by]):
+        if left < share or source[by] < MATERIAL * share:
             break
         if "proc" in source and not source["measured"]:
             if unmeasured is not None:
@@ -183,7 +214,7 @@ def targets(item, share, gone=(), unnamed=(), unmeasured=None):
             continue
         if "login" not in source or source["login"] in unnamed:
             out.append(source)
-            left -= source["share"]
+            left -= source[by]
     return out
 
 
@@ -298,26 +329,31 @@ LISTED = 5
 
 
 def parts(item, gone=()):
-    """A person's sources on a mount, the largest first, each with its share of the disk:
-    every job (its nodes summed: {job, hosts, share}), every login process that is named
+    """A person's sources on a mount, the largest first, each with its share of the disk
+    and the part of it that is proven ("proven": a job's by PROVEN, a login's all of it,
+    measured on the server): every job (its nodes summed: {job, hosts, share}), every login process that is named
     (ITEM's procs, [(host, key, pid, comm, part of that node's logins, measured)], an
     estimate: cluster_tools.login_procs; {proc, pid, comm, hosts, share, measured}) and
     what is left of each node's logins ({login, named, hosts, share}). GONE: the ids (source_id) of the ones
     cancelled already, whose I/O the window still holds."""
     scale = item["share"] / item["seconds"] if item["seconds"] else 0.0
-    jobs = defaultdict(lambda: {"seconds": 0.0, "hosts": set()})
+    jobs = defaultdict(lambda: {"seconds": 0.0, "proven": 0.0, "hosts": set()})
     for host, job, seconds in item["jobs"]:
         jobs[job]["seconds"] += seconds
         jobs[job]["hosts"].add(host)
-    out = [{"job": job, "hosts": sorted(got["hosts"]), "share": got["seconds"] * scale}
-           for job, got in jobs.items()]  # fmt: skip
+    for host, job, seconds in item.get("proven", ()):
+        if job in jobs:
+            jobs[job]["proven"] += seconds
+    out = [{"job": job, "hosts": sorted(got["hosts"]), "share": got["seconds"] * scale,
+            "proven": min(got["proven"], got["seconds"]) * scale} for job, got in jobs.items()]  # fmt: skip
     for host, seconds in item["logins"]:
         named = [p for p in item.get("procs", ()) if p[0] == host]
         out += [{"proc": key, "pid": pid, "comm": comm, "hosts": [host], "share": seconds * scale * part,
-                 "measured": measured} for _, key, pid, comm, part, measured in named]  # fmt: skip
+                 "proven": seconds * scale * part, "measured": measured}
+                for _, key, pid, comm, part, measured in named]  # fmt: skip
         rest = seconds * scale * max(1 - sum(p[4] for p in named), 0.0)
         if rest > 0:
-            out.append({"login": host, "named": bool(named), "hosts": [host], "share": rest})
+            out.append({"login": host, "named": bool(named), "hosts": [host], "share": rest, "proven": rest})
     out = [s for s in out if "login" in s or source_id(s) not in gone]
     return sorted(out, key=lambda s: (-s["share"], "job" not in s, str(s.get("job", s["hosts"][0]))))
 

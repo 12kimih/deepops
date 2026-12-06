@@ -746,6 +746,16 @@ Evidence: Largest shares of the disk time behind  over 5 minutes, Its server's j
 
 Why: NFS stalls: several nodes' reads or writes on a watched mount at once far past normal (deepops_nfs_client_stall_seconds, prometheus_nfs_client_stall_ms) for 3 minutes. A stall of 10 minutes (writes of 1.5 to 8.4 s on every node) ends before NfsClientSlow's 15 and was told by nothing. It keeps firing 6 hours after the last stall, not the 15 minutes of the other alerts: the stalls of one cause come hours apart, each resolving within minutes, and each was a new message calling the administrators (12 in 72 hours, 2026-12-03 to 12-06, one cause); held, a run of them is one message, and its resolved notice comes 6 hours after the last.
 
+### IoCancelUnproven
+
+{user} holds {mountpoint} by the estimate ({value}), not on what is proven (severity `warning`, after `15m`)
+
+Their share rests on the split of nodes they shared with other people, which their jobs' own fetches from storage do not bear out, so the I/O rule cancels none of those jobs. `usage io --user NAME` shows their share and sources; the dashboard Storage / NFS and disks the nodes' NFS traffic.
+
+Evidence: Proven share, Their jobs not proven, the NFS bytes the split charges them, What those jobs fetched from storage, Other people's jobs on those nodes.
+
+Why: A person holds a measured disk by the estimate, but not on what is proven: a part of their share is their jobs' split of nodes they shared with other people, which their own fetches from storage do not bear out (job:io_split:proven). They are told as usual; no job of theirs is cancelled on that part (cluster_tools.io_report.targets), so the administrators look at whose the load is.
+
 ### IoUsageStale
 
 I/O usage on {host} has not been counted for 10 minutes (severity `warning`)

@@ -18,7 +18,11 @@ Two sources, on every node, with the monitoring stack:
   `host_mount:nfs_write_bytes:rate5m`, `host_mount:nfs_{read,write,commit}_ios:rate5m`).
 - `roles/io_usage` counts, every minute, each Slurm job's reads and writes through
   system calls, bytes and calls (`io_usage_job_{read,written}_bytes_total`,
-  `io_usage_job_{read,written}_syscalls_total`, `{job_id, cgroup, user}`), each
+  `io_usage_job_{read,written}_syscalls_total`, `{job_id, cgroup, user}`), what those
+  processes fetched from storage and dirtied for it
+  (`io_usage_job_storage_{read,written}_bytes_total`), the job cgroup's own block I/O
+  on each local disk where Slurm enables the io controller for jobs
+  (`io_usage_job_local_{read,written}_bytes_total{device}`), each
   login's disk I/O, in bytes and in I/Os (`io_usage_login_{read,written}_{bytes,ios}_total`,
   `{user, device}`), the local disk under each measured mount
   (`io_usage_device_mount{device, mountpoint}`), the disk time
@@ -110,6 +114,22 @@ which a job is never cancelled. The rule's steps count how long that held within
   are left with), in place of the notice's repeat; each job is marked first like the idle cancel
   (`vocab.RULE_CANCEL_MARK`, so no end mail of its own), and the hour's record names
   it with the other cancellations.
+
+  A job is cancelled on its proven part only (`io_report.targets`, by
+  `job_mount:disk_seconds_proven:rate5m`). A node's NFS time is measured, its split
+  among the node's jobs by their system calls is an estimate, and a job reading a
+  dataset from its local `/tmp` through the page cache weighs much by its calls while
+  sending nothing to the server: on a node it shares with another person it is charged
+  their NFS traffic. So a job's part is proven (`job:io_split:proven`) where its node
+  ran no other person's job, or where what the job itself fetched from storage and
+  dirtied for it (`read_bytes`, `write_bytes` less `cancelled_write_bytes`, less what
+  its cgroup moved on local disks) is at least half the NFS bytes the split charges it.
+  Otherwise the person is still told their share and sources, the cancel neither warns
+  of nor takes that job, and `IoCancelUnproven` tells the administrators with the
+  figures. Where job cgroups have no `io.stat` (Slurm enables the io controller for jobs
+  only with `EnableExtraControllers=io` in `cgroup.conf`) a cold read of a local disk
+  counts as a fetch too: the guard then catches what the page cache served, not what a
+  local disk read for the first time (`io_usage_job_local_unmeasured`).
 - Login processes are sources like jobs (owner 2026-12-05: a rule that only told the
   people who load the disk from a login taught them to). On the node the report runs
   on, where those logins are counted (the NFS server that is also the login node), the
