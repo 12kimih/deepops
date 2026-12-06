@@ -1,0 +1,10 @@
+# {{ ansible_managed }}
+# Short image names (FROM pytorch/pytorch) resolve as Docker resolves them: on Docker
+# Hub, the one registry searched. Ubuntu's registries.conf searches none, so a short
+# name not in shortnames.conf's aliases failed to resolve. One registry leaves nothing
+# to choose between (containers-registries.conf(5), short-name-mode); enforcing makes a
+# list of several an error outside a terminal instead of trying each in turn. Aliases
+# (shortnames.conf) still come first. Fully qualified names (docker.io/pytorch/pytorch)
+# are what upstream recommends and never consult this.
+unqualified-search-registries = {{ podman_unqualified_search_registries | to_json }}
+short-name-mode = {{ podman_short_name_mode | to_json }}

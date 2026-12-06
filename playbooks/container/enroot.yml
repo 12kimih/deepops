@@ -10,6 +10,9 @@
 
 - hosts: "{{ hostlist | default('slurm-cluster') }}"
   become: true
+  tags:
+    - enroot
+    - people  # each person's enroot directories
   roles:
     - role: deploy_defaults
     - role: facts

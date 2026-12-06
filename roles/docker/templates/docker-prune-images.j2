@@ -1,0 +1,32 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# docker-prune-images AGE [UNITS_DIR]: the images no container uses that were built more
+# than AGE ago (docker image prune --all --filter until=AGE), except the images deepops'
+# services run (roles/container_service). Such a service removes its container when it
+# stops, so a stopped one holds no image, and neither prune filter can keep it: `label`
+# matches the image's own labels, and a dangling-only prune also removes an image pulled
+# by digest alone. Each is held for the prune by a container created for it and removed
+# after: Docker never prunes an image a container uses.
+set -eu
+age=$1
+units=${2:-/etc/systemd/system}
+label='{{ deepops_container_label }}'
+hold="$label=docker-prune-hold"
+
+release() {
+    docker container ls --all --quiet --filter "label=$hold" | xargs -r docker container rm --force >/dev/null
+}
+trap release EXIT
+release
+
+# The images the units name: container_service pins each by digest and labels the
+# container with the unit (`--label <label>=%n`).
+grep -l -F -e "--label $label=%n" "$units"/*.service 2>/dev/null \
+    | xargs -r grep -h -o '[^[:space:]]*@sha256:[0-9a-f]\{64\}' \
+    | sort -u \
+    | while read -r image; do
+        docker image inspect "$image" >/dev/null 2>&1 || continue  # not here: nothing to keep
+        docker container create --label "$hold" --entrypoint docker-prune-hold "$image" >/dev/null
+    done
+
+docker image prune --all --force --filter "until=$age"

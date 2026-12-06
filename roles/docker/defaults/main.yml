@@ -15,7 +15,7 @@ docker_state: present
 # only across patch releases (YY.MM.x). os_updates never upgrades docker-ce* on its own.
 # https://docs.docker.com/engine/release-notes/
 # upstream: deb https://download.docker.com/linux/ubuntu/dists/noble/stable/binary-amd64/Packages docker-ce
-docker_engine_version: "29.10.0"
+docker_engine_version: "29.10.1"
 #
 # The full Docker Engine package set per the docs (engine + CLI + containerd + the
 # buildx and compose plugins).
@@ -29,7 +29,7 @@ docker_packages:
 # Packages that conflict with Docker Engine, removed before it is installed, as the
 # install docs say (the distribution's own docker, compose, containerd and runc).
 docker_conflicting_packages:
-  Debian: [docker.io, docker-compose, docker-compose-v2, docker-doc, podman-docker, containerd, runc]
+  Debian: [docker.io, docker-compose, docker-compose-v2, docker-doc, docker-buildx, podman-docker, containerd, runc]
   RedHat: [docker, docker-client, docker-client-latest, docker-common, docker-latest,
            docker-latest-logrotate, docker-logrotate, docker-engine, podman, runc]
 
@@ -153,8 +153,9 @@ docker_sysctls:
 
 # What Docker keeps that nothing uses goes on a schedule (docker-prune.timer): stopped
 # containers created more than docker_prune_after ago, images no container uses that were
-# built more than that ago (Docker keeps no time an image was last used: one pulled
-# yesterday but built last year goes, and is pulled again when wanted), build cache last
+# built more than that ago, but the ones deepops' services run (Docker keeps no time an
+# image was last used: one pulled yesterday but built last year goes, and is pulled
+# again when wanted), build cache last
 # used more than that ago, then the anonymous volumes no container uses (a named volume
 # is data and stays). Docker itself collects none of these but the build cache, by size
 # only (below).
@@ -163,9 +164,11 @@ docker_sysctls:
 # (cluster_user_grace_days), as for the other container stores
 # (roles/container_storage_gc). "" = no timer (and an existing one is removed).
 # deepops' own services lose nothing to it: roles/container_service runs each with
-# `docker run --rm`, so a stopped one is never a container to prune, and the image of a
-# service stopped longer than this is pulled again at its next start, the same digest
-# (a registry outage then is the only exposure).
+# `docker run --rm`, so a stopped one is never a container to prune, and the images
+# their units name are kept (docker-prune-images holds each with a container for the
+# prune: `until` is the image's build time, so without that a service stopped at that
+# moment, however briefly, lost an image built long ago and needed the registry to
+# start again).
 docker_prune_after: "{{ (cluster_user_grace_days | int * 24) ~ 'h' }}"
 docker_prune_schedule: daily
 

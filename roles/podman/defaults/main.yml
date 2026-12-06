@@ -12,13 +12,41 @@
 # deepops_components (slurm_install_podman, on slurm-node).
 podman_state: present
 
-# The distribution packages (podman 4.9 on Ubuntu 24.04). uidmap/shadow-utils provide
-# newuidmap and newgidmap; slirp4netns is the rootless network of podman 4; apparmor
-# ships the profiles that let podman, crun and slirp4netns create user namespaces
-# under Ubuntu's restriction (podman does not depend on it).
+# The distribution packages (podman 4.9 on Ubuntu 24.04), each part named: Debian
+# installs without recommends, which once left the choice of network backend to apt
+# (it took CNI, which podman 4 deprecates: "Netavark is now advised and is the default",
+# podman 4.4.0 release notes) and left out catatonit (`podman run --init`).
+#   crun          the OCI runtime (podman_runtime)
+#   uidmap        newuidmap and newgidmap (shadow-utils on RHEL)
+#   slirp4netns   the rootless network of podman 4 (default_rootless_network_cmd)
+#   netavark, aardvark-dns   the network backend and its DNS, for networks a user makes
+#   catatonit     the init `--init` runs
+#   apparmor      the profiles that let podman, crun and slirp4netns create user
+#                 namespaces under Ubuntu's restriction (podman does not depend on it)
 podman_packages:
-  Debian: [podman, uidmap, slirp4netns, apparmor]
-  RedHat: [podman, shadow-utils, slirp4netns]
+  Debian: [podman, crun, uidmap, slirp4netns, netavark, aardvark-dns, catatonit, apparmor]
+  RedHat: [podman, crun, shadow-utils, slirp4netns, netavark, aardvark-dns, catatonit]
+
+# The OCI runtime podman starts containers with (containers.conf runtime). Unset,
+# podman takes the first of crun, runc, ... it finds (containers/common findRuntime),
+# which without crun was runc from Docker's containerd.io (/usr/bin/runc): a runtime
+# another role installs and removes, with no AppArmor profile (Ubuntu's runc profile is
+# for /usr/sbin/runc), so a user namespace it makes for a container (--userns=keep-id)
+# would get no capabilities under the restriction. crun is the distribution's, has the
+# profile, and is podman's own first choice.
+podman_runtime: crun
+
+# Short image names (FROM pytorch/pytorch) are looked up on these registries, in order
+# (registries.conf unqualified-search-registries, a drop-in of this role's). Ubuntu's
+# registries.conf names none, so a short name outside its alias list (shortnames.conf)
+# failed to resolve. One registry, Docker Hub, resolves them as Docker does and leaves
+# nothing to choose between; [] takes the drop-in out. Upstream recommends fully
+# qualified names (docker.io/pytorch/pytorch), which never consult this.
+podman_unqualified_search_registries: [docker.io]
+# short-name-mode (containers-registries.conf(5)): enforcing uses the one registry
+# without asking, and refuses a short name outside a terminal when several are named
+# rather than trying each in turn.
+podman_short_name_mode: enforcing
 
 # Roster-shaped mapping (login -> {uid, status}) of the people who get a range (default:
 # the roster), and the ranges' layout: start = base + (uid - 1000) * count. The base must exceed every

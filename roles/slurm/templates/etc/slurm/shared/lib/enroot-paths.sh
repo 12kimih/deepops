@@ -46,11 +46,19 @@ enroot_root_owned_above() {
     done
 }
 
+# enroot_root_only_parent PATH: PATH's parent no one but root may write to (roles/enroot
+# makes the parents so), and every directory above is root's: nobody can put anything
+# in PATH's place, so root may make it for the job user.
+enroot_root_only_parent() {
+    enroot_root_owned_above "$1" && [ $(( 0$(stat -c %a -- "$(dirname -- "$1")") & 022 )) -eq 0 ]
+}
+
 # enroot_clear PATH: remove what is at PATH without following a symlink or crossing a
-# mount (a user's FUSE mount left inside). Under a world-writable root-owned parent
-# (the defaults) whatever is there may be another user's plant, so root removes it,
-# and only when every directory above is root's. Anywhere else (a ${HOME} path) the
-# job user removes it, which can reach nothing they could not remove themselves.
+# mount (a user's FUSE mount left inside). Under a root-owned parent whatever is there
+# may be another user's plant (made while the parent was world-writable, as roles/enroot
+# made it before), so root removes it, and only when every directory above is root's.
+# Anywhere else (a ${HOME} path) the job user removes it, which can reach nothing they
+# could not remove themselves.
 enroot_clear() {
     if enroot_root_owned_above "$1"; then
         rm -rf --one-file-system -- "$1"

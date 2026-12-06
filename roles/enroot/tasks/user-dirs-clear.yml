@@ -1,0 +1,22 @@
+---
+# What is in a person's place and is not their own directory goes, with what it holds.
+- name: Read what is in each person's place
+  ansible.builtin.stat:
+    path: "{{ item.0 | replace('$(id -u)', item.1 | string) }}"
+    get_checksum: false
+  loop: "{{ _enroot_user_dirs | product(_enroot_user_dir_uids) | list }}"
+  loop_control:
+    label: "{{ item.0 | replace('$(id -u)', item.1 | string) }}"
+  register: enroot_user_dir_stat
+
+# stat does not follow a link: a link is never a directory here.
+- name: Remove what is in a person's place and is not their own directory
+  ansible.builtin.file:
+    path: "{{ item.stat.path }}"
+    state: absent
+  loop: "{{ enroot_user_dir_stat.results }}"
+  loop_control:
+    label: "{{ item.stat.path | default(item.item.0) }}"
+  when:
+    - item.stat.exists
+    - not item.stat.isdir or item.stat.uid != item.item.1 | int

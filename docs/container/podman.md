@@ -45,7 +45,10 @@ exit
 ```
 
 `podman build` reads a Dockerfile (or Containerfile) and takes the same options as
-`docker build`. The `.sqsh` file in your home directory is usable on every node:
+`docker build`. A short image name (`FROM pytorch/pytorch:<tag>`) is looked up on Docker
+Hub, as Docker does; a fully qualified one (`FROM docker.io/pytorch/pytorch:<tag>`,
+`FROM nvcr.io/nvidia/pytorch:<tag>`) names its registry and is what Podman recommends.
+The `.sqsh` file in your home directory is usable on every node:
 
 ```bash
 srun --gpus=1 --container-image=$HOME/images/myimage.sqsh nvidia-smi
@@ -136,8 +139,9 @@ Anything else after a configuration change (`podman system migrate` is suggested
 `playbooks/slurm-cluster.yml` installs rootless Podman on `slurm-node` hosts with
 `roles/podman` when `slurm_install_podman` is true (the default). It follows the
 [rootless tutorial](https://github.com/containers/podman/blob/main/docs/tutorials/rootless_tutorial.md)
-with the distribution packages (`podman`, `uidmap`, `slirp4netns`; podman 4.9 on
-Ubuntu 24.04):
+with the distribution packages (podman 4.9 on Ubuntu 24.04), each named in
+`podman_packages` because Debian installs without recommends: `podman`, `crun`,
+`uidmap`, `slirp4netns`, `netavark`, `aardvark-dns`, `catatonit`, `apparmor`.
 
 - **Subordinate IDs.** `/etc/subuid` and `/etc/subgid` are owned by the role and list
   one range per active person in `podman_people` (normally the people roster:
@@ -186,9 +190,25 @@ Ubuntu 24.04):
   `ContainerStorageCleanupStale` alert; the disk itself is covered by the existing
   filesystem alerts. `container-storage-gc /etc/cluster-tools/container-storage-gc.json
   --dry-run` lists what it would remove for leaving or being unused.
+- **Runtime.** containers.conf names the OCI runtime (`podman_runtime: crun`). Unset,
+  podman took the first it found, which without crun was runc from Docker's
+  containerd.io (`/usr/bin/runc`): another role's package, with no AppArmor profile.
 - **AppArmor.** Ubuntu 24.04 restricts unprivileged user namespaces. The apparmor
   package's `podman`, `crun` and `slirp4netns` profiles grant them to those programs
-  only; the role fails if they are missing and loads any that is not loaded.
+  only (at `/usr/bin`; Ubuntu's `runc` profile is for `/usr/sbin/runc`); the role
+  fails if they are missing and loads any that is not loaded.
+- **Network backend.** netavark (podman's default since 4.4, which deprecates CNI). A
+  store keeps the backend podman first chose in it (`defaultNetworkBackend`): stores
+  made while only the CNI plugins were installed keep CNI, and so does
+  `containernetworking-plugins`, until their user runs `podman system reset -f` on that
+  node (it removes all their containers, images, networks and volumes there) or the
+  daily cleanup empties the store. The deploy names those stores; it never resets one.
+- **Short names.** `/etc/containers/registries.conf.d/50-deepops-short-names.conf`
+  searches `podman_unqualified_search_registries` (`[docker.io]`) with
+  `short-name-mode = "enforcing"`. Ubuntu's `registries.conf` searches none, so a short
+  name outside its alias list (`shortnames.conf`) did not resolve. One registry leaves
+  nothing to choose between, as with Docker; aliases still come first. `[]` removes
+  the file.
 
 - **Containers outside Slurm.** Every container deepops starts carries the label
   `deepops.unit` (`deepops_container_label`, set by `roles/container_service`). The
@@ -200,7 +220,8 @@ Ubuntu 24.04):
   no creator) is told by DM, the administrators once it has stayed a day
   (`ContainerOutsideSlurmUnattended`) or at once when no owner can be named.
   `docker-prune.timer` (`roles/docker`, `docker_prune_after`) removes stopped
-  containers, unused images and build cache by age. BuildKit's own garbage
+  containers, unused images and build cache by age, but never the images deepops'
+  services run (`docker-prune-images` holds each for the prune). BuildKit's own garbage
   collection (daemon.json `builder.gc`, capped at `docker_build_cache_max`) runs
   between, but by size only, and it undercounts on overlay2.
 - **The host's name files.** Docker copies `/etc/hosts` and `/etc/resolv.conf` into a

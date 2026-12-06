@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# The job user's enroot directories, private to them. Their parents are world-writable
-# (so enroot also works outside jobs), which makes every name there anyone's to plant:
-# root never creates, chowns or chmods a path in them. Whatever is in the user's place
-# and is not their own directory is cleared, and the directory is made by the user.
+# The job user's enroot directories, private to them. Whatever is in the user's place
+# and is not their own directory is cleared. Under a parent only root may write to
+# (roles/enroot makes the parents so, and each person's directory in them) root makes a
+# missing one for the user: nobody can race it there. Under a parent others may write
+# to (a site's own layout) root never creates, chowns or chmods a path; the user makes it.
 # Nothing here fails the prolog, which would drain the node: a problem is logged and
 # enroot then reports it to that one job.
 set -u
@@ -21,6 +22,10 @@ for key in ENROOT_RUNTIME_PATH ENROOT_CACHE_PATH ENROOT_DATA_PATH; do
 {% endif %}
     if [ -e "$path" ] || [ -L "$path" ]; then
         enroot_owned_dir "$path" || enroot_clear "$path" || enroot_log "cannot clear $path"
+    fi
+    if [ ! -e "$path" ] && [ ! -L "$path" ] && enroot_root_only_parent "$path"; then
+        install -d -m 0700 -o "$SLURM_JOB_UID" -g "$(id -g -- "$SLURM_JOB_USER")" -- "$path" 2>/dev/null \
+            || enroot_log "cannot make $path for $SLURM_JOB_USER"
     fi
     sudo -u "$SLURM_JOB_USER" mkdir -p -m 0700 -- "$path" 2>/dev/null \
         && enroot_owned_dir "$path" \

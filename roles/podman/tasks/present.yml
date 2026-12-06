@@ -1,4 +1,7 @@
 ---
+- name: Find the stores whose network backend is CNI
+  ansible.builtin.include_tasks: cni-stores.yml
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record
@@ -56,11 +59,40 @@
     group: root
     mode: "0644"
 
+# Short names resolve on podman_unqualified_search_registries (templates/registries.conf.j2).
+- name: Create the registries.conf drop-in directory
+  ansible.builtin.file:
+    path: "{{ _podman_registries_dropin | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Resolve short image names as podman_unqualified_search_registries says
+  ansible.builtin.template:
+    src: registries.conf.j2
+    dest: "{{ _podman_registries_dropin }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: podman_unqualified_search_registries | length > 0
+
 - name: Install rootless Podman
   repo_package:
-    name: "{{ podman_packages[ansible_facts.os_family] }}"
+    name: "{{ podman_packages[ansible_facts.os_family]
+              + (['containernetworking-plugins'] if _podman_cni_stores | length > 0 and ansible_facts.os_family == 'Debian' else []) }}"
     state: present
     install_recommends: "{{ false if ansible_facts.os_family == 'Debian' else omit }}"
+
+- name: Name the stores still on CNI
+  ansible.builtin.debug:
+    msg: >-
+      {{ _podman_cni_stores | length }} podman store(s) use the CNI network backend:
+      {{ _podman_cni_stores | join(', ') }}. They keep it (and the CNI plugins stay
+      installed) until their user runs `podman system reset -f` on this node, which
+      removes all of that user's containers, images, networks and volumes here; new and
+      emptied stores use netavark.
+  when: _podman_cni_stores | length > 0
 
 - name: Repair root's podman database made under the package's defaults
   ansible.builtin.include_tasks: root-store.yml

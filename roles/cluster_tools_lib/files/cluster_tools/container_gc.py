@@ -12,8 +12,9 @@ so this follows whatever the roles wrote there. A user's whole store is removed 
   full      the filesystem is above max_used_percent: idle stores go, least recently
             used first, until it is below
 
-never while the uid runs one of the store's busy programs (checked again just before
-each removal). A store is renamed away first, then recreated empty and owned by its
+never while the uid runs one of the store's busy programs, by its kernel name, the name
+it was started by or the script an interpreter runs (checked again just before each
+removal). A store is renamed away first, then recreated empty and owned by its
 user where the config says so (a parent only root may write to) unless the user left,
 then deleted without crossing a mount. Only a real directory owned by the uid its name carries is touched.
 The run's result is written as node_exporter textfile metrics:
@@ -131,8 +132,24 @@ def store_template(store):
     raise ValueError(f"unknown store kind {store['kind']}")
 
 
+def program_names(name, argv):
+    """The names a process runs as: its kernel name (status Name, cut to 15 bytes), the
+    name it was started by (argv[0]) and, for an interpreter, the script it runs: the
+    first argument that is not an option. A script runs as its interpreter, so enroot
+    (a bash script, `#! /usr/bin/env bash`) is `bash /usr/bin/enroot import ...` and
+    its Name is bash. An argument taken for a script by mistake only spares a store."""
+    names = {name or ""}
+    if argv:
+        names.add(os.path.basename(argv[0]))
+        script = next((a for a in argv[1:] if not a.startswith("-")), None)
+        if script:
+            names.add(os.path.basename(script))
+    return names
+
+
 def processes(proc_root="/proc"):
-    """{uid: {comm, ...}} of every live process (a zombie holds nothing open)."""
+    """{uid: {name, ...}} of every live process (a zombie holds nothing open), each
+    process by its program_names()."""
     out = {}
     for entry in os.listdir(proc_root):
         if not entry.isdigit():
@@ -141,6 +158,14 @@ def processes(proc_root="/proc"):
             status = Path(proc_root, entry, "status").read_text()
         except OSError:
             continue
+        try:
+            argv = [
+                a
+                for a in Path(proc_root, entry, "cmdline").read_bytes().decode(errors="replace").split("\0")
+                if a
+            ]
+        except OSError:
+            argv = []
         name = uid = None
         zombie = False
         for line in status.splitlines():
@@ -151,7 +176,7 @@ def processes(proc_root="/proc"):
             elif line.startswith("State:"):
                 zombie = line.split()[1:2] == ["Z"]
         if uid is not None and not zombie:
-            out.setdefault(uid, set()).add(name or "")
+            out.setdefault(uid, set()).update(program_names(name, argv))
     return out
 
 

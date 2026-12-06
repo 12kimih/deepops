@@ -3,6 +3,10 @@
 # users' image stores (podman_storage_root) are data and stay; so do /etc/subuid and
 # /etc/subgid (shadow's files: without newuidmap nothing reads the ranges) and the
 # apparmor package's profiles (the OS's).
+# The CNI plugins are the component's while a store uses them (vars/main.yml).
+- name: Find the stores whose network backend is CNI
+  ansible.builtin.include_tasks: cni-stores.yml
+
 - name: Remove what this component installed
   ansible.builtin.include_role:
     name: component_record

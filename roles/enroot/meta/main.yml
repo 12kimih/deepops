@@ -23,3 +23,4 @@ galaxy_info:
 dependencies:
   - role: retired_settings  # enroot_configure_kernel_options_versions
   - role: deepops_paths  # deepops_containerized, deepops_sysctl_prefix
+  - role: people_defaults  # people (enroot_people)
