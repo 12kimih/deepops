@@ -370,22 +370,8 @@ slurm_dbd_conf_template: "etc/slurm/slurmdbd.conf"
 # from slurm_job_submit_policy. A path ending in .j2 is rendered as a template; any other
 # file is installed as it is (a site's own Lua, whose table literals hold "{{").
 slurm_job_submit_template: "etc/slurm/job_submit.lua.j2"
-# The site's submit policy, the [1] block of the template (its comments explain each):
-# cpu_partitions (comma-separated), gpu_partitions (GPU type -> partitions, in fill
-# order), default_gpu_type, strict_gpu_type, force_gpu_partition, gpu_jobs_use_defaults,
-# gpus_per_node (allowed per-node counts, [] = any), gpu_nodes_shared, and
-# interactive_gpu_qos (a Lua pattern an srun/salloc GPU job's QoS must match, "" = no
-# rule). The default routes nothing and refuses nothing.
-slurm_job_submit_policy:
-  cpu_partitions: ""
-  gpu_partitions: {}
-  default_gpu_type: ""
-  strict_gpu_type: false
-  force_gpu_partition: false
-  gpu_jobs_use_defaults: false
-  gpus_per_node: []
-  gpu_nodes_shared: false
-  interactive_gpu_qos: ""
+# The site's submit policy (slurm_job_submit_policy): roles/slurm_paths (the GPU
+# allocation alert reads its per-node counts too).
 # The accounting file, slurm_accounting_file: roles/slurm_paths (the cluster bot reads it too).
 # Also delete the QoS, accounts and associations the file does not list. Off by default:
 # they are reported, and a run with -e slurm_accounting_prune=true --check --diff shows

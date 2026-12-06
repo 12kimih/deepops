@@ -145,6 +145,24 @@
     textfile_keep_name: io-cost-model
     textfile_keep_content: "{{ _prometheus_io_cost }}"
 
+# The GPU counts a job may hold on a node (slurm_job_submit_policy gpus_per_node), bit N
+# set for N, for the alert on allocations outside them (rules/slurm.yml
+# GpuJobPerNodeCount); no sample while any count is allowed, and then it never fires.
+- name: Publish the GPU counts a job may hold on a node
+  ansible.builtin.include_role:
+    name: textfile_keep
+  vars:
+    _prometheus_gpus_per_node: "{{ slurm_job_submit_policy.gpus_per_node | map('int') | unique | list }}"
+    textfile_keep_name: slurm-gpus-per-node
+    textfile_keep_content: |
+      # HELP deepops_slurm_gpus_per_node_allowed_mask Bit N is set when a job may hold N GPUs on a node (slurm_job_submit_policy gpus_per_node).
+      # TYPE deepops_slurm_gpus_per_node_allowed_mask gauge
+      {% set ns = namespace(mask=0) %}
+      {% for n in _prometheus_gpus_per_node %}{% set ns.mask = ns.mask + 2 ** (n | int) %}{% endfor %}
+      {% if _prometheus_gpus_per_node | length > 0 %}
+      deepops_slurm_gpus_per_node_allowed_mask {{ ns.mask }}
+      {% endif %}
+
 - name: Install python3 docker module
   repo_package:
     name: python3-docker

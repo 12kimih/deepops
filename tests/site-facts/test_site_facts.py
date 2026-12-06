@@ -485,7 +485,7 @@ class RulesActive(unittest.TestCase):
         self.assertEqual(
             {i: r["admins_after_seconds"] for i, r in rows.items() if "alert" in r},
             {"container-outside-slurm": 86400, "container-login-node": 86400, "tunnel": 0,
-             "exposed-port": 0, "gpu-outside-job": None, "outbound-ssh": None},
+             "exposed-port": 0, "gpu-outside-job": None, "outbound-ssh": None, "gpu-per-node": None},
         )  # fmt: skip
         self.assertNotIn("admins_after_seconds", rows["disk"])
         # The administrators' own alert of the same matter, with its own condition: a

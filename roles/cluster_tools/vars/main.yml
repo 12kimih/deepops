@@ -57,6 +57,8 @@ _cluster_tools_usage_active:
   exposed-port: "{{ slurm_enable_monitoring | bool and slurm_enable_egress_policy | bool }}"
   gpu-outside-job: "{{ slurm_enable_monitoring | bool }}"
   outbound-ssh: "{{ slurm_enable_monitoring | bool and slurm_enable_egress_policy | bool }}"
+  # Judged on Slurm's allocation by an alert (rules/slurm.yml GpuJobPerNodeCount).
+  gpu-per-node: "{{ slurm_enable_monitoring | bool and slurm_job_submit_policy.gpus_per_node | default([]) | length > 0 }}"
   queued-jobs: true
   membership-end: true
 # Every part always there: an empty one is a rule the cluster does not run (off).
@@ -90,6 +92,6 @@ _cluster_tools_usage_cfg:
   # The rules an alert enforces, each by its id while the cluster runs it.
   person_alerts: >-
     {{ ['container-outside-slurm', 'container-login-node', 'tunnel', 'exposed-port', 'gpu-outside-job',
-        'outbound-ssh'] | select('in', _cluster_tools_usage_active | dict2items | selectattr('value') | map(attribute='key'))
+        'outbound-ssh', 'gpu-per-node'] | select('in', _cluster_tools_usage_active | dict2items | selectattr('value') | map(attribute='key'))
        | list }}
   warn_fraction: "{{ cluster_user_warn_fraction | float }}"

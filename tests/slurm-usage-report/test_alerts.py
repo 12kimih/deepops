@@ -103,6 +103,22 @@ class Texts(unittest.TestCase):
         self.assertEqual(person_alerts.key(items["container-outside-slurm"]), "container-outside-slurm n2 lee",
                          "the figures are no part of the key")  # fmt: skip
 
+    def test_a_job_off_the_gpus_per_node_counts_is_told_with_its_count(self):
+        """The alert judges Slurm's allocation (rules/slurm.yml GpuJobPerNodeCount); the
+        line states the job and how many GPUs it holds there, as the alert counts them,
+        and each job on each node is told once (notices: an event)."""
+        off = alert("gpu-per-node", "kim", host="n4", alertname="GpuJobPerNodeCount", node="n4", job_id="77",
+                    **{"class": "user"})  # fmt: skip
+        figures = {
+            person_alerts.JOB_NODE_GPUS: [gauge(3, job_id="77", node="n4"), gauge(2, job_id="78", node="n4")]
+        }
+        item = person_alerts.collect(Prom([off], figures))[0]
+        self.assertEqual(person_alerts.dm_text(item), "`n4` 잡 `77` GPU 3장 할당")
+        self.assertEqual(person_alerts.limit("gpu-per-node"), "노드당 GPU 수 알림")
+        self.assertEqual(person_alerts.key(item), "gpu-per-node n4 kim 77")
+        self.assertIsNone(notices.repeat_seconds("gpu-per-node"))
+        self.assertEqual(person_alerts.fact(person_alerts.collect(Prom([off]))[0]), "잡 `77` GPU 할당")
+
     def test_only_a_firing_alert_with_a_known_rule_and_a_person_is_told(self):
         series = [alert("tunnel", "kim", state="pending", process="ngrok"), alert("tunnel", "", process="x"),
                   alert("a-rule-of-a-newer-file", "kim"),

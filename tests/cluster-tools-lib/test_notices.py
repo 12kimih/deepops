@@ -72,7 +72,7 @@ class TierTests(unittest.TestCase):
             k: (s if s is None else s / 3600) for k in notices.KINDS for s in [notices.repeat_seconds(k)]
         }
         self.assertEqual(hours, {"gpu-idle": 1, "io-heavy": 1, "ssh-warn": 1, "ssh-block": 1, "tunnel": 1,
-                                 "exposed-port": 1, "gpu-outside-job": 1, "outbound-ssh": 1,
+                                 "exposed-port": 1, "gpu-outside-job": 1, "outbound-ssh": 1, "gpu-per-node": None,
                                  "container-outside-slurm": 24, "container-login-node": 24, "disk-hard": 24,
                                  "disk-warn": 168, "scratch-purge": None, "gpu-cancel-warning": None,
                                  "maintenance-cancel": None, "maintenance-move": None})  # fmt: skip

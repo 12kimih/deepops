@@ -169,6 +169,38 @@ groups:
           #   rows('Held by', 'host_device:slurm_gpu_allocated:max{host=%q, device=%q}', '{user} job {job_id}', by=('host', 'device'), none='no job')
           evidence: "GPU memory: {{ $value | humanize1024 }}B. Their processes on GPUs in no job: {{ with printf `host_evidence_gpu_process_bytes{user=%q}` $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host\" (sortByLabel \"device\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }} {{ $s.Labels.device }}{{ end }}{{ else }}no data{{ end }}. Held by: {{ with printf `host_device:slurm_gpu_allocated:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }}{{ end }}{{ else }}no job{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
+      # A job holding a number of GPUs on a node outside the site's per-node counts
+      # (slurm_job_submit_policy gpus_per_node, 1, 2, 4 or 8 by the site's rule), judged on
+      # the allocation Slurm made (cluster_tools.metrics: a series per GPU a job holds),
+      # whatever the request's spelling. The counts allowed are the bits of
+      # deepops_slurm_gpus_per_node_allowed_mask (roles/prometheus publishes it; absent
+      # when any count is allowed, and then nothing fires). The person is told by DM
+      # (user_rule, cluster_tools.person_alerts); nothing is cancelled. root's jobs are
+      # not a person's (the GPU diagnostics hold a node's every GPU).
+      - alert: GpuJobPerNodeCount
+        expr: |
+          label_replace(count by (node, user, account, partition, job_id, gpu_type) (slurm_gpu_allocated{user!="root"}),
+                        "host", "$1", "node", "(.+)")
+          and
+          floor(scalar(deepops_slurm_gpus_per_node_allowed_mask)
+                / 2 ^ label_replace(count by (node, user, account, partition, job_id, gpu_type) (slurm_gpu_allocated{user!="root"}),
+                                    "host", "$1", "node", "(.+)")) % 2 == 0
+        for: 10m
+        keep_firing_for: 15m
+        labels: {severity: warning, class: user, user_rule: gpu-per-node}
+        annotations:
+          summary: "Job {{ $labels.job_id }} of {{ $labels.user }} holds {{ $value }} GPUs on {{ $labels.node }}"
+          description: >-
+            The per-node GPU counts are the site's rule (slurm_job_submit_policy
+            gpus_per_node); the submit filter refuses the requests it reads, and this
+            alert finds an allocation outside them however it was asked for.
+            {{ $labels.user }} is told by DM (user_rule, cluster_tools.person_alerts).
+            `scontrol show job {{ $labels.job_id }}` shows the request.
+          # dashboard: gpus()
+          # evidence: fact('{value:count} GPUs on {node}, job {job_id} of {user} ({account}, {partition})');
+          #   rows('Their GPU jobs', 'count by (job_id, node) (slurm_gpu_allocated{user=%q})', 'job {job_id} {value:count} on {node}', by='user')
+          evidence: "{{ printf \"%.0f\" $value }} GPUs on {{ $labels.node }}, job {{ $labels.job_id }} of {{ $labels.user }} ({{ $labels.account }}, {{ $labels.partition }}). Their GPU jobs: {{ with printf `count by (job_id, node) (slurm_gpu_allocated{user=%q})` $labels.user | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"node\" .) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} {{ printf \"%.0f\" $s.Value }} on {{ $s.Labels.node }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       # A hung GPU: fully busy with no job holding it and no memory in use (no process
       # has a context on it), as after a crashed job; it needs a reset or a reboot. NHC
       # drains a node on the XIDs NVIDIA lists, but this one may log none.

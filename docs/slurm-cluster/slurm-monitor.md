@@ -328,6 +328,7 @@ the administrators see it:
 | `EgressListenerExposed` | `exposed-port` | told | DM, hourly | Slack as before (security) |
 | `GpuProcessOutsideJob` | `gpu-outside-job` | forbidden | DM, hourly | `GpuBusyWithoutJob`, once the card is busy with no job holding it |
 | `EgressSshUserRejected` | `outbound-ssh` | a limit | DM, hourly | `EgressSshRejected`, as before |
+| `GpuJobPerNodeCount` | `gpu-per-node` | told | DM, once per job and node | never (class user; nothing is cancelled) |
 
 The stance is the rule's, said once (`cluster_tools.rules`, `Rule.forbids`): what a
 forbidden rule names has to stop, and its DM ends with that line, its `usage` row and

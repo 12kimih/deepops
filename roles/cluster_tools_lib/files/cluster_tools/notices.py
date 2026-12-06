@@ -35,6 +35,9 @@ KINDS = {
     "exposed-port": "resource",  # a port open to the outside
     "gpu-outside-job": "resource",  # a process holding a GPU in no Slurm job
     "outbound-ssh": "resource",  # outbound SSH connections refused past the per-user limit
+    # a job holding a number of GPUs on a node outside the site's counts: once per job
+    # and node, as long as the job holds them
+    "gpu-per-node": EVENT,
     # Counted once a day by the cleanup run, its grace in days: told as often as it is
     # measured (an hourly repeat would say a stopped container was running all day).
     "container-outside-slurm": "limit",  # a container outside Slurm past the grace period
