@@ -3,12 +3,15 @@ of the daily drift check (cluster_tools.host_drift): each kind, on a scratch tre
 
 import gzip
 import os
+import re
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
@@ -220,6 +223,35 @@ class HandApt(unittest.TestCase):
             self.assertEqual(found, ["2026-10-01 09:00:00 root: apt install iftop",
                                      "2026-11-20 01:23:45 user1: apt install lua5.4"])  # fmt: skip
             self.assertEqual(ha.hand_apt([str(plain)], "2026-11-21", self.TOOLS), [], "older than the window")
+
+    def test_the_role_s_tools_know_deepops_runs_and_ansible_s_apt_module_exactly(self):
+        """roles/host_drift's own list: deepops' marked runs (deepops_apt_mark) and the apt
+        module's command line pass; a person's, even one that types the module's options, is
+        listed."""
+        mark = yaml.safe_load((ROOT / "roles/deepops_paths/defaults/main.yml").read_text())[
+            "deepops_apt_mark"
+        ]
+        tools = [t.replace("{{ deepops_apt_mark | regex_escape }}", re.escape(mark)) for t in
+                 yaml.safe_load((ROOT / "roles/host_drift/defaults/main.yml").read_text())["host_drift_apt_tools"]]  # fmt: skip
+        self.assertFalse([t for t in tools if "{{" in t])
+        runs = {
+            f"apt-get -o {mark}=host_baseline purge -y -q --allow-remove-essential libc6:i386": False,
+            f"apt-get -q -y -o {mark}=deepops-upgrade -o DPkg::Lock::Timeout=600 dist-upgrade": False,
+            "/usr/bin/apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "
+            "-o DPkg::Lock::Timeout=60 install quota=4.06": False,
+            "/usr/bin/apt-get -q -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "
+            "-o DPkg::Lock::Timeout=60 --purge remove iperf3": False,
+            "/usr/bin/unattended-upgrade": False,
+            "apt install lua5.4": True,
+            "apt-get -y -o Dpkg::Options::=--force-confdef install htop": True,
+            f"apt-get install {mark.split(':')[0]}-tools": True,
+        }
+        with tempfile.TemporaryDirectory() as d:
+            history = Path(d, "history.log")
+            history.write_text("\n".join(f"Start-Date: 2026-12-01  0{n}:00:00\nCommandline: {c}\nEnd-Date: x\n"
+                                         for n, c in enumerate(runs)))  # fmt: skip
+            found = [line.split(": ", 1)[1] for line in ha.hand_apt([str(history)], "2026-11-01", tools)]
+        self.assertEqual(found, [c for c, hand in runs.items() if hand])
 
 
 if __name__ == "__main__":

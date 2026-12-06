@@ -204,22 +204,29 @@ groups:
       # scripts/deepops/component_expected.py writes at each prometheus.yml run and each
       # sync.py move). A component whose version only the host can work out is named
       # unchecked, with the reason, at the head of that file.
+      # One alert a component across its hosts, not one a host: a pin moved reaches every
+      # host of the component at once, and each was a message. Work waiting for a run
+      # (class backlog, roles/alertmanager), as ComponentNotDeployed.
       - alert: ComponentVersionNotPinned
         expr: |
-          max by (host, component, version) (os_updates_component_info{version!=""})
-          unless on (host, component, version) deepops:component_pin:info
-          and on (host, component) deepops:component_pin:info
+          count by (component) (
+            max by (host, component, version) (os_updates_component_info{version!=""})
+            unless on (host, component, version) deepops:component_pin:info
+            and on (host, component) deepops:component_pin:info
+          )
         for: 26h
         keep_firing_for: 15m
-        labels: {severity: warning}
+        labels: {severity: warning, class: backlog}
         annotations:
-          summary: "{{ $labels.host }} has {{ $labels.component }} {{ $labels.version }}, not the version the repository and config pin"
+          summary: "{{ $value }} host(s) have {{ $labels.component }} at a version the repository and config do not pin"
           description: >-
             {{ range printf "deepops:component_playbook:info{component=%q}" $labels.component | query }}
-            {{- "" }}`ansible-playbook -K {{ .Labels.playbook }} -l {{ $labels.host }}` installs it.{{ end }}
-          # evidence: rows('Expected', 'deepops:component_pin:info{host=%q, component=%q}', '{version}', by=('host', 'component'));
-          #   rows('Other hosts', 'max by (host, version) (os_updates_component_info{component=%q})', '{host} {version}', by='component')
-          evidence: "Expected: {{ with printf `deepops:component_pin:info{host=%q, component=%q}` $labels.host $labels.component | query }}{{ range $i, $s := sortByLabel \"version\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.version }}{{ end }}{{ else }}no data{{ end }}. Other hosts: {{ with printf `max by (host, version) (os_updates_component_info{component=%q})` $labels.component | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"version\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.version }}{{ end }}{{ else }}no data{{ end }}."
+            {{- "" }}`ansible-playbook -K {{ .Labels.playbook }} -l
+            {{ range $i, $s := sortByLabel "host" (printf "max by (host, version) (os_updates_component_info{component=%q, version!=\"\"}) unless on (host, version) deepops:component_pin:info{component=%q} and on (host) deepops:component_pin:info{component=%q}" $labels.component $labels.component $labels.component | query) }}{{ if $i }},{{ end }}{{ $s.Labels.host }}{{ end }}`
+            installs it.{{ end }}
+          # evidence: rows('Installed', 'max by (host, version) (os_updates_component_info{component=%q, version!=""}) unless on (host, version) deepops:component_pin:info{component=%q} and on (host) deepops:component_pin:info{component=%q}', '{host} {version}', by=('component', 'component', 'component'));
+          #   rows('Expected', 'deepops:component_pin:info{component=%q}', '{host} {version}', by='component')
+          evidence: "Installed: {{ with printf `max by (host, version) (os_updates_component_info{component=%q, version!=\"\"}) unless on (host, version) deepops:component_pin:info{component=%q} and on (host) deepops:component_pin:info{component=%q}` $labels.component $labels.component $labels.component | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"version\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.version }}{{ end }}{{ else }}no data{{ end }}. Expected: {{ with printf `deepops:component_pin:info{component=%q}` $labels.component | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"version\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.version }}{{ end }}{{ else }}no data{{ end }}."
       # The same version can still run older code: a role fix (750eaf09, 2026-11-20) never
       # reached the hosts that only limited runs touched since, and their single deploy
       # commit made them look current. Each whole deploy of a component records on the

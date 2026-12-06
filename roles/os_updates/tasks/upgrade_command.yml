@@ -2,8 +2,8 @@
 # The one full upgrade both the rolling maintenance (roles/maintenance) and Slurm's
 # RebootProgram run, and that RebootProgram. Debian family.
 - name: Install the full upgrade command
-  ansible.builtin.copy:
-    src: deepops-upgrade
+  ansible.builtin.template:
+    src: deepops-upgrade.j2
     dest: "{{ _os_updates_upgrade_command }}"
     owner: root
     group: root

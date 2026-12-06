@@ -7,22 +7,52 @@
 groups:
   - name: host-drift
     rules:
+      # One alert a kind across the hosts, not one a host and kind: the first deploy found
+      # 187 items on nine hosts and sent 42 alerts at once (2026-12). The standing list is
+      # work waiting (class backlog, roles/alertmanager: said when it begins, then at most
+      # twice a day with what joined or left), held a day: an item that appears on a host
+      # is HostHandChangeNew's at once, and joins this list after host_drift_new_hours.
+      # pam is HostPamStackDrift's.
       - alert: HostHandChanges
-        expr: sum by (instance, host, kind) (host_drift_items{class="hand", kind!="pam"}) > 0
+        expr: count by (kind) (sum by (host, kind) (host_drift_items{class="hand", kind!="pam"}) > 0)
+        for: 1d
+        keep_firing_for: 15m
+        labels: {severity: warning, class: backlog}
+        annotations:
+          summary: >-
+            {{ with printf "sum(host_drift_items{kind=%q})" $labels.kind | query }}{{ . | first | value }}{{ end }}
+            hand change(s) of kind {{ $labels.kind }} on {{ $value }} host(s)
+          description: >-
+            Something on these hosts changed without a package or a deepops role: `sudo
+            host-drift show` on each lists them. Settle every one: the role that should own
+            it takes it over (its setting or template), it goes (stale_files_site_rules,
+            playbooks/utilities/stale-files.yml), or the site accepts it in
+            host_drift_allowed (every host) or host_drift_allowed_here (one host) with a
+            reason; the next run (hourly) clears it.
+          # evidence: items_on('Items', 'host_drift_item_info{kind=%q}', 'item', 'host', by='kind');
+          #   rows('Past the hosts\' info limit', 'sum(host_drift_items{kind=%q}) - count(host_drift_item_info{kind=%q}) > 0',
+          #   '{value:count} more (sudo host-drift show)', by=('kind', 'kind'), none='none')
+          evidence: "Items: {{ with printf `count by (item) (host_drift_item_info{kind=%q})` $labels.kind | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if lt $i 15 }}{{ if $i }}; {{ end }}{{ reReplaceAll \"^(.{160}).+$\" \"${1} (cut)\" $s.Labels.item }} on {{ range $j, $w := sortByLabel \"host\" (printf `count by (host) (host_drift_item_info{kind=%q, item=%q})` $labels.kind $s.Labels.item | query) }}{{ if $j }}, {{ end }}{{ $w.Labels.host }}{{ end }}{{ end }}{{ end }}{{ else }}no data{{ end }}.{{ with printf `count(count by (item) (host_drift_item_info{kind=%q})) - 15 > 0` $labels.kind | query }} And {{ printf \"%.0f\" (. | first | value) }} more.{{ end }} Past the hosts' info limit: {{ with printf `sum(host_drift_items{kind=%q}) - count(host_drift_item_info{kind=%q}) > 0` $labels.kind $labels.kind | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} more (sudo host-drift show){{ end }}{{ else }}none{{ end }}."
+      # A hand change that was not there before: someone's access or a fix made by hand,
+      # to look at now rather than with the list. Kinds a person makes (a file, a unit, a
+      # conffile edit, an apt run); a prompt copy is a package upgrade's. An item there at
+      # the host's first run is never new (cluster_tools.host_drift), so a first deploy
+      # sends none of these.
+      - alert: HostHandChangeNew
+        expr: sum by (instance, host, kind) (host_drift_new_items{kind=~"unowned_config|unit_overrides|changed_conffiles|hand_apt"}) > 0
         for: 10m
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "{{ $value }} hand change(s) of kind {{ $labels.kind }} on {{ $labels.host }}"
+          summary: "{{ $value }} new hand change(s) of kind {{ $labels.kind }} on {{ $labels.host }}"
           description: >-
-            Something on the host changed without a package or a deepops role: `sudo
-            host-drift show` there lists each. Settle every one: the role that should own
-            it takes it over (its setting or template), it goes (stale_files_site_rules,
-            playbooks/utilities/stale-files.yml), or the site accepts it in
-            host_drift_allowed with a reason; the next run (hourly) clears this.
-          # evidence: rows('Items', 'host_drift_item_info{host=%q, kind=%q}', '{item}', by=('host', 'kind'));
-          #   spread('HostHandChanges')
-          evidence: "Items: {{ with printf `host_drift_item_info{host=%q, kind=%q}` $labels.host $labels.kind | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.item }}{{ end }}{{ else }}no data{{ end }}. HostHandChanges by host: {{ with query `count by (host) (ALERTS{alertname=\"HostHandChanges\"})` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+            Not there at the run before. Whoever made it says why, or `sudo host-drift show`
+            on {{ $labels.host }} names it; settle it as any hand change (a role takes it
+            over, it goes, or host_drift_allowed_here accepts it with a reason). After
+            host_drift_new_hours it joins HostHandChanges.
+          # evidence: rows('New', 'host_drift_new_item_timestamp_seconds{host=%q, kind=%q}', '{item} since {value:time}',
+          #   by=('host', 'kind'))
+          evidence: "New: {{ with printf `host_drift_new_item_timestamp_seconds{host=%q, kind=%q}` $labels.host $labels.kind | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.item }} since {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
       # pam-auth-update rewrites every common-* file from its record, whoever runs it: a
       # stack that differs from it changes again at the next run, and pam_systemd where
       # sshd adopts logins into Slurm jobs takes each login out of its job's cgroup.

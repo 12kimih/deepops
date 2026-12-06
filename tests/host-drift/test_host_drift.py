@@ -71,6 +71,12 @@ class Config(unittest.TestCase):
             with self.subTest(bad), self.assertRaises(hd.config.ConfigError):
                 self.load(allowed=[bad])
 
+    def test_the_optional_keys_are_checked(self):
+        self.assertNotIn("new_hours", self.load())
+        self.assertEqual(self.load(new_hours=6, data_conffiles=["/etc/x.db"])["new_hours"], 6)
+        with self.assertRaises(hd.config.ConfigError):
+            self.load(new_hours="6")
+
 
 class Sift(unittest.TestCase):
     def test_the_allow_list_accepts_by_pattern_and_kind_and_names_what_matched_nothing(self):
@@ -105,6 +111,33 @@ class Metrics(unittest.TestCase):
         self.assertEqual(values[k("host_drift_last_success_timestamp_seconds")], "200")
         kinds = {dict(v[1])["kind"] for v in values if v[0] == "host_drift_items"}
         self.assertEqual(kinds, set(hd.HAND + hd.INFO))
+        self.assertEqual(values[k("host_drift_new_items", kind="prompt_copies", **{"class": "hand"})], "0")
+
+    def test_new_items_are_counted_and_listed_first_with_their_time(self):
+        left = {"prompt_copies": [f"/etc/{n}.bak" for n in range(5)]}
+        values = hd.prom.parse(hd.metrics(left, {}, [], 100, 200, 2, {"prompt_copies": {"/etc/4.bak": 150}}))
+        k = hd.prom.key
+        self.assertEqual(values[k("host_drift_new_items", kind="prompt_copies", **{"class": "hand"})], "1")
+        listed = sorted(dict(v[1])["item"] for v in values if v[0] == "host_drift_item_info")
+        self.assertEqual(listed, ["/etc/0.bak", "/etc/4.bak"], "the new one is never past the limit")
+        self.assertEqual(values[k("host_drift_new_item_timestamp_seconds", kind="prompt_copies", item="/etc/4.bak")],
+                         "150")  # fmt: skip
+
+
+class FirstSeen(unittest.TestCase):
+    def test_a_first_run_has_no_new_item_and_a_later_one_is_new_for_new_hours(self):
+        found = {"unowned_config": ["/etc/a"], "hand_apt": []}
+        first = hd.first_seen(found, {}, 1000)
+        self.assertEqual(first, {"unowned_config": {"/etc/a": 0}, "hand_apt": {}})
+        self.assertEqual(hd.new_items(found, first, 1000, 24), {})
+        later = {"unowned_config": ["/etc/a", "/etc/b"], "hand_apt": ["x"]}
+        first = hd.first_seen(later, {"first": first}, 5000)
+        self.assertEqual(first["unowned_config"], {"/etc/a": 0, "/etc/b": 5000})
+        self.assertEqual(hd.new_items(later, first, 5000 + 3600, 24),
+                         {"unowned_config": {"/etc/b": 5000}, "hand_apt": {"x": 5000}})  # fmt: skip
+        self.assertEqual(hd.new_items(later, first, 5000 + 24 * 3600, 24), {}, "then it joins the list")
+        gone = hd.first_seen({"unowned_config": ["/etc/a"]}, {"first": first}, 9000)
+        self.assertEqual(gone, {"unowned_config": {"/etc/a": 0}}, "an item that left is forgotten")
 
 
 class Run(unittest.TestCase):
@@ -162,12 +195,69 @@ class Run(unittest.TestCase):
         hd.run(self.cfg, now=1000 + 24 * 3600)
         self.assertEqual(self.calls, ["dpkg", "dpkg"])
 
+    def test_a_record_written_between_full_runs_counts_at_the_next_run(self):
+        hd.run(self.cfg, now=1000)
+        state = json.loads(Path(self.cfg["state"]).read_text())
+        self.assertEqual(
+            state["left"]["changed_conffiles"] if "changed_conffiles" in state["left"] else [], []
+        )
+        records = Path(self.cfg["records"])
+        items = json.loads(records.read_text())["items"]
+        del items["edit:/etc/edited.conf"]
+        records.write_text(json.dumps({"items": items}))
+        hd.run(self.cfg, now=1000 + 3600)
+        state = json.loads(Path(self.cfg["state"]).read_text())
+        self.assertEqual(state["left"]["changed_conffiles"], ["/etc/edited.conf"], "the claim left: reported")
+        items["edit:/etc/edited.conf"] = {}
+        records.write_text(json.dumps({"items": items}))
+        hd.run(self.cfg, now=1000 + 7200)
+        state = json.loads(Path(self.cfg["state"]).read_text())
+        self.assertNotIn(
+            "changed_conffiles", state["left"], "claimed again: cleared before the next full run"
+        )
+        self.assertEqual(self.calls, ["dpkg"])
+
+    def test_a_service_s_own_data_conffile_is_no_item(self):
+        hd.run({**self.cfg, "data_conffiles": ["/etc/edited.conf"]}, now=1000)
+        records = Path(self.cfg["records"])
+        records.write_text(json.dumps({"items": {}}))
+        hd.run({**self.cfg, "data_conffiles": ["/etc/edited.conf"]}, now=2000)
+        state = json.loads(Path(self.cfg["state"]).read_text())
+        self.assertEqual(state["left"]["changed_conffiles"], ["/etc/recorded.conf"])
+
+    def test_items_found_after_the_first_run_are_new(self):
+        hd.run(self.cfg, now=1000)
+        values = hd.prom.parse(Path(self.cfg["textfile"]).read_text())
+        self.assertFalse(
+            [v for v in values if v[0] == "host_drift_new_item_timestamp_seconds"], "a first run"
+        )
+        records = Path(self.cfg["records"])
+        records.write_text(json.dumps({"items": {"edit:/etc/edited.conf": {}}}))
+        hd.run(self.cfg, now=2000)
+        values = hd.prom.parse(Path(self.cfg["textfile"]).read_text())
+        k = hd.prom.key
+        self.assertEqual(values[k("host_drift_new_items", kind="unowned_config", **{"class": "hand"})], "1")
+        self.assertEqual(
+            values[
+                k("host_drift_new_item_timestamp_seconds", kind="unowned_config", item="/etc/recorded.conf")
+            ],
+            "2000",
+        )
+        self.assertEqual(values[k("host_drift_new_items", kind="prompt_copies", **{"class": "hand"})], "0")
+
     def test_show_lists_the_whole_last_run(self):
         hd.run({**self.cfg, "allowed": [{"item": "/nothing", "reason": "stale"}]}, now=1000)
         out = __import__("io").StringIO()
         hd.show({**self.cfg}, out)
         lines = out.getvalue().splitlines()
         self.assertIn("unowned_config\t/etc/cron.d/hand", lines)
+        hd.run({**self.cfg, "allowed": []}, now=1000 + 3600)
+        Path(self.cfg["records"]).write_text(json.dumps({"items": {}}))
+        hd.run({**self.cfg, "allowed": []}, now=1000 + 7200)
+        out = __import__("io").StringIO()
+        hd.show({**self.cfg}, out)
+        since = __import__("time").strftime("%Y-%m-%d %H:%M", __import__("time").localtime(1000 + 7200))
+        self.assertIn(f"unowned_config\t/etc/recorded.conf\tsince {since}", out.getvalue().splitlines())
         self.assertIn("removed_packages\told", lines)
         self.assertIn("allowance_unused\t/nothing (stale)", lines)
 

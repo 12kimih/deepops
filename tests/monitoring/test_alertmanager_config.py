@@ -137,6 +137,8 @@ class WhoCanAct(unittest.TestCase):
         self.assertIn(("DiskQuotaOverWarnLevel", "user"), found)
         self.assertIn(("ComponentNotDeployed", "backlog"), found)
         self.assertIn(("ComponentNeverDeployed", "backlog"), found)
+        self.assertIn(("ComponentVersionNotPinned", "backlog"), found)
+        self.assertIn(("HostHandChanges", "backlog"), found)
 
 
 class Inhibition(unittest.TestCase):

@@ -7,6 +7,87 @@ rule_files:
 evaluation_interval: 1h
 
 tests:
+  - name: the standing hand changes are one alert a kind across the hosts, every item named with its hosts
+    interval: 1h
+    input_series:
+      - series: 'host_drift_items{host="m", instance="m:9100", kind="prompt_copies", class="hand"}'
+        values: '3x26'
+      - series: 'host_drift_item_info{host="m", instance="m:9100", kind="prompt_copies", item="/etc/a.dpkg-old"}'
+        values: '1x26'
+      - series: 'host_drift_item_info{host="m", instance="m:9100", kind="prompt_copies", item="/etc/b.ucf-old"}'
+        values: '1x26'
+      - series: 'host_drift_items{host="n1", instance="n1:9100", kind="prompt_copies", class="hand"}'
+        values: '1x26'
+      - series: 'host_drift_item_info{host="n1", instance="n1:9100", kind="prompt_copies", item="/etc/a.dpkg-old"}'
+        values: '1x26'
+      - series: 'host_drift_items{host="n1", instance="n1:9100", kind="hand_apt", class="hand"}'
+        values: '1x26'
+      - series: 'host_drift_item_info{host="n1", instance="n1:9100", kind="hand_apt", item="2026-11-20 01:23:45 admin: apt-get purge -y lib0:i386 lib1:i386 lib2:i386 lib3:i386 lib4:i386 lib5:i386 lib6:i386 lib7:i386 lib8:i386 lib9:i386 lib10:i386 lib11:i386 lib12:i386 lib13:i386 lib14:i386 lib15:i386 lib16:i386 lib17:i386 lib18:i386 lib19:i386 lib20:i386 lib21:i386 lib22:i386 lib23:i386 lib24:i386 lib25:i386 lib26:i386 lib27:i386 lib28:i386 lib29:i386"}'
+        values: '1x26'
+      - series: 'host_drift_items{host="n2", instance="n2:9100", kind="unowned_config", class="hand"}'
+        values: '16x26'
+      - series: 'host_drift_item_info{host="n2", instance="n2:9100", kind="unowned_config", item="/etc/x00.bak"}'
+        values: '1x26'
+      - series: 'host_drift_item_info{host="n2", instance="n2:9100", kind="unowned_config", item="/etc/x01.bak"}'
+        values: '1x26'
+      - series: 'host_drift_item_info{host="n2", instance="n2:9100", kind="unowned_config", item="/etc/x02.bak"}'
+        values: '1x26'
+      - series: 'host_drift_item_info{host="n2", instance="n2:9100", kind="unowned_config", item="/etc/x03.bak"}'
+        values: '1x26'
+      - series: 'host_drift_item_info{host="n2", instance="n2:9100", kind="unowned_config", item="/etc/x04.bak"}'
+        values: '1x26'
+      - series: 'host_drift_item_info{host="n2", instance="n2:9100", kind="unowned_config", item="/etc/x05.bak"}'
+        values: '1x26'
+      - series: 'host_drift_item_info{host="n2", instance="n2:9100", kind="unowned_config", item="/etc/x06.bak"}'
+        values: '1x26'
+      - series: 'host_drift_item_info{host="n2", instance="n2:9100", kind="unowned_config", item="/etc/x07.bak"}'
+        values: '1x26'
+      - series: 'host_drift_item_info{host="n2", instance="n2:9100", kind="unowned_config", item="/etc/x08.bak"}'
+        values: '1x26'
+      - series: 'host_drift_item_info{host="n2", instance="n2:9100", kind="unowned_config", item="/etc/x09.bak"}'
+        values: '1x26'
+      - series: 'host_drift_item_info{host="n2", instance="n2:9100", kind="unowned_config", item="/etc/x10.bak"}'
+        values: '1x26'
+      - series: 'host_drift_item_info{host="n2", instance="n2:9100", kind="unowned_config", item="/etc/x11.bak"}'
+        values: '1x26'
+      - series: 'host_drift_item_info{host="n2", instance="n2:9100", kind="unowned_config", item="/etc/x12.bak"}'
+        values: '1x26'
+      - series: 'host_drift_item_info{host="n2", instance="n2:9100", kind="unowned_config", item="/etc/x13.bak"}'
+        values: '1x26'
+      - series: 'host_drift_item_info{host="n2", instance="n2:9100", kind="unowned_config", item="/etc/x14.bak"}'
+        values: '1x26'
+      - series: 'host_drift_item_info{host="n2", instance="n2:9100", kind="unowned_config", item="/etc/x15.bak"}'
+        values: '1x26'
+      # kept by the site's allowances: no items left, no alert
+      - series: 'host_drift_items{host="n2", instance="n2:9100", kind="unit_overrides", class="hand"}'
+        values: '0x26'
+      - series: 'host_drift_items{host="m", instance="m:9100", kind="pam", class="hand"}'
+        values: '1x26'
+    alert_rule_test:
+      - eval_time: 23h
+        alertname: HostHandChanges
+        exp_alerts: []
+      # one a kind, its value the hosts; each item with where it is, at most 15 and the rest
+      # counted, a long one cut; what a host's info limit left out counted too
+      - eval_time: 25h
+        alertname: HostHandChanges
+        exp_alerts:
+          - exp_labels: {severity: warning, class: backlog, kind: hand_apt}
+            exp_annotations:
+              evidence: "Items: 2026-11-20 01:23:45 admin: apt-get purge -y lib0:i386 lib1:i386 lib2:i386 lib3:i386 lib4:i386 lib5:i386 lib6:i386 lib7:i386 lib8:i386 lib9:i386 lib10:i386 lib11 (cut) on n1. Past the hosts' info limit: none."
+              summary: "1 hand change(s) of kind hand_apt on 1 host(s)"
+              description: &hand_description "Something on these hosts changed without a package or a deepops role: `sudo host-drift show` on each lists them. Settle every one: the role that should own it takes it over (its setting or template), it goes (stale_files_site_rules, playbooks/utilities/stale-files.yml), or the site accepts it in host_drift_allowed (every host) or host_drift_allowed_here (one host) with a reason; the next run (hourly) clears it."
+          - exp_labels: {severity: warning, class: backlog, kind: prompt_copies}
+            exp_annotations:
+              evidence: "Items: /etc/a.dpkg-old on m, n1; /etc/b.ucf-old on m. Past the hosts' info limit: 1 more (sudo host-drift show)."
+              summary: "4 hand change(s) of kind prompt_copies on 2 host(s)"
+              description: *hand_description
+          - exp_labels: {severity: warning, class: backlog, kind: unowned_config}
+            exp_annotations:
+              evidence: "Items: /etc/x00.bak on n2; /etc/x01.bak on n2; /etc/x02.bak on n2; /etc/x03.bak on n2; /etc/x04.bak on n2; /etc/x05.bak on n2; /etc/x06.bak on n2; /etc/x07.bak on n2; /etc/x08.bak on n2; /etc/x09.bak on n2; /etc/x10.bak on n2; /etc/x11.bak on n2; /etc/x12.bak on n2; /etc/x13.bak on n2; /etc/x14.bak on n2. And 1 more. Past the hosts' info limit: none."
+              summary: "16 hand change(s) of kind unowned_config on 1 host(s)"
+              description: *hand_description
+
   - name: a failed backup pages; a stale one pages unless it already failed
     interval: 1h
     input_series:
@@ -244,10 +325,11 @@ tests:
       - eval_time: 30h
         alertname: ComponentVersionNotPinned
         exp_alerts:
-          - exp_labels: {severity: warning, host: n1, component: enroot, version: 4.2.1-1}
+          # one a component, its value the hosts behind, they in the command
+          - exp_labels: {severity: warning, class: backlog, component: enroot}
             exp_annotations:
-              evidence: "Expected: 4.2.2-1. Other hosts: n1 4.2.1-1, n2 4.2.1-1."
-              summary: "n1 has enroot 4.2.1-1, not the version the repository and config pin"
+              evidence: "Installed: n1 4.2.1-1. Expected: n1 4.2.2-1, n2 4.2.1-1."
+              summary: "1 host(s) have enroot at a version the repository and config do not pin"
               description: "`ansible-playbook -K playbooks/container/enroot.yml -l n1` installs it."
 
   - name: a fix that only limited runs since reached warns on the hosts it missed, after 3 days
