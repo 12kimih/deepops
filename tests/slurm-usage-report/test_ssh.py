@@ -66,9 +66,6 @@ class Run(unittest.TestCase):
                 posted.append((channel, text))
                 return "ts"
 
-            def dm(self, member, text, blocks=None, **_):
-                posted.append((member, text))
-
         cfg = dict(cfg or self.CFG, state_file=f"{state}/state.json")
         with (
             mock.patch.object(report, "Prometheus", lambda url: Prom(text)),
@@ -111,6 +108,16 @@ class Run(unittest.TestCase):
             posted = self.run_ssh(blocked, d, NOW + 300)
             self.assertEqual([p[0] for p in posted], ["UKIM"])
             self.assertIn("새 SSH 접속 차단", posted[0][1])
+
+    def test_a_person_not_linked_to_slack_is_not_recorded_as_told(self):
+        """Owner 2026-12-06: told is a DM Slack confirmed. One for a person with no Slack
+        member reached no one: it is no notice, and the next run tries again."""
+        text = counts({"zed": 95, "kim": 95})
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual([p[0] for p in self.run_ssh(text, d)], ["UKIM"])
+            told = json.loads(Path(d, "ssh.json").read_text())["told"]
+            self.assertEqual([k for k in told if "zed" in k], [], "zed was told nothing")
+            self.assertTrue([k for k in told if "kim" in k])
 
     def test_off_tells_no_one(self):
         text = counts({"kim": 95})

@@ -154,6 +154,39 @@ class SharedData(unittest.TestCase):
         self.assertNotIn("datasets/b", self.entries, "removed though its telling failed")
         self.assertEqual(self.round(81 * DAY)[0], [], "a removal is never tried twice")
 
+    def test_a_requester_not_linked_to_slack_is_not_told_so_loses_nothing(self):
+        """Owner 2026-12-06: nothing of a person's goes without a notice Slack confirmed.
+        A requester with no Slack member gets no notice (Slack.dm: NotDelivered), so the
+        entry is never removed on it; once linked, the notice goes and its grace starts."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cfg = {**CFG, "data": {"stale_days": 60, "grace_days": 14, "seen": f"{tmp.name}/seen.json"}}
+        dms, linked = DMs(), {}
+        round_ = app.data_rounds(dms, self.feature, cfg, linked.get)
+        self.entries["datasets/a"] = {
+            "kind": "datasets",
+            "name": "a",
+            "requester": "x",
+            "state": "done",
+            "ended": 1,
+        }
+
+        def at(now):
+            with mock.patch.object(app.time, "time", lambda: now), mock.patch("sys.stderr", io.StringIO()):
+                round_()
+
+        for now in (0, 61 * DAY, 80 * DAY):
+            at(now)
+        self.assertIn("datasets/a", self.entries, "never told, never removed")
+        self.assertEqual(dms.sent, [])
+        linked["x"] = "UX"
+        at(81 * DAY)
+        self.assertEqual([(m, k) for m, _, _, k, _, _ in dms.sent], [("UX", "data-unused")])
+        at(94 * DAY)
+        self.assertIn("datasets/a", self.entries, "the grace counts from the notice delivered")
+        at(95 * DAY)
+        self.assertNotIn("datasets/a", self.entries)
+
 
 class Held(unittest.TestCase):
     """A held request nobody who could approve it heard of is withdrawn."""

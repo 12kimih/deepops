@@ -39,6 +39,27 @@ groups:
           # evidence: rows('In 1h', 'sum by (kind, result) (increase(slack_dm_messages_total{host=%q, sender=%q}[1h])) > 0', '{kind} {result} {value:count}', by=('host', 'sender'), none='none');
           #   rows('Units', 'node_systemd_unit_state{host=%q, name=~"%s.*[.]service"} == 1', '{name} {state}', by=('host', 'sender'))
           evidence: "In 1h: {{ with printf `sum by (kind, result) (increase(slack_dm_messages_total{host=%q, sender=%q}[1h])) > 0` $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"kind\" (sortByLabel \"result\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Labels.result }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"%s.*[.]service\"} == 1` $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+      # A DM meant for a person not linked to Slack (no member ID: people.yml's slack,
+      # or the email lookup): Slack.dm counts it by login and raises, so nobody records
+      # it as told and no rule's step that needs its notice delivered follows (the I/O
+      # and idle-GPU cancels, the scratch and shared data removals wait). Counted again
+      # at each run that is due to tell them, so it fires while it goes on.
+      - alert: SlackDmUnlinked
+        expr: >-
+          sum by (host, sender) (
+            increase(slack_dm_unlinked_total[1h]) > 0
+            or (slack_dm_unlinked_total > 0 unless slack_dm_unlinked_total offset 1h)
+          ) > 0
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.sender }} on {{ $labels.host }} could not tell people who are not linked to Slack"
+          description: >-
+            They were due a notice and were not told, so no rule acts on them on that
+            notice. Link each one (`slack` in people.yml, then the people deploy), or
+            act yourself.
+          # evidence: rows('Not linked, DMs in 1h', 'sum by (login, kind) (increase(slack_dm_unlinked_total{host=%q, sender=%q}[1h]) > 0 or (slack_dm_unlinked_total{host=%q, sender=%q} > 0 unless slack_dm_unlinked_total{host=%q, sender=%q} offset 1h))', '{login} {kind} {value:count}', by=('host', 'sender', 'host', 'sender', 'host', 'sender'), none='none')
+          evidence: "Not linked, DMs in 1h: {{ with printf `sum by (login, kind) (increase(slack_dm_unlinked_total{host=%q, sender=%q}[1h]) > 0 or (slack_dm_unlinked_total{host=%q, sender=%q} > 0 unless slack_dm_unlinked_total{host=%q, sender=%q} offset 1h))` $labels.host $labels.sender $labels.host $labels.sender $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"login\" (sortByLabel \"kind\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.login }} {{ $s.Labels.kind }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}."
       # Every channel post is counted (cluster_tools.slack.Slack.post: channel role, class,
       # place); the bot's top-level posts in a channel past POST_BUDGET (20) within the hour,
       # every sender together, mean a tool flooding it: past that the library already

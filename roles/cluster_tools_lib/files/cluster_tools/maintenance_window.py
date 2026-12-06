@@ -1004,11 +1004,12 @@ class Run:
                 slack_id = member(
                     self.slack(), user, self.cfg.get("members", {}), self.cfg.get("email_domain", ""), cache
                 )
-                if slack_id:
-                    self.slack().dm(
-                        slack_id, text, [rich.header(title), *rich.blocks(text)], kind=kind, login=user
-                    )
-                    told[told_key] = self.host.now()
+                # Told only once Slack confirmed it (Slack.dm: NotDelivered for a person not
+                # linked, or a dry run), so the next run tries again.
+                self.slack().dm(
+                    slack_id, text, [rich.header(title), *rich.blocks(text)], kind=kind, login=user
+                )
+                told[told_key] = self.host.now()
             except (SlackError, OSError) as e:
                 self.host.log(f"slack: {user}: {e}")
         self.save()

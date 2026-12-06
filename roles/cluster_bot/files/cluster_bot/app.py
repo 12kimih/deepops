@@ -627,9 +627,10 @@ def data_rounds(dms, data, cfg, slack_of):
         if event in ("done", "failed") and who:
             dms.dm(who, data_blocks.ended(event, path, entry), kind=f"data-{event}", login=login)
         elif event == "notice":
-            if who:
-                text, blocks = data_blocks.notice_dm(path, stale, removal, enforced)
-                dms.dm(who, text, blocks, kind="data-unused", login=login)
+            # A requester not linked to Slack raises NotDelivered (Slack.dm): the notice
+            # is not marked, so the entry is never removed on it (data.watch).
+            text, blocks = data_blocks.notice_dm(path, stale, removal, enforced)
+            dms.dm(who or "", text, blocks, kind="data-unused", login=login)
         elif event == "would_remove":
             line = data_blocks.would_remove_admin(path, stale, grace)
             DailyLog(

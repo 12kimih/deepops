@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
-from fake_slack import FakeDM  # noqa: E402
+from fake_slack import FakeDM, refuse_unlinked  # noqa: E402
 
 
 class FakeApp:
@@ -64,6 +64,7 @@ class DMs(FakeDM):
         self.sent, self.posts = [], []
 
     def dm(self, member, text, blocks=None, *, kind, login, log=True):
+        refuse_unlinked(member, kind, login)
         self.sent.append((member, text, blocks, kind, login, log))
         channel = self.dm_channel(member)
         return channel, self._send(channel, text, blocks)
