@@ -1,0 +1,27 @@
+---
+# Each trusted host's address bound to its declared MAC only when every one is declared
+# and is the MAC the host itself shows: a wrong one would drop that host everywhere.
+# A run limited to some hosts (-l) holds no facts of the others unless the fact cache
+# kept them, so their network facts are read first (read-only): one host can go first
+# while the others still trust the whole range.
+- name: Read the network facts of the hosts this run leaves out
+  ansible.builtin.setup:
+    gather_subset: [network]
+  delegate_to: "{{ item }}"
+  delegate_facts: true
+  loop: "{{ _left_out }}"
+  run_once: true
+  vars:
+    _left_out: >-
+      {{ (hostvars | inventory_cluster_addresses(cluster_hosts, cluster_networks)) | dict2items
+         | selectattr('value') | map(attribute='key') | reject('in', ansible_play_hosts_all) | list }}
+
+- name: Refuse MAC binding the hosts cannot pass
+  ansible.builtin.assert:
+    that: _problems | length == 0
+    fail_msg: >-
+      ingress_policy_mac_binding needs every host's cluster_mac, matching its own facts:
+      {{ _problems | join('; ') }}.
+    quiet: true
+  vars:
+    _problems: "{{ hostvars | cluster_mac_problems(cluster_hosts, cluster_networks) }}"
