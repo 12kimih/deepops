@@ -1,23 +1,32 @@
 """The molecule scenarios share one platform and one CI list.
 
 .config/molecule/config.yml holds what every scenario shares (platform, driver, the
-repository's Ansible paths), and scripts/deepops/molecule.py is the one list of roles
-with a scenario, which CI runs. Before, 38 scenario files each restated the platform
+repository's Ansible paths), and scripts/deepops/molecule.py is the one list of
+scenarios, which CI runs one job each and no local check runs. Before, 38 scenario files each restated the platform
 (two Ubuntu releases, never pinned) and the CI matrix was a hand list that had left 12
 roles' scenarios untested."""
 
+import importlib.util
+import io
 import json
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from repo_scan import tracked  # noqa: E402
+
+# scripts/deepops/molecule.py, under a name apart from the molecule package.
+_spec = importlib.util.spec_from_file_location("molecule_tool", ROOT / "scripts/deepops/molecule.py")
+TOOL = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(TOOL)
 
 BASE = ROOT / ".config" / "molecule" / "config.yml"
 SHARED = {"dependency", "driver", "platforms", "verifier"}
@@ -94,23 +103,118 @@ class Molecule(unittest.TestCase):
                 self.assertNotIn("Example assertion", text)
                 self.assertNotRegex(text, r"that:\s*true\b")
 
-    def test_ci_runs_every_role_with_a_scenario(self):
-        listed = json.loads(
-            subprocess.run(
-                [sys.executable, str(ROOT / "scripts/deepops/molecule.py"), "list"],
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout
-        )
-        on_disk = sorted({p.parts[-4] for p in tracked("roles/*/molecule/*/molecule.yml")})
-        self.assertEqual(listed, on_disk)
+    def test_ci_runs_every_scenario_or_says_why_not(self):
+        """One CI job per scenario, from molecule.py list: a hand list once left 12 roles
+        untested, and `molecule test --all` stops at a role's first failing scenario."""
+        listed = json.loads(list_output())
+        on_disk = sorted("/".join(p.parts[-4:-1:2]) for p in tracked("roles/*/molecule/*/molecule.yml"))
+        self.assertEqual(sorted(listed + list(TOOL.EXCLUDED)), on_disk, "every scenario listed or excluded")
+        self.assertFalse(set(listed) & set(TOOL.EXCLUDED))
+        for name, reason in TOOL.EXCLUDED.items():
+            self.assertTrue(str(reason).strip(), f"{name} is excluded without a reason")
         workflow = yaml.safe_load((ROOT / ".github/workflows/molecule.yml").read_text())
-        matrix = workflow["jobs"]["build"]["strategy"]["matrix"]["deepops-role"]
+        matrix = workflow["jobs"]["build"]["strategy"]["matrix"]["scenario"]
         self.assertIsInstance(matrix, str, "the matrix comes from molecule.py list, not a hand list")
-        self.assertIn("needs.roles.outputs.roles", matrix)
-        steps = " ".join(s.get("run", "") for s in workflow["jobs"]["roles"]["steps"])
+        self.assertIn("needs.scenarios.outputs.scenarios", matrix)
+        self.assertFalse(workflow["jobs"]["build"]["strategy"]["fail-fast"])
+        steps = " ".join(s.get("run", "") for s in workflow["jobs"]["scenarios"]["steps"])
         self.assertIn("scripts/deepops/molecule.py list", steps)
+        build = " ".join(s.get("run", "") for s in workflow["jobs"]["build"]["steps"])
+        self.assertIn('molecule.py test "${{ matrix.scenario }}"', build)
+
+    def test_the_listing_includes_excludes_and_holds_still(self):
+        on_disk = ["a/default", "b/absent", "b/default"]
+        with mock.patch.object(TOOL, "scenarios", return_value=on_disk):
+            with mock.patch.object(TOOL, "EXCLUDED", {}):
+                self.assertEqual(TOOL.listed(), on_disk)
+                self.assertEqual(TOOL.listed(), on_disk, "nothing changed, the same list")
+            with mock.patch.object(TOOL, "EXCLUDED", {"b/absent": "needs a kernel module"}):
+                self.assertEqual(TOOL.listed(), ["a/default", "b/default"])
+        self.assertEqual(list_output(), list_output())
+
+    def test_test_runs_each_chosen_scenario_alone(self):
+        calls = run_tool(["b", "a/default"], records=[])
+        self.assertEqual(calls[0], 0)
+        self.assertEqual(
+            [(c["cmd"], c["cwd"].name, c["instance"]) for c in calls[1]],
+            [
+                (["molecule", "test", "-s", "absent"], "b", "molecule-b"),
+                (["molecule", "test", "-s", "default"], "b", "molecule-b"),
+                (["molecule", "test", "-s", "default"], "a", "molecule-a"),
+            ],
+        )
+        self.assertEqual(run_tool([], records=[])[1][-1]["cmd"][-1], "default", "default: every scenario")
+
+    def test_test_refuses_on_a_deployed_host_and_unknown_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            record = Path(tmp) / "deepops_components.fact"
+            record.write_text("{}")
+            code, calls, err = run_tool(["a"], records=[str(record)])
+        self.assertEqual((code, calls), (2, []))
+        self.assertIn("refused: this host has a DeepOps deploy record", err)
+        code, calls, err = run_tool(["nope"], records=[])
+        self.assertEqual((code, calls), (2, []))
+        self.assertIn("no molecule scenario: nope", err)
+        with mock.patch.object(TOOL, "EXCLUDED", {"b/absent": "needs a kernel module"}):
+            code, calls, err = run_tool(["b/absent"], records=[])
+            self.assertEqual((code, calls), (2, []))
+            self.assertIn("b/absent is excluded: needs a kernel module", err)
+            self.assertEqual([c["cmd"][-1] for c in run_tool(["b"], records=[])[1]], ["default"])
+
+    def test_the_host_records_are_the_roles_own(self):
+        """The guard reads the record paths from the role defaults that write them."""
+        for rel, name in TOOL.HOST_RECORDS:
+            with self.subTest(var=name):
+                self.assertTrue(load(ROOT / rel)[name].startswith("/etc/"))
+
+    def test_no_local_check_or_hook_runs_a_container(self):
+        """Molecule runs only in CI: the check, the hooks and the push script never
+        start it, and no workflow job can land on a self-hosted runner."""
+        runs = re.compile(r"molecule(\.py)?\s+test\b")
+        for rel in ("scripts/check.sh", "scripts/push.sh", ".pre-commit-config.yaml"):
+            with self.subTest(path=rel):
+                self.assertNotRegex((ROOT / rel).read_text(), runs)
+        workflows = tracked(".github/workflows/*.yml", ".github/workflows/*.yaml")
+        self.assertGreater(len(workflows), 3)
+        for path in workflows:
+            for job, spec in yaml.safe_load(path.read_text())["jobs"].items():
+                labels = spec["runs-on"]
+                if isinstance(labels, str) and labels.startswith("${{ matrix."):
+                    labels = spec["strategy"]["matrix"][labels[len("${{ matrix.") : -3].strip()]
+                for label in [labels] if isinstance(labels, str) else labels:
+                    with self.subTest(workflow=path.name, job=job, label=label):
+                        self.assertRegex(label, r"^ubuntu-(latest|\d\d\.\d\d)$", "GitHub-hosted only")
+
+
+def list_output():
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts/deepops/molecule.py"), "list"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+
+def run_tool(names, records):
+    """molecule.py test NAMES over scenarios a/default, b/absent, b/default with RECORDS
+    present: (exit code, the molecule runs, stderr). Nothing is started."""
+    calls = []
+
+    def fake_run(cmd, cwd, env):
+        calls.append({"cmd": cmd, "cwd": cwd, "instance": env["DEEPOPS_MOLECULE_INSTANCE"]})
+        return subprocess.CompletedProcess(cmd, 0)
+
+    err = io.StringIO()
+    with (
+        mock.patch.object(TOOL, "scenarios", return_value=["a/default", "b/absent", "b/default"]),
+        mock.patch.object(TOOL, "host_records", return_value=records),
+        mock.patch.object(TOOL.subprocess, "run", fake_run),
+        mock.patch.object(TOOL.unrecorded, "env", lambda **kw: kw),
+        mock.patch("sys.stderr", err),
+        mock.patch("sys.stdout", io.StringIO()),
+    ):
+        code = TOOL.main(["test", *names])
+    return code, calls, err.getvalue()
 
 
 if __name__ == "__main__":

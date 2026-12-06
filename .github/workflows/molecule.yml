@@ -4,24 +4,26 @@ on:
   - push
   - pull_request
 jobs:
-  # The roles with a scenario, from the repository (scripts/deepops/molecule.py), so a
-  # new scenario runs in CI the day it lands and none is left out by a hand list.
-  roles:
+  # The scenarios, ROLE/SCENARIO, from the repository (scripts/deepops/molecule.py), so
+  # a new scenario runs in CI the day it lands and none is left out by a hand list. One
+  # job per scenario: a failure never hides the role's next scenario. GitHub-hosted
+  # runners only: the containers get SYS_ADMIN and the runner's cgroup tree.
+  scenarios:
     runs-on: ubuntu-24.04
     outputs:
-      roles: ${{ steps.list.outputs.roles }}
+      scenarios: ${{ steps.list.outputs.scenarios }}
     steps:
       - name: check out repo
         uses: actions/checkout@v7
       - id: list
-        run: echo "roles=$(python3 scripts/deepops/molecule.py list)" >> "$GITHUB_OUTPUT"
+        run: echo "scenarios=$(python3 scripts/deepops/molecule.py list)" >> "$GITHUB_OUTPUT"
   build:
-    needs: roles
+    needs: scenarios
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        deepops-role: ${{ fromJSON(needs.roles.outputs.roles) }}
+        scenario: ${{ fromJSON(needs.scenarios.outputs.scenarios) }}
     steps:
       - name: check out repo
         uses: actions/checkout@v7
@@ -42,7 +44,7 @@ jobs:
           key: molecule-galaxy-${{ hashFiles(format('{0}/roles/requirements.yml', github.repository)) }}
       - name: install the galaxy collections and roles
         run: cd "${{ github.repository }}" && uv run --locked scripts/deepops/galaxy.py
-      # Every scenario of the role (a component's absent path is a scenario of its own),
-      # from .config/molecule/config.yml: the platform and the repository's Ansible paths.
+      # The scenario over .config/molecule/config.yml: the platform and the repository's
+      # Ansible paths.
       - name: run molecule test
-        run: cd "${{ github.repository }}" && uv run --locked scripts/deepops/molecule.py test "${{ matrix.deepops-role }}"
+        run: cd "${{ github.repository }}" && uv run --locked scripts/deepops/molecule.py test "${{ matrix.scenario }}"
