@@ -24,7 +24,8 @@ would.
 stream() is for a program that runs until stopped and prints as it goes (a probe): its
 bound is silence, not an end. Its stdout lines come as they are printed; when it prints
 nothing for SILENCE seconds the reader gets TimeoutExpired. When the block ends, for any
-reason, its whole session gets SIGTERM, and SIGKILL REAP_TIMEOUT later.
+reason, its whole session gets SIGTERM, and SIGKILL once the program exited or
+REAP_TIMEOUT later, whichever comes first.
 
 become() is for a front command that only picks what runs (cluster-bot-serve): it
 starts nothing and waits for nothing, so it has no timeout of its own; whatever called
@@ -37,6 +38,7 @@ import os
 import select
 import signal
 import subprocess
+import time
 
 CalledProcessError = subprocess.CalledProcessError
 TimeoutExpired = subprocess.TimeoutExpired
@@ -112,18 +114,32 @@ def stream(argv, *, silence):
     try:
         yield child, lines()
     finally:
-        for sig in (signal.SIGTERM, signal.SIGKILL):
+        # SIGTERM lets the program end cleanly (bpftrace detaches its probes); SIGKILL then
+        # takes whatever of its session is left, sent while the leader is not yet reaped
+        # (an exited leader stays a zombie, so its pid still names the group and no other
+        # process can have it). A child forked as the SIGTERM went out escaped it (seen
+        # 2026-12-07 on a loaded host); the SIGKILL does not depend on that race.
+        # A leader the caller reaped already (child.wait()) may have lent its pid to
+        # another process since: no signal goes by it then.
+        if child.returncode is None:
             try:
-                os.killpg(child.pid, sig)
+                os.killpg(child.pid, signal.SIGTERM)
             except ProcessLookupError:
-                break
+                pass
+            deadline = time.monotonic() + REAP_TIMEOUT
+            while time.monotonic() < deadline and not exited(child.pid):
+                time.sleep(0.05)
             try:
-                child.wait(timeout=REAP_TIMEOUT)
-                break
-            except subprocess.TimeoutExpired:
-                continue
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
         child.wait()
         child.stdout.close()
+
+
+def exited(pid):
+    """Whether child PID has exited, leaving it unreaped (a zombie still holds its pid)."""
+    return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
 
 
 def become(argv, env):
