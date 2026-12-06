@@ -1,0 +1,508 @@
+---
+# A two-node test of NFS with mutual TLS (RPC-with-TLS, `xprtsec=mtls`, exports(5) and
+# nfs(5)) that touches no real export and leaves nothing behind: one idle compute node
+# serves two throwaway exports, the other mounts them, and the verdict and every
+# measurement are shown (the run history keeps them). docs/deepops/nfs-tls.md says what
+# each step proves and what passing means.
+#
+#   ansible-playbook -K playbooks/utilities/nfs-tls-test.yml \
+#     -e hostlist=<server>,<client> -e nfs_tls_test_server=<server> \
+#     -e nfs_tls_test_client=<client>
+#
+# Both nodes must be drained and empty (it installs packages and moves gigabytes), and
+# the server may serve no real export. Certificates come from the repository's internal
+# CA (roles/internal_ca, a CA of the test's own on nfs_tls_test_ca_host), their expiry
+# published as metrics (roles/tls_expiry), as an adoption would issue them. At the end,
+# passed or not, it removes its mounts, its exports, tlshd's configuration, the packages
+# it installed, the certificates, their expiry declaration and the test CA.
+#
+# The two nodes out of the compute nodes (a play's hosts name groups only); facts are
+# read once the others have left.
+- name: Test NFS with mutual TLS
+  hosts: "{{ hostlist | default('slurm-node') }}"
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - role: deploy_defaults
+    - role: network_defaults  # cluster_networks, cluster_address
+    - role: deepops_paths  # deepops_state_dir
+    - role: prometheus_paths  # node_exporter_prom_dir, tls_expiry_dir
+  vars:
+    # The test's settings (-e): the two nodes, where its CA lives, each transfer's size
+    # and the throughput criterion.
+    nfs_tls_test_server: ""
+    nfs_tls_test_client: ""
+    nfs_tls_test_ca_host: "{{ groups['slurm-master'][0] }}"
+    nfs_tls_test_mib: 8192
+    _server: "{{ nfs_tls_test_server }}"
+    _is_server: "{{ inventory_hostname == nfs_tls_test_server }}"
+    _ca_host: "{{ nfs_tls_test_ca_host }}"
+    _dir: "{{ deepops_state_dir }}/nfs-tls-test"
+    _export: /srv/deepops-nfs-tls-test
+    _mnt: /mnt/deepops-nfs-tls-test
+    _exports_dir: /etc/exports.d
+    _exports_file: "{{ _exports_dir }}/deepops-nfs-tls-test.exports"
+    _client_address: "{{ (hostvars | inventory_cluster_addresses([nfs_tls_test_client], cluster_networks))[nfs_tls_test_client] }}"
+    _mib: "{{ nfs_tls_test_mib | int }}"
+    # The site's mount options, but soft with one try, so a refused or stalled mount
+    # comes back as a result instead of hanging the run (nfs(5): retry=0, soft).
+    _mount: "vers=4.2,proto=tcp,nconnect=4,rsize=1048576,wsize=1048576,soft,timeo=100,retrans=1,retry=0"
+  tasks:
+    - name: Require two different compute nodes, the server serving no export
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - nfs_tls_test_server in groups['slurm-node'] | default([])
+          - nfs_tls_test_client in groups['slurm-node'] | default([])
+          - nfs_tls_test_server != nfs_tls_test_client
+          - nfs_tls_test_server not in (groups['slurm-nfs'] | default([]) + groups['scratch-server'] | default([]))
+        fail_msg: >-
+          Name two different compute nodes (-e nfs_tls_test_server=<node> -e
+          nfs_tls_test_client=<node>) from slurm-node, without --check; the server must
+          not be an NFS server of the cluster (slurm-nfs, scratch-server): the test
+          exports through its nfsd and removes the server package afterwards.
+        quiet: true
+      run_once: true
+      delegate_to: localhost
+
+    - name: Leave every node but the two
+      ansible.builtin.meta: end_host
+      when: inventory_hostname not in [nfs_tls_test_server, nfs_tls_test_client]
+
+    - name: Read the two nodes' facts
+      ansible.builtin.setup:
+
+    - name: Require the nodes drained and empty
+      ansible.builtin.include_role:
+        name: maintenance
+        tasks_from: require_drained
+      vars:
+        maintenance_change: the NFS mutual TLS test
+        maintenance_undrained_ok: false
+
+    - name: Run the test, and clean up after it whatever happens
+      block:
+        - name: Note which of the packages the nodes have before the test
+          ansible.builtin.command:
+            argv: [dpkg-query, -W, -f, "${db:Status-Abbrev} ${binary:Package}\n", ktls-utils, nfs-kernel-server]
+          register: nfs_tls_test_before
+          changed_when: false
+          failed_when: false
+          check_mode: false  # read-only
+
+        - name: Keep what to remove afterwards
+          ansible.builtin.set_fact:
+            nfs_tls_test_installs: >-
+              {{ (['ktls-utils'] + (['nfs-kernel-server'] if _is_server else []))
+                 | reject('in', nfs_tls_test_before.stdout | dpkg_packages('installed') | map('regex_replace', ':.*$', '') | list)
+                 | list }}
+
+        - name: Create the test's directories
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+          loop: ["{{ _dir }}", "{{ _mnt }}", "{{ _mnt }}/tls", "{{ _mnt }}/plain", "{{ _exports_dir }}"]
+
+        - name: Install the TLS handshake agent and, on the server, the NFS server
+          repo_package:
+            name: "{{ ['ktls-utils'] + (['nfs-kernel-server'] if _is_server else []) }}"
+            state: present
+
+        # Each node's certificate serves both ends of a session (serverAuth, clientAuth),
+        # named as the client mounts the server: by host name (tlshd 0.9 checks a mount by
+        # IP address against the address's reverse lookup, src/tlshd/netlink.c).
+        - name: Issue this node's certificate from the test CA
+          ansible.builtin.include_role:
+            name: internal_ca
+            tasks_from: cert
+          vars:
+            internal_ca_name: nfs-tls-test
+            internal_ca_host: "{{ _ca_host }}"
+            internal_ca_cert_names: "{{ [inventory_hostname, cluster_address] | select | unique | list }}"
+            internal_ca_cert_extended_key_usage: [serverAuth, clientAuth]
+            internal_ca_cert_path: "{{ _dir }}/node.crt"
+            internal_ca_key_path: "{{ _dir }}/node.key"
+            internal_ca_key_mode: "0600"
+
+        - name: Install the test CA where tlshd will read it
+          ansible.builtin.include_role:
+            name: internal_ca
+            tasks_from: trust
+          vars:
+            internal_ca_name: nfs-tls-test
+            internal_ca_host: "{{ _ca_host }}"
+            internal_ca_trust_path: "{{ _dir }}/ca.crt"
+
+        - name: Keep the shipped tlshd configuration
+          ansible.builtin.copy:
+            src: /etc/tlshd.conf
+            dest: "{{ _dir }}/tlshd.conf.shipped"
+            remote_src: true
+            force: false
+            mode: "0644"
+
+        # tlshd 0.9 (Ubuntu 24.04) reads these two sections (src/tlshd/config.c; its man
+        # page's [authentication] is not what the code reads).
+        - name: Configure tlshd with this node's certificate
+          ansible.builtin.copy:
+            dest: /etc/tlshd.conf
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              # The NFS mutual TLS test (playbooks/utilities/nfs-tls-test.yml); put back after it.
+              [main]
+              debug=1
+              tlsdebug=0
+              nl_debug=0
+              [authenticate.client]
+              x509.certificate= {{ _dir }}/node.crt
+              x509.private_key= {{ _dir }}/node.key
+              [authenticate.server]
+              x509.certificate= {{ _dir }}/node.crt
+              x509.private_key= {{ _dir }}/node.key
+
+        # tlshd 0.9 has no trust store setting: it verifies against the system's
+        # (gnutls_certificate_set_x509_system_trust, client.c and server.c), the file
+        # GnuTLS was built to read, /etc/ssl/certs/ca-certificates.crt. In its place tlshd
+        # sees the test CA alone, so no public CA authenticates an NFS peer; a pass of the
+        # mtls mount proves it (the test CA is in no system store).
+        - name: Let tlshd trust the test CA only
+          systemd_dropin:
+            path: /etc/systemd/system/tlshd.service.d/deepops-nfs-tls-test.conf
+            content: |
+              [Service]
+              BindReadOnlyPaths={{ _dir }}/ca.crt:/etc/ssl/certs/ca-certificates.crt
+
+        - name: Start tlshd with the test's configuration
+          systemd_unit:
+            name: tlshd.service
+            state: restarted
+
+        - name: Make the throwaway exports
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: directory
+            owner: nobody
+            group: nogroup
+            mode: "0777"
+          loop: ["{{ _export }}", "{{ _export }}/tls", "{{ _export }}/plain"]
+          when: _is_server
+
+        - name: Export them to the client alone, one with mutual TLS only
+          ansible.builtin.copy:
+            dest: "{{ _exports_file }}"
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {{ _export }}/tls {{ _client_address }}(rw,sync,no_subtree_check,xprtsec=mtls)
+              {{ _export }}/plain {{ _client_address }}(rw,sync,no_subtree_check)
+          when: _is_server
+
+        - name: Export
+          change_command:
+            argv: [exportfs, -ra]
+          when: _is_server
+
+        - name: Mount the TLS export with mutual TLS
+          change_command:
+            argv: [mount, -t, nfs4, -o, "{{ _mount }},xprtsec=mtls", "{{ _server }}:{{ _export }}/tls", "{{ _mnt }}/tls"]
+          register: nfs_tls_test_mtls
+          failed_when: false
+          when: not _is_server
+
+        - name: Read the options the TLS mount holds
+          ansible.builtin.command:
+            argv: [findmnt, -n, -o, OPTIONS, "{{ _mnt }}/tls"]
+          register: nfs_tls_test_mtls_options
+          changed_when: false
+          failed_when: false
+          check_mode: false  # read-only
+          when: not _is_server
+
+        - name: Mount the plain export without TLS
+          change_command:
+            argv: [mount, -t, nfs4, -o, "{{ _mount }}", "{{ _server }}:{{ _export }}/plain", "{{ _mnt }}/plain"]
+          register: nfs_tls_test_plain
+          failed_when: false
+          when: not _is_server
+
+        # Both must be refused: without TLS, and with TLS but no client certificate.
+        - name: Try the TLS export without TLS and without a client certificate
+          change_shell:
+            cmd: |
+              d=$(mktemp -d {{ _dir }}/try.XXXXXX)
+              if mount -t nfs4 -o "{{ _mount }}{{ item }}" {{ _server }}:{{ _export }}/tls "$d"; then
+                umount "$d"; rmdir "$d"; echo mounted
+              else
+                rmdir "$d"; echo refused
+              fi
+          loop: ["", ",xprtsec=tls"]
+          register: nfs_tls_test_refused
+          failed_when: false
+          when: not _is_server
+
+        # The server's CPU, one sample a second during the transfers (both clocks follow
+        # chrony).
+        - name: Sample the server's CPU during the transfers
+          change_command:
+            argv:
+              - systemd-run
+              - --collect
+              - --unit=deepops-nfs-tls-test-cpu
+              - --property=RuntimeMaxSec=2h
+              - sh
+              - -c
+              - 'while :; do echo "$(date +%s.%N) $(head -n 1 /proc/stat)"; sleep 1; done > "$1"'
+              - cpu
+              - "{{ _dir }}/cpu.log"
+          when: _is_server
+
+        # Direct I/O both ways: the client's page cache out of the measure and the
+        # server's in it (reads come from its memory), so the figures are the network
+        # and the TLS, not the server's disks.
+        - name: Write and read each mount
+          change_shell:
+            cmd: |
+              set -e
+              f={{ _mnt }}/{{ item[0] }}/data
+              s=$(date +%s.%N)
+              if [ {{ item[1] }} = write ]; then
+                dd if=/dev/zero of="$f" bs=1M count={{ _mib }} oflag=direct status=none
+              else
+                dd if="$f" of=/dev/null bs=1M iflag=direct status=none
+              fi
+              echo "$s $(date +%s.%N)"
+          loop: "{{ ['tls', 'plain'] | product(['write', 'read']) | list }}"
+          register: nfs_tls_test_io
+          failed_when: false
+          when:
+            - not _is_server
+            - nfs_tls_test_mtls.rc | default(1) == 0
+            - nfs_tls_test_plain.rc | default(1) == 0
+
+        - name: Stop sampling the server's CPU
+          systemd_unit:
+            name: deepops-nfs-tls-test-cpu.service
+            state: stopped
+          failed_when: false
+          when: _is_server
+
+        - name: Read the server's CPU samples
+          ansible.builtin.slurp:
+            src: "{{ _dir }}/cpu.log"
+          register: nfs_tls_test_cpu
+          failed_when: false
+          when: _is_server
+
+        # With the server's tlshd stopped a new TLS connection cannot be set up (the
+        # kernel's handshake request finds no listener, net/handshake/netlink.c).
+        - name: Stop tlshd on the server
+          systemd_unit:
+            name: tlshd.service
+            state: stopped
+          when: _is_server
+
+        - name: Mount the TLS export while the server's tlshd is down
+          change_shell:
+            cmd: |
+              umount {{ _mnt }}/tls 2>/dev/null || true
+              if timeout 120 mount -t nfs4 -o "{{ _mount }},xprtsec=mtls" {{ _server }}:{{ _export }}/tls {{ _mnt }}/tls; then
+                umount {{ _mnt }}/tls; echo mounted
+              else
+                echo refused
+              fi
+          register: nfs_tls_test_down
+          failed_when: false
+          when: not _is_server
+
+        - name: Start tlshd on the server again
+          systemd_unit:
+            name: tlshd.service
+            state: started
+          when: _is_server
+
+        - name: Mount the TLS export with tlshd back
+          change_command:
+            argv: [timeout, "120", mount, -t, nfs4, -o, "{{ _mount }},xprtsec=mtls", "{{ _server }}:{{ _export }}/tls", "{{ _mnt }}/tls"]
+          register: nfs_tls_test_back
+          failed_when: false
+          when: not _is_server
+
+        - name: Publish the certificates' expiry now
+          systemd_unit:
+            name: tls-expiry.service
+            state: started
+
+        - name: Read the published expiry
+          ansible.builtin.command:
+            argv: [grep, -h, "^nfs_tls_test_tls_cert", "{{ node_exporter_prom_dir }}/tls-expiry.prom"]
+          register: nfs_tls_test_expiry
+          changed_when: false
+          failed_when: false
+          check_mode: false  # read-only
+
+        - name: Read tlshd's account of the handshakes
+          ansible.builtin.command:
+            argv: [journalctl, -u, tlshd, --since, "-1h", --no-pager, -o, cat]
+          register: nfs_tls_test_journal
+          changed_when: false
+          failed_when: false
+          check_mode: false  # read-only
+
+      always:
+        - name: Unmount the test's mounts
+          change_shell:
+            cmd: |
+              for m in {{ _mnt }}/tls {{ _mnt }}/plain {{ _dir }}/try.*; do
+                if mountpoint -q "$m" 2>/dev/null; then umount "$m" || umount -f -l "$m"; fi
+              done
+              exit 0
+          when: not _is_server
+
+        - name: Remove the test's exports
+          ansible.builtin.file:
+            path: "{{ _exports_file }}"
+            state: absent
+          when: _is_server
+
+        - name: Stop exporting them
+          change_command:
+            argv: [exportfs, -ra]
+          failed_when: false
+          when: _is_server
+
+        - name: Put the shipped tlshd configuration back
+          ansible.builtin.copy:
+            src: "{{ _dir }}/tlshd.conf.shipped"
+            dest: /etc/tlshd.conf
+            remote_src: true
+            mode: "0644"
+          failed_when: false
+
+        - name: Remove the trust drop-in
+          systemd_dropin:
+            path: /etc/systemd/system/tlshd.service.d/deepops-nfs-tls-test.conf
+            state: absent
+
+        - name: Stop tlshd where the test installed it
+          systemd_unit:
+            name: tlshd.service
+            state: stopped
+          failed_when: false
+          when: "'ktls-utils' in nfs_tls_test_installs | default([])"
+
+        # The one way packages go (roles/host_baseline tasks_from: absent): with what they
+        # alone pulled in, guarded against scripts acting on what stays.
+        - name: Remove the packages the test installed
+          ansible.builtin.include_role:
+            name: host_baseline
+            tasks_from: absent
+          vars:
+            host_baseline_absent_packages: "{{ nfs_tls_test_installs }}"
+          when: nfs_tls_test_installs | default([]) | length > 0
+
+        - name: Remove the certificates' expiry declaration
+          ansible.builtin.file:
+            path: "{{ tls_expiry_dir }}/nfs_tls_test.json"
+            state: absent
+
+        - name: Publish the expiry without the test's certificates
+          ansible.builtin.include_role:
+            name: tls_expiry
+            tasks_from: refresh
+
+        - name: Remove the test's files
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop: ["{{ _dir }}", "{{ _mnt }}", "{{ _export }}"]
+
+        - name: Remove the test CA
+          ansible.builtin.file:
+            path: /etc/deepops/ca/nfs-tls-test
+            state: absent
+          delegate_to: "{{ _ca_host }}"
+          run_once: true
+
+# The verdict, after the clean-up: scripts/validation/nfs_tls_report.py judges what the
+# nodes measured (docs/deepops/nfs-tls.md, the criteria).
+- name: Judge the NFS mutual TLS test
+  hosts: localhost
+  gather_facts: false
+  vars:
+    nfs_tls_test_server: ""
+    nfs_tls_test_client: ""
+    nfs_tls_test_mib: 8192
+    nfs_tls_test_min_ratio: 0.8
+    _client: "{{ hostvars[nfs_tls_test_client] }}"
+    _server: "{{ hostvars[nfs_tls_test_server] }}"
+    _refused: "{{ _client.nfs_tls_test_refused.results | default([]) }}"
+    nfs_tls_test_results:
+      mtls_mount: {rc: "{{ _client.nfs_tls_test_mtls.rc | default(None) }}", options: "{{ _client.nfs_tls_test_mtls_options.stdout | default('') }}"}
+      plain_mount: {rc: "{{ _client.nfs_tls_test_plain.rc | default(None) }}"}
+      refused:
+        none: "{{ _refused | selectattr('item', 'eq', '') | map(attribute='stdout') | map('trim') | first | default('') }}"
+        tls: "{{ _refused | selectattr('item', 'eq', ',xprtsec=tls') | map(attribute='stdout') | map('trim') | first | default('') }}"
+      down: "{{ _client.nfs_tls_test_down.stdout | default('') | trim }}"
+      back: {rc: "{{ _client.nfs_tls_test_back.rc | default(None) }}"}
+      expiry: "{{ {nfs_tls_test_server: _server.nfs_tls_test_expiry.stdout_lines | default([]),
+                   nfs_tls_test_client: _client.nfs_tls_test_expiry.stdout_lines | default([])} }}"
+      # [[export, direction], "start end"] per transfer, of mib MiB each.
+      transfers: >-
+        {{ _client.nfs_tls_test_io.results | default([]) | map(attribute='item')
+           | zip(_client.nfs_tls_test_io.results | default([]) | map(attribute='stdout', default='')) | list }}
+      mib: "{{ nfs_tls_test_mib | int }}"
+      server_cpu: "{{ (_server.nfs_tls_test_cpu.content | default('') | b64decode).splitlines() }}"
+  tasks:
+    - name: Judge the results
+      block:
+        - name: Make a file for the results
+          ansible.builtin.tempfile:
+            suffix: .json
+          register: nfs_tls_test_file
+          check_mode: false  # scratch on the controller
+
+        - name: Write the results
+          ansible.builtin.copy:
+            content: "{{ nfs_tls_test_results | to_nice_json }}\n"
+            dest: "{{ nfs_tls_test_file.path }}"
+            mode: "0600"
+
+        - name: Judge them
+          ansible.builtin.command:
+            argv:
+              - python3
+              - "{{ playbook_dir }}/../../scripts/validation/nfs_tls_report.py"
+              - "{{ nfs_tls_test_file.path }}"
+              - --min-ratio
+              - "{{ nfs_tls_test_min_ratio | string }}"
+          register: nfs_tls_test_report
+          changed_when: false
+          failed_when: false
+          check_mode: false  # read-only
+
+        - name: Show the measurements and tlshd's account
+          ansible.builtin.debug:
+            msg:
+              results: "{{ nfs_tls_test_results }}"
+              tlshd_server: "{{ _server.nfs_tls_test_journal.stdout_lines | default([]) }}"
+              tlshd_client: "{{ _client.nfs_tls_test_journal.stdout_lines | default([]) }}"
+      always:
+        - name: Remove the results file
+          ansible.builtin.file:
+            path: "{{ nfs_tls_test_file.path }}"
+            state: absent
+          check_mode: false  # scratch on the controller
+          when: nfs_tls_test_file.path is defined
+
+    - name: Require every criterion to pass
+      ansible.builtin.assert:
+        that: nfs_tls_test_report.rc == 0
+        fail_msg: "{{ nfs_tls_test_report.stdout_lines + nfs_tls_test_report.stderr_lines }}"
+        success_msg: "{{ nfs_tls_test_report.stdout_lines }}"

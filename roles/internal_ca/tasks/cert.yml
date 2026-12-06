@@ -44,7 +44,7 @@
           {{ internal_ca_ips | map('regex_replace', '^', 'IP:') | list
           + internal_ca_cert_names | reject('in', internal_ca_ips) | map('regex_replace', '^', 'DNS:') | list }}
         key_usage: [digitalSignature, keyAgreement]
-        extended_key_usage: [serverAuth]
+        extended_key_usage: "{{ internal_ca_cert_extended_key_usage }}"
       register: internal_ca_host_csr
       changed_when: false
 
