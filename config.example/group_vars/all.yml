@@ -136,7 +136,7 @@
 #  - pool 2.pool.ntp.org iburst maxsources 2
 #chrony_serve_hosts: []
 #chrony_serve_hosts: "{{ groups['slurm-master'][:1] }}"  # example
-#chrony_serve_networks: "{{ cluster_networks }}"
+#chrony_serve_networks: "{{ cluster_trusted_sources }}"
 
 # Set hostname based on inventory file
 #deepops_set_hostname: true

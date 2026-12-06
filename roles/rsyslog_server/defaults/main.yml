@@ -6,12 +6,14 @@ rsyslog_server_state: present
 # listener: no client sends UDP, and rsyslog cannot tell a spoofed UDP sender
 # ($AllowedSender: "by UDP design, rsyslogd can not identify a spoofed sender address").
 rsyslog_server_tcp_port: 514
-# Senders the listener accepts (addresses or CIDRs): the cluster's networks
-# (roles/network_defaults). Empty accepts any, which on a reachable port lets anyone fill
-# the disk. A second fence behind the ingress policy (roles/ingress_policy), the
-# firewall rsyslog's docs recommend; written as the legacy $AllowedSender, as imtcp's own
-# allowedSender parameter came in rsyslog 8.2608 (its ChangeLog), after Ubuntu's 8.2312.
-rsyslog_allowed_senders: "{{ cluster_networks }}"
+# Senders the listener accepts (addresses or CIDRs): the sources the cluster trusts
+# (cluster_trusted_sources, roles/network_defaults), the ingress policy's own list, so
+# the second fence is never wider than the first. Empty accepts any, which on a
+# reachable port lets anyone fill the disk. A second fence behind the ingress policy
+# (roles/ingress_policy), the firewall rsyslog's docs recommend; written as the legacy
+# $AllowedSender, as imtcp's own allowedSender parameter came in rsyslog 8.2608 (its
+# ChangeLog), after Ubuntu's 8.2312.
+rsyslog_allowed_senders: "{{ cluster_trusted_sources }}"
 # journald already forwards to rsyslog on Ubuntu, and RHEL's rsyslog.conf loads
 # imjournal itself: loading it here as well logged every line twice, and without a
 # state file re-read the whole journal at each restart.

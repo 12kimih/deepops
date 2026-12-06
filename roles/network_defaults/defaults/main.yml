@@ -5,10 +5,9 @@
 # The cluster's networks as CIDRs (IPv4 or IPv6): every network the hosts talk to each
 # other over (the management network, an IPoIB or storage network too). Never a range
 # the hosts share with others (a campus network). Read as a range where one is needed:
-# what may reach a host (roles/ingress_policy), where users may connect freely
-# (roles/egress_policy), who mounts the exports (roles/nfs), who is never banned
-# (roles/fail2ban), whose logs are taken (roles/rsyslog_server), which address
-# /etc/hosts gives each host (roles/deepops_hosts).
+# where users may connect freely (roles/egress_policy), which address /etc/hosts gives
+# each host (roles/deepops_hosts); who may reach a host and its services is
+# cluster_trusted_sources below, which defaults to these.
 cluster_networks: []
 
 # This host's address inside cluster_networks, from its gathered facts ("" when it has
@@ -24,11 +23,14 @@ cluster_hosts: "{{ groups['all'] | default([]) }}"
 cluster_host_addresses: >-
   {{ (hostvars | inventory_cluster_addresses(cluster_hosts, cluster_networks)).values()
      | select | unique | sort }}
-# The sources trusted as the cluster's own: what reaches every port (roles/ingress_policy),
-# who mounts the exports (roles/nfs nfs_export_clients), who is never banned
-# (roles/fail2ban). The whole of cluster_networks by default; cluster_host_addresses
-# trusts only the inventory's hosts, so a machine on a shared segment that gives itself
-# a free address of the range is not one of them.
+# The sources trusted as the cluster's own: what reaches every port
+# (roles/ingress_policy), who mounts the exports (roles/nfs nfs_export_clients), who is
+# never banned (roles/fail2ban), whose logs are taken (roles/rsyslog_server), who takes
+# time from a serving host (roles/deepops_chrony) and who queries NIS
+# (roles/nis_server): one list, so no service's own allow list is wider than the
+# firewall. The whole of cluster_networks by default; cluster_host_addresses trusts only
+# the inventory's hosts, so a machine on a shared segment that gives itself a free
+# address of the range is not one of them.
 cluster_trusted_sources: "{{ cluster_networks }}"
 # The MAC of the interface that holds this host's cluster address, per host in the
 # inventory (aa:bb:cc:dd:ee:ff), declared, never learned: roles/ingress_policy binds
