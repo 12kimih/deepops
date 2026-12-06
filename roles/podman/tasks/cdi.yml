@@ -1,0 +1,52 @@
+---
+# A GPU job's podman takes its GPUs by CDI name (--device nvidia.com/gpu=all), from the
+# specification roles/nvidia_container_toolkit keeps on hosts with GPUs. podman reads it
+# as the job user and drops one it cannot parse, logging that only at debug level:
+# --device then fails with "unresolvable CDI devices". So where the toolkit is, the
+# specification must be readable by everyone, name the GPU kind and its `all` device,
+# and be of a CDI version this podman reads (podman_cdi_spec_newest). The job's device
+# cgroup (Slurm, ConstrainDevices) still limits the container to the job's GPUs: its
+# processes stay in the job's cgroup (containers.conf cgroupfs), under its device filter.
+- name: Look for the NVIDIA Container Toolkit
+  ansible.builtin.stat:
+    path: "{{ _podman_nvidia_ctk }}"
+  register: podman_nvidia_ctk
+
+- name: Read the GPUs' CDI specification
+  ansible.builtin.stat:
+    path: "{{ podman_cdi_spec }}"
+  register: podman_cdi_spec_stat
+  when: podman_nvidia_ctk.stat.exists
+
+- name: Read what the specification names
+  ansible.builtin.slurp:
+    src: "{{ podman_cdi_spec }}"
+  register: podman_cdi_spec_text
+  when:
+    - podman_nvidia_ctk.stat.exists
+    - podman_cdi_spec_stat.stat.exists
+
+- name: Check rootless podman can use the GPUs' CDI specification
+  ansible.builtin.assert:
+    that:
+      - podman_cdi_spec_stat.stat.exists
+      - podman_cdi_spec_stat.stat.roth
+      - _spec.kind | default('') == 'nvidia.com/gpu'
+      - "'all' in (_spec.devices | default([]) | map(attribute='name') | list)"
+      - (_spec.cdiVersion | default('99')) is version(podman_cdi_spec_newest, '<=')
+      - _text is not search('additionalGids')
+    fail_msg: >-
+      {{ podman_cdi_spec }} cannot give a job's rootless podman its GPUs:
+      {{ 'it is missing (nvidia-cdi-refresh.service writes it, roles/nvidia_container_toolkit)'
+         if not podman_cdi_spec_stat.stat.exists else
+         ('it is not readable by every user' if not podman_cdi_spec_stat.stat.roth else
+          'kind ' ~ (_spec.kind | default('none')) ~ ', devices ' ~ (_spec.devices | default([]) | map(attribute='name') | join(',')) ~
+          ', CDI version ' ~ (_spec.cdiVersion | default('none')) ~ ' (this podman reads at most ' ~ podman_cdi_spec_newest ~
+          (', and no additionalGids field' if _text is search('additionalGids') else '') ~ ')') }}.
+    quiet: true
+  vars:
+    _text: "{{ podman_cdi_spec_text.content | default('') | b64decode }}"
+    _spec: "{{ (_text | from_yaml) or {} }}"
+  when:
+    - podman_nvidia_ctk.stat.exists
+    - not ansible_check_mode

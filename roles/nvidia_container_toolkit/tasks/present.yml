@@ -44,6 +44,24 @@
     - nvidia_container_toolkit_cdi | bool
     - ansible_facts.os_family == "Debian"
 
+- name: Give the specification's generation its feature flags
+  systemd_dropin:
+    path: "{{ nvidia_container_toolkit_cdi_dropin }}"
+    content: |
+      # deepops (roles/nvidia_container_toolkit, nvidia_container_toolkit_cdi_feature_flags)
+      [Service]
+      Environment=NVIDIA_CTK_CDI_GENERATE_FEATURE_FLAGS={{ nvidia_container_toolkit_cdi_feature_flags | join(',') }}
+    state: "{{ 'present' if nvidia_container_toolkit_cdi | bool and nvidia_container_toolkit_cdi_feature_flags | length > 0 else 'absent' }}"
+  register: nvidia_container_toolkit_cdi_flags
+
+- name: Generate the CDI specification again with them
+  systemd_unit:
+    name: nvidia-cdi-refresh.service
+    state: restarted
+  when:
+    - nvidia_container_toolkit_cdi | bool
+    - nvidia_container_toolkit_cdi_flags is changed
+
 - name: Check for the CDI specification
   ansible.builtin.stat:
     path: /var/run/cdi/nvidia.yaml

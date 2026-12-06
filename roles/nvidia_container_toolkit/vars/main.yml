@@ -11,12 +11,16 @@ _nvidia_container_toolkit_repo_items:
            file:/etc/pki/rpm-gpg/RPM-GPG-KEY-nvidia-container-toolkit,
            "file:{{ deepops_cache_dir }}/package-repos/nvidia-container-toolkit.key"]
 nvidia_container_toolkit_apt_hook: /etc/apt/apt.conf.d/90deepops-cdi-refresh
+# The refresh service's drop-in that sets nvidia_container_toolkit_cdi_feature_flags.
+nvidia_container_toolkit_cdi_dropin: /etc/systemd/system/nvidia-cdi-refresh.service.d/50-deepops-feature-flags.conf
 nvidia_container_toolkit_items: >-
   {{ nvidia_container_toolkit_packages | map('regex_replace', '^', 'package:') | list
      + _nvidia_container_toolkit_repo_items[ansible_facts.os_family] | default([])
      + ['file:/var/run/cdi/nvidia.yaml']
      + (['file:' ~ nvidia_container_toolkit_apt_hook]
-        if nvidia_container_toolkit_cdi | bool and ansible_facts.os_family == 'Debian' else []) }}
+        if nvidia_container_toolkit_cdi | bool and ansible_facts.os_family == 'Debian' else [])
+     + (['file:' ~ nvidia_container_toolkit_cdi_dropin]
+        if nvidia_container_toolkit_cdi | bool and nvidia_container_toolkit_cdi_feature_flags | length > 0 else []) }}
 # The runtime as `nvidia-ctk runtime configure --runtime=docker` writes it.
 _nvidia_container_toolkit_docker_runtime:
   runtimes:

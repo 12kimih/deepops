@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!{{ slurm_task_shell }} sh
 # XDG_RUNTIME_DIR for the task: the directory the prolog made for this user on this
 # node (prolog.d/40-all-runtime-dir), never the login node's, which is not here.
 dir='{{ slurm_user_runtime_root }}'/"$(id -u)"

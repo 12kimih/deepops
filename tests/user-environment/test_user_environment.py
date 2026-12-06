@@ -69,7 +69,13 @@ def render(template, entries, cpus_command="/nonexistent", knobs=KNOBS):
         user_environment_entries=entries,
         user_environment_cpu_knobs=knobs,
         user_environment_cpus_command=cpus_command,
+        slurm_task_shell="/usr/bin/busybox",
     )
+
+
+# The task prolog's parts run with a static busybox (roles/slurm slurm_task_shell); a
+# host without one runs them with sh, which takes the same POSIX shell.
+TASK_SHELL = ("busybox", "sh") if shutil.which("busybox") else ("sh",)
 
 
 def run(shell, script, env, *argv):
@@ -182,7 +188,12 @@ class Rendered(unittest.TestCase):
         self.assertEqual(self.login_env(shell, render(PROFILE_CSH, self.entries)), sh)
 
     def prolog(self, **preset):
-        out = run("bash", render(PROLOG, self.entries), {"PATH": os.environ["PATH"], **preset})
+        out = run(
+            TASK_SHELL[0],
+            render(PROLOG, self.entries),
+            {"PATH": os.environ["PATH"], **preset},
+            *TASK_SHELL[1:],
+        )
         return out.splitlines()
 
     def test_prolog_sets_job_values_unless_the_user_chose_one(self):
@@ -249,7 +260,12 @@ class CpuKnobs(unittest.TestCase):
         self.assertEqual(run("sh", script, {"PATH": os.environ["PATH"], "HOME": "/h"}), "unset")
 
     def prolog(self, **preset):
-        out = run("bash", render(THREADS, [], str(self.command)), {"PATH": os.environ["PATH"], **preset})
+        out = run(
+            TASK_SHELL[0],
+            render(THREADS, [], str(self.command)),
+            {"PATH": os.environ["PATH"], **preset},
+            *TASK_SHELL[1:],
+        )
         return dict(line.removeprefix("export ").split("=", 1) for line in out.splitlines())
 
     def test_every_knob_in_a_task_threads_per_worker_builds_per_node(self):

@@ -48,6 +48,13 @@ podman_unqualified_search_registries: [docker.io]
 # rather than trying each in turn.
 podman_short_name_mode: enforcing
 
+# The GPUs' CDI specification on hosts with the NVIDIA Container Toolkit (its refresh
+# service's output), and the newest CDI specification version this podman reads: podman
+# 4.9 on Ubuntu 24.04 is built with the CDI library 0.6.2, which takes 0.3.0 to 0.6.0.
+# The role stops when the specification is missing, unreadable or newer (tasks/cdi.yml).
+podman_cdi_spec: /var/run/cdi/nvidia.yaml
+podman_cdi_spec_newest: 0.6.0
+
 # Roster-shaped mapping (login -> {uid, status}) of the people who get a range (default:
 # the roster), and the ranges' layout: start = base + (uid - 1000) * count. The base must exceed every
 # roster UID; count 65536 covers the IDs any image uses.

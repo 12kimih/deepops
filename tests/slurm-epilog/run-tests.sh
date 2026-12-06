@@ -1420,6 +1420,10 @@ if render "task-prolog.sh" "$tp/task-prolog.sh" \
    && render "epilog.d/50-lastuserjob-runtime-dir" "$tp/50-epilog"; then
     sed -i "s#'/etc/slurm'/task-prolog.d#'$tp'/task-prolog.d#" "$tp/task-prolog.sh"
     sed -i "s#'/run/slurm-users'#'$tp/runtime'#" "$tp/task-prolog.d/50-runtime-dir" "$tp/50-epilog"
+    # Their shell (slurm_task_shell) is the host's static busybox; /bin/sh where none is.
+    tp_shell=$(command -v busybox || echo /bin/sh)
+    tp_bang=$( [ "$tp_shell" = /bin/sh ] && echo "#!/bin/sh" || echo "#!$tp_shell sh")
+    sed -i "1s|^#!/etc/slurm/libexec/busybox sh\$|$tp_bang|" "$tp/task-prolog.sh" "$tp/task-prolog.d/50-runtime-dir"
     printf '#!/bin/sh\necho "export GOOD=1"\necho "print noise"\necho "export BAD-NAME=1"\necho "rm -rf /"\n' \
         > "$tp/task-prolog.d/10-mixed"
     printf '#!/bin/sh\necho "export ALSO=1"\nexit 3\n' > "$tp/task-prolog.d/20-fails"
@@ -1446,6 +1450,15 @@ export ALSO=1" ]; then
         ok "the user's own runtime directory becomes XDG_RUNTIME_DIR"
     else
         no "the user's own runtime directory becomes XDG_RUNTIME_DIR" "$out"
+    fi
+    # As in a container image with no shell or tools of its own: busybox alone runs both.
+    if [ "$tp_shell" != /bin/sh ]; then
+        out=$(env -i PATH=/nonexistent "$tp/task-prolog.sh")
+        if [ "$out" = "export XDG_RUNTIME_DIR=$tp/runtime/$me" ]; then
+            ok "the task prolog runs with its own shell alone, no PATH and no tools"
+        else
+            no "the task prolog runs with its own shell alone, no PATH and no tools" "$out"
+        fi
     fi
     mkdir -p "$tp/elsewhere"; touch "$tp/elsewhere/keep"
     rmdir "$tp/runtime/$me"; ln -s "$tp/elsewhere" "$tp/runtime/$me"

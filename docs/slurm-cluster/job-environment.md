@@ -31,7 +31,15 @@ the user.
 ## Task prolog
 
 `TaskProlog=/etc/slurm/task-prolog.sh` runs as the job user before every task of every
-step. Each executable part in `task-prolog.d` prints `export NAME=value` lines, which
+step. In a Pyxis step it runs inside the container: slurmstepd calls Pyxis's task_init,
+which enters the container, before it runs the task prolog (`exec_task`,
+`src/slurmd/slurmstepd/task.c`). So the prolog and its parts name a static busybox as
+their interpreter (`slurm_task_shell`, a link to the distribution's static busybox),
+whose applets need nothing from the image, and `roles/pyxis` binds the prolog, its
+`task-prolog.d` and that interpreter into every container (an enroot mount file,
+`pyxis_task_prolog_mounts_file`); the deploy stops when the TaskProlog slurmd runs
+lacks a mount or a static interpreter. Inside a container `65-thread-counts` sets
+nothing: its command is the host's Python. Each executable part in `task-prolog.d` prints `export NAME=value` lines, which
 Slurm applies to the task's environment
 ([prolog and epilog guide](https://slurm.schedmd.com/prolog_epilog.html)). Only
 `export` and `unset` lines pass, a part gets 10 seconds, and a failing part is

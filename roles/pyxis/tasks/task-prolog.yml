@@ -1,0 +1,116 @@
+---
+# Slurm's TaskProlog runs inside a Pyxis container: Pyxis enters it in its task_init
+# callback, which slurmstepd calls before it runs the task prolog (exec_task,
+# src/slurmd/slurmstepd/task.c), so the prolog's path and its #! interpreter are looked
+# up there (NVIDIA/pyxis issue 176: "pyxis doesn't execute the TaskProlog, slurmd does";
+# an enroot mount file is the maintainer's answer). Both are bound into every container
+# from what slurmd runs now (scontrol show config), and with them the role's own
+# task-prolog.d beside the prolog. The deploy stops when the mount file lacks either,
+# or when the interpreter is not a static executable: a dynamic one needs libraries
+# from the image, and some images have none.
+- name: Read the TaskProlog slurmd runs
+  ansible.builtin.command:
+    argv: [scontrol, show, config]
+  register: pyxis_slurm_config
+  changed_when: false
+  check_mode: false  # read-only
+
+- name: Note the task prolog
+  ansible.builtin.set_fact:
+    _pyxis_task_prolog: >-
+      {{ pyxis_slurm_config.stdout | regex_findall('(?m)^TaskProlog\s*=\s*(\S+)') | reject('match', '^\(null\)$')
+         | first | default('') }}
+
+- name: Read the task prolog's interpreter
+  ansible.builtin.command:
+    argv: [head, -c, "256", "{{ _pyxis_task_prolog }}"]
+  register: pyxis_task_prolog_head
+  changed_when: false
+  check_mode: false  # read-only
+  when: _pyxis_task_prolog | length > 0
+
+- name: Read the task prolog's parts directory
+  ansible.builtin.stat:
+    path: "{{ _pyxis_task_prolog | dirname }}/task-prolog.d"
+  register: pyxis_task_prolog_parts
+  when: _pyxis_task_prolog | length > 0
+
+- name: Note what the task prolog needs in a container
+  ansible.builtin.set_fact:
+    _pyxis_task_prolog_needs: "{{ ([_pyxis_task_prolog] + _interpreter) if _pyxis_task_prolog | length > 0 else [] }}"
+    _pyxis_task_prolog_mounts: >-
+      {{ ([{'path': _pyxis_task_prolog, 'kind': 'file'}]
+          + ([{'path': _pyxis_task_prolog | dirname ~ '/task-prolog.d', 'kind': 'dir'}]
+             if pyxis_task_prolog_parts.stat.isdir | default(false) else [])
+          + ([{'path': _interpreter[0], 'kind': 'file'}] if _interpreter | length > 0 else []))
+         if _pyxis_task_prolog | length > 0 else [] }}
+  vars:
+    _interpreter: >-
+      {{ (pyxis_task_prolog_head.stdout | default('')).splitlines()[:1] | select('match', '^#!')
+         | map('regex_replace', '^#!\s*(\S+).*$', '\1') | list }}
+
+- name: Check the task prolog's interpreter is a static executable
+  ansible.builtin.command:
+    argv: [ldd, "{{ _pyxis_task_prolog_needs[1] }}"]
+  register: pyxis_task_prolog_ldd
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only
+  when: _pyxis_task_prolog_needs | length > 1
+
+# Bound at its own path, it stands in for the image's file there: only a static one
+# runs in every image.
+- name: Check the task prolog has a static interpreter
+  ansible.builtin.assert:
+    that:
+      - _pyxis_task_prolog_needs | length > 1
+      - (pyxis_task_prolog_ldd.stdout | default('') ~ pyxis_task_prolog_ldd.stderr | default('')) is search('not a dynamic executable|statically linked')
+    fail_msg: >-
+      slurmd's TaskProlog {{ _pyxis_task_prolog }} runs inside every Pyxis container, but
+      {{ ('its interpreter ' ~ _pyxis_task_prolog_needs[1] ~ ' is not a static executable (ldd): it needs libraries an image may not have')
+         if _pyxis_task_prolog_needs | length > 1 else 'it has no #! line' }}.
+      Give it a static one (roles/slurm's task prolog runs with slurm_task_shell, a static busybox).
+    quiet: true
+  when:
+    - _pyxis_task_prolog | length > 0
+    - not ansible_check_mode
+
+- name: Bind the task prolog into every container
+  ansible.builtin.template:
+    src: slurm-task-prolog.fstab
+    dest: "{{ pyxis_task_prolog_mounts_file }}"
+    mode: "0644"
+  when: _pyxis_task_prolog_mounts | length > 0
+
+- name: Remove the task prolog's mounts where none is set
+  ansible.builtin.file:
+    path: "{{ pyxis_task_prolog_mounts_file }}"
+    state: absent
+  when: _pyxis_task_prolog_mounts | length == 0
+
+- name: Read the container mounts
+  ansible.builtin.command:
+    argv: [cat, "{{ pyxis_task_prolog_mounts_file }}"]
+  register: pyxis_task_prolog_mounts_read
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only
+  when: _pyxis_task_prolog | length > 0
+
+# The file as it is on the host, not as this run meant it.
+- name: Check every container gets what the task prolog needs
+  ansible.builtin.assert:
+    that: _missing | length == 0
+    fail_msg: >-
+      slurmd's TaskProlog runs inside every Pyxis container, but {{ pyxis_task_prolog_mounts_file }}
+      binds no {{ _missing | join(', ') }} there: every containerized step fails ("slurm
+      task_prolog can not be executed").
+    quiet: true
+  vars:
+    _bound: >-
+      {{ (pyxis_task_prolog_mounts_read.stdout | default('')).splitlines() | reject('match', '^\s*(#|$)')
+         | map('regex_replace', '^\s*\S+\s+(\S+).*$', '\1') | list }}
+    _missing: "{{ _pyxis_task_prolog_needs | difference(_bound) }}"
+  when:
+    - _pyxis_task_prolog | length > 0
+    - not ansible_check_mode
