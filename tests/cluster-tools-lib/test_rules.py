@@ -503,6 +503,7 @@ class Overview(unittest.TestCase):
         from cluster_tools import io_report, login_procs
 
         kept = sorted(login_procs.NEVER)
+        dirs = [f"~/{d}" for d in login_procs.EDITOR_DIRS]
         got = rules.figures("io-heavy", {
             "io_fairness_models": {"/home": {}, "/data": {}}, "prometheus_nfs_client_slow_ms": {"/home": 100},
             "slurm_usage_report_io_share": 0.25,
@@ -510,11 +511,12 @@ class Overview(unittest.TestCase):
         self.assertEqual(got, {"io_mounts": ["/data", "/home"], "io_slow_seconds": {"/home": 0.1},
                                "io_over_minutes": io_report.OVER_MINUTES, "io_slow_minutes": io_report.SLOW_MINUTES,
                                "io_cancel_spared_share": io_report.MATERIAL * 0.25,
-                               "io_kept_processes": kept})  # fmt: skip
+                               "io_kept_processes": kept, "io_kept_editor_dirs": dirs})  # fmt: skip
         self.assertIn("sshd", kept, "the programs a login stands on are never ended")
+        self.assertIn("~/.vscode-server", dirs, "the editor server's folder, judged by path")
         self.assertEqual(rules.figures("io-heavy", {}), {
             "io_mounts": [], "io_slow_seconds": {}, "io_over_minutes": 15, "io_slow_minutes": 5,
-            "io_kept_processes": kept,
+            "io_kept_processes": kept, "io_kept_editor_dirs": dirs,
         })  # fmt: skip
         self.assertEqual(rules.figures("disk", {"io_fairness_models": {"/home": {}}}), {})
 

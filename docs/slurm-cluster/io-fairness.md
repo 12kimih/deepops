@@ -119,9 +119,12 @@ which a job is never cancelled. The rule's steps count how long that held within
   after checking it is still that process, that person's, in their user slice and in
   no job; one still there ten seconds after SIGKILL (a process waiting on the disk takes
   no signal until that wait ends) is not counted as ended and the run fails saying so. The leader of a session on a terminal (a login shell, a tmux pane's shell)
-  and what a session stands on (sshd, a tmux or screen server, `systemd --user`, by the
-  process's name) are never ended: ending one ends the person's session, and the bytes
-  of the commands it ran are in its count. A person who means to can put either on a
+  and what a session stands on (sshd, a tmux server or client, a screen server,
+  `systemd --user`, the VS Code CLI `code-*`, by the process's name; the editor's server,
+  a `node` whose executable lies in `~/.vscode-server` or `~/.vscode-server-insiders`, by
+  that path) are never ended: ending one ends the person's session, and the bytes of the
+  commands it ran are in its count. What the editor starts (a terminal's shell, its
+  search) runs its own program and is judged as any other. A person who means to can put either on a
   process; the rule then still tells them, and names none. What the report cannot name
   stays a source that is told and never cancelled, and the login node's per-user
   limits bound it (`cluster_tools_user_slice_limits`).

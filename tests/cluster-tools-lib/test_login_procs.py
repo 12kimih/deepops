@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
@@ -65,6 +66,39 @@ class Sample(unittest.TestCase):
         self.assertEqual(got["17:7"]["comm"], "tar (x) y")
         self.assertEqual({k for k, p in got.items() if p["keep"]}, {"11:7", "12:7", "13:7"},
                          "a session's leader and what a session stands on are never ended")  # fmt: skip
+
+    def test_editor_servers_and_tmux_clients_are_kept_by_name_or_by_path(self):
+        """Owner 2026-12-06: `code-*` and `tmux: client` by name; a node only where its
+        executable lies in the editor server's folder in the user's own home, by the exe
+        link, never the name. What the server starts is judged as any other."""
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d, "home", "kim")
+            server = home / ".vscode-server/cli/servers/Stable-abc/server/node"
+            proc(d, 30, "tmux: client")
+            proc(d, 31, "code-1a5daa3a0b")
+            proc(d, 32, "node")  # the editor's server
+            proc(d, 33, "extensionHost")  # the server's node, renamed: kept by its path
+            proc(d, 34, "node")  # a node of the person's own, outside the folder
+            proc(d, 35, "node")  # another's home's editor folder
+            proc(d, 36, "node")  # a link that cannot be read (another's process to a non-root reader)
+            proc(d, 37, "bash")  # the editor terminal's shell: its child, not a session's leader here
+            proc(d, 38, "python")  # started from that terminal
+            proc(d, 39, "rg")  # the editor's search, a program of its folder but not its node
+            proc(d, 40, "node")  # a folder whose name only starts the same
+            proc(d, 41, "code")  # not code-*
+            links = {32: server, 33: f"{server} (deleted)", 34: home / "bin/node",
+                     35: Path(d, "home/lee/.vscode-server/bin/node"), 37: "/usr/bin/bash", 38: "/usr/bin/python3",
+                     39: home / ".vscode-server/cli/servers/Stable-abc/server/node_modules/rg",
+                     40: home / ".vscode-server-old/node", 41: home / ".local/bin/code"}  # fmt: skip
+            for pid, target in links.items():
+                os.symlink(target, Path(d, str(pid), "exe"))
+            with mock.patch.object(login_procs, "home_of", lambda uid: str(home) if uid == 1003 else None):
+                got = login_procs.sample(1003, d)
+            with mock.patch.object(login_procs, "home_of", lambda uid: None):
+                self.assertFalse(login_procs.editor_server(str(Path(d, "32")), 1003), "no home known")
+        kept = {p["pid"] for p in got.values() if p["keep"]}
+        self.assertEqual(kept, {30, 31, 32, 33})
+        self.assertEqual({p["pid"] for p in got.values() if not p["keep"]}, {34, 35, 36, 37, 38, 39, 40, 41})
 
     def test_each_ones_part_is_of_what_the_logins_moved_since_the_last_sample(self):
         """The whole is the more of the processes' bytes and the slice's own: what a

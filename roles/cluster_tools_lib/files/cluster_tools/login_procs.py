@@ -40,9 +40,14 @@ A login process is one in the user's user-<uid>.slice (cgroup v2), in no Slurm j
 pid is another process. KEEP marks the ones never ended: the leader of a session on a
 terminal (a login shell, a terminal multiplexer's pane: ending it ends the person's
 session, and the bytes of the commands it ran are in its count) and the programs a
-session stands on (NEVER, by the process's name: a closed pane's bytes move into the
-multiplexer's server). Both can be put on by a person who means to (a command run as a
-pane's own, a process renamed): the rule then still tells them, and names no process.
+session stands on (NEVER, by the process's name, a name or a shell-style pattern: a
+closed pane's bytes move into the multiplexer's server), and an editor's server: a
+process whose executable is the `node` in an editor server's folder in the user's home
+(EDITOR_DIRS, by the path /proc/<pid>/exe gives, never the process's name, which Node.js
+lets a program set; root's to read). What the editor
+starts runs its own program (a terminal's shell, a search's rg) and is judged as any
+other. All can be put on by a person who means to (a command run as a pane's own, a
+process renamed): the rule then still tells them, and names no process.
 A session's leader without a terminal (setsid, a command over SSH) is ended like any
 other. end() opens the process by
 pidfd, checks it is still that process and that user's, and signals through the pidfd,
@@ -50,7 +55,9 @@ so nothing else can take the pid between the check and the signal. Python 3.9 or
 standard library only.
 """
 
+import fnmatch
 import os
+import pwd
 import re
 import signal
 import time
@@ -58,10 +65,17 @@ import time
 from . import blockdev, job_cgroup
 
 USER_SLICE = re.compile(r"/user\.slice/user-(\d+)\.slice(?:/|$)")
-# The programs a login session stands on, by the kernel's name of the process (comm).
+# The programs a login session stands on, by the kernel's name of the process (comm), a
+# name or an fnmatch pattern: code-* is the VS Code CLI that runs its server.
 NEVER = frozenset(
-    {"sshd", "sshd-session", "systemd", "(sd-pam)", "login", "tmux: server", "screen", "mosh-server"}
-)
+    {"sshd", "sshd-session", "systemd", "(sd-pam)", "login", "tmux: server", "tmux: client", "screen",
+     "mosh-server", "code-*"}
+)  # fmt: skip
+# The folders in a user's home an editor's server is installed in (the VS Code docs'
+# Remote troubleshooting: "rm -rf $HOME/.vscode-server # Or ~/.vscode-server-insiders",
+# "the folder where the server was installed"); its node is kept by this path.
+EDITOR_DIRS = (".vscode-server", ".vscode-server-insiders")
+EDITOR_PROGRAM = "node"
 # How long a process has to end after SIGTERM before SIGKILL, and how often it is looked at.
 GRACE = 10.0
 POLL = 0.2
@@ -103,9 +117,39 @@ def describe(proc_root, pid):
         return None
     if moved_ is None and not os.path.isdir(base):
         return None
+    keep = kept_name(comm) or (session == str(pid) and terminal != "0") or editor_server(base, uid)
     return {"key": f"{pid}:{start}", "pid": int(pid), "uid": uid, "slice_uid": int(owner[1]), "comm": comm,
-            "bytes": moved_, "keep": comm in NEVER or (session == str(pid) and terminal != "0"),
+            "bytes": moved_, "keep": keep,
             "ended": rest[0] == "Z"}  # fmt: skip
+
+
+def kept_name(comm):
+    """Whether COMM is one of the programs a session stands on (NEVER: a name or a pattern)."""
+    return any(fnmatch.fnmatchcase(comm, name) for name in NEVER)
+
+
+def home_of(uid):
+    """UID's home directory, or None where the account is not known."""
+    try:
+        return pwd.getpwuid(uid).pw_dir
+    except KeyError:
+        return None
+
+
+def editor_server(base, uid):
+    """Whether the process at BASE (/proc/<pid>) of UID is an editor's server: its
+    executable, by the path its exe link gives, is an EDITOR_PROGRAM inside one of
+    EDITOR_DIRS in UID's home. False where the link or the home cannot be read: judged
+    as any other."""
+    try:
+        exe = os.readlink(os.path.join(base, "exe")).removesuffix(" (deleted)")  # replaced since it started
+    except OSError:
+        return False
+    home = home_of(uid) if os.path.basename(exe) == EDITOR_PROGRAM else None
+    if not home:
+        return False
+    roots = {os.path.join(h, d) for h in (home, os.path.realpath(home)) for d in EDITOR_DIRS}
+    return any(exe.startswith(root + "/") for root in roots)
 
 
 def devices(mount, sys_root="/sys"):
