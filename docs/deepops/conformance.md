@@ -18,7 +18,7 @@ record per upstream package the component installs.
 scripts/deepops/conformance.py check               # the gate
 scripts/deepops/conformance.py open                # the open requirements, soonest date first
 scripts/deepops/conformance.py list                # every record, and components without one
-scripts/deepops/conformance.py bump enroot 4.3.0   # what to re-read before moving a pin
+scripts/deepops/conformance.py bump enroot VERSION # what to re-read before moving a pin
 ```
 
 ## What the gate refuses
@@ -69,7 +69,8 @@ upstreams:
         text: The +caps package "Grants extra capabilities to unprivileged users ..."
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/installation.md
         code: [roles/enroot/defaults/main.yml#enroot_install_caps]
-        expect: {enroot_install_caps: true}    # or {var: {contains: [...], excludes: [...]}}
+        expect: {enroot_install_caps: true}    # or {var: {contains: [...], excludes: [...]}};
+                                               # per OS family: {contains: {Debian: [...]}}
         verdict: conforms            # conforms, deviates, not-applicable, open
     assumptions:                     # what the role relies on that is not a requirement
       - id: helpers-capset
@@ -110,8 +111,10 @@ upstreams:
   read yet). A pin move then reminds whoever moves it that this is the moment to write
   the record. `list` shows every pending record.
 - `commands[].smoke`: an anchor in the validator that runs the command as a user
-  (`scripts/validation`), when one exists; `bump` prints the commands to try after
-  an upgrade.
+  (`scripts/validation`), when one exists. `bump` prints the commands to try after
+  an upgrade, and the user-path steps that prove the component: the registry's
+  `user:` list for it (`roles/deploy_defaults/vars/main.yml`), which the suite in
+  `scripts/validation/validate_user_paths.py` runs.
 
 ## Adding a component
 
@@ -155,13 +158,14 @@ upstreams:
 | cluster_sudoers | sudo | `Ubuntu noble` | 5 requirements |  |
 | coredump | systemd-coredump | `Ubuntu noble` | 6 requirements | `stored-cores-age` (monitoring coredump CONTRADICTS-DOCS (cores stay two weeks), 2027-01-05)<br>`job-core-limit` (monitoring coredump unverified claim (job core size limit), 2027-01-05)<br>`user-path` (monitoring coredump NO-SMOKE-TEST (user path), 2027-01-05) |
 | cuda | CUDA toolkit (system, the driver branch's CUDA major) | `580` | 4 requirements | `repo-driver-packages` (nvidia F12, 2027-01-05)<br>`driver-bound` (nvidia F11, 2027-01-05) |
-| cuda_toolkit | CUDA Toolkit (runfiles) | `13.5.0` | 8 requirements | `host-compiler` (nvidia F13, 2027-01-05)<br>`driver-bound` (nvidia F10, 2027-01-05) |
+| cuda_toolkit | CUDA Toolkit (runfiles) | `13.5.0` | 8 requirements |  |
 | dcgm | DCGM (major in the package name) | `4` | 8 requirements | `enable-verify` (nvidia F22, 2027-01-05)<br>`gpu-less-host` (nvidia F19, 2027-01-05)<br>`upgrade-together` (nvidia F20, 2027-01-05)<br>`claim-3x-cuda12` (nvidia F21 unverified claim (G-C1), 2027-01-05)<br>`claim-service-name` (nvidia F21 (G-C3 partly wrong), 2027-01-05) |
 | dcgm_exporter | dcgm-exporter | `4.7.0-4.9.0-distroless` | 6 requirements | `host-engine` (nvidia F17, 2027-01-05)<br>`profiling-conflict` (nvidia F16, 2027-01-05)<br>`claim-counters-file` (nvidia F21 unverified claim (G-C5), 2027-01-05)<br>`claim-host-label` (cannot verify: the series carry instance, no Hostname label was present to check (nvidia G-C4), 2027-01-05) |
 | deploy_defaults | NGC CUDA container (validation) | `13.5.0-base-ubuntu24.04` | pending |  |
 | deploy_defaults | NGC PyTorch container (validation) | `26.11-py3` | pending |  |
 | deploy_defaults | NGC TensorFlow container (validation) | `25.02-tf2-py3` | pending |  |
 | deploy_defaults | Python container (validation) | `3.15-slim` | pending |  |
+| deploy_defaults | Alpine container (user-path suite) | `3.20` | pending |  |
 | disk_quota | quota tools (quota) | `Ubuntu noble` | 12 requirements | `quotacheck-live` (storage D1, 2027-01-05)<br>`nfs-write-errors` (storage D2, 2027-01-05)<br>`io-class` (storage D3 unverified claim, 2027-01-05) |
 | dns_resolver | unbound | `Ubuntu noble` | 6 requirements | `reload-keep-cache` (os-base D-F1, 2027-01-05)<br>`upgrade-restart` (os-base D-F2, 2027-01-05) |
 | dns_resolver | systemd-resolved | `Ubuntu noble` | 7 requirements | `stop-under-containers` (os-base D-F3, 2027-01-05)<br>`empty-dns-reset` (os-base D-F4 unverified claim, 2027-01-05)<br>`docker-resolv-conf` (os-base D-F5 unverified claim, 2027-01-05) |
@@ -231,5 +235,5 @@ upstreams:
 | slurm_exporter | Go build image (Slurm exporter) | `1.27` | pending |  |
 | sshd | OpenSSH server | `Ubuntu noble` | 11 requirements | `socket-rollback` (identity SSH-1, 2027-01-05)<br>`hosts-equiv` (identity SSH-2, 2027-01-05)<br>`accept-env` (identity SSH-3 unverified claim, 2027-01-05) |
 | sssd_client | SSSD | `Ubuntu noble` | 12 requirements | `server-side-access` (identity LDAP-3, 2027-01-05)<br>`no-nscd` (identity SSSD-2 unverified claim, 2027-01-05)<br>`nss-databases` (identity section 5 (nsswitch) unverified claim, 2027-01-05) |
-| standalone_container_registry | CNCF Distribution (registry image) | `3.1.2` | 7 requirements | `config-path` (registry config path: the role mounts /etc/docker/registry (the 2.x path), so registry:3 runs on its built-in configuration; the audit's row marked it CONFORMS in error, 2027-01-05)<br>`delete-enabled` (containers R1, 2027-01-05) |
+| standalone_container_registry | CNCF Distribution (registry image) | `3.1.2` | 7 requirements |  |
 <!-- END GENERATED: conformance -->

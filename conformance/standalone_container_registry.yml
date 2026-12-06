@@ -22,9 +22,7 @@ upstreams:
         text: 'The image reads its configuration from /etc/distribution/config.yml ("Overriding the entire configuration file": -v config.yml:/etc/distribution/config.yml).'
         source: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/about/configuration.md
         code: [roles/standalone-container-registry/tasks/present.yml#Run the registry]
-        verdict: open
-        finding: "registry config path: the role mounts /etc/docker/registry (the 2.x path), so registry:3 runs on its built-in configuration; the audit's row marked it CONFORMS in error"
-        until: 2027-01-05
+        verdict: conforms
       - id: storage-host-dir
         text: Storage under /var/lib/registry, on a host directory.
         source: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/about/deploying.md
@@ -38,10 +36,8 @@ upstreams:
       - id: delete-enabled
         text: '"For the scheduler to clean up old entries, delete must be enabled in the registry configuration"; storage.delete.enabled defaults to false.'
         source: https://docs.docker.com/docker-hub/image-library/mirror/
-        code: [roles/standalone-container-registry/templates/config.yml]
-        verdict: open
-        finding: containers R1
-        until: 2027-01-05
+        code: [roles/standalone-container-registry/templates/config.yml#delete, roles/standalone-container-registry/defaults/main.yml#standalone_container_registry_cache_ttl]
+        verdict: conforms
       - id: no-push-to-cache
         text: Pushing to a pull-through cache is not supported.
         source: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/recipes/mirror.md

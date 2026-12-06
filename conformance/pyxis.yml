@@ -80,7 +80,7 @@ upstreams:
       - id: helper-deps
         text: The role installs bsdmainutils as helpers "pyxis runs at job time (column, hexdump)"; the Pyxis 0.24.0 sources call neither (column is enroot's, and the enroot package already depends on bsdmainutils).
         source: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/pyxis_slurmstepd.c
-        code: [roles/pyxis/defaults/main.yml#pyxis_ubuntu_deps]
+        code: [roles/pyxis/defaults/main.yml]
         verdict: open
         finding: containers P2 unverified claim
         until: 2027-01-05

@@ -157,7 +157,7 @@ upstreams:
       - id: namespace-restart
         text: 'namespace.yaml: PrologFlags=Contain and a base_path that is none of the dirs; after a change "slurmd on the respective nodes will need to be restarted ... (scontrol reconfigure is not sufficient)", and "care must be taken to make sure no jobs are running". The role checks the paths, then only restarts slurmctld and reconfigures slurmd.'
         source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/namespace.yaml.5
-        code: [roles/slurm/tasks/controller.yml, roles/slurm/templates/etc/slurm/namespace.yaml]
+        code: [roles/slurm/tasks/controller.yml, roles/slurm/templates/etc/slurm/namespace.yaml, roles/slurm/defaults/main.yml#slurm_namespace_undrained_ok]
         verdict: open
         finding: scheduler S5
         until: 2027-01-05

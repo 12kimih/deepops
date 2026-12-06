@@ -3,11 +3,11 @@
 # From the upstream conformance audit of 2026-12-06 (NVIDIA group, section 3).
 upstreams:
   - name: CUDA Toolkit (runfiles)
-    pin: roles/nvidia_cuda_toolkit/defaults/main.yml#cuda_releases
+    pin: roles/cuda_toolkit_defaults/defaults/main.yml#cuda_releases
     version_from: 'version: "(\d+\.\d+\.\d+)"'
     scheme: semver
     version: "13.5.0"
-    roles: [nvidia_cuda_toolkit]
+    roles: [nvidia_cuda_toolkit, cuda_toolkit_defaults]
     release_notes: https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html
     documents:
       - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html, title: CUDA Installation Guide for Linux (v13.5), read: 2026-12-06}
@@ -39,22 +39,18 @@ upstreams:
       - id: checksum
         text: NVIDIA publishes an md5 sum per runfile.
         source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html
-        code: [roles/nvidia_cuda_toolkit/defaults/main.yml#cuda_releases]
+        code: [roles/cuda_toolkit_defaults/defaults/main.yml#cuda_releases]
         verdict: conforms
       - id: host-compiler
         text: NVCC checks the host compiler's major version and refuses one outside the supported range; CUDA 12.3.2 supports GCC 6.x to 12.2 and does not list Ubuntu 24.04 (GCC 13).
         source: https://docs.nvidia.com/cuda/archive/12.3.2/cuda-installation-guide-linux/index.html
-        code: [roles/nvidia_cuda_toolkit/defaults/main.yml#cuda_toolkit_oldest]
-        verdict: open
-        finding: nvidia F13
-        until: 2027-01-05
+        code: [roles/cuda_toolkit_defaults/defaults/main.yml#cuda_toolkit_oldest, "roles/nvidia_cuda_toolkit/tasks/present.yml#Choose each toolkit's host compiler", roles/nvidia_cuda_toolkit/templates/cuda.lua.j2#NVCC_CCBIN, roles/nvidia_cuda_toolkit/tasks/present.yml#Check every CUDA module builds a CUDA program as a user]
+        verdict: conforms
       - id: driver-bound
         text: '"Applications that compile device code to PTX will not work on older drivers. If the application requires PTX then administrators have to upgrade the installed driver"; minor compatibility needs nvcc -arch=sm_xx.'
         source: https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html
-        code: [roles/nvidia_cuda_toolkit/defaults/main.yml#cuda_versions, roles/nvidia_cuda_toolkit/templates/modulerc.lua.j2, roles/nvidia_cuda_toolkit/tasks/present.yml#Refuse toolkits the nodes' driver cannot run]
-        verdict: open
-        finding: nvidia F10
-        until: 2027-01-05
+        code: [roles/cuda_toolkit_defaults/defaults/main.yml#cuda_versions, roles/cuda_toolkit_defaults/defaults/main.yml#cuda_toolkit_default_from, roles/nvidia_cuda_toolkit/templates/modulerc.lua.j2]
+        verdict: conforms
       - id: free-space
         text: Check disk space before installing (pre-installation actions).
         source: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html

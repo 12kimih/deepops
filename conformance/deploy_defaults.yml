@@ -28,3 +28,10 @@ upstreams:
     release_notes: https://docs.python.org/3/whatsnew/index.html
     audit: pending
     reason: "Images the validation playbooks run, not installed on hosts; no conformance audit written yet."
+  - name: "Alpine container (user-path suite)"
+    pin: "roles/deploy_defaults/defaults/main.yml#validation_small_container"
+    scheme: semver
+    version: "3.20"
+    release_notes: https://alpinelinux.org/releases/
+    audit: pending
+    reason: "The small image the user-path suite imports and starts, not installed on hosts; no conformance audit written yet."

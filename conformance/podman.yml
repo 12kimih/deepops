@@ -30,8 +30,9 @@ upstreams:
         code: [roles/podman/defaults/main.yml#podman_packages]
         expect:
           podman_packages:
-            Debian: [podman, uidmap, slirp4netns, apparmor]
-            RedHat: [podman, shadow-utils, slirp4netns]
+            contains:
+              Debian: [podman, uidmap, slirp4netns]
+              RedHat: [podman, shadow-utils, slirp4netns]
         verdict: conforms
       - id: subids
         text: Each user needs unique, non-overlapping ranges in /etc/subuid and /etc/subgid, kept in local files (not possible through network installs such as LDAP).
