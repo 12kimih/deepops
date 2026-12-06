@@ -38,7 +38,7 @@ from cluster_tools.slack import (
 
 from .commands import SHORTCUT  # noqa: F401 - the app registers its handler by it
 
-NOT_ADMIN = "봇 메시지는 관리자 그룹만 삭제할 수 있습니다."
+NOT_ADMIN = "봇 메시지는 관리자만 삭제할 수 있습니다."
 KEPT_TEXT = "봇이 계속 갱신하는 메시지라 삭제하지 않았습니다. 삭제해도 다음 갱신 때 다시 올라옵니다."
 GONE = "이미 삭제된 메시지입니다."
 NO_LOG = "삭제 기록 채널이 설정되지 않아 삭제하지 않았습니다."

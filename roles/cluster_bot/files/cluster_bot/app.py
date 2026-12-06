@@ -275,8 +275,13 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
             return
         try:
             teams = join.teams()
-        except Exception as e:  # noqa: BLE001 - a GitHub read failed; said where the bot's failures are
+        except Exception as e:  # noqa: BLE001 - a GitHub read failed: told to the person, the cause to the log
             print(f"cluster-bot: join: the teams could not be read: {e}", file=sys.stderr)
+            client.chat_postEphemeral(
+                channel=body["channel_id"],
+                user=body["user_id"],
+                **rich.message("팀 목록을 읽지 못했습니다. 잠시 뒤 다시 시도하세요."),
+            )
             return
         client.views_open(trigger_id=body["trigger_id"], view=accounts_blocks.join_form(teams))
 
