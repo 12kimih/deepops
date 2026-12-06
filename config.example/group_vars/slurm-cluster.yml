@@ -455,18 +455,25 @@ nfs_mounts:
 # CUDA toolkits as Lmod modules (playbooks/slurm-cluster/nvidia-cuda-toolkit.yml).
 # Installs CUDA toolkits from the official runfiles into {{ sm_prefix }}/cuda and
 # exposes each minor as `module load cuda/<major.minor>` (the full version loads too;
-# a bare `module load cuda` takes the newest). Driver is never touched. Opt-in; the
+# a bare `module load cuda` takes the newest the driver supports). Driver is never
+# touched. Opt-in; the
 # first slurm-master installs them into the shared tree, visible on every node, and
 # turning it off removes them from there:
 #slurm_install_cuda_toolkit: false
 # Instead, one system-wide toolkit from NVIDIA's repository on every host (cuda_version
 # in all.yml; playbooks/nvidia-software/nvidia-cuda.yml):
 #slurm_install_cuda: false
-# Offered: the newest patch of every CUDA minor from cuda_toolkit_oldest up to the
-# newest the driver branch runs, from the role's catalog (regenerated with
-# scripts/deepops/cuda_releases.py when NVIDIA releases). A minor that leaves the
-# range is removed from the tree:
+# Offered: the newest patch of every CUDA minor from cuda_toolkit_oldest through the
+# driver branch's CUDA major, from the catalog (roles/cuda_toolkit_defaults, regenerated
+# with scripts/deepops/cuda_releases.py when NVIDIA releases); minors newer than the
+# driver's CUDA release get NVIDIA's forward compatibility libraries in their module
+# (their programs need the module loaded when they run) and are marked, and a minor
+# whose nvcc accepts no compiler the distribution carries is not offered. A minor below
+# the range is removed from the tree:
 #cuda_toolkit_oldest: "11.8"
+# The default module: driver (the newest release the driver itself supports) or newest
+# (the newest that runs, through its forward compatibility libraries):
+#cuda_toolkit_default_from: driver
 # Where the toolkits and their modulefiles land (default: alongside the Lmod tree
 # so `module avail` finds them with no extra MODULEPATH wiring):
 #cuda_prefix: "{{ sm_prefix }}"

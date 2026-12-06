@@ -119,6 +119,8 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── container_service
 │   ├── container_storage_gc
 │   ├── coredump
+│   ├── cuda_host_compiler
+│   ├── cuda_toolkit_defaults
 │   ├── deepops_chrony
 │   ├── deepops_hosts
 │   ├── deepops_paths

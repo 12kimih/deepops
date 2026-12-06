@@ -211,6 +211,11 @@
   vars:
     deepops_phase: install
 
+- name: Install the host compilers of the CUDA modules
+  import_playbook: slurm-cluster/cuda-host-compiler.yml
+  vars:
+    deepops_phase: install
+
 - name: Install the CUDA toolkits as modules
   import_playbook: slurm-cluster/nvidia-cuda-toolkit.yml
   vars:
@@ -492,6 +497,11 @@
 
 - name: Remove the CUDA toolkits where they are no longer wanted
   import_playbook: slurm-cluster/nvidia-cuda-toolkit.yml
+  vars:
+    deepops_phase: remove
+
+- name: Remove the CUDA modules' host compilers where they are no longer wanted
+  import_playbook: slurm-cluster/cuda-host-compiler.yml
   vars:
     deepops_phase: remove
 

@@ -51,6 +51,9 @@ groups:
         labels: {component: cuda, playbook: playbooks/nvidia-software/nvidia-cuda.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: cuda_host_compiler, playbook: playbooks/slurm-cluster/cuda-host-compiler.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: cuda_toolkit, playbook: playbooks/slurm-cluster/nvidia-cuda-toolkit.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

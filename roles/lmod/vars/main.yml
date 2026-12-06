@@ -48,7 +48,7 @@ lmod_init_links:
 # nothing without Lmod. Its build tools stay: other software may need them.
 lmod_items: >-
   {{ lmod_init_links | map('regex_replace', '^', 'file:') | list
-     + ['file:/etc/lmod/.modulespath', 'dir:/etc/lmod']
+     + ['file:/etc/lmod/.modulespath', 'file:' ~ lmod_properties_file, 'dir:/etc/lmod']
      + lmod_shells.values() | map(attribute='rc') | map('dict2items') | flatten
        | selectattr('key', 'equalto', ansible_facts.os_family) | map(attribute='value')
        | map('regex_replace', '^', 'edit:') | list }}

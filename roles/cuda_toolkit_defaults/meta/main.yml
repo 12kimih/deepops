@@ -1,0 +1,16 @@
+---
+dependencies:
+  - role: nvidia_versions  # nvidia_driver_cuda_release
+
+galaxy_info:
+  namespace: deepops
+  role_name: cuda_toolkit_defaults
+  author: DeepOps
+  description: The CUDA toolkits offered as modules and the host compiler each needs, named once
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"
+  platforms:
+    - name: Ubuntu
+      versions: [jammy, noble]
+    - name: EL
+      versions: ["8", "9"]

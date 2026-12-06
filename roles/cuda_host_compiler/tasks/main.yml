@@ -1,0 +1,10 @@
+---
+- name: Check the component state
+  ansible.builtin.assert:
+    that: cuda_host_compiler_state in ['present', 'absent', 'kept']
+    fail_msg: "cuda_host_compiler_state must be present, absent or kept, not {{ cuda_host_compiler_state }}."
+    quiet: true
+
+- name: "Make the CUDA host compilers {{ cuda_host_compiler_state }}"
+  ansible.builtin.include_tasks: "{{ cuda_host_compiler_state }}.yml"
+  when: cuda_host_compiler_state != 'kept'

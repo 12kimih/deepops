@@ -1,0 +1,15 @@
+-- Managed by roles/lmod.
+-- The site's module properties (lmod_properties), merged with Lmod's own lmodrc.lua.
+-- https://lmod.readthedocs.io/en/latest/145_properties.html
+propT = {
+{% for name, values in lmod_properties | dictsort %}
+   {{ name }} = {
+      validT = { {% for value in values | sort %}{{ value }} = 1, {% endfor %}},
+      displayT = {
+{%   for value, shown in values | dictsort %}
+         {{ value }} = { short = "{{ shown.short }}", long = "{{ shown.short }}", color = "yellow", doc = "{{ shown.doc }}", },
+{%   endfor %}
+      },
+   },
+{% endfor %}
+}

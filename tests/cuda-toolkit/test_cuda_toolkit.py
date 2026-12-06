@@ -1,0 +1,172 @@
+"""plugins/filter/cuda_toolkit.py, and the tables it reads in roles/cuda_toolkit_defaults
+and roles/nvidia_versions."""
+
+import importlib.util
+import re
+import unittest
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, ROOT / path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ct = load("cuda_toolkit", "plugins/filter/cuda_toolkit.py")
+nv = load("nvidia", "plugins/filter/nvidia.py")
+DEFAULTS = yaml.safe_load((ROOT / "roles/cuda_toolkit_defaults/defaults/main.yml").read_text())
+VERSIONS = yaml.safe_load((ROOT / "roles/nvidia_versions/defaults/main.yml").read_text())
+RELEASES = DEFAULTS["cuda_releases"]
+GCC = DEFAULTS["cuda_toolkit_host_gcc"]
+BRANCH = VERSIONS["nvidia_cuda_release_driver_branch"]
+COMPAT = VERSIONS["nvidia_cuda_compat_driver_branches"]
+
+
+def offered(oldest="11.8", release="13.0", branch=580):
+    return ct.cuda_toolkits_offered(RELEASES, oldest, release, branch, COMPAT)
+
+
+def minors(entries):
+    return [ct.cuda_minor(e["version"]) for e in entries]
+
+
+class Offered(unittest.TestCase):
+    def test_every_minor_of_the_driver_major_from_the_oldest(self):
+        offered = ct.cuda_toolkits_offered(RELEASES, "11.8", "13.0")
+        self.assertEqual(minors(offered)[0], "11.8")
+        self.assertEqual(minors(offered)[-1], ct.cuda_minor(RELEASES[-1]["version"]))
+        newer = [m for m, e in zip(minors(offered), offered) if e["newer_than_driver"]]
+        self.assertEqual(newer, [m for m in minors(offered) if ct._minor(m) > (13, 0)])
+
+    def test_the_default_is_the_newest_the_driver_supports(self):
+        self.assertEqual(ct.cuda_default_toolkit(ct.cuda_toolkits_offered(RELEASES, "11.8", "13.0")), "13.0")
+        self.assertEqual(ct.cuda_default_toolkit(ct.cuda_toolkits_offered(RELEASES, "11.8", "13.5")), "13.5")
+        # A minor never released (12.7) between: the newest at or below the driver's.
+        self.assertEqual(ct.cuda_default_toolkit(ct.cuda_toolkits_offered(RELEASES, "11.8", "12.7")), "12.6")
+        self.assertEqual(ct.cuda_default_toolkit(ct.cuda_toolkits_offered(RELEASES, "13.1", "13.0")), "")
+
+    def test_a_later_major_is_not_offered(self):
+        offered = ct.cuda_toolkits_offered(RELEASES, "11.8", "12.9")
+        self.assertEqual(minors(offered)[-1], "12.9")
+        self.assertFalse(any(e["newer_than_driver"] for e in offered))
+
+    def test_the_default_moves_with_the_driver_branch(self):
+        # R580, R595 and R620 (the current long-term and production branches).
+        for branch, default in ((580, "13.0"), (595, "13.2"), (620, "13.5")):
+            release = nv.cuda_release_for_driver(BRANCH, branch)
+            with self.subTest(branch=branch):
+                self.assertEqual(ct.cuda_default_toolkit(offered("11.8", release, branch)), default)
+
+    def test_newer_toolkits_get_forward_compatibility_where_nvidia_supports_the_branch(self):
+        on580 = {ct.cuda_minor(e["version"]): e for e in offered()}
+        self.assertEqual(
+            [m for m, e in on580.items() if e["compat"]], ["13.1", "13.2", "13.3", "13.4", "13.5"]
+        )
+        self.assertFalse(on580["13.0"]["compat"])
+        # 585 is no branch NVIDIA lists: nothing is supported there.
+        self.assertFalse(any(e["compat"] for e in offered(branch=585)))
+        # On R595 (CUDA 13.2) 13.3 to 13.5 are newer; the matrix lists 595 for them.
+        on595 = {ct.cuda_minor(e["version"]): e["compat"] for e in offered(release="13.2", branch=595)}
+        self.assertEqual([m for m, c in on595.items() if c], ["13.3", "13.4", "13.5"])
+
+    def test_the_default_policy(self):
+        self.assertEqual(ct.cuda_default_toolkit(offered(), "driver"), "13.0")
+        self.assertEqual(ct.cuda_default_toolkit(offered(), "newest"), "13.5")
+        self.assertEqual(ct.cuda_default_toolkit(offered(branch=585), "newest"), "13.0")
+        with self.assertRaises(Exception):
+            ct.cuda_default_toolkit(offered(), "latest")
+
+
+class HostCompilers(unittest.TestCase):
+    NOBLE = [9, 10, 11, 12, 13, 14]  # apt-cache pkgnames g++- on Ubuntu 24.04
+
+    def choose(self, default=13, available=NOBLE, oldest="11.8"):
+        return {
+            ct.cuda_minor(e["version"]): e
+            for e in ct.cuda_host_compilers(offered(oldest), GCC, default, available)
+        }
+
+    def test_older_toolkits_get_the_newest_versioned_g_plus_plus_they_accept(self):
+        out = self.choose()
+        self.assertEqual(out["11.8"]["ccbin"], "g++-11")
+        self.assertEqual({out[m]["ccbin"] for m in ("12.0", "12.1", "12.2", "12.3")}, {"g++-12"})
+        self.assertEqual(out["12.4"]["ccbin"], "")
+        self.assertEqual(out["12.4"]["gcc"], 13)
+        self.assertEqual(out["13.5"]["gcc_package"], "")
+
+    def test_a_toolkit_without_a_compiler_says_why(self):
+        out = self.choose(available=[13, 14])
+        self.assertIsNone(out["11.8"]["gcc"])
+        self.assertIn("accepts GCC up to 11", out["11.8"]["no_compiler"])
+        self.assertEqual(out["12.4"]["no_compiler"], "")
+        out = self.choose(oldest="11.0")
+        self.assertIn("no row", out["11.0"]["no_compiler"])
+
+    def test_a_newer_default_compiler_moves_more_toolkits_to_versioned_ones(self):
+        out = self.choose(default=15, available=[12, 13, 14, 15])
+        self.assertEqual(out["12.9"]["ccbin"], "g++-14")
+        self.assertEqual(out["13.0"]["ccbin"], "")
+
+    def test_the_default_compiler_major_from_apt_or_dnf(self):
+        show = "Package: g++\nVersion: 4:13.2.0-7ubuntu1\nDepends: g++-13\n"
+        self.assertEqual(ct.cuda_gcc_major(show), 13)
+        self.assertEqual(ct.cuda_gcc_major("Package: g++-13\nVersion: 13.3.0\n\n" + show), 13)
+        self.assertEqual(ct.cuda_gcc_major("11.5.0"), 11)
+        self.assertEqual(ct.cuda_gcc_major(""), "")
+        self.assertEqual(ct.cuda_gcc_major("Package: clang-15\nVersion: 1:15.0.7\n"), "")
+
+
+class Tables(unittest.TestCase):
+    def test_every_catalog_minor_has_its_driver_branch(self):
+        for release in RELEASES:
+            minor = ct.cuda_minor(release["version"])
+            with self.subTest(minor=minor):
+                self.assertIn(minor, BRANCH)
+                driver = re.match(r"cuda_[0-9.]+_([0-9]+)\.", release["runfile"])
+                if driver:  # up to 13.3 the runfile carries the driver it bundles
+                    self.assertEqual(int(driver.group(1)), BRANCH[minor])
+
+    def test_every_catalog_minor_from_11_4_has_its_host_compiler(self):
+        for release in RELEASES:
+            minor = ct.cuda_minor(release["version"])
+            if ct._minor(minor) >= (11, 4):
+                with self.subTest(minor=minor):
+                    self.assertIn(minor, GCC)
+
+    def test_a_driver_branch_past_the_table_is_refused(self):
+        newest = max(BRANCH.values())
+        self.assertEqual(nv.cuda_release_for_driver(BRANCH, newest), max(BRANCH, key=ct._minor))
+        with self.assertRaises(ValueError):
+            nv.cuda_release_for_driver(BRANCH, newest + 5)
+
+    def test_every_compat_release_in_the_matrix_has_its_package(self):
+        packaged = {ct.cuda_minor(r["version"]) for r in RELEASES if r.get("compat_deb")}
+        # The repository directory the packages come from starts at 12.4: a toolkit
+        # without one gets no compat libraries (cuda_toolkits_offered).
+        self.assertEqual(set(COMPAT) - packaged, {"12.3"})
+        for r in RELEASES:
+            if r.get("compat_deb"):
+                with self.subTest(version=r["version"]):
+                    self.assertTrue(
+                        r["compat_deb"].startswith(
+                            f"cuda-compat-{ct.cuda_minor(r['version']).replace('.', '-')}_"
+                        )
+                    )
+                    self.assertRegex(r["compat_checksum"], r"^sha256:[0-9a-f]{64}$")
+                    self.assertTrue(r["compat_deb"].split("_")[1].startswith(r["compat_driver"]))
+
+    def test_the_modules_property_is_one_lmod_knows(self):
+        paths = yaml.safe_load((ROOT / "roles/deepops_paths/defaults/main.yml").read_text())
+        template = (ROOT / "roles/nvidia_cuda_toolkit/templates/cuda.lua.j2").read_text()
+        for name, value in re.findall(r'add_property\("(\w+)", "(\w+)"\)', template):
+            self.assertIn(value, paths["lmod_properties"].get(name, {}), name)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,10 @@
+---
+# roles/cuda_host_compiler -- the host compiler each CUDA module gives nvcc, on every host
+# that sees the modules (the shared tree is mounted everywhere; nvcc runs where the user
+# builds). nvcc refuses a GCC newer than its release supports, so a toolkit older than the
+# distribution's default g++ needs a versioned one (roles/cuda_toolkit_defaults chooses:
+# cuda_toolkit_host_gcc). The default g++ is installed too: every module needs a host
+# compiler.
+
+# present, absent or kept (docs/deepops/component-state.md); the playbook sets it.
+cuda_host_compiler_state: present

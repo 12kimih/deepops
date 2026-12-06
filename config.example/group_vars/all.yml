@@ -372,9 +372,10 @@
 ################################################################################
 # NVIDIA GPU configuration
 # Playbook: nvidia-cuda
-# cuda_version picks the package: by default the newest toolkit of the CUDA major the
-# driver branch serves; a specific version looks like cuda-toolkit-13-2
-#cuda_version: "cuda-toolkit-{{ nvidia_driver_cuda_major }}"
+# cuda_version picks the package: by default the toolkit of the CUDA release the driver
+# branch ships with (cuda-toolkit-13-0 for R580); a specific version looks like
+# cuda-toolkit-13-2
+#cuda_version: "cuda-toolkit-{{ nvidia_driver_cuda_release | replace('.', '-') }}"
 # The system-wide toolkit's switch is slurm_install_cuda (roles/deploy_defaults).
 
 # DGX-specific vars may be used to target specific models,

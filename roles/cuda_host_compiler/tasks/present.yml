@@ -1,0 +1,50 @@
+---
+- name: Choose each toolkit's host compiler
+  ansible.builtin.include_role:
+    name: cuda_toolkit_defaults
+    tasks_from: host_compilers
+
+- name: Note the versioned compilers the modules need
+  ansible.builtin.set_fact:
+    _cuda_host_compiler_packages: >-
+      {{ cuda_toolkit_compilers | map(attribute='gcc_package') | select | unique | sort }}
+
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: cuda_host_compiler
+    component_record_action: begin
+    component_record_items: "{{ cuda_host_compiler_items }}"
+
+# The toolkit host does not offer these either when it runs the same distribution
+# (roles/nvidia_cuda_toolkit says so); a host of another one that differs shows here.
+- name: Say which toolkits have no host compiler on this host
+  ansible.builtin.debug:
+    msg: "{{ cuda_toolkit_compilers | rejectattr('gcc') | map(attribute='no_compiler') | list }}"
+  when: cuda_toolkit_compilers | rejectattr('gcc') | list | length > 0
+
+- name: Install the host compilers (Debian family)
+  repo_package:
+    use: apt
+    name: "{{ [cuda_host_compiler_default_package] + _cuda_host_compiler_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when: ansible_facts.os_family == "Debian"
+
+- name: Install the host compiler (RHEL family)
+  repo_package:
+    use: dnf
+    name: "{{ [cuda_host_compiler_default_package] + _cuda_host_compiler_packages }}"
+    state: present
+  when: ansible_facts.os_family == "RedHat"
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: cuda_host_compiler
+    component_record_action: present
+    component_record_items: "{{ cuda_host_compiler_items }}"
+    component_record_version: "{{ _cuda_host_compiler_packages | join(',') }}"

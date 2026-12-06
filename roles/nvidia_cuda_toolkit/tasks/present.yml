@@ -16,9 +16,10 @@
     that: ansible_facts.architecture == "x86_64"
     fail_msg: "The CUDA catalog holds x86_64 runfiles (this host is {{ ansible_facts.architecture }})."
 
-# A toolkit runs on a driver of its own CUDA major or newer (minor version
-# compatibility within a major). cuda_versions stops at the driver's major by itself;
-# a site's own list that goes further is refused here, not by a user's first job.
+# A toolkit of the driver's CUDA major runs on it (newer minors only under minor version
+# compatibility: roles/cuda_toolkit_defaults); a later major does not. cuda_versions
+# stops at the driver's major by itself; a site's own list that goes further is refused
+# here, not by a user's first job.
 - name: Refuse toolkits the nodes' driver cannot run
   ansible.builtin.assert:
     that:
@@ -27,7 +28,7 @@
     fail_msg: >-
       CUDA {{ item.version }} needs a driver branch of at least
       {{ nvidia_cuda_min_driver_branch[item.version.split('.')[0] | int] | default('(unknown: add its major to nvidia_cuda_min_driver_branch)') }};
-      nvidia_driver_branch is {{ nvidia_driver_branch }} (CUDA {{ nvidia_driver_cuda_major }}).
+      nvidia_driver_branch is {{ nvidia_driver_branch }} (CUDA {{ nvidia_driver_cuda_release }}).
       Raise the driver branch first, or drop this toolkit from cuda_versions.
     quiet: true
   loop: "{{ cuda_versions }}"
@@ -42,6 +43,32 @@
   vars:
     _too_new: "{{ cuda_releases | rejectattr('version', 'version', (nvidia_driver_cuda_major | int + 1) ~ '.0', '<') | list }}"
   when: _too_new | length > 0
+
+# A module whose nvcc accepts no compiler the hosts have is not offered: nvcc refuses a
+# newer GCC than its release supports, so it could build nothing.
+- name: Choose each toolkit's host compiler
+  ansible.builtin.include_role:
+    name: cuda_toolkit_defaults
+    tasks_from: host_compilers
+
+- name: Note the toolkits offered as modules and the default
+  ansible.builtin.set_fact:
+    cuda_offered: "{{ cuda_toolkit_compilers | selectattr('gcc') | list }}"
+    cuda_offered_default: "{{ cuda_toolkit_compilers | selectattr('gcc') | cuda_default_toolkit(cuda_toolkit_default_from) }}"
+
+- name: Say which toolkits have no host compiler here and are not offered
+  ansible.builtin.debug:
+    msg: "{{ cuda_toolkit_compilers | rejectattr('gcc') | map(attribute='no_compiler') | list }}"
+  when: cuda_toolkit_compilers | rejectattr('gcc') | list | length > 0
+
+# Without a marked default Lmod loads the highest version, one newer than the driver.
+- name: Refuse a module set without a default the driver supports
+  ansible.builtin.assert:
+    that: cuda_offered | length == 0 or cuda_offered_default | length > 0
+    fail_msg: >-
+      Every CUDA module offered is newer than the driver's CUDA {{ nvidia_driver_cuda_release }}:
+      lower cuda_toolkit_oldest or raise nvidia_driver_branch.
+    quiet: true
 
 - name: Ensure the CUDA install, module, and cache directories exist
   ansible.builtin.file:
@@ -58,7 +85,7 @@
 - name: Probe which toolkits are already installed (idempotency)
   ansible.builtin.stat:
     path: "{{ cuda_install_root }}/{{ item.version }}/bin/nvcc"
-  loop: "{{ cuda_versions }}"
+  loop: "{{ cuda_offered }}"
   loop_control:
     label: "{{ item.version }}"
   register: cuda_nvcc_pre
@@ -91,6 +118,9 @@
 - name: Remove the host-wide files the installs wrote
   ansible.builtin.include_tasks: system_files.yml
 
+- name: Put the forward compatibility libraries in the trees that need them
+  ansible.builtin.include_tasks: compat.yml
+
 # A runfile is needed only until its toolkit is installed (a failed install keeps its
 # own for the rerun, which stops before this task).
 - name: Find the cached runfiles
@@ -110,15 +140,16 @@
 - name: Generate one Lmod modulefile per CUDA minor
   ansible.builtin.template:
     src: "cuda.lua.j2"
-    dest: "{{ cuda_modroot }}/cuda/{{ item.version | regex_replace('\\.[0-9]+$', '') }}.lua"
+    dest: "{{ cuda_modroot }}/cuda/{{ item.version | cuda_minor }}.lua"
     mode: "0644"
-  loop: "{{ cuda_versions }}"
+  loop: "{{ cuda_offered }}"
   loop_control:
     label: "{{ item.version }}"
   when: not ansible_check_mode or item not in cuda_to_install
 
 # Every patch level loads its minor (cuda/12.4.1 is cuda/12.4), and a bare `module
-# load cuda` takes the newest. https://lmod.readthedocs.io/en/latest/060_locating.html
+# load cuda` takes the newest the driver supports.
+# https://lmod.readthedocs.io/en/latest/060_locating.html
 - name: Write the module aliases and default
   ansible.builtin.template:
     src: "modulerc.lua.j2"
@@ -127,8 +158,8 @@
 
 # What left the range goes: a minor below cuda_toolkit_oldest, a previous patch of a
 # minor, and their modulefiles (a running job that loaded one loses it, so change the
-# range in a maintenance window). A toolkit only the driver keeps out loses its
-# modulefile but keeps its tree: a lowered driver branch must not delete software.
+# range in a maintenance window). A toolkit only the driver or a missing host compiler
+# keeps out loses its modulefile but keeps its tree: neither must delete software.
 - name: Find what the software tree holds
   find_present:
     paths: ["{{ cuda_install_root }}", "{{ cuda_modroot }}/cuda"]
@@ -146,17 +177,18 @@
     _keep: >-
       {{ (cuda_releases | selectattr('version', 'version', cuda_toolkit_oldest, '>=') | map(attribute='version')
           | map('regex_replace', '^', cuda_install_root ~ '/') | list)
-         + (cuda_versions | map(attribute='version') | map('regex_replace', '\.[0-9]+$', '.lua')
+         + (cuda_offered | map(attribute='version') | map('regex_replace', '\.[0-9]+$', '.lua')
             | map('regex_replace', '^', cuda_modroot ~ '/cuda/') | list) }}
 
 # An install that failed for a version since dropped from cuda_versions leaves its
-# .partial tree (install_one.yml); hidden, the find above never sees it.
+# .partial tree (install_one.yml), an unpack its .compat one (compat_one.yml); hidden,
+# the find above never sees them.
 - name: Find unfinished toolkit installs
   find_present:
     paths: "{{ cuda_install_root }}"
     file_type: directory
     hidden: true
-    patterns: ['^\.[0-9]+\.[0-9]+(\.[0-9]+)?\.partial$']
+    patterns: ['^\.[0-9]+\.[0-9]+(\.[0-9]+)?\.(partial|compat)$']
     use_regex: true
   register: cuda_partial
 
@@ -165,6 +197,26 @@
     path: "{{ item }}"
     state: absent
   loop: "{{ cuda_partial.files | map(attribute='path') | list }}"
+
+# As a user meets each module: an unprivileged account with a clean login shell loads it
+# and builds a CUDA program with a plain nvcc (no GPU needed to compile). The runfile's
+# --override (install_one.yml) skipped the installer's compiler check, which judges the
+# install host's default g++ and not the one the module gives nvcc; this is that check,
+# for what users get. It proves what this run wrote, so a preview has nothing to prove.
+- name: Check every CUDA module builds a CUDA program as a user
+  ansible.builtin.script:
+    cmd: >-
+      cuda-compile-check.py --modules {{ cuda_offered | map(attribute='version') | map('cuda_minor')
+                                         | map('regex_replace', '^', 'cuda/') | join(',') | quote }}
+    executable: python3
+  register: cuda_compile_check
+  changed_when: false
+  when: not ansible_check_mode and cuda_offered | length > 0
+
+- name: Report what each module built with
+  ansible.builtin.debug:
+    msg: "{{ cuda_compile_check.stdout_lines }}"
+  when: cuda_compile_check.stdout_lines is defined
 
 # The record the modulefiles were tracked with before the role owned the directory.
 - name: Remove the retired modulefile record
@@ -179,4 +231,4 @@
     component_record_name: cuda_toolkit
     component_record_action: present
     component_record_items: "{{ cuda_toolkit_items }}"
-    component_record_version: "{{ cuda_versions | map(attribute='version') | join(',') }}"
+    component_record_version: "{{ cuda_offered | map(attribute='version') | join(',') }}"

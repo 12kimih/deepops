@@ -102,6 +102,18 @@ sm_prefix: /sw
 sm_module_root: "{{ sm_prefix }}/modules"
 sm_module_path: "{{ sm_module_root }}/all"
 sm_software_path: "{{ sm_prefix }}/software"
+# Lmod's site property file ($LMOD_CONFIG_DIR/lmodrc.lua, merged with Lmod's own, as
+# https://lmod.readthedocs.io/en/latest/145_properties.html describes; roles/lmod writes
+# it on every host) and the properties deepops' modules mark themselves with
+# (add_property("<name>", "<value>"), shown in `module avail` with the legend's text). A
+# module naming a property Lmod does not know fails to load, so a module checks for the
+# file first.
+lmod_properties_file: /etc/lmod/lmodrc.lua
+lmod_properties:
+  gpu_driver:
+    newer:
+      short: "(N)"
+      doc: "Newer than the GPU driver: see module help"
 # EasyBuild's own tree (software, modules, sources), the only part of sm_prefix its
 # build account (roles/easy-build) owns.
 easybuild_prefix: "{{ sm_prefix }}/easybuild"

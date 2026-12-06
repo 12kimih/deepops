@@ -1,0 +1,14 @@
+---
+# The versioned compilers go by the record (what present installed); nothing is adopted:
+# a g++-N on a host before the record may be anyone's.
+- name: Note that nothing is adopted
+  ansible.builtin.set_fact:
+    _cuda_host_compiler_packages: []
+
+- name: Remove what this component installed
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: cuda_host_compiler
+    component_record_action: absent
+    component_record_items: "{{ cuda_host_compiler_items }}"

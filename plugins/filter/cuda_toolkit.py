@@ -1,0 +1,138 @@
+"""Which CUDA toolkits a cluster offers as modules, and the host compiler each one uses.
+
+    {{ cuda_releases | cuda_toolkits_offered(oldest, driver_release, driver_branch, compat_branches) }}
+        -> the catalog entries offered, each with newer_than_driver and compat
+
+Every catalog minor from OLDEST through the driver's CUDA major is offered: people need
+the version their framework was built with. The driver's CUDA release
+(nvidia_driver_cuda_release, roles/nvidia_versions) splits them. Up to it, a toolkit is
+fully supported. Past it, the toolkit runs on the driver only by NVIDIA's minor version
+compatibility: code built for the GPU's architecture runs, PTX the driver would compile
+does not ("Applications that compile device code to PTX will not work on older
+drivers", https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html),
+and nvcc's default output carries PTX for every GPU newer than its default target. Such a
+toolkit is marked newer_than_driver. Where NVIDIA's forward compatibility package of its
+release supports the driver's branch, its module puts that package's libraries (a newer
+user-mode driver over the older kernel driver) first, and its programs run, PTX included,
+while the module is loaded (compat). A later major is not offered.
+
+    {{ offered | cuda_default_toolkit(policy) }} -> "13.0": the default module
+
+    {{ offered | cuda_host_compilers(gcc_table, default_major, available) }}
+        -> the same entries, each with gcc (a major, or None), gcc_package and ccbin (empty
+           for the default g++) and no_compiler (why there is none, else empty)
+
+nvcc refuses a GCC newer than its release supports (crt/host_config.h, "#error --
+unsupported GNU version!"). GCC_TABLE gives the newest GCC major each CUDA minor accepts,
+DEFAULT_MAJOR the major of the distribution's default g++, AVAILABLE the majors of the
+versioned g++-N packages the distribution carries. A toolkit that accepts the default
+compiler uses it; one that does not gets the newest g++-N it accepts; one with neither
+has no compiler and is not offered.
+"""
+
+
+def _minor(version):
+    return tuple(int(p) for p in str(version).split(".")[:2])
+
+
+def _text(minor):
+    return f"{minor[0]}.{minor[1]}"
+
+
+def cuda_minor(version):
+    """ "12.4.1" -> "12.4"."""
+    return _text(_minor(version))
+
+
+def cuda_toolkits_offered(releases, oldest, driver_release, driver_branch="", compat_branches=None):
+    """The catalog entries offered, each with newer_than_driver and, for a newer one,
+    compat: whether NVIDIA's forward compatibility package of its release (compat_deb in
+    the catalog) supports the driver's branch (COMPAT_BRANCHES, NVIDIA's matrix)."""
+    driver = _minor(driver_release)
+    supported = {_minor(k): {int(b) for b in v} for k, v in (compat_branches or {}).items()}
+    out = []
+    for r in releases or []:
+        minor = _minor(r["version"])
+        if minor < _minor(oldest) or minor[0] > driver[0]:
+            continue
+        newer = minor > driver
+        compat = bool(
+            newer
+            and r.get("compat_deb")
+            and str(driver_branch).isdigit()
+            and int(driver_branch) in supported.get(minor, set())
+        )
+        out.append(dict(r, newer_than_driver=newer, compat=compat))
+    return out
+
+
+def cuda_default_toolkit(offered, policy="driver"):
+    """The default minor: with policy driver the newest the driver itself supports (a
+    program built with it runs without the module); with newest the newest that runs,
+    a newer one through its forward compatibility libraries."""
+    if policy not in ("driver", "newest"):
+        from ansible.errors import AnsibleFilterError
+
+        raise AnsibleFilterError(f"cuda_toolkit_default_from must be driver or newest, not {policy}")
+    fits = [
+        _minor(e["version"])
+        for e in offered or []
+        if not e.get("newer_than_driver") or (policy == "newest" and e.get("compat"))
+    ]
+    return _text(max(fits)) if fits else ""
+
+
+def cuda_host_compilers(offered, gcc_table, default_major, available):
+    table = {_minor(k): int(v) for k, v in (gcc_table or {}).items()}
+    default = int(default_major) if str(default_major or "").strip() else None
+    versioned = sorted({int(n) for n in available or []})
+    out = []
+    for entry in offered or []:
+        minor = _minor(entry["version"])
+        newest = table.get(minor)
+        choice = {"gcc": None, "gcc_package": "", "ccbin": "", "no_compiler": ""}
+        if newest is None:
+            choice["no_compiler"] = f"CUDA {_text(minor)} has no row in cuda_toolkit_host_gcc"
+        elif default is not None and default <= newest:
+            choice["gcc"] = default
+        else:
+            fits = [n for n in versioned if n <= newest]
+            if fits:
+                name = f"g++-{fits[-1]}"
+                choice.update(gcc=fits[-1], gcc_package=name, ccbin=name)
+            else:
+                carried = ", ".join(f"g++-{n}" for n in versioned) or "none"
+                choice["no_compiler"] = (
+                    f"CUDA {_text(minor)} accepts GCC up to {newest}; the default g++ is "
+                    f"{default if default is not None else 'unknown'}, versioned ones carried: {carried}"
+                )
+        out.append(dict(entry, **choice))
+    return out
+
+
+def cuda_gcc_major(text, package="g++"):
+    """The GCC major of PACKAGE's version, from `apt-cache show` (the stanza of PACKAGE
+    itself) or a bare version (dnf): "4:13.2.0-7ubuntu1" -> 13 (Debian's g++ metapackage
+    carries an epoch); "" when there is none."""
+    text = str(text or "")
+    version = text.strip()
+    if "Package:" in text:
+        version = ""
+        for stanza in text.split("\n\n"):
+            fields = dict(line.split(": ", 1) for line in stanza.splitlines() if ": " in line)
+            if fields.get("Package") == package:
+                version = fields.get("Version", "")
+                break
+    head = version.split(":", 1)[-1].split(".", 1)[0]
+    return int(head) if head.isdigit() else ""
+
+
+class FilterModule:
+    def filters(self):
+        return {
+            "cuda_minor": cuda_minor,
+            "cuda_toolkits_offered": cuda_toolkits_offered,
+            "cuda_default_toolkit": cuda_default_toolkit,
+            "cuda_host_compilers": cuda_host_compilers,
+            "cuda_gcc_major": cuda_gcc_major,
+        }
