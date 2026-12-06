@@ -21,7 +21,10 @@ import bounds  # noqa: E402
 
 PUSH = ROOT / "scripts" / "push.sh"
 ENV = {
-    **{k: v for k, v in os.environ.items() if k != "DEEPOPS_CONFIG_DIR"},
+    # Not the caller's own push settings: the suite also runs inside a push's check.
+    **{
+        k: v for k, v in os.environ.items() if not k.startswith("DEEPOPS_PUSH_") and k != "DEEPOPS_CONFIG_DIR"
+    },
     "GIT_CONFIG_GLOBAL": os.devnull,
     "GIT_CONFIG_NOSYSTEM": "1",
     "GIT_AUTHOR_NAME": "t",
@@ -184,7 +187,8 @@ rm {log}/$(basename "$PWD").running""",
         runs = []
         for tree, name in zip(trees, "bcd"):
             self.commit(tree, name)
-            runs.append(self.spawn(["bash", "scripts/push.sh"], cwd=tree, env={**ENV, "DEEPOPS_CONFIG_DIR": "none"},
+            runs.append(self.spawn(["bash", "scripts/push.sh"], cwd=tree,
+                                   env={**ENV, "DEEPOPS_CONFIG_DIR": "none", "DEEPOPS_PUSH_TRAIN": "0"},
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))  # fmt: skip
             queue = Path(git(self.clone, "rev-parse", "--absolute-git-dir")) / "deepops-push.queue"
             while not (
@@ -207,6 +211,134 @@ rm {log}/$(basename "$PWD").running""",
         self.assertFalse(any("origin moved since the check" in err for _, err in outs), "no check was wasted")
         self.assertEqual(sum("waiting in the queue behind" in err for _, err in outs), 2)
         self.assertEqual(list(queue.iterdir()), [], "a push leaves the queue when it ends")
+
+    def queued(self, trees, names, check, env=None):
+        """Pushes of TREES (each with one commit named from NAMES) that all wait in the
+        queue before the first may check: the lock is held until every ticket is there.
+        Returns (processes' (returncode, stdout, stderr), the check's log lines)."""
+        log = self.tmp / "log"
+        log.mkdir()
+        self.check(
+            self.clone,
+            f'echo "$(basename "$PWD") $(ls | tr "\\n" " ")$(env | grep -o TRAIN_OF)" >> {log}/runs\n{check}',
+        )
+        git(self.clone, "commit", "-q", "-am", "check that logs")
+        git(self.clone, "push", "-q", "origin", "HEAD:main")
+        gitdir = Path(git(self.clone, "rev-parse", "--absolute-git-dir"))
+        lock, queue = gitdir / "deepops-push.lock", gitdir / "deepops-push.queue"
+        lock.write_text("pid 1, the test, /elsewhere, since then\n")
+        release = self.tmp / "release"
+        self.spawn(["flock", str(lock), "sh", "-c", f"until [ -e {release} ]; do sleep 0.05; done"],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
+        while subprocess.run(["flock", "-n", str(lock), "true"]).returncode == 0:
+            time.sleep(0.05)
+        runs = []
+        for tree, name in zip(trees, names):
+            if not tree.exists():
+                git(self.clone, "worktree", "add", "-q", "--detach", str(tree), "origin/main")
+            else:
+                git(tree, "checkout", "-q", "--detach", "origin/main")
+            if callable(name):
+                name(tree)
+            else:
+                self.commit(tree, name)
+            runs.append(self.spawn(["bash", "scripts/push.sh"], cwd=tree,
+                                   env={**ENV, "DEEPOPS_CONFIG_DIR": "none", **(env or {})},
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))  # fmt: skip
+            while not (queue.is_dir() and len(list(queue.iterdir())) >= len(runs)):
+                if runs[-1].poll() is not None:  # it ended without a place: never wait for it
+                    release.touch()
+                    self.fail(f"a push ended before it queued: {runs[-1].communicate()}")
+                time.sleep(0.05)
+        release.touch()
+        outs = [p.communicate(timeout=bounds.CHILD) for p in runs]
+        lines = (log / "runs").read_text().splitlines() if (log / "runs").exists() else []
+        self.assertEqual(list(queue.iterdir()), [], "a push leaves the queue when it ends")
+        return [(p.returncode, *out) for p, out in zip(runs, outs)], lines
+
+    def test_the_pushes_waiting_ride_with_the_first_in_one_check(self):
+        """2026-12-06: a dozen checkouts pushed one after another, a full check each,
+        forty minutes a check on a shared host. The pushes waiting behind the first
+        are now checked with it, once, and pushed together."""
+        outs, lines = self.queued([self.wt, self.tmp / "wt2", self.tmp / "wt3"], "bcd", "true")
+        self.assertEqual([rc for rc, _, _ in outs], [0, 0, 0], outs)
+        self.assertEqual(self.origin_files(), ["b", "c", "d", "scripts"])
+        self.assertEqual(len(lines), 1, "one check for the three")
+        self.assertEqual(lines[0].split()[1:], ["b", "c", "d", "scripts"], "the check saw all of them")
+        self.assertIn("carrying 2 waiting push(es)", outs[0][2])
+        self.assertNotIn("TRAIN_OF", lines[0], "the check does not inherit the train's mark")
+        for _, out, _ in outs[1:]:
+            self.assertIn("already holds this checkout's changes", out)
+        for tree in (self.wt, self.tmp / "wt2", self.tmp / "wt3"):
+            self.assertEqual(git(tree, "rev-parse", "HEAD"), git(self.origin, "rev-parse", "main"))
+        self.assertEqual(git(self.clone, "worktree", "list").count("\n"), 3, "the train's tree is gone")
+        self.assertNotIn("push-train", git(self.clone, "branch", "--list"))
+
+    def test_a_train_whose_check_fails_pushes_nothing_and_is_tried_with_half(self):
+        outs, lines = self.queued(
+            [self.wt, self.tmp / "wt2", self.tmp / "wt3"], "bcd", "[ ! -e d ]"
+        )  # d is the bad one
+        self.assertEqual([rc == 0 for rc, _, _ in outs], [True, True, False], outs)
+        self.assertEqual(self.origin_files(), ["b", "c", "scripts"])
+        self.assertIn("trying with half of them", outs[0][2])
+        seen = [line.split()[1:] for line in lines]
+        self.assertEqual(
+            seen,
+            [["b", "c", "d", "scripts"], ["b", "c", "scripts"]] + [["b", "c", "d", "scripts"]] * 2,
+            "the three together; the first two (pushed); the second, at the head with nothing "
+            "left of its own, carrying the bad one; the bad one alone",
+        )
+
+    def test_a_single_rider_of_a_failed_train_is_checked_alone(self):
+        outs, lines = self.queued([self.wt, self.tmp / "wt2", self.tmp / "wt3"], "bdc", "[ ! -e d ]")
+        self.assertEqual([rc == 0 for rc, _, _ in outs], [True, False, True], outs)
+        self.assertEqual(self.origin_files(), ["b", "c", "scripts"])
+        seen = [line.split()[1:] for line in lines]
+        self.assertEqual(seen[:3], [["b", "c", "d", "scripts"], ["b", "d", "scripts"], ["b", "scripts"]],
+                         "the three together, the head with its first rider, the head alone")  # fmt: skip
+        self.assertIn(["b", "d", "scripts"], seen[3:], "the marked rider is checked alone, and fails")
+        self.assertIn("each of the two is now checked alone", outs[0][2])
+
+    def test_a_rider_that_does_not_apply_waits_its_turn(self):
+        def write(text):
+            def change(tree):
+                (tree / "same").write_text(text)
+                git(tree, "add", "same")
+                git(tree, "commit", "-q", "-m", text)
+
+            return change
+
+        outs, lines = self.queued(
+            [self.wt, self.tmp / "wt2", self.tmp / "wt3"], ["b", write("one"), write("two")], "true"
+        )
+        self.assertEqual([rc == 0 for rc, _, _ in outs], [True, True, False], outs)
+        self.assertEqual(git(self.origin, "show", "main:same"), "one")
+        self.assertIn("carrying 1 waiting push(es)", outs[0][2])
+        self.assertEqual(len(lines), 1, "the one that does not apply cost no check")
+
+    def test_a_waiting_push_of_an_older_script_is_not_carried(self):
+        gitdir = Path(git(self.clone, "rev-parse", "--absolute-git-dir"))
+        queue = gitdir / "deepops-push.queue"
+        queue.mkdir()
+        sleeper = self.spawn(["sleep", "600"])
+        (queue / f"9{time.time_ns()}-{sleeper.pid}").write_text("pid of an older push.sh, no second line\n")
+        self.commit(self.wt, "b")
+        out = self.push(self.wt)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertNotIn("carrying", out.stderr)
+        self.assertEqual(self.origin_files(), ["b", "scripts"])
+
+    def test_what_is_pushed_is_the_commit_that_was_checked(self):
+        # A commit made in the checkout while the check runs stays behind and is said.
+        self.check(self.clone, "echo late > late; git add late; git commit -q -m late")
+        git(self.clone, "commit", "-q", "-am", "check that commits")
+        git(self.clone, "push", "-q", "origin", "HEAD:main")
+        git(self.wt, "checkout", "-q", "--detach", "origin/main")
+        self.commit(self.wt, "b")
+        out = self.push(self.wt)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.origin_files(), ["b", "scripts"])
+        self.assertIn("is not pushed", out.stderr)
 
     def test_a_push_that_died_holds_no_place(self):
         queue = Path(git(self.clone, "rev-parse", "--absolute-git-dir")) / "deepops-push.queue"
