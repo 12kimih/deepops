@@ -1,0 +1,15 @@
+---
+# This repository's pages written for the cluster's users (scripts/validation/
+# user_paths_coverage.py check): every command in their shell blocks is covered by a step
+# of validate_user_paths.py, is shell plumbing, or is listed below with why it cannot be
+# tested. A site's own user documentation runs the same gate from its repository
+# (user_paths_coverage.py docs DIR --allow FILE), with its own list.
+pages:
+  - docs/container/podman.md
+  - docs/slurm-cluster/gpu-graphics.md
+  - docs/slurm-cluster/job-environment.md
+  - docs/slurm-cluster/scratch.md
+  - docs/slurm-cluster/shared-space.md
+not_testable:
+  - command: 'podman (container|system|image) prune.*|podman system reset.*'
+    why: it deletes the caller's own containers, images or store; a smoke test keeps a user's state

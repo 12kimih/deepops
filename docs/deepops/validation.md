@@ -89,6 +89,71 @@ cluster nodes; `nvidia-smi` outside a Slurm job may report
 expected behavior, not a failure. The authoritative check is the `srun` job
 this script runs.
 
+## Users' paths: `scripts/validation/validate_user_paths.py`
+
+A deploy runs as root, so it proves nothing about what an ordinary user can do (enroot's
+helpers, for one, need capabilities root always has). This suite runs what the user
+documentation tells people to run, **as an ordinary user** (it refuses root), and reports
+each step as `pass`, `fail` or `skip` with why, the command and the tail of its output:
+
+```bash
+python3 scripts/validation/validate_user_paths.py                 # local tier
+python3 scripts/validation/validate_user_paths.py --tiers local,policy --json
+python3 scripts/validation/validate_user_paths.py --list          # every step
+```
+
+Run it on a login node after every deploy that changed a component users use. The
+`local` tier submits no job and puts no load on the shared disks: the cluster tools,
+Slurm's read commands, every module (load, show, unload) and a compile with each CUDA
+module, the default CUDA module against the nodes' driver (from Prometheus), uv's
+packed-environment recipe (offline), enroot import, create, start and remove of a small
+pinned image, the registry credentials file (`--credentials FILE` checks an example
+instead of `~/.config/enroot/.credentials`), the environment of login and non-login
+`bash`/`zsh` (what `ssh host cmd` gets), the shared model cache (`--expect-model` names
+models it must hold), the portal and the links of the login message.
+
+The `policy` tier starts no job either: it reads the rules in force (`--expect-limit
+/home=10T` for documented limits, the notice services, this login's caps) and asks Slurm
+with `--test-only` about each submit rule the site's `job_submit.lua` policy turns on (an
+unknown or missing GPU type, a GPU count or memory option it refuses, two GPU types, an
+interactive GPU job off a team QoS): the refusal, or not, is the answer.
+
+The job tiers run only when named, on the QoS `--qos` names (a smoke job must not take a
+team's quota). Every job is a batch job that waits for itself (`sbatch --wait`; a site
+may refuse interactive GPU jobs off a team QoS). Before each job the suite reads the
+nodes and jobs once and pins the job (`--nodelist`) to a node whose free CPUs, memory and
+GPUs cover it, or, with `--may-preempt QOS`, a node where every running job is of that
+QoS (Slurm orders preemption candidates by QoS priority, partition and size, and may
+preempt "not strictly in preemption priority order", so any job on the node could be
+chosen); with no such node the step is skipped, never queued. `job-cpu` runs small CPU
+jobs one after another (one batch job with its probes, one on the same node after it, a
+two-task array capped at one, a held job it cancels); `job-gpu` builds a CUDA program
+with the default module here, then runs one job with one GPU. A job is cancelled on a
+timeout or an interrupt; its work directory is a `mktemp` directory under the user's
+scratch directory, removed at the end.
+
+### Proving what changed, and the coverage gate
+
+`--record FILE` writes the run's result with the components it proved (every step of
+theirs that ran passed; the steps are `user:` in `roles/deploy_defaults/vars/main.yml`)
+and the source digests their hosts were deployed from at that time
+(`os_updates_component_source_info`); `--textfile FILE` writes the same as
+`deepops_user_paths_proven_source_info{component, source}`,
+`deepops_user_paths_run_timestamp_seconds{tier}` and
+`deepops_user_paths_failed_steps{tier}` for node_exporter.
+
+`scripts/validation/user_paths_coverage.py check` (in `scripts/check.sh`) fails when a
+component or managed role does not say whether users use it, names a step the suite
+lacks, a step proves nothing, or a command in this repository's user pages
+(`scripts/validation/user_paths_docs.yml`) has neither a step nor a reason it cannot be
+tested. A site's own user documentation runs the same gate from its repository:
+
+```bash
+python3 <deepops>/scripts/validation/user_paths_coverage.py docs docs/ --allow user-paths-allow.yml
+```
+
+where `user-paths-allow.yml` lists `not_testable: [{command: <regex>, why: <text>}]`.
+
 ## Kubernetes: `scripts/validation/validate_k8s.py`
 
 Run anywhere `kubectl` reaches the cluster after `playbooks/k8s-cluster.yml`:

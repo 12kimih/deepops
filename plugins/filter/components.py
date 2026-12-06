@@ -10,6 +10,8 @@
         role: prometheus-node-exporter   # optional: the role, where it is not the key
         managed: "{{ docker_install }}"  # optional: false leaves it to the site (kept)
         retired: "why, since when"       # optional: absent everywhere (no rules, no needs)
+        user: [enroot_import, ...]       # the user-path steps proving it, or false
+                                         # (scripts/validation/user_paths_coverage.py)
 
 A component whose managed is false is the site's own (Docker on DGX OS, say): the map
 says unmanaged everywhere, whatever wants it, and every phase passes kept to its role.

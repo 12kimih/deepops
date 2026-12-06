@@ -334,6 +334,22 @@ class ReadinessTests(unittest.TestCase):
         self.assertFalse(result["gpu_smoke_ok"])
         self.assertNotIn("private", json.dumps(result))
 
+    def test_a_timed_out_probe_job_is_cancelled_by_its_name(self):
+        self.args.gpu_smoke = True
+        original = self.run_command
+
+        def timed_out(command, timeout):
+            if "--gpus=1" in command or command[0] == "scancel":
+                self.commands.append(command)
+                return (124 if command[0] == "srun" else 0), "", ""
+            return original(command, timeout)
+
+        with patch.object(self.validator, "run", side_effect=timed_out):
+            self.validator.validate(self.args)
+        srun = next(c for c in self.commands if c[0] == "srun" and "--gpus=1" in c)
+        name = next(a for a in srun if a.startswith("--job-name="))[len("--job-name=") :]
+        self.assertIn(["scancel", "--name", name], [c[:3] for c in self.commands])
+
     def test_cli_usage_error_returns_json_and_exit_two(self):
         proc = subprocess.run(
             [sys.executable, str(SCRIPT), "--json", "--nodes", "2"],

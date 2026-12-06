@@ -20,7 +20,6 @@ check is the ``srun`` job this script runs.
 
 import argparse
 import functools
-import getpass
 import json
 import os
 import pwd
@@ -33,6 +32,8 @@ from pathlib import Path
 # its node vocabulary), from this checkout.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
 from cluster_tools import proc, slurm, vocab  # noqa: E402
+
+import slurm_job  # noqa: E402
 
 
 # (rc, stdout, stderr), never raising; bounded (cluster_tools.proc).
@@ -241,13 +242,10 @@ def main():
 
     if not args.skip_gpu_job and result["controller_reachable"] and result["gpus_configured"] > 0:
         result["gpu_job_ran"] = True
-        job_name = "deepops-validate-%d" % os.getpid()
+        job_name = slurm_job.job_name("deepops-validate")
         cmd = gpu_job_command(job_name, args.gpu_type or pick_gpu_type(nodes), args.partition)
-        rc, out, err = run(cmd, timeout=args.gpu_job_timeout)
-        if rc == 124:
-            # Killing srun leaves its job queued, to take a GPU later with nobody
-            # waiting for it: cancel it by its name.
-            run(["scancel", "--name", job_name, "--user", getpass.getuser()])
+        # A timed-out or interrupted srun leaves its job queued: slurm_job cancels it.
+        rc, out, err = slurm_job.run_job(run, cmd, job_name, args.gpu_job_timeout)
         gpus, seen = job_output(out)
         if rc == 0 and gpus:
             result["gpu_job_ok"] = True

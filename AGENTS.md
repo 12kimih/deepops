@@ -50,9 +50,13 @@ reachability to every inventory host.
 # inventory groups: slurm-master, slurm-node (see config.example/inventory)
 ansible-playbook -l slurm-cluster playbooks/slurm-cluster.yml
 python3 scripts/validation/validate_slurm.py --json    # run on a cluster node
+python3 scripts/validation/validate_user_paths.py --json   # as an ordinary user, login node
 ```
 
-The validator must report `"ok": true` with `gpu_job_ok: true`. See
+The validator must report `"ok": true` with `gpu_job_ok: true`, and the user-path
+suite `"ok": true`: playbooks run as root and cannot prove a user's path, so run it
+as an ordinary user after every deploy that changed a component users use (its job
+tiers, `--tiers job-cpu,job-gpu --qos <QoS>`, are opt-in; docs/deepops/validation.md). See
 `skills/deploy-slurm-cluster/` for the full procedure and failure branches.
 
 ## Golden path: Kubernetes GPU cluster
