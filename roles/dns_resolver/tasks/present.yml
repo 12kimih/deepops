@@ -6,8 +6,8 @@
 # every client already holds: a container copies /etc/resolv.conf when it starts (docker,
 # enroot, podman), so the address must never change under one that runs (2026-12-02: with
 # the stub turned off, every running container lost DNS, Alertmanager's notices with it).
-# A static /etc/resolv.conf (playbooks/generic/dns-config.yml writes one, with
-# systemd-resolved stopped) would bypass it: that host is refused, not taken over.
+# A static /etc/resolv.conf (a hand file, with systemd-resolved stopped) would bypass
+# it: that host is refused, not taken over.
 - name: Look at /etc/resolv.conf
   ansible.builtin.stat:
     path: /etc/resolv.conf
@@ -20,8 +20,8 @@
       - dns_resolver_resolv.stat.lnk_source | default('') is search('/run/systemd/resolve/')
     fail_msg: >-
       {{ inventory_hostname }} has no systemd-resolved, or /etc/resolv.conf is not its
-      (a static file, as playbooks/generic/dns-config.yml writes): this role points
-      systemd-resolved at the resolver, which such a host would never ask.
+      (a static file): this role points systemd-resolved at the resolver, which such a
+      host would never ask.
 
 - name: Check the block action
   ansible.builtin.assert:

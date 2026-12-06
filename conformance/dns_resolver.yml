@@ -1,6 +1,6 @@
 ---
-# The host's resolver (roles/dns_resolver): unbound on loopback behind systemd-resolved,
-# and roles/dns-config, the static /etc/resolv.conf it excludes. Ubuntu 24.04's packages.
+# The host's resolver (roles/dns_resolver): unbound on loopback behind systemd-resolved.
+# Ubuntu 24.04's packages.
 # From the upstream conformance audit of 2026-12-06 (os-base group, "DNS"). The man pages
 # were read installed; their noble pages are the same text.
 upstreams:
@@ -67,7 +67,7 @@ upstreams:
     version: [Ubuntu noble]
     unaudited: [Ubuntu jammy]
     unaudited_reason: the audit read only the Ubuntu 24.04 packages
-    roles: [dns_resolver, dns-config]
+    roles: [dns_resolver]
     release_notes: https://manpages.ubuntu.com/manpages/noble/man8/systemd-resolved.service.8.html
     documents:
       - {url: https://manpages.ubuntu.com/manpages/noble/man8/systemd-resolved.service.8.html, title: systemd-resolved.service(8) (systemd 255), read: 2026-12-06}
@@ -88,18 +88,6 @@ upstreams:
         source: https://manpages.ubuntu.com/manpages/noble/man8/systemd-resolved.service.8.html
         code: ["roles/dns_resolver/tasks/present.yml#Resolve through the stub", "roles/egress_policy/tasks/present.yml#Refuse local-only DNS without a local resolver"]
         verdict: conforms
-      - id: static-resolv-conf
-        text: dns-config switches systemd-resolved off (stop and disable, not mask) and replaces the stub symlink with a static file, as Ubuntu practice.
-        source: "observed: /etc/resolv.conf is a symlink to /run/systemd/resolve/stub-resolv.conf on Ubuntu 24.04"
-        code: ["roles/dns-config/tasks/main.yml#Disable systemd-resolved (Ubuntu 18.04+)", "roles/dns-config/tasks/main.yml#Remove the systemd-resolved stub symlink"]
-        verdict: conforms
-      - id: stop-under-containers
-        text: dns-config stops systemd-resolved with no check for running containers that copied 127.0.0.53 into their resolv.conf, the mechanism roles/dns_resolver records for a loss of DNS in containers.
-        source: "observed: /etc/resolv.conf is a symlink to /run/systemd/resolve/stub-resolv.conf on Ubuntu 24.04"
-        code: [roles/dns-config/tasks/main.yml]
-        verdict: open
-        finding: os-base D-F3
-        until: 2027-01-05
       - id: empty-dns-reset
         text: The drop-in's "the empty DNS= drops global servers set before this file"; resolved.conf(5) says an empty assignment resets the list only for DNSStubListenerExtra=.
         source: https://manpages.ubuntu.com/manpages/noble/man5/resolved.conf.5.html

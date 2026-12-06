@@ -241,3 +241,9 @@ retired_settings:
   package_repos_ubuntu_security_mirror: package_repos_ubuntu_security_mirrors in roles/package_repos (a list, as package_repos_ubuntu_mirrors)
   pyxis_ubuntu_deps: nothing; pyxis runs no program but enroot, whose package brings what `enroot list --fancy` needs (Debian bsdmainutils, RPM util-linux)
   pyxis_el_deps: nothing; pyxis runs no program but enroot, whose package brings what `enroot list --fancy` needs (Debian bsdmainutils, RPM util-linux)
+  autofs_mount: nothing (the autofs role is retired, 2026-12, unused and never verified); a site that automounts configures autofs itself
+  autofs_map: nothing (the autofs role is retired, 2026-12, unused and never verified); a site that automounts configures autofs itself
+  cachefilesd_package_state: nothing (the cachefilesd role is retired, 2026-12, unused and never verified); FS-Cache for NFS needs the fsc mount option and a cachefilesd the site configures
+  cachefilesd_enabled: nothing (the cachefilesd role is retired, 2026-12, unused and never verified); FS-Cache for NFS needs the fsc mount option and a cachefilesd the site configures
+  dns_config_servers: dns_resolver_upstreams in roles/dns_resolver (the dns-config role is retired, 2026-12, for it stopped systemd-resolved under running containers, whose copied resolv.conf points at its stub)
+  dns_config_search: nothing (the dns-config role is retired, 2026-12); search domains come from the host's network configuration (netplan nameservers.search), which systemd-resolved reads

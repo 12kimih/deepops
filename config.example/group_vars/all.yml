@@ -120,11 +120,6 @@
 #dns_resolver_upstreams: [192.0.2.53, 198.51.100.53]  # example
 #dns_resolver_blocked_domains_site: [tunnel.example.net]  # example
 
-# DNS config
-# Playbook: dns-config
-#dns_config_servers: [8.8.8.8]  # example
-#dns_config_search: [example.com]  # example
-
 # Time sync (roles/deepops_chrony, playbooks/generic/chrony-client.yml). chrony_upstream
 # are chrony.conf source lines. With chrony_serve_hosts set, only those hosts take time
 # from upstream and serve it to chrony_serve_networks; every other host takes time from
@@ -271,11 +266,6 @@
 ################################################################################
 # STORAGE                                                                      #
 ################################################################################
-# AutoFS configuration
-# Playbook: authentication
-#autofs_mount: "/home"  # example
-#autofs_map: "auto.home_linux"  # example
-
 # The fast scratch space (roles/scratch_space, slurm_enable_scratch_space, on
 # [scratch-server]): every person's directory on it; docs/slurm-cluster/scratch.md. Each
 # person's space there is their user quota: on that host, disk_quota_filesystems with

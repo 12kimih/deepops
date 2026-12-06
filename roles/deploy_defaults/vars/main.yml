@@ -479,11 +479,9 @@ deepops_component_registry:
 deepops_managed_roles:
   ai_agent_rules: {kind: policy, playbook: playbooks/slurm-cluster/ai-agent-rules.yml, user: false}
   ara_server: {kind: permanent, playbook: playbooks/utilities/ara-server.yml, user: false}
-  autofs: {kind: permanent, playbook: playbooks/generic/authentication.yml, user: false}
   # Records its boot files through component_record (owner sets), with no absent path.
   bmc: {kind: permanent, playbook: playbooks/utilities/bmc.yml, user: false}
   break_glass: {kind: policy, playbook: playbooks/generic/break-glass.yml, user: false}
-  cachefilesd: {kind: permanent, playbook: playbooks/generic/cachefilesd.yml, user: false}
   # The cluster_tools package (files/cluster_tools), one release per host, by any tool's play.
   cluster_tools_lib:
     kind: shared
@@ -493,7 +491,6 @@ deepops_managed_roles:
   deepops_hosts: {kind: oneshot, playbook: playbooks/generic/hosts.yml, user: false}
   default_target: {kind: policy, playbook: playbooks/generic/default-target.yml, user: false}
   deploy_lock: {kind: permanent, playbook: playbooks/utilities/ara-server.yml, user: false}
-  dns-config: {kind: permanent, playbook: playbooks/generic/dns-config.yml, user: false}
   docker-login: {kind: permanent, playbook: playbooks/container/docker-login.yml, user: false}
   docker_socket_group:
     kind: permanent

@@ -371,10 +371,10 @@ nfs_exports:
 # Client mount options, applied to every nfs_mounts entry that does not set its own
 # `options`. A starting point -- tune per your network and storage. nconnect (parallel
 # TCP connections) is the main lever: ~4 on 10/25GbE, 8-16 on 100GbE+. On a NetApp/ONTAP
-# filer cap rsize/wsize at 262144; on an InfiniBand fabric consider proto=rdma. Add
-# ",fsc" for FS-Cache (cachefilesd role). Do not add x-systemd.automount for /home: a
-# unit with ProtectHome= cannot namespace over an autofs /home and exits 226/NAMESPACE,
-# which takes networkd, logind, polkit and timedated down with it.
+# filer cap rsize/wsize at 262144; on an InfiniBand fabric consider proto=rdma. Do not
+# add x-systemd.automount for /home: a unit with ProtectHome= cannot namespace over an
+# autofs /home and exits 226/NAMESPACE, which takes networkd, logind, polkit and
+# timedated down with it.
 # See docs/slurm-cluster/slurm-nfs.md and `man 5 nfs`.
 #nfs_mount_options: rw,hard,vers=4.2,nconnect=16,rsize=1048576,wsize=1048576,proto=tcp,timeo=600,retrans=2,_netdev,nofail
 nfs_mounts:

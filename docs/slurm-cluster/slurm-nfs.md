@@ -173,8 +173,7 @@ hardware in `config/group_vars/slurm-cluster.yml`** (site-specific values belong
    same server. Note `nconnect`
    helps *bandwidth* (streaming, checkpoints), not small-file/metadata random I/O. The
    old `async` here was a **no-op** (it is a server `/etc/exports` option, not a client
-   mount option). Append `,fsc` and run the `cachefilesd` role to cache repeat reads.
-   (`man 5 nfs`)
+   mount option). (`man 5 nfs`)
 
 3. **Server `nfsd` thread count.** The Linux default is only **8** threads -- far too few
    for many clients under random I/O (each thread serves one RPC and blocks on disk).

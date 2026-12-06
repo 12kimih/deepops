@@ -103,12 +103,10 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── alertmanager
 │   ├── apparmor_userns
 │   ├── ara_server
-│   ├── autofs
 │   ├── bmc
 │   ├── break_glass
 │   ├── bubblewrap
 │   ├── build_record
-│   ├── cachefilesd
 │   ├── cluster_bot
 │   ├── cluster_bot_access
 │   ├── cluster_info_defaults
@@ -132,7 +130,6 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── deploy_record
 │   ├── directory_defaults
 │   ├── disk_quota
-│   ├── dns-config
 │   ├── dns_resolver
 │   ├── docker-login
 │   ├── docker
