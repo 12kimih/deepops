@@ -2,8 +2,10 @@
 
 Fixtures (scripts/validation/tests/fixtures/user-paths): nodes.json and jobs_detail.json
 are pruned real captures of `scontrol --json show nodes` and `scontrol -d --json show
-jobs` from a Slurm 26.05.6 cluster, with host, user, QoS, partition and GPU type names replaced
-(standby is the preemptable QoS, team* the teams'). Partition lines, job outputs and
+jobs` (the core layout and each job's cores kept) from a Slurm 26.05.6 cluster, with
+host, user, QoS, partition and GPU type names replaced (standby is the preemptable QoS,
+team* the teams'). node1 is the state in which a smoke job sat pending: 40 CPUs idle,
+all restricted to GPU jobs. Partition lines, job outputs and
 credentials files below are written for the tests (invented), in the format the real
 commands print.
 """
@@ -103,84 +105,178 @@ class Safety(unittest.TestCase):
         self.assertGreater(outcome.call_args.kwargs["timeout"], 0)
 
 
+class FakeSlurm:
+    """sbatch, squeue and scancel as a test sees them: sbatch --test-only answers in the
+    words of Slurm 26.05's src/api/allocate.c ("Job N to start at TIME ... Preempts:");
+    sbatch --wait blocks until the job ends or is cancelled."""
+
+    def __init__(self, start_in=0, preempts=(), state="RUNNING|None", wait_rc=0, refuse=False):
+        import threading
+
+        self.start_in, self.preempts, self.state, self.wait_rc, self.refuse = (
+            start_in,
+            preempts,
+            state,
+            wait_rc,
+            refuse,
+        )
+        self.calls, self.cancelled = [], threading.Event()
+
+    def __call__(self, argv, timeout, env=None, input=None):
+        import datetime
+        import time
+
+        self.calls.append(argv)
+        if argv[:2] == ["sbatch", "--test-only"]:
+            if self.refuse:
+                return (
+                    1,
+                    "",
+                    "sbatch: error: Batch job submission failed: Requested node configuration is not available",
+                )
+            at = datetime.datetime.fromtimestamp(time.time() + self.start_in).strftime("%Y-%m-%dT%H:%M:%S")
+            text = f"sbatch: Job 99 to start at {at} on cluster c a using 4 processors on nodes node4 in partition p"
+            if self.preempts:
+                text += "\nsbatch:   Preempts: " + ",".join(map(str, self.preempts))
+            return 0, "", text
+        if argv[0] == "sbatch" and "--wait" in argv:
+            if self.state.startswith("PENDING"):
+                self.cancelled.wait(5)
+                return 1, "", "sbatch: error: Job 321 was cancelled"
+            return self.wait_rc, "321", ""
+        if argv[0] == "squeue":
+            return 0, self.state, ""
+        if argv[0] == "scancel":
+            self.cancelled.set()
+        return 0, "", ""
+
+    def submitted(self):
+        return [a for a in self.calls if a[0] == "sbatch" and "--test-only" not in a]
+
+
 class Submitting(unittest.TestCase):
-    def ctx(self):
-        return vup.Context(args(), Path(tempfile.gettempdir()))
+    ARGV = ["sbatch", "--wait", "--parsable", "--job-name=n1", "--nodelist=node4", "x.sh"]
+
+    def submit(self, fake, *flags):
+        ctx = vup.Context(args("--start-within", "0", *flags), Path(tempfile.gettempdir()))
+        ctx.jobs = JOBS
+        with mock.patch.object(vup.proc, "outcome", fake):
+            return vup.submit(ctx, list(self.ARGV), "n1", 5, {})
+
+    def test_the_dry_run_asks_the_same_request(self):
+        fake = FakeSlurm()
+        self.assertEqual(self.submit(fake)[3], "")
+        self.assertEqual(
+            fake.calls[0], ["sbatch", "--test-only", "--job-name=n1", "--nodelist=node4", "x.sh"]
+        )
+        self.assertEqual(fake.submitted(), [self.ARGV])
+
+    def test_a_job_that_would_preempt_another_qos_is_never_submitted(self):
+        team = next(j["job_id"] for j in JOBS if j["qos"].startswith("team"))
+        fake = FakeSlurm(preempts=[team])
+        skipped = self.submit(fake, "--may-preempt", "standby")[3]
+        self.assertIn(f"would preempt {team} (team", skipped)
+        self.assertEqual(fake.submitted(), [])
+        standby = next(j["job_id"] for j in JOBS if j["qos"] == "standby")
+        self.assertEqual(self.submit(FakeSlurm(preempts=[standby]), "--may-preempt", "standby")[3], "")
+        self.assertIn(
+            "would preempt", self.submit(FakeSlurm(preempts=[standby]))[3], "none allowed by default"
+        )
+
+    def test_a_job_that_would_not_start_now_is_never_submitted(self):
+        fake = FakeSlurm(start_in=3600)
+        self.assertIn("would not start it now", self.submit(fake)[3])
+        self.assertEqual(fake.submitted(), [])
+        fake = FakeSlurm(refuse=True)
+        self.assertIn("would not take it", self.submit(fake)[3])
+        self.assertEqual(fake.submitted(), [])
+
+    def test_a_job_still_pending_after_the_bound_is_cancelled_with_slurms_reason(self):
+        fake = FakeSlurm(state="PENDING|Resources")
+        skipped = self.submit(fake)[3]
+        self.assertIn("not started within 0 s (Resources): cancelled", skipped)
+        self.assertIn(["scancel", "--name", "n1"], [a[:3] for a in fake.calls])
+        self.assertEqual(len([a for a in fake.calls if a[0] == "squeue"]), 1, "one read, no polling")
+
+    def test_an_array_with_one_task_running_has_started(self):
+        fake = FakeSlurm(state="RUNNING|None\nPENDING|JobArrayTaskLimit")
+        self.assertEqual(self.submit(fake)[3], "")
+        self.assertNotIn("scancel", [a[0] for a in fake.calls])
 
     def test_a_timed_out_job_is_cancelled_by_its_name(self):
-        calls = []
-
-        def fake(argv, timeout, env=None):
-            calls.append(argv)
-            return (124, "", "timeout") if argv[0] == "sbatch" else (0, "", "")
-
-        with mock.patch.object(vup.proc, "outcome", fake):
-            rc, _, _ = vup.submit(self.ctx(), ["sbatch", "--wait", "--job-name=n1", "x"], "n1", 5, {})
+        fake = FakeSlurm(wait_rc=124)
+        rc = self.submit(fake)[0]
         self.assertEqual(rc, 124)
-        self.assertEqual(calls[-1][:3], ["scancel", "--name", "n1"])
+        self.assertEqual([a[:3] for a in fake.calls if a[0] == "scancel"], [["scancel", "--name", "n1"]])
 
     def test_an_interrupted_wait_cancels_the_job(self):
-        calls = []
+        fake = FakeSlurm(state="PENDING|Priority")
 
-        def fake(argv, timeout, env=None):
-            calls.append(argv)
-            if argv[0] == "sbatch":
+        def interrupted(argv, timeout, env=None):
+            if argv[0] == "squeue":
                 raise KeyboardInterrupt
-            return 0, "", ""
+            return fake(argv, timeout, env)
 
-        with mock.patch.object(vup.proc, "outcome", fake), self.assertRaises(KeyboardInterrupt):
-            vup.submit(self.ctx(), ["sbatch", "--wait", "--job-name=n2", "x"], "n2", 5, {})
-        self.assertEqual(calls[-1][:3], ["scancel", "--name", "n2"])
+        with self.assertRaises(KeyboardInterrupt):
+            self.submit(interrupted)
+        self.assertIn(["scancel", "--name", "n1"], [a[:3] for a in fake.calls])
 
     def test_never_more_jobs_queued_than_stated(self):
+        ctx = vup.Context(args(), Path(tempfile.gettempdir()))
         with self.assertRaises(ValueError):
-            vup.submit(self.ctx(), ["sbatch"], "n", 5, {}, jobs=vup.MAX_QUEUED + 1)
+            vup.submit(ctx, ["sbatch"], "n", 5, {}, jobs=vup.MAX_QUEUED + 1)
 
     def test_the_cpu_tier_waits_pins_and_never_polls(self):
-        ctx = vup.Context(args("--tiers", "job-cpu", "--qos", "smoke"), Path(tempfile.gettempdir()))
-        submitted, ran = [], []
+        ctx = vup.Context(
+            args("--tiers", "job-cpu", "--qos", "smoke", "--start-within", "0"), Path(tempfile.gettempdir())
+        )
+        fake, ran = FakeSlurm(), []
         work = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: __import__("shutil").rmtree(work, ignore_errors=True))
-
-        def outcome(argv, timeout, env=None):
-            submitted.append(argv)
-            return (0, "123", "") if argv[0] == "sbatch" else (0, "gone=1", "")
 
         def run(argv, timeout=60, env=None, input=None):
             ran.append(argv)
             if argv[0] == "sacct":
-                return 0, "123|COMPLETED|0:0\n123.1|OUT_OF_MEMORY|0:125", ""
+                return 0, "321|COMPLETED|0:0\n321.1|OUT_OF_MEMORY|0:125", ""
             if argv[0] == "sbatch":
                 return 0, "7", ""
             if argv[0] == "seff":
-                return 0, "Job ID: 123", ""
+                return 0, "Job ID: 321", ""
             return (1, "", "refused") if argv[0] == "ssh" else (0, "TmpFS = /var/spool/x", "")
 
+        def read(c):
+            c.jobs = JOBS
+            return NODES, JOBS
+
         with (
-            mock.patch.object(vup, "read_cluster", return_value=(NODES, JOBS)),
+            mock.patch.object(vup, "read_cluster", read),
             mock.patch.object(vup, "work_dir", return_value=work),
-            mock.patch.object(vup.proc, "outcome", outcome),
+            mock.patch.object(vup.proc, "outcome", fake),
             mock.patch.object(ctx, "run", run),
         ):
             vup.tier_job_cpu(ctx)
-        jobs = [a for a in submitted + ran if a[0] in ("sbatch", "srun")]
-        self.assertTrue(jobs)
+        jobs = [a for a in fake.calls + ran if a[0] in ("sbatch", "srun")]
+        self.assertTrue(fake.submitted())
         for argv in jobs:
             self.assertIn("--qos=smoke", argv)
-            if argv[0] == "sbatch":
-                self.assertTrue({"--wait", "--hold"} & set(argv), argv)
+            self.assertNotEqual(argv[0], "srun", "every job is a batch job")
+            self.assertTrue({"--wait", "--hold", "--test-only"} & set(argv), argv)
             if "--hold" not in argv:
-                self.assertTrue(any(a.startswith("--nodelist=") for a in argv), argv)
-        self.assertFalse([a for a in submitted + ran if a[0] in ("squeue", "sq")])
+                self.assertIn("--nodelist=node4", argv, "the only node with free unrestricted cores")
+        for real in fake.submitted():
+            dry = [real[0], "--test-only", *(a for a in real[1:] if a not in ("--wait", "--parsable"))]
+            self.assertIn(dry, fake.calls, "each job is asked with --test-only first")
+        self.assertFalse([a for a in fake.calls + ran if a[0] == "sq"])
         self.assertEqual(ctx.results["job_ssh_refused"]["status"], "pass")
         self.assertEqual(ctx.results["job_scancel"]["status"], "pass")
-        self.assertEqual([a[:2] for a in ran if a[0] == "scancel"], [["scancel", "7"], ["scancel", "7"]])
 
     def test_the_cpu_tier_queues_nothing_without_a_node(self):
+        # node1 as it was when a smoke job sat pending on it: 40 CPUs idle, but every
+        # one restricted to GPU jobs; the 12 a CPU job may use held by a CPU job
         ctx = vup.Context(args("--tiers", "job-cpu"), Path(tempfile.gettempdir()))
-        busy = [dict(n, alloc_cpus=n["effective_cpus"]) for n in NODES]
+        node1 = [n for n in NODES if n["name"] == "node1"]
         with (
-            mock.patch.object(vup, "read_cluster", return_value=(busy, JOBS)),
+            mock.patch.object(vup, "read_cluster", return_value=(node1, JOBS)),
             mock.patch.object(vup, "work_dir", return_value=Path(tempfile.gettempdir())),
             mock.patch.object(vup.proc, "outcome", side_effect=AssertionError("submitted")),
         ):
@@ -189,13 +285,27 @@ class Submitting(unittest.TestCase):
 
 
 class NodeChoice(unittest.TestCase):
-    """Where a smoke job may run: idle resources, or only jobs of the QoS the operator
-    lets it displace; never a node where a job of another QoS could be chosen."""
+    """Where a smoke job may run: free cores, memory and GPUs of the kind it may use, or
+    only jobs of the QoS the operator lets it displace; never a node where a job of
+    another QoS could be chosen."""
 
-    def test_an_idle_gpu_is_chosen(self):
+    def node(self, name):
+        return next(n for n in NODES if n["name"] == name)
+
+    def test_cores_restricted_to_gpus_are_not_free_for_a_cpu_job(self):
+        node1 = self.node("node1")
+        self.assertEqual(node1["alloc_cpus"], 52)  # 40 of its 92 CPUs look idle
+        self.assertEqual(vup.node_free(node1, JOBS)[0], 0, "but all 40 are restricted to GPU jobs")
+        with self.assertRaisesRegex(vup.Skip, "node1 busy, held by standby jobs"):
+            vup.choose_node(NODES, JOBS, 4, 8192, only=["node1"])
+        node, how = vup.choose_node(NODES, JOBS, 4, 8192)
+        self.assertEqual(node, "node4")
+        self.assertIn("unrestricted CPUs", how)
+
+    def test_an_idle_gpu_with_free_restricted_cores_is_chosen(self):
         node, how = vup.choose_node(NODES, JOBS, None, None, "a100", 1, defaults=DEFAULTS)
         self.assertEqual(node, "node1")
-        self.assertTrue(how.startswith("idle"))
+        self.assertTrue(how.startswith("idle: 40 GPU-restricted CPUs"))
 
     def test_without_may_preempt_a_full_type_is_skipped(self):
         with self.assertRaisesRegex(vup.Skip, "no node with idle resources"):
@@ -209,17 +319,24 @@ class NodeChoice(unittest.TestCase):
         self.assertIn("would displace only standby jobs", how)
 
     def test_a_full_node_with_team_jobs_is_refused(self):
-        # node5: no idle a100, held by standby AND team jobs: Slurm could pick a team job
-        with self.assertRaisesRegex(vup.Skip, "node5 busy, held by teama, teamc jobs"):
+        # node6: no idle h100, held by standby AND team jobs: Slurm could pick a team job
+        with self.assertRaisesRegex(vup.Skip, "node6 busy, held by teamb jobs"):
             vup.choose_node(
-                NODES, JOBS, None, None, "a100", 1, may_preempt=["standby"], only=["node5"], defaults=DEFAULTS
+                NODES, JOBS, None, None, "h100", 1, may_preempt=["standby"], only=["node6"], defaults=DEFAULTS
             )
 
-    def test_cpu_jobs_need_free_cpus_and_memory(self):
-        node, how = vup.choose_node(NODES, JOBS, 4, 8192)
-        self.assertEqual(node, "node1")
-        with self.assertRaisesRegex(vup.Skip, "no node"):
-            vup.choose_node(NODES, JOBS, 64, 8192)
+    def test_a_node_whose_cores_cannot_be_read_is_refused(self):
+        bare = [{k: v for k, v in n.items() if k != "gpu_spec" or n["name"] != "node4"} for n in NODES]
+        self.assertIsNotNone(vup.node_free(bare[3], JOBS), "no gpu_spec: no restricted cores")
+        no_layout = [{k: v for k, v in n.items() if k != "cores"} for n in NODES]
+        with self.assertRaisesRegex(vup.Skip, "not in Slurm's reply"):
+            vup.choose_node(no_layout, JOBS, 4, 8192)
+        no_list = [dict(n, specialized_cpus="") for n in NODES]
+        with self.assertRaisesRegex(vup.Skip, "not in Slurm's reply"):
+            vup.choose_node(no_list, JOBS, 4, 8192)
+        hidden = [dict(j, job_resources={}) if j["nodes"] == "node4" else j for j in JOBS]
+        with self.assertRaisesRegex(vup.Skip, "not in Slurm's reply"):
+            vup.choose_node(NODES, hidden, 4, 8192, only=["node4"])
 
     def test_an_unschedulable_node_is_never_chosen(self):
         drained = [dict(n, state=["IDLE", "DRAIN"]) if n["name"] == "node1" else n for n in NODES]
@@ -227,8 +344,7 @@ class NodeChoice(unittest.TestCase):
         self.assertEqual(node, "node3")
 
     def test_the_gpu_job_size_comes_from_the_partition_defaults(self):
-        node1 = next(n for n in NODES if n["name"] == "node1")
-        self.assertEqual(vup.gpu_need(node1, DEFAULTS), (10, 55040))
+        self.assertEqual(vup.gpu_need(self.node("node1"), DEFAULTS), (10, 55040))
 
     def test_the_gpu_tier_submits_nothing_without_a_node(self):
         ctx = vup.Context(args("--gpu-type", "h100"), Path(tempfile.gettempdir()))
@@ -251,12 +367,13 @@ class NodeChoice(unittest.TestCase):
 
 class GpuTier(unittest.TestCase):
     def test_one_job_one_gpu_pinned_after_the_test_only_rules(self):
-        ctx = vup.Context(args("--gpu-type", "a100", "--qos", "smoke"), Path(tempfile.gettempdir()))
-        submitted, ran = [], []
+        ctx = vup.Context(
+            args("--gpu-type", "a100", "--qos", "smoke", "--start-within", "0"), Path(tempfile.gettempdir())
+        )
+        ran, fake = [], FakeSlurm()
         work = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: __import__("shutil").rmtree(work, ignore_errors=True))
-        lua = work / "job_submit.lua"
-        lua.write_text(SubmitRules.LUA)
+        (work / "job_submit.lua").write_text(SubmitRules.LUA)
 
         def run(argv, timeout=60, env=None, input=None):
             ran.append(argv)
@@ -273,9 +390,8 @@ class GpuTier(unittest.TestCase):
         envs = []
 
         def outcome(argv, timeout, env=None):
-            submitted.append(argv)
             envs.append(env)
-            return 0, "321", ""
+            return fake(argv, timeout, env)
 
         with (
             mock.patch.object(vup, "read_cluster", return_value=(NODES, JOBS)),
@@ -286,16 +402,14 @@ class GpuTier(unittest.TestCase):
         ):
             vup.tier_policy_rules(ctx)
             vup.tier_job_gpu(ctx)
-        self.assertEqual(len(submitted), 1)
-        job = submitted[0]
-        self.assertIn("--gres=gpu:a100:1", job)
-        self.assertIn("--nodelist=node1", job)
-        self.assertIn("--qos=smoke", job)
-        self.assertIn("--wait", job)
+        self.assertEqual(len(fake.submitted()), 1)
+        job = fake.submitted()[0]
+        for flag in ("--gres=gpu:a100:1", "--nodelist=node1", "--qos=smoke", "--wait"):
+            self.assertIn(flag, job)
         rules = {n: r["status"] for n, r in ctx.results.items() if n.startswith("gpu_rule_")}
         self.assertEqual(set(rules.values()), {"pass"}, rules)
-        self.assertFalse([a for a in submitted if a[0] == "srun"], "every job is a batch job")
-        self.assertIn("did not build", envs[0]["CUDA_BUILD"], "the program is built here, before the job")
+        self.assertIn("did not build", envs[-1]["CUDA_BUILD"], "the program is built here, before the job")
+        self.assertEqual(envs[-1]["SLURM_TIME_FORMAT"], "standard")
         self.assertEqual(
             ctx.results["gpu_rule_interactive_qos"]["status"], "pass", "refused on the smoke QoS"
         )

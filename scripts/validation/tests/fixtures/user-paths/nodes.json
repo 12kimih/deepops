@@ -7,10 +7,12 @@
  },
  "nodes": [
   {
-   "alloc_cpus": 70,
-   "alloc_memory": 385280,
+   "alloc_cpus": 52,
+   "alloc_memory": 286208,
+   "cores": 48,
    "cpus": 96,
    "effective_cpus": 92,
+   "gpu_spec": "0-39,48-87",
    "gres": "gpu:a100:8(S:0-1)",
    "name": "node1",
    "partitions": [
@@ -24,18 +26,25 @@
     "set": true
    },
    "reason_set_by_user": "",
+   "res_cores_per_gpu": 10,
+   "sockets": 2,
+   "specialized_cores": 4,
+   "specialized_cpus": "46-47,94-95",
    "specialized_memory": 8192,
    "state": [
     "MIXED"
    ],
+   "threads": 1,
    "tres": "cpu=92,mem=515616M,billing=8,gres/gpu=8,gres/gpu:a100=8",
-   "tres_used": "cpu=70,mem=385280M,gres/gpu=7,gres/gpu:a100=7"
+   "tres_used": "cpu=52,mem=279.50G,gres/gpu=4,gres/gpu:a100=4"
   },
   {
    "alloc_cpus": 92,
    "alloc_memory": 506368,
+   "cores": 48,
    "cpus": 96,
    "effective_cpus": 92,
+   "gpu_spec": "0-39,48-87",
    "gres": "gpu:h100:8(S:0-1)",
    "name": "node2",
    "partitions": [
@@ -49,18 +58,25 @@
     "set": true
    },
    "reason_set_by_user": "",
+   "res_cores_per_gpu": 10,
+   "sockets": 2,
+   "specialized_cores": 4,
+   "specialized_cpus": "46-47,94-95",
    "specialized_memory": 8192,
    "state": [
     "ALLOCATED"
    ],
+   "threads": 1,
    "tres": "cpu=92,mem=515616M,billing=12,gres/gpu=8,gres/gpu:h100=8",
    "tres_used": "cpu=92,mem=494.50G,gres/gpu=8,gres/gpu:h100=8"
   },
   {
-   "alloc_cpus": 82,
-   "alloc_memory": 451328,
+   "alloc_cpus": 12,
+   "alloc_memory": 66048,
+   "cores": 48,
    "cpus": 96,
    "effective_cpus": 92,
+   "gpu_spec": "0-39,48-87",
    "gres": "gpu:a100:8(S:0-1)",
    "name": "node3",
    "partitions": [
@@ -74,18 +90,25 @@
     "set": true
    },
    "reason_set_by_user": "",
+   "res_cores_per_gpu": 10,
+   "sockets": 2,
+   "specialized_cores": 4,
+   "specialized_cpus": "46-47,94-95",
    "specialized_memory": 8192,
    "state": [
     "MIXED"
    ],
+   "threads": 1,
    "tres": "cpu=92,mem=515616M,billing=8,gres/gpu=8,gres/gpu:a100=8",
-   "tres_used": "cpu=82,mem=451328M,gres/gpu=7,gres/gpu:a100=7"
+   "tres_used": "cpu=12,mem=64.50G"
   },
   {
    "alloc_cpus": 71,
    "alloc_memory": 389376,
+   "cores": 48,
    "cpus": 96,
    "effective_cpus": 92,
+   "gpu_spec": "0-29,48-87",
    "gres": "gpu:h100:7(S:0-1)",
    "name": "node4",
    "partitions": [
@@ -99,19 +122,26 @@
     "set": true
    },
    "reason_set_by_user": "",
+   "res_cores_per_gpu": 10,
+   "sockets": 2,
+   "specialized_cores": 4,
+   "specialized_cpus": "46-47,94-95",
    "specialized_memory": 8192,
    "state": [
     "MIXED",
     "PLANNED"
    ],
+   "threads": 1,
    "tres": "cpu=92,mem=515616M,billing=10,gres/gpu=7,gres/gpu:h100=7",
    "tres_used": "cpu=71,mem=389376M,gres/gpu=7,gres/gpu:h100=7"
   },
   {
-   "alloc_cpus": 92,
-   "alloc_memory": 506368,
+   "alloc_cpus": 52,
+   "alloc_memory": 286208,
+   "cores": 48,
    "cpus": 96,
    "effective_cpus": 92,
+   "gpu_spec": "0-39,48-87",
    "gres": "gpu:a100:8(S:0-1)",
    "name": "node5",
    "partitions": [
@@ -125,18 +155,26 @@
     "set": true
    },
    "reason_set_by_user": "",
+   "res_cores_per_gpu": 10,
+   "sockets": 2,
+   "specialized_cores": 4,
+   "specialized_cpus": "46-47,94-95",
    "specialized_memory": 8192,
    "state": [
-    "ALLOCATED"
+    "MIXED",
+    "PLANNED"
    ],
+   "threads": 1,
    "tres": "cpu=92,mem=515616M,billing=8,gres/gpu=8,gres/gpu:a100=8",
-   "tres_used": "cpu=92,mem=494.50G,gres/gpu=8,gres/gpu:a100=8"
+   "tres_used": "cpu=52,mem=279.50G,gres/gpu=4,gres/gpu:a100=4"
   },
   {
    "alloc_cpus": 128,
    "alloc_memory": 462848,
+   "cores": 72,
    "cpus": 144,
    "effective_cpus": 140,
+   "gpu_spec": "0-63,72-135",
    "gres": "gpu:h100:8(S:0-1)",
    "name": "node6",
    "partitions": [
@@ -150,19 +188,26 @@
     "set": true
    },
    "reason_set_by_user": "",
+   "res_cores_per_gpu": 16,
+   "sockets": 2,
+   "specialized_cores": 4,
+   "specialized_cpus": "70-71,142-143",
    "specialized_memory": 8192,
    "state": [
     "MIXED",
     "PLANNED"
    ],
+   "threads": 1,
    "tres": "cpu=140,mem=515616M,billing=12,gres/gpu=8,gres/gpu:h100=8",
    "tres_used": "cpu=128,mem=452G,gres/gpu=8,gres/gpu:h100=8"
   },
   {
    "alloc_cpus": 140,
    "alloc_memory": 506240,
+   "cores": 72,
    "cpus": 144,
    "effective_cpus": 140,
+   "gpu_spec": "0-63,72-135",
    "gres": "gpu:h100:8(S:0-1)",
    "name": "node7",
    "partitions": [
@@ -176,18 +221,25 @@
     "set": true
    },
    "reason_set_by_user": "",
+   "res_cores_per_gpu": 16,
+   "sockets": 2,
+   "specialized_cores": 4,
+   "specialized_cpus": "70-71,142-143",
    "specialized_memory": 8192,
    "state": [
     "ALLOCATED"
    ],
+   "threads": 1,
    "tres": "cpu=140,mem=515616M,billing=12,gres/gpu=8,gres/gpu:h100=8",
    "tres_used": "cpu=140,mem=506240M,gres/gpu=8,gres/gpu:h100=8"
   },
   {
-   "alloc_cpus": 72,
-   "alloc_memory": 479232,
+   "alloc_cpus": 60,
+   "alloc_memory": 370688,
+   "cores": 40,
    "cpus": 80,
    "effective_cpus": 76,
+   "gpu_spec": "0-15,40-55",
    "gres": "gpu:a100:4(S:0-1)",
    "name": "node8",
    "partitions": [
@@ -201,13 +253,18 @@
     "set": true
    },
    "reason_set_by_user": "",
+   "res_cores_per_gpu": 8,
+   "sockets": 2,
+   "specialized_cores": 4,
+   "specialized_cpus": "38-39,78-79",
    "specialized_memory": 8192,
    "state": [
     "MIXED",
     "PLANNED"
    ],
+   "threads": 1,
    "tres": "cpu=76,mem=515616M,billing=4,gres/gpu=4,gres/gpu:a100=4",
-   "tres_used": "cpu=72,mem=468G,gres/gpu=4,gres/gpu:a100=4"
+   "tres_used": "cpu=60,mem=362G,gres/gpu=2,gres/gpu:a100=2"
   }
  ]
 }
