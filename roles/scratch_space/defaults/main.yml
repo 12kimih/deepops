@@ -59,6 +59,13 @@ scratch_space_purge_keep_marker: ""
 # one is delivered, and while the record cannot be read nothing is removed. False only
 # where the site sends no such notice and says so to its people another way.
 scratch_space_purge_requires_notice: true
+# A fill level (a fraction of the filesystem, 0.8 for 80%): a listed unit whose date
+# has come goes only while the scratch filesystem is fuller than it, the units unused
+# longest first, until it is at the level or below; the rest stay listed past their
+# date and go on a later run that finds it fuller again. Every other condition holds as
+# well, so nothing goes earlier than without it. On report the run's log and metrics say
+# which would go. null: off, every unit goes on its date.
+scratch_space_purge_above_fill: null
 # The collaboration folders' directory: each folder's files count to their owners.
 scratch_space_projects: "{{ scratch_space_root }}/projects"
 # When the timer runs (systemd OnCalendar), spread over the hour that follows.

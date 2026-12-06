@@ -118,8 +118,20 @@ what is listed and what goes.)
    report tells them at its next run; entries listed after a person's last notice are
    told again a week later at the earliest and wait the grace period from then. While
    the record cannot be read (`scratch_space_purge_notice_known` 0: no Prometheus, the
-   usage report not deployed) nothing is removed. So a date in a list or a DM is the
-   earliest a unit goes, never a promise that it does.
+   usage report not deployed) nothing is removed.
+6. Where the site sets a fill level (`scratch_space_purge_above_fill`, a fraction; off
+   by default), a unit whose date has come goes only while the scratch filesystem is
+   fuller than that level. The run reads the fill once (`statvfs`, in use as `df`
+   counts it), takes the units unused longest first, and counts each one's size off
+   the fill as it goes, until the fill is at the level or below; the rest stay listed
+   past their date, counted in `scratch_space_purge_fill_kept_files{user}`, and go on a
+   later run that finds the filesystem fuller than the level again, by the notice they
+   had: no new notice is sent for them. Steps 3 to 5 still hold for each. A run that
+   cannot read the fill removes nothing. On `report` the run's log says which units
+   would go under the level ("would remove", in that order) and which are kept for it.
+   The list file's header and `usage disk` say the level.
+
+So a date in a list or a DM is the earliest a unit goes, never a promise that it does.
 
 ### Enforce or report
 

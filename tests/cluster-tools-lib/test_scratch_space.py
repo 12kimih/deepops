@@ -627,6 +627,109 @@ class Modes(Base):
         self.assertIn("clock: access (the test's); mode: enforce", self.said)
 
 
+class FillHost(Host):
+    """A filesystem of TOTAL bytes with USED of them in use (None: the fill is unreadable)."""
+
+    def __init__(self, used, total=1000, **kw):
+        super().__init__(**kw)
+        self.used, self.total = used, total
+
+    def fill(self, root):
+        if self.used is None:
+            raise OSError(5, "Input/output error")
+        return self.used, self.total
+
+
+class AboveFill(Base):
+    """above_fill (owner 2026-12-06): a unit past its date goes only while the filesystem
+    is fuller than the level, unused longest first, until it is back at the level."""
+
+    def setUp(self):
+        super().setUp()
+        # Three units of 100 bytes, unused 300, 200 and 100 days, past their date.
+        self.units = {d: self.file(f"alice/{name}/out.bin", d, b"x" * 100)
+                      for name, d in (("oldest", 300), ("older", 200), ("old", 100))}  # fmt: skip
+        self.run_at(NOW)
+
+    def left(self):
+        return sorted(d for d, f in self.units.items() if os.path.exists(f))
+
+    def test_off_removes_every_unit_on_its_date_as_before(self):
+        self.assertIsNone(ss.load_config(self.write_cfg())["above_fill"], "off by default")
+        self.run_at(NOW + 14 * DAY, host=FillHost(used=10))
+        self.assertEqual(self.left(), [], "the fill is not looked at")
+        listing_has = [s for s in self.said if "full" in s]
+        self.assertEqual(listing_has, [])
+
+    def test_above_the_level_the_oldest_go_until_it_is_back_at_it(self):
+        self.cfg["above_fill"] = 0.8
+        host = FillHost(used=950)  # 95%: two units of 100 take it to 75%
+        self.run_at(NOW + 14 * DAY, host=host)
+        self.assertEqual(self.left(), [100], "the two unused longest went, the third stays")
+        self.assertIn(self.path("alice/old"), self.due(), "still listed, past its date")
+        values = prom.parse(Path(self.cfg["textfile"]).read_text())
+        self.assertEqual(values[prom.key("scratch_space_purge_removed_files")], "2")
+        self.assertEqual(values[prom.key("scratch_space_purge_fill_kept_files", user="alice")], "1")
+        self.assertEqual(values[prom.key("scratch_space_purge_above_fill")], "0.8")
+        self.assertEqual(values[prom.key("scratch_space_purge_fill_ratio")], "0.95")
+        removed = [s for s in self.said if s.startswith("remove ")]
+        self.assertEqual(removed, [f"remove {self.path('alice/oldest')}/ (1 files)",
+                                   f"remove {self.path('alice/older')}/ (1 files)"])  # fmt: skip
+        listing = Path(self.root, "alice", ".purge-list").read_text()
+        self.assertIn("above_fill=0.8", listing)
+        text, _ = ss.show(Host(), self.root, "alice", NOW + 14 * DAY)
+        self.assertIn("over 80% full", text)
+        # A later run that finds it fuller again takes the rest, by the notice it had.
+        self.run_at(NOW + 20 * DAY, host=FillHost(used=900))
+        self.assertEqual(self.left(), [])
+
+    def test_at_or_below_the_level_nothing_goes(self):
+        self.cfg["above_fill"] = 0.8
+        for used in (800, 500):
+            self.run_at(NOW + 14 * DAY, host=FillHost(used=used))
+            self.assertEqual(self.left(), [100, 200, 300], used)
+        values = prom.parse(Path(self.cfg["textfile"]).read_text())
+        self.assertEqual(values[prom.key("scratch_space_purge_fill_kept_files", user="alice")], "3")
+        self.assertEqual(values[prom.key("scratch_space_purge_removed_files")], "0")
+
+    def test_the_level_never_spends_a_running_jobs_one_deferral(self):
+        self.cfg["above_fill"] = 0.8
+        self.run_at(NOW + 14 * DAY, host=FillHost(used=500, busy={"alice"}))
+        self.assertFalse(
+            any(e.get("deferred") for e in self.due().values()), "kept for the fill, not deferred"
+        )
+
+    def test_an_unreadable_fill_removes_nothing(self):
+        self.cfg["above_fill"] = 0.8
+        self.run_at(NOW + 14 * DAY, host=FillHost(used=None))
+        self.assertEqual(self.left(), [100, 200, 300])
+        self.assertTrue(any("could not be read" in s for s in self.said))
+
+    def test_report_removes_nothing_and_says_what_would_go_under_the_level(self):
+        self.cfg["above_fill"] = 0.8
+        self.cfg["mode"] = "report"
+        self.run_at(NOW + 14 * DAY, host=FillHost(used=950))
+        self.assertEqual(self.left(), [100, 200, 300])
+        would = [s for s in self.said if s.startswith("would remove")]
+        self.assertEqual(len(would), 2)
+        self.assertIn("/alice/oldest/", would[0])
+        self.assertIn("/alice/older/", would[1])
+        values = prom.parse(Path(self.cfg["textfile"]).read_text())
+        self.assertEqual(values[prom.key("scratch_space_purge_would_remove_files")], "2")
+        self.assertEqual(values[prom.key("scratch_space_purge_fill_kept_files", user="alice")], "1")
+
+    def test_the_level_is_checked(self):
+        for bad in (0, 1, 1.5, -0.1, True, "0.8"):
+            with self.assertRaises(ss.config.ConfigError, msg=bad):
+                ss.load_config(self.write_cfg(above_fill=bad))
+        self.assertEqual(ss.load_config(self.write_cfg(above_fill=0.85))["above_fill"], 0.85)
+
+    def write_cfg(self, **extra):
+        path = os.path.join(self.tmp.name, "c.json")
+        Path(path).write_text(json.dumps({**self.cfg, **extra}))
+        return path
+
+
 class Show(Base):
     def test_a_person_sees_what_goes_and_what_was_used_since(self):
         a = self.file("alice/a", 70, b"x" * 2048)

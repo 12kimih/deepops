@@ -285,6 +285,9 @@
 # A listed file goes only once a notice of it reached its owner (a DM Slack took,
 # recorded by the usage report), the grace period ago or more; no record, no removal.
 #scratch_space_purge_requires_notice: true
+# A unit past its date goes only while /scratch is fuller than this fraction, unused
+# longest first, until it is back at the level (0.8: 80%); null: on its date.
+#scratch_space_purge_above_fill: null
 #scratch_space_purge_on_calendar: "*-*-* 03:30:00"
 
 # NFS Server
