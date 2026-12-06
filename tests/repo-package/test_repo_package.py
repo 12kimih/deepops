@@ -124,6 +124,26 @@ class Refuse(unittest.TestCase):
         self.assertIn("kernels change everywhere at once", failed["msg"])
 
 
+class PreviewVerdict(unittest.TestCase):
+    """A real run's stop before it installs, from the apt module's preview."""
+
+    def test_a_failed_preview_stops_the_run(self):
+        # It said nothing of what the install brings; installing then brought the refused.
+        got = rp.preview_verdict(
+            {"failed": True, "msg": "E: held broken packages"}, ["linux-image-"], "r", [], set()
+        )
+        self.assertTrue(got["failed"])
+        self.assertIn("nothing was installed: E: held broken packages", got["msg"])
+
+    def test_refused_and_held_stop_and_a_clean_preview_goes_on(self):
+        sim = {"stdout": "Inst linux-image-9 (9 archive)\nInst mariadb-server [1] (2 archive)\n"}
+        self.assertEqual(rp.preview_verdict(sim, ["linux-image-"], "r", [], set())["repo_package_refused"],
+                         ["linux-image-9"])  # fmt: skip
+        self.assertEqual(rp.preview_verdict(sim, [], "", ["mariadb-*"], set())["repo_package_held"],
+                         ["mariadb-server"])  # fmt: skip
+        self.assertIsNone(rp.preview_verdict(sim, ["nvidia-"], "r", ["mariadb-*"], {"mariadb-server"}))
+
+
 class Simulation(unittest.TestCase):
     def test_the_install_takes_the_tasks_arguments(self):
         self.assertEqual(

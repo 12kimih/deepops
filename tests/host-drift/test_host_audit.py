@@ -7,6 +7,7 @@ import re
 import shutil
 import sys
 import tempfile
+import subprocess
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -118,6 +119,17 @@ class Audit(unittest.TestCase):
             with mock.patch.object(ha.os.path, "isdir", return_value=True):
                 self.assertEqual(ha.changed_conffiles(), ["/etc/bash.bashrc"])
             self.assertEqual(ha.removed_packages(), ["linux-image-6.8.0-1-generic", "mariadb-server-10.6"])
+
+    def test_a_query_that_does_not_answer_is_never_none_found(self):
+        # A timeout read as [] reported "no changed conffiles" when dpkg had not answered.
+        timeout = subprocess.TimeoutExpired(["dpkg"], 1)
+        for raised in (timeout, FileNotFoundError(2, "No such file")):
+            with self.subTest(raised=raised), mock.patch.object(ha.subprocess, "run", side_effect=raised):
+                with mock.patch.object(ha.os.path, "isdir", return_value=True):
+                    with self.assertRaisesRegex(OSError, "dpkg"):
+                        ha.changed_conffiles()
+        with mock.patch.object(ha.os.path, "isdir", return_value=False):
+            self.assertEqual(ha.removed_packages(), [], "no dpkg: nothing removed but not purged")
 
     def test_orphan_module_trees_keep_installed_and_running_kernels(self):
         root = self.tmp / "modules"

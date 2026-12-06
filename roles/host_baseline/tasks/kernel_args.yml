@@ -85,7 +85,11 @@
       changed_when: false
       check_mode: false  # read-only; --check needs the result
 
-    # grub-mkconfig builds grub.cfg.new and checks it before moving it into place.
+    # grub-mkconfig (GRUB 2.12) writes grub.cfg.new and checks it with grub-script-check,
+    # then copies it over grub.cfg (`cat grub.cfg.new > grub.cfg`), not a rename, so the
+    # replacement is not atomic: a crash or power loss during that copy can leave a
+    # partly written grub.cfg, newer than its sources, which the check above reads as
+    # current.
     - name: Rebuild the boot configuration
       change_command:
         cmd: update-grub

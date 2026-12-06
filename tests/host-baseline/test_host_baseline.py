@@ -150,7 +150,9 @@ class ManualPackages(unittest.TestCase):
         }
         named = _packages.packages_named(record)
         self.assertEqual(named, ["munge", "nfs-kernel-server"])
-        self.assertEqual(_packages.packages_named({}), [], "no record yet")
+        self.assertIsNone(_packages.packages_named({}), "no record yet")
+        self.assertIsNone(_packages.packages_named(None))
+        self.assertEqual(_packages.packages_named({"named": {}}), [], "recorded: no role names one")
         plan = packages_manual_plan(["nfs-kernel-server", "sshpass"], [], {}, named, "2026-12-08")
         self.assertEqual(plan["mark_auto"], ["sshpass"])
 
@@ -178,7 +180,8 @@ class ManualPackages(unittest.TestCase):
             order, sorted(order), "the removal works out its list before this run marks anything"
         )
         self.assertIn("host_baseline_manual_packages_grace_days", tasks)
-        self.assertIn("intersect(host_baseline_manual_plan.record.marked", tasks)
+        self.assertIn("intersect(host_baseline_manual_plan.ripe)", tasks)
+        self.assertNotIn("strftime", tasks, "days are the host's, never the controller's")
         self.assertIn(
             "host_baseline_manual_due if host_baseline_manual_packages_remove | bool else []", tasks
         )
@@ -220,6 +223,26 @@ class ManualPackages(unittest.TestCase):
             packages_manual_plan([], [], record, [], "2026-12-08")["record"], {"marked": {}, "named": {}}
         )
         self.assertEqual(packages_manual_plan([], [], None, [], "2026-12-08")["mark_auto"], [])
+
+    def test_no_record_marks_and_ripens_nothing(self):
+        # A host no play has recorded: no record is not "no role installs anything".
+        manual = ["nfs-kernel-server", "sshpass"]
+        plan = packages_manual_plan(manual, ["jq"], {"marked": {"jq": "2026-11-01"}}, [], "2026-12-08",
+                                    installs=None, grace=7)  # fmt: skip
+        self.assertEqual((plan["mark_auto"], plan["ripe"], plan["unread"]), ([], [], True))
+        self.assertEqual(plan["left"], manual)
+        self.assertEqual(plan["record"]["marked"], {"jq": "2026-11-01"}, "kept for a later run")
+        known = packages_manual_plan(manual, ["jq"], {"marked": {"jq": "2026-11-01"}}, [], "2026-12-08",
+                                     installs=["nfs-kernel-server"], grace=7)  # fmt: skip
+        self.assertEqual((known["mark_auto"], known["ripe"], known["unread"]), (["sshpass"], ["jq"], False))
+
+    def test_ripe_counts_the_hosts_days(self):
+        record = {"marked": {"a": "2026-12-01", "b": "2026-12-02"}}
+        plan = packages_manual_plan([], ["a", "b"], record, [], "2026-12-08", installs=[], grace=7)
+        self.assertEqual(plan["ripe"], ["a"])
+        plan = packages_manual_plan(["c"], ["a", "b"], record, [], "2026-12-08", installs=[], grace=0)
+        self.assertEqual(plan["ripe"], ["a", "b"], "never what this run marks (c)")
+        self.assertEqual(packages_manual_plan([], ["a"], record, [], "2026-12-08")["ripe"], [])
 
     def test_a_site_may_name_what_it_lets_go(self):
         manual = ["libmunge-dev", "nfs-kernel-server", "sshpass"]

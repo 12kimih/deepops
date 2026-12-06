@@ -51,13 +51,22 @@ PROMPT_COPY_SKIP = ("/etc/xml/",)
 DEEPOPS = " (deepops)"
 
 
+class Unread(OSError):
+    """A package database query that did not answer: never read as "none found"."""
+
+
 def run_lines(argv):
+    """ARGV's output lines; Unread when it cannot start or outlasts QUERY_TIMEOUT. Its
+    exit status is not read: dpkg --verify and rpm -Va exit non-zero when they find
+    what is asked for."""
     try:
         return subprocess.run(
             argv, capture_output=True, check=False, timeout=package_files.QUERY_TIMEOUT, **package_files.FS
         ).stdout.splitlines()
-    except (OSError, subprocess.TimeoutExpired):
-        return []
+    except subprocess.TimeoutExpired:
+        raise Unread(f"{argv[0]} did not answer within {package_files.QUERY_TIMEOUT} s") from None
+    except OSError as e:
+        raise Unread(f"{argv[0]} could not run: {e}") from None
 
 
 # What a component record item claims as deepops' own (roles/component_record): the files
@@ -184,6 +193,8 @@ def changed_conffiles():
 
 
 def removed_packages():
+    if not os.path.isdir("/var/lib/dpkg/info"):
+        return []  # no dpkg: rpm removes a package's files with it
     lines = run_lines(["dpkg-query", "-W", "-f", "${db:Status-Abbrev} ${binary:Package}\n"])
     return sorted(dpkg_status.packages(lines, dpkg_status.CONFIG_FILES))
 

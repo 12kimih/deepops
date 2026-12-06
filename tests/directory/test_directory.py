@@ -85,16 +85,23 @@ class Tree(unittest.TestCase):
         got = build(
             groups=[{"name": "dockerusers", "gid": 4000, "members": ["alice"]}],
             netgroups=[{"name": "admins", "users": ["alice"]}],
-            readers={"sssd": "secret", "dex": ""},
+            readers={"sssd": "secret"},
             exclusive=False,
         )
         group = entry(got, f"cn=dockerusers,ou=groups,{SUFFIX}")
         self.assertEqual((group["attributes"]["memberUid"], group["merge"]), (["alice"], ["memberUid"]))
         net = entry(got, f"cn=admins,ou=netgroups,{SUFFIX}")["attributes"]
         self.assertEqual(net["nisNetgroupTriple"], ["(,alice,)"])
-        self.assertEqual(
-            got["passwords"], {f"cn=sssd,ou=services,{SUFFIX}": "secret"}, "an empty password: no account"
-        )
+        self.assertEqual(got["passwords"], {f"cn=sssd,ou=services,{SUFFIX}": "secret"})
+
+    def test_an_empty_reader_password_stops_the_build(self):
+        # Left out, cn=sssd was pruned and every node's SSSD bind failed.
+        for empty in ("", "  \n", None):
+            with (
+                self.subTest(empty=empty),
+                self.assertRaisesRegex(Exception, "reader sssd: an empty password"),
+            ):
+                build(readers={"sssd": empty, "dex": "secret"})
 
     def test_conflicts_stop_the_build(self):
         bad = [

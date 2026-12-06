@@ -40,13 +40,22 @@ entries for any of its settings a site may still set).
 
 """
 
+import sys
 from pathlib import Path
 
-TRUE = {"true", "yes", "on", "1"}
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
+from deepops_bool import to_bool  # noqa: E402
 
 
-def _on(value):
-    return value is True or (isinstance(value, str) and value.strip().lower() in TRUE)
+def _on(value, where):
+    """A switch as Ansible's bool filter reads it; any other value is refused, never
+    read as off (off removes an implicit-removal component from the host)."""
+    try:
+        return to_bool(value.strip() if isinstance(value, str) else value, strict=True)
+    except ValueError as e:
+        from ansible.errors import AnsibleFilterError
+
+        raise AnsibleFilterError(f"invalid component registry: {where}: {e}") from None
 
 
 def check(registry, roles=None):
@@ -101,7 +110,7 @@ def components_desired(registry, groups, host, removals=()):
             members = list(groups.get(rule["group"]) or [])
             if rule.get("first"):
                 members = members[:1]
-            if _on(rule["switch"]) and host in members:
+            if _on(rule["switch"], f"{name}.rules switch") and host in members:
                 present.add(name)
     todo = list(present)
     while todo:
@@ -111,7 +120,7 @@ def components_desired(registry, groups, host, removals=()):
                 todo.append(need)
 
     def state(name):
-        if not _on((registry[name] or {}).get("managed", True)):
+        if not _on((registry[name] or {}).get("managed", True), f"{name}.managed"):
             return "unmanaged"
         if "retired" in (registry[name] or {}):
             return "absent"

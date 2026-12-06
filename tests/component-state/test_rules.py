@@ -381,6 +381,23 @@ class Desired(unittest.TestCase):
             (want("n1")["dep"], want("k1")["dep"]), ("present", "absent"), "needed by a present one"
         )
 
+    def test_a_switch_is_read_as_ansibles_bool_filter_reads_it(self):
+        # "y" is true to a module argument but coerced to false by the bool filter the
+        # roles' own gates use; read as off it removed an implicit-removal component.
+        for word, on in (("yes", True), ("ON", True), ("1", True), (1, True), ("no", False), (0, False)):
+            reg = {"c": {"rules": [{"switch": word, "group": "slurm-node"}]}}
+            with self.subTest(word=word):
+                self.assertEqual(components.components_desired(reg, self.GROUPS, "n1")["c"],
+                                 "present" if on else "absent")  # fmt: skip
+        for wrong in ("y", "t", "enabled", "", None, "2"):
+            for reg in ({"c": {"rules": [{"switch": wrong, "group": "slurm-node"}]}},
+                        {"c": {"rules": [], "managed": wrong}}):  # fmt: skip
+                with (
+                    self.subTest(wrong=wrong, reg=reg),
+                    self.assertRaisesRegex(Exception, "c.*not a boolean"),
+                ):
+                    components.components_desired(reg, self.GROUPS, "k1")
+
     def test_explicit_removal_keeps_until_named(self):
         reg = {"drv": {"rules": [{"switch": True, "group": "slurm-node"}], "removal": "explicit"}}
         want = components.components_desired
