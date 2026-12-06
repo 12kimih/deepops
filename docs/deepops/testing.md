@@ -69,6 +69,14 @@ one directory of that run under `/tmp/repo-scratch-<uid>`
 ends. A run that is killed outright cannot remove it: the next run does, as soon as no
 process of the killed run is left. `DEEPOPS_SCRATCH_ROOT` names another place.
 
+Linting never evaluates a condition. `tests/fact-guards` fails on a task that reads a
+fact an earlier task set only under a condition the read does not stand under: a
+skipped `set_fact` leaves the name undefined, unlike a skipped task's `register`.
+[`tests/lib/fact_guards.py`](../../tests/lib/fact_guards.py) says what it follows and
+what it cannot see; `python3 tests/lib/fact_guards.py FILE...` checks the files given.
+It also fails on a name read that nothing in the repository defines
+([`tests/lib/undefined_names.py`](../../tests/lib/undefined_names.py)).
+
 Do not run a whole-file `ansible-lint --fix`: it re-serializes every file it touches
 (it has folded long commands, capitalized a Jinja filter and renamed handlers
 without their `notify:` callers). Make targeted edits and read `git diff`.
