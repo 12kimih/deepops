@@ -122,13 +122,15 @@ SOURCES = {
     # Each watched NFS mount's latency thresholds, the textfile each prometheus.yml run
     # writes (prometheus_nfs_client_slow_ms, _stall_ms and _stall_hosts, rules io-usage.yml).
     "nfs_client_slow": r"deepops_nfs_client_(slow|stall)_\w+",
-    # Each measured disk's cost model and the I/O rule's share, the textfile each
-    # prometheus.yml run writes from io_fairness_models and slurm_usage_report_io_share
-    # (rules io-usage.yml: disk time).
-    "io_cost_model": r"deepops_io_(cost_seconds|sequential_bytes|heavy_share)",
-    # Each job's disk time on each measured mount, recorded by the rules each
-    # prometheus.yml run renders per mount (roles/prometheus templates/rules/io-mounts.yml).
-    "io_mounts": r"job_mount:disk_seconds:rate5m",
+    # Each measured disk's cost model, the I/O rule's share and its basis, the textfile
+    # each prometheus.yml run writes from io_fairness_models, slurm_usage_report_io_share
+    # and slurm_usage_report_io_basis (rules io-usage.yml: disk time).
+    "io_cost_model": r"deepops_io_(cost_seconds|sequential_bytes|heavy_share|basis_measured)",
+    # Each job's disk time on each measured mount on each basis, recorded by the rules
+    # each prometheus.yml run renders per mount (roles/prometheus templates/rules/io-mounts.yml).
+    "io_mounts": r"job_mount:disk_seconds_(estimated|measured):rate5m",
+    # What each NFS server's nfsd does for each person, by export (roles/nfsd_usage).
+    "nfsd_usage": r"nfsd_usage_\w+",
     # How many people's failed user managers are a host's fault, the textfile each
     # prometheus.yml run writes (prometheus_user_managers_failed, rules host.yml).
     "user_managers_failed": r"deepops_user_managers_failed_threshold",
@@ -189,6 +191,8 @@ def metric_names(expr):
     # Strings first: a brace or bracket inside one (a regex's {1,3}, [.]) closes no selector.
     text = re.sub(r'"(?:[^"\\]|\\.)*"', '""', expr)
     text = re.sub(r'\{[^}]*\}|\[[^]]*\]|""|\$\w+|\$\{[^}]*\}', " ", text)
+    # a number with an exponent (1e-12): its e is no metric
+    text = re.sub(r"\b\d+(?:\.\d+)?[eE][-+]?\d+\b", " ", text)
     # an offset's duration (offset 1h): its unit is no metric
     text = re.sub(r"\boffset\s+-?\d\w*", " ", text)
     # label lists: by (host), on (instance), group_left (state)
