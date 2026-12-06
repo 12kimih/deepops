@@ -1,8 +1,10 @@
 """roles/python_venv: the OS packages a venv needs, and its build script, run for real
 on a scratch directory: a finished build is recorded and not repeated, a changed step
-builds it again, and a build that stopped partway is built again on the next run (the
-cluster bot's first deploy failed for want of python3-venv, 2026-11-25; a venv made but
-never filled was then taken as done)."""
+builds it again beside the one in use and switches a link to it, keeping the previous
+one for the service still running it, and a build that stopped partway is built again
+on the next run and never replaces the venv in use (the cluster bot's first deploy
+failed for want of python3-venv, 2026-11-25; a venv made but never filled was then taken
+as done)."""
 
 import shlex
 import subprocess
@@ -58,23 +60,44 @@ class Build(unittest.TestCase):
         )
         return True
 
-    def test_built_once_then_kept_and_rebuilt_when_a_step_changes(self):
+    BAD = [
+        {"requirements": "no-such-package-xyz==1.0 --hash=sha256:" + "0" * 64 + "\n", "args": "--no-index"}
+    ]
+
+    def test_built_once_then_kept_and_rebuilt_beside_when_a_step_changes(self):
         steps = [{"requirements": "# nothing pinned\n", "args": ""}]
         self.assertTrue(self.run_task(steps))
+        self.assertTrue(Path(self.path).is_symlink())
         self.assertTrue(Path(self.path, "bin", "python").exists())
         self.assertEqual(Path(self.path, "requirements-1.txt").read_text(), "# nothing pinned\n")
+        first = Path(self.path).resolve()
         self.assertFalse(self.run_task(steps))
         self.assertTrue(self.run_task([{"requirements": "# another\n", "args": ""}]))
+        second = Path(self.path).resolve()
+        self.assertNotEqual(first, second)
+        self.assertTrue(first.is_dir(), "the venv in use until now stays for its running service")
+        self.assertTrue(self.run_task([{"requirements": "# a third\n", "args": ""}]))
+        self.assertEqual(sorted(p.name for p in Path(self.path + ".d").iterdir()),
+                         sorted([second.name, Path(self.path).resolve().name]))  # fmt: skip
 
-    def test_a_build_that_stopped_partway_is_built_again(self):
-        bad = [{"requirements": "no-such-package-xyz==1.0 --hash=sha256:" + "0" * 64 + "\n",
-                "args": "--no-index"}]  # fmt: skip
+    def test_a_directory_of_the_earlier_layout_is_taken_over(self):
+        Path(self.path, "bin").mkdir(parents=True)
+        self.assertTrue(self.run_task([{"requirements": "# nothing pinned\n", "args": ""}]))
+        self.assertTrue(Path(self.path).is_symlink())
+        self.assertTrue(Path(self.path + ".d", "earlier-layout", "bin").is_dir())
+
+    def test_a_build_that_stopped_partway_is_built_again_and_replaces_nothing(self):
         with self.assertRaises(subprocess.CalledProcessError):
-            self.run_task(bad)
-        self.assertTrue(Path(self.path, "bin", "python").exists())  # made, never filled
-        self.assertFalse(Path(self.path, ".deepops-venv").exists())
+            self.run_task(self.BAD)
+        self.assertFalse(Path(self.path).exists())  # nothing in use yet, nothing claimed
         with self.assertRaises(subprocess.CalledProcessError):
-            self.run_task(bad)  # tried again, not taken as done
+            self.run_task(self.BAD)  # tried again, not taken as done
+        self.assertTrue(self.run_task([{"requirements": "# nothing pinned\n", "args": ""}]))
+        in_use = Path(self.path).resolve()
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_task(self.BAD)
+        self.assertEqual(Path(self.path).resolve(), in_use, "a failed build leaves the venv in use")
+        self.assertTrue(Path(self.path, ".deepops-venv").exists())
 
     def test_requirements_are_written_as_given(self):
         text = "a==1 --hash=sha256:" + "1" * 64 + "\n# it's quoted $HOME `x`\n"

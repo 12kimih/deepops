@@ -20,7 +20,8 @@
 - hosts: "{{ hostlist | default('all') }}"
   become: true
   roles:
-    - bmc
+    - role: bmc
+      bmc_configure_mgmt_network: false
   tags:
     - bmc
   post_tasks:
@@ -28,3 +29,20 @@
       ansible.builtin.include_role:
         name: component_record
         tasks_from: sources
+
+# A host's leg on the BMC network goes through roles/netplan, whose `netplan apply`
+# reconfigures every link of the host (the one Ansible and NFS use too): one host at a
+# time, as playbooks/generic/netplan.yml does.
+- name: Configure the hosts' legs on the BMC network
+  hosts: "{{ hostlist | default('all') }}"
+  become: true
+  serial: 1
+  tags:
+    - bmc
+  tasks:
+    - name: Configure this host's leg on the BMC network
+      ansible.builtin.include_role:
+        name: bmc
+        tasks_from: mgmt_network
+        apply:
+          tags: [bmc]

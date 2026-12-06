@@ -5,34 +5,204 @@
 #   netplan_apply_content   its content ("" leaves the file as it is)
 #   netplan_apply_set_aside files to take out of netplan_dir, kept (roles/host_baseline)
 #
-# Ansible reaches the host over the network it changes, so: the directory is copied
-# aside, the change written and checked by `netplan generate` (refused: the copy goes
-# back), then the host arms a timer that puts the copy back and applies it, the change
-# is applied in the background and Ansible waits to reach the host again; only then is
-# the timer stopped. A change that cuts the host off is undone by the host itself after
-# netplan_rollback_seconds. `netplan try` would do the same but waits for a key press.
+# Ansible reaches the host over the network it changes, so the change is a transaction:
+# it is staged in a copy and checked there by netplan's generator; it is refused when it
+# changes the definitions carrying the link this run comes in on (unless
+# netplan_allow_connection_change says so); the current configuration is kept and a timer
+# armed that puts it back and applies it; only then is the change written, and a failure
+# while writing puts the kept files back and disarms the timer. The change is applied in
+# the background and Ansible waits to reach the host; only then is the timer stopped. A
+# change that cuts the host off is undone by the host itself after
+# netplan_rollback_seconds, and the next run refuses until an operator has read what the
+# rollback left (its result is in netplan_rollback_dir/rolled-back).
+#
+# `netplan try` (netplan-try(8)) rolls back too and is confirmed by SIGUSR1, but it is a
+# process of the session: it keeps a copy of the files already in /etc/netplan (so a
+# change must come as --config-file, installed under a timestamped name), and a lost
+# session that ends it leaves no way back. The timer is the host's own.
+# One host at a time: `netplan apply` reconfigures every networkd link
+# (netplan_cli apply.py), the one carrying NFS and SSH too.
 - name: Check the request
   ansible.builtin.assert:
     that:
       - netplan_apply_file is match('^' ~ netplan_dir ~ '/[^/]+\\.ya?ml$')
       - (netplan_apply_set_aside | default([])) | reject('match', '^' ~ netplan_dir ~ '/') | list | length == 0
       - netplan_rollback_seconds | int >= 120
+      - ansible_play_batch | length <= 1
     fail_msg: >-
-      netplan apply takes a file and set-aside paths under /etc/netplan, and at least
-      120 s for the way back.
+      netplan apply takes a file and set-aside paths under /etc/netplan, at least 120 s
+      for the way back, and one host at a time (the play needs serial: 1; this batch is
+      {{ ansible_play_batch | join(', ') }}).
     quiet: true
+
+# Timer's SubState and LoadState, the service's ActiveState and LoadState.
+- name: Read the state of an earlier way back
+  ansible.builtin.shell:
+    cmd: >-
+      u={{ netplan_rollback_unit | quote }};
+      echo "$(systemctl show -p SubState --value "$u.timer") $(systemctl show -p LoadState --value "$u.timer")
+      $(systemctl show -p ActiveState --value "$u.service") $(systemctl show -p LoadState --value "$u.service")"
+  register: netplan_way_back
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Look for what an earlier change left
+  ansible.builtin.stat:
+    path: "{{ netplan_rollback_dir }}"
+  register: netplan_kept_before
+
+- name: Read the result of an earlier rollback
+  ansible.builtin.slurp:
+    src: "{{ netplan_rollback_dir }}/rolled-back"
+  register: netplan_rolled_back
+  failed_when: false
+  when: netplan_kept_before.stat.exists
+
+# A pending timer would fire in the middle of this change; a kept copy means a rollback
+# ran or a run stopped half way: the network may not be what the files say.
+- name: Refuse while an earlier change is unfinished
+  ansible.builtin.assert:
+    that:
+      - _state[0] not in ['waiting', 'running']
+      - _state[2] not in ['active', 'activating', 'deactivating', 'reloading']
+      - not netplan_kept_before.stat.exists
+    fail_msg: >-
+      An earlier netplan change is unfinished on {{ inventory_hostname }} (way back:
+      {{ netplan_way_back.stdout | trim }};
+      {{ (netplan_rolled_back.content | default('') | b64decode | trim) or 'no rollback has run' }}).
+      Check the network (ip -br addr, ip route) and /etc/netplan against
+      {{ netplan_rollback_dir }}/etc/netplan and `journalctl -u {{ netplan_rollback_unit }}`,
+      then `systemctl stop {{ netplan_rollback_unit }}.timer` and remove
+      {{ netplan_rollback_dir }}.
+    quiet: true
+  vars:
+    _state: "{{ netplan_way_back.stdout.split() + ['', '', '', ''] }}"
+
+# A unit of the same name, finished or failed, would make systemd-run refuse.
+- name: Clear a finished way back
+  ansible.builtin.command:
+    argv: [systemctl, reset-failed, "{{ netplan_rollback_unit }}.timer", "{{ netplan_rollback_unit }}.service"]
+  changed_when: false
+  failed_when: false
+  when: "'loaded' in netplan_way_back.stdout.split()"
+
+# The configuration as it is and as changed, each in a private root netplan reads: the
+# change is checked and compared there. Under --check too: nothing netplan uses is
+# written.
+- name: Stage and check the change
+  check_mode: false
+  vars:
+    _now: "{{ netplan_stage_dir }}/now"
+    _new: "{{ netplan_stage_dir }}/new"
+  block:
+    - name: Copy the configuration to the stage
+      ansible.builtin.command:
+        argv:
+          - sh
+          - -c
+          - 'rm -rf -- "$1" && for r in now new; do mkdir -p -m 0700 -- "$1/$r/etc/netplan" && cp -a "$2"/. "$1/$r/etc/netplan"/ || exit 1; done'
+          - stage-netplan
+          - "{{ netplan_stage_dir }}"
+          - "{{ netplan_dir }}"
+      changed_when: false
+      check_mode: false  # writes only the private stage; --check needs the result
+
+    - name: Stage the new file
+      ansible.builtin.copy:
+        content: "{{ netplan_apply_content }}"
+        dest: "{{ _new }}/etc/netplan/{{ netplan_apply_file | basename }}"
+        mode: "0600"
+      when: netplan_apply_content | length > 0
+      changed_when: false
+
+    - name: Stage the files set aside
+      ansible.builtin.file:
+        path: "{{ _new }}/etc/netplan/{{ item | basename }}"
+        state: absent
+      loop: "{{ netplan_apply_set_aside | default([]) }}"
+      changed_when: false
+
+    - name: Check netplan accepts the staged configuration
+      ansible.builtin.command:
+        argv: ["{{ netplan_generator }}", --root-dir, "{{ _new }}"]
+      changed_when: false
+      check_mode: false  # writes only the private stage; --check needs the result
+
+    - name: Read the configuration as it is and as staged
+      ansible.builtin.command:
+        argv: [netplan, get, --root-dir, "{{ item }}", all]
+      loop: ["{{ _now }}", "{{ _new }}"]
+      register: netplan_merged
+      changed_when: false
+      check_mode: false  # writes only the private stage; --check needs the result
+
+# The play's own link: the interface towards the client of the SSH session (read
+# without become: sudo drops the variable). None with a local connection, which no
+# network change can cut.
+- name: Find the link this run comes in on
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      set -- ${SSH_CONNECTION:-}
+      [ $# -eq 4 ] || exit 0
+      ip -o route get "$1" 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p'
+  become: false
+  register: netplan_session_link
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Refuse a change to the link this run comes in on
+  ansible.builtin.assert:
+    that: netplan_allow_connection_change | bool or _changes | length == 0
+    fail_msg: >-
+      This change touches {{ netplan_session_link.stdout | trim }}, the interface this run
+      reaches {{ inventory_hostname }} over: {{ _changes | join('; ') }}. Make it from the
+      console, or set netplan_allow_connection_change=true for this run (-e) if the way
+      back ({{ netplan_rollback_seconds }} s) is enough.
+    quiet: true
+  vars:
+    _before: "{{ ((netplan_merged.results[0].stdout | from_yaml) or {}).network | default({}) }}"
+    _after: "{{ ((netplan_merged.results[1].stdout | from_yaml) or {}).network | default({}) }}"
+    _changes: >-
+      {{ _before | netplan_connection_changes(_after, netplan_session_link.stdout | trim)
+         if netplan_session_link.stdout | trim | length > 0 else [] }}
 
 - name: Keep the current configuration to go back to
   change_command:
     argv:
       - sh
       - -c
-      - 'rm -rf -- "$1" && mkdir -p -m 0700 -- "$1" && cp -a "$2"/. "$1"/'
+      - 'rm -rf -- "$1" && mkdir -p -m 0700 -- "$1/etc/netplan" && cp -a "$2"/. "$1/etc/netplan"/'
       - keep-netplan
       - "{{ netplan_rollback_dir }}"
       - "{{ netplan_dir }}"
 
-- name: Write and check the change
+# Armed before anything is written. --collect: a failed rollback unit is unloaded
+# instead of kept until reset-failed (systemd-run(1)); RemainAfterElapse=no unloads the
+# elapsed timer (systemd.timer(5)): the next run's systemd-run never meets a leftover of
+# the same name. The rollback keeps the tried files, puts the kept ones back, applies
+# them with the tried ones as --state, and records its result for the next run.
+- name: Arm the way back
+  change_command:
+    argv:
+      - systemd-run
+      - --collect
+      - "--unit={{ netplan_rollback_unit }}"
+      - "--on-active={{ netplan_rollback_seconds }}"
+      - --timer-property=AccuracySec=1s
+      - --timer-property=RemainAfterElapse=no
+      - sh
+      - -c
+      - >-
+        mkdir -p -m 0700 "$1/tried/etc/netplan" && cp -a "$2"/. "$1/tried/etc/netplan"/;
+        ( {{ _netplan_restore }} ) || { echo "rollback could not restore $2 at $(date -Is)" > "$1/rolled-back"; exit 1; };
+        netplan apply --state "$1/tried"; rc=$?;
+        echo "rolled back at $(date -Is): netplan apply exited $rc" > "$1/rolled-back"; exit $rc
+      - rollback-netplan
+      - "{{ netplan_rollback_dir }}"
+      - "{{ netplan_dir }}"
+
+- name: Write the change
   block:
     - name: Write {{ netplan_apply_file }}
       ansible.builtin.copy:
@@ -51,59 +221,39 @@
         host_baseline_set_aside_paths: "{{ netplan_apply_set_aside | default([]) }}"
         host_baseline_set_aside_dir: "{{ netplan_set_aside_dir }}"
       when: netplan_apply_set_aside | default([]) | length > 0
-
-    - name: Check netplan accepts it
-      ansible.builtin.command:
-        argv: [netplan, generate]
-      register: netplan_generate
-      changed_when: false
-      when: not ansible_check_mode
   rescue:
     - name: Put the previous configuration back
       change_command:
-        argv:
-          - sh
-          - -c
-          - 'find "$2" -maxdepth 1 -type f -delete && cp -a "$1"/. "$2"/'
-          - restore-netplan
-          - "{{ netplan_rollback_dir }}"
-          - "{{ netplan_dir }}"
+        argv: [sh, -c, "{{ _netplan_restore }}", restore-netplan, "{{ netplan_rollback_dir }}", "{{ netplan_dir }}"]
 
-    # Which step failed, as it said it: only netplan generate's own refusal is called one.
-    - name: Report that the configuration was refused
+    - name: Disarm the way back of the change not written
+      change_command:
+        argv: [systemctl, stop, "{{ netplan_rollback_unit }}.timer"]
+
+    - name: Drop the copy kept for the change not written
+      ansible.builtin.file:
+        path: "{{ netplan_rollback_dir }}"
+        state: absent
+
+    # Which step failed, as it said it (netplan's own check ran before, on the stage).
+    - name: Report that the change was not written
       ansible.builtin.fail:
         msg: >-
-          {{ ('netplan generate refused the change to ' ~ netplan_apply_file ~ ': '
-              ~ (netplan_generate.stderr | default('') | trim))
-             if netplan_generate.rc | default(0) != 0
-             else (ansible_failed_task.name ~ ' failed: ' ~ (ansible_failed_result.msg | default('') | trim)) }}
-          The previous configuration is back in place.
+          {{ ansible_failed_task.name }} failed: {{ ansible_failed_result.msg | default('') | trim }}
+          The previous configuration is back in place and the way back disarmed.
 
-- name: Arm the way back
-  change_command:
-    argv:
-      - systemd-run
-      - "--unit={{ netplan_rollback_unit }}"
-      - "--on-active={{ netplan_rollback_seconds }}"
-      - --timer-property=AccuracySec=1s
-      - sh
-      - -c
-      - 'find "$2" -maxdepth 1 -type f -delete && cp -a "$1"/. "$2"/ && netplan apply'
-      - rollback-netplan
-      - "{{ netplan_rollback_dir }}"
-      - "{{ netplan_dir }}"
-
-# In the background: the connection may drop while the links are reconfigured.
+# In the background: the connection may drop while the links are reconfigured. --state:
+# a virtual device the change drops is removed (netplan-apply(8), KNOWN ISSUES).
 - name: Apply the change
   change_command:
-    argv: [netplan, apply]
+    argv: [netplan, apply, --state, "{{ netplan_rollback_dir }}"]
   async: 120
   poll: 0
   when: not ansible_check_mode
 
 - name: Preview applying the change
   change_command:
-    argv: [netplan, apply]
+    argv: [netplan, apply, --state, "{{ netplan_rollback_dir }}"]
   when: ansible_check_mode
 
 - name: Reach the host again
@@ -116,7 +266,10 @@
   change_command:
     argv: [systemctl, stop, "{{ netplan_rollback_unit }}.timer"]
 
-- name: Drop the copy kept to go back to
+- name: Drop the copy kept to go back to and the stage
   ansible.builtin.file:
-    path: "{{ netplan_rollback_dir }}"
+    path: "{{ item }}"
     state: absent
+  loop:
+    - "{{ netplan_rollback_dir }}"
+    - "{{ netplan_stage_dir }}"

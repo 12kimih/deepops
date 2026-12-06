@@ -82,13 +82,19 @@ class Rescues(unittest.TestCase):
         self.assertNotIn("refused the", other)
 
     def test_netplan(self):
-        refused, other = self.check(
-            "roles/netplan/tasks/apply.yml", "Report that the configuration was refused", "Check netplan accepts it",
-            "netplan_generate", "/etc/netplan/60-x.yaml:3:5: Error in network definition: unknown key adresses",
-            "Write /etc/netplan/60-x.yaml", {"netplan_apply_file": "/etc/netplan/60-x.yaml"},
-        )  # fmt: skip
-        self.assertIn("netplan generate refused the change to /etc/netplan/60-x.yaml", refused)
-        self.assertNotIn("refused the", other)
+        # netplan's own check runs on the staged copy before anything is armed or written
+        # (tests/netplan); the write's rescue names the step that failed.
+        report = report_task("roles/netplan/tasks/apply.yml", "Report that the change was not written")
+        rc, out = run(
+            other_step("Write /etc/netplan/60-x.yaml"),
+            report,
+            {"netplan_apply_file": "/etc/netplan/60-x.yaml"},
+        )
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn(
+            "Write /etc/netplan/60-x.yaml failed: Destination directory /nowhere does not exist", out
+        )
+        self.assertNotIn("refused", out.split("TASK [", 2)[-1])
 
     def test_slurmctld(self):
         restored = {"changed": True, "results": [{"changed": True, "item": {"item": "slurm.conf"}}]}

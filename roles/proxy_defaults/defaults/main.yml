@@ -2,4 +2,8 @@
 # The environment tasks that reach the network run with, written once for every play
 # and role (each loads this role): e.g. {http_proxy: ..., https_proxy: ...,
 # no_proxy: ...}. Empty: no proxy. Kubespray's own plays build theirs from http_proxy.
+# Only the deploy's own task processes get it: nothing here writes it for the host's
+# daemons and timers (apt's Acquire::http::Proxy for the nightly updates, dockerd's
+# environment for pulls, users' downloads), so on a site behind a proxy a deploy can
+# succeed while those fail. A site that needs one configures them itself.
 proxy_env: {}

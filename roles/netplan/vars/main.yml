@@ -1,10 +1,26 @@
 ---
 # netplan's configuration directory (a test points it elsewhere).
 netplan_dir: /etc/netplan
-# The previous /etc/netplan, kept while a change is applied; files no deepops role
-# wrote are set aside here once netplan_config manages the host (roles/host_baseline).
+# The previous configuration, kept while a change is applied, as a root netplan reads
+# (<dir>/etc/netplan): what the way back restores and what `netplan apply --state` takes
+# to remove a virtual device the change drops (netplan-apply(8), KNOWN ISSUES). Files no
+# deepops role wrote are set aside in netplan_set_aside_dir once netplan_config manages
+# the host (roles/host_baseline). The change is checked first in netplan_stage_dir.
 netplan_rollback_dir: /var/backups/netplan/rollback
+netplan_stage_dir: /var/backups/netplan/stage
 netplan_set_aside_dir: /var/backups/netplan/set-aside
 netplan_rollback_unit: deepops-netplan-rollback
+# netplan's generator, run on the staged root alone (`netplan generate` would also reload
+# udev and systemd, netplan_cli generate.py).
+netplan_generator: /usr/libexec/netplan/generate
 # The manager this role masked, so a changed netplan_conflicting_manager unmasks it.
 netplan_masked_record: "{{ deepops_state_dir }}/netplan-masked"
+
+# Puts the kept files back ($1: the kept root, $2: the netplan directory): each kept file
+# replaced whole (copied beside it, then renamed: netplan reads only *.yaml), then the
+# files the kept copy lacks removed, so at no moment is a file missing or half written.
+_netplan_restore: >-
+  keep="$1/etc/netplan"; dir="$2";
+  for f in "$keep"/*; do [ -f "$f" ] || continue;
+  cp -a "$f" "$dir/.deepops-restore" && mv -f "$dir/.deepops-restore" "$dir/${f##*/}" || exit 1; done;
+  for f in "$dir"/*; do [ -f "$f" ] || continue; [ -e "$keep/${f##*/}" ] || rm -f "$f" || exit 1; done

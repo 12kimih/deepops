@@ -72,6 +72,18 @@ class Serving(unittest.TestCase):
         self.assertEqual(directives(lines, "server"), ["10.0.0.1 iburst"])
         self.assertEqual(directives(lines, "pool") + directives(lines, "allow"), [])
 
+    def test_several_servers_poll_one_another_for_orphan_mode(self):
+        # chrony.conf(5), local orphan: "Each server needs to be configured to poll all
+        # other servers"; the same local line on each.
+        both = {"chrony_serve_hosts": ["master", "n1"]}
+        for host, other in (("master", "10.0.0.11"), ("n1", "10.0.0.1")):
+            with self.subTest(host=host):
+                lines = conf(host, **both)
+                self.assertEqual(directives(lines, "server"), [f"{other} iburst"])
+                self.assertEqual(len(directives(lines, "pool")), 3)
+                self.assertEqual(directives(lines, "local"), ["stratum 10 orphan"])
+        self.assertEqual(directives(conf("master", **self.SERVED), "server"), [], "one server polls no peer")
+
     def test_a_server_without_facts_is_named(self):
         lines = conf("n1", chrony_serve_hosts=["master", "ntp1"])
         self.assertEqual(directives(lines, "server"), ["10.0.0.1 iburst", "ntp1 iburst"])

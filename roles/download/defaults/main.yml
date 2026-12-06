@@ -11,7 +11,8 @@
 #   download_dest       where to keep the file (its directory is created)
 #   download_unpack     optional: a directory to unpack the archive into
 #   download_strip      leading path components to drop when unpacking
-#   download_owner      the owner of the kept file (root)
+#   download_owner      the owner of the kept file and the unpack directory (root);
+#                       the download directory itself stays root's
 #
 # A file already at download_dest with the right checksum is not fetched again, and
 # a mirror (an airgap) works unchanged: the checksum does not depend on the URL.
