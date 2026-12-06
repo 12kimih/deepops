@@ -79,6 +79,19 @@ class BoundaryTests(unittest.TestCase):
                 break
             time.sleep(0.1)
         self.assertEqual(alive.stdout, "", "what it started is gone too")
+        # The block ending while the program is still starting its child: a child forked
+        # as the SIGTERM went out escaped it (a loaded host, 2026-12-07), the SIGKILL after
+        # takes it.
+        for _ in range(5):
+            with proc.stream(["bash", "-c", 'sleep "$0" & wait', marker], silence=5):
+                pass
+        deadline = time.monotonic() + 10
+        while True:
+            alive = subprocess.run(["pgrep", "-x", "-f", f"sleep {marker}"], capture_output=True, text=True)
+            if not alive.stdout or time.monotonic() > deadline:
+                break
+            time.sleep(0.1)
+        self.assertEqual(alive.stdout, "", "nothing it started outlives the block")
         with self.assertRaises(proc.TimeoutExpired):
             with proc.stream(["sleep", "30"], silence=0.3) as (_, lines):
                 list(lines)
