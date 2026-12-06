@@ -17,12 +17,15 @@
 # apt-transport-mirror(1) picks at random) and moves to the next on a failure, so one
 # mirror's outage stops neither a deploy nor the nightly updates (a national mirror's
 # /ubuntu went 404, 2026-11-23).
-# The -security suite comes from the same list by default; a list of just
-# http://security.ubuntu.com/ubuntu/ takes security fixes from Canonical directly, as
-# Ubuntu's own file does.
 # Empty leaves the OS's sources alone.
 package_repos_ubuntu_mirrors: []
-package_repos_ubuntu_security_mirrors: "{{ package_repos_ubuntu_mirrors }}"
+# Where the -security suite comes from while the other suites come from the mirrors:
+# the distribution's security host, as Ubuntu's own sources take it (python-apt's
+# Ubuntu.info, suite <release>-security: security.ubuntu.com for amd64 and i386,
+# ports.ubuntu.com for every other architecture), so a mirror that lags never holds a
+# security fix back. A site that takes it from its mirrors as well (an airgap) sets
+# "{{ package_repos_ubuntu_mirrors }}": the suite then joins the archive's source.
+package_repos_ubuntu_security_mirrors: "{{ ['http://security.ubuntu.com/ubuntu/'] if ansible_facts.architecture | deb_architecture in ['amd64', 'i386'] else ['http://ports.ubuntu.com/ubuntu-ports/'] }}"
 # Where the mirror lists live (one file per source, named after it).
 package_repos_ubuntu_mirror_dir: /etc/apt/mirrors
 package_repos_ubuntu_components: [main, restricted, universe, multiverse]

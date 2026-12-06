@@ -1,6 +1,7 @@
 ---
 # Unattended security upgrades and needrestart (roles/os_updates, roles/os_updates_defaults),
-# Ubuntu 24.04's packages. From the upstream conformance audit of 2026-12-06 (os-base
+# and the Ubuntu archive's apt sources they update from (roles/package_repos tasks_from:
+# ubuntu, run by playbooks/generic/os-updates.yml), Ubuntu 24.04's packages. From the upstream conformance audit of 2026-12-06 (os-base
 # group, "OS updates"). No changelog was read: release_notes names the Ubuntu Server page.
 upstreams:
   - name: unattended-upgrades
@@ -142,3 +143,43 @@ upstreams:
         text: needrestart reads its overrides from /etc/needrestart/conf.d/*.conf.
         source: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
         code: ["roles/os_updates/tasks/debian.yml#Create the needrestart drop-in directory"]
+
+  - name: Ubuntu archive sources (apt)
+    pin: roles/slurm/defaults/main.yml#slurm_deb_build_images
+    scheme: distro
+    version: ["24.04"]
+    unaudited: ["22.04"]
+    unaudited_reason: the sources were read on Ubuntu 24.04 only
+    roles: [package_repos]
+    release_notes: https://manpages.ubuntu.com/manpages/noble/man5/sources.list.5.html
+    documents:
+      - {url: https://manpages.ubuntu.com/manpages/noble/man5/sources.list.5.html, title: "sources.list(5), apt 2.8 (read installed)", read: 2026-12-07}
+      - {url: https://manpages.ubuntu.com/manpages/noble/man1/apt-transport-mirror.1.html, title: "apt-transport-mirror(1), apt 2.8 (read installed)", read: 2026-12-07}
+    requirements:
+      - id: security-host
+        text: 'Ubuntu takes the <release>-security suite from the distribution''s security host and the other suites from the archive or a mirror: the ubuntu:24.04 image''s ubuntu.sources has "URIs: http://archive.ubuntu.com/ubuntu/" with "Suites: noble noble-updates noble-backports" and "URIs: http://security.ubuntu.com/ubuntu/" with "Suites: noble-security"; python-apt''s Ubuntu.info gives devel-security "BaseURI-amd64: http://security.ubuntu.com/ubuntu/", "BaseURI-i386: http://security.ubuntu.com/ubuntu/" and "BaseURI: http://ports.ubuntu.com/ubuntu-ports/" for the other architectures.'
+        source: "observed: /etc/apt/sources.list.d/ubuntu.sources of the ubuntu:24.04 image (sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391) and /usr/share/python-apt/templates/Ubuntu.info of python-apt-common 2.7.7ubuntu5.3, Ubuntu 24.04"
+        code: [roles/package_repos/defaults/main.yml#package_repos_ubuntu_security_mirrors, "roles/package_repos/tasks/ubuntu.yml#Write the security source"]
+        verdict: conforms
+      - id: mirror-order
+        text: '"If no priority is given for a mirror via the metadata key priority, the order in which mirrors are contacted is random." and "The mirrors with the lowest number are tried first."'
+        source: https://manpages.ubuntu.com/manpages/noble/man1/apt-transport-mirror.1.html
+        code: ["roles/package_repos/tasks/ubuntu.yml#Write the mirror lists apt falls back along"]
+        verdict: conforms
+      - id: signed-by
+        text: 'Signed-By "is an option to require a repository to pass apt-secure(8) verification with a certain set of keys rather than all trusted keys"; both sources name the archive keyring the ubuntu-keyring package keeps.'
+        source: https://manpages.ubuntu.com/manpages/noble/man5/sources.list.5.html
+        code: ["roles/package_repos/tasks/ubuntu.yml#Write the Ubuntu archive source", "roles/package_repos/tasks/ubuntu.yml#Write the security source"]
+        verdict: conforms
+      - id: rhel-family
+        text: The RHEL family has no suite to split this way here.
+        source: "observed: roles/package_repos/tasks/ubuntu.yml acts on Ubuntu only, and the role writes no base repository on the RHEL family (EPEL, CUDA and declared repositories only)"
+        code: ["roles/package_repos/tasks/ubuntu.yml#Point apt at the site's Ubuntu mirror"]
+        verdict: not-applicable
+        reason: deepops leaves a RHEL host's base repositories (BaseOS, AppStream) as the OS has them, so their security errata come from wherever the OS's own repository files point.
+    assumptions:
+      - id: security-origin
+        kind: other
+        text: 'The security host''s Release file names the same origin as a mirror''s ("Origin: Ubuntu", "Label: Ubuntu", "Suite: noble-security"), so the unattended-upgrades Origins-Pattern takes security fixes from either source.'
+        source: "observed: http://security.ubuntu.com/ubuntu/dists/noble-security/Release and apt-cache policy (o=Ubuntu,a=noble-security,l=Ubuntu) of a source on it, 2026-12-07"
+        code: [roles/os_updates/vars/main.yml#_os_updates_apt_origins]

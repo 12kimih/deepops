@@ -216,6 +216,7 @@ upstreams:
 | openmpi | Open MPI | `5.0.11` | 3 requirements | `external-pmix` (scheduler 8 deviation (internal PMIx), its reason an unverified claim, 2027-01-05)<br>`v5-configure-claim` (scheduler 8 unverified claim (v5 configure options), 2027-01-05) |
 | os_updates | unattended-upgrades | `Ubuntu noble` | 11 requirements | `held-services` (os-base OSU-1, 2027-01-05)<br>`reboot-program-timeout` (os-base OSU-2, 2027-01-05)<br>`reexec-hang` (os-base OSU unverified claim (daemon-reexec hang), 2027-01-05) |
 | os_updates | needrestart | `Ubuntu noble` | 2 requirements | `outdated-services-seen` (os-base OSU-3, 2027-01-05) |
+| os_updates | Ubuntu archive sources (apt) | `24.04` | 4 requirements |  |
 | podman | Podman (Ubuntu package) | `24.04` | 10 requirements | `network-backend` (containers M2, 2027-01-05)<br>`short-names` (containers M1, 2027-01-05)<br>`apparmor-runtime` (containers M3 unverified claim, 2027-01-05) |
 | prometheus | Prometheus | `v3.16.0` | 8 requirements | `slurm-scrape-interval` (monitoring Prometheus DEVIATION (slurmctld scrape interval), 2027-01-05)<br>`backups` (monitoring Prometheus DEVIATION (no TSDB backup), 2027-01-05) |
 | pyxis | Pyxis | `0.24.0` | 13 requirements | `helper-deps` (containers P2 unverified claim, 2027-01-05)<br>`run-size` (containers P3 unverified claim, 2027-01-05)<br>`job-private-tmp` (cannot verify: only a real Pyxis job on a node shows it, and the registry path cannot run until enroot's fix (containers E1) is deployed, 2027-01-05) |
