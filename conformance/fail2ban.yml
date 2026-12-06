@@ -36,7 +36,7 @@ upstreams:
         code: [roles/fail2ban/defaults/main.yml#fail2ban_settings]
         verdict: conforms
       - id: shared-address-ban
-        text: A permanent ban (bantime -1) with the all-ports action cuts an address off from every port until an administrator lifts it, and the sshd filter also counts "Too many authentication failures" and "maximum authentication attempts exceeded", which an SSH agent offering more keys than MaxAuthTries (6) produces with no typing; one person behind a shared NAT address can lock out everyone behind it. jail.conf documents bantime.increment as the escalating alternative.
+        text: A permanent ban (bantime -1) with the all-ports action cuts an address off from every port until an administrator lifts it, and the sshd filter also counts "maximum authentication attempts exceeded" (fail2ban_sshd_count_auth_limit true, the default), which an SSH agent offering more keys than MaxAuthTries (6) produces with no typing; one person behind a shared NAT address can lock out everyone behind it. jail.conf documents bantime.increment as the escalating alternative.
         source: "observed: /etc/fail2ban/jail.conf and filter.d/sshd.conf, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
         code: [roles/fail2ban/defaults/main.yml#fail2ban_settings, roles/fail2ban/templates/deepops.local.j2#banaction_allports]
         verdict: open
@@ -52,9 +52,9 @@ upstreams:
     assumptions:
       - id: auth-limit-lines
         kind: other
-        text: The packaged sshd filter counts "maximum authentication attempts exceeded" and "Disconnecting - Too many authentication failures" in its common set (cmnfailre), so in every mode; a jail's ignoreregex drops them.
-        source: "observed: /etc/fail2ban/filter.d/sshd.conf, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
-        code: [roles/fail2ban/defaults/main.yml#fail2ban_sshd_count_auth_limit]
+        text: 'The packaged sshd filter counts "maximum authentication attempts exceeded" in its common set (cmnfailre), so in every mode, and its publickey parameter (default nofail) never counts "Failed publickey" for a valid user; OpenSSH 9.6''s "Disconnecting authenticating user ...: Too many authentication failures" matches none of its lines (the filter has only the older "Disconnecting: Too many" form). A jail''s ignoreregex drops the limit''s lines; "Failed password" still counts.'
+        source: "observed: /etc/fail2ban/filter.d/sshd.conf and fail2ban-regex on OpenSSH 9.6 lines, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
+        code: [roles/fail2ban/defaults/main.yml#fail2ban_sshd_count_auth_limit, tests/fail2ban/test_sshd_failures.py]
       - id: drop-in-order
         kind: config-path
         text: fail2ban reads jail.conf, jail.d/*.conf, jail.local, then jail.d/*.local.
