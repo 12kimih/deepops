@@ -101,6 +101,7 @@ SOURCES = {
     "container_storage_gc": r"container_storage_gc_\w+",
     "rolling_updates": r"rolling_updates_\w+",  # the monthly rolling update (roles/rolling_updates)
     "egress_policy": r"egress_policy_\w+",
+    "ingress_policy": r"ingress_policy_\w+",  # strangers in the neighbour tables (roles/ingress_policy)
     "host_drift": r"host_drift_\w+",  # hand changes on each host (roles/host_drift)
     "raid_metrics": r"raid_\w+",  # the RAID controller, from storcli (roles/raid_metrics)
     # The alerts acknowledged in the config and the silences made by hand (roles/alertmanager,

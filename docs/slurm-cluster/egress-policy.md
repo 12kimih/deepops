@@ -112,6 +112,69 @@ use host networking.
 Before turning it on, the role checks the SSH session the run came in on (with a local
 connection, the operator's own login) and refuses if the new rules would cut it.
 
+### A segment shared with others
+
+Where the hosts' network is reachable by machines that are not the cluster's (a
+building network bridged into the cluster's switch), an address is no proof of a
+host. Four settings, each off by default, narrow what is trusted; none changes what a
+host of the inventory can reach:
+
+- `cluster_trusted_sources: "{{ cluster_host_addresses }}"` (roles/network_defaults):
+  the ingress table, the NFS export clients (`nfs_export_clients`) and fail2ban trust
+  the inventory's host addresses (each host's `cluster_address`, else its `ansible_host`
+  inside `cluster_networks`; never facts) instead of the whole range. A machine that
+  gives itself a free address of the range is then not let in; the next server is not
+  trusted until it is in the inventory.
+- `ingress_policy_mac_binding: true` with `cluster_mac` declared for every host (the MAC
+  of the interface holding its cluster address): a packet from a host's address with
+  another source MAC is dropped before any accept, and an ARP message claiming that
+  address for another MAC never reaches the neighbour table (a table in the arp family,
+  `arp ingress_policy`). The role refuses unless every host declares a MAC and the
+  hosts' own facts show the same one, and refuses when the SSH session the run came in
+  on arrives from a bound address with another MAC.
+- `ingress_policy_arp_strict: true`: `arp_ignore=1`, `arp_announce=2`,
+  `send_redirects=0` (the kernel's ip-sysctl document), so a host stops answering ARP on
+  one network for an address of another (a BMC leg's address on the public port).
+- `ingress_policy_forward_protected_interfaces: [<bmc interface>]`: a forward chain of
+  this table drops anything new forwarded into the interface from another one (trusted
+  interfaces excepted), whatever Docker's tables accept: a drop in any base chain is
+  final for the packet. Replies and the host's own traffic pass.
+
+`ingress_policy_neighbour_metrics: true` reports neighbours inside `cluster_networks`
+that are no inventory host's, a host's address seen at another MAC than its
+`cluster_mac`, and neighbours answered across interfaces
+(roles/prometheus/files/rules/ingress-policy.yml).
+
+Before switching any of these on, render the ruleset and have the kernel check it as
+root on the host (nothing is loaded): `sudo nft -c -f <file>`. Switching back is the
+setting off and the same playbook run; at once on one host, `sudo systemctl stop
+ingress-policy` removes the table (both families) until the next start or deploy.
+
+**Ports only their owner answers from.** Any user may bind an unprivileged port while
+the service that owns it restarts and then answer its clients. A role declares its
+ports (`include_role: nft_table, tasks_from: port_owner` with
+`nft_table_port_owner: <role>` and `nft_table_port_owner_ports: [{port: 9090, uids:
+[65534]}]`, tcp unless `proto: udp`); a table `inet port_owner_<role>` drops every
+packet from such a port whose socket is not one of those uids (`meta skuid`, the
+socket's owner), so another user's listener there answers no one. List every uid that
+creates the listening socket or accepts on it.
+
+**The distribution's nftables.service** loads /etc/nftables.conf, which begins with
+`flush ruleset`, and its stop runs `nft flush ruleset`: either removes every table,
+Docker's and Tailscale's too. roles/nft_table masks it
+(`nft_table_distribution_service: masked`); a site that keeps its own rules there sets
+`unmasked`.
+
+**BMC networks.** `egress_policy_denied_networks` (by default every host's
+`bmc_mgmt_address` network and every `bmc_ipaddr`) are refused to users on every port,
+web included; the administrators reach them.
+
+**A replaced network card.** With MAC binding on, a host whose card was replaced is
+dropped by every peer until they know the new MAC: put the new MAC in its
+`cluster_mac` and run `playbooks/generic/ingress-policy.yml` on every host, the
+replaced one last (from its console if it cannot be reached), before it rejoins. The
+alert IngressNeighbourMacChanged names the address and both MACs.
+
 ### Container ports
 
 Ports published with `docker run -p PORT` are forwarded to the container by Docker's
@@ -236,6 +299,7 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 | `egress_policy_audit_timeout` | `7d` | How long audit mode (egress_policy_mode, roles/network_defaults) keeps a user, protocol and port it has not seen again (nft timeout units); its count starts over. |
 | `egress_policy_restricted_uids` | `[1000-60000, 65536-4294967294]` | Who is a user: the uids whose outside traffic is limited ("A-B" or "N"). Below 1000 are root and system accounts; 60001-65535 are systemd's DynamicUser range and nobody, which containerized services run as. Above 65535 are subordinate uids, which a rootless container's processes run as. |
 | `egress_policy_exempt_uids` | `[]` | Users exempt from the limits: the administrators' uids, from the people roster. |
+| `egress_policy_denied_networks` | `'{{ hostvars \| bmc_networks(groups[''all''] \| default([])) }}'` | Destinations users may never reach, on any port, the cluster's networks included: the BMC networks the inventory names (each host's bmc_mgmt_address network and every bmc_ipaddr, plugins/filter/bmc.py bmc_networks), whose web and Redfish interfaces are guarded by the BMC's login alone. The administrators (egress_policy_exempt_uids) still reach them. |
 | `egress_policy_allowed_tcp_ports` | `[80, 443]` | Destination ports users may reach outside the cluster: web (TCP only: QUIC on UDP 443 is not allowed) and NTP. |
 | `egress_policy_allowed_udp_ports` | `[123]` |  |
 | `egress_policy_dns_local_only` | `true` | Users send DNS (53, and DNS over TLS on 853) only to this host's own resolver (roles/dns_resolver, which blocks tunnel services by name), never to another resolver, internal ones included, so the block cannot be bypassed. DNS over HTTPS on 443 cannot be told from web traffic; the tunnel metrics cover what it reaches. The role refuses to run while /etc/resolv.conf does not name a loopback resolver first. false lets users query any resolver. |
@@ -265,6 +329,13 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 | `ingress_policy_ssh_new_burst` | `200` |  |
 | `ingress_policy_udp_ports` | `[]` |  |
 | `ingress_policy_trusted_interfaces` | `[]` | Interfaces whose traffic is let in like the cluster's networks (a VPN such as tailscale0). |
+| `ingress_policy_internal_sources` | `'{{ cluster_trusted_sources }}'` | The sources let in on every port: the cluster's trusted sources (roles/network_defaults cluster_trusted_sources: cluster_networks, or only the inventory's host addresses). |
+| `ingress_policy_mac_binding` | `false` | Bind each trusted host address to its declared MAC (cluster_mac per host, roles/network_defaults): a packet from that address with another source MAC is dropped, and so is an ARP message claiming that address for another MAC (a table in the arp family), so a machine on the same segment cannot take a cluster host's address while that host's MAC is not its own. Refused unless every trusted host declares its MAC and the declared MACs match the hosts' own (facts); a replaced network card needs its new MAC in the inventory and this role run on every host first. |
+| `ingress_policy_arp_strict` | `false` | Answer ARP only for an address of the interface asked on, announce from the address of the target's interface, and send no ICMP redirects (net.ipv4.conf arp_ignore=1, arp_announce=2, send_redirects=0, the kernel's ip-sysctl document): a host stops answering on one network for the addresses of another (a management leg's address on the public port) and never offers itself as a router. No host on its own network is affected: each asks for an address on the interface that holds it. |
+| `ingress_policy_forward_protected_interfaces` | `[]` | Interfaces into which nothing may be forwarded from another interface, unless it is a reply or comes from a trusted interface (a management or BMC network on a host that forwards, as Docker makes every host do): a forward chain of this table drops it whatever any other table accepts. A host's own traffic to them (the output path) and containers' traffic elsewhere are untouched. |
+| `ingress_policy_neighbour_metrics` | `false` | Neighbour metrics (node_exporter textfile, cluster_tools.neighbour_metrics): neighbours inside cluster_networks that are not the inventory's hosts, a host's address seen with another MAC than its declared one, and neighbours learned on an interface other than the one holding their network (the host answering ARP across interfaces). |
+| `ingress_policy_neighbour_metrics_interval` | `60s` |  |
+| `ingress_policy_neighbour_recent_seconds` | `900` | A neighbour counts as answered across interfaces while its entry is younger than this. |
 | `ingress_policy_lockout_check` | `true` | Refuse to turn the filter on when the SSH session Ansible (or its operator) came in on would be cut: neither from the cluster's networks or a trusted interface nor to an open port. |
 <!-- END GENERATED: role-variables:ingress_policy -->
 

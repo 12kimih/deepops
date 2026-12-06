@@ -1,0 +1,102 @@
+---
+# promtool test rules for roles/prometheus/files/rules/ingress-policy.yml (the neighbour
+# metrics of roles/ingress_policy, cluster_tools.neighbour_metrics).
+rule_files:
+  - ../../roles/prometheus/files/rules/*.yml
+evaluation_interval: 1m
+
+tests:
+  - name: a stranger in the cluster's range warns after five minutes, seen by every host
+    interval: 1m
+    input_series:
+      - series: 'ingress_policy_neighbour_unknown{host="n1", instance="n1:9100", interface="eth0", address="10.9.7.7", mac="02:00:00:00:00:77"}'
+        values: '1x10'
+      - series: 'ingress_policy_neighbour_unknown{host="n2", instance="n2:9100", interface="eth0", address="10.9.7.7", mac="02:00:00:00:00:77"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: IngressUnknownNeighbour
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: IngressUnknownNeighbour
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9100", interface: eth0, address: 10.9.7.7, mac: "02:00:00:00:00:77"}
+            exp_annotations:
+              evidence: "Seen by: n1 on eth0 as 02:00:00:00:00:77, n2 on eth0 as 02:00:00:00:00:77."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "n1 sees 10.9.7.7 (02:00:00:00:00:77) on eth0, a cluster address no inventory host has"
+              description: "A machine on the cluster's segment uses an address of the cluster's network. Find it by its MAC (the switch's address table); add it to the inventory if it belongs to the cluster, or have it removed."
+          - exp_labels: {severity: warning, host: n2, instance: "n2:9100", interface: eth0, address: 10.9.7.7, mac: "02:00:00:00:00:77"}
+            exp_annotations:
+              evidence: "Seen by: n1 on eth0 as 02:00:00:00:00:77, n2 on eth0 as 02:00:00:00:00:77."
+              dashboard: "d/node-exporter-hosts?var-nodename=n2&"
+              summary: "n2 sees 10.9.7.7 (02:00:00:00:00:77) on eth0, a cluster address no inventory host has"
+              description: "A machine on the cluster's segment uses an address of the cluster's network. Find it by its MAC (the switch's address table); add it to the inventory if it belongs to the cluster, or have it removed."
+
+  - name: a host's address at another MAC is critical after two minutes
+    interval: 1m
+    input_series:
+      - series: 'ingress_policy_neighbour_mac_mismatch{host="n1", instance="n1:9100", interface="eth0", address="10.9.2.1", mac="02:00:00:00:00:66", declared_mac="02:00:00:00:00:21"}'
+        values: '1x5'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: IngressNeighbourMacChanged
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: IngressNeighbourMacChanged
+        exp_alerts:
+          - exp_labels: {severity: critical, host: n1, instance: "n1:9100", interface: eth0, address: 10.9.2.1, mac: "02:00:00:00:00:66", declared_mac: "02:00:00:00:00:21"}
+            exp_annotations:
+              evidence: "Seen by: n1 as 02:00:00:00:00:66."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "n1 sees 10.9.2.1 at 02:00:00:00:00:66, not its declared 02:00:00:00:00:21"
+              description: "Either the host's network card was replaced (put the new MAC in its cluster_mac and run the ingress policy on every host) or another machine answers for the host's address. With MAC binding on, its traffic is dropped."
+
+  - name: ARP answered across interfaces warns at once
+    interval: 1m
+    input_series:
+      - series: 'ingress_policy_neighbour_off_interface{host="n1", instance="n1:9100", interface="pub0", address="198.51.100.7", network_interface="bmc0"}'
+        values: '1x3'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: IngressArpAcrossInterfaces
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9100", interface: pub0, address: 198.51.100.7, network_interface: bmc0}
+            exp_annotations:
+              evidence: "Others on that interface: 198.51.100.7."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "n1 answered 198.51.100.7 on pub0, an address of bmc0's network"
+              description: "The host answers ARP for an address of one interface on another (net.ipv4.conf.all.arp_ignore is not 1): set ingress_policy_arp_strict and run the ingress policy on the host."
+
+  - name: neighbour metrics that stop or never come warn
+    interval: 1m
+    input_series:
+      - series: 'ingress_policy_neighbours_last_success_timestamp_seconds{host="n1", instance="n1:9100"}'
+        values: '0x20'
+      - series: 'node_systemd_unit_state{host="n2", instance="n2:9100", name="neighbour-metrics.service", state="inactive"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: IngressNeighbourMetricsStale
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: IngressNeighbourMetricsStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
+            exp_annotations:
+              evidence: "Last success 16m 0s ago. Units: no data. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "Neighbour metrics from n1 are over 15 minutes old"
+              description: "The metrics timer stopped: `systemctl status neighbour-metrics.timer` on the host."
+      - eval_time: 14m
+        alertname: IngressNeighbourMetricsNeverReported
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: IngressNeighbourMetricsNeverReported
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n2, instance: "n2:9100"}
+            exp_annotations:
+              evidence: "Units: neighbour-metrics.service inactive. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n2&"
+              summary: "n2 has reported no neighbour metrics for 15 minutes"
+              description: "`systemctl status neighbour-metrics.timer` and `journalctl -u neighbour-metrics` on the host."

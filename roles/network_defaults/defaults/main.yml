@@ -16,6 +16,26 @@ cluster_networks: []
 # peers read it there too (plugins/filter/networks.py, cluster_addresses).
 cluster_address: "{{ (hostvars | cluster_addresses([inventory_hostname], cluster_networks))[inventory_hostname] }}"
 
+# The cluster's hosts and their addresses as the inventory states them, never as facts
+# find them (a peer without facts would drop out of what is trusted and be cut off):
+# each host's cluster_address, else its ansible_host when that is an address inside
+# cluster_networks (plugins/filter/networks.py, inventory_cluster_addresses).
+cluster_hosts: "{{ groups['all'] | default([]) }}"
+cluster_host_addresses: >-
+  {{ (hostvars | inventory_cluster_addresses(cluster_hosts, cluster_networks)).values()
+     | select | unique | sort }}
+# The sources trusted as the cluster's own: what reaches every port (roles/ingress_policy),
+# who mounts the exports (roles/nfs nfs_export_clients), who is never banned
+# (roles/fail2ban). The whole of cluster_networks by default; cluster_host_addresses
+# trusts only the inventory's hosts, so a machine on a shared segment that gives itself
+# a free address of the range is not one of them.
+cluster_trusted_sources: "{{ cluster_networks }}"
+# The MAC of the interface that holds this host's cluster address, per host in the
+# inventory (aa:bb:cc:dd:ee:ff), declared, never learned: roles/ingress_policy binds
+# each address to it (ingress_policy_mac_binding) and the neighbour metrics compare
+# with it. A replaced network card needs the new MAC here first (docs/slurm-cluster/egress-policy.md).
+cluster_mac: ""
+
 # Where users may connect outside the cluster (roles/egress_policy) and the names the
 # local resolver blocks (roles/dns_resolver), one switch for both. reject: the egress
 # policy rejects what it does not allow and the resolver answers NXDOMAIN for tunnel

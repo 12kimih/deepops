@@ -22,8 +22,8 @@ fail2ban_settings: {}
 # connection. false ignores them (the jail's ignoreregex, jail.conf(5)); a wrong
 # password still counts on its own line ("Failed password").
 fail2ban_sshd_count_auth_limit: true
-# Addresses never banned, besides the host's own: the cluster's networks
-# (roles/network_defaults). A range rather than each host's address, so a host whose
-# facts are stale or missing is still never banned; it must not hold a range the hosts
-# share with others.
-fail2ban_ignoreip: "{{ cluster_networks }}"
+# Addresses never banned, besides the host's own: the sources the cluster trusts
+# (cluster_trusted_sources, roles/network_defaults: its networks, or the inventory's host
+# addresses, never facts, so a host whose facts are stale or missing is still never
+# banned); it must not hold a range the hosts share with others.
+fail2ban_ignoreip: "{{ cluster_trusted_sources }}"

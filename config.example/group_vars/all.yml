@@ -62,6 +62,14 @@
 # /etc/hosts and host-based SSH) is its address in them.
 #cluster_networks: []
 #cluster_networks: [10.0.0.0/16]  # example
+# On a segment shared with others (a building network bridged into the cluster's
+# switch), trust only the inventory's hosts (their cluster_address or ansible_host),
+# never a free address of the range: ingress, NFS clients, fail2ban.
+#cluster_trusted_sources: "{{ cluster_networks }}"
+#cluster_trusted_sources: "{{ cluster_host_addresses }}"  # example
+# Per host (host_vars): the MAC of the interface holding its cluster address, for
+# ingress_policy_mac_binding.
+#cluster_mac: "02:00:00:00:00:01"  # example
 
 # Egress policy (roles/egress_policy, docs/slurm-cluster/egress-policy.md): outside
 # the cluster, users reach only web, DNS, NTP and rate-limited SSH; the administrators
@@ -91,6 +99,14 @@
 #ingress_policy_udp_ports: []
 #ingress_policy_trusted_interfaces: [tailscale0]  # example
 #ingress_policy_lockout_check: true
+# A shared segment (docs/slurm-cluster/egress-policy.md): each trusted address bound to
+# its host's cluster_mac, ARP answered only on the interface asked, nothing new forwarded
+# into the BMC network, strangers in the range reported.
+#ingress_policy_mac_binding: false
+#ingress_policy_arp_strict: false
+#ingress_policy_forward_protected_interfaces: []
+#ingress_policy_forward_protected_interfaces: "{{ [bmc_mgmt_interface] if bmc_mgmt_interface | default('') | length > 0 else [] }}"  # example
+#ingress_policy_neighbour_metrics: false
 
 # Local resolver (roles/dns_resolver, slurm_enable_dns_resolver): unbound on loopback,
 # forwarding to the site's resolvers, answering NXDOMAIN for tunnel services.
@@ -164,7 +180,7 @@
 # fail2ban (roles/fail2ban; switch slurm_enable_fail2ban / kube_enable_fail2ban): the
 # site's [DEFAULT] settings over the distribution's, and addresses never banned.
 #fail2ban_settings: {}  # e.g. {bantime: 1h, findtime: 10m, maxretry: 5}
-#fail2ban_ignoreip: "{{ cluster_networks }}"
+#fail2ban_ignoreip: "{{ cluster_trusted_sources }}"
 
 # The shells people log in with: installed on every host, each reading /etc/profile.d
 # (roles/login_shells). Default: every shell people.yml gives an active person, and bash.
@@ -278,7 +294,7 @@
 #nfs_exports:  # example
 #  - path: /export/shared
 #    options: "rw,sync,root_squash,no_subtree_check"
-#nfs_export_clients: "{{ cluster_networks if cluster_networks | length > 0 else ['*'] }}"
+#nfs_export_clients: "{{ cluster_trusted_sources if cluster_networks | length > 0 else ['*'] }}"
 
 # NFS Client
 # This config will mount an NFS share on hosts. An entry without `options` is mounted

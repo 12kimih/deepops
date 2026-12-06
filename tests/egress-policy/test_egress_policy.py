@@ -34,6 +34,9 @@ spec.loader.exec_module(networks)
 spec = importlib.util.spec_from_file_location("nft_table", ROOT / "plugins" / "filter" / "nft_table.py")
 nft_table = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(nft_table)
+spec = importlib.util.spec_from_file_location("bmc", ROOT / "plugins" / "filter" / "bmc.py")
+bmc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bmc)
 
 
 NETWORK = ROOT / "roles" / "network_defaults"
@@ -52,9 +55,13 @@ def render(role, name, host="n1", groups=None, **overrides):
     env = jinja2.Environment(loader=jinja2.FileSystemLoader(role / "templates"), trim_blocks=True)
     env.filters.update(networks.FilterModule().filters())
     env.filters.update(nft_table.FilterModule().filters())
+    env.filters.update(bmc.FilterModule().filters())
     env.filters["to_json"] = json.dumps
     env.filters["comment"] = lambda text: "# " + text
     env.filters["regex_replace"] = lambda text, pattern, repl="": re.sub(pattern, repl, text)
+    env.filters["combine"] = lambda *dicts: {k: v for d in dicts for k, v in d.items()}
+    env.filters["zip"] = lambda *seqs: list(zip(*seqs))
+    env.filters["bool"] = lambda value: str(value).lower() in ("true", "yes", "1", "on")
     values = {**load(role), "ansible_managed": "managed", "node_exporter_prom_dir": "/run/prometheus"}
     values.update(inventory_hostname=host, groups=groups or {"slurm-login": ["login1"]})
     nets = ["192.0.2.0/24", "198.51.100.7", "2001:db8::/32"]
@@ -105,6 +112,47 @@ class Filters(unittest.TestCase):
             {"a": "10.0.0.1", "b": "10.0.0.2", "c": "10.0.5.5", "d": "", "e": "", "gone": ""},
         )
 
+    def test_inventory_addresses_never_come_from_facts(self):
+        nets = ["10.0.0.0/16"]
+        hostvars = {
+            "a": {"ansible_host": "10.0.0.1", "cluster_mac": "AA:BB:CC:DD:EE:01"},
+            # A pinned cluster_address wins over ansible_host; facts are never read.
+            "b": {"ansible_host": "b.example", "cluster_address": "10.0.0.2",
+                  "ansible_facts": {"all_ipv4_addresses": ["10.0.9.9"]}},
+            # A public ansible_host and only facts inside the networks: no address.
+            "c": {"ansible_host": "203.0.113.3", "ansible_facts": {"all_ipv4_addresses": ["10.0.0.3"]}},
+        }  # fmt: skip
+        self.assertEqual(networks.inventory_cluster_addresses(hostvars, ["a", "b", "c", "gone"], nets),
+                         {"a": "10.0.0.1", "b": "10.0.0.2", "c": "", "gone": ""})  # fmt: skip
+        self.assertEqual(networks.inventory_cluster_macs(hostvars, ["a", "b", "c"], nets),
+                         {"10.0.0.1": "aa:bb:cc:dd:ee:01", "10.0.0.2": ""})  # fmt: skip
+
+    def test_mac_binding_is_refused_where_it_would_cut_a_host_off(self):
+        nets = ["10.0.0.0/16"]
+
+        def host(address, declared, real, secondary=False):
+            iface = {"device": "eth0", "macaddress": real}
+            iface.update(
+                {"ipv4_secondaries": [{"address": address}]} if secondary else {"ipv4": {"address": address}}
+            )
+            return {
+                "ansible_host": address,
+                "cluster_mac": declared,
+                "ansible_facts": {"interfaces": ["eth0"], "eth0": iface},
+            }
+
+        good = {"a": host("10.0.0.1", "aa:bb:cc:dd:ee:01", "aa:bb:cc:dd:ee:01"),
+                "b": host("10.0.0.2", "AA:BB:CC:DD:EE:02", "aa:bb:cc:dd:ee:02", secondary=True)}  # fmt: skip
+        self.assertEqual(networks.cluster_mac_problems(good, ["a", "b"], nets), [])
+        bad = {**good,
+               "c": host("10.0.0.3", "aa:bb:cc:dd:ee:03", "aa:bb:cc:dd:ee:99"),
+               "d": host("10.0.0.4", "", "aa:bb:cc:dd:ee:04"),
+               "e": {"ansible_host": "10.0.0.5", "cluster_mac": "aa:bb:cc:dd:ee:05"},
+               "f": {"ansible_host": "f.example", "cluster_mac": "aa:bb:cc:dd:ee:06"}}  # fmt: skip
+        problems = networks.cluster_mac_problems(bad, ["a", "b", "c", "d", "e", "f"], nets)
+        self.assertEqual([p.split(":")[0] for p in problems], ["c", "d", "e", "f"])
+        self.assertIn("10.0.0.3 is on MAC aa:bb:cc:dd:ee:99, cluster_mac says aa:bb:cc:dd:ee:03", problems[0])
+
     def test_ports(self):
         self.assertTrue(networks.port_in_ports("22", [22]))
         self.assertTrue(networks.port_in_ports(60005, [22, "60000-60010"]))
@@ -121,6 +169,33 @@ class Ruleset(unittest.TestCase):
         self.assertIn("elements = { 2001:db8::/32 };", text)
         self.assertIn("set exempt_uids { typeof meta skuid; elements = { 1001, 1003 }; }", text)
         self.assertIn("meta skuid { 1000-60000, 65536-4294967294 } jump user", text)
+
+    def test_users_never_reach_the_bmc_networks_administrators_do(self):
+        hostvars = {"m": {"bmc_mgmt_address": "198.51.100.1/24", "bmc_ipaddr": "198.51.100.10"},
+                    "n": {"bmc_ipaddr": "203.0.113.7"}, "o": {}}  # fmt: skip
+        self.assertEqual(
+            bmc.bmc_networks(hostvars, ["m", "n", "o", "gone"]), ["198.51.100.0/24", "203.0.113.7/32"]
+        )
+        text = self.nft(hostvars=hostvars, groups={"all": ["m", "n", "o"], "slurm-login": []})
+        self.assertIn(
+            "set denied4 { type ipv4_addr; flags interval; auto-merge; elements = { 198.51.100.0/24, 203.0.113.7/32 }; }",
+            text,
+        )
+        user = text[text.index("chain user") :]
+        # After replies, before the cluster's networks and every allowed port.
+        self.assertLess(
+            user.index("ct state established,related accept"),
+            user.index("ip daddr @denied4 jump denied_reject"),
+        )
+        self.assertLess(
+            user.index("ip daddr @denied4 jump denied_reject"), user.index("ip daddr @internal4 accept")
+        )
+        self.assertIn("chain denied_reject", text)
+        # Administrators are accepted in the output chain before the user chain.
+        output = text[text.index("chain output") : text.index("chain user")]
+        self.assertLess(output.index("meta skuid @exempt_uids accept"), output.index("jump user"))
+        # No BMC in the inventory: no rule and no reason.
+        self.assertNotIn("denied", self.nft())
 
     def test_web_ntp_and_ping_but_not_quic(self):
         text = self.nft()
@@ -211,6 +286,44 @@ class Ingress(unittest.TestCase):
         self.assertNotIn("iifname", self.nft())
         self.assertNotIn("hook output", text)
 
+    def test_the_trusted_sources_may_be_the_inventory_hosts_alone(self):
+        text = self.nft(ingress_policy_internal_sources=["192.0.2.7", "192.0.2.8"])
+        self.assertIn(
+            "set internal4 { type ipv4_addr; flags interval; auto-merge; elements = { 192.0.2.7/32, 192.0.2.8/32 }; }",
+            text,
+        )
+        self.assertIn("set internal6 { type ipv6_addr; flags interval; auto-merge; }", text)
+
+    def test_defaults_bind_no_mac_and_guard_no_interface(self):
+        text = self.nft()
+        for absent in ("bound4", "hook forward", "dropped_mac", "table arp ingress_policy {\n"):
+            self.assertNotIn(absent, text)
+
+    def test_mac_binding_drops_an_impostor_before_any_accept(self):
+        hostvars = {"a": {"ansible_host": "192.0.2.1", "cluster_mac": "aa:bb:cc:dd:ee:01"},
+                    "b": {"ansible_host": "192.0.2.2", "cluster_mac": "aa:bb:cc:dd:ee:02"}}  # fmt: skip
+        text = self.nft(ingress_policy_mac_binding=True, hostvars=hostvars, cluster_hosts=["a", "b"])
+        self.assertIn("set bound4 { type ether_addr . ipv4_addr; elements = "
+                      "{ aa:bb:cc:dd:ee:01 . 192.0.2.1, aa:bb:cc:dd:ee:02 . 192.0.2.2 }; }", text)  # fmt: skip
+        drop = text.index(
+            'ip saddr @bound_addresses4 ether saddr . ip saddr != @bound4 counter name "dropped_mac" drop'
+        )
+        self.assertLess(text.index('iif "lo" accept'), drop)
+        self.assertLess(drop, text.index("ct state established,related accept"))
+        arp = text[text.index("table arp ingress_policy {\n") :]
+        self.assertIn("set bound4 { type ipv4_addr . ether_addr; elements = "
+                      "{ 192.0.2.1 . aa:bb:cc:dd:ee:01, 192.0.2.2 . aa:bb:cc:dd:ee:02 }; }", arp)  # fmt: skip
+        self.assertIn("arp saddr ip @bound_addresses4 arp saddr ip . arp saddr ether != @bound4", arp)
+
+    def test_nothing_new_is_forwarded_into_a_protected_interface(self):
+        text = self.nft(
+            ingress_policy_forward_protected_interfaces=["bmc0"], ingress_policy_trusted_interfaces=["vpn0"]
+        )
+        forward = text[text.index("chain forward") :]
+        self.assertIn("type filter hook forward priority filter; policy accept;", forward)
+        self.assertLess(forward.index('oifname { "bmc0" } ct state established,related accept'),
+                        forward.index('oifname { "bmc0" } iifname != { "bmc0", "vpn0" } counter name "dropped_forward" drop'))  # fmt: skip
+
 
 class OneTablePerRole(unittest.TestCase):
     def test_paths_are_named_after_the_table(self):
@@ -241,10 +354,42 @@ class OneTablePerRole(unittest.TestCase):
             with self.subTest(table=table):
                 text = render(role, template)
                 self.assertNotRegex(text, r"(?m)^\s*flush ruleset")
+                # The ingress table's arp twin is always created and deleted, so a load
+                # without MAC binding removes an earlier one.
+                twin = (
+                    [f"table arp {table}", f"delete table arp {table}"] if table == "ingress_policy" else []
+                )
                 self.assertEqual(
                     re.findall(r"(?m)^(?:delete )?table \S+ \S+", text),
-                    [f"table inet {table}", f"delete table inet {table}", f"table inet {table}"],
+                    [f"table inet {table}", f"delete table inet {table}", *twin, f"table inet {table}"],
                 )
+
+
+class PortOwner(unittest.TestCase):
+    def test_declarations_become_port_and_uid_pairs(self):
+        self.assertEqual(
+            nft_table.port_owner_elements([{"port": 9090, "uids": [65534, 0, 65534]}, {"port": 514, "proto": "udp", "uids": [0]}]),
+            {"tcp": [{"port": 9090, "element": "9090 . 0"}, {"port": 9090, "element": "9090 . 65534"}],
+             "udp": [{"port": 514, "element": "514 . 0"}]},
+        )  # fmt: skip
+        for bad in ([{"port": 0, "uids": [1]}], [{"port": 80, "uids": []}], [{"port": 80, "uids": ["nobody"]}],
+                    [{"port": 80, "uids": [1], "proto": "sctp"}]):  # fmt: skip
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                nft_table.port_owner_elements(bad)
+
+    def test_only_the_owners_socket_answers_from_the_port(self):
+        text = render(ROOT / "roles" / "nft_table", "port-owner.nft.j2", nft_table_port_owner="prometheus",
+                      nft_table_port_owner_ports=[{"port": 9090, "uids": [65534]}])  # fmt: skip
+        self.assertEqual(re.findall(r"(?m)^(?:delete )?table \S+ \S+", text),
+                         ["table inet port_owner_prometheus", "delete table inet port_owner_prometheus",
+                          "table inet port_owner_prometheus"])  # fmt: skip
+        self.assertIn("set tcp_owners { typeof tcp sport . meta skuid; elements = { 9090 . 65534 }; }", text)
+        self.assertIn(
+            'tcp sport @tcp_owned tcp sport . meta skuid != @tcp_owners counter name "dropped_not_owner" drop',
+            text,
+        )
+        self.assertIn("type filter hook output priority filter; policy accept;", text)
+        self.assertNotIn("udp", text.split("chain output")[1])
 
 
 class SshClient(unittest.TestCase):

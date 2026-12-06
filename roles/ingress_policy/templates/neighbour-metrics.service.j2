@@ -1,0 +1,20 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Write the neighbour table's strangers for node_exporter
+
+[Service]
+Type=oneshot
+TimeoutStartSec=50
+# The directory may sit on /run, which is empty after a boot.
+ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
+# The table is readable by any user, so the program runs as none (a transient user);
+# systemd opens its output file, and the finished file replaces the textfile in one
+# rename (node_exporter never reads half of it; it reads only *.prom).
+DynamicUser=yes
+StandardOutput=truncate:{{ node_exporter_prom_dir }}/.{{ _ingress_policy_textfile }}.new
+ExecStart={{ _ingress_policy_metrics_command }} {{ _ingress_policy_metrics_config }} -
+ExecStartPost=+/bin/mv -f {{ node_exporter_prom_dir }}/.{{ _ingress_policy_textfile }}.new {{ node_exporter_prom_dir }}/{{ _ingress_policy_textfile }}
+Nice=10
+NoNewPrivileges=true
+SyslogLevel=notice
+LogLevelMax=notice

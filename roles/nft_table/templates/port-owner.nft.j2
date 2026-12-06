@@ -1,0 +1,27 @@
+#!/usr/sbin/nft -f
+# roles/nft_table (Ansible managed): the local ports {{ nft_table_port_owner }} owns, which
+# only their owners' sockets may answer from. Only this table is replaced.
+{% set name = 'port_owner_' ~ nft_table_port_owner %}
+{% set ports = nft_table_port_owner_ports | port_owner_elements %}
+table inet {{ name }} {}
+delete table inet {{ name }}
+
+table inet {{ name }} {
+	counter dropped_not_owner {}
+{% for proto in ['tcp', 'udp'] if ports[proto] %}
+	set {{ proto }}_owned { type inet_service; elements = { {{ ports[proto] | map(attribute='port') | unique | sort | join(', ') }} }; }
+	set {{ proto }}_owners { typeof {{ proto }} sport . meta skuid; elements = { {{ ports[proto] | map(attribute='element') | join(', ') }} }; }
+{% endfor %}
+
+	# A packet from an owned port whose socket belongs to another uid: another user's
+	# listener on the port (while the owner restarts) answers no one. meta skuid is the
+	# socket's owner (nft(8): "UID associated with originating socket"; a reply comes from
+	# the accepting socket, a SYN-ACK from the listener's); a packet without a socket (a
+	# kernel reset) never matches.
+	chain output {
+		type filter hook output priority filter; policy accept;
+{% for proto in ['tcp', 'udp'] if ports[proto] %}
+		{{ proto }} sport @{{ proto }}_owned {{ proto }} sport . meta skuid != @{{ proto }}_owners counter name "dropped_not_owner" drop
+{% endfor %}
+	}
+}

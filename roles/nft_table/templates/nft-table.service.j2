@@ -4,7 +4,8 @@
 # up. `systemctl stop` removes the table (it is off until the next start); `systemctl
 # reload` replaces it in one transaction. After each load the file's checksum goes to
 # {{ paths.loaded }}: what the kernel holds. Ordered after nftables.service and
-# restarted with it, because its `flush ruleset` would remove the table too.
+# restarted with it, because its `flush ruleset` would remove the table too (where a site
+# leaves it unmasked, nft_table_distribution_service).
 [Unit]
 Description={{ nft_table_description }}
 Documentation=man:nft(8)
@@ -28,6 +29,9 @@ ExecStartPost=/bin/sh -c 'sha256sum {{ paths.ruleset }} > {{ paths.loaded }}'
 ExecReload=/usr/sbin/nft -f {{ paths.ruleset }}
 ExecReload=/bin/sh -c 'sha256sum {{ paths.ruleset }} > {{ paths.loaded }}'
 ExecStop=-/usr/sbin/nft delete table inet {{ nft_table_name }}
+{% for family in nft_table_families | reject('eq', 'inet') if nft_table_ruleset is search('(?m)^table ' ~ family ~ ' ' ~ nft_table_name ~ ' [{][}]$') %}
+ExecStop=-/usr/sbin/nft delete table {{ family }} {{ nft_table_name }}
+{% endfor %}
 ExecStopPost=-/bin/rm -f {{ paths.loaded }}
 
 [Install]

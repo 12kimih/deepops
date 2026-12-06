@@ -1,7 +1,10 @@
 """What systemd-sysctl applies at boot, from `systemd-analyze cat-config sysctl.d`.
 
 The files are printed in the order boot applies them, each after a "# <path>" header;
-the last assignment of a key wins. Keys may be written with "/" for ".".
+the last assignment of a key wins. A key is read as sysctl.d(5) reads it: "If the first
+separator is a slash, remaining slashes and dots are left intact. If the first
+separator is a dot, dots and slashes are interchanged", so net/ipv4/conf/eth0.100/rp_filter
+and net.ipv4.conf.eth0/100.rp_filter are one key. A glob is compared as written.
 
 text | sysctl_boot_values                    -> {key: {"value": v, "file": path}}
 text | sysctl_boot_mismatches({key: value})  -> one line per key boot sets otherwise
@@ -21,7 +24,12 @@ HEADER = re.compile(r"^# (/\S+\.conf)$")
 
 
 def _key(key):
-    return key.strip().lstrip("-").strip().replace("/", ".")
+    """KEY as one form: dotted where no part of its path holds a dot, else the path."""
+    key = key.strip().lstrip("-").strip()
+    first = re.search(r"[./]", key)
+    path = key.translate(str.maketrans("./", "/.")) if first and first.group() == "." else key
+    parts = path.split("/")
+    return path if any("." in part for part in parts) else ".".join(parts)
 
 
 def _value(value):

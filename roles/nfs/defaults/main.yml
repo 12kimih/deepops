@@ -13,10 +13,11 @@ nfs_shared_dirs: []
 nfs_state: present
 
 # Hosts or networks every export is offered to unless an entry sets its own clients: the
-# cluster's networks (roles/network_defaults; a range, so a host is never refused for
-# facts it has not reported yet), or "*" (any host that can reach the server) while
+# sources the cluster trusts (cluster_trusted_sources, roles/network_defaults: its
+# networks, or the inventory's host addresses, never facts, so a host is never refused
+# for facts it has not reported yet), or "*" (any host that can reach the server) while
 # cluster_networks is empty.
-nfs_export_clients: "{{ cluster_networks if cluster_networks | length > 0 else ['*'] }}"
+nfs_export_clients: "{{ cluster_trusted_sources if cluster_networks | length > 0 else ['*'] }}"
 
 # Number of nfsd (kernel NFS server) threads. rpc.nfsd(8): "By default, eight threads
 # are started", few for many concurrent clients under heavy random I/O: each nfsd thread

@@ -10,7 +10,8 @@
    user, gone 10 minutes after their last rejection, so the set says who is being
    refused now); audit mode counts it per user, protocol and port in audit_<reason> and
    lets it through. #}
-{% set reasons = ['port', 'ssh_user', 'ssh_node'] + (['dns'] if egress_policy_dns_local_only else []) %}
+{% set reasons = ['port', 'ssh_user', 'ssh_node'] + (['dns'] if egress_policy_dns_local_only else [])
+                 + (['denied'] if egress_policy_denied_networks | length > 0 else []) %}
 {% macro refuse(reason) %}
 	chain {{ reason }}_reject {
 		limit rate {{ egress_policy_log_rate }} log prefix "egress-policy {{ 'audit ' if egress_policy_mode == 'audit' else '' }}{{ reason | replace('_', ' ') }}: " level {{ egress_policy_log_level }} flags skuid
@@ -40,6 +41,10 @@ table inet egress_policy {
 
 	set internal4 { type ipv4_addr; flags interval; auto-merge;{{ elements(v4) }} }
 	set internal6 { type ipv6_addr; flags interval; auto-merge;{{ elements(v6) }} }
+{% if egress_policy_denied_networks | length > 0 %}
+	set denied4 { type ipv4_addr; flags interval; auto-merge;{{ elements(egress_policy_denied_networks | networks_of_version(4)) }} }
+	set denied6 { type ipv6_addr; flags interval; auto-merge;{{ elements(egress_policy_denied_networks | networks_of_version(6)) }} }
+{% endif %}
 	set exempt_uids { typeof meta skuid;{{ elements(egress_policy_exempt_uids | map('int') | unique | sort) }} }
 
 	# A token bucket per user and destination; an idle entry expires once full again.
@@ -57,6 +62,11 @@ table inet egress_policy {
 
 	chain user {
 		ct state established,related accept
+{% if egress_policy_denied_networks | length > 0 %}
+		# Never to these, whatever the port (the BMC networks).
+		ip daddr @denied4 jump denied_reject
+		ip6 daddr @denied6 jump denied_reject
+{% endif %}
 {% if egress_policy_dns_local_only %}
 		# Only this host's resolver (on loopback, accepted above) answers users.
 		meta l4proto { tcp, udp } th dport { 53, 853 } jump dns_reject

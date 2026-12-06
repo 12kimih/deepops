@@ -1,4 +1,43 @@
 ---
+# Where the role keeps what it installs; fixed, so absent finds what present wrote.
+_ingress_policy_sysctl_file: "{{ deepops_sysctl_prefix }}ingress_policy.conf"
+_ingress_policy_metrics_command: /usr/local/libexec/neighbour-metrics
+_ingress_policy_metrics_config: "{{ cluster_tools_lib_config_dir }}/neighbour-metrics.json"
+_ingress_policy_metrics_units: [neighbour-metrics.service, neighbour-metrics.timer]
+_ingress_policy_textfile: neighbours.prom
+
+# ingress_policy_arp_strict, as the kernel's ip-sysctl document states each key:
+# arp_ignore and arp_announce take the larger of conf/all and the interface's, so all
+# is enough; send_redirects is on while all OR the interface's is on, so every
+# interface needs its own 0. A network card that exists before systemd-sysctl runs keeps
+# the default it was created with, so each PCI interface is named (udev applies its keys
+# again when it appears, systemd's 99-systemd.rules); later ones (bridges, VLANs, bonds)
+# take conf/default. `_reset` is what the kernel starts with.
+_ingress_policy_interfaces: >-
+  {{ (ansible_facts | default({})).interfaces | default([]) | reject('search', '[./]') | select('in', ansible_facts)
+     | map('extract', ansible_facts) | selectattr('pciid', 'defined') | map(attribute='device') | sort }}
+_ingress_policy_redirect_keys: >-
+  {{ _ingress_policy_interfaces | map('regex_replace', '^', 'net.ipv4.conf.')
+     | map('regex_replace', '$', '.send_redirects') | list }}
+_ingress_policy_arp_sysctls: >-
+  {{ {'net.ipv4.conf.all.arp_ignore': 1, 'net.ipv4.conf.all.arp_announce': 2,
+      'net.ipv4.conf.all.send_redirects': 0, 'net.ipv4.conf.default.send_redirects': 0}
+     | combine(dict(_ingress_policy_redirect_keys | zip([0] * (_ingress_policy_redirect_keys | length)))) }}
+_ingress_policy_arp_sysctls_reset: >-
+  {{ {'net.ipv4.conf.all.arp_ignore': 0, 'net.ipv4.conf.all.arp_announce': 0,
+      'net.ipv4.conf.all.send_redirects': 1, 'net.ipv4.conf.default.send_redirects': 1}
+     | combine(dict(_ingress_policy_redirect_keys | zip([1] * (_ingress_policy_redirect_keys | length)))) }}
+
 # What the component installs, for its record (roles/component_record): the table's
-# ruleset and unit (roles/nft_table). nftables ships with the OS and stays.
-ingress_policy_items: "{{ 'ingress_policy' | nft_table_items }}"
+# ruleset and unit (roles/nft_table), and the kernel settings file and the neighbour
+# metrics while they are on, so turning one off removes it. nftables ships with the OS.
+_ingress_policy_metrics_items: >-
+  {{ _ingress_policy_metrics_units | map('regex_replace', '^', 'unit:') | list
+     + _ingress_policy_metrics_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
+     + ['file:' ~ _ingress_policy_metrics_command, 'file:' ~ _ingress_policy_metrics_config,
+        'file:' ~ node_exporter_prom_dir ~ '/' ~ _ingress_policy_textfile,
+        'file:' ~ cluster_tools_lib_config_records ~ '/ingress_policy.json'] }}
+ingress_policy_items: >-
+  {{ 'ingress_policy' | nft_table_items
+     + (['file:' ~ _ingress_policy_sysctl_file] if ingress_policy_arp_strict | bool else [])
+     + (_ingress_policy_metrics_items if ingress_policy_neighbour_metrics | bool else []) }}

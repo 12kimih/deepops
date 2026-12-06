@@ -10,6 +10,9 @@ lan | bmc_auth_enables(['md5'])                  -> the 5 bytes of LAN parameter
                                                     IPMI 1.5 sessions off)
 lan | bmc_cipher_privs([3, 17])                  -> the 15-character privilege list that
                                                     leaves exactly those suites open (ADMIN)
+hostvars | bmc_networks(hosts)                   -> the BMC networks the inventory names: each
+                                                    host's bmc_mgmt_address as its network, and
+                                                    each bmc_ipaddr outside those as itself
 
 `lan print` is the only readable source of the channel's settings: every change the role
 makes is computed from it here, in one place.
@@ -21,12 +24,25 @@ auth` cannot name it, and compares each level and type with strcasecmp against t
 of its comma list, so of "callback,user,operator,admin" it sets admin alone and only warns
 about the others (ipmitool 1.8.19 to master).
 
-Cipher suite privileges (LAN parameter 24) are one nibble per *entry* of the BMC's
-cipher suite list (parameter 23, "RMCP+ Cipher Suites"), in that order, not per suite
-ID: a BMC listing 1,2,3,6,7,8,11,12,15,16,17 prints "aaaaaaaaaaaXXXX", eleven levels
-then four unused. ipmitool passes the 15 nibbles through in order either way.
+Cipher suite privileges (LAN parameter 24) are written here one nibble per *entry* of
+the BMC's cipher suite list (parameter 23, "RMCP+ Cipher Suites"), in that order. That
+reading is NOT settled: ipmitool passes the 15 characters through in order either way
+(lib/ipmi_lanp.c), but its man page and its own comment there say a position is a suite
+*number* ("the first character represents cipher suite 0"), and so do FreeIPMI
+(ipmi-config indexes the levels by suite ID: "is_supported does not map to privileges
+array") and OpenBMC (levels stored as CipherID0..15). A firmware listing
+1,2,3,6,7,8,11,12,15,16,17 that prints "aaaaaaaaaaaXXXX" fits the entry reading; 15
+nibbles cannot reach suite 17 by number. The IPMI 2.0 specification decides; it could not
+be fetched. Under the number reading this writes the wrong suites (for [3, 17] on that
+list: positions 2 and 10, i.e. suites 2 and 10). The test that tells (root on a node,
+then the BMC password from the head node), in docs/deepops/bmc.md:
+  ipmitool -I open lan print 1 | grep -E 'RMCP. Cipher Suites|Cipher Suite Priv Max'
+  ipmitool -I lanplus -H BMC -U USER -E -C 3 chassis power status   # entry reading: works
+  ipmitool -I lanplus -H BMC -U USER -E -C 2 chassis power status   # number reading: works
+Exactly one of the two sessions opens.
 """
 
+import ipaddress
 import re
 
 # The privilege levels `lan set <ch> auth` takes (ipmitool lib/ipmi_lanp.c); lan print
@@ -98,10 +114,27 @@ def bmc_cipher_privs(lan, allowed):
     return "".join("a" if s in allowed else "X" for s in suites).ljust(PRIVS_LENGTH, "X")
 
 
+def bmc_networks(hostvars, hosts):
+    nets, addresses = set(), set()
+    for host in hosts or []:
+        host_vars = hostvars[host] if host in hostvars else {}
+        mgmt = str(host_vars.get("bmc_mgmt_address") or "").strip()
+        if mgmt:
+            nets.add(ipaddress.ip_network(mgmt, strict=False))
+        bmc = str(host_vars.get("bmc_ipaddr") or "").strip()
+        if bmc:
+            addresses.add(ipaddress.ip_address(bmc))
+    nets |= {
+        ipaddress.ip_network(a) for a in addresses if not any(a in n for n in nets if n.version == a.version)
+    }
+    return [str(n) for n in sorted(nets, key=lambda n: (n.version, n))]
+
+
 class FilterModule:
     def filters(self):
         return {
             "bmc_lan": bmc_lan,
             "bmc_auth_enables": bmc_auth_enables,
             "bmc_cipher_privs": bmc_cipher_privs,
+            "bmc_networks": bmc_networks,
         }

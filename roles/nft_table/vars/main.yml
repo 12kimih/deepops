@@ -1,0 +1,5 @@
+---
+# The families a role's table may come in under its one name: inet (always) and arp
+# (address resolution, which inet does not see). The unit and the absent path delete a
+# table of the name in each, whichever the ruleset defined.
+nft_table_families: [inet, arp]
