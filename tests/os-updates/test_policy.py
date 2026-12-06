@@ -14,6 +14,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from ansible_yaml import load, render  # noqa: E402
+from repo_scan import tracked  # noqa: E402
 
 ROLE = ROOT / "roles" / "os_updates"
 SAMPLES = [
@@ -49,7 +50,16 @@ SAMPLES = [
     "python3.12",
     "tzdata",
     "libssl3t64",
+    "mariadb-server",
+    "slapd",
 ]
+# The distribution packages of stateful data stores (databases, directories, key-value
+# stores): their maintainer scripts stop and start them and may migrate their data on an
+# upgrade, so each one a role installs is held back.
+STATEFUL = re.compile(
+    r"\b(mariadb-server|mysql-server|postgresql(?:-\d+)?|redis-server|valkey-server|slapd|etcd(?:-server)?"
+    r"|mongodb(?:-org)?(?:-server)?|influxdb2?|memcached|clickhouse-server)\b"
+)
 
 
 def apt_patterns(distribution="Ubuntu"):
@@ -84,6 +94,30 @@ class HeldBackTests(unittest.TestCase):
         globs = load(ROLE / "defaults" / "main.yml")["os_updates_held_back"]
         for name in ("systemd", "libsystemd0", "udev", "libc6", "dbus"):
             self.assertTrue(any(fnmatchcase(name, g) for g in globs), name)
+
+    def test_every_held_pattern_has_its_reason(self):
+        held = load(ROLE / "defaults" / "main.yml")["os_updates_held_back"]
+        self.assertIsInstance(held, dict, "glob: reason")
+        for glob, reason in held.items():
+            with self.subTest(glob=glob):
+                self.assertTrue(isinstance(reason, str) and len(reason.split()) >= 3, reason)
+
+    def test_the_stateful_stores_the_roles_install_are_held_back(self):
+        held = load(ROLE / "defaults" / "main.yml")["os_updates_held_back"]
+        found = {}
+        for path in tracked("roles/*/tasks/*.yml", "roles/*/vars/*.yml"):
+            for name in STATEFUL.findall(path.read_text()):
+                found.setdefault(name, path.relative_to(ROOT).as_posix())
+        self.assertTrue({"mariadb-server", "slapd"} <= set(found), found)
+        for name, path in sorted(found.items()):
+            with self.subTest(package=name, role=path):
+                self.assertTrue(any(fnmatchcase(name, g) for g in held), f"{name} ({path}) is not held back")
+
+    def test_stateless_daemons_take_their_own_security_updates(self):
+        held = load(ROLE / "defaults" / "main.yml")["os_updates_held_back"]
+        for name in ("openssh-server", "chrony", "unbound", "sssd-common", "apache2", "rsyslog", "cron",
+                     "fail2ban", "polkitd"):  # fmt: skip
+            self.assertFalse(any(fnmatchcase(name, g) for g in held), name)
 
     def test_only_security_archives(self):
         for distribution in ("Ubuntu", "Debian"):

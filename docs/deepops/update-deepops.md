@@ -358,8 +358,13 @@ ansible-playbook playbooks/utilities/apt-upgrade.yml -e hostlist=<list-of-nodes>
 #### Every month, on its own (Slurm clusters)
 
 Unattended upgrades take security fixes daily but never the held-back stacks
-(`os_updates_held_back`: the kernel, libc, systemd, the GPU driver and CUDA, Slurm, the
-container runtime): those change only with a reboot, on a node without jobs. With
+(`os_updates_held_back`, each glob with its reason: the kernel, libc, systemd, the GPU
+driver and CUDA, Slurm, the container runtime, and the stateful databases, MariaDB and
+slapd, whose own scripts stop them and may migrate their data): those change only in a
+window, on a node without jobs. A stateless daemon (ssh, chrony, unbound, sssd, apache2)
+takes its own security update and restarts, as the distribution does. A deploy's install
+that would upgrade or remove a held package is refused unless its role owns that stack
+(`plugins/action/repo_package.py`). With
 `slurm_enable_rolling_updates` (`playbooks/slurm-cluster/rolling-updates.yml`,
 `roles/rolling_updates`) the controller takes the compute nodes through that each month,
 one at a time, through Slurm itself:

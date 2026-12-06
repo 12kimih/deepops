@@ -2,35 +2,47 @@
 # os_updates_policy and os_updates_metrics: roles/os_updates_defaults (the record's
 # readers depend on them too).
 
-# Packages unattended upgrades never touch (shell-style globs on the package name).
-# They change the kernel, GPU, scheduler, container or storage stack, or (systemd,
-# libc, dbus) their upgrade re-executes PID 1 or restarts core daemons under running
-# jobs; a daemon-reexec from an unattended upgrade can leave systemd hung. They are
-# upgraded in a maintenance window, with a reboot.
+# Packages unattended upgrades never touch: shell-style globs on the package name, each
+# with the reason it is held. Two kinds, and only these:
+#   - a stack whose upgrade changes what runs under jobs (the kernel, GPU, scheduler,
+#     container or storage stack), or re-executes PID 1 and restarts core daemons
+#     (systemd, libc, dbus): a daemon-reexec from an unattended upgrade can leave systemd
+#     hung;
+#   - a stateful database: its maintainer scripts stop it and start it again, and may
+#     convert, or dump and reload, its data on upgrade (mariadb-server's postinst stops
+#     and restarts it; slapd's preinst dumps its databases with slapcat), so an upgrade is
+#     an outage and a data migration that wants a window and a backup.
+# A stateless daemon (ssh, chrony, unbound, sssd, apache2, rsyslog, cron, fail2ban,
+# polkit) restarts on its own security update, the distribution's normal behavior. Held
+# packages are upgraded in a maintenance window (roles/maintenance, deepops-upgrade) or a
+# rolling update's reboot; os-updates-metrics counts them pending until then
+# (OsUpdatesOverdue after 40 days). A deploy-time install that would upgrade or remove one
+# is refused unless its role owns that stack (plugins/action/repo_package.py).
 os_updates_held_back:
-  - "linux-*"
-  - "kernel*"
-  - "systemd*"
-  - "libsystemd*"
-  - "udev"
-  - "libudev*"
-  - "libc6*"
-  - "libc-*"   # libc-bin, libc-dev-bin, libc-l10n: same glibc source as libc6
-  - "glibc*"
-  - "dbus*"
-  - "*nvidia*"
-  - "cuda*"
-  - "libcudnn*"
-  - "libnccl*"
-  - "datacenter-gpu-manager*"
-  - "slurm*"
-  - "*munge*"
-  - "nfs-*"
-  - "rpcbind"
-  - "mariadb-*"   # slurmdbd's database restarts on its own upgrade
-  - "docker-ce*"
-  - "containerd*"
-  - "enroot*"
+  "linux-*": the kernel and its modules; a new one takes effect only at a reboot
+  "kernel*": the kernel (RHEL family)
+  "systemd*": PID 1; its upgrade re-executes it under running jobs
+  "libsystemd*": systemd's library, upgraded with systemd
+  "udev": systemd's device manager, restarted on its upgrade
+  "libudev*": udev's library, upgraded with udev
+  "libc6*": glibc; its postinst re-executes PID 1 (daemon-reexec)
+  "libc-*": libc-bin, libc-dev-bin, libc-l10n, from glibc's source like libc6
+  "glibc*": glibc (RHEL family)
+  "dbus*": the system bus every service talks through (its upgrade reloads it)
+  "*nvidia*": the GPU driver, its kernel modules and libraries, one version on every node
+  "cuda*": the CUDA toolkit, bound to the driver version
+  "libcudnn*": cuDNN, bound to the CUDA version
+  "libnccl*": NCCL, bound to the CUDA version
+  "datacenter-gpu-manager*": DCGM, bound to the driver version
+  "slurm*": the scheduler; slurmctld and slurmd restart under running jobs
+  "*munge*": Slurm's authentication; every daemon needs the same key and version
+  "nfs-*": the NFS server and client under every home directory
+  "rpcbind": NFS's port mapper
+  "mariadb-*": a stateful database (slurmdbd's accounting store)
+  "slapd*": a stateful database (the directory roles/ldap_server runs)
+  "docker-ce*": the container engine; its postinst restarts it under the containers
+  "containerd*": the container runtime under Docker; its postinst restarts it
+  "enroot*": the container tool jobs run, with its capabilities
 
 # Whether needrestart may restart services after an upgrade. When false it only lists
 # them, so an upgrade never restarts nfs-server, slurmctld or similar under running jobs.
