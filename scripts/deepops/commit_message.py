@@ -63,13 +63,15 @@ def subject_problems(subject: str) -> list[str]:
     return found
 
 
-def problems(message: str) -> list[str]:
-    """What is wrong with one message; comment lines and the scissors part are not in it."""
+def problems(message: str, edited: bool = True) -> list[str]:
+    """What is wrong with one message. EDITED: a message file as git hands it to be
+    written, whose comment lines and scissors part are not in the commit; a committed
+    message (git log) has neither, so a line starting with "#" is its text and judged."""
     lines = []
     for line in message.splitlines():
-        if SCISSORS.match(line):
+        if edited and SCISSORS.match(line):
             break
-        if not line.startswith("#"):
+        if not (edited and line.startswith("#")):
             lines.append(line)
     while lines and not lines[-1].strip():
         lines.pop()
@@ -134,7 +136,7 @@ def main(argv: list[str]) -> int:
             sets = [opts.args]
         for revs in sets:
             for sha, body in commits(revs):
-                found = problems(body)
+                found = problems(body, edited=False)
                 report(sha[:12], found)
                 bad += len(found)
     if bad:

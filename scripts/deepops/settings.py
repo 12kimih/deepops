@@ -562,7 +562,11 @@ def deployed(config_dir, hosts):
     try:
         results = json.loads(out.stdout)["plays"][0]["tasks"][0]["hosts"]
     except (ValueError, KeyError, IndexError):
-        return {}
+        # Read as "no host has a record", every host was reported never deployed.
+        said = (out.stderr.strip().splitlines() or ["no output"])[-1]
+        raise SystemExit(
+            f"settings: could not read the deploy records through ansible (exit {out.returncode}): {said}"
+        )
     found = {}
     for host, result in results.items():
         records = result.get("ansible_local.deepops_deploy")
@@ -631,7 +635,8 @@ def cmd_diff(args):
         if added:
             print(f"  newly defined (they were unset): {', '.join(added)}")
     if starts and not found:
-        print("no setting changes on any host")
+        compared = sum(len(h) for h in starts.values())
+        print(f"no setting changes on the {compared} host(s) compared")
     return 0
 
 
