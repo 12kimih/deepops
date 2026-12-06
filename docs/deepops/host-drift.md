@@ -23,6 +23,7 @@ cluster_tools package beside its own modules).
 | `changed_conffiles` | hand | a package's conffile changed from what it ships (`dpkg --verify`), unless a role records it as its edit or its own service rewrites it (`host_drift_data_conffiles`: a database the package ships as a conffile, such as Dex's) |
 | `hand_apt` | hand | an apt run a person typed in the last `host_drift_apt_days` (apt's history; `host_drift_apt_tools` names the tools' command lines, see below) |
 | `pam` | hand | a `/etc/pam.d/common-*` line pam-auth-update wrote but the file no longer has, a record that differs from what it wrote, or `pam_systemd` where sshd adopts logins into Slurm jobs |
+| `apt_insecure` | hand | an apt setting that makes apt take what it cannot authenticate (apt-secure(8)), as `FILE: OPTION`: an apt.conf option apt reads as true (`APT::Get::AllowUnauthenticated`, `Acquire::AllowInsecureRepositories`, `Acquire::AllowWeakRepositories`, `Acquire::AllowDowngradeToInsecureRepositories`, `APT::Authentication::TrustCDROM`) by the file that names it, or a source's `trusted`, `allow-insecure`, `allow-weak` or `allow-downgrade-to-insecure` set to yes |
 | `removed_packages` | info | packages removed but not purged |
 | `orphan_modules` | info | `/lib/modules` trees no package owns |
 | `deepops_unrecorded` | info | a file a deepops role wrote (its name or text says so) that no component record claims: the role's gap |
@@ -73,11 +74,28 @@ host_drift_allowed:
 # config/host_vars/<host>: that host's own, beside the group's
 host_drift_allowed_here:
   - {item: /etc/fstab.bak, reason: "the installer's copy, kept for reference"}
+  - {item: /etc/systemd/logind.conf, kind: changed_conffiles, until: "2027-01-31",
+     reason: "a hand setting until the role that owns it is deployed"}
 ```
 
 `item` is a shell pattern on the item as `host-drift show` prints it; `reason` is
 required. An entry no item matches is counted (`host_drift_allowances_unused`, listed by
-`show`), so the list never outlives its items unseen. What deepops' own roles write or
+`show`), so the list never outlives its items unseen. `until` (optional, `YYYY-MM-DD` on
+the host's calendar) is the last day an entry holds: after it the entry accepts nothing,
+its items report again (with `HostHandChanges` a day later; an item there before is never
+new), and `show` lists it as `allowance_expired` (`host_drift_allowances_expired`).
+
+A hand copy the site lets go is declared for removal in `stale_files_site_rules` (every
+host) or `stale_files_site_rules_here` (one host), the rule types of
+`roles/stale_files/library/stale_files.py` (`files` with `dirs` and a `pattern` on the
+name, `glob`); the host-baseline run removes what they match, once (a later run finds
+nothing). A path a package owns, a build's manifest lists or a component record claims
+stops that run before anything is removed, naming it: the site's rules carry
+`owned: refuse`. Before declaring one, `playbooks/utilities/stale-files-diff.yml` shows
+each path the rules match against the file it shadows (by its name: a `.bak` or editor
+copy, a dated copy such as `name.2025-01-31` or `name.20250131_120000`, Ansible's backup)
+as a unified diff in the run's record, read-only; a copy or file not readable by everyone
+(a secret's mode) or under `stale_files_diff_skip` is named and never shown. What deepops' own roles write or
 edit in place is no item: each role records it in the component record
 (roles/component_record: `file:`, `dir:`, and `edit:` for a package's or the system's
 file it edits in place, which is claimed and never removed), a component with its items,
@@ -96,13 +114,15 @@ writing the record and nothing else.
 `host_drift_allowed_items{kind}`, `host_drift_item_info{kind,item}` (at most
 `host_drift_info_limit` a kind, the new ones first),
 `host_drift_new_item_timestamp_seconds{kind,item}` (when each new item was first seen),
-`host_drift_allowances_unused`, `host_drift_last_full_timestamp_seconds` and
+`host_drift_allowances_unused`, `host_drift_allowances_expired`,
+`host_drift_last_full_timestamp_seconds` and
 `host_drift_last_success_timestamp_seconds`. Rules: `roles/prometheus/files/rules/host-drift.yml`.
 
 | Alert | Severity | When |
 |---|---|---|
-| `HostHandChanges` | warning, class `backlog` | one alert a hand-class kind other than `pam` that has items on any host for a day: its value the hosts, its evidence each item with the hosts it is on (at most 15, the rest counted) |
+| `HostHandChanges` | warning, class `backlog` | one alert a hand-class kind other than `pam` and `apt_insecure` that has items on any host for a day: its value the hosts, its evidence each item with the hosts it is on (at most 15, the rest counted) |
 | `HostHandChangeNew` | warning | an item of a kind a person makes (`unowned_config`, `unit_overrides`, `changed_conffiles`, `hand_apt`) appeared on a host since its first run, for 10 minutes |
 | `HostPamStackDrift` | warning | the PAM stack is not what pam-auth-update records |
+| `HostAptAcceptsUnsigned` | warning | apt accepts packages it cannot authenticate (`apt_insecure`), for 10 minutes |
 | `HostDriftStale` | warning | no successful run for 3 hours |
 | `HostDriftNeverReported` | warning | the unit is installed and never succeeded |

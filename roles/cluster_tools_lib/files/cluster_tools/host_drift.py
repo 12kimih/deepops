@@ -15,6 +15,7 @@ and exports what it finds:
   host_drift_new_items{kind,class}             of them, first seen in the last new_hours
   host_drift_allowed_items{kind}               the items the allow list accepts
   host_drift_allowances_unused                 allow entries no item matched (stale)
+  host_drift_allowances_expired                allow entries past their until date
   host_drift_item_info{kind,item}              1 for each item, at most info_limit a kind,
                                                the new ones first
   host_drift_new_item_timestamp_seconds{kind,item}
@@ -22,8 +23,9 @@ and exports what it finds:
   host_drift_last_full_timestamp_seconds       when the slow kinds were last read
   host_drift_last_success_timestamp_seconds    when this ran
 
-Kinds: unowned_config, unit_overrides, prompt_copies, changed_conffiles, hand_apt and
-pam are class "hand" (roles/prometheus host-drift.yml alerts on them); removed_packages
+Kinds: unowned_config, unit_overrides, prompt_copies, changed_conffiles, hand_apt, pam
+and apt_insecure (an apt setting that accepts unsigned sources: host_audit.apt_insecure)
+are class "hand" (roles/prometheus host-drift.yml alerts on them); removed_packages
 and orphan_modules (leftovers, cleaned by policy, not a person's change) and
 deepops_unrecorded (a file a deepops role wrote that no component record claims: the
 role's gap, not a hand change) are class "info". What a package owns, a staged install
@@ -43,14 +45,17 @@ CONFIG (roles/host_drift): textfile, state (the whole list, root's), config_dirs
 records (the component records fact file), manifests (staged installs), apt_history
 (the directory of apt's history logs), apt_days, apt_tools (regexes of the tools' apt
 command lines: deepops marks its own, roles/deepops_paths deepops_apt_mark), allowed
-([{item, reason, kind?}]: item a shell pattern on the item's text; reason required: the
-site's), full_hours, info_limit; optional: new_hours (24), data_conffiles (paths). What deepops' own roles
+([{item, reason, kind?, until?}]: item a shell pattern on the item's text; reason
+required: the site's; until the last day it holds, YYYY-MM-DD on the host's calendar,
+after which its items report again and the entry is listed as expired), full_hours,
+info_limit; optional: new_hours (24), data_conffiles (paths). What deepops' own roles
 write or edit in place they record (roles/component_record: file, edit and dir items,
 host_audit.record_claims), so it is never an item. Python 3.9 or newer, standard library
 only.
 """
 
 import argparse
+import datetime
 import fnmatch
 import glob
 import json
@@ -82,7 +87,15 @@ CONFIG_KEYS = {
 CONFIG_OPTIONAL = {"new_hours": int, "data_conffiles": list}
 CONFIG_RETIRED = {"known": "2026-12-04"}
 NEW_HOURS = 24
-HAND = ("unowned_config", "unit_overrides", "prompt_copies", "changed_conffiles", "hand_apt", "pam")
+HAND = (
+    "unowned_config",
+    "unit_overrides",
+    "prompt_copies",
+    "changed_conffiles",
+    "hand_apt",
+    "pam",
+    "apt_insecure",
+)
 INFO = ("removed_packages", "orphan_modules", "deepops_unrecorded")
 SLOW = ("changed_conffiles", "removed_packages", "orphan_modules")
 DEBCONF_TIMEOUT = 60
@@ -97,8 +110,13 @@ def load_config(path):
             raise config.ConfigError(
                 f"{path}: allowed: each entry needs an item pattern and a reason: {entry!r}"
             )
-        if set(entry) - {"item", "reason", "kind"}:
+        if set(entry) - {"item", "reason", "kind", "until"}:
             raise config.ConfigError(f"{path}: allowed: unknown keys in {entry!r}")
+        if "until" in entry:
+            try:
+                datetime.date.fromisoformat(str(entry["until"]))
+            except ValueError:
+                raise config.ConfigError(f"{path}: allowed: until is a day, YYYY-MM-DD: {entry!r}") from None
         if entry.get("kind", HAND[0]) not in HAND + INFO:
             raise config.ConfigError(f"{path}: allowed: no kind {entry['kind']!r}")
     return cfg
@@ -149,6 +167,7 @@ def collect(cfg, now, before):
     history = sorted(glob.glob(os.path.join(cfg["apt_history"], "history.log*")))
     found["hand_apt"] = host_audit.hand_apt(history, since, cfg["apt_tools"])
     found["pam"] = host_audit.pam_drift(recorded=debconf_profiles())
+    found["apt_insecure"] = host_audit.apt_insecure()
     # A file a deepops role wrote (its name or text says so) that no record claims.
     ours = []
     for kind in ("unowned_config", "unit_overrides", "changed_conffiles"):
@@ -181,20 +200,23 @@ def new_items(left, first, now, hours):
     return out
 
 
-def sift(found, allowed):
+def sift(found, allowed, today=""):
     """FOUND split by ALLOWED: ({kind: [item]} left, {kind: [item]} accepted, [entry of
-    ALLOWED] that matched nothing)."""
+    ALLOWED] that matched nothing, [entry] past its until day). An entry past its day
+    (TODAY, YYYY-MM-DD, after its until) accepts nothing: its items are left again."""
+    expired = [e for e in allowed if e.get("until") and today and str(e["until"]) < today]
+    current = [e for e in allowed if e not in expired]
     left, accepted, used = {}, {}, set()
     for kind, items in found.items():
         for item in items:
-            hits = [n for n, e in enumerate(allowed)
+            hits = [n for n, e in enumerate(current)
                     if e.get("kind", kind) == kind and fnmatch.fnmatchcase(item, e["item"])]  # fmt: skip
             used.update(hits)
             (accepted if hits else left).setdefault(kind, []).append(item)
-    return left, accepted, [e for n, e in enumerate(allowed) if n not in used]
+    return left, accepted, [e for n, e in enumerate(current) if n not in used], expired
 
 
-def metrics(left, accepted, unused, full, now, limit, new=None):
+def metrics(left, accepted, unused, full, now, limit, new=None, expired=()):
     """The textfile: counts of every kind, and at most LIMIT items a kind as info series,
     the NEW ones ({kind: {item: when first seen}}) first, each with its time beside."""
     values, new = {}, new or {}
@@ -211,6 +233,7 @@ def metrics(left, accepted, unused, full, now, limit, new=None):
                     fresh[item]
                 )
     values[prom.key("host_drift_allowances_unused")] = len(unused)
+    values[prom.key("host_drift_allowances_expired")] = len(expired)
     values[prom.key("host_drift_last_full_timestamp_seconds")] = int(full)
     values[prom.key("host_drift_last_success_timestamp_seconds")] = int(now)
     return prom.render(values)
@@ -229,13 +252,15 @@ def run(cfg, now=None):
     now = time.time() if now is None else now
     before = read_state(cfg["state"])
     found, full, raw = collect(cfg, now, before)
-    left, accepted, unused = sift(found, cfg["allowed"])
+    left, accepted, unused, expired = sift(
+        found, cfg["allowed"], time.strftime("%Y-%m-%d", time.localtime(now))
+    )
     first = first_seen(found, before, int(now))
     new = new_items(left, first, now, cfg.get("new_hours", NEW_HOURS))
     state = {"at": int(now), "full": int(full), "kinds": found, "slow": raw, "first": first, "left": left,
-             "accepted": accepted, "unused": unused}  # fmt: skip
+             "accepted": accepted, "unused": unused, "expired": expired}  # fmt: skip
     write_atomic(cfg["state"], json.dumps(state, indent=1, sort_keys=True) + "\n", mode=0o600)
-    write_atomic(cfg["textfile"], metrics(left, accepted, unused, full, now, cfg["info_limit"], new))
+    write_atomic(cfg["textfile"], metrics(left, accepted, unused, full, now, cfg["info_limit"], new, expired))
 
 
 def show(cfg, out=sys.stdout):
@@ -252,6 +277,8 @@ def show(cfg, out=sys.stdout):
             print(f"{kind}\t{item}{since}", file=out)
     for entry in state.get("unused", []):
         print(f"allowance_unused\t{entry['item']} ({entry['reason']})", file=out)
+    for entry in state.get("expired", []):
+        print(f"allowance_expired\t{entry['item']} (until {entry['until']}, {entry['reason']})", file=out)
 
 
 def main(argv=None):

@@ -12,9 +12,9 @@ groups:
       # work waiting (class backlog, roles/alertmanager: said when it begins, then at most
       # twice a day with what joined or left), held a day: an item that appears on a host
       # is HostHandChangeNew's at once, and joins this list after host_drift_new_hours.
-      # pam is HostPamStackDrift's.
+      # pam is HostPamStackDrift's, apt_insecure HostAptAcceptsUnsigned's.
       - alert: HostHandChanges
-        expr: count by (kind) (sum by (host, kind) (host_drift_items{class="hand", kind!="pam"}) > 0)
+        expr: count by (kind) (sum by (host, kind) (host_drift_items{class="hand", kind!~"pam|apt_insecure"}) > 0)
         for: 1d
         keep_firing_for: 15m
         labels: {severity: warning, class: backlog}
@@ -71,6 +71,23 @@ groups:
           # evidence: rows('Items', 'host_drift_item_info{host=%q, kind="pam"}', '{item}', by='host');
           #   spread('HostPamStackDrift')
           evidence: "Items: {{ with printf `host_drift_item_info{host=%q, kind=\"pam\"}` $labels.host | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.item }}{{ end }}{{ else }}no data{{ end }}. HostPamStackDrift by host: {{ with query `count by (host) (ALERTS{alertname=\"HostPamStackDrift\"})` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+      # apt takes a package it cannot authenticate (apt-secure(8)): an apt.conf option
+      # (APT::Get::AllowUnauthenticated, Acquire::AllowInsecureRepositories and the like)
+      # or a source's trusted / allow-insecure. A tampered mirror or a man in the middle
+      # then installs as root; no deepops role sets one.
+      - alert: HostAptAcceptsUnsigned
+        expr: host_drift_items{kind="apt_insecure"} > 0
+        for: 10m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "apt on {{ $labels.host }} accepts packages it cannot authenticate"
+          description: >-
+            Each item names the file and the option. Remove the file or the option (a
+            hand file: stale_files_site_rules_here, then the host-baseline run removes it),
+            or give the repository a signing key (package_repos_repo, roles/package_repos).
+          # evidence: rows('Items', 'host_drift_item_info{host=%q, kind="apt_insecure"}', '{item}', by='host')
+          evidence: "Items: {{ with printf `host_drift_item_info{host=%q, kind=\"apt_insecure\"}` $labels.host | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.item }}{{ end }}{{ else }}no data{{ end }}."
       - alert: HostDriftStale
         expr: time() - host_drift_last_success_timestamp_seconds > 3 * 3600
         keep_firing_for: 15m

@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import in_tree  # noqa: E402
 from repo_scan import tracked  # noqa: E402
+from ansible_yaml import render, role_defaults  # noqa: E402
 
 mod = in_tree.load("roles/stale_files/library/stale_files.py")
 pf = sys.modules["ansible.module_utils.package_files"]
@@ -136,6 +137,63 @@ class Evidence(unittest.TestCase):
         stale, kept, _ = mod.plan(rules, set(), [mine, held])
         self.assertEqual(stale, {"s": [gone]})
         self.assertEqual(sorted(kept), sorted([mine, str(self.tmp / "tree")]))
+
+    def test_a_site_rule_refuses_what_a_package_or_a_role_holds_and_removes_nothing(self):
+        """The site's rules carry owned: refuse (roles/stale_files defaults): a hand copy
+        it declares for removal that a package owns or a role's record claims is a
+        mistake in the declaration; the whole plan stops before any removal."""
+        copy = self.put("etc/slurm.conf.bak")
+        owned = self.put("etc/shipped.conf.bak")
+        claimed = self.put("etc/role.conf.bak")
+        rule = {
+            "name": "hand copies",
+            "type": "files",
+            "dirs": [str(self.tmp / "etc")],
+            "pattern": r".+\.bak",
+        }
+        site = {**rule, "owned": "refuse"}
+        stale, kept, _ = mod.plan([rule], {owned}, [claimed])
+        self.assertEqual((stale, sorted(kept)), ({"hand copies": [copy]}, sorted([owned, claimed])))
+        for holds, ignore in (({owned}, []), (set(), [claimed])):
+            with (
+                self.subTest(holds=holds, ignore=ignore),
+                self.assertRaisesRegex(mod.RuleError, "nothing was removed"),
+            ):
+                mod.plan([site], holds, ignore)
+        self.assertEqual(mod.plan([site], set(), [])[0], {"hand copies": sorted([copy, owned, claimed])})
+
+    def test_the_sites_rules_refuse_and_the_hosts_keep(self):
+        v = {**role_defaults("stale_files"), "host_audit_config_dirs": [],
+             "stale_files_site_rules": [{"name": "a", "type": "glob", "globs": ["/x"]}],
+             "stale_files_site_rules_here": [{"name": "b", "type": "glob", "globs": ["/y"]}]}  # fmt: skip
+        rules = render(v["stale_files_default_rules"], v)
+        self.assertEqual(
+            [r.get("owned", "keep") for r in rules if r["name"] in ("a", "b")], ["refuse", "refuse"]
+        )
+        self.assertEqual({r.get("owned", "keep") for r in rules if r["name"] not in ("a", "b")}, {"keep"})
+
+    def test_a_copy_is_shown_against_the_file_it_shadows_never_a_secret(self):
+        self.put("etc/app.conf", "a=1\n")
+        dated = self.put("etc/app.conf.2025-01-31", "a=0\n")
+        backup = self.put("etc/app.conf.123.2025-01-31@10:00:00~", "a=1\n")
+        self.put("etc/db.conf", "pw=1\n", 0o640)
+        secret = self.put("etc/db.conf.bak", "pw=0\n")
+        alone = self.put("etc/gone.conf.orig", "x\n")
+        skipped = self.put("etc/skip.conf.bak", "y\n")
+        self.put("etc/skip.conf", "z\n")
+        out = mod.copy_diffs([dated, backup, secret, alone, skipped], skip=["*/skip.conf"])
+        beside = str(self.tmp / "etc/app.conf")
+        self.assertEqual(out[dated]["shadows"], beside)
+        self.assertIn("-a=1\n+a=0", out[dated]["diff"])
+        self.assertEqual(out[backup], {"shadows": beside, "diff": ""}, "an equal copy: an empty diff")
+        self.assertIn("secret", out[secret]["skipped"])
+        self.assertNotIn("diff", out[secret])
+        self.assertEqual(out[alone]["shadows"], None)
+        self.assertIn("stale_files_diff_skip", out[skipped]["skipped"])
+        long = self.put("etc/long.conf", "".join(f"{n}\n" for n in range(500)))
+        cut = mod.copy_diffs([self.put("etc/long.conf.bak", "")], limit=10)[long + ".bak"]["diff"]
+        self.assertEqual(len(cut.splitlines()), 11)
+        self.assertTrue(cut.endswith("more lines)"))
 
     def test_removal_prunes_only_below_its_bound(self):
         # Unbounded, it walked up and removed every directory it emptied, the scratch

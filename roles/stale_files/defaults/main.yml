@@ -11,11 +11,18 @@
 #   stale_files_ignore  paths deepops itself installs there: never removed, never counted
 # Every host's rules, written once: the default, and what a component's own run adds
 # to a report (roles/slurm), so a report on any host shows the site's rules too.
-stale_files_default_rules: "{{ stale_files_host_rules + stale_files_site_rules + stale_files_site_rules_here }}"
+stale_files_default_rules: "{{ stale_files_host_rules + stale_files_site_delete_set }}"
+# The site's rules, its delete set (tasks_from: diff shows them first): each refuses a
+# path a package, a build or a role holds (owned: refuse, library/stale_files.py), so the
+# run stops before removing anything and names it.
+stale_files_site_delete_set: >-
+  {{ (stale_files_site_rules + stale_files_site_rules_here) | map('combine', {'owned': 'refuse'}) | list }}
 stale_files_rules: "{{ stale_files_default_rules }}"
 # A site's own leftovers, in the rule types library/stale_files.py takes: what a person
 # installed by hand there and the site retired (e.g. a hand-copied binary under
-# /usr/local/bin). Nothing a package owns is ever taken.
+# /usr/local/bin), and hand copies beside a managed file (an old config's .bak or dated
+# copy; playbooks/utilities/stale-files-diff.yml shows each against the file it
+# shadows first). A path a package owns or a role's record claims stops the run.
 stale_files_site_rules: []
 # The same for one host or group (host_vars), beside the site's: a copy a person read on
 # that host and let go (a .dpkg-old of the same name elsewhere may hold other lines).
@@ -31,6 +38,9 @@ stale_files_config_dirs: "{{ host_audit_config_dirs }}"
 # Where a report looks for files nothing claims.
 stale_files_report_paths: [/usr/local, /opt/deepops]
 stale_files_ignore: []
+# Shell patterns of copies (or the files they shadow) tasks_from: diff never shows, beside
+# every file not readable by everyone, which it never shows either.
+stale_files_diff_skip: []
 
 # What a host keeps after its interpreters change (an OS release upgrade replaces
 # python3.10, ruby3.0, perl 5.34): their site trees under /usr/local and /var/lib/gems,

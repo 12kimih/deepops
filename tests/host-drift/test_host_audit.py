@@ -266,5 +266,60 @@ class HandApt(unittest.TestCase):
         self.assertEqual(found, [c for c, hand in runs.items() if hand])
 
 
+class AptInsecure(unittest.TestCase):
+    """apt settings that make it take what it cannot authenticate (apt-secure(8)): an
+    apt.conf option apt reads as true, named by the file that sets it, and a source's own
+    trusted / allow-* option, one-line and deb822."""
+
+    def setUp(self):
+        self.apt = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.apt)
+        for d in ("apt.conf.d", "sources.list.d"):
+            (self.apt / d).mkdir()
+
+    def put(self, rel, text):
+        (self.apt / rel).write_text(text)
+        return str(self.apt / rel)
+
+    def test_an_option_apt_reads_true_is_named_by_the_file_that_sets_it(self):
+        unauth = self.put("apt.conf.d/99unauth", 'APT::Get::AllowUnauthenticated "true";\n')
+        cdrom = self.put("apt.conf.d/00cdrom", 'APT { Authentication { TrustCDROM "yes"; }; };\n')
+        self.put("apt.conf.d/50other", 'APT::Periodic::Update-Package-Lists "1";\n')
+        # apt-config shell's answer (V<n> per ha.APT_INSECURE_OPTIONS, OPTION/b): 0 and 4 true.
+        lines = ["V0='true'", "V1='false'", "V4='true'"]
+        self.assertEqual(
+            ha.apt_insecure(str(self.apt), lines),
+            [f"{cdrom}: APT::Authentication::TrustCDROM", f"{unauth}: APT::Get::AllowUnauthenticated"],
+        )
+
+    def test_an_option_set_elsewhere_still_counts(self):
+        self.assertEqual(
+            ha.apt_insecure(str(self.apt), ["V1='true'"]), ["apt.conf: Acquire::AllowInsecureRepositories"]
+        )
+
+    def test_a_sources_own_options_one_line_and_deb822(self):
+        one = self.put("sources.list.d/local.list",
+                       "deb [trusted=yes arch=amd64] file:/srv/repo ./\n# deb [trusted=yes] http://x y\n"
+                       "deb [signed-by=/k.gpg] http://ok.example/ noble main\n")  # fmt: skip
+        stanza = self.put("sources.list.d/cd.sources",
+                          "Types: deb\nURIs: cdrom:[x]/\nSuites: noble\nAllow-Insecure: yes\n\n"
+                          "Types: deb\nURIs: http://ok.example/\nSuites: noble\nTrusted: no\n")  # fmt: skip
+        self.put("sources.list", "")
+        self.assertEqual(ha.apt_insecure(str(self.apt), []), [f"{stanza}: allow-insecure", f"{one}: trusted"])
+
+    def test_nothing_set_and_no_apt_find_nothing(self):
+        self.put("sources.list.d/ubuntu.sources", "Types: deb\nURIs: http://archive.ubuntu.com/ubuntu/\nSuites: noble\n"
+                 "Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n")  # fmt: skip
+        self.assertEqual(ha.apt_insecure(str(self.apt), ["V0='false'"]), [])
+        self.assertEqual(ha.apt_insecure(str(self.apt / "none")), [])
+
+    def test_this_hosts_apt_config_answers_in_the_shape_read(self):
+        if not shutil.which("apt-config"):
+            self.skipTest("no apt here")
+        argv = ["apt-config", "-o", "APT::Get::AllowUnauthenticated=on", "shell", "V0",
+                "APT::Get::AllowUnauthenticated/b"]  # fmt: skip
+        self.assertEqual(ha.run_lines(argv), ["V0='true'"])
+
+
 if __name__ == "__main__":
     unittest.main()

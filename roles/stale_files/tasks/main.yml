@@ -16,6 +16,7 @@
   ansible.builtin.debug:
     msg:
       removed_or_found: "{{ stale_files_result.stale }}"
+      refused_held_by_a_package_or_role: "{{ stale_files_result.refused }}"
       unowned_unmatched: "{{ stale_files_result.unowned }}"
       audit: "{{ stale_files_result.audit }}"
   when: stale_files_state == 'report' or stale_files_result is changed

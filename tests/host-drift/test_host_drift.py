@@ -67,7 +67,8 @@ class Config(unittest.TestCase):
         )
         for bad in ({"item": "/etc/x"}, {"reason": "why"}, {"item": "/etc/x", "reason": ""},
                     {"item": "/etc/x", "reason": "why", "kind": "nothing"},
-                    {"item": "/etc/x", "reason": "why", "host": "m"}):  # fmt: skip
+                    {"item": "/etc/x", "reason": "why", "host": "m"},
+                    {"item": "/etc/x", "reason": "why", "until": "end of the year"}):  # fmt: skip
             with self.subTest(bad), self.assertRaises(hd.config.ConfigError):
                 self.load(allowed=[bad])
 
@@ -88,12 +89,26 @@ class Sift(unittest.TestCase):
                    {"item": "* apt install x", "reason": "a tool", "kind": "hand_apt"},
                    {"item": "/etc/ssh/*", "reason": "wrong kind", "kind": "unowned_config"},
                    {"item": "/gone", "reason": "stale"}]  # fmt: skip
-        left, accepted, unused = hd.sift(found, allowed)
+        left, accepted, unused, expired = hd.sift(found, allowed)
+        self.assertEqual(expired, [])
         self.assertEqual(left, {"prompt_copies": ["/etc/ssh/sshd_config.bak"]})
         self.assertEqual(
             accepted, {"prompt_copies": ["/etc/fstab.bak"], "hand_apt": ["2026-11-20 a: apt install x"]}
         )
         self.assertEqual([e["item"] for e in unused], ["/etc/ssh/*", "/gone"])
+
+    def test_an_allowance_holds_through_its_until_day_and_its_items_report_again_after(self):
+        found = {"unowned_config": ["/etc/systemd/logind.conf.d/hold.conf"]}
+        allowed = [{"item": "/etc/systemd/logind.conf.d/*", "reason": "until the scheduler deploy",
+                    "until": "2026-12-09"}]  # fmt: skip
+        for today in ("2026-12-01", "2026-12-09"):
+            with self.subTest(today):
+                left, accepted, unused, expired = hd.sift(found, allowed, today)
+                self.assertEqual((left, expired), ({}, []))
+                self.assertEqual(accepted, found)
+        left, accepted, unused, expired = hd.sift(found, allowed, "2026-12-10")
+        self.assertEqual((left, accepted, unused), (found, {}, []), "expired: neither accepting nor unused")
+        self.assertEqual(expired, allowed)
 
 
 class Metrics(unittest.TestCase):
@@ -107,6 +122,9 @@ class Metrics(unittest.TestCase):
         self.assertEqual(values[k("host_drift_allowed_items", kind="pam")], "1")
         self.assertEqual(len([v for v in values if v[0] == "host_drift_item_info"]), 4)
         self.assertEqual(values[k("host_drift_allowances_unused")], "1")
+        self.assertEqual(values[k("host_drift_allowances_expired")], "0")
+        expired = hd.prom.parse(hd.metrics({}, {}, [], 100, 200, 3, expired=[{"item": "z"}]))
+        self.assertEqual(expired[k("host_drift_allowances_expired")], "1")
         self.assertEqual(values[k("host_drift_last_full_timestamp_seconds")], "100")
         self.assertEqual(values[k("host_drift_last_success_timestamp_seconds")], "200")
         kinds = {dict(v[1])["kind"] for v in values if v[0] == "host_drift_items"}
@@ -164,6 +182,7 @@ class Run(unittest.TestCase):
             "removed_packages": lambda: ["old"],
             "orphan_modules": lambda owned: [],
             "pam_drift": lambda recorded=None: [],
+            "apt_insecure": lambda: [],
             "labelled": lambda p: f"{p} (deepops)" if p == "/etc/bash.bashrc" else p,
         }
         for name, fake in patches.items():
@@ -260,6 +279,21 @@ class Run(unittest.TestCase):
         self.assertIn(f"unowned_config\t/etc/recorded.conf\tsince {since}", out.getvalue().splitlines())
         self.assertIn("removed_packages\told", lines)
         self.assertIn("allowance_unused\t/nothing (stale)", lines)
+
+    def test_an_expired_allowance_reports_its_items_again_and_show_names_it(self):
+        allow = [{"item": "/etc/cron.d/hand", "reason": "for a while", "until": "1970-01-02"}]
+        hd.run({**self.cfg, "allowed": allow}, now=3600)
+        self.assertNotIn("unowned_config", json.loads(Path(self.cfg["state"]).read_text())["left"])
+        hd.run({**self.cfg, "allowed": allow}, now=3 * 86400)
+        state = json.loads(Path(self.cfg["state"]).read_text())
+        self.assertEqual(state["left"]["unowned_config"], ["/etc/cron.d/hand"])
+        values = hd.prom.parse(Path(self.cfg["textfile"]).read_text())
+        self.assertEqual(values[hd.prom.key("host_drift_allowances_expired")], "1")
+        out = __import__("io").StringIO()
+        hd.show(self.cfg, out)
+        self.assertIn(
+            "allowance_expired\t/etc/cron.d/hand (until 1970-01-02, for a while)", out.getvalue().splitlines()
+        )
 
     def test_show_without_a_run_says_how_to_start_one(self):
         with self.assertRaises(hd.CannotRun):

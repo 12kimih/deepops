@@ -42,8 +42,10 @@ host_drift_data_conffiles:
 
 # What the site accepts as it is, each with why: [{item: PATTERN, reason: TEXT}],
 # optionally kind: (unowned_config, unit_overrides, prompt_copies, changed_conffiles,
-# hand_apt, pam, removed_packages, orphan_modules, deepops_unrecorded). PATTERN is a
-# shell pattern on the item as `sudo host-drift show` prints it. An entry no item
+# hand_apt, pam, apt_insecure, removed_packages, orphan_modules, deepops_unrecorded) and
+# until: YYYY-MM-DD, the last day it holds (after it its items report again and `show`
+# lists it as expired). PATTERN is a shell pattern on the item as `sudo host-drift show`
+# prints it. An entry no item
 # matches is counted (host_drift_allowances_unused): the list never outlives its items
 # unseen. For a group in group_vars, and one host's own in host_drift_allowed_here (its
 # host_vars): both apply there (a host's list would replace the group's).
