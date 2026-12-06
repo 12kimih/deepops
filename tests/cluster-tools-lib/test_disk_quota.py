@@ -311,6 +311,18 @@ class Projects(unittest.TestCase):
         )
         host.xfs_report = f"/dev/sdc1 2048 0 {5 * TB} 00 [--------] /scratch\n"
         self.assertEqual(dq.project_used(host, "/scratch", 1000), 2048 * 1024)
+        # A device name past its 19-character column puts the figures on a line of their
+        # own (xfs_quota quota.c), here as `quota -p -N -b` prints them.
+        host.files["/proc/self/mounts"] = (
+            "/dev/sda4 / ext4 rw 0 0\n/dev/mapper/vg0-scratch /scratch xfs rw,pquota 0 0\n"
+        )
+        host.xfs_report = (
+            "/dev/mapper/vg0-scratch\n"
+            + " " * 19
+            + f"       2048          0 {5 * TB:10d}   00 [--------] /scratch\n"
+        )
+        self.assertEqual(dq.project_used(host, "/scratch", 1000), 2048 * 1024)
+        self.assertEqual(dq._project_report(host, "/scratch", "xfs", 1000), (2048, 0, 5 * TB))
 
     def test_removal_lifts_a_project_limit_and_keeps_its_tree(self):
         host = FakeHost(
