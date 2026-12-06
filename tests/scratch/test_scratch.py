@@ -108,6 +108,61 @@ class Scratch(unittest.TestCase):
         self.assertTrue(outside.is_dir())
 
 
+class Private(unittest.TestCase):
+    """The root has a predictable name in /tmp: used only as this account's own
+    directory, never one another account made first (it could hold or redirect what a
+    run puts there)."""
+
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.base = Path(holder.name)
+
+    def private(self, path):
+        return subprocess.run(
+            ["bash", "-c", f'. "{LIB}"; private_dir "$1"', "_", str(path)],
+            capture_output=True, text=True, timeout=bounds.CHILD,
+        )  # fmt: skip
+
+    def test_a_missing_directory_is_made_this_accounts_alone(self):
+        done = self.private(self.base / "root")
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        st = (self.base / "root").stat()
+        self.assertEqual((st.st_uid, st.st_mode & 0o7777), (os.getuid(), 0o700))
+
+    def test_its_own_directory_is_used_and_closed_to_others(self):
+        (self.base / "root").mkdir(mode=0o700)
+        (self.base / "root" / "kept").write_text("x")
+        self.assertEqual(self.private(self.base / "root").returncode, 0)
+        self.assertTrue((self.base / "root" / "kept").exists())
+        (self.base / "root").chmod(0o777)
+        self.assertEqual(self.private(self.base / "root").returncode, 0)
+        self.assertEqual((self.base / "root").stat().st_mode & 0o7777, 0o700)
+
+    def test_another_accounts_directory_a_link_or_a_file_is_refused(self):
+        theirs = Path("/usr")  # root's, as one another account made first would be
+        done = self.private(theirs)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("/usr: owned by uid 0, not this account", done.stderr)
+        self.assertEqual(theirs.stat().st_mode & 0o777, 0o755)  # left as it was
+        (self.base / "target").mkdir(mode=0o700)
+        (self.base / "link").symlink_to(self.base / "target")
+        (self.base / "file").write_text("")
+        for path in (self.base / "link", self.base / "file"):
+            done = self.private(path)
+            self.assertEqual(done.returncode, 1, path)
+            self.assertIn("not a directory of this account's", done.stderr)
+
+    def test_a_run_refuses_a_root_another_account_made(self):
+        done = subprocess.run(
+            ["bash", "-c", f'set -euo pipefail; . "{LIB}"; scratch_dir dir run; echo "$dir"'],
+            env={**os.environ, "DEEPOPS_SCRATCH_ROOT": "/usr"}, capture_output=True, text=True,
+            timeout=bounds.CHILD,
+        )  # fmt: skip
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
+        self.assertIn("owned by uid 0", done.stderr)
+
+
 def _alive(pid):
     try:
         os.kill(pid, 0)

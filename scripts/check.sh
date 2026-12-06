@@ -189,8 +189,10 @@ fi
 # nproc counts the CPUs a process may run on, never a quota: 48 steps in an 8-CPU login
 # slice throttled the whole slice, its owner's shell included. Each run holds a slot (a
 # locked file per run in a per-person directory) and takes its share of the CPUs.
+# shellcheck source=scripts/deepops/scratch.sh
+. scripts/deepops/scratch.sh
 slots="${XDG_RUNTIME_DIR:-/tmp}/deepops-check-slots-$(id -u)"
-mkdir -p "${slots}" && chmod 700 "${slots}"
+private_dir "${slots}" || exit 2
 exec 7>"${slots}/$$"
 flock 7
 running=0
@@ -218,8 +220,6 @@ jobs_now() {
     echo $((now > 0 ? now : 1))
 }
 export PYTHON_CPU_COUNT=1 GOMAXPROCS=1 OMP_NUM_THREADS=1
-# shellcheck source=scripts/deepops/scratch.sh
-. scripts/deepops/scratch.sh
 logs=""
 scratch_dir logs check
 stop_steps() {
