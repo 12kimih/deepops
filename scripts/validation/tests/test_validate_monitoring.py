@@ -54,6 +54,10 @@ class MetricNames(unittest.TestCase):
         expr = "slack_dm_messages_total > 0 unless slack_dm_messages_total offset 1h"
         self.assertEqual(vm.metric_names(expr), {"slack_dm_messages_total"})
 
+    def test_a_numbers_exponent_is_not_a_metric(self):
+        expr = "(job_weight + 1e-12) / 2.5E+3"
+        self.assertEqual(vm.metric_names(expr), {"job_weight"})
+
     def test_the_repository_reads_metrics(self):
         reads, recorded = vm.repo_metrics()
         self.assertIn("DCGM_FI_DEV_GPU_UTIL_RATIO", reads)
