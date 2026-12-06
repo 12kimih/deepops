@@ -133,13 +133,30 @@ same request with `--test-only`: unless it starts now and preempts no job of ano
 (sbatch's `Preempts:` line), the job is not submitted; a job not started within
 `--start-within` seconds (default 15; one read of its state) is cancelled with Slurm's
 pending reason. `job-cpu` runs small CPU
-jobs one after another (one batch job with its probes, one on the same node after it, a
-two-task array capped at one, a held job it cancels; its SSH steps are skipped for an
+jobs one after another (one batch job with its probes, one on the same node after it,
+once the first one's epilog is done, which must end COMPLETED and leave the node in
+service (`job_next_on_node`), a two-task array capped at one, a held job it cancels; its SSH steps are skipped for an
 operator, whom the nodes let in without a job before pam_slurm_adopt: `--operator`,
 on by default for members of sudo, wheel or admin, `--no-operator` to force them); `job-gpu` builds a CUDA program
 with the default module here, then runs one job with one GPU. A job is cancelled on a
 timeout or an interrupt; its work directory is a `mktemp` directory under the user's
 scratch directory, removed at the end.
+
+Each job tier ends by waiting until its jobs' epilogs are done (`sbatch --wait` returns
+when a job ends, before slurmd's epilog has; one `squeue` every 10 seconds, at most 300)
+and fails when a node its jobs ran on no longer takes jobs, naming the node's state and
+reason (`job_nodes_in_service`, `gpu_node_in_service`): an epilog that fails drains the
+node, and the job itself still reads COMPLETED.
+
+The jobs are submitted without the caller's values of the names the cluster sets inside
+a job (the entries with a job value of `user_environment_defaults`, every
+`user_environment_cpu_knobs` name, `CLUSTER_CPUS` and `CLUSTER_BUILD_JOBS`): a value the
+user set wins in a job, so with the caller's own `UV_CACHE_DIR` the steps would judge
+the caller, not the cluster. Podman in the jobs reads its registry logins only from an
+empty file the suite gives it (`REGISTRY_AUTH_FILE`; an explicit file is the only one
+read, `containers-auth.json(5)`), never the caller's stored ones; enroot and Pyxis use
+stored credentials only for an image named with a user (`docker://USER@registry#image`),
+which no step does.
 
 ### Proving what changed, and the coverage gate
 
