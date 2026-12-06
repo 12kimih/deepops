@@ -12,7 +12,7 @@ or until it ended; site.reference, the alert's entry in the alert reference
 
 {{ define "site.reference" -}}{% endraw %}
 {% if alertmanager_runbook_url %}
-<{{ alertmanager_runbook_url }}{% raw %}#{{ .CommonLabels.alertname | toLower }}|{{ .CommonLabels.alertname }} in the alert reference>
+<{{ alertmanager_runbook_url }}{% raw %}#{{ .CommonLabels.alertname | toLower }}|{{ template "slack.escape" .CommonLabels.alertname }} in the alert reference>
 {% endraw %}
 {% endif %}
 {% raw %}{{- end }}{% endraw %}

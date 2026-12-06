@@ -328,6 +328,14 @@ class MonitoringImages(unittest.TestCase):
                          f":white_check_mark: Resolved: HostDown (2) || ~n1 is down~ ({since} to {until}){board.format(host='n1', **ended)}\n"
                          f"~n2 is down~ ({since} to {until}){board.format(host='n2', **ended)}\nNo scrape for 5 minutes.{reference}"),
         }  # fmt: skip
+        # A label a user chooses (a process name) in the summary and the evidence: Slack's
+        # markup (& < >) arrives as text, never an @channel or a link (slack.escape).
+        hostile = alert("<!channel>", "firing")
+        hostile["annotations"].update(summary="`<http://a.b|x>` & <!here> listen", dashboard="")
+        cases["escaped"] = ("firing", [hostile],
+                            ":red_circle: Critical: HostDown on &lt;!channel&gt; || *`&lt;http://a.b|x&gt;` &amp; "
+                            f"&lt;!here&gt; listen* (since {since})\n> Last answered: 5m ago (&lt;!channel&gt;).\n"
+                            f"No scrape for 5 minutes.{reference}")  # fmt: skip
         for name, (status, alerts, expected) in cases.items():
             (data / f"{name}.json").write_text(json.dumps({
                 "receiver": "slack", "status": status, "alerts": alerts, "groupLabels": {"alertname": "HostDown"},
