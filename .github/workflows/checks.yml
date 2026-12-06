@@ -9,6 +9,12 @@ on:
 jobs:
   checks:
     runs-on: ubuntu-24.04
+    # The steps of scripts/check.sh split over parallel jobs (CHECK_SHARD=K/N): every
+    # step runs in exactly one; one failing shard does not stop the others.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       # Kubespray is a submodule: config_lint reads its variables and the full check
       # syntax-checks the playbook that imports it.
@@ -30,13 +36,16 @@ jobs:
       - name: Install the Galaxy collections and roles
         run: uv run --locked scripts/deepops/galaxy.py
 
-      - name: Run every check
+      - name: Run this shard of the checks
+        env:
+          CHECK_SHARD: ${{ matrix.shard }}/4
         run: scripts/check.sh
 
       # The file hygiene hooks run only at commit otherwise, so a conflict marker or
       # broken YAML committed past the hook (web UI, --no-verify) would pass CI.
       # deepops-check is the step above.
       - name: Run the commit hooks on every file
+        if: matrix.shard == 1
         env:
           SKIP: deepops-check
         run: uv run --locked pre-commit run --all-files --show-diff-on-failure

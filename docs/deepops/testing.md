@@ -29,6 +29,23 @@ always checked twice and ten starved each other. `scripts/check.sh` takes its sh
 the CPUs among the runs alive again before each step, so a run that began beside
 others speeds up when they end.
 
+What keeps the queue short:
+- Only a commit whose tree passed the full check joins the queue: push.sh runs the
+  check first when no pass is recorded for it, and a failure there never queues. A
+  full pass on a committed tree is recorded (in the clone's git directory, by the tree
+  and the site config's tree), and the queue's check is skipped when that very pair
+  passed, that is when nothing landed meanwhile.
+- A push's check stops at its first failure (`CHECK_FAIL_FAST`), the other steps
+  stopped: a failed push costs the queue that much.
+- `DEEPOPS_PUSH_URGENT=1` puts a push at the head of the queue, behind the one checking
+  now; it carries no train and is checked alone, at the head, with no check before.
+- The commit hook's check (`--fast`) runs the unit test files the branch's change can
+  reach (`scripts/deepops/test_scope.py`: a test that is changed, in a changed suite, or
+  names a changed file, module or role), every one when the change touches what all
+  tests stand on (`tests/lib`, `scripts/check.sh`, `uv.lock`, `ansible.cfg`, ...) or
+  `CHECK_ALL_TESTS=1`. The full check at push runs them all.
+- CI runs the check as parallel jobs, `CHECK_SHARD=K/N` each (every step in exactly one).
+
 The check reads the site config (`DEEPOPS_CONFIG_DIR`; by default the checkout's
 `config/`, else the clone's; `none` checks without one, and with no config at all the
 push is refused) at its origin's main. Its pages carry blocks generated from deepops: a

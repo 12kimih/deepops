@@ -159,3 +159,29 @@ check_slots_held() {
     done
     echo "${count}"
 }
+
+# Full-check passes, by what was checked: the deepops tree (HEAD's, with nothing
+# uncommitted) and the site config's (its HEAD's tree, clean; "none" without one; a
+# config that is no git checkout is never recorded). scripts/check.sh records a full
+# pass; scripts/push.sh lets into its queue only a commit whose tree passed, and skips
+# the queue's check when that very pair passed (nothing moved under it since).
+#
+#   check_pass_key <deepops dir> <config dir or "none">   the key, or nothing (status 1)
+#   check_pass_file <key>                                  where its record lives
+check_pass_key() {
+    local dir="$1" config="$2" tree ctree
+    [ -z "$(git -C "${dir}" status --porcelain 2>/dev/null)" ] || return 1
+    tree="$(git -C "${dir}" rev-parse 'HEAD^{tree}' 2>/dev/null)" || return 1
+    if [ "${config}" = none ] || [ ! -e "${config}" ]; then
+        ctree=none
+    else
+        git -C "${config}" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 1
+        [ -z "$(git -C "${config}" status --porcelain 2>/dev/null)" ] || return 1
+        ctree="$(git -C "${config}" rev-parse 'HEAD^{tree}')" || return 1
+    fi
+    printf '%s-%s\n' "${tree}" "${ctree}"
+}
+
+check_pass_file() {
+    printf '%s/deepops-check-passes/%s\n' "$(git rev-parse --path-format=absolute --git-common-dir)" "$1"
+}

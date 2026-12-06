@@ -23,8 +23,12 @@ PUSH = ROOT / "scripts" / "push.sh"
 ENV = {
     # Not the caller's own push settings: the suite also runs inside a push's check.
     **{
-        k: v for k, v in os.environ.items() if not k.startswith("DEEPOPS_PUSH_") and k != "DEEPOPS_CONFIG_DIR"
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith("DEEPOPS_PUSH_") and k not in ("DEEPOPS_CONFIG_DIR", "DEEPOPS_CHECK_PRIORITY")
     },
+    # The gate before the queue runs the check once more; the cases of the gate set it.
+    "DEEPOPS_PUSH_GATE": "0",
     "GIT_CONFIG_GLOBAL": os.devnull,
     "GIT_CONFIG_NOSYSTEM": "1",
     "GIT_AUTHOR_NAME": "t",
@@ -358,6 +362,80 @@ rm {log}/$(basename "$PWD").running""",
         out = self.push(self.wt)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(runs.read_text(), "run\n")
+
+
+class Gate(Base):
+    """Only a commit whose tree passed the full check takes a place in the queue; the
+    queue's check is skipped when that tree passed with that config; an urgent push
+    goes first and alone."""
+
+    def counting(self, checkout, body="true"):
+        runs = self.tmp / "runs"
+        self.check(checkout, f'echo "$CHECK_FAIL_FAST $DEEPOPS_CHECK_PRIORITY" >> {runs}; {body}')
+        git(checkout, "commit", "-q", "-am", "counting check")
+        return runs
+
+    def gated(self):
+        return {**ENV, "DEEPOPS_CONFIG_DIR": "none", "DEEPOPS_PUSH_GATE": "1"}
+
+    def record(self, checkout, config="none"):
+        tree = git(checkout, "rev-parse", "HEAD^{tree}")
+        passes = (
+            Path(git(checkout, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+            / "deepops-check-passes"
+        )
+        passes.mkdir(exist_ok=True)
+        (passes / f"{tree}-{config}").write_text("earlier\n")
+
+    def test_an_unchecked_commit_is_checked_before_it_queues(self):
+        runs = self.counting(self.wt)
+        out = self.push(self.wt, env=self.gated())
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("checking it before it joins the queue", out.stderr)
+        # Once before the queue (a hook's slot), once in it (the push's, fail-fast).
+        self.assertEqual(runs.read_text(), "1 \n1 push\n")
+
+    def test_a_failing_check_never_queues(self):
+        runs = self.counting(self.wt, "exit 1")
+        out = self.push(self.wt, env=self.gated())
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("the check failed (above); not queued", out.stderr)
+        self.assertEqual(runs.read_text(), "1 \n")
+        queue = (
+            Path(git(self.wt, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+            / "deepops-push.queue"
+        )
+        self.assertEqual(list(queue.glob("*")) if queue.exists() else [], [])
+        self.assertEqual(self.origin_files(), ["scripts"])
+
+    def test_a_passed_tree_queues_and_its_unmoved_pair_is_not_checked_again(self):
+        runs = self.counting(self.wt)
+        self.record(self.wt)
+        out = self.push(self.wt, env=self.gated())
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("this tree passed the full check at earlier; queueing", out.stderr)
+        self.assertIn("not checking it again", out.stderr)
+        self.assertFalse(runs.exists())
+
+    def test_origin_moved_the_passed_tree_is_checked_in_the_queue(self):
+        runs = self.counting(self.wt)
+        self.record(self.wt)
+        self.commit(self.clone, "a")
+        git(self.clone, "push", "-q", "origin", "HEAD:main")
+        out = self.push(self.wt, env=self.gated())
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(runs.read_text(), "1 push\n")  # the rebased tree is another tree
+
+    def test_an_urgent_push_goes_first_and_alone(self):
+        runs = self.counting(self.wt)
+        out = self.push(self.wt, env={**self.gated(), "DEEPOPS_PUSH_URGENT": "1"})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(runs.read_text(), "1 push\n")  # no check before the queue: at its head
+        self.assertNotIn("carrying", out.stderr)
+        # Its ticket's name sorts before any other's.
+        script = (ROOT / "scripts" / "push.sh").read_text()
+        self.assertIn('ticket="${queue}/${urgent:+0}$(date +%s%N)-$$"', script)
+        self.assertIn('[[ -z "${urgent}" ]] || carry=0', script)
 
 
 class SiteConfig(Base):
