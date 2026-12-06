@@ -2,6 +2,7 @@
 dependencies:
   - role: directory_defaults  # ldap_* settings, directory_groups, directory_netgroups
   - role: people_defaults  # people, people_home_root, people_default_shell
+  - role: prometheus_paths  # tls_expiry_dir
 
 galaxy_info:
   namespace: deepops

@@ -1,0 +1,84 @@
+---
+- name: Check the certificate declaration
+  ansible.builtin.assert:
+    that:
+      - tls_expiry_service is match('^[a-z_][a-z0-9_]*$')
+      - tls_expiry_cert is match('^/')
+    fail_msg: >-
+      tls_expiry needs tls_expiry_service (lowercase, digits, underscores: the metric names'
+      first part) and tls_expiry_cert (an absolute path), not {{ tls_expiry_service }} and
+      {{ tls_expiry_cert }}.
+    quiet: true
+
+- name: Install the certificate expiry collector
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ _tls_expiry_command }}"
+      module: cluster_tools.tls_expiry
+
+- name: Install the certificate expiry units
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/tls-expiry.{{ item.key }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ item.value }}"
+  loop: "{{ _tls_expiry_units | dict2items }}"
+  loop_control:
+    label: "tls-expiry.{{ item.key }}"
+  register: tls_expiry_units
+
+- name: Enable the certificate expiry timer
+  systemd_unit:
+    name: tls-expiry.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ tls_expiry_units is changed }}"
+
+# The textfile directory is a tmpfs: the last run's metrics come back at boot.
+- name: Restore the certificate expiry metrics at every boot
+  ansible.builtin.include_role:
+    name: textfile_keep
+    tasks_from: restore
+  vars:
+    textfile_keep_name: "{{ _tls_expiry_name }}"
+
+- name: Create the directory of the certificate declarations
+  ansible.builtin.file:
+    path: "{{ tls_expiry_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Declare the certificate of {{ tls_expiry_service }}
+  ansible.builtin.copy:
+    dest: "{{ tls_expiry_dir }}/{{ tls_expiry_service }}.json"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ {'cert': tls_expiry_cert} | to_nice_json }}\n"
+
+# Resolved here: an include's vars are evaluated inside the included role.
+- name: List the certificate expiry collector's files
+  ansible.builtin.set_fact:
+    tls_expiry_items: "{{ _tls_expiry_files }}"
+  tags: [always]
+
+- name: Record the certificate expiry collector
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: tls_expiry
+    component_record_items: "{{ tls_expiry_items }}"
+  tags: [always]
+
+# Right away, so a new or renewed certificate shows without waiting a day.
+- name: Publish the certificate expiry now
+  ansible.builtin.include_tasks: refresh.yml

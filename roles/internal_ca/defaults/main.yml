@@ -27,6 +27,14 @@
 # internal_ca_cert_result and internal_ca_trust_result say whether the file changed
 # (restart the service on it). Under --check a CA that does not exist yet is reported,
 # not made, and nothing is issued from it.
+#
+# Each certificate's expiry is published where it is installed, as
+# <internal_ca_cert_service>_tls_cert_not_after_seconds, and the CA's on the CA host as
+# <internal_ca_name>_ca_... (roles/tls_expiry); the caller lists both declarations,
+# file:{{ tls_expiry_dir }}/<service>.json, in its component record. Renewal stays a
+# deploy's, the one path that signs: the first deadline alert (30 days, roles/prometheus
+# rules/deadlines.yml) comes when internal_ca_renew_days lets a deploy renew, and a
+# deploy restarts the service on the new file, which a timer could not do unplanned.
 internal_ca_name: ""
 internal_ca_host: ""
 internal_ca_dir: "/etc/deepops/ca/{{ internal_ca_name }}"
@@ -43,3 +51,6 @@ internal_ca_key_group: root
 internal_ca_key_mode: "0640"
 
 internal_ca_trust_path: ""
+
+# The first part of the certificate's expiry metric names (roles/tls_expiry).
+internal_ca_cert_service: "{{ internal_ca_name | replace('-', '_') }}"

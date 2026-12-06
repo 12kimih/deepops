@@ -20,6 +20,9 @@ ldap_server_items:
   - file:/etc/deepops/ca/{{ ldap_ca_name }}/ca.crt
   - file:/etc/deepops/ca/{{ ldap_ca_name }}/ca.key
   - dir:/etc/deepops/ca/{{ ldap_ca_name }}
+  # The certificate and the CA whose expiry is published (roles/internal_ca, tls_expiry).
+  - file:{{ tls_expiry_dir }}/{{ ldap_ca_name | replace('-', '_') }}.json
+  - file:{{ tls_expiry_dir }}/{{ ldap_ca_name | replace('-', '_') }}_ca.json
 
 # The identity root has over the local socket (SASL EXTERNAL), which manages everything.
 ldap_server_root: gidNumber=0+uidNumber=0,cn=peercred,cn=external,cn=auth

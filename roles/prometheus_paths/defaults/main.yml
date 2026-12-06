@@ -58,6 +58,9 @@ component_expected_group: "{{ lookup('ansible.builtin.pipe', 'id -gn') }}"
 # textfile_keep): kept here and copied into node_exporter_prom_dir at every boot,
 # since that directory is a tmpfs.
 node_exporter_prom_keep_dir: "{{ deepops_state_dir }}/textfile"
+# The TLS certificates whose expiry is published, one <service>.json each (roles/
+# tls_expiry): written by the role that installs the certificate, listed in its record.
+tls_expiry_dir: /etc/deepops/tls-expiry
 # The tmpfiles entry that makes node_exporter_prom_dir at every boot (roles/textfile_keep,
 # tasks_from: directory; node_exporter owns it). Named to sort before each kept file's
 # restore line.

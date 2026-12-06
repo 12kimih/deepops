@@ -1,0 +1,19 @@
+---
+# tls_expiry -- the expiry of every TLS certificate the roles issue or install, as
+# node_exporter metrics, one way for all of them (cluster_tools.tls_expiry): the role
+# that installs a certificate declares it, and a daily timer publishes
+# <service>_tls_cert_not_after_seconds and <service>_tls_cert_readable for each one, the
+# names roles/prometheus' deadline rules (rules/deadlines.yml, tls.yml) alert on.
+#
+#   - ansible.builtin.include_role:
+#       name: tls_expiry
+#     vars:
+#       tls_expiry_service: ldap                     # the metric names' first part
+#       tls_expiry_cert: /etc/ldap/tls/server.crt    # PEM; only its certificates are read
+#
+# The declaration is a file, tls_expiry_dir/<service>.json, which the declaring
+# component lists in its record (file:{{ tls_expiry_dir }}/<service>.json), so it goes
+# with the component; tasks_from: refresh then publishes without it. The collector, its
+# units and its kept textfile are shared and stay.
+tls_expiry_service: ""
+tls_expiry_cert: ""

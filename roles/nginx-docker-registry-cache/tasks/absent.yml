@@ -8,3 +8,9 @@
     component_record_name: nginx_docker_cache
     component_record_action: absent
     component_record_items: "{{ nginx_docker_cache_items + nginx_docker_cache_retired_items }}"
+
+# The CA's expiry goes from the metrics with its declaration.
+- name: Publish the certificate expiry without the proxy's CA
+  ansible.builtin.include_role:
+    name: tls_expiry
+    tasks_from: refresh

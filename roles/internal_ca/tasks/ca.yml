@@ -75,3 +75,20 @@
 - name: Note the CA certificate
   ansible.builtin.set_fact:
     internal_ca_certificate: "{{ internal_ca_read.content | default('') | b64decode }}"
+
+# The CA's own expiry, on its host (roles/tls_expiry): it is kept until it lapses.
+- name: Publish the CA certificate's expiry
+  when:
+    - inventory_hostname == internal_ca_host
+    - internal_ca_certificate | length > 0
+  block:
+    - name: Name the CA certificate whose expiry is published
+      ansible.builtin.set_fact:
+        _internal_ca_expiry: {service: "{{ internal_ca_name | replace('-', '_') }}_ca", cert: "{{ internal_ca_dir }}/ca.crt"}
+
+    - name: Publish the CA certificate's expiry
+      ansible.builtin.include_role:
+        name: tls_expiry
+      vars:
+        tls_expiry_service: "{{ _internal_ca_expiry.service }}"
+        tls_expiry_cert: "{{ _internal_ca_expiry.cert }}"

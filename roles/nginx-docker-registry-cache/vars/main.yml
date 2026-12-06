@@ -4,7 +4,8 @@
 # generated are data.
 nginx_docker_cache_items: >-
   {{ ['unit:' ~ nginx_docker_cache_svc_name, 'container:' ~ nginx_docker_cache_svc_name,
-      'file:/etc/systemd/system/' ~ nginx_docker_cache_svc_name, 'package:python3-docker']
+      'file:/etc/systemd/system/' ~ nginx_docker_cache_svc_name, 'package:python3-docker',
+      'file:' ~ tls_expiry_dir ~ '/nginx_docker_cache_ca.json']
      + (['file:' ~ nginx_docker_cache_ca_path ~ '/ca.key', 'file:' ~ nginx_docker_cache_ca_path ~ '/ca.crt']
         if nginx_docker_cache_ca | length > 0 else []) }}
 # The container as it ran outside systemd, for a removal on a host never moved over.
