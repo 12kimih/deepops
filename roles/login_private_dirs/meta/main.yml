@@ -1,6 +1,7 @@
 ---
 dependencies:
   - role: system_accounts  # login_private_dirs_excluded
+  - role: enroot_defaults  # enroot_user_dirs (login_private_dirs_nested)
 
 galaxy_info:
   namespace: deepops

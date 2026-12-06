@@ -10,3 +10,4 @@
       conf_text: "{{ lookup('ansible.builtin.template', 'namespace.conf.j2') }}\n"
       paths: "{{ login_private_dirs_paths }}"
       excluded: "{{ login_private_dirs_excluded }}"
+      nested: "{{ login_private_dirs_nested }}"

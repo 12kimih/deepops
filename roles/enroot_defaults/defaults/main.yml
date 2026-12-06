@@ -1,0 +1,21 @@
+---
+# What roles/enroot shares with the roles that must know where enroot keeps each
+# person's files (roles/login_private_dirs: a window's move into the private /tmp).
+#
+# Per-user RUNTIME/CACHE/DATA paths, on local disk: the NFS homes (enroot's XDG
+# defaults) are slow for the cache's and the containers' small-file I/O. enroot expands
+# $(id -u) as the user. For a path "<parent>/<name with $(id -u)>" roles/enroot makes the
+# parent root's, mode 0755, and each person's directory in it, theirs, mode 0700
+# (its templates/enroot-tmpfiles.conf.j2): enroot uses whatever directory is in a user's
+# place and trusts cached layers by file name, so a parent anyone could write to let
+# one user plant another's layers. Inside a job the Slurm prolog makes the job user's
+# (roles/slurm), and /tmp is the job's own there.
+enroot_runtime_path: "/run/enroot/user-$(id -u)"
+enroot_cache_path: "/var/lib/enroot-cache/user-$(id -u)"
+enroot_data_path: "/tmp/enroot-data/user-$(id -u)"
+# The per-user paths roles/enroot makes directories for: those of the form
+# <fixed parent>/<name with $(id -u)> (another form is the site's own layout, left to
+# enroot). Each person's is the path with their UID for $(id -u).
+enroot_user_dirs: >-
+  {{ [enroot_runtime_path, enroot_cache_path, enroot_data_path]
+     | select('match', '^/[^$]*/[^/]*[$][(]id -u[)][^/$]*$') | unique | list }}

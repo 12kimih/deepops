@@ -4,7 +4,7 @@
   ansible.builtin.stat:
     path: "{{ item.0 | replace('$(id -u)', item.1 | string) }}"
     get_checksum: false
-  loop: "{{ _enroot_user_dirs | product(_enroot_user_dir_uids) | list }}"
+  loop: "{{ enroot_user_dirs | product(_enroot_user_dir_uids) | list }}"
   loop_control:
     label: "{{ item.0 | replace('$(id -u)', item.1 | string) }}"
   register: enroot_user_dir_stat

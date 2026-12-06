@@ -140,6 +140,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── easy-build
 │   ├── egress_policy
 │   ├── enroot
+│   ├── enroot_defaults
 │   ├── facts
 │   ├── fail2ban
 │   ├── free_space

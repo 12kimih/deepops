@@ -49,7 +49,7 @@ upstreams:
       - id: container-scope
         text: container_scope=job "might not be compatible with all enroot configurations"; enroot paths then cannot expand the job's environment variables.
         source: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Setup.md
-        code: [roles/slurm/defaults/main.yml#slurm_pyxis_container_scope, roles/enroot/defaults/main.yml#enroot_runtime_path]
+        code: [roles/slurm/defaults/main.yml#slurm_pyxis_container_scope, roles/enroot_defaults/defaults/main.yml#enroot_runtime_path]
         verdict: conforms
       - id: extra-hooks
         text: enroot's extra hooks for PMIx and PyTorch are put into hooks.d on the compute nodes.

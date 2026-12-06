@@ -24,3 +24,4 @@ dependencies:
   - role: retired_settings  # enroot_configure_kernel_options_versions
   - role: deepops_paths  # deepops_containerized, deepops_sysctl_prefix
   - role: people_defaults  # people (enroot_people)
+  - role: enroot_defaults  # enroot_runtime_path, enroot_cache_path, enroot_data_path, enroot_user_dirs

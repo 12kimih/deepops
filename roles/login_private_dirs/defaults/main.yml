@@ -26,6 +26,17 @@ login_private_dirs_paths: [/tmp, /var/tmp]
 # and the service accounts, whose logins are keys with forced commands.
 login_private_dirs_excluded: "{{ ['root'] + system_accounts | list }}"
 
+# The directories of login_private_dirs_paths that hold one directory per person, made
+# by the system so nobody takes another's name (roles/enroot's per-user directories,
+# enroot_user_dirs, the containers under /tmp/enroot-data): a window's private_dirs work
+# moves each person's entry out of them into the same place in their instance, never the
+# directory whole (cluster_tools.private_dirs, nested). Without it they stayed in the
+# shared /tmp, out of their owners' sight: the directory is root's.
+login_private_dirs_nested: >-
+  {{ enroot_user_dirs | map('dirname') | unique
+     | select('match', '^(' ~ (login_private_dirs_paths | map('regex_escape') | join('|')) ~ ')/[^/]+$')
+     | list }}
+
 # When each login starts getting its own directories: deploy (this role's run), or
 # window: a maintenance window's private_dirs work turns it on (roles/maintenance_window),
 # at a moment the login sessions were ended, and moves each person's own entries of the

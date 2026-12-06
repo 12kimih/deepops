@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import in_tree  # noqa: E402
-from ansible_yaml import render  # noqa: E402
+from ansible_yaml import render, role_defaults  # noqa: E402
 
 schedule = in_tree.load("plugins/filter/schedule.py")
 works = in_tree.load("plugins/filter/maintenance_window.py")
@@ -109,6 +109,51 @@ class Works(unittest.TestCase):
             private,
         ):
             maintenance.WORKS[work["kind"]].check(work)
+
+
+class Nested(unittest.TestCase):
+    """roles/enroot keeps each person's containers in a root's directory of /tmp
+    (/tmp/enroot-data/user-<uid>): the window's move of the private directories takes
+    them too (login_private_dirs_nested, from enroot's own paths in roles/enroot_defaults)."""
+
+    def nested(self, **site):
+        variables = {**role_defaults("login_private_dirs"), **site}
+        return render(variables["login_private_dirs_nested"], variables)
+
+    def test_enroots_data_directory_is_moved_per_person(self):
+        self.assertEqual(self.nested(), ["/tmp/enroot-data"])
+
+    def test_a_site_whose_enroot_paths_are_elsewhere_has_none(self):
+        self.assertEqual(self.nested(enroot_data_path="/raid/enroot-data/user-$(id -u)"), [])
+        self.assertEqual(
+            self.nested(enroot_data_path="/tmp/enroot/$(id -u)/data"), [], "not the per-user form"
+        )
+
+    def test_the_work_takes_them_and_the_tool_accepts_them(self):
+        sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+        from cluster_tools import maintenance_window as maintenance
+
+        window = render("{{ login_private_dirs_nested }}", role_defaults("login_private_dirs"))
+        private = {"conf_file": "/etc/security/namespace.d/x.conf", "conf_text": "t\n", "paths": ["/tmp", "/var/tmp"],
+                   "excluded": ["root"], "nested": window}  # fmt: skip
+        for work in works.maintenance_works([{"kind": "private_dirs"}], {}, "/home", "0750", private):
+            maintenance.WORKS[work["kind"]].check(work)
+            self.assertEqual(work["nested"], ["/tmp/enroot-data"])
+        self.assertIn(
+            'nested: "{{ login_private_dirs_nested }}"',
+            ROOT.joinpath("roles/login_private_dirs/tasks/window.yml").read_text(),
+        )
+
+    def test_enroots_own_directories_are_unchanged(self):
+        variables = role_defaults("enroot")
+        self.assertEqual(
+            render(variables["enroot_user_dirs"], variables),
+            [
+                "/run/enroot/user-$(id -u)",
+                "/var/lib/enroot-cache/user-$(id -u)",
+                "/tmp/enroot-data/user-$(id -u)",
+            ],
+        )
 
 
 if __name__ == "__main__":

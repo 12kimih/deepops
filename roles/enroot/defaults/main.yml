@@ -99,17 +99,8 @@ enroot_apparmor_global_disable: false
 enroot_configure_kernel_options: true
 
 # --- enroot.conf / extension dirs --------------------------------------------
-# Per-user RUNTIME/CACHE/DATA paths, on local disk: the NFS homes (enroot's XDG
-# defaults) are slow for the cache's and the containers' small-file I/O. enroot expands
-# $(id -u) as the user. For a path "<parent>/<name with $(id -u)>" the role makes the
-# parent root's, mode 0755, and each person's directory in it, theirs, mode 0700
-# (templates/enroot-tmpfiles.conf.j2): enroot uses whatever directory is in a user's
-# place and trusts cached layers by file name, so a parent anyone could write to let
-# one user plant another's layers. Inside a job the Slurm prolog makes the job user's
-# (roles/slurm), and /tmp is the job's own there.
-enroot_runtime_path: "/run/enroot/user-$(id -u)"
-enroot_cache_path: "/var/lib/enroot-cache/user-$(id -u)"
-enroot_data_path: "/tmp/enroot-data/user-$(id -u)"
+# The per-user RUNTIME, CACHE and DATA paths: roles/enroot_defaults (login_private_dirs
+# reads them too).
 # Roster-shaped mapping (login -> {uid, status}) of the people whose directories the
 # role makes (default: the roster). Someone not in it cannot use enroot outside a job.
 enroot_people: "{{ people }}"

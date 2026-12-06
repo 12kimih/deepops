@@ -523,7 +523,9 @@ class PrivateDirs:
 
     @staticmethod
     def check(work):
-        extra = sorted(set(work) - {"kind", "conf_file", "conf_text", "paths", "excluded", "session_stack"})
+        extra = sorted(
+            set(work) - {"kind", "conf_file", "conf_text", "paths", "excluded", "nested", "session_stack"}
+        )
         if extra:
             raise ValueError(f"{', '.join(extra)}: not a setting of this work")
         if not str(work["conf_file"]).startswith("/") or not work["conf_text"].strip():
@@ -532,6 +534,10 @@ class PrivateDirs:
             raise ValueError("paths are absolute directories")
         if not isinstance(work["excluded"], list):
             raise ValueError("excluded is a list of logins")
+        try:
+            private_dirs.check_nested(work["paths"], list(work.get("nested") or []))
+        except private_dirs.Error as e:
+            raise ValueError(f"nested: {e}") from None
 
     def __init__(self, work):
         self.work = work
@@ -592,7 +598,12 @@ class PrivateDirs:
                     private_dirs.deactivate(self.work["conf_file"])
                 raise Skip("; ".join(wrong))
             run.end_sessions(self.work["excluded"])
-            moved = private_dirs.migrate(self.work["paths"], self.work["excluded"], owned=self.parent)
+            moved = private_dirs.migrate(
+                self.work["paths"],
+                self.work["excluded"],
+                owned=self.parent,
+                nested=self.work.get("nested") or [],
+            )
             run.host.log(f"{self.label}: {len(moved['moved'])} entries moved into their owners' instances")
             for path in moved["blocked"]:
                 run.note(f"{self.label}: {path} stays in the shared directory (the instance has the name)")

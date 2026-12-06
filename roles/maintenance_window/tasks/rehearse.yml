@@ -33,12 +33,24 @@
     database: passwd
     key: "{{ maintenance_window_rehearsal_user }}"
 
+# The window's own settings of the private directories: the directories in /tmp that hold
+# one entry per person (enroot's containers) are rehearsed under the same names.
+- name: Read the private directories work's settings
+  ansible.builtin.include_role:
+    name: login_private_dirs
+    tasks_from: window
+
 - name: Name the rehearsal's tree
   ansible.builtin.set_fact:
     # Beside the state directory, not in it: a person's session must reach the tree.
     _rehearsal: "{{ deepops_state_dir }}/maintenance-rehearsal"
     _rehearsal_conf: /etc/security/namespace.d/deepops-maintenance-rehearsal.conf
     _rehearsal_uid: "{{ ansible_facts.getent_passwd[maintenance_window_rehearsal_user][1] }}"
+    # The tree's tmp stands for the first of the private directories.
+    _rehearsal_nested: >-
+      {{ login_private_dirs_window_work.nested
+         | select('match', '^' ~ (login_private_dirs_window_work.paths | first | regex_escape) ~ '/[^/]+$')
+         | map('basename') | list }}
 
 - name: Install the maintenance window command
   ansible.builtin.include_role:
@@ -82,13 +94,32 @@
   loop_control:
     label: "{{ item.path }}"
 
+# Each as the system makes it: the directory root's, the person's entry in it theirs.
+- name: Make the stand-ins of the directories that hold one entry per person
+  ansible.builtin.file:
+    path: "{{ _rehearsal }}/tmp/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ _rehearsal_nested }}"
+
+- name: Make the person's entry in each
+  ansible.builtin.file:
+    path: "{{ _rehearsal }}/tmp/{{ item }}/user-{{ _rehearsal_uid }}"
+    state: directory
+    owner: "{{ maintenance_window_rehearsal_user }}"
+    group: root
+    mode: "0700"
+  loop: "{{ _rehearsal_nested }}"
+
 - name: Put a file in each stand-in entry
   ansible.builtin.copy:
     dest: "{{ _rehearsal }}/{{ item }}/file"
     content: "{{ item }}\n"
     owner: "{{ maintenance_window_rehearsal_user }}"
     mode: "0644"
-  loop: [data/one, tmp/mine, refuse/data/one]
+  loop: "{{ ['data/one', 'tmp/mine', 'refuse/data/one'] + _rehearsal_nested | map('regex_replace', '^', 'tmp/') | map('regex_replace', '$', '/user-' ~ _rehearsal_uid) | list }}"
 
 - name: Write the rehearsals' configurations
   ansible.builtin.copy:
@@ -105,12 +136,14 @@
           conf_text: "{{ _rehearsal }}/tmp  {{ _rehearsal }}/tmp-inst/  user  root\n"
           paths: ["{{ _rehearsal }}/tmp"]
           excluded: [root]
+          nested: "{{ _rehearsal_nested | map('regex_replace', '^', _rehearsal_tmp ~ '/') | list }}"
     - name: refuse
       works:
         - "{{ _move | combine({'source': _rehearsal ~ '/refuse/data', 'home_root': _rehearsal ~ '/refuse/home'}) }}"
   loop_control:
     label: "{{ item.name }}"
   vars:
+    _rehearsal_tmp: "{{ _rehearsal }}/tmp"
     _base:
       name: maintenance-rehearsal
       start: "{{ '%Y-%m-%dT%H:%M' | strftime }}"
@@ -163,6 +196,17 @@
         - refuse/data/one/file
       register: maintenance_window_rehearsal_left
 
+    # Each person's entry left the directory for the same place in their instance; the
+    # directory itself stays in the shared tmp.
+    - name: Read what the rehearsal left of the directories that hold one entry per person
+      ansible.builtin.stat:
+        path: "{{ _rehearsal }}/{{ item }}"
+      loop: >-
+        {{ _rehearsal_nested | map('regex_replace', '^', 'tmp/') | list
+           + _rehearsal_nested | map('regex_replace', '^', 'tmp/') | map('regex_replace', '$', '/user-' ~ _rehearsal_uid) | list
+           + _rehearsal_nested | map('regex_replace', '^', 'tmp-inst/' ~ maintenance_window_rehearsal_user ~ '/') | map('regex_replace', '$', '/user-' ~ _rehearsal_uid ~ '/file') | list }}
+      register: maintenance_window_rehearsal_nested
+
     - name: Read the rehearsals' states
       ansible.builtin.slurp:
         src: "{{ _rehearsal }}/{{ item }}-state.json"
@@ -180,6 +224,10 @@
           - not _left["tmp/mine"].exists
           - _left["tmp/the-systems"].isdir
           - _left["refuse/data/one/file"].exists
+          - _nested | length == 3 * _rehearsal_nested | length
+          - _rehearsal_nested | map('regex_replace', '^', 'tmp/') | map('extract', _nested) | map(attribute='isdir', default=false) | select | list | length == _rehearsal_nested | length
+          - _nested | dict2items | selectattr('key', 'search', '^tmp/[^/]+/user-') | map(attribute='value.exists') | select | list | length == 0
+          - _nested | dict2items | selectattr('key', 'search', '^tmp-inst/') | map(attribute='value.exists') | reject | list | length == 0
           - _states.carry.phase == 'done'
           - _states.refuse.phase == 'skipped'
           - "'done' in maintenance_window_rehearsal_again.stdout"
@@ -190,6 +238,7 @@
         quiet: true
       vars:
         _left: "{{ dict(maintenance_window_rehearsal_left.results | map(attribute='item') | zip(maintenance_window_rehearsal_left.results | map(attribute='stat'))) }}"
+        _nested: "{{ dict(maintenance_window_rehearsal_nested.results | map(attribute='item') | zip(maintenance_window_rehearsal_nested.results | map(attribute='stat'))) }}"
         _states: "{{ dict(['carry', 'refuse'] | zip(maintenance_window_rehearsal_states.results | map(attribute='content') | map('b64decode') | map('from_json'))) }}"
 
     - name: Record the kinds of work rehearsed here

@@ -406,7 +406,7 @@ def fact_files():
 WORLD_WRITABLE = re.compile(r"(?<![\w.$}-])/(?:tmp|var/tmp|dev/shm)(?:/|\b)")
 # file -> why its world-writable path is not root's to trust
 WORLD_WRITABLE_OK = {
-    "roles/enroot/defaults/main.yml": "a per-user directory the job user owns; the prolog makes it as that user",
+    "roles/enroot_defaults/defaults/main.yml": "a per-user directory the job user owns; the prolog makes it as that user",
     "playbooks/slurm-cluster/slurm-validation.yml": "the operator's own output file, written with become: false",
     "roles/nvidia-dgx-firmware/tasks/transfer-logs.yml": "upstream DGX: fetches the dump nvsm itself wrote there",
     "roles/nvidia-dgx-firmware/tasks/clean.yml": "upstream DGX: removes that same nvsm dump",
