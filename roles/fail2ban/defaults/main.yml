@@ -14,13 +14,16 @@ fail2ban_state: present
 #   fail2ban_settings: {bantime: 1h, bantime.increment: true, bantime.maxtime: 4w, findtime: 3d, maxretry: 5}
 fail2ban_settings: {}
 
-# Whether the sshd jail counts a connection that ran out of MaxAuthTries ("maximum
-# authentication attempts exceeded", "Disconnecting: Too many authentication
-# failures"). The installed filter counts both in every mode (filter.d/sshd.conf:
-# they are in its common set, and its modes only add patterns), and an SSH agent
-# offering more keys than MaxAuthTries makes them with nothing typed: one failure per
-# connection. false ignores them (the jail's ignoreregex, jail.conf(5)); a wrong
-# password still counts on its own line ("Failed password").
+# Whether the sshd jail counts a connection that ran out of MaxAuthTries. An SSH agent
+# offers its keys one after another: each refused key is "Failed publickey" for a valid
+# user, which the filter's publickey parameter (nofail, its default) never counts, but an
+# agent holding more keys than MaxAuthTries ends the connection with "maximum
+# authentication attempts exceeded", which the filter counts in every mode (in its
+# common set, filter.d/sshd.conf; OpenSSH's "Disconnecting authenticating user ...: Too
+# many authentication failures" matches none of its lines): one failure per connection
+# with nothing typed. false ignores both lines (the jail's ignoreregex, jail.conf(5));
+# each wrong password still counts on its own line ("Failed password").
+# tests/fail2ban runs the installed filter on them.
 fail2ban_sshd_count_auth_limit: true
 # Addresses never banned, besides the host's own: the sources the cluster trusts
 # (cluster_trusted_sources, roles/network_defaults: its networks, or the inventory's host
