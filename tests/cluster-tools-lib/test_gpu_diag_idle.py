@@ -158,6 +158,8 @@ class Node(unittest.TestCase):
         ):
             self.assertIn(arg, job)
         self.assertEqual(job[-5:], ["dcgmi", "diag", "-r", "2", "-j"])
+        sock = gd.diag_args("n1", "gpu-diag-n1", "gpu:b10:7", 2, 1200, "unix:///run/x/s.sock")
+        self.assertEqual(sock[-7:], ["dcgmi", "diag", "--host", "unix:///run/x/s.sock", "-r", "2", "-j"])
 
 
 class Pass(unittest.TestCase):

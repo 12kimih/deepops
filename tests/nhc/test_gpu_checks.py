@@ -226,6 +226,21 @@ class FailedTools(unittest.TestCase):
             run("check_nv_dcgmi_diag", tools={"dcgmi": ("|  Deployment  |  Pass  |\n", 0)}), (0, "")
         )
 
+    def test_the_host_engine_named_is_the_one_asked(self):
+        # A stub that passes only when dcgmi is given exactly --host <socket> -r 1.
+        with tempfile.TemporaryDirectory() as tmp:
+            stub = Path(tmp, "dcgmi")
+            stub.write_text(
+                '#!/bin/sh\n[ "$*" = "diag --host unix:///run/x/s.sock -r 1" ] && echo Pass && exit 0\nexit 1\n'
+            )
+            stub.chmod(0o755)
+            env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"}
+            for args, status in (("unix:///run/x/s.sock", 0), ("", 1)):
+                proc = subprocess.run(
+                    argv(f"check_nv_dcgmi_diag {args}"), env=env, capture_output=True, text=True, check=False
+                )
+                self.assertEqual(proc.returncode, status, args)
+
     def test_unreadable_kernel_log_fails(self):
         self.assertEqual(
             run("check_nv_xid", DRAIN, tools={"journalctl": ("", 1)}),

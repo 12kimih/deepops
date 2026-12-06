@@ -2,6 +2,7 @@
 dependencies:
   - role: nvidia_versions  # nvidia_driver_cuda_major
   - role: proxy_defaults  # proxy_env
+  - role: deepops_paths  # dcgm_hostengine_socket
 
 galaxy_info:
   namespace: deepops

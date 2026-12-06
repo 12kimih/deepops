@@ -5,7 +5,11 @@ dcgm_exporter_state: present
 
 # Pinned by tag and digest, like every image (scripts/deepops/image_pins.py pin <tag>).
 # The counters file (files/dcgm-custom-metrics.csv) is this release's default-counters.csv
-# with deepops' rows enabled: a new release brings its own file to start from.
+# with deepops' rows enabled: a new release brings its own file to start from. Held at
+# 4.9.0: 4.10.0's file renames DCGM_FI_PROF_PCIE_TX/RX_BYTES to ..._BYTES_PER_SECOND,
+# which the GPU nodes dashboard reads, and moves probes to a separate health listener;
+# its notes ask for queries, rules and dashboards updated with it.
+# https://github.com/NVIDIA/dcgm-exporter/releases/tag/4.10.0
 dcgm_exporter_container: "nvcr.io/nvidia/k8s/dcgm-exporter:4.7.0-4.9.0-distroless@sha256:2490e1dfb5baaee6765ef2841813af7d978bb459a566c22c326a8fc27c64eea9"
 dcgm_exporter_config_dir: "/opt/deepops/nvidia-dcgm-exporter"
 dcgm_exporter_counters_file: "dcgm-custom-metrics.csv"

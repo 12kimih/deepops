@@ -5,10 +5,9 @@
     fail_msg: "dcgm_state must be present, absent or kept, not {{ dcgm_state }}."
     quiet: true
 
-# DCGM talks to the GPUs through NVML: a node without them has nothing to install
-# (ansible_facts.ansible_local.gpus, roles/facts) and nothing it could have.
-- name: "Make DCGM {{ dcgm_state }}"
-  ansible.builtin.include_tasks: "{{ dcgm_state }}.yml"
+# What this host converges to (vars/main.yml: a host without GPUs to absent).
+- name: "Make DCGM {{ dcgm_effective_state }}"
+  ansible.builtin.include_tasks: "{{ dcgm_effective_state }}.yml"
   when:
     - dcgm_state != 'kept'
-    - dcgm_state == 'absent' or (ansible_facts.ansible_local.gpus.count | default(0) | int) > 0
+    - dcgm_effective_state in ['present', 'absent']

@@ -37,3 +37,4 @@
     name: "{{ dcgm_dgx_pkg_name }}"
     state: present
   when: dcgm_dgx_pkg_name not in ansible_facts.packages
+  register: dcgm_package

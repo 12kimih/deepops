@@ -55,13 +55,51 @@
   ansible.builtin.include_tasks: install-redhat.yml
   when: (ansible_facts.os_family == "RedHat") and not dcgm_is_dgx
 
-# DCGM 4 ships nvidia-dcgm.service (dcgm.service was the 2.x/3.x name).
+# The package's unit runs `nv-hostengine -n --service-account nvidia-dcgm`, listening on
+# TCP 127.0.0.1:5555, which any local process may use, a job's included, against every GPU
+# of the node. -d "Specify the Unix domain socket path for host engine. No TCP listening
+# port is opened when this option is specified" (nv-hostengine --help); the directory
+# systemd makes for it only root may enter. The engine itself stays root, as DCGM wants
+# ("In both modes the DCGM library should be run as root"); its diagnostics talk back
+# over an inherited channel, not this socket.
+- name: Put the host engine on a socket only root can reach
+  systemd_dropin:
+    path: "{{ dcgm_socket_dropin }}"
+    content: |
+      # Managed by roles/nvidia_dcgm.
+      [Service]
+      RuntimeDirectory={{ dcgm_hostengine_socket | dirname | basename }}
+      RuntimeDirectoryMode=0700
+      ExecStart=
+      ExecStart=/usr/bin/nv-hostengine -n --service-account nvidia-dcgm -d {{ dcgm_hostengine_socket }}
+  register: dcgm_socket
+
+# DCGM 4 ships nvidia-dcgm.service with dcgm.service as its alias (3.x shipped both as
+# units). The package restarts nothing when it changes, and DCGM's release notes ask for
+# the host engine and its clients upgraded together: a changed package or listener
+# restarts it.
 - name: Start the nvidia-dcgm service
   systemd_unit:
     daemon_reload: true
     name: nvidia-dcgm.service
-    state: started
+    state: "{{ 'restarted' if dcgm_socket is changed or dcgm_package | default({}) is changed else 'started' }}"
     enabled: true
+  tags:
+    - molecule-notest
+
+# A refused or missing socket shows here, not in the next diagnostic run. Judged by the
+# connection, not the exit status: discovery also exits non-zero for a module it could
+# not load (no NVSwitch), though connected.
+- name: Check the host engine answers on its socket
+  ansible.builtin.command:
+    argv: [dcgmi, discovery, --host, "unix://{{ dcgm_hostengine_socket }}", -l]
+  register: dcgm_discovery
+  until: "'connect' not in (dcgm_discovery.stdout ~ dcgm_discovery.stderr)"
+  retries: 6
+  delay: 5
+  changed_when: false
+  failed_when: "'connect' in (dcgm_discovery.stdout ~ dcgm_discovery.stderr)"
+  when: not ansible_check_mode
   tags:
     - molecule-notest
 

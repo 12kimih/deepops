@@ -123,6 +123,11 @@ easybuild_module_path: "{{ easybuild_prefix }}/modules/all"
 deepops_container_types: [docker, container, containerd, podman, lxc, systemd-nspawn]
 deepops_containerized: "{{ ansible_facts.virtualization_type | default('') in deepops_container_types }}"
 
+# The DCGM host engine's socket (roles/nvidia_dcgm), in a directory only root may enter:
+# its clients are root's (the diagnostics of roles/gpu_diag_idle, roles/maintenance and
+# NHC); a job on the node reaches no GPU through it. dcgmi takes it as --host unix://<path>.
+dcgm_hostengine_socket: /run/deepops-dcgm/nv-hostengine.sock
+
 # Source builds (roles/source_build), root's and never world-writable: the trees (gone
 # once installed), the release archives, and the manifest of what each installed.
 source_build_root: "{{ deepops_cache_dir }}/build"

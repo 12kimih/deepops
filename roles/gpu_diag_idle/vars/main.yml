@@ -14,6 +14,7 @@ gpu_diag_idle_settings:
   metrics_file: "{{ gpu_diag_idle_metrics_file }}"
   state_file: "{{ gpu_diag_idle_work_dir }}/state.json"
   raw_dir: "{{ gpu_diag_idle_work_dir }}/raw"
+  hostengine: "unix://{{ dcgm_hostengine_socket }}"
 # What this component installs, for its record (roles/component_record): the timer
 # before its files, the kept metrics with their boot restore. Its state stays (data).
 gpu_diag_idle_items:

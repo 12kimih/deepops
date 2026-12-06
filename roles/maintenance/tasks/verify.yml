@@ -107,10 +107,13 @@
       - --
       - dcgmi
       - diag
+      - --host
+      - "unix://{{ dcgm_hostengine_socket }}"
       - -r
       - "{{ maintenance_verify_dcgm_level }}"
   register: maintenance_dcgm
-  until: maintenance_dcgm.rc == 0 or 'Unable to establish a connection' not in (maintenance_dcgm.stdout ~ maintenance_dcgm.stderr)
+  # DCGM 4 says "Error: unable to establish a connection to the specified host".
+  until: maintenance_dcgm.rc == 0 or 'unable to establish a connection' not in (maintenance_dcgm.stdout ~ maintenance_dcgm.stderr) | lower
   retries: 12
   delay: 10
   changed_when: false
