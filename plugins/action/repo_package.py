@@ -35,6 +35,17 @@ kernel onto some nodes only (the archive's prebuilt NVIDIA modules for the newer
 kernel, 2026-11) is refused that way: kernels change on every node at once, in a
 maintenance upgrade.
 
+The packages unattended upgrades hold back (os_updates_held_back: one list, the site's
+if it sets one, else roles/os_updates' default) bind an apt install too: one that would
+upgrade or remove a held package (a new mariadb plugin pinned to a newer server, a
+library needing a newer libc6) restarts what the hold keeps running, so it is refused,
+naming the packages, before anything is installed (a run asks the module under check mode
+first, as for `refuse`; a preview reads its own answer). A role owns the held stacks (the
+list's globs) of the packages it installs by name: the task's own names, and what the
+host's component record (or this run's note) has under the task's role; it upgrades its
+own stack (the driver role, libnvidia-* with nvidia-driver-*). A held package installed
+new changes nothing that runs and is not refused. dnf's installs are not read (excludepkgs binds dnf-automatic only).
+
 Every install names its packages for the host's record (roles/component_record,
 tasks_from sources): what a role installs by name is what the host is meant to have, so
 no role restates its packages in a list for the record to read. The names (versions,
@@ -57,7 +68,10 @@ from __future__ import annotations
 import re
 import shlex
 import sys
+from fnmatch import fnmatchcase
 from pathlib import Path
+
+import yaml
 
 from ansible.errors import AnsibleActionFail
 from ansible.plugins.action import ActionBase
@@ -66,6 +80,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
 from deepops_run import run_id  # noqa: E402
 
 FACT = "deepops_packages_named"
+HELD_DEFAULTS = Path(__file__).resolve().parents[2] / "roles" / "os_updates" / "defaults" / "main.yml"
 MODULES = {"apt": "ansible.legacy.apt", "dnf": "ansible.legacy.dnf", "dnf5": "ansible.legacy.dnf5"}
 
 
@@ -188,6 +203,52 @@ def refused_in(installs, patterns):
     return [name for name in installs if any(re.match(p, name.split(":", 1)[0]) for p in patterns)]
 
 
+def held_changes(simulation, held):
+    """The packages of HELD (shell globs) apt's SIMULATION upgrades or removes: "Inst NAME
+    [OLD] (NEW ...)" (installed, so an upgrade or a downgrade), "Remv NAME", "Purg NAME".
+    "Inst NAME (NEW ...)" without the installed version is a new install."""
+    found = []
+    for kind, name, old in re.findall(r"(?m)^(Inst|Remv|Purg) (\S+)(?: \[([^\]]*)\])?", simulation or ""):
+        base = name.split(":", 1)[0]
+        if (kind != "Inst" or old) and any(fnmatchcase(base, g) for g in held) and base not in found:
+            found.append(base)
+    return found
+
+
+def held_owned(task_names, items, note, who):
+    """The packages the task's roles (WHO) own: the ones the task names, and those the
+    host's component record (ITEMS, {"package:NAME": [owners]}) or this run's note (NOTE,
+    deepops_packages_named) has under one of them."""
+    owned = set(named(task_names))
+    for item, owners in (items or {}).items():
+        if str(item).startswith("package:") and set(owners or []) & set(who):
+            owned.add(str(item)[len("package:") :])
+    for owner, names in ((note or {}).get("names") or {}).items():
+        if owner in who:
+            owned.update(names)
+    return owned
+
+
+def held_unowned(changed, held, owned):
+    """The packages of CHANGED in no stack (glob of HELD) a package of OWNED is in."""
+    stacks = [g for g in held if any(fnmatchcase(o, g) for o in owned)]
+    return [n for n in changed if not any(fnmatchcase(n, g) for g in stacks)]
+
+
+def held_refusal(changed):
+    return {
+        "failed": True,
+        "changed": False,
+        "msg": (
+            f"the install would upgrade or remove {', '.join(changed)}, which unattended upgrades "
+            "hold back (os_updates_held_back) and no role of this task owns: their own restart "
+            "would run now. Upgrade them in a maintenance window (playbooks/utilities/apt-upgrade.yml), "
+            "or install this from the role that owns them."
+        ),
+        "repo_package_held": changed,
+    }
+
+
 def refusal(refused, reason):
     return {
         "failed": True,
@@ -247,7 +308,10 @@ class ActionModule(ActionBase):
             raise AnsibleActionFail("repo_package: refuse is for apt, and needs a refuse_reason")
         pending = list(task_vars.get("package_repos_unrefreshed") or [])
         removals = list(task_vars.get("host_baseline_unremoved") or [])
-        if refuse and not self._task.check_mode:
+        installs = str(args.get("state", "present")) not in ("absent", "removed")
+        held = self._held(task_vars) if use == "apt" and installs else []
+        owned = self._owned(args, task_vars) if held else set()
+        if (refuse or held) and not self._task.check_mode:
             # Before anything is installed: apt's own answer to what the install brings,
             # from the package lists the install would read (refreshed first, if asked).
             if args.get("update_cache"):
@@ -271,6 +335,10 @@ class ActionModule(ActionBase):
             if refused:
                 result.update(refusal(refused, reason))
                 return result
+            changed = [] if previewed.get("failed") else held_changes(previewed.get("stdout"), held)
+            if held_unowned(changed, held, owned):
+                result.update(held_refusal(held_unowned(changed, held, owned)))
+                return result
         done = self._execute_module(module_name=MODULES[use], module_args=args, task_vars=task_vars)
         if self._task.check_mode and done.get("failed") and pending:
             done = preview(done, pending, args.get("name", []))
@@ -279,11 +347,15 @@ class ActionModule(ActionBase):
         elif self._task.check_mode and not done.get("failed") and use == "apt":
             done["repo_package_installs"] = installs_of(done.get("stdout"))
         refused = refused_in(done.get("repo_package_installs") or [], refuse)
+        changed = (
+            held_unowned(held_changes(done.get("stdout"), held), held, owned) if self._task.check_mode else []
+        )
         if refused:  # the preview of a run that refuses before installing
             done = {**refusal(refused, reason), "repo_package_installs": done["repo_package_installs"]}
+        elif changed:
+            done = {**held_refusal(changed), "repo_package_installs": done.get("repo_package_installs", [])}
         result.update(done)
         # A delegated install is another host's: its note would land in this host's fact.
-        installs = str(args.get("state", "present")) not in ("absent", "removed")
         if installs and not done.get("failed") and not self._task.delegate_to:
             self._note(result, args, use, task_vars)
         return result
@@ -309,6 +381,24 @@ class ActionModule(ActionBase):
         fact = (task_vars.get("ansible_facts") or {}).get(FACT)
         facts = result.setdefault("ansible_facts", {})
         facts[FACT] = noted(fact, run_id(), who, names)
+
+    def _held(self, task_vars):
+        """os_updates_held_back: the site's, or roles/os_updates' default (the one list)."""
+        if "os_updates_held_back" in task_vars:
+            return [str(g) for g in self._templar.template(task_vars["os_updates_held_back"]) or []]
+        return [str(g) for g in yaml.safe_load(HELD_DEFAULTS.read_text()).get("os_updates_held_back") or []]
+
+    def _owned(self, args, task_vars):
+        """The held packages this task's roles may change (held_owned)."""
+        who = owners(
+            self._task._role,
+            set(task_vars.get("ansible_play_role_names") or []),
+            str(self._task.get_path()).rsplit(":", 1)[0],
+            Path(__file__).resolve().parents[2],
+        )
+        facts = task_vars.get("ansible_facts") or {}
+        items = ((facts.get("ansible_local") or {}).get("deepops_components") or {}).get("items")
+        return held_owned(args.get("name") or args.get("pkg"), items, facts.get(FACT), who)
 
     def _simulate(self, args, removals):
         """apt's simulation of the install on the host without REMOVALS (read-only)."""

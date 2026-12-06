@@ -243,5 +243,44 @@ class Simulation(unittest.TestCase):
         self.assertEqual(rp.installs_of(None), [])
 
 
+class HeldBack(unittest.TestCase):
+    """An install that would upgrade or remove a package unattended upgrades hold back
+    (os_updates_held_back) is refused, unless the task's role owns that stack."""
+
+    SIMULATION = (
+        "Inst libc6 [2.39-0ubuntu8.3] (2.39-0ubuntu8.4 Ubuntu:24.04/noble-updates [amd64])\n"
+        "Inst libc6-dev (2.39-0ubuntu8.4 Ubuntu:24.04/noble-updates [amd64])\n"
+        "Inst libnvidia-compute-570:amd64 [570.1-0ubuntu1] (570.2-0ubuntu1 x [amd64])\n"
+        "Inst mariadb-server [1:10.11.8] (1:10.11.9 x [amd64])\n"
+        "Remv slurm-wlm [23.11]\n"
+        "Conf libc6 (2.39-0ubuntu8.4 Ubuntu:24.04/noble-updates [amd64])\n"
+    )
+    HELD = ["libc6*", "*nvidia*", "mariadb-*", "slurm*"]
+
+    def test_upgrades_and_removals_of_held_packages_not_new_installs(self):
+        self.assertEqual(rp.held_changes(self.SIMULATION, self.HELD),
+                         ["libc6", "libnvidia-compute-570", "mariadb-server", "slurm-wlm"])  # fmt: skip
+        self.assertEqual(rp.held_changes("Inst libc6-dev (2.39 x [amd64])\n", self.HELD), [])
+
+    def test_a_role_owns_the_stacks_of_what_it_installs_by_name(self):
+        owned = rp.held_owned(["nvidia-driver-570=570.2"], {"package:mariadb-plugin-x": ["slurm"]},
+                              {"names": {"lmod": ["slurm-smd"]}}, ["slurm"])  # fmt: skip
+        self.assertEqual(owned, {"nvidia-driver-570", "mariadb-plugin-x"})
+        changed = rp.held_changes(self.SIMULATION, self.HELD)
+        self.assertEqual(rp.held_unowned(changed, self.HELD, owned), ["libc6", "slurm-wlm"])
+        self.assertEqual(rp.held_unowned(changed, self.HELD, set()), changed)
+
+    def test_the_refusal_names_the_packages_and_the_way_to_upgrade_them(self):
+        said = rp.held_refusal(["libc6"])
+        self.assertTrue(said["failed"])
+        self.assertIn("libc6", said["msg"])
+        self.assertIn("os_updates_held_back", said["msg"])
+        self.assertIn("apt-upgrade.yml", said["msg"])
+
+    def test_the_list_is_the_roles_default_when_the_site_sets_none(self):
+        held = [str(g) for g in rp.yaml.safe_load(rp.HELD_DEFAULTS.read_text())["os_updates_held_back"]]
+        self.assertIn("libc6*", held)
+
+
 if __name__ == "__main__":
     unittest.main()
