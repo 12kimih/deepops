@@ -3,6 +3,7 @@ a header with the message's noun and time, parts under short bold labels with th
 state marks, aligned tables, small print only for notes, and the step last with the rule's
 own command. The reports and the rule DMs are built from it, never laid out by hand."""
 
+import ast
 import inspect
 import re
 import sys
@@ -12,7 +13,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / "roles/cluster_tools_lib/files"
 sys.path.insert(0, str(LIB))
+sys.path.insert(0, str(ROOT / "tests/lib"))
 from cluster_tools import cards, rich, rules  # noqa: E402
+from repo_scan import tracked  # noqa: E402
 
 REPORTS = ("disk_report.py", "usage_report.py", "io_report.py")
 
@@ -74,6 +77,75 @@ class Cards(unittest.TestCase):
             for pattern in (r'"type": "header"', r":(?:warning|no_entry|zzz|large_orange_circle):"):
                 found += [f"{name}: {m.group(0)}" for m in re.finditer(pattern, text)]
         self.assertEqual(found, [], "build messages with cluster_tools.cards")
+
+
+def header_builders(path):
+    """["line: what"] of each header PATH's code builds itself: a call of rich's header
+    (rich.header(...), or header(...) imported from it) or a block dict typed "header"."""
+    tree = ast.parse(path.read_text())
+    imported = {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
+                and (n.module or "").endswith("rich") for a in n.names if a.name == "header"}  # fmt: skip
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            f = node.func
+            if (isinstance(f, ast.Attribute) and f.attr == "header" and isinstance(f.value, ast.Name)
+                    and f.value.id == "rich") or (isinstance(f, ast.Name) and f.id in imported):  # fmt: skip
+                found.append(f"{node.lineno}: {ast.unparse(node)[:60]}")
+        if isinstance(node, ast.Dict):
+            for k, v in zip(node.keys, node.values):
+                if (isinstance(k, ast.Constant) and k.value == "type" and isinstance(v, ast.Constant)
+                        and v.value == "header"):  # fmt: skip
+                    found.append(f"{node.lineno}: a header block by hand")
+    return found
+
+
+class Headers(unittest.TestCase):
+    """Owner 2026-12-07: every header of every message (status, the administrators' logs,
+    notices, DMs, the Home tab) goes through cards, where its title is checked; a header
+    built anywhere else escaped the check (the maintenance DMs' did)."""
+
+    def test_no_code_but_cards_builds_a_header(self):
+        """Each Python file of the roles, read from the code (ast): a header built outside
+        cards (and rich, which defines the block) fails here, naming the line."""
+        scanned, found = 0, []
+        for path in tracked("roles/*/files/**/*.py"):
+            scanned += 1
+            if path in (LIB / "cluster_tools/cards.py", LIB / "cluster_tools/rich.py"):
+                continue
+            found += [f"{path.relative_to(ROOT)}:{f}" for f in header_builders(path)]
+        self.assertGreater(scanned, 50, "the roles' code was read")
+        self.assertEqual(found, [], "build a header with cluster_tools.cards (title, status, notice)")
+
+    def test_the_scan_sees_every_form_of_a_header(self):
+        """The scan's own cases: a call through the module, through a name imported from
+        it, and a block dict; a header's text read from a message is no header built."""
+        import tempfile
+
+        code = (
+            "from cluster_tools import rich\nfrom cluster_tools.rich import header as h\n"
+            "a = rich.header('x')\nb = h('y')\nc = {'type': 'header', 'text': {}}\n"
+            "d = [b for b in m if b.get('type') == 'header']\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "m.py")
+            path.write_text(code)
+            self.assertEqual([f.split(":")[0] for f in header_builders(path)], ["3", "4", "5"])
+            path.write_text("d = [b for b in m if b.get('type') == 'header']\n")
+            self.assertEqual(header_builders(path), [])
+
+    def test_a_header_title_is_checked_where_it_is_built(self):
+        """cards.title refuses a title with a count or parentheses, as part() does; the
+        maintenance DMs' titles (noun phrases, kept) pass; a notice the docs wrote is
+        shown as written."""
+        from cluster_tools import maintenance_window as mw
+
+        for name in (mw.NOTICE_TITLE, mw.MOVE_TITLE, "공동작업 폴더"):
+            self.assertEqual(cards.title(name)["text"]["text"], name)
+        for bad in ("잡 알림 3건", "중단 노드 (drain, down)"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                cards.title(bad)
+        self.assertEqual(cards.announcement("12월 9일 점검 (중요)")["text"]["text"], "12월 9일 점검 (중요)")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 """Block Kit for the collaboration folders (cluster_bot.projects): the Home tab's section,
 the forms, and the notice a person gets once a change is deployed."""
 
-from cluster_tools import rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import cards, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import escape  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 
 from .blocks import button, field
@@ -36,7 +36,7 @@ def _people(proj):
 def home(login, projects, root):
     """LOGIN's projects with what they may do there, and how to start or join one."""
     mine = {n: p for n, p in sorted(projects.items()) if role_of(p, login)}
-    blocks = [{"type": "divider"}, rich.header("공동작업 폴더")]
+    blocks = [{"type": "divider"}, cards.title("공동작업 폴더")]
     for name, proj in mine.items():
         role = role_of(proj, login)
         ops = ["manage", "purpose", "close", "leave"] if role == "owners" else ["leave"]

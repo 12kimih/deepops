@@ -481,7 +481,11 @@ measured. Every section's and list's title follows one rule (owner 2026-12-03):
 "[qualifier] [subject]", naming what the list holds (상위 사용자, 경고 수준 초과 사용자,
 GPU 유휴 잡, 자동 취소 잡과 프로세스, 중단 노드, 시스템 및 기타 계정), with no count, unit or
 parentheses; how many is what the list shows. They are written once, in `cards.TITLES`,
-and `cards.part`, `cards.sub` and `cards.facts` refuse a title that breaks the rule.
+and `cards.part`, `cards.sub` and `cards.facts` refuse a title that breaks the rule. Every
+message's header (a status message, an administrators' log, a DM, the bot's Home tab) is
+built in `cluster_tools.cards` (`title`, `status`, `notice`), which refuses such a title
+too; a notice the user docs wrote keeps its own title (`cards.announcement`). A header
+built anywhere else fails `tests/cluster-tools-lib/test_cards.py` (owner 2026-12-07).
 
 A job leaves its GPUs idle (named in Slack by `IDLE_JOB` in `cluster_tools.usage_report`)
 when it has run for `slurm_usage_report_idle_hours` and every GPU it holds stayed at or

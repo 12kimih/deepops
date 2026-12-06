@@ -54,7 +54,7 @@ import socket
 import sys
 import time
 
-from . import config, job_cgroup, move_to_owners, notices, private_dirs, proc, rich, slurm
+from . import cards, config, job_cgroup, move_to_owners, notices, private_dirs, proc, rich, slurm
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun
 from .files import write_atomic, write_textfile
@@ -1018,7 +1018,7 @@ class Run:
                 # Told only once Slack confirmed it (Slack.dm: NotDelivered for a person not
                 # linked, or a dry run), so the next run tries again.
                 self.slack().dm(
-                    slack_id, text, [rich.header(title), *rich.blocks(text)], kind=kind, login=user
+                    slack_id, text, [cards.title(title), *rich.blocks(text)], kind=kind, login=user
                 )
                 told[told_key] = self.host.now()
             except (SlackError, OSError) as e:
