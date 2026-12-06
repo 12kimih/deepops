@@ -1103,7 +1103,7 @@ done
 # 50 sits behind, so what is pinned here is the rendering: the paths survive
 # in both scopes, and nothing in the script changes with the scope.
 echo
-echo "50-lastuserjob-all-enroot-dirs -- same removal in both scopes, behind the stronger guard"
+echo "50-lastuserjob-all-enroot-dirs -- same cleanup in both scopes, behind the stronger guard"
 e50j="$work/e50j"; e50u="$work/e50u"; rm -rf "$e50j" "$e50u"; mkdir -p "$e50j" "$e50u"
 if RENDER_SCOPE=job render "epilog.d/50-lastuserjob-all-enroot-dirs" "$e50j/50" \
    && RENDER_SCOPE=user render "epilog.d/50-lastuserjob-all-enroot-dirs" "$e50u/50" \
@@ -1258,30 +1258,160 @@ if render "shared/lib/enroot-paths.sh" "$ep/lib.sh" && render "prolog.d/50-all-e
     run50 99999 50; rc3=$?   # not the user's: cleared, and logged when it cannot be theirs
     t3=$(grep -q 'no private' "$ep/log" 2>/dev/null && echo ok)
     mkdir -p "$ep/run/user-x/sub"; run50 "$me" e50; rc4=$?
-    t4=$([ ! -e "$ep/run/user-x" ] && echo ok)
+    t4=$([ -d "$ep/run/user-x" ] && [ -z "$(ls -A "$ep/run/user-x")" ] && echo ok)
     if [ "$rc1$rc2$rc3$rc4" = 0000 ] && [ "$t1$t2$t3$t4" = okokokok ]; then
-        ok "a planted symlink or file is cleared unfollowed, a foreign one is logged, nothing fails"
+        ok "a planted symlink or file is cleared unfollowed, a foreign one is logged, the epilog empties, nothing fails"
     else
-        no "a planted symlink or file is cleared unfollowed, a foreign one is logged, nothing fails" \
+        no "a planted symlink or file is cleared unfollowed, a foreign one is logged, the epilog empties, nothing fails" \
            "rc=$rc1$rc2$rc3$rc4 checks=$t1/$t2/$t3/$t4"
     fi
 else
     no "enroot prolog renders" "render failed"
 fi
-# Under a per-job private directory the job never sees what the prolog would make on
-# the host, so the prolog leaves the path to enroot inside the job.
+# A path under a per-job private directory is made on the host too: Pyxis's job epilog
+# runs enroot there, outside the job (the cases below run it).
 if RENDER_PRIVATE_DIRS="$ep/run" render "prolog.d/50-all-enroot-dirs" "$ep/50p"; then
     sed -i "s#/etc/slurm/shared/lib/enroot-paths.sh#$ep/lib.sh#" "$ep/50p"
     rm -rf "$ep/run/user-x" "$ep/log"
     run50 "$(id -u)" 50p; rc=$?
-    if [ "$rc" = 0 ] && [ ! -e "$ep/run/user-x" ] && [ ! -e "$ep/log" ]; then
-        ok "a path under a per-job private directory is left to enroot in the job"
+    if [ "$rc" = 0 ] && [ -d "$ep/run/user-x" ] && [ ! -e "$ep/log" ]; then
+        ok "a path under a per-job private directory is made on the host too"
     else
-        no "a path under a per-job private directory is left to enroot in the job" "rc=$rc"
+        no "a path under a per-job private directory is made on the host too" "rc=$rc"
     fi
 else
     no "enroot prolog renders with private directories" "render failed"
 fi
+
+# --- enroot at every job end: the prolog, Pyxis's job epilog and the epilog together ---
+# Slurm runs a job's SPANK epilogs before its Epilog script (prep_script_slurmd.c), and
+# Pyxis's (container_scope=job) runs `enroot list` as the job user on the host, outside
+# the job, with HOME unset (pyxis_slurmd.c). enroot makes its three paths with `mkdir -p`
+# first (enroot.in), so one missing under a parent only root may write to fails that
+# epilog and drains the node. Each layout runs a person's jobs in order: the first, the
+# next after the last-job cleanup, two overlapping, one that starts while the previous
+# one's cleanup runs, and the first on a node that lost the directories (parents closed,
+# directories removed). Without root, the stand-ins model the permissions: `stat` reads
+# the directories in ROOT_DIRS as root's, and the `sudo -u` stand-in takes the write bit
+# off those closed to others while the command runs as the user.
+echo
+echo "enroot at every job end -- prolog, Pyxis's job epilog and epilog together"
+jc_setup() {
+    # $1 = root-only or writable parents, $2 = private (data path under a per-job
+    # private directory) or shared. Prints the fixture directory.
+    local jc="$work/jc-$1-$2" r d m
+    rm -rf "$jc"; mkdir -p "$jc/bin" "$jc/root/run/enroot" "$jc/root/var/cache" "$jc/root/tmp/enroot-data"
+    r="$jc/root"
+    m=0755; [ "$1" = writable ] && m=1777
+    chmod "$m" "$r/run/enroot" "$r/var/cache" "$r/tmp/enroot-data"
+    : > "$jc/root-dirs"
+    for d in "$r/run/enroot" "$r/var/cache" "$r/tmp/enroot-data" "$r/run" "$r/var" "$r/tmp"; do
+        printf '%s\n' "$d" >> "$jc/root-dirs"
+    done
+    d="$r"   # every directory above, up to the first one root really owns
+    while [ "$d" != / ] && [ "$(command -p stat -c %u -- "$d")" != 0 ]; do
+        printf '%s\n' "$d" >> "$jc/root-dirs"; d=$(dirname -- "$d")
+    done
+    cat > "$jc/bin/stat" <<'STUB'
+#!/usr/bin/env bash
+# stat -c FORMAT -- PATH: a directory in ROOT_DIRS reads as root's.
+if [ "$2" = %u ] && grep -qxF -- "${!#}" "$ROOT_DIRS"; then echo 0; exit 0; fi
+exec /usr/bin/env -i PATH=/usr/bin:/bin stat "$@"
+STUB
+    cat > "$jc/bin/sudo" <<'STUB'
+#!/usr/bin/env bash
+# sudo -u USER CMD...: CMD as the user, who may not write to root's directories closed
+# to others (the kernel's rule for a user who is not the owner: only the other bits).
+shift 2
+saved=()
+while read -r d; do
+    m=$(/usr/bin/env -i PATH=/usr/bin:/bin stat -c %a -- "$d")
+    if [ $(( 8#$m & 8#022 )) -eq 0 ]; then chmod a-w -- "$d"; saved+=("$m $d"); fi
+done < "$ROOT_DIRS"
+"$@"; rc=$?
+for s in "${saved[@]}"; do chmod "${s%% *}" -- "${s#* }"; done
+exit "$rc"
+STUB
+    cat > "$jc/bin/enroot" <<'STUB'
+#!/usr/bin/env bash
+# `enroot list` as enroot 4.2.1 runs it: its configuration's paths expanded (enroot.in,
+# config::load), the three made before any command (enroot.in: `(umask 077 && mkdir -p
+# "${ENROOT_CACHE_PATH}" "${ENROOT_DATA_PATH}" "${ENROOT_RUNTIME_PATH}")` under set -e),
+# then the data path listed (runtime.sh, runtime::list).
+set -euo pipefail
+while read -r key value; do
+    case "$key" in ENROOT_*_PATH) export "$key=$(eval echo "$value")" ;; esac
+done < "$ENROOT_CONF"
+(umask 077 && mkdir -p "$ENROOT_CACHE_PATH" "$ENROOT_DATA_PATH" "$ENROOT_RUNTIME_PATH")
+cd "$ENROOT_DATA_PATH" && ls -1
+STUB
+    printf '#!/bin/sh\necho "$*" >> "%s/log"\n' "$jc" > "$jc/bin/logger"
+    chmod +x "$jc/bin/"*
+    printf 'ENROOT_RUNTIME_PATH %s/run/enroot/user-$(id -u)\n' "$r" > "$jc/enroot.conf"
+    printf 'ENROOT_CACHE_PATH %s/var/cache/user-$(id -u)\n' "$r" >> "$jc/enroot.conf"
+    printf 'ENROOT_DATA_PATH %s/tmp/enroot-data/user-$(id -u)\n' "$r" >> "$jc/enroot.conf"
+    local private=""; [ "$2" = private ] && private="$r/tmp"
+    render "shared/lib/enroot-paths.sh" "$jc/lib.sh" \
+        && RENDER_PRIVATE_DIRS="$private" render "prolog.d/50-all-enroot-dirs" "$jc/prolog" \
+        && render "epilog.d/50-lastuserjob-all-enroot-dirs" "$jc/epilog" || return 1
+    sed -i "s#^enroot_conf=.*#enroot_conf='$jc/enroot.conf'#" "$jc/lib.sh"
+    sed -i "s#/etc/slurm/shared/lib/enroot-paths.sh#$jc/lib.sh#" "$jc/prolog" "$jc/epilog"
+    printf '%s\n' "$jc"
+}
+jc_run() {
+    # $1 = fixture, $2 = prolog | pyxis | epilog: one part as Slurm runs it for the job user.
+    local jc="$1" user uid
+    user=$(id -un); uid=$(id -u)
+    case "$2" in
+        pyxis) PATH="$jc/bin:$PATH" ROOT_DIRS="$jc/root-dirs" ENROOT_CONF="$jc/enroot.conf" \
+                   "$jc/bin/sudo" -u "$user" env -u HOME "$jc/bin/enroot" list >/dev/null 2>>"$jc/pyxis.err" ;;
+        *) PATH="$jc/bin:$PATH" ROOT_DIRS="$jc/root-dirs" SLURM_JOB_USER="$user" SLURM_JOB_UID="$uid" \
+               bash "$jc/$2" >/dev/null 2>&1 ;;
+    esac
+}
+jc_cycle() {
+    # $1 = fixture. Prints the first step whose job end failed, or "all".
+    local jc="$1" r="$1/root" u d
+    u=$(id -u)
+    # roles/enroot made the person's directories (tmpfiles.d).
+    for d in run/enroot var/cache tmp/enroot-data; do mkdir -m 0700 "$r/$d/user-$u"; done
+    start() { jc_run "$jc" prolog; }
+    end_job() {  # $1 = last: the epilog's last-job parts run after Pyxis's
+        jc_run "$jc" pyxis || return 1
+        [ "$1" = last ] && jc_run "$jc" epilog
+        return 0
+    }
+    start; end_job last || { echo first; return; }
+    start; mkdir "$r/run/enroot/user-$u/c1" "$r/tmp/enroot-data/user-$u/c1" 2>/dev/null
+    end_job last || { echo next-after-cleanup; return; }
+    local kept=1   # the last job's epilog empties the directories and keeps them
+    for d in run/enroot tmp/enroot-data; do
+        [ -d "$r/$d/user-$u" ] && [ -z "$(ls -A "$r/$d/user-$u")" ] || kept=0
+    done
+    start; start; end_job other || { echo overlapping-first; return; }
+    end_job last || { echo overlapping-last; return; }
+    start; start; end_job last || { echo during-cleanup-first; return; }
+    end_job last || { echo starts-during-cleanup; return; }
+    for d in run/enroot var/cache tmp/enroot-data; do rm -rf "$r/$d/user-$u"; done
+    start; end_job last || { echo directories-lost; return; }
+    [ "$kept" = 1 ] || { echo emptied-and-kept; return; }
+    echo all
+}
+for layout in root-only writable; do
+    for place in private shared; do
+        name="$layout parents, data path $place: every job end runs enroot as the user"
+        if jc="$(jc_setup "$layout" "$place")"; then
+            got=$(jc_cycle "$jc")
+            if [ "$got" = all ]; then
+                ok "$name"
+            else
+                no "$name" "failed at: $got; $(tr '\n' ' ' < "$jc/pyxis.err" 2>/dev/null)"
+            fi
+        else
+            no "$name" "harness setup failed"
+        fi
+    done
+done
 for t in prolog.d/50-all-enroot-dirs epilog.d/50-lastuserjob-all-enroot-dirs; do
     if render "$t" "$ed/script" && grep -q 'shared/lib/enroot-paths.sh' "$ed/script" \
        && ! grep -q '/run/enroot\|enroot-data\|enroot-cache' "$ed/script"; then

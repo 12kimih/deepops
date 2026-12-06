@@ -67,6 +67,18 @@ enroot_clear() {
     fi
 }
 
+# enroot_empty PATH: remove what the job user's directory PATH holds and keep PATH
+# (roles/enroot_defaults: enroot outside a job needs it there). Root empties it where no
+# user can put anything in PATH's place (enroot_root_only_parent), the job user
+# elsewhere. Never across a mount: a mount point inside is left and reported.
+enroot_empty() {
+    if enroot_root_only_parent "$1"; then
+        find "$1" -xdev -mindepth 1 -delete
+    else
+        sudo -u "$SLURM_JOB_USER" find "$1" -xdev -mindepth 1 -delete
+    fi
+}
+
 enroot_log() {
     part_log slurm-enroot "$*"
 }

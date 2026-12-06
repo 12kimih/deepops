@@ -138,10 +138,10 @@ template whose `NamespaceType` disagrees with it, or one that still uses the
 deprecated `JobContainerType`.
 
 When `/tmp` and `/dev/shm` are both per job, the epilog skips its own file
-cleanup under them, which would reach only the host's copies. The enroot
-prolog likewise leaves a path under a per-job directory (by default enroot's
-data path, `/tmp/enroot-data/user-<uid>`) to enroot, which creates it inside
-the job.
+cleanup under them, which would reach only the host's copies. Inside the job
+enroot makes its paths under a per-job directory itself (by default its data
+path, `/tmp/enroot-data/user-<uid>`); the enroot prolog still makes the host's
+copy, which Pyxis's job epilog needs ([job environment](job-environment.md)).
 
 Changing either setting changes `namespace.yaml`, which slurmd applies only when it
 restarts ("scontrol reconfigure is not sufficient") and which "can be disruptive to
@@ -192,8 +192,9 @@ memory and semaphores are files in `/dev/shm`, covered above.
 
 ## Enroot and Pyxis
 
-The enroot cleanup removes the user's runtime and data directories when their
-last job on the node ends. With a per-job `/tmp` (above), the default data path
+The enroot cleanup empties the user's runtime and data directories when their
+last job on the node ends, and keeps the directories, which enroot run by
+Pyxis's job epilog needs at every job end ([job environment](job-environment.md)). With a per-job `/tmp` (above), the default data path
 is per job already, so a job's unpacked containers go with it. If you want containers that disappear with the job, Pyxis has a
 container scope setting for job-lifetime containers; see the Pyxis documentation
 for your version.
