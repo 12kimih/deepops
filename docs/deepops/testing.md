@@ -67,7 +67,10 @@ of the staged tree, the logs, the temporary files of the tests and of Ansible) l
 one directory of that run under `/tmp/repo-scratch-<uid>`
 ([`scripts/deepops/scratch.sh`](../../scripts/deepops/scratch.sh)), removed when the run
 ends. A run that is killed outright cannot remove it: the next run does, as soon as no
-process of the killed run is left. `DEEPOPS_SCRATCH_ROOT` names another place.
+process of the killed run is left. `DEEPOPS_SCRATCH_ROOT` names another place. The name
+is predictable, so it is used only as the account's own directory (`private_dir`: made
+0700, a link or a directory another account owns refused, with what to do), as is the
+check's directory of CPU slots.
 
 Linting never evaluates a condition. `tests/fact-guards` fails on a task that reads a
 fact an earlier task set only under a condition the read does not stand under: a
