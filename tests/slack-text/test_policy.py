@@ -156,9 +156,7 @@ class Emoji(unittest.TestCase):
             self.assertNotRegex(e, r"point_")
 
     def test_a_report_title_has_the_report_mark(self):
-        self.assertEqual(
-            cards.title("GPU 사용 현황", "now", report=True)["text"]["text"], ":bar_chart: GPU 사용 현황  now"
-        )
+        self.assertEqual(cards.status("usage", "now")["text"]["text"], ":bar_chart: GPU 사용 현황  now")
         self.assertEqual(cards.title("x")["text"]["text"], "x")
 
     def test_a_notice_is_its_title_and_its_facts(self):

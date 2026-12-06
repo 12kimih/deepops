@@ -360,12 +360,30 @@ terms:
     title_not:
       - 구성원 기간
     why: What acts on a person is the end of their membership, not the period itself.
-  # The reports' titles (owner, 2026-11-28): fixed nouns the docs name too.
-  - use: 주간 GPU 사용
+  # The status messages' titles (owner, 2026-11-28: fixed nouns the docs name too;
+  # 2026-12-06: one form, "<자원> 사용 현황", a week's "주간 <자원> 사용 현황"), built in
+  # one place (cluster_tools.cards.status_title). 현황 names the message, a state at a
+  # time; 사용량 stays the word for an amount (사용자별 사용량, a 사용량 column) and is
+  # refused only as such a message's title.
+  - use: GPU 사용 현황
+    code: DAY_TITLE
+    title_not:
+      - ^(?::\w+:\s+)?일간 GPU 사용
+    why: The GPU status message, the day's one message and its summary; "일간" read as an
+      old message (owner 2026-11-30).
+  - use: 주간 GPU 사용 현황
+    code: WEEK_TITLE
     title_not:
       - 지난 \{?\w*\}?일 GPU 사용
+      - ^(?::\w+:\s+)?주간 GPU 사용(?! 현황)
     why: The weekly summary's card, one fixed name in Slack and the docs; its period goes
       in the header's date.
+  - use: 디스크 사용 현황
+    code: TITLE
+    title_not:
+      - ^(?::\w+:\s+)?디스크 (?:사용량|리포트)(?:$|\s+[\d{])
+    why: The daily disk status message. 디스크 사용량 is the amount a person or a place
+      uses, the message is the status of them all.
   # The disk report's parts (owner, 2026-11-28: nouns; 2026-11-29: the same noun in
   # sentences, the clause forms refused).
   - use: 경고 수준 초과 사용자

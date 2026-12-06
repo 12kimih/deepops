@@ -2,8 +2,12 @@
 bot's alike, so a disk report, the hourly GPU status, a rule's DM and the bot's Home tab
 read the same way (owner, 2026-11-27: "structured, eye-catching, easy to read").
 
-    title(name, when, report)  -> a header block: the message's noun and its time (REPORT:
-                                  a usage report, emoji.REPORT first)
+    title(name, when)          -> a header block: the message's noun and its time
+    status(report, when)       -> a status message's header: emoji.REPORT, its title
+                                  (status_title) and its time
+    status_title(report), status_titles(report)
+                               -> a status message's title, the one place it is built; and
+                                  with it each title it had before (EARLIER_STATUS_TITLES)
     TITLES[key], titled(key, place)
                                -> every section's and list's title, the one table of them
     part(label, *pieces)       -> a divider, then a short bold label and its pieces, a blank
@@ -60,6 +64,23 @@ TITLES = {
     "peak_pending_jobs": "최대 대기 중인 잡",
     "running_jobs": "사용자별 실행 중인 GPU 잡",
 }
+# A status message's title (owner 2026-12-06: one form for all of them): what it is the
+# status of, then STATUS; a week's has WEEKLY first. 현황 names the message, a state at
+# a time; 사용량 is an amount and stays in its tables and columns (사용자별 사용량), 사용률
+# a percentage.
+STATUS = "사용 현황"
+WEEKLY = "주간"
+# Each status message by the report that posts it (the status channel's reports, as the
+# docs' site.json names them): (what it is the status of, its period's word or "").
+STATUS_MESSAGES = {"usage": ("GPU", ""), "weekly": ("GPU", WEEKLY), "disk": ("디스크", "")}
+# The titles each was posted under before today's: cluster_bot.restyle brings an earlier
+# message to today's, and what finds a message by its title (cluster_bot.tidy, the disk
+# report's message posted before its key) knows each of them.
+EARLIER_STATUS_TITLES = {
+    "usage": ("일간 GPU 사용",),  # a day's summary until 2026-11-30
+    "weekly": ("주간 GPU 사용",),  # until 2026-12-06
+    "disk": ("디스크 사용량",),  # until 2026-12-06
+}
 DIVIDER = {"type": "divider"}
 # What a title may not carry: a count with its unit, or anything in parentheses.
 _COUNTED = re.compile(r"\d[\d,.]*\s*(?:명|개|대|장|건|시간|일|%)|[()]")
@@ -84,11 +105,29 @@ def mark(state):
     return emoji.mark(state)
 
 
-def title(name, when="", report=False):
-    """The message's header: NAME, a noun, then WHEN (its date or time) if given; a usage
-    REPORT's (the GPU and disk reports) with emoji.REPORT first."""
-    text = f"{name}  {when}" if when else name
-    return rich.header(f"{emoji.REPORT} {text}" if report else text)
+def title(name, when=""):
+    """The message's header: NAME, a noun, then WHEN (its date or time) if given."""
+    return rich.header(f"{name}  {when}" if when else name)
+
+
+def status_title(report):
+    """The title of REPORT's status message (a key of STATUS_MESSAGES): its period's word,
+    what it is the status of, then STATUS ("주간 GPU 사용 현황")."""
+    resource, period = STATUS_MESSAGES[report]
+    return " ".join(w for w in (period, resource, STATUS) if w)
+
+
+def status_titles(report):
+    """(today's title, *each earlier one) of REPORT's status message: what finds a message
+    by its title finds it under either (cluster_bot.restyle rewrites the earlier ones)."""
+    return (status_title(report), *EARLIER_STATUS_TITLES.get(report, ()))
+
+
+def status(report, when=""):
+    """The header of REPORT's status message: emoji.REPORT, its title, then WHEN (its date,
+    time or period) if given. A status message is titled here alone."""
+    name = f"{emoji.REPORT} {status_title(report)}"
+    return rich.header(f"{name}  {when}" if when else name)
 
 
 def part(label, *pieces):

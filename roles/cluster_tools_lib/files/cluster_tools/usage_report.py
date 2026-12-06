@@ -121,8 +121,9 @@ IDLE_JOB = rules.IDLE_JOB
 DOWN_TITLE = cards.TITLES["down_nodes"]
 # The hourly report's one message a day in the status channel (decision 12, 2026-11-28):
 # its title while the day runs, and once the first run after midnight makes it the day's
-# summary; the key it is kept by (cluster_tools.slack.keep), with its date.
-DAY_TITLE = "GPU 사용 현황"
+# summary (cards.status_title, the one place a status message's title is built); the key
+# it is kept by (cluster_tools.slack.keep), with its date.
+DAY_TITLE = cards.status_title("usage")
 DAY_KEY = "gpu-day"
 # The daily disk report's key (its date follows), what keep() and pin_only() know it by:
 # a message a day, each kept; only the pin moves to today's.
@@ -133,7 +134,7 @@ PIN_LOOKBACK = 31 * 86400
 # go this much early, so it never slips to the next run.
 RUN_LEEWAY = 300
 WEEK_DAYS = 7
-WEEK_TITLE = "주간 GPU 사용"
+WEEK_TITLE = cards.status_title("weekly")  # the weekly summary's (cards.status_title)
 # Every GPU status message's top people, in one measure and look (owner 2026-12-03): the
 # GPU-hours their jobs held in the message's window (the day message: today so far; the
 # day's summary: that day; the week's: its 7 x 24 hours), each with the share left idle
@@ -316,7 +317,7 @@ def render_week(rows, threshold, days=WEEK_DAYS, top=cards.TOP, now=None):
     head = f"{WEEK_TITLE} {period}: GPU 할당 {hours_text(held)}, GPU 유휴 {hours_text(idle)} ({share:.0%})"
     note = f"GPU 유휴 시간: 할당받은 GPU의 사용률이 {util_at_most(threshold)}였던 시간, 1분 단위 집계."
     return head, [
-        cards.title(WEEK_TITLE, period, report=True),
+        cards.status("weekly", period),
         cards.facts(
             [
                 ("GPU 할당 시간", hours_text(held), ""),
@@ -520,7 +521,7 @@ def status_card(report, cfg):
     ]
     # The time the card stands for in its header, where it is read first (owner 2026-11-30:
     # small print went unseen).
-    blocks = [cards.title(DAY_TITLE, f"{now:%Y-%m-%d %H:%M} 기준", report=True), cards.facts(facts)]
+    blocks = [cards.status("usage", f"{now:%Y-%m-%d %H:%M} 기준"), cards.facts(facts)]
     if report.get("hours") is not None:  # today so far (record_day); None: Prometheus did not answer
         blocks += hours_part(report["hours"])
     owners = by_owner(report["idle"])
@@ -562,7 +563,7 @@ def day_summary(date, samples, dashboard_url="", hours=None):
     if not samples:
         text = f"{DAY_TITLE} {date}: 기록 없음"
         return text, [
-            cards.title(DAY_TITLE, date, report=True),
+            cards.status("usage", date),
             cards.note("기록 없음"),
         ]
     total = max(s["total"] for s in samples)
@@ -574,7 +575,7 @@ def day_summary(date, samples, dashboard_url="", hours=None):
     cancelled = [c for s in samples for c in s["cancelled"]]
     text = f"{DAY_TITLE} {date}: GPU 최대 {peak}/{total}장, 평균 {mean:.0f}장 할당, 평균 GPU 사용률 {util}"
     blocks = [
-        cards.title(DAY_TITLE, date, report=True),
+        cards.status("usage", date),
         cards.facts([
             ("최대 GPU 할당", f"{peak}/{total}장 ({100 * peak / total:.0f}%)", ""),
             ("평균 GPU 할당", f"{mean:.0f}/{total}장 ({100 * mean / total:.0f}%)", ""),
@@ -1104,11 +1105,12 @@ def disk(cfg, args):
     else:
         # The day's one card, kept as DISK_KEY and its date (cluster_tools.slack.keep): a
         # second run that day draws it again in place, the one posted before the key
-        # (its fallback, TITLE and the day) taken over; pinned, the earlier days' not
-        # (owner 2026-11-30).
+        # (its fallback, its title of then or now and the day) taken over; pinned, the
+        # earlier days' not (owner 2026-11-30).
         try:
             kept = keep(slack, cfg["channel"], f"{DISK_KEY} {stamp}", card, thread,
-                        legacy=lambda m: (m.get("text") or "").startswith(f"{disk_report.TITLE} {stamp}"))  # fmt: skip
+                        legacy=lambda m: (m.get("text") or "").startswith(
+                            tuple(f"{t} {stamp}" for t in cards.status_titles("disk"))))  # fmt: skip
             if stamp == datetime.fromtimestamp(time.time()).strftime("%Y-%m-%d"):  # today's alone
                 pin_only(slack, kept["channel"], kept["ts"], DISK_KEY, now - PIN_LOOKBACK)
         except (RuntimeError, OSError) as e:

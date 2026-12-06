@@ -109,9 +109,33 @@ _MARK_LINE = re.compile(rf"(?m)^:(?:{_NAMES}): (?=\S)")
 _EARLIER = re.compile(r":(" + "|".join(sorted(map(re.escape, EARLIER_MARKS))) + r"):")
 # A section's or a group's name, alone on its line (cluster_tools.cards part and sub).
 _HEAD = re.compile(r"^\*\*[^*\n]+\*\*(?: \([^\n]*\))?$")
+
+
+def _status_titles():
+    """[(pattern, replacement)] taking each status message's earlier title to today's
+    (cards.status_titles, owner 2026-12-06: one form, "<자원> 사용 현황"): where a title
+    stands, first in a header, a fallback or a thread page's text, after the report's
+    mark (an emoji's name, or the character as the code wrote it before 2026-11-27) or
+    bold, and never inside today's (an earlier title may begin today's)."""
+    out = []
+    for report in cards.STATUS_MESSAGES:
+        now, *earlier = cards.status_titles(report)
+        for old in earlier:
+            rest = now[len(old) :] if now.startswith(old) else ""
+            out.append(
+                (
+                    rf"^((?:\*\*)?(?:(?::[a-z_]+:|[^\w\s*]+) )?){re.escape(old)}(?= )"
+                    + (f"(?!{re.escape(rest)})" if rest else ""),
+                    rf"\g<1>{now}",
+                )
+            )
+    return out
+
+
 # Each earlier phrase the code wrote and what it writes now (owner 2026-11-30: noun
 # phrases), as patterns on the Markdown of a message, in order.
 WORDING = (
+    *_status_titles(),
     # The disk card's advice of 2026-11-28 and 29, gone 2026-11-29 (owner: a card states
     # facts), before the phrases it ran into.
     (r"경고 수준을 넘으면 알려 드리기만 하고, 한도에 닿으면 바로 쓰기가 막힙니다\. ?", ""),
@@ -138,7 +162,6 @@ WORDING = (
     (r"모든 GPU의 사용률이 (.+?)로 (\S+)시간 넘게 이어진 잡", r"기준: 모든 GPU 사용률 \1, \2시간 넘게 지속"),
     (r"떠난 분의 계정입니다\.", "떠난 분의 계정"),
     (r"(\d+)일 넘게 쓰지 않은 폴더", r"\1일 넘게 미사용 폴더"),
-    (r"일간 GPU 사용", DAY_TITLE),
     # 2026-11-30, later: clauses as nouns, 글 as 메시지 (owner).
     (r"최근 한 시간 동안 메시지가 (\d+)개를 넘어, (\S+)까지 올라오는 메시지는 이 스레드에 모읍니다\.",
      r"최근 1시간 메시지 \1개 초과: \2까지의 메시지는 이 스레드에."),

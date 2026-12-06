@@ -20,7 +20,7 @@ sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "roles/c
                 str(ROOT / "tests/lib"), str(Path(__file__).parent)]  # fmt: skip
 import restyle_cases  # noqa: E402
 from cluster_bot import remove, restyle  # noqa: E402
-from cluster_tools import cards, rich, slack  # noqa: E402
+from cluster_tools import cards, emoji, rich, slack  # noqa: E402
 from fake_slack import FakeChannel  # noqa: E402
 
 # A disk card part as cards.part wrote it before 2026-11-30: the mark before the name.
@@ -107,6 +107,12 @@ def restyled(text, blocks, attachments=()):
     return restyle.restyled({"text": text, "blocks": blocks, "attachments": list(attachments)})
 
 
+def old_title(name, when):
+    """A status message's header as the code wrote it under an earlier title, which
+    today's cards.status no longer builds."""
+    return rich.header(f"{emoji.REPORT} {name}  {when}")
+
+
 def old_part(label, *pieces):
     """A part as cards.part wrote it before the title rule (2026-12-03): its label as it
     was, a count or parentheses included, which today's cards.part refuses."""
@@ -142,7 +148,7 @@ class Rules(unittest.TestCase):
                     "**경고 수준 초과 사용량**\n- user1: 21.6T, 한도(10T)를 넘었습니다\n"
                     "- user2: 9.86T, 경고 수준(9T)을 넘었습니다 (한도 10T)\n"
                     "**여유 공간 부족** (90% 사용, 가장 많이 쓰는 분)\n- user1: 21.6T")  # fmt: skip
-        blocks = [cards.title("디스크 사용량", "2026-11-30", report=True), *rich.blocks(old_part),
+        blocks = [old_title("디스크 사용량", "2026-11-30"), *rich.blocks(old_part),
                   rich.context("master:/home, gpu8:/scratch의 한도는 2026-12-09부터 적용됩니다."),
                   *rich.blocks("내 사용량은 `usage disk`로 보실 수 있습니다. 사용자별 사용량과 정리 후보 폴더는 스레드에 있습니다.")]  # fmt: skip
         m, applied = restyled("디스크 사용량 2026-11-30: master:/home 90%", blocks)
@@ -165,12 +171,12 @@ class Rules(unittest.TestCase):
         """Owner 2026-12-03: "/home" is the same on every node; an earlier card or DM that
         said "m1:/home" says "/home" once Prometheus shows the nodes mount it, and a node's
         own disk ("m1:/") keeps its host."""
-        blocks = [cards.title("디스크 사용량", "2026-11-30", report=True),
+        blocks = [old_title("디스크 사용량", "2026-11-30"),
                   *rich.blocks("**m1:/home**\n- bob: 12T (한도 10T 초과)\n**m1:/**\n- bob: 3G")]  # fmt: skip
         old = {"text": "디스크 사용량 2026-11-30: m1:/home 90%, m1:/ 10%", "blocks": blocks}
         m, names = restyle.restyled(old, restyle.Context(shared=("m1:/home",)))
         self.assertIn("shared places by their path", names)
-        self.assertEqual(m["text"], "디스크 사용량 2026-11-30: /home 90%, m1:/ 10%")
+        self.assertEqual(m["text"], "디스크 사용 현황 2026-11-30: /home 90%, m1:/ 10%")
         shown = rich.read(m["blocks"])
         self.assertIn("\n/home\n", shown)
         self.assertIn("\nm1:/\n", shown)
@@ -179,7 +185,7 @@ class Rules(unittest.TestCase):
     def test_an_old_days_summary_takes_the_day_messages_title(self):
         """Owner 2026-11-30: "일간" read as an old message; the summary keeps the title."""
         blocks = [
-            cards.title("일간 GPU 사용", "2026-11-29", report=True),
+            old_title("일간 GPU 사용", "2026-11-29"),
             rich.context("스레드의 시간별 기록 24건에서 셌습니다 (1건 = 1시간)."),
         ]
         m, applied = restyled("일간 GPU 사용 2026-11-29: GPU 최대 59/59장", blocks)
@@ -337,14 +343,14 @@ class Rules(unittest.TestCase):
         from cluster_tools import disk_report
 
         ctx = restyle.Context(hidden=("m1:/",))
-        blocks = [cards.title(disk_report.TITLE, "2026-12-01", report=True),
+        blocks = [cards.status("disk", "2026-12-01"),
                   *cards.part("m1:/", "`bar` 10G 남음"), *cards.part("m1:/home", "`bar` 1T 남음"),
                   cards.note("한도 적용 시작: 2026-12-09")]  # fmt: skip
         m, applied = restyle.restyled(
-            {"text": "디스크 사용량 2026-12-01: m1:/ 12%, m1:/home 90%", "blocks": blocks}, ctx
+            {"text": f"{disk_report.TITLE} 2026-12-01: m1:/ 12%, m1:/home 90%", "blocks": blocks}, ctx
         )
         self.assertEqual(applied, ["places not shown"])
-        self.assertEqual(m["text"], "디스크 사용량 2026-12-01: m1:/home 90%")
+        self.assertEqual(m["text"], f"{disk_report.TITLE} 2026-12-01: m1:/home 90%")
         self.assertEqual(m["blocks"], [blocks[0], *cards.part("m1:/home", "`bar` 1T 남음"), blocks[-1]])
         page = [*old_part("m1:/ 사용자별 사용량 (2명)", "```\na\n```"),
                 *old_part(f"m1:/ {disk_report.OTHERS_TITLE} (1개, 합계 1G)", "```\nroot\n```"),
@@ -355,7 +361,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(m["blocks"], page[-3:], "the other place's table and its note stay")
         m, applied = restyle.restyled({"text": f"{disk_report.TITLE} 자세히", "blocks": page[:5]}, ctx)
         self.assertEqual(m["blocks"], [], "a page of the place alone: nothing left")
-        card = {"text": "디스크 사용량 2026-12-01: m1:/ 12%", "blocks": blocks}
+        card = {"text": f"{disk_report.TITLE} 2026-12-01: m1:/ 12%", "blocks": blocks}
         self.assertEqual(restyle.restyled(card)[1], [], "no place known: nothing taken out")
         self.assertEqual(
             restyle.restyled({**card, "text": "GPU 사용 현황"}, ctx)[1], [], "a disk report only"
@@ -397,7 +403,7 @@ class Rules(unittest.TestCase):
         (no thread, or another place's) nothing is added."""
         from cluster_tools import disk_report
 
-        card = [cards.title(disk_report.TITLE, "2026-12-01", report=True),
+        card = [cards.status("disk", "2026-12-01"),
                 *cards.part("m1:/home", "`bar` 1T 남음", cards.sub(disk_report.PAST_TITLE, "- bob: 12T, 한도(10T) 초과")),
                 *cards.part("m2:/scratch", "`bar` 9T 남음")]  # fmt: skip
         table = slack.table(("사용자", "사용량", "하루", "경고", "한도"),
@@ -405,7 +411,9 @@ class Rules(unittest.TestCase):
         page = {"text": f"{disk_report.TITLE} 자세히",
                 "blocks": old_part(f"m1:/home {disk_report.PEOPLE_TITLE} (7명)", table)}  # fmt: skip
         ctx = restyle.Context(thread=(page,))
-        m, applied = restyle.restyled({"text": "디스크 사용량 2026-12-01: m1:/home 90%", "blocks": card}, ctx)
+        m, applied = restyle.restyled(
+            {"text": f"{disk_report.TITLE} 2026-12-01: m1:/home 90%", "blocks": card}, ctx
+        )
         self.assertIn("top users from the thread", applied)
         home = rich.read(m["blocks"]).split("m2:/scratch")[0]
         want = disk_report.top_group((f"u_{i}", f"{9 - i}T") for i in range(5))
@@ -445,7 +453,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(m["blocks"], usage_report.day_summary("2026-11-30", [sample], hours=rows)[1])
         self.assertEqual(asked[-1], usage_report.day_window("2026-11-30"), "the summary's day")
         self.assertEqual(restyle.restyled(m, ctx)[1], [], "a second run changes nothing")
-        live = [cards.title(usage_report.DAY_TITLE, "2026-11-30 10:00 기준", report=True), *summary[1:]]
+        live = [cards.status("usage", "2026-11-30 10:00 기준"), *summary[1:]]
         restyle.restyled({"text": "x", "blocks": live}, ctx)
         self.assertEqual(asked[-1], (usage_report.day_window("2026-11-30")[0],
                                      datetime(2026, 11, 30, 10, 0).timestamp()), "the day so far")  # fmt: skip
@@ -483,7 +491,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(m["blocks"], usage_report.day_summary("2026-11-30", [sample], hours=rows)[1])
         self.assertEqual(restyle.restyled(m, ctx)[1], [], "a second run changes nothing")
         today = f"{datetime.now():%Y-%m-%d}"
-        live = [cards.title(usage_report.DAY_TITLE, f"{today} 06:00 기준", report=True), *renamed[1:]]
+        live = [cards.status("usage", f"{today} 06:00 기준"), *renamed[1:]]
         self.assertEqual(restyle.restyled({"text": "x", "blocks": live}, ctx)[1], [], "today's: its own run")
 
     def test_a_list_drawn_again_matches_slacks_stored_copy(self):
@@ -519,7 +527,7 @@ class Rules(unittest.TestCase):
             "text": "x",
             "blocks": [*cards.part("m1:/home 사용자별 사용량", "```\n사용자  사용량\nalice   3T\n```")],
         }
-        card = {"text": "디스크 사용량 x", "blocks": [cards.title("디스크 사용량", "2026-12-01", report=True),
+        card = {"text": "디스크 사용량 x", "blocks": [old_title("디스크 사용량", "2026-12-01"),
                                                   *cards.part("m1:/home", "`bar` 1T 남음")]}  # fmt: skip
         dctx = restyle.Context(thread=(page,))
         d, applied = restyle.restyled(card, dctx)
@@ -550,6 +558,120 @@ class Rules(unittest.TestCase):
     def test_todays_look_is_left(self):
         part = cards.part("master:/home", "`bar` 21T")
         self.assertEqual(restyled("x", part)[1], [])
+
+
+class StatusTitles(unittest.TestCase):
+    """Owner 2026-12-06: every status message is titled in one form, "<자원> 사용 현황"
+    (a week's "주간 <자원> 사용 현황"), built in one place (cluster_tools.cards.status_title);
+    an earlier title is renamed in place, once, and what finds a message by its title
+    finds it under either."""
+
+    # Each case of a status message (restyle_cases), by the report whose message it is.
+    STATUS_CASES = {"status": "usage", "day": "usage", "day-empty": "usage", "weekly": "weekly",
+                    "weekly-empty": "weekly", "disk": "disk"}  # fmt: skip
+
+    def test_each_title_is_a_resource_and_the_status_word(self):
+        self.assertEqual({r: cards.status_title(r) for r in cards.STATUS_MESSAGES},
+                         {"usage": "GPU 사용 현황", "weekly": "주간 GPU 사용 현황", "disk": "디스크 사용 현황"})  # fmt: skip
+        for report in cards.STATUS_MESSAGES:
+            self.assertTrue(cards.status_title(report).endswith(f" {cards.STATUS}"), report)
+        self.assertLessEqual(set(cards.EARLIER_STATUS_TITLES), set(cards.STATUS_MESSAGES))
+
+    def test_every_status_message_is_titled_by_cards(self):
+        """Each status message today's code posts has the header cards.status builds and a
+        fallback (and, the disk report's, each thread page) that starts with its title;
+        no other message carries the report's mark, so none is titled by hand."""
+        from cluster_tools import site, usage_report
+
+        with kst(), mock.patch.object(site, "info", lambda path=None: {}), \
+                mock.patch.object(usage_report, "load", usage_report.load):  # fmt: skip
+            pkg = restyle_cases.Package("cluster_tools")
+            out = {
+                case: (restyle_cases.TODAY.get(case) or make)(pkg)
+                for case, make in restyle_cases.CASES.items()
+            }
+        for case, messages in out.items():
+            report = self.STATUS_CASES.get(case)
+            for m in messages:
+                heads = [b["text"]["text"] for b in m["blocks"] if b["type"] == "header"]
+                with self.subTest(case=case, text=m["text"][:40]):
+                    if report is None:
+                        self.assertFalse(
+                            any(h.startswith(emoji.REPORT) for h in heads), "not a status message"
+                        )
+                        continue
+                    title = cards.status_title(report)
+                    self.assertTrue(m["text"].startswith(f"{title} "), m["text"])
+                    if not m.get("thread"):
+                        self.assertEqual(len(heads), 1)
+                        when = heads[0].removeprefix(f"{emoji.REPORT} {title}  ")
+                        self.assertEqual(cards.status(report, when)["text"]["text"], heads[0])
+
+    def test_the_source_writes_a_status_title_nowhere_but_cards(self):
+        """No module but cards writes a status title (today's or an earlier one, as a
+        string of its own or before a space) or the report's mark in a header: a title
+        written by hand elsewhere fails here; an amount ("디스크 사용량: ...") is no title."""
+        words = [cards.STATUS, *(t for r in cards.STATUS_MESSAGES for t in cards.status_titles(r))]
+        written = re.compile("[\"'](?:" + "|".join(map(re.escape, words)) + ")[\"' ]")
+        from repo_scan import tracked
+
+        for path in tracked("roles/*/files/*.py"):
+            if path.name == "cards.py":
+                continue
+            text = path.read_text()
+            with self.subTest(path.relative_to(ROOT).as_posix()):
+                self.assertIsNone(written.search(text))
+                self.assertNotRegex(text, r"header\([^)]*emoji\.REPORT")
+
+    def test_an_earlier_title_is_renamed_once_wherever_a_title_stands(self):
+        """The header (the report's mark first, or the character the code wrote before
+        2026-11-27), the fallback and a thread page; never inside today's, and a word
+        that only starts alike (an amount) stays."""
+        for old, new, report in (("주간 GPU 사용", "주간 GPU 사용 현황", "weekly"),
+                                 ("디스크 사용량", "디스크 사용 현황", "disk"),
+                                 ("일간 GPU 사용", "GPU 사용 현황", "usage")):  # fmt: skip
+            for head in (f"{emoji.REPORT} {old}  01-01", f"\U0001f4ca {old}  01-01", f"{old} 01-01"):
+                msg = {"text": f"{old} 01-01: x", "blocks": [rich.header(head), *rich.blocks("본문")]}
+                m, applied = restyle.restyled(msg)
+                with self.subTest(head=head):
+                    self.assertIn("today's words", applied)
+                    self.assertEqual(m["text"], f"{new} 01-01: x")
+                    self.assertEqual(m["blocks"][0]["text"]["text"], head.replace(old, new))
+                    self.assertEqual(restyle.restyled(m)[1], [], "once")
+            page, _ = restyle.restyled({"text": f"{old} 자세히 (1/2)", "blocks": rich.blocks("x")})
+            self.assertEqual(page["text"], f"{new} 자세히 (1/2)")
+            self.assertIn(new, cards.status_titles(report))
+        for kept in ("디스크 사용량: 파일을 만든 사람 기준.", "`/home` 디스크 사용량 3T", "디스크 사용량"):
+            self.assertEqual(restyle.restyled({"text": kept, "blocks": rich.blocks(kept)})[1], [], kept)
+
+    def test_what_finds_a_status_message_by_its_title_finds_both(self):
+        """The GPU-hours rule's window, the disk card's places and top users read the title
+        after today's words renamed it: an earlier weekly gets its week, an earlier disk
+        card its thread's people."""
+        from cluster_tools import disk_report, usage_report
+
+        rows = [{"user": "alice", "held": 16.0, "idle": 4.0}]
+        asked = []
+        ctx = restyle.Context(hours=lambda start, end: asked.append((start, end)) or rows)
+        _, week = usage_report.render_week(rows, 5, now=1796000000)
+        self.assertEqual([b["type"] for b in week], ["header", "section", "divider", "rich_text", "context"])
+        old_week = [old_title("주간 GPU 사용", week[0]["text"]["text"].split("  ", 1)[1]), week[1], week[-1]]
+        m, applied = restyle.restyled(
+            {"text": "주간 GPU 사용 x", "blocks": old_week, "ts": "1796000000.0"}, ctx
+        )
+        self.assertIn("GPU-hours from Prometheus", applied)
+        self.assertEqual(asked[-1], (1796000000.0 - 7 * 86400, 1796000000.0))
+        self.assertEqual(m["blocks"], week)
+        table = slack.table(("사용자", "사용량"), [("bob", "2T")])
+        page = {
+            "text": "디스크 사용량 자세히",
+            "blocks": cards.part(f"m1:/home {disk_report.PEOPLE_TITLE}", table),
+        }
+        card = {"text": "디스크 사용량 2026-12-01: m1:/home 90%",
+                "blocks": [old_title("디스크 사용량", "2026-12-01"), *cards.part("m1:/home", "`bar` 1T 남음")]}  # fmt: skip
+        m, applied = restyle.restyled(card, restyle.Context(thread=(page,), hidden=("m9:/",)))
+        self.assertIn("top users from the thread", applied)
+        self.assertEqual(m["blocks"][0], cards.status("disk", "2026-12-01"))
 
 
 class Markdown(unittest.TestCase):
@@ -609,12 +731,14 @@ class Run(unittest.TestCase):
         """--explain (with --dry-run): a line per bot message, its header, parts, thread and
         context, with the rules that applied; the read of a real channel when a rule that
         needs the cluster's state did not apply (2026-12-03)."""
-        card = self.ch.add("디스크 사용량 2026-12-01: m1:/ 1%", "#status", blocks=cards.part("m1:/", "a"),
+        from cluster_tools import disk_report
+
+        card = self.ch.add(f"{disk_report.TITLE} 2026-12-01: m1:/ 1%", "#status", blocks=cards.part("m1:/", "a"),
                            metadata=slack.marked("disk-day 2026-12-01"))  # fmt: skip
         restyle.restyle(self.ch, {"status": "#status"}, self.said.append, self.deletes, dry_run=True,
                         pause=lambda s: None, ctx=restyle.Context(hidden=("m1:/",)), explain=True)  # fmt: skip
         [line] = [s for s in self.said if " saw " in s]
-        self.assertIn(f"saw {card}: header '', text '디스크 사용량 2026-12-01: m1:/ 1%'", line)
+        self.assertIn(f"saw {card}: header '', text '{disk_report.TITLE} 2026-12-01: m1:/ 1%'", line)
         self.assertIn("parts ['m1:/']", line)
         self.assertIn("hidden ['m1:/'], shared [], hours no; rules ['places not shown']", line)
         self.assertEqual(self.ch.did("update", "chat.delete"), [], "it reads only")
@@ -624,7 +748,7 @@ class Run(unittest.TestCase):
         deleted, the delete logged first; the card stays, without it."""
         from cluster_tools import disk_report
 
-        card = self.ch.add("디스크 사용량 2026-12-01: m1:/ 1%", "#status",
+        card = self.ch.add(f"{disk_report.TITLE} 2026-12-01: m1:/ 1%", "#status",
                            blocks=[*cards.part("m1:/", "a"), *cards.part("m1:/home", "b")],
                            metadata=slack.marked("disk-day 2026-12-01"))  # fmt: skip
         page = self.ch.add(f"{disk_report.TITLE} 자세히 (1/2)", "#status", thread_ts=card,
@@ -648,8 +772,8 @@ class Run(unittest.TestCase):
         from cluster_tools import disk_report
 
         def card(date, users):
-            ts = self.ch.add(f"디스크 사용량 {date}: m1:/home 1%", "#status",
-                             blocks=[cards.title(disk_report.TITLE, date, report=True), *cards.part("m1:/home", "g")],
+            ts = self.ch.add(f"{disk_report.TITLE} {date}: m1:/home 1%", "#status",
+                             blocks=[cards.status("disk", date), *cards.part("m1:/home", "g")],
                              metadata=slack.marked(f"disk-day {date}"))  # fmt: skip
             table = slack.table(
                 ("사용자", "사용량", "하루", "경고", "한도"), [(u, "1T", "0", "-", "-") for u in users]
