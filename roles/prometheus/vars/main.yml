@@ -11,6 +11,9 @@ prometheus_items:
   - "dir:{{ prometheus_config_dir }}/rules"
   - "file:{{ prometheus_config_dir }}/rules-rendered/io-mounts.yml"
   - "dir:{{ prometheus_config_dir }}/rules-rendered"
+  - "file:{{ prometheus_config_dir }}/{{ _prometheus_secrets_subdir }}/alertmanager"
+  - "file:{{ prometheus_config_dir }}/{{ _prometheus_secrets_subdir }}/ipmi-exporter"
+  - "dir:{{ prometheus_config_dir }}/{{ _prometheus_secrets_subdir }}"
   - "dir:{{ prometheus_config_dir }}"
   - "file:{{ component_expected_dir }}/{{ component_expected_file }}"
   - "file:{{ node_exporter_prom_dir }}/nfs-client-slow.prom"
@@ -33,3 +36,10 @@ prometheus_rule_items: >-
 # The scrape targets of every exporter, from where the component map makes it present
 # (templates/<this name>).
 prometheus_targets_file: deepops-exporters.yml
+# The passwords Prometheus signs in with (roles/prometheus_paths: Alertmanager's and each
+# exporter's that asks for one), under its configuration directory: readable by root and
+# the container's user (nobody) only.
+_prometheus_secrets_subdir: secrets
+_prometheus_secrets: >-
+  {{ dict([['alertmanager', alertmanager_web_password]]
+     + prometheus_exporters | map(attribute='module') | zip(prometheus_exporters | map(attribute='password', default='')) | list) }}

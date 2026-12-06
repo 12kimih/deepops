@@ -50,6 +50,43 @@
   loop:
     - "{{ grafana_data_dir }}"
 
+# Behind a reverse proxy Grafana listens on its socket only (grafana_socket,
+# roles/prometheus_paths), in a directory its own account and the proxy's group alone may
+# enter. /run is empty after a boot: tmpfiles makes the directory then.
+- name: Give the socket its directory
+  when: grafana_socket | length > 0
+  block:
+    - name: Look up the proxy's group
+      ansible.builtin.getent:
+        database: group
+        key: "{{ grafana_socket_group }}"
+
+    - name: Note the proxy's group
+      ansible.builtin.set_fact:
+        _grafana_socket_gid: "{{ ansible_facts.getent_group[grafana_socket_group][1] }}"
+
+    - name: Make the socket's directory at every boot
+      ansible.builtin.copy:
+        dest: "{{ _grafana_tmpfiles }}"
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by roles/grafana: the directory of Grafana's socket, for the reverse proxy alone.
+          d {{ grafana_socket | dirname }} 0750 {{ grafana_user_id }} {{ _grafana_socket_gid }} -
+      register: grafana_socket_dir
+
+    - name: Make the socket's directory now
+      change_command:
+        argv: [systemd-tmpfiles, --create, "{{ _grafana_tmpfiles }}"]
+      when: grafana_socket_dir is changed
+
+- name: Remove the socket's directory rule
+  ansible.builtin.file:
+    path: "{{ _grafana_tmpfiles }}"
+    state: absent
+  when: grafana_socket | length == 0
+
 # Before the provider config and the restart: Grafana starts with every file in place,
 # so a changed provider path never leaves it without the dashboards. A file picked up
 # by a provider still on an old folder is re-homed by the reconcile below.
@@ -104,23 +141,30 @@
       unit: "{{ grafana_svc_name }}"
       description: Grafana
       image: "{{ grafana_container }}"
-      options: [--network host]
+      # In the proxy's group as well, which Grafana needs to give its socket that group.
+      options: "{{ ['--network host'] + (['--group-add ' ~ _grafana_socket_gid] if grafana_socket else []) }}"
       cpus: "{{ grafana_max_cpu }}"
       memory: "{{ grafana_max_memory }}"
-      mounts:
-        - {src: "{{ grafana_config_dir }}", dst: /etc/grafana, readonly: true}
-        - {src: "{{ grafana_data_dir }}", dst: /var/lib/grafana}
+      mounts: >-
+        {{ [{'src': grafana_config_dir, 'dst': '/etc/grafana', 'readonly': true},
+            {'src': grafana_data_dir, 'dst': '/var/lib/grafana'}]
+           + ([{'src': grafana_socket | dirname, 'dst': grafana_socket | dirname}] if grafana_socket else []) }}
+      # A socket a killed Grafana left keeps the next one from listening ("bind: address
+      # already in use"); a stopped one removes its own.
+      exec_start_pre: "{{ [['/usr/bin/rm', '-f', grafana_socket]] if grafana_socket else [] }}"
       state: "{{ grafana_service_state }}"
       enabled: "{{ grafana_service_enabled }}"
       notify: [Restart grafana]
       backup: {paths: ["{{ grafana_data_dir }}"], dir: "{{ grafana_backup_dir }}", keep: "{{ grafana_backup_keep }}"}
-      health_url: "http://localhost:{{ grafana_port }}/api/health"
+      health_url: "{{ _grafana_url }}/api/health"
+      health_socket: "{{ grafana_socket }}"
 
 # roles/container_service ran the pending restarts and waited for /api/health.
 # grafana.ini sets the password only when the database is first created.
 - name: Check the admin password
   ansible.builtin.uri:
-    url: "http://localhost:{{ grafana_port }}/api/user"
+    url: "{{ _grafana_url }}/api/user"
+    unix_socket: "{{ grafana_socket or omit }}"
     user: "{{ grafana_cfg_user }}"
     password: "{{ grafana_cfg_pass }}"
     force_basic_auth: true
@@ -151,7 +195,8 @@
   ansible.builtin.script:
     cmd: >-
       grafana_reconcile.py
-      --url http://localhost:{{ grafana_port }}
+      --url {{ _grafana_url }}
+      {{ ('--unix-socket ' ~ (grafana_socket | quote)) if grafana_socket else '' }}
       --ini {{ (grafana_config_dir ~ '/grafana.ini') | quote }}
       --folder-uid {{ grafana_dashboard_folder_uid | quote }}
       --folder-title {{ grafana_dashboard_folder | quote }}

@@ -76,8 +76,10 @@ open_ondemand_cluster_title: "{{ open_ondemand_cluster_name }}"
 open_ondemand_login_host: "{{ inventory_hostname }}"
 
 # A local web service published under a path of the portal, behind its login, e.g.
-# Grafana: {path: /grafana/, upstream: "http://127.0.0.1:3000/grafana/", user_header:
-# X-WEBAUTH-USER, title: Grafana, icon: "fas://chart-line"}. The upstream keeps the same
+# Grafana: {path: /grafana/, upstream: "{{ grafana_upstream }}", user_header:
+# X-WEBAUTH-USER, title: Grafana, icon: "fas://chart-line"}, where grafana_upstream
+# (roles/prometheus_paths) is its unix socket in Apache's form
+# ("unix:/run/grafana/grafana.sock|http://localhost/grafana/"). The upstream keeps the same
 # path (the role refuses another: a service served from its sub path redirects a stripped
 # request back to it, forever). The portal sets user_header to the logged-in user and
 # drops any value a client sends; a title puts a link to it in the portal's top menu.

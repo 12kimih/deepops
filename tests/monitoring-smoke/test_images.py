@@ -9,8 +9,9 @@ the new Grafana cannot load fails this suite, not a deploy.
                 with the alert rules and loads every rule group without error.
   alertmanager  amtool checks the rendered alertmanager.yml (Slack and heartbeat on);
                 Alertmanager boots on it.
-  grafana       Grafana boots on the rendered grafana.ini and provisioning, and
-                provisions every dashboard deepops ships, in the managed folder.
+  grafana       Grafana boots on the rendered grafana.ini and provisioning, listening on
+                its unix socket only (behind the proxy), signs in the header's user
+                there and provisions every dashboard deepops ships, in the managed folder.
   dcgm-exporter `config validate` accepts the counters file with the flags the unit
                 passes (no GPU needed): a release that renames or refuses a field fails
                 here, as 4.9.0 refused the clock-event bitmap 4.8 exported.
@@ -47,6 +48,9 @@ SITE = {
     "grafana_cfg_pass": TEST_PASSWORD,
     "grafana_root_url": "https://portal.example.com/grafana/",
     "grafana_auth_proxy_header": "X-WEBAUTH-USER",
+    # The proxy's group the role looks up on the host: here the test's own, which the
+    # container runs as.
+    "_grafana_socket_gid": os.getgid(),
     "alertmanager_slack_api_url": "https://hooks.slack.example/services/T/B/X",
     "alertmanager_heartbeat_url": "https://hc.example/ping/x",
     "alertmanager_runbook_url": "https://git.example/deepops/docs/alerts.md",
@@ -86,6 +90,36 @@ def wait_http(url, timeout=120, auth=None):
                 if time.time() > deadline:
                     raise
         except (urllib.error.URLError, ConnectionError, OSError):
+            if time.time() > deadline:
+                raise
+        time.sleep(1)
+
+
+def unix_get(sock, path, timeout=120, headers=None):
+    """GET PATH from the HTTP server on the unix socket SOCK, retried while it starts:
+    (status, body)."""
+    import http.client
+    import socket as socketlib
+
+    class Conn(http.client.HTTPConnection):
+        def connect(self):
+            self.sock = socketlib.socket(socketlib.AF_UNIX, socketlib.SOCK_STREAM)
+            self.sock.settimeout(5)
+            self.sock.connect(str(sock))
+
+    deadline = time.time() + timeout
+    while True:
+        try:
+            conn = Conn("localhost")
+            try:
+                conn.request("GET", path, headers=headers or {})
+                resp = conn.getresponse()
+                body = resp.read()
+            finally:
+                conn.close()
+            if resp.status != 503 or time.time() > deadline:
+                return resp.status, body
+        except OSError:
             if time.time() > deadline:
                 raise
         time.sleep(1)
@@ -321,35 +355,56 @@ class MonitoringImages(unittest.TestCase):
             for path in (ROOT / "src/dashboards" / name for name in names):
                 shutil.copy(path, dashboards / folder)
                 expected.add(json.loads(path.read_text())["uid"])
-        port = default("grafana", "grafana_port")
-        with Container(
+        socket_dir = self.tmp / "grafana-run"
+        socket_dir.mkdir()
+        ini = (etc / "grafana.ini").read_text()
+        self.assertIn("protocol = socket", ini, "behind its proxy Grafana listens on its socket only")
+        self.assertNotIn("http_port", ini)
+        name = f"deepops-smoke-grafana-{os.getpid()}"
+        docker(
+            "run", "--rm", "-d", "--name", name, "-u", f"{os.getuid()}:{os.getgid()}", "--network", "none",
+            *limits("grafana"),
+            "--mount", f"type=bind,src={etc},dst=/etc/grafana,readonly",
+            "--mount", f"type=bind,src={socket_dir},dst=/run/grafana",
+            # Its database in memory, as on a host's local disk: on the shared home
+            # the first start's migrations (small synced writes) took 35 s alone and
+            # past two minutes beside a full check, at any CPU count; 6 s here at 1.
+            "--mount", "type=tmpfs,dst=/var/lib/grafana,tmpfs-mode=1777",
             image,
-            port,
-            mounts=[
-                f"type=bind,src={etc},dst=/etc/grafana,readonly",
-                # Its database in memory, as on a host's local disk: on the shared home
-                # the first start's migrations (small synced writes) took 35 s alone and
-                # past two minutes beside a full check, at any CPU count; 6 s here at 1.
-                "type=tmpfs,dst=/var/lib/grafana,tmpfs-mode=1777",
-            ],
-            limits=limits("grafana"),
-        ) as grafana:
-            wait_http(grafana.url + "/api/health", timeout=60)  # 6 s at its CPU limit
-            auth = f"{default('grafana', 'grafana_cfg_user')}:{TEST_PASSWORD}"
-            for _ in range(60):  # provisioning finishes shortly after the health check
-                found = json.loads(wait_http(grafana.url + "/api/search?type=dash-db", auth=auth))
-                if expected <= {d["uid"] for d in found}:
-                    break
-                time.sleep(1)
-            self.assertEqual(expected - {d["uid"] for d in found}, set(), grafana.logs())
-            # 2026-12-06: the search manifest watcher warned at every poll (the first a
-            # few seconds after the start) until [log] filters held it to its errors.
-            noisy = [
-                line for line in grafana.all_logs().splitlines() if "logger=search-manifest-watcher" in line
-            ]
-            self.assertEqual(noisy, [], "grafana_log_filters keeps the manifest watcher to its errors")
-            folder = default("grafana", "grafana_dashboard_folder_uid")
-            self.assertEqual({d["folderUid"] for d in found if d["uid"] in expected}, {folder})
+        )  # fmt: skip
+        self.addCleanup(docker, "stop", "-t", "5", name, check=False)
+        here = socket_dir / "grafana.sock"
+        status, _ = unix_get(here, "/grafana/api/health", timeout=90)
+        self.assertEqual(status, 200, docker("logs", name, check=False).stderr[-3000:])
+        self.assertEqual(oct(here.stat().st_mode & 0o777), "0o660", "the proxy's group only")
+        status, _ = unix_get(here, "/grafana/api/user", timeout=5)
+        self.assertEqual(status, 401, "no header, no sign-in")
+        status, body = unix_get(here, "/grafana/api/user", timeout=5, headers={"X-WEBAUTH-USER": "alice"})
+        self.assertEqual(
+            (status, json.loads(body)["login"]), (200, "alice"), "over the socket the proxy's header signs in"
+        )
+        import base64
+
+        auth = {"Authorization": "Basic " + base64.b64encode(
+            f"{default('grafana', 'grafana_cfg_user')}:{TEST_PASSWORD}".encode()).decode()}  # fmt: skip
+        for _ in range(60):  # provisioning finishes shortly after the health check
+            status, body = unix_get(here, "/grafana/api/search?type=dash-db", timeout=5, headers=auth)
+            found = json.loads(body) if status == 200 else []
+            if expected <= {d["uid"] for d in found}:
+                break
+            time.sleep(1)
+        logs = docker("logs", name, check=False)
+        self.assertEqual(expected - {d["uid"] for d in found}, set(), logs.stderr[-3000:])
+        # 2026-12-06: the search manifest watcher warned at every poll (the first a
+        # few seconds after the start) until [log] filters held it to its errors.
+        noisy = [
+            line
+            for line in (logs.stdout + logs.stderr).splitlines()
+            if "logger=search-manifest-watcher" in line
+        ]
+        self.assertEqual(noisy, [], "grafana_log_filters keeps the manifest watcher to its errors")
+        folder = default("grafana", "grafana_dashboard_folder_uid")
+        self.assertEqual({d["folderUid"] for d in found if d["uid"] in expected}, {folder})
 
     def test_dcgm_exporter_accepts_its_counters(self):
         image = default("nvidia-dcgm-exporter", "dcgm_exporter_container")

@@ -6,7 +6,7 @@ grafana_dashboard_set_own: deepops
 grafana_items: >-
   {{ ['unit:' ~ grafana_svc_name, 'container:' ~ grafana_svc_name,
       'file:/etc/systemd/system/' ~ grafana_svc_name,
-      'file:' ~ grafana_config_dir ~ '/grafana.ini',
+      'file:' ~ grafana_config_dir ~ '/grafana.ini', 'file:' ~ _grafana_tmpfiles,
       'file:' ~ grafana_config_dir ~ '/provisioning/datasources/prometheus-datasource.yml',
       'file:' ~ grafana_config_dir ~ '/provisioning/dashboards/prometheus-dashboard.yml']
      + grafana_dashboard_sets[grafana_dashboard_set_own] | map('regex_replace', '^', 'file:' ~ grafana_dashboards_dir ~ '/' ~ grafana_dashboard_set_own ~ '/') | list
@@ -14,3 +14,9 @@ grafana_items: >-
         'dir:' ~ grafana_config_dir ~ '/provisioning/datasources',
         'dir:' ~ grafana_config_dir ~ '/provisioning/dashboards',
         'dir:' ~ grafana_config_dir ~ '/provisioning', 'dir:' ~ grafana_config_dir] }}
+# Where deepops' own calls reach Grafana: its socket (the URL then only names the path,
+# under grafana_root_url's sub path when Grafana serves from one) or its port.
+_grafana_url: >-
+  {{ ('http://localhost' if grafana_socket else 'http://localhost:' ~ grafana_port)
+     ~ ((grafana_root_url | urlsplit('path')).rstrip('/') if grafana_root_url else '') }}
+_grafana_tmpfiles: /etc/tmpfiles.d/deepops-grafana.conf

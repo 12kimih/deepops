@@ -43,6 +43,9 @@ alertmanager_acknowledged_max_days: 60
 # How often the acknowledgements and the silences made by hand are counted.
 alertmanager_acknowledged_interval: 5min
 alertmanager_svc_name: "docker.alertmanager.service"
+# The address the API listens on: its callers are on this host (Prometheus, which reaches
+# it at localhost, and cluster_tools.alert_acknowledged); "" every address.
+alertmanager_listen_address: 127.0.0.1
 # The container's CPUs and memory (Docker's --cpus and --memory, roles/container_service);
 # "" for no limit.
 alertmanager_max_cpu: "0.5"

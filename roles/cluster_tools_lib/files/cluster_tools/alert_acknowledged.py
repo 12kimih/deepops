@@ -17,7 +17,9 @@ counts it so the config is cleaned up.
 
 CONFIG holds alertmanager_url, acknowledged (a list of {alert, matchers ({label:
 value}, optional), until ("YYYY-MM-DD"), reason}), max_days (how far ahead an until may
-be) and textfile (where metrics writes). "-" reads the config from standard input (a
+be), textfile (where metrics writes) and, where Alertmanager asks for basic
+authentication, auth_file: a file only root reads, holding USER:PASSWORD (never in the
+config, which everyone may read); "" for none. "-" reads the config from standard input (a
 preview's, before the file is written). metrics writes:
 
   deepops_alert_acknowledged_info{alertname,matchers,until,reason}  1 per entry in effect
@@ -30,6 +32,7 @@ preview's, before the file is written). metrics writes:
 Python 3.9 or newer, standard library only.
 """
 
+import base64
 import datetime
 import http.client
 import json
@@ -45,6 +48,7 @@ from .files import write_atomic
 
 USAGE = "usage: alert-acknowledged CONFIG.json apply [--check] | CONFIG.json metrics"
 CONFIG_KEYS = {"alertmanager_url": str, "acknowledged": list, "max_days": int, "textfile": str}
+CONFIG_OPTIONAL = {"auth_file": str}
 ENTRY_KEYS = {"alert", "matchers", "until", "reason"}
 CREATOR = "deepops"
 TIMEOUT = 30
@@ -67,7 +71,7 @@ def parse_day(value, where):
 def load_config(path, today=None):
     """The config roles/alertmanager writes, every entry checked: an alert, string labels,
     a day no further than max_days ahead, a reason."""
-    cfg = config.require(path, CONFIG_KEYS)
+    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
     today = today or datetime.date.today()
     seen = set()
     for i, entry in enumerate(cfg["acknowledged"]):
@@ -204,14 +208,17 @@ def label(entry):
 class Alertmanager:
     """Alertmanager's v2 silences API, each call bounded by TIMEOUT seconds."""
 
-    def __init__(self, url, timeout=TIMEOUT):
+    def __init__(self, url, timeout=TIMEOUT, auth=None):
         self.url, self.timeout = url.rstrip("/"), timeout
+        self.auth = "Basic " + base64.b64encode(auth.encode()).decode() if auth else None
 
     def _call(self, method, path, body=None):
         data = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request(self.url + path, data=data, method=method)
         if data is not None:
             req.add_header("Content-Type", "application/json")
+        if self.auth:
+            req.add_header("Authorization", self.auth)
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:  # noqa: S310
                 text = resp.read()
@@ -276,6 +283,20 @@ def metrics(cfg, silences, now):
     return prom.render(values)
 
 
+def read_auth(path):
+    """USER:PASSWORD from PATH (the first line), None without one."""
+    if not path:
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            auth = f.readline().strip()
+    except OSError as e:
+        raise Error(f"{path}: {e.strerror}") from None
+    if ":" not in auth:
+        raise Error(f"{path}: not USER:PASSWORD")
+    return auth
+
+
 def main(argv=None, api=Alertmanager):
     args = (sys.argv if argv is None else argv)[1:]
     check = args[2:] == ["--check"]
@@ -288,7 +309,7 @@ def main(argv=None, api=Alertmanager):
 
     def body():
         cfg = load_config(args[0])
-        am = api(cfg["alertmanager_url"])
+        am = api(cfg["alertmanager_url"], auth=read_auth(cfg.get("auth_file")))
         now = time.time()
         silences = am.silences()
         if args[1] == "metrics":

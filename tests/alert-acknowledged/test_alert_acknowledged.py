@@ -4,6 +4,7 @@ listed expires; silences made by hand are never touched, only counted; an entry 
 is over does nothing. 2026-12-03: an alert waiting for a part on order (a RAID CacheVault)
 would repeat daily, and the only way to quiet it was a silence made by hand."""
 
+import base64
 import datetime
 import io
 import json
@@ -38,7 +39,8 @@ class FakeAM:
         self.store = [dict(s) for s in silences]
         self.calls = []
 
-    def __call__(self, url):
+    def __call__(self, url, auth=None):
+        self.auth = auth
         return self
 
     def silences(self):
@@ -193,6 +195,63 @@ class DayEnd(unittest.TestCase):
     def test_the_end_of_the_day_is_the_next_local_midnight(self):
         day = datetime.date(2026, 12, 10)
         self.assertEqual(time.localtime(aa.day_end(day))[:6], (2026, 12, 11, 0, 0, 0))
+
+
+class Auth(unittest.TestCase):
+    """Alertmanager behind basic authentication (roles/alertmanager): the credential comes
+    from a root-only file the config names, never from the config itself."""
+
+    def test_the_file_is_read_and_handed_to_the_client(self):
+        with tempfile.TemporaryDirectory() as d:
+            secret = Path(d, "auth")
+            secret.write_text("prometheus:s3cret\n")
+            path = cfg_file(d, [])
+            cfg = json.loads(Path(path).read_text())
+            Path(path).write_text(json.dumps({**cfg, "auth_file": str(secret)}))
+            am = FakeAM()
+            status, _, err = run(path, am, "metrics")
+            self.assertEqual(status, 0, err)
+            self.assertEqual(am.auth, "prometheus:s3cret")
+
+    def test_a_file_without_user_and_password_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            secret = Path(d, "auth")
+            secret.write_text("s3cret\n")
+            with self.assertRaises(aa.Error):
+                aa.read_auth(str(secret))
+        self.assertIsNone(aa.read_auth(None))
+
+    def test_the_client_sends_it_as_basic_authentication(self):
+        import http.server
+        import threading
+
+        seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.headers.get("Authorization"))
+                body = b"[]"
+                self.send_response(200 if seen[-1] else 401)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            url = f"http://127.0.0.1:{server.server_port}"
+            self.assertEqual(aa.Alertmanager(url, auth="prometheus:s3cret").silences(), [])
+            self.assertEqual(seen[-1], "Basic " + base64.b64encode(b"prometheus:s3cret").decode())
+            with self.assertRaises(aa.Error):
+                aa.Alertmanager(url).silences()
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
 
 
 if __name__ == "__main__":

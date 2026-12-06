@@ -17,8 +17,17 @@ rsyslog_allowed_senders: "{{ cluster_networks }}"
 # state file re-read the whole journal at each restart.
 rsyslog_enable_journal: false
 rsyslog_log_file_path: "/var/log/deepops-hosts"
-# The sender's host name is sanitised (secpath-replace), so it cannot climb out.
-rsyslog_log_file_path_pattern: "{{ rsyslog_log_file_path }}/%HOSTNAME:::secpath-replace%/%$YEAR%-%$MONTH%-%$DAY%/syslog.log"
+# Each line under the host it came from: the connection's peer (fromhost, its address
+# resolved to a name, cut to the name's first label; the address itself when it has no
+# name), never the host name the message claims (HOSTNAME), which any sender writes: a
+# login user or a job sent lines filed under any host it named, and made a directory
+# per name. Sanitised (secpath-replace), so it cannot climb out.
+rsyslog_log_file_path_pattern: "{{ rsyslog_log_file_path }}/%FROMHOST:R,ERE,1,DFLT:^([0-9.]+$|[^.]+)--end:secpath-replace%/%$YEAR%-%$MONTH%-%$DAY%/syslog.log"
+# How much one host's file of one day may hold (omfile rotation.sizeLimit); past it the
+# rest of that day's lines from that host are dropped here (kept in the host's own
+# logs): the size limit's command does nothing, so rsyslog closes the file until the
+# next day's. A flood from one sender then takes at most this a day. "" for no limit.
+rsyslog_server_file_max_size: 512m
 # Client logs last written more than this ago are removed (systemd-tmpfiles), so they
 # cannot fill the filesystem slurmctld keeps its state on. The rule ages by modification
 # time only (age-by mM, tmpfiles.d(5)): its default, abcmABM, also counts access, which

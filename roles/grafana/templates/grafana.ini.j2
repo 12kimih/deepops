@@ -1,7 +1,16 @@
 {{ ansible_managed | comment(decoration='; ') }}
 [server]
+{% if grafana_socket %}
+{# Only the socket: Grafana opens no TCP listener (protocol = socket). The socket goes to
+   the proxy's group (the container runs in it too, which chgrp needs) with mode 0660. #}
+protocol = socket
+socket = {{ grafana_socket }}
+socket_gid = {{ _grafana_socket_gid }}
+socket_mode = 0660
+{% else %}
 http_addr = {{ grafana_listen_address }}
 http_port = {{ grafana_port }}
+{% endif %}
 {% if grafana_root_url %}
 root_url = {{ grafana_root_url }}
 {% if grafana_root_url | urlsplit('path') not in ['', '/'] %}
@@ -27,7 +36,9 @@ enabled = true
 header_name = {{ grafana_auth_proxy_header }}
 header_property = username
 auto_sign_up = true
-whitelist = {{ grafana_auth_proxy_whitelist }}
+{# Over the socket the proxy is who may connect; a socket peer has no address, which
+   Grafana's whitelist refuses ("auth-proxy.invalid-ip"): none then. #}
+whitelist = {{ '' if grafana_socket else grafana_auth_proxy_whitelist }}
 
 {% endif %}
 [auth.anonymous]

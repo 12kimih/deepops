@@ -20,18 +20,47 @@ Run as root on the Grafana host (it moves provisioned files). Prints JSON
 import argparse
 import base64
 import configparser
+import http.client
 import json
 import os
+import socket
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 
 
+class UnixHTTPConnection(http.client.HTTPConnection):
+    """HTTP over the unix socket Grafana listens on behind its proxy (protocol = socket)."""
+
+    def __init__(self, path, timeout):
+        super().__init__("localhost", timeout=timeout)
+        self.path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.path)
+
+
+class UnixHandler(urllib.request.HTTPHandler):
+    def __init__(self, path):
+        super().__init__()
+        self.path = path
+
+    def http_open(self, req):
+        return self.do_open(lambda host, timeout=30, **kw: UnixHTTPConnection(self.path, timeout), req)
+
+
 class Grafana:
-    def __init__(self, url, user, password):
+    def __init__(self, url, user, password, unix_socket=None):
         self.url = url.rstrip("/")
         self.auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
+        self.open = (
+            urllib.request.build_opener(UnixHandler(unix_socket))
+            if unix_socket
+            else urllib.request.build_opener()
+        ).open
 
     def call(self, method, path, body=None, ok=(200,)):
         data = json.dumps(body).encode() if body is not None else None
@@ -40,7 +69,7 @@ class Grafana:
         if data is not None:
             req.add_header("Content-Type", "application/json")
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with self.open(req, timeout=30) as resp:
                 status, raw = resp.status, resp.read()
         except urllib.error.HTTPError as e:
             with e:  # the error is the response: closed once read
@@ -149,6 +178,7 @@ def reconcile(api, folder_uid, folder_title, dashboards_path, retired, check):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--url", required=True)
+    p.add_argument("--unix-socket", help="reach Grafana on this socket (the URL then names only the path)")
     p.add_argument("--folder-uid", required=True)
     p.add_argument("--folder-title", required=True)
     p.add_argument("--dashboards-path", required=True)
@@ -172,7 +202,7 @@ def main(argv=None):
             user = ini.get("security", "admin_user", fallback=user)
             password = ini.get("security", "admin_password")
         actions = reconcile(
-            Grafana(args.url, user, password),
+            Grafana(args.url, user, password, args.unix_socket),
             args.folder_uid,
             args.folder_title,
             args.dashboards_path,

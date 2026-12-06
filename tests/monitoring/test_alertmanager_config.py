@@ -252,9 +252,16 @@ class Retention(unittest.TestCase):
             for t in load("roles/alertmanager/tasks/present.yml")
             if same_name(t.get("name"), "Run Alertmanager")
         )
+        values = {**role_variables("alertmanager"), "alertmanager_web_password": ""}
+        args = render(run["vars"]["container_service"]["args"], values)
         self.assertIn(
-            "--data.retention={{ alertmanager_data_retention_hours | int }}h",
-            run["vars"]["container_service"]["args"],
+            f"--data.retention={render(values['alertmanager_data_retention_hours'], values)}h", args
+        )
+        self.assertNotIn("--web.config.file=/etc/alertmanager/web.yml", args)
+        values["alertmanager_web_password"] = "x"
+        self.assertIn(
+            "--web.config.file=/etc/alertmanager/web.yml",
+            render(run["vars"]["container_service"]["args"], values),
         )
 
     def test_the_role_refuses_a_route_that_reaches_the_retention(self):

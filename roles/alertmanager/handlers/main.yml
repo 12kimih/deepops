@@ -13,6 +13,9 @@
 - name: Read alertmanager's last load before asking for another
   ansible.builtin.uri:
     url: "http://localhost:{{ alertmanager_port }}/metrics"
+    url_username: "{{ _alertmanager_auth.user | default(omit) }}"
+    url_password: "{{ _alertmanager_auth.password | default(omit) }}"
+    force_basic_auth: "{{ _alertmanager_auth | length > 0 }}"
     return_content: true
   register: alertmanager_gauges_before
   failed_when: false

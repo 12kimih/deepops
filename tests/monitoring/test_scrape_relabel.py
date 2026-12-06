@@ -98,5 +98,43 @@ class Slurmctld(unittest.TestCase):
         self.assertNotIn("scrape_interval", scrape_job(), "the other jobs keep the global interval")
 
 
+class Passwords(unittest.TestCase):
+    """An endpoint behind basic authentication (roles/prometheus_paths) gets its password
+    in a job of its own, never sent to another exporter, and Alertmanager its own."""
+
+    def config(self, am="", ipmi=""):
+        values = {**role_defaults("prometheus_paths"), **role_defaults("prometheus"), "ansible_managed": "",
+                  "inventory_hostname": "m", "prometheus_slurmctld_targets": [], "_prometheus_secrets_subdir": "secrets",
+                  "alertmanager_web_password": am, "ipmi_exporter_web_password": ipmi}  # fmt: skip
+        return yaml.safe_load(render(TEMPLATE, values))
+
+    def test_open_endpoints_have_no_credentials(self):
+        cfg = self.config()
+        self.assertNotIn("basic_auth", str(cfg))
+        self.assertEqual(
+            [j["job_name"] for j in cfg["scrape_configs"] if j["job_name"] == "ipmi-exporter"], []
+        )
+
+    def test_each_password_goes_only_where_it_is_asked(self):
+        cfg = self.config(am="a", ipmi="i")
+        jobs = {j["job_name"]: j for j in cfg["scrape_configs"]}
+        self.assertEqual(
+            jobs["ipmi-exporter"]["basic_auth"]["password_file"], "/etc/prometheus/secrets/ipmi-exporter"
+        )
+        self.assertIn(
+            {"source_labels": ["module"], "regex": "ipmi-exporter", "action": "keep"},
+            jobs["ipmi-exporter"]["relabel_configs"],
+        )
+        self.assertIn(
+            {"source_labels": ["module"], "regex": "ipmi-exporter", "action": "drop"},
+            jobs["cluster"]["relabel_configs"],
+        )
+        self.assertNotIn("basic_auth", jobs["cluster"])
+        self.assertEqual(
+            jobs["alertmanager"]["basic_auth"]["password_file"], "/etc/prometheus/secrets/alertmanager"
+        )
+        self.assertEqual(cfg["alerting"]["alertmanagers"][0]["basic_auth"]["username"], "prometheus")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -12,15 +12,40 @@ prometheus_host: >-
      | first | default('') }}
 prometheus_url: "{{ 'http://' ~ prometheus_host ~ ':' ~ prometheus_port if prometheus_host else '' }}"
 alertmanager_port: 9093
+# Basic authentication (the exporter toolkit's --web.config.file) on the monitoring
+# endpoints whose callers act: Alertmanager's API, through which anyone reaching it can
+# make, expire and inhibit alerts and silences (Prometheus's security page: "They can
+# create and resolve alerts. They can create, modify and delete silences."), and the IPMI
+# exporter, whose /ipmi endpoint has root send IPMI to any address it is given. Each
+# password is a site secret file, made when missing (roles/site_secrets: random,
+# vaulted; playbooks/slurm-cluster/site-secrets.yml); Prometheus and deepops' own tools
+# sign in as monitoring_web_user. "" leaves that endpoint open.
+monitoring_web_user: prometheus
+alertmanager_web_password_file: "{{ (inventory_dir ~ '/files/monitoring/alertmanager-web-password') if inventory_dir | default('') else '' }}"
+ipmi_exporter_web_password_file: "{{ (inventory_dir ~ '/files/monitoring/ipmi-exporter-web-password') if inventory_dir | default('') else '' }}"
+# The passwords, read on the controller (decrypted from the vault). Under --check a file
+# not made yet reads as "".
+alertmanager_web_password: >-
+  {{ query('ansible.builtin.file', alertmanager_web_password_file, errors='ignore') | first | default('')
+     if alertmanager_web_password_file else '' }}
+ipmi_exporter_web_password: >-
+  {{ query('ansible.builtin.file', ipmi_exporter_web_password_file, errors='ignore') | first | default('')
+     if ipmi_exporter_web_password_file else '' }}
+# The secret files roles/site_secrets makes for these (32 printable characters: bcrypt
+# reads at most 72 bytes).
+monitoring_site_secrets: >-
+  {{ [alertmanager_web_password_file, ipmi_exporter_web_password_file] | select | map('community.general.dict_kv', 'path')
+     | map('combine', {'kind': 'password', 'chars': 32}) | list }}
 # The exporters' ports (host network), which they listen on and Prometheus scrapes.
 node_exporter_port: 9100
 ipmi_exporter_port: 9290
 dcgm_exporter_port: 9400
 # Every exporter Prometheus scrapes: its component (roles/deploy_defaults/vars/main.yml
-# says on which hosts it is present), the port and the module label alerts name it by.
+# says on which hosts it is present), the port, the module label alerts name it by and,
+# where it asks for one, the password Prometheus signs in with (monitoring_web_user).
 prometheus_exporters:
   - {component: node_exporter, port: "{{ node_exporter_port }}", module: node-exporter}
-  - {component: ipmi_exporter, port: "{{ ipmi_exporter_port }}", module: ipmi-exporter}
+  - {component: ipmi_exporter, port: "{{ ipmi_exporter_port }}", module: ipmi-exporter, password: "{{ ipmi_exporter_web_password }}"}
   - {component: dcgm_exporter, port: "{{ dcgm_exporter_port }}", module: dcgm-exporter}
 # Where node_exporter's container sees the host's root: its mount table shows every
 # host mount under it (mountstats' mountpoint label), which the scrape strips again.
@@ -83,3 +108,23 @@ grafana_dashboard_sets:
 # Grafana's public URL (e.g. "http://cluster.example:3000/"): Grafana's own links, and
 # the dashboard links alerts and the login banner carry.
 grafana_root_url: ""
+grafana_port: 3000
+# The address Grafana listens on over TCP ("" every address), while it has no socket.
+grafana_listen_address: ""
+# Sign-in by a reverse proxy (roles/grafana): the header carrying the user it
+# authenticated (X-WEBAUTH-USER). "" is off. When on, Grafana's own login form is off
+# too; the admin password still serves the API, and Grafana listens on grafana_socket only.
+grafana_auth_proxy_header: ""
+# Where Grafana listens while a reverse proxy signs people in (grafana_auth_proxy_header,
+# roles/grafana): a unix socket in a directory only the proxy's group may enter, so
+# the proxy is the only way in. Over TCP the proxy's address was the only check, and
+# on a host people log into every one of them connects from 127.0.0.1: anyone could
+# send the header as anyone, the server admin included. "" keeps TCP.
+grafana_socket: "{{ '/run/grafana/grafana.sock' if grafana_auth_proxy_header else '' }}"
+# How the reverse proxy on Grafana's host reaches it (open_ondemand_proxied_services'
+# upstream, Apache's form): the socket while there is one, else its port, at
+# grafana_root_url's path.
+grafana_upstream: >-
+  {{ ('unix:' ~ grafana_socket ~ '|http://localhost') if grafana_socket
+     else ('http://' ~ (grafana_listen_address or '127.0.0.1') ~ ':' ~ grafana_port) }}{{
+     grafana_root_url | urlsplit('path') or '/' }}
