@@ -401,9 +401,20 @@ def project_limit(host, mount, pid, hard_bytes, warn_bytes=0):
 def _project_report(host, mount, fstype, pid):
     """(block_used, block_soft, block_hard) of project PID in KiB."""
     if fstype == "xfs":
+        # A line is the device, then used, soft and hard in KiB. A device name longer
+        # than its column ends its line and the figures follow on the next (xfs_quota
+        # quota.c: `if (count > 20) fprintf(fp, "\n%19s", " ")`): joined back here, or
+        # the next line's own fields would be read one place off.
+        device = None
         for line in host.xfs_quota(mount, f"quota -p -N -b {pid}").splitlines():
             fields = line.split()
-            if len(fields) >= 4 and all(f.isdigit() for f in fields[1:4]):
+            if len(fields) == 1 and not fields[0].isdigit():
+                device = fields[0]
+                continue
+            if device and fields and fields[0].isdigit():
+                fields = [device, *fields]
+            device = None
+            if len(fields) >= 4 and not fields[0].isdigit() and all(f.isdigit() for f in fields[1:4]):
                 return int(fields[1]), int(fields[2]), int(fields[3])
         return 0, 0, 0
     row = report(host.run(["repquota", "-P", "-v", "-n", "-O", "csv", mount])).get(str(pid))
