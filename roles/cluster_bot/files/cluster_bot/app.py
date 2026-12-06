@@ -72,6 +72,8 @@ from . import remove
 from .requests import Engine
 
 REMIND_EVERY = 3600
+# How often the teams the join form offers are read from GitHub (JoinFeature.read_teams).
+TEAMS_EVERY = 600
 BAN_WATCH_EVERY = 300
 DATA_WATCH_EVERY = 600
 NOTICES_EVERY = 900
@@ -271,7 +273,12 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
                 text = "이미 계정이 있습니다.\n" + onboarding.connect_text(connect, user_of(body["user_id"]))
             client.chat_postEphemeral(channel=body["channel_id"], user=body["user_id"], **rich.message(text))
             return
-        client.views_open(trigger_id=body["trigger_id"], view=accounts_blocks.join_form(join.teams()))
+        try:
+            teams = join.teams()
+        except Exception as e:  # noqa: BLE001 - a GitHub read failed; said where the bot's failures are
+            print(f"cluster-bot: join: the teams could not be read: {e}", file=sys.stderr)
+            return
+        client.views_open(trigger_id=body["trigger_id"], view=accounts_blocks.join_form(teams))
 
     @app.view("join.submit")
     def join_submit(ack, body, client, view):
@@ -521,7 +528,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
         ack()
         user, channel, message = shortcut["user"]["id"], shortcut["channel"]["id"], shortcut["message"]
         text = remove.run(dms, user=user, name=user_of(user) or user, channel=channel, ts=message["ts"],
-                          thread_ts=message.get("thread_ts"), group_id=cfg.get("admin_group_id", ""),
+                          thread_ts=message.get("thread_ts"), admins=admins,
                           known=(cfg.get("tidy") or {}).get("known") or {}, deletes=deletes)  # fmt: skip
         client.chat_postEphemeral(channel=channel, user=user, **rich.message(text))
 
@@ -746,6 +753,8 @@ def main(argv=None):
                                      cfg.get("connect") or {}, cfg["command"])  # fmt: skip
 
         every(REMIND_EVERY, "account notices", welcome_round)
+        # The teams the join form offers, read ahead of any /cluster join.
+        every(TEAMS_EVERY, "join teams", join.read_teams)
     if project is not None:  # a deploy restarts the bot: whose role changed, told once
 
         def project_round():

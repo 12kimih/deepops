@@ -148,6 +148,19 @@ class Handlers(unittest.TestCase):
             self.assertIn("gone.button", "".join(c.args[0] for c in err.write.call_args_list))
         self.assertEqual(ack.call_count, 2)
 
+    def test_join_with_teams_unread_opens_nothing_and_says_why_in_the_log(self):
+        """A GitHub read that fails (JoinFeature.teams before its round read them) raised
+        out of the handler: the person saw nothing and nothing said why."""
+        self.join.teams.side_effect = RuntimeError("GitHub answered 502")
+        with mock.patch("sys.stderr") as err:
+            self.call(
+                "command",
+                "/cluster",
+                body={"user_id": "UNEW", "channel_id": "C", "trigger_id": "T", "text": "join"},
+            )
+            self.assertIn("GitHub answered 502", "".join(c.args[0] for c in err.write.call_args_list))
+        self.client.views_open.assert_not_called()
+
     def test_join_opens_its_form_and_a_submission_becomes_a_join_request(self):
         self.call(
             "command",

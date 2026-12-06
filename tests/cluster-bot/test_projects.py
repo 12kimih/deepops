@@ -214,6 +214,23 @@ class Blocks(unittest.TestCase):
         self.assertEqual((manage["private_metadata"], [b["block_id"] for b in manage["blocks"]]),
                          ("vision", ["person", "role"]))  # fmt: skip
 
+    def test_every_modal_title_fits_slacks_limit_for_the_longest_name(self):
+        """Slack refuses a modal whose title is over 24 characters (Block Kit reference,
+        modal views): views.open failed for a project name over 16 characters and the
+        owner's click opened nothing. A name that fits keeps it in the title."""
+        longest = "a" * 27  # the roster's longest project name (2 to 27 characters)
+        places = {"home": "/data/shared", "scratch": "/fast", "scratch_stale_days": 30}
+        projects = {longest: {"owners": ["bob"], "members": [], "viewers": []}}
+        for form in (projects_blocks.manage_form(longest), projects_blocks.purpose_form(longest, "x"),
+                     projects_blocks.new_form(places), projects_blocks.join_form(projects, "alice")):  # fmt: skip
+            for key in ("title", "submit", "close"):
+                with self.subTest(form=form["callback_id"], key=key):
+                    self.assertLessEqual(len(form[key]["text"]), projects_blocks.TITLE_MAX)
+            self.assertEqual(form["private_metadata"], longest if "manage" in form["callback_id"]
+                             or "purpose" in form["callback_id"] else "")  # fmt: skip
+        self.assertEqual(projects_blocks.manage_form("vision")["title"]["text"], "vision: 사람과 역할")
+        self.assertEqual(projects_blocks.purpose_form("vision", "")["title"]["text"], "vision: 설명")
+
 
 if __name__ == "__main__":
     unittest.main()

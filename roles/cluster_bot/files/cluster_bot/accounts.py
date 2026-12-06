@@ -72,11 +72,23 @@ class RosterFeature(Feature):
 class JoinFeature(RosterFeature):
     """req: user (the requested login), name, account, key (a public key line), slack."""
 
-    def teams(self):
-        """The accounts a new person may pick: those without children, but the excluded."""
+    # The last list read_teams() made: the join form opens on it, within the 3 seconds
+    # Slack gives a command's trigger_id (views.open), never after a GitHub read.
+    _teams = None
+
+    def read_teams(self):
+        """Read the accounts a new person may pick from GitHub now (cluster_bot.app reads
+        them on a round of their own): those without children, but the excluded."""
         accounts = self._accounts()
         parents = {(a or {}).get("parent") for a in accounts.values()}
-        return sorted(n for n in accounts if n not in parents and n not in set(self.s.get("exclude", [])))
+        self._teams = sorted(
+            n for n in accounts if n not in parents and n not in set(self.s.get("exclude", []))
+        )
+        return self._teams
+
+    def teams(self):
+        """The accounts a new person may pick, as last read; read now when none was yet."""
+        return self._teams if self._teams is not None else self.read_teams()
 
     def decide(self, req):
         if not re.fullmatch(self.people.LOGIN.pattern, req["user"]):

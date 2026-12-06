@@ -91,7 +91,6 @@ API_SCOPES = {
     "bookmarks.remove": "bookmarks:write",
     "users.lookupByEmail": "users:read.email",
     "usergroups.list": "usergroups:read",
-    "usergroups.users.list": "usergroups:read",  # who may use the delete shortcut (.remove)
     "views.open": None,  # forms: the interactivity of a slash command, no scope
     "views.publish": None,  # the Home tab: no scope
 }
@@ -112,8 +111,7 @@ SCOPES = {
     "bookmarks:write": "keep each guided channel's bookmarks, the bot's own only",
     "users:read": "users.lookupByEmail needs it beside users:read.email; the bot's own app (bots.info)",
     "users:read.email": "find a person's Slack member by <login>@<domain> when the roster has no ID",
-    "usergroups:read": "find the administrators' user group's ID by its handle (roles/slack_defaults), "
-    "and its members: who may use the delete shortcut",
+    "usergroups:read": "find the administrators' user group's ID by its handle (roles/slack_defaults)",
 }
 
 
