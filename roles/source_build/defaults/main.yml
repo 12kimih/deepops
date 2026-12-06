@@ -15,9 +15,11 @@
 #   install    argv of the install; DESTDIR=<stage> is appended
 #   record     absolute path of the build record (roles/build_record)
 #   key        one line naming everything the install is built from
-#   installed  paths the install must have (a missing one rebuilds it)
+#   installed  paths the install must have (a missing one rebuilds it; so does a
+#              missing manifest)
 #   force      rebuild even when the record matches
-#   adopt      take an install from before the record as this build
+#   adopt      take an install from before the record as this build, where its
+#              manifest is there (one without a manifest is built again)
 #   root       where the stage goes (/; another for an image or a chroot)
 # source_build_built tells the caller whether this run built it.
 source_build: {}

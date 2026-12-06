@@ -13,8 +13,9 @@
     dest: /etc/ld.so.conf.d/openmpi.conf
     mode: "0644"
 
-# The installed version names the tree to uninstall from, and is adopted once for an
-# install from before the build record (roles/build_record).
+# The installed version names the tree to uninstall from, and is adopted for an install
+# from before the build record (roles/build_record) once its manifest is there; one
+# without a manifest is built again (roles/source_build).
 - name: Check installed openmpi version
   ansible.builtin.shell: "{{ openmpi_install_prefix }}/bin/ompi_info | grep 'Open MPI:' | awk '{print $3}'"
   register: openmpi_info_version
