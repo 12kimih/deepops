@@ -7,6 +7,10 @@
     that:
       - nft_table_ruleset is search('(?m)^table inet ' ~ nft_table_name ~ ' [{][}]$')
       - nft_table_ruleset is search('(?m)^delete table inet ' ~ nft_table_name ~ '$')
+      # Each family's table of the name is created, deleted and defined the same way,
+      # and only families the unit and the absent path delete again.
+      - _families | difference(nft_table_families) | length == 0
+      - _families | reject('in', _deleted) | list | length == 0
       - nft_table_description | length > 0
       # The calling role by its path: what shows deepops wrote the file (component
       # adoption, the stale files audit). A template lookup leaves ansible_managed empty.
@@ -14,13 +18,30 @@
     fail_msg: >-
       nft_table needs nft_table_name, nft_table_description and a ruleset that names its
       role (roles/<name>) and creates, deletes and defines `table inet {{ nft_table_name }}`
-      (so loading it replaces only that table).
+      (so loading it replaces only that table), and the same for a table of the name in
+      another of {{ nft_table_families }}.
     quiet: true
+  vars:
+    _families: "{{ nft_table_ruleset | regex_findall('(?m)^table ([a-z0-9]+) ' ~ nft_table_name ~ ' [{][}]$') | unique }}"
+    _deleted: "{{ nft_table_ruleset | regex_findall('(?m)^delete table ([a-z0-9]+) ' ~ nft_table_name ~ '$') | unique }}"
 
 - name: Install nftables
   repo_package:
     name: nftables
     state: present
+
+- name: Check the setting of the distribution's nftables.service
+  ansible.builtin.assert:
+    that: nft_table_distribution_service in ['masked', 'unmasked']
+    fail_msg: "nft_table_distribution_service is masked or unmasked, not {{ nft_table_distribution_service }}."
+    quiet: true
+
+# Masked, not stopped: it is disabled on a fresh host, and a running one is left to
+# its operator (stopping it flushes the ruleset).
+- name: Keep the distribution's nftables.service from flushing every table
+  systemd_unit:
+    name: nftables.service
+    masked: "{{ nft_table_distribution_service == 'masked' }}"
 
 - name: Write the ruleset of table {{ nft_table_name }}
   ansible.builtin.copy:

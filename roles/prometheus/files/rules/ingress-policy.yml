@@ -1,0 +1,80 @@
+---
+# Ingress policy (roles/ingress_policy textfile metrics, cluster_tools.neighbour_metrics):
+# on a segment the cluster shares with others, what the inbound filter cannot see by
+# itself: a machine using an address of the cluster's range that no inventory host has,
+# a host's address answered by another MAC, and a host answering ARP across its
+# interfaces (net.ipv4.conf arp_ignore, ingress_policy_arp_strict).
+groups:
+  - name: ingress-policy
+    rules:
+      # Not trusted (ingress_policy_internal_sources holds the inventory's addresses
+      # only) yet on the cluster's segment with the cluster's range: a person's machine
+      # or a server not yet in the inventory.
+      - alert: IngressUnknownNeighbour
+        expr: ingress_policy_neighbour_unknown == 1
+        for: 5m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.host }} sees {{ $labels.address }} ({{ $labels.mac }}) on {{ $labels.interface }}, a cluster address no inventory host has"
+          description: >-
+            A machine on the cluster's segment uses an address of the cluster's network.
+            Find it by its MAC (the switch's address table); add it to the inventory if
+            it belongs to the cluster, or have it removed.
+          # evidence: rows('Seen by', 'ingress_policy_neighbour_unknown{address=%q} == 1', '{host} on {interface} as {mac}', by='address')
+          evidence: "Seen by: {{ with printf `ingress_policy_neighbour_unknown{address=%q} == 1` $labels.address | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"interface\" (sortByLabel \"mac\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} on {{ $s.Labels.interface }} as {{ $s.Labels.mac }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A replaced network card whose MAC is not yet in the inventory, or a machine
+      # taking a cluster host's address.
+      - alert: IngressNeighbourMacChanged
+        expr: ingress_policy_neighbour_mac_mismatch == 1
+        for: 2m
+        keep_firing_for: 15m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.host }} sees {{ $labels.address }} at {{ $labels.mac }}, not its declared {{ $labels.declared_mac }}"
+          description: >-
+            Either the host's network card was replaced (put the new MAC in its
+            cluster_mac and run the ingress policy on every host) or another machine
+            answers for the host's address. With MAC binding on, its traffic is dropped.
+          # evidence: rows('Seen by', 'ingress_policy_neighbour_mac_mismatch{address=%q} == 1', '{host} as {mac}', by='address')
+          evidence: "Seen by: {{ with printf `ingress_policy_neighbour_mac_mismatch{address=%q} == 1` $labels.address | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"mac\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} as {{ $s.Labels.mac }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # The kernel adds the asker of an ARP request it answers to its table: a neighbour
+      # on one interface inside another interface's network was answered across them.
+      - alert: IngressArpAcrossInterfaces
+        expr: ingress_policy_neighbour_off_interface == 1
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.host }} answered {{ $labels.address }} on {{ $labels.interface }}, an address of {{ $labels.network_interface }}'s network"
+          description: >-
+            The host answers ARP for an address of one interface on another
+            (net.ipv4.conf.all.arp_ignore is not 1): set ingress_policy_arp_strict and run
+            the ingress policy on the host.
+          # evidence: rows('Others on that interface', 'ingress_policy_neighbour_off_interface{host=%q, interface=%q} == 1', '{address}', by=('host', 'interface'))
+          evidence: "Others on that interface: {{ with printf `ingress_policy_neighbour_off_interface{host=%q, interface=%q} == 1` $labels.host $labels.interface | query }}{{ range $i, $s := sortByLabel \"address\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.address }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      - alert: IngressNeighbourMetricsStale
+        expr: time() - ingress_policy_neighbours_last_success_timestamp_seconds > 15 * 60
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Neighbour metrics from {{ $labels.host }} are over 15 minutes old"
+          description: "The metrics timer stopped: `systemctl status neighbour-metrics.timer` on the host."
+          # evidence: stale('neighbour-metrics')
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(neighbour-metrics)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      - alert: IngressNeighbourMetricsNeverReported
+        expr: |
+          count by (instance, host) (node_systemd_unit_state{name="neighbour-metrics.service"})
+          unless on (instance) ingress_policy_neighbours_last_success_timestamp_seconds
+        for: 15m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.host }} has reported no neighbour metrics for 15 minutes"
+          description: "`systemctl status neighbour-metrics.timer` and `journalctl -u neighbour-metrics` on the host."
+          # evidence: never('neighbour-metrics')
+          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(neighbour-metrics)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

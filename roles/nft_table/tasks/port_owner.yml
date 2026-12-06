@@ -1,0 +1,33 @@
+---
+# Local ports that only their owners may answer from (local-trust F4: any user may bind
+# an unprivileged port while its service restarts). A role declares its own:
+#   - ansible.builtin.include_role:
+#       name: nft_table
+#       tasks_from: port_owner
+#     vars:
+#       nft_table_port_owner: prometheus        # table inet port_owner_prometheus
+#       nft_table_port_owner_ports:
+#         - {port: 9090, uids: [65534]}          # tcp unless proto: udp
+# uids: every numeric uid that holds the listening socket or accepts on it (a service
+# that binds as root and then drops to its account needs both). An empty list of ports
+# removes the table (tasks_from: absent with nft_table_name: port_owner_<name>); the
+# caller's component record lists `('port_owner_' ~ name) | nft_table_items`.
+- name: Check the port owner request
+  ansible.builtin.assert:
+    that: nft_table_port_owner is match('^[a-z][a-z0-9_]*$')
+    fail_msg: "nft_table_port_owner names the declaring role like a variable, not {{ nft_table_port_owner }}."
+    quiet: true
+
+- name: Install the port owner table of {{ nft_table_port_owner }}
+  ansible.builtin.include_tasks: main.yml
+  vars:
+    nft_table_name: "port_owner_{{ nft_table_port_owner }}"
+    nft_table_ruleset: "{{ lookup('ansible.builtin.template', 'port-owner.nft.j2') }}"
+    nft_table_description: "Ports only {{ nft_table_port_owner }} may answer from"
+  when: nft_table_port_owner_ports | length > 0
+
+- name: Remove the port owner table of {{ nft_table_port_owner }}
+  ansible.builtin.include_tasks: absent.yml
+  vars:
+    nft_table_name: "port_owner_{{ nft_table_port_owner }}"
+  when: nft_table_port_owner_ports | length == 0

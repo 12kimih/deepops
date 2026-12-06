@@ -90,6 +90,20 @@ class BootOrder(unittest.TestCase):
             [f"{KEY}: boot applies 0 from /etc/sysctl.d/99-sysctl.conf, not 1"],
         )
 
+    def test_a_key_is_one_key_in_either_separator(self):
+        # sysctl.d(5): the first separator decides; after a dot, dots and slashes swap.
+        boot = "# /etc/sysctl.d/10-a.conf\nnet/ipv4/conf/eth0.100/rp_filter = 2\nnet/ipv4/ip_forward = 1\n"
+        self.assertEqual(
+            sysctl.sysctl_boot_mismatches(
+                boot, {"net.ipv4.conf.eth0/100.rp_filter": 2, "net.ipv4.ip_forward": 1}
+            ),
+            [],
+        )
+        self.assertEqual(
+            sysctl.sysctl_boot_mismatches(boot, {"net.ipv4.conf.eth0.100.rp_filter": 2}),
+            ["net.ipv4.conf.eth0.100.rp_filter: boot applies nothing, not 2"],
+        )
+
     def test_a_missing_key_is_reported(self):
         self.assertEqual(
             sysctl.sysctl_boot_mismatches("", {"vm.x": "1 2"}), ["vm.x: boot applies nothing, not 1 2"]
@@ -165,7 +179,10 @@ class RoleFiles(unittest.TestCase):
             "deepops_sysctl_prefix"
         ]
         calls = list(role_sysctl_calls())
-        self.assertEqual(sorted({r for r, _ in calls}), ["coredump", "docker", "enroot", "nfs", "nfs_common"])
+        self.assertEqual(
+            sorted({r for r, _ in calls}),
+            ["coredump", "docker", "enroot", "ingress_policy", "nfs", "nfs_common"],
+        )
         for role, args in calls:
             with self.subTest(role=role):
                 path = render(

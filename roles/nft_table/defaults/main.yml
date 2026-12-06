@@ -19,3 +19,14 @@ nft_table_name: ""
 # (the role checks all but the last).
 nft_table_ruleset: ""
 nft_table_description: ""
+
+# The distribution's nftables.service loads /etc/nftables.conf, which begins with `flush
+# ruleset`, and its stop runs `nft flush ruleset` (Ubuntu 24.04's unit and file): either
+# removes every table, Docker's and Tailscale's too, which only their daemons' restart
+# brings back. masked keeps it from starting (by hand, or a package upgrade's
+# try-restart); unmasked for a site that keeps its own rules there.
+nft_table_distribution_service: masked
+
+# tasks_from: port_owner: the declaring role's name and its ports (see that file).
+nft_table_port_owner: ""
+nft_table_port_owner_ports: []

@@ -68,6 +68,7 @@ DASHBOARDS = {
     "host-drift.yml": None,
     "host-evidence.yml": "hosts()",
     "host.yml": "hosts()",
+    "ingress-policy.yml": "hosts()",
     "io-usage.yml": "storage()",
     "maintenance-window.yml": None,
     "monitoring.yml": None,

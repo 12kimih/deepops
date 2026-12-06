@@ -656,6 +656,54 @@ Network errors on {device} of {host} (severity `warning`, after `15m`)
 
 Evidence: Receive errors a second, Transmit errors a second, Link changes in 1h.
 
+## ingress-policy.yml
+
+### IngressUnknownNeighbour
+
+{host} sees {address} ({mac}) on {interface}, a cluster address no inventory host has (severity `warning`, after `5m`)
+
+A machine on the cluster's segment uses an address of the cluster's network. Find it by its MAC (the switch's address table); add it to the inventory if it belongs to the cluster, or have it removed.
+
+Evidence: Seen by.
+
+Why: Not trusted (ingress_policy_internal_sources holds the inventory's addresses only) yet on the cluster's segment with the cluster's range: a person's machine or a server not yet in the inventory.
+
+### IngressNeighbourMacChanged
+
+{host} sees {address} at {mac}, not its declared {declared_mac} (severity `critical`, after `2m`)
+
+Either the host's network card was replaced (put the new MAC in its cluster_mac and run the ingress policy on every host) or another machine answers for the host's address. With MAC binding on, its traffic is dropped.
+
+Evidence: Seen by.
+
+Why: A replaced network card whose MAC is not yet in the inventory, or a machine taking a cluster host's address.
+
+### IngressArpAcrossInterfaces
+
+{host} answered {address} on {interface}, an address of {network_interface}'s network (severity `warning`)
+
+The host answers ARP for an address of one interface on another (net.ipv4.conf.all.arp_ignore is not 1): set ingress_policy_arp_strict and run the ingress policy on the host.
+
+Evidence: Others on that interface.
+
+Why: The kernel adds the asker of an ARP request it answers to its table: a neighbour on one interface inside another interface's network was answered across them.
+
+### IngressNeighbourMetricsStale
+
+Neighbour metrics from {host} are over 15 minutes old (severity `warning`)
+
+The metrics timer stopped: `systemctl status neighbour-metrics.timer` on the host.
+
+Evidence: Units, Host up for.
+
+### IngressNeighbourMetricsNeverReported
+
+{host} has reported no neighbour metrics for 15 minutes (severity `warning`, after `15m`)
+
+`systemctl status neighbour-metrics.timer` and `journalctl -u neighbour-metrics` on the host.
+
+Evidence: Units, Host up for.
+
 ## io-usage.yml
 
 ### NfsClientSlow

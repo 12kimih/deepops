@@ -112,6 +112,17 @@ class Kernel(unittest.TestCase):
                                    ("dns", "kim", "udp", "53")})  # fmt: skip
         self.assertFalse([k for k in values if k[0] == "egress_policy_rejected_packets_total"])
 
+    def test_a_denied_network_is_refused_on_an_allowed_port(self):
+        probe = ("import errno,socket\ns=socket.socket();s.settimeout(2)\ntry:\n    s.connect(('192.0.2.1',443));print('ok')\n"
+                 "except OSError as e:\n    print(errno.errorcode.get(e.errno,'timeout') if e.errno else 'timeout')\n")  # fmt: skip
+        for denied, expected in (([], "timeout"), (["192.0.2.0/24"], "EHOSTUNREACH")):
+            ruleset = rendering.render(rendering.ROLE, "egress-policy.nft.j2", cluster_networks=["10.255.0.0/16"],
+                                       egress_policy_denied_networks=denied)  # fmt: skip
+            self.inside("nft", "-c", "-f", "-", stdin=ruleset)
+            self.inside("nft", "-f", "-", stdin=ruleset)
+            with self.subTest(denied=denied):
+                self.assertEqual(self.inside("su", "kim", "-c", f'python3 -c "{probe}"').strip(), expected)
+
     def resolver(self, mode):
         """unbound in the foreground with the role's config, logging to a file; the rcode
         of a query for a blocked name and the log. No upstreams and no network needed:

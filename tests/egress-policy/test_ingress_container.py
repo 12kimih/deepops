@@ -1,0 +1,198 @@
+"""roles/ingress_policy's table in a real kernel, in throwaway containers on a throwaway
+bridge (each its own network namespace through NET_ADMIN, never privileged, all removed
+after): the inventory's hosts get in and a free address of the range does not; with MAC
+binding a cluster host's address from another MAC is dropped, and so is an ARP message
+claiming it, while the host itself still gets in; nothing new is forwarded into a
+protected interface while the way out still works; arp_ignore=1 stops the host answering
+ARP for another interface's address; roles/nft_table's port owner table lets only the
+owner's socket answer from its port. Opt in with DEEPOPS_CONTAINER_TESTS=1 (needs Docker
+and downloads Ubuntu's nftables, iproute2, iputils-arping and python3); the rendering
+itself is test_egress_policy.py. Documentation-style private ranges only."""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_egress_policy as rendering  # noqa: E402
+
+NAME = "deepops-ingress-policy-test"
+DOCKERFILE = """FROM ubuntu:24.04
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \\
+    nftables iproute2 iputils-arping python3 >/dev/null && rm -rf /var/lib/apt/lists/*
+CMD ["sleep", "infinity"]
+"""
+# One host under the policy (h), a cluster peer (peer), a stranger on the same segment
+# (stranger), and a host behind h on a second, protected network (inner).
+LAN, INNER = "10.254.0.0/16", "10.253.0.0/24"
+H, PEER, STRANGER, H_INNER, INNER_HOST = (
+    "10.254.0.10",
+    "10.254.0.20",
+    "10.254.0.30",
+    "10.253.0.10",
+    "10.253.0.20",
+)
+STRICT, STRICT_INNER = "10.254.0.40", "10.253.0.40"
+MAC = {"h": "02:42:0a:fe:00:0a", "peer": "02:42:0a:fe:00:14", "stranger": "02:42:0a:fe:00:1e"}
+# A TCP listener on h; a client connect with a timeout, printing ok or the error.
+SERVE = "import socket\ns=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)\n" \
+        "s.bind(('0.0.0.0',7));s.listen()\nwhile True:\n    c,_=s.accept();c.close()\n"  # fmt: skip
+CONNECT = "import socket,sys\ns=socket.socket();s.settimeout(2)\ntry:\n    s.connect((sys.argv[1],7));print('ok')\n" \
+          "except OSError as e:\n    print(type(e).__name__)\n"  # fmt: skip
+
+
+def docker(*argv, check=True, stdin=None):
+    result = subprocess.run(["docker", *argv], input=stdin, capture_output=True, text=True)
+    if check and result.returncode != 0:
+        raise AssertionError(f"docker {' '.join(argv)}: {result.stderr}")
+    return result.stdout
+
+
+@unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and shutil.which("docker"),
+                     "DEEPOPS_CONTAINER_TESTS=1 and Docker")  # fmt: skip
+class Kernel(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.mkdtemp(prefix="ingress-policy-")
+        (Path(cls.dir) / "Dockerfile").write_text(DOCKERFILE)
+        docker("build", "-q", "-t", NAME, cls.dir)
+        # Not --internal: Docker drops an internal network's packets from other subnets on
+        # the bridge (DOCKER-INTERNAL), which the forwarding case needs to carry.
+        docker("network", "create", "--subnet", LAN, f"{NAME}-lan")
+        docker("network", "create", "--subnet", INNER, f"{NAME}-inner")
+        for name, ip in (("h", H), ("peer", PEER), ("stranger", STRANGER)):
+            docker("run", "-d", "--rm", "--name", f"{NAME}-{name}", "--cap-add", "NET_ADMIN", "--network", f"{NAME}-lan",
+                   "--ip", ip, "--mac-address", MAC[name], "--sysctl", "net.ipv4.ip_forward=1", NAME)  # fmt: skip
+        docker("network", "connect", "--ip", H_INNER, f"{NAME}-inner", f"{NAME}-h")
+        # A second host with arp_ignore=1 on both networks (/proc/sys is read-only inside).
+        docker("run", "-d", "--rm", "--name", f"{NAME}-strict", "--cap-add", "NET_ADMIN", "--network", f"{NAME}-lan",
+               "--ip", STRICT, "--sysctl", "net.ipv4.conf.all.arp_ignore=1", NAME)  # fmt: skip
+        docker("network", "connect", "--ip", STRICT_INNER, f"{NAME}-inner", f"{NAME}-strict")
+        docker("run", "-d", "--rm", "--name", f"{NAME}-inner", "--cap-add", "NET_ADMIN", "--network", f"{NAME}-inner",
+               "--ip", INNER_HOST, NAME)  # fmt: skip
+        # The inner host's way to the LAN is through h; the peer's way to the inner network too.
+        cls.at("inner", "ip", "route", "add", LAN, "via", H_INNER)
+        cls.at("peer", "ip", "route", "add", INNER, "via", H)
+        cls.at("stranger", "ip", "route", "add", INNER, "via", H)
+        for name in ("h", "inner", "peer"):
+            docker("exec", "-d", f"{NAME}-{name}", "python3", "-c", SERVE)
+        time.sleep(1)
+
+    @classmethod
+    def tearDownClass(cls):
+        for name in ("h", "peer", "stranger", "inner", "strict"):
+            subprocess.run(["docker", "stop", "-t", "1", f"{NAME}-{name}"], capture_output=True)
+        for net in ("lan", "inner"):
+            subprocess.run(["docker", "network", "rm", f"{NAME}-{net}"], capture_output=True)
+        subprocess.run(["docker", "rmi", "-f", NAME], capture_output=True)
+        shutil.rmtree(cls.dir, ignore_errors=True)
+
+    @staticmethod
+    def at(name, *argv, stdin=None):
+        return docker("exec", "-i", f"{NAME}-{name}", *argv, stdin=stdin)
+
+    def connect(self, name, target=H):
+        return self.at(name, "python3", "-c", CONNECT, target).strip()
+
+    def load(self, **settings):
+        hostvars = {
+            "h": {"ansible_host": H, "cluster_mac": MAC["h"]},
+            "peer": {"ansible_host": PEER, "cluster_mac": MAC["peer"]},
+        }
+        ruleset = rendering.render(rendering.INGRESS, "ingress-policy.nft.j2", cluster_networks=[LAN], hostvars=hostvars,
+                                   cluster_hosts=["h", "peer"], sshd_ports=[22], **settings)  # fmt: skip
+        self.at("h", "nft", "-c", "-f", "-", stdin=ruleset)
+        self.at("h", "nft", "-f", "-", stdin=ruleset)
+        for name in ("peer", "stranger"):  # forget what an earlier case taught the neighbour tables
+            self.at(name, "ip", "neigh", "flush", "all")
+        self.at("h", "ip", "neigh", "flush", "all")
+        return ruleset
+
+    def test_1_only_the_inventory_hosts_get_in(self):
+        self.load(ingress_policy_internal_sources=[LAN])
+        self.assertEqual((self.connect("peer"), self.connect("stranger")), ("ok", "ok"))
+        self.load(ingress_policy_internal_sources=[H, PEER])
+        self.assertEqual((self.connect("peer"), self.connect("stranger")), ("ok", "TimeoutError"))
+
+    def test_2_a_host_address_from_another_mac_is_dropped(self):
+        self.load(ingress_policy_internal_sources=[H, PEER], ingress_policy_mac_binding=True)
+        self.assertEqual(self.connect("peer"), "ok")
+        # The stranger takes the peer's address (its own MAC): dropped, and its ARP claim
+        # never reaches h's neighbour table.
+        self.at("stranger", "ip", "addr", "add", f"{PEER}/16", "dev", "eth0")
+        try:
+            self.at("stranger", "arping", "-c", "2", "-U", "-I", "eth0", "-s", PEER, H)
+            neigh = self.at("h", "ip", "neigh", "show", PEER)
+            self.assertNotIn(MAC["stranger"], neigh)
+            # h never answers its ARP as the peer either; with h's MAC known by other
+            # means its packets reach h and meet the inet table's binding.
+            self.at(
+                "stranger", "ip", "neigh", "replace", H, "lladdr", MAC["h"], "dev", "eth0", "nud", "permanent"
+            )
+            self.assertEqual(self.at("stranger", "python3", "-c",
+                                     CONNECT.replace("s=socket.socket()", f"s=socket.socket();s.bind(('{PEER}',0))"),
+                                     H).strip(), "TimeoutError")  # fmt: skip
+            counters = self.at("h", "nft", "list", "counters")
+            self.assertRegex(counters, r"counter dropped_mac \{\s*packets [1-9]")
+            self.assertRegex(counters, r"counter dropped_arp \{\s*packets [1-9]")
+        finally:
+            self.at("stranger", "ip", "addr", "del", f"{PEER}/16", "dev", "eth0")
+            self.at("stranger", "ip", "neigh", "flush", "all")
+        self.assertEqual(self.connect("peer"), "ok")
+
+    def test_3_nothing_new_is_forwarded_into_a_protected_interface(self):
+        self.load(ingress_policy_internal_sources=[H, PEER])
+        self.assertEqual(self.connect("peer", INNER_HOST), "ok")
+        inner_if = self.at("h", "sh", "-c", f"ip -o addr show to {H_INNER} | awk '{{print $2}}'").strip()
+        self.load(
+            ingress_policy_internal_sources=[H, PEER], ingress_policy_forward_protected_interfaces=[inner_if]
+        )
+        self.assertEqual(self.connect("peer", INNER_HOST), "TimeoutError")
+        # The way out of the protected network still works, replies included.
+        self.assertEqual(self.connect("inner", PEER), "ok")
+        self.assertRegex(
+            self.at("h", "nft", "list", "counters"), r"counter dropped_forward \{\s*packets [1-9]"
+        )
+
+    def test_4_arp_ignore_stops_answers_for_another_interfaces_address(self):
+        def ask(target):
+            return subprocess.run(["docker", "exec", f"{NAME}-stranger", "arping", "-c", "2", "-w", "3", "-I", "eth0", target],
+                                  capture_output=True, text=True).returncode  # fmt: skip
+
+        # h (arp_ignore 0, the kernel's default) answers on the LAN for its inner address;
+        # the strict host does not, and still answers for its own LAN address.
+        self.assertEqual((ask(H_INNER), ask(STRICT_INNER), ask(STRICT)), (0, 1, 0))
+
+    def test_5_only_the_owner_of_a_port_answers_from_it(self):
+        ruleset = rendering.render(ROOT / "roles/nft_table", "port-owner.nft.j2", nft_table_port_owner="svc",
+                                   nft_table_port_owner_ports=[{"port": 7100, "uids": [2001]}])  # fmt: skip
+        self.at("h", "nft", "-c", "-f", "-", stdin=ruleset)
+        self.at("h", "nft", "-f", "-", stdin=ruleset)
+        try:
+            results = {}
+            for uid in (2001, 2002, 0):
+                server = ("import os,socket\nos.setgid({u});os.setuid({u})\ns=socket.socket();s.setsockopt(socket.SOL_SOCKET,"
+                          "socket.SO_REUSEADDR,1)\ns.bind(('127.0.0.1',7100));s.listen()\nc,_=s.accept();c.close()\n").format(u=uid)  # fmt: skip
+                # Each listener ends by itself, so the next can take the port.
+                docker("exec", "-d", f"{NAME}-h", "timeout", "5", "python3", "-c", server)
+                time.sleep(1)
+                results[uid] = self.at(
+                    "h", "python3", "-c", CONNECT.replace(",7)", ",7100)"), "127.0.0.1"
+                ).strip()
+                time.sleep(4)
+            self.assertEqual(results, {2001: "ok", 2002: "TimeoutError", 0: "TimeoutError"})
+            self.assertRegex(
+                self.at("h", "nft", "list", "counters"), r"counter dropped_not_owner \{\s*packets [1-9]"
+            )
+        finally:
+            self.at("h", "nft", "delete", "table", "inet", "port_owner_svc")
+
+
+if __name__ == "__main__":
+    unittest.main()

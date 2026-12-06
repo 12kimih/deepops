@@ -8,14 +8,27 @@ addresses | addresses_in_networks(networks) -> those a network holds, in order
 22 | port_in_ports([22, '60000-60010'])  -> whether a port is listed or in a range
 hostvars | cluster_addresses(hosts, networks)
                                         -> {host: its address inside networks, or ""}
+hostvars | inventory_cluster_addresses(hosts, networks)
+                                        -> {host: its inventory address inside networks, or ""}
+hostvars | inventory_cluster_macs(hosts, networks)
+                                        -> {address: the MAC declared for it, or ""}
+hostvars | cluster_mac_problems(hosts, networks)
+                                        -> why the declared MACs cannot be bound ([]: none)
 
 A host's cluster address (roles/network_defaults) is its inventory cluster_address when
 set, else the first of its gathered addresses inside the networks: the default route's
 address first, then the others in the order the facts list them. Another host's role
 defaults are not in hostvars, so a role reads its peers' addresses through this filter.
+
+What a host trusts is decided from the inventory alone, never from facts (a peer whose
+facts are missing would otherwise drop out of the trusted set and be cut off): a host's
+inventory cluster_address, else its ansible_host when that is an address inside the
+networks. Its cluster_mac is the MAC of the interface holding that address, declared in
+the inventory, never learned.
 """
 
 import ipaddress
+import re
 
 
 def _network(value):
@@ -74,6 +87,70 @@ def cluster_addresses(hostvars, hosts, networks):
     return {host: (_address(hostvars[host], networks) if host in hostvars else "") for host in hosts or []}
 
 
+def _inventory_address(host_vars, networks):
+    host_vars = host_vars if hasattr(host_vars, "get") else {}
+    for candidate in (host_vars.get("cluster_address"), host_vars.get("ansible_host")):
+        if candidate and ip_in_networks(candidate, networks):
+            return str(ipaddress.ip_address(str(candidate).strip()))
+    return ""
+
+
+def inventory_cluster_addresses(hostvars, hosts, networks):
+    return {
+        host: (_inventory_address(hostvars[host], networks) if host in hostvars else "")
+        for host in hosts or []
+    }
+
+
+def inventory_cluster_macs(hostvars, hosts, networks):
+    macs = {}
+    for host, address in inventory_cluster_addresses(hostvars, hosts, networks).items():
+        if address:
+            mac = str(hostvars[host].get("cluster_mac") or "").strip().lower()
+            macs[address] = mac
+    return macs
+
+
+MAC = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
+
+
+def _fact_mac(facts, address):
+    """The MAC of the interface whose addresses (primary or secondary) hold ADDRESS."""
+    for name in facts.get("interfaces") or []:
+        iface = facts.get(name) or facts.get(name.replace("-", "_")) or {}
+        held = [(iface.get("ipv4") or {}).get("address")]
+        held += [s.get("address") for s in iface.get("ipv4_secondaries") or []]
+        if address in held:
+            return str(iface.get("macaddress") or "").lower()
+    return None
+
+
+def cluster_mac_problems(hostvars, hosts, networks):
+    """Each host whose address cannot be bound to its declared MAC: no inventory address,
+    no MAC declared or not one, no facts to compare with, or facts that show another MAC
+    on the interface holding the address (binding it would cut that host off)."""
+    problems = []
+    for host, address in inventory_cluster_addresses(hostvars, hosts, networks).items():
+        host_vars = hostvars[host] if host in hostvars else {}
+        mac = str(host_vars.get("cluster_mac") or "").strip().lower()
+        facts = host_vars.get("ansible_facts") or {}
+        if not address:
+            problems.append(f"{host}: no inventory address inside the cluster's networks")
+        elif not MAC.match(mac):
+            problems.append(f"{host}: cluster_mac {mac!r} is not a MAC like aa:bb:cc:dd:ee:ff")
+        elif not facts.get("interfaces"):
+            problems.append(f"{host}: no facts to compare cluster_mac with (run without --limit)")
+        else:
+            seen = _fact_mac(facts, address)
+            if seen is None:
+                problems.append(f"{host}: no interface holds {address} in its facts")
+            elif not seen:
+                problems.append(f"{host}: the interface holding {address} has no MAC in its facts")
+            elif seen != mac:
+                problems.append(f"{host}: {address} is on MAC {seen}, cluster_mac says {mac}")
+    return problems
+
+
 def port_in_ports(port, ports):
     port = int(port)
     for entry in ports or []:
@@ -90,6 +167,9 @@ class FilterModule:
             "networks_of_version": networks_of_version,
             "networks_netmask": networks_netmask,
             "cluster_addresses": cluster_addresses,
+            "inventory_cluster_addresses": inventory_cluster_addresses,
+            "inventory_cluster_macs": inventory_cluster_macs,
+            "cluster_mac_problems": cluster_mac_problems,
             "ip_in_networks": ip_in_networks,
             "addresses_in_networks": addresses_in_networks,
             "port_in_ports": port_in_ports,

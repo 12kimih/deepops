@@ -1,0 +1,11 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Write the neighbour table's strangers every {{ ingress_policy_neighbour_metrics_interval }}
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec={{ ingress_policy_neighbour_metrics_interval }}
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

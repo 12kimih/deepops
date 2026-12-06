@@ -12,4 +12,7 @@ galaxy_info:
     - name: EL
       versions: ["8", "9"]
 dependencies:
-  - role: network_defaults  # cluster_networks
+  - role: network_defaults  # cluster_networks, cluster_trusted_sources, cluster_hosts
+  - role: deepops_paths  # deepops_sysctl_prefix
+  - role: cluster_tools_lib  # the neighbour metrics program
+  - role: prometheus_paths  # node_exporter_prom_dir
