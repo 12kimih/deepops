@@ -7,10 +7,12 @@ removes or changes anything.
     unit_overrides(owned)                        unit files and drop-ins no package owns
     prompt_copies()                              .dpkg-old, .ucf-dist, .bak, ... under /etc
     superseded_copy(path, shipped)               why one of them holds nothing the host lacks
+    shadowed(path)                               the file a hand copy was made of, by its name
     changed_conffiles()                          a package's conffiles changed (dpkg --verify)
     removed_packages()                           removed, not purged (dpkg rc)
     orphan_modules(owned)                        /lib/modules trees no package owns
-    audit(config_dirs, owned, claimed)           the six above, by kind
+    apt_insecure()                               apt settings that accept unsigned sources
+    audit(config_dirs, owned, claimed)           the seven above, by kind
     pam_drift(...)                               PAM stacks pam-auth-update would rewrite
     hand_apt(paths, since, tools)                apt runs a person typed, not a tool's
     record_claims(path)                          what the component record says deepops wrote
@@ -45,6 +47,12 @@ PROMPT_COPY = re.compile(
     r"(?P<beside>.+)"
     r"(\.(?P<offer>dpkg-(dist|new)|ucf-(dist|new))"
     r"|\.dpkg-(old|bak|tmp)|\.ucf-old|\.update-old|\.bak|\.orig|\.save|\.old|~)"
+)
+# A copy named by its day, after the file it was made of: name.2025-01-31, name.20250131,
+# name.20250131_120000 or -120000, name-2025-01-31; and Ansible's backup copies
+# (<file>.<pid>.<YYYY-MM-DD@HH:MM:SS>~).
+DATED_COPY = re.compile(
+    r"(?P<beside>.+?)(?:[.-]\d{4}-?\d\d-?\d\d(?:[_-]?\d{4,6})?|\.\d+\.\d{4}-\d\d-\d\d@\d\d:\d\d:\d\d~)"
 )
 # Directories whose *.old files are a package's own working copies, not a person's.
 PROMPT_COPY_SKIP = ("/etc/xml/",)
@@ -183,6 +191,16 @@ def superseded_copy(path, shipped):
     return None
 
 
+def shadowed(path):
+    """The file the copy at PATH was made of, by its name (a prompt or editor copy, a dated
+    copy, Ansible's backup), when that file is there beside it; else None."""
+    for pattern in (PROMPT_COPY, DATED_COPY):
+        match = pattern.fullmatch(path)
+        if match and os.path.isfile(match.group("beside")):
+            return match.group("beside")
+    return None
+
+
 def changed_conffiles():
     if os.path.isdir("/var/lib/dpkg/info"):
         # dpkg --verify: "??5?????? c /etc/x" for a conffile whose checksum differs.
@@ -210,6 +228,73 @@ def orphan_modules(owned, root="/lib/modules"):
     return [os.path.join(root, v) for v in sorted(os.listdir(root)) if v not in keep]
 
 
+# What makes apt take packages it cannot authenticate (apt-secure(8)): the apt.conf
+# options (apt.conf(5), apt-get(8); TrustCDROM: /usr/share/doc/apt/examples/configure-index)
+# and the sources.list(5) options of one source, each read as apt reads a boolean.
+APT_INSECURE_OPTIONS = (
+    "APT::Get::AllowUnauthenticated",
+    "Acquire::AllowInsecureRepositories",
+    "Acquire::AllowWeakRepositories",
+    "Acquire::AllowDowngradeToInsecureRepositories",
+    "APT::Authentication::TrustCDROM",
+)
+APT_INSECURE_SOURCE = ("trusted", "allow-insecure", "allow-weak", "allow-downgrade-to-insecure")
+# apt's true (apt-config shell NAME OPTION/b answers 'true' for each).
+APT_TRUE = ("yes", "true", "1", "on", "with", "enable")
+
+
+def _apt_files(apt_dir, conf, single, glob_suffix):
+    out = [os.path.join(apt_dir, single)]
+    directory = os.path.join(apt_dir, conf)
+    if os.path.isdir(directory):
+        out += [os.path.join(directory, n) for n in sorted(os.listdir(directory)) if n.endswith(glob_suffix)]
+    return [p for p in out if os.path.isfile(p)]
+
+
+def apt_insecure(apt_dir="/etc/apt", config_lines=None):
+    """What makes apt accept unsigned or unverifiable sources, as "FILE: OPTION": an
+    apt.conf option apt reads as true (apt-config, CONFIG_LINES its output in tests), by
+    the files that name it, and a source's option (trusted, allow-insecure, allow-weak,
+    allow-downgrade-to-insecure) set to yes, in one-line and deb822 sources alike. []
+    where there is no apt."""
+    if config_lines is None:
+        if not os.path.isdir(apt_dir):
+            return []
+        argv = ["apt-config", "shell"]
+        for n, option in enumerate(APT_INSECURE_OPTIONS):
+            argv += [f"V{n}", f"{option}/b"]
+        config_lines = run_lines(argv)
+    found = set()
+    on = {int(m.group(1)) for m in (re.fullmatch(r"V(\d+)='true'", ln.strip()) for ln in config_lines) if m}
+    confs = _apt_files(apt_dir, "apt.conf.d", "apt.conf", "")
+    for n in sorted(on):
+        option = APT_INSECURE_OPTIONS[n]
+        last = option.rsplit("::", 1)[-1]
+        named = [p for p in confs if text_matches(p, rf"(?i)\b{re.escape(last)}\b")]
+        found.update(f"{p}: {option}" for p in (named or ["apt.conf"]))
+    for path in _apt_files(apt_dir, "sources.list.d", "sources.list", (".list", ".sources")):
+        try:
+            with open(path, errors="replace") as f:
+                text = f.read()
+        except OSError:
+            continue
+        if path.endswith(".sources"):
+            pairs = re.findall(r"(?im)^([A-Za-z-]+):[ \t]*(\S+)", text)
+        else:
+            pairs = [
+                tuple(o.split("=", 1))
+                for line in text.splitlines()
+                if not line.lstrip().startswith("#")
+                for options in re.findall(r"^\s*deb(?:-src)?\s+\[([^\]]*)\]", line)
+                for o in options.split()
+                if "=" in o
+            ]
+        for key, value in pairs:
+            if key.lower() in APT_INSECURE_SOURCE and value.lower() in APT_TRUE:
+                found.add(f"{path}: {key.lower()}")
+    return sorted(found)
+
+
 def audit(config_dirs, owned, claimed):
     return {
         "unowned_config": unowned_config(config_dirs, owned, claimed),
@@ -218,6 +303,7 @@ def audit(config_dirs, owned, claimed):
         "changed_conffiles": changed_conffiles(),
         "removed_packages": removed_packages(),
         "orphan_modules": orphan_modules(owned),
+        "apt_insecure": apt_insecure(),
     }
 
 

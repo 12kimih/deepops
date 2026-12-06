@@ -241,11 +241,16 @@
 # with its packages.
 #host_baseline_foreign_architectures: []
 # The site's own leftovers for roles/stale_files (what a person installed by hand and the
-# site retired); nothing a package owns is taken.
+# site retired, a hand copy beside a managed file); a path a package owns or a role's
+# record claims stops the run instead. playbooks/utilities/stale-files-diff.yml shows each
+# copy against the file it shadows first.
 #stale_files_site_rules:  # example
 #  - {name: a hand-copied code-server, type: files, dirs: [/usr/local/bin], pattern: code-server}
 # The same for one host or group, in its host_vars (a prompt copy read there and let go).
 #stale_files_site_rules_here: []
+# Copies (or the files they shadow) the diff playbook never shows, beside every file not
+# readable by everyone.
+#stale_files_diff_skip: []
 # A switch turned off, or a host that left a component's group, removes the component
 # (docs/deepops/component-state.md). The driver, authentication, Slurm, MUNGE and the
 # NFS server are kept then; name one here to remove it where nothing wants it.

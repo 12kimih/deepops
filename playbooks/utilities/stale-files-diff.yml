@@ -1,0 +1,18 @@
+---
+# What each hand copy the site declares for removal holds against the file it shadows
+# (roles/stale_files tasks_from: diff): stale_files_site_rules and
+# stale_files_site_rules_here, the paths they match now, each as a unified diff from the
+# managed file to the copy, read in the run's record (ARA) before the deploy's
+# host-baseline run removes them. Changes nothing. A copy or file not readable by
+# everyone (a secret's mode) or under stale_files_diff_skip is named and never shown; a
+# path a package or a role holds is listed as refused.
+#
+#   ansible-playbook -K playbooks/utilities/stale-files-diff.yml [-l <hosts>]
+- hosts: "{{ hostlist | default('all') }}"
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Show each hand copy against the file it shadows
+      ansible.builtin.include_role:
+        name: stale_files
+        tasks_from: diff

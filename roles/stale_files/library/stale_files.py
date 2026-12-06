@@ -39,7 +39,10 @@ Each rule names its evidence, never a guess from a file name alone:
 
 Nothing a package owns is touched, whatever a rule says, nor anything the manifest of
 a staged install in `manifests` lists (roles/source_build: a build from source owns its
-files that way). With report, files under
+files that way), nor anything the component record claims. A rule with `owned: refuse`
+(the site's own rules, roles/stale_files defaults) stops the run instead, before
+anything is removed, naming each such path: a path the site declares for removal that a
+package or a role holds is a mistake in the declaration, not a leftover. With report, files under
 `report` that no package owns and no rule matched are listed too (counted per
 directory), for a person to judge.
 
@@ -60,18 +63,33 @@ module_utils/host_audit, the one audit core, also run daily by roles/host_drift)
     removed_packages   packages removed without purging, whose files stay (dpkg rc)
     orphan_modules     /lib/modules trees no installed package owns, other than the
                        running kernel's
+    apt_insecure       apt settings that accept unsigned sources (FILE: OPTION)
+
+With copy_diffs, each path the rules match is shown against the file it is a copy of
+(copy_diffs: a .bak, a dated copy beside a managed file), for a person to read before
+the site declares it for removal; never a file that may hold a secret.
 """
 
+import difflib
+import fnmatch
 import glob
 import os
 import re
 import shutil
+import stat
 import struct
 
 from ansible.module_utils import deepops_diff
 from ansible.module_utils.package_files import FS, canonical, owned_paths, shipped_checksums, staged_paths
 from ansible.module_utils.basic import AnsibleModule
-from ansible.module_utils.host_audit import audit, prompt_copies, record_claims, superseded_copy, text_matches
+from ansible.module_utils.host_audit import (
+    audit,
+    prompt_copies,
+    record_claims,
+    shadowed,
+    superseded_copy,
+    text_matches,
+)
 
 DOCUMENTATION = r"""
 module: stale_files
@@ -89,6 +107,11 @@ options:
     type: path
     description: The component record (roles/component_record); what it claims (file, edit and dir items) is deepops' own, like ignore.
   audit: {type: bool, default: false}
+  copy_diffs:
+    type: bool
+    default: false
+    description: Each matched copy against the file it shadows (copy_diffs()), read-only.
+  diff_skip: {type: list, elements: str, default: [], description: Shell patterns never diffed.}
   config_dirs: {type: list, elements: path, default: []}
   manifests: {type: path, description: The directory of staged_install manifests (*.json).}
 """
@@ -344,10 +367,12 @@ class RuleError(Exception):
     pass
 
 
-def plan(rules, owned, ignore):
+def plan(rules, owned, ignore, refused=None):
     """What each rule matches, split into what goes (by rule name), what stays because a
     package owns it or something under it, or because IGNORE names it or something under
-    it (what deepops itself installs there), and how far up each removal prunes."""
+    it (what deepops itself installs there), and how far up each removal prunes. A rule
+    with owned: refuse that matches what stays raises RuleError, or, given REFUSED (a
+    dict), adds it there by rule name (a report lists it)."""
     keep = owned | {canonical(p).rstrip("/") for p in ignore}
     stale, kept, within = {}, [], {}
     for rule in rules:
@@ -356,12 +381,73 @@ def plan(rules, owned, ignore):
         except (KeyError, ValueError, re.error) as err:
             raise RuleError(f"stale_files rule {rule.get('name', rule)}: {err}") from err
         mine = [p for p in paths if not owned_below(p, keep)]
-        kept += [p for p in paths if p not in mine]
+        held = [p for p in paths if p not in mine]
+        if held and rule.get("owned", "keep") == "refuse" and refused is not None:
+            refused[rule.get("name", rule["type"])] = held
+        elif held and rule.get("owned", "keep") == "refuse":
+            raise RuleError(
+                f"stale_files rule {rule.get('name', rule['type'])}: a package, a build's manifest or a "
+                f"component record holds {', '.join(held)}; nothing was removed"
+            )
+        kept += held
         if mine:
             stale[rule.get("name", rule["type"])] = mine
             for path in mine:
                 within[path] = within.get(path, ()) + prune_within(rule)
     return stale, kept, within
+
+
+# A diff longer than this many lines is cut, the rest counted.
+DIFF_LINES = 200
+
+
+def copy_diffs(paths, skip=(), limit=DIFF_LINES):
+    """{path: what the copy at PATH holds against the file it shadows (host_audit.shadowed)}:
+    {"shadows", "diff"} (a unified diff from that file to the copy, "" when equal), or
+    {"shadows", "skipped": why}. Never shown: a copy or file not readable by everyone
+    (the mode of one that may hold a secret, as every role writes its secrets) or under
+    one of SKIP (shell patterns), a binary file, a tree."""
+    out = {}
+    for path in sorted(paths):
+        beside = shadowed(path)
+        entry = {"shadows": beside}
+        out[path] = entry
+        if os.path.isdir(path) and not os.path.islink(path):
+            entry["skipped"] = "a tree"
+            continue
+        if beside is None:
+            entry["skipped"] = "no file of the name it copies beside it"
+            continue
+        if any(fnmatch.fnmatchcase(p, pattern) for p in (path, beside) for pattern in skip):
+            entry["skipped"] = "the site keeps it from diffs (stale_files_diff_skip)"
+            continue
+        try:
+            if any(not os.stat(p).st_mode & stat.S_IROTH for p in (path, beside)):
+                entry["skipped"] = "not readable by everyone: it may hold a secret"
+                continue
+            with open(beside, "rb") as f:
+                old = f.read(1 << 20)
+            with open(path, "rb") as f:
+                new = f.read(1 << 20)
+        except OSError as e:
+            entry["skipped"] = f"unreadable: {e.strerror}"
+            continue
+        if b"\0" in old or b"\0" in new:
+            entry["skipped"] = "binary"
+            continue
+        lines = list(
+            difflib.unified_diff(
+                old.decode(errors="replace").splitlines(),
+                new.decode(errors="replace").splitlines(),
+                fromfile=beside,
+                tofile=path,
+                lineterm="",
+            )
+        )
+        if len(lines) > limit:
+            lines = lines[:limit] + [f"({len(lines) - limit} more lines)"]
+        entry["diff"] = "\n".join(lines)
+    return out
 
 
 def main():
@@ -375,6 +461,8 @@ def main():
             "audit": {"type": "bool", "default": False},
             "config_dirs": {"type": "list", "elements": "path", "default": []},
             "manifests": {"type": "path"},
+            "copy_diffs": {"type": "bool", "default": False},
+            "diff_skip": {"type": "list", "elements": "str", "default": []},
         },
         supports_check_mode=True,
     )
@@ -383,11 +471,15 @@ def main():
         record_claims(module.params["records"]) if module.params["records"] else (set(), ())
     )
     ignore = module.params["ignore"] + sorted(claimed_files) + [d.rstrip("/") for d in claimed_dirs]
+    # A report lists what a site's rule refuses; a removal stops on it.
+    refused = {} if module.params["state"] == "report" else None
     try:
-        stale, kept, within = plan(module.params["rules"], owned, ignore)
+        stale, kept, within = plan(module.params["rules"], owned, ignore, refused)
     except RuleError as err:
         module.fail_json(msg=str(err))
     every = sorted({p for paths in stale.values() for p in paths})
+    # Read before anything goes.
+    diffs = copy_diffs(every, module.params["diff_skip"]) if module.params["copy_diffs"] else {}
     removing = module.params["state"] == "absent" and every
     if removing and not module.check_mode:
         # A tree first, so a file inside it is not removed on its own afterwards.
@@ -409,8 +501,10 @@ def main():
         diff=deepops_diff.actions(f"remove {p}" for p in every) if removing else {},
         stale=stale,
         owned_kept=sorted(kept),
+        refused=refused or {},
         unowned=dict(sorted(unowned.items())),
         audit=found,
+        diffs=diffs,
     )
 
 

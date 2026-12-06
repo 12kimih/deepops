@@ -420,7 +420,7 @@ Something on these hosts changed without a package or a deepops role: `sudo host
 
 Evidence: Items, Past the hosts' info limit.
 
-Why: One alert a kind across the hosts, not one a host and kind: the first deploy found 187 items on nine hosts and sent 42 alerts at once (2026-12). The standing list is work waiting (class backlog, roles/alertmanager: said when it begins, then at most twice a day with what joined or left), held a day: an item that appears on a host is HostHandChangeNew's at once, and joins this list after host_drift_new_hours. pam is HostPamStackDrift's.
+Why: One alert a kind across the hosts, not one a host and kind: the first deploy found 187 items on nine hosts and sent 42 alerts at once (2026-12). The standing list is work waiting (class backlog, roles/alertmanager: said when it begins, then at most twice a day with what joined or left), held a day: an item that appears on a host is HostHandChangeNew's at once, and joins this list after host_drift_new_hours. pam is HostPamStackDrift's, apt_insecure HostAptAcceptsUnsigned's.
 
 ### HostHandChangeNew
 
@@ -441,6 +441,16 @@ The PAM stack on {host} is not what pam-auth-update records (severity `warning`,
 Evidence: Items, HostPamStackDrift by host.
 
 Why: pam-auth-update rewrites every common-* file from its record, whoever runs it: a stack that differs from it changes again at the next run, and pam_systemd where sshd adopts logins into Slurm jobs takes each login out of its job's cgroup.
+
+### HostAptAcceptsUnsigned
+
+apt on {host} accepts packages it cannot authenticate (severity `warning`, after `10m`)
+
+Each item names the file and the option. Remove the file or the option (a hand file: stale_files_site_rules_here, then the host-baseline run removes it), or give the repository a signing key (package_repos_repo, roles/package_repos).
+
+Evidence: Items.
+
+Why: apt takes a package it cannot authenticate (apt-secure(8)): an apt.conf option (APT::Get::AllowUnauthenticated, Acquire::AllowInsecureRepositories and the like) or a source's trusted / allow-insecure. A tampered mirror or a man in the middle then installs as root; no deepops role sets one.
 
 ### HostDriftStale
 

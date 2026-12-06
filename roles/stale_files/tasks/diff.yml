@@ -1,0 +1,22 @@
+---
+# Read-only: each hand copy the site's rules match (stale_files_site_rules and
+# stale_files_site_rules_here, the delete set) against the file it shadows, for a person
+# to read in the run's record before the copy is let go (playbooks/utilities/stale-files-diff.yml).
+# A copy or file not readable by everyone, or under stale_files_diff_skip, is named and
+# never shown (library/stale_files.py copy_diffs).
+- name: Read each hand copy against the file it shadows
+  stale_files:
+    rules: "{{ stale_files_site_delete_set }}"
+    state: report
+    copy_diffs: true
+    diff_skip: "{{ stale_files_diff_skip }}"
+    manifests: "{{ source_build_manifests }}"
+    records: "{{ deepops_component_record }}"
+  register: stale_files_diffs
+  check_mode: false  # read-only; a preview shows the same
+
+- name: Show each hand copy against the file it shadows
+  ansible.builtin.debug:
+    msg:
+      diffs: "{{ stale_files_diffs.diffs }}"
+      refused_held_by_a_package_or_role: "{{ stale_files_diffs.refused }}"
