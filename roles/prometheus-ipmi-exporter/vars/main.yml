@@ -5,4 +5,20 @@ ipmi_exporter_items: >-
   {{ ['unit:' ~ ipmi_exporter_svc_name, 'container:' ~ ipmi_exporter_svc_name,
       'file:/etc/systemd/system/' ~ ipmi_exporter_svc_name,
       'file:' ~ ipmi_exporter_config_dir ~ '/config.yml', 'file:' ~ ipmi_exporter_config_dir ~ '/web.yml', 'dir:' ~ ipmi_exporter_config_dir]
-     + ipmi_exporter_kernel_modules | map('regex_replace', '^(.*)$', 'file:/etc/modules-load.d/\1.conf') | list }}
+     + ipmi_exporter_kernel_modules | map('regex_replace', '^(.*)$', 'file:/etc/modules-load.d/\1.conf') | list
+     + (_ipmi_exporter_reach_items if _ipmi_exporter_reach else []) }}
+
+# The BMC reachability metrics (tasks/reachability.yml), on every host with a leg on the
+# BMC network: one that declares bmc_mgmt_interface and bmc_mgmt_address (roles/bmc
+# tasks/mgmt_network.yml).
+_ipmi_exporter_reach: "{{ hostvars | bmc_has_leg(inventory_hostname) }}"
+_ipmi_exporter_reach_command: /usr/local/libexec/bmc-reachability
+_ipmi_exporter_reach_config: "{{ cluster_tools_lib_config_dir }}/bmc-reachability.json"
+_ipmi_exporter_reach_units: [bmc-reachability.service, bmc-reachability.timer]
+_ipmi_exporter_reach_textfile: bmc-reachability.prom
+_ipmi_exporter_reach_items: >-
+  {{ _ipmi_exporter_reach_units | map('regex_replace', '^', 'unit:') | list
+     + _ipmi_exporter_reach_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
+     + ['file:' ~ _ipmi_exporter_reach_command, 'file:' ~ _ipmi_exporter_reach_config,
+        'file:' ~ node_exporter_prom_dir ~ '/' ~ _ipmi_exporter_reach_textfile,
+        'file:' ~ cluster_tools_lib_config_records ~ '/prometheus-ipmi-exporter.json'] }}

@@ -38,8 +38,19 @@ bmc_auth_types: null
 # The RMCP+ cipher suites left open, each up to ADMIN; every other suite the BMC lists
 # is closed. Must hold bmc_cipher_suite, which out-of-band calls use, and only suites
 # the BMC lists (`ipmitool lan print`: RMCP+ Cipher Suites): [3, 17] keeps the AES ones
-# with SHA1 and SHA256 integrity. null leaves them alone.
+# with SHA1 and SHA256 integrity. A suite without encryption (0, 1, 2, 6, 7, 11, 15, 16)
+# is refused. null leaves them alone.
 bmc_cipher_suites: null
+# How this firmware reads the privilege list (LAN parameter 24) that closes them: entry,
+# a position per suite of its list (the IPMI 2.0 specification's wording), or number, a
+# position per suite ID (ipmitool's man page, FreeIPMI, OpenBMC); vendors differ
+# (plugins/filter/bmc.py). The read-back below tells which one a board applies.
+bmc_cipher_index: entry
+# After closing them, open a session with each suite the BMC lists (and 0) from the
+# controller, as out-of-band power control does, and fail when one without encryption
+# opens or bmc_cipher_suite does not (tasks/cipher_check.yml). It needs bmc_ipaddr,
+# bmc_password and the controller's reach to the BMC network; false skips it.
+bmc_cipher_readback: true
 
 # Chassis power action driven out-of-band by playbooks/utilities/power.yml.
 bmc_power_action: status

@@ -1,0 +1,106 @@
+---
+# Facts of every host that only root can read, collected read-only into the run history
+# (ARA) instead of pasted by hand. Safe to run at any time: it changes nothing and opens
+# BMC sessions that only ask the power state.
+#
+#   ansible-playbook -K playbooks/utilities/site-facts.yml [-e hostlist=<host>]
+#
+# What it reads, each shown by one task named for it:
+# - the BMC's cipher suites: the listed ones, the privilege list, which ones a session
+#   actually opens with (from the controller, roles/bmc tasks_from: cipher_check), the
+#   ones among them without encryption and the reading of the privilege list they fit;
+# - the forwarding state: net.ipv4.ip_forward, iptables' FORWARD and DOCKER-USER chains
+#   (Docker's FORWARD policy), and nftables' base chains on the forward hook;
+# - the sockets listening beyond loopback with the uid that holds each (for port owner
+#   declarations, roles/nft_table tasks_from: port_owner);
+# - the RAID controller's patrol read, consistency check and rates, and each virtual
+#   drive's cache policy (storcli at raid_storcli, not on sudo's PATH);
+# - on each host with a leg on the BMC network, which inventory host's BMC answers there
+#   (what cluster_tools.bmc_reachability last wrote).
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  gather_facts: false
+  roles:
+    - role: deploy_defaults
+    - role: raid_defaults
+    - role: prometheus_paths  # node_exporter_prom_dir
+  tags:
+    - site-facts
+  tasks:
+    - name: Read the BMC's cipher suites and try a session with each
+      ansible.builtin.include_role:
+        name: bmc
+        tasks_from: facts
+
+    - name: Read the forwarding state
+      ansible.builtin.shell:
+        cmd: |
+          echo "net.ipv4.ip_forward=$(sysctl -n net.ipv4.ip_forward)"
+          echo "iptables: $(iptables -V 2>&1)"
+          iptables -S FORWARD 2>&1
+          iptables -S DOCKER-USER 2>&1 || true
+          nft list chains 2>&1 | awk '/^table /{t = $2 " " $3} /chain /{c = $2}
+            /hook forward/{sub(/^[ \t]+/, ""); print "nft forward chain:", t, c, $0} /denied|rror/{print}'
+      register: site_facts_forward
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+
+    - name: Show the forwarding state
+      ansible.builtin.debug:
+        msg: "{{ site_facts_forward.stdout_lines }}"
+
+    - name: Read the listening sockets and their owners
+      ansible.builtin.shell:
+        cmd: >-
+          ss -H -l -n -t -u -e -p | awk '$5 !~ /^(127[.]|[[]::1[]]|[^ ]*%lo:)/ {
+          uid = "0"; for (i = 1; i <= NF; i++) if ($i ~ /^uid:/) { uid = substr($i, 5) }
+          proc = ""; if (match($0, /users:\(\("[^"]+"/)) { proc = substr($0, RSTART + 9, RLENGTH - 10) }
+          print $1, $5, "uid=" uid, proc }' | sort -u
+      register: site_facts_listeners
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+
+    - name: Show the listening sockets and their owners
+      ansible.builtin.debug:
+        msg: "{{ site_facts_listeners.stdout_lines }}"
+
+    - name: Look for storcli
+      ansible.builtin.stat:
+        path: "{{ raid_storcli }}"
+      register: site_facts_storcli
+
+    # `show` only; the cache lines of each virtual drive.
+    - name: Read the RAID controller's background checks and cache policy
+      ansible.builtin.shell:
+        cmd: |
+          s={{ raid_storcli | quote }}
+          for what in patrolread cc prrate ccrate; do
+            echo "== /call show $what"; "$s" /call show $what nolog 2>&1 | grep -v '^$'
+          done
+          echo "== /call/vall show all (cache)"
+          "$s" /call/vall show all nolog 2>&1 | grep -iE '^/c[0-9]+/v[0-9]+ |cache|policy|^ *[0-9]+/[0-9]+ '
+      register: site_facts_raid
+      changed_when: false
+      failed_when: false  # what storcli said is the fact
+      check_mode: false  # read-only; --check needs the result
+      when: site_facts_storcli.stat.executable | default(false)
+
+    - name: Show the RAID controller's background checks and cache policy
+      ansible.builtin.debug:
+        msg: "{{ site_facts_raid.stdout_lines }}"
+      when: site_facts_raid is not skipped
+
+    # What the reachability timer last wrote (roles/prometheus-ipmi-exporter, on each
+    # host with a BMC network leg, every minute).
+    - name: Read which BMCs answered on this host's BMC network leg
+      ansible.builtin.command:
+        argv: [grep, -h, "^bmc_reachability", "{{ node_exporter_prom_dir }}/bmc-reachability.prom"]
+      register: site_facts_bmc_reach
+      changed_when: false
+      failed_when: false
+      check_mode: false  # read-only; --check needs the result
+
+    - name: Show which BMCs answered
+      ansible.builtin.debug:
+        msg: "{{ site_facts_bmc_reach.stdout_lines }}"
+      when: site_facts_bmc_reach.rc == 0

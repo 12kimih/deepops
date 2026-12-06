@@ -890,6 +890,38 @@ tests:
               summary: "ipmi-exporter cannot read the ipmi data of n1"
               description: "The BMC alerts are blind for this host: `ipmitool mc info` on n1 tests the BMC (the ipmi_devintf module must be loaded); `ipmitool mc reset cold` restarts a hung one."
 
+  - name: a BMC that does not answer on the BMC network warns, and so does a stopped probe
+    interval: 1m
+    input_series:
+      - series: 'bmc_reachability_up{host="m1",instance="m1:9100",target="n1",address="192.0.2.11"}'
+        values: '0x20'
+      - series: 'bmc_reachability_up{host="m1",instance="m1:9100",target="n2",address="192.0.2.12"}'
+        values: '1x20'
+      - series: 'bmc_reachability_last_success_timestamp_seconds{host="m2",instance="m2:9100"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: BmcLanUnreachable
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: BmcLanUnreachable
+        exp_alerts:
+          - exp_labels: {address: "192.0.2.11", host: "m1", instance: "m1:9100", severity: "warning", target: "n1"}
+            exp_annotations:
+              evidence: "Not answering: n1."
+              dashboard: "d/node-exporter-hosts?var-nodename=m1&"
+              summary: "The BMC of n1 (192.0.2.11) does not answer on m1's BMC network"
+              description: "Out-of-band power control and the console of n1 are cut off. Check its BMC cable and switch port; `ipmitool lan print 1` on n1 shows the address the BMC holds, `ipmitool mc reset cold` there restarts a hung one."
+      - eval_time: 16m
+        alertname: BmcReachabilityStale
+        exp_alerts:
+          - exp_labels: {host: "m2", instance: "m2:9100", severity: "warning"}
+            exp_annotations:
+              evidence: "Last success 16m 0s ago. Units: no data. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=m2&"
+              summary: "BMC reachability from m2 is over 15 minutes old"
+              description: "The ping timer stopped: `systemctl status bmc-reachability.timer` on the host."
+
   - name: watchdog always fires
     interval: 1m
     alert_rule_test:

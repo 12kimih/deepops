@@ -1236,6 +1236,24 @@ The BMC alerts are blind for this host: `ipmitool mc info` on {host} tests the B
 
 Evidence: Collectors, Units, Host up for.
 
+### BmcLanUnreachable
+
+The BMC of {target} ({address}) does not answer on {host}'s BMC network (severity `warning`, after `10m`)
+
+Out-of-band power control and the console of {target} are cut off. Check its BMC cable and switch port; `ipmitool lan print 1` on {target} shows the address the BMC holds, `ipmitool mc reset cold` there restarts a hung one.
+
+Evidence: Not answering.
+
+Why: A BMC that stops answering on the BMC network (its cable out, its switch port down, the BMC hung) is otherwise found only when someone needs it. Each host with a leg on that network pings every BMC (cluster_tools.bmc_reachability), so the alert names the host that saw it.
+
+### BmcReachabilityStale
+
+BMC reachability from {host} is over 15 minutes old (severity `warning`)
+
+The ping timer stopped: `systemctl status bmc-reachability.timer` on the host.
+
+Evidence: Units, Host up for.
+
 ## raid-metrics.yml
 
 ### RaidMetricsStale

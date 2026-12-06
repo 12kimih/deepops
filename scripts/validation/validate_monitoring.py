@@ -104,6 +104,8 @@ SOURCES = {
     "ingress_policy": r"ingress_policy_\w+",  # strangers in the neighbour tables (roles/ingress_policy)
     "host_drift": r"host_drift_\w+",  # hand changes on each host (roles/host_drift)
     "raid_metrics": r"raid_\w+",  # the RAID controller, from storcli (roles/raid_metrics)
+    # Each BMC's answer on a BMC network leg (roles/prometheus-ipmi-exporter, cluster_tools.bmc_reachability).
+    "bmc_reachability": r"bmc_reachability_\w+",
     # The alerts acknowledged in the config and the silences made by hand (roles/alertmanager,
     # cluster_tools.alert_acknowledged).
     "alert_acknowledged": r"deepops_alert_(acknowledged_\w+|silences_by_hand)",

@@ -174,7 +174,7 @@ class Roles(unittest.TestCase):
         self.assertEqual(
             sorted(recorded()),
             ["alertmanager", "cluster_tools", "container_storage_gc", "disk_quota", "egress_policy", "gpu_diag_idle", "host_drift", "host_evidence", "ingress_policy", "io_fairness", "io_usage", "job_notice", "ldap_server", "maintenance_window", "nfsd_usage",
-             "power_policy", "raid_metrics", "raid_policy", "rolling_updates", "scratch_space", "shared_space", "slurm_backup", "slurm_usage_report", "ssh_rate", "submit_holds"],
+             "power_policy", "prometheus-ipmi-exporter", "raid_metrics", "raid_policy", "rolling_updates", "scratch_space", "shared_space", "slurm_backup", "slurm_usage_report", "ssh_rate", "submit_holds"],
         )  # fmt: skip
 
     def test_each_role_validates_records_and_removes_its_record(self):

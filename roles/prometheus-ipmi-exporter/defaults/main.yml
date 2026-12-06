@@ -14,3 +14,9 @@ ipmi_exporter_service_enabled: true
 # "" for no limit.
 ipmi_exporter_max_cpu: "0.2"
 ipmi_exporter_max_memory: "256m"
+
+# On each host with a leg on the BMC network (bmc_mgmt_interface and bmc_mgmt_address,
+# roles/bmc): an RMCP presence ping to every inventory host's bmc_ipaddr this often, as
+# the metric bmc_reachability_up (cluster_tools.bmc_reachability), which
+# BmcLanUnreachable alerts on. A systemd time span.
+ipmi_exporter_reachability_interval: 60s

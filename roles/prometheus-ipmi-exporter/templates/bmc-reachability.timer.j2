@@ -1,0 +1,11 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Write which BMCs answer on the BMC network every {{ ipmi_exporter_reachability_interval }}
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec={{ ipmi_exporter_reachability_interval }}
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

@@ -746,6 +746,10 @@ maas_region_controller_url: 'http://{{ maas_region_controller }}:5240/MAAS'
 # sessions off) and RMCP+ cipher suites left open; null leaves them alone.
 #bmc_auth_types: []  # example
 #bmc_cipher_suites: [3, 17]  # example
+# How the firmware reads the privilege list that closes them (entry or number; vendors
+# differ), and the session read-back that fails when a suite without encryption opens.
+#bmc_cipher_index: entry
+#bmc_cipher_readback: true
 
 ################################################################################
 # Container registry                                                           #

@@ -1,0 +1,93 @@
+---
+# Which RMCP+ cipher suites a client can open a session with, tried rather than read: the
+# privilege list (`Cipher Suite Priv Max`) maps onto suites by entry or by number,
+# depending on the firmware (plugins/filter/bmc.py), so only a session tells. One
+# session per suite the BMC lists, and suite 0 (no authentication), from the controller
+# as out-of-band power control opens them (chassis.yml), each asking only `chassis power
+# status` at USER level: read-only, safe at any time. ipmitool 1.8.19 knows suites 0 to 17.
+#   bmc_cipher_check_fail   false reports without failing (playbooks/utilities/site-facts.yml)
+
+- name: Require a BMC address and credentials for the session read-back
+  ansible.builtin.assert:
+    that:
+      - bmc_ipaddr | length > 0
+      - bmc_password | length > 0
+    fail_msg: >-
+      The cipher suite read-back opens sessions with the BMC: set bmc_ipaddr and
+      bmc_password, or bmc_cipher_readback: false (docs/deepops/bmc.md).
+    quiet: true
+  tags:
+    - bmc
+
+- name: Read the BMC LAN channel as it is now
+  ansible.builtin.include_tasks:
+    file: lan_facts.yml
+    apply:
+      tags: [bmc]
+  tags:
+    - bmc
+
+# The password on stdin, as chassis.yml passes it (never on a command line).
+- name: Open a session with each cipher suite the BMC lists
+  ansible.builtin.command:
+    argv: >-
+      {{ ['sh', '-c', 'IFS= read -r IPMI_PASSWORD || [ -n "$IPMI_PASSWORD" ] || exit 2; export IPMI_PASSWORD; exec "$@"', 'ipmitool',
+          'ipmitool', '-I', 'lanplus', '-C', item | string, '-H', bmc_ipaddr, '-U', bmc_user_name, '-E',
+          '-L', 'USER', '-N', '2', '-R', '1', 'chassis', 'power', 'status'] }}
+    stdin: "{{ bmc_password }}"
+  loop: "{{ ([0] + bmc_lan_now.cipher_suites) | map('int') | select('le', 17) | unique | sort }}"
+  register: bmc_cipher_sessions
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only; --check needs the result
+  no_log: true
+  delegate_to: localhost
+  become: false
+  tags:
+    - bmc
+
+- name: Note which suites opened a session
+  ansible.builtin.set_fact:
+    bmc_cipher_usable: >-
+      {% set usable = {} %}{% for r in bmc_cipher_sessions.results %}{% set _ = usable.update({r.item | int: r.rc | int == 0}) %}{% endfor %}{{ usable }}
+  tags:
+    - bmc
+
+- name: Report the cipher suites against the privilege list
+  ansible.builtin.debug:
+    msg:
+      listed: "{{ bmc_lan_now.cipher_suites }}"
+      privileges: "{{ bmc_lan_now.cipher_privs }}"
+      opened: "{{ bmc_cipher_usable | dict2items | selectattr('value') | map(attribute='key') | list }}"
+      unencrypted_opened: "{{ _unencrypted }}"
+      readings_that_fit: "{{ _readings | dict2items | selectattr('value') | map(attribute='key') | list }}"
+      declared_reading: "{{ bmc_cipher_index }}"
+  vars:
+    _unencrypted: "{{ bmc_cipher_usable | dict2items | selectattr('value') | map(attribute='key') | list | bmc_cipher_unencrypted }}"
+    _readings: "{{ bmc_lan_now | bmc_cipher_readings(bmc_cipher_usable) }}"
+  tags:
+    - bmc
+
+- name: Refuse a BMC that opens a session without encryption
+  ansible.builtin.assert:
+    that:
+      - _opened | length > 0
+      - _opened | bmc_cipher_unencrypted | length == 0
+      - (bmc_cipher_suite | int) in _opened
+    fail_msg: >-
+      {% if _opened | length == 0 %}No session opened with any suite: the controller does not
+      reach {{ bmc_ipaddr }} or the credentials are wrong, so nothing is known.{% else %}
+      Sessions opened with suites {{ _opened }}: {{ _opened | bmc_cipher_unencrypted }}
+      without encryption, and bmc_cipher_suite {{ bmc_cipher_suite }}
+      {{ 'opened' if (bmc_cipher_suite | int) in _opened else 'did not' }}. The privilege
+      list {{ bmc_lan_now.cipher_privs }} on {{ bmc_lan_now.cipher_suites }} fits
+      {{ ('the ' ~ _fits | join(' and ') ~ ' reading') if _fits else 'no reading' }};
+      bmc_cipher_index is {{ bmc_cipher_index }}. Set bmc_cipher_index for this host and run the role again
+      (it writes over KCS, which needs no suite).{% endif %}
+    quiet: true
+  vars:
+    _opened: "{{ bmc_cipher_usable | dict2items | selectattr('value') | map(attribute='key') | map('int') | list }}"
+    _fits: "{{ (bmc_lan_now | bmc_cipher_readings(bmc_cipher_usable)) | dict2items | selectattr('value') | map(attribute='key') | list }}"
+  when: bmc_cipher_check_fail | default(true) | bool
+  tags:
+    - bmc

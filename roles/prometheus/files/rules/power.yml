@@ -90,3 +90,32 @@ groups:
           #   booted()
           evidence: "Collectors: {{ with printf `ipmi_up{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"collector\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.collector }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(docker[.]ipmi-exporter|openipmi)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A BMC that stops answering on the BMC network (its cable out, its switch port
+      # down, the BMC hung) is otherwise found only when someone needs it. Each host
+      # with a leg on that network pings every BMC (cluster_tools.bmc_reachability), so
+      # the alert names the host that saw it.
+      - alert: BmcLanUnreachable
+        expr: bmc_reachability_up == 0
+        for: 10m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The BMC of {{ $labels.target }} ({{ $labels.address }}) does not answer on {{ $labels.host }}'s BMC network"
+          description: >-
+            Out-of-band power control and the console of {{ $labels.target }} are cut
+            off. Check its BMC cable and switch port; `ipmitool lan print 1` on {{
+            $labels.target }} shows the address the BMC holds, `ipmitool mc reset cold`
+            there restarts a hung one.
+          # evidence: rows('Not answering', 'bmc_reachability_up{host=%q} == 0', '{target}', by='host')
+          evidence: "Not answering: {{ with printf `bmc_reachability_up{host=%q} == 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"target\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.target }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      - alert: BmcReachabilityStale
+        expr: time() - bmc_reachability_last_success_timestamp_seconds > 15 * 60
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "BMC reachability from {{ $labels.host }} is over 15 minutes old"
+          description: "The ping timer stopped: `systemctl status bmc-reachability.timer` on the host."
+          # evidence: stale('bmc-reachability')
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(bmc-reachability)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
