@@ -16,6 +16,7 @@ import re
 import sys
 
 from . import proc
+from .render import printable
 from .exits import CannotRun, NoAnswer
 
 
@@ -216,23 +217,6 @@ def parse(kind, text):
         key, here = QUERIES[kind][1], cluster_name(data)
         data[key] = [r for r in data[key] if r["cluster"] == here]
     return data
-
-
-def printable(value):
-    """VALUE with every string made safe to print: a control character becomes "?" and
-    other whitespace a space. Job names, comments and reasons are anyone's free text, and
-    JSON carries an escape sequence in them intact, so a job named ESC]0;... would
-    otherwise retitle or clear the terminal of whoever lists it. Done once here, every
-    reader of Slurm is covered."""
-    if isinstance(value, str):
-        if value.isprintable():
-            return value
-        return "".join(c if c.isprintable() else " " if c.isspace() else "?" for c in value)
-    if isinstance(value, dict):
-        return {k: printable(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [printable(v) for v in value]
-    return value
 
 
 def cluster_name(data):

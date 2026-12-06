@@ -33,6 +33,8 @@ Python 3.9 or newer, standard library only.
 import re
 
 MAX_CHUNK = 2900  # characters of source per rich_text block (Slack: 3000 per section)
+# The text object type Slack reads as mrkdwn (mentions written out included).
+MRKDWN = "mrkdwn"
 
 _ESCAPES = {"&lt;": "<", "&gt;": ">", "&amp;": "&"}
 INLINE = re.compile(

@@ -28,7 +28,6 @@ project's change, the shared data's cleanup, a request held for its approver) is
 logged; the answer to what a person just did is not.
 """
 
-import json
 import re
 import sys
 import threading
@@ -36,7 +35,8 @@ import time
 from datetime import date
 from pathlib import Path
 
-from cluster_tools import rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import config, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools.slack import Error as SlackError
 from cluster_tools.slack import DailyLog, DmCounts, DmLog, Slack, escape, mentioning, pages  # the library
 
 from . import (
@@ -88,11 +88,44 @@ DATA_FAILED_REPEAT = 7 * 86400
 NOT_IN_ROSTER = "명부에 이 Slack 계정이 없습니다."
 
 
+# What the bot exits with when it cannot start as configured (sysexits EX_CONFIG): a config
+# it cannot use, a token Slack refuses. Its unit restarts on no other failure
+# (RestartPreventExitStatus): it is left failed, which HostSystemdUnitFailed reports.
+EX_CONFIG = 78
+# The keys the bot reads unconditionally, with their types (cluster_tools.config's way).
+CONFIG_KEYS = {
+    "bot_token_file": str, "app_token_file": str, "channels": dict, "command": str, "members": dict,
+    "admins": list, "admin_mention": str, "pending": str, "reminders": str, "welcomed": str,
+    "dm_log": dict, "prefs_file": str, "ssh": dict, "bans": dict, "leave": dict,
+}  # fmt: skip
+
+
 def load(path):
-    cfg = json.loads(Path(path).read_text())
-    cfg["bot_token"] = Path(cfg["bot_token_file"]).read_text().strip()
-    cfg["app_token"] = Path(cfg["app_token_file"]).read_text().strip()
+    """The bot's config (roles/cluster_bot) with its two tokens; ConfigError (one line
+    naming the file and the key) when it cannot be used."""
+    cfg = config.read(path)
+    for key, kind in CONFIG_KEYS.items():
+        if not isinstance(cfg.get(key), kind):
+            raise config.ConfigError(f"{path}: {key} is missing or not a {kind.__name__}")
+    for name in ("bot", "app"):
+        try:
+            cfg[f"{name}_token"] = Path(cfg[f"{name}_token_file"]).read_text().strip()
+        except OSError as e:
+            raise config.ConfigError(f"{path}: {name}_token_file cannot be read: {e.strerror}") from None
     return cfg
+
+
+def refused_token(dms):
+    """Slack's refusal of the bot's token (auth.test answered ok false: revoked, invalid),
+    or "" when it took it. No answer at all raises (cluster_tools.slack.Error): a start
+    that may pass on the next try."""
+    try:
+        dms.call("auth.test")
+    except SlackError as e:
+        if e.code is None:
+            raise
+        return str(e)
+    return ""
 
 
 def messenger(cfg):
@@ -134,34 +167,59 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
     def tell(client, slack_id, outcome, log=False):
         """The outcome: a line in the help channel (the request's thread when it has one),
         naming the person as text, and a DM to them, logged (LOG) when it comes later than
-        the ask."""
+        the ask. What a feature says (describe, the outcome) holds what people typed and
+        hosts answered: plain text, escaped into each message."""
         req = outcome.request
         thread = req.get("thread_ts")
-        text = f"{name_of(slack_id, req)}: {engine.describe(req)}: {outcome.text}" if req else outcome.text
+        text = (
+            f"{name_of(slack_id, req)}: {escape(engine.describe(req))}: {escape(outcome.text)}"
+            if req
+            else escape(outcome.text)
+        )
         dms.post(channels["help"], text, thread_ts=thread, cls=None if thread else "answer")
-        dm(slack_id, outcome.text, kind="request", log=log)
+        dm(slack_id, escape(outcome.text), kind="request", log=log)
 
     def submit(client, slack_id, req):
         """Submit REQ for SLACK_ID; the outcome."""
         outcome = engine.submit(req)
         if outcome.status == "held":
             approvers = engine.approvers(outcome.key)
-            first = dms.post(
-                channels["help"], f"{name_of(slack_id, req)}: {engine.describe(req)}: 승인 대기", cls="answer"
-            )
             # Held for some people (a project's owners): each gets the buttons in a DM;
-            # otherwise the administrators, in their channel.
+            # otherwise the administrators, in their channel. Held only once one of them
+            # has it: else it is withdrawn and the failure raised (the journal), so the
+            # same request may be asked again.
             places = [s for s in map(slack_of, approvers) if s] or [channels["admin"]]
-            for place in places:
-                if place == channels["admin"]:
-                    text, blocks = mentioning(cfg["admin_mention"], *shared.held_admin(
-                        name_of(slack_id, req), engine.describe_en(req), outcome.key))  # fmt: skip
-                    dms.post(place, text, blocks, cls="action", key=f"held {outcome.key}", repeat=HELD_REPEAT)
-                else:
-                    blocks = shared.held(name_of(slack_id, req), outcome.text, outcome.key)
-                    dm(place, outcome.text, blocks, kind="approval", log=True)
+            told, failure = 0, None
+            try:
+                first = dms.post(
+                    channels["help"], f"{name_of(slack_id, req)}: {escape(engine.describe(req))}: 승인 대기",
+                    cls="answer",
+                )  # fmt: skip
+                for place in places:
+                    try:
+                        if place == channels["admin"]:
+                            text, blocks = mentioning(cfg["admin_mention"], *shared.held_admin(
+                                name_of(slack_id, req), escape(engine.describe_en(req)), outcome.key))  # fmt: skip
+                            dms.post(place, text, blocks, cls="action", key=f"held {outcome.key}",
+                                     repeat=HELD_REPEAT)  # fmt: skip
+                        else:
+                            blocks = shared.held(name_of(slack_id, req), escape(outcome.text), outcome.key)
+                            dm(place, escape(outcome.text), blocks, kind="approval", log=True)
+                        told += 1
+                    except Exception as e:  # noqa: BLE001 - the other approvers still get it
+                        print(
+                            f"cluster-bot: held request {outcome.key} not sent to {place}: {e}",
+                            file=sys.stderr,
+                        )
+                        failure = e
+            except Exception:
+                engine.withdraw(outcome.key)
+                raise
+            if not told:
+                engine.withdraw(outcome.key)
+                raise failure
             engine.note(outcome.key, slack_id=slack_id, thread_ts=first)
-            dm(slack_id, outcome.text, kind="request", log=False)
+            dm(slack_id, escape(outcome.text), kind="request", log=False)
         else:
             tell(client, slack_id, outcome)
         return outcome
@@ -478,16 +536,16 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
             return
         approved = action["action_id"] == "request.approve"
         if approved:
-            outcome = engine.approve(action["value"], name_of(admin))
+            outcome = engine.approve(action["value"], user_of(admin) or admin)
         else:
-            outcome = engine.deny(action["value"], name_of(admin))
+            outcome = engine.deny(action["value"], user_of(admin) or admin)
         channel, req = body["channel"]["id"], outcome.request
         # Held for the administrators in their channel (English, no mention); for an owner, in a DM (D...).
         admin_channel = not channel.startswith("D")
         line = (
             shared.decided_admin(outcome, approved, user_of(admin) or admin)
             if admin_channel
-            else outcome.text
+            else escape(outcome.text)
         )
         if not req:
             # Decided already: the message says how, and stays; only this clicker is told.
@@ -580,14 +638,19 @@ def data_rounds(dms, data, cfg, slack_of):
                 data_blocks.would_log_title,
                 data_blocks.WOULD_LOGGED,
             ).record(dms, pages(line, rich.blocks(line)))
-        elif event == "removed":
-            text = data_blocks.removed(path, stale, grace)
+        elif event == "removed":  # done: the requester's DM and the log, neither stops the other
+            failed = None
             if who:
-                dms.dm(who, text, kind="data-removed", login=login)
+                try:
+                    dms.dm(who, data_blocks.removed(path, stale, grace), kind="data-removed", login=login)
+                except Exception as e:  # noqa: BLE001 - raised after the log line is written
+                    failed = e
             line = data_blocks.removed_admin(path, stale, grace)
             DailyLog(channels["admin"], data_blocks.LOG, data_blocks.log_title, data_blocks.LOGGED).record(
                 dms, pages(line, rich.blocks(line))
             )
+            if failed is not None:
+                raise failed
         elif event == "failed_removal":
             text, blocks = mentioning(cfg["admin_mention"], data_blocks.failed_removal_admin(path, error), [])
             dms.post(channels["admin"], text, blocks, cls="action", key=f"data not removed {key} {error}",
@@ -614,7 +677,16 @@ def main(argv=None):
     from slack_bolt.adapter.socket_mode import SocketModeHandler
 
     argv = sys.argv if argv is None else argv
-    cfg = load(argv[1])
+    try:
+        cfg = load(argv[1])
+    except config.ConfigError as e:
+        print(f"cluster-bot: cannot start: {e}", file=sys.stderr)
+        return EX_CONFIG
+    dms = messenger(cfg)
+    refused = refused_token(dms)
+    if refused:
+        print(f"cluster-bot: cannot start: Slack refuses the bot token: {refused}", file=sys.stderr)
+        return EX_CONFIG
     ssh, channels = cfg["ssh"], cfg["channels"]
 
     def remote(host, service):
@@ -646,7 +718,6 @@ def main(argv=None):
                 {**settings, "gid_min": p["gid_min"], "reserved_gids": p["reserved_gids"]},
             )
     engine = Engine(features, cfg["pending"])
-    dms = messenger(cfg)
     app = build(cfg, engine, join, unban, project, data, dms=dms)
 
     sources, slack_of = reminder_sources(cfg), {u: s for s, u in cfg["members"].items()}.get
@@ -675,8 +746,12 @@ def main(argv=None):
 
         every(REMIND_EVERY, "account notices", welcome_round)
     if project is not None:  # a deploy restarts the bot: whose role changed, told once
-        p = cfg["projects"]
-        notify_deployed(p["deployed"], p["seen"], p["root"], slack_of, dms, projects_blocks.notice)
+
+        def project_round():
+            p = cfg["projects"]
+            notify_deployed(p["deployed"], p["seen"], p["root"], slack_of, dms, projects_blocks.notice)
+
+        every(REMIND_EVERY, "project notices", project_round)
     if unban is not None:
 
         def watch_round():
@@ -723,4 +798,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

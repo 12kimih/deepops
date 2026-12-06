@@ -143,6 +143,24 @@ ROLES = {
 TONES = ("text", "sub", "muted", "faint")  # the brightness ladder for plain text
 
 
+def printable(value):
+    """VALUE with every string made safe to print: a control character becomes "?" and
+    other whitespace a space. Job names, comments and reasons are anyone's free text, and
+    JSON carries an escape sequence in them intact, so a job named ESC]0;... would
+    otherwise retitle or clear the terminal of whoever lists it; a line break in a label
+    would end a message's line. Done once where each source is read (cluster_tools.slurm,
+    cluster_tools.prometheus), every reader of it is covered."""
+    if isinstance(value, str):
+        if value.isprintable():
+            return value
+        return "".join(c if c.isprintable() else " " if c.isspace() else "?" for c in value)
+    if isinstance(value, dict):
+        return {k: printable(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [printable(v) for v in value]
+    return value
+
+
 def flavour_name(name):
     """A known flavour for NAME (any case, frappé spelled either way), else None."""
     name = (name or "").lower().replace("é", "e")

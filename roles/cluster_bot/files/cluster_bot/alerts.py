@@ -65,9 +65,11 @@ def shown(message):
 
 def first_copy(message):
     """The record of MESSAGE's first notice: (text, blocks, attachments), its attachments
-    as they showed (shown())."""
+    as they showed (shown()), any mention left in them as its text (rich.quiet_attachments):
+    a copy notifies no one, wherever the template put the mention, and a reply that
+    mentions a group is refused (cluster_tools.slack.Slack.post)."""
     head = "First notice, as posted"
-    return head, rich.blocks(f"_{head}_"), shown(message)
+    return head, rich.blocks(f"_{head}_"), rich.quiet_attachments(shown(message))
 
 
 def repeats(thread, ids, repeat):

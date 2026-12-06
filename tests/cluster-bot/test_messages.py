@@ -75,7 +75,7 @@ def messages():
         "welcome": onboarding.welcome(CONNECT, "/cluster", "alice"),
         "join": onboarding.join_text(CONNECT, "/cluster"),
         "project notice": projects_blocks.notice("vision", "members", "owners", "/home/shared"),
-        "data ended": data_blocks.ended("failed", "/home/shared/data/x", {"error": "**없음**"}),
+        "data ended": data_blocks.ended("failed", "/home/shared/data/x", {"error": "없음"}),
         "data removed": data_blocks.removed("/home/shared/data/x", 60, 14),
         "help": home_blocks.help_text("<#C1>", "<!subteam^S1>"),
     }

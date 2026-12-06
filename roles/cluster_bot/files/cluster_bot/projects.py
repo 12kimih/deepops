@@ -23,6 +23,7 @@ reserved_gids (the site's other cluster groups), root (where the folders are).
 """
 
 import secrets
+import sys
 
 from .accounts import RosterFeature
 from .requests import Refused
@@ -150,16 +151,39 @@ def changes(before, after):
     return out
 
 
-def notify_deployed(projects, seen_path, root, slack_of, dms, notice):
+def notify_deployed(projects, seen_path, root, slack_of, dms, notice, log=None):
     """Tell each person whose role in a project changed since the bot last looked (SEEN,
-    the deployed projects then), by a DM through DMS (cluster_tools.slack.Slack, logged
-    for the administrators). The first look only records."""
+    the deployed projects as told), by a DM through DMS (cluster_tools.slack.Slack, logged
+    for the administrators). The first look only records. A DM that fails is said (LOG)
+    and its change stays untold in SEEN, so the next round tells that one alone; one
+    failing never stops the others nor repeats those told (a round of the bot, run again
+    every hour: cluster_bot.app)."""
+    import copy
+
     from . import state
 
+    log = log or (lambda line: print(f"cluster-bot: project notices: {line}", file=sys.stderr))
     seen = state.read(seen_path, None)
+    told = copy.deepcopy(projects)
     if seen is not None:
         for login, name, old, new in changes(seen, projects):
             slack_id = slack_of(login)
-            if slack_id:
+            if not slack_id:
+                continue
+            try:
                 dms.dm(slack_id, notice(name, old, new, root), kind="project", login=login)
-    state.write(seen_path, projects)
+            except Exception as e:  # noqa: BLE001 - the next round tells it again
+                log(f"{login} in {name}: {e}")
+                _untold(told, login, name, old)
+    if seen != told:
+        state.write(seen_path, told)
+
+
+def _untold(projects, login, name, role):
+    """PROJECTS (a copy) with LOGIN back at ROLE (None: out) in NAME, as last told."""
+    project = projects.setdefault(name, {})
+    for r in ROLE_NAMES:
+        if login in (project.get(r) or []):
+            project[r] = [x for x in project[r] if x != login]
+    if role:
+        project[role] = sorted({*(project.get(role) or []), login})

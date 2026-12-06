@@ -38,6 +38,7 @@ newer, standard library only.
 from . import rules
 from .disk_report import host_of
 from .io_report import quoted
+from .slack import escape
 
 ALERTS = "ALERTS"
 LABEL = "user_rule"
@@ -79,16 +80,28 @@ def _container_login(m):
     return _containers(m, "")
 
 
+def _text(m, label):
+    """Label LABEL of M as text in a message (slack.escape): a host or a person named it."""
+    return escape(m.get(label, ""))
+
+
+def _code(m, label):
+    """Label LABEL of M between backticks (slack.escape, code): a process's name is
+    whatever its program called itself."""
+    return escape(m.get(label, ""), code=True)
+
+
 def _tunnel(m):
-    return f"터널 프로그램 `{m.get('process', '')}` 실행 중"
+    return f"터널 프로그램 `{_code(m, 'process')}` 실행 중"
 
 
 def _port(m):
-    return f"외부 공개 포트 {m.get('port', '')}/{m.get('proto', '')} (`{m.get('process', '')}`, 주소 {m.get('address', '')})"
+    return (f"외부 공개 포트 {_text(m, 'port')}/{_text(m, 'proto')} (`{_code(m, 'process')}`, "
+            f"주소 {_text(m, 'address')})")  # fmt: skip
 
 
 def _gpu(m):
-    return f"Slurm 잡 밖 GPU 프로세스 `{m.get('process', '')}` 실행 중 (`{m.get('device', '')}`)"
+    return f"Slurm 잡 밖 GPU 프로세스 `{_code(m, 'process')}` 실행 중 (`{_code(m, 'device')}`)"
 
 
 # The per-user outbound SSH limit each host publishes: new connections of one user to
@@ -218,5 +231,5 @@ def rule_of(key_):
 def dm_text(item):
     """The DM of ITEM: the host and the fact, then, where the rule forbids what the
     alert names, that it does (rules.FORBIDDEN)."""
-    text = f"`{item['host']}` {fact(item)}"
+    text = f"`{escape(item['host'], code=True)}` {fact(item)}"
     return f"{text}\n{rules.FORBIDDEN}" if rules.BY_ID[item["rule"]].forbids else text
