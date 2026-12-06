@@ -2,9 +2,20 @@
 # A drop-in named to sort after any a package ships, so its values win (the zz-deepops-
 # prefix, as the sysctl files have it).
 _journald_dropin: /etc/systemd/journald.conf.d/zz-deepops-journald.conf
+# SystemKeepFree in whole megabytes: journald_system_keep_free_share of the filesystem
+# /var/log/journal is on (ansible_facts.mounts); "" without that fact or with share 0.
+_journald_mounts: "{{ ansible_facts.mounts | default([]) }}"
+_journald_keep_free: >-
+  {%- set fs = _journald_mounts | selectattr('mount', 'equalto', '/var/log/journal' | mount_point(_journald_mounts))
+     | list if _journald_mounts | length > 0 else [] -%}
+  {{- ((fs[0].size_total * (journald_system_keep_free_share | float) / 1048576) | int ~ 'M')
+      if fs | length > 0 and journald_system_keep_free_share | float > 0 else '' -}}
 _journald_command: /usr/local/libexec/journal-retention
 _journald_textfile: "{{ node_exporter_prom_dir }}/journal-retention.prom"
 _journald_units: [journal-retention.service, journal-retention.timer]
+# The tmpfiles.d files whose age rules the same run measures (cluster_tools.tmpfiles_age):
+# every one deepops writes is named deepops-*.
+_journald_tmpfiles_rules: /etc/tmpfiles.d/deepops-*.conf
 # What this role writes, for its claim (roles/component_record tasks_from: claim); the
 # command's claim is the shared writer's (cluster_tools_lib tasks_from: command).
 journald_items: >-

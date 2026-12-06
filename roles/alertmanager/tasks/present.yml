@@ -28,6 +28,8 @@
   vars:
     container_image: "{{ alertmanager_container }}"
 
+# Each file checked with the rest (_alertmanager_validate) before it replaces the one in
+# place, and a reload reads it: Alertmanager parses the templates anew on every reload.
 - name: Install notification templates
   ansible.builtin.copy:
     src: slack.tmpl
@@ -35,7 +37,8 @@
     owner: root
     group: root
     mode: "0644"
-  notify: Restart alertmanager
+    validate: "{{ _alertmanager_validate }} {{ alertmanager_config_dir }}/templates/slack.tmpl"
+  notify: Reload alertmanager
 
 - name: Install the site's links for the notifications
   ansible.builtin.template:
@@ -44,7 +47,8 @@
     owner: root
     group: root
     mode: "0644"
-  notify: Restart alertmanager
+    validate: "{{ _alertmanager_validate }} {{ alertmanager_config_dir }}/templates/site.tmpl"
+  notify: Reload alertmanager
 
 - name: Check that alerts through the Slack bot have its token
   ansible.builtin.assert:
@@ -55,6 +59,19 @@
       the webhook (alertmanager_slack_api_url).
     quiet: true
 
+# Every reminder interval a route sets stays below the notification log's retention, or
+# the notice repeats when its log entry expires instead (alertmanager_data_retention_hours).
+- name: Check the notification log outlasts every reminder interval
+  ansible.builtin.assert:
+    that: alertmanager_data_retention_hours | int * 3600 > _alertmanager_repeats | max
+    fail_msg: >-
+      A route repeats after {{ _alertmanager_repeats | max }} s, not shorter than
+      Alertmanager's --data.retention ({{ alertmanager_data_retention_hours }}h): its notices
+      would repeat when their log entries expire. Raise alertmanager_data_retention_hours.
+    quiet: true
+  vars:
+    _alertmanager_repeats: "{{ lookup('ansible.builtin.template', alertmanager_config_src) | alertmanager_repeat_seconds }}"
+
 # Holds the webhook or bot token: readable only by root and the container user (nobody).
 - name: Install config file
   diff: false  # the file holds a secret; --diff would print it
@@ -64,8 +81,8 @@
     owner: root
     group: "65534"
     mode: "0640"
-    validate: "docker run --rm -u 0 --entrypoint amtool --mount type=bind,src=%s,dst=/check.yml,readonly {{ alertmanager_container }} check-config /check.yml"
-  notify: Restart alertmanager
+    validate: "{{ _alertmanager_validate }} {{ alertmanager_config_dir }}/alertmanager.yml"
+  notify: Reload alertmanager
 
 - name: Create a persistent docker volume for state
   community.docker.docker_volume:
@@ -90,12 +107,22 @@
       args:
         - --config.file=/etc/alertmanager/alertmanager.yml
         - --storage.path=/alertmanager
+        - --data.retention={{ alertmanager_data_retention_hours | int }}h
         - --web.listen-address=:{{ alertmanager_port }}
         - --cluster.listen-address=
       state: "{{ alertmanager_service_state }}"
       enabled: "{{ alertmanager_service_enabled }}"
       notify: [Restart alertmanager]
       health_url: "http://localhost:{{ alertmanager_port }}/-/ready"
+
+# A reload whose configuration Alertmanager refused leaves the previous one running and
+# says so in its own gauges: the run stops on it.
+- name: Check Alertmanager took the configuration
+  ansible.builtin.include_tasks: reloaded.yml
+  when:
+    - alertmanager_reload_asked is defined
+    - alertmanager_service_state == 'started'
+    - not ansible_check_mode
 
 # The acknowledged alerts, as silences deepops owns (cluster_tools.alert_acknowledged),
 # once Alertmanager answers (container_service waits for it).

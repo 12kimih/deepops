@@ -1,6 +1,8 @@
 # {{ ansible_managed }}
 # The run history's API server (roles/ara_server) for {{ ara_server_user }} alone: a unix
 # socket in a directory only they may enter, no TCP port.
+# ARA {{ ara_server_version }} in {{ ara_server_venv }}: a change of the version rewrites this
+# file, which restarts the server on the new code.
 [Unit]
 Description=ARA run history API server for {{ ara_server_user }} (deepops)
 After=network.target
@@ -10,8 +12,10 @@ After=network.target
 # socket answers, so a run recording through it never meets a server still starting.
 Type=notify
 User={{ ara_server_user }}
+# Its settings are ARA_BASE_DIR/settings.yaml, written with ARA's defaults when missing.
+# Not named in ARA_SETTINGS: ARA writes no file it was pointed at, and ara-manage
+# refuses to run without one.
 Environment=ARA_BASE_DIR={{ ara_server_data_dir }}
-Environment=ARA_SETTINGS={{ ara_server_data_dir }}/settings.yaml
 Environment='ARA_DATABASE_OPTIONS=@json {{ ara_server_database_options | to_json }}'
 RuntimeDirectory={{ ara_server_runtime_dir }}
 RuntimeDirectoryMode=0700
@@ -19,6 +23,14 @@ UMask=0077
 # Before every start, while nothing records: ~/.ara/server becomes a link to the database's
 # directory, the history moved along from a directory of its own.
 ExecStartPre={{ ara_server_venv }}/bin/python -I {{ role_path }}/files/adopt_database.py {{ ara_server_base_dir }} {{ ara_server_data_dir }}
+# Then the database's schema brought to this ARA's (Django's migrate: "No migrations to
+# apply" when it is), as ARA's upgrade notes ask after every update ("run ara-manage
+# migrate after updating ara where the server runs from"): the recorder sends through
+# this server, so the offline client that would migrate never runs.
+ExecStartPre={{ ara_server_venv }}/bin/ara-manage migrate
+# The start, these included, may take the time a migration over the whole history does
+# (one that adds indexes reads every row); systemd's default is 90 s.
+TimeoutStartSec=15min
 # No control socket: nothing here uses gunicorn's control interface, and without a
 # per-user runtime directory gunicorn 27 put one in the home.
 ExecStart={{ ara_server_venv }}/bin/gunicorn --workers {{ ara_server_workers }} --timeout {{ ara_server_worker_timeout }} --no-control-socket --bind unix:{{ ara_server_socket }} ara.server.wsgi

@@ -4,10 +4,16 @@
 # Ubuntu's apport (which keeps reports in /var/crash and cores in its own directory, with
 # no bound on their size). A deploy sets it from deepops_components (slurm_enable_coredump,
 # kube_enable_coredump). Every crash is logged to the journal (process, user, signal);
-# a core is stored only when the process's core size limit allows one (ulimit -c, which
-# a Slurm job takes from where it was submitted), so by default none is, and a user who
-# wants one raises the limit. Stored cores are readable by their owner (coredumpctl
-# list, coredumpctl debug) and leave after three days (systemd's tmpfiles rule).
+# a core is stored only when the process's core size limit allows one (ulimit -c), so
+# by default none is, and a user who wants one raises the limit. A Slurm job takes that
+# limit from where it was submitted only while slurm.conf propagates CORE
+# (PropagateResourceLimits, ALL by default; roles/slurm propagates all but MEMLOCK);
+# with PropagateResourceLimits=NONE it gets slurmd's own, soft 0 under systemd's
+# default, and the user raises it inside the job (`ulimit -c unlimited` in the batch
+# script, up to slurmd's hard limit). Stored cores are readable by their owner
+# (coredumpctl list, coredumpctl debug) and leave after two weeks (the distribution's
+# tmpfiles rule for /var/lib/systemd/coredump, 2w on Ubuntu 24.04; reading a core counts
+# as use there), or earlier when MaxUse or KeepFree below is reached.
 # absent removes the handler and its settings and gives the kernel its own core pattern
 # back at once (a core file in the working directory, within the core size limit).
 # https://www.freedesktop.org/software/systemd/man/latest/systemd-coredump.html

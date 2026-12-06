@@ -23,6 +23,32 @@ alertmanager_items:
 # longer than the longest stage of roles/prometheus/files/rules/deadlines.yml (30d to
 # 14d, 16 days), so each stage is said once; tests/monitoring checks the two agree.
 alertmanager_deadline_repeat_hours: 1440
+# How long Alertmanager keeps its notification log and expired silences
+# (--data.retention, default 120h). A notice's log entry is kept twice its route's
+# repeat_interval (notify/set_notifies_stage.go) but never past the retention, and a
+# notice whose entry is gone is sent again: "if repeat_interval is longer then
+# --data.retention, the notification will be repeated at the end of the data retention
+# period instead" (configuration.md). Under the default every deadline stage was said
+# again every five days. Twice the longest reminder interval of the routes, so the
+# retention cuts no entry short; the role refuses a config whose repeat_interval
+# reaches it. A few hundred entries of some hundred bytes, and the silences that
+# expired within it.
+alertmanager_data_retention_hours: "{{ 2 * ([slack_alert_repeat_hours | int, alertmanager_deadline_repeat_hours | int] | max) }}"
+# Validates a candidate of the configuration or of a template, as Alertmanager will read
+# it: amtool check-config over a copy of the configuration directory with the candidate
+# in its destination's place, so the templates the configuration names are parsed too
+# (amtool: "Non existing templates will not trigger errors"; mounted alone, the
+# configuration's templates/*.tmpl matched nothing). Before the configuration exists,
+# a template is checked under a configuration that names only the templates. Use as a
+# `validate:`, the destination after it: "{{ _alertmanager_validate }} DEST".
+_alertmanager_validate: >-
+  sh -c 'set -eu; d=$(mktemp -d); trap "rm -rf \"\$d\"" EXIT; mkdir "$d/templates";
+  for f in {{ alertmanager_config_dir }}/templates/*.tmpl; do [ -e "$f" ] && cp "$f" "$d/templates/"; done;
+  if [ -e {{ alertmanager_config_dir }}/alertmanager.yml ]; then cp {{ alertmanager_config_dir }}/alertmanager.yml "$d/";
+  else printf "templates: [/etc/alertmanager/templates/*.tmpl]\nroute: {receiver: none}\nreceivers: [{name: none}]\n" > "$d/alertmanager.yml"; fi;
+  cp "$1" "$d/${2#{{ alertmanager_config_dir }}/}"; chmod -R a+rX "$d";
+  docker run --rm -u 0 --entrypoint amtool --mount type=bind,src="$d",dst=/etc/alertmanager,readonly
+  {{ alertmanager_container }} check-config /etc/alertmanager/alertmanager.yml' sh %s
 
 # The acknowledged alerts (alertmanager_acknowledged) as silences: cluster_tools.alert_acknowledged.
 _alert_acknowledged_command: /usr/local/libexec/alert-acknowledged

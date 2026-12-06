@@ -140,6 +140,8 @@ SOURCES = {
     "slack_dm": r"slack_dm_\w+",
     "slack_posts": r"slack_posts_total",
     "journald": r"journald_\w+",  # how far back the system journal reaches (roles/journald)
+    # the oldest entry each deepops tmpfiles.d age rule keeps, by the same run (roles/journald)
+    "tmpfiles_age": r"tmpfiles_entries_since_seconds|deepops_tmpfiles_age_seconds",
     "shared_data": r"shared_data_\w+",  # the shared data's export, the bot's rounds (roles/shared_space)
     "submit_holds": r"submit_holds_\w+",  # who may not submit (roles/submit_holds)
     "gpu_diag_idle": r"gpu_diag_idle_\w+",  # the weekly GPU diagnostics (roles/gpu_diag_idle)

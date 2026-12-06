@@ -225,5 +225,70 @@ class Transport(unittest.TestCase):
         )
 
 
+class Retention(unittest.TestCase):
+    """--data.retention bounds every notification log entry: a route repeating after
+    longer than it repeats when the entry expires instead (configuration.md). Under the
+    default 120h every deadline stage was said again every five days."""
+
+    def setUp(self):
+        sys.path.insert(0, str(ROOT / "tests" / "lib"))
+        import in_tree
+
+        self.filters = in_tree.load("plugins/filter/alertmanager.py")
+
+    def test_the_retention_outlasts_every_route_of_the_rendered_config(self):
+        for hours in (24, 48, 2000):
+            with self.subTest(slack_alert_repeat_hours=hours):
+                values = {**role_variables("alertmanager"), "slack_alert_repeat_hours": hours}
+                text = render(TEMPLATE, {**values, "ansible_managed": "", "grafana_root_url": ""})
+                retention = int(render(values["alertmanager_data_retention_hours"], values)) * 3600
+                repeats = self.filters.alertmanager_repeat_seconds(text)
+                self.assertGreater(retention, max(repeats))
+                self.assertIn(30, repeats, "the heartbeat's own interval is read")
+
+    def test_alertmanager_runs_with_it(self):
+        run = next(
+            t
+            for t in load("roles/alertmanager/tasks/present.yml")
+            if same_name(t.get("name"), "Run Alertmanager")
+        )
+        self.assertIn(
+            "--data.retention={{ alertmanager_data_retention_hours | int }}h",
+            run["vars"]["container_service"]["args"],
+        )
+
+    def test_the_role_refuses_a_route_that_reaches_the_retention(self):
+        check = next(
+            t for t in load("roles/alertmanager/tasks/present.yml")
+            if same_name(t.get("name"), "Check the notification log outlasts every reminder interval")
+        )  # fmt: skip
+        that = check["assert"]["that"]
+        self.assertTrue(
+            condition(
+                that,
+                {"alertmanager_data_retention_hours": "2880", "_alertmanager_repeats": [30, 86400, 5184000]},
+            )
+        )
+        self.assertFalse(
+            condition(
+                that,
+                {"alertmanager_data_retention_hours": "120", "_alertmanager_repeats": [30, 86400, 5184000]},
+            )
+        )
+
+    def test_a_route_inherits_its_parents_interval(self):
+        text = "route: {receiver: a, routes: [{receiver: b}, {receiver: c, repeat_interval: 2h, routes: [{receiver: d}]}]}"
+        self.assertEqual(self.filters.alertmanager_repeat_seconds(text), [14400, 14400, 7200, 7200])
+
+    def test_a_reload_counts_once_a_later_load_worked(self):
+        state = self.filters.alertmanager_reload_state
+        gauges = "alertmanager_config_last_reload_successful {}\nalertmanager_config_last_reload_success_timestamp_seconds {}\n"
+        self.assertEqual(state(gauges.format(1, "1.7965e+09"), 1796400000), "taken")
+        self.assertEqual(state(gauges.format(1, "1.7964e+09"), 1796400000), "not yet")
+        self.assertEqual(state(gauges.format(0, "1.7964e+09"), 1796400000), "refused")
+        self.assertEqual(state("", 0), "not yet")
+        self.assertEqual(self.filters.alertmanager_last_load(""), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

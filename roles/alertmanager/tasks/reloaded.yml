@@ -1,0 +1,26 @@
+---
+# Alertmanager's own gauges (config/coordinator.go): whether the last load worked, and
+# when one last did. SIGHUP succeeds whether or not the configuration was taken; a good
+# load later than the last one before the ask (alertmanager_reload_asked, read by the
+# handlers) is the one that counts.
+- name: Read Alertmanager's configuration gauges
+  ansible.builtin.uri:
+    url: "http://localhost:{{ alertmanager_port }}/metrics"
+    return_content: true
+  register: alertmanager_gauges
+  until: >-
+    alertmanager_gauges.content is defined
+    and (alertmanager_gauges.content | alertmanager_reload_state(alertmanager_reload_asked)) == 'taken'
+  retries: 10
+  delay: 3
+  failed_when: false
+
+- name: Check Alertmanager took the configuration
+  ansible.builtin.assert:
+    that: (alertmanager_gauges.content | default('') | alertmanager_reload_state(alertmanager_reload_asked)) == 'taken'
+    fail_msg: >-
+      Alertmanager did not load the configuration this run wrote ({{ alertmanager_gauges.content
+      | default('') | alertmanager_reload_state(alertmanager_reload_asked) }}): it keeps the
+      previous one.
+      `journalctl -u {{ alertmanager_svc_name }}` says why.
+    quiet: true

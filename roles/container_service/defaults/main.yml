@@ -1,7 +1,13 @@
 ---
 # roles/container_service: one container run as a systemd unit, from the one template
 # every such service shares: `docker run --rm` named after the unit, removed and
-# restarted by systemd, started after Docker and stopped with it. The caller pulls the
+# restarted by systemd, started after Docker and stopped with it. systemd, not a Docker
+# restart policy, which Docker recommends unless "processes outside Docker depend on
+# Docker containers" (docs.docker.com, start containers automatically): units and timers
+# here order themselves after these (After=), a container that keeps failing becomes a
+# failed unit the failed-units alert reports (StartLimitBurst), and a deploy waits on
+# the unit's restart. Never both: Docker says not to combine its restart policies with a
+# host process manager, so the container has none (--rm). The caller pulls the
 # image first (roles/container_image) and sets the service in one dictionary,
 # container_service:
 #   unit         the unit's name (docker.<service>.service); the container's name too
@@ -40,6 +46,12 @@
 #                runs the pending handlers and waits for that before going on
 #                (tasks/verify.yml; without it, only that the container runs)
 #   health_timeout   seconds it may take (a large Prometheus TSDB replays its WAL first)
+#   backup       state to copy before a new image first runs on it, {paths: [host
+#                directories], dir: where the copies go, keep: how many (3)}: when the
+#                unit's image changes, the service is stopped, each path copied (cp -a)
+#                into dir/<time>-<old image tag>/, the oldest copies beyond keep removed,
+#                then the new image starts. An upgrade that migrates its state (Grafana's
+#                database) has the state from before it to go back to; {} copies nothing
 container_service: {}
 container_service_keys:
   unit: ""
@@ -58,3 +70,4 @@ container_service_keys:
   notify: []
   health_url: ""
   health_timeout: 120
+  backup: {}
