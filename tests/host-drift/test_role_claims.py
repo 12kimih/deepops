@@ -20,7 +20,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import in_tree  # noqa: E402
-from repo_scan import tasks, tracked  # noqa: E402
+from repo_scan import module, tasks, tracked  # noqa: E402
 
 in_tree.register_module_utils()
 host_audit = sys.modules["ansible.module_utils.host_audit"]
@@ -44,8 +44,11 @@ RECORDED = [
     ("roles/cluster_sudoers/vars/main.yml", "file:/etc/sudoers.d/{{ cluster_sudoers_file }}"),
     ("roles/package_repos/tasks/ubuntu.yml", "edit:/etc/apt/sources.list.d/ubuntu.sources"),
     ("roles/package_repos/tasks/cuda.yml", "edit:{{ package_repos_cuda_source_file }}"),
-    ("roles/package_repos/tasks/repo.yml", "'file:/etc/apt/preferences.d/' ~ package_repos_r.name ~ '.pref'"),
-    ("roles/package_repos/tasks/repo.yml", "'file:/etc/apt/keyrings/' ~ package_repos_r.name ~ '.asc'"),
+    (
+        "roles/package_repos/tasks/claim.yml",
+        "'file:/etc/apt/preferences.d/' ~ package_repos_r.name ~ '.pref'",
+    ),
+    ("roles/package_repos/tasks/claim.yml", "'file:/etc/apt/keyrings/' ~ package_repos_r.name ~ '.asc'"),
     ("roles/cluster_tools_lib/tasks/command.yml", "file:{{ cluster_tools_lib_command.dest }}"),
     ("roles/os_updates/vars/main.yml", "file:/etc/apt/apt.conf.d/51deepops-phased-updates"),
     ("roles/os_updates/vars/main.yml", "file:/etc/apt/apt.conf.d/54deepops-os-updates-metrics"),
@@ -139,6 +142,201 @@ class Claimers(unittest.TestCase):
         ]  # fmt: skip
         self.assertGreater(len(declaring), 5)
         self.assertEqual([r for r in declaring if r not in claimed and r != "bmc"], [])
+
+
+# What a task writes, by module: the argument naming the file.
+WRITERS = {"copy": "dest", "template": "dest", "lineinfile": "path", "blockinfile": "path", "replace": "path",
+           "systemd_dropin": "path", "ini_file": "path", "get_url": "dest", "file": "path"}  # fmt: skip
+VAR = re.compile(r"\{\{\s*([a-zA-Z_]\w*)\s*\}\}")
+NOT_NAMES = {"item", "dict2items", "list", "map", "select", "reject", "default", "if", "else", "true", "false",
+             "unique", "sort", "flatten", "selectattr", "rejectattr", "attribute"}  # fmt: skip
+# Writes the scan cannot match to a record entry, each with how it is recorded or why it
+# is none: (role, the task's destination as written): why.
+UNRECORDED_WRITES = {
+    (
+        "alertmanager",
+        "/etc/systemd/system/{{ item }}",
+    ): "_alert_acknowledged_units, recorded through alertmanager_items' unit list",
+    (
+        "cluster_tools",
+        "{{ cluster_tools_bin_dir }}/{{ item.dest }}",
+    ): "each command claimed by its own name (cluster_tools_lib tasks/command.yml, cluster_command:)",
+    (
+        "io_fairness",
+        "/etc/systemd/system/{{ item.key }}.d/50-deepops-io-weight.conf",
+    ): "_io_fairness_dropins, mapped from the same keys into io_fairness_items",
+    (
+        "move-home-dirs",
+        "/etc/sudoers.d/{{ tmp_user }}",
+    ): "a one-off migration's own account, removed at its end",
+    (
+        "nvidia_driver",
+        "/etc/modprobe.d/blacklist.conf",
+    ): "takes a hand-appended block out of kmod's file, back to what kmod ships: claimed, it would hide the "
+    "next hand edit",
+    (
+        "open_ondemand",
+        "/etc/systemd/system/open-ondemand-tls-metrics.{{ item.key }}",
+    ): "mapped from the same unit names into open_ondemand_items",
+    (
+        "os_updates",
+        "/etc/systemd/system/os-updates-metrics.{{ item.key }}",
+    ): "mapped from the same unit names into os_updates_items",
+    (
+        "power_policy",
+        "/etc/systemd/system/{{ item.dest }}",
+    ): "_power_policy_units, mapped into power_policy_items",
+    ("slurm_backup", "/etc/systemd/system/slurm-backup@.service"): "slurm_backup_items names the unit file",
+    (
+        "slurm_usage_report",
+        "/etc/systemd/system/{{ item.unit }}.service",
+    ): "_slurm_usage_report_units, mapped into slurm_usage_report_items",
+    (
+        "slurm_usage_report",
+        "/etc/systemd/system/{{ item.unit }}.timer",
+    ): "_slurm_usage_report_units, mapped into slurm_usage_report_items",
+}
+
+
+def role_values():
+    """{name: value} of every role default and var, and the plain string ones apart."""
+    values, strings = {}, {}
+    for path in tracked("roles/*/defaults/main.yml", "roles/*/vars/main.yml"):
+        data = yaml.safe_load(path.read_text()) or {}
+        for key, value in data.items() if isinstance(data, dict) else ():
+            values.setdefault(key, value)
+            if isinstance(value, str):
+                strings.setdefault(key, value)
+    return values, strings
+
+
+class WrittenIsRecorded(unittest.TestCase):
+    """Every file a deployed role writes where the hand-change report looks (the audited
+    directories and /etc/systemd/system) is in the role's record declaration: its
+    <role>_items or a component_record_items it passes, by the variable or the path it
+    writes, or under a dir: it claims. 2026-12: the first deploy of the report found
+    node_user_policy's kept textfile and nfs's start-failure check in no record."""
+
+    def setUp(self):
+        self.values, self.strings = role_values()
+        deploy = yaml.safe_load((ROOT / "roles/deploy_defaults/vars/main.yml").read_text())
+        registry = (
+            deploy.get("deepops_component_registry")
+            or yaml.safe_load((ROOT / "roles/deploy_defaults/defaults/main.yml").read_text())[
+                "deepops_component_registry"
+            ]
+        )
+        self.roles = set(deploy["deepops_managed_roles"]) | {
+            (entry.get("role", name) if isinstance(entry, dict) else name) for name, entry in registry.items()
+        }
+        dirs = yaml.safe_load((ROOT / "roles/deepops_paths/defaults/main.yml").read_text())[
+            "host_audit_config_dirs"
+        ]
+        self.audited = tuple(self.resolve(d).rstrip("/") + "/" for d in dirs) + ("/etc/systemd/system/",)
+        self.var_files = set(tracked("roles/*/vars/main.yml"))
+        self.task_files = {}
+        for path in sorted(tracked("roles/*/tasks/*.yml")):
+            self.task_files.setdefault(path.relative_to(ROOT).parts[1], []).append(path)
+
+    def resolve(self, text, depth=0):
+        new = VAR.sub(lambda m: self.strings.get(m.group(1), m.group(0)), text)
+        return new if new == text or depth > 6 else self.resolve(new, depth + 1)
+
+    def declared(self, role):
+        """The text of ROLE's record declaration: its vars named *_items, every
+        component_record_items its tasks pass, and the *_items those name."""
+        parts = []
+        own = ROOT / "roles" / role / "vars/main.yml"
+        if own in self.var_files:
+            parts += [
+                str(v) for k, v in (yaml.safe_load(own.read_text()) or {}).items() if k.endswith("_items")
+            ]
+        for path in self.task_files.get(role, []):
+            parts += [str(t["vars"]["component_record_items"]) for t in tasks(path)
+                      if "component_record_items" in (t.get("vars") or {})]  # fmt: skip
+        text = " ".join(parts)
+        for _ in range(3):
+            for ref in sorted(set(re.findall(r"\b(\w+_items)\b", text))):
+                if ref in self.values and str(self.values[ref]) not in text:
+                    text += " " + str(self.values[ref])
+        return text
+
+    def writes(self, role):
+        """(task file, destination as written, resolved, its lead names) of each write of
+        ROLE where the report looks; a textfile_keep include as its restore file."""
+        for path in self.task_files.get(role, []):
+            for task in tasks(path):
+                name, args = module(task)
+                short = (name or "").rsplit(".", 1)[-1]
+                if short == "include_role" and args.get("name") == "textfile_keep":
+                    if args.get("tasks_from", "main") in ("main", "restore"):
+                        kept = str((task.get("vars") or {}).get("textfile_keep_name", ""))
+                        dest = f"/etc/tmpfiles.d/deepops-textfile-{kept}.conf"
+                        yield path.name, dest, self.resolve(dest), VAR.findall(kept)
+                    continue
+                dest = args.get(WRITERS.get(short, ""))
+                state = args.get("state")
+                if not isinstance(dest, str) or state == "absent":
+                    continue
+                if short == "file" and state not in ("touch", "link", "hard"):
+                    continue
+                if short == "systemd_dropin" and state == "masked":
+                    continue  # a link to /dev/null: the report passes links by
+                resolved = self.resolve(dest)
+                if not resolved.startswith(self.audited):
+                    continue
+                loop = str(task.get("loop") or task.get("with_items") or task.get("with_dict") or "")
+                names = [n for n in VAR.findall(dest) if n != "item"][:1]
+                if "item" in dest:
+                    names += [n for n in re.findall(r"[a-zA-Z_]\w*", loop) if n not in NOT_NAMES][:1]
+                yield path.name, dest, resolved, names
+
+    def test_each_write_where_the_report_looks_is_declared(self):
+        scanned, missing, used = 0, [], set()
+        for role in sorted(r for r in self.roles if r in self.task_files):
+            text = self.declared(role)
+            resolved_text = self.resolve(text)
+            dirs = [d.rstrip("/") + "/" for d in re.findall(r"dir:([^\s'\"}]+)", resolved_text)]
+            for file, dest, resolved, names in self.writes(role):
+                scanned += 1
+                if (role, dest) in UNRECORDED_WRITES:
+                    used.add((role, dest))
+                    continue
+                covered = (
+                    resolved in resolved_text
+                    or any(re.search(rf"\b{re.escape(n)}\b", text) for n in names)
+                    or any(resolved.startswith(d) for d in dirs)
+                )
+                if not covered:
+                    missing.append(f"{role} tasks/{file}: {dest}")
+        self.assertGreater(scanned, 50)
+        self.assertEqual(missing, [], "add each to the role's <role>_items (or say why in UNRECORDED_WRITES)")
+        self.assertEqual(sorted(set(UNRECORDED_WRITES) - used), [], "an exception that matches no write")
+
+
+class RecordOnly(unittest.TestCase):
+    """A role's tasks/claim.yml runs alone, record-only (playbooks/utilities/record-claims.yml),
+    while the site holds the role back: it holds claims only, and the playbook runs it."""
+
+    RECORDERS = {("component_record", "claim"), ("package_repos", "claim")}
+
+    def test_each_claim_file_records_only_and_has_its_play(self):
+        playbook = (ROOT / "playbooks/utilities/record-claims.yml").read_text()
+        files = sorted(tracked("roles/*/tasks/claim.yml"))
+        self.assertIn(ROOT / "roles/slurm/tasks/claim.yml", files)
+        for path in files:
+            role = path.relative_to(ROOT).parts[1]
+            if role in ("component_record", "package_repos"):
+                continue  # the recorders themselves
+            with self.subTest(role):
+                for task in tasks(path):
+                    inc = task.get("ansible.builtin.include_role") or {}
+                    self.assertIn((inc.get("name"), inc.get("tasks_from")), self.RECORDERS, task.get("name"))
+                self.assertRegex(playbook, rf"name: {role}\n\s+tasks_from: claim\n")  # its own play
+
+    def test_the_repository_claim_reads_the_request_only(self):
+        steps = [module(t)[0] for t in tasks(ROOT / "roles/package_repos/tasks/claim.yml")]
+        self.assertEqual(steps, ["set_fact", "include_role"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,29 @@
+---
+# One repository's files (package_repos_repo, as tasks_from: repo takes it), resolved and
+# claimed by its name (component_record tasks_from: claim), whichever role adds it, so the
+# hand-change report and stale_files know them for deepops'; a removed repository lets go
+# of them. repo.yml's first step, and a role's record-only refresh (its tasks/claim.yml,
+# playbooks/utilities/record-claims.yml): it reads the request and writes nothing but the
+# record.
+- name: Resolve the repository's files
+  ansible.builtin.set_fact:
+    package_repos_r: "{{ package_repos_repo }}"
+    package_repos_state: "{{ package_repos_repo.state | default('present') }}"
+    package_repos_key_fetched: "{{ deepops_cache_dir }}/package-repos/{{ package_repos_repo.name }}.key"
+    package_repos_rpm_key: "/etc/pki/rpm-gpg/RPM-GPG-KEY-{{ package_repos_repo.name }}"
+
+- name: Record the repository's files ({{ package_repos_r.name }})
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+  vars:
+    component_record_name: "package_repo:{{ package_repos_r.name }}"
+    component_record_items: >-
+      {{ ((['file:/etc/apt/sources.list.d/' ~ package_repos_r.name ~ '.sources',
+            'file:/etc/apt/keyrings/' ~ package_repos_r.name ~ '.asc',
+            'file:/etc/apt/keyrings/' ~ package_repos_r.name ~ '.gpg']
+           + (['file:/etc/apt/preferences.d/' ~ package_repos_r.name ~ '.pref'] if package_repos_r.pin is defined else [])
+           if ansible_facts.os_family == 'Debian'
+           else ['file:/etc/yum.repos.d/' ~ package_repos_r.name ~ '.repo', 'file:' ~ package_repos_rpm_key])
+          + ['file:' ~ package_repos_key_fetched])
+         if package_repos_state == 'present' else [] }}

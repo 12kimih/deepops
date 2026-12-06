@@ -61,6 +61,18 @@ _slurm_dbd_conf_computed:
   StoragePass: "{{ slurm_db_password | required_secret('slurm_db_password') }}"
 # logind's setting for jobs' shared memory (tasks/shmfix.yml).
 _slurm_logind_dropin: /etc/systemd/logind.conf.d/zz-deepops-slurm.conf
+# The Slurm repository (tasks/packages.yml, roles/package_repos tasks_from: repo): the
+# flat repository on the shared filesystem, trusted through its own key only.
+_slurm_repo:
+  name: deepops-slurm
+  uris: "file:{{ slurm_repo_dir }}"
+  suites: [./]
+  key_src: "{{ slurm_repo_signing_pubkey_file }}"
+  pin:
+    - {packages: slurm-smd slurm-smd-*, pin: "version {{ slurm_deb_version }}", priority: 990}
+    - {packages: "{{ slurm_pyxis_package }}", pin: "version {{ slurm_pyxis_deb_version }}", priority: 990}
+  # The one-line source and the extensionless hold this role wrote before.
+  legacy_files: [/etc/apt/sources.list.d/deepops-slurm.list, /etc/apt/preferences.d/deepops-slurm]
 # What this role writes into the system's directories, for its claim (roles/
 # component_record tasks_from: claim); node access (tasks/node-access.yml) claims its own.
 # (logind.conf goes back to the package's line: tasks/shmfix.yml.)

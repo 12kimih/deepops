@@ -171,3 +171,14 @@
       {% for found in node_user_policy_allowed_uids.results | default([]) if found.ansible_facts is defined and found.ansible_facts.getent_passwd[found.item] %}
       node_user_policy_user_manager_allowed{name="user@{{ found.ansible_facts.getent_passwd[found.item][1] }}.service",user="{{ found.item }}"} 1
       {% endfor %}
+
+- name: Record what this role writes
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: node_user_policy
+    component_record_items: "{{ node_user_policy_items }}"
+  tags: [always]

@@ -2,3 +2,14 @@
 _node_user_policy_manager_check: /usr/local/libexec/deepops-user-manager-allowed
 _node_user_policy_manager_allow: /etc/deepops/user-managers.allow
 _node_user_policy_manager_dropin: /etc/systemd/system/user@.service.d/50-deepops-user-managers.conf
+# What this role writes, for its claim (roles/component_record tasks_from: claim): each
+# while its setting asks for it, and the kept textfile (roles/textfile_keep) always.
+node_user_policy_items: >-
+  {{ (['file:/etc/polkit-1/rules.d/50-linger.rules'] if node_user_policy_manage_linger | bool else [])
+     + (['file:/etc/cron.allow'] if node_user_policy_cron_users is not none else [])
+     + (['file:' ~ _node_user_policy_manager_allow, 'file:' ~ _node_user_policy_manager_check,
+         'file:' ~ _node_user_policy_manager_dropin]
+        if node_user_policy_user_manager_users is not none else [])
+     + ['file:' ~ node_exporter_prom_dir ~ '/node-user-policy.prom',
+        'file:' ~ node_exporter_prom_keep_dir ~ '/node-user-policy.prom',
+        'file:/etc/tmpfiles.d/deepops-textfile-node-user-policy.conf'] }}

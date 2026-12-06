@@ -50,6 +50,7 @@ reboots each as it empties and returns it to service. See
 | Playbook | Default hosts | Does |
 | --- | --- | --- |
 | `utilities/security-audit.yml` | all | read-only security inventory of every host, compared across hosts |
+| `utilities/record-claims.yml` | slurm-cluster | records in each host's component record what a role the site holds back writes (its `tasks/claim.yml`), changing nothing else; see [host-drift.md](host-drift.md) |
 | `utilities/stale-files.yml` | slurm-cluster | what retired installs left behind and what no package, rule or component claims; changes nothing |
 
 ## GPUs

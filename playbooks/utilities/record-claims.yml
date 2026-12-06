@@ -1,0 +1,27 @@
+---
+# What a role writes, recorded in each host's component record without running the role:
+# its tasks/claim.yml (roles/component_record tasks_from: claim), which reads settings and
+# writes the record only. For a role the site holds back from its deploy
+# (deepops_deploy_holds): its files would stay unclaimed until it runs, and the
+# hand-change report (roles/host_drift) would count them as files no role records.
+# Changes nothing else: the facts role (a dependency) is told the facts are read.
+# tests/host-drift/test_role_claims.py holds every role with a tasks/claim.yml to a play
+# here and each claim.yml to record-only steps.
+#
+#   ansible-playbook -K playbooks/utilities/record-claims.yml [-l <hosts>]
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  gather_facts: true
+  vars:
+    facts_ready: true
+  tasks:
+    - name: Read the Slurm role's settings for this host
+      ansible.builtin.include_role:
+        name: slurm
+        tasks_from: setup-role
+        public: true
+    - name: Record what the Slurm role writes
+      ansible.builtin.include_role:
+        name: slurm
+        tasks_from: claim
+        public: true
