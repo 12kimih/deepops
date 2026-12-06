@@ -99,7 +99,8 @@ class Wiring(unittest.TestCase):
         self.assertIn(f"UID {DEFAULTS['node_user_policy_people_uid_min']}", rule)
 
     def test_everyone_keeps_one_by_default_and_only_compute_nodes_are_watched(self):
-        self.assertIsNone(DEFAULTS["node_user_policy_user_manager_users"])
+        # None but on a jobs-only host (test_jobs_only evaluates it).
+        self.assertIn("else none", DEFAULTS["node_user_policy_user_manager_users"])
         watch = DEFAULTS["node_user_policy_watch_user_managers"]
         self.assertIn("groups['slurm-node']", watch)
         self.assertIn("node_user_policy_manage_linger", watch)

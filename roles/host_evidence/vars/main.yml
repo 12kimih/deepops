@@ -9,6 +9,8 @@ _host_evidence_cfg:
   textfile: "{{ _host_evidence_textfile }}"
   nvidia_smi: "{{ host_evidence_nvidia_smi }}"
   systemctl: systemctl
+  jobs_only: "{{ deepops_jobs_only_file }}"
+  subuid: /etc/subuid
 # What this component installs, for its record (roles/component_record): the timer and
 # its service before their files. The cluster tools' directory stays (shared).
 host_evidence_items: >-

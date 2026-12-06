@@ -7,6 +7,8 @@ _node_user_policy_manager_dropin: /etc/systemd/system/user@.service.d/50-deepops
 node_user_policy_items: >-
   {{ (['file:/etc/polkit-1/rules.d/50-linger.rules'] if node_user_policy_manage_linger | bool else [])
      + (['file:/etc/cron.allow'] if node_user_policy_cron_users is not none else [])
+     + (['file:/etc/at.allow'] if node_user_policy_at_users is not none else [])
+     + (['file:' ~ deepops_jobs_only_file] if node_user_policy_jobs_only | bool else [])
      + (['file:' ~ _node_user_policy_manager_allow, 'file:' ~ _node_user_policy_manager_check,
          'file:' ~ _node_user_policy_manager_dropin]
         if node_user_policy_user_manager_users is not none else [])

@@ -20,19 +20,38 @@
 node_user_policy_manage_linger: false
 node_user_policy_linger_users: []
 
+# A host where people run only inside Slurm jobs (a compute node), whose every process
+# of a person is in a job's cgroup: GPU and CPU isolation, accounting and the job's end
+# reach all of it. On such a host the doors that start work outside a job are closed to
+# everyone but node_user_policy_jobs_only_users, each at its own standard place
+# (crontabs, at jobs, user managers below; lingering is node_user_policy_linger_users'),
+# and the crontabs installed before go aside. The fact itself is watched whatever
+# started a process: roles/host_evidence reads deepops_jobs_only_file (the rule) and
+# reports each person's processes in no job (alert ProcessOutsideJob). A person is an
+# account from node_user_policy_people_uid_min to _uid_max, and the subordinate IDs
+# /etc/subuid gives them (their rootless containers' processes). Opt-in.
+node_user_policy_jobs_only: false
+# Who may run outside a job there (the operators who log in without one).
+node_user_policy_jobs_only_users: []
+
 # Who may have a crontab on this host (/etc/cron.allow; root is always added).
 # null leaves cron open to everyone (the login node, where cron jobs run under the
 # per-user limits); a list closes it (compute nodes). Switching back to null removes
 # the file again.
-node_user_policy_cron_users: null
+node_user_policy_cron_users: "{{ node_user_policy_jobs_only_users if node_user_policy_jobs_only | bool else none }}"
+# Who may queue at jobs, as for crontabs: atd runs them outside every job. at(1): "For
+# other users [than root], permission to use at is determined by the files /etc/at.allow
+# and /etc/at.deny" (at.allow(5)). null leaves at as its package has it; a list writes
+# /etc/at.allow, whether or not at is installed, so one installed later is closed too.
+node_user_policy_at_users: "{{ node_user_policy_cron_users }}"
 # cron.allow governs only the crontab command (crontab(1); cron's README: the files
 # "control access to the crontab command (which installs crontabs)"), while cron(8) runs
 # every crontab it finds in its spool. So with a list, a crontab a user not on it
 # installed before keeps running: each run reports them. true also moves them out of
 # the spool, kept under node_user_policy_cron_aside_dir (cron rereads its spool when the
-# directory changes, cron(8)). Removing someone's scheduled work is the site's call:
-# off until it decides.
-node_user_policy_cron_remove_unlisted: false
+# directory changes, cron(8)). Removing someone's scheduled work is the site's call: on
+# where the host is jobs-only, off elsewhere until it decides.
+node_user_policy_cron_remove_unlisted: "{{ node_user_policy_jobs_only | bool }}"
 node_user_policy_cron_aside_dir: /var/backups/deepops-crontabs
 
 # Who may have a user manager on this host (user@UID.service): null (the default),
@@ -45,9 +64,11 @@ node_user_policy_cron_aside_dir: /var/backups/deepops-crontabs
 # podman, D-Bus and gpg-agent's sockets need it, while nohup and tmux would outlive a
 # session without one anyway. Compute nodes start none (pam_systemd is off under
 # pam_slurm_adopt, roles/slurm), so a list there only guards a path around that.
-node_user_policy_user_manager_users: null
+node_user_policy_user_manager_users: "{{ node_user_policy_jobs_only_users if node_user_policy_jobs_only | bool else none }}"
 # The first UID of a person's account (login.defs UID_MIN): below it, system accounts.
 node_user_policy_people_uid_min: 1000
+# The last (login.defs UID_MAX): above it nobody (65534) and the subordinate IDs.
+node_user_policy_people_uid_max: 60000
 # Where a running user manager is reported (alert UserManagerNotAllowed) unless its user
 # lingers: the Slurm compute nodes, where none should start (2026-12-03: pam_systemd
 # came back and ordinary users' managers ran outside their jobs unseen), when lingering

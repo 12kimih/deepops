@@ -63,7 +63,8 @@ class Host:
         return {"proc_root": str(self.d / "proc"), "cgroup_root": str(self.d / "cgroup"),
                 "textfile": str(self.d / "prom/host-evidence.prom"),
                 "nvidia_smi": nvidia_smi or str(self.d / "no-nvidia-smi"),
-                "systemctl": systemctl or self.command("systemctl", "exit 0\n")}  # fmt: skip
+                "systemctl": systemctl or self.command("systemctl", "exit 0\n"),
+                "jobs_only": str(self.d / "jobs-only.json"), "subuid": str(self.d / "subuid")}  # fmt: skip
 
 
 NVIDIA_SMI = """case "$*" in
@@ -145,7 +146,13 @@ class Units(unittest.TestCase):
         h = Host(self)
         for script in ("exit 0\n", "exit 1\n"):
             values = he.collect(h.cfg(systemctl=h.command("systemctl", script)), now=5)
-            self.assertEqual(list(values), [prom.key("host_evidence_last_success_timestamp_seconds")])
+            self.assertEqual(
+                list(values),
+                [
+                    prom.key("host_evidence_jobs_only"),
+                    prom.key("host_evidence_last_success_timestamp_seconds"),
+                ],
+            )
 
 
 def shown(name, state, began, ended, kind="notify", remain="no", by="", load="loaded"):
@@ -329,6 +336,86 @@ class Journal(unittest.TestCase):
             ],
             1.0,
         )
+
+
+def outside(values):
+    return {(dict(labels)["user"], dict(labels)["process"]): v
+            for (name, labels), v in values.items() if name == "host_evidence_outside_job_processes"}  # fmt: skip
+
+
+class JobsOnly(unittest.TestCase):
+    """A jobs-only host (roles/node_user_policy): each person's processes in no job."""
+
+    def host(self, exempt=()):
+        h = Host(self)
+        rule = {
+            "managed_by": "roles/node_user_policy",
+            "uid_min": UID,
+            "uid_max": UID + 10,
+            "exempt": list(exempt),
+        }
+        import json
+
+        (h.d / "jobs-only.json").write_text(json.dumps(rule))
+        (h.d / "subuid").write_text(f"{ME}:500000:65536\nnobody-range:700000:10\n")
+        return h
+
+    def test_a_persons_processes_outside_every_job_by_command(self):
+        h = self.host()
+        h.process(10, UID, "python", JOB)  # in a job: never
+        h.process(11, UID, "cron-task", "0::/system.slice/cron.service")
+        h.process(12, UID, "cron-task", "0::/system.slice/cron.service")
+        h.process(13, UID, "systemd", f"0::/user.slice/user-{UID}.slice/user@{UID}.service/init.scope")
+        h.process(14, 500123, "conmon", "0::/user.slice")  # a rootless container's, by its range
+        h.process(15, 0, "sshd", "0::/system.slice/ssh.service")  # root: no person
+        h.process(16, 120, "chronyd", "0::/system.slice/chrony.service")  # a system account
+        h.process(17, UID + 60000, "nobody-ish", "0::/system.slice/x.service")  # above uid_max
+        h.process(18, UID, "stepd-child", "0::/system.slice/slurmstepd.scope/system")  # Slurm's, in no job
+        values = he.collect(h.cfg(), now=5)
+        self.assertEqual(values[prom.key("host_evidence_jobs_only")], 1)
+        self.assertEqual(outside(values), {
+            (ME, "cron-task"): 2, (ME, "systemd"): 1, (ME, "conmon"): 1, (ME, "stepd-child"): 1,
+        })  # fmt: skip
+
+    def test_the_exempt_are_not_counted(self):
+        h = self.host(exempt=[ME])
+        h.process(11, UID, "tmux", "0::/system.slice/ssh.service")
+        h.process(14, 500123, "conmon", "0::/user.slice")
+        self.assertEqual(outside(he.collect(h.cfg(), now=5)), {})
+
+    def test_a_host_without_the_rule_reports_none(self):
+        h = Host(self)
+        h.process(11, UID, "tmux", LOGIN)
+        values = he.collect(h.cfg(), now=5)
+        self.assertEqual(values[prom.key("host_evidence_jobs_only")], 0)
+        self.assertEqual(outside(values), {})
+
+    def test_a_broken_rule_fails_the_run(self):
+        h = Host(self)
+        for text in (
+            "{",
+            "[]",
+            '{"uid_min": 1000, "exempt": []}',
+            '{"uid_min": "1000", "uid_max": 60000, "exempt": []}',
+        ):
+            (h.d / "jobs-only.json").write_text(text)
+            with self.assertRaises(he.config.ConfigError, msg=text):
+                he.collect(h.cfg(), now=5)
+
+    def test_the_default_path_is_the_roles(self):
+        import yaml
+
+        paths = yaml.safe_load((ROOT / "roles/deepops_paths/defaults/main.yml").read_text())
+        self.assertEqual(he.JOBS_ONLY, paths["deepops_jobs_only_file"])
+
+    def test_an_old_config_without_the_keys_still_loads(self):
+        import json
+
+        h = Host(self)
+        cfg = {k: v for k, v in h.cfg().items() if k not in ("jobs_only", "subuid")}
+        path = h.d / "config.json"
+        path.write_text(json.dumps(cfg))
+        self.assertNotIn("jobs_only", he.load_config(str(path)))
 
 
 class Program(unittest.TestCase):

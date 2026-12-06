@@ -2805,6 +2805,55 @@ tests:
               summary: "user@1037.service runs on compute node n1"
               description: "A user manager outside any job, for a user who does not linger. `systemctl status user@1037.service` on n1 shows what started it; `grep pam_systemd /etc/pam.d/common-session` there shows whether pam_systemd came back (playbooks/slurm-cluster/node-access.yml turns it off; alert HostPamStackDrift). `systemctl stop user@1037.service` ends it."
 
+  - name: a person's processes outside every job on a jobs-only host (2026-12-06)
+    interval: 1m
+    input_series:
+      - series: 'host_evidence_jobs_only{host="n1", instance="n1:9100"}'
+        values: '1x30'
+      - series: 'node_user_policy_jobs_only{host="n1", instance="n1:9100"}'
+        values: '1x30'
+      - series: 'host_evidence_outside_job_processes{host="n1", instance="n1:9100", user="user1", process="cron-task"}'
+        values: '2x30'
+      - series: 'host_evidence_outside_job_processes{host="n1", instance="n1:9100", user="user1", process="systemd"}'
+        values: '1x30'
+      - series: 'host_evidence_outside_job_processes{host="n2", instance="n2:9100", user="user1", process="python"}'
+        values: '_x10 1x20'
+      # its user manager, which UserManagerNotAllowed would also name: here it does not
+      - series: 'node_user_policy_user_managers_watched{host="n1", instance="n1:9100"}'
+        values: '1x30'
+      - series: 'node_systemd_unit_state{host="n1", instance="n1:9100", name="user@1037.service", state="active"}'
+        values: '1x30'
+      # declared jobs-only, but no host_evidence run read the rule
+      - series: 'node_user_policy_jobs_only{host="n3", instance="n3:9100"}'
+        values: '1x40'
+      - series: 'host_evidence_jobs_only{host="n3", instance="n3:9100"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ProcessOutsideJob
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: ProcessOutsideJob
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9100", user: user1}
+            exp_annotations:
+              evidence: "Processes: 3. Outside jobs here: cron-task 2, systemd 1. On other hosts: n2 1. Jobs holding its GPUs: none."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "user1 runs 3 process(es) outside every Slurm job on n1"
+              description: "n1 is jobs-only: every process of a person belongs in a Slurm job's cgroup, where the job's limits, accounting and end reach it. The evidence names the commands; as root on the host `ps -u user1 -o pid,lstart,args` lists them and `cat /proc/PID/cgroup` shows where each runs (a crontab's under cron.service, an at job's under atd.service, a user manager's under user@UID.service)."
+      - eval_time: 15m
+        alertname: UserManagerNotAllowed
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: JobsOnlyNotWatched
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n3, instance: "n3:9100"}
+            exp_annotations:
+              evidence: "Units: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n3&"
+              summary: "No process of n3 is checked against its jobs-only rule"
+              description: "roles/node_user_policy declared n3 jobs-only, but roles/host_evidence did not report reading the rule: it is not deployed there (playbooks/slurm-cluster/host-evidence.yml) or its run fails (`systemctl status host-evidence.service` on the host)."
+
   - name: a silence made by hand, an acknowledgement past its day, the count stopped
     interval: 1m
     input_series:

@@ -1,4 +1,17 @@
 ---
+- name: Check the jobs-only settings
+  ansible.builtin.assert:
+    that:
+      - node_user_policy_jobs_only_users is not string
+      - node_user_policy_jobs_only_users is iterable
+      - node_user_policy_people_uid_min | int <= node_user_policy_people_uid_max | int
+    fail_msg: >-
+      node_user_policy_jobs_only_users is a list of login names
+      ({{ node_user_policy_jobs_only_users }}), and node_user_policy_people_uid_min
+      ({{ node_user_policy_people_uid_min }}) is at most node_user_policy_people_uid_max
+      ({{ node_user_policy_people_uid_max }}).
+    quiet: true
+
 - name: Restrict lingering
   when: node_user_policy_manage_linger | bool
   block:
@@ -100,6 +113,61 @@
   vars:
     marked_files_absent: [/etc/cron.allow]
   when: node_user_policy_cron_users is none
+
+- name: Limit at jobs to the allowed users
+  ansible.builtin.copy:
+    dest: /etc/at.allow
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by roles/node_user_policy: only these users may queue at jobs here.
+      {% for user in ['root'] + (node_user_policy_at_users | default([], true)) | unique %}
+      {{ user }}
+      {% endfor %}
+  when: node_user_policy_at_users is not none
+
+# Only the list this role wrote goes: a hand-made one keeps closing at.
+- name: Leave at as its package has it when no allow list is set
+  ansible.builtin.include_role:
+    name: marked_files
+  vars:
+    marked_files_absent: [/etc/at.allow]
+  when: node_user_policy_at_users is none
+
+# What roles/host_evidence judges each minute: on this host every process of a person
+# (an account from uid_min to uid_max, or a subordinate ID /etc/subuid gives one) is in a
+# Slurm job's cgroup, but the exempt's.
+- name: Write the rule of a jobs-only host
+  when: node_user_policy_jobs_only | bool
+  block:
+    - name: Create the deepops configuration directory
+      ansible.builtin.file:
+        path: "{{ deepops_jobs_only_file | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Write who may run outside a job here
+      ansible.builtin.copy:
+        dest: "{{ deepops_jobs_only_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+        # One expression, so the numbers stay numbers (cluster_tools.host_evidence reads it).
+        content: >-
+          {{ {'managed_by': 'roles/node_user_policy',
+              'uid_min': node_user_policy_people_uid_min | int,
+              'uid_max': node_user_policy_people_uid_max | int,
+              'exempt': node_user_policy_jobs_only_users | unique | sort} | to_nice_json }}
+
+- name: Remove the rule where the host is not jobs-only
+  ansible.builtin.include_role:
+    name: marked_files
+  vars:
+    marked_files_absent: ["{{ deepops_jobs_only_file }}"]
+  when: not node_user_policy_jobs_only | bool
 
 # User managers (user@UID.service) only for the listed users, when a list is set: the
 # drop-in's ExecCondition asks the check at each start, so a login, an admin's
@@ -204,6 +272,9 @@
   vars:
     textfile_keep_name: node-user-policy
     textfile_keep_content: |
+      # HELP node_user_policy_jobs_only Whether people run only inside Slurm jobs here (roles/host_evidence watches it).
+      # TYPE node_user_policy_jobs_only gauge
+      node_user_policy_jobs_only {{ 1 if node_user_policy_jobs_only | bool else 0 }}
       # HELP node_user_policy_user_managers_watched Whether a user manager here is reported unless its user lingers.
       # TYPE node_user_policy_user_managers_watched gauge
       node_user_policy_user_managers_watched {{ 1 if node_user_policy_watch_user_managers | bool else 0 }}

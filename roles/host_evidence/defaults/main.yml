@@ -5,7 +5,9 @@
 # GpuProcessOutsideJob), the memory each person's logins and jobs hold
 # (HostMemoryExhausted) and each failed unit's result and exit status
 # (HostSystemdUnitFailed), and what each ext4 journal thread and the NFS server threads
-# waited on, by their kernel stacks (NfsClientStalled). An alert names them in its evidence
+# waited on, by their kernel stacks (NfsClientStalled), and on a jobs-only host
+# (roles/node_user_policy) each person's processes outside every job (ProcessOutsideJob).
+# An alert names them in its evidence
 # (scripts/deepops/alert_evidence.py), so the administrator reads who and what in the
 # message, not after logging in. docs/slurm-cluster/slurm-monitor.md.
 

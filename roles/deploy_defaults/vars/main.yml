@@ -521,7 +521,7 @@ deepops_managed_roles:
     playbook: playbooks/k8s-cluster/netapp-trident.yml
     user: false
   netplan: {kind: permanent, playbook: playbooks/generic/netplan.yml, user: false}
-  node_user_policy: {kind: policy, playbook: playbooks/generic/node-user-policy.yml, user: false}
+  node_user_policy: {kind: policy, playbook: playbooks/generic/node-user-policy.yml, user: [policy_linger, job_jobs_only_doors]}
   nvidia-dgx: {kind: permanent, playbook: playbooks/nvidia-dgx/nvidia-dgx.yml, user: false}
   nvidia-dgx-firmware: {kind: operation, user: false}
   nvidia-mig-manager:
