@@ -62,6 +62,15 @@ options:
     description: PriorityFlags from slurm.conf (NO_NORMAL_QOS and NO_NORMAL_ASSOC matter).
     type: list
     elements: str
+  accounting_storage_tres:
+    description:
+      - AccountingStorageTRES from slurm.conf. When given, a QoS limit on a GRES, license
+        or burst buffer it does not track fails the run (slurmctld counts no such TRES,
+        so the limit would hold nothing). With C(require_gres_totals: true) in I(spec),
+        a QoS that limits a typed GRES (gres/gpu:<type>) must also limit the GRES in all
+        (gres/gpu), at most the sum of its typed limits.
+    type: list
+    elements: str
   sacctmgr:
     description: Path of the sacctmgr binary.
     type: str
@@ -542,6 +551,54 @@ def check_qos_tiers(spec, weights, flags):
     return None
 
 
+# TRES slurmctld counts without AccountingStorageTRES naming them (slurm.conf(5): "By
+# default Billing, CPU, Energy, Memory, Node, FS/Disk, Pages and VMem are tracked").
+# The rest (gres/, license/, bb/, ...) counts only once named there.
+DEFAULT_TRES = {"billing", "cpu", "energy", "mem", "node", "fs/disk", "pages", "vmem"}
+LIMIT_KEYS = ("grp_tres", "max_tres_per_user")
+
+
+def check_tres_limits(spec, tracked=None, totals=False):
+    """The errors of the QoS limits in SPEC: with TRACKED (AccountingStorageTRES), a limit
+    on a TRES slurmctld does not count; with TOTALS (require_gres_totals), a typed GRES
+    limit without its GRES's total, or a total above the sum of the typed ones.
+
+    A typed request counts into the untyped TRES as well, so a total limit holds every
+    request; a typed limit holds only the requests that name the type (resource_limits:
+    "if a user requests a generic gres, the type's limit will not be enforced")."""
+    errors = []
+    tracked = None if tracked is None else {t.strip().lower() for t in tracked if t.strip()}
+    for name, q in sorted(desired_qos(spec).items()):
+        for field in LIMIT_KEYS:
+            limits = q[field]
+            if tracked is not None:
+                for key in sorted(limits):
+                    if key.lower() not in DEFAULT_TRES | tracked:
+                        errors.append(
+                            f"qos {name}: {field} limits {key}, which AccountingStorageTRES does not "
+                            "track: slurmctld counts none of it, so the limit holds nothing"
+                        )
+            if not totals:
+                continue
+            typed = {}
+            for key, value in limits.items():
+                if key.startswith("gres/") and ":" in key:
+                    typed.setdefault(key.split(":", 1)[0], []).append(value)
+            for gres, values in sorted(typed.items()):
+                if gres not in limits:
+                    errors.append(
+                        f"qos {name}: {field} limits types of {gres} but not {gres} itself: a request "
+                        f"naming no type counts against no typed limit; add {gres} (at most "
+                        f"{sum(values)}, the sum of the typed ones)"
+                    )
+                elif limits[gres] > sum(values):
+                    errors.append(
+                        f"qos {name}: {field} {gres}={limits[gres]} is above the sum of its typed "
+                        f"limits ({sum(values)}): requests naming no type could pass all of them"
+                    )
+    return errors
+
+
 def still_running(cmd, output):
     """Whether sacctmgr refused to delete an association because jobs still run under
     it ("Job(s) active, cancel job(s) before remove"): a revoked user's jobs finish."""
@@ -562,6 +619,7 @@ def main():
             "priority_weights": {"type": "dict", "default": {}},
             "priority_flags": {"type": "list", "elements": "str", "default": []},
             "preempted_grace_time": {"type": "int"},
+            "accounting_storage_tres": {"type": "list", "elements": "str"},
         },
         supports_check_mode=True,
     )
@@ -570,6 +628,14 @@ def main():
         error = check_qos_tiers(spec, module.params["priority_weights"], module.params["priority_flags"])
         if error:
             module.fail_json(msg=error)
+    try:
+        errors = check_tres_limits(
+            spec, module.params["accounting_storage_tres"], bool(spec.get("require_gres_totals"))
+        )
+    except ValueError as exc:
+        module.fail_json(msg=str(exc))
+    if errors:
+        module.fail_json(msg="; ".join(errors))
     sacctmgr, cluster = module.params["sacctmgr"], module.params["cluster"]
 
     def read(*args):

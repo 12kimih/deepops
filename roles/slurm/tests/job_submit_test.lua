@@ -594,5 +594,106 @@ do
     os.time, PLUGIN = real_time, saved
 end
 
+print("== T. read as slurmctld reads it, refused where it cannot be ==")
+-- A job_desc as job_submit_lua.c hands it over: "gres" is no field of its own, it reads
+-- tres_per_node and writes it back with "gres/" before each token (gres_prepend_tres_type,
+-- src/interfaces/gres.c). Values are the wire forms of Slurm 26.05 (xfmt_tres: ':' before
+-- a count in tres_per_job/node/socket).
+local function real_desc(fields)
+    local store = {}
+    for k, v in pairs(fields) do store[k] = v end
+    return setmetatable({}, {
+        __index = function(_, k)
+            if k == "gres" then k = "tres_per_node" end
+            return store[k]
+        end,
+        __newindex = function(_, k, v)
+            if k == "gres" then
+                v = (("gres/" .. v):gsub(",", ",gres/"))
+                v = (v:gsub("gres/gres/", "gres/"))
+                k = "tres_per_node"
+            end
+            store[k] = v
+        end,
+    })
+end
+with_site(TWO_TYPES)
+-- R1: --gpus=<type> without a count is one GPU of that type, never a type renamed.
+t = real_desc({tres_per_job = "gres/gpu:a100"})
+check("T1 --gpus=a100 (no count)", submit(t), slurm.SUCCESS)
+check("T1 one a100 per node", t.tres_per_node, "gres/gpu:a100=1")
+check("T1 the total is gone", t.tres_per_job, "")
+t = real_desc({tres_per_job = "gres/gpu:h100:4"})
+check("T1 --gpus=h100:4", submit(t), slurm.SUCCESS)
+check("T1 four h100 per node", t.tres_per_node, "gres/gpu:h100=4")
+-- O1: a type named in one option, left out of another: the untyped one gets the type.
+t = real_desc({tres_per_node = "gres/gpu:a100:4", tres_per_task = "gres/gpu=1"})
+check("T2 --gres=gpu:a100:4 --gpus-per-task=1", submit(t), slurm.SUCCESS)
+check("T2 the per-task GPUs are a100 too", t.tres_per_task, "gres/gpu:a100=1")
+check("T2 the per-node request kept", t.gres, "gres/gpu:a100:4")
+-- O1, O2: GPUs named twice in one option (Slurm keeps the last count): refused.
+t = real_desc({tres_per_node = "gres/gpu:a100:1,gres/gpu:4"})
+check("T3 typed and untyped in one option refused", submit(t), slurm.ERROR)
+check("T3 told why", logged("more than once"), true)
+t = real_desc({tres_per_node = "gres/gpu:a100:2,gres/gpu:a100:3"})
+check("T4 the same type twice refused", submit(t), slurm.ERROR)
+LOG = {}
+check("T4 root too", slurm_job_submit(real_desc({tres_per_node = "gres/gpu:a100:2,gres/gpu:a100:3"}), {}, 0),
+      slurm.ERROR)
+t = real_desc({tres_per_node = "gres/gpu:a100:2,gres/shard:8"})
+check("T5 one GPU token beside another resource", submit(t), slurm.SUCCESS)
+-- A GPU token of another shape is refused, not guessed at.
+t = real_desc({tres_per_node = "gres/gpu:a100:1k"})
+check("T6 a count with a unit suffix refused", submit(t), slurm.ERROR)
+check("T6 told it cannot be read", logged("is not a GPU request this cluster reads"), true)
+t = real_desc({tres_per_job = "gres/gpu:a100:x:2"})
+check("T6 a type holding ':' refused", submit(t), slurm.ERROR)
+-- The same in scontrol update, root included.
+t = real_desc({tres_per_node = "gres/gpu:a100:1,gres/gpu:a100:8"})
+check("T7 update naming GPUs twice refused", modify(t, {partition = "gpu-a100"}, 0), slurm.ERROR)
+t = real_desc({tres_per_node = "gres/gpu:a100:2", tres_per_task = "gres/gpu=1"})
+check("T7 root's update with a typed and an untyped option", modify(t, {partition = "gpu-a100"}, 0), slurm.SUCCESS)
+check("T7 the untyped one stamped", t.tres_per_task, "gres/gpu:a100=1")
+-- --ntasks-per-gpu alone: slurmctld would add untyped GPUs (gres.c); refused.
+t = real_desc({num_tasks = 4, ntasks_per_tres = 1})
+check("T10 --ntasks-per-gpu without GPUs refused", submit(t), slurm.ERROR)
+check("T10 told to request typed GPUs", logged("asks Slurm for GPUs of no type"), true)
+LOG = {}
+check("T10 root too", slurm_job_submit(real_desc({num_tasks = 4, ntasks_per_tres = 1}), {}, 0), slurm.ERROR)
+check("T10 nor added to a CPU job by update", modify({ntasks_per_tres = 1}, {partition = "cpu"}), slurm.ERROR)
+t = real_desc({num_tasks = 4, ntasks_per_tres = slurm.NO_VAL16, partition = "cpu"})
+check("T10 unset is a CPU job", submit(t), slurm.SUCCESS)
+t = real_desc({tres_per_job = "gres/gpu:a100:4", ntasks_per_tres = 1})
+check("T10 with typed GPUs it is a GPU job's layout", submit(t), slurm.SUCCESS)
+-- A hook that returns no number: slurmctld would accept it (job_submit_lua.c,
+-- "non-numeric return code"); guarded() refuses it.
+do
+    local saved, n = PLUGIN, nil
+    PLUGIN, n = PLUGIN:gsub("return guarded%(job_submit, ", "return guarded(function() end, ", 1)
+    assert(n == 1, "no guarded(job_submit, ...) call in " .. plugin_path)
+    with_site(TWO_TYPES)
+    check("T8 a hook returning nothing is refused", submit({partition = "cpu"}), slurm.ERROR)
+    check("T8 user is told", logged("failed internally"), true)
+    PLUGIN = saved
+end
+-- R2: a later component of a heterogeneous job carries no script, batch or not.
+do
+    local saved, n = PLUGIN, nil
+    PLUGIN, n = PLUGIN:gsub('local INTERACTIVE_GPU_QOS%s*=%s*"[^"]*"', 'local INTERACTIVE_GPU_QOS = "^high_"', 1)
+    assert(n == 1, "no INTERACTIVE_GPU_QOS line in " .. plugin_path)
+    with_site(TWO_TYPES)
+    t = real_desc({tres_per_node = "gres/gpu:a100:1", het_job_offset = 1})
+    check("T9 a later het component with GPUs, no team QoS", submit(t), slurm.ERROR)
+    check("T9 told it is the het component rule", logged("later component of a heterogeneous job"), true)
+    t = real_desc({tres_per_node = "gres/gpu:a100:1", het_job_offset = 1, qos = "high_t1"})
+    check("T9 on a team QoS accepted", submit(t), slurm.SUCCESS)
+    t = real_desc({tres_per_node = "gres/gpu:a100:1", het_job_offset = 0, script = "#!/bin/sh\n"})
+    check("T9 the first component of an sbatch het job", submit(t), slurm.SUCCESS)
+    t = real_desc({tres_per_node = "gres/gpu:a100:1", het_job_offset = slurm.NO_VAL})
+    check("T9 a plain srun keeps the interactive message", submit(t), slurm.ERROR)
+    check("T9 interactive message", logged("Interactive GPU jobs"), true)
+    PLUGIN = saved
+end
+
 print(string.format("\n%s: %d passed, %d failed", plugin_path, pass, fail))
 os.exit(fail == 0 and 0 or 1)

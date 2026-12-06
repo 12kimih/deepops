@@ -304,6 +304,37 @@ class Plan(unittest.TestCase):
         s["qos"]["urgent"]["priority"] = 100000
         self.assertRegex(acct.check_qos_tiers(s, {"qos": 10000, "fairshare": 1000}, []), "overlap")
 
+    def test_typed_gres_limits_need_their_total(self):
+        # SPEC's high_a caps gres/gpu:x=4 and gres/gpu:y=2 only: an untyped request
+        # counts against neither.
+        s = copy(SPEC)
+        tracked = ["gres/gpu", "gres/gpu:x", "gres/gpu:y"]
+        self.assertEqual(acct.check_tres_limits(s, tracked), [])
+        errors = acct.check_tres_limits(s, tracked, totals=True)
+        self.assertEqual(len(errors), 1)
+        self.assertRegex(errors[0], r"qos high_a: grp_tres .* add gres/gpu \(at most 6")
+        s["qos"]["high_a"]["grp_tres"]["gres/gpu"] = 6
+        self.assertEqual(acct.check_tres_limits(s, tracked, totals=True), [])
+        s["qos"]["high_a"]["grp_tres"]["gres/gpu"] = 4  # below the sum: stricter, allowed
+        self.assertEqual(acct.check_tres_limits(s, tracked, totals=True), [])
+        s["qos"]["high_a"]["grp_tres"]["gres/gpu"] = 7
+        self.assertRegex(acct.check_tres_limits(s, tracked, totals=True)[0], "above the sum")
+        # A per-user limit is held to the same.
+        s["qos"]["high_a"]["grp_tres"]["gres/gpu"] = 6
+        s["qos"]["high_a"]["max_tres_per_user"] = {"gres/gpu:x": 2}
+        self.assertRegex(acct.check_tres_limits(s, tracked, totals=True)[0], "max_tres_per_user limits types")
+
+    def test_limits_only_on_tracked_tres(self):
+        s = copy(SPEC)
+        # cpu and mem are tracked by default; a GRES only once AccountingStorageTRES names it.
+        s["qos"]["high_a"]["grp_tres"].update({"cpu": 64, "mem": 1024})
+        self.assertEqual(acct.check_tres_limits(s, ["gres/gpu", "gres/gpu:x", "gres/gpu:y"]), [])
+        errors = acct.check_tres_limits(s, ["gres/gpu", "gres/gpu:x"])
+        self.assertEqual(len(errors), 1)
+        self.assertRegex(errors[0], "gres/gpu:y, which AccountingStorageTRES does not track")
+        self.assertEqual(len(acct.check_tres_limits(s, [])), 2)
+        self.assertEqual(acct.check_tres_limits(s, None), [])  # not given: not checked
+
     def test_descriptions_compare_without_case(self):
         # sacctmgr stores QoS descriptions lowercased; a capitalised spec is not a change.
         s = copy(SPEC)

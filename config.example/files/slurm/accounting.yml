@@ -15,6 +15,12 @@
 # a QoS priority is used as is; require_qos_tiers then fails a run whose association
 # priority, fairshare and age weights could lift a job into the next tier.
 require_qos_tiers: true
+# A GPU quota written per type (gres/gpu:<type>) holds only the requests that name the
+# type; Slurm's own count of GPUs in all (gres/gpu) holds every request, however it is
+# spelt. require_gres_totals fails a run where a QoS limits a type without that total
+# (at most the sum of its typed limits). Every limited GRES must be tracked by slurm.conf's
+# AccountingStorageTRES, or the run fails: slurmctld counts nothing else.
+require_gres_totals: true
 
 qos:
   normal:
