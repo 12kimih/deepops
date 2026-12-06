@@ -8,3 +8,14 @@
 - name: "Make the HPC SDK {{ hpcsdk_state }}"
   ansible.builtin.include_tasks: "{{ hpcsdk_state }}.yml"
   when: hpcsdk_state != 'kept'
+
+# Its modulefiles tree is on every node while the SDK is installed on some host (the one
+# that installs it into shared storage) as modules, and off every node otherwise.
+- name: Put the HPC SDK modulefiles tree on every node's module path while it is on
+  ansible.builtin.include_role:
+    name: lmod
+    tasks_from: register
+  vars:
+    lmod_register_name: nvidia_hpc_sdk
+    lmod_register_paths: "{{ [hpcsdk_install_dir ~ '/modulefiles'] if hpcsdk_install_as_modules else [] }}"
+    lmod_register_component: hpcsdk

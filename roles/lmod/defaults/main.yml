@@ -17,9 +17,9 @@ lmod_install_prefix: /opt/apps
 # Rebuild Lmod even when the installed build matches its record.
 lmod_force_reinstall: false
 
-# Module trees on every node's initial MODULEPATH, in order: the shared tree first, then
-# EasyBuild's. Written to /etc/lmod/.modulespath, which Lmod reads for every shell; a tree
-# that does not exist yet is skipped. Other roles add theirs with tasks_from: register.
+# Module trees on every node's initial MODULEPATH, in order: the shared tree (the CUDA
+# modules, the EasyBuild module). Written to /etc/lmod/.modulespath, which Lmod reads for
+# every shell; a tree that does not exist yet is skipped. A component adds its own tree
+# while it is on (tasks_from: register: EasyBuild's, the HPC SDK's).
 lmod_module_paths:
   - "{{ sm_module_path }}"
-  - "{{ easybuild_module_path }}"

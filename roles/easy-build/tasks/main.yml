@@ -10,3 +10,14 @@
 - name: "Make EasyBuild {{ easybuild_state }}"
   ansible.builtin.include_tasks: "{{ easybuild_state }}.yml"
   when: easybuild_state != 'kept'
+
+# Its module tree is on every node while EasyBuild is installed on some host (the one
+# that owns the shared tree), and off every node once it is installed nowhere.
+- name: Put EasyBuild's module tree on every node's module path while it is on
+  ansible.builtin.include_role:
+    name: lmod
+    tasks_from: register
+  vars:
+    lmod_register_name: easybuild
+    lmod_register_paths: ["{{ easybuild_module_path }}"]
+    lmod_register_component: easybuild

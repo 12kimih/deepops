@@ -430,10 +430,9 @@ nfs_mounts:
 #sm_module_root: "{{ sm_prefix }}/modules"
 #sm_module_path: "{{ sm_module_root }}/all"
 #sm_software_path: "{{ sm_prefix }}/software"
-# Module trees Lmod searches on every node, in order:
+# Module trees Lmod searches on every node, in order (a component on adds its own):
 #lmod_module_paths:
 #  - "{{ sm_module_path }}"
-#  - "{{ easybuild_module_path }}"
 
 # EasyBuild (playbooks/slurm-cluster/easybuild-modules.yml): installed with pip into a
 # root-owned venv, `module load EasyBuild/<version>`. Builds run as an unprivileged
@@ -443,6 +442,7 @@ nfs_mounts:
 #easybuild_version: "5.4.2"
 #easybuild_user: easybuild
 #easybuild_prefix: "{{ sm_prefix }}/easybuild"
+# Its module tree, on every node's module path while EasyBuild is on:
 #easybuild_module_path: "{{ easybuild_prefix }}/modules/all"
 # Easyconfigs to build with `eb --robot` (a shipped easyconfig's file name or a path):
 #easybuild_packages: []

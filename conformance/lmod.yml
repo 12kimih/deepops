@@ -76,12 +76,10 @@ upstreams:
         code: [roles/lmod/tasks/present.yml#Build and install Lmod]
         verdict: conforms
       - id: easybuild-tree-unowned
-        text: The module path file lists EasyBuild's module tree on every node even with the EasyBuild component off; Lmod skips the missing directory, but whoever creates it publishes modules to all users.
+        text: The module path file lists only trees a component owns; Lmod skips a missing directory, so a listed tree nobody owns publishes the modules of whoever creates it to all users (user-env E3). The shared tree is Lmod's own; EasyBuild's and the HPC SDK's are on every node only while their component is installed on some host.
         source: https://lmod.readthedocs.io/en/latest/030_installing.html
-        code: [roles/lmod/defaults/main.yml#lmod_module_paths]
-        verdict: open
-        finding: user-env E3
-        until: 2027-01-05
+        code: [roles/lmod/defaults/main.yml#lmod_module_paths, roles/lmod/tasks/register.yml#Look for the module path file, roles/easy-build/tasks/main.yml#Put EasyBuild's module tree on every node's module path while it is on, roles/nvidia_hpc_sdk/tasks/main.yml#Put the HPC SDK modulefiles tree on every node's module path while it is on]
+        verdict: conforms
       - id: bashrc-ssh-claim
         text: '"Debian''s bash.bashrc returns at once in those, yet bash reads it for a command run over ssh": the system bashrc under sshd is a Debian build option (SYS_BASHRC, SSH_SOURCE_BASHRC), not checked against bash''s docs and not testable before the new hook is deployed.'
         source: "observed: roles/lmod/tasks/present.yml comment, Ubuntu 24.04"

@@ -104,9 +104,12 @@ the [official pip installation](https://docs.easybuild.io/installation/):
   default `/etc/xdg`; `/etc/easybuild.d` (as the installation page still says) is only
   warned about and not read. The robot path is EasyBuild's default, the easyconfigs it
   ships.
-- **Module trees:** the `lmod` role registers `lmod_module_paths` on every node, the shared
-  tree first and then `/sw/easybuild/modules/all`, so what EasyBuild builds is found
-  everywhere.
+- **Module trees:** the `lmod` role registers the shared tree (`lmod_module_paths`) on
+  every node; the `easy-build` role adds `/sw/easybuild/modules/all` on every node while
+  EasyBuild is installed on some host and takes it off every node once it is installed
+  nowhere (`roles/lmod` `tasks_from: register` with `lmod_register_component`, as the HPC
+  SDK's tree), so what EasyBuild builds is found everywhere and no tree nobody owns is on
+  the module path.
 
 EasyBuild 5 needs Lmod 8.0 or newer and Python 3.9 or newer for the venv
 (`easybuild_python`). The venv uses the build host's interpreter, so `module load

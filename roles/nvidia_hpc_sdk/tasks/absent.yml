@@ -5,14 +5,6 @@
   ansible.builtin.set_fact:
     hpcsdk_installed_here: "{{ 'hpcsdk' in (ansible_facts.ansible_local.deepops_components.components | default({})) }}"
 
-- name: Take the HPC SDK modulefiles tree off Lmod
-  ansible.builtin.include_role:
-    name: lmod
-    tasks_from: register
-  vars:
-    lmod_register_name: nvidia_hpc_sdk
-    lmod_register_paths: []
-
 - name: Remove the HPC SDK tree where it was installed from
   ansible.builtin.file:
     path: "{{ hpcsdk_install_dir }}"
