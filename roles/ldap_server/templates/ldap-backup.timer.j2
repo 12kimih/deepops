@@ -1,0 +1,11 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=LDAP directory off-host {{ item.command }} ({{ item.schedule }})
+
+[Timer]
+OnCalendar={{ item.schedule }}
+Persistent=true
+Unit=ldap-backup@{{ item.command }}.service
+
+[Install]
+WantedBy=timers.target

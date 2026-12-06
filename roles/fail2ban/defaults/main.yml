@@ -8,8 +8,20 @@ fail2ban_state: present
 
 # [DEFAULT] settings of the site's jail.d/deepops.local, over the distribution's
 # defaults (Debian: nftables bans, the systemd journal): bantime (-1 bans for good),
-# findtime, maxretry. fail2ban's own: 10m, 10m, 5.
+# findtime, maxretry. fail2ban's own: 10m, 10m, 5. jail.conf documents the escalating
+# ban beside them: bantime.increment (true: each new ban of an address lasts bantime
+# times 1, 2, 4, ... by bantime.formula) and bantime.maxtime, its cap.
+#   fail2ban_settings: {bantime: 1h, bantime.increment: true, bantime.maxtime: 4w, findtime: 3d, maxretry: 5}
 fail2ban_settings: {}
+
+# Whether the sshd jail counts a connection that ran out of MaxAuthTries ("maximum
+# authentication attempts exceeded", "Disconnecting: Too many authentication
+# failures"). The installed filter counts both in every mode (filter.d/sshd.conf:
+# they are in its common set, and its modes only add patterns), and an SSH agent
+# offering more keys than MaxAuthTries makes them with nothing typed: one failure per
+# connection. false ignores them (the jail's ignoreregex, jail.conf(5)); a wrong
+# password still counts on its own line ("Failed password").
+fail2ban_sshd_count_auth_limit: true
 # Addresses never banned, besides the host's own: the cluster's networks
 # (roles/network_defaults). A range rather than each host's address, so a host whose
 # facts are stale or missing is still never banned; it must not hold a range the hosts

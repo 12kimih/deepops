@@ -109,6 +109,34 @@ class Tree(unittest.TestCase):
         for part in ("a person's login", "bob's per-user group", "below 1000", "carol", "nobody"):
             self.assertIn(part, text)
 
+    def test_the_server_refuses_binds_past_the_end_day(self):
+        got = build(ends={"alice": 20849, "bob": "", "carol": 1})
+        attrs = {
+            n: entry(got, f"uid={n},ou=people,{SUFFIX}")["attributes"] for n in ("alice", "bob", "carol")
+        }
+        self.assertEqual(attrs["alice"]["pwdEndTime"], ["20270131000000Z"], "00:00 UTC of shadow day 20849")
+        self.assertEqual(attrs["bob"]["pwdEndTime"], [], "no end clears an earlier one")
+        self.assertEqual(attrs["carol"]["pwdEndTime"], ["19700102000000Z"], "left: shadow day 1")
+
+    def test_policies_people_from_the_setting_readers_never_locked(self):
+        got = build(readers={"sssd": "secret"}, policy={"pwdLockout": True, "pwdMaxFailure": 10})
+        people = entry(got, f"cn=people,ou=policies,{SUFFIX}")["attributes"]
+        services = entry(got, f"cn=services,ou=policies,{SUFFIX}")["attributes"]
+        self.assertEqual(
+            (people["pwdLockout"], people["pwdMaxFailure"], people["pwdMinLength"]), (["TRUE"], ["10"], [])
+        )
+        self.assertEqual((services["pwdLockout"], services["pwdAttribute"]), ([], ["userPassword"]))
+        reader = entry(got, f"cn=sssd,ou=services,{SUFFIX}")["attributes"]
+        self.assertEqual(reader["pwdPolicySubentry"], [f"cn=services,ou=policies,{SUFFIX}"])
+        self.assertIn(f"ou=policies,{SUFFIX}", got["prune"])
+        empty = entry(build(), f"cn=people,ou=policies,{SUFFIX}")["attributes"]
+        self.assertEqual(sorted(k for k, v in empty.items() if v and k.startswith("pwd")), ["pwdAttribute"])
+
+    def test_an_unknown_policy_attribute_stops_the_build(self):
+        with self.assertRaises(Exception) as caught:
+            build(policy={"pwdLockot": True})
+        self.assertIn("pwdLockot", str(caught.exception))
+
     def test_reader_dn(self):
         self.assertEqual(directory.ldap_reader_dn("sssd", SUFFIX), f"cn=sssd,ou=services,{SUFFIX}")
 
@@ -119,16 +147,29 @@ class Changes(unittest.TestCase):
         got = tree.changes(
             current, {"loginShell": ["/bin/zsh"], "shadowExpire": [], "cn": ["a"], "gecos": []}
         )
-        self.assertEqual(got, [("loginShell", ["/bin/zsh"]), ("shadowExpire", [])])
+        self.assertEqual(got, [("replace", "loginShell", ["/bin/zsh"]), ("replace", "shadowExpire", [])])
 
     def test_merge_only_adds_and_objectclass_folds_case(self):
         current = {"memberuid": ["bob"], "objectclass": ["posixgroup"]}
         got = tree.changes(
             current, {"memberUid": ["alice"], "objectClass": ["posixGroup"]}, merge=["memberUid"]
         )
-        self.assertEqual(got, [("memberUid", ["bob", "alice"])])
+        self.assertEqual(
+            got, [("add", "memberUid", ["alice"])], "an add of the missing value, never a replace"
+        )
         self.assertEqual(
             tree.changes({"memberuid": ["bob", "alice"]}, {"memberUid": ["alice"]}, ["memberUid"]), []
+        )
+
+    def test_a_merged_value_matches_the_one_slapd_numbered(self):
+        # cn=config numbers ordered values ({1}ppolicy) and refuses to delete olcModuleLoad.
+        current = {"olcmoduleload": ["{0}back_mdb", "{1}ppolicy"]}
+        self.assertEqual(tree.changes(current, {"olcModuleLoad": ["ppolicy"]}, ["olcModuleLoad"]), [])
+        self.assertEqual(
+            tree.changes(
+                {"olcmoduleload": ["{0}back_mdb"]}, {"olcModuleLoad": ["ppolicy"]}, ["olcModuleLoad"]
+            ),
+            [("add", "olcModuleLoad", ["ppolicy"])],
         )
 
 

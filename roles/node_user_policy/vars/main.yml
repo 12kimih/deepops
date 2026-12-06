@@ -13,3 +13,5 @@ node_user_policy_items: >-
      + ['file:' ~ node_exporter_prom_dir ~ '/node-user-policy.prom',
         'file:' ~ node_exporter_prom_keep_dir ~ '/node-user-policy.prom',
         'file:/etc/tmpfiles.d/deepops-textfile-node-user-policy.conf'] }}
+# Where cron keeps users' crontabs, one file per account (crontab(1), FILES; cronie's).
+_node_user_policy_cron_spool: "{{ '/var/spool/cron/crontabs' if ansible_facts.os_family == 'Debian' else '/var/spool/cron' }}"

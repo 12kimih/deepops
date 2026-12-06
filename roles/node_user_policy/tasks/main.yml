@@ -52,6 +52,47 @@
       {% endfor %}
   when: node_user_policy_cron_users is not none
 
+# The crontabs installed before the list, of users not on it: cron runs them all the
+# same (cron(8) loads every spool file). Reported each run; moved aside only when the
+# site says so.
+- name: Deal with the crontabs of users not allowed one
+  when: node_user_policy_cron_users is not none
+  vars:
+    _allowed: "{{ ['root'] + (node_user_policy_cron_users | default([], true)) }}"
+    _unlisted: "{{ node_user_policy_crontabs.files | map(attribute='path') | reject('regex', '/(' ~ (_allowed | map('regex_escape') | join('|')) ~ ')$') | list }}"
+  block:
+    - name: Find the crontabs in cron's spool
+      find_present:
+        paths: "{{ _node_user_policy_cron_spool }}"
+        file_type: file
+        hidden: false
+      register: node_user_policy_crontabs
+
+    - name: Report the crontabs of users not allowed one
+      warn:
+        msg: >-
+          {{ _unlisted | length }} crontab(s) on {{ inventory_hostname }} belong to users
+          not in node_user_policy_cron_users and still run: {{ _unlisted | map('basename') | join(', ') }}.
+          {{ 'Moving them to ' ~ node_user_policy_cron_aside_dir ~ '.' if node_user_policy_cron_remove_unlisted | bool
+             else 'node_user_policy_cron_remove_unlisted: true moves them out of the spool (kept).' }}
+      when: _unlisted | length > 0
+
+    - name: Make the directory the crontabs are kept in
+      ansible.builtin.file:
+        path: "{{ node_user_policy_cron_aside_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      when: node_user_policy_cron_remove_unlisted | bool and _unlisted | length > 0
+
+    # mv keeps owner, mode and content; a later one of the same name gets a dated name.
+    - name: Move the crontabs of users not allowed one out of the spool
+      change_command:
+        argv: [mv, --, "{{ item }}", "{{ node_user_policy_cron_aside_dir }}/{{ item | basename }}.{{ ansible_facts.date_time.iso8601_basic_short }}"]
+      loop: "{{ _unlisted }}"
+      when: node_user_policy_cron_remove_unlisted | bool
+
 # Only the list this role wrote goes: a hand-made allow list keeps closing cron.
 - name: Leave cron open when no allow list is set
   ansible.builtin.include_role:

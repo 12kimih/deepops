@@ -10,8 +10,9 @@ Port {{ port }}
 HostbasedAuthentication yes
 {% endif %}
 # The client's terminal says what it shows (COLORTERM: 24-bit colour) and whether it
-# wants colour at all (NO_COLOR), as Debian's newer default accepts; the package's own
-# sshd_config accepts only LANG and LC_*. The client's value wins over a site's default
+# wants colour at all (NO_COLOR), as Debian's default accepts from openssh 1:10.0p1-1
+# (debian/changelog: "Add COLORTERM NO_COLOR to SendEnv and AcceptEnv"); this release's
+# own sshd_config accepts only LANG and LC_*. The client's value wins over a site's default
 # (user_environment: COLORTERM).
 AcceptEnv COLORTERM NO_COLOR
 {% for key, value in sshd_settings | dictsort %}

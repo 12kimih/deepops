@@ -37,6 +37,7 @@ NOT_AT_DEPLOY = {
     "rolling_updates": "its run asks Slurm to reboot a compute node",
     "disk_quota": "its weekly pass weighs every folder of the shared filesystem",
     "gpu_diag_idle": "its run is a GPU diagnostic on idle nodes",
+    "ldap_server": "its run is the off-host backup; its metrics report backups",
     "scratch_space": "its run purges old files",
     "shared_space": "its run walks the shared data (up to hours), hourly already",
     "slurm_backup": "its run is the backup; its metrics report backups",

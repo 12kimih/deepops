@@ -1,0 +1,27 @@
+---
+# Put back what this run changed in sshd's configuration (the rescue of tasks/main.yml
+# and tasks/apply.yml): the drop-ins it set aside, then the files it replaced from the
+# copies it kept, then a drop-in that was not there before. Paths come from what the
+# writing tasks registered.
+- name: Put the drop-ins set aside back
+  change_command:
+    argv: [mv, --, "{{ sshd_aside_dir }}/{{ item.item | basename }}", "{{ item.item | dirname }}/"]
+  loop: "{{ sshd_aside.results | default([]) | selectattr('rc', 'defined') | selectattr('rc', 'eq', 0) }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Put the previous files back
+  ansible.builtin.copy:
+    src: "{{ item.backup_file }}"
+    dest: "{{ item.dest }}"
+    remote_src: true
+    mode: "0644"
+  loop: "{{ [sshd_dropin | default({}), sshd_main | default({})] | selectattr('backup_file', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.dest }}"
+
+- name: Remove a drop-in that was not there before
+  ansible.builtin.file:
+    path: "{{ sshd_dropin.dest }}"
+    state: absent
+  when: sshd_dropin | default({}) is changed and sshd_dropin.backup_file is not defined

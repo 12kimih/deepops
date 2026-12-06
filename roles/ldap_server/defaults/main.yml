@@ -26,6 +26,22 @@ ldap_server_organization: DeepOps
 #           hashes never leave this host. Switch to ldap once every node reads LDAP.
 ldap_server_password_source: ldap
 
+# The password policy of people's accounts: pwdPolicy attributes and their values
+# (slapo-ppolicy(5), OpenLDAP 2.6), which the server enforces on every bind and every
+# password change, whatever the client: a lockout after failed binds, a minimum length.
+# Empty, none of its checks applies. The read-only accounts have a policy of their own
+# with none, so no one can lock every host's lookups out by failing binds as sssd.
+# Whatever the policy, the server refuses a person's bind past their last day
+# (pwdEndTime, plugins/filter/directory.py). docs/deepops/accounts.md has the options.
+#   ldap_server_password_policy:
+#     pwdLockout: true            # lock after pwdMaxFailure failed binds in a row
+#     pwdMaxFailure: 10
+#     pwdFailureCountInterval: 900  # failures older than this are forgotten (seconds)
+#     pwdLockoutDuration: 900     # unlocked after this (seconds); 0 waits for an operator
+#     pwdCheckQuality: 2          # check every new password; refuse one it cannot check
+#     pwdMinLength: 12            # bytes
+ldap_server_password_policy: {}
+
 # The server's key and certificate, signed by the cluster CA for ldap_server_names.
 ldap_server_tls_dir: /etc/ldap/tls
 
@@ -44,3 +60,17 @@ ldap_server_backup_dir: /var/backups/slapd
 ldap_server_backup_keep: 14
 ldap_server_backup_schedule: "*-*-* 02:45:00"
 ldap_server_backup_script: /usr/local/sbin/slapd-backup
+
+# Copies off this host, the way the Slurm controller's backups are kept (roles/
+# slurm_backup, cluster_tools.ldap_backup on its code): each destination {path, owner,
+# daily, weekly, prepare_host} as in slurm_backup_destinations (an NFS export with
+# root_squash written as owner, its directory made on prepare_host), a dated set of both
+# dumps each day at ldap_server_backup_schedule, a monthly restore test of the first
+# destination's newest set (slapadd into a scratch directory, never the live database)
+# and the metrics (ldap_backup_*, as slurm_backup_*). The sets hold every password hash:
+# only a destination few can read. Empty: the local dumps alone, and emptying it later
+# removes the timers, units and metrics (the sets stay).
+ldap_server_backup_destinations: []
+ldap_server_backup_restore_test_schedule: "*-*-01 05:45:00"
+ldap_server_backup_weekly_day: 7
+ldap_server_backup_step_timeout: 3600

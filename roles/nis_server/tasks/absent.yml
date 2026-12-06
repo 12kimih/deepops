@@ -26,3 +26,26 @@
     component_record_action: absent
     component_record_items: "{{ nis_server_items }}"
     component_record_exclusive_packages: [ypserv]
+
+# The maps ypinit and make generated (/var/yp/<domain>/, every domain the host served,
+# shadow.byname with every password hash among them) and ypinit's server list: no
+# package owns them, so the purge leaves them. Once no NIS server is installed they
+# serve no one, whoever built them; ypbind's binding directory is the client's.
+- name: Read the installed packages
+  ansible.builtin.package_facts:
+
+- name: Find the NIS maps no server serves any longer
+  find_present:
+    paths: /var/yp
+    file_type: directory
+    excludes: [binding]
+    recurse: false
+  register: nis_server_maps
+  when: "'ypserv' not in ansible_facts.packages"
+
+- name: Remove the NIS maps and the server list
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ (nis_server_maps.files | default([]) | map(attribute='path') | sort) + ['/var/yp/ypservers'] }}"
+  when: "'ypserv' not in ansible_facts.packages"

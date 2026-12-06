@@ -44,19 +44,27 @@ The tree is RFC 2307: what NIS served, one to one, so the move keeps every UID a
 
 | Branch | Entries |
 |---|---|
-| `ou=people` | `uid=<login>`: the roster UID, GID = UID, home, shell. Someone who has left keeps the entry, so the UID stays reserved. The entry is expired (`shadowExpire: 1`), with a nologin shell and no password, so SSSD refuses every login, SSH keys included. |
+| `ou=people` | `uid=<login>`: the roster UID, GID = UID, home, shell. Someone who has left keeps the entry, so the UID stays reserved. The entry is expired (`shadowExpire: 1`, `pwdEndTime` 1970-01-02), with a nologin shell and no password, so SSSD refuses every login, SSH keys included, and the server refuses every bind. |
 | `ou=groups` | the per-user groups (GID = UID) and `directory_groups_all` (`directory_groups` and the collaboration folders' groups), members as `memberUid` |
 | `ou=netgroups` | `directory_netgroups` as `nisNetgroupTriple` `(,user,)` |
-| `ou=services` | the read-only accounts |
+| `ou=services` | the read-only accounts, under the `services` password policy |
+| `ou=policies` | the password policies (`slapo-ppolicy(5)`): `people`, the default, from `ldap_server_password_policy`; `services`, the read-only accounts', with none of its checks |
 
 Each run makes the tree match the roster (`roles/ldap_server/library/ldap_tree.py`).
-Under groups, netgroups and services, anything the roster does not declare is removed.
+Under groups, netgroups, services and policies, anything the roster does not declare is removed.
 People are never removed. An account the roster does not list stops the run, so the
 roster gains it as `status: left`.
 Someone leaving has `ends:` (their last day) and keeps logging in for
 `people_leave_grace_days` (60, `cluster_user_stale_days`) more days: the entry's `shadowExpire` and the local
 account's expiry are that day, both from `people_login_ends` (one derivation,
 `people_login_expires` in plugins/filter/people.py), so login stops then without a deploy.
+The entry's `pwdEndTime` is 00:00 UTC of the same day: from then the server itself
+refuses the person's binds (the password policy overlay), so every client stops them,
+the portal's login (Dex, which checks no expiry) included, as `sssd-ldap(5)` recommends
+("the LDAP server should deny the bind request"). An SSH login with a password then
+fails at the password step ("Permission denied", counted by fail2ban like a wrong
+password) rather than at the account check ("account has expired"); a key login still
+meets the account check.
 Slurm stops earlier, the day after `ends`, also without a deploy: with
 `slurm_enable_submit_holds`, `roles/submit_holds` holds everyone past their end, and
 `sbatch`, `srun` and `salloc` refuse their new jobs with the dates (running jobs go on).
@@ -75,7 +83,8 @@ before the hash).
 
 Access rules:
 
-- A password is readable by nobody. A bind checks it, and its owner may change it.
+- A password is readable by nobody. A bind checks it, and its owner may change it. The
+  old passwords a policy keeps (`pwdHistory`) are readable by nobody.
 - Everything else is readable by whoever bound: SSSD, Dex, a person.
 - Anonymous binds see nothing.
 - `olcSecurity: ssf=71` refuses any operation that is not over TLS or the local socket.
@@ -91,8 +100,43 @@ their expiry (`ldap_tls_cert_not_after_seconds`, `ldap_ca_tls_cert_not_after_sec
 `playbooks/generic/authentication.yml` then, which renews it and restarts slapd. An
 expired certificate takes every SSSD client offline (`ldap_tls_reqcert = demand`).
 
+### Password policy
+
+The overlay is always on; with `ldap_server_password_policy` empty (the default) it
+checks nothing but `pwdEndTime`. Its settings are `pwdPolicy` attributes
+(`slapo-ppolicy(5)`); the documented ones that matter here:
+
+| Setting | What a person sees |
+|---|---|
+| `pwdLockout: true`, `pwdMaxFailure: N`, `pwdFailureCountInterval: S` | After N failed binds in a row (within S seconds) every login with the password fails, the right one too, with the same "Permission denied" or "Invalid credentials" as a wrong one: the server tells no one the account is locked (`ppolicy_use_lockout` off). SSH keys still work (no bind). |
+| `pwdLockoutDuration: S` | The lock lifts by itself after S seconds; 0 keeps it until an operator lifts it. |
+| `pwdCheckQuality: 2`, `pwdMinLength: N` | A new password shorter than N bytes is refused, by `passwd` and by `ldappasswd` alike ("Password fails quality checking policy"); a value a user sends already hashed is refused too, since its length cannot be checked. |
+
+The read-only accounts are under `services`, which never locks: failed binds against
+`sssd`'s name cannot take every host's lookups offline. Root over `ldapi:///` is a
+password administrator: it may set any password, and the shadow mirror's hashes pass.
+The overlay checks length only; complexity and dictionary checks stay with
+`pam_pwquality`, which only `passwd` through PAM runs. An operator lifts a lock on the
+server:
+
+```sh
+sudo ldapmodify -Y EXTERNAL -H ldapi:/// <<'EOF'
+dn: uid=<login>,ou=people,<suffix>
+changetype: modify
+delete: pwdAccountLockedTime
+EOF
+```
+
 A daily timer dumps the configuration and the tree into `/var/backups/slapd` (root only:
-the tree holds password hashes).
+the tree holds password hashes). That copy dies with the server's disk, and with it
+every password (the roster rebuilds everything else). `ldap_server_backup_destinations`
+keeps sets elsewhere the way the Slurm controller's backups are kept
+(`slurm_backup_destinations`, the same code: `cluster_tools.ldap_backup`): a dated
+directory of both dumps and their checksums each day, an NFS export with root_squash
+written as its `owner`, a monthly restore test that loads the newest set into a scratch
+directory with `slapadd`, and the same metrics as the Slurm backups' under the prefix
+`ldap_backup_` (last run, success, size and status per destination; the restore test's).
+A destination holds every password hash: choose one only administrators can read.
 
 ## Moving from NIS to LDAP
 
@@ -146,6 +190,13 @@ Run each command from `~/deepops`. Preview with `--check` first.
    uv run ansible-playbook -K playbooks/utilities/retire-local-accounts.yml -l <controller>
    ```
 
+   An administrator whose local account stays on the controller (the path in when the
+   directory is down, `cluster_sudoers_local_people`) has two passwords: `passwd` there
+   changes the local one only (in common-password `pam_unix`, `[success=2]`, comes first
+   and jumps past `pam_sss` on success), while the compute nodes and the portal check the
+   directory's. Change that one on the controller with
+   `LDAPTLS_CACERT=/etc/ldap/deepops-ca.crt ldappasswd -x -ZZ -H ldap://<controller> -D uid=<login>,ou=people,<suffix> -W -A -S`.
+
    The playbook keeps a copy of `passwd`, `group`, `shadow` and `gshadow` under
    `/var/backups/deepops-local-accounts`. It removes an entry only where the directory
    answers with the same number. It keeps the break-glass administrators, the members of
@@ -189,8 +240,10 @@ Setting the group back to `""` removes the files.
 - **Check a node:** `sssctl domain-status cluster` and `sssctl user-checks <login>`.
 - **Restore** into an empty server:
   1. Stop slapd.
-  2. `slapadd -n 0 -F /etc/ldap/slapd.d` from the newest `slapd-0-*.ldif.gz`.
-  3. `slapadd -n 1` from `slapd-1-*.ldif.gz`.
+  2. `slapadd -n 0 -F /etc/ldap/slapd.d` from the newest `slapd-0-*.ldif.gz`, or
+     `slapd-0.ldif.gz` of the newest `daily/<date>/` set at a destination (check it
+     with `sha256sum -c SHA256SUMS` there first).
+  3. `slapadd -n 1` from `slapd-1-*.ldif.gz` (or the set's `slapd-1.ldif.gz`).
   4. `chown -R openldap:openldap /etc/ldap/slapd.d /var/lib/ldap`.
   5. Start slapd and rerun the playbook.
 

@@ -1,0 +1,65 @@
+#!/usr/bin/python3
+"""Whether this host can listen on each ADDRESS:PORT the way ssh.socket will.
+
+    listen-probe FREEBIND BINDIPV6ONLY ADDRESS:PORT...
+
+FREEBIND (yes/no) and BINDIPV6ONLY (default, both, ipv6-only) are ssh.socket's own
+settings (systemctl show), so the probe binds as systemd does (systemd.socket(5)):
+SO_REUSEADDR, IP_FREEBIND or IPV6_FREEBIND, IPV6_V6ONLY for ipv6-only, then listen.
+Each socket is closed at once. Exit 0 when every address can be bound; exit 1 naming
+each one that cannot (a port another service holds), so the caller keeps the socket
+on its old addresses. roles/sshd; Python 3, standard library only.
+"""
+
+import socket
+import sys
+
+IP_FREEBIND = getattr(socket, "IP_FREEBIND", 15)  # linux/in.h
+IPV6_FREEBIND = 78  # linux/in6.h; Python names no constant for it
+
+
+def parse(endpoint):
+    """(family, address, port) from 0.0.0.0:22 or [::]:22."""
+    host, _, port = endpoint.rpartition(":")
+    if host.startswith("[") and host.endswith("]"):
+        return socket.AF_INET6, host[1:-1], int(port)
+    return socket.AF_INET, host, int(port)
+
+
+def probe(endpoint, freebind, v6only):
+    """None when ENDPOINT can be bound and listened on, else why not."""
+    family, host, port = parse(endpoint)
+    with socket.socket(family, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if freebind:
+            if family == socket.AF_INET6:
+                s.setsockopt(socket.IPPROTO_IPV6, IPV6_FREEBIND, 1)
+            else:
+                s.setsockopt(socket.IPPROTO_IP, IP_FREEBIND, 1)
+        if family == socket.AF_INET6 and v6only != "default":
+            s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1 if v6only == "ipv6-only" else 0)
+        try:
+            s.bind((host, port))
+            s.listen(1)
+        except OSError as e:
+            return e.strerror
+    return None
+
+
+def main(argv):
+    if len(argv) < 3:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    freebind, v6only = argv[0] == "yes", argv[1]
+    failed = []
+    for endpoint in argv[2:]:
+        why = probe(endpoint, freebind, v6only)
+        if why:
+            failed.append(f"{endpoint}: {why}")
+    for line in failed:
+        print(line)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

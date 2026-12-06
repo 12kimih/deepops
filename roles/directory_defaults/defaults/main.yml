@@ -74,8 +74,10 @@ directory_groups_exclusive: true
 directory_netgroups: []
 
 # Name-service caches no node runs: nscd keeps answers up to an hour, so a revoked
-# admin kept sudo; SSSD keeps its own cache, with invalidation, and its docs say not to
-# run nscd beside it.
+# admin kept sudo; SSSD keeps its own cache, with invalidation, and logs at start when
+# it finds nscd: "It is recommended not to run NSCD in parallel with SSSD, unless NSCD is
+# configured not to cache the passwd, group, netgroup and services nsswitch maps"
+# (SSSD 2.9 src/monitor/monitor.c; its man pages say nothing of nscd).
 directory_remove_caches: [nscd, unscd]
 
 # --- LDAP (with ldap_suffix set) ---------------------------------------------------

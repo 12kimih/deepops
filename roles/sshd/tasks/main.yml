@@ -113,87 +113,83 @@
       when: ansible_facts.os_family == "Debian"
 
     # A configuration sshd rejects would leave no way in: the files are written, sshd
-    # checks them together, and anything it refuses is put back as it was.
-    - name: Write and check the configuration
+    # checks them together, and anything it refuses is put back as it was. What it
+    # accepts is applied by tasks/apply.yml, which puts it all back too when ssh.socket
+    # cannot bind or sshd does not answer.
+    - name: Write, check and apply the configuration
       block:
-        - name: Write the site's settings
-          ansible.builtin.template:
-            src: 10-deepops.conf.j2
-            dest: /etc/ssh/sshd_config.d/10-deepops.conf
-            owner: root
-            group: root
-            mode: "0644"
-            backup: true
-          register: sshd_dropin
+        - name: Write and check the configuration
+          block:
+            - name: Write the site's settings
+              ansible.builtin.template:
+                src: 10-deepops.conf.j2
+                dest: /etc/ssh/sshd_config.d/10-deepops.conf
+                owner: root
+                group: root
+                mode: "0644"
+                backup: true
+              register: sshd_dropin
 
-        # The package's file: its hand edits move to the drop-in (sshd_settings).
-        - name: Put back the package's own sshd_config (Debian family)
-          ansible.builtin.copy:
-            content: "{{ sshd_package_config.content | b64decode }}"
-            dest: /etc/ssh/sshd_config
-            owner: root
-            group: root
-            mode: "0644"
-            backup: true
-          register: sshd_main
-          when: ansible_facts.os_family == "Debian"
+            # The package's file: its hand edits move to the drop-in (sshd_settings).
+            - name: Put back the package's own sshd_config (Debian family)
+              ansible.builtin.copy:
+                content: "{{ sshd_package_config.content | b64decode }}"
+                dest: /etc/ssh/sshd_config
+                owner: root
+                group: root
+                mode: "0644"
+                backup: true
+              register: sshd_main
+              when: ansible_facts.os_family == "Debian"
 
-        - name: Make the directory for the drop-ins set aside
-          ansible.builtin.file:
-            path: "{{ sshd_aside_dir }}"
-            state: directory
-            owner: root
-            group: root
-            mode: "0700"
-          when: sshd_foreign.matched > 0
+            - name: Make the directory for the drop-ins set aside
+              ansible.builtin.file:
+                path: "{{ sshd_aside_dir }}"
+                state: directory
+                owner: root
+                group: root
+                mode: "0700"
+              when: sshd_foreign.matched > 0
 
-        # mv keeps each file as it was (owner, mode, a symlink as a symlink).
-        - name: Set aside the drop-ins this role did not write
-          change_command:
-            argv: [mv, --, "{{ item }}", "{{ sshd_aside_dir }}/"]
-          loop: "{{ sshd_foreign.files | map(attribute='path') | sort }}"
-          register: sshd_aside
+            # mv keeps each file as it was (owner, mode, a symlink as a symlink).
+            - name: Set aside the drop-ins this role did not write
+              change_command:
+                argv: [mv, --, "{{ item }}", "{{ sshd_aside_dir }}/"]
+              loop: "{{ sshd_foreign.files | map(attribute='path') | sort }}"
+              register: sshd_aside
 
-        - name: Let sshd check the whole configuration
+            - name: Let sshd check the whole configuration
+              ansible.builtin.command:
+                argv: [sshd, -t]
+              register: sshd_check
+              changed_when: false
+              when:
+                - not ansible_check_mode  # a preview wrote nothing (a command is skipped there anyway)
+                - sshd_dropin is changed or sshd_main is changed or sshd_aside is changed
+          rescue:
+            - name: Put the previous configuration back
+              ansible.builtin.include_tasks: restore.yml
+
+            # Which step failed, as it said it: only sshd -t's own refusal is called one.
+            - name: Report the refused configuration
+              ansible.builtin.fail:
+                msg: >-
+                  {{ ('sshd -t refused the new configuration: ' ~ (sshd_check.stderr | default('') | trim))
+                     if sshd_check.rc | default(0) != 0
+                     else (ansible_failed_task.name ~ ' failed: ' ~ (ansible_failed_result.msg | default('') | trim)) }}
+                  The previous files are back in place.
+
+        - name: Read the ports the new configuration gives
           ansible.builtin.command:
-            argv: [sshd, -t]
-          register: sshd_check
+            argv: [sshd, -T]
+          register: sshd_after
           changed_when: false
-          when:
-            - not ansible_check_mode  # a preview wrote nothing (a command is skipped there anyway)
-            - sshd_dropin is changed or sshd_main is changed or sshd_aside is changed
-      rescue:
-        - name: Put the drop-ins set aside back
-          change_command:
-            argv: [mv, --, "{{ sshd_aside_dir }}/{{ item.item | basename }}", /etc/ssh/sshd_config.d/]
-          loop: "{{ sshd_aside.results | default([]) | selectattr('rc', 'defined') | selectattr('rc', 'eq', 0) }}"
-          loop_control:
-            label: "{{ item.item }}"
+          check_mode: false  # read-only; --check needs the result
+          when: not ansible_check_mode
 
-        - name: Put the previous files back
-          ansible.builtin.copy:
-            src: "{{ item.backup_file }}"
-            dest: "{{ item.dest }}"
-            remote_src: true
-            mode: "0644"
-          loop: "{{ [sshd_dropin | default({}), sshd_main | default({})] | selectattr('backup_file', 'defined') | list }}"
-          loop_control:
-            label: "{{ item.dest }}"
-
-        - name: Remove a drop-in that was not there before
-          ansible.builtin.file:
-            path: /etc/ssh/sshd_config.d/10-deepops.conf
-            state: absent
-          when: sshd_dropin | default({}) is changed and sshd_dropin.backup_file is not defined
-
-        # Which step failed, as it said it: only sshd -t's own refusal is called one.
-        - name: Report the refused configuration
-          ansible.builtin.fail:
-            msg: >-
-              {{ ('sshd -t refused the new configuration: ' ~ (sshd_check.stderr | default('') | trim))
-                 if sshd_check.rc | default(0) != 0
-                 else (ansible_failed_task.name ~ ' failed: ' ~ (ansible_failed_result.msg | default('') | trim)) }}
-              The previous files are back in place.
+        - name: Apply the configuration
+          ansible.builtin.include_tasks: apply.yml
+          when: not ansible_check_mode
       # The copies exist only for the rollback.
       always:
         - name: Remove the copies kept for the rollback
@@ -203,75 +199,6 @@
           loop: "{{ [sshd_dropin | default({}), sshd_main | default({})] | selectattr('backup_file', 'defined') | list }}"
           loop_control:
             label: "{{ item.backup_file }}"
-
-    - name: Read the ports the new configuration gives
-      ansible.builtin.command:
-        argv: [sshd, -T]
-      register: sshd_after
-      changed_when: false
-      check_mode: false  # read-only; --check needs the result
-      when: not ansible_check_mode
-
-    - name: Apply it
-      when:
-        - not ansible_check_mode
-        - sshd_dropin is changed or sshd_main is changed or sshd_aside is changed
-      vars:
-        # The socket's ListenStream comes from both Port and ListenAddress.
-        _ports_before: "{{ sshd_before.stdout_lines | select('match', '^(port|listenaddress) ') | sort | list }}"
-        _ports_after: "{{ sshd_after.stdout_lines | select('match', '^(port|listenaddress) ') | sort | list }}"
-        _socket: "{{ sshd_socket.stdout | default('') in ['enabled', 'enabled-runtime', 'static'] }}"
-        _service: "{{ 'ssh' if ansible_facts.os_family == 'Debian' else 'sshd' }}"
-      block:
-        # New ports and addresses reach the socket only through the generator; the
-        # sessions in place are their own processes and stay.
-        - name: Move ssh.socket to the new ports and addresses
-          systemd_unit:
-            name: ssh.socket
-            state: restarted
-            daemon_reload: true
-          when: _socket | bool and _ports_before != _ports_after
-
-        # Socket-started sshd that is idle reads the file at the next login: nothing to
-        # reload then.
-        - name: Look at the sshd service
-          ansible.builtin.command:
-            argv: [systemctl, is-active, "{{ _service }}"]
-          register: sshd_service
-          changed_when: false
-          failed_when: false
-          check_mode: false  # read-only
-
-        - name: Reload sshd
-          systemd_unit:
-            name: "{{ _service }}"
-            state: reloaded
-          when:
-            - not (_socket | bool) or _ports_before == _ports_after
-            - sshd_service.stdout == 'active' or not (_socket | bool)
-
-    # A host key back, not an open port: ssh.socket accepts the connection even when the
-    # sshd it starts cannot run. Each address sshd listens on; a wildcard one through
-    # the loopback.
-    - name: Check sshd answers on every address
-      ansible.builtin.command:
-        argv:
-          - ssh-keyscan
-          - -T
-          - "10"
-          - -p
-          - "{{ item.rsplit(':', 1) | last }}"
-          - "{{ {'0.0.0.0': '127.0.0.1', '::': '::1'}.get(_host, _host) }}"
-      vars:
-        _host: "{{ (item.rsplit(':', 1) | first).strip('[]') }}"
-      register: sshd_keyscan
-      until: sshd_keyscan.stdout is search('ssh-|ecdsa-')
-      retries: 3
-      delay: 5
-      changed_when: false
-      check_mode: false  # read-only
-      loop: "{{ sshd_after.stdout_lines | select('match', '^listenaddress ') | map('regex_replace', '^listenaddress ', '') | list }}"
-      when: not ansible_check_mode
 
 - name: Record what this role writes
   ansible.builtin.include_role:

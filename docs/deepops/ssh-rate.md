@@ -46,9 +46,12 @@ pam_exec has no timeout of its own: the gate, the decision and its interpreter m
 on local disk, and the role refuses to deploy when one is on NFS or another network
 filesystem. A refusal is logged (`journalctl -t ssh-rate`).
 
-What a refused person sees: sshd shows the message (`새 SSH 접속 차단: ...`,
-with the limit, when it opens again and the docs link) to a password
-login only; a key login sees "Connection closed". So a refusal is never silent:
+What a refused person sees: sshd sends the message (`새 SSH 접속 차단: ...`,
+with the limit, when it opens again and the docs link) as the login banner and then
+closes the connection, for a password and a key login alike (OpenSSH 9.6 auth2.c sends
+PAM's account messages as a banner before "Access denied ... by PAM account
+configuration"); a client that hides banners (`-q`, `LogLevel ERROR`)
+shows only "Connection closed". So a refusal is never silent:
 
 - the person gets a DM when it starts, and one at the warning level, again daily while
   it lasts (`slurm-usage-report --ssh`, every 5 minutes on the report's host);

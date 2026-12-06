@@ -9,7 +9,10 @@ description:
     the listed values (an empty list removes the attribute); attributes it does not list
     are left alone. One modify per entry, so values slapd checks together (a TLS
     certificate and its key) change together.
-  - An attribute in an entry's C(merge) list only gains values, never loses one.
+  - An attribute in an entry's C(merge) list only gains values, never loses one: the
+    missing ones are added (an LDAP add, which cn=config needs for olcModuleLoad, whose
+    values it cannot delete). A value matches one slapd numbered ({1}ppolicy).
+  - Operational attributes an entry lists (pwdEndTime) are read and set like the others.
   - Under each DN in I(prune), children no entry declares are deleted; under each DN in
     I(report) they are only returned (C(undeclared)).
   - I(secrets) maps a DN to attributes whose values are secret (password hashes): they
@@ -61,6 +64,8 @@ undeclared:
   type: list
 """
 
+import re
+
 from ansible.module_utils import deepops_diff
 from ansible.module_utils.basic import AnsibleModule, missing_required_lib
 
@@ -87,18 +92,26 @@ def depth(dn):
     return len(ldap.dn.str2dn(dn))
 
 
+ORDERED = re.compile(r"^\{\d+\}")
+
+
 def changes(current, attributes, merge=()):
-    """[(name, values)] to replace: what differs between CURRENT ({lower name: [str]})
-    and the declared ATTRIBUTES (a pure function, for the tests)."""
+    """[(op, name, values)]: what makes CURRENT ({lower name: [str]}) the declared
+    ATTRIBUTES; op is "replace" (the values, or none to remove it) or, for a merged
+    attribute, "add" (only the missing values). A pure function, for the tests."""
     out = []
     for name, values in attributes.items():
         values = [str(v) for v in values]
         have = current.get(name.lower(), [])
         if name in merge:
-            values = have + [v for v in values if v not in have]
+            known = set(have) | {ORDERED.sub("", v) for v in have}
+            missing = [v for v in values if v not in known]
+            if missing:
+                out.append(("add", name, missing))
+            continue
         fold = (lambda v: v.lower()) if name.lower() == "objectclass" else (lambda v: v)
         if {fold(v) for v in have} != {fold(v) for v in values}:
-            out.append((name, values))
+            out.append(("replace", name, values))
     return out
 
 
@@ -122,9 +135,11 @@ def main():
         conn = ldap.initialize(p["uri"])
         conn.sasl_interactive_bind_s("", ldap.sasl.external())
 
-        def read(dn):
+        def read(dn, names):
+            # Every user attribute, and the declared ones by name: an operational one
+            # comes back only when asked for.
             try:
-                [(_, attrs)] = conn.search_s(dn, ldap.SCOPE_BASE, "(objectClass=*)", ["*"])
+                [(_, attrs)] = conn.search_s(dn, ldap.SCOPE_BASE, "(objectClass=*)", ["*", *names])
             except ldap.NO_SUCH_OBJECT:
                 return None
             return {k.lower(): [v.decode() for v in vs] for k, vs in attrs.items()}
@@ -133,7 +148,7 @@ def main():
         for entry in sorted(p["entries"], key=lambda e: depth(e["dn"])):
             dn = entry["dn"]
             attrs = {**(entry.get("attributes") or {}), **(p["secrets"].get(dn) or {})}
-            current = read(dn)
+            current = read(dn, sorted(attrs))
             if current is None:
                 add = {k: [str(v).encode() for v in vs] for k, vs in attrs.items() if vs}
                 if dn in p["passwords"] and "userPassword" not in add:
@@ -144,12 +159,12 @@ def main():
                 continue
             todo = changes(current, attrs, entry.get("merge") or ())
             if todo:
-                result["modified"][dn] = [name for name, _ in todo]
+                result["modified"][dn] = [name for _, name, _ in todo]
                 mods = [
-                    (ldap.MOD_REPLACE, name, [v.encode() for v in values])
+                    (ldap.MOD_ADD if op == "add" else ldap.MOD_REPLACE, name, [v.encode() for v in values])
                     if values
                     else (ldap.MOD_DELETE, name, None)
-                    for name, values in todo
+                    for op, name, values in todo
                 ]
                 if not check:
                     conn.modify_s(dn, mods)

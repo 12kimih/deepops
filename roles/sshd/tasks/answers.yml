@@ -1,0 +1,23 @@
+---
+# Whether sshd answers with a host key on each of sshd_answers_on (ADDRESS:PORT, as
+# sshd -T prints them); a wildcard address through the loopback. sshd_answers_ignore
+# records a failure in sshd_answers instead of failing.
+- name: Ask sshd for its host key on each address
+  ansible.builtin.command:
+    argv:
+      - ssh-keyscan
+      - -T
+      - "10"
+      - -p
+      - "{{ item.rsplit(':', 1) | last }}"
+      - "{{ {'0.0.0.0': '127.0.0.1', '::': '::1'}.get(_host, _host) }}"
+  vars:
+    _host: "{{ (item.rsplit(':', 1) | first).strip('[]') }}"
+  register: sshd_answers
+  until: sshd_answers.stdout is search('ssh-|ecdsa-')
+  retries: 3
+  delay: 5
+  changed_when: false
+  check_mode: false  # read-only
+  ignore_errors: "{{ sshd_answers_ignore | default(false) }}"
+  loop: "{{ sshd_answers_on }}"
