@@ -29,8 +29,12 @@ power_policy_settings:
   # refuses every write (ARA 285, every host here).
   # SATA links at full power (no link power management).
   - {path: class/scsi_host/host*/link_power_management_policy, value: max_performance}
-# The same at boot, before userspace: the governor and the ASPM policy from the first
-# instant, and NVMe autonomous power state transitions off (no runtime switch for it).
+# The same at boot, before userspace: the governor from the first instant, and NVMe
+# autonomous power state transitions off (no runtime switch for it). The ASPM policy
+# takes effect only where the kernel controls ASPM: its setter refuses while the
+# firmware keeps it (Linux drivers/pci/pcie/aspm.c, policy returns -EPERM when
+# aspm_disabled), as on every host here, where /sys/module/pcie_aspm/parameters/policy
+# stays "[default]"; it is kept for a host whose firmware hands ASPM to the OS.
 # A reboot applies them; until then the program holds the runtime settings.
 power_policy_kernel_args:
   - cpufreq.default_governor=performance

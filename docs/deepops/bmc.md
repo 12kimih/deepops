@@ -234,26 +234,44 @@ vendor, which tells you which default credentials to try.
 
 ## Cipher suites
 
-`bmc_cipher_suite` is pinned rather than negotiated because ipmitool asks for the
-strongest suite it knows and a BMC that does not offer it answers `invalid role` rather
-than falling back. Which suites a board offers is firmware- and model-dependent, and a
-mixed fleet will not agree:
+`bmc_cipher_suite` is pinned rather than negotiated. Without `-C`, ipmitool 1.8.19 asks
+the BMC which suites it supports and takes 17, else 3
+(`src/plugins/lanplus/lanplus.c`), but that list is what the firmware supports, not what
+`bmc_cipher_suites` left open: a BMC listing 17 with 17 closed refuses the session.
+Which suites a board offers is firmware- and model-dependent, and a mixed fleet will not
+agree:
 
 ```bash
 ipmitool -I open lan print 1 | grep -E "Cipher Suites|Cipher Suite Priv"
 ```
 
-`Cipher Suite Priv Max` maps **positionally onto the `RMCP+ Cipher Suites` list**, not
-onto suite numbers: with a list of `1,2,3,6,7,8,11,12,15,16,17`, a priv string of
-`aaaaaaaaXXXXXXX` means the first eight of those are administrator-capable and 15, 16
-and 17 are off. Read the two lines together or the string means nothing.
+How `Cipher Suite Priv Max` maps onto suites is **not settled**. The role reads it
+positionally onto the `RMCP+ Cipher Suites` list (with a list of
+`1,2,3,6,7,8,11,12,15,16,17`, `aaaaaaaaXXXXXXX` would mean the first eight of those are
+administrator-capable), which a firmware printing eleven levels for eleven listed suites
+fits. ipmitool's man page and source comment, FreeIPMI and OpenBMC read a position as
+the suite number (the first character is suite 0), under which the role's string opens
+other suites than intended. The IPMI 2.0 specification (LAN configuration parameters 23
+and 24) decides and could not be fetched. On a board where the role has written
+`bmc_cipher_suites: [3, 17]`, this tells which reading the firmware applies, without
+changing anything (root on the node, then from the management host with the BMC
+password in `IPMI_PASSWORD`):
+
+```bash
+sudo ipmitool -I open lan print 1 | grep -E "RMCP\+ Cipher Suites|Cipher Suite Priv Max"
+ipmitool -I lanplus -H <bmc> -U <user> -E -C 3 chassis power status   # opens: positional
+ipmitool -I lanplus -H <bmc> -U <user> -E -C 2 chassis power status   # opens: by number
+```
+
+Exactly one of the two opens. If it is `-C 2`, the role's strings are wrong for that
+firmware: set `bmc_cipher_suites: null` there until the role is changed.
 
 Suite 3 (HMAC-SHA1 + AES-128) is the default here because it is the one every IPMI 2.0
 implementation offers. Raise it only after checking that every board in the fleet lists
 the suite you pick.
 
 `bmc_cipher_suites` closes every suite it does not list, computed from that list in the
-same positional way (`plugins/filter/bmc.py`): `[3, 17]` on the board above writes
+positional way (`plugins/filter/bmc.py`): `[3, 17]` on the board above writes
 `XXaXXXXXXXaXXXX`. The role refuses a suite the board does not offer, and a list without
 `bmc_cipher_suite`, which would cut off its own out-of-band power control. It configures
 over KCS, which uses no suite, so a mistake stays repairable in-band.

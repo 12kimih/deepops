@@ -22,6 +22,18 @@
       kernel.core_pattern: "{{ coredump_core_pattern }}"
     host_baseline_sysctl_file: "{{ coredump_sysctl_file }}"
 
+- name: Apply the core pattern again after each package operation
+  ansible.builtin.copy:
+    dest: "{{ coredump_apt_hook_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      // Managed by DeepOps (roles/coredump): systemd-coredump's postinst resets
+      // kernel.core_pattern at runtime; this applies the role's setting again.
+      DPkg::Post-Invoke { "if [ -r {{ coredump_sysctl_file }} ]; then /usr/lib/systemd/systemd-sysctl {{ coredump_sysctl_file }} || true; fi"; };
+  when: ansible_facts.os_family == 'Debian'
+
 # systemd-coredump reads its settings for every crash: nothing to restart. A file no
 # longer wanted goes with the record below (only an earlier run needed it).
 - name: Create the settings directory

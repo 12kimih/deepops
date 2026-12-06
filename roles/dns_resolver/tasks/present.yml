@@ -57,7 +57,25 @@
   systemd_unit:
     name: unbound
     enabled: true
-    state: "{{ 'restarted' if dns_resolver_conf is changed else 'started' }}"
+    state: started
+  register: dns_resolver_started
+
+# A running unbound takes a changed configuration without a gap in answering:
+# unbound-control(8) reload_keep_cache "Reload the server but try to keep the RRset and
+# message cache if (re)configuration allows for it". Where the control socket is off,
+# a restart (a moment without answers, the cache lost: unbound keeps nothing else in
+# memory; the DNSSEC trust anchor lives in its file).
+- name: Load the changed configuration into the running unbound
+  when: dns_resolver_conf is changed and dns_resolver_started is not changed
+  block:
+    - name: Reload unbound, keeping its cache
+      change_command:
+        argv: [unbound-control, reload_keep_cache]
+  rescue:
+    - name: Restart unbound
+      systemd_unit:
+        name: unbound
+        state: restarted
 
 # Before the host depends on it: unbound must resolve, and answer NXDOMAIN for a
 # blocked name. Only a listed one proves the block: any .invalid name is NXDOMAIN anyway.

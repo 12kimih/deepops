@@ -1,8 +1,12 @@
 """roles/netplan on scratch configurations, under --check: what it writes, what it sets
-aside, and that every change goes through the way back (apply.yml)."""
+aside, that every change goes through the way back (apply.yml), staged and checked by
+netplan's generator first, and what apply.yml refuses: a change to the link the run comes
+in on, a change while an earlier one is unfinished, several hosts at once. The filter
+that decides which definitions carry a link is tested on its own below."""
 
 import base64
 import json
+import os
 import re
 import subprocess
 import sys
@@ -13,6 +17,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import unrecorded  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import in_tree  # noqa: E402
+
+changes = in_tree.load("plugins/filter/netplan.py").netplan_connection_changes
 
 CONFIG = {
     "version": 2,
@@ -42,17 +51,31 @@ class Netplan(unittest.TestCase):
         self.dir.mkdir()
         (self.base / "play.yml").write_text(PLAY)
 
-    def check(self):
-        extra = {"netplan_dir": str(self.dir), "deepops_state_dir": str(self.base), "netplan_config": CONFIG,
-                 "netplan_wait_online": False}  # fmt: skip
-        done = subprocess.run(
-            ["ansible-playbook", "-i", "localhost,", "--check", str(self.base / "play.yml"), "-e", json.dumps(extra)],
-            cwd=ROOT, capture_output=True, text=True, timeout=unrecorded.TIMEOUT,
-            env=unrecorded.env(ANSIBLE_ROLES_PATH=str(ROOT / "roles")),
+    def play(self, config=CONFIG, hosts="localhost,", session=None, play="play.yml", **more):
+        extra = {"netplan_dir": str(self.dir), "deepops_state_dir": str(self.base), "netplan_config": config,
+                 "netplan_wait_online": False, "netplan_rollback_dir": str(self.base / "rollback"),
+                 "netplan_stage_dir": str(self.base / "stage"), "ansible_connection": "local", **more}  # fmt: skip
+        env = unrecorded.env(ANSIBLE_ROLES_PATH=str(ROOT / "roles"))
+        env.pop("SSH_CONNECTION", None)
+        if session:
+            env["SSH_CONNECTION"] = session
+        return subprocess.run(
+            ["ansible-playbook", "-i", hosts, "--check", str(self.base / play), "-e", json.dumps(extra)],
+            cwd=ROOT, capture_output=True, text=True, timeout=unrecorded.TIMEOUT, env=env,
         )  # fmt: skip
+
+    def check(self, **kwargs):
+        done = self.play(**kwargs)
         self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
         decided = json.loads(base64.b64decode(re.search(r"DECIDED=([A-Za-z0-9+/=]+)", done.stdout).group(1)))
         return decided, done.stdout
+
+    def refused(self, text, **kwargs):
+        done = self.play(**kwargs)
+        self.assertNotEqual(done.returncode, 0, done.stdout[-2000:])
+        self.assertIn(text, done.stdout)
+        self.assertNotIn("Arm the way back", done.stdout)
+        return done.stdout
 
     def test_a_host_already_configured_so_is_left_alone(self):
         (self.dir / "01-netcfg.yaml").write_text(HAND % "10.0.0.5/16")  # another layout, same data
@@ -74,13 +97,154 @@ class Netplan(unittest.TestCase):
         (self.dir / "01-netcfg.yaml").write_text(HAND % "10.0.0.9/16")
         decided, out = self.check()
         self.assertEqual(decided, {"differs": True, "foreign": []})
-        for step in (
-            "Keep the current configuration",
-            "Arm the way back",
-            "Preview applying",
-            "Disarm the way back",
-        ):
-            self.assertIn(step, out)
+        steps = ["Check netplan accepts the staged configuration", "Refuse a change to the link",
+                 "Keep the current configuration", "Arm the way back", "Write ", "Preview applying",
+                 "Disarm the way back"]  # fmt: skip
+        positions = [out.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions), "staged and checked, then armed, then written")
+
+    def test_netplan_refuses_a_broken_change_before_anything_is_armed(self):
+        (self.dir / "01-netcfg.yaml").write_text(HAND % "10.0.0.9/16")
+        self.refused("Check netplan accepts the staged configuration",
+                     config={**CONFIG, "ethernets": {"eth0": {"addresses": ["not-an-address"]}}})  # fmt: skip
+
+    def test_a_change_to_the_link_of_the_session_is_refused_unless_allowed(self):
+        # The session's client is reached over the default route's interface; a change
+        # to its definition is refused, and allowed when the operator says so.
+        dev = subprocess.run(["ip", "-o", "route", "get", "192.0.2.1"], capture_output=True, text=True).stdout
+        dev = re.search(r" dev (\S+)", dev).group(1)
+        (self.dir / "01-netcfg.yaml").write_text(HAND.replace("eth0", dev) % "10.0.0.9/16")
+        config = {**CONFIG, "ethernets": {dev: {"addresses": ["10.0.0.5/16"], "dhcp4": False}}}
+        out = self.refused("the interface this run", config=config, session="192.0.2.1 50000 192.0.2.2 22")
+        self.assertIn(f"ethernets.{dev}: addresses", out)
+        self.check(
+            config=config, session="192.0.2.1 50000 192.0.2.2 22", netplan_allow_connection_change=True
+        )
+        # Another device's change passes with the same session.
+        (self.dir / "01-netcfg.yaml").write_text(HAND % "10.0.0.9/16")
+        self.check(session="192.0.2.1 50000 192.0.2.2 22")
+
+    def test_an_unfinished_earlier_change_stops_the_next(self):
+        (self.dir / "01-netcfg.yaml").write_text(HAND % "10.0.0.9/16")
+        (self.base / "rollback").mkdir()
+        (self.base / "rollback" / "rolled-back").write_text("rolled back at T: netplan apply exited 1\n")
+        out = self.refused("An earlier netplan change is unfinished")
+        self.assertIn("netplan apply exited 1", out)
+
+    def test_two_hosts_at_once_are_refused(self):
+        (self.dir / "01-netcfg.yaml").write_text(HAND % "10.0.0.9/16")
+        (self.base / "all.yml").write_text(PLAY.replace("hosts: localhost", "hosts: all"))
+        self.refused("one host at a time", hosts="localhost,other,", play="all.yml")
+
+
+class ConnectionChanges(unittest.TestCase):
+    BASE = {"renderer": "networkd",
+            "ethernets": {"up0": {"match": {"macaddress": "aa:bb:cc:00:00:01"}, "set-name": "up0",
+                                  "addresses": ["192.0.2.5/24"], "nameservers": {"addresses": ["192.0.2.53"]}},
+                          "mem1": {}, "mem2": {}, "other": {"addresses": ["198.51.100.1/24"]}},
+            "bonds": {"bond0": {"interfaces": ["mem1", "mem2"], "addresses": ["10.9.0.5/16"]}},
+            "vlans": {"vl7": {"id": 7, "link": "bond0"}}}  # fmt: skip
+
+    def after(self, path, value):
+        import copy
+
+        net = copy.deepcopy(self.BASE)
+        node = net
+        for key in path[:-1]:
+            node = node[key]
+        if value is None:
+            node.pop(path[-1])
+        else:
+            node[path[-1]] = value
+        return net
+
+    def test_the_link_its_routes_and_what_it_rests_on(self):
+        self.assertEqual(changes(self.BASE, self.after(("ethernets", "up0", "addresses"), ["192.0.2.6/24"]), "up0"),
+                         ["ethernets.up0: addresses"])  # fmt: skip
+        # A VLAN rests on a bond, which rests on its members: a member removed is a change.
+        self.assertEqual(
+            changes(self.BASE, self.after(("ethernets", "mem2"), None), "vl7"), ["ethernets.mem2 removed"]
+        )
+        self.assertEqual(
+            changes(self.BASE, self.after(("bonds", "bond0", "addresses"), []), "vl7"),
+            ["bonds.bond0: addresses"],
+        )
+
+    def test_what_does_not_carry_the_link_passes(self):
+        self.assertEqual(changes(self.BASE, self.after(("ethernets", "other", "addresses"), []), "up0"), [])
+        self.assertEqual(changes(self.BASE, self.after(("ethernets", "up0", "nameservers"), {}), "up0"), [])
+        self.assertEqual(
+            changes(self.BASE, self.after(("ethernets", "new0"), {"addresses": ["10.1.0.1/24"]}), "up0"), []
+        )
+        # An interface netplan does not configure is not netplan's to cut.
+        self.assertEqual(changes(self.BASE, self.BASE, "wg9"), [])
+
+    def test_a_definition_that_comes_to_match_the_link_is_a_change(self):
+        after = self.after(("ethernets", "new0"), {"match": {"name": "up*"}, "addresses": ["10.1.0.1/24"]})
+        self.assertEqual(changes(self.BASE, after, "up0"), ["ethernets.new0 added"])
+
+
+class WayBack(unittest.TestCase):
+    """The rollback the timer runs and the restore the rescue runs, as apply.yml renders
+    them, on scratch directories with a stand-in for netplan."""
+
+    def setUp(self):
+        import yaml
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.restore = yaml.safe_load((ROOT / "roles/netplan/vars/main.yml").read_text())["_netplan_restore"]
+        tasks = yaml.safe_load((ROOT / "roles/netplan/tasks/apply.yml").read_text())
+        armed = next(t for t in tasks if t.get("name") == "Arm the way back")["change_command"]["argv"]
+        self.rollback = armed[armed.index("-c") + 1].replace("{{ _netplan_restore }}", self.restore)
+        self.keep, self.dir, self.bin = self.base / "kept", self.base / "netplan", self.base / "bin"
+        (self.keep / "etc/netplan").mkdir(parents=True)
+        self.dir.mkdir()
+        self.bin.mkdir()
+        (self.keep / "etc/netplan/01.yaml").write_text("old 01\n")
+        (self.keep / "etc/netplan/60.yaml").write_text("old 60\n")
+        (self.dir / "01.yaml").write_text("new 01\n")
+        (self.dir / "02.yaml").write_text("new 02\n")
+
+    def sh(self, script, netplan_exit=0):
+        stub = self.bin / "netplan"
+        stub.write_text(f'#!/bin/sh\necho "$@" > {self.base}/netplan-args\nexit {netplan_exit}\n')
+        stub.chmod(0o755)
+        env = {"PATH": f"{self.bin}:/usr/bin:/bin"}
+        return subprocess.run(
+            ["sh", "-c", script, "x", str(self.keep), str(self.dir)], env=env, capture_output=True, text=True
+        )
+
+    def files(self, path):
+        return {p.name: p.read_text() for p in sorted(path.iterdir()) if p.is_file()}
+
+    def test_restore_puts_back_every_kept_file_and_only_those(self):
+        self.assertEqual(self.sh(self.restore).returncode, 0)
+        self.assertEqual(self.files(self.dir), {"01.yaml": "old 01\n", "60.yaml": "old 60\n"})
+
+    def test_the_rollback_keeps_the_tried_files_applies_with_them_and_records_the_result(self):
+        for code in (0, 1):
+            with self.subTest(netplan_exit=code):
+                (self.dir / "02.yaml").write_text("new 02\n")
+                done = self.sh(self.rollback, netplan_exit=code)
+                self.assertEqual(done.returncode, code, done.stderr)
+                self.assertEqual(self.files(self.dir), {"01.yaml": "old 01\n", "60.yaml": "old 60\n"})
+                self.assertIn("02.yaml", self.files(self.keep / "tried/etc/netplan"))
+                self.assertEqual(
+                    (self.base / "netplan-args").read_text().split(),
+                    ["apply", "--state", f"{self.keep}/tried"],
+                )
+                self.assertRegex((self.keep / "rolled-back").read_text(), rf"netplan apply exited {code}")
+
+    def test_a_restore_that_cannot_copy_is_recorded_and_applies_nothing(self):
+        (self.keep / "etc/netplan/01.yaml").chmod(0)
+        done = self.sh(self.rollback)
+        if os.geteuid() == 0:
+            self.skipTest("root reads any file")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("could not restore", (self.keep / "rolled-back").read_text())
+        self.assertFalse((self.base / "netplan-args").exists())
 
 
 if __name__ == "__main__":

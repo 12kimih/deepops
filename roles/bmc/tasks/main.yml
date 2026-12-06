@@ -156,6 +156,6 @@
     file: mgmt_network.yml
     apply:
       tags: [bmc]
-  when: bmc_mgmt_address | length > 0
+  when: bmc_mgmt_address | length > 0 and bmc_configure_mgmt_network | bool
   tags:
     - bmc

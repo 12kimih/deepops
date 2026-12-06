@@ -8,6 +8,14 @@ confdir {{ chrony_config_confdir }}
 {% for source in chrony_upstream %}
 {{ source }}
 {% endfor %}
+{% if chrony_serve_hosts | length > 1 %}
+# The other time servers of the cluster: orphan mode needs every server to poll all the
+# others (chrony.conf(5), local), so that with the upstream lost they follow the one with
+# the smallest reference ID instead of each its own clock.
+{% for host in chrony_serve_hosts if host != inventory_hostname %}
+server {{ chrony_serve_addresses[host] or host }} iburst
+{% endfor %}
+{% endif %}
 {% else %}
 # From the cluster's time servers ({{ chrony_serve_hosts | join(', ') }}).
 {% for host in chrony_serve_hosts %}

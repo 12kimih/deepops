@@ -23,8 +23,16 @@ coredump_core_pattern: "|/usr/lib/systemd/systemd-coredump %P %u %g %s %t %c %h 
 # package's file stays as shipped.
 coredump_apport_hook_dropin: /etc/systemd/system/systemd-coredump@.service.d/apport-coredump-hook.conf
 
+# systemd-coredump's own postinst applies the package's 50-coredump.conf at runtime on
+# every upgrade (/var/lib/dpkg/info/systemd-coredump.postinst), putting its core pattern
+# back until the next boot reads ours last. After each dpkg run apt starts this hook
+# (apt.conf(5) DPkg::Post-Invoke), which applies the role's file again; it must not
+# fail ("should any fail APT will abort"), hence `|| true`.
+coredump_apt_hook_file: /etc/apt/apt.conf.d/55deepops-coredump-sysctl
+
 # What this component installs, for its record (roles/component_record).
 coredump_items: >-
   {{ coredump_packages | map('regex_replace', '^', 'package:') | list
      + ['file:' ~ coredump_sysctl_file]
+     + (['file:' ~ coredump_apt_hook_file] if ansible_facts.os_family == 'Debian' else [])
      + (['dir:' ~ coredump_conf_file | dirname, 'file:' ~ coredump_conf_file] if coredump_settings | length > 0 else []) }}

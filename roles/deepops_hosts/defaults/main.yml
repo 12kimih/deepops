@@ -1,7 +1,10 @@
 # roles/deepops_hosts/defaults/main.yml
 ---
 
-# If set to true, basic IPv6 entries (localhost6, ip6-localnet, etc) are added.
+# If set to true, basic IPv6 entries (localhost6, ip6-localnet, etc) are added. Off, as
+# before: they give only the names ip6-localhost, ip6-loopback and localhost6 to ::1,
+# which nothing in the repository uses; "localhost" resolves from the 127.0.0.1 line (an
+# IPv6 caller gets ::ffff:127.0.0.1: `getent ahostsv6 localhost`).
 hosts_add_basic_ipv6: false
 
 # If set to true, an entry for every host managed by Ansible (this one included) is added.

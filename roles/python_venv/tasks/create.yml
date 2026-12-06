@@ -19,21 +19,51 @@
     cache_valid_time: 3600
   when: ansible_facts.os_family == "Debian" and python_venv_packages | length > 0
 
-# From scratch, so nothing of an earlier build stays; the record is written last.
+# Part of what a venv is built from: a distribution upgrade that replaces the interpreter
+# leaves the venv's link to it dangling, so a new version builds it again.
+- name: Read the interpreter's version
+  ansible.builtin.command:
+    argv: ["{{ python_venv_python }}", -c, "import platform; print(platform.python_version())"]
+  register: python_venv_version
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+# From scratch, beside the venv in use (python_venv_path is a link into
+# <path>.d/<digest>), so a service keeps its files while the new one is built; the
+# record is written last, then the link is replaced in one rename. The venv in use until
+# now stays until the next build (the caller restarts its service on python_venv_built);
+# older ones go. A directory at the path from the earlier layout moves into the store
+# first, a moment without the path, once.
 - name: Build the venv from its pinned requirements
   change_shell:
     cmd: |
       set -eu
       umask 022
-      venv={{ python_venv_path | quote }}
-      rm -rf "$venv"
-      {{ python_venv_python | quote }} -m venv "$venv"
+      link={{ python_venv_path | quote }}
+      store="$link.d"
+      new="$store/{{ _python_venv_digest[:16] }}"
+      mkdir -p "$store"
+      rm -rf "$new"
+      {{ python_venv_python | quote }} -m venv "$new"
       {% for step in python_venv_steps %}
-      printf '%s\n' {{ step.requirements | trim | quote }} > "$venv/requirements-{{ loop.index }}.txt"
-      "$venv/bin/pip" install --no-cache-dir --disable-pip-version-check --require-hashes \
-        {{ step.args | default('') }} -r "$venv/requirements-{{ loop.index }}.txt"
+      printf '%s\n' {{ step.requirements | trim | quote }} > "$new/requirements-{{ loop.index }}.txt"
+      "$new/bin/pip" install --no-cache-dir --disable-pip-version-check --require-hashes \
+        {{ step.args | default('') }} -r "$new/requirements-{{ loop.index }}.txt"
       {% endfor %}
-      printf '%s\n' {{ _python_venv_digest | quote }} > {{ _python_venv_record | quote }}
+      printf '%s\n' {{ _python_venv_digest | quote }} > "$new/.deepops-venv"
+      old=""
+      if [ -L "$link" ]; then
+        old="$store/$(basename "$(readlink "$link")")"
+      elif [ -e "$link" ]; then
+        old="$store/earlier-layout"
+        rm -rf "$old"
+        mv -T "$link" "$old"
+      fi
+      ln -sfn "$(basename "$store")/$(basename "$new")" "$link.new"
+      mv -T "$link.new" "$link"
+      for dir in "$store"/*; do
+        [ "$dir" = "$new" ] || [ "$dir" = "$old" ] || rm -rf "$dir"
+      done
     unless: [sh, -c, 'test "$(cat "$1" 2>/dev/null)" = "$2"', check, "{{ _python_venv_record }}", "{{ _python_venv_digest }}"]
   args:
     executable: /bin/bash

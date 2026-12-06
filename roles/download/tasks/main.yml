@@ -23,11 +23,16 @@
       not be under /tmp, /var/tmp or /dev/shm; use {{ deepops_cache_dir }}.
     quiet: true
 
+# root's whatever download_owner is: the directory is shared (deepops_cache_dir), and an
+# account owning it could rename or replace the files root fetched there between their
+# check and their use (a .deb dpkg installs). download_owner owns its own file and
+# unpack directory only.
 - name: Create the download directory
   ansible.builtin.file:
     path: "{{ download_dest | dirname }}"
     state: directory
-    owner: "{{ download_owner }}"
+    owner: root
+    group: root
     mode: "0755"
 
 # Under --check the directory above is not created, and get_url refuses a destination

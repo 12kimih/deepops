@@ -20,3 +20,8 @@ netplan_wait_online: true
 # puts the previous files back and applies them, and the run disarms it once Ansible
 # reaches the host again. Seconds the host waits for that.
 netplan_rollback_seconds: 300
+
+# A change to the definitions that carry the link the run itself comes in on (its
+# address, routes, the device's match) is refused: set true for one run (-e) to make it
+# anyway, with the way back above as the only safety.
+netplan_allow_connection_change: false
