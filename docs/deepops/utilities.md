@@ -74,6 +74,8 @@ reboots each as it empties and returns it to service. See
 | `utilities/security-audit.yml` | all | read-only security inventory of every host, compared across hosts |
 | `utilities/record-claims.yml` | slurm-cluster | records in each host's component record what a role the site holds back writes (its `tasks/claim.yml`), changing nothing else; see [host-drift.md](host-drift.md) |
 | `utilities/stale-files.yml` | slurm-cluster | what retired installs left behind and what no package, rule or component claims; changes nothing |
+| `utilities/site-facts.yml` | slurm-cluster | what only root can read, into the run history: each BMC's cipher suites and which ones a session opens, the forwarding state, the sockets listening beyond loopback with their uids, the RAID controller's background checks and cache policy, and which BMCs answer on each BMC network leg; changes nothing |
+| `utilities/nfs-tls-test.yml` | slurm-node | on the two compute nodes it is given, a two-node test of NFS with mutual TLS on throwaway exports, with its verdict and measurements; removes all it added; see [nfs-tls.md](nfs-tls.md) |
 
 ## GPUs
 

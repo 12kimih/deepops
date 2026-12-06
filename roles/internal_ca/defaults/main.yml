@@ -44,6 +44,11 @@ internal_ca_cert_days: 825
 internal_ca_renew_days: 30
 
 internal_ca_cert_names: []
+# What the certificate may be used for (extended key usage, RFC 5280 4.2.1.12):
+# serverAuth for a server; add clientAuth for one that also authenticates its host as a
+# TLS client (mutual TLS). A peer that checks the purpose refuses a certificate whose
+# list lacks it.
+internal_ca_cert_extended_key_usage: [serverAuth]
 internal_ca_cert_path: ""
 internal_ca_key_path: ""
 internal_ca_key_owner: root
