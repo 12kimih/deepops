@@ -81,6 +81,7 @@ from .slack import (
     MEMBER,
     DmCounts,
     DmLog,
+    NotDelivered,
     Slack,
     append,
     bar,
@@ -1118,10 +1119,11 @@ def disk(cfg, args):
                 continue
             try:
                 member = slack_id(row[2], cfg, slack, cache)
-                if member:
-                    text = disk_report.dm_text(row, cfg["holds_on"])
-                    slack.dm(member, *cards.notice("disk", text), kind="disk", login=row[2])
-                    told[disk_report.row_key(row)] = int(now)
+                text = disk_report.dm_text(row, cfg["holds_on"])
+                slack.dm(member, *cards.notice("disk", text), kind="disk", login=row[2])
+                told[disk_report.row_key(row)] = int(now)
+            except NotDelivered:
+                pass  # not linked: counted for SlackDmUnlinked, not told, due again
             except (RuntimeError, OSError) as e:
                 failures.append(f"notifying {row[2]}: {e}")
         for row in owned:
@@ -1129,10 +1131,11 @@ def disk(cfg, args):
                 continue
             try:
                 member = slack_id(row[5], cfg, slack, cache)
-                if member:
-                    slack.dm(member, *cards.notice("disk", disk_report.project_dm_text(row, data)),
-                             kind="disk-project", login=row[5])  # fmt: skip
-                    told[disk_report.project_key(row)] = int(now)
+                slack.dm(member, *cards.notice("disk", disk_report.project_dm_text(row, data)),
+                         kind="disk-project", login=row[5])  # fmt: skip
+                told[disk_report.project_key(row)] = int(now)
+            except NotDelivered:
+                pass  # not linked: counted for SlackDmUnlinked, not told, due again
             except (RuntimeError, OSError) as e:
                 failures.append(f"notifying {row[5]} of {row[2]}: {e}")
     if not again:  # the scratch cleanup's notices are of now, not of that day
@@ -1346,9 +1349,10 @@ def io(cfg, args):
             cancelled[io_report.source_id(j)] = {"t": int(now), "user": item["user"], "label": label}
         try:
             member = slack_id(item["user"], cfg, slack, cache)
-            if member:
-                said = io_report.cancelled_text(item, gone, cfg["io_share"], slow(item), window, after)
-                slack.dm(member, *cards.notice("io-heavy", said), kind="io-cancelled", login=item["user"])
+            said = io_report.cancelled_text(item, gone, cfg["io_share"], slow(item), window, after)
+            slack.dm(member, *cards.notice("io-heavy", said), kind="io-cancelled", login=item["user"])
+        except NotDelivered:
+            pass  # not linked: counted for SlackDmUnlinked
         except (RuntimeError, OSError) as e:
             failures.append(f"telling {item['user']} of the cancel: {e}")
     for item in people:
@@ -1357,12 +1361,13 @@ def io(cfg, args):
             continue
         try:
             member = slack_id(item["user"], cfg, slack, cache)
-            if member:
-                kind = "io-cancel-warning" if jobs[key] else "io"
-                slack.dm(member, *cards.notice("io-heavy", text(item)), kind=kind, login=item["user"])
-                told[key] = int(now)
-                if jobs[key] and not records[key].get("warned"):
-                    records[key]["warned"] = now  # the cancel's warning: a later run may cancel
+            kind = "io-cancel-warning" if jobs[key] else "io"
+            slack.dm(member, *cards.notice("io-heavy", text(item)), kind=kind, login=item["user"])
+            told[key] = int(now)
+            if jobs[key] and not records[key].get("warned"):
+                records[key]["warned"] = now  # the cancel's warning: a later run may cancel
+        except NotDelivered:
+            pass  # not linked: not warned, so never cancelled; counted for SlackDmUnlinked
         except (RuntimeError, OSError) as e:
             failures.append(f"notifying {item['user']}: {e}")
     recent = {k: v for k, v in (state.get("recent") or {}).items()
@@ -1501,9 +1506,10 @@ def ssh(cfg, args):
             continue
         try:
             member = slack_id(user, cfg, slack, cache)
-            if member:
-                slack.dm(member, *cards.notice("ssh-rate", text), kind="ssh", login=user)
+            slack.dm(member, *cards.notice("ssh-rate", text), kind="ssh", login=user)
             told[k] = int(now)
+        except NotDelivered:
+            pass  # not linked: counted for SlackDmUnlinked, not told
         except (RuntimeError, OSError) as e:
             failures.append(f"notifying {user}: {e}")
     if not preview:
@@ -1542,10 +1548,11 @@ def alerts(cfg, args):
             continue
         try:
             member = slack_id(item["user"], cfg, slack, cache)
-            if member:
-                slack.dm(member, *cards.notice(item["rule"], person_alerts.dm_text(item)),
-                         kind=item["rule"], login=item["user"])  # fmt: skip
+            slack.dm(member, *cards.notice(item["rule"], person_alerts.dm_text(item)),
+                     kind=item["rule"], login=item["user"])  # fmt: skip
             told[k] = int(now)
+        except NotDelivered:
+            pass  # not linked: counted for SlackDmUnlinked, not told
         except (RuntimeError, OSError) as e:
             failures.append(f"notifying {item['user']}: {e}")
     if not args.dry_run:
@@ -1577,13 +1584,11 @@ def purge_notices(cfg, slack, cache, state, now, preview):
         try:
             k, entry = entries[key]
             member = slack_id(k[1], cfg, slack, cache)
-            if member:
-                text = disk_report.purge_dm_text(k, entry)
-                slack.dm(member, *cards.notice("scratch-purge", text), kind="scratch-purge", login=k[1])
-                told[key] = int(now)
-            else:
-                print(f"slurm-usage-report: {k[1]} has no Slack member; not told of the scratch cleanup, "
-                      "so nothing of theirs is removed", file=sys.stderr)  # fmt: skip
+            text = disk_report.purge_dm_text(k, entry)
+            slack.dm(member, *cards.notice("scratch-purge", text), kind="scratch-purge", login=k[1])
+            told[key] = int(now)
+        except NotDelivered:
+            pass  # not linked: no record, so nothing of theirs is removed; SlackDmUnlinked
         except (RuntimeError, OSError) as e:
             failures.append(f"scratch cleanup notice {key}: {e}")
     if not preview and cfg.get("purge_told_textfile"):
@@ -1681,15 +1686,11 @@ def act(report, cfg, slack, cache, now, failures):
         except (RuntimeError, OSError) as e:
             failures.append(f"looking up {user}: {e}")
             continue
-        if not member:
-            print(
-                f"slurm-usage-report: {user} has no Slack member; not told of jobs leaving their GPUs idle",
-                file=sys.stderr,
-            )
-            continue  # so never cancelled either
         try:
             text = idle_text("notice", jobs, cfg, now)
             slack.dm(member, *cards.notice("gpu-idle", text), kind="idle", login=user)
+        except NotDelivered:
+            continue  # not linked: not told, so never cancelled; counted for SlackDmUnlinked
         except (RuntimeError, OSError) as e:
             failures.append(f"notifying {user}: {e}")
             continue
@@ -1708,11 +1709,12 @@ def act(report, cfg, slack, cache, now, failures):
             continue
         try:
             member = slack_id(user, cfg, slack, cache)
-            if member:
-                text = idle_text("warning", ahead, cfg, now)
-                slack.dm(member, *cards.notice("gpu-idle", text), kind="idle-cancel-warning", login=user)
-                for j in ahead:
-                    j["state"]["warned"] = now
+            text = idle_text("warning", ahead, cfg, now)
+            slack.dm(member, *cards.notice("gpu-idle", text), kind="idle-cancel-warning", login=user)
+            for j in ahead:
+                j["state"]["warned"] = now
+        except NotDelivered:
+            pass  # not linked: not warned, so never cancelled; counted for SlackDmUnlinked
         except (RuntimeError, OSError) as e:
             failures.append(f"warning {user}: {e}")
     for j in report["idle"]:
@@ -1726,9 +1728,10 @@ def act(report, cfg, slack, cache, now, failures):
     for user, jobs in by_owner(cancelled).items():
         try:
             member = slack_id(user, cfg, slack, cache)
-            if member:
-                text = idle_text("cancelled", jobs, cfg, now)
-                slack.dm(member, *cards.notice("gpu-idle", text), kind="idle-cancelled", login=user)
+            text = idle_text("cancelled", jobs, cfg, now)
+            slack.dm(member, *cards.notice("gpu-idle", text), kind="idle-cancelled", login=user)
+        except NotDelivered:
+            pass  # not linked: counted for SlackDmUnlinked
         except (RuntimeError, OSError) as e:
             failures.append(f"telling {user} of the cancel: {e}")
     return cancelled

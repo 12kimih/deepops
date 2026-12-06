@@ -51,7 +51,11 @@ login and a link; the day's message and its count are read from Slack, so the bo
 the usage reports share them. Every sender counts its DMs as sent, failed or
 log_failed in its textfile in `node_exporter_unprivileged_dir`
 (`slack_dm_messages_total`), which `SlackDmFailing` and `SlackDmLogFailing` read; the
-usage report also stamps its hourly run (`SlackDmSenderStale`).
+usage report also stamps its hourly run (`SlackDmSenderStale`). A DM counts as delivered
+only once Slack answered it with the message: one for a person not linked to Slack
+reaches no one, is counted by login (`slack_dm_unlinked_total`, `SlackDmUnlinked`) and
+is no notice, so no rule acts on them on it (an I/O or idle-GPU cancel, the scratch or
+shared data cleanup waits until a notice is delivered).
 
 Every channel post goes through `cluster_tools.slack` too, and a top-level one says what
 it is (`CLASSES`: a message kept up to date, a day log's message, a scheduled report, an

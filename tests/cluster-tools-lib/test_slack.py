@@ -74,6 +74,37 @@ class SlackTests(unittest.TestCase):
         self.assertEqual(slack.member(client, "b", {}, "example.org", cache), "U2")
         self.assertEqual(len(client.calls), 1, "a cached answer is not looked up again")
         self.assertEqual(slack.member(client, "c", {}, "", cache), "")
+        self.assertEqual(
+            slack.member(client, "c", {"c": "U3"}, "", cache), "U3", "linked since: found at once"
+        )
+
+    def test_a_dm_is_delivered_only_once_slack_confirmed_it(self):
+        """Owner 2026-12-06: no rule acts on a notice whose delivery was not confirmed.
+        A person not linked to Slack (no member) and a dry run raise NotDelivered, and
+        an answer without the message's ts is a failure, never a delivery."""
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        path = str(Path(d.name) / "dm.prom")
+        client = Fake(self.ANSWERS)
+        client.counts = slack.DmCounts(path, "slurm-usage-report")
+        with self.assertRaises(slack.NotDelivered) as cm:
+            client.dm("", "x", kind="io-cancel-warning", login="zed")
+        self.assertEqual(cm.exception.code, "unlinked")
+        self.assertEqual(client.calls, [], "nothing sent")
+        self.assertIn(
+            'slack_dm_unlinked_total{kind="io-cancel-warning",login="zed",sender="slurm-usage-report"} 1',
+            Path(path).read_text(),
+        )
+        no_ts = Fake({**self.ANSWERS, "chat.postMessage": {"ok": True}})
+        with mock.patch("sys.stdout", io.StringIO()), self.assertRaises(slack.Error):
+            no_ts.dm("U1", "x", kind="idle", login="kim")
+        dry = slack.Slack("", dry_run=True)
+        with mock.patch("sys.stdout", io.StringIO()) as out, mock.patch("urllib.request.urlopen") as urlopen:
+            with self.assertRaises(slack.NotDelivered) as cm:
+                dry.dm("U1", "hello", kind="idle", login="kim")
+        self.assertEqual(cm.exception.code, "dry_run")
+        urlopen.assert_not_called()
+        self.assertIn("hello", out.getvalue(), "a dry run prints what it would send")
 
     ANSWERS = {"conversations.open": {"ok": True, "channel": {"id": "D9"}}, "chat.postMessage": {"ok": True, "ts": "1.2", "channel": "C42"},
                "chat.getPermalink": {"ok": True, "permalink": "https://x/p1"}, "chat.update": {"ok": True},
@@ -337,8 +368,10 @@ class DmCountTests(unittest.TestCase):
 
     def test_a_dry_run_counts_nothing_and_a_run_is_stamped(self):
         client = slack.Slack("", dry_run=True, counts=slack.DmCounts(self.path, "slurm-usage-report"))
-        with mock.patch("urllib.request.urlopen"):
+        with mock.patch("urllib.request.urlopen"), self.assertRaises(slack.NotDelivered):
             client.dm("U1", "x", kind="io", login="kim")
+        with self.assertRaises(slack.NotDelivered):
+            client.dm("", "x", kind="io", login="zed")
         self.assertFalse(Path(self.path).exists())
         client.counts.ran(1700000000)
         self.assertIn(

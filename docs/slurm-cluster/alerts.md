@@ -90,6 +90,16 @@ The DM reached the person, but the administrators' DM log thread does not show i
 
 Evidence: In 1h, Units.
 
+### SlackDmUnlinked
+
+{sender} on {host} could not tell people who are not linked to Slack (severity `warning`)
+
+They were due a notice and were not told, so no rule acts on them on that notice. Link each one (`slack` in people.yml, then the people deploy), or act yourself.
+
+Evidence: Not linked, DMs in 1h.
+
+Why: A DM meant for a person not linked to Slack (no member ID: people.yml's slack, or the email lookup): Slack.dm counts it by login and raises, so nobody records it as told and no rule's step that needs its notice delivered follows (the I/O and idle-GPU cancels, the scratch and shared data removals wait). Counted again at each run that is due to tell them, so it fires while it goes on.
+
 ### SlackChannelPostsHigh
 
 More than 20 top-level Slack posts in the {channel_role} channel within the hour (severity `warning`)

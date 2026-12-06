@@ -2329,6 +2329,34 @@ tests:
               summary: "job-notice on ctl sent job DMs it could not log"
               description: "The DM reached the person, but the administrators' DM log thread does not show it. `journalctl -u job-notice*` on the host says why (the bot not in the log channel, the history scopes missing: ClusterBotScopeMissing)."
 
+  - name: a DM meant for a person not linked to Slack warns, naming them, its first count too
+    interval: 1m
+    input_series:
+      - series: 'slack_dm_unlinked_total{host="ctl", instance="ctl:9100", sender="slurm-usage-report", kind="io-cancel-warning", login="kim"}'
+        values: '_ _ 1 1 2 2'
+      - series: 'slack_dm_unlinked_total{host="ctl", instance="ctl:9100", sender="slurm-usage-report", kind="idle", login="lee"}'
+        values: '_ _ _ _ 1 1'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: SlackDmUnlinked
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: SlackDmUnlinked
+        exp_alerts:
+          - exp_labels: {severity: warning, host: ctl, sender: slurm-usage-report}
+            exp_annotations:
+              evidence: "Not linked, DMs in 1h: kim io-cancel-warning 1."
+              summary: "slurm-usage-report on ctl could not tell people who are not linked to Slack"
+              description: "They were due a notice and were not told, so no rule acts on them on that notice. Link each one (`slack` in people.yml, then the people deploy), or act yourself."
+      - eval_time: 5m
+        alertname: SlackDmUnlinked
+        exp_alerts:
+          - exp_labels: {severity: warning, host: ctl, sender: slurm-usage-report}
+            exp_annotations:
+              evidence: "Not linked, DMs in 1h: kim io-cancel-warning 1, lee idle 1."
+              summary: "slurm-usage-report on ctl could not tell people who are not linked to Slack"
+              description: "They were due a notice and were not told, so no rule acts on them on that notice. Link each one (`slack` in people.yml, then the people deploy), or act yourself."
+
   - name: more than 20 top-level posts in a channel within the hour warns, replies do not count
     interval: 5m
     input_series:

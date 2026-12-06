@@ -2,6 +2,7 @@
 from the alerts Prometheus holds firing (cluster_tools.person_alerts; no cluster
 needed)."""
 
+import json
 import sys
 import tempfile
 import unittest
@@ -11,7 +12,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
-from fake_slack import FakeDM  # noqa: E402
+from fake_slack import FakeDM, refuse_unlinked  # noqa: E402
 from repo_scan import tracked  # noqa: E402
 from cluster_tools import notices, person_alerts, rules  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
@@ -264,6 +265,7 @@ class Run(unittest.TestCase):
                 return "ts"
 
             def dm(self, member, text, blocks=None, *, kind, login, **_):
+                refuse_unlinked(member, kind, login)
                 if login in fail:
                     raise RuntimeError("slack down")
                 sent.append((member, kind, text.splitlines()[0]))
@@ -307,6 +309,16 @@ class Run(unittest.TestCase):
                 self.run_alerts([TUNNEL, CONTAINER], d, fail=("kim",))
             again = self.run_alerts([TUNNEL, CONTAINER], d, NOW + 300)
             self.assertEqual([k for _, k, _ in again], ["tunnel"], "lee was told, kim is told now")
+
+    def test_a_person_not_linked_to_slack_is_not_recorded_as_told(self):
+        """Owner 2026-12-06: told is a DM Slack confirmed. One for a person with no Slack
+        member reached no one: not recorded, and the run does not fail for it (the sender
+        counts it for SlackDmUnlinked)."""
+        zed = alert("tunnel", "zed", alertname="EgressTunnelRunning", process="ngrok")
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual([m for m, _, _ in self.run_alerts([TUNNEL, zed], d)], ["UKIM"])
+            told = json.loads(Path(d, "alerts.json").read_text())["told"]
+            self.assertEqual([k for k in told if "zed" in k], [], "zed was told nothing")
 
     def test_a_preview_tells_and_records_nothing(self):
         with tempfile.TemporaryDirectory() as d:

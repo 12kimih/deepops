@@ -40,7 +40,7 @@ from pathlib import Path
 from . import config, slurm
 from .files import write_atomic
 from .slack import Error as SlackError
-from .slack import DmCounts, Slack, escape, member
+from .slack import DmCounts, NotDelivered, Slack, escape, member
 from .render import span
 from .vocab import job_state_ko, rule_cancelled
 
@@ -133,6 +133,18 @@ def locked_state(path):
         write_atomic(path, json.dumps(state), mode=0o600)
 
 
+def dm(slack, slack_id, text, **kw):
+    """slack.dm, and a dry run's (printed, not sent: NotDelivered) as a placeholder, so a
+    preview still shows how the job's next line joins the open message. Nothing acts on
+    a job notice: it is no rule's notice."""
+    try:
+        return slack.dm(slack_id, text, **kw)
+    except NotDelivered as e:
+        if e.code != "dry_run":
+            raise
+        return slack.dm_channel(slack_id), "dry-run"
+
+
 def deliver(slack, state, slack_id, login, text_line, now, window):
     """Post a new message, or add to the person's open one; returns the state entry."""
     open_ = state.get(slack_id)
@@ -141,14 +153,14 @@ def deliver(slack, state, slack_id, login, text_line, now, window):
         slack.update(open_["channel"], open_["ts"], render(open_["lines"]))
         thread, posted = replies(open_["lines"]), open_.setdefault("replies", [])
         if len(thread) > len(posted):
-            _, ts = slack.dm(slack_id, thread[-1], kind="job", login=login, log=False, thread_ts=open_["ts"])
+            _, ts = dm(slack, slack_id, thread[-1], kind="job", login=login, log=False, thread_ts=open_["ts"])
             posted.append(ts)
         elif thread:
             slack.update(open_["channel"], posted[-1], thread[-1])
         return open_
     # A job's start and end are the person's own business: in the journal, not logged
     # for the administrators (owner 2026-11-24).
-    channel, ts = slack.dm(slack_id, render([text_line]), kind="job", login=login, log=False)
+    channel, ts = dm(slack, slack_id, render([text_line]), kind="job", login=login, log=False)
     state[slack_id] = {"channel": channel, "ts": ts, "first": now, "lines": [text_line]}
     return state[slack_id]
 

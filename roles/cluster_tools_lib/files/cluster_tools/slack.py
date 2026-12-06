@@ -2,7 +2,9 @@
 
     slack = Slack(token, dm_log=DmLog("#alerts"))  # dry_run=True prints instead
     slack.post("#infra-status", text, blocks=None, thread_ts=None) -> the message's ts
-    slack.dm("U0123ABCD", text, kind="disk", login="kim")         -> (DM channel, ts)
+    slack.dm("U0123ABCD", text, kind="disk", login="kim")         -> (DM channel, ts) once
+                                               Slack confirmed it; NotDelivered when it
+                                               reached no one (no member, a dry run)
     slack.dm_channel("U0123ABCD")           -> a member's DM channel, for a preview
     slack.update(channel, ts, text, blocks=None)                  -> edits a message
     member(slack, user, user_map, email_domain, cache) -> a person's Slack member ID
@@ -188,6 +190,14 @@ class Error(RuntimeError):
         self.code = code
 
 
+class NotDelivered(Error):
+    """A DM that reached no one: the person is not linked to Slack (no member ID), or
+    the run is a dry run (printed, never sent). Slack.dm raises it, the one place that
+    can confirm a delivery, so no caller records a person as told, and no rule's step
+    that needs its notice delivered follows, on a DM nobody received. CODE: "unlinked"
+    or "dry_run"."""
+
+
 class DailyLog:
     """A record the administrators open only when they want it: in CHANNEL, one message
     a day titled TITLE(day, count), its count kept up to date, and under it each entry
@@ -270,7 +280,9 @@ class DmCounts:
     """What a sender's DMs and posts came to, for Prometheus: the textfile PATH (every
     sender's in node_exporter_unprivileged_dir, root's and the service accounts' alike)
     holds slack_dm_messages_total{sender, kind, result} (result: sent, failed,
-    log_failed), slack_posts_total{sender, channel_role, class, place} (Slack.post) and,
+    log_failed), slack_dm_unlinked_total{sender, kind, login} (a DM meant for a person
+    not linked to Slack: SlackDmUnlinked names them), slack_posts_total{sender,
+    channel_role, class, place} (Slack.post) and,
     for a sender that runs on a timer, slack_dm_last_success_timestamp_seconds{sender}: its last
     run, so a sender that stops shows (SlackDmSenderStale). A count that cannot be
     written is said on stderr and never stops the message."""
@@ -282,6 +294,9 @@ class DmCounts:
 
     def add(self, kind, result):
         self._write(add={key("slack_dm_messages_total", sender=self.sender, kind=kind, result=result): 1})
+
+    def unlinked(self, kind, login):
+        self._write(add={key("slack_dm_unlinked_total", sender=self.sender, kind=kind, login=login): 1})
 
     def posted(self, role, cls, place):
         name = key("slack_posts_total", sender=self.sender, channel_role=role, **{"class": cls}, place=place)
@@ -513,7 +528,10 @@ class Slack:
             params["thread_ts"] = thread_ts
         if metadata:
             params["metadata"] = json.dumps(metadata)
-        return self.call("chat.postMessage", **params)["ts"]
+        ts = self.call("chat.postMessage", **params).get("ts")
+        if not ts:
+            raise Error(f"Slack chat.postMessage to {channel}: answered ok without the message's ts")
+        return ts
 
     def dm_channel(self, member):
         """MEMBER's DM channel: where dm() sends, and where an operator's own preview of
@@ -522,19 +540,31 @@ class Slack:
 
     def dm(self, member, text, blocks=None, *, kind, login, log=True, thread_ts=None):
         """A direct message to MEMBER (a member ID) about KIND for LOGIN, in the thread of
-        an earlier one with THREAD_TS; (channel, ts).
+        an earlier one with THREAD_TS; (channel, ts), once Slack answered ok with both.
+        It is delivered only then: with no MEMBER (LOGIN not linked to Slack: counted
+        as unlinked, for the administrators' SlackDmUnlinked) or in a dry run (printed)
+        it raises NotDelivered, so a caller records no notice and nothing that rests on
+        one follows.
         With log and a dm_log (DmLog), the log gets the message as sent, under a line
         naming the kind, the login and a link (dm_log_entry). The log failing is said on
         stderr, never undoes or repeats the sent DM. With counts (DmCounts), each DM counts
         as sent or failed, and a failed log as log_failed."""
         logged = log and self.dm_log is not None
         msg = rich.message(text, blocks or None)
+        if not member:
+            if self.counts is not None and not self.dry_run:
+                self.counts.unlinked(kind, login)
+            raise NotDelivered(
+                f"{login} is not linked to Slack: the {kind} DM reached no one", code="unlinked"
+            )
         try:
             channel = self.dm_channel(member)
             ts = self._send(channel, msg, thread_ts)
         except Error:
             self._count(kind, "failed")
             raise
+        if self.dry_run:
+            raise NotDelivered(f"dry run: the {kind} DM to {login} was printed, not sent", code="dry_run")
         self._count(kind, "sent")
         print(f"dm {kind} {login} {channel} {ts}")
         if logged and not self.dry_run:
@@ -661,11 +691,16 @@ def escape(text, code=False):
 def member(slack, user, user_map, email_domain, cache):
     """A cluster user's Slack member ID: from user_map (an ID, or an email to look up),
     else <user>@<email_domain>; "" when unknown. CACHE (a dict the caller keeps)
-    holds each answer for MEMBER_TTL seconds."""
-    hit = cache.get(user)
-    if hit and hit["checked"] > time.time() - MEMBER_TTL:
-        return hit["id"]
+    holds each answer for MEMBER_TTL seconds, but never over an ID user_map now gives:
+    a person linked since an answer of none is found at once."""
     target = user_map.get(user) or (f"{user}@{email_domain}" if email_domain else "")
+    hit = cache.get(user)
+    if (
+        hit
+        and hit["checked"] > time.time() - MEMBER_TTL
+        and not (MEMBER.fullmatch(target) and hit["id"] != target)
+    ):
+        return hit["id"]
     found = ""
     if MEMBER.fullmatch(target):
         found = target

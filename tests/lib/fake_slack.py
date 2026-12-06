@@ -9,12 +9,23 @@ class FakeDM:
         return member
 
     def dm(self, member, text, blocks=None, *, kind, login, log=True, thread_ts=None):
+        refuse_unlinked(member, kind, login)
         channel = self.dm_channel(member)
         ts = self.post(channel, text, blocks, thread_ts=thread_ts)
         if not hasattr(self, "dms"):
             self.dms = []
         self.dms.append((kind, login, log))
         return channel, ts
+
+
+def refuse_unlinked(member, kind, login):
+    """Slack.dm's answer to a DM for LOGIN with no MEMBER (not linked to Slack):
+    NotDelivered, so no caller records them as told. The one rule of every fake's dm, so
+    no test's Slack is kinder."""
+    from cluster_tools.slack import NotDelivered
+
+    if not member:
+        raise NotDelivered(f"{login} is not linked to Slack: the {kind} DM reached no one", code="unlinked")
 
 
 def refuse_foreign(method, message, bot_id):
