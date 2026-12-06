@@ -3,9 +3,10 @@
 # release ships it (/etc/apt/sources.list.d/ubuntu.sources, deb822), trusting the
 # archive key the ubuntu-keyring package keeps up to date, never a copy of it. The
 # source names a mirror list (URIs: mirror+file:...), the way Ubuntu's own cloud images
-# do, so apt falls back along it. Empty leaves the OS's file alone. Different
-# package_repos_ubuntu_security_mirrors put the -security suite in its own source
-# (ubuntu-security.sources), as Ubuntu's default file keeps it on security.ubuntu.com.
+# do, so apt falls back along it. Empty leaves the OS's file alone. The -security suite
+# is its own source (ubuntu-security.sources) on package_repos_ubuntu_security_mirrors,
+# the distribution's security host by default, as Ubuntu's default file keeps it; the
+# same list as the archive's puts it back in ubuntu.sources and removes that source.
 - name: Point apt at the site's Ubuntu mirror
   when:
     - package_repos_ubuntu_mirrors | length > 0
