@@ -762,6 +762,8 @@ maas_region_controller_url: 'http://{{ maas_region_controller }}:5240/MAAS'
 # Container registry                                                           #
 ################################################################################
 standalone_container_registry_cache_enable: true
+# false takes pushes; with no authentication the role refuses it unless this accepts that.
+#standalone_container_registry_allow_unauthenticated_push: false
 #standalone_container_registry_port: "5000"
 # How long a cached image stays after its last pull from upstream: the cache's disk use.
 #standalone_container_registry_cache_ttl: 168h

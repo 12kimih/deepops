@@ -5,6 +5,19 @@
     fail_msg: "standalone_container_registry_state must be present, absent or kept, not {{ standalone_container_registry_state }}."
     quiet: true
 
+- name: Refuse a registry anyone can push to
+  ansible.builtin.assert:
+    that: standalone_container_registry_cache_enable | bool or standalone_container_registry_allow_unauthenticated_push | bool
+    fail_msg: >-
+      standalone_container_registry_cache_enable is false, so the registry takes pushes, and
+      the role configures no authentication: anyone who reaches port
+      {{ standalone_container_registry_port }} could push and overwrite the images others
+      pull. Set standalone_container_registry_cache_enable: true for a pull-through cache
+      (it refuses pushes), or standalone_container_registry_allow_unauthenticated_push: true
+      to accept unauthenticated pushes on a network you trust.
+    quiet: true
+  when: standalone_container_registry_state == 'present'
+
 - name: "Make the registry {{ standalone_container_registry_state }}"
   ansible.builtin.include_tasks: "{{ standalone_container_registry_state }}.yml"
   when: standalone_container_registry_state != 'kept'

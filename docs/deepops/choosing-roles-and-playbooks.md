@@ -63,7 +63,7 @@ Different layers; the monitoring stack uses the exporter.
 
 ## Container registries (three different deploy targets)
 
-- `standalone-container-registry` -- a Docker `registry` daemon on a **bare-metal** host. With `standalone_container_registry_cache_enable` it runs as a Docker Hub pull-through cache instead, which cannot be pushed to.
+- `standalone-container-registry` -- a Docker `registry` daemon on a **bare-metal** host. With `standalone_container_registry_cache_enable` it runs as a Docker Hub pull-through cache instead, which cannot be pushed to. Without it the registry takes pushes and has no authentication, so the role refuses it unless `standalone_container_registry_allow_unauthenticated_push: true` accepts that.
 - `k8s-internal-container-registry` -- a registry deployed **into Kubernetes** via Helm.
 - `nginx-docker-registry-cache` -- a **pull-through cache/proxy** that speeds up repeated image pulls (client + server).
 
