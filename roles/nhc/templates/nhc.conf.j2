@@ -66,7 +66,7 @@
 
 # Optional: run Data Center GPU Manager diagnostic as health check.
 # Requires that DCGM be installed.
-# {{ ansible_facts.hostname }} || check_nv_dcgmi_diag
+# {{ ansible_facts.hostname }} || check_nv_dcgmi_diag unix://{{ dcgm_hostengine_socket }}
 
 # Optional: check NVIDIA driver version against expected version.
 # Use this check to keep all nodes on the cluster at the same driver version

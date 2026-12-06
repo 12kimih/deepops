@@ -46,7 +46,13 @@
 # Docker DNAT bypasses the host firewall. The collectors file's directory is mounted
 # read-only (a file bind would keep the copy the container started with: roles/
 # container_service) at a directory of its own, so the image's defaults stay, and the file
-# is named, as the exporter's docs show.
+# is named, as the exporter's docs show. No --remote-hostengine-info: the exporter runs
+# its own embedded host engine beside the node's (roles/nvidia_dcgm), as NVIDIA's own
+# exporter package does ("starts after nvidia-dcgm.service, starts the exporter in
+# embedded mode"). The image carries the DCGM it was tested with, so a node's DCGM
+# upgrade cannot break it ("Match a separate host engine to the exporter's DCGM library",
+# 4.10.0 release notes), and the node's engine stays on a socket only root reaches.
+# https://docs.nvidia.com/datacenter/dcgm/latest/installation/install-dcgm-exporter.html
 - name: Run dcgm-exporter
   ansible.builtin.include_role:
     name: container_service

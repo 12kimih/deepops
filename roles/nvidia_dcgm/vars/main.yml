@@ -1,8 +1,19 @@
 ---
 dcgm_is_dgx: false
+# The host engine's listener: the drop-in that moves it to dcgm_hostengine_socket.
+dcgm_socket_dropin: /etc/systemd/system/nvidia-dcgm.service.d/50-deepops-socket.conf
 # What the component installs, for its record (roles/component_record): every DCGM
-# package (the one for the driver's CUDA major and what it recommends) and its service.
-# Nothing on DGX OS, whose DCGM is the OS's.
+# package (the one for the driver's CUDA major and what it recommends), its service and
+# the drop-in. On DGX OS, whose DCGM is the OS's, only the drop-in.
 dcgm_items: >-
-  {{ [] if dcgm_is_dgx | bool
-     else ['package:datacenter-gpu-manager*', 'unit:nvidia-dcgm.service'] }}
+  {{ ([] if dcgm_is_dgx | bool
+      else ['package:datacenter-gpu-manager*', 'unit:nvidia-dcgm.service'])
+     + ['file:' ~ dcgm_socket_dropin] }}
+# DCGM talks to the GPUs through NVML: a host the GPU fact (roles/facts, read from the PCI
+# bus, driver or not) shows none on converges to absent, so a DCGM someone left there
+# goes with the deploy. Without the fact nothing is decided (kept).
+dcgm_effective_state: >-
+  {{ dcgm_state if dcgm_state != 'present'
+     else 'kept' if ansible_facts.ansible_local.gpus.count is not defined
+     else 'present' if ansible_facts.ansible_local.gpus.count | int > 0
+     else 'absent' }}

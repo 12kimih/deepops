@@ -20,3 +20,4 @@
     update_cache: true
     cache_valid_time: 3600
   environment: "{{ proxy_env }}"
+  register: dcgm_package

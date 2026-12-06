@@ -12,6 +12,9 @@ DCGM utilities must be installed.  https://developer.nvidia.com/data-center-gpu-
 
 These two scripts will collect GPU stats during a job.
 nv-hostengine and dcgmi are executed as the user running the job.
+The host engine `roles/nvidia_dcgm` runs listens only on a socket root may reach
+(`dcgm_hostengine_socket`), so these scripts need their own per-user host engine,
+or must run dcgmi as root with `--host unix://<socket>`.
 
 The collected stats will be written to the job output dir. One file per host.
 
@@ -40,7 +43,7 @@ CPU cores.
 DCGM utilities must be installed.  https://developer.nvidia.com/data-center-gpu-manager-dcgm
 
 
-This script will run a quick (few seconds) health check of the GPUs on a node.  If the health check fails it will put the node into a drain state. Output from the health check will be written to /tmp/dcgm.out on the compute nodes.
+This script will run a quick (few seconds) health check of the GPUs on a node (the prolog runs as root; with the host engine of `roles/nvidia_dcgm`, add `--host unix://<dcgm_hostengine_socket>` to each dcgmi).  If the health check fails it will put the node into a drain state. Output from the health check will be written to /tmp/dcgm.out on the compute nodes.
 **The job will fail and depending upon the slurm configuration it may or may not be requeued.  An interactive job will fail and not be requeued.**
 
 The contents of /tmp/dcgm.out should look like:

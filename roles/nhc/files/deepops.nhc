@@ -85,9 +85,11 @@ check_nv_pcie_link_width() {
 }
 
 # dcgmi exits non-zero when a test fails or DCGM is unreachable; a missing dcgmi fails.
+# $1: the host engine (dcgmi --host, unix://<socket>); dcgmi's default when absent.
 check_nv_dcgmi_diag() {
-    local out
-    if ! out="$(timeout 900 dcgmi diag -r 1 2>&1)" || grep -qiE 'error|fail' <<<"$out"; then
+    local out host=()
+    [ -n "$1" ] && host=(--host "$1")
+    if ! out="$(timeout 900 dcgmi diag "${host[@]}" -r 1 2>&1)" || grep -qiE 'error|fail' <<<"$out"; then
         die 1 "${FUNCNAME[0]}: DCGM diag -r 1 failed"
         return 1
     fi

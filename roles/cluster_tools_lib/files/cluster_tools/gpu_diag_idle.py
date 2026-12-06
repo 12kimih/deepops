@@ -52,6 +52,9 @@ CONFIG_KEYS = {
     "state_file": str,
     "raw_dir": str,
 }
+# The host engine dcgmi asks (its --host: unix://<socket> where roles/nvidia_dcgm puts it);
+# "" (configs written before it) is dcgmi's default.
+CONFIG_OPTIONAL = {"hostengine": str}
 # What a pass records for a node. pass, fail and flaky are a diagnosis (they count for
 # the period); error and skipped are not.
 RESULTS = ("pass", "fail", "flaky", "error", "skipped")
@@ -69,7 +72,7 @@ def check_config(cfg):
 
 
 def load_config(path):
-    return check_config(config.require(path, CONFIG_KEYS))
+    return check_config(config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL))
 
 
 def timeout_of(cfg):
@@ -165,14 +168,15 @@ def verdict(returncode, output):
     return "pass", [], ""
 
 
-def diag_args(node, reservation, gres, level, timeout):
+def diag_args(node, reservation, gres, level, timeout, hostengine=""):
     """srun's arguments for one run on NODE inside RESERVATION, holding GRES (as root, an
-    administrator's job: job_submit.lua lets it past the users' rules, tests R6)."""
+    administrator's job: job_submit.lua lets it past the users' rules, tests R6), asking
+    the host engine at HOSTENGINE (dcgmi's default when empty)."""
     minutes = math.ceil(timeout / 60)
     return [
         f"--reservation={reservation}", f"--nodelist={node}", "--nodes=1", "--ntasks=1",
         "--exclusive", f"--gres={gres}", f"--time={minutes}", "--job-name=gpu-diag", "--quiet",
-        "dcgmi", "diag", "-r", str(level), "-j",
+        "dcgmi", "diag", *(["--host", hostengine] if hostengine else []), "-r", str(level), "-j",
     ]  # fmt: skip
 
 
@@ -180,7 +184,9 @@ def run_diag(node, reservation, gres, cfg):
     """(result, failed, why, raw output) of one run on NODE inside RESERVATION."""
     timeout = timeout_of(cfg)
     rc, out, err = slurm.step(
-        "srun", *diag_args(node, reservation, gres, cfg["level"], timeout), timeout=timeout + 120
+        "srun",
+        *diag_args(node, reservation, gres, cfg["level"], timeout, cfg.get("hostengine", "")),
+        timeout=timeout + 120,
     )
     result, failed, why = verdict(rc, out)
     if result == "error" and err:
@@ -208,7 +214,10 @@ def diagnose(node, cfg, dry_run=False, log=print):
     record = {"result": "error", "failed": [], "why": "", "drained": False, "raw": ""}
     if dry_run:
         log("would run: scontrol " + " ".join(hold))
-        log("would run: srun " + " ".join(diag_args(node["name"], name, gres, cfg["level"], timeout)))
+        log(
+            "would run: srun "
+            + " ".join(diag_args(node["name"], name, gres, cfg["level"], timeout, cfg.get("hostengine", "")))
+        )
         return {**record, "result": "skipped", "why": "dry run"}
     try:
         slurm.run("scontrol", *hold)
