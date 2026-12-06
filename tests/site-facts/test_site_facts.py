@@ -145,6 +145,13 @@ class Slurm(unittest.TestCase):
     def test_without_a_site_template_the_roles(self):
         self.assertIn("kill_wait_seconds", sf.slurm_values(None))
 
+    def test_a_value_through_ansibles_bool_filter_resolves(self):
+        # HealthCheckInterval follows slurm_health_check_program, which reads
+        # slurm_install_nhc | bool: without the filter it went missing once a site had no
+        # slurm.conf copy of its own.
+        self.assertEqual(sf.slurm_values(None)["health_check_interval_seconds"], 300)
+        self.assertEqual(sf.resolved("b", {"a": "yes", "b": "{{ 1 if a | bool else 0 }}"}), 1)
+
 
 class Cluster(unittest.TestCase):
     def test_nodes_and_partitions_from_the_literal_lines(self):
