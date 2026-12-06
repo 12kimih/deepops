@@ -155,6 +155,9 @@
         type: glob
         globs: [/run/podman-users]
 
+- name: Check a GPU job's podman can take its GPUs by CDI name
+  ansible.builtin.include_tasks: cdi.yml
+
 - name: Let podman create user namespaces under AppArmor
   ansible.builtin.include_tasks: apparmor.yml
   when: ansible_facts.distribution == 'Ubuntu'

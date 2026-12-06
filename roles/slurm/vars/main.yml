@@ -3,6 +3,16 @@
 _slurm_user_account: "{{ system_accounts[slurm_username] }}"
 _slurm_build_account: "{{ system_accounts[slurm_deb_build_user] }}"
 
+# The shell the task prolog and its parts run with (their #! line): a static busybox,
+# whose applets need nothing else (its sh runs them without PATH), so the prolog runs
+# the same on the host and inside every container image. Pyxis enters the container in
+# its task_init callback, which slurmstepd calls before it runs TaskProlog (exec_task,
+# src/slurmd/slurmstepd/task.c), so the prolog's path and its #! interpreter are looked
+# up inside the container: roles/pyxis binds both there.
+slurm_task_shell: "{{ slurm_config_dir }}/libexec/busybox"
+_slurm_task_shell_source:
+  Debian: {package: busybox-static, path: /usr/bin/busybox}
+  RedHat: {package: busybox, path: /usr/sbin/busybox}
 # The controller's files slurmctld reads or serves (configless) that a run may rewrite:
 # kept before it does, put back when slurmctld refuses them (tasks/controller_restart.yml).
 slurm_controller_conf_files: [slurm.conf, job_submit.lua, cgroup.conf, gres.conf, namespace.yaml, plugstack.conf]

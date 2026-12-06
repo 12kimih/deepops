@@ -25,6 +25,10 @@
     force: true
   when: is_compute
 
+- name: Bring Slurm's task prolog into every container
+  ansible.builtin.include_tasks: task-prolog.yml
+  when: is_compute
+
 # An image pyxis imports to a squashfs file (resize_run_partition, defaults) must fit
 # in /run, where runtime_path is.
 - name: Resize /run partition

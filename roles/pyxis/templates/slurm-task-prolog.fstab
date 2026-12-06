@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+# roles/pyxis: what Slurm's TaskProlog needs inside every container. Pyxis enters the
+# container before slurmstepd runs the task prolog (exec_task, task.c), so the prolog,
+# its parts and its #! interpreter are looked up there: bound read-only from the host,
+# their mount points made when the image lacks them (enroot-mount x-create).
+{% for m in _pyxis_task_prolog_mounts %}
+{{ m.path }} {{ m.path }} none x-create={{ m.kind }},bind,ro,nosuid,nodev,private 0 -1
+{% endfor %}

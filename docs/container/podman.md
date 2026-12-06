@@ -105,7 +105,13 @@ srun --gpus=1 --pty podman run --rm --device nvidia.com/gpu=all localhost/myimag
 ```
 
 The container stays in the job's cgroup, so it reaches only the job's GPUs, as
-`nvidia-smi` in the job itself does.
+`nvidia-smi` in the job itself does: the specification lists every GPU of the node,
+and the job's device filter refuses the ones it was not given.
+
+Two warnings podman prints in a job are expected and harmless: `"/" is not a shared
+mount` (the job's private mount namespace; only `:shared` volume propagation needs it)
+and `Failed to add pause process to systemd sandbox cgroup` (there is no systemd user
+instance on the nodes; the pause process stays in the job's cgroup, as it should).
 
 ## What does not work
 
@@ -179,7 +185,13 @@ with the distribution packages (podman 4.9 on Ubuntu 24.04), each named in
   (`/var/run/cdi/nvidia.yaml`, refreshed by `nvidia-cdi-refresh` on driver changes
   and at boot, and by `playbooks/nvidia-software/nvidia-mig.yml` after a MIG change),
   which `--device nvidia.com/gpu=...` reads
-  ([CDI support](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html)).
+  ([CDI support](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html)). It is generated with
+  `no-additional-gids-for-device-nodes` (`nvidia_container_toolkit_cdi_feature_flags`):
+  otherwise the DRM device nodes give it additional GIDs, a CDI 0.7.0 feature, and
+  podman 4.9 (CDI library 0.6.2, versions up to 0.6.0) drops the whole file, so
+  `--device nvidia.com/gpu=all` fails with "unresolvable CDI devices". The podman role
+  stops on a GPU host whose specification is missing, unreadable or of a newer version
+  (`podman_cdi_spec_newest`).
 - **Cleanup.** `roles/container_storage_gc` (`slurm_enable_container_storage_gc`) runs
   `container-storage-gc` daily on every Slurm host. It reads the per-user store paths
   from storage.conf and enroot.conf, and removes a user's whole store when they left
