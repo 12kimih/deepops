@@ -211,6 +211,16 @@ class Gate(unittest.TestCase):
         self.edit("roles/app/defaults/main.yml", "[app, app-tools]", "[app]")
         self.assertFails('expects app_packages {"contains": ["app", "app-tools"]}')
 
+    def test_a_package_map_per_os_family_is_checked_per_family(self):
+        holds = conformance.holds
+        value = {"Debian": ["podman", "uidmap", "crun"], "RedHat": ["podman"]}
+        self.assertTrue(holds(value, {"contains": {"Debian": ["uidmap", "podman"]}}))
+        self.assertFalse(holds(value, {"contains": {"Debian": ["slirp4netns"]}}))
+        self.assertFalse(
+            holds(value, {"contains": {"Debian": ["podman"]}, "excludes": {"RedHat": ["podman"]}})
+        )
+        self.assertFalse(holds(value, {"contains": {"Suse": ["podman"]}}))
+
     def test_a_conforming_requirement_on_a_switch_must_say_the_value(self):
         self.edit("conformance/app.yml", "        expect: {app_install_extra: true}\n", "")
         self.assertFails("conforms on app_install_extra: say the value")
@@ -275,6 +285,14 @@ class Gate(unittest.TestCase):
         self.assertEqual(self.problems(), [])
         self.edit("roles/app/defaults/main.yml", '  "24.04": x\n', '  "24.04": x\n  "26.04": y\n')
         self.assertFails("now names 26.04")
+
+    def test_bump_names_the_user_path_steps_of_the_registry(self):
+        self.edit(
+            "roles/deploy_defaults/vars/main.yml", "    rules: []", "    rules: []\n    user: [app_import]"
+        )
+        reg, managed = conformance.registry(self.root)
+        self.assertEqual(conformance.user_steps(reg, managed, "app"), ["app_import"])
+        self.assertEqual(conformance.user_steps(reg, managed, "other"), [])
 
     def test_a_record_file_names_a_registry_component(self):
         self.write("conformance/nothing.yml", "---\nupstreams: []\n")

@@ -95,6 +95,7 @@ upstreams:
         source: https://raw.githubusercontent.com/ipmitool/ipmitool/IPMITOOL_1_8_19/lib/ipmi_lanp.c
         code: [plugins/filter/bmc.py]
     own_settings:
+      bmc_configure_mgmt_network: "whether this role configures the management leg itself or leaves it to a serial play; no upstream capability"
       bmc_power_undrained: deepops' own refusal to cut a Slurm node's jobs with a power action; no ipmitool capability.
       bmc_cold_reboot: deepops' own per-host choice to end every clean reboot in a power cycle (its hook is judged in the systemd-shutdown record); no ipmitool capability.
 

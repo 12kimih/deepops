@@ -15,7 +15,7 @@ upstreams:
       - id: external-pmix
         text: '"Any application compiled against PMIx should use the same PMIx or at least a PMIx with the same security domain than the one Slurm is using ... if building OpenMPI using an external PMIx installation, both OpenMPI and PMIx need to be built against the same libevent/hwloc installations." The role default builds Open MPI''s internal PMIx; config.example''s override (--with-pmix=external --with-hwloc=external --with-libevent=external) is the documented way. The default''s reason, that the bundled PMIx is "wire-compatible with no cross-version risk", is unverified (PMIx compatibility docs not read).'
         source: https://slurm.schedmd.com/mpi_guide.html
-        code: [roles/openmpi/defaults/main.yml#openmpi_configure, config.example/group_vars/slurm-cluster.yml#openmpi_configure]
+        code: [roles/openmpi/defaults/main.yml#openmpi_configure, config.example/group_vars/slurm-cluster.yml]
         verdict: open
         finding: scheduler 8 deviation (internal PMIx), its reason an unverified claim
         until: 2027-01-05

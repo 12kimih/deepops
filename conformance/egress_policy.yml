@@ -92,6 +92,9 @@ upstreams:
       - {command: "a user's TCP connection to an outside host on port 8080 (refused at once)", needs: [atomic-replace, check-first, boot-order]}
       - {command: "a user's TCP connection to an outside host on port 443 (connects)", needs: [atomic-replace, check-first, own-table]}
     own_settings:
+      ingress_policy_mac_binding: "deepops' own policy (address to MAC binding in nftables tables it writes); no upstream switch"
+      ingress_policy_arp_strict: "deepops' hardening choice of three kernel sysctls (arp_ignore, arp_announce, send_redirects); ip-sysctl not read for this record"
+      ingress_policy_neighbour_metrics: "deepops' own metrics (cluster_tools.neighbour_metrics)"
       egress_policy_dns_local_only: deepops' own policy, users send DNS only to the host's resolver (roles/dns_resolver); no nftables capability.
       egress_policy_allow_ping: deepops' own policy, users may ping outside hosts; no nftables capability.
       egress_policy_metrics: deepops' own listener and tunnel metrics (node_exporter textfile); no nftables capability.

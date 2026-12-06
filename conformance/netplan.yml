@@ -90,3 +90,5 @@ upstreams:
         text: A netplan.io upgrade does not restart networking (no restart in its postinst); the generator runs at boot.
         source: "observed: /var/lib/dpkg/info netplan.io scripts, netplan.io 1.1.2-8ubuntu1~24.04.3"
         code: [roles/netplan/defaults/main.yml#netplan_config]
+    own_settings:
+      netplan_allow_connection_change: "a one-run override of deepops' own refusal to change the link the run comes in on"

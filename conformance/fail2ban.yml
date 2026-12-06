@@ -50,6 +50,11 @@ upstreams:
         finding: identity F2B-2
         until: 2027-01-05
     assumptions:
+      - id: auth-limit-lines
+        kind: other
+        text: The packaged sshd filter counts "maximum authentication attempts exceeded" and "Disconnecting - Too many authentication failures" in its common set (cmnfailre), so in every mode; a jail's ignoreregex drops them.
+        source: "observed: /etc/fail2ban/filter.d/sshd.conf, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
+        code: [roles/fail2ban/defaults/main.yml#fail2ban_sshd_count_auth_limit]
       - id: drop-in-order
         kind: config-path
         text: fail2ban reads jail.conf, jail.d/*.conf, jail.local, then jail.d/*.local.

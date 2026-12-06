@@ -302,7 +302,16 @@ def defaults_value(tree, roles, var):
 
 
 def holds(value, want):
+    """Whether a default's VALUE meets WANT: equal, or {contains: [...], excludes: [...]}
+    over a list; over a mapping of lists (packages per OS family), {contains: {Debian:
+    [...]}} checks each named list."""
     if isinstance(want, dict) and set(want) <= {"contains", "excludes"}:
+        if isinstance(value, dict):
+            return all(
+                holds(value.get(key), {how: items})
+                for how in ("contains", "excludes")
+                for key, items in (want.get(how) or {}).items()
+            )
         have = value if isinstance(value, list) else []
         return all(w in have for w in want.get("contains") or []) and not any(
             w in have for w in want.get("excludes") or []
@@ -617,8 +626,16 @@ def find(recs, name):
     return hits
 
 
+def user_steps(reg, managed, comp):
+    """The user-path suite's steps that prove COMPONENT (its `user:` in the registry,
+    scripts/validation/validate_user_paths.py)."""
+    steps = (reg.get(comp) or managed.get(comp) or {}).get("user")
+    return steps if isinstance(steps, list) else []
+
+
 def cmd_bump(root, name, new):
     tree = Tree(root)
+    reg, managed = registry(root)
     hits = find(records(tree), name)
     if not hits:
         print(f"no record names {name}: {RECORDS}/*.yml", file=sys.stderr)
@@ -663,6 +680,11 @@ def cmd_bump(root, name, new):
                 print(
                     f"    {c['command']}  (needs {', '.join(c['needs'])}; smoke: {c.get('smoke') or 'none yet'})"
                 )
+        steps = user_steps(reg, managed, comp)
+        print(
+            "  user-path steps that prove it (scripts/validation/validate_user_paths.py): "
+            + (", ".join(steps) if steps else "none in the registry")
+        )
     return 0
 
 

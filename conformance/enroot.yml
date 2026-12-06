@@ -140,7 +140,7 @@ upstreams:
         kind: path
         text: enroot creates user-$(id -u) under each path parent with umask 077 and mkdir -p as the user, and does not check who owns an existing one.
         source: "observed: /usr/bin/enroot line 106, 4.2.1-1"
-        code: [roles/enroot/tasks/present.yml#Provision sticky enroot runtime/cache/data parent dirs (tmpfiles.d)]
+        code: [roles/enroot/tasks/present.yml]
       - id: config-dir
         kind: config-path
         text: enroot reads /etc/enroot/enroot.conf, enroot.conf.d, environ.d, hooks.d and mounts.d.

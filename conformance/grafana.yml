@@ -27,7 +27,7 @@ upstreams:
       - id: auth-proxy
         text: 'The auth proxy whitelist "can be used to prevent users spoofing the X-WEBAUTH-USER header". With Grafana on 127.0.0.1 and the whitelist 127.0.0.1, every user of the host it runs on also connects from 127.0.0.1 and can claim any identity, the server admin too (auto_sign_up on); "the proxy is the only way in" is not true on a host users log into.'
         source: https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/auth-proxy/
-        code: [roles/grafana/defaults/main.yml#grafana_auth_proxy_whitelist, roles/grafana/defaults/main.yml#grafana_listen_address, roles/grafana/defaults/main.yml#grafana_auth_proxy_header, roles/grafana/templates/grafana.ini.j2#auth.proxy]
+        code: [roles/grafana/defaults/main.yml#grafana_auth_proxy_whitelist, roles/grafana/defaults/main.yml#grafana_socket_group, roles/grafana/templates/grafana.ini.j2#auth.proxy]
         verdict: open
         finding: monitoring Grafana RISK (auth proxy header spoofable by local users)
         until: 2027-01-05
@@ -65,7 +65,7 @@ upstreams:
       - id: user-path
         text: The user path (portal login, Grafana menu, dashboards as an auth-proxy Viewer) is run end to end by no repository test.
         source: https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/auth-proxy/
-        code: [roles/grafana/defaults/main.yml#grafana_auth_proxy_header]
+        code: [roles/grafana/templates/grafana.ini.j2#auth.proxy]
         verdict: open
         finding: monitoring Grafana NO-SMOKE-TEST (portal user path)
         until: 2027-01-05
