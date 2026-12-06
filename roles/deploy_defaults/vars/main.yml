@@ -585,6 +585,9 @@ deepops_managed_roles:
       - job_ssh_adopt
       - job_array
       - job_scancel
+      - job_next_on_node
+      - job_nodes_in_service
+      - gpu_node_in_service
       - gpu_rule_baseline
       - gpu_rule_unknown_type
       - gpu_rule_untyped

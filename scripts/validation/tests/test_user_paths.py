@@ -123,13 +123,14 @@ class FakeSlurm:
             wait_rc,
             refuse,
         )
-        self.calls, self.cancelled = [], threading.Event()
+        self.calls, self.cancelled, self.envs = [], threading.Event(), []
 
     def __call__(self, argv, timeout, env=None, input=None):
         import datetime
         import time
 
         self.calls.append(argv)
+        self.envs.append(env)
         if argv[:2] == ["sbatch", "--test-only"]:
             if self.refuse:
                 return (
@@ -251,6 +252,8 @@ class Submitting(unittest.TestCase):
                 return 0, "7", ""
             if argv[0] == "seff":
                 return 0, "Job ID: 321", ""
+            if argv[0] == "squeue":
+                return 0, "", ""  # no job still COMPLETING
             return (1, "", "refused") if argv[0] == "ssh" else (0, "TmpFS = /var/spool/x", "")
 
         def read(c):
@@ -262,6 +265,7 @@ class Submitting(unittest.TestCase):
             mock.patch.object(vup, "work_dir", return_value=work),
             mock.patch.object(vup.proc, "outcome", fake),
             mock.patch.object(ctx, "run", run),
+            mock.patch.dict(os.environ, {"UV_CACHE_DIR": "/home/me/uv"}),
         ):
             vup.tier_job_cpu(ctx)
         return ctx, fake, ran, work
@@ -284,6 +288,16 @@ class Submitting(unittest.TestCase):
         self.assertEqual(ctx.results["job_ssh_refused"]["status"], "pass")
         self.assertEqual(ctx.results["job_scancel"]["status"], "pass")
         self.assertEqual(ctx.results["job_array"]["status"], "pass", "slurmd's own lines are not the tasks'")
+        self.assertEqual(ctx.results["job_next_on_node"]["status"], "pass")
+        self.assertEqual(ctx.results["job_nodes_in_service"]["status"], "pass")
+        self.assertIn("node4", ctx.results["job_nodes_in_service"]["reason"])
+        for env in [e for a, e in zip(fake.calls, fake.envs) if a[0] == "sbatch"]:
+            self.assertNotIn("UV_CACHE_DIR", env, "the caller's own value is not the cluster's")
+            self.assertIn("REGISTRY_AUTH_FILE", env)
+        squeue = [a for a in ran if a[0] == "squeue"]
+        self.assertTrue(
+            squeue and all("COMPLETING" in a for a in squeue), "the node is judged after the epilogs"
+        )
         script = (work / "job-cpu.sh").read_text()
         self.assertIn("@@begin job_ssh_adopt", script)
 
@@ -360,6 +374,111 @@ class EnvironmentProbe(unittest.TestCase):
         self.assertIn("knobs=match", self.probe("/nonexistent", OMP_NUM_THREADS="2", **env))
         with self.assertRaises(vup.Fail):
             self.probe("/nonexistent", OMP_NUM_THREADS="4", **env)
+
+
+class JobEnvironment(unittest.TestCase):
+    """The jobs carry neither the caller's own values of what the cluster sets in a job
+    nor the caller's stored registry logins."""
+
+    def test_the_names_are_the_deploys_own(self):
+        import importlib.util
+
+        import yaml
+
+        root = HERE.parents[2]
+        spec = importlib.util.spec_from_file_location("ue", root / "plugins/filter/user_environment.py")
+        ue = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ue)
+        table = yaml.safe_load(vup.ENVIRONMENT_TABLE.read_text())
+        want = {e["name"] for e in ue.user_environment(table["user_environment_defaults"]) if e["job"]}
+        want |= {k["name"] for k in ue.cpu_knobs(table["user_environment_cpu_knobs"])}
+        want |= set(ue.KINDS.values())
+        self.assertEqual(vup.job_set_names(), want)
+        self.assertIn("UV_CACHE_DIR", want)
+        self.assertNotIn("SHARED_HF_HUB_CACHE", want, "a login value the job inherits stays")
+
+    def test_both_forms_of_a_job_value_are_read(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".yml", delete=False) as f:
+            f.write("user_environment_defaults:\n  A: {job: /tmp/a}\n  B:\n    login: x\n    job: /tmp/b\n"
+                    "  C: same\n  D: {login: y}\nuser_environment_cpu_knobs:\n  - name: K\n    kind: threads\n")  # fmt: skip
+        self.addCleanup(os.unlink, f.name)
+        self.assertEqual(vup.job_set_names(Path(f.name)), {"A", "B", "K", *vup.KNOB_NUMBERS})
+
+    def test_the_job_environment_leaves_the_callers_values_out(self):
+        ctx = vup.Context(args(), Path(tempfile.gettempdir()))
+        work = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(work, ignore_errors=True))
+        mine = {
+            "UV_CACHE_DIR": "/home/me/uv",
+            "OMP_NUM_THREADS": "64",
+            "CLUSTER_CPUS": "8",
+            "SHARED_HF_HUB_CACHE": "/h",
+        }
+        with mock.patch.dict(os.environ, mine):
+            env = vup.job_env(ctx, work, "n")
+        for name in ("UV_CACHE_DIR", "OMP_NUM_THREADS", "CLUSTER_CPUS"):
+            self.assertNotIn(name, env)
+        self.assertEqual(env["SHARED_HF_HUB_CACHE"], "/h")
+        auth = Path(env["REGISTRY_AUTH_FILE"])
+        self.assertEqual(json.loads(auth.read_text()), {"auths": {}})
+        self.assertEqual(auth.parent, work, "on the shared work directory the node sees")
+
+
+class NodesInService(unittest.TestCase):
+    """A tier fails when a node its jobs ran on no longer takes jobs once their epilogs
+    are done, and judges only after them."""
+
+    def ctx(self, completing=0):
+        ctx = vup.Context(args(), Path(tempfile.gettempdir()))
+        answers = ["123"] * completing + [""]
+
+        def run(argv, timeout=60, env=None, input=None):
+            ctx.command = argv
+            return 0, answers.pop(0) if argv[0] == "squeue" and len(answers) > 1 else "", ""
+
+        return ctx, run
+
+    def check(self, nodes, completing=0, wait=vup.EPILOG_WAIT):
+        ctx, run = self.ctx(completing)
+        with (
+            mock.patch.object(ctx, "run", run),
+            mock.patch.object(vup, "read_cluster", return_value=(nodes, JOBS)),
+            mock.patch.object(vup.time, "sleep") as sleep,
+            mock.patch.object(vup, "EPILOG_WAIT", wait),
+        ):
+            vup.nodes_in_service(ctx, vup.STEPS["job_nodes_in_service"], "n", {"node4"})
+        return ctx.results["job_nodes_in_service"], sleep.call_count
+
+    def drained(self):
+        nodes = json.loads(json.dumps(NODES))
+        node = next(n for n in nodes if n["name"] == "node4")
+        node["state"], node["reason"] = ["IDLE", "DRAIN"], "Epilog error"
+        return nodes
+
+    def test_a_node_in_service_passes(self):
+        result, slept = self.check(NODES)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(slept, 0, "no wait once no epilog runs")
+
+    def test_a_node_drained_by_the_tier_fails_with_its_reason(self):
+        result, _ = self.check(self.drained())
+        self.assertEqual(result["status"], "fail")
+        self.assertIn("node4 IDLE+DRAIN: Epilog error", result["reason"])
+
+    def test_it_waits_for_the_epilogs_first(self):
+        result, slept = self.check(self.drained(), completing=2)
+        self.assertEqual(slept, 2)
+        self.assertEqual(result["status"], "fail")
+
+    def test_an_epilog_that_never_ends_fails(self):
+        result, _ = self.check(NODES, completing=5, wait=0)
+        self.assertEqual(result["status"], "fail")
+        self.assertIn("epilog still runs", result["reason"])
+
+    def test_no_job_no_judgement(self):
+        ctx = vup.Context(args(), Path(tempfile.gettempdir()))
+        vup.nodes_in_service(ctx, vup.STEPS["job_nodes_in_service"], "", set())
+        self.assertEqual(ctx.results["job_nodes_in_service"]["status"], "skip")
 
 
 class NodeChoice(unittest.TestCase):

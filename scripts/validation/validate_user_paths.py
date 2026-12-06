@@ -1510,9 +1510,57 @@ def work_dir(ctx):
     return work
 
 
+# What the cluster sets inside a job (roles/user_environment_defaults): the entries with
+# a job value (the task prolog's 60-user-environment), every CPU knob and the two numbers
+# the knobs carry (65-thread-counts). A value the caller set wins in a job by design, so
+# the jobs are submitted without these names: what the steps judge is the cluster's.
+ENVIRONMENT_TABLE = ROOT / "roles/user_environment_defaults/defaults/main.yml"
+KNOB_NUMBERS = ("CLUSTER_CPUS", "CLUSTER_BUILD_JOBS")  # plugins/filter/user_environment.py KINDS
+
+
+def job_set_names(path=ENVIRONMENT_TABLE):
+    """The names the cluster sets inside a job, read from the table without PyYAML (a
+    validator runs where it may be missing): `  NAME: {job: ...}` or a NAME whose
+    indented lines give `job:` under user_environment_defaults, and each `- name:` of
+    user_environment_cpu_knobs. tests check it against the deploy's own reading."""
+    names, block, current = set(KNOB_NUMBERS), None, None
+    for line in path.read_text().splitlines():
+        top = re.match(r"(\w+):", line)
+        if top:
+            block, current = top.group(1), None
+            continue
+        if block == "user_environment_defaults":
+            m = re.match(r"  (\w+):(.*)", line)
+            if m:
+                current = m.group(1)
+                if re.search(r"\bjob:\s*\S", m.group(2)):
+                    names.add(current)
+            elif current and re.match(r"    job:\s*\S", line):
+                names.add(current)
+        elif block == "user_environment_cpu_knobs":
+            m = re.match(r"  - name:\s*(\w+)", line)
+            if m:
+                names.add(m.group(1))
+    return names
+
+
+# An empty registry login file for podman in the jobs: given explicitly (REGISTRY_AUTH_FILE,
+# podman's --authfile), it is the only file read, never the caller's stored logins
+# (containers-auth.json(5); containers/image getAuthFilePaths: no fallback when the path
+# is user-specified). enroot and Pyxis use stored credentials only for an image named
+# with a user (docker://USER@registry#image, enroot docker.sh), which no step does.
+def no_registry_login(work):
+    path = work / "registry-auth.json"
+    path.write_text('{"auths": {}}\n')
+    path.chmod(0o600)
+    return path
+
+
 def job_env(ctx, work, name, **extra):
+    drop = job_set_names()
     return {
-        **os.environ,
+        **{k: v for k, v in os.environ.items() if k not in drop},
+        "REGISTRY_AUTH_FILE": str(no_registry_login(work)),
         "W": str(work),
         "NAME": name,
         "IMAGE": ctx.args.image,
@@ -1568,6 +1616,70 @@ def submit(ctx, argv, name, timeout, env, jobs=1):
     return rc, out, err, ""
 
 
+# sbatch --wait returns once a job's base state is finished, while slurmd may still run
+# its epilog (the COMPLETING flag; Slurm's sbatch.c _job_wait tests IS_JOB_FINISHED). An
+# epilog that fails drains the node, so a node is judged only once its epilogs are done.
+EPILOG_WAIT = 300  # seconds
+EPILOG_EVERY = 10  # seconds between the reads while waiting
+
+
+def epilogs_done(ctx, name):
+    """Whether no job named NAME of this user is still COMPLETING, waiting at most
+    EPILOG_WAIT seconds: one squeue every EPILOG_EVERY seconds, none once done."""
+    deadline = time.monotonic() + EPILOG_WAIT
+    while True:
+        rc, out, _ = ctx.run(
+            ["squeue", "--me", "--name=" + name, "-h", "-t", "COMPLETING", "-o", "%i"], timeout=60
+        )
+        if rc == 0 and not out.strip():
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(EPILOG_EVERY)
+
+
+def out_of_service(nodes, names):
+    """{node: why} of the nodes NAMES Slurm no longer starts jobs on: drained, down or
+    failing (cluster_tools.vocab), with the reason and when it was set."""
+    from cluster_tools import vocab
+
+    found = {}
+    for n in nodes:
+        if n["name"] in names and not vocab.node_schedulable(n["state"]):
+            at = slurm.num(n.get("reason_changed_at"))
+            when = time.strftime(" at %Y-%m-%dT%H:%M:%S", time.localtime(at)) if at else ""
+            found[n["name"]] = f"{'+'.join(n['state'])}: {n.get('reason') or 'no reason'}{when}"
+    return found
+
+
+def nodes_in_service(ctx, s, name, used):
+    """Record step S: every node in USED, where this tier's jobs (named NAME) ran, still
+    takes jobs once their epilogs are done (a tier that drained its node is no pass)."""
+    if not used:
+        record(ctx, s, "skip", "no job of this tier ran", "", "")
+        return
+    if not epilogs_done(ctx, name):
+        record(ctx, s, "fail", f"a job's epilog still runs after {EPILOG_WAIT} s on {', '.join(sorted(used))}",
+               ctx.command, ctx.output)  # fmt: skip
+        return
+    try:
+        nodes, _ = read_cluster(ctx)
+    except Skip as e:
+        record(ctx, s, "skip", str(e), "scontrol --json show nodes", "")
+        return
+    bad = out_of_service(nodes, used)
+    record(
+        ctx,
+        s,
+        "fail" if bad else "pass",
+        "; ".join(f"{k} {v}" for k, v in sorted(bad.items()))
+        if bad
+        else f"{', '.join(sorted(used))} in service",
+        "scontrol --json show nodes",
+        "",
+    )
+
+
 def sacct_states(ctx, job_id):
     """{job or step id: (state, exit code)} from the accounting database."""
     rc, out, _ = ctx.run(["sacct", "-j", job_id, "-n", "-P", "-o", "JobID,State,ExitCode"], timeout=60)
@@ -1598,6 +1710,14 @@ def operator(args):
 
 
 def tier_job_cpu(ctx):
+    """The CPU jobs (_job_cpu), then whether the nodes they ran on still take jobs."""
+    ran = {"name": "", "nodes": set()}
+    _job_cpu(ctx, ran)
+    nodes_in_service(ctx, STEPS["job_nodes_in_service"], ran["name"], ran["nodes"])
+
+
+def _job_cpu(ctx, ran):
+    """The CPU jobs; RAN gets their name and the nodes they ran on."""
     is_operator, why = operator(ctx.args)
     if is_operator:
         for name in SSH_STEPS:
@@ -1617,6 +1737,7 @@ def tier_job_cpu(ctx):
             "job_accounting",
             "job_seff",
             "job_tmp_gone",
+            "job_next_on_node",
             "job_ssh_refused",
             "job_array",
             "job_scancel",
@@ -1629,6 +1750,7 @@ def tier_job_cpu(ctx):
             record(ctx, s, "skip", str(e), "", "")
         return
     name = slurm_job.job_name(JOB_PREFIX)
+    ran["name"] = name
     env = job_env(ctx, work, name)
     script = work / "job-cpu.sh"
     script.write_text(job_script(steps, []))
@@ -1651,6 +1773,7 @@ def tier_job_cpu(ctx):
         for s in [*steps, *meta.values()]:
             record(ctx, s, "skip", f"{node}: {skipped}", shlex.join(argv), err or out)
         return
+    ran["nodes"].add(node)
     output = (work / "job-cpu.out").read_text(errors="replace") if (work / "job-cpu.out").exists() else ""
     job_id = out.strip().split(";")[0] if out.strip() else ""
     if rc != 0 and not job_id:
@@ -1724,8 +1847,15 @@ def tier_job_cpu(ctx):
         )
     except Skip as e:
         record(ctx, meta["job_tmp_gone"], "skip", str(e), shlex.join(check), "")
+        record(ctx, meta["job_next_on_node"], "skip", str(e), shlex.join(check), "")
     else:
+        # The next job of the same user on the node, once the first one's epilog is done:
+        # a part of that epilog may leave what the next job's end needs missing.
+        first_done = epilogs_done(ctx, name)
         rc, out, err, skipped = submit(ctx, check, name, 10 * 60, env)
+        next_on_node(
+            ctx, meta["job_next_on_node"], name, node, first_done, rc, out, skipped, shlex.join(check)
+        )
         said = (work / "tmp-gone.out").read_text(errors="replace") if (work / "tmp-gone.out").exists() else ""
         gone = re.search(r"gone=(\S+)", said)
         status = {"1": "pass", "0": "fail"}.get(
@@ -1776,6 +1906,8 @@ def tier_job_cpu(ctx):
         "--mem=1G", "--nodelist=" + anode, "--output=" + str(work / "array-%a.out"), *qos, "--wrap", "echo task=$SLURM_ARRAY_TASK_ID",
     ]  # fmt: skip
     rc, out, err, skipped = submit(ctx, array, name, 15 * 60, env, jobs=2)
+    if not skipped:
+        ran["nodes"].add(anode)
     if skipped:
         record(ctx, meta["job_array"], "skip", f"{anode}: {skipped}", shlex.join(array), err or out)
         job_scancel(ctx, name, qos, env, work)
@@ -1797,6 +1929,39 @@ def tier_job_cpu(ctx):
         err or out,
     )
     job_scancel(ctx, name, qos, env, work)
+
+
+def next_on_node(ctx, s, name, node, first_done, rc, out, skipped, command):
+    """Record step S for the second job on NODE: the first job's epilog was done before
+    it, it ended COMPLETED 0:0, its own epilog is done and the node still takes jobs."""
+    if skipped:
+        record(ctx, s, "skip", f"{node}: {skipped}", command, out)
+        return
+    job_id = out.strip().split(";")[0] if out.strip() else ""
+    state = sacct_states(ctx, job_id).get(job_id, ("missing", "")) if job_id else ("not submitted", "")
+    problems = []
+    if not first_done:
+        problems.append(f"the first job's epilog still ran after {EPILOG_WAIT} s")
+    if rc != 0 or state != ("COMPLETED", "0:0"):
+        problems.append(f"job {job_id or '?'} exit {rc}, {' '.join(state).strip()}")
+    if not epilogs_done(ctx, name):
+        problems.append(f"its epilog still ran after {EPILOG_WAIT} s")
+    else:
+        try:
+            nodes, _ = read_cluster(ctx)
+            problems += [f"{k} {v}" for k, v in out_of_service(nodes, {node}).items()]
+        except Skip as e:
+            problems.append(str(e))
+    record(
+        ctx,
+        s,
+        "fail" if problems else "pass",
+        "; ".join(problems)
+        if problems
+        else f"job {job_id} COMPLETED 0:0 after the first one's epilog; {node} in service",
+        command,
+        out,
+    )
 
 
 def job_scancel(ctx, name, qos, env, work):
@@ -1853,6 +2018,12 @@ for _name, _covers, _doc in (
     ),
     ("job_seff", [r"seff \S+"], "seff reports the finished job"),
     ("job_tmp_gone", [], "the job's private /tmp is gone after it"),
+    (
+        "job_next_on_node",
+        [],
+        "the same user's next job on the node, after the first one's epilog, ends cleanly and leaves it in service",
+    ),
+    ("job_nodes_in_service", [], "every node the tier's jobs ran on still takes jobs after their epilogs"),
     ("job_ssh_refused", [], "SSH to a node where the user has no job is refused"),
     (
         "job_array",
@@ -1991,6 +2162,9 @@ STEPS["gpu_idle_check"] = Step(
     "a node the GPU job may run on (one read; idle, or --may-preempt)",
 )
 STEPS["gpu_job"] = Step("gpu_job", "job-gpu", None, (), (), "", "the one GPU job runs to its end")
+STEPS["gpu_node_in_service"] = Step(
+    "gpu_node_in_service", "job-gpu", None, (), (), "", "the GPU job's node still takes jobs after its epilog"
+)
 
 
 # --- where a job may run: idle resources, or only what the operator lets it displace ----
@@ -2237,9 +2411,17 @@ def tier_policy_rules(ctx):
 
 
 def tier_job_gpu(ctx):
+    """The GPU job (_job_gpu), then whether its node still takes jobs."""
+    ran = {"name": "", "nodes": set()}
+    _job_gpu(ctx, ran)
+    nodes_in_service(ctx, STEPS["gpu_node_in_service"], ran["name"], ran["nodes"])
+
+
+def _job_gpu(ctx, ran):
     """One batch job with one GPU, pinned to a node chosen from one read; the CUDA
     program built on this host first. Batch, because a site may refuse interactive GPU
-    jobs on any QoS but a team's (gpu_rule_interactive_qos), and the smoke QoS is none."""
+    jobs on any QoS but a team's (gpu_rule_interactive_qos), and the smoke QoS is none.
+    RAN gets its name and node."""
     gpu_steps = [s for s in STEPS.values() if s.tier == "job-gpu" and s.probe]
     head = [STEPS["gpu_idle_check"], STEPS["gpu_job"]]
     try:
@@ -2264,6 +2446,7 @@ def tier_job_gpu(ctx):
         return
     lib, built = build_cuda(ctx, work)
     name = slurm_job.job_name(JOB_PREFIX + "-gpu")
+    ran["name"] = name
     script = work / "job-gpu.sh"
     script.write_text(job_script(gpu_steps, []))
     qos = ["--qos=" + ctx.args.qos] if ctx.args.qos else []
@@ -2278,6 +2461,7 @@ def tier_job_gpu(ctx):
         for s in [STEPS["gpu_job"], *gpu_steps]:
             record(ctx, s, "skip", f"{node}: {skipped}", shlex.join(argv), err or out)
         return
+    ran["nodes"].add(node)
     output = (work / "job-gpu.out").read_text(errors="replace") if (work / "job-gpu.out").exists() else ""
     record(
         ctx,
