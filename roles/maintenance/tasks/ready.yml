@@ -1,0 +1,104 @@
+---
+# Refuse to start an upgrade and reboot on a host that is not fit for them
+# (maintenance_ready_* in defaults/main.yml says what and why). Read-only: it changes
+# nothing, so a preview (--check) shows the same refusals the run would meet. Every
+# problem found is named in one failure, not only the first.
+
+- name: Read the package database's state (Debian)
+  when: ansible_facts.os_family == 'Debian'
+  block:
+    - name: Look for half-installed or half-removed packages
+      ansible.builtin.command:
+        argv: [dpkg, --audit]
+      register: maintenance_ready_dpkg
+      changed_when: false
+      failed_when: false
+      check_mode: false  # read-only
+
+    # apt-get(8): "check is a diagnostic tool; it updates the package cache and checks
+    # for broken dependencies." Simulated: "-s ... Locking will be disabled
+    # (Debug::NoLocking)", so it neither waits for nor blocks an apt run.
+    - name: Check the installed packages' dependencies
+      ansible.builtin.command:
+        argv: [apt-get, -s, -q, check]
+      environment:
+        LC_ALL: C
+      register: maintenance_ready_apt
+      changed_when: false
+      failed_when: false
+      check_mode: false  # read-only
+
+- name: Read the running kernel's files in /boot
+  find_present:
+    paths: /boot
+    patterns: ["*-{{ ansible_facts.kernel }}", "*-{{ ansible_facts.kernel }}.img"]
+    file_type: file
+  register: maintenance_ready_kernel_files
+  check_mode: false
+
+- name: Refuse without room for the upgrade
+  ansible.builtin.include_role:
+    name: free_space
+  vars:
+    free_space_paths: ["/", "/var/cache/apt/archives"]
+    free_space_gb: "{{ maintenance_ready_free_gb }}"
+    free_space_for: the upgrade
+  when: ansible_facts.os_family == 'Debian'
+
+- name: Refuse without room for the upgrade (RHEL family)
+  ansible.builtin.include_role:
+    name: free_space
+  vars:
+    free_space_paths: ["/", "/var/cache/dnf"]
+    free_space_gb: "{{ maintenance_ready_free_gb }}"
+    free_space_for: the upgrade
+  when: ansible_facts.os_family == 'RedHat'
+
+- name: Refuse without room for one more kernel
+  ansible.builtin.include_role:
+    name: free_space
+  vars:
+    free_space_paths: [/boot]
+    free_space_mb: "{{ ((maintenance_ready_kernel_files.files | map(attribute='size') | sum) * 2 / 1048576) | round(0, 'ceil') | int }}"
+    free_space_for: "a new kernel beside {{ ansible_facts.kernel }}"
+
+- name: Read the software RAID arrays
+  ansible.builtin.slurp:
+    src: /proc/mdstat
+  register: maintenance_ready_mdstat
+  failed_when: false  # no md driver loaded: no arrays
+
+- name: Read the RAID controller's last reading
+  ansible.builtin.slurp:
+    src: "{{ raid_metrics_textfile }}"
+  register: maintenance_ready_raid
+  failed_when: false  # no controller collector on this host
+
+- name: Read whether the units an upgrade must not cut are at work
+  ansible.builtin.command:
+    argv: "{{ ['systemctl', 'show', '--property=ActiveState', '--value', '--'] + maintenance_ready_busy_units }}"
+  register: maintenance_ready_units
+  changed_when: false
+  check_mode: false  # read-only
+
+- name: Refuse a host that is not fit for an upgrade and reboot
+  vars:
+    # One state per unit, in the order asked, with a blank line between (systemctl(1)
+    # show); a unit the host lacks reads inactive.
+    _busy: >-
+      {{ maintenance_ready_busy_units | zip(maintenance_ready_units.stdout_lines | select | list)
+         | selectattr(1, 'in', ['active', 'activating', 'deactivating', 'reloading']) | map(attribute=0) | list }}
+    _problems: >-
+      {{ (['dpkg --audit: ' ~ maintenance_ready_dpkg.stdout | trim] if maintenance_ready_dpkg.stdout | default('') | trim | length > 0 else [])
+         + (['apt-get check: ' ~ (maintenance_ready_apt.stdout ~ ' ' ~ maintenance_ready_apt.stderr) | trim] if maintenance_ready_apt.rc | default(0) != 0 else [])
+         + (maintenance_ready_mdstat.content | default('') | b64decode | mdstat_problems)
+         + ((maintenance_ready_raid.content | b64decode | raid_metrics_problems(now(fmt='%s') | int, maintenance_ready_raid_max_age))
+            if maintenance_ready_raid.content is defined else [])
+         + (_busy | map('regex_replace', '$', ' is running') | list) }}
+    _nl: "\n"  # YAML makes this a newline; inside a template '\n' stays two characters
+  ansible.builtin.assert:
+    that: _problems | length == 0
+    fail_msg: |-
+      {{ inventory_hostname }} is not fit for an upgrade and reboot:
+      {{ _problems | join(_nl) }}
+    quiet: true

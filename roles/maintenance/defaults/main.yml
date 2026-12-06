@@ -2,6 +2,7 @@
 # maintenance -- the steps of taking a node out of service, changing it and putting it
 # back, as separate task files a playbook calls in order (tasks_from):
 #
+#   ready    refuse to start on a host that is not fit for an upgrade and reboot
 #   drain    stop new Slurm jobs on the node and wait for the running ones to end
 #   upgrade  full package upgrade, including what unattended upgrades hold back
 #            (kernel, systemd, libc, GPU stack, scheduler): those wait for this window
@@ -13,6 +14,8 @@
 #            and reboot)
 #   verify   the node is healthy again: slurmd, GPUs, DCGM diagnostics, NHC
 #   resume   return the node to Slurm, only if this run drained it
+#   booted   after the reboot of the machine running Ansible, which its operator does
+#            by hand: the host came back whole (playbooks/utilities/reboot-check.yml)
 #
 # run.yml runs a list of them (maintenance_steps) so that a failed node stops the run
 # only once its batch is done. playbooks/utilities/apt-upgrade.yml runs them one node
@@ -38,6 +41,11 @@ maintenance_force_reboot: false
 # reboot_request: reboot at once instead of leaving the reboot pending. Only for nodes
 # nobody uses yet (a first deploy); a Slurm compute node must still be drained.
 maintenance_reboot_now: false
+# Leave the reboot to the operator, as for the machine running Ansible, which is always
+# left so (reboot.yml): the units the host keeps up are written down, and
+# playbooks/utilities/reboot-check.yml proves the new boot. A rehearsal of the head
+# node's procedure on an idle compute node takes this path with it.
+maintenance_reboot_by_hand: false
 # Reboot a Slurm compute node that still takes jobs (its running jobs are lost).
 maintenance_reboot_undrained: false
 # require_drained (set by its caller): the change, whether to go ahead undrained, and how
@@ -73,6 +81,48 @@ maintenance_reboot_requester: "{{ (ansible_parent_role_names | default([]) | fir
 # it (I/O to a hard NFS mount waits for the server to come back).
 maintenance_shared_host: >-
   {{ inventory_hostname in (groups['slurm-master'] | default([])) + (groups['slurm-nfs'] | default([])) }}
+
+# ready: an upgrade and reboot start only on a host fit for them. Refused:
+#   - a package database left broken: dpkg --audit names a package, or apt-get check
+#     fails (dependencies unmet);
+#   - less than maintenance_ready_free_gb free on / and the package cache, or less on
+#     /boot than twice the files of the running kernel (room for one more);
+#   - a software RAID array degraded or rebuilding (/proc/mdstat), or a MegaRAID
+#     controller that says so (roles/raid_metrics' textfile, where the host has one; a
+#     reading older than maintenance_ready_raid_max_age seconds is not trusted);
+#   - a unit of maintenance_ready_busy_units at work: a backup cut by the reboot is no
+#     backup, and a maintenance window's run cut halfway leaves its works half done.
+# Another deploy at the same time is refused by plugins/callback/run_lock.py.
+maintenance_ready_free_gb: 5
+maintenance_ready_raid_max_age: 3600
+maintenance_ready_busy_units:
+  - maintenance-window.service
+  - slurm-backup@backup.service
+  - slurm-backup@restore-test.service
+  - slapd-backup.service
+  - ldap-backup@backup.service
+  - ldap-backup@restore-test.service
+
+# The held packages that are stateful databases (os_updates_held_back says why each is
+# held), each with the units that use its data (stopped in this order, the database's
+# users first, and started again in the reverse) and the backups taken first (oneshot
+# units, each run to its end; those the host has). Their packages' scripts stop the
+# server before they convert its data (mariadb-server's preinst, slapd's preinst before
+# its dump and reload), and on a shared host the upgrade's hold on service starts and
+# stops (roles/quiet_install, policy-rc.d) makes invoke-rc.d skip that stop and return 0
+# (/usr/sbin/invoke-rc.d): the scripts would then work on the data of a running server
+# (mariadb-server's postinst runs mariadb-install-db over it). So when the upgrade
+# changes one of these packages, the step backs it up, stops its units, upgrades, and
+# starts them on the new version; a database without a backup unit on the host refuses
+# unless maintenance_stateful_unbacked_ok.
+maintenance_stateful_packages:
+  "mariadb-*":
+    units: [slurmdbd.service, mariadb.service]
+    backups: [slurm-backup@backup.service]
+  "slapd*":
+    units: [slapd.service]
+    backups: [slapd-backup.service, ldap-backup@backup.service]
+maintenance_stateful_unbacked_ok: false
 
 # verify: the units that must be active (what the deploy runs on each kind of host),
 # and whether to require GPUs and NHC.

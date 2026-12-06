@@ -1,0 +1,79 @@
+---
+# Before the upgrade (upgrade.yml): the stateful databases whose packages it changes are
+# backed up and stopped, their users first (maintenance_stateful_packages says why).
+# Sets maintenance_stateful_stopped, the units stateful_after.yml starts again on the
+# new version. Debian family: dnf's upgrade holds no service, and the packages' own
+# scriptlets restart the server.
+
+# What deepops-upgrade will do, from the lists it refreshes too.
+- name: Refresh the package lists
+  ansible.builtin.command:
+    argv: [apt-get, -q, -o, DPkg::Lock::Timeout=600, update]
+  environment: "{{ proxy_env }}"
+  changed_when: false
+  check_mode: false  # the simulation below needs them
+
+- name: Simulate the upgrade
+  ansible.builtin.command:
+    argv: [apt-get, -s, -q, -o, Dpkg::Options::=--force-confdef, -o, Dpkg::Options::=--force-confold, dist-upgrade]
+  environment:
+    LC_ALL: C
+  register: maintenance_upgrade_plan
+  changed_when: false
+  check_mode: false  # read-only
+
+- name: Note the stateful packages the upgrade changes
+  ansible.builtin.set_fact:
+    maintenance_stateful_changed: "{{ maintenance_stateful_packages | maintenance_stateful_changed(maintenance_upgrade_plan.stdout) }}"
+    maintenance_stateful_stopped: []
+
+- name: Back up and stop the stateful databases the upgrade changes
+  when: maintenance_stateful_changed | length > 0
+  vars:
+    _units: "{{ maintenance_stateful_changed | map(attribute='backups') | flatten + maintenance_stateful_changed | map(attribute='units') | flatten }}"
+    _plan: >-
+      {{ maintenance_stateful_changed
+         | maintenance_stateful_plan(dict(_units | zip(maintenance_stateful_state.stdout_lines | select | batch(2) | list))) }}
+  block:
+    # Two values per unit, in the order asked, a blank line after each unit (systemctl(1)
+    # show): LoadState ("not-found" for a unit the host lacks) and ActiveState.
+    - name: Read which backup and database units the host has and runs
+      ansible.builtin.command:
+        argv: "{{ ['systemctl', 'show', '--property=LoadState,ActiveState', '--value', '--'] + _units }}"
+      register: maintenance_stateful_state
+      changed_when: false
+      check_mode: false  # read-only
+
+    - name: Say which databases the upgrade changes
+      ansible.builtin.debug:
+        msg: >-
+          The upgrade changes {{ maintenance_stateful_changed | map(attribute='packages') | flatten | join(', ') }}:
+          backing up with {{ _plan.backups | join(', ') or 'nothing' }}, then stopping
+          {{ _plan.stop | join(', ') or 'nothing (none runs)' }} until the upgrade is done.
+
+    - name: Refuse to change a database the host has no backup of
+      ansible.builtin.assert:
+        that: maintenance_stateful_unbacked_ok | bool or _plan.unbacked | length == 0
+        fail_msg: >-
+          The upgrade changes the packages of {{ _plan.unbacked | join(', ') }} on {{ inventory_hostname }},
+          which has none of their backup units ({{ maintenance_stateful_changed | selectattr('glob', 'in', _plan.unbacked)
+          | map(attribute='backups') | flatten | join(', ') }}): deploy the backups first, or
+          -e maintenance_stateful_unbacked_ok=true to upgrade without one.
+        quiet: true
+
+    # A oneshot's start returns once it has run, and fails when it failed.
+    - name: Back up each database first
+      systemd_unit:
+        name: "{{ item }}"
+        state: started
+      loop: "{{ _plan.backups }}"
+
+    - name: Note what will be stopped, to start it again
+      ansible.builtin.set_fact:
+        maintenance_stateful_stopped: "{{ _plan.stop }}"
+
+    - name: Stop the databases' users, then the databases
+      systemd_unit:
+        name: "{{ item }}"
+        state: stopped
+      loop: "{{ _plan.stop }}"

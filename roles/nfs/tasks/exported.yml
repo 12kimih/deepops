@@ -1,0 +1,20 @@
+---
+# What the kernel exports now must hold every export declared (nfs_exports): after
+# exportfs -ra (server.yml) and on a server's new boot (roles/maintenance booted.yml).
+- name: Read what is exported
+  ansible.builtin.command:
+    argv: [exportfs, -s]
+  register: nfs_exported
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Require every export to be exported
+  ansible.builtin.assert:
+    that: nfs_exports_missing | length == 0
+    fail_msg: "exportfs did not export {{ nfs_exports_missing | join(', ') }}; see /etc/exports."
+    quiet: true
+  vars:
+    nfs_exports_missing: >-
+      {{ nfs_exports | map(attribute='path') | map('regex_replace', '/+$', '')
+         | difference(nfs_exported.stdout_lines | map('split') | map('first') | list) }}
+  when: not ansible_check_mode

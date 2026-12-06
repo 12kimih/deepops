@@ -1,18 +1,8 @@
 ---
-- name: Make sure the package manager can work
-  ansible.builtin.include_tasks: apt_health.yml
-
-# Before the upgrade, so it brings every node to the same versions (os_updates owns
-# the apt policy; a node it has not reached yet still upgrades level).
-- name: Take phased updates on every node at once
-  ansible.builtin.include_role:
-    name: os_updates
-    tasks_from: phased
-  when: ansible_facts.os_family == 'Debian'
-
 # On a shared host no package upgrade starts or restarts a service (roles/quiet_install's
 # hold, which refuses a site's own policy-rc.d here); it is released by its text, also
-# after an interrupted upgrade.
+# after an interrupted upgrade. The hold comes first, so that finishing what an
+# interrupted dpkg run left (apt_health) restarts nothing either.
 - name: Upgrade every package, the held-back stacks included (Ubuntu)
   when: ansible_facts.os_family == 'Debian'
   vars:
@@ -25,6 +15,16 @@
       vars:
         quiet_install_foreign_policy: refuse
       when: _hold
+
+    - name: Make sure the package manager can work
+      ansible.builtin.include_tasks: apt_health.yml
+
+    # Before the upgrade, so it brings every node to the same versions (os_updates owns
+    # the apt policy; a node it has not reached yet still upgrades level).
+    - name: Take phased updates on every node at once
+      ansible.builtin.include_role:
+        name: os_updates
+        tasks_from: phased
 
     # The one full upgrade (roles/os_updates deepops-upgrade), the same a rolling update's
     # reboot runs (Slurm's RebootProgram), installed here too for a host os_updates has not
@@ -42,6 +42,9 @@
       ansible.builtin.include_role:
         name: host_baseline
         tasks_from: units_before
+
+    - name: Back up and stop the stateful databases the upgrade changes
+      ansible.builtin.include_tasks: stateful_before.yml
 
     - name: Upgrade every package
       change_command:
@@ -64,6 +67,9 @@
       ansible.builtin.include_role:
         name: quiet_install
         tasks_from: release
+
+    - name: Start the stateful databases again
+      ansible.builtin.include_tasks: stateful_after.yml
 
     - name: Refuse an upgrade that left a unit of the host down
       ansible.builtin.include_role:

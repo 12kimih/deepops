@@ -1,0 +1,64 @@
+---
+# After the reboot of the machine Ansible runs on, which its operator does by hand once
+# apt-upgrade.yml (or reboot.yml) has finished there: prove the host came back whole
+# (roles/maintenance booted and verify steps) and that every host mounts its NFS shares
+# again. Read-only, but for an NFS mount still missing, which it mounts as
+# nfs-mount.yml does.
+#
+#   ansible-playbook -K playbooks/utilities/reboot-check.yml -e hostlist=<the host>
+#
+# The host: rebooted since apt-upgrade.yml wrote down the units it kept up, each of them
+# running again, on the kernel it boots by default, no reboot pending, and its services
+# answering (Slurm's controller and accounting, the directory, the NFS exports and nfsd's
+# threads, the time source), then the units verify requires of its kind.
+- hosts: "{{ hostlist | default('all') }}"
+  become: true
+  max_fail_percentage: 0
+  tags:
+    - reboot-check
+  pre_tasks:
+    - name: Require hostlist
+      ansible.builtin.assert:
+        that: hostlist is defined
+        fail_msg: Name the host that was rebooted with -e hostlist=...
+        quiet: true
+      run_once: true
+  tasks:
+    - name: Check the host came back whole
+      ansible.builtin.include_role:
+        name: maintenance
+        public: true
+        tasks_from: run
+      vars:
+        maintenance_steps: [booted, verify]
+
+# Every NFS client's fstab shares, mounted again (a client whose mount the server's
+# absence left missing gets it now) and answering within a bound.
+- hosts: all
+  become: true
+  gather_facts: false
+  tags:
+    - reboot-check
+  tasks:
+    - name: Mount the shared filesystems that are missing
+      ansible.builtin.include_role:
+        name: nfs_client
+        tasks_from: mount.yml
+        apply:
+          tags: [reboot-check]
+
+    - name: Read the NFS mounts of fstab
+      ansible.builtin.command:
+        argv: [findmnt, --fstab, --noheadings, --types, "nfs,nfs4", --output, TARGET]
+      register: reboot_check_mounts
+      changed_when: false
+      failed_when: reboot_check_mounts.rc not in [0, 1]  # 1: none
+      check_mode: false  # read-only
+
+    # A hard mount whose server does not answer blocks the stat; the timeout kills it.
+    - name: Check each answers
+      ansible.builtin.command:
+        argv: [timeout, --kill-after=5, "30", stat, --file-system, --format=%T, "{{ item }}"]
+      loop: "{{ reboot_check_mounts.stdout_lines }}"
+      changed_when: false
+      check_mode: false  # read-only

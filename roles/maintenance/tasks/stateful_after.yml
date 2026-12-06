@@ -1,0 +1,17 @@
+---
+# After the upgrade, whether it succeeded or not (upgrade.yml, in always): what
+# stateful_before.yml stopped is started again, the databases first, now on the new
+# version (mariadb's unit runs its upgrade of the system tables at start,
+# /etc/mysql/debian-start), and must run.
+- name: Start the databases again, then their users
+  systemd_unit:
+    name: "{{ item }}"
+    state: started
+  loop: "{{ maintenance_stateful_stopped | default([]) | reverse | list }}"
+
+- name: Wait for the databases and their users
+  ansible.builtin.include_tasks: unit_healthy.yml
+  vars:
+    maintenance_healthy_units: "{{ maintenance_stateful_stopped | default([]) }}"
+    maintenance_healthy_wait: 300
+  when: maintenance_stateful_stopped | default([]) | length > 0

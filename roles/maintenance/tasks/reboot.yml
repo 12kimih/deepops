@@ -7,7 +7,10 @@
 # The machine Ansible runs on (the controller, when the playbook is started there)
 # cannot be rebooted by the play: the reboot kills the run halfway. Its reboot is left
 # pending (/var/run/reboot-required, reported by the os_updates metrics) for its
-# operator to do once the run has finished.
+# operator to do once the run has finished, and the units it keeps up are written down
+# (units_kept_snapshot, on its disk): playbooks/utilities/reboot-check.yml proves on the
+# new boot that they run again (booted.yml), the check a play that reboots a host makes
+# itself below.
 - name: Find out whether this host is the machine running Ansible
   ansible.builtin.include_tasks: runs_ansible.yml
   when: maintenance_force_reboot | bool or maintenance_reboot_required.stat.exists
@@ -16,7 +19,7 @@
   ansible.builtin.set_fact:
     maintenance_reboot_self: >-
       {{ (maintenance_force_reboot | bool or maintenance_reboot_required.stat.exists)
-         and maintenance_runs_ansible | default(false) | bool }}
+         and (maintenance_runs_ansible | default(false) | bool or maintenance_reboot_by_hand | bool) }}
 
 - name: Leave the reboot of the machine running Ansible to its operator
   when: maintenance_reboot_self | bool
@@ -29,12 +32,22 @@
         group: root
         mode: "0644"
 
+    - name: Install the command that writes down the units the host keeps up
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+        tasks_from: units_kept
+
+    - name: Write down the units the host keeps up, for the check after the reboot
+      change_command:
+        argv: ["{{ units_kept_program }}", snapshot, "{{ units_kept_snapshot }}"]
+
     - name: Say how to finish it
       ansible.builtin.debug:
         msg: >-
-          {{ inventory_hostname }} runs this playbook, so it is not rebooted now.
+          {{ inventory_hostname }} {{ 'runs this playbook' if maintenance_runs_ansible | default(false) | bool
+          else 'is to be rebooted by hand (maintenance_reboot_by_hand)' }}, so it is not rebooted now.
           When the run has finished: `sudo systemctl reboot` there, then
-          playbooks/utilities/fleet-consistency.yml.
+          playbooks/utilities/reboot-check.yml -e hostlist={{ inventory_hostname }}.
 
 - name: Reboot
   when:

@@ -1,7 +1,7 @@
 ---
 _raid_metrics_command: /usr/local/libexec/raid-metrics
 _raid_metrics_config: "{{ cluster_tools_lib_config_dir }}/raid-metrics.json"
-_raid_metrics_textfile: "{{ node_exporter_prom_dir }}/raid-metrics.prom"
+_raid_metrics_textfile: "{{ raid_metrics_textfile }}"
 _raid_metrics_units: [raid-metrics.service, raid-metrics.timer]
 # Where the collector keeps the last completed patrol read and consistency check it saw
 # (the controller keeps no date of them).
