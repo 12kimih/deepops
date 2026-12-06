@@ -7,7 +7,7 @@
 # the layers that user's next import uses. /run is tmpfs: these lines make the runtime
 # directories again at every boot. 'd' keeps what a directory holds, and a directory
 # with a line of its own is never aged out by its parent's cleanup.
-{% for path in _enroot_user_dirs %}
+{% for path in enroot_user_dirs %}
 d {{ path | dirname }} 0755 root root -
 {% for uid in _enroot_user_dir_uids %}
 d {{ path | replace('$(id -u)', uid | string) }} 0700 {{ uid }} {{ uid }} -

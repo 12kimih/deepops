@@ -83,7 +83,7 @@ upstreams:
       - id: paths
         text: ENROOT_RUNTIME_PATH on tmpfs, CACHE on persistent local storage, DATA on tmpfs or local disk.
         source: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Setup.md
-        code: [roles/enroot/defaults/main.yml#enroot_runtime_path, roles/enroot/defaults/main.yml#enroot_cache_path, roles/enroot/defaults/main.yml#enroot_data_path]
+        code: [roles/enroot_defaults/defaults/main.yml#enroot_runtime_path, roles/enroot_defaults/defaults/main.yml#enroot_cache_path, roles/enroot_defaults/defaults/main.yml#enroot_data_path]
         verdict: conforms
       - id: system-hooks
         text: System hooks run "with full capabilities before the container has switched to its final root".

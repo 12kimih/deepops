@@ -6,7 +6,7 @@
     owner: root
     group: root
     mode: "0755"
-  loop: "{{ _enroot_user_dirs }}"
+  loop: "{{ enroot_user_dirs }}"
 
 - name: Clear what is in a person's place and is not theirs
   ansible.builtin.include_tasks: user-dirs-clear.yml

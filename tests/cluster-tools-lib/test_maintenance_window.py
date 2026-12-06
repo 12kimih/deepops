@@ -683,6 +683,73 @@ class Works(Base):
             private_dirs.migrate([str(tmp)], [], first_uid=UID + 1, owned=(UID, 0o755))["moved"], []
         )
 
+    def test_private_dirs_move_each_persons_entries_of_a_nested_directory(self):
+        """A directory made by the system to hold one entry per person (enroot's
+        /tmp/enroot-data/user-<uid>, root's) stayed behind with every person's containers
+        in it: its owner logs in as nobody. It is never moved whole; each entry moves into
+        the same name in its owner's instance, the directory there made as the shared one."""
+        tmp, inst = self.w.dir / "tmp", self.w.dir / "tmp-inst"
+        holder = tmp / "enroot-data"
+        holder.mkdir(mode=0o755)
+        holder.chmod(0o751)
+        (holder / f"user-{UID}").mkdir()
+        (holder / f"user-{UID}" / "rootfs").write_text("c")
+        nested = [str(holder)]
+        moved = private_dirs.migrate([str(tmp)], ["root"], first_uid=0, owned=(UID, 0o755), nested=nested)
+        self.assertIn(
+            [str(holder / f"user-{UID}"), str(inst / ME / "enroot-data" / f"user-{UID}")], moved["moved"]
+        )
+        self.assertEqual((inst / ME / "enroot-data" / f"user-{UID}" / "rootfs").read_text(), "c")
+        self.assertTrue(holder.is_dir(), "the shared one stays, for what runs outside a login")
+        self.assertEqual(list(holder.iterdir()), [])
+        self.assertEqual((inst / ME / "enroot-data").stat().st_mode & 0o7777, 0o751, "made as the shared one")
+
+        # a name the instance holds is not written over; one of an excluded login stays
+        (holder / f"user-{UID}").mkdir()
+        again = private_dirs.migrate([str(tmp)], ["root"], first_uid=0, owned=(UID, 0o755), nested=nested)
+        self.assertEqual(again, {"moved": [], "blocked": [str(holder / f"user-{UID}")]})
+        self.assertEqual(
+            private_dirs.migrate([str(tmp)], [ME], first_uid=0, owned=(UID, 0o755), nested=nested)["moved"],
+            [],
+        )
+
+    def test_private_dirs_never_follow_a_link_where_a_nested_entry_goes(self):
+        """The directory in the instance must be a directory of the shared one's owner,
+        reached without following a link: a person's session opened in the seconds
+        before the move could have made it a link elsewhere."""
+        tmp, inst = self.w.dir / "tmp", self.w.dir / "tmp-inst"
+        holder = tmp / "enroot-data"
+        holder.mkdir()
+        (holder / f"user-{UID}").mkdir()
+        elsewhere = self.w.dir / "elsewhere"
+        elsewhere.mkdir()
+        (inst / ME).mkdir()
+        (inst / ME / "enroot-data").symlink_to(elsewhere)
+        out = private_dirs.migrate(
+            [str(tmp)], ["root"], first_uid=0, owned=(UID, 0o755), nested=[str(holder)]
+        )
+        self.assertIn(str(holder / f"user-{UID}"), out["blocked"])
+        self.assertEqual(list(elsewhere.iterdir()), [])
+        self.assertTrue((holder / f"user-{UID}").is_dir())
+
+    def test_private_dirs_refuse_a_nested_directory_outside_the_shared_ones(self):
+        tmp = self.w.dir / "tmp"
+        for bad in (str(self.w.dir / "elsewhere"), str(tmp / "a" / "b"), "enroot-data"):
+            with self.subTest(bad=bad), self.assertRaises(private_dirs.Error):
+                private_dirs.migrate([str(tmp)], ["root"], first_uid=0, owned=(UID, 0o755), nested=[bad])
+        with self.assertRaises(ValueError):
+            mw.PrivateDirs.check(self.private(nested=[str(self.w.dir / "elsewhere")]))
+        mw.PrivateDirs.check(self.private(nested=[str(tmp / "enroot-data")]))
+
+    def test_private_dirs_carry_the_nested_directories_in_a_window(self):
+        holder = self.w.dir / "tmp" / "enroot-data"
+        holder.mkdir()
+        (holder / f"user-{UID}").mkdir()
+        run, _ = self.started([self.private(nested=[str(holder)])])
+        run.tick_now()
+        self.assertEqual(run.state["phase"], "done")
+        self.assertTrue((self.w.dir / "tmp-inst" / ME / "enroot-data" / f"user-{UID}").is_dir())
+
     def test_private_dirs_are_seen_to_work_before_anything_of_anyones_moves(self):
         run, _ = self.started([self.private()])
         run.tick_now()
