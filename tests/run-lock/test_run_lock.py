@@ -115,6 +115,38 @@ class Runs(unittest.TestCase):
         third = self.run_play()
         self.assertEqual(third.returncode, 0, third.stdout + third.stderr)
 
+    def test_a_run_and_a_preview_stop_while_the_checkouts_move(self):
+        base = os.path.join(self.env["HOME"], ".cache/deepops/run-locks")
+        fd = run_lock.deploy_lock.hold_checkouts("pid 7, sync.py moving the shared checkouts", base)
+        self.addCleanup(os.close, fd)
+        for args in ((), ("--check",)):
+            run = self.run_play(*args)
+            self.assertEqual(run.returncode, 4, run.stdout + run.stderr)
+            self.assertIn("are being moved (pid 7, sync.py", run.stderr)
+            self.assertNotIn("PLAY [", run.stdout)
+
+    def test_a_preview_holds_the_sync_back(self):
+        held = Path(self.env["HOME"], "held")
+        play = Path(self.env["HOME"], "preview.yml")
+        play.write_text(PLAY.replace("changed_when: false", "changed_when: false\n      check_mode: false"))
+        preview = subprocess.Popen(
+            [str(BIN / "ansible-playbook"), "-i", "localhost,", "--check",
+             "-e", f"command='sh -c \\'touch {held}; sleep 30\\''", str(play)],
+            env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )  # fmt: skip
+        self.addCleanup(preview.kill)
+        base = os.path.join(self.env["HOME"], ".cache/deepops/run-locks")
+        deadline = time.monotonic() + unrecorded.TIMEOUT
+        while not held.exists() and preview.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.2)
+        self.assertTrue(held.exists())
+        self.assertIsNone(run_lock.deploy_lock.hold_checkouts("sync", base))
+        preview.send_signal(signal.SIGINT)
+        preview.wait(timeout=unrecorded.TIMEOUT)
+        fd = run_lock.deploy_lock.hold_checkouts("sync", base)
+        self.assertIsNotNone(fd)
+        os.close(fd)
+
 
 if __name__ == "__main__":
     unittest.main()
