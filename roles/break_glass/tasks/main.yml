@@ -42,6 +42,97 @@
         pam_profile_module: "{{ _break_glass_command }}"
         pam_profile_file: /etc/pam.d/common-session
 
+- name: Keep each local last-resort account's home where its login needs no network
+  when: break_glass_users | length > 0
+  vars:
+    _root: "{{ break_glass_home_root or people_home_root }}"
+  block:
+    - name: Read the last-resort accounts local to this host
+      ansible.builtin.getent:
+        database: passwd
+        service: files
+
+    # The directory may not exist yet: its nearest existing parent's filesystem.
+    - name: Read the filesystem of the homes' directory
+      ansible.builtin.command:
+        argv:
+          - sh
+          - -c
+          - 'p=$1; while [ ! -e "$p" ]; do p=$(dirname "$p"); done; exec findmnt --noheadings --output FSTYPE --target "$p"'
+          - sh
+          - "{{ break_glass_home_root }}"
+      register: break_glass_home_fs
+      changed_when: false
+      check_mode: false  # read-only
+      when: break_glass_home_root | length > 0
+
+    - name: Refuse a homes' directory on a network filesystem
+      ansible.builtin.assert:
+        that: break_glass_home_fs.stdout | trim is not match('^(nfs4?|cifs|smb3|ceph|glusterfs|lustre|beegfs|gpfs|9p|afs|autofs|fuse[.].*)$')
+        fail_msg: >-
+          break_glass_home_root {{ break_glass_home_root }} is on {{ break_glass_home_fs.stdout | trim }}:
+          a local filesystem is the point.
+        quiet: true
+      when: break_glass_home_root | length > 0
+
+    - name: Make the homes' directory
+      ansible.builtin.file:
+        path: "{{ break_glass_home_root }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when: break_glass_home_root | length > 0
+
+    # Through roles/local_accounts, the one way a role changes an account, with what the
+    # host's files already say of it: only the home's place changes (usermod -d; the old
+    # home stays as it is). getent's fields: password, UID, GID, comment, home, shell.
+    - name: Note each local last-resort account as the host has it, its home placed
+      ansible.builtin.set_fact:
+        break_glass_local: >-
+          {{ break_glass_local | default({}) | combine({item: {
+               'uid': ansible_facts.getent_passwd[item][1] | int, 'gid': ansible_facts.getent_passwd[item][2] | int,
+               'comment': ansible_facts.getent_passwd[item][3], 'shell': ansible_facts.getent_passwd[item][5],
+               'home': _root ~ '/' ~ item, 'system': false, 'create_home': break_glass_home_root | length > 0}}) }}
+      loop: "{{ break_glass_users | list | select('in', ansible_facts.getent_passwd | default({})) | list }}"
+
+    - name: Put each local last-resort account's home there
+      ansible.builtin.include_role:
+        name: local_accounts
+      vars:
+        local_accounts: "{{ break_glass_local | default({}) }}"
+
+    - name: Install the check of the last-resort login
+      ansible.builtin.copy:
+        src: break-glass-check
+        dest: "{{ _break_glass_check }}"
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Check each last-resort login needs no network filesystem and no directory server
+      ansible.builtin.command:
+        argv: "{{ [_break_glass_check] + (break_glass_users | list) }}"
+      register: break_glass_offline
+      changed_when: false
+      failed_when: break_glass_offline.rc not in [0, 1]
+      when: not ansible_check_mode
+
+    - name: Refuse a host where the last-resort login needs the head node
+      vars:
+        _said: "{{ inventory_hostname }}: the last-resort login needs the network: {{ break_glass_offline.stdout | from_json | to_json }}"
+      when: not ansible_check_mode and break_glass_offline.rc == 1
+      block:
+        - name: Say what the last-resort login needs
+          warn:
+            msg: "{{ _said }}"
+          when: break_glass_home_root | length == 0
+
+        - name: Refuse it
+          ansible.builtin.fail:
+            msg: "{{ _said }}"
+          when: break_glass_home_root | length > 0
+
 # No last-resort account: the hook off first, then its files.
 - name: Take the session report away
   when: break_glass_users | length == 0
@@ -61,11 +152,11 @@
         pam_profile_file: /etc/pam.d/common-session
       when: break_glass_profile.stat.exists
 
-    - name: Remove the profile and the command
+    - name: Remove the profile and the commands
       ansible.builtin.file:
         path: "{{ item }}"
         state: absent
-      loop: ["{{ _break_glass_profile_file }}", "{{ _break_glass_command }}"]
+      loop: ["{{ _break_glass_profile_file }}", "{{ _break_glass_command }}", "{{ _break_glass_check }}"]
 
 - name: Record what this role writes
   ansible.builtin.include_role:
