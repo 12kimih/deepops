@@ -85,3 +85,18 @@
         group: root
         mode: "0644"
       register: internal_ca_cert_result
+
+# Where the certificate is, its expiry is published (roles/tls_expiry). Resolved here:
+# an include's vars are evaluated inside the included role.
+- name: Name the certificate whose expiry is published
+  ansible.builtin.set_fact:
+    _internal_ca_expiry: {service: "{{ internal_ca_cert_service }}", cert: "{{ internal_ca_cert_path }}"}
+  when: internal_ca_certificate | length > 0
+
+- name: Publish the certificate's expiry
+  ansible.builtin.include_role:
+    name: tls_expiry
+  vars:
+    tls_expiry_service: "{{ _internal_ca_expiry.service }}"
+    tls_expiry_cert: "{{ _internal_ca_expiry.cert }}"
+  when: internal_ca_certificate | length > 0

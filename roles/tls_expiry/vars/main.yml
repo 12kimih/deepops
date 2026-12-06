@@ -1,0 +1,36 @@
+---
+_tls_expiry_command: /usr/local/libexec/tls-expiry
+_tls_expiry_name: tls-expiry  # the textfile <name>.prom and its kept copy (roles/textfile_keep)
+_tls_expiry_units:
+  service: |
+    {{ ansible_managed | comment }}
+    [Unit]
+    Description=Write the declared TLS certificates' expiry as node_exporter metrics
+
+    [Service]
+    Type=oneshot
+    TimeoutStartSec=1min
+    # The directory may sit on /run, which is empty after a boot.
+    ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
+    ExecStart={{ _tls_expiry_command }} {{ tls_expiry_dir }} {{ node_exporter_prom_dir }}/{{ _tls_expiry_name }}.prom {{ node_exporter_prom_keep_dir }}/{{ _tls_expiry_name }}.prom
+    Nice=10
+  timer: |
+    {{ ansible_managed | comment }}
+    [Unit]
+    Description=Write the declared TLS certificates' expiry daily
+
+    [Timer]
+    OnCalendar=daily
+    OnBootSec=5min
+    Persistent=true
+
+    [Install]
+    WantedBy=timers.target
+# Shared by every declaring role, claimed (roles/component_record) and never removed:
+# with no declaration left the textfile is empty.
+_tls_expiry_files: >-
+  {{ ['file:' ~ _tls_expiry_command, 'dir:' ~ tls_expiry_dir,
+      'file:' ~ node_exporter_prom_dir ~ '/' ~ _tls_expiry_name ~ '.prom',
+      'file:' ~ node_exporter_prom_keep_dir ~ '/' ~ _tls_expiry_name ~ '.prom',
+      'file:/etc/tmpfiles.d/deepops-textfile-' ~ _tls_expiry_name ~ '.conf']
+     + ['service', 'timer'] | map('regex_replace', '^', 'file:/etc/systemd/system/tls-expiry.') | list }}

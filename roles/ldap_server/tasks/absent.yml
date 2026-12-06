@@ -11,3 +11,9 @@
     component_record_action: absent
     component_record_items: "{{ ldap_server_items }}"
     component_record_exclusive_packages: [slapd]
+
+# Their expiry goes from the metrics with the declarations.
+- name: Publish the certificate expiry without the directory's
+  ansible.builtin.include_role:
+    name: tls_expiry
+    tasks_from: refresh

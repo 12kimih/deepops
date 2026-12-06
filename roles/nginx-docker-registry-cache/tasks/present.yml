@@ -82,6 +82,22 @@
       # nginx reads the mounted CA only at start.
       notify: [Restart the caching proxy]
 
+# The proxy's CA, the site's or the one the container made at its first start: its
+# expiry is published once it exists (roles/tls_expiry).
+- name: Look for the proxy's CA certificate
+  ansible.builtin.stat:
+    path: "{{ nginx_docker_cache_ca_path }}/ca.crt"
+    get_checksum: false
+  register: nginx_docker_cache_ca_stat
+
+- name: Publish the proxy's CA certificate expiry
+  ansible.builtin.include_role:
+    name: tls_expiry
+  vars:
+    tls_expiry_service: nginx_docker_cache_ca
+    tls_expiry_cert: "{{ nginx_docker_cache_ca_stat.stat.path }}"
+  when: nginx_docker_cache_ca_stat.stat.exists
+
 - name: Record the component as present
   ansible.builtin.include_role:
     name: component_record

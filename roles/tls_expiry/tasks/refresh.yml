@@ -1,0 +1,16 @@
+---
+# Publish now: after a declaration was written, or removed with its component. A host
+# the collector never reached has nothing to publish.
+- name: Look for the certificate expiry collector
+  ansible.builtin.stat:
+    path: /etc/systemd/system/tls-expiry.service
+    get_checksum: false
+  register: tls_expiry_installed
+
+- name: Publish the certificate expiry
+  ansible.builtin.include_role:
+    name: textfile_keep
+    tasks_from: refresh
+  vars:
+    textfile_keep_producers: [tls-expiry.service]
+  when: tls_expiry_installed.stat.exists

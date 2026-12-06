@@ -1,0 +1,17 @@
+---
+dependencies:
+  - role: cluster_tools_lib  # cluster_tools.tls_expiry
+  - role: prometheus_paths  # tls_expiry_dir, node_exporter_prom_dir, node_exporter_prom_keep_dir
+
+galaxy_info:
+  namespace: deepops
+  role_name: tls_expiry
+  author: DeepOps
+  description: The expiry of the TLS certificates the roles install, as node_exporter metrics
+  license: BSD-3-Clause
+  min_ansible_version: "2.17"
+  platforms:
+    - name: Ubuntu
+      versions: [jammy, noble]
+    - name: EL
+      versions: ["8", "9"]

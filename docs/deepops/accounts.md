@@ -85,7 +85,11 @@ Root manages the server over the local socket (`ldapi:///`, SASL EXTERNAL).
 The CA (`roles/internal_ca`) lives on the server and lasts `internal_ca_days`. It signs the
 server's certificate for `ldap_server_names` and renews it `internal_ca_renew_days` before it expires.
 Every client trusts the CA at `ldap_ca_file`. The CA is never bought and never renewed
-by hand.
+by hand. A renewal happens in a deploy, so the server's certificate and the CA publish
+their expiry (`ldap_tls_cert_not_after_seconds`, `ldap_ca_tls_cert_not_after_seconds`,
+`roles/tls_expiry`), and the deadline alerts start 30 days ahead: deploy
+`playbooks/generic/authentication.yml` then, which renews it and restarts slapd. An
+expired certificate takes every SSSD client offline (`ldap_tls_reqcert = demand`).
 
 A daily timer dumps the configuration and the tree into `/var/backups/slapd` (root only:
 the tree holds password hashes).
