@@ -143,7 +143,20 @@ of reach, so it is run on purpose rather than as a side effect of a cluster depl
 
 The control node also needs a route to the management network. Set
 `bmc_mgmt_interface` and `bmc_mgmt_address` on it and the role writes
-`/etc/netplan/60-bmc-mgmt.yaml`, leaving the site's own netplan files untouched.
+`/etc/netplan/60-bmc-mgmt.yaml`, leaving the site's own netplan files untouched. The
+leg alone, with no write to any BMC (the other plays set the BMC's own users, LAN,
+cipher suites and SNMP):
+
+```bash
+ansible-playbook -K playbooks/utilities/bmc.yml -e hostlist=<host> --tags bmc-leg
+```
+
+It goes through `roles/netplan`'s transaction, one host at a time: the file is written
+only when it differs, a way back is armed first (`netplan_rollback_seconds`, 300 s),
+and `netplan apply` then reconfigures every link systemd-networkd manages on the host,
+the one carrying SSH and NFS too (netplan 1.1 `apply.py`: `networkctl reload`, then
+`networkctl reconfigure` of each managed link). A host that is not reached again within
+the way back puts its previous files back and applies them by itself.
 
 ### 5. Verify
 
@@ -223,7 +236,8 @@ come back from a reboot needs nobody at the rack:
   free address on the BMC network): it gets the same netplan file, its BMC network is
   denied to users by `roles/egress_policy` like the head node's, and anything a site
   derives from `bmc_mgmt_interface` (`ingress_policy_forward_protected_interfaces`)
-  follows it. `playbooks/utilities/bmc.yml -e hostlist=<host>` puts the leg up.
+  follows it. `playbooks/utilities/bmc.yml -e hostlist=<host> --tags bmc-leg` puts the
+  leg up and writes nothing to any BMC.
 - **A login that needs no head node.** The last-resort account (`roles/break_glass`) is
   local on every host; with `break_glass_home_root` its home is on the host's own disk,
   and the role proves on every host that its login reads nothing from a network
