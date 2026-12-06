@@ -10,16 +10,22 @@ on its own: the group's message shows the
 latest (update_message, green once resolved), its thread each later one as sent and the
 first, which the cluster bot copies there before the edit (cluster_bot.alerts, which knows
 these notices by the footer). The times are Slack's date tokens, shown in each reader's
-time zone. Its marks are cluster_tools.emoji.ALERT's. */}}
+time zone. Its marks are cluster_tools.emoji.ALERT's. Every label and annotation value goes
+through slack.escape: Slack reads &, < and > as its own markup (a link, an @channel), and a
+label can hold what a user chose (a process name). */}}
+{{ define "slack.escape" -}}
+{{ . | reReplaceAll "&" "&amp;" | reReplaceAll "<" "&lt;" | reReplaceAll ">" "&gt;" }}
+{{- end }}
+
 {{ define "slack.color" -}}
 {{ if eq .Status "resolved" }}good{{ else if eq .CommonLabels.severity "critical" }}danger{{ else }}warning{{ end }}
 {{- end }}
 
 {{ define "slack.title" -}}
 {{ if eq .Status "resolved" }}:white_check_mark: Resolved{{ else if eq .CommonLabels.severity "critical" }}:red_circle: Critical{{ else }}:large_orange_circle: Warning{{ end -}}
-: {{ .CommonLabels.alertname }}
+: {{ template "slack.escape" .CommonLabels.alertname }}
 {{- $shown := .Alerts.Firing }}{{ if eq .Status "resolved" }}{{ $shown = .Alerts.Resolved }}{{ end }}
-{{- if eq (len $shown) 1 }}{{ with (index $shown 0).Labels.host }} on {{ . }}{{ end }}{{ else if gt (len $shown) 1 }} ({{ len $shown }}){{ end }}
+{{- if eq (len $shown) 1 }}{{ with (index $shown 0).Labels.host }} on {{ template "slack.escape" . }}{{ end }}{{ else if gt (len $shown) 1 }} ({{ len $shown }}){{ end }}
 {{- end }}
 
 {{ define "slack.when" -}}
@@ -27,16 +33,16 @@ time zone. Its marks are cluster_tools.emoji.ALERT's. */}}
 {{- end }}
 
 {{ define "slack.text" -}}
-{{ range .Alerts.Firing }}*{{ .Annotations.summary }}* (since {{ template "slack.when" .StartsAt }}){{ template "site.dashboard" . }}
-{{ if not $.CommonAnnotations.evidence }}{{ with .Annotations.evidence }}> {{ . }}
-{{ end }}{{ end }}{{ if not $.CommonAnnotations.description }}{{ with .Annotations.description }}{{ . }}
+{{ range .Alerts.Firing }}*{{ template "slack.escape" .Annotations.summary }}* (since {{ template "slack.when" .StartsAt }}){{ template "site.dashboard" . }}
+{{ if not $.CommonAnnotations.evidence }}{{ with .Annotations.evidence }}> {{ template "slack.escape" . }}
+{{ end }}{{ end }}{{ if not $.CommonAnnotations.description }}{{ with .Annotations.description }}{{ template "slack.escape" . }}
 {{ end }}{{ end }}{{ end -}}
-{{ range .Alerts.Resolved }}~{{ .Annotations.summary }}~ ({{ template "slack.when" .StartsAt }} to {{ template "slack.when" .EndsAt }}){{ template "site.dashboard" . }}
-{{ if not $.CommonAnnotations.description }}{{ with .Annotations.description }}{{ . }}
+{{ range .Alerts.Resolved }}~{{ template "slack.escape" .Annotations.summary }}~ ({{ template "slack.when" .StartsAt }} to {{ template "slack.when" .EndsAt }}){{ template "site.dashboard" . }}
+{{ if not $.CommonAnnotations.description }}{{ with .Annotations.description }}{{ template "slack.escape" . }}
 {{ end }}{{ end }}{{ end -}}
-{{ if .Alerts.Firing }}{{ with .CommonAnnotations.evidence }}> {{ . }}
+{{ if .Alerts.Firing }}{{ with .CommonAnnotations.evidence }}> {{ template "slack.escape" . }}
 {{ end }}{{ end -}}
-{{ with .CommonAnnotations.description }}{{ . }}
+{{ with .CommonAnnotations.description }}{{ template "slack.escape" . }}
 {{ end -}}
 {{ template "site.reference" . }}
 {{- end }}
