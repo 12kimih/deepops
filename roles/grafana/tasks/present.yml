@@ -113,6 +113,7 @@
       state: "{{ grafana_service_state }}"
       enabled: "{{ grafana_service_enabled }}"
       notify: [Restart grafana]
+      backup: {paths: ["{{ grafana_data_dir }}"], dir: "{{ grafana_backup_dir }}", keep: "{{ grafana_backup_keep }}"}
       health_url: "http://localhost:{{ grafana_port }}/api/health"
 
 # roles/container_service ran the pending restarts and waited for /api/health.

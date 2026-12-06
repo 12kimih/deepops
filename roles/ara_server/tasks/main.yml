@@ -12,6 +12,21 @@
     quiet: true
   when: ara_server_state == 'present'
 
+# The ARA the environment holds (uv.lock's): the unit names it, so a changed version
+# rewrites the unit and restarts the server on the new code.
+- name: Read the ARA version of the checkout's environment
+  ansible.builtin.command:
+    argv: ["{{ ara_server_venv }}/bin/python", -I, -c, "import importlib.metadata as m; print(m.version('ara'))"]
+  register: ara_server_version_read
+  changed_when: false
+  check_mode: false  # read-only
+  when: ara_server_state == 'present'
+
+- name: Note the ARA version
+  ansible.builtin.set_fact:
+    ara_server_version: "{{ ara_server_version_read.stdout | trim }}"
+  when: ara_server_state == 'present'
+
 # The first version listened on TCP for every user of the host: gone before its
 # replacement starts.
 - name: Stop the retired ARA server units

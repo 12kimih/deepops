@@ -4,8 +4,15 @@
 grafana_state: present
 grafana_config_template: templates/grafana.ini.j2
 grafana_data_dir: /var/lib/grafana
+# Where the data directory (its SQLite database: users, preferences, what was made in
+# the UI) is copied, with Grafana stopped, before a new image first runs on it, the
+# last grafana_backup_keep kept (roles/container_service backup). Grafana's upgrade
+# guide: "We recommend that you back up your Grafana database so that you can roll back
+# to a previous version"; v13 migrates dashboards to unified storage on its first start.
+grafana_backup_dir: /var/backups/grafana
+grafana_backup_keep: 3
 grafana_user_id: "{{ system_accounts.grafana.uid }}"  # the image's user (roles/system_accounts)
-grafana_container: "grafana/grafana:13.3.1@sha256:0615ec4fbd4072004b7d86b46ded63013a74b7d6eb1119273dd89e8fa25c13cf"
+grafana_container: "grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101"
 grafana_svc_name: "docker.grafana.service"
 # The container's CPUs and memory (Docker's --cpus and --memory, roles/container_service);
 # "" for no limit.

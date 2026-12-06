@@ -1,5 +1,52 @@
 ---
+# A change of the configuration or a template is a reload (SIGHUP, "Alertmanager can
+# reload its configuration at runtime", configuration.md): the routes, receivers and
+# templates are built anew while the alerts, silences and notification log stay in
+# memory (app/reloader.go). A restart, for a change of the unit or the image, rereads
+# silences and the log from their snapshots (written at shutdown and every 15 minutes)
+# but loses the alerts it held until Prometheus sends them again, restarts every group's
+# wait, and refuses Prometheus's notices while it is down. When both are asked, the
+# restart alone runs: it reads the new configuration.
+
+# The last good load before the ask (Alertmanager's own gauge, its clock; 0 while it is
+# not running): tasks/reloaded.yml waits for a later one.
+- name: Read alertmanager's last load before asking for another
+  ansible.builtin.uri:
+    url: "http://localhost:{{ alertmanager_port }}/metrics"
+    return_content: true
+  register: alertmanager_gauges_before
+  failed_when: false
+  listen: [Restart alertmanager, Reload alertmanager]
+
+- name: Note alertmanager's last load before the ask
+  ansible.builtin.set_fact:
+    alertmanager_reload_asked: "{{ alertmanager_gauges_before.content | default('') | alertmanager_last_load }}"
+  listen: [Restart alertmanager, Reload alertmanager]
+
 - name: Restart alertmanager
   systemd_unit:
     name: "{{ alertmanager_svc_name }}"
     state: restarted
+
+- name: Note that alertmanager restarted
+  ansible.builtin.set_fact:
+    alertmanager_restart_done: true
+  listen: Restart alertmanager
+
+# Retries cover a restart still starting up (the container is named after the unit).
+- name: Reload alertmanager
+  change_command:
+    argv: [docker, kill, --signal=HUP, "{{ alertmanager_svc_name }}"]
+  register: alertmanager_reload
+  until: alertmanager_reload is succeeded
+  retries: 10
+  delay: 3
+  when:
+    - alertmanager_service_state == 'started'
+    - not alertmanager_restart_done | default(false)
+
+# The note holds for this flush only: a reload notified after it is sent.
+- name: Forget the restart
+  ansible.builtin.set_fact:
+    alertmanager_restart_done: false
+  listen: [Restart alertmanager, Reload alertmanager]

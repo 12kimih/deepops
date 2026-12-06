@@ -10,6 +10,7 @@ dcgm_exporter_state: present
 # which the GPU nodes dashboard reads, and moves probes to a separate health listener;
 # its notes ask for queries, rules and dashboards updated with it.
 # https://github.com/NVIDIA/dcgm-exporter/releases/tag/4.10.0
+# upstream: hold 4.10.0 renames metrics files/dcgm-custom-metrics.csv and the GPU dashboard use
 dcgm_exporter_container: "nvcr.io/nvidia/k8s/dcgm-exporter:4.7.0-4.9.0-distroless@sha256:2490e1dfb5baaee6765ef2841813af7d978bb459a566c22c326a8fc27c64eea9"
 dcgm_exporter_config_dir: "/opt/deepops/nvidia-dcgm-exporter"
 dcgm_exporter_counters_file: "dcgm-custom-metrics.csv"

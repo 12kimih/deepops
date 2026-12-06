@@ -32,9 +32,19 @@ DEFAULTS = load("roles/journald/defaults/main.yml")
 VARS = load("roles/journald/vars/main.yml")
 
 
-def dropin():
+# A host whose /var/log sits on a 100G root, /home elsewhere.
+MOUNTS = [
+    {"mount": "/", "size_total": 100 * 2**30},
+    {"mount": "/home", "size_total": 2000 * 2**30},
+]
+
+
+def dropin(mounts=MOUNTS, **overrides):
     text = (ROOT / "roles/journald/templates/journald.conf.j2").read_text()
-    return render(text, {**DEFAULTS, "ansible_managed": "Ansible managed"})
+    facts = {"mounts": mounts} if mounts is not None else {}
+    return render(
+        text, {**DEFAULTS, **VARS, "ansible_facts": facts, "ansible_managed": "Ansible managed", **overrides}
+    )
 
 
 class Retention(unittest.TestCase):
@@ -78,6 +88,23 @@ class DropIn(unittest.TestCase):
         self.assertTrue(
             Path(VARS["_journald_dropin"]).name.startswith("zz-deepops-"), "sorts after a package's"
         )
+
+    def test_journald_keeps_a_share_of_the_journals_filesystem_free_past_4g(self):
+        """journald's own KeepFree, 15%, "is capped to 4G" (journald.conf(5)): on a
+        100G root the 32G journal could have taken all but 4G."""
+        self.assertIn("SystemKeepFree=15360M", dropin())
+        self.assertIn(
+            "SystemKeepFree=",
+            dropin([{"mount": "/", "size_total": 2**30}, {"mount": "/var/log", "size_total": 50 * 2**30}]),
+        )
+        self.assertIn(
+            "SystemKeepFree=7680M",
+            dropin([{"mount": "/", "size_total": 2**30}, {"mount": "/var/log", "size_total": 50 * 2**30}]),
+        )
+
+    def test_without_the_fact_or_a_share_journald_keeps_its_own(self):
+        self.assertNotIn("SystemKeepFree", dropin(None))
+        self.assertNotIn("SystemKeepFree", dropin(journald_system_keep_free_share=0))
 
     @unittest.skipUnless(shutil.which("systemd-analyze"), "no systemd-analyze here")
     def test_systemd_reads_it_last_and_knows_every_key(self):

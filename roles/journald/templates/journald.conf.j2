@@ -5,3 +5,6 @@
 Storage=persistent
 SystemMaxUse={{ journald_system_max_use }}
 SystemMaxFiles={{ journald_system_max_files }}
+{% if _journald_keep_free %}
+SystemKeepFree={{ _journald_keep_free }}
+{% endif %}

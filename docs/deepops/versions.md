@@ -16,7 +16,7 @@ pin). Each component's update steps are in [update-deepops.md](update-deepops.md
 <!-- BEGIN GENERATED: versions -->
 | Role | Variable | Default | config.example |
 |---|---|---|---|
-| alertmanager | `alertmanager_container` | `prom/alertmanager:v0.35.0@sha256:e638797febd0` |  |
+| alertmanager | `alertmanager_container` | `prom/alertmanager:v0.35.1@sha256:4e3d029e69c7` |  |
 | cluster_bot | `cluster_bot_slack_bolt_version` | `1.30.0` |  |
 | cluster_bot | `cluster_bot_slack_sdk_version` | `3.48.0` |  |
 | cluster_bot | `cluster_bot_ruamel_yaml_version` | `0.19.1` |  |
@@ -29,7 +29,7 @@ pin). Each component's update steps are in [update-deepops.md](update-deepops.md
 | easy-build | `easybuild_version` | `5.4.2` |  |
 | easy-build | `easybuild_setuptools_version` | `82.0.1` |  |
 | enroot | `enroot_version` | `4.2.1` |  |
-| grafana | `grafana_container` | `grafana/grafana:13.3.1@sha256:0615ec4fbd40` |  |
+| grafana | `grafana_container` | `grafana/grafana:13.3.2@sha256:81556409ba48` |  |
 | k8s-internal-container-registry | `container_registry_version` | `2.1.0` |  |
 | lmod | `lmod_version` | `9.4.5` |  |
 | mofed | `mofed_doca_version` | `3.2.3` |  |

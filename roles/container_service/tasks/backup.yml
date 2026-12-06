@@ -1,0 +1,69 @@
+---
+# The state a service keeps (backup.paths), copied while it is stopped, before the unit
+# starts another image on it: the image the installed unit runs is the pinned reference
+# in its ExecStart (every image is pinned by digest, scripts/deepops/image_pins.py). A
+# unit not installed yet has no state to keep. --check shows the stop and the copy.
+- name: Read the installed unit {{ _container_service.unit }}
+  ansible.builtin.slurp:
+    src: /etc/systemd/system/{{ _container_service.unit }}
+  register: container_service_installed
+  failed_when: false  # not installed yet
+
+- name: Note the image the installed unit runs
+  ansible.builtin.set_fact:
+    _container_service_old_image: >-
+      {{ (container_service_installed.content | default('') | b64decode
+          | regex_search('\S+@sha256:[0-9a-f]{64}')) or '' }}
+    _container_service_backup: "{{ {'keep': 3} | combine(_container_service.backup) }}"
+
+- name: Require where the copies go and how many to keep
+  ansible.builtin.assert:
+    that:
+      - _container_service_backup.dir | default('') is match('/')
+      - _container_service_backup.keep | int >= 1
+    fail_msg: "{{ _container_service.unit }}: backup needs dir (an absolute path) and keep (1 or more): {{ _container_service.backup }}"
+    quiet: true
+
+- name: Copy the state before the new image of {{ _container_service.unit }}
+  when:
+    - _container_service_old_image | length > 0
+    - _container_service_old_image != _container_service.image
+  vars:
+    _old_tag: "{{ _container_service_old_image | regex_replace('@.*', '') | regex_replace('^.*[:]', '') }}"
+    _copy: "{{ _container_service_backup.dir }}/{{ now(fmt='%Y%m%dT%H%M%S') }}-{{ _old_tag }}"
+  block:
+    # A database copied while it is written can be torn (Grafana's guide: "shut down
+    # your Grafana service before backing up the SQLite database").
+    - name: Stop for the copy {{ _container_service.unit }}
+      systemd_unit:
+        name: "{{ _container_service.unit }}"
+        state: stopped
+
+    - name: Create the copy's directory
+      ansible.builtin.file:
+        path: "{{ _copy }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Copy the state
+      change_command:
+        argv: [cp, -a, --, "{{ item }}", "{{ _copy }}/"]
+        creates: "{{ _copy }}/{{ item | basename }}"
+      loop: "{{ _container_service_backup.paths }}"
+
+    - name: List the copies kept
+      find_present:
+        paths: "{{ _container_service_backup.dir }}"
+        file_type: directory
+      register: container_service_copies
+
+    # Named by time first, so the name's order is their age.
+    - name: Remove the oldest copies beyond keep
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: >-
+        {{ (container_service_copies.files | map(attribute='path') | sort)
+           [:-(_container_service_backup.keep | int)] }}

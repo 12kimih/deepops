@@ -4,7 +4,7 @@
 alertmanager_state: present
 alertmanager_config_dir: /etc/alertmanager
 alertmanager_config_src: templates/alertmanager.yml.j2
-alertmanager_container: "prom/alertmanager:v0.35.0@sha256:e638797febd034838eca8b98cdbd46f951e9bf7f178777aa8669167406a9946c"
+alertmanager_container: "prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36"
 # Slack incoming webhook. Empty leaves the receiver without Slack, so alerts go nowhere,
 # unless they go through the bot (alertmanager_slack_bot).
 alertmanager_slack_api_url: ""

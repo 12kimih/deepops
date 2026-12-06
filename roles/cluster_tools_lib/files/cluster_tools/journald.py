@@ -1,6 +1,7 @@
-"""journald: how far back this host's system journal reaches, for Prometheus.
+"""journald: how far back this host's system journal reaches, for Prometheus, and each
+of deepops' tmpfiles.d age rules (cluster_tools.tmpfiles_age).
 
-    journal-retention TEXTFILE DAYS
+    journal-retention TEXTFILE DAYS [TMPFILES_GLOB]
 
 journald deletes its oldest file when the journal passes SystemMaxUse or SystemMaxFiles
 (roles/journald), whatever its age: on a busy login host one person's session churn
@@ -15,14 +16,19 @@ entry, small, never the entries) and writes, through write_atomic:
 JournalRetentionShort fires on loss happening now: the oldest entry moved forward (a
 file deleted) lately while the journal reaches back less than the target. A journal
 still filling keeps its oldest entry and stays quiet.
+
+With TMPFILES_GLOB (the tmpfiles.d files deepops writes), the same file also carries
+tmpfiles_age's series for every age rule in them: the opposite failure, a retention
+that removes nothing (RetentionRuleBehind).
 Python 3.9 or newer, standard library only.
 """
 
+import glob
 import re
 import sys
 import time
 
-from . import proc
+from . import proc, tmpfiles_age
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import write_atomic
@@ -58,18 +64,19 @@ def textfile(head, days, now):
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     try:
-        days = float(argv[1]) if len(argv) == 2 else None
+        days = float(argv[1]) if len(argv) in (2, 3) else None
     except ValueError:
         days = None
     if not days or days <= 0:
-        print("usage: journal-retention TEXTFILE DAYS", file=sys.stderr)
+        print("usage: journal-retention TEXTFILE DAYS [TMPFILES_GLOB]", file=sys.stderr)
         return CANNOT_RUN
 
     def body():
         rc, out, err = proc.outcome(["journalctl", "--system", "--header", "--no-pager"], timeout=TIMEOUT)
         if rc != 0:
             raise OSError(f"journalctl --header: {err or rc}")
-        write_atomic(argv[0], textfile(oldest(out), days, time.time()))
+        rules = render(tmpfiles_age.values(glob.glob(argv[2]))) if len(argv) == 3 else ""
+        write_atomic(argv[0], textfile(oldest(out), days, time.time()) + rules)
 
     return run_main("journal-retention", body)
 

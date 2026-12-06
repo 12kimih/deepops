@@ -16,6 +16,9 @@ prometheus_service_enabled: true
 prometheus_cfg_evaluation_interval: 15s
 
 # TSDB retention: whichever limit is hit first wins. Empty size disables the size cap.
+# The TSDB on its volume is the only copy of the history: no snapshot is taken
+# (Prometheus's storage page recommends snapshots for backups; they need the admin API,
+# which also serves series deletion, off here). An upgrade runs on the same volume.
 prometheus_retention_time: 90d
 prometheus_retention_size: 50GB
 

@@ -40,6 +40,31 @@ groups:
           # evidence: stale('journal-retention')
           evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(journal-retention)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A tmpfiles.d age rule deepops writes (/etc/tmpfiles.d/deepops-*.conf: the client
+      # logs of roles/rsyslog_server, the login instances of roles/login_private_dirs)
+      # that keeps an entry well past its age, as systemd-tmpfiles judges entries
+      # (cluster_tools.tmpfiles_age, measured by journal-retention.timer): the rule
+      # removes nothing. systemd-tmpfiles-clean.timer runs daily, so an entry outlives
+      # the age by up to a day; two days past it, the cleanup is not happening. The
+      # client log rule counted access, which every reader renews, and kept 500 days for 90.
+      - alert: RetentionRuleBehind
+        expr: >-
+          (time() - tmpfiles_entries_since_seconds) - deepops_tmpfiles_age_seconds
+            > 2 * 86400
+        for: 1h
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.path }} on {{ $labels.host }} keeps entries past its tmpfiles.d age"
+          description: >-
+            Its rule (`grep -rn {{ $labels.path }} /etc/tmpfiles.d` there) removes nothing
+            older: `systemctl list-timers systemd-tmpfiles-clean.timer`, `journalctl -u
+            systemd-tmpfiles-clean`, and the rule's age-by: one that counts access keeps
+            whatever someone reads.
+          # evidence: rows('Oldest entry', 'time() - tmpfiles_entries_since_seconds{host=%q, path=%q}', '{value:duration}', by=('host', 'path'));
+          #   rows('Rule age', 'deepops_tmpfiles_age_seconds{host=%q, path=%q}', '{value:duration}', by=('host', 'path'))
+          evidence: "Oldest entry: {{ with printf `time() - tmpfiles_entries_since_seconds{host=%q, path=%q}` $labels.host $labels.path | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Rule age: {{ with printf `deepops_tmpfiles_age_seconds{host=%q, path=%q}` $labels.host $labels.path | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A disk whose users are counted (roles/disk_quota) names its largest ones in the
       # evidence of each of the three: who to ask, without a du of a full disk.
       - alert: HostDiskAlmostFull

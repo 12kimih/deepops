@@ -22,5 +22,6 @@ rsyslog_log_file_path_pattern: "{{ rsyslog_log_file_path }}/%HOSTNAME:::secpath-
 # Client logs last written more than this ago are removed (systemd-tmpfiles), so they
 # cannot fill the filesystem slurmctld keeps its state on. The rule ages by modification
 # time only (age-by mM, tmpfiles.d(5)): its default, abcmABM, also counts access, which
-# any reader (a grep, a du) renews, and no day folder went in 90 days (2026-12).
+# any reader (a grep, a du) renews, and no day folder went in 90 days (2026-12). The
+# oldest one left is measured and alerted on (RetentionRuleBehind, roles/journald).
 rsyslog_log_retention_days: 90
