@@ -52,6 +52,11 @@ SCISSORS = re.compile(r"^\S -{24} >8 -{24}$")  # git commit -v: the diff below i
 # commit.cleanup whitespace or verbatim it says they will be kept, and they are scanned.
 TEMPLATE = re.compile(r"^(\S) Please enter the commit message for your changes")
 PRINTABLE_RUN = re.compile(rb"[\x20-\x7e]{6,}")  # what `strings` would show of a binary
+# The same in UTF-16 (`strings -el`/`-eb`): text saved as UTF-16 has a NUL between its
+# letters, so it reads as binary and holds no ASCII run.
+UTF16_RUNS = (re.compile(rb"(?:[\x20-\x7e]\x00){6,}"), re.compile(rb"(?:\x00[\x20-\x7e]){6,}"))
+# Compressed content is read uncompressed, up to this much.
+INFLATE_LIMIT = 64 << 20
 # Names as they are, not quoted; renames as a deletion and an addition, so the new
 # name and the whole content are seen; and the raw records, which name every file,
 # a binary one too.
@@ -191,6 +196,11 @@ class Scanner:
     def binary(self, where: str, data: bytes) -> None:
         for run in PRINTABLE_RUN.findall(data):
             self.line(f"{where} (binary)", run.decode("ascii"))
+        for regex in UTF16_RUNS:
+            for run in regex.findall(data):
+                self.line(f"{where} (binary, UTF-16)", run.replace(b"\x00", b"").decode("ascii"))
+        for name, inner in inflated(data):
+            self.binary(f"{where}:{name}", inner)
 
     def diff(self, diff: str, prefix: str = "") -> None:
         """Output of `git diff`/`git log` with DIFF_OPTS: every file's name (raw records),
@@ -199,13 +209,13 @@ class Scanner:
         for line in diff.splitlines():
             if line.startswith(":") and "\t" in line and not header:
                 meta, _, name = line.partition("\t")  # ":mode mode sha sha STATUS\tname"
+                name = unquote(name)
                 fields = meta.split()
                 if len(fields) == 5 and fields[4] != "D":
                     blobs[name] = fields[3]
                     self.line(f"{prefix}{name} (file name)", name)
-            elif line.startswith("diff --git a/"):
-                rest = line[len("diff --git a/") :]  # "NAME b/NAME": no renames, so one name
-                path, number, header = rest[: (len(rest) - 3) // 2], 0, True
+            elif line.startswith("diff --git "):
+                path, number, header = diff_name(line), 0, True
             elif header and line.startswith("Binary files "):
                 if blobs.get(path) and not ZERO_SHA.match(blobs[path]):
                     self.binary(f"{prefix}{path}", blob(blobs[path]))
@@ -227,6 +237,65 @@ class Scanner:
             message, _, diff = rest.partition("\x02")
             self.text(f"commit {sha[:12]} message", message)
             self.diff(diff, prefix=f"commit {sha[:12]} ")
+
+
+def unquote(name: str) -> str:
+    """A path as git prints it, quoted ("a\\tb", octal bytes) when it holds a quote, a
+    backslash or a control character even with core.quotePath=false, as it is."""
+    if not (len(name) > 1 and name.startswith('"') and name.endswith('"')):
+        return name
+    raw = name[1:-1].encode("utf-8", "surrogateescape")
+    escapes = {b"a": 7, b"b": 8, b"t": 9, b"n": 10, b"v": 11, b"f": 12, b"r": 13, b'"': 34, b"\\": 92}
+    out, i = bytearray(), 0
+    while i < len(raw):
+        if raw[i : i + 1] == b"\\" and re.match(rb"[0-7]{3}", raw[i + 1 : i + 4]):
+            out.append(int(raw[i + 1 : i + 4], 8))
+            i += 4
+        elif raw[i : i + 1] == b"\\" and raw[i + 1 : i + 2] in escapes:
+            out.append(escapes[raw[i + 1 : i + 2]])
+            i += 2
+        else:
+            out.append(raw[i])
+            i += 1
+    return out.decode("utf-8", "replace")
+
+
+def diff_name(line: str) -> str:
+    """The file a `diff --git a/NAME b/NAME` header names (no renames: one name), quoted
+    or not."""
+    rest = line[len("diff --git ") :]
+    if rest.startswith('"'):
+        end = re.match(r'"(?:[^"\\]|\\.)*"', rest)
+        return unquote(end.group(0))[len("a/") :] if end else "?"
+    rest = rest[len("a/") :]
+    return rest[: (len(rest) - 3) // 2]
+
+
+def inflated(data: bytes) -> list[tuple[str, bytes]]:
+    """The uncompressed content of gzip or zip DATA (a .gz, a zip-based document), each
+    with a name; nothing for anything else or what does not open."""
+    import gzip
+    import io
+    import zipfile
+    import zlib
+
+    try:
+        if data[:2] == b"\x1f\x8b":
+            with gzip.GzipFile(fileobj=io.BytesIO(data)) as f:
+                return [("gunzip", f.read(INFLATE_LIMIT))]
+        if data[:4] == b"PK\x03\x04":
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                out = [
+                    (info.filename, z.open(info).read(INFLATE_LIMIT))
+                    for info in z.infolist()
+                    if not info.is_dir()
+                ]
+                return [("(zip member) " + n, b) for n, b in out] + [
+                    ("(zip member name)", n.encode()) for n, _ in out
+                ]
+    except (OSError, EOFError, zipfile.BadZipFile, zlib.error, RuntimeError):
+        return []
+    return []
 
 
 def replace_text(rules: list[Rule]) -> str:
@@ -307,7 +376,7 @@ def main() -> int:
                 continue
             data = path.read_bytes()
             scan.line(f"{name} (file name)", name)
-            if b"\0" in data[:8192]:
+            if b"\0" in data[:8192] or inflated(data[:INFLATE_LIMIT]):
                 scan.binary(name, data)
             else:
                 scan.text(name, data.decode(errors="replace"))

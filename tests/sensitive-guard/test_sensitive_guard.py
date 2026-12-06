@@ -172,6 +172,36 @@ class GuardTest(unittest.TestCase):
         code, out = self.guard("staged")
         self.assertEqual((code, "p.txt:1: site rule 3" in out), (1, True), out)
 
+    def test_utf16_compressed_and_quoted_names_are_read(self):
+        # Each passed every mode: UTF-16 has no ASCII run, compressed text none at all,
+        # and a quoted name was never matched to its blob.
+        import gzip
+        import io
+        import zipfile
+
+        packed = io.BytesIO()
+        with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("word/document.xml", f"<t>{SITE_HOST}</t>" * 50)
+        files = {
+            "u16.txt": f"host {SITE_HOST}\n".encode("utf-16-le"),
+            "u16be.txt": f"host {SITE_HOST}\n".encode("utf-16-be"),
+            "notes.gz": gzip.compress(f"host {SITE_HOST}\n".encode() * 50),
+            "doc.docx": packed.getvalue(),
+            'q"uoted.bin': b"\x00\x01" + f"host {SITE_HOST}".encode() + b"\x00",
+        }
+        for name, data in files.items():
+            with self.subTest(name=name):
+                (self.repo / name).write_bytes(data)
+                self.git("add", name)
+                code, out = self.guard("staged")
+                self.assertEqual(code, 1, out)
+                self.assertIn(name, out)
+                self.git("commit", "-qm", "test: bin")
+                self.assertEqual(self.guard("history", "HEAD", "^HEAD~1")[0], 1, name)
+                self.assertEqual(self.guard("tree")[0], 1, name)
+                self.git("rm", "-q", name)
+                self.git("commit", "-qm", "test: rm")
+
     def test_history_and_push(self):
         base = self.git("rev-parse", "HEAD").strip()
         self.commit("add docs", {"g.txt": "fine\n"})

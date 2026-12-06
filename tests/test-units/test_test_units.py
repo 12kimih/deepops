@@ -27,6 +27,28 @@ class Units(unittest.TestCase):
         src = "import helpers\nclass A(helpers.Case):\n    def test_one(self): pass\n"
         self.assertEqual(units(src), [])
 
+    def test_every_name_unittest_runs_is_listed(self):
+        # Inherited from a base of the same file, and assigned: unittest runs both under
+        # the subclass, and a split run that lists only own defs skipped them.
+        src = (
+            "import unittest\n"
+            "class Base(unittest.TestCase):\n    def test_shared(self): pass\n"
+            "class Sub(Base):\n    def test_own(self): pass\n    test_alias = test_own\n"
+            "class Plain:\n    def test_mixed(self): pass\n"
+            "class Mixed(Plain, unittest.TestCase):\n    pass\n"
+        )
+        module = {}
+        exec(compile(src, "<src>", "exec"), module)  # noqa: S102
+        loader = unittest.TestLoader()
+        want = sorted(
+            f"{c}.{m}" for c in ("Base", "Sub", "Mixed") for m in loader.getTestCaseNames(module[c])
+        )
+        self.assertEqual(sorted(units(src)), want)
+
+    def test_an_imported_mixin_runs_the_whole_file(self):
+        src = "import unittest, helpers\nclass A(helpers.Mixin, unittest.TestCase):\n    def test_one(self): pass\n"
+        self.assertEqual(units(src), [])
+
     def test_the_repositorys_slow_suites_split(self):
         slow = {p.parent for p in tracked("tests/*/.slow")}
         for test_file in tracked("tests/*/test_*.py"):

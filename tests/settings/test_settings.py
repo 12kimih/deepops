@@ -198,10 +198,12 @@ class DeployRecords(unittest.TestCase):
         })  # fmt: skip
         self.assertEqual(found, {"h1": full, "h2": partial, "h3": full})
 
-    def test_unreadable_output_is_no_record(self):
-        done = subprocess.CompletedProcess([], 2, stdout="", stderr="boom")
+    def test_unreadable_output_stops_and_says_why(self):
+        # Read as "no host has a record", every host was reported never deployed.
+        done = subprocess.CompletedProcess([], 2, stdout="", stderr="ERROR! inventory\nboom")
         with mock.patch.object(S.subprocess, "run", return_value=done):
-            self.assertEqual(S.deployed("cfg", ["h1"]), {})
+            with self.assertRaisesRegex(SystemExit, r"could not read the deploy records.*exit 2.*boom"):
+                S.deployed("cfg", ["h1"])
 
     def test_every_deploy_ends_by_recording(self):
         for name in ("slurm-cluster", "k8s-cluster"):

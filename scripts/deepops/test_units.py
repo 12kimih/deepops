@@ -4,8 +4,9 @@ slow suite's methods side by side: the check takes as long as its slowest step, 
 file of several playbook runs was one step of up to ten minutes.
 
 Read from the file's syntax, never by importing it. Only classes that are TestCases
-(directly, or through another class of the same file) count. When a class with test
-methods derives from something this cannot see (an imported helper class), nothing is
+(directly, or through another class of the same file) count, each with every test name
+unittest finds on it: its own, assigned ones (test_x = ...) and its bases'. When a class
+derives from something this cannot see (an imported helper class or mixin), nothing is
 printed and the caller runs the whole file: a method is never skipped for want of a name.
 
   test_units.py tests/<suite>/test_x.py
@@ -41,18 +42,43 @@ def units(source):
         known[name] = True if any(v is True for v in verdicts) else (None if None in verdicts else False)
         return known[name]
 
+    def own(node):
+        names = []
+        for f in node.body:
+            if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                names.append(f.name)
+            elif isinstance(f, ast.Assign):  # test_x = ... is a test too
+                names += [t.id for t in f.targets if isinstance(t, ast.Name)]
+            elif isinstance(f, ast.AnnAssign) and isinstance(f.target, ast.Name):
+                names.append(f.target.id)
+        return [n for n in names if n.startswith("test")]
+
+    def methods(name, seen=()):
+        """unittest's names for class NAME (its own and every base's, as dir() has
+        them), or None when a base is one this cannot read (an imported mixin)."""
+        names = own(classes[name])
+        for b in classes[name].bases:
+            base = base_name(b)
+            if base in TESTCASE or base == "object":
+                continue
+            if base not in classes or base in seen:
+                return None
+            inherited = methods(base, (*seen, name))
+            if inherited is None:
+                return None
+            names += inherited
+        return list(dict.fromkeys(names))
+
     out = []
     for name, node in classes.items():
-        methods = [
-            f.name
-            for f in node.body
-            if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and f.name.startswith("test")
-        ]
         verdict = is_case(name)
-        if verdict is None and methods:
+        if verdict is None and own(node):
             return []  # an unseen base: the caller runs the whole file
         if verdict:
-            out += [f"{name}.{m}" for m in methods]
+            names = methods(name)
+            if names is None:
+                return []  # a method of a base it cannot read would be skipped
+            out += [f"{name}.{m}" for m in sorted(names)]
     return out
 
 

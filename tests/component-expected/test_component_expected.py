@@ -108,6 +108,21 @@ class Expected(unittest.TestCase):
         vaulted = component_expected.render("{{ v }}", {"v": settings.Vault("$ANSIBLE_VAULT;1.1;AES256\n00")})
         self.assertIsInstance(vaulted, component_expected.Unchecked)
 
+    def test_a_broken_expression_is_said_never_read_as_only_the_host_knows(self):
+        # Read as "only the host knows", the component's version went unwatched.
+        for expr in ("{{ v | no_such_filter }}", "{{ v + }}"):
+            with self.subTest(expr=expr):
+                self.assertIsInstance(component_expected.render(expr, {"v": "1"}), component_expected.Broken)
+        self.assertNotIsInstance(component_expected.render("{{ nope }}", {}), component_expected.Broken)
+        state = component_expected.State(
+            {"n1": {"a": component_expected.Broken("the expression fails: x")}}, {}
+        )
+        lines = component_expected.report(state, state, {})
+        self.assertEqual(
+            lines[0],
+            "components: a: no expected version on n1, the expression fails: x: fix it, it is not checked",
+        )
+
     def test_a_setting_built_from_settings_renders_through_them(self):
         values = {"a": "1.{{ b }}", "b": "{{ c }}-x", "c": "2"}
         self.assertEqual(component_expected.render("{{ a | regex_replace('-x$', '') }}", values), "1.2")

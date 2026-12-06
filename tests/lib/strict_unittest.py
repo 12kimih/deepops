@@ -5,7 +5,7 @@ unittest prints a ResourceWarning (a file, socket or child process a test or the
 under test left open) but passes, and the check shows a passing suite's output to no
 one: 24 of them sat in the validation tests (2026-11). This runs unittest as
 `python -m unittest` would, with the same arguments, and exits non-zero when any was
-raised, naming each.
+raised, naming each, and when no test ran at all.
 """
 
 import gc
@@ -33,4 +33,9 @@ if seen:
     for where in seen:
         print(f"  {where}", file=sys.stderr)
     sys.exit(1)
+if not program.result.testsRun:
+    # unittest's own exit status for it (5, Python 3.12+); exit=False hands back a result
+    # whose wasSuccessful() is true, so a selector that names nothing passed the check.
+    print("no tests ran: the module or name given holds none", file=sys.stderr)
+    sys.exit(5)
 sys.exit(0 if program.result.wasSuccessful() else 1)

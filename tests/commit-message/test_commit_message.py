@@ -26,6 +26,18 @@ class Standard(unittest.TestCase):
         ):
             self.assertEqual(cm.problems(message), [], message)
 
+    def test_a_committed_line_starting_with_a_hash_is_judged(self):
+        # In git log a "#" line is the message's text: it escaped every check.
+        message = (
+            "fix: x\n\n# Co-Authored-By: a tool \u00e9 and a line far longer than seventy-two characters\n"
+        )
+        self.assertEqual(cm.problems(message), [])
+        found = cm.problems(message, edited=False)
+        self.assertTrue(
+            any("non-ASCII" in f for f in found) and any("characters, at most" in f for f in found), found
+        )
+        self.assertEqual(cm.problems("# fix: x\n", edited=False)[0][:8], "subject:")
+
     def test_each_rule(self):
         cases = {
             "Fix the thing\n": "not '<type>(<scope>): <summary>'",

@@ -47,6 +47,12 @@ class Unchecked(str):
     """Why a component's expected version is not known (a str: the reason)."""
 
 
+class Broken(Unchecked):
+    """An expression that fails with what the checkouts hold (a misspelt filter, broken
+    syntax, a filter's refusal): a fault to fix, said in every report, not something
+    only the host knows."""
+
+
 def expressions(tree=None):
     """{component: expression}: the version each role's component_record task records
     (action present), from TREE (the working tree by default). ValueError names a
@@ -85,6 +91,7 @@ def render(expr, values):
 def value(expr, values):
     """EXPR (any YAML value, its strings templates) rendered with VALUES as Ansible gives
     it (a list stays a list, a switch a bool), or Unchecked with the reason (render())."""
+    from ansible.errors import AnsibleTemplateError, AnsibleUndefinedVariable
     from ansible.parsing.dataloader import DataLoader
     from ansible.template import Templar
 
@@ -95,9 +102,14 @@ def value(expr, values):
     }
     try:
         return Templar(loader=DataLoader(), variables=variables).template(_trusted(expr))
-    except Exception as e:  # undefined: a fact or a set_fact; Ansible words the name
+    except AnsibleUndefinedVariable as e:  # a fact or a set_fact; Ansible words the name
         message = str(e).splitlines()[0]
         return Unchecked(f"needs what only the host or the run knows ({message})")
+    except AnsibleTemplateError as e:
+        # Read as Unchecked, the component's version went unwatched with a "# Not
+        # checked" comment as the only trace.
+        cause = e.__cause__ or e
+        return Broken(f"the expression fails: {str(cause).splitlines()[0]}")
 
 
 def expected(config, owner_map, exprs, hosts=None):
@@ -437,9 +449,24 @@ def main(argv):
 
 
 def report(before, after, playbooks):
-    """describe() of what moved from BEFORE to AFTER (two State)."""
-    return describe(changes(before.versions, after.versions), moved(before.sources, after.sources), playbooks,
-                    after.playbooks, after.holds)  # fmt: skip
+    """describe() of what moved from BEFORE to AFTER (two State), after the expressions
+    that fail in AFTER (broken())."""
+    return broken(after) + describe(changes(before.versions, after.versions), moved(before.sources, after.sources),
+                                    playbooks, after.playbooks, after.holds)  # fmt: skip
+
+
+def broken(current):
+    """A line per component whose expected version fails to render (Broken), with the
+    hosts and the reason."""
+    found = {}
+    for host, row in sorted(current.versions.items()):
+        for component, version in row.items():
+            if isinstance(version, Broken):
+                found.setdefault((component, str(version)), []).append(host)
+    return [
+        f"components: {c}: no expected version on {', '.join(hosts)}, {why}: fix it, it is not checked"
+        for (c, why), hosts in sorted(found.items())
+    ]
 
 
 if __name__ == "__main__":
