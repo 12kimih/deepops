@@ -37,11 +37,8 @@ import settings  # noqa: E402
 KUBESPRAY = "kubespray"
 ROLES_PATH = [ROOT / "roles", ROOT / "roles" / "galaxy", ROOT / "submodules" / "kubespray" / "roles"]
 
-# Deliberate per-role overrides: the DGX role points cachefilesd at its RAID.
-INTENTIONAL = {
-    ("cachefilesd_cache_dir", "nvidia-dgx"),
-    ("cachefilesd_cache_tag", "nvidia-dgx"),
-}
+# Deliberate per-role overrides: (variable, role).
+INTENTIONAL = set()
 # Kubernetes plugin roles each run standalone against a cluster, by design.
 STANDALONE = {"k8s_gpu_mig_strategy"}
 # runai finds a GPU Operator release some other play installed; it does not load

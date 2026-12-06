@@ -1,8 +1,0 @@
----
-# FS-Cache's daemon. It caches nothing for an NFS mount without the fsc option (nfs(5):
-# "fsc / nofsc ... Default value is nofsc"): add fsc to nfs_mount_options for the mounts
-# to cache. Not a deepops component; run playbooks/generic/cachefilesd.yml with -l.
-cachefilesd_package_state: present
-cachefilesd_enabled: true
-cachefilesd_cache_dir: /var/cache/fscache
-cachefilesd_cache_tag:

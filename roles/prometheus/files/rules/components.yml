@@ -15,9 +15,6 @@ groups:
         labels: {component: ara_server, playbook: playbooks/utilities/ara-server.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
-        labels: {component: autofs, playbook: playbooks/generic/authentication.yml}
-      - record: deepops:component_playbook:info
-        expr: vector(1)
         labels: {component: bmc, playbook: playbooks/utilities/bmc.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
@@ -25,9 +22,6 @@ groups:
       - record: deepops:component_playbook:info
         expr: vector(1)
         labels: {component: bubblewrap, playbook: playbooks/container/bubblewrap.yml}
-      - record: deepops:component_playbook:info
-        expr: vector(1)
-        labels: {component: cachefilesd, playbook: playbooks/generic/cachefilesd.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
         labels: {component: chrony, playbook: playbooks/generic/chrony-client.yml}
@@ -76,9 +70,6 @@ groups:
       - record: deepops:component_playbook:info
         expr: vector(1)
         labels: {component: disk_quota, playbook: playbooks/generic/disk-quota.yml}
-      - record: deepops:component_playbook:info
-        expr: vector(1)
-        labels: {component: dns-config, playbook: playbooks/generic/dns-config.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
         labels: {component: dns_resolver, playbook: playbooks/generic/dns-resolver.yml}

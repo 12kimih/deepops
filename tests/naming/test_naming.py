@@ -19,7 +19,7 @@ ROLES = ROOT / "roles"
 
 # Role directories named with dashes: role -> what it is to become.
 DASHED_ROLES = {
-    "dns-config": "dns_config", "docker-login": "docker_login", "easy-build": "easybuild",
+    "docker-login": "docker_login", "easy-build": "easybuild",
     "k8s-internal-container-registry": "k8s_internal_container_registry", "maas-controller": "maas_controller",
     "move-home-dirs": "move_home_dirs", "netapp-trident": "netapp_trident",
     "nfs-client-provisioner": "k8s_nfs_client", "nginx-docker-registry-cache": "nginx_docker_cache",

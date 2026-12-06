@@ -1,7 +1,0 @@
----
-# The automount point and the NIS map that fills it; the role stops the run while either
-# is empty, and playbooks/generic/authentication.yml runs it only when both are set. Do
-# not automount /home: roles/nfs_client keeps /home a static mount because systemd units
-# with ProtectHome= fail over an autofs /home.
-autofs_mount: ""
-autofs_map: ""

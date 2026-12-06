@@ -151,7 +151,6 @@ upstreams:
 | bmc | ipmitool | `Ubuntu noble` | 10 requirements | `cipher-suite` (os-base BMC cipher suite pinned to 3: its reason is an unverified claim contradicted by lanplus.c, 2027-01-05)<br>`exec-quotes` (os-base BMC unverified claim (exec honours only double quotes), 2027-01-05)<br>`kcs-password-format` (cannot verify: the IPMI 2.0 specification could not be fetched (KCS without credentials, 16 or 20-byte passwords), 2027-01-05)<br>`raw-layouts` (cannot verify: the IPMI 2.0 specification could not be fetched (raw command layouts), 2027-01-05) |
 | bmc | systemd-shutdown (cold reboot hook) | `Ubuntu noble` | 3 requirements | `parallel-mdadm` (cannot verify: whether a cold-reboot host has an external-metadata RAID array (the node was unreachable), 2027-01-05) |
 | bubblewrap | bubblewrap (Ubuntu package) | `Ubuntu noble` | 4 requirements |  |
-| cachefilesd | cachefilesd | `24.04` | 6 requirements | `secctx` (storage C1, 2027-01-05)<br>`nfs-fsc` (storage C2, 2027-01-05)<br>`cull-values` (storage C3, 2027-01-05) |
 | chrony | chrony | `Ubuntu noble` | 8 requirements | `dhcp-sourcedir` (os-base T3, 2027-01-05)<br>`orphan-peers` (os-base T1, 2027-01-05)<br>`one-time-daemon` (cannot verify: the package metadata (chrony and systemd-timesyncd both provide time-daemon) was not read; the report's row judged it CONFORMS on the role's comment (T-C4), 2027-01-05) |
 | cluster_bot | slack-bolt | `1.30.0` | pending |  |
 | cluster_bot | slack-sdk | `3.48.0` | pending |  |
@@ -169,7 +168,7 @@ upstreams:
 | deploy_defaults | Alpine container (user-path suite) | `3.20` | pending |  |
 | disk_quota | quota tools (quota) | `Ubuntu noble` | 12 requirements | `quotacheck-live` (storage D1, 2027-01-05)<br>`nfs-write-errors` (storage D2, 2027-01-05)<br>`io-class` (storage D3 unverified claim, 2027-01-05) |
 | dns_resolver | unbound | `Ubuntu noble` | 6 requirements | `reload-keep-cache` (os-base D-F1, 2027-01-05)<br>`upgrade-restart` (os-base D-F2, 2027-01-05) |
-| dns_resolver | systemd-resolved | `Ubuntu noble` | 7 requirements | `stop-under-containers` (os-base D-F3, 2027-01-05)<br>`empty-dns-reset` (os-base D-F4 unverified claim, 2027-01-05)<br>`docker-resolv-conf` (os-base D-F5 unverified claim, 2027-01-05) |
+| dns_resolver | systemd-resolved | `Ubuntu noble` | 5 requirements | `empty-dns-reset` (os-base D-F4 unverified claim, 2027-01-05)<br>`docker-resolv-conf` (os-base D-F5 unverified claim, 2027-01-05) |
 | docker | Docker Engine | `29.10.0` | 12 requirements | `conflicting-packages` (containers D2, 2027-01-05)<br>`firewall-nft` (containers D3, 2027-01-05)<br>`login-credential-store` (containers D5, 2027-01-05)<br>`prune-until` (containers D4, 2027-01-05) |
 | easybuild | EasyBuild | `5.4.2` | 11 requirements | `sdist-claim` (user-env E1 unverified claim (sdists use setup.py), 2027-01-05)<br>`completed-claim` (user-env E1 unverified claim (eb COMPLETED line), 2027-01-05) |
 | easybuild | setuptools (for EasyBuild) | `82.0.1` | pending |  |
