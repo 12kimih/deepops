@@ -1,0 +1,68 @@
+---
+- name: Refuse an unknown state
+  ansible.builtin.assert:
+    that: deploy_lock_state in ['present', 'absent']
+    fail_msg: "deploy_lock_state is present or absent, not {{ deploy_lock_state }}."
+    quiet: true
+
+- name: Read the OS family, which names the administrators' group
+  ansible.builtin.setup:
+    gather_subset: [min]
+  when: deploy_lock_state == 'present' and ansible_facts.os_family is not defined
+
+- name: Look up the administrators' group
+  ansible.builtin.getent:
+    database: group
+    key: "{{ deploy_lock_group }}"
+    fail_key: false
+  when: deploy_lock_state == 'present'
+
+- name: Refuse a group this host does not have
+  ansible.builtin.assert:
+    that: ansible_facts.getent_group[deploy_lock_group] is not none
+    fail_msg: >-
+      deploy_lock_group {{ deploy_lock_group }} is no group of this host: set it to the
+      local group the administrators are in.
+    quiet: true
+  when: deploy_lock_state == 'present'
+
+# At every boot (/run is empty then), with the same owner and mode as below.
+- name: Make the lock directory at boot
+  ansible.builtin.copy:
+    dest: "{{ deploy_lock_tmpfiles }}"
+    owner: "{{ deploy_lock_owner }}"
+    group: "{{ deploy_lock_owner }}"
+    mode: "0644"
+    content: |
+      # Managed by roles/deploy_lock: the deploy locks every administrator shares.
+      d {{ deploy_lock_dir }} {{ deploy_lock_mode }} {{ deploy_lock_owner }} {{ deploy_lock_group }} -
+  when: deploy_lock_state == 'present'
+
+- name: Make the lock directory now
+  ansible.builtin.file:
+    path: "{{ deploy_lock_dir }}"
+    state: directory
+    owner: "{{ deploy_lock_owner }}"
+    group: "{{ deploy_lock_group }}"
+    mode: "{{ '0' ~ deploy_lock_mode }}"
+  when: deploy_lock_state == 'present'
+
+# A run holding a lock keeps it (its file goes, its open descriptor stays); runs after
+# this hold their own account's only, and say so.
+- name: Remove the lock directory
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: ["{{ deploy_lock_tmpfiles }}", "{{ deploy_lock_dir }}"]
+  when: deploy_lock_state == 'absent'
+
+- name: Record what this role writes
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+    apply:
+      tags: [always]
+  vars:
+    component_record_name: deploy_lock
+    component_record_items: "{{ deploy_lock_items }}"
+  tags: [always]

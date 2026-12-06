@@ -1,16 +1,21 @@
 ---
-# The run history's API server on this host, for the person running it (roles/ara_server):
-# every later run records through it, about 4 s a task faster than ARA's offline client.
+# What the deepops host needs once, run by each administrator: the run history's API
+# server for the person running it (roles/ara_server), through which every later run
+# records, about 4 s a task faster than ARA's offline client; and the deploy locks every
+# administrator shares (roles/deploy_lock), so a run sees another account's run against
+# the same cluster.
 #
 #   uv run ansible-playbook -K playbooks/utilities/ara-server.yml
 #   uv run ansible-playbook -K playbooks/utilities/ara-server.yml -e ara_server_state=absent
-- name: The ARA server on the deepops host
+#   uv run ansible-playbook -K playbooks/utilities/ara-server.yml -e deploy_lock_state=absent
+- name: The ARA server and the deploy locks on the deepops host
   hosts: localhost
   connection: local
   gather_facts: false
   become: true
   roles:
     - role: ara_server
+    - role: deploy_lock
   post_tasks:
     - name: Record what this play deployed
       ansible.builtin.include_role:

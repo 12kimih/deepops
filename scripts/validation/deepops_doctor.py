@@ -31,6 +31,7 @@ from cluster_tools import proc  # noqa: E402
 # Whether the run history's server answers (roles/ara_server), as the recorder sees it.
 sys.path.insert(0, str(ROOT / "scripts/deepops"))
 import ara_server  # noqa: E402
+import deploy_lock  # noqa: E402
 
 
 # (rc, stdout, stderr), never raising; bounded (cluster_tools.proc).
@@ -246,6 +247,11 @@ def main():
     # The run history's server is a speed-up, not a precondition (runs record offline
     # without it): a fact for the operator, with the fix when it is down.
     info["ara_server"] = "answers" if ara_server.usable() else ara_server.offline_note()
+    # Whether runs of other accounts against the same cluster are seen (roles/deploy_lock).
+    shared, why = deploy_lock.shared_dir()
+    info["deploy_lock"] = (
+        f"shared by the administrators ({shared})" if shared else f"this account's only: {why}"
+    )
 
     ok = all(c["ok"] for c in checks)
     result = {"ok": ok, "checks": checks, "info": info}

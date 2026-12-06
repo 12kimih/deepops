@@ -1,0 +1,14 @@
+---
+# deploy_lock -- the directory of deploy locks every administrator of the deepops host
+# shares (playbooks/utilities/ara-server.yml): a run of ansible-playbook against a
+# cluster, from any account or clone, holds that cluster's lock there, so a second run
+# stops and names the first (plugins/callback/run_lock.py, scripts/deepops/deploy_lock.py).
+# Without it each account sees only its own runs, and each run says so.
+deploy_lock_state: present
+# deploy_lock.py's SYSTEM_SHARED (a test keeps the two equal). Under /run (tmpfs, a local
+# filesystem for flock); systemd-tmpfiles makes it again at every boot.
+deploy_lock_dir: /run/deepops-locks
+# Who may take the locks: the administrators, the group the stock sudo rule grants. Only
+# they can enter the directory: whoever can open a lock file can hold it (flock(2)) and
+# stop every deploy. Resolvable at early boot (tmpfiles.d(5)): a local group.
+deploy_lock_group: "{{ 'wheel' if ansible_facts.os_family == 'RedHat' else 'sudo' }}"

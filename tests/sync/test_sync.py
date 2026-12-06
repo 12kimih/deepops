@@ -1,7 +1,6 @@
 """scripts/deepops/sync.py moves the shared checkouts only forward, only when clean, and
 never while a deploy holds its lock. Temporary repositories and lock directories only."""
 
-import fcntl
 import os
 import subprocess
 import sys
@@ -35,62 +34,67 @@ def commit(repo, message):
     )
 
 
-class Locks(unittest.TestCase):
+class Checkouts(unittest.TestCase):
+    """The checkouts locks: the account's one every run shares and, in the directory
+    every administrator shares (a temporary one here), one per checkout."""
+
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
-        self.base = self.dir.name
+        self.addCleanup(self.dir.cleanup)
+        self.base = os.path.join(self.dir.name, "account")
+        self.shared = os.path.join(self.dir.name, "shared")
+        os.mkdir(self.shared, 0o770)
+        lock = sync.deploy_lock
+        for name, value in (("LOCKS", self.base), ("SHARED", self.shared)):
+            self.addCleanup(setattr, lock, name, getattr(lock, name))
+            setattr(lock, name, value)
 
-    def tearDown(self):
-        self.dir.cleanup()
-
-    def test_a_running_deploy_is_named_and_nothing_is_held(self):
-        path = os.path.join(self.dir.name, "a.lock")
-        with open(path, "w") as f:
-            f.write("pid 1, a deploy")
-            f.flush()
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            held, busy = sync.deploy_lock.hold_all("test", base=self.base)
-            self.assertEqual(busy, ["pid 1, a deploy"])
-            for fd in held:
-                os.close(fd)
-
-    def test_no_deploy_holds_every_lock(self):
-        Path(self.dir.name, "a.lock").touch()
-        held, busy = sync.deploy_lock.hold_all("test", base=self.base)
-        self.assertEqual((len(held), busy), (1, []))
-        for fd in held:
+    def close(self, fds):
+        for fd in fds:
             os.close(fd)
 
-
-class Checkouts(unittest.TestCase):
-    """The one lock every run shares: a run against an inventory no run used before has
-    no per-inventory file for hold_all to find, and still holds sync back."""
-
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.base = self.dir.name
-        self.addCleanup(self.dir.cleanup)
-
     def test_a_run_sharing_it_stops_the_sync_and_the_sync_stops_a_run(self):
-        fd, moving = sync.deploy_lock.share_checkouts(self.base)
-        self.assertIsNone(moving)
-        second, _ = sync.deploy_lock.share_checkouts(self.base)  # runs do not hold each other back
-        self.assertIsNone(sync.deploy_lock.hold_checkouts("sync", self.base))
-        os.close(fd)
-        os.close(second)
-        held = sync.deploy_lock.hold_checkouts("pid 9, sync", self.base)
-        self.assertIsNotNone(held)
-        self.assertEqual(sync.deploy_lock.share_checkouts(self.base), (None, "pid 9, sync"))
-        os.close(held)
+        fds, moving = sync.deploy_lock.share_checkouts(["/a"])
+        self.assertEqual((len(fds), moving), (2, []))
+        second, _ = sync.deploy_lock.share_checkouts(["/a"])  # runs do not hold each other back
+        held, busy = sync.deploy_lock.hold_checkouts("sync", ["/a"])
+        self.assertEqual(held, [])
+        self.assertEqual(len(busy), 2)
+        self.assertIn(f"pid {os.getpid()}", busy[0])  # named from the kernel's table
+        self.close(fds + second)
+        held, busy = sync.deploy_lock.hold_checkouts("pid 9, sync", ["/a"])
+        self.assertEqual((len(held), busy), (2, []))
+        self.assertEqual(sync.deploy_lock.share_checkouts(["/a"]), ([], ["pid 9, sync"] * 2))
+        self.close(held)
+
+    def test_a_run_of_another_account_holds_the_shared_checkout_lock(self):
+        """Another account's run holds only the shared directory's lock of this
+        checkout (its own account's lock is elsewhere): the sync still stops."""
+        other = os.path.join(self.dir.name, "other-account")
+        fds, _ = sync.deploy_lock.share_checkouts(["/a"], base=other)
+        self.addCleanup(self.close, fds)
+        held, busy = sync.deploy_lock.hold_checkouts("sync", ["/a"])
+        self.assertEqual((held, len(busy)), ([], 1))
+        held, busy = sync.deploy_lock.hold_checkouts("sync", ["/b"])  # another checkout moves
+        self.assertEqual((len(held), busy), (2, []))
+        self.close(held)
+
+    def test_a_run_from_another_clone_does_not_hold_this_clones_sync(self):
+        fds, _ = sync.deploy_lock.share_checkouts(["/hook-copy"])  # a commit hook's tree
+        self.addCleanup(self.close, fds)
+        held, busy = sync.deploy_lock.hold_checkouts("sync", ["/a"])
+        self.assertEqual((len(held), busy), (2, []))
+        self.close(held)
+
+    def test_without_the_shared_directory_the_accounts_lock_alone(self):
+        os.rmdir(self.shared)
+        fds, moving = sync.deploy_lock.share_checkouts(["/a"])
+        self.assertEqual((len(fds), moving), (1, []))
+        self.close(fds)
 
     def test_main_refuses_while_a_run_holds_it(self):
-        locks = os.path.join(self.base, "locks")
-        orig = sync.deploy_lock.LOCKS
-        sync.deploy_lock.LOCKS = locks
-        self.addCleanup(setattr, sync.deploy_lock, "LOCKS", orig)
-        fd, _ = sync.deploy_lock.share_checkouts()
-        self.addCleanup(os.close, fd)
-        self.assertEqual(os.listdir(locks), [sync.deploy_lock.CHECKOUTS])  # no inventory lock file
+        fds, _ = sync.deploy_lock.share_checkouts([str(sync.ROOT)], base=os.path.join(self.dir.name, "other"))
+        self.addCleanup(self.close, fds)
         self.assertEqual(sync.main(["sync.py", "--dry-run"]), 1)
 
 

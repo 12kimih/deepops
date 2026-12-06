@@ -72,6 +72,9 @@ groups:
         labels: {component: default_target, playbook: playbooks/generic/default-target.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: deploy_lock, playbook: playbooks/utilities/ara-server.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: disk_quota, playbook: playbooks/generic/disk-quota.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

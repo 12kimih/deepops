@@ -128,6 +128,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── deepops_paths
 │   ├── default_target
 │   ├── deploy_defaults
+│   ├── deploy_lock
 │   ├── deploy_record
 │   ├── directory_defaults
 │   ├── disk_quota

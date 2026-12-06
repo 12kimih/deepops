@@ -6,9 +6,10 @@ A deploy reads roles, templates and config files from these checkouts while it r
 some of them only when a task reaches them; moving the checkout under it can hand it a
 mix of two commits. That happened twice in one evening (2026-11-23), each time from a
 hand-written "is a run going?" check that was wrong. This holds exclusive the checkouts
-lock every ansible-playbook run holds shared for its whole life (previews too;
-scripts/deepops/deploy_lock.py), so it refuses while any run is under way, and no run
-can start while it moves the checkouts.
+locks every ansible-playbook run holds shared for its whole life (previews too;
+scripts/deepops/deploy_lock.py): each checkout's own, in the account's directory and in
+the one every administrator of the host shares. It refuses while a run of any account reads
+them, naming it, and no run can start while it moves the checkouts.
 
 Each checkout moves only forward (git merge --ff-only) and only when its tracked files
 are unchanged; anything else is said and left as it is. When one moves, it says which
@@ -111,16 +112,13 @@ def main(argv: list[str]) -> int:
     opts = parser.parse_args(argv[1:])
 
     holder = f"pid {os.getpid()}, scripts/deepops/sync.py moving the shared checkouts"
-    checkouts = deploy_lock.hold_checkouts(holder)
-    held, busy = deploy_lock.hold_all(holder)
-    if checkouts is not None:
-        held.append(checkouts)
+    repos = [ROOT] + ([ROOT / "config"] if (ROOT / "config" / ".git").exists() else [])
+    held, busy = deploy_lock.hold_checkouts(holder, [str(r) for r in repos])
     try:
-        if checkouts is None or busy:
-            for by in busy or ["a run of ansible-playbook, a preview or one that took no inventory lock"]:
-                print(f"sync: a deploy is running ({by}); not moving the checkouts", file=sys.stderr)
+        if busy:
+            for by in busy:
+                print(f"sync: a run reads the checkouts ({by}); not moving them", file=sys.stderr)
             return 1
-        repos = [ROOT] + ([ROOT / "config"] if (ROOT / "config" / ".git").exists() else [])
         revs = {}
         for repo in repos:
             said, old, new = forward(repo, opts.dry_run)

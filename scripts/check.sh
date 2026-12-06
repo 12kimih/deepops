@@ -241,6 +241,10 @@ trap 'exit 143' TERM
 # whose ansible.cfg names /tmp for both ends of a local connection.
 mkdir "${logs}/tmp" "${logs}/ansible"
 export TMPDIR="${logs}/tmp" ANSIBLE_LOCAL_TEMP="${logs}/ansible" ANSIBLE_REMOTE_TEMP="${logs}/ansible"
+# The deploy and checkouts locks of the plays the tests run (plugins/callback/run_lock.py)
+# are the run's own: never an operator's, whose sync.py they would hold back or meet.
+mkdir -m 0700 "${logs}/run-locks" "${logs}/shared-locks"
+export DEEPOPS_RUN_LOCKS="${logs}/run-locks" DEEPOPS_SHARED_LOCKS="${logs}/shared-locks"
 DEEPOPS_SCRATCH_ROOT="$(scratch_root)"
 export DEEPOPS_SCRATCH_ROOT
 mkdir "${logs}/no-callbacks"
