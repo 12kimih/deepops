@@ -182,7 +182,7 @@ most 72 characters, a blank line, a body wrapped at 72, plain ASCII.
 
 Run before pushing: `scripts/check.sh` (every check CI runs; the pre-commit hook
 runs `scripts/check.sh --fast`). `scripts/push.sh` rebases onto origin/main, runs the
-full check and pushes; worktrees push one at a time in the order they came (each checked once, on what it is pushed onto), and a push whose base moved meanwhile is checked again first. Public CI runs lint,
+full check and pushes; worktrees push one at a time in the order they came (each checked once, on what it is pushed onto; the pushes waiting behind the first are checked and pushed with it, one check for all), and a push whose base moved meanwhile is checked again first. Public CI runs lint,
 setup, and molecule checks on every PR. Deployment-affecting changes need
 GPU-backed validation evidence in the PR body.
 

@@ -12,6 +12,14 @@
 # others: with two the later one always checked twice, and with ten each check starved
 # the others and none ended (2026-12-06, a night of pushes that took hours each). A
 # waiting push says behind whom; its place goes with the process however it ends.
+# The pushes waiting behind the first ride with it (a train, DEEPOPS_PUSH_TRAIN of them at
+# most, 0 for none): their commits are put on top of its own in a throwaway worktree,
+# checked once together and pushed together, so ten waiting pushes cost one check, not
+# ten in a row (2026-12-06: a dozen checkouts, forty minutes a check, hours of queue).
+# A rider then finds its commits on origin and ends. A train whose check fails pushes
+# nothing; the push at the head then carries half as many, and so on, so one bad push
+# among eight costs a few checks, not nine, and when a train of one rider fails that
+# rider is marked and checked alone, where its own check names it.
 # A push made without this script still moves origin under a check: the rebase and the
 # check then run again, so what is pushed is always what was checked.
 set -euo pipefail
@@ -81,9 +89,26 @@ drop_config_tree() {
     fi
 }
 ticket=""
+solo=""
+self="$(readlink -f "${BASH_SOURCE[0]}")"
+# A train's own push is told so by the push that made it; the check it runs, and any
+# push.sh a test of the check starts, must not inherit that.
+train_of="${DEEPOPS_PUSH_TRAIN_OF:-}"
+unset DEEPOPS_PUSH_TRAIN_OF
+train_tree=""
+train_scratch=""
+drop_train_tree() {
+    if [[ -n "${train_tree}" ]]; then
+        git worktree remove --force "${train_tree}" >/dev/null 2>&1 || true
+        git branch -q -D "push-train-$$" >/dev/null 2>&1 || true
+        scratch_drop "${train_scratch}"
+        train_tree=""
+    fi
+}
 leave() {
-    [[ -z "${ticket}" ]] || rm -f "${ticket}"
+    [[ -z "${ticket}" ]] || rm -f "${ticket}" "${solo}/${ticket##*/}"
     drop_config_tree
+    drop_train_tree
 }
 trap leave EXIT
 make_config_tree() {
@@ -149,15 +174,132 @@ check_on_origin() {
         exit 0
     fi
     git rebase -q "${base}"
+    checked="$(git rev-parse HEAD)"
+    if [[ "${checked}" == "${base}" ]]; then  # a train carried them, or a peer landed the same changes
+        echo "push.sh: nothing to push; ${remote}/${branch} already holds this checkout's changes"
+        exit 0
+    fi
     make_config_tree || exit 2
     DEEPOPS_CONFIG_DIR="${config_tree_dir}" "${check[@]}"
 }
 
+# The check and the push, again while origin moves under the check. What is pushed is the
+# commit that was checked, by name: a commit made in the checkout during the check stays
+# behind and is said.
+check_and_push() {
+    while :; do
+        check_on_origin
+        fetch .
+        if [[ "$(git rev-parse "${remote}/${branch}")" == "${base}" && "$(config_origin)" == "${config_base}" ]]; then
+            git push -q "${remote}" "${checked}:${branch}"
+            echo "push.sh: pushed $(git log --oneline -1 "${checked}")"
+            if [[ "$(git rev-parse HEAD)" != "${checked}" ]]; then
+                echo "push.sh: the checkout moved during the check; what came after ${checked:0:12} is not pushed" >&2
+            fi
+            if [[ -n "${config_pages}" ]]; then
+                if ! git -C "${config_tree}" push -q "${remote}" "HEAD:${branch}"; then
+                    echo "push.sh: deepops is pushed but the site config's pages are not; push them: git -C ${config} push ${remote} ${config_pages}:${branch}" >&2
+                    exit 1
+                fi
+                echo "push.sh: pushed the site config's pages $(git -C "${config_tree}" log --oneline -1 HEAD)"
+            fi
+            exit 0
+        fi
+        echo "push.sh: origin moved since the check; rebasing and checking again" >&2
+    done
+}
+
+# The pushes behind this one that can ride with it: alive, of a push.sh that knows trains
+# (the ticket's second line: train <commit> <config>), checked with the same site config,
+# and not left by a train that failed.
+train_max="${DEEPOPS_PUSH_TRAIN:-8}"
+riders() {
+    local other n=0
+    for other in "${queue}"/*; do
+        [[ "${other}" > "${ticket}" && -d "/proc/${other##*-}" && ! -e "${solo}/${other##*/}" ]] || continue
+        [[ "$(sed -n 2p "${other}" 2>/dev/null)" == "train "?*" ${config:-none}" ]] || continue
+        echo "${other}"
+        ((++n < $1)) || break
+    done
+}
+
+# This push with at most $1 riders on top, checked once and pushed together. 0: all of
+# it is on origin. 1: no train was made (nobody to carry, nothing of them applied).
+# 2: its check failed; train_carried is how many it carried, and a single rider is marked
+# to be checked alone.
+train_carried=0
+train() {
+    local -a others=() carried=()
+    local other sha onto tip
+    mapfile -t others < <(riders "$1")
+    ((${#others[@]} > 0)) || return 1
+    fetch .
+    onto="$(git rev-parse "${remote}/${branch}")"
+    ! git merge-base --is-ancestor HEAD "${onto}" || return 1
+    git worktree prune
+    scratch_dir train_scratch train || return 1
+    train_tree="${train_scratch}/tree"
+    if [[ -f scripts/deepops/worktree.py ]]; then  # with the links and the environment the check reads
+        python3 scripts/deepops/worktree.py add "${train_tree}" "push-train-$$" --from "${onto}" >/dev/null
+    else
+        git worktree add -q -b "push-train-$$" "${train_tree}" "${onto}"
+    fi || { drop_train_tree; return 1; }
+    if ! git -C "${train_tree}" rebase -q --onto "${onto}" "${onto}" "$(git rev-parse HEAD)" >/dev/null 2>&1; then
+        git -C "${train_tree}" rebase --abort >/dev/null 2>&1 || true
+        drop_train_tree
+        return 1  # the push alone says what does not rebase
+    fi
+    tip="$(git -C "${train_tree}" rev-parse HEAD)"
+    for other in "${others[@]}"; do
+        sha="$(sed -n 2p "${other}" 2>/dev/null | cut -d' ' -f2)"
+        git cat-file -e "${sha}^{commit}" 2>/dev/null || continue
+        if git -C "${train_tree}" rebase -q --onto "${tip}" "${onto}" "${sha}" >/dev/null 2>&1 \
+            && [[ "$(git -C "${train_tree}" rev-parse HEAD)" != "${tip}" ]]; then
+            tip="$(git -C "${train_tree}" rev-parse HEAD)"
+            carried+=("${other}")
+        else  # it does not apply on the ones before it, or brings nothing: it waits its turn
+            git -C "${train_tree}" rebase --abort >/dev/null 2>&1 || true
+            git -C "${train_tree}" checkout -q --detach "${tip}"
+        fi
+    done
+    if ((${#carried[@]} == 0)); then
+        drop_train_tree
+        return 1
+    fi
+    git -C "${train_tree}" checkout -q -B "push-train-$$" "${tip}" || { drop_train_tree; return 1; }
+    echo "push.sh: carrying ${#carried[@]} waiting push(es), one check for all: $(for other in "${carried[@]}"; do sed -n 1p "${other}" 2>/dev/null | cut -d, -f3; done | tr '\n' ' ')" >&2
+    # A push of its own in the train's tree, under this one's lock and place: a failed
+    # check ends it as it ends any push (as a function called in a condition, the same
+    # steps would run on past a failure).
+    if (cd "${train_tree}" && DEEPOPS_PUSH_TRAIN_OF=$$ DEEPOPS_CONFIG_DIR="${config:-none}" exec bash "${self}"); then
+        drop_train_tree
+        return 0
+    fi
+    drop_train_tree
+    train_carried=${#carried[@]}
+    if ((train_carried == 1)); then
+        mkdir -p "${solo}"
+        : > "${solo}/${carried[0]##*/}"
+        echo "push.sh: the check with the one waiting push failed (above); each of the two is now checked alone, this one first" >&2
+    else
+        echo "push.sh: the check of the pushes together failed (above); trying with half of them" >&2
+    fi
+    return 2
+}
+
+
+# The train's own push runs under the lock and the place of the push that made it.
+if [[ -n "${train_of}" ]]; then
+    check_and_push
+fi
+
 # This push's place in the queue: a ticket named by when it came, so the oldest is first.
 # A ticket whose process is gone is taken away by whoever waits behind it.
 mkdir -p "${queue}"
+solo="${queue}.solo"
 ticket="${queue}/$(date +%s%N)-$$"
-printf 'pid %s, %s, %s, since %s\n' "$$" "$(id -un)" "${PWD}" "$(date -Is)" > "${ticket}"
+printf 'pid %s, %s, %s, since %s\ntrain %s %s\n' "$$" "$(id -un)" "${PWD}" "$(date -Is)" \
+    "$(git rev-parse HEAD)" "${config:-none}" > "${ticket}"
 ahead() {
     local other
     for other in "${queue}"/*; do
@@ -165,14 +307,14 @@ ahead() {
         if [[ -d "/proc/${other##*-}" ]]; then
             echo "${other}"
         else
-            rm -f "${other}"
+            rm -f "${other}" "${solo}/${other##*/}"
         fi
     done
 }
 said=""
 while mapfile -t before < <(ahead) && ((${#before[@]} > 0)); do
     if [[ "${before[0]}" != "${said}" ]]; then
-        echo "push.sh: waiting in the queue behind ${#before[@]} push(es); the first is $(cat "${before[0]}" 2>/dev/null || echo 'ending')" >&2
+        echo "push.sh: waiting in the queue behind ${#before[@]} push(es); the first is $(sed -n 1p "${before[0]}" 2>/dev/null || echo 'ending')" >&2
         said="${before[0]}"
     fi
     sleep 2
@@ -183,20 +325,15 @@ if ! flock -n 9; then
     flock 9
 fi
 printf 'pid %s, %s, %s, since %s\n' "$$" "$(id -un)" "${PWD}" "$(date -Is)" > "${lock}"
-while :; do
-    check_on_origin
-    fetch .
-    if [[ "$(git rev-parse "${remote}/${branch}")" == "${base}" && "$(config_origin)" == "${config_base}" ]]; then
-        git push -q "${remote}" "HEAD:${branch}"
-        echo "push.sh: pushed $(git log --oneline -1 HEAD)"
-        if [[ -n "${config_pages}" ]]; then
-            if ! git -C "${config_tree}" push -q "${remote}" "HEAD:${branch}"; then
-                echo "push.sh: deepops is pushed but the site config's pages are not; push them: git -C ${config} push ${remote} ${config_pages}:${branch}" >&2
-                exit 1
-            fi
-            echo "push.sh: pushed the site config's pages $(git -C "${config_tree}" log --oneline -1 HEAD)"
-        fi
+carry="${train_max}"
+while ((carry > 0)); do
+    train "${carry}" && made=0 || made=$?
+    if ((made == 0)); then
+        fetch .
+        git rebase -q "${remote}/${branch}"  # this checkout's commits are on origin now
         exit 0
     fi
-    echo "push.sh: origin moved since the check; rebasing and checking again" >&2
+    ((made == 2)) || break
+    carry=$((train_carried / 2))
 done
+check_and_push
