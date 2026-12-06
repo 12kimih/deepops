@@ -23,7 +23,7 @@ options:
 import glob
 import os
 
-from ansible.module_utils import deepops_command, package_purge
+from ansible.module_utils import deepops_command, dpkg_status, package_purge
 from ansible.module_utils.basic import AnsibleModule
 
 STATUS = "${db:Status-Abbrev}\t${binary:Package}\t${Replaces}\t${Conflicts}\t${Provides}\n"
@@ -42,9 +42,12 @@ def packages(module):
     for line in run(module, ["dpkg-query", "-W", "-f", STATUS]).splitlines():
         status, _, rest = line.partition("\t")
         name, replaces, conflicts, provides = (rest.split("\t") + ["", "", ""])[:4]
-        if status[1:2] == "c":  # removed, its configuration kept
+        entry = dpkg_status.parse(status)
+        if entry is None:
+            continue
+        if dpkg_status.has(entry, dpkg_status.CONFIG_FILES):  # removed, its configuration kept
             removed.append(name)
-        elif status[1:2] in ("i", "U", "F", "H", "W", "t"):  # installed, or on its way
+        elif dpkg_status.has(entry, dpkg_status.KNOWN):  # installed, or on its way
             installed[name] = {"replaces": replaces, "conflicts": conflicts, "provides": provides}
     return removed, installed
 

@@ -15,14 +15,14 @@
 # that daemon out (both provide time-daemon).
 - name: Look for chrony
   ansible.builtin.command:
-    argv: [dpkg-query, -W, -f, "${db:Status-Abbrev}", chrony]
+    argv: [dpkg-query, -W, -f, "${db:Status-Abbrev} ${binary:Package}\n", chrony]
   register: chrony_installed
   changed_when: false
   failed_when: false
   check_mode: false  # read-only; --check needs the result
 
 - name: Hand time sync back to systemd-timesyncd
-  when: chrony_installed.stdout[1:2] == 'i'
+  when: chrony_installed.stdout_lines | dpkg_packages('installed') | length > 0
   block:
     - name: Install systemd-timesyncd
       repo_package:

@@ -29,6 +29,11 @@ open_ondemand_apache_modules_off: [authnz_pam]
 open_ondemand_apache_mods_enabled: /etc/apache2/mods-enabled
 open_ondemand_old_login_file: /etc/apache2/.htpasswd
 open_ondemand_portal_generator: /opt/ood/ood-portal-generator/sbin/update_ood_portal
+# The ondemand-dex package's ExecStart, which the drop-in repeats with the telemetry
+# address added: the role refuses a package whose unit says otherwise.
+open_ondemand_dex_unit_file: /usr/lib/systemd/system/ondemand-dex.service
+open_ondemand_dex_exec: /usr/sbin/ondemand-dex serve /etc/ood/dex/config.yaml
+open_ondemand_dex_dropin: /etc/systemd/system/ondemand-dex.service.d/deepops-telemetry.conf
 # What the generator writes, each moved aside under a dated name when it is replaced.
 open_ondemand_generated_files: [/etc/apache2/sites-available/ood-portal.conf, /etc/ood/dex/config.yaml]
 # The portal's top menu, beside the package's ondemand.yml.
@@ -54,6 +59,7 @@ open_ondemand_items: >-
       'dir:' ~ open_ondemand_tls_dir, 'file:/usr/local/sbin/open-ondemand-dpkg-verify',
       'file:/etc/apache2/conf-enabled/' ~ (open_ondemand_apache_conf | basename), 'file:' ~ open_ondemand_apache_conf,
       'file:' ~ open_ondemand_menu_file, 'file:' ~ open_ondemand_widget_file,
+      'file:' ~ open_ondemand_dex_dropin, 'dir:' ~ open_ondemand_dex_dropin | dirname,
       'file:/etc/ood/config/clusters.d/' ~ open_ondemand_cluster_name ~ '.yml',
       'edit:/etc/apache2/ports.conf', 'edit:/etc/ood/config/ood_portal.yml',
       'edit:/etc/ood/config/nginx_stage.yml', 'edit:/etc/ood/config/ood_portal.sha256sum',
@@ -74,9 +80,12 @@ open_ondemand_verified_packages: [ondemand, ondemand-dex, ondemand-nginx, ondema
 
 # Dex's connector to the cluster's LDAP (roles/directory_defaults, docs/deepops/accounts.md;
 # https://dexidp.io/docs/connectors/ldap/): StartTLS on 389 against the cluster's own CA,
-# bound as the dex reader. The people tree gives the login (uid) as the email claim too:
-# the portal maps that claim to the local account, and the directory has no mail. People
-# who left have no password and an expired account, so their binds fail.
+# bound as the dex reader. The portal maps the preferred_username claim (uid) to the
+# local account (ood-portal-generator view.rb: oidc_remote_user_claim defaults to
+# preferred_username; dex.rb sets email only without connectors). emailAttr is uid too:
+# Dex requires one ("Required. Attribute to map to Email.", the LDAP connector's
+# docs) and the directory has no mail. People who left have no password and an expired
+# account, so their binds fail.
 open_ondemand_dex_ldap_connector:
   type: ldap
   id: ldap

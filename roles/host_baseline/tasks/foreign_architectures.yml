@@ -37,11 +37,10 @@
       ansible.builtin.include_tasks: absent.yml
       vars:
         host_baseline_absent_packages: >-
-          {{ host_baseline_foreign_packages.stdout_lines | reject('match', '.n') | map('split') | map('last')
-             | unique | list }}
+          {{ host_baseline_foreign_packages.stdout_lines | dpkg_packages('known') }}
       when:
         - host_baseline_foreign_extra | length > 0
-        - host_baseline_foreign_packages.stdout_lines | reject('match', '.n') | list | length > 0
+        - host_baseline_foreign_packages.stdout_lines | dpkg_packages('known') | length > 0
 
     - name: Remove the architectures
       change_command:

@@ -21,7 +21,7 @@
 - name: Note the driver's packages on the host
   ansible.builtin.set_fact:
     nvidia_driver_found: >-
-      {{ nvidia_driver_query.stdout_lines | reject('match', '.n') | map('split') | map('last') | list
+      {{ nvidia_driver_query.stdout_lines | dpkg_packages('known')
          if ansible_facts.os_family == 'Debian' else nvidia_driver_query.stdout_lines }}
 
 - name: Read the record

@@ -14,7 +14,9 @@ What it sets up:
   checked before apt trusts it.
 - **One port, TLS only.** Apache listens only on `open_ondemand_port`, with the
   certificate from the inventory. No port-80 redirect, and the stock sites are
-  disabled.
+  disabled. Dex listens on loopback only: its web port behind Apache, and its
+  telemetry on `open_ondemand_dex_telemetry_addr` (OOD's generator writes
+  `0.0.0.0:5558`; the role starts Dex with `--telemetry-addr`).
 - **Login through Dex.** With the cluster's own LDAP (`ldap_suffix`), Dex connects
   to it by itself: StartTLS against the cluster CA, bound as the `dex` reader whose
   password `roles/site_secrets` makes (`roles/directory_defaults`). At least one
@@ -31,8 +33,8 @@ What it sets up:
 - **Checks every run.** `update_ood_portal --detailed-exitcodes` must exit 0 or
   3 (exit 4 means `ood-portal.conf` was edited by hand). `dpkg -V` must show no
   difference in the OOD packages except the conffiles the role writes.
-- **Rebuilds a broken install.** When package files are missing or the install
-  was built for another release, it archives `/etc/ood` and `/var/www/ood` to
+- **Rebuilds a broken install.** When files of the `ondemand` package are
+  missing (`dpkg -V`), it archives `/etc/ood` and `/var/www/ood` to
   `open_ondemand_backup_dir`, purges the packages and reinstalls them.
 - **Certificate expiry metric.** `open_ondemand_tls_cert_not_after_seconds` is
   published through node_exporter's textfile directory, daily and on each run.
@@ -48,8 +50,8 @@ default site; apache2 itself stays. A host deployed before the record existed, o
 release-package build of older OOD, is adopted and cleaned up the same way.
 
 The `www-data` sudo rule in `/etc/sudoers.d/ood` belongs to the `ondemand`
-package. It lets Apache start each user's server through `nginx_stage` and
-nothing else. OOD cannot work without it.
+package (OOD's `packaging/files/sudo.erb`). It lets Apache run `nginx_stage`, which
+starts each user's server, and nothing else. OOD cannot work without it.
 
 After a deploy, run `scripts/validation/validate_open_ondemand.py --json` on
 the portal host.
@@ -61,7 +63,7 @@ the portal host.
 |---|---|---|
 | `open_ondemand_state` | `present` | present or absent (docs/deepops/component-state.md); a deploy sets it from deepops_components. |
 | `open_ondemand_series` | `'4.2'` | Pinned versions. A bump changes the series, the repo path and these together; read that series' release notes first (config keys and dependencies change per minor). |
-| `open_ondemand_version` | `4.2.5` | Their upstream is the series' APT repository they install from (noble's index; OSC publishes each release there some days after its git tag), so a pin is never ahead of what apt can install. |
+| `open_ondemand_version` | `4.2.5` | Their upstream is the series' APT repository they install from (noble's index; a git tag can come before its package: v4.2.6 was tagged and not in the index on 2026-12-06), so a pin is never ahead of what apt can install. |
 | `open_ondemand_dex_version` | `2.45.1.2` |  |
 | `open_ondemand_nodejs_version` | `22.23.5-1nodesource1` | OOD 4.2 depends on nodejs >= 22, << 23, which the distribution does not ship. |
 | `open_ondemand_repo_url` | `https://apt.osc.edu/ondemand/{{ open_ondemand_series }}/web/apt` | Package repositories. Each key file is fetched with a fixed checksum, then its fingerprint is checked against the publisher's, so a changed key stops the run. |
@@ -79,12 +81,13 @@ the portal host.
 | `open_ondemand_dex_ldap_name` | `'{{ open_ondemand_cluster_title }}'` | The name on the login page's button for the cluster's LDAP. |
 | `open_ondemand_oidc_crypto_passphrase` | `''` | mod_auth_openidc's session encryption passphrase; update_ood_portal refuses to run without one. Vault a long random value per site. |
 | `open_ondemand_host_regex` | `({{ (groups['slurm-node'] \| default([])) \| map('regex_escape') \| join('\|') }})` | Hosts the portal may proxy to, as a regex. Used only by the node proxies, which stay off (no interactive apps); still never the allow-any default "[^/]+". |
-| `open_ondemand_allowlist_paths` | `[/home]` | Directories the file browser and shell may open (OOD_ALLOWLIST_PATH). Paths outside them are refused. Empty = no restriction, which the role refuses. |
+| `open_ondemand_allowlist_paths` | `[/home]` | Directories the Files app, File Editor and Job Composer may open (OOD_ALLOWLIST_PATH, OOD customizations "Block or Allow Directory Access"): enforced by those apps only, not across every action, and not in the shell app (an SSH session). Empty = no restriction, which the role refuses. |
+| `open_ondemand_dex_telemetry_addr` | `127.0.0.1:5558` | Where Dex serves its telemetry (/metrics, /healthz): OOD's generator writes 0.0.0.0:5558 into Dex's config.yaml and has no setting for it (ood-portal-generator lib/ood_portal_generator/dex.rb), so the role passes dex serve --telemetry-addr, which replaces the file's value (dex cmd/dex/serve.go, applyConfigOverrides). |
 | `open_ondemand_cluster_name` | `'{{ slurm_cluster_name }}'` | The Slurm cluster file: named after slurm.conf's ClusterName, as OOD 4.1+ passes the file name to Slurm. |
 | `open_ondemand_cluster_title` | `'{{ open_ondemand_cluster_name }}'` |  |
 | `open_ondemand_login_host` | `'{{ inventory_hostname }}'` |  |
 | `open_ondemand_proxied_services` | `[]` | A local web service published under a path of the portal, behind its login, e.g. Grafana: {path: /grafana/, upstream: "http://127.0.0.1:3000/grafana/", user_header: X-WEBAUTH-USER, title: Grafana, icon: "fas://chart-line"}. The upstream keeps the same path (the role refuses another: a service served from its sub path redirects a stripped request back to it, forever). The portal sets user_header to the logged-in user and drops any value a client sends; a title puts a link to it in the portal's top menu. Empty = none. |
-| `open_ondemand_nav_groups` | `[apps, files, jobs, clusters]` | The portal's top menu (OOD's nav_bar; a list replaces OOD's own menu): these, OOD's names for the pinned apps and its app groups, then a link to each proxied service with a title. |
+| `open_ondemand_nav_groups` | `[apps, files, jobs, clusters]` | The portal's top menu (OOD's nav_bar: the menu's left-hand items, OOD's default menu when empty; reference/files/ondemand-d-ymls): these, OOD's names for the pinned apps and its app groups, then a link to each proxied service with a title. |
 | `open_ondemand_overview` | `{}` | The cluster's overview, a portal page behind the login (OOD custom_pages and a dashboard widget): {nodes: [{name, cpus, memory_mb, gres}], partitions: [{name, nodes, max_time}]}, read from what the site's slurm.conf is made of, never typed: the settings roles/slurm renders, "{{ hostvars \| slurm_cluster(groups['slurm-node'], slurm_partitions, slurm_partition_defaults) }}" or, where slurm.conf is a site's own template, "{{ lookup('ansible.builtin.file', slurm_conf_template) \| slurm_conf_cluster }}" (plugins/filter/slurm_conf.py). Empty: no page. The page also names the commands the portal host's cluster_tools_commands publishes (roles/cluster_tools_defaults): set it where the portal host takes it. Its title in the top menu: |
 | `open_ondemand_overview_title` | `Cluster` |  |
 | `open_ondemand_backup_dir` | `/var/backups/open-ondemand` | Where the role keeps a copy of /etc/ood (and /var/www/ood when it rebuilds a broken install) before changing them. |

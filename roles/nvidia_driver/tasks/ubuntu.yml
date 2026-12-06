@@ -55,12 +55,8 @@
 # The Canonical archive's precompiled modules (linux-modules-, linux-objects-,
 # linux-signatures-nvidia-*) count too, or the old branch's module stays on disk.
 - name: Find pre-existing NVIDIA driver packages (Ubuntu)
-  ansible.builtin.shell:
-    cmd: >-
-      dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package}\n' 2>/dev/null
-      | awk '$1 ~ /^.i/ {print $2}'
-      | grep -E '^(nvidia-|libnvidia-|linux-(modules|objects|signatures)-nvidia-)'
-      | grep -vE 'container' || true
+  ansible.builtin.command:
+    argv: [dpkg-query, -W, -f, '${db:Status-Abbrev} ${binary:Package}\n']
   register: nvidia_driver_existing_packages
   changed_when: false
   check_mode: false  # read-only; --check needs the result
@@ -79,7 +75,10 @@
          if nvidia_driver_install_method == 'ubuntu_repo' and nvidia_driver_package | length == 0
          else {'before': _installed if nvidia_driver_switch | default(false) | bool else [], 'after': []} }}
   vars:
-    _installed: "{{ nvidia_driver_existing_packages.stdout_lines | default([]) }}"
+    _installed: >-
+      {{ nvidia_driver_existing_packages.stdout_lines | default([]) | dpkg_packages('installed')
+         | select('match', '(nvidia-|libnvidia-|linux-(modules|objects|signatures)-nvidia-)')
+         | reject('search', 'container') | list }}
 
 - name: Remove the other NVIDIA driver packages (Ubuntu)
   ansible.builtin.include_tasks: purge.yml

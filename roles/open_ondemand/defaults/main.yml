@@ -10,9 +10,9 @@ open_ondemand_state: present
 # Pinned versions. A bump changes the series, the repo path and these together; read
 # that series' release notes first (config keys and dependencies change per minor).
 open_ondemand_series: "4.2"
-# Their upstream is the series' APT repository they install from (noble's index; OSC
-# publishes each release there some days after its git tag), so a pin is never ahead of
-# what apt can install.
+# Their upstream is the series' APT repository they install from (noble's index; a git
+# tag can come before its package: v4.2.6 was tagged and not in the index on
+# 2026-12-06), so a pin is never ahead of what apt can install.
 # upstream: deb https://apt.osc.edu/ondemand/4.2/web/apt/dists/noble/main/binary-amd64/Packages ondemand
 open_ondemand_version: "4.2.5"
 # upstream: deb https://apt.osc.edu/ondemand/4.2/web/apt/dists/noble/main/binary-amd64/Packages ondemand-dex
@@ -56,10 +56,18 @@ open_ondemand_oidc_crypto_passphrase: ""
 # off (no interactive apps); still never the allow-any default "[^/]+".
 open_ondemand_host_regex: "({{ (groups['slurm-node'] | default([])) | map('regex_escape') | join('|') }})"
 
-# Directories the file browser and shell may open (OOD_ALLOWLIST_PATH). Paths outside
-# them are refused. Empty = no restriction, which the role refuses.
+# Directories the Files app, File Editor and Job Composer may open (OOD_ALLOWLIST_PATH,
+# OOD customizations "Block or Allow Directory Access"): enforced by those apps only, not
+# across every action, and not in the shell app (an SSH session). Empty = no
+# restriction, which the role refuses.
 open_ondemand_allowlist_paths:
   - /home
+
+# Where Dex serves its telemetry (/metrics, /healthz): OOD's generator writes
+# 0.0.0.0:5558 into Dex's config.yaml and has no setting for it (ood-portal-generator
+# lib/ood_portal_generator/dex.rb), so the role passes dex serve --telemetry-addr, which
+# replaces the file's value (dex cmd/dex/serve.go, applyConfigOverrides).
+open_ondemand_dex_telemetry_addr: 127.0.0.1:5558
 
 # The Slurm cluster file: named after slurm.conf's ClusterName, as OOD 4.1+ passes the
 # file name to Slurm.
@@ -76,9 +84,9 @@ open_ondemand_login_host: "{{ inventory_hostname }}"
 # Empty = none.
 open_ondemand_proxied_services: []
 
-# The portal's top menu (OOD's nav_bar; a list replaces OOD's own menu): these, OOD's
-# names for the pinned apps and its app groups, then a link to each proxied service
-# with a title.
+# The portal's top menu (OOD's nav_bar: the menu's left-hand items, OOD's default menu
+# when empty; reference/files/ondemand-d-ymls): these, OOD's names for the pinned apps
+# and its app groups, then a link to each proxied service with a title.
 open_ondemand_nav_groups: [apps, files, jobs, clusters]
 
 # The cluster's overview, a portal page behind the login (OOD custom_pages and a

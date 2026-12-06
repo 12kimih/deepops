@@ -35,9 +35,9 @@ import subprocess
 # copies shipped beside this file.
 if __name__.startswith("ansible."):
     # module_utils.deepops_marks, module_utils.package_files: as the digests name them
-    from ansible.module_utils import deepops_marks, package_files
+    from ansible.module_utils import deepops_marks, dpkg_status, package_files
 else:
-    from . import deepops_marks, package_files
+    from . import deepops_marks, dpkg_status, package_files
 
 # A copy's name: the file it sits beside (group "beside"), then what left it. A package's
 # offer (group "offer") is the version dpkg or ucf wanted to install over a changed file.
@@ -185,7 +185,7 @@ def changed_conffiles():
 
 def removed_packages():
     lines = run_lines(["dpkg-query", "-W", "-f", "${db:Status-Abbrev} ${binary:Package}\n"])
-    return sorted(ln.split()[1] for ln in lines if ln.startswith("rc"))
+    return sorted(dpkg_status.packages(lines, dpkg_status.CONFIG_FILES))
 
 
 def orphan_modules(owned, root="/lib/modules"):
