@@ -3,6 +3,9 @@
 # sets its virtual drives): Broadcom's MegaRAID CLI, as its package installs it. No
 # repository carries it: software_vendor_debs pins the site's package.
 raid_storcli: /opt/MegaRAID/storcli/storcli64
+# The node_exporter textfile roles/raid_metrics writes the controller's state to;
+# roles/maintenance (ready.yml) reads it before an upgrade and reboot.
+raid_metrics_textfile: "{{ node_exporter_prom_dir }}/raid-metrics.prom"
 
 # Whether this host's controller has a cache protection module (a CacheVault or BBU).
 # True unless said: RaidCacheUnprotected then tells of a controller without one. A host

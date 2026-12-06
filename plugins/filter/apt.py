@@ -10,9 +10,20 @@ library from the CUDA repository (libnvidia-egl-wayland1, Multi-Arch: same) held
 amd64 twin to a version the pin refused, so the archive's driver could not install
 (2026-11). ":any" matches every architecture. A pattern that names an architecture is
 kept; a /regex/ cannot take one and is refused.
+
+    {{ simulation.stdout | apt_held_changes(['mariadb-*']) }}  -> ['mariadb-server', ...]
+
+The installed packages of the globs apt's simulation (apt-get -s) upgrades or removes
+(plugins/module_utils/apt_simulation.py, the reading repo_package refuses by).
 """
 
+import sys
+from pathlib import Path
+
 from ansible.errors import AnsibleFilterError
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
+from apt_simulation import held_changes  # noqa: E402
 
 
 def apt_pin_packages(patterns):
@@ -32,4 +43,4 @@ def apt_pin_packages(patterns):
 
 class FilterModule:
     def filters(self):
-        return {"apt_pin_packages": apt_pin_packages}
+        return {"apt_pin_packages": apt_pin_packages, "apt_held_changes": held_changes}

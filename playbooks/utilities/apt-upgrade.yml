@@ -1,14 +1,20 @@
 ---
-# Rolling maintenance upgrade (roles/maintenance): one node at a time, drain it in
+# Rolling maintenance upgrade (roles/maintenance): one node at a time, refuse a node
+# not fit for it (ready: a broken package database, too little room on / or /boot, a
+# degraded RAID array, a backup or maintenance window still running), drain it in
 # Slurm and wait for its jobs, upgrade every package (the kernel, systemd, libc, GPU
 # and scheduler stacks that unattended upgrades hold back included), reboot if the
 # upgrade asks for it, check slurmd, the GPUs, DCGM and NHC, and resume the node. A failed
 # node stops the run with that node still drained.
 #
 #   ansible-playbook -K playbooks/utilities/apt-upgrade.yml                  # compute nodes
-#   ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=master
-#     (run from master itself, it is upgraded and checked but not rebooted: the
-#     reboot would end the run; `sudo systemctl reboot` afterwards if it asks for one)
+#   ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=<head node>
+#     (run from that host itself, it is upgraded and checked but not rebooted: the
+#     reboot would end the run. No service restarts, and the stateful databases whose
+#     packages change are backed up, stopped and started again on the new version
+#     (roles/maintenance stateful_before.yml). When it asks for a reboot (or with
+#     -e maintenance_force_reboot=true) the units it keeps up are written down: then
+#     `sudo systemctl reboot` there, and reboot-check.yml -e hostlist=<head node>)
 #   -e maintenance_serial=2           nodes per batch (default 1)
 #   -e maintenance_force_reboot=true  reboot every node, needed or not
 #
@@ -32,8 +38,8 @@
         public: true
         tasks_from: run
       vars:
-        maintenance_steps: "{{ ['drain', 'upgrade', 'reboot', 'verify', 'resume'] if inventory_hostname in groups['slurm-node'] | default([])
-                              else ['upgrade', 'reboot', 'verify'] }}"
+        maintenance_steps: "{{ ['ready', 'drain', 'upgrade', 'reboot', 'verify', 'resume'] if inventory_hostname in groups['slurm-node'] | default([])
+                              else ['ready', 'upgrade', 'reboot', 'verify'] }}"
 
 - hosts: "{{ hostlist | default('slurm-node') }}"
   become: true

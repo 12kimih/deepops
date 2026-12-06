@@ -131,23 +131,11 @@
       change_command:
         argv: [exportfs, -ra]
 
-    - name: Read what is exported
-      ansible.builtin.command:
-        argv: [exportfs, -s]
-      register: nfs_exported
-      changed_when: false
-      when: not ansible_check_mode
-
     - name: Require every export to be exported
-      ansible.builtin.assert:
-        that: nfs_exports_missing | length == 0
-        fail_msg: "exportfs did not export {{ nfs_exports_missing | join(', ') }}; see /etc/exports."
-        quiet: true
-      vars:
-        nfs_exports_missing: >-
-          {{ nfs_exports | map(attribute='path') | map('regex_replace', '/+$', '')
-             | difference(nfs_exported.stdout_lines | map('split') | map('first') | list) }}
-      when: not ansible_check_mode
+      ansible.builtin.include_tasks:
+        file: exported.yml
+        apply:
+          tags: [nfs]
   rescue:
     - name: Put the previous exports back
       ansible.builtin.copy:

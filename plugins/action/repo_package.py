@@ -77,6 +77,7 @@ from ansible.errors import AnsibleActionFail
 from ansible.plugins.action import ActionBase
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
+from apt_simulation import held_changes  # noqa: E402
 from deepops_run import run_id  # noqa: E402
 
 FACT = "deepops_packages_named"
@@ -201,18 +202,6 @@ def apt_reason(*texts):
 def refused_in(installs, patterns):
     """The INSTALLS a pattern of PATTERNS (regular expressions, from the start) matches."""
     return [name for name in installs if any(re.match(p, name.split(":", 1)[0]) for p in patterns)]
-
-
-def held_changes(simulation, held):
-    """The packages of HELD (shell globs) apt's SIMULATION upgrades or removes: "Inst NAME
-    [OLD] (NEW ...)" (installed, so an upgrade or a downgrade), "Remv NAME", "Purg NAME".
-    "Inst NAME (NEW ...)" without the installed version is a new install."""
-    found = []
-    for kind, name, old in re.findall(r"(?m)^(Inst|Remv|Purg) (\S+)(?: \[([^\]]*)\])?", simulation or ""):
-        base = name.split(":", 1)[0]
-        if (kind != "Inst" or old) and any(fnmatchcase(base, g) for g in held) and base not in found:
-            found.append(base)
-    return found
 
 
 def held_owned(task_names, items, note, who):

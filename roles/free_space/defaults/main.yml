@@ -6,7 +6,9 @@
 #
 #   free_space_paths  existing directories the work writes to
 #   free_space_gb     the GB each of them must have free
+#   free_space_mb     or the MB, for a small filesystem (/boot): set one of the two
 #   free_space_for    what the room is for (named in the failure)
 free_space_paths: []
 free_space_gb: 0
+free_space_mb: "{{ free_space_gb | int * 1024 }}"
 free_space_for: ""

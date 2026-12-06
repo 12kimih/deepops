@@ -23,10 +23,32 @@ See [out-of-band management](bmc.md).
 
 | Playbook | Default hosts | Does |
 | --- | --- | --- |
-| `utilities/reboot.yml` | all | detaches NFS, reboots and waits for the host (roles/maintenance). It does not drain Slurm, and must not target the control node it runs from |
+| `utilities/reboot.yml` | all | detaches NFS, reboots and waits for the host (roles/maintenance). It does not drain Slurm. The host it runs from is not rebooted: the reboot is left to its operator, as below |
+| `utilities/reboot-check.yml` | all | after the operator rebooted the host Ansible runs on: it came back whole (every unit it ran before runs, the default kernel, no reboot pending, Slurm's controller and accounting, the directory, the NFS exports and threads, the time source answer), and every host mounts its NFS shares again; `-e hostlist=` is required |
 | `utilities/maintenance-window.yml` | slurm-master[0] | a maintenance window stated in the site's schedule, carried out at its start with nobody there: the Slurm reservation when a work needs every job stopped, the timer that runs the works, the lines in the status channel, the alerts for a window not prepared or not run. See [maintenance windows](maintenance-window.md) |
 | `utilities/maintenance-rehearsal.yml` | slurm-master[0] | rehearses a window's works on a tree made for it, touching nothing of the cluster, and records the kinds it carried: a window's works are armed by that record |
 | `utilities/nfs-mount.yml` | all | mounts the NFS entries in each host's fstab that are not mounted, once their servers answer |
+
+### The host Ansible runs on
+
+A play cannot reboot the machine it runs on: the reboot would end it halfway. On a
+head node (the Slurm controller, NFS server and Ansible controller in one), the upgrade
+and the reboot are two runs with the reboot between them:
+
+```bash
+ansible-playbook -K playbooks/utilities/apt-upgrade.yml -e hostlist=<head node> -e maintenance_force_reboot=true
+sudo systemctl reboot
+ansible-playbook -K playbooks/utilities/reboot-check.yml -e hostlist=<head node>
+```
+
+The first refuses a host not fit for it (`ready`: a broken package database, too little
+room on `/` or `/boot`, a degraded or rebuilding RAID array, a backup or maintenance
+window at work; another deploy is refused by its lock), upgrades with no service started
+or restarted (`policy-rc.d`), backs up, stops and starts again on the new version a
+stateful database whose packages change (`maintenance_stateful_packages`), and writes
+down the units the host keeps up. Running jobs keep running across the reboot: their
+I/O to the hard NFS mounts waits for the server, and Slurm's daemons on the nodes keep
+their jobs while the controller is away. The third proves the host came back whole.
 
 For nodes running jobs, `scontrol reboot ASAP nextstate=RESUME <nodes>` drains them,
 reboots each as it empties and returns it to service. See
@@ -37,7 +59,7 @@ reboots each as it empties and returns it to service. See
 | Playbook | Default hosts | Does |
 | --- | --- | --- |
 | `utilities/ara-server.yml` | localhost | the run history's API server on the deepops host for the operator alone (`roles/ara_server`, a unix socket in `/run/deepops-ara-<user>/`, no TCP port): their runs then record through it, about 4 s a task faster than ARA's offline client; `-e ara_server_state=absent` removes it |
-| `utilities/apt-upgrade.yml` | slurm-node | rolling maintenance (roles/maintenance): one node at a time, drain it, upgrade every package (the held-back kernel, systemd, libc, GPU and scheduler stacks included), reboot if needed, check slurmd, GPUs, DCGM (level 1) and NHC, resume. Run it monthly |
+| `utilities/apt-upgrade.yml` | slurm-node | rolling maintenance (roles/maintenance): one node at a time, refuse one not fit for it, drain it, upgrade every package (the held-back kernel, systemd, libc, GPU and scheduler stacks included), reboot if needed, check slurmd, GPUs, DCGM (level 1) and NHC, resume. Run it monthly |
 | `utilities/check-id-consistency.yml` | all | asserts that the groups the directory (NIS or LDAP) publishes resolve to their pinned GID on every node; read-only |
 | `utilities/fleet-consistency.yml` | slurm-cluster | are the hosts level: running kernel, shared packages, loaded NVIDIA driver, kernel policy sysctls, pending reboots, shared machine-ids; read-only |
 | `utilities/mofed.yml` | all | NVIDIA DOCA-OFED for InfiniBand or RoCE adapters |

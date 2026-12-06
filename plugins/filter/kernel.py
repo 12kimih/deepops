@@ -9,6 +9,14 @@ named by the installed linux-image-<flavour> metapackage that starts with the ru
 kernel's flavour (6.8.0-149-generic: generic); with several (generic and
 generic-hwe-24.04), the newest, whose kernel boots by default. With none, the running
 kernel's own flavour.
+
+[paths of /boot/vmlinuz-*] | kernel_default  -> "6.8.0-151-generic"
+
+The kernel a host boots by default: the newest of those installed, which GRUB's
+configuration lists first (/etc/grub.d/10_linux sorts them with version_sort -r)
+unless GRUB_TOP_LEVEL names another; a rescue image is never the default. A host
+running another after a reboot came up on an older one (a fallback, or a kernel
+chosen by GRUB_DEFAULT or GRUB_TOP_LEVEL).
 """
 
 import re
@@ -36,6 +44,17 @@ def kernel_flavour(packages, kernel):
     return max(metas, key=lambda f: (metas[f], f)) if metas else running
 
 
+def kernel_default(paths):
+    releases = [
+        str(p).rsplit("/", 1)[-1][len("vmlinuz-") :]
+        for p in paths or []
+        if str(p).rsplit("/", 1)[-1].startswith("vmlinuz-") and "rescue" not in str(p)
+    ]
+    if not releases:
+        raise ValueError("no kernel image (vmlinuz-<release>) among the paths given")
+    return max(releases, key=lambda r: (_version(r), r))
+
+
 class FilterModule:
     def filters(self):
-        return {"kernel_flavour": kernel_flavour}
+        return {"kernel_flavour": kernel_flavour, "kernel_default": kernel_default}

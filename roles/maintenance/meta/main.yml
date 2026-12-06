@@ -4,6 +4,7 @@ dependencies:
   - role: deploy_defaults  # install_dcgm, slurm_install_nhc
   - role: deepops_paths  # maintenance_reboot_requests_dir
   - role: retired_settings  # maintenance_reboot_method
+  - role: raid_defaults  # raid_metrics_textfile
 
 galaxy_info:
   namespace: deepops

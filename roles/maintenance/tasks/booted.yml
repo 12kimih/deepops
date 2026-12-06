@@ -1,0 +1,159 @@
+---
+# On the new boot of a host its operator rebooted by hand (the machine running Ansible:
+# reboot.yml left its reboot pending and wrote down the units it kept up), prove it came
+# back whole, as a play that reboots a host proves it itself:
+#   - it booted since that note was written;
+#   - every unit that ran then runs again (cluster_tools.units_kept, the reading NHC
+#     holds a rolling update's reboot to), waited for while the boot still starts them;
+#   - it runs the kernel it boots by default (plugins/filter/kernel.py kernel_default),
+#     not an older one it fell back to, and no reboot is pending;
+#   - each service of the note that others use answers, not only runs: slurmctld
+#     (scontrol ping), slurmdbd and its database (sacctmgr), slapd (its root DSE over
+#     ldapi), the NFS server (every declared export exported, nfsd's threads as set),
+#     chrony (a time source reached).
+# playbooks/utilities/reboot-check.yml runs it, then verify.yml.
+
+- name: Read the note of the units kept up before the reboot
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop: ["{{ units_kept_snapshot }}", "{{ units_kept_snapshot }}.verified"]
+  register: maintenance_booted_notes
+  failed_when: false
+
+- name: Read this boot's ID
+  ansible.builtin.slurp:
+    src: /proc/sys/kernel/random/boot_id
+  register: maintenance_booted_boot
+
+# units_kept verify renames the note .verified once every unit runs: a check run again
+# finds that one.
+- name: Note the note
+  ansible.builtin.set_fact:
+    maintenance_booted_note: >-
+      {{ (maintenance_booted_notes.results | selectattr('content', 'defined') | map(attribute='content')
+          | map('b64decode') | map('from_json') | list + [{}]) | first }}
+    maintenance_booted_pending: "{{ maintenance_booted_notes.results[0].content is defined }}"
+
+- name: Refuse a host not rebooted since the note
+  ansible.builtin.assert:
+    that:
+      - maintenance_booted_note.boot_id is defined
+      - maintenance_booted_note.boot_id != (maintenance_booted_boot.content | b64decode | trim)
+    fail_msg: >-
+      {% if maintenance_booted_note.boot_id is not defined %}{{ inventory_hostname }} has no note of the
+      units it kept up ({{ units_kept_snapshot }}): playbooks/utilities/apt-upgrade.yml writes it when it
+      leaves the reboot of the machine running Ansible to its operator (-e maintenance_force_reboot=true
+      for a reboot without an upgrade that asks for one).{% else %}{{ inventory_hostname }} has not
+      rebooted since its note was written: `sudo systemctl reboot` there first.{% endif %}
+    quiet: true
+
+# The command that wrote the note (reboot.yml installed it). Exit 0 with "N units run as
+# before" once all run, 0 with "still starting" while the boot has not reached some
+# (asked again), 1 naming those that do not run.
+- name: Check every unit that ran before the reboot runs again
+  ansible.builtin.command:
+    argv: ["{{ units_kept_program }}", verify, "{{ units_kept_snapshot }}"]
+  register: maintenance_booted_units
+  until: maintenance_booted_units.rc != 0 or 'still starting' not in maintenance_booted_units.stdout
+  retries: "{{ ((maintenance_reboot_settle | int) / 10) | round(0, 'ceil') | int }}"
+  delay: 10
+  changed_when: false
+  failed_when: maintenance_booted_units.rc != 0 or 'still starting' in maintenance_booted_units.stdout
+  when: maintenance_booted_pending | bool and not ansible_check_mode
+
+- name: Read the running kernel
+  ansible.builtin.command:
+    argv: [uname, -r]
+  register: maintenance_booted_kernel
+  changed_when: false
+  check_mode: false  # read-only
+
+- name: Find the installed kernels
+  find_present:
+    paths: /boot
+    patterns: "vmlinuz-*"
+    file_type: any
+  register: maintenance_booted_kernels
+
+- name: Read whether a reboot is pending
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: maintenance_booted_reboot
+
+- name: Refuse a host on another kernel than its default, or one still asking for a reboot
+  vars:
+    _default: "{{ maintenance_booted_kernels.files | map(attribute='path') | kernel_default }}"
+  ansible.builtin.assert:
+    that:
+      - maintenance_booted_kernel.stdout == _default
+      - not maintenance_booted_reboot.stat.exists
+    fail_msg: >-
+      {% if maintenance_booted_kernel.stdout != _default %}{{ inventory_hostname }} runs
+      {{ maintenance_booted_kernel.stdout }}, but its newest kernel, which GRUB boots by default, is
+      {{ _default }}: it fell back, or GRUB_DEFAULT picks another (see the boot's messages on its
+      console).{% else %}{{ inventory_hostname }} asks for a reboot again
+      (/var/run/reboot-required): something was installed after it booted.{% endif %}
+    quiet: true
+
+- name: Check the Slurm controller answers
+  ansible.builtin.command:
+    argv: ["{{ maintenance_slurm_bin }}/scontrol", ping]
+  register: maintenance_booted_slurmctld
+  until: maintenance_booted_slurmctld.rc == 0
+  retries: 12
+  delay: 10
+  changed_when: false
+  check_mode: false  # read-only
+  when: "'slurmctld.service' in maintenance_booted_note.units"
+
+# slurmdbd answers from its database: a listing proves both.
+- name: Check the accounting daemon and its database answer
+  ansible.builtin.command:
+    argv: ["{{ maintenance_slurm_bin }}/sacctmgr", --noheader, --parsable2, list, cluster, format=cluster]
+  register: maintenance_booted_slurmdbd
+  until: maintenance_booted_slurmdbd.rc == 0 and maintenance_booted_slurmdbd.stdout | trim | length > 0
+  retries: 12
+  delay: 10
+  changed_when: false
+  check_mode: false  # read-only
+  when: "'slurmdbd.service' in maintenance_booted_note.units"
+
+# The root DSE over the local socket, as root (SASL EXTERNAL): no suffix or bind needed.
+- name: Check the directory server answers
+  ansible.builtin.command:
+    argv: [ldapsearch, -Q, -LLL, -Y, EXTERNAL, -H, "ldapi:///", -s, base, -b, "", namingContexts]
+  register: maintenance_booted_slapd
+  until: maintenance_booted_slapd.rc == 0 and 'namingContexts' in maintenance_booted_slapd.stdout
+  retries: 12
+  delay: 10
+  changed_when: false
+  check_mode: false  # read-only
+  when: "'slapd.service' in maintenance_booted_note.units"
+
+- name: Check the NFS server serves as declared
+  when: "'nfs-server.service' in maintenance_booted_note.units"
+  block:
+    - name: Check every declared export is exported
+      ansible.builtin.include_role:
+        name: nfs
+        tasks_from: exported
+        public: true
+
+    - name: Read nfsd's threads
+      ansible.builtin.slurp:
+        src: /proc/fs/nfsd/threads
+      register: maintenance_booted_nfsd
+
+    - name: Check nfsd runs the threads set
+      ansible.builtin.assert:
+        that: (maintenance_booted_nfsd.content | b64decode | trim | int) == (nfs_server_threads | int)
+        fail_msg: >-
+          nfsd runs {{ maintenance_booted_nfsd.content | b64decode | trim }} threads, not
+          nfs_server_threads ({{ nfs_server_threads }}): see the [nfsd] section of /etc/nfs.conf.
+        quiet: true
+
+- name: Check the clock reaches a time source
+  ansible.builtin.include_role:
+    name: deepops_chrony
+    tasks_from: reaches
+  when: maintenance_booted_note.units | select('in', ['chrony.service', 'chronyd.service']) | list | length > 0
