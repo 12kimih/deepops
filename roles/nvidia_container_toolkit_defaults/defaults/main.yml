@@ -1,0 +1,9 @@
+---
+# What roles/nvidia_container_toolkit shares with the roles that use the toolkit on a
+# host (roles/podman: its check of the GPUs' CDI specification, tasks/cdi.yml).
+#
+# The toolkit's CLI: nvidia-container-toolkit-base installs it there in the Debian and
+# the RPM package alike (their file lists at nvidia_container_toolkit_version).
+nvidia_container_toolkit_ctk: /usr/bin/nvidia-ctk
+# The GPUs' CDI specification the package's nvidia-cdi-refresh units write.
+nvidia_container_toolkit_cdi_spec: /var/run/cdi/nvidia.yaml

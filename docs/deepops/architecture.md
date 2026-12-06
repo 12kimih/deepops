@@ -204,6 +204,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── nvidia-network-operator
 │   ├── nvidia-peer-memory
 │   ├── nvidia_container_toolkit
+│   ├── nvidia_container_toolkit_defaults
 │   ├── nvidia_cuda
 │   ├── nvidia_cuda_toolkit
 │   ├── nvidia_dcgm
