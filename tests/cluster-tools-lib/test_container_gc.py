@@ -118,6 +118,45 @@ class Collect(unittest.TestCase):
         gc.run(self.cfg, proc_root=self.proc)
         self.assertTrue((path / "storage.lock").exists())
 
+    def test_where_reads_are_not_recorded_no_store_goes_as_unused_and_the_run_says_so(self):
+        """Unused is judged by reads too (cleanup's access clock). On a noatime mount a
+        store only ever read looked unused and was removed; now the filesystem's record
+        is read first (cleanup.clock_known) and, where it keeps no reads, nothing goes as
+        unused and the metric says so (its alert reads it). A user who left still loses it."""
+        path = self.store(20)
+        noatime = lambda path, clock: (False, f"{path} is mounted noatime: reads are not recorded")  # noqa: E731
+        lines, ok = gc.run(self.cfg, proc_root=self.proc, clock_known=noatime)
+        self.assertTrue(ok, "the rest of the run went: the clock has its own alert, not staleness")
+        self.assertTrue((path / "storage.lock").exists())
+        got = self.metrics(lines)
+        self.assertEqual(got[prom.key("container_storage_gc_removed", store="podman", reason="unused")], "0")
+        self.assertEqual(got[prom.key("container_storage_gc_clock_known", store="podman")], "0")
+        self.cfg["active_uids"] = [ME + 1]
+        gc.run(self.cfg, proc_root=self.proc, clock_known=noatime)
+        self.assertFalse(path.exists(), "a user who left: no clock needed")
+        lines, _ = gc.run(dict(self.cfg, active_uids=None), proc_root=self.proc,
+                          clock_known=lambda path, clock: (True, "relatime"))  # fmt: skip
+        self.assertEqual(
+            self.metrics(lines)[prom.key("container_storage_gc_clock_known", store="podman")], "1"
+        )
+
+    def test_on_report_it_works_out_what_would_go_and_removes_nothing(self):
+        """The one switch of every rule that takes something (cluster_tools.enforcement):
+        report removes nothing, says what it would remove, and remove() itself refuses."""
+        path = self.store(20)
+        lines, ok = gc.run(dict(self.cfg, mode="report"), proc_root=self.proc)
+        self.assertTrue(ok and (path / "storage.lock").exists())
+        got = self.metrics(lines)
+        self.assertEqual(got[prom.key("container_storage_gc_due", store="podman", reason="unused")], "1")
+        self.assertNotIn(prom.key("container_storage_gc_removed", store="podman", reason="unused"), got)
+        self.assertEqual(got[prom.key("container_storage_gc_enforced")], "0")
+        with self.assertRaises(gc.enforcement.NotEnforced):
+            gc.remove(str(path), path.stat(), True, False, "report")
+        self.assertTrue((path / "storage.lock").exists())
+        lines, _ = gc.run(self.cfg, proc_root=self.proc)
+        self.assertEqual(self.metrics(lines)[prom.key("container_storage_gc_enforced")], "1")
+        self.assertEqual(list(path.iterdir()), [], "enforce, the default: removed")
+
     def test_a_users_trash_lookalike_neither_blocks_nor_is_taken(self):
         # The parent is writable by users (1777): a name they can guess could block the
         # rename, and a .gc-* directory of theirs was deleted as a leftover.

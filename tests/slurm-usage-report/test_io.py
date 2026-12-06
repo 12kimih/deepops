@@ -15,6 +15,7 @@ ROLES = Path(__file__).resolve().parents[2] / "roles"
 sys.path.insert(0, str(ROLES / "cluster_tools_lib/files"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/lib"))
 from fake_slack import FakeDM  # noqa: E402
+from slurm_reply import job_reply  # noqa: E402
 from cluster_tools import cards, io_report, rich  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
 
@@ -426,7 +427,7 @@ class IoCancel(unittest.TestCase):
     CFG = dict(Run.CFG, io_share=0.4, io_cancel_after_hours=1, io_cancel_warn_hours=0.5)
     CANCELS = [(verb, *rest) for job in ("101", "102", "103") for verb, rest in (
         ("scontrol", ("update", f"JobId={job}", "AdminComment=cluster-rule-cancel io-heavy")),
-        ("scancel", (job,)))]  # fmt: skip
+        ("scancel", (job,)), ("scontrol", ("--json", "show", "jobs", job)))]  # fmt: skip
 
     def run_io(self, prom, d, now, member=True, fail=False, **cfg):
         posted, calls = [], []
@@ -451,7 +452,13 @@ class IoCancel(unittest.TestCase):
 
         def slurm(*argv):
             if argv[0] != "squeue":
-                return calls.append(argv)
+                calls.append(argv)
+                # Slurm's record of a job once scancelled (ladder.cancel reads it back).
+                return (
+                    job_reply(argv[-1], "CANCELLED", "COMPLETING")
+                    if argv[:2] == ("scontrol", "--json")
+                    else ""
+                )
             if prom.running is None:
                 raise report.Error("squeue: slurmctld does not answer")
             return "\n".join(prom.running) + "\n"
@@ -645,15 +652,16 @@ class IoCancel(unittest.TestCase):
             self.assertNotIn("자동 취소", posted[0][1])
             self.assertIn("- `srv` 로그인 노드 프로세스: 24%", posted[0][1])
 
-    def logins(self, d, minutes, now, samples, ended):
+    def logins(self, d, minutes, now, samples, ended, slice_read=True, gone=True):
         """A run with carol holding /home from srv, this node: SAMPLES[0] is what her
-        login processes had moved by now ({key: (comm, bytes, keep)})."""
+        login processes had moved by now ({key: (comm, bytes, keep)}). SLICE_READ: her
+        slice's io.stat is there; GONE: a process ended is gone (not one stuck in D)."""
         procs = {key: {"pid": int(key.split(":")[0]), "comm": comm, "bytes": moved, "keep": keep}
                  for key, (comm, moved, keep) in samples.pop(0).items()}  # fmt: skip
 
         def end(key, uid):
             ended.append((key, uid))
-            return True
+            return gone
 
         with (
             mock.patch.object(report.pwd, "getpwnam", lambda user: mock.Mock(pw_uid=1003)),
@@ -662,7 +670,7 @@ class IoCancel(unittest.TestCase):
             mock.patch.object(
                 report.login_procs,
                 "slice_bytes",
-                lambda uid, disk=None: sum(p["bytes"] for p in procs.values()),
+                lambda uid, disk=None: sum(p["bytes"] or 0 for p in procs.values()) if slice_read else None,
             ),
             mock.patch.object(report.login_procs, "end", end),
         ):
@@ -698,6 +706,39 @@ class IoCancel(unittest.TestCase):
             self.assertEqual(
                 saved["cancelled"]["srv 51234:9"]["label"], "프로세스 rsync", "recorded like a job"
             )
+
+    def test_a_process_still_there_after_sigkill_is_not_said_gone_and_fails_the_run(self):
+        """A process in uninterruptible sleep takes no signal until its I/O returns: a
+        sent SIGKILL is not an ended process (login_procs.end says whether it went)."""
+        G = 2**30
+        samples = [{"7:1": ("tar", 0, False)}, {"7:1": ("tar", 5 * G, False)}, {"7:1": ("tar", 9 * G, False)}]
+        ended = []
+        with tempfile.TemporaryDirectory() as d:
+            self.logins(d, 25, NOW, samples, ended)
+            self.logins(d, 30, NOW + 300, samples, ended)
+            with self.assertRaisesRegex(AssertionError, "only a failed DM"):
+                self.logins(d, 60, NOW + 2100, samples, ended, gone=False)
+            saved = json.loads(Path(f"{d}/io.json").read_text())
+        self.assertEqual(ended, [("7:1", 1003)], "it was signalled")
+        self.assertEqual(saved["cancelled"], {}, "and is not recorded as ended")
+
+    def test_a_process_whose_io_was_not_measured_is_said_and_never_warned_of_or_ended(self):
+        """Without the slice's io.stat a process's part is its bytes on every disk: an
+        estimate on an unread figure. It is still named among the sources; the cancel
+        neither warns of it nor ends it, and the run says so."""
+        G = 2**30
+        samples = [{"51234:9": ("rsync", 1 * G, False)}, {"51234:9": ("rsync", 10 * G, False)},
+                   {"51234:9": ("rsync", 19 * G, False)}]  # fmt: skip
+        ended = []
+        with tempfile.TemporaryDirectory() as d:
+            self.logins(d, 25, NOW, samples, ended, slice_read=False)
+            with self.assertRaisesRegex(AssertionError, "only a failed DM"):
+                self.logins(d, 30, NOW + 300, samples, ended, slice_read=False)
+            with self.assertRaisesRegex(AssertionError, "only a failed DM"):
+                self.logins(d, 60, NOW + 2100, samples, ended, slice_read=False)
+            saved = json.loads(Path(f"{d}/io.json").read_text())
+        self.assertEqual((ended, saved["cancelled"]), ([], {}))
+        self.assertIsNone(saved["holders"]["io carol /home"]["warned"], "no cancel was warned of")
 
     def test_a_holder_whose_state_came_and_went_is_still_sampled(self):
         """The state comes and goes with the stalls: a person who held the mount within

@@ -143,10 +143,19 @@ def runtime_error(data):
     return None
 
 
+# The statuses `dcgmi diag -j` writes for a result (DCGM dcgmi/Diag.cpp
+# HelperDisplayDiagResult, as HelperJsonAddResult calls it: Pass, Skip, Fail, a warning
+# written as Fail, a test not run left out), in that exact spelling. A run passes only
+# when every status is one that does not fail; any other spelling is unread, never a pass.
+FAIL = "Fail"
+NOT_FAILING = frozenset(("Pass", "Skip"))
+
+
 def verdict(returncode, output):
-    """(result, failed tests, why) of one run: ("pass", [], ""), ("fail", [tests], "")
-    when any result says Fail, or ("error", [], why) for everything else: no JSON, a
-    runtime error, no test results, or a non-zero exit without a failed test."""
+    """(result, failed tests, why) of one run: ("pass", [], "") when every result is
+    one of NOT_FAILING and the exit is 0, ("fail", [tests], "") when any result says
+    FAIL, or ("error", [], why) for everything else: no JSON, a runtime error, no test
+    results, a status of another spelling, or a non-zero exit without a failed test."""
     start = output.find("{")
     try:
         data = json.loads(output[start:]) if start >= 0 else None
@@ -158,11 +167,18 @@ def verdict(returncode, output):
     if error:
         return "error", [], error
     tests = tests_in(data)
-    failed = sorted({name for name, statuses in tests if "Fail" in statuses})
+    failed = sorted({name for name, statuses in tests if FAIL in statuses})
     if failed:
         return "fail", failed, ""
     if not tests:
         return "error", [], f"no test results (exit {returncode})"
+    unread = sorted({repr(s) for _, statuses in tests for s in statuses if s not in NOT_FAILING})
+    if unread:
+        return (
+            "error",
+            [],
+            f"result status {', '.join(unread)} is neither a pass nor {FAIL!r} (exit {returncode})",
+        )
     if returncode != 0:
         return "error", [], f"exit {returncode} without a failed test"
     return "pass", [], ""

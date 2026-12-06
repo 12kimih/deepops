@@ -20,6 +20,22 @@ groups:
           #   rows('Store use', 'container_storage_gc_used_ratio{host=%q}', '{value:percent}', by='host')
           evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(container-storage-gc)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Store use: {{ with printf `container_storage_gc_used_ratio{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # The stores' filesystem records no reads (noatime): the cleanup cannot tell a store
+      # only read from one unused, so none goes as unused (cluster_tools.cleanup
+      # clock_known); a full disk and a user who left still free space.
+      - alert: ContainerStorageCleanupClockUnknown
+        expr: container_storage_gc_clock_known == 0
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The container store cleanup on {{ $labels.host }} cannot tell when {{ $labels.store }} stores were last read"
+          description: >-
+            The filesystem of the {{ $labels.store }} stores is mounted noatime, so no store
+            is removed as unused: mount it relatime (host_baseline_mount_options).
+            `journalctl -u container-storage-gc` names the mount.
+          # evidence: rows('Store use', 'container_storage_gc_used_ratio{host=%q, store=%q}', '{value:percent}', by=('host', 'store'))
+          evidence: "Store use: {{ with printf `container_storage_gc_used_ratio{host=%q, store=%q}` $labels.host $labels.store | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # No timestamp at all on a host with the unit installed (never ran, or every run
       # failed since it was installed or since a boot emptied the textfile directory):
       # the alert above has nothing to compare, so the unit's presence stands in.

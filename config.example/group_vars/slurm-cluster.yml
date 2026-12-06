@@ -652,6 +652,8 @@ hpcsdk_install_in_path: false
 # goes when they left the roster, after it went unused, or least recently used first
 # while the disk is above the limit; never while they use that tool.
 #slurm_enable_container_storage_gc: true
+# enforce removes; report logs what it would remove and removes nothing.
+#container_storage_gc_mode: enforce
 #container_storage_gc_people: "{{ people }}"
 #container_storage_gc_unused_days: "{{ cluster_user_grace_days }}"
 #container_storage_gc_max_used_percent: 80

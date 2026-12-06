@@ -196,9 +196,12 @@ with the distribution packages (podman 4.9 on Ubuntu 24.04), each named in
   `container-storage-gc` daily on every Slurm host. It reads the per-user store paths
   from storage.conf and enroot.conf, and removes a user's whole store when they left
   `container_storage_gc_people`, after `container_storage_gc_unused_days` without a
-  change, or least recently used first while the filesystem is above
-  `container_storage_gc_max_used_percent`, never while that user runs the tool. A
-  podman store is recreated empty for its user, unless they left. Its metrics feed the
+  read or a write, or least recently used first while the filesystem is above
+  `container_storage_gc_max_used_percent`, never while that user runs the tool. Reads
+  count only where the filesystem records them: on a noatime mount no store goes as
+  unused (`ContainerStorageCleanupClockUnknown`). A podman store is recreated empty for
+  its user, unless they left. `container_storage_gc_mode: report` removes nothing and
+  logs what it would remove (the switch every cleanup shares). Its metrics feed the
   `ContainerStorageCleanupStale` alert; the disk itself is covered by the existing
   filesystem alerts. `container-storage-gc /etc/cluster-tools/container-storage-gc.json
   --dry-run` lists what it would remove for leaving or being unused.

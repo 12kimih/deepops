@@ -86,7 +86,7 @@ class World(mw.Host):
         return self.mine
 
     def logged_in(self):
-        return list(self.sessions)
+        return None if self.sessions is None else list(self.sessions)
 
     def first_uid(self):
         return 1000
@@ -550,6 +550,30 @@ class TheRun(Base):
         self.assertIn(
             "maintenance_window_last_success_timestamp_seconds", Path(run.cfg["textfile"]).read_text()
         )
+
+    def test_a_scancel_that_fails_is_said(self):
+        self.w.queue = [job(2, "user2", "2026-12-12T00:00", cwd=f"{self.w.dir}/data/alice/exp")]
+        self.w.reserved = False
+        self.w.fail["scancel"] = 1
+        run, chat = self.started([self.move()])
+        run.tick_now()
+        self.assertTrue([t for c, _, t in chat.posts if c == "#admin" and "scancel failed (refused)" in t])
+
+    def test_a_session_list_or_an_end_that_fails_is_said_never_read_as_nobody_or_done(self):
+        """loginctl failing read as nobody logged in, and terminate-user's exit status
+        was not read: the window went on as if every session had ended."""
+        self.w.sessions = None
+        run, chat = self.started([self.private()])
+        run.tick_now()
+        self.assertFalse([c for c in self.words() if c.startswith("loginctl terminate-user")])
+        self.assertTrue([t for c, _, t in chat.posts if c == "#admin" and "no login session was ended" in t])
+
+    def test_an_end_of_sessions_that_fails_is_said(self):
+        self.w.fail["loginctl"] = 1
+        run, chat = self.started([self.private()])
+        run.tick_now()
+        self.assertTrue([t for c, _, t in chat.posts
+                         if c == "#admin" and "terminate-user failed for alice, bob" in t])  # fmt: skip
 
     def test_slurm_silent_cancels_nothing_and_says_so(self):
         self.w.queue = None

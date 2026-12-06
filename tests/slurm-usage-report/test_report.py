@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/lib"))
 from cluster_tools import cards, rich, slack, slurm  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
 from fake_slack import FakeDM  # noqa: E402
+from slurm_reply import job_reply  # noqa: E402
 
 NOW = 1_800_000_000
 
@@ -633,14 +634,19 @@ class CancelTests(unittest.TestCase):
             state["warned"] = warned
         return {"id": jid, "label": jid, "user": user, "gpus": [("n", 0)], "runtime": 9, "state": state}
 
-    def run_act(self, jobs, due=(), member="UU", **cfg):
+    def run_act(self, jobs, due=(), member="UU", after=("CANCELLED", "COMPLETING"), **cfg):
+        """AFTER: the state Slurm's record of a job shows once it was scancelled."""
         self.slack = mock.Mock()
         self.slack.post.return_value = "ts"
         self.told = {}
         report_data = {"idle": jobs, "due": list(due), "told": self.told}
         self.failures = []
-        with mock.patch.object(report, "slack_id", lambda *a: member), mock.patch.object(report, "run") as run, \
-                mock.patch("sys.stderr"):  # fmt: skip
+
+        def slurm_answer(*cmd):
+            return job_reply(cmd[-1], *after) if cmd[:4] == ("scontrol", "--json", "show", "jobs") else ""
+
+        with mock.patch.object(report, "slack_id", lambda *a: member), \
+                mock.patch.object(report, "run", side_effect=slurm_answer) as run, mock.patch("sys.stderr"):  # fmt: skip
             self.cancelled = report.act(
                 report_data, dict(self.CFG, **cfg), self.slack, {}, NOW, self.failures
             )
@@ -683,14 +689,15 @@ class CancelTests(unittest.TestCase):
         self.assertEqual(self.run_act([self.job("7", NOW - 3600, warned=NOW - 600)]), ["7"])
         self.assertEqual(self.slurm_calls, [("scontrol", "update", "JobId=7",
                                              f"AdminComment={vocab.rule_cancel_comment('gpu-idle')}"),
-                                            ("scancel", "7")])  # fmt: skip
+                                            ("scancel", "7"), ("scontrol", "--json", "show", "jobs", "7")])  # fmt: skip
         self.assertTrue(vocab.rule_cancelled(vocab.rule_cancel_comment("gpu-idle")))
         self.assertFalse(vocab.rule_cancelled("a note of an admin"))
 
     def test_a_mark_that_fails_is_said_and_the_cancel_goes_on(self):
         def run(*cmd):
-            if cmd[0] == "scontrol":
+            if cmd[:2] == ("scontrol", "update"):
                 raise slurm.Failed("scontrol: Access/permission denied")
+            return job_reply(cmd[-1], "CANCELLED") if cmd[0] == "scontrol" else ""
 
         with mock.patch.object(report, "slack_id", lambda *a: "UU"), mock.patch.object(report, "run", run):
             failures = []
@@ -698,6 +705,33 @@ class CancelTests(unittest.TestCase):
                               dict(self.CFG), mock.Mock(), {}, NOW, failures)  # fmt: skip
         self.assertEqual([j["id"] for j in done], ["7"])
         self.assertTrue([f for f in failures if f.startswith("marking 7")], failures)
+
+    def test_a_cancel_counts_only_once_slurms_record_says_cancelled(self):
+        """scancel exits 0 for a job that had ended by itself or that Slurm does not
+        know (Slurm 26.05.6 src/scancel/scancel.c, _cancel_job_id): the rule then says
+        nothing was cancelled, and a job still running after it is a failure."""
+        j = self.job("7", NOW - 3600, warned=NOW - 600)
+        self.assertEqual(self.run_act([j], after=("COMPLETED",)), ["7"])
+        self.assertEqual((self.cancelled, self.failures), ([], []), "ended by itself: no cancel, no DM")
+        self.slack.dm.assert_not_called()
+        self.run_act([dict(j)], after=())
+        self.assertEqual((self.cancelled, self.failures), ([], []), "Slurm has no record of it")
+        self.run_act([dict(j)], after=("RUNNING",))
+        self.assertEqual(self.cancelled, [])
+        self.assertEqual(self.failures, ["scancel 7 exited 0 and the job is RUNNING"])
+
+    def test_a_cancel_whose_job_cannot_be_read_back_is_not_counted_and_is_said(self):
+        def run(*cmd):
+            if cmd[:3] == ("scontrol", "--json", "show"):
+                raise slurm.Failed("scontrol: slurmctld does not answer")
+            return ""
+
+        with mock.patch.object(report, "slack_id", lambda *a: "UU"), mock.patch.object(report, "run", run):
+            failures = []
+            done = report.act({"idle": [self.job("7", NOW - 3600, warned=NOW - 600)], "due": [], "told": {}},
+                              dict(self.CFG), mock.Mock(), {}, NOW, failures)  # fmt: skip
+        self.assertEqual(done, [])
+        self.assertTrue(failures and failures[0].startswith("reading 7 after its scancel"), failures)
 
     def test_batch_and_interactive_alike(self):
         batch = dict(self.job("7", NOW - 3600, warned=NOW - 600), interactive=False)

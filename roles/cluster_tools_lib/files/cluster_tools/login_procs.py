@@ -4,9 +4,10 @@ I/O each did, and ending one.
     devices(mount)                     -> (its filesystem's device, its disk "MAJ:MIN"), or None
     sample(uid, proc_root, device)     -> {key: {pid, comm, bytes, keep[, on]}} of UID's login processes
     slice_bytes(uid, cgroup_root, disk) -> bytes the user's slice moved (io.stat), on DISK or every disk
-    named(now, slice_now, before)      -> [{key, pid, comm, part}] each one's part since BEFORE
+    named(now, slice_now, before)      -> [{key, pid, comm, part, measured}] each one's part since BEFORE
     remember(now, slice_now)           -> what the next named() takes as BEFORE
-    end(key, uid, proc_root, ...)      -> SIGTERM, then SIGKILL after GRACE: whether it is gone
+    end(key, uid, proc_root, ...)      -> SIGTERM, then SIGKILL after GRACE: whether it is gone,
+                                          waited for after each
 
 The I/O rule (cluster_tools.io_report) charges a person's logins by their user slice's
 io.stat, per disk, and the kernel keeps nothing finer by disk: a session's scope has no
@@ -21,6 +22,12 @@ every disk's bytes a build on the local disk was named for the shared one's load
   - the whole is the slice's bytes on that disk (io.stat's line of it): a person whose
     logins moved nothing there since the last sample has no process named;
   - a process's weight is its bytes, at most the slice's on that disk.
+
+A part is measured only where every figure behind it was read: the slice's bytes on
+the disk (its io.stat) now and at the last sample, and the bytes of each of the person's
+processes on the mount (/proc/<pid>/io, root's to read). One unread figure leaves the
+person's parts unmeasured (measured False): they are still said, and no process is
+ended by them (cluster_tools.usage_report io).
 
 What stays approximate: between two processes that both hold files on the mount, one
 that moved its bytes on another disk still weighs as much as the slice moved on this
@@ -87,11 +94,14 @@ def describe(proc_root, pid):
     comm = stat[stat.index("(") + 1 : stat.rindex(")")]
     rest = stat[stat.rindex(")") + 1 :].split()
     session, terminal, start = rest[3], rest[4], rest[19]  # fields 6, 7 and 22
+    # Unread is unknown (None), never 0; a process gone meanwhile (its /proc entry too) is None.
     io = _fields(_read(f"{base}/io"))
     try:
-        moved_ = int(io.get("read_bytes", 0)) + int(io.get("write_bytes", 0))
         uid = int(_fields(status).get("Uid", "").split()[0])
-    except (ValueError, IndexError):
+        moved_ = int(io["read_bytes"]) + int(io["write_bytes"]) if io else None
+    except (ValueError, IndexError, KeyError):
+        return None
+    if moved_ is None and not os.path.isdir(base):
         return None
     return {"key": f"{pid}:{start}", "pid": int(pid), "uid": uid, "slice_uid": int(owner[1]), "comm": comm,
             "bytes": moved_, "keep": comm in NEVER or (session == str(pid) and terminal != "0"),
@@ -128,8 +138,9 @@ def has_file_on(proc_root, pid, device):
 
 def sample(uid, proc_root="/proc", device=None):
     """{key: {pid, comm, bytes, keep}}: UID's login processes now, with the bytes each
-    had the storage layer read and write since it started; with DEVICE (a filesystem's
-    st_dev) also "on", whether it holds a file there (has_file_on)."""
+    had the storage layer read and write since it started (None where /proc/<pid>/io
+    cannot be read); with DEVICE (a filesystem's st_dev) also "on", whether it holds a
+    file there (has_file_on)."""
     out = {}
     for pid in os.listdir(proc_root):
         if not pid.isdigit():
@@ -143,7 +154,7 @@ def sample(uid, proc_root="/proc", device=None):
 
 
 def named(now, slice_now, before):
-    """[{key, pid, comm, part}]: the processes of NOW (sample) that may be ended, each
+    """[{key, pid, comm, part, measured}]: the processes of NOW (sample) that may be ended, each
     with its part of what the user's logins moved since BEFORE ({"bytes": {key: bytes},
     "slice": bytes}, the earlier sample's and slice_bytes), the largest first. Only a
     process on the mount counts (its "on"; every one where the sample did not look). The
@@ -151,19 +162,25 @@ def named(now, slice_now, before):
     on the mount's disk, where the sample is of one), so I/O of processes that ended
     since is no one's; a process weighs at most what the slice moved, and where the
     slice moved nothing nobody is named. A process BEFORE does not know (started since)
-    has no figure yet."""
+    has no figure yet. measured: every figure behind the parts was read (the slice's now
+    and BEFORE, and the bytes of every process on the mount now and BEFORE); where one
+    was not, the parts are the processes' bytes alone and no process may be ended by
+    them."""
+    on = {key: p for key, p in now.items() if p.get("on", True)}
+    measured = (slice_now is not None and before.get("slice") is not None
+                and all(p["bytes"] is not None and before["bytes"].get(key, 0) is not None for key, p in on.items()))  # fmt: skip
     moved = None
     if slice_now is not None and before.get("slice") is not None:
         moved = slice_now - before["slice"]
         if moved <= 0:
             return []
-    deltas = {key: p["bytes"] - before["bytes"][key] for key, p in now.items()
-              if key in before["bytes"] and p.get("on", True)}  # fmt: skip
+    deltas = {key: p["bytes"] - before["bytes"][key] for key, p in on.items()
+              if before["bytes"].get(key) is not None and p["bytes"] is not None}  # fmt: skip
     deltas = {key: d if moved is None else min(d, moved) for key, d in deltas.items() if d > 0}
     whole = sum(deltas.values())
     if moved is not None:
         whole = max(whole, moved)
-    rows = [{"key": key, "pid": now[key]["pid"], "comm": now[key]["comm"], "part": d / whole}
+    rows = [{"key": key, "pid": now[key]["pid"], "comm": now[key]["comm"], "part": d / whole, "measured": measured}
             for key, d in deltas.items() if not now[key]["keep"]]  # fmt: skip
     return sorted(rows, key=lambda r: (-r["part"], r["pid"]))
 
@@ -190,11 +207,19 @@ def slice_bytes(uid, cgroup_root="/sys/fs/cgroup", disk=None):
     return total
 
 
+def _gone(proc_root, pid, key):
+    row = describe(proc_root, pid)
+    return row is None or row["key"] != key or row["ended"]
+
+
 def end(key, uid, proc_root="/proc", grace=GRACE, clock=time.monotonic, sleep=time.sleep):
     """End the login process KEY of UID: SIGTERM, then SIGKILL once GRACE seconds passed
-    with it still there. Whether it is gone. It is signalled only while it is still that
-    process (its start time), that user's, a login process and none of the kept ones;
-    OSError when it cannot be signalled."""
+    with it still there, then GRACE seconds more for it to go. Whether it is gone: a
+    process in uninterruptible sleep (state D in proc(5): waiting on a disk, as when the
+    I/O rule acts) takes no signal until that wait ends, so a sent SIGKILL is not an
+    ended process. It is signalled only while it is still that process (its start time),
+    that user's, a login process and none of the kept ones; OSError when it cannot be
+    signalled."""
     pid = int(key.split(":")[0])
     try:
         fd = os.pidfd_open(pid)
@@ -206,15 +231,16 @@ def end(key, uid, proc_root="/proc", grace=GRACE, clock=time.monotonic, sleep=ti
             return True  # ended, and the pid may be another's by now
         if row["uid"] != uid or row["slice_uid"] != uid or row["keep"]:
             raise PermissionError(f"process {pid} is not a login process of uid {uid} that may be ended")
-        signal.pidfd_send_signal(fd, signal.SIGTERM)
-        until = clock() + grace
-        while clock() < until:
-            row = describe(proc_root, pid)
-            if row is None or row["key"] != key or row["ended"]:
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            signal.pidfd_send_signal(fd, sig)
+            until = clock() + grace
+            while not _gone(proc_root, pid, key):
+                if clock() >= until:
+                    break
+                sleep(POLL)
+            else:
                 return True
-            sleep(POLL)
-        signal.pidfd_send_signal(fd, signal.SIGKILL)
-        return True
+        return False
     except ProcessLookupError:
         return True
     finally:

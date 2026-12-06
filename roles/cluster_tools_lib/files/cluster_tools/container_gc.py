@@ -8,7 +8,10 @@ else ever shrinks them. Each store's path is read from the tool's own configurat
 so this follows whatever the roles wrote there. A user's whole store is removed when:
 
   left      the uid is not in active_uids (when the config gives that list)
-  unused    nothing in it changed for unused_days
+  unused    nothing in it was read or written for unused_days (cluster_tools.cleanup's
+            access clock), judged only where the store's filesystem records reads
+            (cleanup.clock_known: not on a noatime mount); elsewhere no store goes as
+            unused (container_storage_gc_clock_known, alerted)
   full      the filesystem is above max_used_percent: idle stores go, least recently
             used first, until it is below
 
@@ -17,11 +20,18 @@ it was started by or the script an interpreter runs (checked again just before e
 removal). A store is renamed away first, then recreated empty and owned by its
 user where the config says so (a parent only root may write to) unless the user left,
 then deleted without crossing a mount. Only a real directory owned by the uid its name carries is touched.
-The run's result is written as node_exporter textfile metrics:
+The config's mode (cluster_tools.enforcement) says whether it removes: enforce does;
+report works out the same and logs what it would remove, and removes nothing (the
+unit is left out to turn it off). The run's result is written as node_exporter
+textfile metrics:
 
   container_storage_gc_last_success_timestamp_seconds
-  container_storage_gc_removed{store,reason}   stores removed by this run
+  container_storage_gc_removed{store,reason}   stores removed by this run (enforce)
+  container_storage_gc_due{store,reason}       stores this run would remove (report)
+  container_storage_gc_enforced                1 on enforce, 0 on report
   container_storage_gc_busy{store}             stores spared because they were in use
+  container_storage_gc_clock_known{store}      0 when the store's filesystem records no
+                                               reads, so none goes as unused
   container_storage_gc_used_ratio{store}       the store filesystem's use after the run
 
 With docker in the config ({socket, label}), the containers the node's dockerd holds
@@ -55,7 +65,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import config, proc
+from . import cleanup, config, enforcement, proc
 from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import read_textfile, write_textfile
@@ -184,12 +194,13 @@ def busy(uid, programs, procs):
     return any(c.startswith(tuple(programs)) for c in procs.get(uid, ()))
 
 
-def last_used(path):
+def last_used(path, clock=cleanup.ACCESS):
     """The newest use of PATH, its entries and theirs (no deeper: a store's lock files
-    and databases sit there and change with every write). A file counts when it was
-    written or read: an image only ever imported again (enroot reads its cached layers)
-    is in use. A directory counts only when written: listing it here sets its access
-    time. Under noatime a read is not seen, so only writes count, as before."""
+    and databases sit there and change with every write), by CLOCK (cleanup.last_use
+    and dir_use, the one definition every cleanup judges by): by the access clock a file
+    counts when it was written or read, so an image only ever imported again (enroot
+    reads its cached layers) is in use; a directory counts only when written, since
+    listing it here sets its access time."""
     newest = 0.0
     level = [str(path)]
     for _ in range(3):
@@ -200,13 +211,13 @@ def last_used(path):
             except OSError:
                 continue
             if stat.S_ISDIR(st.st_mode):
-                newest = max(newest, st.st_mtime)
+                newest = max(newest, cleanup.dir_use(st, clock))
                 try:
                     nxt.extend(os.path.join(p, e) for e in os.listdir(p))
                 except OSError:
                     continue
             else:
-                newest = max(newest, st.st_mtime, st.st_atime)
+                newest = max(newest, cleanup.last_use(st, clock))
         level = nxt
     return newest
 
@@ -241,14 +252,15 @@ def stores_found(parent, regex, uid_min):
     return sorted(found)
 
 
-def remove(path, st, recreate, dry_run):
+def remove(path, st, recreate, dry_run, mode=enforcement.ENFORCE):
     """Move PATH into a fresh trash directory beside it, recreate it empty for its user
     where RECREATE says, then delete the trash. The trash is made by mkdtemp: ours
     (this uid, mode 0700) under a name no one can guess, so a user who writes to the
     parent cannot take or block it. Whether the store went; a failure is logged and the
-    run goes on with the next store."""
+    run goes on with the next store. Refused unless MODE is enforce."""
     if dry_run:
         return True
+    enforcement.require(mode, f"remove {path}")
     parent = os.path.dirname(path)
     try:
         trash = tempfile.mkdtemp(prefix=TRASH_PREFIX, dir=parent)
@@ -373,7 +385,7 @@ def unmanaged(containers, label, stale_before, homes=None):
     ]  # fmt: skip
 
 
-def run(cfg, dry_run=False, now=None, proc_root="/proc"):
+def run(cfg, dry_run=False, now=None, proc_root="/proc", clock_known=cleanup.clock_known):
     """Collect every store in CFG; returns the metric lines and whether all went well."""
     now = time.time() if now is None else now
     active = set(cfg["active_uids"]) if cfg.get("active_uids") is not None else None
@@ -381,7 +393,9 @@ def run(cfg, dry_run=False, now=None, proc_root="/proc"):
     limit = float(cfg["max_used_percent"]) / 100
     uid_min = int(cfg.get("uid_min", 1000))
     procs = processes(proc_root)
-    verb = "would remove" if dry_run else "removing"
+    mode = cfg.get("mode", enforcement.ENFORCE)
+    look = dry_run or not enforcement.acts(mode)  # works it out, removes nothing
+    verb = "would remove" if look else "removing"
     lines, ok = [], True
     for store in cfg["stores"]:
         name, programs = store["name"], store["busy"]
@@ -390,11 +404,17 @@ def run(cfg, dry_run=False, now=None, proc_root="/proc"):
             log(f"{name}: no per-user path in {store['config']}; skipped")
             continue
         parent, regex = found
-        for leftover in () if dry_run else leftover_trash(parent):
+        for leftover in () if look else leftover_trash(parent):
             remove_trash(leftover)
         removed = {"left": 0, "unused": 0, "full": 0}
         spared = 0
         idle = []
+        # Unused is judged by reads too; where the filesystem records none it is not
+        # judged at all (the full disk's order then goes by writes alone).
+        known, how = clock_known(parent, cleanup.ACCESS) if os.path.isdir(parent) else (True, "")
+        clock = cleanup.ACCESS if known else cleanup.MODIFICATION
+        if not known:
+            log(f"{name}: no store is removed as unused: {how}")
         for uid, path, st in stores_found(parent, regex, uid_min):
             if busy(uid, programs, procs):
                 spared += 1
@@ -402,34 +422,36 @@ def run(cfg, dry_run=False, now=None, proc_root="/proc"):
             reason = None
             if active is not None and uid not in active:
                 reason = "left"
-            elif now - last_used(path) > unused:
+            elif known and now - last_used(path, clock) > unused:
                 reason = "unused"
             if reason is None:
-                idle.append((last_used(path), uid, path, st))
+                idle.append((last_used(path, clock), uid, path, st))
                 continue
             if busy(uid, programs, processes(proc_root)):
                 spared += 1
                 continue
             recreate = store.get("recreate", False) and reason != "left"
             log(f"{name}: {verb} {path} ({reason})")
-            if remove(path, st, recreate, dry_run):
+            if remove(path, st, recreate, look, mode):
                 removed[reason] += 1
             else:
                 ok = False
         for _, uid, path, st in sorted(idle):
-            if dry_run or used_ratio(parent) <= limit:
+            if look or used_ratio(parent) <= limit:
                 break
             if busy(uid, programs, processes(proc_root)):
                 spared += 1
                 continue
             log(f"{name}: {verb} {path} (filesystem above {cfg['max_used_percent']}%)")
-            if remove(path, st, store.get("recreate", False), dry_run):
+            if remove(path, st, store.get("recreate", False), look, mode):
                 removed["full"] += 1
             else:
                 ok = False
+        counted = "container_storage_gc_removed" if enforcement.acts(mode) else "container_storage_gc_due"
         for reason, count in sorted(removed.items()):
-            lines.append(series("container_storage_gc_removed", {"store": name, "reason": reason}, count))
+            lines.append(series(counted, {"store": name, "reason": reason}, count))
         lines.append(series("container_storage_gc_busy", {"store": name}, spared))
+        lines.append(series("container_storage_gc_clock_known", {"store": name}, int(known)))
         if os.path.isdir(parent):
             lines.append(
                 series("container_storage_gc_used_ratio", {"store": name}, round(used_ratio(parent), 4))
@@ -443,6 +465,7 @@ def run(cfg, dry_run=False, now=None, proc_root="/proc"):
         if containers is not None:
             lines += unmanaged(containers, cfg["docker"]["label"], now - unused, homes(uid_min))
             lines.append(series("container_storage_gc_unused_days", {}, cfg["unused_days"]))
+    lines.append(series("container_storage_gc_enforced", {}, int(enforcement.acts(mode))))
     return lines, ok
 
 
@@ -456,14 +479,16 @@ def textfile(lines, ok, now):
 CONFIG_KEYS = {"textfile": str, "unused_days": int, "max_used_percent": int,
                "active_uids": (list, type(None)), "stores": list}  # fmt: skip
 # textfile_kept: the kept copy that survives a reboot; without it (a config written
-# before it existed) none is written, as before.
-CONFIG_OPTIONAL = {"uid_min": int, "docker": dict, "textfile_kept": str}
+# before it existed) none is written, as before. mode: cluster_tools.enforcement MODES,
+# enforce when absent (a config written before it).
+CONFIG_OPTIONAL = {"uid_min": int, "docker": dict, "textfile_kept": str, "mode": str}
 DOCKER_KEYS = ("socket", "label")
 
 
 def load_config(path):
     """The config roles/container_storage_gc writes (cluster_tools.config)."""
     cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
+    cfg["mode"] = enforcement.mode(cfg.get("mode", enforcement.ENFORCE), "mode", path)
     docker = cfg.get("docker")
     if docker is not None and (
         sorted(docker) != sorted(DOCKER_KEYS)

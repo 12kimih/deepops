@@ -78,6 +78,9 @@ class Verdict(unittest.TestCase):
         for rc, out, why in (
             (235, unreachable, "Unable to connect"), (1, "Error: no JSON", "unreadable"), (0, "{}", "no test results"),
             (226, docs_shape("Pass"), "without a failed test"), (0, "{not json", "unreadable"),
+            # a status in another spelling, or none, is never read as a pass
+            (0, docs_shape("FAIL"), "'FAIL' is neither"), (0, source_shape("fail"), "'fail' is neither"),
+            (0, docs_shape("Warn"), "'Warn' is neither"), (0, docs_shape(""), "'' is neither"),
         ):  # fmt: skip
             with self.subTest(out=out[:30]):
                 result, failed, reason = gd.verdict(rc, out)

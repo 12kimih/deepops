@@ -409,6 +409,24 @@ groups:
           # evidence: rows('Job cgroups with no job id', 'io_usage_job_unmapped{host=%q}', '{value}', by='host'); node_jobs(); units('io-usage|slurmd')
           evidence: "Job cgroups with no job id: {{ with printf `io_usage_job_unmapped{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(io-usage|slurmd)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
+      # It counts a job's processes, but Slurm did not say whose job they are (scontrol
+      # listpids failed or did not list them): the job's I/O has id "", so the I/O rule
+      # names no job for it and never cancels it, and its owner's other jobs are judged
+      # without it. A job starting has no id for a run or two; none held 15 minutes.
+      - alert: IoUsageJobsUnmapped
+        expr: max by (host) (io_usage_job_unmapped) > 0
+        for: 15m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "I/O usage on {{ $labels.host }} counts {{ $value }} jobs whose job id Slurm does not give"
+          description: >-
+            io-usage found processes in job cgroups that `scontrol listpids` did not map to a
+            job, so the I/O rule can neither name nor cancel those jobs: `journalctl -u
+            io-usage` on the host shows why listpids failed.
+          # evidence: fact('Job cgroups with no job id: {value}'); node_jobs(); units('io-usage|slurmd')
+          evidence: "Job cgroups with no job id: {{ $value }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(io-usage|slurmd)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
       # No timestamp at all where the unit is installed: the alert above has nothing to
       # compare, so the unit's presence stands in.
       - alert: IoUsageNeverReported
