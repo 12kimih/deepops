@@ -42,6 +42,15 @@ read them. Node_exporter textfile series, every minute:
       The NFS server threads in uninterruptible sleep, by what their kernel stack
       waits on: "the journal", "the dirty limit", "data writeback", "a lock", "the
       disk", "other".
+  host_evidence_outside_job_processes{user,process}
+      On a host where people run only inside Slurm jobs (JOBS_ONLY, the rule
+      roles/node_user_policy writes): each person's processes in no job's cgroup, by
+      command, but the exempt's (the administrators). A person is an account from the
+      rule's uid_min to uid_max, or the owner of a subordinate ID range in SUBUID (a
+      rootless container's processes run as one). Whatever started a process (a
+      crontab, an at job, a user manager, a daemon a job left), the fact is the same.
+  host_evidence_jobs_only
+      1 where that rule was read, 0 where the host has none.
   host_evidence_last_success_timestamp_seconds
       When this was measured.
 
@@ -53,10 +62,12 @@ GPUs has no nvidia-smi, cgroup v1 has no memory.stat of this layout. One that is
 and does not answer is said on stderr (the journal) and left out the same way, so one
 hung nvidia-smi does not cost the other facts.
 
-CONFIG: proc_root, cgroup_root, textfile, and the commands nvidia_smi and systemctl.
+CONFIG: proc_root, cgroup_root, textfile, and the commands nvidia_smi and systemctl;
+optionally jobs_only and subuid (the files above, by default the paths the roles use).
 It reads and changes nothing; the kernel stacks need root. Python 3.9 or newer, standard library only.
 """
 
+import json
 import os
 import re
 import shutil
@@ -70,6 +81,9 @@ from .exits import CANNOT_RUN
 from .files import write_textfile
 
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "textfile": str, "nvidia_smi": str, "systemctl": str}
+CONFIG_OPTIONAL = {"jobs_only": str, "subuid": str}
+JOBS_ONLY = "/etc/deepops/jobs-only.json"
+SUBUID = "/etc/subuid"
 USER_SLICE = re.compile(r"^user-(\d+)\.slice$")
 # memory.stat's counts of what cannot be dropped under pressure.
 HELD = ("anon", "shmem")
@@ -107,7 +121,7 @@ NFSD_WAITS = (
 
 def load_config(path):
     """The config roles/host_evidence writes (cluster_tools.config)."""
-    return config.require(path, CONFIG_KEYS)
+    return config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
 
 
 def read(path):
@@ -178,6 +192,69 @@ def gpu_processes(nvidia_smi, proc_root):
         command = (read(os.path.join(base, "comm")) or "").strip()
         # nvidia-smi gives MiB, or "[N/A]" where the driver cannot tell (some containers).
         out[(device[uuid], name_of(uid), command)] += int(used) * 2**20 if used.isdigit() else 0
+    return dict(out)
+
+
+def jobs_only_rule(path):
+    """The rule of a host where people run only inside Slurm jobs, as
+    roles/node_user_policy writes it at PATH: {"uid_min", "uid_max", "exempt": [names]},
+    or None where the host is none (no file). A file that is there and not that rule is a
+    ConfigError: the run fails, so the check is never off unseen (alert
+    HostSystemdUnitFailed)."""
+    text = read(path)
+    if text is None:
+        return None
+    try:
+        rule = json.loads(text)
+        if not (isinstance(rule.get("uid_min"), int) and isinstance(rule.get("uid_max"), int)
+                and isinstance(rule.get("exempt"), list)):  # fmt: skip
+            raise ValueError("uid_min, uid_max (numbers) and exempt (a list) are needed")
+    except (ValueError, AttributeError) as e:
+        raise config.ConfigError(f"{path}: not a jobs-only rule: {e}") from None
+    return rule
+
+
+def subordinate_ids(path):
+    """[(first, count, name)] of the subordinate ID ranges in PATH (/etc/subuid: a line
+    a range, its owner's login name or UID, its first ID and how many, colon-separated,
+    subuid(5)): a rootless container's processes run as one of them, and the range says
+    whose they are."""
+    out = []
+    for line in lines(read(path)):
+        name, first, count = (line.split(":") + ["", ""])[:3]
+        if name and first.isdigit() and count.isdigit():
+            out.append((int(first), int(count), name))
+    return out
+
+
+def person_of(uid, rule, ranges):
+    """The person a process running as UID belongs to, or None for a system account
+    (below uid_min), nobody and the like (above uid_max) outside every subordinate range."""
+    if rule["uid_min"] <= uid <= rule["uid_max"]:
+        return name_of(uid)
+    for first, count, name in ranges:
+        if first <= uid < first + count:
+            return name_of(int(name)) if name.isdigit() else name
+    return None
+
+
+def outside_jobs(proc_root, rule, ranges):
+    """{(user, command): processes} of the people's processes in no Slurm job (their
+    /proc/<pid>/cgroup is no job's, cluster_tools.job_cgroup), but the exempt's."""
+    out = Counter()
+    exempt = set(rule["exempt"])
+    for pid in os.listdir(proc_root) if os.path.isdir(proc_root) else []:
+        if not pid.isdigit():
+            continue
+        base = os.path.join(proc_root, pid)
+        uid = uid_of(read(os.path.join(base, "status")))
+        user = person_of(uid, rule, ranges) if uid is not None else None
+        if user is None or user in exempt:
+            continue
+        kind, _ = job_cgroup.classify(read(os.path.join(base, "cgroup")))
+        if kind in ("job", "bad"):  # a job's, or gone meanwhile
+            continue
+        out[(user, (read(os.path.join(base, "comm")) or "").strip())] += 1
     return dict(out)
 
 
@@ -353,6 +430,12 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep):
         values[prom.key("host_evidence_journal_wait_ratio", **labels)] = round(share, 3)
     for label, count in nfsd_blocked(cfg["proc_root"], names).items():
         values[prom.key("host_evidence_nfsd_blocked", waits_on=label)] = count
+    rule = jobs_only_rule(cfg.get("jobs_only", JOBS_ONLY))
+    values[prom.key("host_evidence_jobs_only")] = 1 if rule else 0
+    if rule:
+        ranges = subordinate_ids(cfg.get("subuid", SUBUID))
+        for (user, command), count in outside_jobs(cfg["proc_root"], rule, ranges).items():
+            values[prom.key("host_evidence_outside_job_processes", user=user, process=command)] = count
     for (device, user, command), size in gpu_processes(cfg["nvidia_smi"], cfg["proc_root"]).items():
         values[prom.key("host_evidence_gpu_process_bytes", device=device, user=user, process=command)] = size
     for source, table in (("login", login_memory(cfg["cgroup_root"])),

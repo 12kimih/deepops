@@ -1014,6 +1014,27 @@ def policy_login_caps(ctx):
     return ", ".join(f"{k} {v.split()[0] if v else '-'}" for k, v in read.items())
 
 
+# What polkit says when asked whether this process may turn lingering on for its own
+# user (pkcheck(1)): 0 authorized, 1 not, 2 only after authenticating.
+LINGER_ACTION = "org.freedesktop.login1.set-self-linger"
+
+
+@step("policy_linger", "policy")
+def policy_linger(ctx):
+    """Only root may turn lingering on (roles/node_user_policy): polkit refuses it to this
+    user outright, asked without doing it (pkcheck); and whether this user lingers here,
+    which only those the site names do."""
+    if not shutil.which("pkcheck"):
+        raise Skip("pkcheck (polkit) is not installed here")
+    rc, out, err = ctx.run(
+        ["pkcheck", "--action-id", LINGER_ACTION, "--process", str(os.getpid())], timeout=30
+    )
+    if rc != 1:
+        raise Fail(f"polkit answers {rc} for {LINGER_ACTION} (1 is refused): {last_line(err or out)}")
+    _, lingers, _ = ctx.run(["loginctl", "show-user", user(), "--property=Linger", "--value"], timeout=30)
+    return f"refused; this user lingers: {lingers or 'no'}"
+
+
 # The services whose notices the user documentation describes (roles/slurm_usage_report).
 NOTICE_UNITS = "slurm-usage-report*.service"
 NOTICE_SENDER = "slurm-usage-report"
@@ -1103,6 +1124,7 @@ JOB_DOCS = {
     "job_podman": "podman build and run, and enroot import podman://",
     "job_podman_short_name": "podman build of a Dockerfile with a Docker Hub short name",
     "job_bwrap": "bwrap makes a sandbox with its own user, PID and network namespaces",
+    "job_jobs_only_doors": "on a jobs-only node crontab, at, lingering and a user manager are closed to a user",
     "gpu_visible": "nvidia-smi sees exactly the allocated GPU",
     "gpu_cuda_default": "a CUDA program built with the default module runs on the GPU",
     "gpu_pyxis": "a GPU container through Pyxis sees the GPU",
@@ -1267,6 +1289,38 @@ job_step(
     judge_keys(inside="1"),
 )
 
+
+def jobs_only_file():
+    """The rule of a jobs-only host (roles/deepops_paths deepops_jobs_only_file)."""
+    import yaml
+
+    data = yaml.safe_load((ROOT / "roles/deepops_paths/defaults/main.yml").read_text()) or {}
+    return data["deepops_jobs_only_file"]
+
+
+def judge_jobs_only_doors(ctx, text, rc):
+    """On a jobs-only node every door that starts work outside a job is closed to an
+    ordinary user (roles/node_user_policy); elsewhere there is nothing to prove."""
+    if "jobs_only=0" in text.splitlines():
+        raise Skip("this node is not jobs-only")
+    return judge_keys(cron="closed|absent", at="closed|absent", linger="refused", manager="none")(
+        ctx, text, rc
+    )
+
+
+job_step(
+    "job_jobs_only_doors",
+    "job-cpu",
+    f"[ -r {shlex.quote(jobs_only_file())} ] || {{ echo jobs_only=0; exit 0; }};"
+    " if command -v crontab >/dev/null; then crontab -l 2>&1 | grep -q 'not allowed' && echo cron=closed"
+    " || echo cron=open; else echo cron=absent; fi;"
+    " if command -v at >/dev/null; then at -l 2>&1 | grep -qi permission && echo at=closed || echo at=open;"
+    " else echo at=absent; fi;"
+    f" pkcheck --action-id {LINGER_ACTION} --process $$ >/dev/null 2>&1; [ $? = 1 ] && echo linger=refused"
+    " || echo linger=allowed;"
+    " systemd-run --user --quiet true >/dev/null 2>&1 && echo manager=present || echo manager=none",
+    judge_jobs_only_doors,
+)
 
 # job-gpu: the one GPU job (G1)
 job_step(

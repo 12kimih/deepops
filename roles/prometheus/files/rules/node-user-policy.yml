@@ -5,7 +5,8 @@
 # came back or a path went around pam_slurm_adopt. 2026-12-02: a pam-auth-update put
 # pam_systemd back on every compute node and ordinary users' managers (one with its own
 # daemon) ran outside their jobs for a day unseen. The login node keeps everyone's.
-# Accounts below UID 1000 (node_user_policy_people_uid_min) are system accounts.
+# Accounts below UID 1000 (node_user_policy_people_uid_min) are system accounts. On a
+# jobs-only host ProcessOutsideJob below says it, with the manager's processes.
 groups:
   - name: node-user-policy
     rules:
@@ -14,6 +15,7 @@ groups:
           (node_systemd_unit_state{name=~"user@[0-9]+[.]service", name!~"user@[0-9]{1,3}[.]service", state="active"} == 1)
           unless on (instance, name) node_user_policy_user_manager_allowed
           and on (instance) (node_user_policy_user_managers_watched == 1)
+          unless on (instance) (host_evidence_jobs_only == 1)
         for: 10m
         keep_firing_for: 15m
         labels: {severity: warning}
@@ -28,4 +30,49 @@ groups:
           # evidence: siblings('UserManagerNotAllowed', '{name}');
           #   spread('UserManagerNotAllowed')
           evidence: "UserManagerNotAllowed for it now: {{ with printf `ALERTS{alertname=\"UserManagerNotAllowed\", host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}no data{{ end }}. UserManagerNotAllowed by host: {{ with query `count by (host) (ALERTS{alertname=\"UserManagerNotAllowed\"})` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A person's process outside every Slurm job on a host where people run only
+      # inside jobs (roles/node_user_policy, node_user_policy_jobs_only; roles/host_evidence
+      # counts them each minute by their cgroup): the fact itself, whatever door started
+      # it (a crontab, an at job, a user manager, a daemon that left its job's cgroup, a
+      # path not known yet). The administrators (node_user_policy_jobs_only_users) and
+      # system accounts are not counted. Reported only: nothing ends them.
+      - alert: ProcessOutsideJob
+        expr: sum by (instance, host, user) (host_evidence_outside_job_processes)
+        for: 10m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.user }} runs {{ printf \"%.0f\" $value }} process(es) outside every Slurm job on {{ $labels.host }}"
+          description: >-
+            {{ $labels.host }} is jobs-only: every process of a person belongs in a Slurm
+            job's cgroup, where the job's limits, accounting and end reach it. The
+            evidence names the commands; as root on the host
+            `ps -u {{ $labels.user }} -o pid,lstart,args` lists them and
+            `cat /proc/PID/cgroup` shows where each runs (a crontab's under cron.service,
+            an at job's under atd.service, a user manager's under user@UID.service).
+          # evidence: fact('Processes: {value:count}');
+          #   rows('Outside jobs here', 'host_evidence_outside_job_processes{host=%q, user=%q}', '{process} {value:count}', by=('host', 'user'));
+          #   rows('On other hosts', 'sum by (host) (host_evidence_outside_job_processes{host!=%q, user=%q})', '{host} {value:count}', by=('host', 'user'), none='none');
+          #   node_jobs()
+          evidence: "Processes: {{ printf \"%.0f\" $value }}. Outside jobs here: {{ with printf `host_evidence_outside_job_processes{host=%q, user=%q}` $labels.host $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}. On other hosts: {{ with printf `sum by (host) (host_evidence_outside_job_processes{host!=%q, user=%q})` $labels.host $labels.user | query }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}none{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # The rule of a jobs-only host is written (node_user_policy_jobs_only) but no run
+      # of roles/host_evidence read it: nothing watches the host's processes.
+      - alert: JobsOnlyNotWatched
+        expr: |
+          (node_user_policy_jobs_only == 1)
+          unless on (instance) (host_evidence_jobs_only == 1)
+        for: 30m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "No process of {{ $labels.host }} is checked against its jobs-only rule"
+          description: >-
+            roles/node_user_policy declared {{ $labels.host }} jobs-only, but
+            roles/host_evidence did not report reading the rule: it is not deployed there
+            (playbooks/slurm-cluster/host-evidence.yml) or its run fails
+            (`systemctl status host-evidence.service` on the host).
+          # evidence: units('host-evidence')
+          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(host-evidence)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"

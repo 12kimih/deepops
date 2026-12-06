@@ -51,6 +51,11 @@
 #node_user_policy_manage_linger: true  # example
 #node_user_policy_linger_users: "{{ cluster_admins }}"  # example
 #node_user_policy_cron_users: "{{ none if inventory_hostname in groups['slurm-login'] | default([]) else cluster_admins }}"  # example
+# A jobs-only host (the compute nodes): crontabs, at jobs and user managers only for the
+# listed users, the crontabs installed before set aside (kept), and every person's
+# process outside a Slurm job reported by roles/host_evidence (alert ProcessOutsideJob).
+#node_user_policy_jobs_only: "{{ inventory_hostname in groups['slurm-node'] | default([]) and inventory_hostname not in groups['slurm-login'] | default([]) }}"  # example
+#node_user_policy_jobs_only_users: "{{ cluster_admins }}"  # example
 
 ################################################################################
 # NETWORK                                                                      #

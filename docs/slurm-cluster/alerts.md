@@ -922,6 +922,26 @@ A user manager outside any job, for a user who does not linger. `systemctl statu
 
 Evidence: UserManagerNotAllowed for it now, UserManagerNotAllowed by host.
 
+### ProcessOutsideJob
+
+{user} runs process(es) outside every Slurm job on {host} (severity `warning`, after `10m`)
+
+{host} is jobs-only: every process of a person belongs in a Slurm job's cgroup, where the job's limits, accounting and end reach it. The evidence names the commands; as root on the host `ps -u {user} -o pid,lstart,args` lists them and `cat /proc/PID/cgroup` shows where each runs (a crontab's under cron.service, an at job's under atd.service, a user manager's under user@UID.service).
+
+Evidence: Processes, Outside jobs here, On other hosts, Jobs holding its GPUs.
+
+Why: A person's process outside every Slurm job on a host where people run only inside jobs (roles/node_user_policy, node_user_policy_jobs_only; roles/host_evidence counts them each minute by their cgroup): the fact itself, whatever door started it (a crontab, an at job, a user manager, a daemon that left its job's cgroup, a path not known yet). The administrators (node_user_policy_jobs_only_users) and system accounts are not counted. Reported only: nothing ends them.
+
+### JobsOnlyNotWatched
+
+No process of {host} is checked against its jobs-only rule (severity `warning`, after `30m`)
+
+roles/node_user_policy declared {host} jobs-only, but roles/host_evidence did not report reading the rule: it is not deployed there (playbooks/slurm-cluster/host-evidence.yml) or its run fails (`systemctl status host-evidence.service` on the host).
+
+Evidence: Units.
+
+Why: The rule of a jobs-only host is written (node_user_policy_jobs_only) but no run of roles/host_evidence read it: nothing watches the host's processes.
+
 ## os-updates.yml
 
 ### OsSecurityUpdatesPending

@@ -10,6 +10,9 @@ deepops_cache_dir: /var/cache/deepops
 # The record of every component a deploy installed and what it installed (a local fact,
 # roles/component_record), read by roles that must leave another component's files be.
 deepops_component_record: /etc/ansible/facts.d/deepops_components.fact
+# The rule of a host where people run only inside Slurm jobs (roles/node_user_policy
+# writes it there, roles/host_evidence reads it); no file, no such host.
+deepops_jobs_only_file: /etc/deepops/jobs-only.json
 # Where a file no package owns and no component record claims changes how a host
 # behaves: what the stale_files report and the daily drift check (roles/host_drift)
 # audit (module_utils/host_audit). /etc/systemd/system is audited apart (its unit
