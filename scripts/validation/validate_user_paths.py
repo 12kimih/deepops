@@ -1067,7 +1067,7 @@ def job_step(name, tier, probe, judge=judge_rc, covers=(), needs=()):
 
 JOB_DOCS = {
     "job_tmp": "the job's /tmp is its own, on local disk, writable",
-    "job_environment": "thread and build knobs equal the job's CPUs; caches point into the job's /tmp",
+    "job_environment": "thread knobs equal each worker's CPUs, build knobs the job's on the node; caches in its /tmp",
     "job_memory_limit": "a step past its memory limit ends OUT_OF_MEMORY",
     "job_info": "scontrol show job, sstat and srun --jobid --overlap reach the running job",
     "job_srun": "srun runs a step of the batch job to its end",
@@ -1102,9 +1102,13 @@ job_step(
 job_step(
     "job_environment",
     "job-cpu",
-    'cpus=$(python3 -c "import os; print(len(os.sched_getaffinity(0)))"); echo "cpus=$cpus";'
+    # The rule is cluster_tools.cpus' (per_worker for a thread knob, per_node for a build
+    # knob); its deployed command answers it, else Slurm's own figures stand in.
+    'set -- $("$CPUS_COMMAND" --job 2>/dev/null); worker=${1:-${SLURM_CPUS_PER_TASK:-}};'
+    ' node=${2:-${SLURM_CPUS_ON_NODE:-}}; echo "worker=$worker"; echo "node=$node";'
     ' echo "omp=${OMP_NUM_THREADS:-}"; echo "max_jobs=${MAX_JOBS:-}"; echo "uv=${UV_CACHE_DIR:-}"; echo "pip=${PIP_CACHE_DIR:-}";'
-    ' echo "hub=${SHARED_HF_HUB_CACHE:-}"; [ "${OMP_NUM_THREADS:-}" = "$cpus" ] && [ "${MAX_JOBS:-}" = "$cpus" ] && echo "knobs=match"',
+    ' echo "hub=${SHARED_HF_HUB_CACHE:-}"; [ -n "$worker" ] && [ "${OMP_NUM_THREADS:-}" = "$worker" ] &&'
+    ' [ "${MAX_JOBS:-}" = "$node" ] && echo "knobs=match"',
     judge_keys(knobs="match", uv=r"/tmp/.+", pip=r"/tmp/.+", hub=r"/.+"),
 )
 job_step(
@@ -1215,11 +1219,11 @@ job_step(
     "job_podman",
     "job-cpu",
     'command -v podman >/dev/null || { echo "podman=absent"; exit 1; };'
+    ' new=$(pulled "docker.io/library/$IMAGE"); trap \'podman rmi -f "localhost/$NAME:1" $new >/dev/null 2>&1\' EXIT;'
     ' printf "FROM docker.io/library/%s\\nRUN echo ok > /ok\\n" "$IMAGE" > "$W/Containerfile" &&'
     ' podman build -q -f "$W/Containerfile" -t "localhost/$NAME:1" "$W" >/dev/null &&'
     ' echo "run=$(podman run --rm "localhost/$NAME:1" cat /ok)" &&'
-    ' enroot import -o "/tmp/p-$SLURM_JOB_ID.sqsh" "podman://localhost/$NAME:1" && echo "imported=1";'
-    ' podman rmi -f "localhost/$NAME:1" >/dev/null',
+    ' enroot import -o "/tmp/p-$SLURM_JOB_ID.sqsh" "podman://localhost/$NAME:1" && echo "imported=1"',
     judge_keys(run="ok", imported="1"),
     covers=[r"podman (run|build|images)( .*)?", r"enroot import .*podman://\S+"],
 )
@@ -1230,8 +1234,9 @@ job_step(
     "job-cpu",
     "command -v podman >/dev/null || exit 1; for n in library/alpine library/busybox; do"
     ' grep -qs "\\"$n\\"" /etc/containers/registries.conf.d/*.conf || break; done;'
+    ' new=$(pulled "docker.io/$n:latest"); trap \'podman rmi -f "localhost/$NAME-s:1" $new >/dev/null 2>&1\' EXIT;'
     ' printf "FROM %s:latest\\n" "$n" > "$W/Shortname" && podman build -q -f "$W/Shortname" -t "localhost/$NAME-s:1" "$W"'
-    ' && echo "built=1"; podman rmi -f "localhost/$NAME-s:1" >/dev/null 2>&1',
+    ' && echo "built=1"',
     judge_keys(built="1"),
 )
 
@@ -1262,7 +1267,9 @@ job_step(
 job_step(
     "gpu_podman_cdi",
     "job-gpu",
-    'command -v podman >/dev/null || exit 1; echo "gpus=$(podman run --rm --device nvidia.com/gpu=all'
+    'command -v podman >/dev/null || exit 1; new=$(pulled "docker.io/library/$PY_IMAGE");'
+    " trap '[ -z \"$new\" ] || podman rmi -f $new >/dev/null 2>&1' EXIT;"
+    ' echo "gpus=$(podman run --rm --device nvidia.com/gpu=all'
     ' "docker.io/library/$PY_IMAGE" nvidia-smi -L | grep -c "^GPU ")"',
     judge_keys(gpus="1"),
     covers=[r"(srun .* )?podman run .*--device nvidia\.com/gpu=all.*"],
@@ -1362,6 +1369,10 @@ def job_script(steps, header):
         *header,
         "set +e",
         f"export CUDA_PROGRAM={shlex.quote(CUDA_PROGRAM)}",
+        # IMAGE when this step is the one to pull it into the user's podman store (the
+        # step removes it on exit), "" when the store held it already (it stays)
+        'pulled() { podman image exists "$1" || echo "$1"; }',
+        "export -f pulled",
     ]
     for s in steps:
         lines += [
@@ -1427,6 +1438,7 @@ def job_env(ctx, work, name, **extra):
         if "." in ctx.args.gpu_image.split("/")[0]
         else ctx.args.gpu_image,
         "PY_IMAGE": ctx.args.python_image,
+        "CPUS_COMMAND": ctx.args.cpus_command,
         **extra,
     }
 
@@ -1480,8 +1492,42 @@ def sacct_states(ctx, job_id):
     return {f[0]: (f[1].split()[0], f[2]) for f in (ln.split("|") for ln in out.splitlines()) if len(f) == 3}
 
 
+# The groups whose members a site lets onto its nodes without a job, before
+# pam_slurm_adopt (roles/slurm node-access.yml puts the operators' list first): for them
+# SSH is never adopted nor refused, whatever the cluster does for users.
+OPERATOR_GROUPS = ("sudo", "wheel", "admin")
+SSH_STEPS = ("job_ssh_adopt", "job_ssh_refused")
+
+
+def operator(args):
+    """(True or False, why) for --operator / --no-operator, else this caller's groups."""
+    if args.operator is not None:
+        return args.operator, "--operator" if args.operator else "--no-operator"
+    import grp
+
+    names = []
+    for gid in os.getgroups():
+        try:
+            names.append(grp.getgrgid(gid).gr_name)
+        except KeyError:
+            pass
+    found = [g for g in OPERATOR_GROUPS if g in names]
+    return (True, f"member of {found[0]}") if found else (False, "in no operator group")
+
+
 def tier_job_cpu(ctx):
-    steps = [s for s in STEPS.values() if s.tier == "job-cpu" and s.probe]
+    is_operator, why = operator(ctx.args)
+    if is_operator:
+        for name in SSH_STEPS:
+            record(
+                ctx,
+                STEPS[name],
+                "skip",
+                f"an operator bypasses pam_slurm_adopt on the nodes; run this tier as an ordinary user ({why})",
+                "",
+                "",
+            )
+    steps = [s for s in STEPS.values() if s.tier == "job-cpu" and s.probe and s.name not in ctx.results]
     meta = {
         n: STEPS[n]
         for n in (
@@ -1506,13 +1552,15 @@ def tier_job_cpu(ctx):
     script.write_text(job_script(steps, []))
     qos = ["--qos=" + ctx.args.qos] if ctx.args.qos else []
     try:
-        node, how = choose_node(*read_cluster(ctx), cpus=4, mem=8192, may_preempt=ctx.args.may_preempt)
+        node, how = choose_node(
+            *read_cluster(ctx), cpus=4, mem=8192, may_preempt=ctx.args.may_preempt, only=ctx.args.node
+        )
     except Skip as e:
         for s in [*steps, *meta.values()]:
             record(ctx, s, "skip", str(e), "", "")
         return
     argv = [
-        "sbatch", "--wait", "--parsable", "--job-name=" + name, "--output=" + str(work / "job-cpu.out"),
+        "sbatch", "--wait", "--parsable", "--job-name=" + name, "--chdir=" + str(work), "--output=" + str(work / "job-cpu.out"),
         "--nodes=1", "--nodelist=" + node, "--ntasks=2", "--cpus-per-task=2", "--mem=8G", "--time=30", *qos, str(script),
     ]  # fmt: skip
     started = time.monotonic()
@@ -1584,7 +1632,7 @@ def tier_job_cpu(ctx):
         "except OSError as e:\n    print('gone=1' if e.errno == errno.ENOENT else 'gone=unknown')\n"
     )
     check = [
-        "sbatch", "--wait", "--parsable", "--job-name=" + name, "--output=" + str(work / "tmp-gone.out"),
+        "sbatch", "--wait", "--parsable", "--job-name=" + name, "--chdir=" + str(work), "--output=" + str(work / "tmp-gone.out"),
         "--nodes=1", "--nodelist=" + node, "-n1", "--cpus-per-task=1", "--mem=1G", "--time=3", *qos,
         "--wrap", "python3 -c " + shlex.quote(probe),
     ]  # fmt: skip
@@ -1611,12 +1659,15 @@ def tier_job_cpu(ctx):
             said or err or out,
         )
 
-    # pam_slurm_adopt: with no job of this user on the node, SSH is refused
+    # pam_slurm_adopt: with no job of this user on the node, SSH is refused (an operator,
+    # let in by the list before it, is never asked: recorded as skipped above)
     try:
         mine = [j["job_id"] for j in running_on(read_cluster(ctx)[1], node) if j["user_name"] == user()]
     except Skip as e:
         mine = [f"unknown: {e}"]
-    if mine:
+    if "job_ssh_refused" in ctx.results:
+        pass
+    elif mine:
         record(ctx, meta["job_ssh_refused"], "skip", f"this user has jobs on {node}: {mine}", "", "")
     else:
         rc, out, err = ctx.run(
@@ -1632,21 +1683,27 @@ def tier_job_cpu(ctx):
         )
 
     try:
-        anode, how = choose_node(*read_cluster(ctx), cpus=1, mem=1024, may_preempt=ctx.args.may_preempt)
+        anode, how = choose_node(
+            *read_cluster(ctx), cpus=1, mem=1024, may_preempt=ctx.args.may_preempt, only=ctx.args.node
+        )
     except Skip as e:
         record(ctx, meta["job_array"], "skip", str(e), "", "")
         return
     array = [
-        "sbatch", "--wait", "--parsable", "--job-name=" + name, "--array=0-1%1", "--time=3", "-n1", "--cpus-per-task=1",
+        "sbatch", "--wait", "--parsable", "--job-name=" + name, "--chdir=" + str(work), "--array=0-1%1", "--time=3", "-n1", "--cpus-per-task=1",
         "--mem=1G", "--nodelist=" + anode, "--output=" + str(work / "array-%a.out"), *qos, "--wrap", "echo task=$SLURM_ARRAY_TASK_ID",
     ]  # fmt: skip
     rc, out, err, skipped = submit(ctx, array, name, 15 * 60, env, jobs=2)
     if skipped:
         record(ctx, meta["job_array"], "skip", f"{anode}: {skipped}", shlex.join(array), err or out)
-        job_scancel(ctx, name, qos, env)
+        job_scancel(ctx, name, qos, env, work)
         return
-    said = sorted(
-        (work / f"array-{i}.out").read_text().strip() for i in (0, 1) if (work / f"array-{i}.out").exists()
+    said = sorted(  # its own marker lines only: slurmd may write its own lines there too
+        line
+        for i in (0, 1)
+        if (work / f"array-{i}.out").exists()
+        for line in (work / f"array-{i}.out").read_text().splitlines()
+        if re.fullmatch(r"task=\d+", line.strip())
     )
     ok = rc == 0 and said == ["task=0", "task=1"]
     record(
@@ -1657,10 +1714,10 @@ def tier_job_cpu(ctx):
         shlex.join(array),
         err or out,
     )
-    job_scancel(ctx, name, qos, env)
+    job_scancel(ctx, name, qos, env, work)
 
 
-def job_scancel(ctx, name, qos, env):
+def job_scancel(ctx, name, qos, env, work):
     """A held job (it never starts, so it takes nothing) and one that depends on it, each
     cancelled by its ID: at most two queued, neither ever runs."""
     s = STEPS["job_scancel"]
@@ -1669,6 +1726,7 @@ def job_scancel(ctx, name, qos, env):
         "--parsable",
         "--hold",
         "--job-name=" + name,
+        "--chdir=" + str(work),
         "--time=1",
         "-n1",
         "--mem=100M",
@@ -1972,9 +2030,14 @@ def running_on(jobs, name):
 def choose_node(nodes, jobs, cpus, mem, gpu_type="", gpus=0, may_preempt=(), only=None, defaults=None):
     """(node, how): the node a smoke job may be pinned to, and how it fits ("idle" or
     which jobs it would displace). CPUS and MEM may be None for a GPU job: its
-    partition's defaults then decide (DEFAULTS). Skip when no node qualifies."""
+    partition's defaults then decide (DEFAULTS). ONLY limits the choice to those nodes
+    (--node): one that does not fit is a skip, never a reason to take another. Skip when
+    no node qualifies, or ONLY names a node Slurm does not have."""
     from cluster_tools import vocab
 
+    unknown = sorted(set(only or ()) - {n["name"] for n in nodes})
+    if unknown:
+        raise Skip(f"Slurm has no node {', '.join(unknown)}")
     idle, displace, why = [], [], {}
     for n in sorted(nodes, key=lambda n: site.natural(n["name"])):
         name = n["name"]
@@ -2103,7 +2166,9 @@ def tier_job_gpu(ctx):
         if not gpu_type:
             raise Skip("no typed GPU in Slurm (--gpu-type)")
         defaults = partition_defaults(ctx.run(["scontrol", "show", "partition", "-o"], timeout=60)[1])
-        node, how = choose_node(nodes, jobs, None, None, gpu_type, 1, ctx.args.may_preempt, defaults=defaults)
+        node, how = choose_node(
+            nodes, jobs, None, None, gpu_type, 1, ctx.args.may_preempt, only=ctx.args.node, defaults=defaults
+        )
     except Skip as e:
         for s in [*head, *gpu_steps]:
             record(ctx, s, "skip", str(e), "scontrol --json show nodes; scontrol -d --json show jobs", "")
@@ -2121,7 +2186,7 @@ def tier_job_gpu(ctx):
     script.write_text(job_script(gpu_steps, []))
     qos = ["--qos=" + ctx.args.qos] if ctx.args.qos else []
     argv = [
-        "sbatch", "--wait", "--parsable", "--job-name=" + name, "--output=" + str(work / "job-gpu.out"),
+        "sbatch", "--wait", "--parsable", "--job-name=" + name, "--chdir=" + str(work), "--output=" + str(work / "job-gpu.out"),
         "--gres=gpu:%s:1" % gpu_type, "--nodes=1", "--nodelist=" + node, "--time=20", *qos, str(script),
     ]  # fmt: skip
     rc, out, err, skipped = submit(
@@ -2221,6 +2286,26 @@ def parse_args(argv):
         help="a documented disk limit (e.g. /home=10T)",
     )
     p.add_argument(
+        "--node",
+        action="append",
+        default=[],
+        metavar="NAME[,NAME]",
+        help="run every job of the job tiers only on these nodes (repeatable): a canary node a fix"
+        " reached first; one that does not fit skips the step",
+    )
+    p.add_argument(
+        "--cpus-command",
+        default=None,
+        help="the deployed cluster_tools.cpus command (default: user_environment_cpus_command)",
+    )
+    p.add_argument(
+        "--operator",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="the caller is let onto nodes without a job, so the SSH steps cannot judge (default: a member"
+        " of %s)" % ", ".join(OPERATOR_GROUPS),
+    )
+    p.add_argument(
         "--start-within",
         type=int,
         default=15,
@@ -2241,12 +2326,16 @@ def parse_args(argv):
     )
     args = p.parse_args(argv)
     args.tiers = [t.strip() for t in args.tiers.split(",") if t.strip()]
+    args.node = [n.strip() for spec in args.node for n in spec.split(",") if n.strip()]
     unknown = [t for t in args.tiers if t not in TIERS]
     if unknown:
         p.error("unknown tier: " + ", ".join(unknown))
     from role_defaults import role_default
 
     args.image = args.image or role_default("deploy_defaults", "validation_small_container")
+    args.cpus_command = args.cpus_command or role_default(
+        "user_environment_defaults", "user_environment_cpus_command"
+    )
     args.gpu_image = args.gpu_image or role_default("deploy_defaults", "ngc_ready_cuda_container")
     args.python_image = args.python_image or role_default("deploy_defaults", "validation_python_container")
     return args

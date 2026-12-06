@@ -126,13 +126,17 @@ the job may use (a CPU job never gets the cores `RestrictedCoresPerGPU` keeps fo
 jobs, nor specialized ones), memory and GPUs cover it, or, with `--may-preempt QOS`, a
 node where every running job is of that QoS (Slurm orders preemption candidates by QoS priority, partition and size, and may
 preempt "not strictly in preemption priority order", so any job on the node could be
-chosen); with no such node the step is skipped, never queued. Slurm is then asked the
+chosen); with no such node the step is skipped, never queued. `--node NAME[,NAME]`
+limits every job to the named nodes (a canary node a fix reached first): a named node
+that does not fit is a skip, never a reason to take another. Slurm is then asked the
 same request with `--test-only`: unless it starts now and preempts no job of another QoS
 (sbatch's `Preempts:` line), the job is not submitted; a job not started within
 `--start-within` seconds (default 15; one read of its state) is cancelled with Slurm's
 pending reason. `job-cpu` runs small CPU
 jobs one after another (one batch job with its probes, one on the same node after it, a
-two-task array capped at one, a held job it cancels); `job-gpu` builds a CUDA program
+two-task array capped at one, a held job it cancels; its SSH steps are skipped for an
+operator, whom the nodes let in without a job before pam_slurm_adopt: `--operator`,
+on by default for members of sudo, wheel or admin, `--no-operator` to force them); `job-gpu` builds a CUDA program
 with the default module here, then runs one job with one GPU. A job is cancelled on a
 timeout or an interrupt; its work directory is a `mktemp` directory under the user's
 scratch directory, removed at the end.

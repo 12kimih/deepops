@@ -140,6 +140,9 @@ class Record(unittest.TestCase):
         self.assertEqual(proved["enroot"], "partial", "enroot_create skipped, job_enroot did not run")
         self.assertEqual(proved["cuda_toolkit"], "failed")
         self.assertNotIn("openmpi", proved, "a component whose steps did not run is left out")
+        operator = {s: {"status": "pass"} for s in cov.user_steps()["sshd"]}
+        operator["job_ssh_refused"] = {"status": "skip"}
+        self.assertEqual(rec.proved(operator)["sshd"], "partial", "a skipped SSH step proves nothing")
         every = {s: {"status": "pass"} for s in cov.user_steps()["openmpi"]}
         self.assertEqual(rec.proved(every)["openmpi"], "proven")
 
