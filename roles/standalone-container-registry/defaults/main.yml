@@ -25,11 +25,18 @@ standalone_container_registry_data_dir: "{{ standalone_container_registry_config
 # true runs it as a pull-through cache of the upstream (proxy.remoteurl): it serves
 # pulls and refuses pushes ("Pushing to a registry configured as a pull-through cache is
 # unsupported", distribution's configuration.md; uploads answer 405 UNSUPPORTED), which
-# the role checks after every start. false: a registry that takes pushes from anyone who
-# reaches the port (no auth section). A username and password reach private images or a
-# paid account's higher rate limits; whatever that account can pull, anyone who reaches
-# the cache can.
+# the role checks after every start. false: a registry that takes pushes, refused unless
+# standalone_container_registry_allow_unauthenticated_push is true. A username and
+# password reach private images or a paid account's higher rate limits; whatever that
+# account can pull, anyone who reaches the cache can.
 standalone_container_registry_cache_enable: false
+# The role writes no auth section ("The auth option is optional", configuration.md), so
+# a registry that takes pushes lets anyone who reaches the port push and overwrite the
+# tags others pull ("Except for registries running on secure local networks, registries
+# should always implement access restrictions", deploying.md). Such a registry is refused
+# unless this is true: it accepts pushes without authentication from every host that
+# reaches the port. A pull-through cache refuses pushes and needs nothing here.
+standalone_container_registry_allow_unauthenticated_push: false
 standalone_container_registry_cache_upstream: "https://registry-1.docker.io"
 # How long a cached image stays after its last pull from upstream (proxy.ttl; the
 # registry's default is 168h): the cache's disk use is what was pulled within it. The

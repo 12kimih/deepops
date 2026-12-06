@@ -1,0 +1,71 @@
+"""roles/standalone-container-registry: a registry that takes pushes has no
+authentication in this role, so anyone who reaches its port could overwrite the images
+others pull. The role refuses it unless the site accepts that by name; a pull-through
+cache refuses pushes itself and passes. The role's own task, run by Ansible."""
+
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
+import unrecorded  # noqa: E402
+
+ROLE = ROOT / "roles/standalone-container-registry"
+GUARD = "Refuse a registry anyone can push to"
+
+
+def guard_task():
+    [task] = [t for t in yaml.safe_load((ROLE / "tasks/main.yml").read_text()) if t.get("name") == GUARD]
+    return task
+
+
+class PushGuard(unittest.TestCase):
+    def run_guard(self, **over):
+        defaults = yaml.safe_load((ROLE / "defaults/main.yml").read_text())
+        variables = {k: v for k, v in defaults.items() if k.startswith("standalone_container_registry_")}
+        variables.update(over)
+        play = [{"hosts": "localhost", "connection": "local", "gather_facts": False,
+                 "vars": variables, "tasks": [guard_task()]}]  # fmt: skip
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "play.yml").write_text(yaml.safe_dump(play))
+            env = unrecorded.env(
+                ANSIBLE_LOCALHOST_WARNING="false", ANSIBLE_INVENTORY_UNPARSED_WARNING="false"
+            )
+            done = subprocess.run([str(Path(sys.executable).parent / "ansible-playbook"), "-i", "localhost,", str(Path(d) / "play.yml")], cwd=ROOT,
+                                  capture_output=True, text=True, env=env, timeout=unrecorded.TIMEOUT)  # fmt: skip
+        return done.returncode, done.stdout + done.stderr
+
+    def test_the_default_is_refused_with_what_to_set(self):
+        code, out = self.run_guard()
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("standalone_container_registry_allow_unauthenticated_push: true", out)
+        self.assertIn("standalone_container_registry_cache_enable: true", out)
+
+    def test_a_pull_through_cache_passes(self):
+        code, out = self.run_guard(standalone_container_registry_cache_enable=True)
+        self.assertEqual(code, 0, out)
+
+    def test_a_writable_registry_the_site_accepts_passes(self):
+        code, out = self.run_guard(standalone_container_registry_allow_unauthenticated_push=True)
+        self.assertEqual(code, 0, out)
+
+    def test_removal_and_kept_are_never_refused(self):
+        for state in ("absent", "kept"):
+            with self.subTest(state=state):
+                code, out = self.run_guard(standalone_container_registry_state=state)
+                self.assertEqual(code, 0, out)
+                self.assertIn("skipped=1", out)
+
+    def test_the_switch_is_off_by_default(self):
+        defaults = yaml.safe_load((ROLE / "defaults/main.yml").read_text())
+        self.assertIs(defaults["standalone_container_registry_allow_unauthenticated_push"], False)
+        self.assertIs(defaults["standalone_container_registry_cache_enable"], False)
+
+
+if __name__ == "__main__":
+    unittest.main()

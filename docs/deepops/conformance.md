@@ -282,5 +282,5 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | slurm_exporter | Go build image (Slurm exporter) | `1.27` | pending |  |
 | sshd | OpenSSH server | `Ubuntu noble` | 11 requirements | `socket-rollback` (identity SSH-1, 2026-12-31 user)<br>`hosts-equiv` (identity SSH-2, 2027-01-05 other)<br>`accept-env` (identity SSH-3 unverified claim, 2027-01-05 other) |
 | sssd_client | SSSD | `Ubuntu noble` | 12 requirements | `server-side-access` (identity LDAP-3, 2027-01-05 other)<br>`no-nscd` (identity SSSD-2 unverified claim, 2027-01-05 other)<br>`nss-databases` (identity section 5 (nsswitch) unverified claim, 2027-01-05 other) |
-| standalone_container_registry | CNCF Distribution (registry image) | `3.1.2` | 7 requirements |  |
+| standalone_container_registry | CNCF Distribution (registry image) | `3.1.2` | 8 requirements |  |
 <!-- END GENERATED: conformance -->

@@ -43,6 +43,12 @@ upstreams:
         source: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/recipes/mirror.md
         code: [docs/deepops/choosing-roles-and-playbooks.md]
         verdict: conforms
+      - id: push-access
+        text: '"Except for registries running on secure local networks, registries should always implement access restrictions"; the auth section is optional, and basic authentication needs TLS first ("You must configure TLS first for authentication to work").'
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/about/deploying.md
+        code: [roles/standalone-container-registry/tasks/main.yml#Refuse a registry anyone can push to, roles/standalone-container-registry/defaults/main.yml#standalone_container_registry_allow_unauthenticated_push]
+        expect: {standalone_container_registry_allow_unauthenticated_push: false}
+        verdict: conforms
       - id: tls
         text: A registry reachable from other hosts serves TLS; plain HTTP is for testing (insecure registries).
         source: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/about/insecure.md
