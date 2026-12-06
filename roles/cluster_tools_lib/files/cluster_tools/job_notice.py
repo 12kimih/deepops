@@ -1,6 +1,10 @@
 """job-notice: Slurm's MailProg, delivering job notices as Slack DMs instead of mail.
 
-    job-notice CONFIG.json -s SUBJECT RECIPIENT     (as slurmctld calls MailProg)
+    job-notice CONFIG.json -s SUBJECT RECIPIENT
+
+slurmctld runs MailProg as `MailProg -s SUBJECT RECIPIENT` (src/slurmctld/agent.c), so
+the installed command passes CONFIG.json itself (roles/job_notice, cluster_tools_lib
+command args).
 
 Slurm calls it only for jobs that asked (--mail-type, or SBATCH_MAIL_TYPE in the
 user's shell), once per event, with the job in its environment (SLURM_JOB_ID,

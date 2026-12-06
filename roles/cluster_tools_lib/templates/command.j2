@@ -8,6 +8,10 @@ sys.path.insert(0, "{{ cluster_tools_lib_dir }}")
 from cluster_tools.cli import line_output  # noqa: E402
 
 line_output()  # a line at a time into the journal, never held back (cli.line_output)
+{% if cluster_tools_lib_command.args | default([]) | length > 0 %}
+# The command's own first arguments (cluster_tools_lib_command.args), before its caller's.
+sys.argv[1:1] = {{ cluster_tools_lib_command.args | to_json }}
+{% endif %}
 from {{ cluster_tools_lib_command.module }} import main  # noqa: E402
 
 sys.exit(main())
