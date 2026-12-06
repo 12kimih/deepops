@@ -548,6 +548,8 @@
     prune: "{{ slurm_accounting_prune }}"
     revoke: "{{ slurm_accounting_revoke }}"
     priority_flags: "{{ (_slurm_priority.PriorityFlags | default('')).split(',') | select | list }}"
+    # What slurmctld counts, so a QoS limit on anything else fails the run.
+    accounting_storage_tres: "{{ (_slurm_conf_rendered | regex_findall('(?m)^AccountingStorageTRES=(\\S*)') | first | default('')).split(',') | select | list }}"
     # A preempted job gets as long to stop as one at its time limit: slurm.conf's
     # KillWait (Slurm's default 30 s when unset), one value for both.
     preempted_grace_time: "{{ (_slurm_conf_rendered | regex_findall('(?m)^KillWait=(\\d+)') | first | default(30)) | int }}"
