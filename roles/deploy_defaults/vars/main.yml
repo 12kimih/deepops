@@ -6,6 +6,7 @@ deepops_component_registry:
   # Time sync: present wherever a deploy runs while chrony_install is on; the site's own
   # with chrony_install false; removed only when named (a host must keep time).
   chrony:
+    user: false
     role: deepops_chrony
     removal: explicit
     managed: "{{ chrony_install }}"
@@ -16,32 +17,41 @@ deepops_component_registry:
   # no switch or group does; the site retires one in deepops_component_removals (NIS,
   # after every host reads LDAP). Servers first, then the clients that bind to them.
   ldap_server:
+    # Users meet it, but no step of its own: every step runs as a directory user: an account that does not resolve runs nothing
+    user: false
     removal: explicit
     rules:
       - {switch: "{{ ldap_suffix | length > 0 }}", group: ldap-server, first: true}
   nis_server:
+    user: false
     removal: explicit
     rules:
       - {switch: "{{ nis_domain | length > 0 }}", group: nis-master, first: true}
   nis_client:
+    user: false
     removal: explicit
     rules:
       - {switch: "{{ directory_service == 'nis' }}", group: all}
   sssd_client:
+    # Users meet it, but no step of its own: every step runs as a directory user: an account that does not resolve runs nothing
+    user: false
     removal: explicit
     rules:
       - {switch: "{{ directory_service == 'ldap' }}", group: all}
   rsyslog_server:
+    user: false
     rules:
       - {switch: "{{ slurm_enable_rsyslog_server }}", group: slurm-master, first: true}
       - {switch: "{{ kube_enable_rsyslog_server }}", group: kube_control_plane, first: true}
   rsyslog_client:
+    user: false
     rules:
       - {switch: "{{ slurm_enable_rsyslog_client }}", group: slurm-node}
       - {switch: "{{ kube_enable_rsyslog_client }}", group: k8s_cluster}
   # Removing it lifts every ban, and a site often installed it by hand before deepops
   # managed it: a switch left off never takes it away; deepops_component_removals does.
   fail2ban:
+    user: false
     removal: explicit
     rules:
       - {switch: "{{ slurm_enable_fail2ban }}", group: slurm-cluster}
@@ -50,11 +60,13 @@ deepops_component_registry:
   # (stopping it stops every container on the host, users' too), left alone where the
   # site manages Docker itself (docker_install: false).
   docker:
+    user: false
     removal: explicit
     managed: "{{ docker_install }}"
     rules: []
   # One registry for the cluster (its image store stays when it goes).
   standalone_container_registry:
+    user: false
     role: standalone-container-registry
     rules:
       - {switch: "{{ slurm_enable_container_registry }}", group: slurm-master}
@@ -62,11 +74,13 @@ deepops_component_registry:
     needs: [docker]
   # The registry cache proxy, and the hosts whose Docker pulls through it.
   nginx_docker_cache:
+    user: false
     role: nginx-docker-registry-cache
     rules:
       - {switch: "{{ slurm_enable_nginx_docker_cache }}", group: slurm-cache}
     needs: [docker]
   nginx_docker_cache_client:
+    user: false
     role: nginx-docker-registry-cache-client
     rules:
       - {switch: "{{ slurm_enable_nginx_docker_cache }}", group: slurm-node}
@@ -75,42 +89,51 @@ deepops_component_registry:
   # Discovery without it (never both). Cluster releases, decided on the first control
   # plane host.
   gpu_operator:
+    user: false
     role: nvidia-gpu-operator
     rules:
       - {switch: "{{ deepops_gpu_operator_enabled }}", group: kube_control_plane, first: true}
   k8s_gpu_plugin:
+    user: false
     role: nvidia-k8s-gpu-device-plugin
     rules:
       - {switch: "{{ not deepops_gpu_operator_enabled | bool }}", group: kube_control_plane, first: true}
   k8s_gpu_feature_discovery:
+    user: false
     role: nvidia-k8s-gpu-feature-discovery
     rules:
       - {switch: "{{ not deepops_gpu_operator_enabled | bool }}", group: kube_control_plane, first: true}
   # The NFS client provisioner, a cluster release.
   k8s_nfs_client:
+    user: false
     role: nfs-client-provisioner
     rules:
       - {switch: "{{ k8s_nfs_client_provisioner }}", group: kube_control_plane, first: true}
   # Monitoring. An entry's key is its variable prefix (<key>_state); role names the
   # role where that differs. Prometheus scrapes each exporter where it is present.
   prometheus:
+    user: false
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-metric}
     needs: [docker]
   alertmanager:
+    user: false
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-metric}
     needs: [docker]
   grafana:
+    user: [portal]
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-metric}
     needs: [docker, prometheus]
   node_exporter:
+    user: false
     role: prometheus-node-exporter
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-cluster}
     needs: [docker]
   ipmi_exporter:
+    user: false
     role: prometheus-ipmi-exporter
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-cluster}
@@ -119,6 +142,7 @@ deepops_component_registry:
     role: prometheus-slurm-exporter
     retired: "slurmctld serves its own metrics (MetricsType=metrics/openmetrics), 2026-11"
   dcgm_exporter:
+    user: false
     role: nvidia-dcgm-exporter
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-node}
@@ -126,58 +150,98 @@ deepops_component_registry:
   # Text files node_exporter publishes; the report reads Prometheus.
   # Each job's and login's I/O on every node, for the I/O notices and dashboards.
   io_usage:
+    user: [tool_usage_io]
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-cluster}
     needs: [node_exporter]
   # The facts of each host its alerts state (GPU processes outside jobs, memory by
   # person, failed units' results), on every host.
   host_evidence:
+    user: false
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-cluster}
     needs: [node_exporter]
   slurm_metrics:
+    user: false
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-metric}
     needs: [node_exporter]
   # Daily controller backups with a monthly restore test, on the first controller; the
   # role is absent until slurm_backup_destinations names one. The backup sets stay.
   slurm_backup:
+    user: false
     rules:
       - {switch: "{{ slurm_enable_backup }}", group: slurm-master, first: true}
   # Weekly DCGM diagnostics on the idle GPU nodes, run from the first controller; only
   # where the nodes have DCGM. Each node's last result stays.
   gpu_diag_idle:
+    user: false
     rules:
       - {switch: "{{ slurm_enable_gpu_diag_idle and install_dcgm }}", group: slurm-master, first: true}
   # iocost on the NFS servers' disks, from the site's measured models.
   io_fairness:
+    user: false
     rules:
       - {switch: "{{ slurm_enable_io_fairness }}", group: slurm-nfs}
   # Slurm's MailProg as Slack DMs, on every controller (MailProg must be on each).
   job_notice:
+    # Users meet it, but no step of its own: its Slack DMs reach a person's Slack, which no step can read
+    user: false
     rules:
       - {switch: "{{ slurm_enable_job_notices }}", group: slurm-master}
   # Who may not submit for now, on every controller (job_submit.lua reads it there).
   submit_holds:
+    user: [tool_usage_submit]
     rules:
       - {switch: "{{ slurm_enable_submit_holds }}", group: slurm-master}
   slurm_usage_report:
+    user: [tool_usage, policy_notices_alive]
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-metric}
     needs: [prometheus]
   open_ondemand:
+    user: [portal]
     rules:
       - {switch: "{{ slurm_install_open_ondemand }}", group: slurm-master, first: true}
   # Lmod and the hooks that give every shell `module`; the module trees are data.
   lmod:
+    user:
+      - module_avail
+      - module_commands
+      - env_bash_login
+      - env_bash_command
+      - env_zsh_login
+      - env_zsh_command
+      - job_modules
     rules:
       - {switch: "{{ slurm_install_lmod }}", group: slurm-cluster}
   cluster_tools:
+    user:
+      - tool_sq
+      - tool_sq_help
+      - tool_sq_detail
+      - tool_qos
+      - tool_qos_help
+      - tool_usage
+      - tool_usage_disk
+      - tool_usage_io
+      - tool_usage_gpu
+      - tool_usage_submit
+      - tool_usage_login_node
+      - env_bash_login
+      - env_bash_command
+      - env_zsh_login
+      - env_zsh_command
+      - docs_links
+      - uv_recipe
+      - job_uv_tmp
+      - policy_login_caps
     rules:
       - {switch: "{{ slurm_install_cluster_tools }}", group: slurm-cluster}
   # The NFS server's exports: every node's /home may hang on them, so never removed
   # implicitly (deepops_component_removals).
   nfs:
+    user: [storage_df]
     removal: explicit
     rules:
       - {switch: "{{ slurm_enable_nfs_server }}", group: slurm-nfs}
@@ -185,6 +249,7 @@ deepops_component_registry:
   # The mounts of those exports: unmounting /home under logged-in users fails or hangs,
   # so never removed implicitly either.
   nfs_client:
+    user: [storage_df, job_pyxis_mounts]
     removal: explicit
     rules:
       - {switch: "{{ slurm_enable_nfs_client_nodes }}", group: slurm-nfs-client}
@@ -192,6 +257,7 @@ deepops_component_registry:
   # switch, on Kubernetes hosts unless the GPU Operator brings it. Removing it breaks
   # every GPU job and needs a reboot, so only deepops_component_removals does.
   nvidia_driver:
+    user: [cuda_default_vs_driver, gpu_visible, gpu_cuda_default, gpu_graphics]
     removal: explicit
     rules:
       - {switch: "{{ slurm_cluster_install_nvidia_driver }}", group: slurm-cluster}
@@ -200,136 +266,180 @@ deepops_component_registry:
   # hook, the DCGM exporter under Docker), and Kubernetes hosts unless the GPU Operator
   # brings it with the driver.
   nvidia_container_toolkit:
+    user: [gpu_pyxis, gpu_podman_cdi]
     rules:
       - {switch: "{{ not deepops_gpu_operator_enabled | bool or gpu_operator_preinstalled_nvidia_software | bool }}", group: k8s_cluster}
   # The cap on GPU nodes; removing it resets each GPU to its default limit.
   nvidia_power_limit:
+    user: false
     rules:
       - {switch: "{{ slurm_cluster_configure_gpu_power_limit }}", group: slurm-node}
   pcie_acs:
+    user: false
     rules:
       - {switch: "{{ slurm_disable_pcie_acs }}", group: slurm-node}
   power_policy:
+    user: false
     rules:
       - {switch: "{{ slurm_enable_power_policy }}", group: slurm-cluster}
   # The NVIDIA HPC SDK, installed by the first login node into shared storage; it
   # registers with Lmod.
   hpcsdk:
+    user: [module_avail, module_commands]
     role: nvidia_hpc_sdk
     rules:
       - {switch: "{{ slurm_install_hpcsdk }}", group: slurm-login, first: true}
   # One system-wide CUDA toolkit from NVIDIA's repository.
   cuda:
+    user: [cuda_compile]
     role: nvidia_cuda
     rules:
       - {switch: "{{ slurm_install_cuda }}", group: slurm-cluster}
   # CUDA toolkits as Lmod modules, installed by the first controller into the shared
   # software tree every node mounts.
   cuda_toolkit:
+    user: [cuda_compile, cuda_default_vs_driver, job_modules, gpu_cuda_default]
     role: nvidia_cuda_toolkit
     rules:
       - {switch: "{{ slurm_install_cuda_toolkit }}", group: slurm-master, first: true}
   # EasyBuild, installed by the first controller into the shared software tree; what it
   # built is data.
   easybuild:
+    user: [module_avail, module_commands]
     role: easy-build
     rules:
       - {switch: "{{ slurm_install_easybuild }}", group: slurm-master, first: true}
   # enroot on login and compute hosts (its GPU hook runs the container toolkit); pyxis's
   # node setup needs it (its Slurm plugin follows the same switches in roles/slurm).
   enroot:
+    user:
+      - enroot_version
+      - enroot_helper_caps
+      - enroot_import
+      - enroot_create
+      - enroot_start
+      - enroot_remove
+      - enroot_credentials
+      - job_enroot
     rules:
       - {switch: "{{ slurm_install_enroot }}", group: slurm-cluster}
     needs: [nvidia_container_toolkit]
   pyxis:
+    user:
+      - job_pyxis_registry
+      - job_pyxis_squashfs
+      - job_pyxis_mounts
+      - job_pyxis_save_name
+      - gpu_pyxis
     rules:
       - {switch: "{{ slurm_install_enroot and slurm_install_pyxis }}", group: slurm-cluster}
     needs: [enroot]
   # Rootless Podman for image builds in CPU jobs (the users' stores stay when it goes).
   podman:
+    user: [podman_local, job_podman, job_podman_short_name, gpu_podman_cdi]
     rules:
       - {switch: "{{ slurm_install_podman }}", group: slurm-node}
   # The daily cleanup of users' podman storage and enroot cache; the stores themselves
   # are users' data and stay when it goes.
   container_storage_gc:
+    user: false
     rules:
       - {switch: "{{ slurm_enable_container_storage_gc }}", group: slurm-cluster}
   # The compute nodes' monthly update through Slurm's own reboot, run from the
   # controller (the round's timers and state).
   rolling_updates:
+    user: false
     rules:
       - {switch: "{{ slurm_enable_rolling_updates }}", group: slurm-master, first: true}
   # Open MPI built from source, where users build and run MPI programs.
   openmpi:
+    user: [job_mpi_pmix]
     rules:
       - {switch: "{{ slurm_cluster_install_openmpi }}", group: slurm-cluster}
   # The job directories' own filesystem on the compute nodes, before slurmd uses it.
   job_scratch:
+    user: [job_tmp, job_tmp_gone]
     rules:
       - {switch: "{{ slurm_enable_job_scratch }}", group: slurm-node}
   # Node Health Check on the compute nodes; slurmd's health check follows the switch.
   nhc:
+    user: false
     rules:
       - {switch: "{{ slurm_install_nhc }}", group: slurm-node}
   # NVIDIA DCGM on the GPU nodes (a node without GPUs gets nothing).
   dcgm:
+    user: false
     role: nvidia_dcgm
     rules:
       - {switch: "{{ install_dcgm }}", group: slurm-node}
   # Blocks tunnel services by name; absent hands DNS back to systemd-resolved's stub.
   dns_resolver:
+    user: false
     rules:
       - {switch: "{{ slurm_enable_dns_resolver }}", group: slurm-cluster}
   # What was changed on each host by hand (every host of the cluster).
   host_drift:
+    user: false
     rules:
       - {switch: "{{ slurm_enable_host_drift }}", group: slurm-cluster}
   # A hardware RAID controller's health from storcli, where the switch is on (host_vars:
   # only a host with such a controller has it).
   raid_metrics:
+    user: false
     rules:
       - {switch: "{{ slurm_enable_raid_metrics }}", group: slurm-cluster}
   # Its virtual drives' cache policy, where that switch is on (host_vars).
   raid_policy:
+    user: false
     rules:
       - {switch: "{{ slurm_enable_raid_policy }}", group: slurm-cluster}
   egress_policy:
+    user: false
     rules:
       - {switch: "{{ slurm_enable_egress_policy }}", group: slurm-cluster}
   ingress_policy:
+    user: false
     rules:
       - {switch: "{{ slurm_enable_ingress_policy }}", group: slurm-cluster}
   coredump:
+    user: false
     rules:
       - {switch: "{{ slurm_enable_coredump }}", group: slurm-cluster}
       - {switch: "{{ kube_enable_coredump }}", group: k8s_cluster}
   # The login nodes' disks, the home server's /home and the scratch server's /scratch
   # (disk_quota_filesystems per host).
   disk_quota:
+    user: [tool_usage_disk, policy_disk_limits]
     rules:
       - {switch: "{{ slurm_enable_disk_quota }}", group: slurm-login}
       - {switch: "{{ slurm_enable_disk_quota }}", group: slurm-nfs}
       - {switch: "{{ slurm_enable_disk_quota }}", group: scratch-server}
   # Each login's own /tmp and /var/tmp on the login nodes (pam_namespace).
   login_private_dirs:
+    user: [login_private_tmp]
     rules:
       - {switch: "{{ slurm_enable_login_private_dirs }}", group: slurm-login}
   # New SSH sessions per person on the login nodes (roles/ssh_rate): it only refuses,
   # so removing it takes nothing from anyone.
   ssh_rate:
+    user: false
     rules:
       - {switch: "{{ slurm_enable_ssh_rate }}", group: slurm-login}
   # Shared data and collaboration folders where /home is local; their data stays.
   shared_space:
+    user: [model_cache]
     rules:
       - {switch: "{{ slurm_enable_shared_space }}", group: slurm-nfs, first: true}
   # The fast scratch space, every person's directory on it (roles/scratch_space), on the
   # host whose local filesystem holds it. The directories are data: never removed.
   scratch_space:
+    user: [storage_df, tool_usage_disk]
     rules:
       - {switch: "{{ slurm_enable_scratch_space }}", group: scratch-server}
   # The cluster's Slack app (roles/cluster_bot), on one host: the first slurm-master.
   cluster_bot:
+    # Users meet it, but no step of its own: users drive it from Slack, which no step can
+    user: false
     rules:
       - {switch: "{{ slurm_enable_cluster_bot }}", group: slurm-master, first: true}
 
@@ -350,56 +460,129 @@ deepops_component_registry:
 #   operation  a step run on request (a drain, a window, a firmware update): registered,
 #              never recorded, since its run is no desired state
 deepops_managed_roles:
-  ai_agent_rules: {kind: policy, playbook: playbooks/slurm-cluster/ai-agent-rules.yml}
-  ara_server: {kind: permanent, playbook: playbooks/utilities/ara-server.yml}
-  autofs: {kind: permanent, playbook: playbooks/generic/authentication.yml}
+  ai_agent_rules: {kind: policy, playbook: playbooks/slurm-cluster/ai-agent-rules.yml, user: false}
+  ara_server: {kind: permanent, playbook: playbooks/utilities/ara-server.yml, user: false}
+  autofs: {kind: permanent, playbook: playbooks/generic/authentication.yml, user: false}
   # Records its boot files through component_record (owner sets), with no absent path.
-  bmc: {kind: permanent, playbook: playbooks/utilities/bmc.yml}
-  break_glass: {kind: policy, playbook: playbooks/generic/break-glass.yml}
-  cachefilesd: {kind: permanent, playbook: playbooks/generic/cachefilesd.yml}
+  bmc: {kind: permanent, playbook: playbooks/utilities/bmc.yml, user: false}
+  break_glass: {kind: policy, playbook: playbooks/generic/break-glass.yml, user: false}
+  cachefilesd: {kind: permanent, playbook: playbooks/generic/cachefilesd.yml, user: false}
   # The cluster_tools package (files/cluster_tools), one release per host, by any tool's play.
-  cluster_tools_lib: {kind: shared, playbook: playbooks/slurm-cluster/cluster-tools.yml}
-  cluster_sudoers: {kind: permanent, playbook: playbooks/generic/cluster-sudoers.yml}
-  deepops_hosts: {kind: oneshot, playbook: playbooks/generic/hosts.yml}
-  default_target: {kind: policy, playbook: playbooks/generic/default-target.yml}
-  dns-config: {kind: permanent, playbook: playbooks/generic/dns-config.yml}
-  docker-login: {kind: permanent, playbook: playbooks/container/docker-login.yml}
-  docker_socket_group: {kind: permanent, playbook: playbooks/container/docker-socket-group.yml}
-  facts: {kind: permanent, playbook: playbooks/slurm-cluster/nhc.yml}
-  host_baseline: {kind: permanent, playbook: playbooks/generic/host-baseline.yml}
-  journald: {kind: permanent, playbook: playbooks/generic/journald.yml}
-  k8s-internal-container-registry: {kind: permanent, playbook: playbooks/k8s-cluster/container-registry.yml}
-  kerberos_client: {kind: permanent, playbook: playbooks/generic/authentication.yml}
-  locale: {kind: policy, playbook: playbooks/generic/locale.yml}
-  login_shells: {kind: permanent, playbook: playbooks/generic/software.yml}
-  maas-controller: {kind: permanent, playbook: playbooks/provisioning/maas.yml}
-  maintenance: {kind: operation}
-  maintenance_window: {kind: policy, playbook: playbooks/utilities/maintenance-window.yml}
-  mofed: {kind: permanent, playbook: playbooks/utilities/mofed.yml}
-  move-home-dirs: {kind: oneshot, playbook: playbooks/generic/authentication.yml}
-  netapp-trident: {kind: permanent, playbook: playbooks/k8s-cluster/netapp-trident.yml}
-  netplan: {kind: permanent, playbook: playbooks/generic/netplan.yml}
-  node_user_policy: {kind: policy, playbook: playbooks/generic/node-user-policy.yml}
-  nvidia-dgx: {kind: permanent, playbook: playbooks/nvidia-dgx/nvidia-dgx.yml}
-  nvidia-dgx-firmware: {kind: operation}
-  nvidia-mig-manager: {kind: permanent, playbook: playbooks/nvidia-software/nvidia-mig.yml}
-  nvidia-network-operator: {kind: permanent, playbook: playbooks/k8s-cluster/nvidia-network-operator.yaml}
-  nvidia-peer-memory: {kind: permanent, playbook: playbooks/nvidia-software/nvidia-peer-memory.yml}
-  nvidia_ecc: {kind: policy, playbook: playbooks/nvidia-software/nvidia-ecc.yml}
-  os_updates: {kind: policy, playbook: playbooks/generic/os-updates.yml}
+  cluster_tools_lib:
+    kind: shared
+    playbook: playbooks/slurm-cluster/cluster-tools.yml
+    user: [tool_sq, tool_qos, tool_usage]
+  cluster_sudoers: {kind: permanent, playbook: playbooks/generic/cluster-sudoers.yml, user: false}
+  deepops_hosts: {kind: oneshot, playbook: playbooks/generic/hosts.yml, user: false}
+  default_target: {kind: policy, playbook: playbooks/generic/default-target.yml, user: false}
+  dns-config: {kind: permanent, playbook: playbooks/generic/dns-config.yml, user: false}
+  docker-login: {kind: permanent, playbook: playbooks/container/docker-login.yml, user: false}
+  docker_socket_group:
+    kind: permanent
+    playbook: playbooks/container/docker-socket-group.yml
+    user: false
+  facts: {kind: permanent, playbook: playbooks/slurm-cluster/nhc.yml, user: false}
+  host_baseline:
+    kind: permanent
+    playbook: playbooks/generic/host-baseline.yml
+    user: [job_tools]
+  journald: {kind: permanent, playbook: playbooks/generic/journald.yml, user: false}
+  k8s-internal-container-registry:
+    kind: permanent
+    playbook: playbooks/k8s-cluster/container-registry.yml
+    user: false
+  kerberos_client: {kind: permanent, playbook: playbooks/generic/authentication.yml, user: false}
+  locale: {kind: policy, playbook: playbooks/generic/locale.yml, user: false}
+  login_shells:
+    kind: permanent
+    playbook: playbooks/generic/software.yml
+    user: [env_bash_login, env_bash_command, env_zsh_login, env_zsh_command]
+  maas-controller: {kind: permanent, playbook: playbooks/provisioning/maas.yml, user: false}
+  maintenance: {kind: operation, user: false}
+  maintenance_window:
+    kind: policy
+    playbook: playbooks/utilities/maintenance-window.yml
+    user: false
+  mofed: {kind: permanent, playbook: playbooks/utilities/mofed.yml, user: false}
+  move-home-dirs: {kind: oneshot, playbook: playbooks/generic/authentication.yml, user: false}
+  netapp-trident:
+    kind: permanent
+    playbook: playbooks/k8s-cluster/netapp-trident.yml
+    user: false
+  netplan: {kind: permanent, playbook: playbooks/generic/netplan.yml, user: false}
+  node_user_policy: {kind: policy, playbook: playbooks/generic/node-user-policy.yml, user: false}
+  nvidia-dgx: {kind: permanent, playbook: playbooks/nvidia-dgx/nvidia-dgx.yml, user: false}
+  nvidia-dgx-firmware: {kind: operation, user: false}
+  nvidia-mig-manager:
+    kind: permanent
+    playbook: playbooks/nvidia-software/nvidia-mig.yml
+    user: false
+  nvidia-network-operator:
+    kind: permanent
+    playbook: playbooks/k8s-cluster/nvidia-network-operator.yaml
+    user: false
+  nvidia-peer-memory:
+    kind: permanent
+    playbook: playbooks/nvidia-software/nvidia-peer-memory.yml
+    user: false
+  nvidia_ecc: {kind: policy, playbook: playbooks/nvidia-software/nvidia-ecc.yml, user: false}
+  os_updates: {kind: policy, playbook: playbooks/generic/os-updates.yml, user: false}
   # Local accounts where there is no directory; with one, the directory's own play.
   people:
+    user: false
     kind: permanent
     playbook: "{{ 'playbooks/generic/people.yml' if directory_service == 'none' else 'playbooks/generic/authentication.yml' }}"
-  root_access: {kind: permanent, playbook: playbooks/generic/root-access.yml}
-  runai: {kind: policy, playbook: playbooks/k8s-cluster/runai.yml}
-  serial_console: {kind: permanent, playbook: playbooks/generic/serial-console.yml}
-  site_secrets: {kind: oneshot, playbook: playbooks/slurm-cluster/site-secrets.yml}
+  root_access: {kind: permanent, playbook: playbooks/generic/root-access.yml, user: false}
+  runai: {kind: policy, playbook: playbooks/k8s-cluster/runai.yml, user: false}
+  serial_console: {kind: permanent, playbook: playbooks/generic/serial-console.yml, user: false}
+  site_secrets: {kind: oneshot, playbook: playbooks/slurm-cluster/site-secrets.yml, user: false}
   # Slurm and MUNGE (one role): its absent path, which makes it a component with
   # removal: explicit, comes with the rework of its templates.
-  slurm: {kind: permanent, playbook: playbooks/slurm-cluster/slurm.yml}
-  sshd: {kind: permanent, playbook: playbooks/generic/sshd.yml}
-  stale_files: {kind: permanent, playbook: playbooks/utilities/stale-files.yml}
+  slurm:
+    kind: permanent
+    playbook: playbooks/slurm-cluster/slurm.yml
+    user:
+      - slurm_sinfo
+      - slurm_sinfo_nodes
+      - slurm_sinfo_format
+      - slurm_squeue
+      - slurm_squeue_me
+      - slurm_squeue_start
+      - slurm_show_partition
+      - slurm_show_config
+      - slurm_show_node
+      - slurm_show_hostnames
+      - slurm_sprio
+      - slurm_sshare
+      - slurm_assoc
+      - slurm_qos
+      - slurm_sacct_mine
+      - slurm_sreport
+      - job_batch
+      - job_accounting
+      - job_seff
+      - job_srun
+      - job_info
+      - job_environment
+      - job_memory_limit
+      - job_ssh_adopt
+      - job_array
+      - job_scancel
+      - gpu_rule_baseline
+      - gpu_rule_unknown_type
+      - gpu_rule_untyped
+      - gpu_rule_count
+      - gpu_rule_memory
+      - gpu_rule_two_types
+      - gpu_rule_interactive_qos
+      - gpu_idle_check
+      - gpu_job
+      - gpu_allocation
+  sshd:
+    kind: permanent
+    playbook: playbooks/generic/sshd.yml
+    user: [job_ssh_adopt, job_ssh_refused]
+  stale_files: {kind: permanent, playbook: playbooks/utilities/stale-files.yml, user: false}
 
 # This host's desired state of each component: present or absent.
 deepops_components: >-

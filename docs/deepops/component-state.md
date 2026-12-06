@@ -179,6 +179,13 @@ A component the site manages itself (`managed: false` in its entry, such as Dock
 A playbook that needs a component on its own hosts whatever the map says
 (`ngc-ready-server.yml` needs Docker) imports it with `deepops_phase: require`.
 
+Every entry, and every managed role below the registry, also says whether users use it:
+`user:` names the steps of `scripts/validation/validate_user_paths.py` that prove it as an
+ordinary user, or is `false`. A deploy runs as root, so only those steps show that what
+users are told to do works. `scripts/validation/user_paths_coverage.py check` (part of
+`scripts/check.sh`) fails when an entry does not say, names a step the suite lacks, or a
+step proves no entry.
+
 ## What a deploy records
 
 Every role a play applies whole that changes a host has an entry: a component in

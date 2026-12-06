@@ -65,6 +65,9 @@ step "style is normalized" "${python}" scripts/deepops/normalize-ansible-style.p
 step "generated docs are current" "${python}" scripts/docs/generate.py --check
 step "generated dashboards are current" "${python}" scripts/dashboards/build.py --check
 step "generated component playbook rules are current" "${python}" scripts/deepops/component_playbooks.py --check
+# Each component users use names the user-path steps proving it, and every command in
+# this repository's user pages has a step or a reason it cannot (scripts/validation).
+step "every user-facing component and documented command has a user-path step" "${python}" scripts/validation/user_paths_coverage.py check
 step "alert evidence annotations are what their macros say" "${python}" scripts/deepops/alert_evidence.py --check
 step "the alert reference is what the rules say" "${python}" scripts/deepops/alert_reference.py --check
 step "role templates parse as Jinja" "${python}" scripts/deepops/check-template-syntax.py

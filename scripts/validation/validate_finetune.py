@@ -9,12 +9,12 @@ Exit codes: 0 ready, 1 not ready, 2 bad input. Training is never validated.
 import argparse
 import json
 import math
-import os
 from pathlib import Path, PurePosixPath
 import re
 import socket
 import sys
 
+import slurm_job
 from validate_model_cache import validate as validate_cache
 
 # Slurm's replies are read by the cluster tools' one Slurm module (its JSON queries, its
@@ -221,9 +221,10 @@ def validate(args):
     )
     if args.gpu_smoke and not result["errors"]:
         result["gpu_smoke_ran"] = True
+        name = slurm_job.job_name("deepops-validate")
         command = [
             "srun",
-            "--job-name=deepops-validate-%d" % os.getpid(),
+            "--job-name=" + name,
             "--nodes=1",
             "--ntasks=1",
             "--gpus=1",
@@ -236,7 +237,8 @@ def validate(args):
             "--query-gpu=index,name",
             "--format=csv,noheader",
         ]
-        rc, output, _ = run(command, args.timeout)
+        # A timed-out or interrupted srun leaves its job queued: slurm_job cancels it.
+        rc, output, _ = slurm_job.run_job(run, command, name, args.timeout)
         result["gpu_smoke_ok"] = rc == 0 and bool(re.fullmatch(r"\d+,\s*[^\n,]+", output))
         if not result["gpu_smoke_ok"]:
             result["errors"].append(

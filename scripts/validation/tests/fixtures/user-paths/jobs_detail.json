@@ -1,0 +1,2920 @@
+{
+ "errors": [],
+ "jobs": [
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 40,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:a100:4(IDX:0-3)"
+   ],
+   "job_id": 1000,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job0",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node5",
+   "partition": "a100-2",
+   "priority": {
+    "infinite": false,
+    "number": 10288,
+    "set": true
+   },
+   "qos": "teama",
+   "start_time": {
+    "infinite": false,
+    "number": 1796178145,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796177983,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 8640,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=40,mem=215G,node=1,billing=4,gres/gpu=4,gres/gpu:a100=4",
+   "tres_per_node": "gres/gpu:a100:4",
+   "tres_req_str": "cpu=1,mem=6.50G,node=1,billing=4,gres/gpu=4,gres/gpu:a100=4",
+   "user_name": "user0"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 40,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:a100:4(IDX:0,2,6-7)"
+   ],
+   "job_id": 1001,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job1",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node3",
+   "partition": "a100-2",
+   "priority": {
+    "infinite": false,
+    "number": 193,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796500654,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796494076,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=40,mem=215G,node=1,billing=4,gres/gpu=4,gres/gpu:a100=4",
+   "tres_per_node": "gres/gpu:a100:4",
+   "tres_req_str": "cpu=1,mem=6.50G,node=1,billing=4,gres/gpu=4,gres/gpu:a100=4",
+   "user_name": "user1"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 10,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:1)"
+   ],
+   "job_id": 1008,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job8",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node2",
+   "partition": "h100-1",
+   "priority": {
+    "infinite": false,
+    "number": 10250,
+    "set": true
+   },
+   "qos": "teamb",
+   "start_time": {
+    "infinite": false,
+    "number": 1796195117,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796187775,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 8640,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user1"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 16,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:a100:2(IDX:2-3)"
+   ],
+   "job_id": 1011,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job11",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node8",
+   "partition": "a100-1",
+   "priority": {
+    "infinite": false,
+    "number": 10134,
+    "set": true
+   },
+   "qos": "teamc",
+   "start_time": {
+    "infinite": false,
+    "number": 1796446378,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796446256,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=16,mem=104G,node=1,billing=2,gres/gpu=2,gres/gpu:a100=2",
+   "tres_per_node": "gres/gpu:a100:2",
+   "tres_req_str": "cpu=1,mem=6.50G,node=1,billing=2,gres/gpu=2,gres/gpu:a100=2",
+   "user_name": "user4"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 10,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:a100:1(IDX:5)"
+   ],
+   "job_id": 1012,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job12",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node1",
+   "partition": "a100-2",
+   "priority": {
+    "infinite": false,
+    "number": 10134,
+    "set": true
+   },
+   "qos": "teamc",
+   "start_time": {
+    "infinite": false,
+    "number": 1796473949,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796361665,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1,gres/gpu:a100=1",
+   "tres_per_node": "gres/gpu:a100:1",
+   "tres_req_str": "cpu=1,mem=6.50G,node=1,billing=1,gres/gpu=1,gres/gpu:a100=1",
+   "user_name": "user5"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 40,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:a100:4(IDX:0-2,4)"
+   ],
+   "job_id": 1017,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job17",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node1",
+   "partition": "a100-2",
+   "priority": {
+    "infinite": false,
+    "number": 10153,
+    "set": true
+   },
+   "qos": "teamc",
+   "start_time": {
+    "infinite": false,
+    "number": 1796471006,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796470863,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 10080,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=40,mem=215G,node=1,billing=4,gres/gpu=4,gres/gpu:a100=4",
+   "tres_per_node": "gres/gpu:a100:4",
+   "tres_req_str": "cpu=1,mem=6.50G,node=1,billing=4,gres/gpu=4,gres/gpu:a100=4",
+   "user_name": "user3"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 3,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 16,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:1)"
+   ],
+   "job_id": 1019,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job19",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node7",
+   "partition": "h100-2",
+   "priority": {
+    "infinite": false,
+    "number": 5041,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796497194,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796475751,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=16,mem=56.50G,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user5"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 64,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:4(IDX:0,5-7)"
+   ],
+   "job_id": 1020,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job20",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node6",
+   "partition": "h100-2",
+   "priority": {
+    "infinite": false,
+    "number": 10230,
+    "set": true
+   },
+   "qos": "teamc",
+   "start_time": {
+    "infinite": false,
+    "number": 1796486415,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796479435,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 4320,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=64,mem=226G,node=1,billing=6,gres/gpu=4,gres/gpu:h100=4",
+   "tres_per_node": "gres/gpu:h100:4",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=6,gres/gpu=4,gres/gpu:h100=4",
+   "user_name": "user6"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 5,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 10,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:7)"
+   ],
+   "job_id": 1021,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job21",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node2",
+   "partition": "h100-1",
+   "priority": {
+    "infinite": false,
+    "number": 10250,
+    "set": true
+   },
+   "qos": "teama",
+   "start_time": {
+    "infinite": false,
+    "number": 1796491392,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796486155,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 600,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user0"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 3,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 16,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:5)"
+   ],
+   "job_id": 1022,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job22",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node7",
+   "partition": "h100-2",
+   "priority": {
+    "infinite": false,
+    "number": 230,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796486735,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796486734,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=16,mem=56.50G,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user1"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 10,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:2)"
+   ],
+   "job_id": 1023,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job23",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node2",
+   "partition": "h100-1",
+   "priority": {
+    "infinite": false,
+    "number": 153,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796507844,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796507567,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user2"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 16,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:4)"
+   ],
+   "job_id": 1024,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job24",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node7",
+   "partition": "h100-2",
+   "priority": {
+    "infinite": false,
+    "number": 230,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796486735,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796486734,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=16,mem=56.50G,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user3"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 2,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 16,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:2)"
+   ],
+   "job_id": 1025,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job25",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node7",
+   "partition": "h100-2",
+   "priority": {
+    "infinite": false,
+    "number": 230,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796486735,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796486734,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=16,mem=56.50G,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user4"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 16,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:0)"
+   ],
+   "job_id": 1029,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job29",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node7",
+   "partition": "h100-2",
+   "priority": {
+    "infinite": false,
+    "number": 57,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796499293,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796497643,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 600,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=16,mem=56.50G,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user1"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 16,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:a100:2(IDX:0-1)"
+   ],
+   "job_id": 1033,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job33",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node8",
+   "partition": "a100-1",
+   "priority": {
+    "infinite": false,
+    "number": 10096,
+    "set": true
+   },
+   "qos": "teamc",
+   "start_time": {
+    "infinite": false,
+    "number": 1796494044,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796493924,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 4320,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=16,mem=104G,node=1,billing=2,gres/gpu=2,gres/gpu:a100=2",
+   "tres_per_node": "gres/gpu:a100:2",
+   "tres_req_str": "cpu=1,mem=6.50G,node=1,billing=2,gres/gpu=2,gres/gpu:a100=2",
+   "user_name": "user5"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 10,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:a100:1(IDX:7)"
+   ],
+   "job_id": 1034,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job34",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node5",
+   "partition": "a100-2",
+   "priority": {
+    "infinite": false,
+    "number": 10096,
+    "set": true
+   },
+   "qos": "teamc",
+   "start_time": {
+    "infinite": false,
+    "number": 1796494054,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796493924,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 4320,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1,gres/gpu:a100=1",
+   "tres_per_node": "gres/gpu:a100:1",
+   "tres_req_str": "cpu=1,mem=6.50G,node=1,billing=1,gres/gpu=1,gres/gpu:a100=1",
+   "user_name": "user6"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 10,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:a100:1(IDX:4)"
+   ],
+   "job_id": 1035,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job35",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node3",
+   "partition": "a100-2",
+   "priority": {
+    "infinite": false,
+    "number": 10096,
+    "set": true
+   },
+   "qos": "teamc",
+   "start_time": {
+    "infinite": false,
+    "number": 1796494076,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796493924,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 4320,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1,gres/gpu:a100=1",
+   "tres_per_node": "gres/gpu:a100:1",
+   "tres_req_str": "cpu=1,mem=6.50G,node=1,billing=1,gres/gpu=1,gres/gpu:a100=1",
+   "user_name": "user0"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 10,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:a100:1(IDX:4)"
+   ],
+   "job_id": 1036,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job36",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node5",
+   "partition": "a100-2",
+   "priority": {
+    "infinite": false,
+    "number": 10096,
+    "set": true
+   },
+   "qos": "teamc",
+   "start_time": {
+    "infinite": false,
+    "number": 1796494504,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796493925,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 4320,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1,gres/gpu:a100=1",
+   "tres_per_node": "gres/gpu:a100:1",
+   "tres_req_str": "cpu=1,mem=6.50G,node=1,billing=1,gres/gpu=1,gres/gpu:a100=1",
+   "user_name": "user1"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 10,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:a100:1(IDX:6)"
+   ],
+   "job_id": 1037,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job37",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node5",
+   "partition": "a100-2",
+   "priority": {
+    "infinite": false,
+    "number": 10096,
+    "set": true
+   },
+   "qos": "teamc",
+   "start_time": {
+    "infinite": false,
+    "number": 1796494903,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796493925,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 4320,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1,gres/gpu:a100=1",
+   "tres_per_node": "gres/gpu:a100:1",
+   "tres_req_str": "cpu=1,mem=6.50G,node=1,billing=1,gres/gpu=1,gres/gpu:a100=1",
+   "user_name": "user2"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 3,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 10,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:a100:1(IDX:3)"
+   ],
+   "job_id": 1038,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job38",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node1",
+   "partition": "a100-2",
+   "priority": {
+    "infinite": false,
+    "number": 97,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796503564,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796493925,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1,gres/gpu:a100=1",
+   "tres_per_node": "gres/gpu:a100:1",
+   "tres_req_str": "cpu=1,mem=6.50G,node=1,billing=1,gres/gpu=1,gres/gpu:a100=1",
+   "user_name": "user3"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 16,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:2)"
+   ],
+   "job_id": 1042,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job42",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node6",
+   "partition": "h100-2",
+   "priority": {
+    "infinite": false,
+    "number": 10076,
+    "set": true
+   },
+   "qos": "teamd",
+   "start_time": {
+    "infinite": false,
+    "number": 1796496654,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796496644,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 600,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=16,mem=56.50G,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user0"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "gres_detail": [],
+   "job_id": 1044,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job44",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node4",
+   "partition": "h100-1",
+   "priority": {
+    "infinite": false,
+    "number": 96,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796496897,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796496895,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1430,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=1,mem=4G,node=1",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=1,mem=4G,node=1",
+   "user_name": "user2"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 16,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:3)"
+   ],
+   "job_id": 1045,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job45",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node6",
+   "partition": "h100-2",
+   "priority": {
+    "infinite": false,
+    "number": 96,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796496901,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796496897,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=16,mem=56.50G,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user3"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 16,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:6)"
+   ],
+   "job_id": 1046,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job46",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node7",
+   "partition": "h100-2",
+   "priority": {
+    "infinite": false,
+    "number": 96,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796496901,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796496898,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=16,mem=56.50G,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user4"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 2,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 16,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:3)"
+   ],
+   "job_id": 1047,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job47",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node7",
+   "partition": "h100-2",
+   "priority": {
+    "infinite": false,
+    "number": 96,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796496901,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796496898,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=16,mem=56.50G,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user5"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 3,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 16,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:7)"
+   ],
+   "job_id": 1048,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job48",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node7",
+   "partition": "h100-2",
+   "priority": {
+    "infinite": false,
+    "number": 96,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796496901,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796496898,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=16,mem=56.50G,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user6"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 5,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 16,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:4)"
+   ],
+   "job_id": 1050,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job50",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node6",
+   "partition": "h100-2",
+   "priority": {
+    "infinite": false,
+    "number": 96,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796498700,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796496898,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=16,mem=56.50G,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user1"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 10,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:6)"
+   ],
+   "job_id": 1051,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job51",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node4",
+   "partition": "h100-1",
+   "priority": {
+    "infinite": false,
+    "number": 10269,
+    "set": true
+   },
+   "qos": "teamc",
+   "start_time": {
+    "infinite": false,
+    "number": 1796507724,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796507569,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 10080,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user2"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 10,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:0)"
+   ],
+   "job_id": 1052,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job52",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node4",
+   "partition": "h100-1",
+   "priority": {
+    "infinite": false,
+    "number": 134,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796498524,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796498417,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user3"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 16,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:1)"
+   ],
+   "job_id": 1054,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job54",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node6",
+   "partition": "h100-2",
+   "priority": {
+    "infinite": false,
+    "number": 134,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796500313,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796499910,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=16,mem=56.50G,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user5"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 2,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 10,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:0)"
+   ],
+   "job_id": 1055,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job55",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node2",
+   "partition": "h100-1",
+   "priority": {
+    "infinite": false,
+    "number": 5040,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796500403,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796487537,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user6"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 10,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:a100:1(IDX:3)"
+   ],
+   "job_id": 1056,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job56",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node3",
+   "partition": "a100-2",
+   "priority": {
+    "infinite": false,
+    "number": 97,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796503029,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796493925,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1,gres/gpu:a100=1",
+   "tres_per_node": "gres/gpu:a100:1",
+   "tres_req_str": "cpu=1,mem=6.50G,node=1,billing=1,gres/gpu=1,gres/gpu:a100=1",
+   "user_name": "user0"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 10,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:a100:1(IDX:5)"
+   ],
+   "job_id": 1057,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job57",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node3",
+   "partition": "a100-2",
+   "priority": {
+    "infinite": false,
+    "number": 97,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796503052,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796493925,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1,gres/gpu:a100=1",
+   "tres_per_node": "gres/gpu:a100:1",
+   "tres_req_str": "cpu=1,mem=6.50G,node=1,billing=1,gres/gpu=1,gres/gpu:a100=1",
+   "user_name": "user1"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 20,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:2(IDX:3,5)"
+   ],
+   "job_id": 1058,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job58",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node2",
+   "partition": "h100-1",
+   "priority": {
+    "infinite": false,
+    "number": 19,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796506624,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796503126,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=20,mem=107.50G,node=1,billing=3,gres/gpu=2,gres/gpu:h100=2",
+   "tres_per_node": "gres/gpu:h100:2",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=3,gres/gpu=2,gres/gpu:h100=2",
+   "user_name": "user2"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 2,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 10,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:a100:1(IDX:7)"
+   ],
+   "job_id": 1059,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job59",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node1",
+   "partition": "a100-2",
+   "priority": {
+    "infinite": false,
+    "number": 97,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796503305,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796493925,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1,gres/gpu:a100=1",
+   "tres_per_node": "gres/gpu:a100:1",
+   "tres_req_str": "cpu=1,mem=6.50G,node=1,billing=1,gres/gpu=1,gres/gpu:a100=1",
+   "user_name": "user3"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 10,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:6)"
+   ],
+   "job_id": 1061,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job61",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node2",
+   "partition": "h100-1",
+   "priority": {
+    "infinite": false,
+    "number": 10057,
+    "set": true
+   },
+   "qos": "teamd",
+   "start_time": {
+    "infinite": false,
+    "number": 1796503844,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796503844,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 540,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user5"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 10,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:4)"
+   ],
+   "job_id": 1063,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job63",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node2",
+   "partition": "h100-1",
+   "priority": {
+    "infinite": false,
+    "number": 10060,
+    "set": true
+   },
+   "qos": "teamd",
+   "start_time": {
+    "infinite": false,
+    "number": 1796504931,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796489451,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 600,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user0"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 10,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:a100:1(IDX:5)"
+   ],
+   "job_id": 1064,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job64",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node5",
+   "partition": "a100-2",
+   "priority": {
+    "infinite": false,
+    "number": 173,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796505657,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796505657,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1,gres/gpu:a100=1",
+   "tres_per_node": "gres/gpu:a100:1",
+   "tres_req_str": "cpu=1,mem=6.50G,node=1,billing=1,gres/gpu=1,gres/gpu:a100=1",
+   "user_name": "user1"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 3,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 10,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:1(IDX:1)"
+   ],
+   "job_id": 1065,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job65",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node4",
+   "partition": "h100-1",
+   "priority": {
+    "infinite": false,
+    "number": 10062,
+    "set": true
+   },
+   "qos": "teamd",
+   "start_time": {
+    "infinite": false,
+    "number": 1796506808,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796475063,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 600,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=10,mem=55040M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "tres_per_node": "gres/gpu:h100:1",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=1,gres/gpu=1,gres/gpu:h100=1",
+   "user_name": "user2"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 40,
+    "set": true
+   },
+   "gres_detail": [
+    "gpu:h100:4(IDX:2-5)"
+   ],
+   "job_id": 1066,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job66",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node4",
+   "partition": "h100-1",
+   "priority": {
+    "infinite": false,
+    "number": 10019,
+    "set": true
+   },
+   "qos": "teama",
+   "start_time": {
+    "infinite": false,
+    "number": 1796507572,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796507431,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=40,mem=215G,node=1,billing=6,gres/gpu=4,gres/gpu:h100=4",
+   "tres_per_node": "gres/gpu:h100:4",
+   "tres_req_str": "cpu=1,mem=5504M,node=1,billing=6,gres/gpu=4,gres/gpu:h100=4",
+   "user_name": "user3"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": false
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 4,
+    "set": true
+   },
+   "gres_detail": [],
+   "job_id": 1067,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job67",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node8",
+   "partition": "a100-1",
+   "priority": {
+    "infinite": false,
+    "number": 76,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796508042,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796508037,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 720,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=4,mem=26G,node=1",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=4,mem=26G,node=1",
+   "user_name": "user4"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 12,
+    "set": true
+   },
+   "gres_detail": [],
+   "job_id": 1071,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job71",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node8",
+   "partition": "a100-1",
+   "priority": {
+    "infinite": false,
+    "number": 173,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796508904,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796508904,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=12,mem=78G,node=1",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=12,mem=78G,node=1",
+   "user_name": "user1"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 12,
+    "set": true
+   },
+   "gres_detail": [],
+   "job_id": 1072,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job72",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node8",
+   "partition": "a100-1",
+   "priority": {
+    "infinite": false,
+    "number": 173,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796508905,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796508904,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=12,mem=78G,node=1",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=12,mem=78G,node=1",
+   "user_name": "user2"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 2,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 12,
+    "set": true
+   },
+   "gres_detail": [],
+   "job_id": 1073,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job73",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node8",
+   "partition": "a100-1",
+   "priority": {
+    "infinite": false,
+    "number": 173,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796508905,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796508904,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=12,mem=78G,node=1",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=12,mem=78G,node=1",
+   "user_name": "user3"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 3,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 12,
+    "set": true
+   },
+   "gres_detail": [],
+   "job_id": 1074,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job74",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node5",
+   "partition": "a100-2",
+   "priority": {
+    "infinite": false,
+    "number": 173,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796508905,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796508904,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=12,mem=64.50G,node=1",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=12,mem=78G,node=1",
+   "user_name": "user4"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 4,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 12,
+    "set": true
+   },
+   "gres_detail": [],
+   "job_id": 1075,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job75",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node3",
+   "partition": "a100-2",
+   "priority": {
+    "infinite": false,
+    "number": 173,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796508905,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796508904,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=12,mem=64.50G,node=1",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=12,mem=78G,node=1",
+   "user_name": "user5"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 5,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 12,
+    "set": true
+   },
+   "gres_detail": [],
+   "job_id": 1076,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job76",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node2",
+   "partition": "h100-1",
+   "priority": {
+    "infinite": false,
+    "number": 173,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796508905,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796508904,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=12,mem=64.50G,node=1",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=12,mem=78G,node=1",
+   "user_name": "user6"
+  },
+  {
+   "account": "acct",
+   "array_job_id": {
+    "infinite": false,
+    "number": 0,
+    "set": true
+   },
+   "array_task_id": {
+    "infinite": false,
+    "number": 6,
+    "set": true
+   },
+   "array_task_string": "",
+   "cpus": {
+    "infinite": false,
+    "number": 12,
+    "set": true
+   },
+   "gres_detail": [],
+   "job_id": 1077,
+   "job_state": [
+    "RUNNING"
+   ],
+   "name": "job77",
+   "node_count": {
+    "infinite": false,
+    "number": 1,
+    "set": true
+   },
+   "nodes": "node7",
+   "partition": "h100-2",
+   "priority": {
+    "infinite": false,
+    "number": 173,
+    "set": true
+   },
+   "qos": "standby",
+   "start_time": {
+    "infinite": false,
+    "number": 1796508905,
+    "set": true
+   },
+   "state_description": "",
+   "state_reason": "None",
+   "submit_time": {
+    "infinite": false,
+    "number": 1796508904,
+    "set": true
+   },
+   "time_limit": {
+    "infinite": false,
+    "number": 1440,
+    "set": true
+   },
+   "tres_alloc_str": "cpu=12,mem=43392M,node=1",
+   "tres_per_node": "",
+   "tres_req_str": "cpu=12,mem=78G,node=1",
+   "user_name": "user0"
+  }
+ ],
+ "meta": {
+  "slurm": {
+   "release": "26.05.6"
+  }
+ }
+}
