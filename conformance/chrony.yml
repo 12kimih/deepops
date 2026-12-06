@@ -1,0 +1,85 @@
+---
+# Time sync with chrony (roles/deepops_chrony), Ubuntu 24.04's package (4.5 with
+# backported fixes; upstream is at 4.9). From the upstream conformance audit of
+# 2026-12-06 (os-base group, "Time sync"). The man pages were read installed; their noble
+# pages are the same text.
+upstreams:
+  - name: chrony
+    pin: roles/deepops_chrony/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    unaudited: [Ubuntu jammy, EL 8, EL 9]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [deepops_chrony]
+    release_notes: https://chrony-project.org/news.html
+    documents:
+      - {url: https://manpages.ubuntu.com/manpages/noble/man5/chrony.conf.5.html, title: chrony.conf(5) (chrony 4.5), read: 2026-12-06}
+      - {url: https://chrony-project.org/news.html, title: chrony news, read: 2026-12-06}
+    requirements:
+      - id: package-defaults
+        text: The package's reference config on Ubuntu 24.04 sets confdir, sourcedir /etc/chrony/sources.d, keyfile, driftfile, ntsdumpdir, logdir, maxupdateskew 100.0, rtcsync, makestep 1 3 and leapsectz right/UTC; the template keeps them.
+        source: "observed: /usr/share/chrony/chrony.conf, chrony 4.5-1ubuntu4.2"
+        code: [roles/deepops_chrony/templates/chrony.conf.j2#leapsectz, roles/deepops_chrony/vars/debian.yml#chrony_config_confdir, roles/deepops_chrony/vars/debian.yml#chrony_config_sourcedir]
+        verdict: conforms
+      - id: dhcp-sourcedir
+        text: The package default's sourcedir /run/chrony-dhcp (NTP servers from DHCP) is dropped without a written reason.
+        source: "observed: /usr/share/chrony/chrony.conf, chrony 4.5-1ubuntu4.2"
+        code: [roles/deepops_chrony/vars/debian.yml#chrony_config_sourcedir]
+        verdict: open
+        finding: os-base T3
+        until: 2027-01-05
+      - id: orphan-peers
+        text: 'Orphan mode: "Each server needs to be configured to poll all other servers", all with the same local line; a serving host lists only chrony_upstream and never the other serving hosts, so with two or more they fall back to their own clocks at one stratum and clients can diverge.'
+        source: https://manpages.ubuntu.com/manpages/noble/man5/chrony.conf.5.html
+        code: [roles/deepops_chrony/defaults/main.yml#chrony_serve_hosts, roles/deepops_chrony/defaults/main.yml#chrony_serve_orphan_stratum]
+        verdict: open
+        finding: os-base T1
+        until: 2027-01-05
+      - id: allow
+        text: A serving host allows the client networks.
+        source: https://manpages.ubuntu.com/manpages/noble/man5/chrony.conf.5.html
+        code: [roles/deepops_chrony/defaults/main.yml#chrony_serve_networks]
+        verdict: conforms
+      - id: command-local
+        text: Command access local only; since 2.2 commands authenticate only through the Unix socket.
+        source: "observed: /usr/share/doc/chrony/NEWS.gz, chrony 4.5-1ubuntu4.2"
+        code: [roles/deepops_chrony/templates/chrony.conf.j2#bindcmdaddress 127.0.0.1]
+        verdict: conforms
+      - id: reach-check
+        text: A source is reachable after configuring (chronyc -n -c sources, reach not 0).
+        source: "observed: chronyc -n sources as an unprivileged user, chrony 4.5-1ubuntu4.2"
+        code: ["roles/deepops_chrony/tasks/present.yml#Check chrony reaches a time source"]
+        verdict: conforms
+      - id: restart-on-change
+        text: A configuration change restarts chronyd; only sources.d files are taken with chronyc reload sources.
+        source: "observed: /etc/chrony/sources.d/README, chrony 4.5-1ubuntu4.2"
+        code: ["roles/deepops_chrony/handlers/main.yml#Restart chrony"]
+        verdict: conforms
+      - id: one-time-daemon
+        text: chrony and systemd-timesyncd are not run together; removal installs timesyncd first and apt takes chrony out, relying on both packages providing time-daemon.
+        source: "observed: apt-cache show was not run for chrony or systemd-timesyncd, Ubuntu 24.04"
+        code: ["roles/deepops_chrony/tasks/absent.yml#Hand time sync back to systemd-timesyncd"]
+        verdict: open
+        finding: "cannot verify: the package metadata (chrony and systemd-timesyncd both provide time-daemon) was not read; the report's row judged it CONFORMS on the role's comment (T-C4)"
+        until: 2027-01-05
+    assumptions:
+      - id: rtcsync
+        kind: other
+        text: With rtcsync "the RTC copy is performed by the kernel every 11 minutes".
+        source: https://manpages.ubuntu.com/manpages/noble/man5/chrony.conf.5.html
+        code: [roles/deepops_chrony/templates/chrony.conf.j2#rtcsync]
+      - id: makestep
+        kind: other
+        text: makestep 1 3 steps the clock when it is off by more than a second, in the first three updates only.
+        source: https://manpages.ubuntu.com/manpages/noble/man5/chrony.conf.5.html
+        code: [roles/deepops_chrony/templates/chrony.conf.j2#makestep 1 3]
+      - id: upgrade-restart
+        kind: maintainer-script
+        text: chrony's postinst restarts chrony on upgrade, and chrony is not held from unattended upgrades.
+        source: "observed: /var/lib/dpkg/info/chrony.postinst, chrony 4.5-1ubuntu4.2"
+        code: [roles/os_updates/defaults/main.yml#os_updates_held_back]
+    commands:
+      - {command: "chronyc -n tracking (Leap status : Normal, a small offset)", needs: [command-local, reach-check]}
+      - {command: "chronyc -n -c sources (at least one source with reach not 0)", needs: [command-local, reach-check]}
+    own_settings:
+      chrony_service_enabled: deepops' own switch for enabling the chrony unit at boot; no chrony capability.

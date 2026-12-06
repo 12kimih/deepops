@@ -1,0 +1,113 @@
+---
+# Per-user and project disk quotas (roles/disk_quota, cluster_tools.disk_quota): the
+# kernel's ext4 and XFS quotas, set with Ubuntu's quota tools, unpinned. From the
+# upstream conformance audit (storage group, section 4, and section 11 for the scan).
+# Man pages are the installed ones of the audited packages.
+upstreams:
+  - name: quota tools (quota)
+    pin: roles/disk_quota/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    unaudited: [Ubuntu jammy, EL 8, EL 9]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [disk_quota]
+    release_notes: https://documentation.ubuntu.com/release-notes/
+    documents:
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/admin-guide/ext4.rst", title: "Linux v6.8, ext4 General Information", read: 2026-12-06}
+      - {url: "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/plain/fs/ext4/super.c?h=v6.8", title: "Linux v6.8, fs/ext4/super.c", read: 2026-12-06}
+      - {url: "man:quotacheck(8)", title: "quotacheck(8), quota 4.06-1build6 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:xfs_quota(8)", title: "xfs_quota(8), xfsprogs 6.6.0-1ubuntu2.1 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:xfs(5)", title: "xfs(5), xfsprogs 6.6.0-1ubuntu2.1 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:tune2fs(8)", title: "tune2fs(8), e2fsprogs (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:systemd-quotacheck.service(8)", title: "systemd-quotacheck.service(8), systemd 255.4-1ubuntu8.19 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:systemd.resource-control(5)", title: "systemd.resource-control(5), systemd 255.4-1ubuntu8.19 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:nfs(5)", title: "nfs(5), nfs-utils 1:2.6.4-3ubuntu5.1 (Ubuntu 24.04)", read: 2026-12-06}
+    requirements:
+      - id: ext4-options
+        text: 'On ext4 the quota and usrquota options "are ignored by the filesystem ... used only by quota tools"; jqfmt and usrjquota "tell filesystem details about quota so that quota information can be properly updated during journal replay".'
+        source: https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/admin-guide/ext4.rst
+        code: ['roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#JOURNALED = ["usrjquota=aquota.user", "jqfmt=vfsv1"]', roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#def quota_options]
+        verdict: conforms
+      - id: quota-feature
+        text: 'The kernel''s comment: "people should be using QUOTA feature these days anyway"; tune2fs -O quota sets the feature, which keeps usage in hidden inodes consistent by itself.'
+        source: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/plain/fs/ext4/super.c?h=v6.8
+        code: [roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#def quota_options]
+        verdict: deviates
+        reason: Journaled quota files can be turned on while the filesystem is mounted; the quota feature needs tune2fs -O quota on an unmounted filesystem (a maintenance window). See quotacheck-live for what this costs.
+      - id: quotacheck-off
+        text: '"strongly recommended to run quotacheck with quotas turned off".'
+        source: "man:quotacheck(8)"
+        code: [roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#def filesystem_steps]
+        verdict: conforms
+      - id: quotacheck-live
+        text: 'quotacheck(8): "also unwise to run quotacheck on a live filesystem as actual usage may change during the scan. To prevent this, quotacheck tries to remount the filesystem read-only ... You can disable this with option -m". The role runs quotacheck -cum on the live read-write filesystem, and nothing recounts afterwards, so files written or removed between the scan and quotaon are miscounted for good; the counts become hard limits.'
+        source: "man:quotacheck(8)"
+        code: ['roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#check = ["quotacheck", "-cum", mount]']
+        verdict: open
+        finding: storage D1
+        until: 2027-01-05
+      - id: quotacheck-boot
+        text: quotacheck "should be run each time the system boots and mounts non-valid filesystems" (systemd-quotacheck.service does it, in auto mode).
+        source: "man:quotacheck(8)"
+        verdict: conforms
+      - id: quotaon-boot
+        text: Quotas are turned on at boot by systemd's quotaon.service, pulled in by the quota mount options.
+        source: "man:systemd-quotacheck.service(8)"
+        code: [roles/disk_quota/defaults/main.yml#disk_quota_state]
+        verdict: conforms
+      - id: xfs
+        text: 'XFS: "Quota accounting must be turned on at the time of mounting"; the "quotacheck command has no effect on XFS".'
+        source: "man:xfs_quota(8)"
+        code: [roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#XFS_USER_OPTIONS]
+        verdict: conforms
+      - id: setquota
+        text: setquota -u USER bsoft bhard isoft ihard MOUNT sets a user's limits (soft 0 avoids grace periods); repquota -O csv reports them.
+        source: "observed: setquota(8) and repquota(8), quota 4.06-1build6, Ubuntu 24.04"
+        code: ['roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#argv = ["setquota", "-u", user]', 'roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#"repquota", "-u", "-v", "-n", "-O", "csv"']
+        verdict: conforms
+      - id: read-iops-path
+        text: 'IOReadIOPSMax= takes "a path to a block device node, or as any other file in which case the backing block device of the file system of the file is used"; it works "where the file system is directly placed on a partition".'
+        source: "man:systemd.resource-control(5)"
+        code: [roles/disk_quota/defaults/main.yml#disk_quota_scan_read_iops, roles/disk_quota/templates/disk-quota-scan.service.j2#IOReadIOPSMax]
+        verdict: conforms
+      - id: nfs-write-errors
+        text: 'The role and the user documents say a write past a hard limit fails at once. That holds on the server; an NFS client caches writes, and the server''s EDQUOT comes back at write-back: flushing at close "gives the NFS client an opportunity to report write errors to the application via the return code from close(2)". A program that does not check close() or fsync() loses data at the limit, and the documents do not warn.'
+        source: "man:nfs(5)"
+        code: [roles/disk_quota/defaults/main.yml#disk_quota_filesystems, roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#only one the kernel enforces]
+        verdict: open
+        finding: storage D2
+        until: 2027-01-05
+      - id: io-class
+        text: 'The role says "the block layer''s schedulers here read only its class, and the idle class can starve"; mq-deadline promotes a waiting lower-class request after prio_aging_expire (10 s), so starvation is bounded. The mq-deadline and ioprio kernel documents were not read.'
+        source: "observed: /sys/block/*/queue/scheduler and iosched/prio_aging_expire, kernel 6.8.0 (Ubuntu 24.04)"
+        code: [roles/disk_quota/templates/disk-quota-scan.service.j2#No I/O priority, roles/disk_quota/templates/disk-quota.service.j2, roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#No I/O]
+        verdict: open
+        finding: storage D3 unverified claim
+        until: 2027-01-05
+      - id: scan-atime
+        text: '"application reads, which normally update atime, are not reflected to the server where a file''s atime is actually maintained"; the weekly scan weighs folders unused by their access time, so a folder read only from NFS clients'' caches can look unused.'
+        source: "man:nfs(5)"
+        code: [roles/disk_quota/defaults/main.yml#disk_quota_scan]
+        verdict: deviates
+        reason: A report only (the folders worth cleaning); nothing is removed by it.
+    assumptions:
+      - id: quota-file
+        kind: path
+        text: Journaled user quotas keep aquota.user at the filesystem's root, created by quotacheck -c.
+        source: "man:quotacheck(8)"
+        code: [roles/cluster_tools_lib/files/cluster_tools/disk_quota.py#QUOTA_FILE]
+      - id: boot-units
+        kind: service
+        text: systemd-fstab-generator pulls quotaon.service and systemd-quotacheck.service in through the mounts with quota options; Debian's quota.service and quotarpc.service stay disabled.
+        source: "observed: systemctl status of quotaon, systemd-quotacheck, quota and quotarpc, systemd 255.4-1ubuntu8.19, Ubuntu 24.04"
+        code: [roles/disk_quota/defaults/main.yml#disk_quota_state]
+      - id: rquotad
+        kind: service
+        text: quota -v on an NFS client shows the export's usage only with rpc.rquotad on the server (quotarpc.service), which is off; people read usage disk instead.
+        source: "observed: quota -v -s as a user, quota 4.06-1build6, Ubuntu 24.04"
+        code: [roles/disk_quota/defaults/main.yml#disk_quota_filesystems]
+    commands:
+      - {command: "usage disk", needs: [ext4-options, setquota]}
+      - {command: "quota -v -s", needs: [ext4-options]}
+      - {command: "dd if=/dev/zero of=DIR/f bs=1M count=2 (past a hard limit: Disk quota exceeded)", needs: [setquota, xfs]}
+      - {command: "dd if=/dev/zero of=DIR/f bs=1M count=2 conv=fsync; echo $? (past a hard limit, on an NFS client: non-zero)", needs: [setquota, nfs-write-errors]}

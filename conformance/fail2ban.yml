@@ -1,0 +1,62 @@
+---
+# fail2ban's bans after repeated failed logins (roles/fail2ban): Ubuntu's fail2ban 1.0.2,
+# unpinned. From the upstream conformance audit (identity group, section 8). The
+# requirements come from the installed package's own files (jail.conf, filter.d,
+# jail.d/defaults-debian.conf, its Python source), which are observed: sources.
+upstreams:
+  - name: fail2ban
+    pin: roles/fail2ban/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    unaudited: [Ubuntu jammy]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [fail2ban]
+    release_notes: https://github.com/fail2ban/fail2ban/releases
+    documents:
+      - {url: "https://github.com/fail2ban/fail2ban/releases", title: "fail2ban releases", read: 2026-12-06}
+    requirements:
+      - id: local-files
+        text: Customize in jail.local or jail.d/*.local, never in jail.conf (jail.conf's header).
+        source: "observed: /etc/fail2ban/jail.conf, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
+        code: [roles/fail2ban/vars/main.yml#fail2ban_dropin, "roles/fail2ban/tasks/present.yml#Remove the copy, which overrides every default"]
+        verdict: conforms
+      - id: test-config
+        text: Test the configuration before a restart (fail2ban-client --test).
+        source: "observed: fail2ban-client of fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
+        code: [roles/fail2ban/tasks/present.yml#Let fail2ban check the configuration]
+        verdict: conforms
+      - id: debian-defaults
+        text: Debian's defaults (jail.d/defaults-debian.conf) ban with nftables and read the systemd journal; the role keeps them and uses the all-ports ban action for sshd.
+        source: "observed: /etc/fail2ban/jail.d/defaults-debian.conf, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
+        code: [roles/fail2ban/templates/deepops.local.j2#banaction_allports]
+        verdict: conforms
+      - id: permanent-bans
+        text: 'Permanent bans survive a restart: _getCurrentBans reads table bips with bantime <= -1, and _purge_bips keeps bantime != -1 ("Permanent banned ips will be never removed").'
+        source: "observed: fail2ban/server/database.py, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
+        code: [roles/fail2ban/defaults/main.yml#fail2ban_settings]
+        verdict: conforms
+      - id: shared-address-ban
+        text: A permanent ban (bantime -1) with the all-ports action cuts an address off from every port until an administrator lifts it, and the sshd filter also counts "Too many authentication failures" and "maximum authentication attempts exceeded", which an SSH agent offering more keys than MaxAuthTries (6) produces with no typing; one person behind a shared NAT address can lock out everyone behind it. jail.conf documents bantime.increment as the escalating alternative.
+        source: "observed: /etc/fail2ban/jail.conf and filter.d/sshd.conf, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
+        code: [roles/fail2ban/defaults/main.yml#fail2ban_settings, roles/fail2ban/templates/deepops.local.j2#banaction_allports]
+        verdict: open
+        finding: identity F2B-1
+        until: 2027-01-05
+      - id: portal-jail
+        text: Only the sshd jail exists; the web portal's password logins (Dex binds to LDAP) have no jail.
+        source: "observed: /etc/fail2ban/jail.conf, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
+        code: [roles/fail2ban/templates/deepops.local.j2]
+        verdict: open
+        finding: identity F2B-2
+        until: 2027-01-05
+    assumptions:
+      - id: drop-in-order
+        kind: config-path
+        text: fail2ban reads jail.conf, jail.d/*.conf, jail.local, then jail.d/*.local.
+        source: "observed: /etc/fail2ban/jail.conf, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
+        code: [roles/fail2ban/vars/main.yml#fail2ban_dropin]
+      - id: rate-refusals
+        kind: other
+        text: The SSH rate gate's refusals ("Access denied ... by PAM account configuration") match no line of filter.d/sshd.conf, so they never count toward a ban.
+        source: "observed: /etc/fail2ban/filter.d/sshd.conf, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
+        code: [roles/fail2ban/templates/deepops.local.j2]

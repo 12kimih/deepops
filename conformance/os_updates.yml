@@ -1,0 +1,144 @@
+---
+# Unattended security upgrades and needrestart (roles/os_updates, roles/os_updates_defaults),
+# Ubuntu 24.04's packages. From the upstream conformance audit of 2026-12-06 (os-base
+# group, "OS updates"). No changelog was read: release_notes names the Ubuntu Server page.
+upstreams:
+  - name: unattended-upgrades
+    pin: roles/os_updates/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    unaudited: [Ubuntu jammy, Debian bookworm, EL 8, EL 9]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [os_updates, os_updates_defaults]
+    release_notes: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
+    documents:
+      - {url: https://ubuntu.com/server/docs/how-to/software/automatic-updates/, title: Automatic updates (Ubuntu Server), read: 2026-12-06}
+    requirements:
+      - id: local-file
+        text: Local settings go in a later apt.conf.d file, not in edits of 50unattended-upgrades.
+        source: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
+        code:
+          - "roles/os_updates/tasks/debian.yml#Limit unattended upgrades to security fixes"
+          - "roles/os_updates/templates/52deepops-unattended-upgrades.j2#clear Unattended-Upgrade::Origins-Pattern"
+        verdict: conforms
+      - id: periodic
+        text: 20auto-upgrades enables APT::Periodic::Update-Package-Lists and Unattended-Upgrade ("1", daily).
+        source: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
+        code: ["roles/os_updates/tasks/debian.yml#Turn on the periodic unattended upgrade"]
+        verdict: conforms
+      - id: security-origins
+        text: Security (and ESM security) origins only; the page uses Allowed-Origins, the role Origins-Pattern, and unattended-upgrade reads both.
+        source: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
+        code: [roles/os_updates/vars/main.yml#_os_updates_apt_origins, roles/os_updates_defaults/defaults/main.yml#os_updates_policy]
+        verdict: conforms
+      - id: blacklist-regex
+        text: Package-Blacklist entries are Python regular expressions that "behave as if the ^ character is present at the start" (unattended-upgrade uses re.match).
+        source: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
+        code: [roles/os_updates/defaults/main.yml#os_updates_held_back, "roles/os_updates/templates/52deepops-unattended-upgrades.j2#Unattended-Upgrade::Package-Blacklist"]
+        verdict: conforms
+      - id: blocked-dependents
+        text: '"blocking a package might prevent other updates from being installed if they depend on the blocked package"; the held list (libc6, systemd, dbus) keeps such security fixes back too, and the pending-security metric alerts when they pile up.'
+        source: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
+        code: [roles/os_updates/defaults/main.yml#os_updates_held_back, roles/os_updates/files/os-updates-metrics]
+        verdict: conforms
+      - id: no-automatic-reboot
+        text: Automatic-Reboot defaults to false; the role sets it false explicitly.
+        source: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
+        code: ["roles/os_updates/templates/52deepops-unattended-upgrades.j2#Unattended-Upgrade::Automatic-Reboot"]
+        verdict: conforms
+      - id: persistent-timers
+        text: The apt-daily timers are Persistent=true and catch up missed runs at boot; the page offers an override.
+        source: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
+        code: [roles/os_updates/tasks/debian.yml]
+        verdict: deviates
+        reason: Not overridden on purpose; harmless, a host's first run after boot takes only security fixes.
+      - id: logs-dry-run
+        text: Logs in /var/log/unattended-upgrades; a dry run is unattended-upgrade -v --dry-run.
+        source: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
+        code: ["roles/os_updates/templates/52deepops-unattended-upgrades.j2#Unattended-Upgrade::Verbose", roles/os_updates/README.md]
+        verdict: conforms
+      - id: held-services
+        text: Packages needing manual post-update steps or high-risk ones belong on the blocklist; services not held (the directory server, the local resolver, sssd, the web portal, ssh, chrony, fail2ban, rsyslog, cron, polkit) still stop or restart through their own maintainer scripts in an unattended run, which has no policy-rc.d hold; a deploy-time install can also upgrade a held package as a dependency.
+        source: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
+        code: [roles/os_updates/defaults/main.yml#os_updates_held_back]
+        verdict: open
+        finding: os-base OSU-1
+        until: 2027-01-05
+      - id: reboot-program-timeout
+        text: 'deepops-reboot runs the full upgrade inside Slurm''s RebootProgram, and slurm.conf(5) counts it against ResumeTimeout: "A node will be marked DOWN if it doesn''t reboot within ResumeTimeout"; an upgrade plus reboot longer than the timeout stops the round on a healthy node.'
+        source: "observed: man slurm.conf(5) of the installed Slurm 26.05.6 (RebootProgram, ResumeTimeout)"
+        code: [roles/os_updates/templates/deepops-reboot.j2]
+        verdict: open
+        finding: os-base OSU-2
+        until: 2027-01-05
+      - id: reexec-hang
+        text: The held list's reason "a daemon-reexec from an unattended upgrade can leave systemd hung" rests on experience; no upstream page read says so (libc6's postinst does run systemctl daemon-reexec on every upgrade).
+        source: "observed: /var/lib/dpkg/info/libc6:amd64.postinst, Ubuntu 24.04"
+        code: [roles/os_updates/defaults/main.yml#os_updates_held_back]
+        verdict: open
+        finding: os-base OSU unverified claim (daemon-reexec hang)
+        until: 2027-01-05
+    assumptions:
+      - id: libc6-postinst
+        kind: maintainer-script
+        text: libc6's postinst restarts services only on an upgrade from below 2.39 and otherwise runs systemctl daemon-reexec, on every upgrade.
+        source: "observed: /var/lib/dpkg/info/libc6:amd64.postinst, Ubuntu 24.04"
+        code: [roles/os_updates/defaults/main.yml#os_updates_held_back]
+      - id: unused-kernels
+        kind: other
+        text: unattended-upgrades removes unused kernels by default (Remove-Unused-Kernel-Packages true) through its autoremove, without purging them.
+        source: "observed: /usr/bin/unattended-upgrade, 2.9.1+nmu4ubuntu1"
+        code: ["roles/os_updates/tasks/debian.yml#Find the kernels removed without their files"]
+      - id: download-cache
+        kind: config-path
+        text: The daily apt job cleans nothing while every interval is 0 (10periodic, AutocleanInterval "0"); apt-get and python-apt keep downloaded packages.
+        source: "observed: /etc/apt/apt.conf.d/10periodic, Ubuntu 24.04"
+        code: ["roles/os_updates/tasks/debian.yml#Keep no downloaded packages"]
+      - id: log-path
+        kind: path
+        text: unattended-upgrades logs to /var/log/unattended-upgrades.
+        source: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
+        code: ["roles/os_updates/templates/52deepops-unattended-upgrades.j2#unattended-upgrades.log"]
+      - id: resume-timeout
+        kind: other
+        text: Slurm marks a node DOWN when it does not reboot within ResumeTimeout after RebootProgram.
+        source: "observed: man slurm.conf(5) of the installed Slurm 26.05.6 (RebootProgram, ResumeTimeout)"
+        code: [roles/os_updates/templates/deepops-reboot.j2]
+    own_settings:
+      os_updates_metrics: deepops' own pending-update metrics (node_exporter textfile), no capability of unattended-upgrades.
+
+  - name: needrestart
+    pin: roles/os_updates/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    unaudited: [Ubuntu jammy, Debian bookworm, EL 8, EL 9]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [os_updates]
+    release_notes: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
+    documents:
+      - {url: https://ubuntu.com/server/docs/how-to/software/automatic-updates/, title: Automatic updates (Ubuntu Server), read: 2026-12-06}
+    requirements:
+      - id: restart-mode
+        text: 'On 24.04 "needrestart restarts the affected services automatically by default ... could cause a critical service to be restarted at an unexpected time"; override in /etc/needrestart/conf.d/ with $nrconf{restart} = ''l'' (list only).'
+        source: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
+        code: [roles/os_updates/defaults/main.yml#os_updates_restart_services, "roles/os_updates/tasks/debian.yml#Set whether needrestart restarts services"]
+        expect: {os_updates_restart_services: false}
+        verdict: conforms
+      - id: outdated-services-seen
+        text: With 'l' a library security fix is not in effect in running daemons until they restart; needrestart's list of services to restart goes to the log only, and no metric or alert reports it.
+        source: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
+        code: [roles/os_updates/files/os-updates-metrics]
+        verdict: open
+        finding: os-base OSU-3
+        until: 2027-01-05
+    assumptions:
+      - id: explicit-mode
+        kind: other
+        text: An explicit $nrconf{restart} turns Ubuntu's automatic mode off ("Disabling Ubuntu mode, explicit restart mode configured").
+        source: "observed: /usr/sbin/needrestart, 3.6-7ubuntu4.6"
+        code: [roles/os_updates/defaults/main.yml#os_updates_restart_services]
+      - id: conf-d
+        kind: config-path
+        text: needrestart reads its overrides from /etc/needrestart/conf.d/*.conf.
+        source: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
+        code: ["roles/os_updates/tasks/debian.yml#Create the needrestart drop-in directory"]

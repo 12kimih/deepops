@@ -1,0 +1,63 @@
+---
+# Broadcom's MegaRAID CLI, which the RAID roles read and set the controller with
+# (roles/raid_defaults, roles/raid_metrics, roles/raid_policy). No repository carries it:
+# the site pins its own package, so no version pin is in the roles, and the pin here is
+# the releases the cluster is built for. From the upstream conformance audit (storage
+# group, section 9). The only manual read is the 2013 StorCLI Reference Manual, about
+# ten years older than the storcli audited; no storcli release notes were read.
+upstreams:
+  - name: Broadcom StorCLI
+    pin: roles/slurm/defaults/main.yml#slurm_deb_build_images
+    scheme: distro
+    version: ["24.04"]
+    unaudited: ["22.04"]
+    unaudited_reason: the audit read storcli only on an Ubuntu 24.04 host
+    roles: [raid_defaults, raid_metrics, raid_policy]
+    release_notes: https://documentation.ubuntu.com/release-notes/
+    documents:
+      - {url: "https://docs.broadcom.com/doc/12352476", title: "LSI/Broadcom StorCLI Reference Manual, Rev. F (2013)", read: 2026-12-06}
+    requirements:
+      - id: write-cache
+        text: '"storcli /cx/vx set wrcache=<wt|wb|awb>" "sets the write cache policy on a virtual drive to write back, write through, or always write back"; caching while the BBU is not functioning is off by default ("Disabled is the default"), so WB falls back to write-through without a working BBU or CacheVault.'
+        source: https://docs.broadcom.com/doc/12352476
+        code: [roles/raid_policy/defaults/main.yml#raid_policy_vd, docs/deepops/raid.md]
+        verdict: conforms
+      - id: always-write-back
+        text: AWB is the always-write-back mode; the tool refuses it.
+        source: https://docs.broadcom.com/doc/12352476
+        code: [roles/raid_policy/defaults/main.yml#raid_policy_vd]
+        verdict: conforms
+      - id: disk-cache
+        text: set pdcache=<on|off|default> sets the drives' own cache.
+        source: https://docs.broadcom.com/doc/12352476
+        code: [roles/raid_policy/defaults/main.yml#raid_policy_vds]
+        verdict: conforms
+      - id: background-work
+        text: set patrolread {=on mode=<auto|manual>}|{off} with starttime and delay set the patrol read's schedule. No role reads or sets the patrol read's or the consistency check's rates or schedule; both can run for days on a write-through parity array that serves NFS, and raid_metrics only alerts when one is overdue.
+        source: https://docs.broadcom.com/doc/12352476
+        code: [roles/raid_defaults/defaults/main.yml#raid_patrol_read_days, roles/raid_defaults/defaults/main.yml#raid_consistency_check_days]
+        verdict: open
+        finding: storage R2
+        until: 2027-01-05
+      - id: last-run-date
+        text: The role says the controller keeps no date of its last patrol read or consistency check.
+        source: https://docs.broadcom.com/doc/12352476
+        code: [roles/raid_metrics/vars/main.yml#_raid_metrics_state_file]
+        verdict: open
+        finding: "cannot verify: the 2013 manual does not settle what show patrolread and show cc print on current firmware (storage R4)"
+        until: 2027-01-05
+      - id: current-manual
+        text: The commands are checked against the 2013 manual only.
+        source: https://docs.broadcom.com/doc/12352476
+        code: [roles/raid_defaults/defaults/main.yml#raid_storcli]
+        verdict: open
+        finding: "cannot verify: the current Broadcom StorCLI / 12Gb/s MegaRAID Tri-Mode Software User Guide and the latest storcli were not read"
+        until: 2027-01-05
+    assumptions:
+      - id: cli-path
+        kind: path
+        text: The storcli package installs the CLI as /opt/MegaRAID/storcli/storcli64.
+        source: "observed: dpkg -l storcli (007.2507.0000.0000) and the RAID metrics it feeds, Ubuntu 24.04"
+        code: [roles/raid_defaults/defaults/main.yml#raid_storcli]
+    own_settings:
+      raid_cache_protection: a declaration of whether the controller has a cache protection module; it only steers deepops' alerts, and WB falls back by itself

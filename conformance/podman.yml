@@ -1,0 +1,114 @@
+---
+# Rootless Podman (roles/podman), Ubuntu 24.04's distribution package (podman 4.9.3 and
+# the containers libraries Ubuntu ships with it). Written from the upstream conformance
+# audit of 2026-12-06 (containers group, section 3). roles/podman's meta lists no
+# platforms, so the pin is the Ubuntu releases the Slurm cluster is built for.
+upstreams:
+  - name: Podman (Ubuntu package)
+    pin: roles/slurm/defaults/main.yml#slurm_deb_build_images
+    scheme: distro
+    version: ["24.04"]
+    unaudited: ["22.04"]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [podman]
+    release_notes: https://raw.githubusercontent.com/containers/podman/v4.9.3/RELEASE_NOTES.md
+    documents:
+      - {url: https://raw.githubusercontent.com/containers/podman/v4.9.3/docs/tutorials/rootless_tutorial.md, title: Basic setup and use of Podman in a rootless environment, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/containers/podman/v4.9.3/troubleshooting.md, title: Troubleshooting, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/containers/podman/v4.9.3/RELEASE_NOTES.md, title: Release notes, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/containers/podman/v4.9.3/install.md, title: Installation, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/containers/common/v0.57.4/docs/containers.conf.5.md, title: containers.conf(5), read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/containers/storage/v1.51.0/docs/containers-storage.conf.5.md, title: containers-storage.conf(5), read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/containers/storage/v1.51.0/types/utils.go, title: containers/storage types/utils.go, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/containers/image/v5.29.2/docs/containers-registries.conf.5.md, title: containers-registries.conf(5), read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/containers/image/v5.29.2/pkg/shortnames/shortnames.go, title: containers/image pkg/shortnames/shortnames.go, read: 2026-12-06}
+      - {url: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html, title: NVIDIA Container Toolkit installation guide, read: 2026-12-06}
+    requirements:
+      - id: slirp4netns
+        text: The slirp4netns package "must be installed on the machine in order for Podman to run in a rootless environment"; newuidmap and newgidmap come from uidmap or shadow-utils.
+        source: https://raw.githubusercontent.com/containers/podman/v4.9.3/docs/tutorials/rootless_tutorial.md
+        code: [roles/podman/defaults/main.yml#podman_packages]
+        expect:
+          podman_packages:
+            Debian: [podman, uidmap, slirp4netns, apparmor]
+            RedHat: [podman, shadow-utils, slirp4netns]
+        verdict: conforms
+      - id: subids
+        text: Each user needs unique, non-overlapping ranges in /etc/subuid and /etc/subgid, kept in local files (not possible through network installs such as LDAP).
+        source: https://raw.githubusercontent.com/containers/podman/v4.9.3/docs/tutorials/rootless_tutorial.md
+        code:
+          - roles/podman/tasks/present.yml#Write the subordinate UID and GID ranges
+          - roles/podman/defaults/main.yml#podman_subid_base
+          - roles/podman/defaults/main.yml#podman_subid_count
+          - roles/podman/templates/subid.j2
+        verdict: conforms
+      - id: system-migrate
+        text: After /etc/subuid or /etc/subgid changes, the user runs podman system migrate.
+        source: https://raw.githubusercontent.com/containers/podman/v4.9.3/docs/tutorials/rootless_tutorial.md
+        code: [docs/container/podman.md#podman system migrate]
+        verdict: conforms
+      - id: storage-local
+        text: No rootless container storage on NFS; rootless_storage_path supports environment variable substitutions.
+        source: https://raw.githubusercontent.com/containers/storage/v1.51.0/docs/containers-storage.conf.5.md
+        code: [roles/podman/defaults/main.yml#podman_storage_root, roles/podman/templates/storage.conf.j2#rootless_storage_path]
+        verdict: conforms
+      - id: rootless-runroot
+        text: In rootless mode the graphroot and runroot of /etc/containers/storage.conf are ignored; runroot is $XDG_RUNTIME_DIR/containers.
+        source: https://raw.githubusercontent.com/containers/storage/v1.51.0/docs/containers-storage.conf.5.md
+        code: [roles/podman/vars/main.yml#_podman_runroot, roles/slurm/defaults/main.yml#slurm_user_runtime_root]
+        verdict: conforms
+      - id: cgroupfs
+        text: cgroup_manager takes cgroupfs or systemd; without a systemd user session the role sets cgroupfs and file events and logs.
+        source: https://raw.githubusercontent.com/containers/common/v0.57.4/docs/containers.conf.5.md
+        code: [roles/podman/templates/containers.conf.j2#cgroup_manager]
+        verdict: conforms
+      - id: network-backend
+        text: '"CNI is being deprecated ... Netavark is now advised and is the default network backend"; the install without recommends picks containernetworking-plugins (CNI) and leaves out netavark, catatonit and passt, with no written reason.'
+        source: https://raw.githubusercontent.com/containers/podman/v4.9.3/RELEASE_NOTES.md
+        code: [roles/podman/tasks/present.yml#Install rootless Podman]
+        verdict: open
+        finding: containers M2
+        until: 2027-01-05
+      - id: short-names
+        text: Without unqualified-search-registries a short name not in the alias list is an error; upstream recommends always using fully qualified image names. Ubuntu's files set no search registry, so FROM ns/image of a Dockerfile that builds under docker build fails under podman build, and users are not told.
+        source: https://raw.githubusercontent.com/containers/image/v5.29.2/docs/containers-registries.conf.5.md
+        code: [docs/container/podman.md]
+        verdict: open
+        finding: containers M1
+        until: 2027-01-05
+      - id: gpu-cdi
+        text: For GPUs under Podman "NVIDIA recommends using CDI".
+        source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
+        code: [roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_cdi, docs/container/podman.md]
+        verdict: conforms
+      - id: apparmor-runtime
+        text: The role loads the apparmor package's podman, crun and slirp4netns profiles; crun is not installed, the runtime podman finds is runc from Docker's containerd.io, and Ubuntu's runc profile attaches to /usr/sbin/runc only. Whether runc needs a userns grant under rootless podman is not checked.
+        source: "observed: /etc/apparmor.d/runc and the installed package lists, Ubuntu 24.04"
+        code: [roles/podman/vars/main.yml#podman_apparmor_profiles]
+        verdict: open
+        finding: containers M3 unverified claim
+        until: 2027-01-05
+    assumptions:
+      - id: uid-substitution
+        kind: path
+        text: containers/storage replaces $UID in rootless_storage_path with the rootless user's UID.
+        source: https://raw.githubusercontent.com/containers/storage/v1.51.0/types/utils.go
+        code: [roles/podman/templates/storage.conf.j2#rootless_storage_path]
+      - id: registries-conf
+        kind: config-path
+        text: Ubuntu's /etc/containers/registries.conf (golang-github-containers-image 5.29.2) sets no unqualified-search-registries; registries.conf.d/shortnames.conf holds the short-name aliases.
+        source: "observed: the golang-github-containers-image package files, unpacked with dpkg-deb -x, Ubuntu 24.04"
+        code: [docs/container/podman.md]
+      - id: default-runtime
+        kind: other
+        text: containers.conf's default OCI runtime is crun; without crun podman falls back to runc, here the one containerd.io provides (Provides runc, /usr/bin/runc), so the role relies on roles/docker for its runtime.
+        source: https://raw.githubusercontent.com/containers/common/v0.57.4/docs/containers.conf.5.md
+        code: [roles/podman/vars/main.yml#podman_apparmor_profiles]
+    commands:
+      - {command: "podman build -f Dockerfile -t localhost/IMAGE DIR", needs: [slirp4netns, subids, storage-local, rootless-runroot, cgroupfs, short-names, apparmor-runtime]}
+      - {command: "podman run --rm localhost/IMAGE COMMAND", needs: [slirp4netns, subids, storage-local, rootless-runroot, cgroupfs, apparmor-runtime]}
+      - {command: "enroot import podman://localhost/IMAGE", needs: [subids, storage-local]}
+      - {command: "podman run --rm --device nvidia.com/gpu=all IMAGE nvidia-smi -L", needs: [gpu-cdi]}
+      - {command: "podman system migrate", needs: [subids, system-migrate]}
+    own_settings:
+      podman_auto_update: Turns the package's podman-auto-update.timer on or off; the documents read do not speak to it, and the cluster runs no container labelled for auto-update.

@@ -1,9 +1,125 @@
 ---
+# Lmod built from TACC's release source (roles/lmod). From the upstream conformance audit
+# of 2026-12-06 (user environment group, section 1; E3 from section 2). The docs were read
+# from the pinned tag's release archive, which is the source of lmod.readthedocs.io.
 upstreams:
   - name: "Lmod"
     pin: "roles/lmod/defaults/main.yml#lmod_version"
     scheme: semver
     version: "9.4.5"
+    roles: [lmod]
     release_notes: https://github.com/TACC/Lmod/releases
-    audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    documents:
+      - {url: https://lmod.readthedocs.io/en/latest/030_installing.html, title: Installing Lmod (9.4.5 docs/source/030_installing.rst), read: 2026-12-06}
+      - {url: https://lmod.readthedocs.io/en/latest/130_spider_cache.html, title: System spider cache (first 80 lines), read: 2026-12-06}
+      - {url: https://github.com/TACC/Lmod/blob/9.4.5/README.new, title: "README.new (9.0 to 9.4.5)", read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/TACC/Lmod/9.5.1/README.new, title: README.new at 9.5.1 (newer releases), read: 2026-12-06}
+      - {url: https://github.com/TACC/Lmod/archive/refs/tags/9.4.5.tar.gz, title: "Release archive 9.4.5 (init/profile.in, cshrc.in, profile.fish.in, configure.ac, INSTALL, README.old, docs/source/025_new.rst)", read: 2026-12-06}
+    requirements:
+      - id: install-prefix
+        text: '"./configure --prefix=/opt/apps; make install" creates <prefix>/lmod/X.Y and the link <prefix>/lmod/lmod ("Installing Lmod").'
+        source: https://lmod.readthedocs.io/en/latest/030_installing.html
+        code: [roles/lmod/tasks/present.yml#Build and install Lmod, roles/lmod/defaults/main.yml#lmod_install_prefix]
+        verdict: conforms
+      - id: ubuntu-packages
+        text: Ubuntu packages lua5.3, lua-bit32, lua-posix, lua-posix-dev, liblua5.3-0, liblua5.3-dev, tcl, tcl-dev, tcl8.6, tcl8.6-dev, libtcl8.6; configure.ac also checks lfs 1.9 or newer and needs bc.
+        source: https://lmod.readthedocs.io/en/latest/030_installing.html
+        code: [roles/lmod/vars/debian.yml#lmod_build_deps, roles/lmod/tasks/present.yml#Install Lmod's prerequisites (Debian)]
+        verdict: conforms
+      - id: rhel-packages
+        text: RHEL packages lua, lua-devel, lua-posix, lua-term (TACC's list adds lua-bitop, lua-json, lua-lpeg), tcl, tcl-devel; the role's RHEL list has no lua-bitop, lua-json or lua-lpeg and says nothing about it ("Lmod ships with lua-term and JSON4lua", README.old).
+        source: https://lmod.readthedocs.io/en/latest/030_installing.html
+        code: [roles/lmod/vars/redhat.yml#lmod_build_deps]
+        verdict: open
+        finding: "cannot verify: no RHEL host to run it on; the deviation from TACC's list is unwritten"
+        until: 2027-01-05
+      - id: profile-links
+        text: Link init/profile and init/cshrc into /etc/profile.d as z00_lmod.sh and z00_lmod.csh, and the fish file into /etc/fish/conf.d.
+        source: https://lmod.readthedocs.io/en/latest/030_installing.html
+        code: [roles/lmod/tasks/present.yml#Link Lmod's shell init into /etc/profile.d, roles/lmod/tasks/present.yml#Link Lmod's fish init into /etc/fish/conf.d, roles/lmod/vars/main.yml#lmod_init_links]
+        verdict: conforms
+      - id: modulespath
+        text: 'The module path file /etc/lmod/.modulespath ("If this file exists then MODULEPATH_ROOT method is not used"); MODULEPATH is defined before z00_lmod runs, with no module use in later profile.d files. init/profile.in reads the file and skips a listed directory that does not exist.'
+        source: https://lmod.readthedocs.io/en/latest/030_installing.html
+        code: [roles/lmod/tasks/register.yml, roles/lmod/defaults/main.yml#lmod_module_paths]
+        verdict: conforms
+      - id: module-every-shell
+        text: '"The module command should be available for login shells, interactive shells, and non-interactive shells. The command `ssh YOUR_HOST module list` should work."'
+        source: https://lmod.readthedocs.io/en/latest/030_installing.html
+        code: [roles/lmod/tasks/present.yml#Define module in each installed shell that starts without a login, roles/lmod/vars/main.yml#lmod_shells, roles/lmod/tasks/present.yml#Check every shell finds this Lmod]
+        verdict: conforms
+      - id: profile-d-for-non-login
+        text: '"Bash under Ubuntu": bash.bashrc should source all /etc/profile.d/*.sh for non-login shells, and zshenv all of /etc/profile.d/*.sh; the role''s hooks source only z00_lmod.sh.'
+        source: https://lmod.readthedocs.io/en/latest/030_installing.html
+        code: [roles/lmod/vars/main.yml#lmod_shells]
+        verdict: deviates
+        reason: The hooks make a shell started without a login define module, which is all Lmod needs; the other profile.d files stay with login shells, as the comments in roles/lmod/vars/main.yml and tasks/present.yml say (their effect on the other profile.d files is the user environment group's N1).
+      - id: spider-cache
+        text: 'System spider cache choice 1: "Do not create a spider cache for system modules. This will work fine as long as the number of modules is not too large."'
+        source: https://lmod.readthedocs.io/en/latest/130_spider_cache.html
+        code: [roles/lmod/tasks/present.yml]
+        verdict: conforms
+      - id: spider-cache-rebuild
+        text: After an upgrade, rebuild the system spider cache.
+        source: https://lmod.readthedocs.io/en/latest/130_spider_cache.html
+        code: [roles/lmod/tasks/present.yml]
+        verdict: not-applicable
+        reason: No system spider cache is configured (choice 1).
+      - id: root-no-module
+        text: Root does not get module (init/profile.in returns for uid 0 unless LMOD_ALLOW_ROOT_USE=yes); EasyBuild loads modules as its build account and the shell check runs as nobody.
+        source: https://github.com/TACC/Lmod/archive/refs/tags/9.4.5.tar.gz#init/profile.in
+        code: [roles/lmod/files/lmod-shell-check.py]
+        verdict: conforms
+      - id: one-version
+        text: One Lmod version at a time; an upgrade installs a new version directory and make install moves the link.
+        source: https://lmod.readthedocs.io/en/latest/030_installing.html
+        code: [roles/lmod/tasks/present.yml#Build and install Lmod]
+        verdict: conforms
+      - id: easybuild-tree-unowned
+        text: The module path file lists EasyBuild's module tree on every node even with the EasyBuild component off; Lmod skips the missing directory, but whoever creates it publishes modules to all users.
+        source: https://lmod.readthedocs.io/en/latest/030_installing.html
+        code: [roles/lmod/defaults/main.yml#lmod_module_paths]
+        verdict: open
+        finding: user-env E3
+        until: 2027-01-05
+      - id: bashrc-ssh-claim
+        text: '"Debian''s bash.bashrc returns at once in those, yet bash reads it for a command run over ssh": the system bashrc under sshd is a Debian build option (SYS_BASHRC, SSH_SOURCE_BASHRC), not checked against bash''s docs and not testable before the new hook is deployed.'
+        source: "observed: roles/lmod/tasks/present.yml comment, Ubuntu 24.04"
+        code: [roles/lmod/tasks/present.yml#Define module in each installed shell that starts without a login]
+        verdict: open
+        finding: user-env 1.4 unverified claim (bash.bashrc over ssh)
+        until: 2027-01-05
+    assumptions:
+      - id: cve-fix
+        kind: other
+        text: '9.4 fixed CVE-2026-85013: "Security fix for Bash completion command injection."'
+        source: https://github.com/TACC/Lmod/blob/9.4.5/README.new
+        code: [roles/lmod/defaults/main.yml#lmod_version]
+      - id: distro-lmod
+        kind: other
+        text: Ubuntu 24.04's lmod package is 8.6.19, which the role removes and replaces with the release build.
+        source: "observed: apt-cache policy lmod, Ubuntu 24.04 (candidate 8.6.19-1)"
+        code: [roles/lmod/tasks/present.yml#Remove the distribution's Lmod]
+      - id: modulespath-file
+        kind: config-path
+        text: Lmod reads /etc/lmod/.modulespath when a shell starts, and module reset returns to it.
+        source: https://lmod.readthedocs.io/en/latest/030_installing.html
+        code: [roles/lmod/tasks/register.yml#Create Lmod's configuration directory]
+      - id: missing-tree-skipped
+        kind: path
+        text: A directory listed in the module path file that does not exist is skipped (if [ -d $dir ]).
+        source: https://github.com/TACC/Lmod/archive/refs/tags/9.4.5.tar.gz#init/profile.in
+        code: [roles/lmod/defaults/main.yml#lmod_module_paths]
+      - id: zshenv
+        kind: config-path
+        text: '"The system zshenv file is sourced on all shell invocations."'
+        source: https://lmod.readthedocs.io/en/latest/030_installing.html
+        code: [roles/lmod/vars/main.yml#lmod_shells]
+    commands:
+      - {command: "module avail; module avail cuda; module spider cuda", needs: [modulespath, profile-links]}
+      - {command: "module load cuda; module load cuda/VERSION; module list; module show cuda/VERSION", needs: [modulespath, profile-links]}
+      - {command: "module unload cuda; module purge", needs: [profile-links]}
+      - {command: "module use ~/modulefiles", needs: [profile-links]}
+      - {command: "ssh HOST module list; sbatch --wrap 'module load cuda && nvcc --version'", needs: [module-every-shell, modulespath]}
+    own_settings:
+      lmod_force_reinstall: Rebuilds Lmod even when deepops' build record matches; no Lmod capability.

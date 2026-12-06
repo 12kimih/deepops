@@ -1,9 +1,44 @@
 ---
+# The registry cache proxy (roles/nginx-docker-registry-cache, rpardini's
+# docker-registry-proxy) and its Docker clients (roles/nginx-docker-registry-cache-client).
+# Written from the upstream conformance audit of 2026-12-06 (containers group, section 7),
+# read against the project's README while the component was off at the audited site.
 upstreams:
   - name: "docker-registry-proxy"
     pin: "roles/nginx-docker-registry-cache/defaults/main.yml#nginx_docker_cache_image"
     scheme: semver
     version: "0.8.0"
+    roles: [nginx-docker-registry-cache, nginx-docker-registry-cache-client]
     release_notes: https://github.com/rpardini/docker-registry-proxy/releases
-    audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    documents:
+      - {url: https://raw.githubusercontent.com/rpardini/docker-registry-proxy/master/README.md, title: README, read: 2026-12-06}
+    requirements:
+      - id: ca-volume
+        text: The proxy is a MITM proxy with its own CA under /ca, which is "security sensitive"; it is kept on a host directory.
+        source: https://raw.githubusercontent.com/rpardini/docker-registry-proxy/master/README.md
+        code: [roles/nginx_docker_cache_defaults/defaults/main.yml#nginx_docker_cache_ca_path, roles/nginx-docker-registry-cache/tasks/present.yml#Run the caching proxy]
+        verdict: conforms
+      - id: client-dropin
+        text: Clients get HTTP_PROXY and HTTPS_PROXY in a docker.service drop-in.
+        source: https://raw.githubusercontent.com/rpardini/docker-registry-proxy/master/README.md
+        code:
+          - roles/nginx-docker-registry-cache-client/defaults/main.yml#nginx_docker_cache_dockerd_clients
+          - roles/nginx-docker-registry-cache-client/tasks/client.yml#Configure docker to use nginx proxy via http
+        expect: {nginx_docker_cache_dockerd_clients: true}
+        verdict: conforms
+      - id: client-ca
+        text: Clients put the proxy's CA in the system trust store; the role reads it over the Ansible connection, not over plain HTTP as the README does. Every TLS client on a client host then trusts a CA whose key is on the cache host (upstream's design).
+        source: https://raw.githubusercontent.com/rpardini/docker-registry-proxy/master/README.md
+        code:
+          - roles/nginx-docker-registry-cache-client/tasks/present.yml#Read the proxy's CA certificate from the cache host
+          - roles/nginx-docker-registry-cache-client/tasks/client.yml#Install the proxy's CA certificate
+        verdict: conforms
+      - id: no-proxy
+        text: The project's systemd setup adds NO_PROXY=127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16; the client drop-in sets none, so pulls from an in-cluster registry would go through the proxy, and its name sorts before a site's http-proxy.conf, which then wins silently.
+        source: https://raw.githubusercontent.com/rpardini/docker-registry-proxy/master/README.md
+        code:
+          - roles/nginx-docker-registry-cache-client/templates/http-proxy.conf
+          - roles/nginx-docker-registry-cache-client/defaults/main.yml#nginx_docker_cache_docker_config_dest
+        verdict: open
+        finding: containers N1
+        until: 2027-01-05

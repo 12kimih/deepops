@@ -1,9 +1,121 @@
 ---
+# Pyxis, NVIDIA's SPANK plugin for containers in Slurm jobs. The plugin, its package and
+# its plugstack entry are roles/slurm's (judged here through anchors only; the Slurm
+# record is roles/slurm's own); roles/pyxis adds the helpers, enroot's Slurm hooks and
+# the /run size. Written from the upstream conformance audit of 2026-12-06 (containers
+# group, section 2).
 upstreams:
   - name: "Pyxis"
     pin: "roles/slurm/defaults/main.yml#slurm_pyxis_version"
     scheme: semver
     version: "0.24.0"
+    roles: [pyxis]
     release_notes: https://github.com/NVIDIA/pyxis/releases/tag/v0.24.0
-    audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    documents:
+      - {url: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/README.md, title: README, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/pyxis_slurmstepd.c, title: pyxis_slurmstepd.c source, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/pyxis_slurmd.c, title: pyxis_slurmd.c source, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/enroot.c, title: enroot.c source, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/debian/control, title: Debian packaging control file, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Home.md, title: Pyxis wiki, Home, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Setup.md, title: Pyxis wiki, Setup, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Installation.md, title: Pyxis wiki, Installation, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Usage.md, title: Pyxis wiki, Usage, read: 2026-12-06}
+    requirements:
+      - id: built-for-slurm
+        text: Pyxis is compiled against the exact Slurm release deployed; otherwise slurmd reports "Incompatible plugin version".
+        source: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/README.md
+        code: [roles/slurm/defaults/main.yml#slurm_pyxis_package, roles/slurm/defaults/main.yml#slurm_pyxis_deb_version, roles/slurm/tasks/packages-build.yml#Make pyxis depend on this Slurm]
+        verdict: conforms
+      - id: installed-everywhere
+        text: The plugin is installed on the login nodes and the compute nodes.
+        source: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Installation.md
+        code: [roles/slurm/defaults/main.yml#slurm_pyxis_wanted, roles/slurm/tasks/plugstack.yml#Configure pyxis]
+        verdict: conforms
+      - id: enroot-version
+        text: Pyxis needs enroot 3.1.0 or newer; use_enroot_load needs enroot 4.0.0 or newer.
+        source: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/README.md
+        code: [roles/enroot/defaults/main.yml#enroot_version, roles/slurm/defaults/main.yml#slurm_pyxis_use_enroot_load]
+        verdict: conforms
+      - id: plugstack-options
+        text: The plugstack entry takes the options runtime_path, execute_entrypoint, container_scope, sbatch_support and use_enroot_load.
+        source: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Setup.md
+        code:
+          - roles/slurm/templates/etc/slurm/plugstack.conf.d/pyxis.conf#use_enroot_load
+          - roles/slurm/defaults/main.yml#slurm_pyxis_runtime_path
+          - roles/slurm/defaults/main.yml#slurm_pyxis_execute_entrypoint
+          - roles/slurm/defaults/main.yml#slurm_pyxis_sbatch_support
+        verdict: conforms
+      - id: container-scope
+        text: container_scope=job "might not be compatible with all enroot configurations"; enroot paths then cannot expand the job's environment variables.
+        source: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Setup.md
+        code: [roles/slurm/defaults/main.yml#slurm_pyxis_container_scope, roles/enroot/defaults/main.yml#enroot_runtime_path]
+        verdict: conforms
+      - id: extra-hooks
+        text: enroot's extra hooks for PMIx and PyTorch are put into hooks.d on the compute nodes.
+        source: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Setup.md
+        code: [roles/pyxis/tasks/present.yml#Install slurm-pmi hook, roles/pyxis/tasks/present.yml#Install slurm-pytorch hook]
+        verdict: conforms
+      - id: pmix-env
+        text: slurmd runs with PMIX_MCA_ptl=^usock PMIX_MCA_psec=none PMIX_SYSTEM_TMPDIR=/var/empty PMIX_MCA_gds=hash for PMIx in containers; the wiki's multi-tenant security note is accepted, with the reason written in the code.
+        source: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Setup.md
+        code: [roles/slurm/tasks/compute.yml#Configure slurmd for configless and pmix]
+        verdict: conforms
+      - id: enroot-dirs-prolog
+        text: A Slurm prolog creates the per-user enroot directories (the wiki links DeepOps' own 50-all-enroot-dirs).
+        source: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Setup.md
+        code: [roles/slurm/templates/etc/slurm/prolog.d/50-all-enroot-dirs]
+        verdict: conforms
+      - id: verify
+        text: Verify the installation with srun --help | grep container-image.
+        source: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Installation.md
+        code: [roles/slurm/tasks/plugstack.yml#Configure pyxis]
+        verdict: conforms
+      - id: podman-uri
+        text: The Usage page shows srun --container-image podman://IMAGE; with use_enroot_load Pyxis uses enroot load for every URI but dockerd://, and enroot load takes only docker://.
+        source: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Usage.md
+        code: [roles/slurm/defaults/main.yml#slurm_pyxis_use_enroot_load, docs/slurm-cluster/job-environment.md]
+        verdict: deviates
+        reason: use_enroot_load keeps a registry image a single step; the job environment docs state the podman:// limit and tell users to import to a .sqsh file first (containers P1).
+      - id: helper-deps
+        text: The role installs bsdmainutils as helpers "pyxis runs at job time (column, hexdump)"; the Pyxis 0.24.0 sources call neither (column is enroot's, and the enroot package already depends on bsdmainutils).
+        source: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/pyxis_slurmstepd.c
+        code: [roles/pyxis/defaults/main.yml#pyxis_ubuntu_deps]
+        verdict: open
+        finding: containers P2 unverified claim
+        until: 2027-01-05
+      - id: run-size
+        text: The role sizes /run because image imports land there; with use_enroot_load a registry image is loaded straight into ENROOT_DATA_PATH, and the squashfs in runtime_path is made only on the import and create path.
+        source: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/pyxis_slurmstepd.c
+        code: [roles/pyxis/defaults/main.yml#resize_run_partition, roles/pyxis/defaults/main.yml#pyxis_run_tmpfs_size]
+        verdict: open
+        finding: containers P3 unverified claim
+        until: 2027-01-05
+      - id: job-private-tmp
+        text: The enroot load or create Pyxis runs in slurmstepd and the job's tasks see the same job-private /tmp.
+        source: "observed: roles/slurm/templates/etc/slurm/namespace.yaml (a private /tmp per job) and docs/slurm-cluster/job-environment.md; no job run"
+        code: [roles/slurm/templates/etc/slurm/namespace.yaml]
+        verdict: open
+        finding: "cannot verify: only a real Pyxis job on a node shows it, and the registry path cannot run until enroot's fix (containers E1) is deployed"
+        until: 2027-01-05
+    assumptions:
+      - id: runtime-path
+        kind: path
+        text: slurmd creates the runtime_path directory (/run/pyxis) itself, so nothing needs to make it at boot.
+        source: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/pyxis_slurmd.c
+        code: [roles/slurm/defaults/main.yml#slurm_pyxis_runtime_path]
+      - id: epilog-remove
+        kind: other
+        text: Pyxis's slurmd epilog runs enroot remove as the job's uid and gid, so container paths built from $(id -u) suit container_scope=job.
+        source: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/pyxis_slurmd.c
+        code: [roles/slurm/defaults/main.yml#slurm_pyxis_container_scope]
+      - id: required-aborts
+        kind: other
+        text: A required SPANK plugin that fails to load aborts slurmd ("slurmd initialization failed"), so the plugstack entry must follow the package.
+        source: https://raw.githubusercontent.com/wiki/NVIDIA/pyxis/Installation.md
+        code: [roles/slurm/tasks/plugstack.yml#Configure pyxis, roles/slurm/tasks/plugstack.yml#Remove pyxis's plugstack entry]
+    commands:
+      - {command: "srun --help | grep -- --container-image", needs: [installed-everywhere, verify]}
+      - {command: "srun --container-image=REGISTRY#IMAGE:TAG COMMAND", needs: [built-for-slurm, installed-everywhere, enroot-version, plugstack-options, container-scope, enroot-dirs-prolog]}
+      - {command: "sbatch with #SBATCH --container-image=REGISTRY#IMAGE:TAG", needs: [plugstack-options, enroot-dirs-prolog]}
+      - {command: "srun --mpi=pmix --container-image=REGISTRY#IMAGE:TAG MPI_PROGRAM", needs: [extra-hooks, pmix-env]}

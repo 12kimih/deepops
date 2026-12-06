@@ -1,0 +1,149 @@
+---
+# The kernel NFS server and what servers and clients share (roles/nfs, roles/nfs_common):
+# Ubuntu's nfs-kernel-server and nfs-common, unpinned. From the upstream conformance
+# audit (storage group, section 1). Man pages are the installed ones of the audited
+# packages (man: URIs); package files read on a host are observed: sources.
+upstreams:
+  - name: NFS server (nfs-kernel-server)
+    pin: roles/nfs/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    unaudited: [Ubuntu jammy, EL 8, EL 9]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [nfs, nfs_common]
+    release_notes: https://documentation.ubuntu.com/release-notes/
+    documents:
+      - {url: "https://ubuntu.com/server/docs/how-to/networking/install-nfs/", title: "Ubuntu Server, Network File System (NFS)", read: 2026-12-06}
+      - {url: "man:nfs.conf(5)", title: "nfs.conf(5), nfs-utils 1:2.6.4-3ubuntu5.1 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:rpc.nfsd(8)", title: "rpc.nfsd(8), nfs-utils 1:2.6.4-3ubuntu5.1 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:exports(5)", title: "exports(5), nfs-utils 1:2.6.4-3ubuntu5.1 (Ubuntu 24.04), skimmed", read: 2026-12-06}
+      - {url: "man:rpc.mountd(8)", title: "rpc.mountd(8), nfs-utils 1:2.6.4-3ubuntu5.1 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:systemd.service(5)", title: "systemd.service(5), systemd 255.4-1ubuntu8.19 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/filesystems/nfs/knfsd-stats.rst", title: "Linux v6.8, knfsd statistics", read: 2026-12-06}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/admin-guide/sysctl/vm.rst", title: "Linux v6.8, /proc/sys/vm", read: 2026-12-06}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.8/net/sunrpc/svc_xprt.c", title: "Linux v6.8, net/sunrpc/svc_xprt.c", read: 2026-12-06}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.8/net/sunrpc/svc.c", title: "Linux v6.8, net/sunrpc/svc.c", read: 2026-12-06}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.8/fs/nfsd/stats.c", title: "Linux v6.8, fs/nfsd/stats.c", read: 2026-12-06}
+      - {url: "https://fasterdata.es.net/host-tuning/linux/", title: "ESnet Fasterdata, Linux host tuning", read: 2026-12-06}
+    requirements:
+      - id: packages
+        text: The server package is nfs-kernel-server, the client package nfs-common.
+        source: https://ubuntu.com/server/docs/how-to/networking/install-nfs/
+        code: [roles/nfs/tasks/server.yml#Install ubuntu packages, roles/nfs_common/tasks/install.yml#Install the NFS utilities (Debian family)]
+        verdict: conforms
+      - id: conf-d
+        text: Settings live in /etc/nfs.conf, and "Snippets in /etc/nfs.conf.d/*.conf override" it (nfs.conf(5) FILES); the package's own file stays as shipped.
+        source: "man:nfs.conf(5)"
+        code: [roles/nfs/vars/main.yml#_nfs_conf_dropin, roles/nfs_common/vars/main.yml#nfs_common_conf_dropins, roles/nfs_common/tasks/install.yml#See whether this nfs-utils reads the settings beside its files]
+        verdict: conforms
+      - id: threads
+        text: 'threads in [nfsd] is "The number of threads to start"; on a running server rpc.nfsd N means "the number of active nfsd processes will be increased or decreased".'
+        source: "man:rpc.nfsd(8)"
+        code: [roles/nfs/defaults/main.yml#nfs_server_threads, roles/nfs/tasks/server.yml#Configure nfsd thread count, roles/nfs/handlers/main.yml#Apply nfsd thread count]
+        verdict: conforms
+      - id: exportfs
+        text: Export changes are applied with exportfs ("sudo exportfs -a"; the unit's ExecReload is exportfs -r), with no restart.
+        source: https://ubuntu.com/server/docs/how-to/networking/install-nfs/
+        code: [roles/nfs/tasks/server.yml#Load the exports]
+        verdict: conforms
+      - id: export-options
+        text: Choose sync or async, use no_subtree_check for homes, avoid no_root_squash.
+        source: https://ubuntu.com/server/docs/how-to/networking/install-nfs/
+        code: [roles/nfs_common/defaults/main.yml#nfs_exports]
+        verdict: conforms
+      - id: export-clients
+        text: '"Make host specifications as specific as possible."'
+        source: https://ubuntu.com/server/docs/how-to/networking/install-nfs/
+        code: [roles/nfs/defaults/main.yml#nfs_export_clients]
+        verdict: deviates
+        reason: The clients are the cluster's networks (a range, as the role documents); a site with no cluster_networks falls back to "*", any host that can reach the server.
+      - id: security-flavor
+        text: sec=sys is the default security flavor; Kerberos (krb5, krb5i, krb5p) is offered.
+        source: https://ubuntu.com/server/docs/how-to/networking/install-nfs/
+        code: [roles/nfs_common/defaults/main.yml#nfs_exports]
+        verdict: deviates
+        reason: Accepted design (sec=sys, no sec= option); root on any host in the exported networks can act as any UID. The role does not write this down yet.
+      - id: thread-signal
+        text: 'knfsd-stats.rst says sockets-enqueued counts transports that waited because "no nfsd thread was considered available", but v6.8 svc_xprt.c counts every enqueue; the role''s advice to size threads by a growing sockets-enqueued has no working signal on this kernel.'
+        source: https://raw.githubusercontent.com/torvalds/linux/v6.8/net/sunrpc/svc_xprt.c
+        code: [roles/nfs/defaults/main.yml#nfs_server_threads]
+        verdict: open
+        finding: storage N2 unverified claim
+        until: 2027-01-05
+      - id: thread-memory
+        text: 'The role says each thread "reserves rsize/wsize-sized buffers that need contiguous pages"; v6.8 svc_init_buffer allocates order-0 pages (alloc_pages_bulk_array_node). The NFS-HOWTO rule of thumb (4-8 threads per core) was not read.'
+        source: https://raw.githubusercontent.com/torvalds/linux/v6.8/net/sunrpc/svc.c
+        code: [roles/nfs/defaults/main.yml#nfs_server_threads]
+        verdict: open
+        finding: storage N3 unverified claim
+        until: 2027-01-05
+      - id: dirty-bytes
+        text: The vm.dirty_*_bytes forms are the counterparts of the ratios; the last one written wins and the other reads 0.
+        source: https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/admin-guide/sysctl/vm.rst
+        code: [roles/nfs/tasks/server.yml#Require both write-back limits or neither, roles/nfs/tasks/server.yml#Limit the unwritten page cache]
+        verdict: conforms
+      - id: dirty-values
+        text: The kernel names no value for the write-back limits.
+        source: https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/admin-guide/sysctl/vm.rst
+        code: [roles/nfs/defaults/main.yml#nfs_server_dirty_background_bytes, roles/nfs/defaults/main.yml#nfs_server_dirty_bytes]
+        verdict: deviates
+        reason: The role sizes them by the disk behind the exports after SUSE KBs 7008919 and 7010287, and says so in its defaults.
+      - id: dirty-removal
+        text: Unsetting the write-back limits removes only the sysctl file; the live values stay (vm.rst, the other form reads 0) until the next boot.
+        source: https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/admin-guide/sysctl/vm.rst
+        code: [roles/nfs/tasks/server.yml#Remove the write-back limits when unset]
+        verdict: open
+        finding: storage N5
+        until: 2027-01-05
+      - id: oneshot-restart
+        text: '"For Type=oneshot, Restart=always and Restart=on-success are not allowed"; Restart=on-failure is allowed. The role says systemd ignores Restart= for the oneshot nfs-server.service (its OnFailure helper also refuses a restart while nfsd threads are stuck, which Restart= cannot express).'
+        source: "man:systemd.service(5)"
+        code: [roles/nfs/defaults/main.yml#nfs_server_autorestart, roles/nfs/templates/nfs-server-autorestart.conf.j2, roles/nfs/templates/nfs-server-restart.service.j2]
+        verdict: open
+        finding: storage N1
+        until: 2027-01-05
+      - id: network-tuning
+        text: 'The role says its network sysctls follow ESnet''s 100G guide; the Linux page lists rmem_max/wmem_max 2147483647, tcp_rmem/tcp_wmem up to 1073741824, tcp_mtu_probing=1 (with jumbo frames), fq, optmem_max 1048576, but not rmem_default/wmem_default 262144, netdev_max_backlog 300000 or somaxconn 4096 (the separate 100G page was not read).'
+        source: https://fasterdata.es.net/host-tuning/linux/
+        code: [roles/nfs_common/defaults/main.yml#nfs_tune_network, roles/nfs_common/defaults/main.yml#nfs_network_sysctls]
+        verdict: open
+        finding: storage N4 unverified claim
+        until: 2027-01-05
+      - id: unit-alias
+        text: nfs-kernel-server.service is an alias of nfs-server.service.
+        source: "observed: systemctl show -p Names nfs-server.service and the alias symlink in /usr/lib/systemd/system, Ubuntu 24.04, nfs-kernel-server 1:2.6.4-3ubuntu5.1"
+        code: [roles/nfs/tasks/server.yml#Install the condition of the nfsd auto-restart]
+        verdict: conforms
+    assumptions:
+      - id: default-threads
+        kind: other
+        text: '"By default, eight threads are started."'
+        source: "man:rpc.nfsd(8)"
+        code: [roles/nfs/defaults/main.yml#nfs_server_threads]
+      - id: th-line
+        kind: other
+        text: The "th" line of /proc/net/rpc/nfsd is still printed in v6.8, as the thread count followed by zeros (the histogram is dead, the line remains).
+        source: https://raw.githubusercontent.com/torvalds/linux/v6.8/fs/nfsd/stats.c
+        code: [roles/nfs/defaults/main.yml#nfs_server_threads]
+      - id: shipped-nfs-conf
+        kind: config-path
+        text: The package keeps its shipped /etc/nfs.conf and /etc/idmapd.conf under /usr/share/nfs-common/conffiles; with the drop-ins the host's files equal those copies.
+        source: "observed: cmp of /etc/nfs.conf and /etc/idmapd.conf with /usr/share/nfs-common/conffiles, Ubuntu 24.04, nfs-common 1:2.6.4-3ubuntu5.1"
+        code: [roles/nfs/vars/main.yml#_nfs_conf_shipped]
+      - id: idmapd-dropin
+        kind: config-path
+        text: nfs-utils reads /etc/idmapd.conf.d/*.conf after /etc/idmapd.conf (the Domain setting is read from deepops' drop-in).
+        source: "observed: nfsconf --dump and the deployed drop-ins, Ubuntu 24.04, nfs-common 1:2.6.4-3ubuntu5.1"
+        code: [roles/nfs_common/vars/main.yml#nfs_common_idmapd_dropin]
+      - id: manage-gids
+        kind: other
+        text: Ubuntu's shipped nfs.conf sets manage-gids = y, so rpc.mountd looks up a user's groups on the server and caches them ("The default TTL is 1800 (30 minutes)", rpc.mountd(8)).
+        source: "observed: nfsconf --dump, Ubuntu 24.04, nfs-common 1:2.6.4-3ubuntu5.1"
+        code: [roles/nfs/vars/main.yml#_nfs_conf_shipped]
+      - id: server-units
+        kind: service
+        text: nfs-server, rpc-statd, nfs-idmapd, nfs-mountd and nfsdcld run the server; nfs-server-generator adds RequiresMountsFor= for the exported paths.
+        source: "observed: systemctl status and systemctl cat nfs-server, Ubuntu 24.04, nfs-kernel-server 1:2.6.4-3ubuntu5.1"
+        code: [roles/nfs/tasks/server.yml#Ensure statd is enabled, roles/nfs/tasks/server.yml#Ensure nfs server is running]
+    commands:
+      - {command: "echo x > DIR/f && stat DIR/f && rm DIR/f (an exported directory, from a client)", needs: [packages, exportfs, export-options]}

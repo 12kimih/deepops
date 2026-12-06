@@ -1,0 +1,54 @@
+---
+# Each login's own /tmp and /var/tmp on a login node (roles/login_private_dirs), with
+# pam_namespace from Ubuntu's libpam-modules, unpinned. From the upstream conformance
+# audit (storage group, section 8). Man pages are the installed ones of the audited
+# package.
+upstreams:
+  - name: pam_namespace (libpam-modules)
+    pin: roles/login_private_dirs/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    unaudited: [Ubuntu jammy]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [login_private_dirs]
+    release_notes: https://documentation.ubuntu.com/release-notes/
+    documents:
+      - {url: "man:namespace.conf(5)", title: "namespace.conf(5), libpam-modules 1.5.3-5ubuntu5.7 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:pam_namespace(8)", title: "pam_namespace(8), libpam-modules 1.5.3-5ubuntu5.7 (Ubuntu 24.04)", read: 2026-12-06}
+    requirements:
+      - id: line-format
+        text: A line is "polydir instance_prefix method list_of_uids"; with method user the instance is the prefix and the user name.
+        source: "man:namespace.conf(5)"
+        code: [roles/login_private_dirs/templates/namespace.conf.j2, roles/login_private_dirs/defaults/main.yml#login_private_dirs_paths, roles/login_private_dirs/defaults/main.yml#login_private_dirs_excluded]
+        verdict: conforms
+      - id: instance-parent
+        text: '"The directory where polyinstantiated instances are to be created, must exist and must have, by default, the mode of 0000."'
+        source: "man:namespace.conf(5)"
+        code: [roles/login_private_dirs/templates/tmpfiles.conf.j2, roles/login_private_dirs/tasks/present.yml#Check the instance directories are root's with mode 0000]
+        verdict: conforms
+      - id: last-in-session
+        text: '"For the <service>s you need polyinstantiation ... put the following line in /etc/pam.d/<service> as the last line for session group". The profile ends common-session, and sshd''s stack runs pam_motd, pam_mail, pam_limits, pam_env and pam_selinux open after it: probably harmless, not stated, not tested.'
+        source: "man:pam_namespace(8)"
+        code: [roles/login_private_dirs/templates/pam-profile.j2]
+        verdict: open
+        finding: storage L1
+        until: 2027-01-05
+      - id: shared-root
+        text: With a shared / the module makes the instance mounts private by itself (or mount_private says so).
+        source: "man:pam_namespace(8)"
+        code: [roles/login_private_dirs/templates/pam-profile.j2#pam_namespace.so]
+        verdict: conforms
+      - id: non-interactive
+        text: The non-interactive session stack (sudo, cron) does not polyinstantiate.
+        source: "man:pam_namespace(8)"
+        code: [roles/login_private_dirs/templates/pam-profile.j2#Session-Interactive-Only, roles/login_private_dirs/tasks/present.yml#Check the non-interactive session stack has no pam_namespace]
+        verdict: conforms
+      - id: outside-session
+        text: Services started outside the login's PAM session see the shared /tmp (the role says so for the user's systemd manager, sudo and cron); Open OnDemand's per-user nginx, started through sudo, would see the shared one while SSH sessions see the private one.
+        source: "man:pam_namespace(8)"
+        code: [roles/login_private_dirs/defaults/main.yml#login_private_dirs_state]
+        verdict: open
+        finding: "cannot verify: not checked against Open OnDemand's nginx_stage (storage L2)"
+        until: 2027-01-05
+    commands:
+      - {command: "echo x > /tmp/f (in an SSH login: another person's login does not see it)", needs: [line-format, instance-parent, last-in-session, shared-root]}

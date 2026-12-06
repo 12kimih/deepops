@@ -1,9 +1,46 @@
 ---
+# Open MPI built from source (roles/openmpi). From the upstream conformance audit of
+# 2026-12-06 (scheduler group, section 8). Off by default (slurm_cluster_install_openmpi).
 upstreams:
   - name: "Open MPI"
     pin: "roles/openmpi/defaults/main.yml#openmpi_version"
     scheme: semver
     version: "5.0.11"
+    roles: [openmpi]
     release_notes: https://github.com/open-mpi/ompi/blob/v5.0.x/NEWS
-    audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    documents:
+      - {url: https://docs.open-mpi.org/en/v5.0.x/launching-apps/slurm.html, title: Launching with Slurm (v5.0.x), read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/mpi_guide.html, title: Slurm MPI Users Guide (26.05), read: 2026-12-06}
+    requirements:
+      - id: external-pmix
+        text: '"Any application compiled against PMIx should use the same PMIx or at least a PMIx with the same security domain than the one Slurm is using ... if building OpenMPI using an external PMIx installation, both OpenMPI and PMIx need to be built against the same libevent/hwloc installations." The role default builds Open MPI''s internal PMIx; config.example''s override (--with-pmix=external --with-hwloc=external --with-libevent=external) is the documented way. The default''s reason, that the bundled PMIx is "wire-compatible with no cross-version risk", is unverified (PMIx compatibility docs not read).'
+        source: https://slurm.schedmd.com/mpi_guide.html
+        code: [roles/openmpi/defaults/main.yml#openmpi_configure, config.example/group_vars/slurm-cluster.yml#openmpi_configure]
+        verdict: open
+        finding: scheduler 8 deviation (internal PMIx), its reason an unverified claim
+        until: 2027-01-05
+      - id: srun-pmix
+        text: srun launches Open MPI 5 through Slurm's PMIx plugin; "PMI-2 is not supported in Open MPI 5.0.0 and later".
+        source: https://docs.open-mpi.org/en/v5.0.x/launching-apps/slurm.html
+        code: [roles/slurm/defaults/main.yml#slurm_deb_required_plugins, roles/slurm/defaults/main.yml#MpiDefault]
+        verdict: conforms
+      - id: v5-configure-claim
+        text: 'The role says "v5 removed --with-pmi/--with-slurm"; the launch page only says mpirun''s Slurm support "should always be available" (the installation docs were not read).'
+        source: https://docs.open-mpi.org/en/v5.0.x/launching-apps/slurm.html
+        code: [roles/openmpi/defaults/main.yml#openmpi_configure]
+        verdict: open
+        finding: scheduler 8 unverified claim (v5 configure options)
+        until: 2027-01-05
+    assumptions:
+      - id: mpirun-recommended
+        kind: other
+        text: The Open MPI team recommends mpirun under Slurm; srun works through PMIx.
+        source: https://docs.open-mpi.org/en/v5.0.x/launching-apps/slurm.html
+        code: [roles/openmpi/defaults/main.yml#openmpi_install_prefix]
+      - id: distro-packages
+        kind: other
+        text: The role removes the distribution's Open MPI so it cannot shadow the build; the documents read do not speak to it.
+        source: "observed: roles/openmpi/tasks/present.yml, Ubuntu 24.04"
+        code: [roles/openmpi/defaults/main.yml#openmpi_distro_packages]
+    own_settings:
+      openmpi_force_rebuild: Rebuilds Open MPI even when deepops' build record matches; no Open MPI capability.

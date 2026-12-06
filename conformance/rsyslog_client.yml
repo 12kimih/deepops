@@ -1,0 +1,34 @@
+---
+# Each host's forwarding to the log server (roles/rsyslog_client): the distribution's
+# rsyslog. From the upstream conformance audit of 2026-12-06 (monitoring group, rsyslog
+# section). The role's meta lists no platforms: the pin is the Ubuntu releases the
+# cluster is built for.
+upstreams:
+  - name: rsyslog (client)
+    pin: roles/slurm/defaults/main.yml#slurm_deb_build_images
+    scheme: distro
+    version: ["24.04"]
+    unaudited: ["22.04"]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [rsyslog_client]
+    release_notes: https://github.com/rsyslog/rsyslog/releases
+    documents:
+      - {url: https://docs.rsyslog.com/doc/configuration/modules/omfwd.html, title: "omfwd: syslog forwarding output module (current docs)", read: 2026-12-06}
+    requirements:
+      - id: forward-queue
+        text: '"Always define a queue (queue.type="linkedList") to avoid blocking if the remote server is unavailable"; tune queue.size for long outages; "If you need reliable delivery, do NOT use plain TCP syslog transport. Use RELP instead." The one omfwd action has no queue, over plain TCP, so logs are lost or block while the server is down.'
+        source: https://docs.rsyslog.com/doc/configuration/modules/omfwd.html
+        code: [roles/rsyslog_client/templates/99-forward-syslog.conf#omfwd, roles/rsyslog_client/defaults/main.yml#rsyslog_client_tcp_host]
+        verdict: open
+        finding: monitoring rsyslog CONTRADICTS-DOCS (forwarding without a queue)
+        until: 2027-01-05
+      - id: imfile-ruleset
+        text: Forwarded files are read by imfile into a ruleset of their own, so they stay out of the local syslog.
+        source: "observed: the role and the deployed drop-ins, Ubuntu 24.04, rsyslog 8.2312.0-3ubuntu9.6"
+        code: [roles/rsyslog_client/templates/99-forward-syslog.conf#deepops_forward_files, roles/rsyslog_client/defaults/main.yml#rsyslog_client_forward_files]
+        verdict: conforms
+      - id: no-self-forward
+        text: The log server does not forward to itself; the absent path adopts the forward file of earlier versions by its shape.
+        source: "observed: no forward drop-in on the log server, Ubuntu 24.04, rsyslog 8.2312.0-3ubuntu9.6"
+        code: [roles/rsyslog_client/vars/main.yml#_rsyslog_client_legacy_shapes]
+        verdict: conforms

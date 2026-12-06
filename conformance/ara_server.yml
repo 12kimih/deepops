@@ -1,0 +1,51 @@
+---
+# The run history's API server (roles/ara_server): ARA from the checkout's locked
+# environment, served by gunicorn on a per-user unix socket. From the upstream
+# conformance audit of 2026-12-06 (monitoring group, ARA section).
+upstreams:
+  - name: ARA Records Ansible (server)
+    pin: pyproject.toml#ara
+    version_from: '"ara\[server\]==([\d.]+)"'
+    scheme: semver
+    version: "1.8.0"
+    roles: [ara_server]
+    release_notes: https://github.com/ansible-community/ara/releases
+    documents:
+      - {url: https://github.com/ansible-community/ara/blob/1.8.0/doc/source/api-configuration.rst, title: API configuration, read: 2026-12-06}
+      - {url: https://github.com/ansible-community/ara/blob/1.8.0/doc/source/api-security.rst, title: API server authentication and security, read: 2026-12-06}
+      - {url: https://github.com/ansible-community/ara/blob/1.8.0/doc/source/troubleshooting.rst, title: Troubleshooting, read: 2026-12-06}
+      - {url: https://github.com/ansible-community/ara/blob/1.8.0/doc/source/getting-started.rst, title: Getting started, read: 2026-12-06}
+    requirements:
+      - id: migrate-before-start
+        text: '"Attempting to start the server process ... before running these SQL migrations can result in exceptions"; "SQL migrations can be run manually by executing ara-manage migrate". The unit runs no migration before gunicorn, the offline client that would migrate never runs while the server answers, and a uv sync that changes ARA does not restart the unit.'
+        source: https://github.com/ansible-community/ara/blob/1.8.0/doc/source/troubleshooting.rst
+        code: [roles/ara_server/templates/deepops-ara.service.j2#ExecStartPre, roles/ara_server/handlers/main.yml#Restart the ARA server]
+        verdict: open
+        finding: monitoring ARA RISK (no SQL migration before the server starts)
+        until: 2027-01-05
+      - id: sqlite-scale
+        text: '"While SQLite is good and fast enough at a small scale, it has been reported to run into concurrency and locking issues that can make MySQL or PostgreSQL a better option at a larger scale".'
+        source: https://github.com/ansible-community/ara/blob/1.8.0/doc/source/troubleshooting.rst
+        code: [roles/ara_server/defaults/main.yml#ara_server_database_options, roles/ara_server/defaults/main.yml#ara_server_workers]
+        verdict: deviates
+        reason: One person's history on the local disk; WAL, an IMMEDIATE transaction mode and 2 workers keep sqlite's one writer from failing writes, written in the role's defaults.
+      - id: wsgi-server
+        text: '"The API server should be run as a service with a WSGI application server like gunicorn".'
+        source: https://github.com/ansible-community/ara/blob/1.8.0/doc/source/troubleshooting.rst
+        code: [roles/ara_server/templates/deepops-ara.service.j2#gunicorn]
+        verdict: conforms
+      - id: database-options
+        text: ARA_DATABASE_OPTIONS exists in 1.8.0, with the @json environment syntax.
+        source: https://github.com/ansible-community/ara/blob/1.8.0/doc/source/api-configuration.rst
+        code: [roles/ara_server/templates/deepops-ara.service.j2#ARA_DATABASE_OPTIONS, roles/ara_server/defaults/main.yml#ara_server_database_options]
+        verdict: conforms
+      - id: no-auth-needed
+        text: The docs advise a reverse proxy and authentication for the API; the unix socket sits in a 0700 runtime directory of its one user, so they are not needed.
+        source: https://github.com/ansible-community/ara/blob/1.8.0/doc/source/api-security.rst
+        code: [roles/ara_server/defaults/main.yml#ara_server_socket, roles/ara_server/defaults/main.yml#ara_server_runtime_dir]
+        verdict: conforms
+      - id: allowed-hosts
+        text: The default ARA_ALLOWED_HOSTS (127.0.0.1, localhost, ::1) covers the client's http://localhost endpoint.
+        source: https://github.com/ansible-community/ara/blob/1.8.0/doc/source/api-configuration.rst
+        code: [roles/ara_server/templates/deepops-ara.service.j2]
+        verdict: conforms

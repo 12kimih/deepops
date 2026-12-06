@@ -1,0 +1,129 @@
+---
+# The cluster's directory (roles/ldap_server): Ubuntu's OpenLDAP slapd 2.6, unpinned.
+# From the upstream conformance audit (identity group, section 1). Man pages are the
+# installed ones of the audited packages; package files read on a host are observed:
+# sources.
+upstreams:
+  - name: OpenLDAP slapd
+    pin: roles/ldap_server/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    unaudited: [Ubuntu jammy]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [ldap_server]
+    release_notes: https://www.openldap.org/software/release/
+    documents:
+      - {url: "https://www.openldap.org/doc/admin26/security.html", title: "OpenLDAP 2.6 Administrator's Guide, Security Considerations", read: 2026-12-06}
+      - {url: "https://www.openldap.org/doc/admin26/maintenance.html", title: "OpenLDAP 2.6 Administrator's Guide, Maintenance", read: 2026-12-06}
+      - {url: "https://www.openldap.org/doc/admin26/tuning.html", title: "OpenLDAP 2.6 Administrator's Guide, Tuning", read: 2026-12-06}
+      - {url: "https://www.openldap.org/doc/admin26/overlays.html", title: "OpenLDAP 2.6 Administrator's Guide, Overlays", read: 2026-12-06}
+      - {url: "https://www.openldap.org/software/release/", title: "OpenLDAP releases", read: 2026-12-06}
+      - {url: "https://ubuntu.com/server/docs/how-to/sssd/with-ldap/", title: "Ubuntu Server, SSSD with LDAP", read: 2026-12-06}
+      - {url: "man:slapd-config(5)", title: "slapd-config(5), slapd 2.6.10+dfsg-0ubuntu0.24.04.1 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:slapd-mdb(5)", title: "slapd-mdb(5), slapd 2.6.10+dfsg-0ubuntu0.24.04.1 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:sssd-ldap(5)", title: "sssd-ldap(5), sssd 2.9.4-1.1ubuntu6.9 (Ubuntu 24.04)", read: 2026-12-06}
+    requirements:
+      - id: ssf
+        text: Require protection for every operation; the local socket (ldapi) gets SSF 71 (olcLocalSSF "The default is 71").
+        source: "man:slapd-config(5)"
+        code: [roles/ldap_server/vars/main.yml#olcSecurity]
+        verdict: conforms
+      - id: no-anonymous
+        text: Anonymous access off ("require authc").
+        source: https://www.openldap.org/doc/admin26/security.html
+        code: [roles/ldap_server/vars/main.yml#olcAccess]
+        verdict: conforms
+      - id: tls
+        text: TLS with a trusted CA (step 5).
+        source: https://ubuntu.com/server/docs/how-to/sssd/with-ldap/
+        code: [roles/ldap_server/vars/main.yml#olcTLSCertificateFile, roles/ldap_server/tasks/present.yml#Issue the server's certificate]
+        verdict: conforms
+      - id: password-hash
+        text: Password Modify hashes with olcPasswordHash on the frontend; the crypt salt format is global.
+        source: "man:slapd-config(5)"
+        code: [roles/ldap_server/vars/main.yml#olcPasswordHash, roles/ldap_server/vars/main.yml#olcPasswordCryptSaltFormat]
+        verdict: conforms
+      - id: indexes
+        text: An objectClass eq index, and indexes for the filters clients use.
+        source: https://www.openldap.org/doc/admin26/tuning.html
+        code: [roles/ldap_server/defaults/main.yml#ldap_server_indexes]
+        verdict: conforms
+      - id: slapcat-live
+        text: slapcat may run while slapd runs, for back-mdb; a restore is slapadd of the exported data.
+        source: https://www.openldap.org/doc/admin26/maintenance.html
+        code: [roles/ldap_server/templates/slapd-backup.sh.j2#slapcat, roles/ldap_server/defaults/main.yml#ldap_server_backup_keep]
+        verdict: conforms
+      - id: off-host-backup
+        text: The daily dumps are written only to the directory server's own disk and no role copies them elsewhere; losing that disk loses every password hash (accounts can be rebuilt from the roster, passwords cannot).
+        source: https://www.openldap.org/doc/admin26/maintenance.html
+        code: [roles/ldap_server/defaults/main.yml#ldap_server_backup_dir]
+        verdict: open
+        finding: identity LDAP-4
+        until: 2027-01-05
+      - id: mdb-maxsize
+        text: back-mdb's maxsize defaults to 10 MB; Ubuntu's slapd.init.ldif sets olcDbMaxSize 1073741824, enough for a roster.
+        source: "man:slapd-mdb(5)"
+        verdict: conforms
+      - id: server-side-expiry
+        text: 'sssd-ldap(5): "it is always recommended to use server side access control, i.e. the LDAP server should deny the bind request with a suitable error code even if the password is correct." The directory sets shadowExpire and only SSSD refuses it, so a bind (the portal''s login, whose filter has no shadowExpire term) works past a person''s end day until they have left.'
+        source: "man:sssd-ldap(5)"
+        code: [plugins/filter/directory.py#shadowExpire, roles/sssd_client/templates/sssd.conf.j2#ldap_account_expire_policy]
+        verdict: open
+        finding: identity LDAP-3
+        until: 2027-01-05
+      - id: password-policy
+        text: 'The ppolicy overlay gives "minimum password length, lockout after repeated failed binds ... arbitrary quality checks"; none is configured, the portal''s LDAP binds are not throttled, and ldappasswd sets any password the ACL lets the user write.'
+        source: https://www.openldap.org/doc/admin26/overlays.html
+        code: [roles/ldap_server/vars/main.yml#ldap_server_config]
+        verdict: open
+        finding: identity LDAP-2
+        until: 2027-01-05
+      - id: ca-trust-tools
+        text: The host's LDAP tools trust the directory's CA, through ca-certificates or TLS_CACERT in /etc/ldap/ldap.conf; the role writes the CA only to its own path.
+        source: https://ubuntu.com/server/docs/how-to/sssd/with-ldap/
+        code: [roles/directory_defaults/defaults/main.yml#ldap_ca_file]
+        verdict: deviates
+        reason: docs/deepops/accounts.md documents LDAPTLS_CACERT for the tools, so only operators running ldapsearch by hand are affected (identity LDAP-6).
+      - id: hash-scheme
+        text: New passwords are hashed with sha512-crypt ($6$), which beats SSHA (the guide's "most secure"), while Ubuntu's PAM uses yescrypt and slapd 2.6.10 ships the argon2 module; the role gives no reason.
+        source: https://www.openldap.org/doc/admin26/security.html
+        code: [roles/ldap_server/vars/main.yml#olcPasswordCryptSaltFormat]
+        verdict: open
+        finding: identity LDAP-5
+        until: 2027-01-05
+      - id: stop-before-purge
+        text: 'The role says slapd''s "init script forks it, and systemd may not know the process to stop when the package''s files are already gone"; slapd does run from the SysV script (Type=forking), the consequence is in no document read.'
+        source: "observed: systemctl cat slapd (SourcePath=/etc/init.d/slapd, Type=forking), slapd 2.6.10+dfsg-0ubuntu0.24.04.1, Ubuntu 24.04"
+        code: [roles/ldap_server/vars/main.yml#ldap_server_items]
+        verdict: open
+        finding: identity LDAP-7 unverified claim
+        until: 2027-01-05
+    assumptions:
+      - id: service
+        kind: service
+        text: slapd runs from its SysV init script through systemd's generator (Type=forking).
+        source: "observed: systemctl cat slapd, slapd 2.6.10+dfsg-0ubuntu0.24.04.1, Ubuntu 24.04"
+        code: [roles/ldap_server/tasks/present.yml#Start slapd]
+      - id: init-ldif
+        kind: config-path
+        text: Ubuntu's /usr/share/slapd/slapd.init.ldif makes the first database, with olcDbMaxSize 1073741824.
+        source: "observed: /usr/share/slapd/slapd.init.ldif, slapd 2.6.10+dfsg-0ubuntu0.24.04.1, Ubuntu 24.04"
+        code: [roles/ldap_server/tasks/present.yml#Answer slapd's install questions]
+      - id: argon2-module
+        kind: path
+        text: slapd ships the argon2 password module, /usr/lib/ldap/argon2.so (slappw-argon2(5)).
+        source: "observed: dpkg -L slapd, 2.6.10+dfsg-0ubuntu0.24.04.1, Ubuntu 24.04"
+        code: [roles/ldap_server/vars/main.yml#olcPasswordCryptSaltFormat]
+      - id: ldap-conf
+        kind: config-path
+        text: /etc/ldap/ldap.conf trusts /etc/ssl/certs/ca-certificates.crt (TLS_CACERT) as shipped.
+        source: "observed: /etc/ldap/ldap.conf, Ubuntu 24.04"
+        code: [roles/directory_defaults/defaults/main.yml#ldap_ca_file]
+      - id: upgrade-restart
+        kind: maintainer-script
+        text: The package's maintainer scripts restart slapd on upgrade (security updates apply unattended); they dump and reload on format changes (not re-verified).
+        source: "observed: slapd 2.6.10+dfsg-0ubuntu0.24.04.1 package and the unattended-upgrades hold list, Ubuntu 24.04"
+        code: [roles/ldap_server/handlers/main.yml#Restart slapd]
+    commands:
+      - {command: "LDAPTLS_CACERT=/etc/ldap/deepops-ca.crt ldapwhoami -x -ZZ -H ldap://SERVER -D uid=ME,ou=people,SUFFIX -W", needs: [ssf, tls, no-anonymous]}
+      - {command: "passwd (changes the directory password through SSSD)", needs: [password-hash]}

@@ -1,9 +1,119 @@
 ---
+# Docker Engine from Docker's apt repository (roles/docker), with the roles that change
+# its daemon.json (docker_daemon_json), restart it (docker_restart), set its socket group
+# (docker_socket_group) and log root into registries (docker-login). Written from the
+# upstream conformance audit of 2026-12-06 (containers group, section 4).
 upstreams:
   - name: "Docker Engine"
     pin: "roles/docker/defaults/main.yml#docker_engine_version"
     scheme: semver
     version: "29.10.0"
+    roles: [docker, docker_daemon_json, docker_restart, docker_socket_group, docker-login]
     release_notes: https://docs.docker.com/engine/release-notes/29/
-    audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    documents:
+      - {url: https://docs.docker.com/engine/install/ubuntu.md, title: Install Docker Engine on Ubuntu, read: 2026-12-06}
+      - {url: https://docs.docker.com/engine/install/linux-postinstall.md, title: Linux post-installation steps, read: 2026-12-06}
+      - {url: https://docs.docker.com/engine/security.md, title: Docker Engine security, read: 2026-12-06}
+      - {url: https://docs.docker.com/engine/security/protect-access.md, title: Protect the Docker daemon socket, read: 2026-12-06}
+      - {url: https://docs.docker.com/engine/security/rootless.md, title: Rootless mode, read: 2026-12-06}
+      - {url: https://docs.docker.com/engine/daemon/live-restore.md, title: Live restore, read: 2026-12-06}
+      - {url: https://docs.docker.com/reference/cli/dockerd.md, title: dockerd reference, read: 2026-12-06}
+      - {url: https://docs.docker.com/reference/cli/docker/login.md, title: docker login, read: 2026-12-06}
+      - {url: https://docs.docker.com/reference/cli/docker/image/prune.md, title: docker image prune, read: 2026-12-06}
+      - {url: https://docs.docker.com/engine/release-notes/29.md, title: Docker Engine 29 release notes, read: 2026-12-06}
+      - {url: https://docs.docker.com/engine/logging/drivers/local.md, title: Local file logging driver, read: 2026-12-06}
+      - {url: https://docs.docker.com/build/cache/garbage-collection.md, title: Build garbage collection, read: 2026-12-06}
+      - {url: https://docs.docker.com/docker-hub/image-library/mirror.md, title: Docker Hub mirror, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/moby/moby/docker-v29.10.0/daemon/config/builder.go, title: moby daemon/config/builder.go, read: 2026-12-06}
+    requirements:
+      - id: conflicting-packages
+        text: Remove the conflicting packages docker.io, docker-compose, docker-compose-v2, docker-doc, docker-buildx, podman-docker, containerd and runc first; the role's list lacks docker-buildx.
+        source: https://docs.docker.com/engine/install/ubuntu.md
+        code: [roles/docker/defaults/main.yml#docker_conflicting_packages, roles/docker/tasks/ubuntu.yml#Remove the packages that conflict with Docker Engine]
+        verdict: open
+        finding: containers D2
+        until: 2027-01-05
+      - id: install
+        text: Add the key and the repository, then apt install docker-ce=VERSION docker-ce-cli=VERSION containerd.io docker-buildx-plugin docker-compose-plugin (docker-ce-rootless-extras comes as a Recommends, as with the docs' command).
+        source: https://docs.docker.com/engine/install/ubuntu.md
+        code:
+          - roles/docker/defaults/main.yml#docker_packages
+          - roles/docker/defaults/main.yml#docker_engine_version
+          - roles/docker/tasks/ubuntu.yml#Add the Docker apt repository
+          - roles/docker/tasks/ubuntu.yml#Install Docker Engine + plugins
+        expect:
+          docker_packages: {contains: [docker-ce, docker-ce-cli, containerd.io, docker-buildx-plugin, docker-compose-plugin]}
+        verdict: conforms
+      - id: firewall-nft
+        text: '"Firewall rules created with nft are not supported on a system with Docker installed"; the ingress and egress policies are native nftables tables on Docker hosts, and the reason for going against the statement is not written.'
+        source: https://docs.docker.com/engine/install/ubuntu.md
+        code: [roles/ingress_policy/defaults/main.yml, roles/egress_policy/defaults/main.yml]
+        verdict: open
+        finding: containers D3
+        until: 2027-01-05
+      - id: docker-group-root
+        text: Membership in the docker group grants root-level privileges.
+        source: https://docs.docker.com/engine/install/linux-postinstall.md
+        code: [roles/directory_defaults/defaults/main.yml#docker_socket_group, docs/container/podman.md]
+        verdict: conforms
+      - id: socket-group
+        text: dockerd's group setting and docker.socket's SocketGroup decide who may use the API socket; both are set to the same group.
+        source: https://docs.docker.com/reference/cli/dockerd.md
+        code:
+          - roles/docker_socket_group/tasks/main.yml#Set the socket group in the Docker daemon configuration
+          - roles/docker_socket_group/tasks/main.yml#Align the docker.socket unit group with the daemon configuration
+        verdict: conforms
+      - id: reload-keys
+        text: Only the keys of "Configuration reload behavior" are applied on SIGHUP; the role's list is that table minus features (a features change restarts, conservatively).
+        source: https://docs.docker.com/reference/cli/dockerd.md
+        code: [roles/docker_daemon_json/files/daemon-json.py#RELOADABLE]
+        verdict: conforms
+      - id: live-restore
+        text: live-restore keeps containers running across a daemon restart only between patch releases.
+        source: https://docs.docker.com/engine/daemon/live-restore.md
+        code: [roles/docker/defaults/main.yml#docker_live_restore, roles/docker/defaults/main.yml#docker_engine_version]
+        expect: {docker_live_restore: true}
+        verdict: conforms
+      - id: log-driver-local
+        text: The local logging driver (compressed, rotated) is recommended.
+        source: https://docs.docker.com/engine/logging/drivers/local.md
+        code: [roles/docker/defaults/main.yml#docker_log_driver]
+        verdict: conforms
+      - id: builder-gc
+        text: The builder.gc keys defaultMaxUsedSpace and defaultReservedSpace exist in this release.
+        source: https://raw.githubusercontent.com/moby/moby/docker-v29.10.0/daemon/config/builder.go
+        code: [roles/docker/defaults/main.yml#docker_build_cache_max, roles/docker/defaults/main.yml#docker_build_cache_reserved]
+        verdict: conforms
+      - id: insecure-loopback
+        text: Since Docker 29.10.0 an explicit insecure-registries list ends the implicit trust of loopback registries.
+        source: https://docs.docker.com/engine/release-notes/29.md
+        code: [roles/docker/defaults/main.yml#docker_insecure_registries]
+        verdict: conforms
+      - id: login-credential-store
+        text: docker login without a credential store keeps base64 credentials in config.json, "less secure than configuring and using a credential store"; roles/docker-login logs root in that way.
+        source: https://docs.docker.com/reference/cli/docker/login.md
+        code: [roles/docker-login/defaults/main.yml#docker_login_registries]
+        verdict: open
+        finding: containers D5
+        until: 2027-01-05
+      - id: prune-until
+        text: 'docker image prune --filter until= removes only images "created before given timestamp" (the build time); the daily prune can remove a deepops service image while its unit is briefly stopped, and two comments in the repository say otherwise.'
+        source: https://docs.docker.com/reference/cli/docker/image/prune.md
+        code:
+          - roles/docker/defaults/main.yml#docker_prune_after
+          - roles/docker/tasks/present.yml#Install the prune service
+          - roles/container_image/tasks/main.yml
+        verdict: open
+        finding: containers D4
+        until: 2027-01-05
+    assumptions:
+      - id: containerd-runc
+        kind: path
+        text: containerd.io Provides runc and installs /usr/bin/runc, the runtime rootless podman uses here; removing Docker takes it away.
+        source: "observed: dpkg -s and dpkg -L containerd.io 2.4.2, Ubuntu 24.04"
+        code: [roles/docker/defaults/main.yml#docker_packages]
+    own_settings:
+      docker_service_enabled: Whether the role enables and starts docker.service after install; deepops' own service toggle, the documents read do not speak to it.
+      docker_tune_kernel: Raises inotify and neighbour table limits in the role's sysctl file; deepops' own tuning, not a Docker requirement.
+      docker_daemon_json_unit_changed: A caller's signal that it changed docker.service's unit files, so dockerd restarts; deepops' own mechanism.
+      docker_daemon_restart: Whether a run may restart dockerd now or stage the change for a maintenance window; deepops' own gate.

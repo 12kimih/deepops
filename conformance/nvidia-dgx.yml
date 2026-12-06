@@ -1,4 +1,9 @@
 ---
+# The DGX software stack on a stock OS (roles/nvidia-dgx). From the upstream conformance
+# audit of 2026-12-06 (NVIDIA group, section 12), judged against the documents only: the
+# audited site has no DGX. Only the DGX OS 7 guide (Ubuntu 24.04) was read; the DGX OS 6
+# and DGX Red Hat guides and the firmware container's release notes
+# (roles/nvidia-dgx-firmware) were not.
 upstreams:
   - name: "DGX OS 6 driver branch"
     pin: "roles/nvidia-dgx/defaults/main.yml#dgx_os6_driver_branch"
@@ -6,4 +11,80 @@ upstreams:
     version: "550"
     release_notes: https://docs.nvidia.com/dgx/dgx-os-6-user-guide/release_notes.html
     audit: pending
-    reason: "Not deployed on any audited site (no DGX); no conformance audit written yet."
+    reason: "The audit read no upstream document for it: only the DGX OS 7 guide was read, not the DGX OS 6 guides or release notes."
+  - name: "DGX OS 7 driver branch (in the driver package name)"
+    pin: roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_driver_packages
+    version_from: 'nvidia-driver-(\d+)-open'
+    scheme: branch
+    version: "580"
+    roles: [nvidia-dgx]
+    release_notes: https://docs.nvidia.com/dgx/dgx-os-7-user-guide/installing_on_ubuntu.html
+    documents:
+      - {url: https://docs.nvidia.com/dgx/dgx-os-7-user-guide/installing_on_ubuntu.html, title: DGX OS 7 User Guide (Installing on Ubuntu), read: 2026-12-06}
+    requirements:
+      - id: repo-files
+        text: Unpack dgx-repo-files.tgz to /, apt update; apt upgrade is recommended.
+        source: https://docs.nvidia.com/dgx/dgx-os-7-user-guide/installing_on_ubuntu.html
+        code: [roles/nvidia-dgx/tasks/ubuntu-24.04.yml#Fetch and install the DGX OS 7 repository files, roles/nvidia-dgx/defaults/main.yml#dgx_repo_files_checksums]
+        verdict: conforms
+      - id: system-packages
+        text: Install nvidia-system-core, -utils, -extra and nvidia-mig-manager; servers also nvdebug, dgx-server-grub and nvidia-grub-params. The role installs core, utils and extra (and the station package) only.
+        source: https://docs.nvidia.com/dgx/dgx-os-7-user-guide/installing_on_ubuntu.html
+        code: [roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_system_packages, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_station_package]
+        verdict: open
+        finding: nvidia X2
+        until: 2027-01-05
+      - id: kernel-and-tools
+        text: linux-tools per platform, nvidia-peermem-loader, and the kernel package (linux-generic or linux-nvidia-64k-hwe-24.04); the role installs no kernel package.
+        source: https://docs.nvidia.com/dgx/dgx-os-7-user-guide/installing_on_ubuntu.html
+        code: [roles/nvidia-dgx/tasks/ubuntu-24.04.yml, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_platforms]
+        verdict: open
+        finding: nvidia X3
+        until: 2027-01-05
+      - id: driver-pinning
+        text: '"For 580 and newer, install the pinning package first: apt install nvidia-driver-pinning-580"; without it the DGX repository can move the driver past 580.'
+        source: https://docs.nvidia.com/dgx/dgx-os-7-user-guide/installing_on_ubuntu.html
+        code: [roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_driver_packages]
+        verdict: open
+        finding: nvidia X4
+        until: 2027-01-05
+      - id: platform-packages
+        text: Per-platform package sets (nscq, modprobe, fabricmanager, nvlsm, libnvsdm, imex, datacenter-gpu-manager-4-cuda13, nv-persistence-mode). The driver branch is written in the package name, not taken from nvidia_driver_branch.
+        source: https://docs.nvidia.com/dgx/dgx-os-7-user-guide/installing_on_ubuntu.html
+        code: [roles/nvidia-dgx/defaults/main.yml#dgx_os7_install_driver, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_driver_packages, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_fabricmanager_packages, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_nvlink5_packages, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_imex_packages]
+        expect: {dgx_os7_install_driver: true}
+        verdict: conforms
+      - id: services
+        text: Enable nvidia-fabricmanager (NVSwitch), nvidia-persistenced, nvidia-dcgm and nvidia-imex (GB systems).
+        source: https://docs.nvidia.com/dgx/dgx-os-7-user-guide/installing_on_ubuntu.html
+        code: [roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_base_services, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_fabricmanager_services, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_imex_services, roles/nvidia-dgx/tasks/ubuntu-24.04.yml#Enable available DGX OS 7 services]
+        verdict: conforms
+      - id: unattended-upgrades
+        text: 'Disable unattended upgrades: apt purge -y unattended-upgrades.'
+        source: https://docs.nvidia.com/dgx/dgx-os-7-user-guide/installing_on_ubuntu.html
+        code: [roles/nvidia-dgx/defaults/main.yml#dgx_os7_disable_unattended_upgrades, roles/nvidia-dgx/tasks/ubuntu-24.04.yml#Disable unattended upgrades for DGX OS 7]
+        verdict: deviates
+        reason: The os_updates policy turns unattended upgrades off instead of purging the package; the effect is the same.
+      - id: doca-ofed
+        text: DOCA-OFED through doca-bos8-latest-repo, nvidia-repo-keys and nvidia-system-mlnx-drivers (not on Station or Spark), and nvsm; not installed on the DGX OS 7 path.
+        source: https://docs.nvidia.com/dgx/dgx-os-7-user-guide/installing_on_ubuntu.html
+        code: [roles/nvidia-dgx/tasks/ubuntu-24.04.yml]
+        verdict: open
+        finding: nvidia X8
+        until: 2027-01-05
+      - id: persistenced-user
+        text: The role's persistenced override runs nvidia-persistenced --user root; NVIDIA's README says it is "strongly recommended ... run as a non-root user". No reason is written.
+        source: "observed: nvidia-persistenced README (chapter 30) in nvidia-compute-utils-580-server 580.196.07, Ubuntu 24.04"
+        code: [roles/nvidia-dgx/files/nvidia-persistenced-override.conf]
+        verdict: open
+        finding: nvidia 12.2 (persistenced as root)
+        until: 2027-01-05
+      - id: other-platforms
+        text: The DGX OS 6 and Red Hat paths install and configure by these switches; their guides were not read.
+        source: "observed: roles/nvidia-dgx/defaults/main.yml; the DGX OS 6 and DGX Red Hat user guides were not read"
+        code: [roles/nvidia-dgx/defaults/main.yml#dgx_os6_install_driver, roles/nvidia-dgx/defaults/main.yml#dgx_os6_install_container_runtime, roles/nvidia-dgx/defaults/main.yml#dgx_os6_install_nvsm, roles/nvidia-dgx/defaults/main.yml#dgx_os6_install_admin_packages, roles/nvidia-dgx/defaults/main.yml#dgx_os6_install_development_packages, roles/nvidia-dgx/defaults/main.yml#dgx_os6_disable_unattended_upgrades, roles/nvidia-dgx/defaults/main.yml#dgx_os6_install_ipmisol, roles/nvidia-dgx/defaults/main.yml#dgx_os6_install_logrotate, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_manage_subscription_repos, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_install_driver, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_install_container_runtime, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_install_docker_ce, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_install_cachefilesd, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_use_open_kernel_modules]
+        verdict: open
+        finding: "cannot verify: the DGX OS 6 and DGX Red Hat user guides were not read (nvidia section 12.1)"
+        until: 2027-01-05
+    own_settings:
+      dgx_configure_raid_array: deepops' own step that builds a RAID array on the DGX data disks and points cachefilesd at it.

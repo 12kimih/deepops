@@ -143,57 +143,93 @@ upstreams:
 <!-- BEGIN GENERATED: conformance -->
 | Component | Upstream | Version | Record | Open (finding, until) |
 |---|---|---|---|---|
-| alertmanager | Alertmanager | `v0.35.0` | pending |  |
+| alertmanager | Alertmanager | `v0.35.0` | 8 requirements | `idle-timeout-fix` (monitoring Alertmanager STALE-VERSION (v0.35.1 idle timeout fix), 2027-01-05)<br>`api-auth` (monitoring Alertmanager RISK (unauthenticated API open to users), 2027-01-05)<br>`repeat-vs-retention` (monitoring Alertmanager CONTRADICTS-DOCS (repeat_interval beyond data.retention), 2027-01-05)<br>`reload` (monitoring Alertmanager DEVIATION (restart instead of reload), 2027-01-05) |
+| ara_server | ARA Records Ansible (server) | `1.8.0` | 6 requirements | `migrate-before-start` (monitoring ARA RISK (no SQL migration before the server starts), 2027-01-05) |
+| bmc | ipmitool | `Ubuntu noble` | 10 requirements | `cipher-privs` (os-base BMC cipher_privs: written per suite-list entry, ipmitool(1) says per suite number (unverified claim in plugins/filter/bmc.py), 2027-01-05)<br>`cipher-suite` (os-base BMC cipher suite pinned to 3: its reason is an unverified claim contradicted by lanplus.c, 2027-01-05)<br>`exec-quotes` (os-base BMC unverified claim (exec honours only double quotes), 2027-01-05)<br>`kcs-password-format` (cannot verify: the IPMI 2.0 specification could not be fetched (KCS without credentials, 16 or 20-byte passwords), 2027-01-05)<br>`raw-layouts` (cannot verify: the IPMI 2.0 specification could not be fetched (raw command layouts), 2027-01-05) |
+| bmc | systemd-shutdown (cold reboot hook) | `Ubuntu noble` | 3 requirements | `parallel-mdadm` (cannot verify: whether a cold-reboot host has an external-metadata RAID array (the node was unreachable), 2027-01-05) |
+| cachefilesd | cachefilesd | `24.04` | 6 requirements | `secctx` (storage C1, 2027-01-05)<br>`nfs-fsc` (storage C2, 2027-01-05)<br>`cull-values` (storage C3, 2027-01-05) |
+| chrony | chrony | `Ubuntu noble` | 8 requirements | `dhcp-sourcedir` (os-base T3, 2027-01-05)<br>`orphan-peers` (os-base T1, 2027-01-05)<br>`one-time-daemon` (cannot verify: the package metadata (chrony and systemd-timesyncd both provide time-daemon) was not read; the report's row judged it CONFORMS on the role's comment (T-C4), 2027-01-05) |
 | cluster_bot | slack-bolt | `1.30.0` | pending |  |
 | cluster_bot | slack-sdk | `3.48.0` | pending |  |
 | cluster_bot | ruamel.yaml | `0.19.1` | pending |  |
+| cluster_sudoers | sudo | `Ubuntu noble` | 5 requirements |  |
+| coredump | systemd-coredump | `Ubuntu noble` | 6 requirements | `stored-cores-age` (monitoring coredump CONTRADICTS-DOCS (cores stay two weeks), 2027-01-05)<br>`job-core-limit` (monitoring coredump unverified claim (job core size limit), 2027-01-05)<br>`user-path` (monitoring coredump NO-SMOKE-TEST (user path), 2027-01-05) |
+| cuda | CUDA toolkit (system, the driver branch's CUDA major) | `580` | 4 requirements | `repo-driver-packages` (nvidia F12, 2027-01-05)<br>`driver-bound` (nvidia F11, 2027-01-05) |
 | cuda_toolkit | CUDA Toolkit (runfiles) | `13.5.0` | 8 requirements | `host-compiler` (nvidia F13, 2027-01-05)<br>`driver-bound` (nvidia F10, 2027-01-05) |
-| dcgm_exporter | dcgm-exporter | `4.7.0-4.9.0-distroless` | pending |  |
+| dcgm | DCGM (major in the package name) | `4` | 8 requirements | `enable-verify` (nvidia F22, 2027-01-05)<br>`gpu-less-host` (nvidia F19, 2027-01-05)<br>`upgrade-together` (nvidia F20, 2027-01-05)<br>`claim-3x-cuda12` (nvidia F21 unverified claim (G-C1), 2027-01-05)<br>`claim-service-name` (nvidia F21 (G-C3 partly wrong), 2027-01-05) |
+| dcgm_exporter | dcgm-exporter | `4.7.0-4.9.0-distroless` | 6 requirements | `host-engine` (nvidia F17, 2027-01-05)<br>`profiling-conflict` (nvidia F16, 2027-01-05)<br>`claim-counters-file` (nvidia F21 unverified claim (G-C5), 2027-01-05)<br>`claim-host-label` (cannot verify: the series carry instance, no Hostname label was present to check (nvidia G-C4), 2027-01-05) |
 | deploy_defaults | NGC CUDA container (validation) | `13.5.0-base-ubuntu24.04` | pending |  |
 | deploy_defaults | NGC PyTorch container (validation) | `26.11-py3` | pending |  |
 | deploy_defaults | NGC TensorFlow container (validation) | `25.02-tf2-py3` | pending |  |
 | deploy_defaults | Python container (validation) | `3.15-slim` | pending |  |
-| docker | Docker Engine | `29.10.0` | pending |  |
-| easybuild | EasyBuild | `5.4.2` | pending |  |
+| disk_quota | quota tools (quota) | `Ubuntu noble` | 12 requirements | `quotacheck-live` (storage D1, 2027-01-05)<br>`nfs-write-errors` (storage D2, 2027-01-05)<br>`io-class` (storage D3 unverified claim, 2027-01-05) |
+| dns_resolver | unbound | `Ubuntu noble` | 6 requirements | `reload-keep-cache` (os-base D-F1, 2027-01-05)<br>`upgrade-restart` (os-base D-F2, 2027-01-05) |
+| dns_resolver | systemd-resolved | `Ubuntu noble` | 7 requirements | `stop-under-containers` (os-base D-F3, 2027-01-05)<br>`empty-dns-reset` (os-base D-F4 unverified claim, 2027-01-05)<br>`docker-resolv-conf` (os-base D-F5 unverified claim, 2027-01-05) |
+| docker | Docker Engine | `29.10.0` | 12 requirements | `conflicting-packages` (containers D2, 2027-01-05)<br>`firewall-nft` (containers D3, 2027-01-05)<br>`login-credential-store` (containers D5, 2027-01-05)<br>`prune-until` (containers D4, 2027-01-05) |
+| easybuild | EasyBuild | `5.4.2` | 11 requirements | `sdist-claim` (user-env E1 unverified claim (sdists use setup.py), 2027-01-05)<br>`completed-claim` (user-env E1 unverified claim (eb COMPLETED line), 2027-01-05) |
 | easybuild | setuptools (for EasyBuild) | `82.0.1` | pending |  |
+| egress_policy | nftables | `Ubuntu noble` | 10 requirements | `flush-others` (os-base F3, 2027-01-05)<br>`dynamic-sets` (os-base F6, 2027-01-05) |
 | enroot | enroot | `4.2.1` | 17 requirements | `check-tool` (containers E5, 2027-01-05)<br>`credentials` (containers E2, 2027-01-05)<br>`upgrade` (containers E4, 2027-01-05) |
+| fail2ban | fail2ban | `Ubuntu noble` | 6 requirements | `shared-address-ban` (identity F2B-1, 2027-01-05)<br>`portal-jail` (identity F2B-2, 2027-01-05) |
 | gpu_operator | GPU Operator chart | `v26.7.3` | pending |  |
 | gpu_operator | GPU Operator driver | `580.196.07` | pending |  |
-| grafana | Grafana | `13.3.1` | pending |  |
-| hpcsdk | NVIDIA HPC SDK | `26` | pending |  |
-| hpcsdk | NVIDIA HPC SDK (minor) | `9` | pending |  |
-| ipmi_exporter | IPMI exporter | `v1.10.1` | pending |  |
+| grafana | Grafana | `13.3.1` | 8 requirements | `security-fixes` (monitoring Grafana STALE-VERSION (13.3.2 security fixes), 2027-01-05)<br>`auth-proxy` (monitoring Grafana RISK (auth proxy header spoofable by local users), 2027-01-05)<br>`database-backup` (monitoring Grafana DEVIATION (no database backup before an upgrade), 2027-01-05)<br>`log-filter-claim` (monitoring Grafana unverified claim (search-manifest-watcher), 2027-01-05)<br>`provisioning-folders-claim` (monitoring Grafana unverified claim (provisioning and folders), 2027-01-05)<br>`user-path` (monitoring Grafana NO-SMOKE-TEST (portal user path), 2027-01-05) |
+| host_baseline | apt (absent pins and package removal) | `24.04` | 9 requirements | `rc-purge-unguarded` (os-base HB-1, 2027-01-05)<br>`postrm-blind-spots` (os-base HB-2, 2027-01-05)<br>`guard-scope` (os-base HB-3, 2027-01-05)<br>`ufw-prerm` (os-base HB unverified claim (ufw prerm), 2027-01-05)<br>`xfs-remount` (os-base HB unverified claim (XFS remount), 2027-01-05) |
+| host_baseline | systemd-sysctl and procps sysctl (sysctl.d) | `24.04` | 5 requirements | `key-syntax` (os-base sysctl key normalisation, 2027-01-05)<br>`coredump-postinst` (os-base sysctl core_pattern reset by systemd-coredump upgrade, 2027-01-05) |
+| hpcsdk | NVIDIA HPC SDK | `26` | 4 requirements |  |
+| hpcsdk | NVIDIA HPC SDK (minor) | `9` | 1 requirements |  |
+| ipmi_exporter | IPMI exporter | `v1.10.1` | 3 requirements | `local-metrics-container` (monitoring IPMI exporter DEVIATION (local metrics from a root container), 2027-01-05)<br>`remote-endpoint` (monitoring IPMI exporter DEVIATION (multi-target endpoint open), 2027-01-05) |
+| journald | systemd-journald | `Ubuntu noble` | 4 requirements | `keep-free-cap` (monitoring journald CONTRADICTS-DOCS (SystemKeepFree capped at 4G), 2027-01-05) |
 | k8s-internal-container-registry | twuni docker-registry chart | `2.1.0` | pending |  |
 | k8s_gpu_feature_discovery | GPU Feature Discovery chart | `0.20.2` | pending |  |
 | k8s_gpu_plugin | NVIDIA device plugin chart | `0.20.2` | pending |  |
 | k8s_nfs_client | nfs-subdir-external-provisioner chart | `4.0.18` | pending |  |
-| lmod | Lmod | `9.4.5` | pending |  |
-| mofed | NVIDIA DOCA (MOFED) | `3.2.3` | pending |  |
+| kerberos_client | MIT Kerberos client (krb5-user) | `` | 5 requirements | `role-state` (identity KRB-1, 2027-01-05)<br>`pam-profile` (cannot verify: the profile's Default: was not read, the package is not installed (identity KRB-2 b), 2027-01-05)<br>`selinux-package` (identity KRB-2 c, 2027-01-05)<br>`boolean-syntax` (cannot verify: the krb5.conf page does not say whether True is read as true (identity KRB-2 d), 2027-01-05) |
+| ldap_server | OpenLDAP slapd | `Ubuntu noble` | 13 requirements | `off-host-backup` (identity LDAP-4, 2027-01-05)<br>`server-side-expiry` (identity LDAP-3, 2027-01-05)<br>`password-policy` (identity LDAP-2, 2027-01-05)<br>`hash-scheme` (identity LDAP-5, 2027-01-05)<br>`stop-before-purge` (identity LDAP-7 unverified claim, 2027-01-05) |
+| lmod | Lmod | `9.4.5` | 13 requirements | `rhel-packages` (cannot verify: no RHEL host to run it on; the deviation from TACC's list is unwritten, 2027-01-05)<br>`easybuild-tree-unowned` (user-env E3, 2027-01-05)<br>`bashrc-ssh-claim` (user-env 1.4 unverified claim (bash.bashrc over ssh), 2027-01-05) |
+| login_private_dirs | pam_namespace (libpam-modules) | `Ubuntu noble` | 6 requirements | `last-in-session` (storage L1, 2027-01-05)<br>`outside-session` (cannot verify: not checked against Open OnDemand's nginx_stage (storage L2), 2027-01-05) |
+| mofed | NVIDIA DOCA (MOFED) | `3.2.3` | 3 requirements | `driver-after-ofed` (nvidia M3, 2027-01-05)<br>`install-guide` (nvidia 10.4 unverified claim (DOCA-Host installation guide not read), 2027-01-05) |
+| mofed | nvidia_peermem (ships with the driver branch) | `580` | 3 requirements | `load-peermem` (nvidia M1, 2027-01-05)<br>`claim-r470` (nvidia 10.4 unverified claim (R470.42.01), 2027-01-05) |
 | netapp-trident | Trident | `26.10.1` | pending |  |
 | netapp-trident | Trident operator chart | `100.2610.1` | pending |  |
-| nginx_docker_cache | docker-registry-proxy | `0.8.0` | pending |  |
-| nhc | LBNL Node Health Check | `1.5.1` | pending |  |
-| node_exporter | node_exporter | `v1.13.1` | pending |  |
+| netplan | netplan.io | `Ubuntu noble` | 10 requirements | `try-rollback` (os-base N1, 2027-01-05)<br>`state-virtual-devices` (os-base N4, 2027-01-05)<br>`verify-revert` (os-base N5, 2027-01-05)<br>`arm-first-collect` (os-base N2, 2027-01-05)<br>`one-host-at-a-time` (os-base N3, 2027-01-05)<br>`reconfigure-blip` (cannot verify: networkctl(1) does not say whether reconfigure drops a link's addresses for a moment, 2027-01-05) |
+| nfs | NFS server (nfs-kernel-server) | `Ubuntu noble` | 15 requirements | `thread-signal` (storage N2 unverified claim, 2027-01-05)<br>`thread-memory` (storage N3 unverified claim, 2027-01-05)<br>`dirty-removal` (storage N5, 2027-01-05)<br>`oneshot-restart` (storage N1, 2027-01-05)<br>`network-tuning` (storage N4 unverified claim, 2027-01-05) |
+| nfs_client | NFS client (nfs-common) | `Ubuntu noble` | 5 requirements | `no-automount-home` (storage N8 unverified claim, 2027-01-05) |
+| nginx_docker_cache | docker-registry-proxy | `0.8.0` | 4 requirements | `no-proxy` (containers N1, 2027-01-05) |
+| nhc | LBNL Node Health Check | `1.5.1` | 4 requirements | `cycle-claim` (scheduler S13 unverified claim, 2027-01-05) |
+| node_exporter | node_exporter | `v1.13.1` | 7 requirements | `tmpfiles-order-claim` (monitoring node_exporter unverified claim (tmpfiles ordering), 2027-01-05) |
 | nvidia-dgx | DGX OS 6 driver branch | `550` | pending |  |
+| nvidia-dgx | DGX OS 7 driver branch (in the driver package name) | `580` | 10 requirements | `system-packages` (nvidia X2, 2027-01-05)<br>`kernel-and-tools` (nvidia X3, 2027-01-05)<br>`driver-pinning` (nvidia X4, 2027-01-05)<br>`doca-ofed` (nvidia X8, 2027-01-05)<br>`persistenced-user` (nvidia 12.2 (persistenced as root), 2027-01-05)<br>`other-platforms` (cannot verify: the DGX OS 6 and DGX Red Hat user guides were not read (nvidia section 12.1), 2027-01-05) |
 | nvidia-mig-manager | mig-parted | `0.15.2` | pending |  |
 | nvidia-network-operator | Network Operator chart | `26.10.0` | pending |  |
 | nvidia-network-operator | Kubeflow MPI Operator | `v0.8.2` | pending |  |
-| nvidia_container_toolkit | NVIDIA Container Toolkit | `1.20.2-1` | pending |  |
-| nvidia_driver | NVIDIA GPU driver | `580` | pending |  |
-| open_ondemand | Open OnDemand | `4.2.5` | pending |  |
-| open_ondemand | ondemand-dex | `2.45.1.2` | pending |  |
-| open_ondemand | Node.js (NodeSource) | `22.23.5-1nodesource1` | pending |  |
-| openmpi | Open MPI | `5.0.11` | pending |  |
-| prometheus | Prometheus | `v3.16.0` | pending |  |
-| pyxis | Pyxis | `0.24.0` | pending |  |
+| nvidia_container_toolkit | NVIDIA Container Toolkit | `1.20.2-1` | 9 requirements | `eol-packages` (nvidia K-C3 unverified claim, 2027-01-05) |
+| nvidia_driver | NVIDIA GPU driver | `580` | 28 requirements | `repo-headers` (nvidia F7, 2027-01-05)<br>`rhel-streams` (nvidia F6, 2027-01-05)<br>`rhel-epel` (nvidia F7, 2027-01-05)<br>`lts-branch` (nvidia F1, 2027-01-05)<br>`archive-pin-reach` (nvidia F4, 2027-01-05)<br>`removal-list` (nvidia F5, 2027-01-05)<br>`profiling-counters` (nvidia F16, 2027-01-05)<br>`claim-open-default` (nvidia F9 unverified claim (C2), 2027-01-05)<br>`claim-vendor-persistenced` (nvidia F9 unverified claim (C4), 2027-01-05)<br>`claim-rhel-fm-profile` (nvidia F9 unverified claim (C10), 2027-01-05)<br>`claim-module-license` (nvidia F9 unverified claim (C11), 2027-01-05) |
+| open_ondemand | Open OnDemand | `4.2.5` | 23 requirements | `export-none` (user-env O3, 2027-01-05)<br>`allowlist-scope` (user-env O6 (C6), 2027-01-05)<br>`upgrade` (user-env O5, 2027-01-05)<br>`rebuild-branch` (user-env O1, 2027-01-05)<br>`restart-puns-claim` (user-env C11 unverified claim, 2027-01-05)<br>`apt-delay-claim` (user-env C12 unverified claim, 2027-01-05)<br>`sudoers-claim` (user-env C13 unverified claim, 2027-01-05)<br>`a2dismod-claim` (user-env C14 unverified claim, 2027-01-05)<br>`nav-bar-claim` (user-env C15 unverified claim, 2027-01-05) |
+| open_ondemand | ondemand-dex | `2.45.1.2` | 8 requirements | `remote-user-claim` (user-env O6 (C3), 2027-01-05)<br>`telemetry-all-interfaces` (user-env O4, 2027-01-05) |
+| open_ondemand | Node.js (NodeSource) | `22.23.5-1nodesource1` | 1 requirements |  |
+| openmpi | Open MPI | `5.0.11` | 3 requirements | `external-pmix` (scheduler 8 deviation (internal PMIx), its reason an unverified claim, 2027-01-05)<br>`v5-configure-claim` (scheduler 8 unverified claim (v5 configure options), 2027-01-05) |
+| os_updates | unattended-upgrades | `Ubuntu noble` | 11 requirements | `held-services` (os-base OSU-1, 2027-01-05)<br>`reboot-program-timeout` (os-base OSU-2, 2027-01-05)<br>`reexec-hang` (os-base OSU unverified claim (daemon-reexec hang), 2027-01-05) |
+| os_updates | needrestart | `Ubuntu noble` | 2 requirements | `outdated-services-seen` (os-base OSU-3, 2027-01-05) |
+| podman | Podman (Ubuntu package) | `24.04` | 10 requirements | `network-backend` (containers M2, 2027-01-05)<br>`short-names` (containers M1, 2027-01-05)<br>`apparmor-runtime` (containers M3 unverified claim, 2027-01-05) |
+| prometheus | Prometheus | `v3.16.0` | 8 requirements | `slurm-scrape-interval` (monitoring Prometheus DEVIATION (slurmctld scrape interval), 2027-01-05)<br>`backups` (monitoring Prometheus DEVIATION (no TSDB backup), 2027-01-05) |
+| pyxis | Pyxis | `0.24.0` | 13 requirements | `helper-deps` (containers P2 unverified claim, 2027-01-05)<br>`run-size` (containers P3 unverified claim, 2027-01-05)<br>`job-private-tmp` (cannot verify: only a real Pyxis job on a node shows it, and the registry path cannot run until enroot's fix (containers E1) is deployed, 2027-01-05) |
+| raid_metrics | Broadcom StorCLI | `24.04` | 6 requirements | `background-work` (storage R2, 2027-01-05)<br>`last-run-date` (cannot verify: the 2013 manual does not settle what show patrolread and show cc print on current firmware (storage R4), 2027-01-05)<br>`current-manual` (cannot verify: the current Broadcom StorCLI / 12Gb/s MegaRAID Tri-Mode Software User Guide and the latest storcli were not read, 2027-01-05) |
+| rsyslog_client | rsyslog (client) | `24.04` | 3 requirements | `forward-queue` (monitoring rsyslog CONTRADICTS-DOCS (forwarding without a queue), 2027-01-05) |
+| rsyslog_server | rsyslog (server) | `Ubuntu noble` | 5 requirements | `retention` (monitoring rsyslog RISK (client log retention not taking effect), 2027-01-05)<br>`udp-listener` (monitoring rsyslog DEVIATION (unused UDP listener), 2027-01-05)<br>`allowed-sender-legacy` (cannot verify: whether the imtcp and imudp AllowedSender parameters exist in 8.2312 (only the current docs were read), 2027-01-05) |
 | runai | KAI Scheduler chart | `v0.18.8` | pending |  |
 | runai | Run:ai control plane chart | `3.0.26` | pending |  |
 | runai | HAProxy kubernetes-ingress chart | `1.57.1` | pending |  |
 | runai | Gateway API CRDs | `v1.4.0` | pending |  |
 | runai | kgateway | `v2.2.9` | pending |  |
-| slurm | Slurm | `26.05.6` | pending |  |
+| serial_console | GRUB serial terminal and kernel console | `24.04` | 7 requirements | `mkconfig-new` (os-base serial console unverified claim (grub.cfg.new), 2027-01-05) |
+| slurm | Slurm | `26.05.6` | 47 requirements | `mysql-settings` (scheduler S1, 2027-01-05)<br>`adopt-deny` (scheduler S2, 2027-01-05)<br>`sshd-usepam` (cannot verify: the repository does not manage sshd's UsePAM or AuthenticationMethods (Ubuntu defaults UsePAM yes, KbdInteractiveAuthentication no) and the compute nodes were not reachable, 2027-01-05)<br>`firewall-slurmd` (cannot verify: the ingress policy is another group's role, 2027-01-05)<br>`prolog-no-slurm-commands` (scheduler S3, 2027-01-05)<br>`prologflags-serial` (scheduler S4, 2027-01-05)<br>`namespace-restart` (scheduler S5, 2027-01-05)<br>`cuda-device-order` (scheduler S12, 2027-01-05)<br>`upgrade-backup` (scheduler S8, 2027-01-05)<br>`reboot-resume-timeout` (scheduler S17, 2027-01-05)<br>`metrics-interval` (scheduler S6, 2027-01-05)<br>`db-placeholder-password` (scheduler S14, 2027-01-05)<br>`prolog-timeout-claim` (scheduler 1.4 unverified claim (PrologEpilogTimeout default), 2027-01-05)<br>`adopt-fatal-claim` (scheduler 1.4 unverified claim (pam_slurm_adopt fatal), 2027-01-05)<br>`removeipc-claim` (scheduler 1.4 unverified claim (RemoveIPC, Slurm FAQ not read), 2027-01-05)<br>`autodetect-claim` (scheduler 1.4 unverified claim (AutoDetect=nvml), 2027-01-05) |
 | slurm | Ubuntu build images (Slurm packages) | `24.04` | pending |  |
+| slurm | MUNGE | `24.04` | 4 requirements |  |
+| slurm | PMIx and hwloc (Slurm runtime) | `24.04` | 4 requirements |  |
 | slurm_exporter | Ubuntu build image (Slurm exporter) | `24.04` | pending |  |
 | slurm_exporter | Go build image (Slurm exporter) | `1.27` | pending |  |
+| sshd | OpenSSH server | `Ubuntu noble` | 11 requirements | `socket-rollback` (identity SSH-1, 2027-01-05)<br>`hosts-equiv` (identity SSH-2, 2027-01-05)<br>`accept-env` (identity SSH-3 unverified claim, 2027-01-05) |
+| sssd_client | SSSD | `Ubuntu noble` | 12 requirements | `server-side-access` (identity LDAP-3, 2027-01-05)<br>`no-nscd` (identity SSSD-2 unverified claim, 2027-01-05)<br>`nss-databases` (identity section 5 (nsswitch) unverified claim, 2027-01-05) |
 | standalone_container_registry | CNCF Distribution (registry image) | `3.1.2` | 7 requirements | `config-path` (registry config path: the role mounts /etc/docker/registry (the 2.x path), so registry:3 runs on its built-in configuration; the audit's row marked it CONFORMS in error, 2027-01-05)<br>`delete-enabled` (containers R1, 2027-01-05) |
 <!-- END GENERATED: conformance -->

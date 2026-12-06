@@ -1,9 +1,63 @@
 ---
+# node_exporter (roles/prometheus-node-exporter) and its textfiles kept over a reboot
+# (roles/textfile_keep). From the upstream conformance audit of 2026-12-06 (monitoring
+# group, node_exporter section).
 upstreams:
   - name: "node_exporter"
     pin: "roles/prometheus-node-exporter/defaults/main.yml#node_exporter_container"
     scheme: semver
     version: "v1.13.1"
+    roles: [prometheus-node-exporter, textfile_keep]
     release_notes: https://github.com/prometheus/node_exporter/releases
-    audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    documents:
+      - {url: https://raw.githubusercontent.com/prometheus/node_exporter/v1.13.1/README.md, title: README, read: 2026-12-06}
+      - {url: https://github.com/prometheus/node_exporter/blob/v1.13.1/collector/textfile.go, title: textfile collector source, read: 2026-12-06}
+      - {url: https://github.com/prometheus/node_exporter/blob/v1.13.1/collector/filesystem_linux.go, title: filesystem collector source (Linux), read: 2026-12-06}
+      - {url: https://github.com/prometheus/node_exporter/blob/v1.13.1/collector/filesystem_common.go, title: filesystem collector source (common), read: 2026-12-06}
+      - {url: https://www.freedesktop.org/software/systemd/man/255/tmpfiles.d.html, title: tmpfiles.d(5) (systemd 255), read: 2026-12-06}
+    requirements:
+      - id: container-form
+        text: 'The container form --net="host" --pid="host" -v "/:/host:ro,rslave" with --path.rootfs=/host (procfs and sysfs paths set too); AppArmor unconfined for systemd''s D-Bus, with the reason written.'
+        source: https://raw.githubusercontent.com/prometheus/node_exporter/v1.13.1/README.md
+        code: [roles/prometheus-node-exporter/tasks/present.yml#Run node-exporter]
+        verdict: conforms
+      - id: textfile-repeatable
+        text: '--collector.textfile.directory: "Directory to read text files with metrics from, supports glob matching. (repeatable)".'
+        source: https://github.com/prometheus/node_exporter/blob/v1.13.1/collector/textfile.go
+        code: [roles/prometheus-node-exporter/tasks/present.yml#Run node-exporter]
+        verdict: conforms
+      - id: atomic-writes
+        text: Textfiles are written to a temporary file and moved into place; textfile_keep writes with a temporary file in the same directory, then a rename.
+        source: https://raw.githubusercontent.com/prometheus/node_exporter/v1.13.1/README.md
+        code: [roles/textfile_keep/tasks/main.yml]
+        verdict: conforms
+      - id: fs-types-exclude
+        text: The role's default part of the excluded filesystem types equals v1.13.1's defFSTypesExcluded; the network types are added with a written reason.
+        source: https://github.com/prometheus/node_exporter/blob/v1.13.1/collector/filesystem_linux.go
+        code: [roles/prometheus-node-exporter/defaults/main.yml#node_exporter_fs_types_exclude]
+        verdict: conforms
+      - id: rapl-off
+        text: The rapl collector is off; its energy counters are readable by root only and the exporter runs unprivileged.
+        source: "observed: /sys/class/powercap/intel-rapl:0/energy_uj mode -r-------- root, Ubuntu 24.04"
+        code: [roles/prometheus-node-exporter/defaults/main.yml#node_exporter_disabled_collectors]
+        verdict: conforms
+      - id: tmpfiles-copy
+        text: 'tmpfiles C: "Recursively copy a file or directory, if the destination files or directories do not exist yet".'
+        source: https://www.freedesktop.org/software/systemd/man/255/tmpfiles.d.html
+        code: [roles/textfile_keep/tasks/restore.yml]
+        verdict: conforms
+      - id: tmpfiles-order-claim
+        text: The claim that the directory line is "Named to sort before each kept file's restore line" assumes tmpfiles orders lines by file name across files, which the doc text read does not say (harmless, the parent path sorts first).
+        source: https://www.freedesktop.org/software/systemd/man/255/tmpfiles.d.html
+        code: [roles/prometheus_paths/defaults/main.yml#node_exporter_prom_dir_tmpfiles]
+        verdict: open
+        finding: monitoring node_exporter unverified claim (tmpfiles ordering)
+        until: 2027-01-05
+    assumptions:
+      - id: statfs-timeout
+        kind: other
+        text: node_exporter has a hidden --collector.filesystem.mount-timeout (5s) and stat-workers (4), so a blocking statfs is mitigated upstream, not removed.
+        source: https://github.com/prometheus/node_exporter/blob/v1.13.1/collector/filesystem_linux.go
+        code: [roles/prometheus-node-exporter/defaults/main.yml#node_exporter_fs_types_exclude]
+    own_settings:
+      node_exporter_service_enabled: Whether systemd starts deepops' container unit at boot; a service toggle of our own, no upstream capability.

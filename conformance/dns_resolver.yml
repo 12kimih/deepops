@@ -1,0 +1,130 @@
+---
+# The host's resolver (roles/dns_resolver): unbound on loopback behind systemd-resolved,
+# and roles/dns-config, the static /etc/resolv.conf it excludes. Ubuntu 24.04's packages.
+# From the upstream conformance audit of 2026-12-06 (os-base group, "DNS"). The man pages
+# were read installed; their noble pages are the same text.
+upstreams:
+  - name: unbound
+    pin: roles/dns_resolver/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    unaudited: [Ubuntu jammy]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [dns_resolver]
+    release_notes: https://manpages.ubuntu.com/manpages/noble/man5/unbound.conf.5.html
+    documents:
+      - {url: https://manpages.ubuntu.com/manpages/noble/man5/unbound.conf.5.html, title: unbound.conf(5) (unbound 1.19.2), read: 2026-12-06}
+      - {url: https://manpages.ubuntu.com/manpages/noble/man8/unbound-control.8.html, title: unbound-control(8), read: 2026-12-06}
+    requirements:
+      - id: checkconf
+        text: The configuration is checked (unbound-checkconf) before it is used.
+        source: https://manpages.ubuntu.com/manpages/noble/man5/unbound.conf.5.html
+        code: ["roles/dns_resolver/tasks/present.yml#Configure unbound"]
+        verdict: conforms
+      - id: reload-keep-cache
+        text: 'A configuration change is taken with unbound-control reload or reload_keep_cache ("Reload the server but try to keep the RRset and message cache"); the role restarts unbound on any change, leaving no listener for a moment and an empty cache.'
+        source: https://manpages.ubuntu.com/manpages/noble/man8/unbound-control.8.html
+        code: [roles/dns_resolver/tasks/present.yml]
+        verdict: open
+        finding: os-base D-F1
+        until: 2027-01-05
+      - id: local-zone
+        text: Blocking by name with local-zone types always_nxdomain and inform.
+        source: https://manpages.ubuntu.com/manpages/noble/man5/unbound.conf.5.html
+        code: [roles/dns_resolver/templates/unbound.conf.j2#local-zone, roles/dns_resolver/defaults/main.yml#dns_resolver_block_action, roles/dns_resolver/defaults/main.yml#dns_resolver_blocked_domains]
+        verdict: conforms
+      - id: loopback-only
+        text: Listen on loopback only, with access-control allowing 127.0.0.0/8.
+        source: https://manpages.ubuntu.com/manpages/noble/man5/unbound.conf.5.html
+        code: ["roles/dns_resolver/templates/unbound.conf.j2#interface: 127.0.0.1"]
+        verdict: conforms
+      - id: dnssec
+        text: DNSSEC validation (the packaged validator module) needs upstreams that pass DNSSEC records; the switch is documented for upstreams that strip them.
+        source: https://manpages.ubuntu.com/manpages/noble/man5/unbound.conf.5.html
+        code: [roles/dns_resolver/defaults/main.yml#dns_resolver_dnssec, roles/dns_resolver/defaults/main.yml#dns_resolver_upstreams]
+        expect: {dns_resolver_dnssec: true}
+        verdict: conforms
+      - id: upgrade-restart
+        text: unbound's postinst restarts unbound on every upgrade and unbound is not in os_updates_held_back, so an unattended security update interrupts every lookup on the host at an unannounced time.
+        source: "observed: /var/lib/dpkg/info/unbound.postinst, unbound 1.19.2-1ubuntu3.12"
+        code: [roles/os_updates/defaults/main.yml#os_updates_held_back]
+        verdict: open
+        finding: os-base D-F2
+        until: 2027-01-05
+    assumptions:
+      - id: inform-logs
+        kind: other
+        text: inform resolves the name as usual and logs it; the logged client is always 127.0.0.1 (systemd-resolved), never the user who asked.
+        source: https://manpages.ubuntu.com/manpages/noble/man5/unbound.conf.5.html
+        code: [roles/dns_resolver/defaults/main.yml#dns_resolver_block_action]
+    commands:
+      - {command: "getent hosts ngrok.com (exit 2, not found)", needs: [local-zone, loopback-only]}
+      - {command: "getent hosts example.com (an address)", needs: [loopback-only, dnssec]}
+
+  - name: systemd-resolved
+    pin: roles/dns_resolver/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    unaudited: [Ubuntu jammy]
+    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    roles: [dns_resolver, dns-config]
+    release_notes: https://manpages.ubuntu.com/manpages/noble/man8/systemd-resolved.service.8.html
+    documents:
+      - {url: https://manpages.ubuntu.com/manpages/noble/man8/systemd-resolved.service.8.html, title: systemd-resolved.service(8) (systemd 255), read: 2026-12-06}
+      - {url: https://manpages.ubuntu.com/manpages/noble/man5/resolved.conf.5.html, title: resolved.conf(5), read: 2026-12-06}
+    requirements:
+      - id: route-all
+        text: 'A global Domains=~. makes the global DNS= the best match for every name ("the matching one with the most labels"); not absolute: a link given a search or route-only domain (DHCP, netplan search:) wins for names under it.'
+        source: https://manpages.ubuntu.com/manpages/noble/man8/systemd-resolved.service.8.html
+        code: ["roles/dns_resolver/tasks/present.yml#Point systemd-resolved at unbound"]
+        verdict: conforms
+      - id: no-reload
+        text: systemd-resolved 255 has no reload (its signals are USR1, USR2 and RTMIN+1; the unit has no ExecReload); the role restarts it only when the drop-in changed.
+        source: https://manpages.ubuntu.com/manpages/noble/man8/systemd-resolved.service.8.html
+        code: ["roles/dns_resolver/tasks/present.yml#Restart systemd-resolved"]
+        verdict: conforms
+      - id: no-bypass
+        text: The block must not be bypassed by a link's resolver; the deploy queries the stub, and the egress table lets users send DNS only to loopback.
+        source: https://manpages.ubuntu.com/manpages/noble/man8/systemd-resolved.service.8.html
+        code: ["roles/dns_resolver/tasks/present.yml#Resolve through the stub", "roles/egress_policy/tasks/present.yml#Refuse local-only DNS without a local resolver"]
+        verdict: conforms
+      - id: static-resolv-conf
+        text: dns-config switches systemd-resolved off (stop and disable, not mask) and replaces the stub symlink with a static file, as Ubuntu practice.
+        source: "observed: /etc/resolv.conf is a symlink to /run/systemd/resolve/stub-resolv.conf on Ubuntu 24.04"
+        code: ["roles/dns-config/tasks/main.yml#Disable systemd-resolved (Ubuntu 18.04+)", "roles/dns-config/tasks/main.yml#Remove the systemd-resolved stub symlink"]
+        verdict: conforms
+      - id: stop-under-containers
+        text: dns-config stops systemd-resolved with no check for running containers that copied 127.0.0.53 into their resolv.conf, the mechanism roles/dns_resolver records for a loss of DNS in containers.
+        source: "observed: /etc/resolv.conf is a symlink to /run/systemd/resolve/stub-resolv.conf on Ubuntu 24.04"
+        code: [roles/dns-config/tasks/main.yml]
+        verdict: open
+        finding: os-base D-F3
+        until: 2027-01-05
+      - id: empty-dns-reset
+        text: The drop-in's "the empty DNS= drops global servers set before this file"; resolved.conf(5) says an empty assignment resets the list only for DNSStubListenerExtra=.
+        source: https://manpages.ubuntu.com/manpages/noble/man5/resolved.conf.5.html
+        code: ["roles/dns_resolver/tasks/present.yml#Point systemd-resolved at unbound"]
+        verdict: open
+        finding: os-base D-F4 unverified claim
+        until: 2027-01-05
+      - id: docker-resolv-conf
+        text: 'The Docker half of "a container copies /etc/resolv.conf when it starts" was not read in Docker''s documents; Docker reads /run/systemd/resolve/resolv.conf when the host file names only loopback, and that file lists the uplink''s resolvers besides 127.0.0.1, so a bridge-network container would bypass the block.'
+        source: "observed: /run/systemd/resolve/resolv.conf on the audited Ubuntu 24.04 host"
+        code: [roles/dns_resolver/tasks/present.yml]
+        verdict: open
+        finding: os-base D-F5 unverified claim
+        until: 2027-01-05
+    assumptions:
+      - id: stub-link
+        kind: path
+        text: /etc/resolv.conf links to /run/systemd/resolve/stub-resolv.conf, which names the stub 127.0.0.53.
+        source: "observed: /etc/resolv.conf is a symlink to /run/systemd/resolve/stub-resolv.conf on Ubuntu 24.04"
+        code: ["roles/dns_resolver/tasks/present.yml#Name the systemd-resolved stub in /etc/resolv.conf"]
+      - id: enroot-copies
+        kind: path
+        text: enroot and pyxis containers share the host's network namespace and copy /etc/resolv.conf, so the stub address 127.0.0.53 stays valid inside them.
+        source: "observed: enroot and pyxis containers on the audited Ubuntu 24.04 host"
+        code: [roles/dns_resolver/tasks/present.yml]
+    commands:
+      - {command: "resolvectl query example.com (two addresses)", needs: [route-all]}
+      - {command: "resolvectl query ngrok.io (not found)", needs: [route-all, no-bypass]}

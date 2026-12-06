@@ -1,9 +1,86 @@
 ---
+# Alertmanager (roles/alertmanager), run as a container by roles/container_service. From
+# the upstream conformance audit of 2026-12-06 (monitoring group, Alertmanager section).
 upstreams:
   - name: "Alertmanager"
     pin: "roles/alertmanager/defaults/main.yml#alertmanager_container"
     scheme: semver
     version: "v0.35.0"
+    roles: [alertmanager]
     release_notes: https://github.com/prometheus/alertmanager/releases
-    audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    patches:
+      - {version: "v0.35.1", notes: https://github.com/prometheus/alertmanager/releases/tag/v0.35.1, read: 2026-12-06, note: "HTTP server idle timeout raised to 6m (requirement idle-timeout-fix)"}
+    documents:
+      - {url: https://github.com/prometheus/alertmanager/blob/v0.35.0/docs/configuration.md, title: "Configuration (the Slack, route and reload sections)", read: 2026-12-06}
+      - {url: https://github.com/prometheus/alertmanager/blob/v0.35.0/cmd/alertmanager/main.go, title: "cmd/alertmanager/main.go (data.retention default)", read: 2026-12-06}
+      - {url: https://github.com/prometheus/alertmanager/blob/v0.35.0/cli/check_config.go, title: amtool check-config source, read: 2026-12-06}
+      - {url: https://prometheus.io/docs/operating/security/, title: Prometheus security model (Alertmanager), read: 2026-12-06}
+      - {url: https://github.com/prometheus/alertmanager/releases/tag/v0.35.1, title: "Release notes v0.35.1 (read through the GitHub releases API)", read: 2026-12-06}
+    requirements:
+      - id: idle-timeout-fix
+        text: 'v0.35.1: "Raise the HTTP server idle timeout from 90s to 6m so it outlasts the 5m client idle timeout used by Prometheus, avoiding failed alert POSTs on connections closed by the server." Not observed yet (no notification errors in 7 days).'
+        source: https://github.com/prometheus/alertmanager/releases/tag/v0.35.1
+        code: [roles/alertmanager/defaults/main.yml#alertmanager_container]
+        verdict: open
+        finding: monitoring Alertmanager STALE-VERSION (v0.35.1 idle timeout fix)
+        until: 2027-01-05
+      - id: api-auth
+        text: '"Any user with access to the Alertmanager HTTP endpoint has access to its data. They can create and resolve alerts. They can create, modify and delete silences." The API listens on every address of the host network, unauthenticated, so every user of a login node that runs it can silence any alert or post one; basic auth and TLS (--web.config.file) are not used.'
+        source: https://prometheus.io/docs/operating/security/
+        code: [roles/alertmanager/tasks/present.yml#Run Alertmanager]
+        verdict: open
+        finding: monitoring Alertmanager RISK (unauthenticated API open to users)
+        until: 2027-01-05
+      - id: repeat-vs-retention
+        text: '"if repeat_interval is longer then --data.retention, the notification will be repeated at the end of the data retention period instead"; the deadline route''s repeat_interval (1440h) outlasts the default retention (120h), which the role does not raise, so a stage is said about every 5 days, not once.'
+        source: https://github.com/prometheus/alertmanager/blob/v0.35.0/docs/configuration.md
+        code: [roles/alertmanager/vars/main.yml#alertmanager_deadline_repeat_hours, roles/alertmanager/tasks/present.yml#Run Alertmanager]
+        verdict: open
+        finding: monitoring Alertmanager CONTRADICTS-DOCS (repeat_interval beyond data.retention)
+        until: 2027-01-05
+      - id: reload
+        text: '"A configuration reload is triggered by sending a SIGHUP to the process or sending an HTTP POST request to the /-/reload endpoint." A config or template change restarts Alertmanager instead, with no reason written.'
+        source: https://github.com/prometheus/alertmanager/blob/v0.35.0/docs/configuration.md
+        code: [roles/alertmanager/handlers/main.yml#Restart alertmanager]
+        verdict: open
+        finding: monitoring Alertmanager DEVIATION (restart instead of reload)
+        until: 2027-01-05
+      - id: check-templates
+        text: '"Non existing templates will not trigger errors": the deploy-time amtool check-config sees only the config, so its templates glob matches nothing there.'
+        source: https://github.com/prometheus/alertmanager/blob/v0.35.0/cli/check_config.go
+        code: [roles/alertmanager/tasks/present.yml#Install config file]
+        verdict: deviates
+        reason: CI renders and checks the notification templates (tests/monitoring-smoke/test_images.py); a broken template at deploy time shows as a failed restart and health wait.
+      - id: slack-bot-fields
+        text: The Slack receiver fields slack_app_token, slack_app_url, update_message and post_updates_to_thread exist in v0.35.0.
+        source: https://github.com/prometheus/alertmanager/blob/v0.35.0/docs/configuration.md
+        code: [roles/alertmanager/templates/alertmanager.yml.j2#update_message]
+        verdict: conforms
+      - id: routing
+        text: Routing, grouping and inhibition are valid (amtool-checked); a repeat_interval that is not a multiple of group_interval is "rounded up to the next multiple of the group_interval", which the backlog route relies on.
+        source: https://github.com/prometheus/alertmanager/blob/v0.35.0/docs/configuration.md
+        code: [roles/alertmanager/templates/alertmanager.yml.j2#group_interval, roles/alertmanager/tasks/present.yml#Install config file]
+        verdict: conforms
+      - id: silences-v2
+        text: Silences kept as code (alertmanager_acknowledged) go through the v2 API.
+        source: "observed: GET /api/v2/silences on the deployed v0.35.0"
+        code: [roles/alertmanager/defaults/main.yml#alertmanager_acknowledged, roles/alertmanager/tasks/present.yml#Make or expire the acknowledged alerts' silences]
+        verdict: conforms
+    assumptions:
+      - id: data-retention-default
+        kind: other
+        text: --data.retention defaults to 120h.
+        source: https://github.com/prometheus/alertmanager/blob/v0.35.0/cmd/alertmanager/main.go
+        code: [roles/alertmanager/tasks/present.yml#Run Alertmanager]
+      - id: slack-bot-switch
+        kind: other
+        text: alertmanager_slack_bot picks the Slack bot fields (slack_app_token, update_message, post_updates_to_thread) over the incoming webhook; the documents offer both and ask for neither.
+        source: https://github.com/prometheus/alertmanager/blob/v0.35.0/docs/configuration.md
+        code: [roles/alertmanager/defaults/main.yml#alertmanager_slack_bot]
+      - id: secrets-masked
+        kind: config-path
+        text: The configuration file holds the Slack secrets (mode 0640, group nobody); Alertmanager masks them as <secret> in /api/v2/status.
+        source: "observed: /api/v2/status of the deployed v0.35.0"
+        code: [roles/alertmanager/tasks/present.yml#Install config file]
+    own_settings:
+      alertmanager_service_enabled: Whether systemd starts deepops' container unit at boot; a service toggle of our own, no upstream capability.

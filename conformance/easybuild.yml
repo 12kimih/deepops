@@ -1,16 +1,98 @@
 ---
+# EasyBuild in a hash-pinned venv (roles/easy-build). From the upstream conformance audit
+# of 2026-12-06 (user environment group, section 2). Off by default (slurm_install_easybuild).
+# The two docs pages were read through a fetch summary; the 5.4.2 source where they lag.
 upstreams:
   - name: "EasyBuild"
     pin: "roles/easy-build/defaults/main.yml#easybuild_version"
     scheme: semver
     version: "5.4.2"
+    roles: [easy-build]
     release_notes: https://docs.easybuild.io/release-notes/
-    audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    documents:
+      - {url: https://docs.easybuild.io/installation/, title: Installing EasyBuild, read: 2026-12-06}
+      - {url: https://docs.easybuild.io/configuration/, title: Configuring EasyBuild, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/easybuilders/easybuild-framework/easybuild-framework-v5.4.2/easybuild/tools/options.py, title: easybuild-framework 5.4.2 easybuild/tools/options.py, read: 2026-12-06}
+    requirements:
+      - id: python
+        text: '"Python >= 3.6 is required for EasyBuild 5.0"; the role asks 3.9 or newer for setuptools 82.'
+        source: https://docs.easybuild.io/installation/
+        code: [roles/easy-build/defaults/main.yml#easybuild_python]
+        verdict: conforms
+      - id: modules-tool
+        text: The modules tool (Lmod) "must be available via $PATH"; the build account loads EasyBuild through a login shell and the configuration says modules-tool = Lmod (roles/lmod must be present first; the eb check fails loudly otherwise).
+        source: https://docs.easybuild.io/installation/
+        code: [roles/easy-build/templates/easybuild.cfg.j2#modules-tool, roles/easy-build/tasks/present.yml#Check EasyBuild runs as the build account]
+        verdict: conforms
+      - id: shell-tools
+        text: Shell tools tar, gunzip, bunzip2, patch, unzip and unxz.
+        source: https://docs.easybuild.io/installation/
+        code: [roles/easy-build/tasks/present.yml#Install what EasyBuild needs (Debian family), roles/easy-build/tasks/present.yml#Install what EasyBuild needs (RedHat family)]
+        verdict: conforms
+      - id: compiler
+        text: A C and C++ compiler.
+        source: https://docs.easybuild.io/installation/
+        code: [roles/easy-build/tasks/packages.yml#Install the build host's compilers and system libraries (Debian family)]
+        verdict: conforms
+      - id: pip-install
+        text: pip install easybuild, with --user, --prefix or into a venv.
+        source: https://docs.easybuild.io/installation/
+        code: [roles/easy-build/tasks/present.yml#Install EasyBuild into its venv, roles/easy-build/templates/requirements.txt.j2]
+        verdict: conforms
+      - id: system-config
+        text: 'The system configuration is read from $XDG_CONFIG_DIRS (default /etc/xdg)/easybuild.d; /etc/easybuild.d is deprecated ("/etc/xdg/easybuild.d instead ... 6.0"). The docs page still says $XDG_CONFIG_DIRS defaults to /etc: the docs lag the source.'
+        source: https://raw.githubusercontent.com/easybuilders/easybuild-framework/easybuild-framework-v5.4.2/easybuild/tools/options.py
+        code: [roles/easy-build/tasks/present.yml#Write the EasyBuild system configuration]
+        verdict: conforms
+      - id: not-root
+        text: EasyBuild is not run as root ("Allow using of EasyBuild as root (NOT RECOMMENDED!)").
+        source: https://raw.githubusercontent.com/easybuilders/easybuild-framework/easybuild-framework-v5.4.2/easybuild/tools/options.py
+        code: [roles/easy-build/defaults/main.yml#easybuild_user]
+        verdict: conforms
+      - id: umask-override
+        text: umask is an [override] option.
+        source: https://raw.githubusercontent.com/easybuilders/easybuild-framework/easybuild-framework-v5.4.2/easybuild/tools/options.py
+        code: [roles/easy-build/templates/easybuild.cfg.j2#umask]
+        verdict: conforms
+      - id: sanity-check
+        text: Check the installation with eb --version and eb --show-config (the prefix comes from the system file).
+        source: https://docs.easybuild.io/installation/
+        code: [roles/easy-build/tasks/present.yml#Check EasyBuild runs as the build account]
+        verdict: conforms
+      - id: sdist-claim
+        text: '"The sdists build with setuptools (setup.py only)": the sdists were not opened.'
+        source: "observed: roles/easy-build/defaults/main.yml comment"
+        code: [roles/easy-build/defaults/main.yml#easybuild_setuptools_version]
+        verdict: open
+        finding: user-env E1 unverified claim (sdists use setup.py)
+        until: 2027-01-05
+      - id: completed-claim
+        text: 'eb prints "COMPLETED: Installation ended successfully" once per installation: the source string was not checked.'
+        source: "observed: roles/easy-build/tasks/packages.yml comment"
+        code: [roles/easy-build/tasks/packages.yml#Build the easyconfigs and their dependencies]
+        verdict: open
+        finding: user-env E1 unverified claim (eb COMPLETED line)
+        until: 2027-01-05
+    assumptions:
+      - id: refuses-root
+        kind: other
+        text: EasyBuild refuses to run as root unless told to allow it.
+        source: https://raw.githubusercontent.com/easybuilders/easybuild-framework/easybuild-framework-v5.4.2/easybuild/tools/options.py
+        code: [roles/easy-build/defaults/main.yml#easybuild_user]
+      - id: system-config-path
+        kind: config-path
+        text: The system configuration file is /etc/xdg/easybuild.d/*.cfg when XDG_CONFIG_DIRS is unset.
+        source: https://raw.githubusercontent.com/easybuilders/easybuild-framework/easybuild-framework-v5.4.2/easybuild/tools/options.py
+        code: [roles/easy-build/tasks/present.yml#Write the EasyBuild system configuration]
+      - id: easyconfigs-list
+        kind: other
+        text: easybuild_packages names easyconfigs for eb --robot to build (none by default), and the compilers are installed only when it is not empty; the documents read do not speak to such a list.
+        source: "observed: roles/easy-build/tasks/packages.yml"
+        code: [roles/easy-build/defaults/main.yml#easybuild_packages]
   - name: "setuptools (for EasyBuild)"
     pin: "roles/easy-build/defaults/main.yml#easybuild_setuptools_version"
     scheme: semver
     version: "82.0.1"
     release_notes: https://setuptools.pypa.io/en/latest/history.html
     audit: pending
-    reason: "Record pending: no conformance audit written for this version yet."
+    reason: "The audit read no setuptools document; it checked only PyPI's metadata for the pin (82.0.1 requires Python 3.9 or newer, 83.0.0 3.10) and the wheel's sha256."

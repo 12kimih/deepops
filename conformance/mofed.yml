@@ -1,9 +1,71 @@
 ---
+# DOCA-OFED (roles/mofed, playbooks/utilities/mofed.yml) and GPUDirect RDMA's peer memory
+# module (roles/nvidia-peer-memory). From the upstream conformance audit of 2026-12-06
+# (NVIDIA group, section 10), judged against the documents only: the audited site has no
+# InfiniBand. The DOCA-Host installation guide of 3.2.3 was not read, so what the role
+# takes from it stays open (install-guide). nvidia_peermem ships with the driver: its
+# record follows the driver branch.
 upstreams:
   - name: "NVIDIA DOCA (MOFED)"
     pin: "roles/mofed/defaults/main.yml#mofed_doca_version"
     scheme: semver
     version: "3.2.3"
+    roles: [mofed]
     release_notes: https://networking-docs.nvidia.com/software/lts-releases
-    audit: pending
-    reason: "Not deployed on any audited site; no conformance audit written yet."
+    documents:
+      - {url: https://networking-docs.nvidia.com/software/lts-releases, title: NVIDIA networking LTS releases, read: 2026-12-06}
+      - {url: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html, title: GPUDirect RDMA (v13.5), read: 2026-12-06}
+    requirements:
+      - id: lts-current
+        text: The pin is the newest release of the October 2025 LTS branch (3.2.3).
+        source: https://networking-docs.nvidia.com/software/lts-releases
+        code: [roles/mofed/defaults/main.yml#mofed_doca_version]
+        verdict: conforms
+      - id: driver-after-ofed
+        text: '"The kernel must have the required support for RDMA peer memory ... or via MLNX_OFED as a prerequisite"; "If the NVIDIA GPU driver is installed before MLNX_OFED, the GPU driver must be uninstalled and installed again". Nothing rebuilds or reinstalls the driver''s peer memory module after DOCA-OFED, and the archive driver''s precompiled modules are built against the inbox ib_core.'
+        source: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html
+        code: [roles/mofed/tasks/main.yml]
+        verdict: open
+        finding: nvidia M3
+        until: 2027-01-05
+      - id: install-guide
+        text: The role follows the DOCA-Host installation guide by its comments (the doca-ofed profile as the MLNX_OFED equivalent, DKMS builds, mlnx-fw-updater as the last step); the guide was not read, so neither the profile nor the firmware updater switch is checked against it.
+        source: "observed: roles/mofed/defaults/main.yml comments; the DOCA-Host installation guide 3.2.3 was not read"
+        code: [roles/mofed/defaults/main.yml#mofed_package, roles/mofed/defaults/main.yml#mofed_install_fw_updater]
+        verdict: open
+        finding: nvidia 10.4 unverified claim (DOCA-Host installation guide not read)
+        until: 2027-01-05
+    assumptions:
+      - id: lts-branch
+        kind: other
+        text: DOCA-OFED is the successor to MLNX_OFED; the October 2025 LTS branch is supported through 2028.
+        source: https://networking-docs.nvidia.com/software/lts-releases
+        code: [roles/mofed/defaults/main.yml#mofed_doca_version]
+  - name: "nvidia_peermem (ships with the driver branch)"
+    pin: roles/nvidia_versions/defaults/main.yml#nvidia_driver_branch
+    scheme: branch
+    version: "580"
+    roles: [nvidia-peer-memory]
+    release_notes: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html
+    documents:
+      - {url: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html, title: GPUDirect RDMA (v13.5), read: 2026-12-06}
+    requirements:
+      - id: load-peermem
+        text: nvidia-peermem ships with the driver; "there is no service to automatically load nvidia-peermem", load it with modprobe nvidia-peermem. The role loads it only where /etc/dgx-release exists, with no reason written.
+        source: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html
+        code: [roles/nvidia-peer-memory/tasks/main.yml#Check for DGX packages, roles/nvidia-peer-memory/tasks/main.yml]
+        verdict: open
+        finding: nvidia M1
+        until: 2027-01-05
+      - id: retire-nv-peer-mem
+        text: nv_peer_mem is deprecated from R470; "uninstall the nv_peer_mem package to avoid any conflict".
+        source: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html
+        code: [roles/nvidia-peer-memory/tasks/main.yml#Stop and disable legacy nv_peer_mem service, roles/nvidia-peer-memory/tasks/main.yml#Unload legacy nv_peer_mem module]
+        verdict: conforms
+      - id: claim-r470
+        text: The role says driver R470.42.01 and later ship nvidia_peermem in-tree; the guide says CUDA 11.4 "Added a new kernel module, nvidia-peermem", the exact driver number is not verified.
+        source: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html
+        code: [roles/nvidia-peer-memory/tasks/main.yml#Check for in-tree nvidia_peermem module]
+        verdict: open
+        finding: nvidia 10.4 unverified claim (R470.42.01)
+        until: 2027-01-05
