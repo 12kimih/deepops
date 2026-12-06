@@ -132,7 +132,15 @@ def _value(value):
     if isinstance(value, (list, tuple)):
         return ",".join(_value(v) for v in value)
     text = str(value)
-    if any(c.isspace() for c in text) and not (text.startswith('"') and text.endswith('"')):
+    # Slurm's parser (src/common/parse_config.c) cuts a line at a '#' not escaped by a
+    # backslash, quotes or not, and drops every unescaped backslash; a newline starts
+    # another line. Written as given, such a value is read as something shorter with no
+    # error, and slurm_conf_parse (shlex) would read it as given: refused instead.
+    inner = text[1:-1] if len(text) > 1 and text.startswith('"') and text.endswith('"') else text
+    bad = sorted({c for c in inner if c in '#\\"\n\r'})
+    if bad:
+        raise Error(f"a Slurm value cannot hold {' '.join(repr(c) for c in bad)}: {text!r}")
+    if any(c.isspace() for c in text) and inner == text:
         return f'"{text}"'
     return text
 

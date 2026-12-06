@@ -45,23 +45,29 @@
   failed_when: false  # none yet
 
 # The record itself, not the fact gathered from it: the fact cache may hold yesterday's,
-# before a deploy named its packages.
+# before a deploy named its packages. None yet (a host no play has recorded): nothing is
+# marked or removed this run, since no record is not "no role installs anything".
 - name: Read the packages the roles' installs named
   ansible.builtin.slurp:
     src: "{{ deepops_component_record }}"
   register: host_baseline_named_record
   failed_when: false  # none yet
 
+# Days are the host's (date_time.date): the record's days are, and the controller's
+# date differs where the time zones do.
 - name: Plan the marks
   ansible.builtin.set_fact:
     host_baseline_manual_plan: >-
       {{ host_baseline_manual.stdout_lines
          | packages_manual_plan(host_baseline_auto_now.stdout_lines,
                                 ((host_baseline_manual_record.content | default('') | b64decode) or '{}') | from_json,
-                                _host_baseline_manual_claimed + host_baseline_base_system.stdout_lines
-                                + (((host_baseline_named_record.content | default('') | b64decode) or '{}')
-                                   | from_json | packages_named),
-                                ansible_facts.date_time.date, host_baseline_manual_packages_only) }}
+                                _host_baseline_manual_claimed + host_baseline_base_system.stdout_lines,
+                                ansible_facts.date_time.date, host_baseline_manual_packages_only,
+                                _installs, host_baseline_manual_packages_grace_days) }}
+  vars:
+    _installs: >-
+      {{ (host_baseline_named_record.content | b64decode | from_json | packages_named)
+         if host_baseline_named_record.content | default('') else none }}
 
 # A package the site keeps after all, or a component now records, is marked by name
 # again; the record forgets it.
@@ -79,24 +85,22 @@
   changed_when: false
   check_mode: false  # read-only; --check needs the result
 
-# Only what was marked host_baseline_manual_packages_grace_days or more ago: a run the
-# same day never removes what the run before it marked, so the report is there to read.
+# Only what was marked host_baseline_manual_packages_grace_days or more ago (the plan's
+# ripe): the report of the run that marked it is there to read first.
 - name: Note the packages due for removal (marked a while ago, nothing needs them)
   ansible.builtin.set_fact:
     host_baseline_manual_due: >-
       {{ host_baseline_manual_unneeded.stdout | regex_findall('(?m)^Remv (\S+)')
          | map('regex_replace', ':.*$', '')
-         | intersect(host_baseline_manual_plan.record.marked | dict2items
-                     | selectattr('value', 'le', _host_baseline_manual_due) | map(attribute='key') | list)
+         | intersect(host_baseline_manual_plan.ripe)
          | list }}
-  vars:
-    _host_baseline_manual_due: >-
-      {{ '%Y-%m-%d' | strftime(ansible_facts.date_time.epoch | int - host_baseline_manual_packages_grace_days * 86400) }}
 
 - name: Report the packages marked automatic now, kept and removed now
   ansible.builtin.debug:
     msg: >-
-      {{ inventory_hostname }}: marked automatic now (a run
+      {{ inventory_hostname }}: {{ 'no component record here yet (no play has recorded
+      the packages its roles install), so nothing is marked or removed this run; ' if
+      host_baseline_manual_plan.unread else '' }}marked automatic now (a run
       {{ host_baseline_manual_packages_grace_days }} days on removes those nothing needs):
       {{ host_baseline_manual_plan.mark_auto | join(', ') or 'none' }}; claimed by
       nothing and left alone (outside host_baseline_manual_packages_only):

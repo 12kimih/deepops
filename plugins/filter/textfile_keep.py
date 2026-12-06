@@ -1,10 +1,19 @@
 """roles/textfile_keep: the producers a refresh runs (tasks_from: refresh)."""
 
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
+from deepops_bool import to_bool  # noqa: E402
+
 
 def _on(value):
-    if isinstance(value, bool):
-        return value
-    return str(value).strip().lower() in ("1", "true", "yes", "on", "y")
+    try:
+        return to_bool(value.strip() if isinstance(value, str) else value, strict=True)
+    except ValueError as e:
+        from ansible.errors import AnsibleFilterError
+
+        raise AnsibleFilterError(f"a textfile producer's on: {e}") from None
 
 
 def textfile_keep_producer(producer):

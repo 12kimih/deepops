@@ -2,9 +2,9 @@
 
     removal | packages_protected_taken(named, protected)  -> ["nvidia-driver-580-server-open"]
     items | packages_recorded(desired)                     -> ["nvidia-driver-*", "munge"]
-    manual | packages_manual_plan(auto, record, claimed, today, only)  -> what to mark, and the new record
+    manual | packages_manual_plan(auto, record, claimed, today, only, installs, grace)  -> what to mark, and the new record
     fact | packages_named_now                              -> {"slurm": ["munge", ...]} of this run
-    record | packages_named                                -> ["munge", ...] every role names
+    record | packages_named                                -> ["munge", ...] every role names (None: no record says)
 
 REMOVAL is every package the removal takes (apt's plan, names with or without an
 architecture), NAMED the absent list as given, PROTECTED the patterns the host needs
@@ -16,6 +16,7 @@ exact name and a pattern's matches were never checked, so removing xserver-xorg-
 would have taken the NVIDIA driver along unrefused (audit, 2026-11-23).
 """
 
+import datetime
 import sys
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -35,9 +36,13 @@ def packages_named_now(fact):
 
 def packages_named(record):
     """Every package a role's install names on this host (RECORD: the component record,
-    its "named": {role: [package, ...]})."""
-    named = (record or {}).get("named") or {}
-    return sorted({str(n) for names in named.values() for n in names or []})
+    its "named": {role: [package, ...]}), or None when RECORD is not one that says: no
+    record (a host no play has recorded yet, a lost file) or one without "named". No
+    record is not "no role names a package": read that way, every package a role
+    installed would be claimed by nothing."""
+    if not isinstance(record, dict) or not isinstance(record.get("named"), dict):
+        return None
+    return sorted({str(n) for names in record["named"].values() for n in names or []})
 
 
 def packages_recorded(items, desired):
@@ -71,12 +76,14 @@ def packages_protected_taken(removal, named, protected):
     return taken
 
 
-def packages_manual_plan(manual, auto, record, claimed, today, only=None):
+def packages_manual_plan(manual, auto, record, claimed, today, only=None, installs=(), grace=None):
     """What tasks_from manual_packages does this run, from apt's marks (MANUAL and AUTO:
     apt-mark showmanual and showauto), its RECORD of earlier runs ({"marked": {name:
     day}, "named": {name: day}}), the patterns something claims (CLAIMED: the site's
-    keep list, the protected packages, the components' records, the base system) and
-    TODAY (YYYY-MM-DD):
+    keep list, the protected packages, the components' records, the base system), the
+    packages the roles' installs name (INSTALLS, packages_named; None when no record says:
+    then nothing is marked or ripe, "unread" says why), TODAY (YYYY-MM-DD, the host's
+    date, the one every record day is in) and GRACE (days):
 
         mark_auto    installed by name, claimed by nothing (and, when ONLY is given,
                      matching one of its patterns: a site names what it lets go while
@@ -88,6 +95,9 @@ def packages_manual_plan(manual, auto, record, claimed, today, only=None):
                      role's install task or a person: wanted, so kept from now on
         record       the new record: what stays marked (each with the day it was first
                      marked) and what was named again (while installed)
+        ripe         of what stays marked, what was marked GRACE or more days before
+                     TODAY (none when GRACE is None): what a removal may take
+        unread       INSTALLS was None
 
     Ansible's apt module marks every package an install task names as installed by name
     at each run, present already or not, without calling it a change. A package a role
@@ -95,7 +105,8 @@ def packages_manual_plan(manual, auto, record, claimed, today, only=None):
     name there, forever (and removed if this role ran a week after that one last did):
     being named again after the marking is the evidence that something installs it."""
     manual, auto = {_base(n) for n in manual or [] if n}, {_base(n) for n in auto or [] if n}
-    patterns = [str(p) for p in claimed or []]
+    unread = installs is None
+    patterns = [str(p) for p in claimed or []] + [str(p) for p in installs or []]
 
     def is_claimed(name):
         return any(fnmatchcase(name, p) for p in patterns)
@@ -108,14 +119,24 @@ def packages_manual_plan(manual, auto, record, claimed, today, only=None):
     marked = {n: day for n, day in marked_before.items() if n in auto and not is_claimed(n)}
     considered = None if only is None else [str(p) for p in only]
     unclaimed = sorted(n for n in manual if not is_claimed(n) and n not in named)
-    mark_auto = [n for n in unclaimed if considered is None or any(fnmatchcase(n, p) for p in considered)]
+    mark_auto = [
+        n
+        for n in unclaimed
+        if not unread and (considered is None or any(fnmatchcase(n, p) for p in considered))
+    ]
     marked.update({n: today for n in mark_auto})
+    ripe = []
+    if grace is not None and not unread:
+        due = (datetime.date.fromisoformat(str(today)) - datetime.timedelta(days=int(grace))).isoformat()
+        ripe = sorted(n for n, day in marked.items() if n not in mark_auto and str(day) <= due)
     return {
         "mark_auto": mark_auto,
         "left": [n for n in unclaimed if n not in mark_auto],
         "mark_manual": mark_manual,
         "named": named_now,
         "record": {"marked": dict(sorted(marked.items())), "named": dict(sorted(named.items()))},
+        "ripe": ripe,
+        "unread": unread,
     }
 
 

@@ -3,11 +3,13 @@
   hosts: all
   become: true
   gather_facts: false
+  # The version the role pins, not a copy that a bump would leave behind.
+  vars_files: [../../defaults/main.yml]
   tasks:
     # The role's own check, again, from outside the run that installed it.
     - name: Ask every shell, in every way it starts, for Lmod's version
       ansible.builtin.script:
-        cmd: ../../files/lmod-shell-check.py --version 9.4.5 --shells bash,zsh,tcsh,fish --ssh-reads-system-rc true
+        cmd: ../../files/lmod-shell-check.py --version {{ lmod_version }} --shells bash,zsh,tcsh,fish --ssh-reads-system-rc true
         executable: python3
       changed_when: false
 

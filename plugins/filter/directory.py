@@ -203,7 +203,10 @@ def directory_entries(
 
     passwords = {}
     for name, secret in sorted((readers or {}).items()):
-        if not secret:
+        if not str(secret or "").strip():
+            # Left out, its entry would be pruned as undeclared: every bind of that
+            # reader (SSSD on every node) fails. A reader that should go leaves the list.
+            problems.append(f"reader {name}: an empty password (its file is empty)")
             continue
         dn = _dn(f"cn={name}", "ou=services", suffix)
         entries.append(

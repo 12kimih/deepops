@@ -37,18 +37,26 @@ FSTAB = """# /etc/fstab: static file system information.
 UUID=7fd8 / ext4 defaults,noatime,errors=remount-ro 0 1
 UUID=731f none swap sw 0 0
 /dev/sdb1 /home ext4 defaults
-server:/scratch /scratch nfs rw,hard,_netdev  # a comment
+server:/scratch /scratch nfs rw,hard,_netdev
 /dev/sdc1 /data\\040set xfs noatime 0 2
+  # an indented comment
+/dev/sdd1 /hash xfs noatime,a#b 0 2
+/dev/sde1 /noted xfs noatime 0 2  # libmount ignores this line (parse error)
 """
 
 
 class FstabEntries(unittest.TestCase):
     def test_each_entry_in_order_with_mounts_defaults(self):
         entries = fstab_entries(FSTAB)
-        self.assertEqual([e["path"] for e in entries], ["/", "none", "/home", "/scratch", "/data\\040set"])
+        self.assertEqual(
+            [e["path"] for e in entries], ["/", "none", "/home", "/scratch", "/data\\040set", "/hash"]
+        )
         self.assertEqual(entries[0]["opts"], "defaults,noatime,errors=remount-ro")
         self.assertEqual((entries[2]["dump"], entries[2]["passno"]), ("0", "0"), "mount(8) reads 0")
-        self.assertEqual(entries[3]["opts"], "rw,hard,_netdev", "the comment is not an option")
+        self.assertEqual(entries[3]["opts"], "rw,hard,_netdev")
+        self.assertEqual(
+            entries[5]["opts"], "noatime,a#b", "a '#' inside a field is data, as libmount reads it"
+        )
 
     def test_a_filesystem_another_host_serves_is_marked(self):
         self.assertEqual([e["path"] for e in fstab_entries(FSTAB) if e["network"]], ["/scratch"])

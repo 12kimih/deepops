@@ -258,6 +258,29 @@ def refusal(refused, reason):
     }
 
 
+def preview_verdict(previewed, refuse, reason, held, owned):
+    """What stops a real run before it installs, from the apt module's own preview of the
+    install (PREVIEWED), or None. A preview that failed says nothing of what the install
+    brings: the run stops on it rather than install unjudged, which would bring a refused
+    package (the kernel an NVIDIA install pulled, why refuse exists) or upgrade a hold."""
+    if previewed.get("failed"):
+        return {
+            **previewed,
+            "changed": False,
+            "msg": (
+                f"apt's preview of this install failed, so what it would bring is unknown and "
+                f"nothing was installed: {str(previewed.get('msg', '')).strip()}"
+            ),
+        }
+    refused = refused_in(installs_of(previewed.get("stdout")), refuse)
+    if refused:
+        return refusal(refused, reason)
+    changed = held_unowned(held_changes(previewed.get("stdout"), held), held, owned)
+    if changed:
+        return held_refusal(changed)
+    return None
+
+
 def with_removals(result, removals, simulated):
     """The preview of an install that follows removals the preview did not make."""
     rc, out, err = simulated.get("rc"), simulated.get("stdout", ""), simulated.get("stderr", "")
@@ -329,15 +352,9 @@ class ActionModule(ActionBase):
                 )
             finally:
                 self._previewing = False
-            refused = (
-                [] if previewed.get("failed") else refused_in(installs_of(previewed.get("stdout")), refuse)
-            )
-            if refused:
-                result.update(refusal(refused, reason))
-                return result
-            changed = [] if previewed.get("failed") else held_changes(previewed.get("stdout"), held)
-            if held_unowned(changed, held, owned):
-                result.update(held_refusal(held_unowned(changed, held, owned)))
+            stop = preview_verdict(previewed, refuse, reason, held, owned)
+            if stop:
+                result.update(stop)
                 return result
         done = self._execute_module(module_name=MODULES[use], module_args=args, task_vars=task_vars)
         if self._task.check_mode and done.get("failed") and pending:

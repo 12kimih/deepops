@@ -112,7 +112,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "scripts/deepops"))
+sys.path.insert(0, str(ROOT / "plugins/module_utils"))
 import cli  # noqa: E402
+from deepops_bool import to_bool  # noqa: E402
 import terms  # noqa: E402
 from cluster_tools import ssh_rate, submit_holds  # noqa: E402
 from repo_files import tracked  # noqa: E402
@@ -314,14 +316,9 @@ def settings(config, group=None):
 _JINJA = jinja2.nativetypes.NativeEnvironment(undefined=jinja2.StrictUndefined, autoescape=False)  # noqa: S701
 
 
-def _bool(value):
-    """Ansible's bool filter: a native value, or a word."""
-    return value if isinstance(value, bool) else str(value).strip().lower() in ("yes", "on", "1", "true", "y")
-
-
 # The role defaults use it everywhere (slurm_health_check_program: "... if slurm_install_nhc
 # | bool ..."): without it every value that follows from one stays unresolved.
-_JINJA.filters["bool"] = _bool
+_JINJA.filters["bool"] = to_bool  # Ansible's (plugins/module_utils/deepops_bool.py)
 
 
 @functools.cache
@@ -434,7 +431,7 @@ def rules_active(config):
     # What the gates use of Ansible: bool (a native value or a word), extract, and the
     # roster's filter, over the site's roster and its hosts' own vars (host_vars; one
     # host more without any, as every host without a file has the role defaults).
-    env.filters["bool"] = _bool
+    env.filters["bool"] = to_bool
     env.filters["extract"] = lambda item, container: container[item]
     env.filters["people_disk_limited"] = _filter("people").people_disk_limited
     hosts = {p.name: _yaml(p) for p in sorted((Path(config) / "host_vars").glob("*"))} if config else {}

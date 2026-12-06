@@ -1,7 +1,8 @@
 # {{ ansible_managed }}
 # The users' environment (user_environment, roles/user_environment_defaults), published
-# by roles/cluster_tools. Exported rather than aliased so job scripts and remote
-# commands see the same values.
+# by roles/cluster_tools. Exported rather than aliased so job scripts and the commands
+# a login starts see the same values; a shell that is no login (`ssh host cmd`,
+# `bash -c`) reads no /etc/profile.d.
 #
 # Each is a DEFAULT, not an override: a value the session already carries -- one the
 # client forwarded over SSH, or the user set -- is left alone.

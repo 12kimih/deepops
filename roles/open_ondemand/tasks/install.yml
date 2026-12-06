@@ -104,7 +104,11 @@
     cache_valid_time: 3600  # roles/package_repos refreshes the index when a source changes
     allow_downgrade: false
     lock_timeout: 300
+  # OOD's upgrade steps restart ondemand-dex too: its package's postinst runs
+  # update_ood_portal and fixes ownership, and restarts nothing, so the old Dex binary
+  # would keep running.
   notify:
+    - Restart ondemand-dex
     - Restart apache2
     - Stop the per-user servers
 

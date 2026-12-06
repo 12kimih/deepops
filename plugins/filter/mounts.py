@@ -50,11 +50,17 @@ NETWORK_FSTYPES = ("nfs", "nfs4", "cifs", "smb3", "fuse.sshfs", "glusterfs", "ce
 def fstab_entries(text):
     """The entries of fstab(5) TEXT in order, comments and blank lines skipped; dump and
     passno default to 0 as mount(8) reads them. Octal escapes (\\040 for a space) are
-    kept as written, so an entry is written back exactly."""
+    kept as written, so an entry is written back exactly. A comment is a line whose first
+    character that is not a blank is '#' (fstab(5): "Lines starting with '#' are
+    comments"); a '#' inside a field is data (its own example: sshfs#example.com), and
+    cutting there wrote truncated options back. A line libmount cannot parse (more than
+    six fields, as a trailing "# note" makes, or a dump or passno that is no number) is
+    one it ignores ("parse error at line N -- ignored", findmnt --tab-file, util-linux
+    2.39): skipped here too, never read as another entry."""
     entries = []
     for line in str(text).splitlines():
-        fields = line.split("#", 1)[0].split()
-        if len(fields) < 3:
+        fields = [] if line.lstrip().startswith("#") else line.split()
+        if len(fields) < 3 or len(fields) > 6 or not all(f.isdigit() for f in fields[4:6]):
             continue
         fields += ["defaults", "0", "0"][len(fields) - 3 :]
         src, path, fstype, opts, dump, passno = fields[:6]

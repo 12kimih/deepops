@@ -122,6 +122,18 @@ class Settings(unittest.TestCase):
             sc.slurm_record({"Nodes": "ALL"}, "slurm.conf", "partition")
 
 
+class Values(unittest.TestCase):
+    def test_what_slurms_parser_would_cut_is_refused(self):
+        # parse_config.c ends the line at an unescaped '#' and drops backslashes, so
+        # MailProg=/usr/local/bin/mail#wrap ran /usr/local/bin/mail with no error.
+        for value in ("/usr/local/bin/mail#wrap", "C:\\x", 'a "b" c', "one\ntwo"):
+            with self.subTest(value=value), self.assertRaisesRegex(Exception, "a Slurm value cannot hold"):
+                sc.slurm_lines({"MailProg": value}, "slurm.conf")
+        self.assertEqual(
+            sc.slurm_lines({"MailProg": "/usr/bin/x y"}, "slurm.conf"), ['MailProg="/usr/bin/x y"']
+        )
+
+
 class Hardware(unittest.TestCase):
     def test_as_slurmd_reports_it_memory_in_whole_gib(self):
         host = {"ansible_facts": facts(cpus=96, sockets=2, cores=48, threads=1, mb=515_900, gpus=8)}
