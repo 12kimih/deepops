@@ -12,3 +12,8 @@ ignoreip = 127.0.0.1/8 ::1{% for address in fail2ban_ignoreip %} {{ address }}{%
 [sshd]
 enabled = true
 banaction = %(banaction_allports)s
+{% if not fail2ban_sshd_count_auth_limit | bool %}
+# A connection that ran out of MaxAuthTries (an agent's many keys) is no failure.
+ignoreregex = ^(?:error: )?maximum authentication attempts exceeded for
+              ^Disconnecting(?: authenticating user \S+ \S+ port \d+)?: Too many authentication failures
+{% endif %}

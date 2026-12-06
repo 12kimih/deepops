@@ -2,12 +2,13 @@
 # What this component installs, for its record (roles/component_record). The database
 # (/var/lib/ldap) and the backups are data and stay; the CA goes with the server and a
 # new one is made, and trusted everywhere, if the server comes back.
-ldap_server_items:
+_ldap_server_items:
   - package:slapd
   - package:ldap-utils
   - package:python3-ldap
-  # Stopped before the package goes: its init script forks it, and systemd may not
-  # know the process to stop when the package's files are already gone.
+  # Stopped before the package goes: slapd's unit is generated from /etc/init.d/slapd
+  # (systemd-sysv-generator(8): wrapper units for the scripts in /etc/init.d, made again
+  # at each reload), so once the purge deletes the script no unit is left to stop it.
   - unit:slapd
   - unit:slapd-backup.timer
   - file:/etc/systemd/system/slapd-backup.timer
@@ -24,13 +25,46 @@ ldap_server_items:
   - file:{{ tls_expiry_dir }}/{{ ldap_ca_name | replace('-', '_') }}.json
   - file:{{ tls_expiry_dir }}/{{ ldap_ca_name | replace('-', '_') }}_ca.json
 
+# With the off-host backups while ldap_server_backup_destinations lists any (the kept
+# metrics with their boot restore, roles/textfile_keep).
+ldap_server_items: >-
+  {{ _ldap_server_items + (ldap_server_offhost_items if ldap_server_backup_destinations | length > 0 else []) }}
+
+# The off-host backup (cluster_tools.ldap_backup): its two timed commands and files.
+ldap_server_offhost_command: /usr/local/sbin/ldap-backup
+ldap_server_offhost_config: /etc/ldap-backup.json
+ldap_server_offhost_textfile: ldap-backup.prom
+ldap_server_offhost_work_dir: /var/lib/ldap-backup
+ldap_server_offhost_timers:
+  - {command: backup, schedule: "{{ ldap_server_backup_schedule }}"}
+  - {command: restore-test, schedule: "{{ ldap_server_backup_restore_test_schedule }}"}
+ldap_server_offhost_items: >-
+  {{ ldap_server_offhost_timers | map(attribute='command') | map('regex_replace', '^', 'unit:ldap-backup-')
+     | map('regex_replace', '$', '.timer') | list
+     + ldap_server_offhost_timers | map(attribute='command') | map('regex_replace', '^', 'file:/etc/systemd/system/ldap-backup-')
+     | map('regex_replace', '$', '.timer') | list
+     + ['file:/etc/systemd/system/ldap-backup@.service', 'file:' ~ ldap_server_offhost_command,
+        'file:' ~ ldap_server_offhost_config, 'dir:' ~ ldap_server_offhost_work_dir,
+        'file:' ~ node_exporter_prom_keep_dir ~ '/' ~ ldap_server_offhost_textfile,
+        'file:' ~ node_exporter_prom_dir ~ '/' ~ ldap_server_offhost_textfile,
+        'file:/etc/tmpfiles.d/deepops-textfile-ldap-backup.conf',
+        'file:' ~ cluster_tools_lib_config_records ~ '/ldap_server.json'] }}
+
 # The identity root has over the local socket (SASL EXTERNAL), which manages everything.
 ldap_server_root: gidNumber=0+uidNumber=0,cn=peercred,cn=external,cn=auth
 
 # The server's settings, as ldap_tree entries (cn=config). Access: a password only to
-# its owner (to change it) and to a bind; the read-only accounts' own entries only to
-# themselves; everything else to anyone who bound (SSSD, Dex, a person), nothing to
-# anonymous. olcSecurity ssf=71 refuses every operation not over TLS or the local socket.
+# its owner (to change it) and to a bind, and the old ones the password policy may keep
+# (pwdHistory) to no one; the read-only accounts' own entries only to themselves;
+# everything else to anyone who bound (SSSD, Dex, a person), nothing to anonymous.
+# olcSecurity ssf=71 refuses every operation not over TLS or the local socket.
+#
+# The password policy overlay (slapo-ppolicy(5)): its default policy is people's
+# (ldap_server_password_policy, ou=policies in plugins/filter/directory.py). It makes
+# the server refuse a bind past an entry's pwdEndTime, a person's last day, whatever the
+# client checks. Its module is loaded before the ACL names its attribute (pwdHistory);
+# cn=config cannot delete a loaded module, so the load is a merge (an add). The overlay
+# needs the database's rootdn, which Ubuntu's install sets (olcRootDN, no password).
 ldap_server_config:
   - dn: cn=config
     attributes:
@@ -39,6 +73,10 @@ ldap_server_config:
       olcTLSCertificateKeyFile: ["{{ ldap_server_tls_dir }}/server.key"]
       olcPasswordCryptSaltFormat: ["$6$%.16s"]
       olcSecurity: [ssf=71]
+  - dn: cn=module{0},cn=config
+    attributes:
+      olcModuleLoad: [ppolicy]
+    merge: [olcModuleLoad]
   - dn: olcDatabase={-1}frontend,cn=config
     attributes:
       olcPasswordHash: ["{CRYPT}"]
@@ -50,12 +88,21 @@ ldap_server_config:
           by dn.exact="{{ ldap_server_root }}" manage
           by self write by anonymous auth by * none
         - >-
-          {1}to dn.subtree="ou=services,{{ ldap_suffix }}"
+          {1}to attrs=pwdHistory
+          by dn.exact="{{ ldap_server_root }}" manage
+          by * none
+        - >-
+          {2}to dn.subtree="ou=services,{{ ldap_suffix }}"
           by dn.exact="{{ ldap_server_root }}" manage
           by self read by * none
         - >-
-          {2}to *
+          {3}to *
           by dn.exact="{{ ldap_server_root }}" manage
           by users read by * none
       olcDbIndex: "{{ ldap_server_indexes }}"
       olcRootPW: []
+  - dn: olcOverlay={0}ppolicy,olcDatabase={1}mdb,cn=config
+    attributes:
+      objectClass: [olcOverlayConfig, olcPPolicyConfig]
+      olcOverlay: ["{0}ppolicy"]
+      olcPPolicyDefault: ["{{ 'people' | ldap_policy_dn(ldap_suffix) }}"]

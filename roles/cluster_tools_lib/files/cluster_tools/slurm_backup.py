@@ -86,7 +86,12 @@ def problems_in(cfg):
         out.append("weekly_day must be 1 (Monday) to 7 (Sunday)")
     if int(cfg.get("step_timeout", STEP_TIMEOUT)) <= 0:
         out.append("step_timeout must be positive")
-    dests = cfg.get("destinations") or []
+    return out + destination_problems(cfg.get("destinations") or [])
+
+
+def destination_problems(dests):
+    """What makes a list of destinations unusable (shared with cluster_tools.ldap_backup)."""
+    out = []
     if not dests:
         out.append("no destinations")
     paths = [str(d.get("path", "")) for d in dests]
@@ -111,16 +116,17 @@ def to_remove(names, keep):
     return dated[: max(len(dated) - keep, 0)] + sorted(n for n in names if PARTIAL.match(n))
 
 
-def series(name, **labels):
-    """A metric key for this program's series (the prefix added)."""
-    return key(PREFIX + name, **labels)
+def series(name, prefix=PREFIX, **labels):
+    """A metric key for this program's series (the prefix added; another program on
+    this mechanism, cluster_tools.ldap_backup, passes its own)."""
+    return key(prefix + name, **labels)
 
 
-def stale(metric, destinations):
+def stale(metric, destinations, prefix=PREFIX):
     """Whether a kept series belongs to a destination no longer configured."""
     labels = dict(metric[1])
     return (
-        metric[0].startswith(PREFIX) and "destination" in labels and labels["destination"] not in destinations
+        metric[0].startswith(prefix) and "destination" in labels and labels["destination"] not in destinations
     )
 
 
@@ -152,7 +158,7 @@ def locked(cfg):
         yield work
 
 
-def publish(cfg, values=None):
+def publish(cfg, values=None, prefix=PREFIX):
     """Merge VALUES into the kept metrics (the other command's series stay, those of
     removed destinations go) and copy them into the textfile directory.
 
@@ -163,12 +169,12 @@ def publish(cfg, values=None):
     kept = Path(cfg["metrics_file"])
     paths = {d["path"] for d in cfg["destinations"]}
     old = parse(kept.read_text()) if kept.exists() else {}
-    merged = {k: v for k, v in old.items() if not stale(k, paths)}
+    merged = {k: v for k, v in old.items() if not stale(k, paths, prefix)}
     merged.update(values or {})
     now = int(dt.datetime.now().timestamp())
     for path in sorted(paths):
-        merged.setdefault(series("destination_configured_timestamp_seconds", destination=path), now)
-    merged.setdefault(series("restore_test_configured_timestamp_seconds"), now)
+        merged.setdefault(series("destination_configured_timestamp_seconds", prefix, destination=path), now)
+    merged.setdefault(series("restore_test_configured_timestamp_seconds", prefix), now)
     text = render(merged)
     write_textfile(str(Path(cfg["textfile_dir"]) / cfg["textfile"]), text, str(kept))
     return 0
@@ -290,9 +296,10 @@ def counts(database, timeout):
     return out
 
 
-def fetch_newest(dest, into, timeout):
+def fetch_newest(dest, into, timeout, required=(DB_FILE, STATE_FILE), allowed=FILES):
     """Copy the first destination's newest daily set into `into`, read as its owner (a
-    root_squash export included); return its path there and what is wrong with it."""
+    root_squash export included); return its path there and what is wrong with it.
+    REQUIRED are the files a set must list, ALLOWED every name it may."""
     owner = dest.get("owner", "root")
     daily = Path(dest["path"]) / "daily"
     names = run_as(owner, ["ls", "-1A", str(daily)], timeout, capture_output=True, text=True).stdout.split()
@@ -308,10 +315,10 @@ def fetch_newest(dest, into, timeout):
             listed[fields[1]] = fields[0]
         elif fields:  # written where another account can write: report, never trust
             problems.append(f"{SUMS_FILE}: malformed line {line[:80]!r}")
-    problems += [f"{name}: not in {SUMS_FILE}" for name in (DB_FILE, STATE_FILE) if name not in listed]
+    problems += [f"{name}: not in {SUMS_FILE}" for name in required if name not in listed]
     # Only the names this program writes: the file is read from a destination another
     # account can write, and a name is a path root writes to here.
-    problems += [f"{SUMS_FILE}: unexpected entry {name!r}" for name in listed if name not in FILES]
+    problems += [f"{SUMS_FILE}: unexpected entry {name!r}" for name in listed if name not in allowed]
     if problems:
         return newest, problems
     for name, digest in listed.items():

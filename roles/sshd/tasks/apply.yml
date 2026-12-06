@@ -1,0 +1,119 @@
+---
+# Apply the configuration tasks/main.yml wrote, as one step that either holds or is
+# undone. Where ssh.socket listens, new ports or addresses reach it only through its
+# generator at a daemon-reload and a restart (README.Debian of openssh-server), and a
+# socket unit that cannot bind one of its addresses closes every one it opened and
+# fails whole (systemd's socket.c, socket_open_fds): no new connection on any port, the
+# sessions in place staying. So the new addresses are bound once by a probe first, as
+# ssh.socket binds them, while the old socket still listens; and a socket or an sshd
+# that then does not answer puts the previous files back, moves the socket back and
+# fails the run. sshd -t only checks the syntax, never whether systemd can bind.
+#
+# Needs sshd_before and sshd_after (sshd -T), sshd_socket (is-enabled ssh.socket) and
+# the registered results restore.yml reads.
+- name: Apply the configuration, or put the previous one back
+  vars:
+    # The socket's ListenStream comes from both Port and ListenAddress.
+    _ports_before: "{{ sshd_before.stdout_lines | select('match', '^(port|listenaddress) ') | sort | list }}"
+    _ports_after: "{{ sshd_after.stdout_lines | select('match', '^(port|listenaddress) ') | sort | list }}"
+    _listen_before: "{{ sshd_before.stdout_lines | select('match', '^listenaddress ') | map('regex_replace', '^listenaddress ', '') | list }}"
+    _listen_after: "{{ sshd_after.stdout_lines | select('match', '^listenaddress ') | map('regex_replace', '^listenaddress ', '') | list }}"
+    _socket: "{{ sshd_socket.stdout | default('') in ['enabled', 'enabled-runtime', 'static'] }}"
+    _service: "{{ 'ssh' if ansible_facts.os_family == 'Debian' else 'sshd' }}"
+    _changed: "{{ sshd_dropin is changed or sshd_main is changed or sshd_aside is changed }}"
+    _move: "{{ _changed and _socket | bool and _ports_before != _ports_after }}"
+  block:
+    - name: Read how ssh.socket binds
+      ansible.builtin.command:
+        argv: [systemctl, show, -P, FreeBind, -P, BindIPv6Only, ssh.socket]
+      register: sshd_socket_binds
+      changed_when: false
+      check_mode: false  # read-only
+      when: _move | bool
+
+    # Only the addresses the socket does not hold yet: those it holds stay its own.
+    - name: Prove the new addresses can be bound before ssh.socket moves
+      ansible.builtin.script:
+        cmd: >-
+          listen-probe {{ sshd_socket_binds.stdout_lines[0] | quote }} {{ sshd_socket_binds.stdout_lines[1] | quote }}
+          {{ _listen_after | difference(_listen_before) | map('quote') | join(' ') }}
+        executable: python3
+      changed_when: false
+      when:
+        - _move | bool
+        - _listen_after | difference(_listen_before) | length > 0
+
+    # The sessions in place are their own processes and stay (ssh.service KillMode=process).
+    - name: Move ssh.socket to the new ports and addresses
+      systemd_unit:
+        name: ssh.socket
+        state: restarted
+        daemon_reload: true
+      register: sshd_socket_moved
+      when: _move | bool
+
+    # Socket-started sshd that is idle reads the file at the next login: nothing to
+    # reload then.
+    - name: Look at the sshd service
+      ansible.builtin.command:
+        argv: [systemctl, is-active, "{{ _service }}"]
+      register: sshd_service
+      changed_when: false
+      failed_when: false
+      check_mode: false  # read-only
+      when: _changed | bool and not _move | bool
+
+    - name: Reload sshd
+      systemd_unit:
+        name: "{{ _service }}"
+        state: reloaded
+      register: sshd_reloaded
+      when:
+        - _changed | bool and not _move | bool
+        - sshd_service.stdout == 'active' or not (_socket | bool)
+
+    # A host key back, not an open port: ssh.socket accepts the connection even when the
+    # sshd it starts cannot run. Each address sshd listens on; a wildcard one through
+    # the loopback.
+    - name: Check sshd answers on every address
+      ansible.builtin.include_tasks: answers.yml
+      vars:
+        sshd_answers_on: "{{ _listen_after }}"
+  rescue:
+    - name: Note what failed
+      ansible.builtin.set_fact:
+        sshd_apply_failure: "{{ ansible_failed_task.name | default('') }}: {{ ansible_failed_result.msg | default('') }} {{ ansible_failed_result.stdout | default('') }}"
+
+    - name: Put the previous configuration back
+      ansible.builtin.include_tasks: restore.yml
+
+    - name: Move ssh.socket back to the previous ports and addresses
+      systemd_unit:
+        name: ssh.socket
+        state: restarted
+        daemon_reload: true
+      register: sshd_socket_back
+      ignore_errors: true
+      when: sshd_socket_moved is defined and sshd_socket_moved is not skipped
+
+    - name: Reload sshd with the previous configuration
+      systemd_unit:
+        name: "{{ _service }}"
+        state: reloaded
+      ignore_errors: true
+      when: sshd_reloaded is defined and sshd_reloaded is not skipped
+
+    - name: Check sshd answers on the previous addresses
+      ansible.builtin.include_tasks: answers.yml
+      vars:
+        sshd_answers_on: "{{ _listen_before }}"
+        sshd_answers_ignore: true
+      when: _changed | bool
+
+    - name: Report the configuration put back
+      ansible.builtin.fail:
+        msg: >-
+          sshd did not take the new configuration ({{ sshd_apply_failure | trim }}).
+          {% if not _changed | bool %}Nothing had changed, so nothing was put back: sshd does not answer as configured.
+          {% elif (sshd_answers | default({})).failed | default(false) or (sshd_socket_back | default({})).failed | default(false) %}The previous files are back, but sshd does NOT answer on {{ _listen_before | join(', ') }}: fix it from a session still open (they stay) or the console now.
+          {% else %}The previous files are back and sshd answers on {{ _listen_before | join(', ') }} again.{% endif %}

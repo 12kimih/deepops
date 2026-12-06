@@ -2,7 +2,8 @@
 
     {{ people | directory_entries(suffix, groups=directory_groups,
                                   netgroups=directory_netgroups, readers=ldap_reader_passwords,
-                                  shadow=getent_shadow, ends=people_login_ends) }}
+                                  shadow=getent_shadow, ends=people_login_ends,
+                                  policy=ldap_server_password_policy) }}
 
 gives {entries, secrets, passwords, prune, report} for library/ldap_tree.py (secrets
 and passwords are the values never to log). The tree is RFC 2307,
@@ -11,15 +12,24 @@ what NIS served, one to one:
     ou=people     uid=<login>: inetOrgPerson, posixAccount, shadowAccount; the roster
                   UID, GID = UID, home, shell. Someone leaving expires on the day ENDS
                   gives (login: shadow day, people_login_ends: their last day plus the
-                  grace period). Someone who has left keeps the entry (the UID stays
-                  reserved), expired (shadowExpire 1), nologin, no password.
+                  grace period), twice: shadowExpire, which SSSD checks, and pwdEndTime
+                  at 00:00 UTC that day, past which the server itself refuses every bind
+                  (slapo-ppolicy(5)), so a client that checks nothing (the portal's Dex)
+                  is covered too. Someone who has left keeps the entry (the UID stays
+                  reserved), expired (shadowExpire 1, pwdEndTime 1970-01-02), nologin, no
+                  password.
     ou=groups     cn=<login>: the per-user group (GID = UID); cn=<name>: each cluster
                   group with its pinned GID and memberUid.
     ou=netgroups  cn=<name>: nisNetgroup with (,user,) triples.
-    ou=services   cn=<reader>: the read-only accounts SSSD and Dex search with.
+    ou=services   cn=<reader>: the read-only accounts SSSD and Dex search with, under
+                  the services policy.
+    ou=policies   cn=people: the password policy of people (POLICY, pwdPolicy attributes,
+                  the overlay's default); cn=services: the readers', with none of its
+                  checks, so failed binds against a reader's name never lock out every
+                  host's lookups.
 
-Groups, netgroups and readers are the whole declaration: anything else under their
-branch is removed. People are never removed: an entry the roster does not know is
+Groups, netgroups, readers and policies are the whole declaration: anything else under
+their branch is removed. People are never removed: an entry the roster does not know is
 reported, so the roster gains it (status: left) instead.
 
 Passwords: with SHADOW (getent_shadow of the account source, while NIS is the source of
@@ -29,6 +39,15 @@ Left people's are always removed.
 """
 
 UID_MIN = 1000
+OUS = ("people", "groups", "netgroups", "services", "policies")
+# The pwdPolicy attributes a policy may set (slapo-ppolicy(5), OpenLDAP 2.6); pwdAttribute
+# is always userPassword, the only one the overlay accepts.
+POLICY_ATTRIBUTES = (
+    "pwdMinAge", "pwdMaxAge", "pwdInHistory", "pwdCheckQuality", "pwdMinLength", "pwdMaxLength",
+    "pwdExpireWarning", "pwdGraceAuthnLimit", "pwdGraceExpiry", "pwdLockout", "pwdLockoutDuration",
+    "pwdMaxFailure", "pwdFailureCountInterval", "pwdMustChange", "pwdAllowUserChange", "pwdSafeModify",
+    "pwdMaxRecordedFailure", "pwdMinDelay", "pwdMaxDelay", "pwdMaxIdle",
+)  # fmt: skip
 
 
 def _dn(rdn, branch, suffix):
@@ -38,6 +57,21 @@ def _dn(rdn, branch, suffix):
 def _usable(hash_):
     """A crypt(3) hash a bind can verify: not locked (!), not disabled (*), not empty."""
     return isinstance(hash_, str) and hash_.startswith("$")
+
+
+def _end_time(day):
+    """pwdEndTime (GeneralizedTime, UTC) for a shadow day: 00:00 UTC of that day, when
+    shadow(5) and SSSD count the account expired; "" for no end."""
+    import datetime
+
+    if day == "":
+        return ""
+    return (datetime.date(1970, 1, 1) + datetime.timedelta(days=int(day))).strftime("%Y%m%d000000Z")
+
+
+def ldap_policy_dn(name, suffix):
+    """The DN of a password policy (people, services)."""
+    return _dn(f"cn={name}", "ou=policies", suffix)
 
 
 def directory_entries(
@@ -52,6 +86,7 @@ def directory_entries(
     shadow=None,
     exclusive=True,
     ends=None,
+    policy=None,
 ):
     from ansible.errors import AnsibleFilterError
 
@@ -60,8 +95,26 @@ def directory_entries(
     problems, secrets = [], {}
     entries = [
         {"dn": f"ou={ou},{suffix}", "attributes": {"objectClass": ["organizationalUnit"], "ou": [ou]}}
-        for ou in ("people", "groups", "netgroups", "services")
+        for ou in OUS
     ]
+    unknown = sorted(set(policy or {}) - set(POLICY_ATTRIBUTES))
+    if unknown:
+        problems.append(f"password policy: not a pwdPolicy attribute: {', '.join(unknown)}")
+    for name, attrs in (("people", policy or {}), ("services", {})):
+        entries.append(
+            {
+                "dn": ldap_policy_dn(name, suffix),
+                "attributes": {
+                    # slapo-ppolicy(5) suggests namedPolicy, from namedobject.schema, which
+                    # Ubuntu's slapd does not load; organizationalRole, from core, also
+                    # names it by cn.
+                    "objectClass": ["organizationalRole", "pwdPolicy"],
+                    "cn": [name],
+                    "pwdAttribute": ["userPassword"],
+                    **{a: [_ldap_value(attrs[a])] if a in attrs else [] for a in POLICY_ATTRIBUTES},
+                },
+            }
+        )
     for login, p in sorted(people.items()):
         p = p or {}
         name = p.get("name") or login
@@ -82,6 +135,7 @@ def directory_entries(
             attrs |= {
                 "loginShell": [p.get("shell") or shell],
                 "shadowExpire": [str(day)] if day != "" else [],
+                "pwdEndTime": [_end_time(day)] if day != "" else [],
             }
             # Mirrored only where the source has the account: one it no longer holds (its
             # local copy retired, playbooks/utilities/retire-local-accounts.yml) keeps
@@ -94,8 +148,9 @@ def directory_entries(
                     attrs["userPassword"] = []
         else:
             # Expiry stops every login SSSD checks (ldap_account_expire_policy shadow), SSH
-            # keys too; no password stops a Dex bind.
-            attrs |= {"loginShell": [nologin], "shadowExpire": ["1"], "userPassword": []}
+            # keys too; no password, and the end time, stop every bind (Dex's).
+            attrs |= {"loginShell": [nologin], "shadowExpire": ["1"], "pwdEndTime": [_end_time(1)],
+                      "userPassword": []}  # fmt: skip
         entries.append({"dn": dn, "attributes": attrs})
         entries.append(
             {
@@ -154,7 +209,11 @@ def directory_entries(
         entries.append(
             {
                 "dn": dn,
-                "attributes": {"objectClass": ["organizationalRole", "simpleSecurityObject"], "cn": [name]},
+                "attributes": {
+                    "objectClass": ["organizationalRole", "simpleSecurityObject"],
+                    "cn": [name],
+                    "pwdPolicySubentry": [ldap_policy_dn("services", suffix)],
+                },
             }
         )
         passwords[dn] = secret
@@ -165,7 +224,7 @@ def directory_entries(
         "entries": entries,
         "secrets": secrets,
         "passwords": passwords,
-        "prune": [f"ou={ou},{suffix}" for ou in ("groups", "netgroups", "services")],
+        "prune": [f"ou={ou},{suffix}" for ou in OUS if ou != "people"],
         "report": [f"ou=people,{suffix}"],
     }
 
@@ -195,6 +254,13 @@ def directory_local_leftovers(people, groups, local_passwd, local_group, sss_pas
     }
 
 
+def _ldap_value(value):
+    """A policy value as LDAP writes it: booleans TRUE or FALSE, numbers as digits."""
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    return str(value)
+
+
 def ldap_reader_dn(name, suffix):
     """The DN a reader (sssd, dex) binds as."""
     return _dn(f"cn={name}", "ou=services", suffix)
@@ -206,4 +272,5 @@ class FilterModule:
             "directory_entries": directory_entries,
             "directory_local_leftovers": directory_local_leftovers,
             "ldap_reader_dn": ldap_reader_dn,
+            "ldap_policy_dn": ldap_policy_dn,
         }

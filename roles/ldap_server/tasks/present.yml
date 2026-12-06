@@ -149,6 +149,10 @@
     enabled: true
     daemon_reload: "{{ ldap_server_units is changed }}"
 
+- name: Copy the dumps off this host
+  ansible.builtin.include_tasks: offhost.yml
+  when: ldap_server_backup_destinations | length > 0
+
 - name: Record the component as present
   ansible.builtin.include_role:
     name: component_record

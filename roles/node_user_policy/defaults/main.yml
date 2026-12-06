@@ -25,6 +25,15 @@ node_user_policy_linger_users: []
 # per-user limits); a list closes it (compute nodes). Switching back to null removes
 # the file again.
 node_user_policy_cron_users: null
+# cron.allow governs only the crontab command (crontab(1); cron's README: the files
+# "control access to the crontab command (which installs crontabs)"), while cron(8) runs
+# every crontab it finds in its spool. So with a list, a crontab a user not on it
+# installed before keeps running: each run reports them. true also moves them out of
+# the spool, kept under node_user_policy_cron_aside_dir (cron rereads its spool when the
+# directory changes, cron(8)). Removing someone's scheduled work is the site's call:
+# off until it decides.
+node_user_policy_cron_remove_unlisted: false
+node_user_policy_cron_aside_dir: /var/backups/deepops-crontabs
 
 # Who may have a user manager on this host (user@UID.service): null (the default),
 # everyone; a list, only these users, root and the system accounts (UID below

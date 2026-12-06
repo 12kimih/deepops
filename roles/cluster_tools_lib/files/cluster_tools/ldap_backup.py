@@ -1,0 +1,184 @@
+"""ldap_backup: the LDAP directory's dumps, kept where the Slurm controller's are, the same way.
+
+    ldap-backup backup CONFIG.json        daily: dump, copy, prune, report
+    ldap-backup restore-test CONFIG.json  monthly: load the newest set into a scratch
+                                          server directory and count what came back
+    ldap-backup publish CONFIG.json       at deploy: write the metrics for the configured destinations
+
+What is backed up: slapcat of the configuration (database 0) and of the tree (1), each
+compressed as it streams (slapcat may run beside a running slapd with back-mdb, the
+OpenLDAP admin guide's Maintenance chapter), and a SHA256SUMS file. The tree holds
+every password hash: each set is root's, or the destination owner's, mode 0700. The
+destinations, their dated daily and weekly sets, the owner a root_squash export is
+written as, the step timeouts, the lock and the metrics are cluster_tools.slurm_backup's
+own code (its deliver, fetch_newest and publish), with the series named ldap_backup_*
+instead of slurm_backup_*.
+
+The restore test fetches the newest daily set of the first destination, checks its
+checksums, and loads both dumps with slapadd into a configuration and a database under
+a scratch directory (the configuration's olcDbDirectory pointed there first, so the live
+database is never written), then reads the restored tree back with slapcat: it passes
+when every entry of the dump is there and the people branch is not empty. Runs as root
+on the directory server. Python 3.9 or newer, standard library only.
+"""
+
+import datetime as dt
+import gzip
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+from . import config, proc
+from . import slurm_backup as sets
+
+DUMPS = ("slapd-0.ldif.gz", "slapd-1.ldif.gz")
+PREFIX = "ldap_backup_"
+CONFIG_KEYS = {"weekly_day": int, "textfile_dir": str, "textfile": str, "work_dir": str, "metrics_file": str,
+               "step_timeout": int, "destinations": list, "suffix": str}  # fmt: skip
+DB_DIRECTORY = re.compile(rb"^olcDbDirectory: .*$", re.M)
+
+
+def load_config(path):
+    """The config roles/ldap_server writes, and one the commands can run."""
+    cfg = config.require(path, CONFIG_KEYS)
+    problems = [f"{name} is not set" for name in ("textfile_dir", "textfile", "work_dir", "metrics_file", "suffix")
+                if not cfg[name]]  # fmt: skip
+    if cfg["weekly_day"] not in range(1, 8):
+        problems.append("weekly_day must be 1 (Monday) to 7 (Sunday)")
+    if cfg["step_timeout"] <= 0:
+        problems.append("step_timeout must be positive")
+    problems += sets.destination_problems(cfg["destinations"])
+    if problems:
+        raise config.ConfigError(f"{path}: {'; '.join(problems)}")
+    return cfg
+
+
+def series(name, **labels):
+    return sets.series(name, PREFIX, **labels)
+
+
+def build(staging, timeout):
+    """slapcat of both databases, compressed, and their checksums; the file names."""
+    for db, name in enumerate(DUMPS):
+        with open(staging / name, "wb") as out:
+            try:
+                proc.run(["bash", "-o", "pipefail", "-c", 'slapcat -n "$1" | gzip -c', "bash", str(db)],
+                         timeout=timeout, stdout=out)  # fmt: skip
+            except proc.CalledProcessError as e:
+                raise RuntimeError(f"slapcat -n {db} failed ({e.returncode})") from None
+    (staging / sets.SUMS_FILE).write_text("".join(f"{sets.sha256(staging / f)}  {f}\n" for f in DUMPS))
+    return list(DUMPS)
+
+
+def backup(cfg):
+    now = dt.datetime.now()
+    stamp = int(now.timestamp())
+    day = now.strftime("%Y-%m-%d")
+    weekly = now.isoweekday() == cfg["weekly_day"]
+    timeout = cfg["step_timeout"]
+    values = {series("last_run_timestamp_seconds"): stamp}
+    failed = False
+    with sets.locked(cfg) as work, tempfile.TemporaryDirectory(prefix="backup-", dir=work) as tmp:
+        staging = Path(tmp)
+        try:
+            files = build(staging, timeout)
+        except sets.FAILURES as exc:
+            print(f"building the backup: {exc}", file=sys.stderr)
+            files = None
+        for dest in cfg["destinations"]:
+            where = {"destination": dest["path"]}
+            try:
+                if files is None:
+                    raise RuntimeError("nothing to copy: building the backup failed")
+                size = sets.deliver(dest, staging, files, day, weekly, timeout)
+                values[series("last_success_timestamp_seconds", **where)] = stamp
+                values[series("last_size_bytes", **where)] = size
+                values[series("last_status", **where)] = 1
+            except sets.FAILURES as exc:
+                if files is not None:
+                    print(f"{dest['path']}: {exc}", file=sys.stderr)
+                values[series("last_status", **where)] = 0
+                failed = True
+        sets.publish(cfg, values, PREFIX)
+    return 1 if failed else 0
+
+
+def entries(ldif):
+    """The number of entries in LDIF text (bytes): its "dn:" lines (base64 "dn::" too)."""
+    return len(re.findall(rb"^dn::? ", ldif, re.M))
+
+
+def restore(cfg, files, scratch, timeout):
+    """Load the set in FILES into a server directory under SCRATCH; the problems."""
+    conf, data = (gzip.decompress((files / name).read_bytes()) for name in DUMPS)
+    if len(DB_DIRECTORY.findall(conf)) != 1:
+        return [f"{DUMPS[0]}: not one olcDbDirectory, so the restore cannot be kept off the live database"]
+    (scratch / "db").mkdir()
+    (scratch / "slapd.d").mkdir()
+    (scratch / "config.ldif").write_bytes(
+        DB_DIRECTORY.sub(f"olcDbDirectory: {scratch / 'db'}".encode(), conf)
+    )
+    (scratch / "tree.ldif").write_bytes(data)
+    proc.run(["slapadd", "-n", "0", "-F", str(scratch / "slapd.d"), "-l", str(scratch / "config.ldif")],
+             timeout=timeout, capture_output=True)  # fmt: skip
+    proc.run(["slapadd", "-q", "-n", "1", "-F", str(scratch / "slapd.d"), "-l", str(scratch / "tree.ldif")],
+             timeout=timeout, capture_output=True)  # fmt: skip
+    back = proc.run(["slapcat", "-o", "ldif_wrap=no", "-n", "1", "-F", str(scratch / "slapd.d")],
+                    timeout=timeout, capture_output=True).stdout  # fmt: skip
+    problems = []
+    if entries(back) != entries(data):
+        problems.append(f"{entries(back)} entries restored of {entries(data)} in the dump")
+    if not re.search(rb"^dn: uid=[^,\n]+,ou=people," + re.escape(cfg["suffix"].encode()) + rb"$", back, re.M):
+        problems.append("no one under ou=people in the restored tree")
+    return problems
+
+
+def restore_test(cfg):
+    """Fetch the first destination's newest set, verify it, restore it, count it."""
+    timeout = cfg["step_timeout"]
+    newest, problems = cfg["destinations"][0]["path"], []
+    with sets.locked(cfg) as work, tempfile.TemporaryDirectory(prefix="restore-", dir=work) as tmp:
+        fetched, scratch = Path(tmp) / "set", Path(tmp) / "server"
+        fetched.mkdir()
+        scratch.mkdir()
+        try:
+            newest, problems = sets.fetch_newest(cfg["destinations"][0], fetched, timeout, DUMPS, DUMPS)
+            if not problems:
+                problems = restore(cfg, fetched, scratch, timeout)
+        except (*sets.FAILURES, gzip.BadGzipFile, EOFError) as exc:
+            problems.append(str(exc))
+        now = int(dt.datetime.now().timestamp())
+        values = {
+            series("restore_test_last_run_timestamp_seconds"): now,
+            series("restore_test_status"): 0 if problems else 1,
+        }
+        if not problems:
+            values[series("restore_test_last_success_timestamp_seconds")] = now
+        sets.publish(cfg, values, PREFIX)
+    for p in problems:
+        print(f"{newest}: {p}", file=sys.stderr)
+    print(f"restore test of {newest}: {'FAILED' if problems else 'ok'}")
+    return 1 if problems else 0
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    commands = {
+        "backup": backup,
+        "restore-test": restore_test,
+        "publish": lambda cfg: sets.publish(cfg, None, PREFIX),
+    }
+    if len(argv) != 2 or argv[0] not in commands:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    try:
+        cfg = load_config(argv[1])
+    except config.ConfigError as e:
+        print(f"ldap-backup: {e}", file=sys.stderr)
+        return 2
+    return commands[argv[0]](cfg)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

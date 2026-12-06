@@ -1,0 +1,98 @@
+---
+# The directory's dumps off this host, by the Slurm controller backups' mechanism
+# (cluster_tools.ldap_backup on cluster_tools.slurm_backup): ldap_server_backup_destinations.
+- name: Install the off-host backup command
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ ldap_server_offhost_command }}"
+      module: cluster_tools.ldap_backup
+
+# A destination on an NFS export with root_squash cannot be created by this host's
+# root, so its directory is made on the export's server, owned by the writer.
+- name: Create each off-host backup destination
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default('root') }}"
+    group: "{{ item.owner | default('root') }}"
+    mode: "0700"
+  delegate_to: "{{ item.prepare_host | default(inventory_hostname) }}"
+  loop: "{{ ldap_server_backup_destinations }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+# The program's own check refuses what it could not run, so the deploy fails, not the
+# night's run.
+- name: Write the off-host backup configuration
+  ansible.builtin.copy:
+    dest: "{{ ldap_server_offhost_config }}"
+    owner: root
+    group: root
+    mode: "0600"
+    content: "{{ {'weekly_day': ldap_server_backup_weekly_day | int, 'textfile_dir': node_exporter_prom_dir,
+                  'textfile': ldap_server_offhost_textfile, 'work_dir': ldap_server_offhost_work_dir,
+                  'metrics_file': node_exporter_prom_keep_dir ~ '/' ~ ldap_server_offhost_textfile,
+                  'step_timeout': ldap_server_backup_step_timeout | int, 'suffix': ldap_suffix,
+                  'destinations': ldap_server_backup_destinations} | to_nice_json }}\n"
+    validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.ldap_backup %s"
+  register: ldap_server_offhost_written
+
+- name: Record the off-host backup configuration
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: config
+  vars:
+    cluster_tools_lib_config: {role: ldap_server, module: cluster_tools.ldap_backup, file: "{{ ldap_server_offhost_config }}", playbook: playbooks/generic/authentication.yml}
+
+- name: Install the off-host backup service
+  ansible.builtin.template:
+    src: ldap-backup@.service.j2
+    dest: /etc/systemd/system/ldap-backup@.service
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the off-host backup and restore-test timers
+  ansible.builtin.template:
+    src: ldap-backup.timer.j2
+    dest: "/etc/systemd/system/ldap-backup-{{ item.command }}.timer"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ ldap_server_offhost_timers }}"
+  loop_control:
+    label: "{{ item.command }}"
+
+# The textfile directory is a tmpfs: the kept metrics go back at every boot.
+- name: Restore the off-host backup metrics at every boot
+  ansible.builtin.include_role:
+    name: textfile_keep
+    tasks_from: restore
+  vars:
+    textfile_keep_name: ldap-backup
+
+- name: Look for the kept off-host backup metrics
+  ansible.builtin.stat:
+    path: "{{ node_exporter_prom_keep_dir }}/{{ ldap_server_offhost_textfile }}"
+    get_checksum: false
+  register: ldap_server_offhost_kept
+
+# Each configured destination is known before its first backup (and a removed one's
+# series go).
+- name: Publish the metrics for the configured destinations
+  change_command:
+    argv: ["{{ ldap_server_offhost_command }}", publish, "{{ ldap_server_offhost_config }}"]
+  when: ldap_server_offhost_written is changed or not ldap_server_offhost_kept.stat.exists
+
+- name: Enable the off-host backup timers
+  systemd_unit:
+    name: "ldap-backup-{{ item.command }}.timer"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop: "{{ ldap_server_offhost_timers }}"
+  loop_control:
+    label: "{{ item.command }}"
