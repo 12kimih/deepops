@@ -101,44 +101,16 @@
     host_baseline_sysctl_file: "{{ enroot_sysctl_file }}"
   when: enroot_userns_knob.stat.exists
 
-- name: Ubuntu | check for enroot's AppArmor profile
-  ansible.builtin.stat:
-    path: /etc/apparmor.d/enroot
-  register: enroot_apparmor_profile
-  when:
-    - enroot_userns_knob.stat.exists
-    - not enroot_apparmor_global_disable | bool
-
-- name: Ubuntu | fail without enroot's AppArmor profile
-  ansible.builtin.fail:
-    msg: >-
-      kernel.apparmor_restrict_unprivileged_userns is active but /etc/apparmor.d/enroot
-      (shipped by the enroot 4.x package) is missing, so enroot-nsenter cannot create
-      user namespaces. Install enroot 4.x, or set enroot_apparmor_global_disable: true
-      to lift the restriction host-wide instead.
-  when:
-    - enroot_userns_knob.stat.exists
-    - not enroot_apparmor_global_disable | bool
-    - not enroot_apparmor_profile.stat.exists
+# The package's profile (/etc/apparmor.d/enroot, enroot-nsenter only) must be there and
+# loaded, the way every role lets a program create user namespaces
+# (roles/apparmor_userns): loaded again when the package was replaced, and wherever the
+# kernel does not list it (failed at install, or unloaded by hand).
+- name: Ubuntu | let enroot-nsenter create user namespaces
+  ansible.builtin.include_role:
+    name: apparmor_userns
+  vars:
+    apparmor_userns_profiles: [{file: enroot}]
+    apparmor_userns_reload: "{{ enroot_install is changed }}"
     # A preview of a first install: the package that ships it is not installed yet.
-    - not (ansible_check_mode and enroot_install is changed)
-
-# The kernel's profile list decides, so a profile that failed to load earlier or was
-# unloaded by hand is repaired on the next run, not only after a package change.
-- name: Ubuntu | check whether enroot's AppArmor profile is loaded
-  ansible.builtin.command: grep -q "^/usr/bin/enroot-nsenter " /sys/kernel/security/apparmor/profiles
-  register: enroot_apparmor_loaded
-  changed_when: false
-  check_mode: false  # read-only; --check needs the result
-  failed_when: false
-  when:
-    - enroot_userns_knob.stat.exists
-    - not enroot_apparmor_global_disable | bool
-
-- name: Ubuntu | load enroot's AppArmor profile
-  change_command:
-    cmd: apparmor_parser -r -W /etc/apparmor.d/enroot
-  when:
-    - enroot_userns_knob.stat.exists
-    - not enroot_apparmor_global_disable | bool
-    - enroot_install is changed or enroot_apparmor_loaded.rc != 0
+    apparmor_userns_package_pending: "{{ ansible_check_mode and enroot_install is changed }}"
+  when: not enroot_apparmor_global_disable | bool

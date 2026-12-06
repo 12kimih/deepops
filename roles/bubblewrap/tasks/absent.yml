@@ -1,0 +1,16 @@
+---
+# The profile is unloaded before its file goes, then the package with the record.
+- name: Take bwrap's user namespace profile away
+  ansible.builtin.include_role:
+    name: apparmor_userns
+  vars:
+    apparmor_userns_profiles: "{{ _bubblewrap_profiles }}"
+    apparmor_userns_state: absent
+
+- name: Remove what this component installed
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: bubblewrap
+    component_record_action: absent
+    component_record_items: "{{ bubblewrap_items }}"

@@ -101,10 +101,12 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 ├── roles
 │   ├── ai_agent_rules
 │   ├── alertmanager
+│   ├── apparmor_userns
 │   ├── ara_server
 │   ├── autofs
 │   ├── bmc
 │   ├── break_glass
+│   ├── bubblewrap
 │   ├── build_record
 │   ├── cachefilesd
 │   ├── cluster_bot

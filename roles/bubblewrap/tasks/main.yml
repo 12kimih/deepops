@@ -1,0 +1,10 @@
+---
+- name: Check the component state
+  ansible.builtin.assert:
+    that: bubblewrap_state in ['present', 'absent', 'kept']
+    fail_msg: "bubblewrap_state must be present, absent or kept, not {{ bubblewrap_state }}."
+    quiet: true
+
+- name: "Make bubblewrap {{ bubblewrap_state }}"
+  ansible.builtin.include_tasks: "{{ bubblewrap_state }}.yml"
+  when: bubblewrap_state != 'kept'

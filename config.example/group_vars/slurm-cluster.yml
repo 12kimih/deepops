@@ -633,6 +633,14 @@ hpcsdk_install_in_path: false
 #pyxis_run_tmpfs_size: 50%
 
 ################################################################################
+# bubblewrap (users' own sandboxes)                                            #
+################################################################################
+# bubblewrap on every host, with the AppArmor profile that lets bwrap create user
+# namespaces under Ubuntu's restriction (roles/bubblewrap). AI coding agents' sandboxes
+# need it, and socat with it (software_extra_packages).
+#slurm_enable_bubblewrap: false
+
+################################################################################
 # Rootless Podman (image builds)                                               #
 ################################################################################
 # Rootless Podman on the compute nodes: users build an image from a Dockerfile in a

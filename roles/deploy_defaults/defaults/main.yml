@@ -78,6 +78,9 @@ slurm_install_enroot: true
 slurm_install_pyxis: true
 # Rootless Podman on compute nodes, for Dockerfile builds in CPU jobs (roles/podman)
 slurm_install_podman: true
+# bubblewrap on every host for users' own sandboxes (AI coding agents' among them), with
+# the AppArmor profile Ubuntu's user namespace restriction asks for (roles/bubblewrap)
+slurm_enable_bubblewrap: false
 # The daily cleanup of users' podman storage and enroot cache (roles/container_storage_gc)
 slurm_enable_container_storage_gc: true
 # The compute nodes' monthly update through Slurm's own reboot, one node at a time

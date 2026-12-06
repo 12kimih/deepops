@@ -1,0 +1,9 @@
+---
+# The package, the same name in Ubuntu and EL, and the program it installs.
+bubblewrap_packages: [bubblewrap]
+bubblewrap_program: /usr/bin/bwrap
+_bubblewrap_profiles: [{file: bwrap, program: "{{ bubblewrap_program }}"}]
+# What this component installs, for its record (roles/component_record).
+bubblewrap_items: >-
+  {{ bubblewrap_packages | map('regex_replace', '^', 'package:') | list
+     + ['file:/etc/apparmor.d/bwrap'] }}

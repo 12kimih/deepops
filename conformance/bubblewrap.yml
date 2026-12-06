@@ -1,0 +1,63 @@
+---
+# bubblewrap (roles/bubblewrap), Ubuntu 24.04's package (0.9.0), and the AppArmor
+# profile that lets it create user namespaces under Ubuntu's restriction
+# (roles/apparmor_userns). Read 2026-12-06 for the owner's decision to offer it on every
+# host (AI coding agents' sandboxes depend on it).
+upstreams:
+  - name: bubblewrap (Ubuntu package)
+    pin: roles/bubblewrap/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    roles: [bubblewrap, apparmor_userns]
+    release_notes: https://github.com/containers/bubblewrap/releases
+    documents:
+      - {url: https://github.com/containers/bubblewrap/blob/main/README.md, title: bubblewrap README, read: 2026-12-06}
+      - {url: https://discourse.ubuntu.com/t/ubuntu-24-04-lts-noble-numbat-release-notes/39890, title: Ubuntu 24.04 LTS release notes (unprivileged user namespace restrictions), read: 2026-12-06}
+      - {url: https://ubuntu.com/blog/ubuntu-23-10-restricted-unprivileged-user-namespaces, title: Restricted unprivileged user namespaces are coming to Ubuntu 23.10, read: 2026-12-06}
+      - {url: https://code.claude.com/docs/en/sandboxing, title: Claude Code sandboxing, read: 2026-12-06}
+    requirements:
+      - id: distro-package
+        text: '"bubblewrap is available in the package repositories of the most Linux distributions and can be installed from there."'
+        source: https://github.com/containers/bubblewrap/blob/main/README.md
+        code: [roles/bubblewrap/vars/main.yml#bubblewrap_packages, roles/bubblewrap/tasks/present.yml#Install bubblewrap]
+        verdict: conforms
+      - id: userns-profile
+        text: 'Ubuntu 24.04 "restricts the use of unprivileged user namespaces"; an unconfined program that makes one is denied "the subsequent use of any capabilities within the user namespace". A program that builds its own sandbox gets a profile with the `unconfined` flag that "allows additional permissions to be added, such as the `userns,` permission" (the notes example: abi 4.0, flags=(unconfined), userns, include if exists local/). Claude Code gives that profile for /usr/bin/bwrap when bwrap reports "setting up uid map: Permission denied".'
+        source: https://discourse.ubuntu.com/t/ubuntu-24-04-lts-noble-numbat-release-notes/39890
+        code:
+          - roles/bubblewrap/vars/main.yml#_bubblewrap_profiles
+          - roles/apparmor_userns/templates/profile.j2
+          - roles/apparmor_userns/tasks/present.yml#Load the profiles the kernel does not list or that changed
+        verdict: conforms
+      - id: restriction-kept
+        text: 'Lifting the restriction for every program (kernel.apparmor_restrict_unprivileged_userns=0) "does not mitigate against kernel exploits that abuse the unprivileged user namespaces feature"; Claude Code names the sysctl only for a bwrap at another path than /usr/bin/bwrap. The restriction stays on and bwrap alone gets the permission.'
+        source: https://discourse.ubuntu.com/t/ubuntu-24-04-lts-noble-numbat-release-notes/39890
+        code: [roles/enroot/defaults/main.yml#enroot_apparmor_global_disable]
+        verdict: conforms
+      - id: agent-socat
+        text: 'Claude Code: "the sandbox relies on `bubblewrap` and `socat`" (`sudo apt-get install bubblewrap socat`).'
+        source: https://code.claude.com/docs/en/sandboxing
+        code: [roles/bubblewrap/defaults/main.yml]
+        verdict: not-applicable
+        reason: socat is the agent's own need, not bubblewrap's; a site that offers the agents' sandbox lists it with the tools people use (software_extra_packages).
+    assumptions:
+      - id: program-path
+        kind: path
+        text: The package installs the program at /usr/bin/bwrap, the path the profile attaches to.
+        source: "observed: dpkg -L bubblewrap, bubblewrap 0.9.0-1ubuntu0.3, Ubuntu 24.04"
+        code: [roles/bubblewrap/vars/main.yml#bubblewrap_program]
+      - id: no-setuid
+        kind: file-capability
+        text: 'bubblewrap needs unprivileged user namespaces: "Historically, bubblewrap also supported a setuid mode ... However, this has been removed."'
+        source: https://github.com/containers/bubblewrap/blob/main/README.md
+        code: [roles/bubblewrap/defaults/main.yml]
+      - id: security-model
+        kind: other
+        text: 'bwrap uses PR_SET_NO_NEW_PRIVS "to turn off setuid binaries" and accesses the filesystem "as the invoking uid"; "the level of protection between the sandboxed processes and the host system is entirely determined by the arguments passed to bubblewrap".'
+        source: https://github.com/containers/bubblewrap/blob/main/README.md
+        code: [roles/bubblewrap/defaults/main.yml]
+    commands:
+      - {command: "bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-net COMMAND", needs: [distro-package, userns-profile], smoke: "scripts/validation/validate_user_paths.py#bwrap_local"}
+    own_settings:
+      apparmor_userns_reload: what a role that includes it knows (the package that ships a profile was just replaced), no upstream capability
+      apparmor_userns_package_pending: a --check preview of a first install, where the package that ships a profile is not installed yet

@@ -334,6 +334,13 @@
   tags:
     - podman
 
+- name: Install bubblewrap for users' own sandboxes
+  import_playbook: container/bubblewrap.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - bubblewrap
+
 - name: Clean up users' container image stores daily
   import_playbook: container/container-storage-gc.yml
   vars:
@@ -523,6 +530,13 @@
     deepops_phase: remove
   tags:
     - podman
+
+- name: Remove bubblewrap where it is no longer wanted
+  import_playbook: container/bubblewrap.yml
+  vars:
+    deepops_phase: remove
+  tags:
+    - bubblewrap
 
 - name: Remove enroot where it is no longer wanted
   import_playbook: container/enroot.yml

@@ -1,0 +1,37 @@
+---
+- name: Check the profiles asked for
+  ansible.builtin.assert:
+    that:
+      - apparmor_userns_state in ['present', 'absent']
+      - apparmor_userns_profiles | rejectattr('file', 'defined') | list | length == 0
+      - apparmor_userns_profiles | map(attribute='file') | select('match', '^[A-Za-z0-9_.-]+$') | list | length == apparmor_userns_profiles | length
+      - _apparmor_userns_written | rejectattr('program', 'match', '^/') | list | length == 0
+    fail_msg: >-
+      apparmor_userns_state is present or absent ({{ apparmor_userns_state }}), and each of
+      apparmor_userns_profiles names a file under {{ _apparmor_userns_dir }} (file) and, when
+      this role writes it, the absolute path of its program (program):
+      {{ apparmor_userns_profiles }}
+    quiet: true
+
+# Where the kernel has no such restriction (an older kernel, a container), a program
+# needs no profile to create user namespaces: nothing is written or loaded.
+- name: Check for the AppArmor user namespace restriction
+  ansible.builtin.stat:
+    path: "{{ _apparmor_userns_knob }}"
+  register: apparmor_userns_knob
+
+# The kernel's list of loaded profiles; absent where AppArmor is not visible.
+- name: Check for the kernel's AppArmor profile list
+  ansible.builtin.stat:
+    path: "{{ _apparmor_userns_loaded }}"
+  register: apparmor_userns_fs
+
+- name: Read the loaded AppArmor profiles
+  ansible.builtin.slurp:
+    src: "{{ _apparmor_userns_loaded }}"
+  register: apparmor_userns_loaded
+  when: apparmor_userns_fs.stat.exists
+
+- name: "Make the user namespace profiles {{ apparmor_userns_state }}"
+  ansible.builtin.include_tasks: "{{ apparmor_userns_state }}.yml"
+  when: apparmor_userns_knob.stat.exists
