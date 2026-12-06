@@ -116,9 +116,25 @@ times="${git_dir:+${git_dir}/deepops-check-times}"
 # Through tests/lib/strict_unittest.py: unittest that also fails on a ResourceWarning.
 strict="$(pwd)/tests/lib/strict_unittest.py"
 mapfile -d '' -t test_files < <(git ls-files -z -- 'tests/*/test_*.py')
+# --fast (the commit hook) runs the test files this branch's change can reach (against
+# main, staged and untracked files too; scripts/deepops/test_scope.py), all of them
+# when it touches what every test stands on or CHECK_ALL_TESTS is set. The full check
+# at push runs every one.
+scoped=false
+if "${fast}" && [ -z "${CHECK_ALL_TESTS:-}" ]; then
+    scope_base="$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)"
+    reach="$({ git diff --name-only "${scope_base}"; git diff --cached --name-only
+               git ls-files --others --exclude-standard; } | sort -u | "${python}" scripts/deepops/test_scope.py)"
+    if [ "${reach}" != ALL ]; then
+        scoped=true
+        reach=$'\n'"${reach}"$'\n'
+        echo "Test files this change reaches: $(grep -c . <<<"${reach}") of ${#test_files[@]} (CHECK_ALL_TESTS=1: all)"
+    fi
+fi
 for test_file in "${test_files[@]}"; do
     suite="$(dirname "${test_file}")"
     if "${fast}" && [ -e "${suite}/.slow" ]; then continue; fi
+    if "${scoped}" && [[ "${reach}" != *$'\n'"${test_file}"$'\n'* ]]; then continue; fi
     module="$(basename "${test_file}" .py)"
     # A slow suite, or a file that took SPLIT_SECONDS or more last time, runs each test
     # method as its own check, side by side (scripts/deepops/test_units.py,
@@ -196,6 +212,9 @@ fi
 # them, each with whole CPUs, rather than every check on one CPU's share or less.
 # shellcheck source=scripts/deepops/scratch.sh
 . scripts/deepops/scratch.sh
+# What a full pass would be recorded under, read before any step runs (a commit made
+# meanwhile is not what was checked).
+pass_key="$(check_pass_key . "${DEEPOPS_CONFIG_DIR:-config}" || true)"
 usable="$("${python}" roles/cluster_tools_lib/files/cluster_tools/cpus.py)"
 general=$((usable / ${CHECK_SLOT_CPUS:-4}))
 check_slot_take slot_fd $((general > 0 ? general : 1)) || exit 2
@@ -257,27 +276,56 @@ run_one() {
     echo "${pid}" >"${logs}/${i}.pid"
     wait "${pid}" || status=FAILED
     rm -f "${logs}/${i}.pid"
+    # Ended by a fail-fast stop, not by a fault of its own: no result, no time kept.
+    if [ "${status}" = FAILED ] && [ -e "${logs}/stopped" ]; then status=stopped; fi
     echo "${status}" >"${logs}/${i}.status"
-    printf '%s\t%s\n' "$((SECONDS - start))" "${names[$i]}" >"${logs}/${i}.time"
+    [ "${status}" = stopped ] || printf '%s\t%s\n' "$((SECONDS - start))" "${names[$i]}" >"${logs}/${i}.time"
     printf '%-6s %4ss  %s\n' "${status}" "$((SECONDS - start))" "${names[$i]}"
 }
+# CHECK_SHARD=K/N (CI's parallel jobs): this run takes the steps whose place in the
+# declared list is K modulo N (1 <= K <= N); N runs of 1/N..N/N run every step once.
+if [ -n "${CHECK_SHARD:-}" ]; then
+    shard_k="${CHECK_SHARD%/*}" shard_n="${CHECK_SHARD#*/}"
+    if ! [[ "${shard_k}" =~ ^[0-9]+$ && "${shard_n}" =~ ^[0-9]+$ ]] || ((shard_k < 1 || shard_k > shard_n)); then
+        echo "CHECK_SHARD is K/N with 1 <= K <= N, not ${CHECK_SHARD}" >&2
+        exit 2
+    fi
+    kept_names=() kept_commands=()
+    for i in "${!names[@]}"; do
+        if (((i % shard_n) + 1 == shard_k)); then kept_names+=("${names[$i]}"); kept_commands+=("${commands[$i]}"); fi
+    done
+    echo "Shard ${CHECK_SHARD}: ${#kept_names[@]} of ${#names[@]} steps"
+    names=("${kept_names[@]}") commands=("${kept_commands[@]}")
+fi
 # Longest first, from each step's time in the last run in this clone (any worktree):
 # the run then ends about when its work per CPU does (scripts/deepops/check_times.py).
 # Outside a git checkout there are no times, and the order is the declared one.
 mapfile -t order < <(printf '%s\n' "${names[@]}" | "${python}" scripts/deepops/check_times.py order "${times}")
 echo "Running ${#names[@]} checks, ${jobs_max} at a time for now (${usable} usable CPUs, ${running} check slot(s) held)"
 started=${SECONDS}
+# CHECK_FAIL_FAST (scripts/push.sh sets it): the first failed step ends the run, the
+# others stopped or never started; a failed check of a push costs its first failure,
+# not all of its steps (one failed at 10 s and the run went on for minutes).
+failing() { [ -n "${CHECK_FAIL_FAST:-}" ] && grep -qx FAILED "${logs}"/*.status 2>/dev/null; }
 for i in "${order[@]}"; do
     while [ "$(jobs -rp | wc -l)" -ge "$(jobs_now)" ]; do wait -n || true; done
+    failing && break
     run_one "${i}" &
 done
+if failing; then
+    : >"${logs}/stopped"
+    stop_steps
+fi
 wait
 if [ -n "${times}" ]; then
-    cat "${logs}"/*.time | "${python}" scripts/deepops/check_times.py record "${times}"
+    cat "${logs}"/*.time 2>/dev/null | "${python}" scripts/deepops/check_times.py record "${times}"
 fi
 
 failed=()
 for i in "${!names[@]}"; do
+    if [ -e "${logs}/stopped" ] && [ "$(cat "${logs}/${i}.status" 2>/dev/null || echo stopped)" = stopped ]; then
+        continue  # never ran to its end: the run stopped at the first failure
+    fi
     if [ "$(cat "${logs}/${i}.status" 2>/dev/null)" != ok ]; then
         failed+=("${names[$i]}")
         printf '\n==> %s: FAILED\n' "${names[$i]}"
@@ -287,6 +335,14 @@ done
 
 if [ "${#failed[@]}" -gt 0 ]; then
     printf 'Failed: %s\n' "${failed[@]}" >&2
+    [ ! -e "${logs}/stopped" ] || echo "Stopped at the first failure (CHECK_FAIL_FAST); the other steps did not run to their end." >&2
     exit 1
 fi
 echo "All checks passed ($((SECONDS - started))s)."
+# A full pass on a committed tree is recorded (scratch.sh check_pass_key): push.sh lets
+# only such a commit into its queue, and checks again only what changed since.
+if ! "${fast}" && [ -n "${pass_key}" ] && [ "${pass_key}" = "$(check_pass_key . "${DEEPOPS_CONFIG_DIR:-config}" || true)" ]; then
+    pass_file="$(check_pass_file "${pass_key}")"
+    mkdir -p "$(dirname "${pass_file}")"
+    date -Is >"${pass_file}"
+fi

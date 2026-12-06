@@ -29,7 +29,12 @@ remote=origin
 branch=main
 # Its check takes the check slot kept for pushes (scratch.sh check_slot_take): a push
 # never waits behind commit hooks.
-check=(env DEEPOPS_CHECK_PRIORITY=push scripts/check.sh)
+# It stops at its first failure (CHECK_FAIL_FAST): a failed push costs the queue that
+# much, not every step.
+check=(env DEEPOPS_CHECK_PRIORITY=push CHECK_FAIL_FAST=1 scripts/check.sh)
+# DEEPOPS_PUSH_URGENT=1: an urgent push goes to the head of the queue (behind the push
+# checking now and other urgent ones), carries no train and is checked alone.
+urgent="${DEEPOPS_PUSH_URGENT:-}"
 
 if [[ -n "$(git status --porcelain)" ]]; then
     echo "push.sh: the checkout has uncommitted changes; commit or remove them first" >&2
@@ -182,6 +187,11 @@ check_on_origin() {
         exit 0
     fi
     make_config_tree || exit 2
+    local key
+    if key="$(check_pass_key . "${config_tree_dir}")" && [[ -e "$(check_pass_file "${key}")" ]]; then
+        echo "push.sh: this tree passed the full check with this config ($(cat "$(check_pass_file "${key}")")); not checking it again" >&2
+        return 0
+    fi
     DEEPOPS_CONFIG_DIR="${config_tree_dir}" "${check[@]}"
 }
 
@@ -295,11 +305,31 @@ if [[ -n "${train_of}" ]]; then
     check_and_push
 fi
 
-# This push's place in the queue: a ticket named by when it came, so the oldest is first.
-# A ticket whose process is gone is taken away by whoever waits behind it.
+# Only a commit whose tree passed the full check takes a place in the queue: one that
+# fails would otherwise fail there, with every push behind it waiting (an urgent push
+# is checked at the head instead). The check runs here, in a slot of the commit hooks'.
+# DEEPOPS_PUSH_GATE=0 queues without it (the queue's own tests, whose stub check counts).
+if [[ -z "${urgent}" && "${DEEPOPS_PUSH_GATE:-1}" != 0 ]]; then
+    tree="$(git rev-parse 'HEAD^{tree}')"
+    passed="$(ls "$(dirname "$(check_pass_file x)")/${tree}-"* 2>/dev/null | head -1 || true)"
+    if [[ -n "${passed}" ]]; then
+        echo "push.sh: this tree passed the full check at $(cat "${passed}"); queueing" >&2
+    else
+        echo "push.sh: no full check has passed on this tree; checking it before it joins the queue" >&2
+        # A hook's slot, never the one kept for the push at the queue's head.
+        if ! DEEPOPS_CHECK_PRIORITY="" DEEPOPS_CONFIG_DIR="${config:-none}" CHECK_FAIL_FAST=1 scripts/check.sh; then
+            echo "push.sh: the check failed (above); not queued" >&2
+            exit 1
+        fi
+    fi
+fi
+
+# This push's place in the queue: a ticket named by when it came, so the oldest is first
+# (an urgent one's name sorts before every other's). A ticket whose process is gone is
+# taken away by whoever waits behind it.
 mkdir -p "${queue}"
 solo="${queue}.solo"
-ticket="${queue}/$(date +%s%N)-$$"
+ticket="${queue}/${urgent:+0}$(date +%s%N)-$$"
 printf 'pid %s, %s, %s, since %s\ntrain %s %s\n' "$$" "$(id -un)" "${PWD}" "$(date -Is)" \
     "$(git rev-parse HEAD)" "${config:-none}" > "${ticket}"
 ahead() {
@@ -328,6 +358,7 @@ if ! flock -n 9; then
 fi
 printf 'pid %s, %s, %s, since %s\n' "$$" "$(id -un)" "${PWD}" "$(date -Is)" > "${lock}"
 carry="${train_max}"
+[[ -z "${urgent}" ]] || carry=0
 while ((carry > 0)); do
     train "${carry}" && made=0 || made=$?
     if ((made == 0)); then
