@@ -163,6 +163,80 @@ class Private(unittest.TestCase):
         self.assertIn("owned by uid 0", done.stderr)
 
 
+class Slots(unittest.TestCase):
+    """At most so many checks of the account at once, the push's check never behind
+    hook runs, and a slot whose holder died free again (the kernel's flock)."""
+
+    # Takes a slot (GENERAL general ones), says so, then waits for a line.
+    HOLD = (
+        f'set -euo pipefail; . "{LIB}"; check_slot_take fd "$1"; echo "took $(check_slots_held)"; read -r _'
+    )
+
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.env = {
+            **os.environ,
+            "DEEPOPS_SCRATCH_ROOT": str(Path(holder.name) / "root"),
+            "CHECK_SLOT_SAY": "2",
+        }
+        self.env.pop("DEEPOPS_CHECK_PRIORITY", None)
+
+    def hold(self, general=1, **env):
+        proc = subprocess.Popen(
+            ["bash", "-c", self.HOLD, "_", str(general)], env={**self.env, **env},
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )  # fmt: skip
+        self.addCleanup(self.end, proc)
+        return proc
+
+    def end(self, proc):
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait(timeout=bounds.CHILD)
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            stream.close()
+
+    def test_a_free_slot_is_taken_at_once(self):
+        start = time.monotonic()
+        proc = self.hold(general=2)
+        self.assertEqual(proc.stdout.readline().strip(), "took 1")
+        self.assertLess(time.monotonic() - start, 2)
+        self.assertEqual(self.hold(general=2).stdout.readline().strip(), "took 2")
+
+    def test_all_slots_held_it_waits_says_for_whom_then_runs(self):
+        first = self.hold()
+        self.assertEqual(first.stdout.readline().strip(), "took 1")
+        second = self.hold()
+        line = second.stderr.readline()
+        self.assertIn("check: waiting 0s for one of 1 check slots, held by: pid ", line)
+        self.assertIn(", check, ", line)
+        self.assertIn("check: waiting 2s", second.stderr.readline())  # said again, never silent
+        first.stdin.write("\n")
+        first.stdin.flush()
+        first.wait(timeout=bounds.CHILD)
+        self.assertEqual(second.stdout.readline().strip(), "took 1")
+        self.assertIn("check: slot general-0 taken after", second.stderr.readline())
+
+    def test_a_dead_holders_slot_is_free(self):
+        dead = self.hold()
+        self.assertEqual(dead.stdout.readline().strip(), "took 1")
+        dead.kill()
+        dead.wait(timeout=bounds.CHILD)
+        start = time.monotonic()
+        self.assertEqual(self.hold().stdout.readline().strip(), "took 1")
+        self.assertLess(time.monotonic() - start, 2)
+
+    def test_a_pushs_check_does_not_wait_behind_the_others(self):
+        hook = self.hold()
+        self.assertEqual(hook.stdout.readline().strip(), "took 1")
+        push = self.hold(DEEPOPS_CHECK_PRIORITY="push")
+        self.assertEqual(push.stdout.readline().strip(), "took 2")
+        # Its own slot held, a push takes a general one when free, else waits too.
+        second = self.hold(DEEPOPS_CHECK_PRIORITY="push")
+        self.assertIn("waiting 0s for one of 2 check slots", second.stderr.readline())
+
+
 def _alive(pid):
     try:
         os.kill(pid, 0)

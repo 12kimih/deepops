@@ -27,7 +27,9 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 remote=origin
 branch=main
-check=(scripts/check.sh)
+# Its check takes the check slot kept for pushes (scratch.sh check_slot_take): a push
+# never waits behind commit hooks.
+check=(env DEEPOPS_CHECK_PRIORITY=push scripts/check.sh)
 
 if [[ -n "$(git status --porcelain)" ]]; then
     echo "push.sh: the checkout has uncommitted changes; commit or remove them first" >&2

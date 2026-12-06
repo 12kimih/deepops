@@ -93,3 +93,69 @@ scratch_drop() {
     chmod -R u+rwx "${dir}" 2>/dev/null || true
     rm -rf "${dir}" "${dir}.lock"
 }
+
+# Check slots: at most so many checks of this account run at once on this host, however
+# they were started (a commit hook, by hand, scripts/push.sh and its train): ten hook
+# runs beside a push's check each took a few CPUs' share of a quota of eight, and work
+# of minutes took most of an hour. A slot is a file under <root>/check-slots, held with
+# flock for the life of the check (the kernel lets it go when the holder ends, however it
+# ends: nothing stale stays). general-<n> are for every check; push-0 is kept for the
+# check of scripts/push.sh (DEEPOPS_CHECK_PRIORITY=push), which takes a general one only
+# when its own is held, so a push never waits behind hook runs.
+#
+#   check_slot_take <variable> <general>   wait for a slot and hold it; its fd in <variable>
+#   check_slots_held                       how many slots are held now (this run's too)
+#
+# While it waits it says which runs hold the slots, at once and every CHECK_SLOT_SAY
+# seconds (60): on stderr, and on the terminal, which a commit hook's output reaches
+# only once the hook ends.
+check_slot_dir() {
+    printf '%s/check-slots\n' "$(scratch_root)"
+}
+
+_check_slot_say() {
+    { printf '%s\n' "$1" >/dev/tty; } 2>/dev/null || true
+    printf '%s\n' "$1" >&2
+}
+
+check_slot_take() {
+    local _variable="$1" _general="$2" _dir _names=() _n _fd _waited=0 _said=-1 _every _held
+    _dir="$(check_slot_dir)"
+    mkdir -p -- "$(dirname -- "$(scratch_root)")"
+    private_dir "$(scratch_root)" && private_dir "${_dir}" || return 1
+    [ "${DEEPOPS_CHECK_PRIORITY:-}" = push ] && _names+=(push-0)
+    for ((_n = 0; _n < _general; _n++)); do _names+=("general-${_n}"); done
+    _every="${CHECK_SLOT_SAY:-60}"
+    while :; do
+        for _n in "${_names[@]}"; do
+            exec {_fd}<>"${_dir}/${_n}"
+            if flock -n "${_fd}"; then
+                # Who holds it, for a run that waits: truncated in place, the lock is on the inode.
+                printf 'pid %s, %s, %s, since %s\n' "$$" "${DEEPOPS_CHECK_PRIORITY:-check}" "${PWD}" \
+                    "$(date '+%H:%M:%S')" >"${_dir}/${_n}"
+                printf -v "${_variable}" '%s' "${_fd}"
+                [ "${_said}" -lt 0 ] || _check_slot_say "check: slot ${_n} taken after ${_waited}s"
+                return 0
+            fi
+            exec {_fd}>&-
+        done
+        if [ $((_waited - _said)) -ge "${_every}" ] || [ "${_said}" -lt 0 ]; then
+            _held="$(cat -- "${_names[@]/#/${_dir}/}" 2>/dev/null | paste -sd ';' -)"
+            _check_slot_say "check: waiting ${_waited}s for one of ${#_names[@]} check slots, held by: ${_held}"
+            _said="${_waited}"
+        fi
+        sleep 2
+        _waited=$((_waited + 2))
+    done
+}
+
+check_slots_held() {
+    local slot count=0 fd
+    for slot in "$(check_slot_dir)"/*; do
+        [ -e "${slot}" ] || continue
+        exec {fd}<"${slot}"
+        flock -n -s "${fd}" || count=$((count + 1))
+        exec {fd}<&-
+    done
+    echo "${count}"
+}
