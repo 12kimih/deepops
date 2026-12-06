@@ -19,6 +19,9 @@ RestartSec=10
 ExecStartPre=/usr/bin/docker info --format ok
 ExecStartPre=-/usr/bin/docker stop %n
 ExecStartPre=-/usr/bin/docker rm %n
+{% for command in _container_service.exec_start_pre %}
+ExecStartPre={{ ([command[0]] + command[1:] | map('systemd_exec_arg') | list) | join(' ') }}
+{% endfor %}
 ExecStart=/usr/bin/docker run --rm --name %n --label {{ deepops_container_label }}=%n \
 {% for option in _container_service.options %}
   {{ option }} \

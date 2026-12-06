@@ -132,9 +132,30 @@ class ReconcileTests(unittest.TestCase):
         self.addCleanup(self.server.server_close)  # cleanups run last first: after shutdown
         self.addCleanup(self.server.shutdown)
         self.api = reconcile.Grafana(f"http://127.0.0.1:{self.server.server_port}", "admin", "pw")
+        self.handler = Handler
 
     def run_once(self, title="cluster-a", check=False, retired=("syl6zhqkz", "rYdddlPWk")):
         return reconcile.reconcile(self.api, "new", title, self.tmp.name, list(retired), check)
+
+    def test_the_same_over_grafanas_unix_socket(self):
+        """Behind its proxy Grafana listens on a unix socket only (roles/grafana)."""
+        import socketserver
+
+        class UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+            daemon_threads = True
+
+        class Handler(self.handler):
+            def address_string(self):
+                return "unix"
+
+        path = os.path.join(self.tmp.name, "grafana.sock")
+        server = UnixServer(path, Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.api = reconcile.Grafana("http://localhost", "admin", "pw", unix_socket=path)
+        self.assertTrue(self.run_once())
+        self.assertEqual(self.run_once(), [])
 
     def test_converges_then_is_idempotent(self):
         actions = self.run_once()

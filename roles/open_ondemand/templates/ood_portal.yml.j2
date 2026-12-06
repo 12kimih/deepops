@@ -31,6 +31,7 @@ custom_vhost_directives:
   - '  RequestHeader set {{ svc.user_header }} "expr=%{REMOTE_USER}"'
 {% endif %}
   - '  ProxyPass "{{ svc.upstream }}" upgrade=websocket'
-  - '  ProxyPassReverse "{{ svc.upstream }}"'
+{# A unix socket upstream (unix:/path|http://localhost/path/): redirects name the URL part. #}
+  - '  ProxyPassReverse "{{ svc.upstream | regex_replace('^unix:[^|]*[|]', '') }}"'
   - '</Location>'
 {% endfor %}

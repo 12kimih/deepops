@@ -46,6 +46,10 @@
 #                runs the pending handlers and waits for that before going on
 #                (tasks/verify.yml; without it, only that the container runs)
 #   health_timeout   seconds it may take (a large Prometheus TSDB replays its WAL first)
+#   health_auth  {user, password} for a health_url behind basic authentication; {} none
+#   health_socket    the unix socket health_url is reached on ("" over TCP)
+#   exec_start_pre   commands systemd runs on the host before each start, each a list
+#                of words ([[rm, -f, /run/x/x.sock]]): what a killed container left behind
 #   backup       state to copy before a new image first runs on it, {paths: [host
 #                directories], dir: where the copies go, keep: how many (3)}: when the
 #                unit's image changes, the service is stopped, each path copied (cp -a)
@@ -70,4 +74,7 @@ container_service_keys:
   notify: []
   health_url: ""
   health_timeout: 120
+  health_auth: {}
+  health_socket: ""
+  exec_start_pre: []
   backup: {}

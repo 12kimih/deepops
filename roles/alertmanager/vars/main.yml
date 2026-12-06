@@ -14,6 +14,8 @@ alertmanager_items:
   - "container:{{ alertmanager_svc_name }}"
   - "file:/etc/systemd/system/{{ alertmanager_svc_name }}"
   - "file:{{ alertmanager_config_dir }}/alertmanager.yml"
+  - "file:{{ alertmanager_config_dir }}/web.yml"
+  - "file:{{ _alertmanager_auth_file }}"
   - "file:{{ alertmanager_config_dir }}/templates/slack.tmpl"
   - "file:{{ alertmanager_config_dir }}/templates/site.tmpl"
   - "dir:{{ alertmanager_config_dir }}/templates"
@@ -62,3 +64,10 @@ _alert_acknowledged_cfg:
   acknowledged: "{{ alertmanager_acknowledged | days_at('until') }}"
   max_days: "{{ alertmanager_acknowledged_max_days | int }}"
   textfile: "{{ _alert_acknowledged_textfile }}"
+  # "" while the API asks for no password.
+  auth_file: "{{ _alertmanager_auth_file if alertmanager_web_password | length > 0 else '' }}"
+# The API's credential (alertmanager_web_password, roles/prometheus_paths) for deepops'
+# own calls on this host: the role's checks, and cluster_tools.alert_acknowledged through
+# a file only root reads (its configuration is world-readable).
+_alertmanager_auth: "{{ {'user': monitoring_web_user, 'password': alertmanager_web_password} if alertmanager_web_password | length > 0 else {} }}"
+_alertmanager_auth_file: "{{ cluster_tools_lib_config_dir }}/alertmanager-auth"

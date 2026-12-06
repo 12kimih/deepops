@@ -76,6 +76,16 @@ class Unit(unittest.TestCase):
         self.assertNotIn("--cpus", self.unit())
         self.assertNotIn("--memory", self.unit())
 
+    def test_host_commands_run_before_each_start_one_word_each(self):
+        """Grafana on a socket: a killed container leaves the socket, and the next one
+        cannot listen ("bind: address already in use"); the unit removes it first."""
+        unit = self.unit(exec_start_pre=[["/usr/bin/rm", "-f", "/run/x/x sock"]])
+        self.assertIn('ExecStartPre=/usr/bin/rm "-f" "/run/x/x sock"\n', unit)
+        self.assertLess(
+            unit.index("ExecStartPre=-/usr/bin/docker rm %n"), unit.index("ExecStartPre=/usr/bin/rm")
+        )
+        self.assertEqual(self.unit().count("ExecStartPre="), 3)
+
     def test_each_argument_reaches_the_program_as_given(self):
         """2026-12-03: the args went into ExecStart raw, so systemd split one at a space
         and would expand a $ or % in it (node-exporter's unit-include was hand-quoted for

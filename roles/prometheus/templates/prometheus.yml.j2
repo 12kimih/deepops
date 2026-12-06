@@ -7,6 +7,11 @@ alerting:
   alertmanagers:
     - static_configs:
         - targets: ['localhost:{{ alertmanager_port }}']
+{% if alertmanager_web_password %}
+      basic_auth:
+        username: {{ monitoring_web_user }}
+        password_file: /etc/prometheus/{{ _prometheus_secrets_subdir }}/alertmanager
+{% endif %}
 
 rule_files:
   - rules/*.yml
@@ -18,6 +23,11 @@ scrape_configs:
       - targets: ['localhost:{{ prometheus_port }}']
         labels: {host: '{{ inventory_hostname }}', module: prometheus}
   - job_name: alertmanager
+{% if alertmanager_web_password %}
+    basic_auth:
+      username: {{ monitoring_web_user }}
+      password_file: /etc/prometheus/{{ _prometheus_secrets_subdir }}/alertmanager
+{% endif %}
     static_configs:
       - targets: ['localhost:{{ alertmanager_port }}']
         labels: {host: '{{ inventory_hostname }}', module: alertmanager}
@@ -33,11 +43,34 @@ scrape_configs:
         regex: '(.+):\d+'
         target_label: host
 {% endfor %}
+{% for exporter in prometheus_exporters if exporter.password | default('') %}
+  # {{ exporter.module }} asks for a password (roles/prometheus_paths): a job of its own,
+  # so no other exporter is ever sent it.
+  - job_name: {{ exporter.module }}
+    basic_auth:
+      username: {{ monitoring_web_user }}
+      password_file: /etc/prometheus/{{ _prometheus_secrets_subdir }}/{{ exporter.module }}
+    file_sd_configs:
+      - files:
+          - {{ prometheus_cfg_endpoint_dir }}/*.yml
+    relabel_configs:
+      - source_labels: [module]
+        regex: '{{ exporter.module }}'
+        action: keep
+      - source_labels: [__address__]
+        regex: '(.+):\d+'
+        target_label: host
+{% endfor %}
   - job_name: cluster
     file_sd_configs:
       - files:
           - {{ prometheus_cfg_endpoint_dir }}/*.yml
     relabel_configs:
+{% for exporter in prometheus_exporters if exporter.password | default('') %}
+      - source_labels: [module]
+        regex: '{{ exporter.module }}'
+        action: drop
+{% endfor %}
       # host=<name> without the port, so alerts and queries join exporters.
       - source_labels: [__address__]
         regex: '(.+):\d+'

@@ -58,6 +58,40 @@
         mode: "0644"
       notify: Restart ipmi-exporter
 
+    # Besides the host's own BMC (/metrics), the exporter serves /ipmi?target=, which has
+    # it, as root, send IPMI to whatever address the caller names, and has no switch to
+    # turn that off (main.go registers both). Behind basic authentication
+    # (ipmi_exporter_web_password_file, roles/prometheus_paths) only Prometheus reaches
+    # either. The toolkit reads the file at every request.
+    - name: Refuse to leave /ipmi open for want of its password
+      ansible.builtin.assert:
+        that: not ipmi_exporter_web_password_file or ipmi_exporter_web_password | length > 0 or ansible_check_mode
+        fail_msg: >-
+          {{ ipmi_exporter_web_password_file }} is missing or empty: run
+          playbooks/slurm-cluster/site-secrets.yml, which makes it, or set
+          ipmi_exporter_web_password_file to "" to leave the exporter open.
+        quiet: true
+
+    - name: Require basic authentication on the exporter
+      ansible.builtin.copy:
+        content: "{{ {monitoring_web_user: ipmi_exporter_web_password} | exporter_web_config }}"
+        dest: "{{ ipmi_exporter_config_dir }}/web.yml"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+      when: ipmi_exporter_web_password | length > 0
+
+    - name: Leave the exporter open
+      ansible.builtin.file:
+        path: "{{ ipmi_exporter_config_dir }}/web.yml"
+        state: absent
+      when: ipmi_exporter_web_password | length == 0
+
+    # In a container like every exporter here (the pinned image, roles/container_service),
+    # for the host's own BMC: the exporter's README keeps containers for remote collection
+    # because local collection "requires root privileges" and the IPMI device, which this
+    # one is given (--user 0, --device /dev/ipmi0) and nothing else of the host.
     - name: Run ipmi-exporter
       ansible.builtin.include_role:
         name: container_service
@@ -71,11 +105,14 @@
           memory: "{{ ipmi_exporter_max_memory }}"
           mounts:
             - {src: "{{ ipmi_exporter_config_dir }}", dst: /config, readonly: true}
-          args: [--config.file=/config/config.yml, "--web.listen-address=:{{ ipmi_exporter_port }}"]
+          args: >-
+            {{ ['--config.file=/config/config.yml', '--web.listen-address=:' ~ ipmi_exporter_port]
+               + (['--web.config.file=/config/web.yml'] if ipmi_exporter_web_password | length > 0 else []) }}
           state: "{{ ipmi_exporter_service_state }}"
           enabled: "{{ ipmi_exporter_service_enabled }}"
           notify: [Restart ipmi-exporter]
           health_url: "http://localhost:{{ ipmi_exporter_port }}/metrics"
+          health_auth: "{{ {'user': monitoring_web_user, 'password': ipmi_exporter_web_password} if ipmi_exporter_web_password | length > 0 else {} }}"
 
 - name: Record the component as present
   ansible.builtin.include_role:

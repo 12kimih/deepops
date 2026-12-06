@@ -115,7 +115,7 @@
 
 - name: Check each proxied service keeps its path upstream
   ansible.builtin.assert:
-    that: (item.upstream | urlsplit('path')) == item.path
+    that: (item.upstream | regex_replace('^unix:[^|]*[|]', '') | urlsplit('path')) == item.path
     fail_msg: >-
       open_ondemand_proxied_services: {{ item.path }} goes to {{ item.upstream }}; the
       upstream must end in the same path ({{ item.path }}), or a service served from its

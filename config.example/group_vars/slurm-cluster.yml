@@ -790,5 +790,5 @@ rsyslog_client_tcp_host: "{{ groups['slurm-master'][0] }}"
 # Local web services published under a path of the portal, behind its login.
 #open_ondemand_proxied_services:  # example
 #  - path: /grafana/
-#    upstream: http://127.0.0.1:3000/
+#    upstream: "{{ grafana_upstream }}"
 #    user_header: X-WEBAUTH-USER

@@ -20,15 +20,12 @@ grafana_max_cpu: "1"
 grafana_max_memory: "2g"
 grafana_service_state: started
 grafana_service_enabled: true
-grafana_port: 3000
-# The address Grafana listens on ("" every address). Behind a reverse proxy on the same
-# host (Open OnDemand), 127.0.0.1, so the proxy is the only way in.
-grafana_listen_address: ""
-# Sign-in by a reverse proxy: the header carrying the user it authenticated
-# (X-WEBAUTH-USER), trusted only from grafana_auth_proxy_whitelist. "" is off. When on,
-# Grafana's own login form is off too; the admin password still serves the API.
-grafana_auth_proxy_header: ""
+# grafana_port, grafana_listen_address, grafana_auth_proxy_header and grafana_socket,
+# which the portal reads too: roles/prometheus_paths.
 grafana_auth_proxy_whitelist: 127.0.0.1
+# The reverse proxy's group, the one that may connect to grafana_socket (Apache's:
+# www-data on Debian and Ubuntu, apache on RHEL).
+grafana_socket_group: "{{ 'www-data' if ansible_facts.os_family | default('Debian') == 'Debian' else 'apache' }}"
 
 grafana_cfg_user: admin
 # Enforced on every run, also on an existing database. Vault a real one per site.

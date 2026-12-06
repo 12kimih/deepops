@@ -84,6 +84,53 @@
     validate: "{{ _alertmanager_validate }} {{ alertmanager_config_dir }}/alertmanager.yml"
   notify: Reload alertmanager
 
+# Basic authentication on the API (alertmanager_web_password_file, roles/prometheus_paths):
+# open, anyone reaching it could silence or expire any alert, post one that reaches the
+# administrators' channel, inhibit real ones, or keep the external heartbeat green
+# (Prometheus's security page). The toolkit reads the file at every request; it sits
+# in the configuration directory the container mounts, readable by root and nobody only.
+- name: Refuse to leave the Alertmanager API open for want of its password
+  ansible.builtin.assert:
+    that: not alertmanager_web_password_file or alertmanager_web_password | length > 0 or ansible_check_mode
+    fail_msg: >-
+      {{ alertmanager_web_password_file }} is missing or empty: run
+      playbooks/slurm-cluster/site-secrets.yml, which makes it, or set
+      alertmanager_web_password_file to "" to leave the API open.
+    quiet: true
+
+- name: Require basic authentication on the API
+  ansible.builtin.copy:
+    content: "{{ {monitoring_web_user: alertmanager_web_password} | exporter_web_config }}"
+    dest: "{{ alertmanager_config_dir }}/web.yml"
+    owner: root
+    group: "65534"
+    mode: "0640"
+  no_log: true
+  when: alertmanager_web_password | length > 0
+
+- name: Leave the API open
+  ansible.builtin.file:
+    path: "{{ alertmanager_config_dir }}/web.yml"
+    state: absent
+  when: alertmanager_web_password | length == 0
+
+# For deepops' own callers on this host (cluster_tools.alert_acknowledged, run as root).
+- name: Keep the credential for deepops' own calls
+  ansible.builtin.copy:
+    content: "{{ monitoring_web_user ~ ':' ~ alertmanager_web_password }}\n"
+    dest: "{{ _alertmanager_auth_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  when: alertmanager_web_password | length > 0
+
+- name: Remove the credential no API asks for
+  ansible.builtin.file:
+    path: "{{ _alertmanager_auth_file }}"
+    state: absent
+  when: alertmanager_web_password | length == 0
+
 - name: Create a persistent docker volume for state
   community.docker.docker_volume:
     name: "{{ alertmanager_docker_volume_name }}"
@@ -104,16 +151,16 @@
       mounts:
         - {src: "{{ alertmanager_config_dir }}", dst: /etc/alertmanager, readonly: true}
         - {src: "{{ alertmanager_docker_volume_name }}", dst: /alertmanager, type: volume}
-      args:
-        - --config.file=/etc/alertmanager/alertmanager.yml
-        - --storage.path=/alertmanager
-        - --data.retention={{ alertmanager_data_retention_hours | int }}h
-        - --web.listen-address=:{{ alertmanager_port }}
-        - --cluster.listen-address=
+      args: >-
+        {{ ['--config.file=/etc/alertmanager/alertmanager.yml', '--storage.path=/alertmanager',
+            '--data.retention=' ~ (alertmanager_data_retention_hours | int) ~ 'h',
+            '--web.listen-address=' ~ alertmanager_listen_address ~ ':' ~ alertmanager_port, '--cluster.listen-address=']
+           + (['--web.config.file=/etc/alertmanager/web.yml'] if alertmanager_web_password | length > 0 else []) }}
       state: "{{ alertmanager_service_state }}"
       enabled: "{{ alertmanager_service_enabled }}"
       notify: [Restart alertmanager]
       health_url: "http://localhost:{{ alertmanager_port }}/-/ready"
+      health_auth: "{{ _alertmanager_auth }}"
 
 # A reload whose configuration Alertmanager refused leaves the previous one running and
 # says so in its own gauges: the run stops on it.

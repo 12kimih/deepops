@@ -189,6 +189,37 @@
     managed_dir_sources: "{{ prometheus_targets_sources }}"
     managed_dir_template: true
 
+- name: Create the directory of the passwords Prometheus signs in with
+  ansible.builtin.file:
+    path: "{{ prometheus_config_dir }}/{{ _prometheus_secrets_subdir }}"
+    state: directory
+    owner: root
+    group: "65534"
+    mode: "0750"
+
+# Before the configuration that names them: a password_file Prometheus cannot read
+# fails its scrape. Each password the endpoint asks for, or no file where it asks none.
+- name: Install the passwords Prometheus signs in with
+  ansible.builtin.copy:
+    content: "{{ item.value }}"
+    dest: "{{ prometheus_config_dir }}/{{ _prometheus_secrets_subdir }}/{{ item.key }}"
+    owner: root
+    group: "65534"
+    mode: "0640"
+  loop: "{{ _prometheus_secrets | dict2items | selectattr('value') | list }}"
+  loop_control:
+    label: "{{ item.key }}"
+  no_log: true
+  notify: Reload prometheus
+
+- name: Remove the passwords no endpoint asks for
+  ansible.builtin.file:
+    path: "{{ prometheus_config_dir }}/{{ _prometheus_secrets_subdir }}/{{ item.key }}"
+    state: absent
+  loop: "{{ _prometheus_secrets | dict2items | rejectattr('value') | list }}"
+  loop_control:
+    label: "{{ item.key }}"
+
 - name: Install config file
   ansible.builtin.template:
     src: "{{ prometheus_config_src }}"
