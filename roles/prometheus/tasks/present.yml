@@ -110,6 +110,12 @@
 
 # What a byte and an I/O cost the disk behind each measured mount (io_fairness_models,
 # roles/io_defaults), the one model the rules estimate disk time with (io-usage.yml).
+- name: Check the I/O rule's basis
+  ansible.builtin.assert:
+    that: slurm_usage_report_io_basis in ['estimate', 'measured']
+    fail_msg: "slurm_usage_report_io_basis is estimate or measured, not {{ slurm_usage_report_io_basis }}."
+    quiet: true
+
 - name: Name the disks' cost model
   ansible.builtin.set_fact:
     _prometheus_io_cost: |
@@ -128,6 +134,9 @@
       # HELP deepops_io_heavy_share The share of a measured disk's time from which a person holds it while its clients are slow (slurm_usage_report_io_share).
       # TYPE deepops_io_heavy_share gauge
       deepops_io_heavy_share {{ slurm_usage_report_io_share | float }}
+      # HELP deepops_io_basis_measured Whether the I/O rule judges by the NFS server's measure (1) or the estimate (0) (slurm_usage_report_io_basis).
+      # TYPE deepops_io_basis_measured gauge
+      deepops_io_basis_measured {{ 1 if slurm_usage_report_io_basis == 'measured' else 0 }}
 
 - name: Publish the disks' cost model
   ansible.builtin.include_role:

@@ -1,19 +1,30 @@
 {{ ansible_managed | comment }}
-# Each job's estimated disk time on each measured mount (io_fairness_models): its
-# node's disk time there, by direction, split by the job's share of the node's I/O
-# weight (files/rules/io-usage.yml, job_direction:io_weight:ratio5m). One rule per
-# mount: a node's jobs times its mounts is a many-to-many join, which PromQL makes one
-# mount at a time.
+# Each job's disk time on each measured mount (io_fairness_models), on the two bases of
+# the I/O rule (files/rules/io-usage.yml picks the one in force,
+# job_mount:disk_seconds:rate5m): the estimate, its node's disk time there, by
+# direction, split by the job's share of the node's I/O weight
+# (job_direction:io_weight:ratio5m); and the measured one, its person's disk time there
+# from that node as the NFS server measured it (roles/nfsd_usage), split among that
+# person's own jobs on the node by the same weight (job_direction:io_weight_own:ratio5m).
+# One rule per mount: a node's jobs times its mounts is a many-to-many join, which
+# PromQL makes one mount at a time.
 groups:
   - name: io-mounts
     rules:
 {% for mountpoint in io_fairness_models | list | sort %}
-      - record: job_mount:disk_seconds:rate5m
+      - record: job_mount:disk_seconds_estimated:rate5m
         expr: |
           sum by (host, job_id, cgroup, user, mountpoint) (
             job_direction:io_weight:ratio5m
             * on (host, direction) group_left (mountpoint)
             host_mount_direction:nfs_disk_seconds:rate5m{mountpoint={{ mountpoint | to_json }}}
+          )
+      - record: job_mount:disk_seconds_measured:rate5m
+        expr: |
+          sum by (host, job_id, cgroup, user, mountpoint) (
+            job_direction:io_weight_own:ratio5m
+            * on (host, user, direction) group_left (mountpoint)
+            host_user_mount_direction:nfsd_disk_seconds:rate5m{mountpoint={{ mountpoint | to_json }}}
           )
 {% else %}
       []

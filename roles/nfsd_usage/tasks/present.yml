@@ -1,0 +1,98 @@
+---
+- name: Record what this component installs
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: nfsd_usage
+    component_record_action: begin
+    component_record_items: "{{ nfsd_usage_items }}"
+
+# The program attaches to nfsd's functions by their BTF (kfunc): the running kernel
+# must publish it for the nfsd module.
+- name: Check that the kernel describes nfsd's functions (BTF)
+  ansible.builtin.stat:
+    path: /sys/kernel/btf/nfsd
+  register: _nfsd_usage_btf
+
+- name: Refuse a kernel without nfsd's BTF
+  ansible.builtin.assert:
+    that: _nfsd_usage_btf.stat.exists
+    fail_msg: >-
+      /sys/kernel/btf/nfsd is missing (nfsd not loaded, or a kernel without
+      CONFIG_DEBUG_INFO_BTF_MODULES): the probe cannot attach. Start the NFS server first.
+    quiet: true
+
+- name: Install bpftrace
+  repo_package:
+    name: "{{ _nfsd_usage_package }}"
+    state: present
+
+- name: Install the nfsd usage command
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ _nfsd_usage_command }}"
+      module: cluster_tools.nfsd_usage
+
+- name: Create the program's directory
+  ansible.builtin.file:
+    path: "{{ _nfsd_usage_program | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the nfsd probe program
+  ansible.builtin.copy:
+    src: nfsd-usage.bt
+    dest: "{{ _nfsd_usage_program }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: _nfsd_usage_program_file
+
+- name: Write the nfsd usage configuration
+  ansible.builtin.copy:
+    dest: "{{ _nfsd_usage_config }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ _nfsd_usage_cfg | to_nice_json }}\n"
+    validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.nfsd_usage %s"
+  register: _nfsd_usage_config_file
+
+- name: Record the nfsd usage configuration
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: config
+  vars:
+    cluster_tools_lib_config: {role: nfsd_usage, module: cluster_tools.nfsd_usage, file: "{{ _nfsd_usage_config }}", playbook: playbooks/slurm-cluster/nfsd-usage.yml}
+
+- name: Install the nfsd usage unit
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ _nfsd_usage_units }}"
+  register: _nfsd_usage_unit_files
+
+- name: Count what nfsd does
+  systemd_unit:
+    name: nfsd-usage.service
+    enabled: true
+    state: >-
+      {{ 'restarted' if (_nfsd_usage_unit_files is changed or _nfsd_usage_program_file is changed
+                          or _nfsd_usage_config_file is changed) else 'started' }}
+    daemon_reload: true
+
+- name: Record the component as present
+  ansible.builtin.include_role:
+    name: component_record
+  vars:
+    component_record_name: nfsd_usage
+    component_record_action: present
+    component_record_items: "{{ nfsd_usage_items }}"

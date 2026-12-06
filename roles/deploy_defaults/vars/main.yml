@@ -178,6 +178,12 @@ deepops_component_registry:
     user: false
     rules:
       - {switch: "{{ slurm_enable_gpu_diag_idle and install_dcgm }}", group: slurm-master, first: true}
+  # What each NFS server's nfsd does for each person, by export.
+  nfsd_usage:
+    user: false
+    rules:
+      - {switch: "{{ slurm_enable_monitoring and slurm_enable_nfsd_usage }}", group: slurm-nfs}
+    needs: [node_exporter]
   # iocost on the NFS servers' disks, from the site's measured models.
   io_fairness:
     user: false

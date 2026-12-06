@@ -58,6 +58,10 @@ slurm_enable_gpu_diag_idle: true
 # iocost on the NFS server's disks, by cgroup weight, from a measured model per mount
 # (roles/io_fairness; needs io_fairness_models, docs/slurm-cluster/io-fairness.md)
 slurm_enable_io_fairness: false
+# What each NFS server's nfsd does for each person, by export, measured by a bpftrace
+# program on nfsd (roles/nfsd_usage): the I/O rule's measured basis
+# (slurm_usage_report_io_basis). Run playbooks/slurm-cluster/nfsd-usage-probe.yml first.
+slurm_enable_nfsd_usage: false
 # The Open OnDemand web portal on the controller (needs its login and TLS settings)
 slurm_install_open_ondemand: false
 # The site's commands, shell defaults, login banner and per-user limits (roles/cluster_tools)

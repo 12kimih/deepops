@@ -1,0 +1,71 @@
+---
+# The NFS server's per-person measure (roles/nfsd_usage): Ubuntu's bpftrace 0.20.2 runs
+# deepops' program on nfsd's functions of Linux 6.8. The requirements come from the
+# installed package's man page and the kernel's source of the running series, read for
+# this record; nothing of it has run on a host yet (playbooks/slurm-cluster/
+# nfsd-usage-probe.yml is its first run).
+upstreams:
+  - name: bpftrace
+    pin: roles/nfsd_usage/meta/main.yml#galaxy_info.platforms
+    scheme: distro
+    version: [Ubuntu noble]
+    roles: [nfsd_usage]
+    release_notes: https://github.com/bpftrace/bpftrace/releases/tag/v0.20.2
+    documents:
+      - {url: "https://github.com/bpftrace/bpftrace/blob/v0.20.2/man/adoc/bpftrace.adoc", title: "bpftrace(8)", read: 2026-12-06}
+      - {url: "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/sunrpc/svc_xprt.c?h=v6.8", title: "Linux 6.8 net/sunrpc/svc_xprt.c", read: 2026-12-06}
+      - {url: "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/fs/nfsd/vfs.c?h=v6.8", title: "Linux 6.8 fs/nfsd/vfs.c", read: 2026-12-06}
+      - {url: "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/fs/nfsd/nfsfh.c?h=v6.8", title: "Linux 6.8 fs/nfsd/nfsfh.c", read: 2026-12-06}
+      - {url: "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/fs/nfsd/auth.c?h=v6.8", title: "Linux 6.8 fs/nfsd/auth.c", read: 2026-12-06}
+    requirements:
+      - id: btf
+        text: 'kfunc and kretfunc "make use of BTF type information to derive the type of function arguments at compile time" (Kernel features: BTF); the probes on nfsd need the module''s BTF, /sys/kernel/btf/nfsd.'
+        source: "observed: /usr/share/man/man8/bpftrace.8.gz, bpftrace 0.20.2-1ubuntu4.3, Ubuntu 24.04"
+        code: ["roles/nfsd_usage/tasks/present.yml#Refuse a kernel without nfsd's BTF", playbooks/slurm-cluster/nfsd-usage-probe.yml#Refuse a host where the probe cannot attach]
+        verdict: conforms
+      - id: root
+        text: 'bpftrace runs as root only ("ERROR: bpftrace currently only supports running as the root user.").'
+        source: "observed: bpftrace -l as an unprivileged user, bpftrace 0.20.2-1ubuntu4.3, Ubuntu 24.04"
+        code: [roles/nfsd_usage/templates/nfsd-usage.service.j2]
+        verdict: conforms
+      - id: map-keys
+        text: 'A map holds at most BPFTRACE_MAP_KEYS_MAX keys, default 4096: the program keys its counts by client address, uid and device, a few hundred on a cluster of tens of nodes.'
+        source: "observed: /usr/share/man/man8/bpftrace.8.gz, bpftrace 0.20.2-1ubuntu4.3, Ubuntu 24.04"
+        code: [roles/nfsd_usage/files/nfsd-usage.bt]
+        verdict: conforms
+      - id: print-by-reference
+        text: '"Maps are printed by reference not by value": a print reads the map when user space handles it, so totals that only grow are read whole.'
+        source: "observed: /usr/share/man/man8/bpftrace.8.gz, bpftrace 0.20.2-1ubuntu4.3, Ubuntu 24.04"
+        code: [roles/nfsd_usage/files/nfsd-usage.bt]
+        verdict: conforms
+      - id: nsecs-clock
+        text: 'nsecs is ktime_get_ns or ktime_get_boot_ns; rq_stime is ktime_get(). The program times a request between its own two timestamps (svc_process, svc_send), never against rq_stime.'
+        source: "observed: /usr/share/man/man8/bpftrace.8.gz, bpftrace 0.20.2-1ubuntu4.3, Ubuntu 24.04"
+        code: [roles/nfsd_usage/files/nfsd-usage.bt]
+        verdict: conforms
+    assumptions:
+      - id: request-path
+        kind: other
+        text: 'svc_handle_xprt calls svc_process for each request received; svc_process ends in svc_send, which sends the reply ("svc_send - Return reply to client"), in the same nfsd thread.'
+        source: "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/sunrpc/svc_xprt.c?h=v6.8"
+        code: [roles/nfsd_usage/files/nfsd-usage.bt]
+      - id: wire-uid
+        kind: other
+        text: 'rq_cred.cr_uid is the uid the client sent; nfsd_setuser squashes a copy ("new->fsuid = rqstp->rq_cred.cr_uid", then ex_anon_uid under root_squash), so root stays uid 0 in the count.'
+        source: "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/fs/nfsd/auth.c?h=v6.8"
+        code: [roles/nfsd_usage/files/nfsd-usage.bt]
+      - id: fh-verify-dentry
+        kind: other
+        text: 'fh_verify sets fh_dentry (nfsd_set_fh_dentry) before it can succeed, so on its return with nfs_ok fh_dentry->d_sb is the export''s filesystem.'
+        source: "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/fs/nfsd/nfsfh.c?h=v6.8"
+        code: [roles/nfsd_usage/files/nfsd-usage.bt]
+      - id: io-counts
+        kind: other
+        text: 'nfsd_iter_read and nfsd_splice_read return the bytes read in *count ("OUT: number of bytes read"); nfsd_vfs_write the bytes written in *cnt; nfsd_commit flushes a range for a COMMIT.'
+        source: "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/fs/nfsd/vfs.c?h=v6.8"
+        code: [roles/nfsd_usage/files/nfsd-usage.bt]
+      - id: shipped-package
+        kind: other
+        text: Ubuntu 24.04 installs bpftrace with ubuntu-kernel-accessories (its Depends); the role makes sure it is there and never removes it.
+        source: "observed: apt-cache rdepends --installed bpftrace, Ubuntu 24.04"
+        code: [roles/nfsd_usage/vars/main.yml#_nfsd_usage_package]

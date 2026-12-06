@@ -40,16 +40,20 @@ class IoTests(unittest.TestCase):
         """The notice's measure (owner 2026-12-01): disk time, jobs on every node and logins."""
         report = {"minutes": 15, "mounts": {"/home": {"total": 2.0, "busy": 0.9}},
                   "people": [{"user": "kim", "mount": "/home", "seconds": 1.0, "share": 0.5,
-                              "jobs": [("gpu1", "11", 0.6)], "logins": [("srv", 0.4)]}]}  # fmt: skip
+                              "jobs": [("gpu1", "11", 0.6)], "logins": [("srv", 0.3)], "nodes": [("gpu2", 0.1)]}]}  # fmt: skip
         with mock.patch.object(io_report, "collect", return_value=report) as asked:
             data = io_load.collect(FakePrometheus(SERIES), "kim", 24, 10, ["/home"], minutes=15)
         self.assertEqual(asked.call_args.kwargs, {"user": "kim"})
         self.assertEqual(data["disks"], [{"mount": "/home", "share": 0.5, "jobs": [{"host": "gpu1", "job_id": "11", "share": 0.3}],
-                                          "logins": [{"host": "srv", "share": 0.2}]}])  # fmt: skip
+                                          "logins": [{"host": "srv", "share": 0.15}],
+                                          "outside": [{"host": "gpu2", "share": 0.05}]}])  # fmt: skip
         text = io_load.render(data, render.Theme(color=False, cols=100), 0.4)
         self.assertRegex(text, r"your share of the shared storage's disk time\s+last 15m, a notice at 40%")
         self.assertRegex(text, r"/home\s+all\s+50%")
         self.assertRegex(text, r"job 11\s+gpu1\s+30%")
+        self.assertRegex(
+            text, r"outside jobs\s+gpu2\s+5%", "what the server counted from a node with no job of theirs"
+        )
         self.assertIsNone(io_load.collect(FakePrometheus(SERIES), "kim", 24, 10)["disks"], "nothing measured")
 
     def test_the_dashboard_reads_the_same_definitions(self):

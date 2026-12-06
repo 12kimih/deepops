@@ -200,6 +200,7 @@ upstreams:
 | netplan | netplan.io | `Ubuntu noble` | 10 requirements | `try-rollback` (os-base N1, 2027-01-05)<br>`state-virtual-devices` (os-base N4, 2027-01-05)<br>`verify-revert` (os-base N5, 2027-01-05)<br>`arm-first-collect` (os-base N2, 2027-01-05)<br>`one-host-at-a-time` (os-base N3, 2027-01-05)<br>`reconfigure-blip` (cannot verify: networkctl(1) does not say whether reconfigure drops a link's addresses for a moment, 2027-01-05) |
 | nfs | NFS server (nfs-kernel-server) | `Ubuntu noble` | 15 requirements | `thread-signal` (storage N2 unverified claim, 2027-01-05)<br>`thread-memory` (storage N3 unverified claim, 2027-01-05)<br>`dirty-removal` (storage N5, 2027-01-05)<br>`oneshot-restart` (storage N1, 2027-01-05)<br>`network-tuning` (storage N4 unverified claim, 2027-01-05) |
 | nfs_client | NFS client (nfs-common) | `Ubuntu noble` | 5 requirements | `no-automount-home` (storage N8 unverified claim, 2027-01-05) |
+| nfsd_usage | bpftrace | `Ubuntu noble` | 5 requirements |  |
 | nginx_docker_cache | docker-registry-proxy | `0.8.0` | 4 requirements | `no-proxy` (containers N1, 2027-01-05) |
 | nhc | LBNL Node Health Check | `1.5.1` | 4 requirements | `cycle-claim` (scheduler S13 unverified claim, 2027-01-05) |
 | node_exporter | node_exporter | `v1.13.1` | 7 requirements | `tmpfiles-order-claim` (monitoring node_exporter unverified claim (tmpfiles ordering), 2027-01-05) |

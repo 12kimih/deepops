@@ -228,14 +228,125 @@ groups:
           / on (host, direction) group_left ()
           (sum by (host, direction) (job_direction:io_weight:rate5m) > 0)
       # Each job's estimated disk time on each measured mount is
-      # job_mount:disk_seconds:rate5m, its node's disk time there in each direction
-      # split across the node's jobs by that share: a rule per measured mount, rendered
-      # from io_fairness_models (roles/prometheus templates/rules/io-mounts.yml.j2: a
-      # node's jobs times its mounts is many to many, which PromQL joins one mount at a
+      # job_mount:disk_seconds_estimated:rate5m, its node's disk time there in each
+      # direction split across the node's jobs by that share: a rule per measured mount,
+      # rendered from io_fairness_models (roles/prometheus templates/rules/io-mounts.yml.j2:
+      # a node's jobs times its mounts is many to many, which PromQL joins one mount at a
       # time). An estimate: syscall I/O counts local files, page cache and pipes too, the
       # traffic of processes outside jobs is put on the jobs, and calls are not the
       # disk's I/Os one for one (a file read in 64 KiB chunks is sequential on the disk,
-      # random here). Here, every measured mount together.
+      # random here).
+      #
+      # The measured basis (roles/nfsd_usage on the NFS server): what nfsd read, wrote
+      # and committed for each person from each node, costed by the same model, so the
+      # split between people is measured where the load lands, and only the split among
+      # one person's own jobs on a node is estimated (job_mount:disk_seconds_measured:rate5m,
+      # the same template). The labels: the client is the node (client_host, put in
+      # host), the scrape's own host the server.
+      - record: host_user_mount:nfsd_read_bytes:rate5m
+        expr: |
+          sum by (host, user, mountpoint) (
+            label_replace(rate(nfsd_usage_read_bytes_total{mountpoint!=""}[5m]), "host", "$1", "client_host", "(.+)")
+          )
+      - record: host_user_mount:nfsd_read_ios:rate5m
+        expr: |
+          sum by (host, user, mountpoint) (
+            label_replace(rate(nfsd_usage_reads_total{mountpoint!=""}[5m]), "host", "$1", "client_host", "(.+)")
+          )
+      - record: host_user_mount:nfsd_write_bytes:rate5m
+        expr: |
+          sum by (host, user, mountpoint) (
+            label_replace(rate(nfsd_usage_written_bytes_total{mountpoint!=""}[5m]), "host", "$1", "client_host", "(.+)")
+          )
+      - record: host_user_mount:nfsd_write_ios:rate5m
+        expr: |
+          sum by (host, user, mountpoint) (
+            label_replace(rate(nfsd_usage_writes_total{mountpoint!=""}[5m]), "host", "$1", "client_host", "(.+)")
+          )
+      - record: host_user_mount:nfsd_commit_ios:rate5m
+        expr: |
+          sum by (host, user, mountpoint) (
+            label_replace(rate(nfsd_usage_commits_total{mountpoint!=""}[5m]), "host", "$1", "client_host", "(.+)")
+          )
+      # The time nfsd's threads spent on each person's requests from each node, metadata
+      # ones included: what the dashboards and the evidence show beside the disk time.
+      - record: host_user_mount:nfsd_service_seconds:rate5m
+        expr: |
+          sum by (host, user, mountpoint) (
+            label_replace(rate(nfsd_usage_service_seconds_total{mountpoint!=""}[5m]), "host", "$1", "client_host", "(.+)")
+          )
+      - record: host_user_mount_direction:nfsd_disk_seconds:rate5m
+        expr: |
+          label_replace(
+            host_user_mount:nfsd_read_bytes:rate5m * on (mountpoint) group_left () max by (mountpoint) (deepops_io_cost_seconds{direction="read", per="byte"})
+            + on (host, user, mountpoint) (
+              (
+                host_user_mount:nfsd_read_ios:rate5m * on (mountpoint) group_left () max by (mountpoint) (deepops_io_cost_seconds{direction="read", per="seqio"})
+                and on (host, user, mountpoint) (host_user_mount:nfsd_read_bytes:rate5m / host_user_mount:nfsd_read_ios:rate5m >= scalar(max(deepops_io_sequential_bytes)))
+              )
+              or on (host, user, mountpoint)
+              host_user_mount:nfsd_read_ios:rate5m * on (mountpoint) group_left () max by (mountpoint) (deepops_io_cost_seconds{direction="read", per="randio"})
+            ),
+            "direction", "read", "", ""
+          )
+          or
+          label_replace(
+            host_user_mount:nfsd_write_bytes:rate5m * on (mountpoint) group_left () max by (mountpoint) (deepops_io_cost_seconds{direction="write", per="byte"})
+            + on (host, user, mountpoint) (
+              (
+                host_user_mount:nfsd_write_ios:rate5m * on (mountpoint) group_left () max by (mountpoint) (deepops_io_cost_seconds{direction="write", per="seqio"})
+                and on (host, user, mountpoint) (host_user_mount:nfsd_write_bytes:rate5m / host_user_mount:nfsd_write_ios:rate5m >= scalar(max(deepops_io_sequential_bytes)))
+              )
+              or on (host, user, mountpoint)
+              host_user_mount:nfsd_write_ios:rate5m * on (mountpoint) group_left () max by (mountpoint) (deepops_io_cost_seconds{direction="write", per="randio"})
+            )
+            + on (host, user, mountpoint)
+            host_user_mount:nfsd_commit_ios:rate5m * on (mountpoint) group_left () max by (mountpoint) (deepops_io_cost_seconds{direction="write", per="randio"}),
+            "direction", "write", "", ""
+          )
+      - record: host_user_mount:nfsd_disk_seconds:rate5m
+        expr: sum without (direction) (host_user_mount_direction:nfsd_disk_seconds:rate5m)
+      # Each job's share of its person's I/O weight on its node, by direction: how the
+      # measured basis splits a person's NFS time among their own jobs there. A person's
+      # jobs that weigh nothing share it evenly (the 1e-12 each).
+      - record: job_direction:io_weight_own:ratio5m
+        expr: |
+          (job_direction:io_weight:rate5m + 1e-12)
+          / on (host, user, direction) group_left ()
+          sum by (host, user, direction) (job_direction:io_weight:rate5m + 1e-12)
+      # What the server measured of a person from a node they run no job on (a process
+      # outside Slurm): their own source, never a job's.
+      - record: host_user_mount:nfsd_unjobbed_disk_seconds:rate5m
+        expr: |
+          host_user_mount:nfsd_disk_seconds:rate5m
+          unless on (host, user) job_direction:io_weight:rate5m
+      # Whether the measured basis is there for each measured mount: its server's
+      # nfsd-usage wrote within two minutes (it writes every 30 seconds and removes its
+      # counts when it stops), and whether it is the basis in force
+      # (slurm_usage_report_io_basis measured, published as deepops_io_basis_measured).
+      # Without fresh counts the rule judges by the estimate, the proven part of it
+      # cancelling (job:io_split:proven), and IoBasisMeasuredMissing fires.
+      - record: mount:nfsd_usage:fresh
+        expr: |
+          max by (mountpoint) (
+            host_device:io_model_mount:info
+            and on (host) (time() - nfsd_usage_last_success_timestamp_seconds < 120)
+          )
+      - record: mount:io_basis_measured:active
+        expr: |
+          mount:nfsd_usage:fresh and on () (max(deepops_io_basis_measured) == 1)
+      # Each job's disk time on each measured mount on the basis in force: the one the
+      # I/O rule, `usage io`, the dashboards and the alerts read.
+      - record: job_mount:disk_seconds:rate5m
+        expr: |
+          (job_mount:disk_seconds_measured:rate5m and on (mountpoint) mount:io_basis_measured:active)
+          or
+          (job_mount:disk_seconds_estimated:rate5m unless on (mountpoint) mount:io_basis_measured:active)
+      # A person's measured time from nodes they run no job on, where that basis is in force.
+      - record: host_user_mount:unjobbed_disk_seconds:rate5m
+        expr: |
+          host_user_mount:nfsd_unjobbed_disk_seconds:rate5m and on (mountpoint) mount:io_basis_measured:active
+      # Here, every measured mount together.
       - record: job:nfs_disk_seconds:rate5m
         expr: sum by (host, job_id, cgroup, user) (job_mount:disk_seconds:rate5m)
       # Whether a job's part of its node's NFS time is proven, not only estimated (1) or
@@ -289,10 +400,13 @@ groups:
           (job:nfs_fetch_bytes:rate5m >= on (host, job_id, cgroup, user) 0.5 * job:nfs_charged_bytes:rate5m) * 0 + 1
           or
           sum by (host, job_id, cgroup, user) (job_direction:io_weight:rate5m) * 0
-      # Each job's part of each measured mount's disk time that is proven (the guard
-      # above), 0 for a job whose part is only an estimate.
+      # Each job's part of each measured mount's disk time that is proven: all of it on
+      # the measured basis (the split between people is measured there), else by the
+      # guard above, 0 for a job whose part is only an estimate.
       - record: job_mount:disk_seconds_proven:rate5m
         expr: |
+          (job_mount:disk_seconds:rate5m and on (mountpoint) mount:io_basis_measured:active)
+          or on (host, job_id, cgroup, user, mountpoint)
           job_mount:disk_seconds:rate5m * on (host, job_id, cgroup, user) group_left () job:io_split:proven
       # Which local disk holds each measured mount (io_usage_device_mount, roles/io_usage
       # on every node: on the NFS server, the disk under the export), so the server's own
@@ -382,6 +496,11 @@ groups:
             sum by (user, mountpoint) (host_user_mount:login_disk_seconds:rate5m{user!="", user!="root"}),
             "source", "login", "", ""
           )
+          or
+          label_replace(
+            sum by (user, mountpoint) (host_user_mount:unjobbed_disk_seconds:rate5m{user!="", user!="root"}),
+            "source", "node", "", ""
+          )
       - record: user_mount:disk_share:ratio5m
         expr: |
           sum by (user, mountpoint) (user_source_mount:disk_seconds:rate5m)
@@ -394,9 +513,34 @@ groups:
           sum by (user, mountpoint) (
             job_mount:disk_seconds_proven:rate5m{user!="", user!="root"}
             or host_user_mount:login_disk_seconds:rate5m{user!="", user!="root"}
+            or host_user_mount:unjobbed_disk_seconds:rate5m{user!="", user!="root"}
           )
           / on (mountpoint) group_left ()
           clamp_min(mount:disk_seconds:rate5m, 1)
+      # The share on each basis whichever is in force, over the same total, so the two
+      # can be compared before the switch (scripts/deepops/nfs_stalls.py --bases): the
+      # estimate, and the measured one where the server's counts are fresh.
+      - record: user_mount:disk_seconds_estimated:rate5m
+        expr: |
+          sum by (user, mountpoint) (
+            job_mount:disk_seconds_estimated:rate5m or host_user_mount:login_disk_seconds:rate5m
+          )
+      - record: user_mount:disk_share_estimated:ratio5m
+        expr: |
+          user_mount:disk_seconds_estimated:rate5m{user!="", user!="root"}
+          / on (mountpoint) group_left ()
+          clamp_min(mount:disk_seconds:rate5m, 1)
+      - record: user_mount:disk_share_measured:ratio5m
+        expr: |
+          (
+            sum by (user, mountpoint) (
+              host_user_mount:nfsd_disk_seconds:rate5m{user!="", user!="root"}
+              or host_user_mount:login_disk_seconds:rate5m{user!="", user!="root"}
+            )
+            / on (mountpoint) group_left ()
+            clamp_min(mount:disk_seconds:rate5m, 1)
+          )
+          and on (mountpoint) mount:nfsd_usage:fresh
       # Each person's bytes a second, their jobs' reads and writes (every file, as the
       # jobs' counters hold them) and their logins' on the measured disks: what an
       # alert's evidence says beside a share.
@@ -441,6 +585,40 @@ groups:
         expr: |
           (avg_over_time(user_mount:disk_share:ratio5m[15m]) >= scalar(max(deepops_io_heavy_share)))
           and on (mountpoint) (max_over_time(mount:nfs_slow_hosts:count[15m]) > 0)
+      # The same judgement on each basis, for the comparison.
+      - record: user_mount:disk_share_estimated:heavy
+        expr: |
+          (avg_over_time(user_mount:disk_share_estimated:ratio5m[15m]) >= scalar(max(deepops_io_heavy_share)))
+          and on (mountpoint) (max_over_time(mount:nfs_slow_hosts:count[15m]) > 0)
+      - record: user_mount:disk_share_proven:heavy
+        expr: |
+          (avg_over_time(user_mount:disk_share_proven:ratio5m[15m]) >= scalar(max(deepops_io_heavy_share)))
+          and on (mountpoint) (max_over_time(mount:nfs_slow_hosts:count[15m]) > 0)
+      - record: user_mount:disk_share_measured:heavy
+        expr: |
+          (avg_over_time(user_mount:disk_share_measured:ratio5m[15m]) >= scalar(max(deepops_io_heavy_share)))
+          and on (mountpoint) (max_over_time(mount:nfs_slow_hosts:count[15m]) > 0)
+      # The rule is set to the measured basis, but a measured mount's server has no fresh
+      # counts (nfsd-usage stopped, or not deployed): the rule judges that mount by the
+      # estimate meanwhile, cancelling only on its proven part.
+      - alert: IoBasisMeasuredMissing
+        expr: |
+          (max by (mountpoint) (host_device:io_model_mount:info) unless on (mountpoint) mount:nfsd_usage:fresh)
+          and on () (max(deepops_io_basis_measured) == 1)
+        for: 5m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The I/O rule judges {{ $labels.mountpoint }} by the estimate: its server's nfsd counts are missing"
+          description: >-
+            slurm_usage_report_io_basis is measured, but nfsd-usage on the server of the
+            mount wrote nothing for two minutes, so people's shares there are the
+            client-side estimate again and a job is cancelled only on its proven part:
+            `systemctl status nfsd-usage` and `journalctl -u nfsd-usage` on the server.
+          # evidence: rows("Its server", 'host_device:io_model_mount:info{mountpoint=%q}', "{host}", by="mountpoint");
+          #   units('nfsd-usage', host=None)
+          evidence: "Its server: {{ with printf `host_device:io_model_mount:info{mountpoint=%q}` $labels.mountpoint | query }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with query `node_systemd_unit_state{name=~\"(nfsd-usage)[.]service\"} == 1` }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"host\" (sortByLabel \"state\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} on {{ $s.Labels.host }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
       # A person holds a measured disk by the estimate, but not on what is proven: a part
       # of their share is their jobs' split of nodes they shared with other people, which
       # their own fetches from storage do not bear out (job:io_split:proven). They are
@@ -466,6 +644,48 @@ groups:
           #   rows("What those jobs fetched from storage", 'job:nfs_fetch_bytes:rate5m{user=%q} and on (host, job_id, cgroup, user) (job:io_split:proven == 0)', "job {job_id} on {host} {value:bytes}/s", by="user");
           #   rows("Other people's jobs on those nodes", 'count by (host, user) (job_direction:io_weight:rate5m{user!=%q}) and on (host) (job:io_split:proven{user=%q} == 0)', "{user} on {host}", by=("user", "user"))
           evidence: "Proven share: {{ with printf `avg_over_time(user_mount:disk_share_proven:ratio5m{user=%q, mountpoint=%q}[15m])` $labels.user $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}. Their jobs not proven, the NFS bytes the split charges them: {{ with printf `job:nfs_charged_bytes:rate5m{user=%q} and on (host, job_id, cgroup, user) (job:io_split:proven == 0)` $labels.user | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} on {{ $s.Labels.host }} {{ $s.Value | humanize1024 }}B/s{{ end }}{{ else }}no data{{ end }}. What those jobs fetched from storage: {{ with printf `job:nfs_fetch_bytes:rate5m{user=%q} and on (host, job_id, cgroup, user) (job:io_split:proven == 0)` $labels.user | query }}{{ range $i, $s := sortByLabel \"job_id\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} on {{ $s.Labels.host }} {{ $s.Value | humanize1024 }}B/s{{ end }}{{ else }}no data{{ end }}. Other people's jobs on those nodes: {{ with printf `count by (host, user) (job_direction:io_weight:rate5m{user!=%q}) and on (host) (job:io_split:proven{user=%q} == 0)` $labels.user $labels.user | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} on {{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
+      - alert: NfsdUsageStale
+        expr: time() - nfsd_usage_last_success_timestamp_seconds > 300
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "nfsd usage on {{ $labels.host }} has not been counted for 5 minutes"
+          description: >-
+            What the NFS server does for each person is not known: the I/O rule's measured
+            basis falls back to the estimate. `journalctl -u nfsd-usage` on the host (bpftrace
+            could not attach, stopped printing, or the NFS server is down).
+          # evidence: stale('nfsd-usage')
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(nfsd-usage)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
+      - alert: NfsdUsageNeverReported
+        expr: |
+          count by (instance, host) (node_systemd_unit_state{name="nfsd-usage.service"})
+          unless on (instance) nfsd_usage_last_success_timestamp_seconds
+        for: 30m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "nfsd usage on {{ $labels.host }} has reported nothing for 30 minutes"
+          description: "`journalctl -u nfsd-usage` on the host: bpftrace failed to compile or attach the program, or it removed its counts when it stopped."
+          # evidence: never('nfsd-usage')
+          evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(nfsd-usage)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
+      # The server counts requests from an address no inventory host has: its load is
+      # nobody's job, and the measured basis names nobody for it.
+      - alert: NfsdUsageClientsUnknown
+        expr: max by (host) (nfsd_usage_unknown_clients) > 0
+        for: 30m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "nfsd on {{ $labels.host }} serves {{ $value }} client addresses no inventory host has"
+          description: >-
+            nfsd_usage_clients maps each client's address to its host (by default each
+            host's ansible_host); a node reaching the server from another address is
+            counted by that address and its people's jobs get no measured share.
+          # evidence: rows("Addresses", 'sum by (client_host) (rate(nfsd_usage_requests_total{host=%q, client_host=~"[0-9.]+|unknown"}[15m]))', "{client_host} {value:.1f} requests/s", by="host")
+          evidence: "Addresses: {{ with printf `sum by (client_host) (rate(nfsd_usage_requests_total{host=%q, client_host=~\"[0-9.]+|unknown\"}[15m]))` $labels.host | query }}{{ range $i, $s := sortByLabel \"client_host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.client_host }} {{ printf \"%.1f\" $s.Value }} requests/s{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
       - alert: IoUsageStale
         expr: time() - io_usage_last_success_timestamp_seconds > 600

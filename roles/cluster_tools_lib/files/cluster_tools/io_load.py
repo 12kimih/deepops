@@ -4,9 +4,12 @@ io_report's own judgement), your jobs' and logins' I/O lately, and each node of 
 
 All from Prometheus (nothing is measured here):
   disks   your share of each measured disk's time over the notice's window: each job
-          of yours on every node (its node's disk time split by its jobs' syscall I/O, calls and bytes)
-          and each login on the NFS server, costed by the disk's measured model, I/Os
-          as well as bytes (roles/prometheus rules io-usage.yml)
+          of yours on every node (its node's disk time split by its jobs' syscall I/O, calls and bytes,
+          or, on the measured basis, your own time from that node as the NFS server
+          counted it, split among your jobs there), each login on the NFS server, and
+          what the server counted from a node where you run no job ("outside jobs"),
+          costed by the disk's measured model, I/Os as well as bytes (roles/prometheus
+          rules io-usage.yml)
   I/O     roles/io_usage's counters: each job's reads and writes through system calls
           (page cache and pipes included: a ranking of your jobs, not their disk or NFS
           bytes) and each login's block I/O on the node's own disks, outside jobs
@@ -116,7 +119,8 @@ def collect(api, user, hours, top, mounts=None, hosts=(), minutes=15):
         scale = p["share"] / p["seconds"]
         out["disks"].append({"mount": p["mount"], "share": p["share"],
                              "jobs": [{"host": h, "job_id": j, "share": s * scale} for h, j, s in p["jobs"]],
-                             "logins": [{"host": h, "share": s * scale} for h, s in p["logins"]]})  # fmt: skip
+                             "logins": [{"host": h, "share": s * scale} for h, s in p["logins"]],
+                             "outside": [{"host": h, "share": s * scale} for h, s in p.get("nodes", ())]})  # fmt: skip
     if hosts:
         pick = "|".join(sorted(hosts))
         totals = {m: max(1.0, d["total"]) for m, d in report["mounts"].items()}
@@ -174,6 +178,15 @@ def render(data, theme, share):
             for g in d["logins"]:
                 grid.row(
                     [("", "muted"), ("login", "text"), (g["host"], "muted"), (percent(g["share"]), "text")]
+                )
+            for g in d.get("outside", ()):
+                grid.row(
+                    [
+                        ("", "muted"),
+                        ("outside jobs", "text"),
+                        (g["host"], "muted"),
+                        (percent(g["share"]), "text"),
+                    ]
                 )
         tally = [(f"last {data['minutes']}m, a notice at {share:.0%}", "sub")] + (
             [] if data["disks"] else [("none", "muted")]

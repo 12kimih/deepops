@@ -201,6 +201,9 @@ groups:
         labels: {component: nfs_client, playbook: playbooks/generic/nfs-client.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)
+        labels: {component: nfsd_usage, playbook: playbooks/slurm-cluster/nfsd-usage.yml}
+      - record: deepops:component_playbook:info
+        expr: vector(1)
         labels: {component: nginx_docker_cache, playbook: playbooks/container/nginx-docker-registry-cache-server.yml}
       - record: deepops:component_playbook:info
         expr: vector(1)

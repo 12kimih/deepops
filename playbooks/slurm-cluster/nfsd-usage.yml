@@ -1,0 +1,19 @@
+---
+# What each NFS server's nfsd does for each client and person, by export (roles/
+# nfsd_usage), as node_exporter textfile counters: the I/O rule's measured basis. Run
+# nfsd-usage-probe.yml on the server first. See what it counts now with
+#   sudo /usr/local/libexec/nfsd-usage /etc/cluster-tools/nfsd-usage.json --once 60
+# Every host it runs on converges: present where deepops_components says so (the
+# switch and the target group, roles/deploy_defaults/vars/main.yml), removed elsewhere.
+- hosts: "{{ hostlist | default('slurm-cluster') }}"
+  become: true
+  roles:
+    - role: deploy_defaults
+    - role: nfsd_usage
+      nfsd_usage_state: "{{ deepops_components.nfsd_usage | component_phase(deepops_phase) }}"
+  tags: ['nfsd-usage']
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources

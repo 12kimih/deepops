@@ -4,7 +4,7 @@
     scripts/deepops/nfs_stalls.py [--since WHEN] [--until WHEN] [--split WHEN ...]
                                   [--mount /home] [--url URL] [--usage CONFIG.json]
                                   [--share F] [--warn-hours H] [--after-hours H]
-                                  [--window-hours H] [--events]
+                                  [--window-hours H] [--events] [--bases]
 
 Run on a host that reaches Prometheus (the cluster's site file names it, else --url).
 It reads and changes nothing. WHEN is "YYYY-MM-DD HH:MM", local time; --since is 14
@@ -23,6 +23,10 @@ One command for the questions a stall asks, so the answer is not a hand analysis
   replay    the I/O rule (cluster_tools.io_report) run over the period: who would have
             been told and when a job or login would have been ended, under the rule's
             sign of slow clients and under other signs, to judge the sign.
+  bases     with --bases: each person's time holding the disk on each basis of the
+            share (the client-side estimate, its proven part, the NFS server's measure,
+            roles/nfsd_usage) and the samples where the bases name different people:
+            what moving slurm_usage_report_io_basis to measured would change.
 
 The rule's figures are the deployed ones (the usage tool's config, --usage) unless
 given; a config from before the rule cancelled anything lacks the hours, which are
@@ -384,6 +388,56 @@ def report_replay(data, figures, events, out):
                 )
 
 
+# The shares the I/O rule can judge by (roles/prometheus rules io-usage.yml), each with
+# its own record of who held the disk.
+BASES = {
+    "estimate": "user_mount:disk_share_estimated",
+    "proven": "user_mount:disk_share_proven",
+    "measured": "user_mount:disk_share_measured",
+}
+
+
+def fetch_bases(prom, mount, start, end):
+    """{basis: {user: {time: 1}}}: who held MOUNT at each step, on each basis, and
+    "fresh": {time: 1} the steps the server's measure was there (mount:nfsd_usage:fresh)."""
+    data = {
+        basis: {who: points for (who,), points in prom.series(
+            f'{record}:heavy{{mountpoint="{mount}"}}', start, end, RULE_STEP, ("user",)).items()}
+        for basis, record in BASES.items()
+    }  # fmt: skip
+    data["fresh"] = prom.one(f'mount:nfsd_usage:fresh{{mountpoint="{mount}"}}', start, end, RULE_STEP)
+    return data
+
+
+def compare_bases(data):
+    """({user: {basis: seconds held}}, [(time, {basis: sorted people holding})]: every
+    step the server's measure was there and the estimate and the measure name different
+    people)."""
+    held = defaultdict(lambda: dict.fromkeys(BASES, 0))
+    for basis in BASES:
+        for who, points in data[basis].items():
+            held[who][basis] += RULE_STEP * len(points)
+    differ = []
+    for t in sorted(data["fresh"]):
+        named = {basis: sorted(w for w, points in data[basis].items() if t in points) for basis in BASES}
+        if named["estimate"] != named["measured"]:
+            differ.append((t, named))
+    return dict(held), differ
+
+
+def report_bases(data, out):
+    print("\n== who held the disk, on each basis of the share", file=out)
+    held, differ = compare_bases(data)
+    if not data["fresh"]:
+        print("the NFS server's measure was not there in the period (roles/nfsd_usage)", file=out)
+    print(f"{'person':16s} " + " ".join(f"{b:>9s}" for b in BASES) + "  (minutes held)", file=out)
+    for who, by in sorted(held.items(), key=lambda kv: -max(kv[1].values())):
+        print(f"{who:16s} " + " ".join(f"{by[b] // 60:9d}" for b in BASES), file=out)
+    print(f"samples where the estimate and the measure name different people: {len(differ)}", file=out)
+    for t, named in differ:
+        print(f"  {stamp(t)} " + "; ".join(f"{b} {', '.join(p) or '-'}" for b, p in named.items()), file=out)
+
+
 def figure(prom, expr):
     found = prom.instant(expr)
     return float(found[0]["value"][1]) if found else None
@@ -410,6 +464,7 @@ def main(argv=None, out=sys.stdout):
     parser.add_argument("--after-hours", type=float)
     parser.add_argument("--window-hours", type=float)
     parser.add_argument("--events", action="store_true")
+    parser.add_argument("--bases", action="store_true")
     args = parser.parse_args(argv)
     url = args.url or read_json(SITE).get("prometheus_url")
     if not url:
@@ -423,6 +478,8 @@ def main(argv=None, out=sys.stdout):
     if slow is None or stall is None:
         raise SystemExit(f"nfs_stalls: no slow and stall thresholds exported for {args.mount}")
     report(samples(fetch_samples(prom, args.mount, start, end), stall), [when(s) for s in args.split], out)
+    if args.bases:
+        report_bases(fetch_bases(prom, args.mount, start, end), out)
     rule = read_json(args.usage).get("io") or {}
     given = {
         "share": args.share if args.share is not None else rule.get("share"),

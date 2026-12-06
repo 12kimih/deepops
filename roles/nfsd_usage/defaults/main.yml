@@ -1,0 +1,23 @@
+---
+# nfsd_usage -- what an NFS server's nfsd does for each client and person, by export,
+# measured in nfsd itself (cluster_tools.nfsd_usage running a bpftrace program,
+# files/nfsd-usage.bt): every NFS request and its time in an nfsd thread, the bytes and
+# calls of reads and writes, and the COMMITs, per client address, uid and export, as
+# node_exporter textfile counters. The I/O rule's measured basis (roles/prometheus rules
+# io-usage.yml, slurm_usage_report_io_basis): a person's share of a disk measured where
+# the load lands, with no estimate between people. docs/slurm-cluster/io-fairness.md.
+# Before the first deploy run playbooks/slurm-cluster/nfsd-usage-probe.yml on the server.
+
+# present or absent (docs/deepops/component-state.md); a deploy sets it from
+# deepops_components.
+nfsd_usage_state: present
+
+# Each NFS client's address and its inventory name, as the server sees the address
+# (the client's source address): by default each host of slurm-nfs-client at its
+# ansible_host. An address not here is labelled by itself (nfsd_usage_unknown_clients).
+nfsd_usage_clients: >-
+  {%- set ns = namespace(out={}) -%}
+  {%- for host in groups['slurm-nfs-client'] | default([]) -%}
+  {%- set ns.out = ns.out | combine({hostvars[host].ansible_host | default(host): host}) -%}
+  {%- endfor -%}
+  {{ ns.out }}

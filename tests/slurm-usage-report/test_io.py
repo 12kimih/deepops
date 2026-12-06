@@ -264,6 +264,7 @@ class Collect(unittest.TestCase):
         averaged over (rules.figures) from these constants: they are the rule file's."""
         rules = (ROLES / "prometheus/files/rules/io-usage.yml").read_text()
         heavy = rules.split("- record: user_mount:disk_share:heavy", 1)[1].split("- alert:", 1)[0]
+        heavy = heavy.split("- record:", 1)[0]
         self.assertEqual(
             heavy.count(f"[{io_report.OVER_MINUTES}m]"), 2, "the share's mean and the slow nodes"
         )
@@ -675,6 +676,21 @@ class IoCancel(unittest.TestCase):
                 _, calls, saved = self.run_io(self.held(m, unproven=everyone), d, NOW + (m - 30) * 60)
                 self.assertEqual(calls, [], "nothing cancelled")
             self.assertNotIn("cancelled", {k for k, v in saved.items() if v})
+
+    def test_what_the_server_measured_from_a_node_with_no_job_is_told_never_cancelled(self):
+        """On the measured basis a person's NFS I/O from a node they run no job on (a
+        process outside Slurm) is their own source: in their share and their DM, never a
+        cancel's target."""
+        person = {"mount": "/home", "share": 0.5, "seconds": 0.5, "logins": [], "held": 1800,
+                  "jobs": [("n1", "7", 0.1)], "proven": [("n1", "7", 0.1)], "nodes": [("n2", 0.4)]}  # fmt: skip
+        rows = io_report.parts(person)
+        self.assertEqual(rows[0], {"node": "n2", "hosts": ["n2"], "share": 0.4, "proven": 0.4})
+        self.assertEqual(io_report.source_name(rows[0]), "Slurm 잡 밖 프로세스")
+        self.assertEqual(
+            [s["job"] for s in io_report.targets(person, 0.25)], ["7"], "the job, never the node's own"
+        )
+        self.assertEqual(io_report.targets(person, 0.6), [], "under the share")
+        self.assertIn("- `n2` Slurm 잡 밖 프로세스: 40%", io_report.dm_text(person, 0.25, ["n1"], WINDOW))
 
     def test_rules_that_record_no_proven_part_cancel_nothing_and_fail_the_run(self):
         with tempfile.TemporaryDirectory() as d:
