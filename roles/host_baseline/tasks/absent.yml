@@ -37,250 +37,240 @@
              | difference(host_baseline_query.stdout_lines | dpkg_packages('config-files'))
           if ansible_facts.os_family == 'Debian' else host_baseline_absent_packages }}
 
-    # ufw's removal stops it first when it is enabled (its prerm runs ufw-init stop),
-    # which resets the iptables filter policies to ACCEPT and drops its chains: on a host
-    # that still relies on it that opens the firewall. Disabled (ENABLED=no, as where the
-    # nftables ingress and egress policies replace it), the stop is skipped and nothing
-    # else is touched, nftables' own tables least of all.
-    - name: Read whether ufw is enabled before removing it
-      ansible.builtin.command:
-        argv: [grep, -qsE, '^ENABLED=(yes|YES)', /etc/ufw/ufw.conf]
-      register: host_baseline_ufw_enabled
-      changed_when: false
-      failed_when: false  # 1: disabled; 2: no ufw.conf (a removed, unpurged ufw): disabled too
-      check_mode: false  # read-only; --check needs the result
-      when: "'ufw' in host_baseline_present"
-
-    - name: Refuse to remove an enabled ufw
-      ansible.builtin.assert:
-        that: host_baseline_ufw_enabled.rc != 0
-        fail_msg: >-
-          ufw is enabled on {{ inventory_hostname }}: removing it would reset the firewall
-          to accept everything. Disable it (ufw disable) once the nftables policies
-          (ingress_policy, egress_policy) cover the host, then run again.
-        quiet: true
-      when: "'ufw' in host_baseline_present"
-
-    # What the host needs is marked installed by name before the plan, so no removal can
-    # take it as a dependency nothing else holds, whichever role ran first: a desktop's
-    # purge would have autoremoved libopengl0, which jobs load and which the driver role
-    # installs by name only once it runs (2026-11-22). Only what is installed and marked
-    # automatic, and only names given whole: a pattern (linux-image-*) also matches the
-    # old kernels, which must stay automatic for apt to remove them; patterns are kept by
-    # the refusal below. Nothing is installed.
-    - name: Read which packages the host needs are installed (Debian)
-      ansible.builtin.command:
-        argv: >-
-          {{ ['dpkg-query', '-W', '-f', '${db:Status-Abbrev} ${binary:Package}\n']
-             + (host_baseline_protected_packages + _host_baseline_recorded) | reject('search', '[*?\[]') | list }}
-      register: host_baseline_needed
-      changed_when: false
-      failed_when: host_baseline_needed.rc > 1
-      check_mode: false  # read-only; --check needs the result
-      when:
-        - ansible_facts.os_family == 'Debian'
-        - host_baseline_installed | length > 0
-
-    - name: Read which packages apt installed only as dependencies (Debian)
-      ansible.builtin.command:
-        argv: [apt-mark, showauto]
-      register: host_baseline_auto
-      changed_when: false
-      check_mode: false  # read-only; --check needs the result
-      when:
-        - ansible_facts.os_family == 'Debian'
-        - host_baseline_installed | length > 0
-
-    - name: Note the needed packages still marked automatic (Debian)
-      ansible.builtin.set_fact:
-        host_baseline_unmarked: >-
-          {{ host_baseline_needed.stdout_lines | dpkg_packages('installed')
-             | map('regex_replace', ':.*$', '') | unique | intersect(host_baseline_auto.stdout_lines) | list
-             if ansible_facts.os_family == 'Debian' else [] }}
-      when: host_baseline_installed | length > 0
-
-    - name: Mark them installed by name (Debian)
-      change_command:
-        argv: "{{ ['apt-mark', 'manual'] + host_baseline_unmarked }}"
-      when:
-        - host_baseline_installed | length > 0
-        - host_baseline_unmarked | length > 0
-
-    # apt-get -s works out, without changing anything, what removing the installed ones
-    # takes with them: their reverse dependencies, and with --autoremove the packages apt
-    # installed only as their dependencies. What apt would autoremove already is not this
-    # removal's: it stays. A package a person or a role installed by name is marked
-    # manual and is never autoremoved; both simulations see the packages just marked as
-    # such (_host_baseline_simulate), so a preview plans what the run will do.
-    - name: Note what was already unneeded (Debian)
-      ansible.builtin.command:
-        argv: "{{ _host_baseline_simulation + ['autoremove'] }}"
-      register: host_baseline_unneeded_before
-      changed_when: false
-      check_mode: false  # read-only; --check needs the result
-      when:
-        - ansible_facts.os_family == 'Debian'
-        - host_baseline_installed | length > 0
-
-    - name: Work out what removing them would take with them (Debian)
-      ansible.builtin.command:
-        argv: "{{ _host_baseline_simulation + ['remove', '--autoremove'] + host_baseline_installed }}"
-      register: host_baseline_plan
-      changed_when: false
-      check_mode: false  # read-only; --check needs the result
-      when:
-        - ansible_facts.os_family == 'Debian'
-        - host_baseline_installed | length > 0
-
-    # What goes: the installed ones and what apt takes with them; the ones in rc already
-    # have only their purge to be judged.
-    - name: Note what the removal takes
-      ansible.builtin.set_fact:
-        host_baseline_removal: >-
-          {{ (host_baseline_installed
-              + (host_baseline_plan.stdout | default('') | regex_findall('(?m)^(?:Purg|Remv) (\S+)')
-                 | difference(host_baseline_unneeded_before.stdout | default('') | regex_findall('(?m)^Remv (\S+)'))))
-             | unique | list
-             if ansible_facts.os_family == 'Debian' else host_baseline_present }}
-        host_baseline_removed_already: "{{ host_baseline_present | difference(host_baseline_installed) }}"
-      when: host_baseline_present | length > 0
-
-    # A removal of another architecture's packages alone (an i386 left by a desktop driver):
-    # every name carries an architecture that is not the host's.
-    - name: Note whether the removal is another architecture's alone (Debian)
-      ansible.builtin.set_fact:
-        host_baseline_removal_foreign: >-
-          {{ ansible_facts.os_family == 'Debian' and host_baseline_removal | length > 0
-             and host_baseline_removal | reject('search', ':(?!' ~ (ansible_facts.architecture | deb_architecture) ~ '$|all$)') | list | length == 0 }}
-      when: host_baseline_present | length > 0
-
-    # What apt would take beyond the packages named whole: none of it may be protected (a
-    # setting's pattern, or a package a component records, either a shell pattern), checked
-    # before anything goes; a protected package an absent pattern matches is refused too
-    # (plugins/filter/packages.py).
-    - name: Refuse a removal that takes a protected package with it
-      ansible.builtin.assert:
-        that: host_baseline_taken | length == 0
-        fail_msg: >-
-          Removing {{ host_baseline_present | join(', ') }} would also remove
-          {{ host_baseline_taken | join(', ') }}, which this host needs (a component
-          records it, or host_baseline_protected_packages names it). Name fewer
-          packages, or remove that component first.
-        quiet: true
-      vars:
-        host_baseline_taken: >-
-          {{ host_baseline_removal
-             | packages_protected_taken(host_baseline_absent_packages, host_baseline_protected_packages + _host_baseline_recorded) }}
-      when: host_baseline_present | length > 0
-
-    # What each package's scripts would do (library/purge_plan, the judgment its purge gets
-    # too): a removal that would act on what a package that stays has (a unit it ships or
-    # the host runs, a path it lists) is refused before anything goes. A removal runs the
-    # package's current scripts, so one that only runs what the plan cannot read goes on,
-    # said below and held to the host's units.
-    - name: Judge what removing them would do (Debian)
-      purge_plan:
-        names: "{{ host_baseline_removal + host_baseline_removed_already }}"
-        reviewed: "{{ host_baseline_purge_reviewed }}"
-      register: host_baseline_judged
-      check_mode: false  # read-only; --check needs the result
-      when:
-        - ansible_facts.os_family == 'Debian'
-        - host_baseline_present | length > 0
-
-    - name: Refuse a removal that would act on what stays (Debian)
-      ansible.builtin.assert:
-        that: host_baseline_judged.refused | length == 0
-        fail_msg: >-
-          Removing these would act on what a package that stays has:
-          {% for name, reasons in host_baseline_judged.refused | dictsort %}{{ name }} ({{ reasons | join('; ') }}){{ '; ' if not loop.last }}{% endfor %}.
-          Nothing was removed. Read their prerm and postrm (/var/lib/dpkg/info), then
-          remove them by hand, or name them in host_baseline_purge_reviewed.
-        quiet: true
-      when:
-        - ansible_facts.os_family == 'Debian'
-        - host_baseline_present | length > 0
-
-    # apt may also install a package to satisfy an alternative the removed one met
-    # (removing a web server can pull in a text browser), so both are shown.
-    - name: Report the packages that will be removed or installed in their place
-      ansible.builtin.debug:
-        msg: >-
-          {{ inventory_hostname }} will lose: {{ host_baseline_removal | join(', ') }}
-          {{ '; will gain: ' ~ (host_baseline_plan.stdout | regex_findall('(?m)^Inst (\S+)') | join(', '))
-          if host_baseline_plan.stdout | default('') is search('(?m)^Inst ') else '' }}
-          {%- if host_baseline_judged.unjudged %}; their removal runs what is not known to stay
-          within their own (held to the host's units):
-          {% for name, reasons in host_baseline_judged.unjudged | dictsort %}{{ name }} ({{ reasons | join('; ') }}){{ ', ' if not loop.last }}{% endfor %}{% endif %}
-      when:
-        - ansible_facts.os_family == 'Debian'
-        - host_baseline_removal | length > 0
-
-    # The units the host keeps up are read before anything goes and again after, whatever
-    # happened in between (units_before.yml, units_after.yml): a package's script that
-    # stops or disables a unit which is not its own fails the run here, the unit started
-    # again, instead of leaving it down unseen. The units the packages ship are theirs.
-    - name: Remove them, holding the host's units
+    # Everything below needs something declared absent on the host, and only that: one
+    # guard, so no task reads a fact noted for a removal that is not happening.
+    - name: Remove what of them is on the host
       when: host_baseline_present | length > 0
       block:
-        - name: Read the units the host keeps up before the removal
-          ansible.builtin.include_tasks: units_before.yml
-          vars:
-            host_baseline_units_packages: "{{ host_baseline_removal + host_baseline_removed_already }}"
+        # ufw's removal stops it first when it is enabled (its prerm runs ufw-init stop),
+        # which resets the iptables filter policies to ACCEPT and drops its chains: on a
+        # host that still relies on it that opens the firewall. Disabled (ENABLED=no, as
+        # where the nftables ingress and egress policies replace it), the stop is skipped
+        # and nothing else is touched, nftables' own tables least of all.
+        - name: Read whether ufw is enabled before removing it
+          ansible.builtin.command:
+            argv: [grep, -qsE, '^ENABLED=(yes|YES)', /etc/ufw/ufw.conf]
+          register: host_baseline_ufw_enabled
+          changed_when: false
+          failed_when: false  # 1: disabled; 2: no ufw.conf (a removed, unpurged ufw): disabled too
+          check_mode: false  # read-only; --check needs the result
+          when: "'ufw' in host_baseline_present"
 
-        - name: Take the snaps out before snapd
-          ansible.builtin.include_tasks: snaps.yml
-          when: "'snapd' in host_baseline_removal | map('regex_replace', ':.*$', '') | list"
+        - name: Refuse to remove an enabled ufw
+          ansible.builtin.assert:
+            that: host_baseline_ufw_enabled.rc != 0
+            fail_msg: >-
+              ufw is enabled on {{ inventory_hostname }}: removing it would reset the firewall
+              to accept everything. Disable it (ufw disable) once the nftables policies
+              (ingress_policy, egress_policy) cover the host, then run again.
+            quiet: true
+          when: "'ufw' in host_baseline_present"
 
-        # Removed, not purged: the purge is judged once each package's own scripts have
-        # stopped what was its own.
-        - name: Remove the packages declared absent
-          ansible.builtin.package:
-            name: "{{ host_baseline_removal }}"
-            state: absent
-          register: host_baseline_removed_native
+        - name: Plan the removal of the installed ones (Debian)
           when:
-            - host_baseline_removal | length > 0
-            - not host_baseline_removal_foreign
+            - ansible_facts.os_family == 'Debian'
+            - host_baseline_installed | length > 0
+          block:
+            # What the host needs is marked installed by name before the plan, so no removal
+            # can take it as a dependency nothing else holds, whichever role ran first: a
+            # desktop's purge would have autoremoved libopengl0, which jobs load and which
+            # the driver role installs by name only once it runs (2026-11-22). Only what is
+            # installed and marked automatic, and only names given whole: a pattern
+            # (linux-image-*) also matches the old kernels, which must stay automatic for
+            # apt to remove them; patterns are kept by the refusal below. Nothing is
+            # installed.
+            - name: Read which packages the host needs are installed (Debian)
+              ansible.builtin.command:
+                argv: >-
+                  {{ ['dpkg-query', '-W', '-f', '${db:Status-Abbrev} ${binary:Package}\n']
+                     + (host_baseline_protected_packages + _host_baseline_recorded) | reject('search', '[*?\[]') | list }}
+              register: host_baseline_needed
+              changed_when: false
+              failed_when: host_baseline_needed.rc > 1
+              check_mode: false  # read-only; --check needs the result
 
-        # Every package another architecture's (tasks_from: foreign_architectures): its
-        # Essential packages (libc6:i386) are essential to its own programs only, which go
-        # with them, and apt refuses them without being told; the module cannot tell it.
-        - name: Remove the packages of another architecture (Debian)
-          change_command:
-            argv: "{{ ['apt-get', '-o', deepops_apt_mark ~ '=host_baseline', 'remove', '-y', '-q', '--allow-remove-essential'] + host_baseline_removal }}"
-          environment:
-            DEBIAN_FRONTEND: noninteractive
-          register: host_baseline_removed_foreign
-          when:
-            - host_baseline_removal | length > 0
-            - host_baseline_removal_foreign
+            - name: Read which packages apt installed only as dependencies (Debian)
+              ansible.builtin.command:
+                argv: [apt-mark, showauto]
+              register: host_baseline_auto
+              changed_when: false
+              check_mode: false  # read-only; --check needs the result
 
-        - name: Plan the purge of what was removed (Debian)
-          ansible.builtin.include_tasks: purge_plan.yml
+            - name: Note the needed packages still marked automatic (Debian)
+              ansible.builtin.set_fact:
+                host_baseline_unmarked: >-
+                  {{ host_baseline_needed.stdout_lines | dpkg_packages('installed')
+                     | map('regex_replace', ':.*$', '') | unique | intersect(host_baseline_auto.stdout_lines) | list }}
+
+            - name: Mark them installed by name (Debian)
+              change_command:
+                argv: "{{ ['apt-mark', 'manual'] + host_baseline_unmarked }}"
+              when: host_baseline_unmarked | length > 0
+
+            # apt-get -s works out, without changing anything, what removing the installed
+            # ones takes with them: their reverse dependencies, and with --autoremove the
+            # packages apt installed only as their dependencies. What apt would autoremove
+            # already is not this removal's: it stays. A package a person or a role
+            # installed by name is marked manual and is never autoremoved; both simulations
+            # see the packages just marked as such (_host_baseline_simulate), so a preview
+            # plans what the run will do.
+            - name: Note what was already unneeded (Debian)
+              ansible.builtin.command:
+                argv: "{{ _host_baseline_simulation + ['autoremove'] }}"
+              register: host_baseline_unneeded_before
+              changed_when: false
+              check_mode: false  # read-only; --check needs the result
+
+            - name: Work out what removing them would take with them (Debian)
+              ansible.builtin.command:
+                argv: "{{ _host_baseline_simulation + ['remove', '--autoremove'] + host_baseline_installed }}"
+              register: host_baseline_plan
+              changed_when: false
+              check_mode: false  # read-only; --check needs the result
+
+        # What goes: the installed ones and what apt takes with them; the ones in rc already
+        # have only their purge to be judged.
+        - name: Note what the removal takes
+          ansible.builtin.set_fact:
+            host_baseline_removal: >-
+              {{ (host_baseline_installed
+                  + (host_baseline_plan.stdout | default('') | regex_findall('(?m)^(?:Purg|Remv) (\S+)')
+                     | difference(host_baseline_unneeded_before.stdout | default('') | regex_findall('(?m)^Remv (\S+)'))))
+                 | unique | list
+                 if ansible_facts.os_family == 'Debian' else host_baseline_present }}
+            host_baseline_removed_already: "{{ host_baseline_present | difference(host_baseline_installed) }}"
+
+        # A removal of another architecture's packages alone (an i386 left by a desktop
+        # driver): every name carries an architecture that is not the host's.
+        - name: Note whether the removal is another architecture's alone (Debian)
+          ansible.builtin.set_fact:
+            host_baseline_removal_foreign: >-
+              {{ ansible_facts.os_family == 'Debian' and host_baseline_removal | length > 0
+                 and host_baseline_removal | reject('search', ':(?!' ~ (ansible_facts.architecture | deb_architecture) ~ '$|all$)') | list | length == 0 }}
+
+        # What apt would take beyond the packages named whole: none of it may be protected
+        # (a setting's pattern, or a package a component records, either a shell pattern),
+        # checked before anything goes; a protected package an absent pattern matches is
+        # refused too (plugins/filter/packages.py).
+        - name: Refuse a removal that takes a protected package with it
+          ansible.builtin.assert:
+            that: host_baseline_taken | length == 0
+            fail_msg: >-
+              Removing {{ host_baseline_present | join(', ') }} would also remove
+              {{ host_baseline_taken | join(', ') }}, which this host needs (a component
+              records it, or host_baseline_protected_packages names it). Name fewer
+              packages, or remove that component first.
+            quiet: true
           vars:
-            host_baseline_purge_names: "{{ host_baseline_removal + host_baseline_removed_already }}"
+            host_baseline_taken: >-
+              {{ host_baseline_removal
+                 | packages_protected_taken(host_baseline_absent_packages, host_baseline_protected_packages + _host_baseline_recorded) }}
+
+        # What each package's scripts would do (library/purge_plan, the judgment its purge
+        # gets too): a removal that would act on what a package that stays has (a unit it
+        # ships or the host runs, a path it lists) is refused before anything goes. A
+        # removal runs the package's current scripts, so one that only runs what the plan
+        # cannot read goes on, said below and held to the host's units.
+        - name: Judge what removing them would do (Debian)
+          purge_plan:
+            names: "{{ host_baseline_removal + host_baseline_removed_already }}"
+            reviewed: "{{ host_baseline_purge_reviewed }}"
+          register: host_baseline_judged
+          check_mode: false  # read-only; --check needs the result
           when: ansible_facts.os_family == 'Debian'
 
-        - name: Purge what was removed (Debian)
-          ansible.builtin.include_tasks: purge.yml
+        - name: Refuse a removal that would act on what stays (Debian)
+          ansible.builtin.assert:
+            that: host_baseline_judged.refused | length == 0
+            fail_msg: >-
+              Removing these would act on what a package that stays has:
+              {% for name, reasons in host_baseline_judged.refused | dictsort %}{{ name }} ({{ reasons | join('; ') }}){{ '; ' if not loop.last }}{% endfor %}.
+              Nothing was removed. Read their prerm and postrm (/var/lib/dpkg/info), then
+              remove them by hand, or name them in host_baseline_purge_reviewed.
+            quiet: true
           when: ansible_facts.os_family == 'Debian'
-      always:
-        - name: Refuse a removal that left a unit of the host down
-          ansible.builtin.include_tasks: units_after.yml
-          vars:
-            host_baseline_units_change: "removing {{ (host_baseline_removal + host_baseline_removed_already) | join(', ') }}"
 
-    # A preview removes nothing, so an install later in the run that needs the removal
-    # (another driver's packages in the way) would fail its own preview: what the run
-    # would remove is noted for it (plugins/action/repo_package.py), as package_repos
-    # notes a repository it would add.
-    - name: Note what the preview leaves for the run to remove
-      ansible.builtin.set_fact:
-        host_baseline_unremoved: "{{ (host_baseline_unremoved | default([]) + host_baseline_removal) | unique }}"
-      when:
-        - ansible_check_mode
-        - (host_baseline_removed_native is changed or host_baseline_removed_foreign is changed)
+        # apt may also install a package to satisfy an alternative the removed one met
+        # (removing a web server can pull in a text browser), so both are shown.
+        - name: Report the packages that will be removed or installed in their place
+          ansible.builtin.debug:
+            msg: >-
+              {{ inventory_hostname }} will lose: {{ host_baseline_removal | join(', ') }}
+              {{ '; will gain: ' ~ (host_baseline_plan.stdout | regex_findall('(?m)^Inst (\S+)') | join(', '))
+              if host_baseline_plan.stdout | default('') is search('(?m)^Inst ') else '' }}
+              {%- if host_baseline_judged.unjudged %}; their removal runs what is not known to stay
+              within their own (held to the host's units):
+              {% for name, reasons in host_baseline_judged.unjudged | dictsort %}{{ name }} ({{ reasons | join('; ') }}){{ ', ' if not loop.last }}{% endfor %}{% endif %}
+          when:
+            - ansible_facts.os_family == 'Debian'
+            - host_baseline_removal | length > 0
+
+        # The units the host keeps up are read before anything goes and again after,
+        # whatever happened in between (units_before.yml, units_after.yml): a package's
+        # script that stops or disables a unit which is not its own fails the run here, the
+        # unit started again, instead of leaving it down unseen. The units the packages ship
+        # are theirs.
+        - name: Remove them, holding the host's units
+          block:
+            - name: Read the units the host keeps up before the removal
+              ansible.builtin.include_tasks: units_before.yml
+              vars:
+                host_baseline_units_packages: "{{ host_baseline_removal + host_baseline_removed_already }}"
+
+            - name: Take the snaps out before snapd
+              ansible.builtin.include_tasks: snaps.yml
+              when: "'snapd' in host_baseline_removal | map('regex_replace', ':.*$', '') | list"
+
+            # Removed, not purged: the purge is judged once each package's own scripts have
+            # stopped what was its own.
+            - name: Remove the packages declared absent
+              ansible.builtin.package:
+                name: "{{ host_baseline_removal }}"
+                state: absent
+              register: host_baseline_removed_native
+              when:
+                - host_baseline_removal | length > 0
+                - not host_baseline_removal_foreign
+
+            # Every package another architecture's (tasks_from: foreign_architectures): its
+            # Essential packages (libc6:i386) are essential to its own programs only, which
+            # go with them, and apt refuses them without being told; the module cannot tell
+            # it.
+            - name: Remove the packages of another architecture (Debian)
+              change_command:
+                argv: "{{ ['apt-get', '-o', deepops_apt_mark ~ '=host_baseline', 'remove', '-y', '-q', '--allow-remove-essential'] + host_baseline_removal }}"
+              environment:
+                DEBIAN_FRONTEND: noninteractive
+              register: host_baseline_removed_foreign
+              when:
+                - host_baseline_removal | length > 0
+                - host_baseline_removal_foreign
+
+            - name: Plan the purge of what was removed (Debian)
+              ansible.builtin.include_tasks: purge_plan.yml
+              vars:
+                host_baseline_purge_names: "{{ host_baseline_removal + host_baseline_removed_already }}"
+              when: ansible_facts.os_family == 'Debian'
+
+            - name: Purge what was removed (Debian)
+              ansible.builtin.include_tasks: purge.yml
+              when: ansible_facts.os_family == 'Debian'
+          always:
+            - name: Refuse a removal that left a unit of the host down
+              ansible.builtin.include_tasks: units_after.yml
+              vars:
+                host_baseline_units_change: "removing {{ (host_baseline_removal + host_baseline_removed_already) | join(', ') }}"
+
+        # A preview removes nothing, so an install later in the run that needs the removal
+        # (another driver's packages in the way) would fail its own preview: what the run
+        # would remove is noted for it (plugins/action/repo_package.py), as package_repos
+        # notes a repository it would add.
+        - name: Note what the preview leaves for the run to remove
+          ansible.builtin.set_fact:
+            host_baseline_unremoved: "{{ (host_baseline_unremoved | default([]) + host_baseline_removal) | unique }}"
+          when:
+            - ansible_check_mode
+            - (host_baseline_removed_native is changed or host_baseline_removed_foreign is changed)
 
 # Only after this run removed something, and only daemons whose own main process runs
 # a removed program (files/orphan-services): stopped, never disabled.
