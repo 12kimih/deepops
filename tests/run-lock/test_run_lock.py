@@ -1,10 +1,13 @@
-"""plugins/callback/run_lock.py: one run that changes hosts at a time per inventory.
+"""plugins/callback/run_lock.py: one run that changes hosts at a time per cluster.
 
 A rolling upgrade rebooted a node while a Slurm deploy run beside it was configuring
-it (2026-11-23). A second real run against the same inventory now stops before its
-first play, naming the first; previews and other inventories run.
+it (2026-11-23). A second real run against the same inventory, or against the same
+cluster from another account or clone, now stops before its first play, naming the
+first; previews and other inventories run. Another account is stood in for by another
+home (its own account locks) sharing one temporary directory as the shared one.
 """
 
+import getpass
 import importlib.util
 import os
 import signal
@@ -14,6 +17,8 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
@@ -72,6 +77,89 @@ class Lock(unittest.TestCase):
         self.assertIsNone(held_by)
 
 
+class Files(unittest.TestCase):
+    """Who can open a lock file, and what a run does with one it cannot write."""
+
+    def setUp(self):
+        self.base = tempfile.mkdtemp()
+        self.addCleanup(subprocess.run, ["rm", "-rf", self.base])
+        self.lock = run_lock.deploy_lock
+
+    def test_the_shared_directory_is_used_only_when_nobody_else_can_enter(self):
+        shared = os.path.join(self.base, "shared")
+        self.assertIn("does not exist (roles/deploy_lock", self.lock.shared_dir(shared)[1])
+        os.mkdir(shared)
+        os.chmod(shared, 0o3777)
+        self.assertEqual(self.lock.shared_dir(shared), (None, f"{shared} lets every account in (mode 3777)"))
+        os.chmod(shared, 0o3770)
+        self.assertEqual(self.lock.shared_dir(shared), (shared, None))
+        self.addCleanup(setattr, self.lock, "SYSTEM_SHARED", self.lock.SYSTEM_SHARED)
+        self.lock.SYSTEM_SHARED = shared  # the system path: root's only
+        self.assertEqual(self.lock.shared_dir(shared), (None, f"{shared} is not a directory owned by root"))
+
+    def test_a_lock_made_in_the_shared_directory_is_its_groups_whatever_the_umask(self):
+        shared = os.path.join(self.base, "shared")
+        os.mkdir(shared)
+        os.chmod(shared, 0o3770)
+        old = os.umask(0o077)
+        self.addCleanup(os.umask, old)
+        fd, _ = self.lock.acquire(self.lock.cluster_path("x-cluster", shared), "run")
+        self.addCleanup(os.close, fd)
+        self.assertEqual(oct(os.fstat(fd).st_mode & 0o7777), "0o660")
+        fd2, _ = self.lock.acquire(os.path.join(self.base, "own", "a.lock"), "run")
+        self.addCleanup(os.close, fd2)
+        self.assertEqual(oct(os.fstat(fd2).st_mode & 0o7777), "0o600")  # the account's own
+
+    def test_a_file_it_cannot_write_is_locked_read_only_and_a_link_never_followed(self):
+        path = os.path.join(self.base, "cluster-x.lock")
+        Path(path).write_text("an earlier run")
+        os.chmod(path, 0o400)
+        fd, held_by = self.lock.acquire(path, "this run")
+        self.assertIsNone(held_by)
+        self.assertEqual(self.lock.acquire(path, "a third run"), (None, "an earlier run"))
+        os.close(fd)
+        os.symlink(path, os.path.join(self.base, "link.lock"))
+        with self.assertRaises(OSError):
+            self.lock.acquire(os.path.join(self.base, "link.lock"), "run")
+
+    def test_a_system_id_names_its_lock_and_anything_else_is_hashed(self):
+        self.assertEqual(self.lock.cluster_path("org-cluster", "/d"), "/d/cluster-org-cluster.lock")
+        self.assertRegex(self.lock.cluster_path("../x y", "/d"), r"^/d/cluster-[0-9a-f]{16}\.lock$")
+
+    def test_the_role_lays_down_the_path_the_runs_use(self):
+        defaults = yaml.safe_load((ROOT / "roles" / "deploy_lock" / "defaults" / "main.yml").read_text())
+        self.assertEqual(defaults["deploy_lock_dir"], self.lock.SYSTEM_SHARED)
+
+    def test_holders_come_from_the_kernels_table(self):
+        path = os.path.join(self.base, "a.lock")
+        fd, _ = self.lock.acquire(path, None, shared=True)
+        self.addCleanup(os.close, fd)
+        self.assertEqual(len(self.lock.holders(path)), 1)
+        self.assertIn(f"pid {os.getpid()}: ", self.lock.holders(path)[0])
+        self.assertEqual(self.lock.holders(os.path.join(self.base, "missing")), [])
+
+
+class TestPlays(unittest.TestCase):
+    """unrecorded.env() under the check: each test's plays have lock directories of
+    their own inside the check's, so tests side by side never hold each other's lock."""
+
+    def test_each_environment_has_its_own_lock_directories_inside_the_checks(self):
+        base = tempfile.mkdtemp()
+        self.addCleanup(subprocess.run, ["rm", "-rf", base])
+        check = {
+            "DEEPOPS_RUN_LOCKS": os.path.join(base, "run"),
+            "DEEPOPS_SHARED_LOCKS": os.path.join(base, "shared"),
+        }
+        for d in check.values():
+            os.mkdir(d, 0o700)
+        one, two = unrecorded.env(base=check), unrecorded.env(base=check)
+        for name, parent in check.items():
+            self.assertEqual(os.path.dirname(one[name]), parent)
+            self.assertNotEqual(one[name], two[name])
+        self.assertEqual(unrecorded.env(base=check, DEEPOPS_RUN_LOCKS="/mine")["DEEPOPS_RUN_LOCKS"], "/mine")
+        self.assertNotIn("DEEPOPS_RUN_LOCKS", unrecorded.env(base={"HOME": base}))  # outside the check
+
+
 class Runs(unittest.TestCase):
     """ansible-playbook with only this callback, the lock in a throwaway home."""
 
@@ -82,14 +170,34 @@ class Runs(unittest.TestCase):
         (d / "callbacks" / "run_lock.py").symlink_to(PLUGIN)
         (d / "play.yml").write_text(PLAY)
         self.play = d / "play.yml"
+        self.shared = d / "shared"  # stands in for /run/deepops-locks
+        self.shared.mkdir(mode=0o770)
         self.env = {**unrecorded.env(), "HOME": str(d), "ANSIBLE_CALLBACK_PLUGINS": str(d / "callbacks"),
                     "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg"), "ANSIBLE_LOCALHOST_WARNING": "false",
-                    "ANSIBLE_GATHERING": "explicit"}  # fmt: skip
+                    "ANSIBLE_GATHERING": "explicit", "DEEPOPS_SHARED_LOCKS": str(self.shared),
+                    "DEEPOPS_RUN_LOCKS": str(d / "run-locks")}  # fmt: skip
+        self.dir = d
 
-    def run_play(self, *args, inventory="localhost,"):
+    def inventory(self, clone, system_id):
+        """An inventory in its own clone declaring SYSTEM_ID, as a site config does."""
+        inv = self.dir / clone / "config"
+        (inv / "group_vars").mkdir(parents=True)
+        (self.dir / clone / ".git").mkdir()
+        (inv / "inventory").write_text("[slurm-cluster]\nlocalhost ansible_connection=local\n")
+        (inv / "group_vars" / "slurm-cluster.yml").write_text(
+            f'site_id: {system_id}\ncluster_info:\n  name: "{{{{ site_id }}}}"\n'
+        )
+        return str(inv / "inventory")
+
+    def wait_for(self, path):
+        deadline = time.monotonic() + unrecorded.TIMEOUT
+        while not (os.path.exists(path) and os.path.getsize(path)) and time.monotonic() < deadline:
+            time.sleep(0.2)
+
+    def run_play(self, *args, inventory="localhost,", env=None):
         return subprocess.run(
             [str(BIN / "ansible-playbook"), "-i", inventory, *args, str(self.play)],
-            env=self.env, capture_output=True, text=True, timeout=unrecorded.TIMEOUT,
+            env=env or self.env, capture_output=True, text=True, timeout=unrecorded.TIMEOUT,
         )  # fmt: skip
 
     def test_a_second_real_run_stops_and_a_preview_or_other_inventory_runs(self):
@@ -98,13 +206,12 @@ class Runs(unittest.TestCase):
             env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )  # fmt: skip
         self.addCleanup(first.kill)
-        lock = run_lock.lock_path(["localhost,"], os.path.join(self.env["HOME"], ".cache/deepops/run-locks"))
-        deadline = time.monotonic() + unrecorded.TIMEOUT
-        while not (os.path.exists(lock) and os.path.getsize(lock)) and time.monotonic() < deadline:
-            time.sleep(0.2)
+        self.wait_for(run_lock.lock_path(["localhost,"], self.env["DEEPOPS_RUN_LOCKS"]))
         second = self.run_play()
         self.assertEqual(second.returncode, 4, second.stdout + second.stderr)
-        self.assertIn("Another run against this inventory is under way (pid", second.stderr)
+        self.assertIn(
+            f"Another run against this inventory is under way ({getpass.getuser()}, pid", second.stderr
+        )
         self.assertNotIn("PLAY [", second.stdout)
         self.assertEqual(self.run_play("--check").returncode, 0)
         self.assertEqual(self.run_play(inventory="127.0.0.1,").returncode, 0)
@@ -116,9 +223,11 @@ class Runs(unittest.TestCase):
         self.assertEqual(third.returncode, 0, third.stdout + third.stderr)
 
     def test_a_run_and_a_preview_stop_while_the_checkouts_move(self):
-        base = os.path.join(self.env["HOME"], ".cache/deepops/run-locks")
-        fd = run_lock.deploy_lock.hold_checkouts("pid 7, sync.py moving the shared checkouts", base)
-        self.addCleanup(os.close, fd)
+        base = self.env["DEEPOPS_RUN_LOCKS"]
+        fds, _ = run_lock.deploy_lock.hold_checkouts(
+            "pid 7, sync.py moving the shared checkouts", [str(ROOT)], base=base, shared_base=str(self.shared)
+        )
+        self.addCleanup(lambda: [os.close(fd) for fd in fds])
         for args in ((), ("--check",)):
             run = self.run_play(*args)
             self.assertEqual(run.returncode, 4, run.stdout + run.stderr)
@@ -135,17 +244,99 @@ class Runs(unittest.TestCase):
             env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )  # fmt: skip
         self.addCleanup(preview.kill)
-        base = os.path.join(self.env["HOME"], ".cache/deepops/run-locks")
+        base = self.env["DEEPOPS_RUN_LOCKS"]
         deadline = time.monotonic() + unrecorded.TIMEOUT
         while not held.exists() and preview.poll() is None and time.monotonic() < deadline:
             time.sleep(0.2)
         self.assertTrue(held.exists())
-        self.assertIsNone(run_lock.deploy_lock.hold_checkouts("sync", base))
+        # Another account's sync: its own account lock is free, the checkout's is not.
+        other = os.path.join(self.env["HOME"], "other-account")
+        held, busy = run_lock.deploy_lock.hold_checkouts(
+            "sync", [str(ROOT)], base=other, shared_base=str(self.shared)
+        )
+        self.assertEqual(held, [])
+        self.assertIn("ansible-playbook", busy[0])
         preview.send_signal(signal.SIGINT)
         preview.wait(timeout=unrecorded.TIMEOUT)
-        fd = run_lock.deploy_lock.hold_checkouts("sync", base)
-        self.assertIsNotNone(fd)
-        os.close(fd)
+        held, busy = run_lock.deploy_lock.hold_checkouts(
+            "sync", [str(ROOT)], base=base, shared_base=str(self.shared)
+        )
+        self.assertEqual((len(held), busy), (2, []))
+        for fd in held:
+            os.close(fd)
+
+    def test_a_run_of_another_account_against_the_same_cluster_stops(self):
+        first = subprocess.Popen(
+            [str(BIN / "ansible-playbook"), "-i", self.inventory("clone-a", "x-cluster"),
+             "-e", "command='sleep 30'", str(self.play)],
+            env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )  # fmt: skip
+        self.addCleanup(first.kill)
+        self.wait_for(str(self.shared / "cluster-x-cluster.lock"))
+        other = {
+            **self.env,
+            "HOME": str(self.dir / "other-home"),
+            "DEEPOPS_RUN_LOCKS": str(self.dir / "other-locks"),
+        }
+        second = self.run_play(inventory=self.inventory("clone-b", "x-cluster"), env=other)
+        self.assertEqual(second.returncode, 4, second.stdout + second.stderr)
+        self.assertIn(
+            f"Another run against x-cluster is under way ({getpass.getuser()}, pid {first.pid}", second.stderr
+        )
+        self.assertNotIn("PLAY [", second.stdout)
+        self.assertEqual(oct(os.stat(self.shared / "cluster-x-cluster.lock").st_mode & 0o777), "0o660")
+        # A preview, and a run against another cluster, go on.
+        self.assertEqual(
+            self.run_play("--check", inventory=self.inventory("clone-c", "x-cluster"), env=other).returncode,
+            0,
+        )
+        self.assertEqual(
+            self.run_play(inventory=self.inventory("clone-d", "y-cluster"), env=other).returncode, 0
+        )
+        first.send_signal(signal.SIGINT)
+        first.wait(timeout=unrecorded.TIMEOUT)
+        third = self.run_play(inventory=self.inventory("clone-e", "x-cluster"), env=other)
+        self.assertEqual(third.returncode, 0, third.stdout + third.stderr)
+        self.assertNotIn("Only this account's deploy lock", third.stdout + third.stderr)
+
+    def test_a_play_the_check_runs_opens_no_lock_outside_the_checks_scratch(self):
+        """A check's test plays held the operator's checkouts lock shared, and a sync.py
+        run meanwhile refused them: seven unrelated tests failed in a push train's check.
+        Here the lock directories are the run's own, as scripts/check.sh sets them."""
+        run = self.run_play(inventory=self.inventory("clone-a", "x-cluster"))
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertFalse(Path(self.env["HOME"], ".cache", "deepops").exists())
+        made = {p.parent.name for p in self.dir.rglob("*") if p.name.endswith((".lock", ".flock"))}
+        self.assertEqual(made, {"run-locks", "shared"})
+
+    def test_the_check_gives_its_plays_lock_directories_in_its_scratch(self):
+        text = (ROOT / "scripts" / "check.sh").read_text()
+        self.assertIn(
+            'export DEEPOPS_RUN_LOCKS="${logs}/run-locks" DEEPOPS_SHARED_LOCKS="${logs}/shared-locks"', text
+        )
+        if "DEEPOPS_RUN_LOCKS" in os.environ and "TMPDIR" in os.environ:  # run by the check
+            scratch = os.path.dirname(os.environ["TMPDIR"])
+            for name in ("DEEPOPS_RUN_LOCKS", "DEEPOPS_SHARED_LOCKS"):
+                self.assertEqual(os.path.dirname(os.environ[name]), scratch, name)
+
+    def test_a_lock_that_cannot_be_opened_stops_the_run(self):
+        lock = run_lock.lock_path(["localhost,"], self.env["DEEPOPS_RUN_LOCKS"])
+        os.makedirs(os.path.dirname(lock), mode=0o700)
+        os.symlink(self.play, lock)  # never followed
+        run = self.run_play()
+        self.assertEqual(run.returncode, 4, run.stdout + run.stderr)
+        self.assertIn("The deploy lock could not be taken (", run.stderr)
+        self.assertNotIn("PLAY [", run.stdout)
+
+    def test_without_the_shared_directory_a_run_says_so_and_holds_its_own(self):
+        self.shared.rmdir()
+        run = self.run_play(inventory=self.inventory("clone-a", "x-cluster"))
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        out = " ".join((run.stdout + run.stderr).split())
+        self.assertIn("Only this account's deploy lock is held:", out)
+        self.assertIn("against x-cluster is not seen", out)
+        plain = self.run_play()  # no system ID declared: nothing to say
+        self.assertNotIn("deploy lock", plain.stdout + plain.stderr)
 
 
 if __name__ == "__main__":

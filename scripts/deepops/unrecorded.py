@@ -59,10 +59,21 @@ def env(base=None, **extra):
     play on localhost wrote its checkout's interpreter there (discovered_interpreter_python
     under /tmp), and once that checkout was gone every later localhost play, tests in
     other checkouts and real runs delegating to localhost, failed: "The module
-    interpreter ... was not found" (2026-11-23)."""
+    interpreter ... was not found" (2026-11-23).
+
+    Under scripts/check.sh (DEEPOPS_RUN_LOCKS and DEEPOPS_SHARED_LOCKS in its scratch),
+    each environment gets lock directories of its own inside those: plays of tests side
+    by side against the same inventory (localhost,) never hold each other's lock."""
+    source = os.environ if base is None else base
+    locks = {
+        name: tempfile.mkdtemp(prefix="run-", dir=source[name])
+        for name in ("DEEPOPS_RUN_LOCKS", "DEEPOPS_SHARED_LOCKS")
+        if source.get(name) and os.path.isdir(source[name])
+    }
     return {
-        **(os.environ if base is None else base),
+        **source,
         "ANSIBLE_VAULT_PASSWORD_FILE": vault_password_file(),
+        **locks,
         **extra,
         "ANSIBLE_CALLBACK_PLUGINS": callback_dir(),
         "ANSIBLE_CACHE_PLUGIN": "memory",

@@ -145,16 +145,37 @@ package, refreshing the index and upgrading what is installed stay the modules'.
 ### One run at a time
 
 A run of `ansible-playbook` that changes hosts (anything but `--check`) holds a lock on
-its inventory until it ends (`plugins/callback/run_lock.py`). A second such run stops
-before its first play and names the run holding the lock: two runs at once interfere,
-as when a rolling upgrade rebooted a node a Slurm deploy beside it was configuring.
-Previews, ad-hoc commands and runs against another inventory (molecule) are not held
-back. Every `ansible-playbook` run, previews too, also shares one checkouts lock, which
-`scripts/deepops/sync.py` holds alone while it moves the shared checkouts: a run does
-not start while they move, and sync.py refuses while any run reads them. The locks go
-with the process however it ends, so nothing is left to clean up; they live in
-`~/.cache/deepops/run-locks`, one operator's: a run under another account, or under
-sudo with another home, is not seen.
+its cluster until it ends (`plugins/callback/run_lock.py`, the locks themselves in
+`scripts/deepops/deploy_lock.py`). A second such run stops before its first play and
+names the run holding the lock (account, pid, start time, clone and command line): two
+runs at once interfere, as when a rolling upgrade rebooted a node a Slurm deploy beside
+it was configuring. The rule is one run that changes hosts per cluster, whatever its
+playbook or `--limit`. Previews, ad-hoc commands and runs against another inventory
+(molecule) are not held back.
+
+The cluster is the system ID its inventory declares, `cluster_info.name`
+(`roles/cluster_info_defaults`): the same cluster whatever account, clone or inventory
+path a run uses. Its lock lives in `/run/deepops-locks`, which
+`playbooks/utilities/ara-server.yml` lays down once (`roles/deploy_lock`: root's,
+group the administrators' local group, `deploy_lock_group`, `sudo` or `wheel` by
+default, mode 3770, made again at every boot by systemd-tmpfiles). Nobody outside that
+group can enter it: flock(2) lets anyone who can open a lock file hold it, read only
+too, and so stop every deploy. A run also holds its inventory's lock in the account's
+own `~/.cache/deepops/run-locks` (0700). Where `/run/deepops-locks` is missing (a fresh
+machine) or the account is not in its group, a run against a declared system ID says
+so once and holds its own account's locks only; an inventory with no system ID gets
+the account's lock alone, as molecule's do.
+
+Every `ansible-playbook` run, previews too, also holds shared the lock of each clone it
+reads (its own and the one its inventory is in), in the account's directory and in
+`/run/deepops-locks`: a clone's lock, so a play run from a worktree or a commit hook's
+copy of the tree never holds the shared checkout's sync back. `scripts/check.sh` gives
+the plays its tests run lock directories of its own (`DEEPOPS_RUN_LOCKS`,
+`DEEPOPS_SHARED_LOCKS`, in its scratch). `scripts/deepops/sync.py` holds them exclusive while
+it moves the shared checkouts: a run does not start while they move, and sync.py
+refuses while a run of any account reads them, naming it from the kernel's table of
+locks (`/proc/locks`). The locks go with the process however it ends (a dead holder
+never blocks), so nothing is left to clean up.
 
 ### Run history (ARA)
 

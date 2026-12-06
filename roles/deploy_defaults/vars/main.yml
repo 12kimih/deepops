@@ -492,6 +492,7 @@ deepops_managed_roles:
   cluster_sudoers: {kind: permanent, playbook: playbooks/generic/cluster-sudoers.yml, user: false}
   deepops_hosts: {kind: oneshot, playbook: playbooks/generic/hosts.yml, user: false}
   default_target: {kind: policy, playbook: playbooks/generic/default-target.yml, user: false}
+  deploy_lock: {kind: permanent, playbook: playbooks/utilities/ara-server.yml, user: false}
   dns-config: {kind: permanent, playbook: playbooks/generic/dns-config.yml, user: false}
   docker-login: {kind: permanent, playbook: playbooks/container/docker-login.yml, user: false}
   docker_socket_group:
