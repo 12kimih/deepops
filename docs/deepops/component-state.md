@@ -109,8 +109,8 @@ or a run from another operator's machine.
   own private group on the host (whoever can write it can silence or spoof the alerts
   that read it); otherwise it stays root's, the run says so, and only prometheus.yml
   writes it.
-  `ComponentVersionNotPinned` names each host whose recorded version is another, with
-  the playbook that installs it. A component whose version only the host can work out
+  `ComponentVersionNotPinned` is one alert a component (class `backlog`), naming the
+  hosts whose recorded version is another in the command that installs it. A component whose version only the host can work out
   (a fact, a value set at run time) is named in the head of that file, unchecked, with
   the reason.
 - **Fixed but never deployed.** The same version can still run older code: a role fix

@@ -14,9 +14,11 @@ _host_drift_cfg:
   apt_history: /var/log/apt
   apt_days: "{{ host_drift_apt_days | int }}"
   apt_tools: "{{ host_drift_apt_tools }}"
-  allowed: "{{ host_drift_allowed }}"
+  allowed: "{{ host_drift_allowed + host_drift_allowed_here }}"
   full_hours: "{{ host_drift_full_hours | int }}"
   info_limit: "{{ host_drift_info_limit | int }}"
+  new_hours: "{{ host_drift_new_hours | int }}"
+  data_conffiles: "{{ host_drift_data_conffiles | map(attribute='path') | list }}"
 # What this component installs, for its record (roles/component_record): the timer and
 # its service before their files. The cluster tools' directory stays (shared).
 host_drift_items: >-

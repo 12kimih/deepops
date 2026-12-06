@@ -384,11 +384,23 @@ Evidence: Last success, Units, Host up for.
 
 ### HostHandChanges
 
-{value} hand change(s) of kind {kind} on {host} (severity `warning`, after `10m`)
+hand change(s) of kind {kind} on {value} host(s) (severity `warning`, class `backlog`, after `1d`)
 
-Something on the host changed without a package or a deepops role: `sudo host-drift show` there lists each. Settle every one: the role that should own it takes it over (its setting or template), it goes (stale_files_site_rules, playbooks/utilities/stale-files.yml), or the site accepts it in host_drift_allowed with a reason; the next run (hourly) clears this.
+Something on these hosts changed without a package or a deepops role: `sudo host-drift show` on each lists them. Settle every one: the role that should own it takes it over (its setting or template), it goes (stale_files_site_rules, playbooks/utilities/stale-files.yml), or the site accepts it in host_drift_allowed (every host) or host_drift_allowed_here (one host) with a reason; the next run (hourly) clears it.
 
-Evidence: Items, HostHandChanges by host.
+Evidence: Items, Past the hosts' info limit.
+
+Why: One alert a kind across the hosts, not one a host and kind: the first deploy found 187 items on nine hosts and sent 42 alerts at once (2026-12). The standing list is work waiting (class backlog, roles/alertmanager: said when it begins, then at most twice a day with what joined or left), held a day: an item that appears on a host is HostHandChangeNew's at once, and joins this list after host_drift_new_hours. pam is HostPamStackDrift's.
+
+### HostHandChangeNew
+
+{value} new hand change(s) of kind {kind} on {host} (severity `warning`, after `10m`)
+
+Not there at the run before. Whoever made it says why, or `sudo host-drift show` on {host} names it; settle it as any hand change (a role takes it over, it goes, or host_drift_allowed_here accepts it with a reason). After host_drift_new_hours it joins HostHandChanges.
+
+Evidence: New.
+
+Why: A hand change that was not there before: someone's access or a fix made by hand, to look at now rather than with the list. Kinds a person makes (a file, a unit, a conffile edit, an apt run); a prompt copy is a package upgrade's. An item there at the host's first run is never new (cluster_tools.host_drift), so a first deploy sends none of these.
 
 ### HostPamStackDrift
 
@@ -918,13 +930,13 @@ Why: A component's playbook run on some of its hosts (a --limit) leaves the othe
 
 ### ComponentVersionNotPinned
 
-{host} has {component} {version}, not the version the repository and config pin (severity `warning`, after `26h`)
+{value} host(s) have {component} at a version the repository and config do not pin (severity `warning`, class `backlog`, after `26h`)
 
 `ansible-playbook -K {playbook} -l {host}` installs it.
 
-Evidence: Expected, Other hosts.
+Evidence: Installed, Expected.
 
-Why: Every host at the same version can still be behind the repository: a pin bumped, the checkout synced, the component's playbook not run. The expected versions are each role's own record expression resolved per host from the role defaults and the site config (deepops:component_pin:info, below, from the expected component state scripts/deepops/component_expected.py writes at each prometheus.yml run and each sync.py move). A component whose version only the host can work out is named unchecked, with the reason, at the head of that file.
+Why: Every host at the same version can still be behind the repository: a pin bumped, the checkout synced, the component's playbook not run. The expected versions are each role's own record expression resolved per host from the role defaults and the site config (deepops:component_pin:info, below, from the expected component state scripts/deepops/component_expected.py writes at each prometheus.yml run and each sync.py move). A component whose version only the host can work out is named unchecked, with the reason, at the head of that file. One alert a component across its hosts, not one a host: a pin moved reaches every host of the component at once, and each was a message. Work waiting for a run (class backlog, roles/alertmanager), as ComponentNotDeployed.
 
 ### ComponentNotDeployed
 

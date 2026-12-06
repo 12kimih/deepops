@@ -13,6 +13,7 @@ beforehand, and the units the host keeps up are read before and after every remo
 import os
 import stat
 import sys
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -454,6 +455,8 @@ class EveryRemovalIsHeld(unittest.TestCase):
                 else str(argv or args.get("cmd") or args.get("_raw_params") or "")
             )
             line = line.replace("'", "").replace(",", "").replace("[", "").replace("]", "")
+            # apt's options before the operation (deepops_apt_mark: -o NAME ~ =ROLE) say nothing of it.
+            line = re.sub(r" -o \S+( ~ \S+)?", "", line)
             if any(word in line for word in ("dpkg --purge", "apt-get purge", "apt-get remove")) or (
                 "autoremove" in line
                 and " -s" not in line

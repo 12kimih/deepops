@@ -12,9 +12,13 @@ audit's core (host_audit, the very module roles/stale_files reports with) on a t
 and exports what it finds:
 
   host_drift_items{kind,class}                 the items found, after the allow list
+  host_drift_new_items{kind,class}             of them, first seen in the last new_hours
   host_drift_allowed_items{kind}               the items the allow list accepts
   host_drift_allowances_unused                 allow entries no item matched (stale)
-  host_drift_item_info{kind,item}              1 for each item, at most info_limit a kind
+  host_drift_item_info{kind,item}              1 for each item, at most info_limit a kind,
+                                               the new ones first
+  host_drift_new_item_timestamp_seconds{kind,item}
+                                               when each new item was first seen (as many)
   host_drift_last_full_timestamp_seconds       when the slow kinds were last read
   host_drift_last_success_timestamp_seconds    when this ran
 
@@ -24,13 +28,23 @@ and orphan_modules (leftovers, cleaned by policy, not a person's change) and
 deepops_unrecorded (a file a deepops role wrote that no component record claims: the
 role's gap, not a hand change) are class "info". What a package owns, a staged install
 lists or a component record claims is never an item. The slow kinds (dpkg --verify,
-the package list) are read every full_hours, from the state file between.
+the package list) are read every full_hours, from the state file between; what owns or
+claims an item is applied at every run, so a deploy that records a file clears it at
+the next run. A conffile its own service rewrites (data_conffiles: a database a package
+ships as a conffile) is no item.
+
+Each item keeps the time it was first seen (the state file). An item there at the first
+run that kept times (a first deploy, or the first run of this version) has none: it is
+the standing list, never new, so a first deploy reports the whole list without calling
+any of it new; one that appears later is new for new_hours (the alert that asks for a
+look at once, roles/prometheus host-drift.yml), then joins the list.
 
 CONFIG (roles/host_drift): textfile, state (the whole list, root's), config_dirs,
 records (the component records fact file), manifests (staged installs), apt_history
 (the directory of apt's history logs), apt_days, apt_tools (regexes of the tools' apt
-command lines), allowed ([{item, reason, kind?}]: item a shell pattern on the item's
-text; reason required: the site's), full_hours, info_limit. What deepops' own roles
+command lines: deepops marks its own, roles/deepops_paths deepops_apt_mark), allowed
+([{item, reason, kind?}]: item a shell pattern on the item's text; reason required: the
+site's), full_hours, info_limit; optional: new_hours (24), data_conffiles (paths). What deepops' own roles
 write or edit in place they record (roles/component_record: file, edit and dir items,
 host_audit.record_claims), so it is never an item. Python 3.9 or newer, standard library
 only.
@@ -65,7 +79,9 @@ CONFIG_KEYS = {
 }
 # The special list of what deepops' own roles changed in place, before each role recorded
 # it (roles/component_record edit: items and claims).
+CONFIG_OPTIONAL = {"new_hours": int, "data_conffiles": list}
 CONFIG_RETIRED = {"known": "2026-12-04"}
+NEW_HOURS = 24
 HAND = ("unowned_config", "unit_overrides", "prompt_copies", "changed_conffiles", "hand_apt", "pam")
 INFO = ("removed_packages", "orphan_modules", "deepops_unrecorded")
 SLOW = ("changed_conffiles", "removed_packages", "orphan_modules")
@@ -75,7 +91,7 @@ DEBCONF_TIMEOUT = 60
 def load_config(path):
     """The config roles/host_drift writes (cluster_tools.config), each allow entry with
     a pattern and a reason."""
-    cfg = config.require(path, CONFIG_KEYS, retired=CONFIG_RETIRED)
+    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, retired=CONFIG_RETIRED)
     for entry in cfg["allowed"]:
         if not (isinstance(entry, dict) and isinstance(entry.get("item"), str) and entry.get("reason")):
             raise config.ConfigError(
@@ -99,30 +115,36 @@ def debconf_profiles():
 
 
 def collect(cfg, now, before):
-    """{kind: [item]} of this host now; the slow kinds from BEFORE (the last state)
-    while it is younger than full_hours."""
+    """({kind: [item]} of this host now, when the slow kinds were read, the slow kinds as
+    read); those from BEFORE (the last state) while it is younger than full_hours. What
+    owns or claims a path is applied at every run, the slow kinds' too."""
     files, dirs = host_audit.record_claims(cfg["records"])
     owned = {
         package_files.canonical(p)
         for p in package_files.owned_paths() | package_files.staged_paths(cfg["manifests"])
     }
     owned |= files
-    full = now - before.get("full", 0) >= cfg["full_hours"] * 3600 or not all(
-        k in before.get("kinds", {}) for k in SLOW
-    )
+    raw = before.get("slow", {})
+    full = now - before.get("full", 0) >= cfg["full_hours"] * 3600 or not all(k in raw for k in SLOW)
+    if full:
+        raw = {
+            "changed_conffiles": host_audit.changed_conffiles(),
+            "removed_packages": host_audit.removed_packages(),
+            "orphan_modules": host_audit.orphan_modules(owned),
+        }
+    data = {package_files.canonical(p) for p in cfg.get("data_conffiles", [])}
     found = {
         "unowned_config": host_audit.unowned_config(cfg["config_dirs"], owned, dirs),
         "unit_overrides": host_audit.unit_overrides(owned),
         "prompt_copies": host_audit.prompt_copies(),
+        "changed_conffiles": [
+            host_audit.labelled(p)
+            for p in raw["changed_conffiles"]
+            if package_files.canonical(p) not in files | data
+        ],  # fmt: skip
+        "removed_packages": list(raw["removed_packages"]),
+        "orphan_modules": list(raw["orphan_modules"]),
     }
-    if full:
-        found["changed_conffiles"] = [
-            host_audit.labelled(p) for p in host_audit.changed_conffiles() if p not in files
-        ]
-        found["removed_packages"] = host_audit.removed_packages()
-        found["orphan_modules"] = host_audit.orphan_modules(owned)
-    else:
-        found.update({k: before["kinds"][k] for k in SLOW})
     since = time.strftime("%Y-%m-%d", time.localtime(now - cfg["apt_days"] * 86400))
     history = sorted(glob.glob(os.path.join(cfg["apt_history"], "history.log*")))
     found["hand_apt"] = host_audit.hand_apt(history, since, cfg["apt_tools"])
@@ -133,7 +155,30 @@ def collect(cfg, now, before):
         ours += [i[: -len(host_audit.DEEPOPS)] for i in found[kind] if i.endswith(host_audit.DEEPOPS)]
         found[kind] = [i for i in found[kind] if not i.endswith(host_audit.DEEPOPS)]
     found["deepops_unrecorded"] = sorted(ours)
-    return found, (now if full else before.get("full", now))
+    return found, (now if full else before.get("full", now)), raw
+
+
+def first_seen(found, before, now):
+    """{kind: {item: when first seen}} of FOUND: kept from BEFORE's for an item seen then,
+    NOW for one new since; 0 for every item when BEFORE kept no times (the standing list
+    at a first run, never new)."""
+    known = before.get("first")
+    if not isinstance(known, dict):
+        return {kind: {item: 0 for item in items} for kind, items in found.items()}
+    return {
+        kind: {item: known.get(kind, {}).get(item, now) for item in items} for kind, items in found.items()
+    }
+
+
+def new_items(left, first, now, hours):
+    """{kind: {item: when first seen}} of LEFT's items first seen in the last HOURS."""
+    out = {}
+    for kind, items in left.items():
+        for item in items:
+            when = first.get(kind, {}).get(item, 0)
+            if when and now - when < hours * 3600:
+                out.setdefault(kind, {})[item] = when
+    return out
 
 
 def sift(found, allowed):
@@ -149,16 +194,22 @@ def sift(found, allowed):
     return left, accepted, [e for n, e in enumerate(allowed) if n not in used]
 
 
-def metrics(left, accepted, unused, full, now, limit):
-    values = {}
+def metrics(left, accepted, unused, full, now, limit, new=None):
+    """The textfile: counts of every kind, and at most LIMIT items a kind as info series,
+    the NEW ones ({kind: {item: when first seen}}) first, each with its time beside."""
+    values, new = {}, new or {}
     for kind in HAND + INFO:
-        items = left.get(kind, [])
-        values[prom.key("host_drift_items", kind=kind, **{"class": "hand" if kind in HAND else "info"})] = (
-            len(items)
-        )
+        items, fresh = left.get(kind, []), new.get(kind, {})
+        cls = {"class": "hand" if kind in HAND else "info"}
+        values[prom.key("host_drift_items", kind=kind, **cls)] = len(items)
+        values[prom.key("host_drift_new_items", kind=kind, **cls)] = len(fresh)
         values[prom.key("host_drift_allowed_items", kind=kind)] = len(accepted.get(kind, []))
-        for item in items[:limit]:
+        for item in sorted(items, key=lambda i: i not in fresh)[:limit]:
             values[prom.key("host_drift_item_info", kind=kind, item=item)] = 1
+            if item in fresh:
+                values[prom.key("host_drift_new_item_timestamp_seconds", kind=kind, item=item)] = int(
+                    fresh[item]
+                )
     values[prom.key("host_drift_allowances_unused")] = len(unused)
     values[prom.key("host_drift_last_full_timestamp_seconds")] = int(full)
     values[prom.key("host_drift_last_success_timestamp_seconds")] = int(now)
@@ -177,12 +228,14 @@ def read_state(path):
 def run(cfg, now=None):
     now = time.time() if now is None else now
     before = read_state(cfg["state"])
-    found, full = collect(cfg, now, before)
+    found, full, raw = collect(cfg, now, before)
     left, accepted, unused = sift(found, cfg["allowed"])
-    state = {"at": int(now), "full": int(full), "kinds": found, "left": left, "accepted": accepted,
-             "unused": unused}  # fmt: skip
+    first = first_seen(found, before, int(now))
+    new = new_items(left, first, now, cfg.get("new_hours", NEW_HOURS))
+    state = {"at": int(now), "full": int(full), "kinds": found, "slow": raw, "first": first, "left": left,
+             "accepted": accepted, "unused": unused}  # fmt: skip
     write_atomic(cfg["state"], json.dumps(state, indent=1, sort_keys=True) + "\n", mode=0o600)
-    write_atomic(cfg["textfile"], metrics(left, accepted, unused, full, now, cfg["info_limit"]))
+    write_atomic(cfg["textfile"], metrics(left, accepted, unused, full, now, cfg["info_limit"], new))
 
 
 def show(cfg, out=sys.stdout):
@@ -191,9 +244,12 @@ def show(cfg, out=sys.stdout):
         raise CannotRun(f"{cfg['state']}: no run yet (systemctl start host-drift)")
     at = time.strftime("%Y-%m-%d %H:%M", time.localtime(state["at"]))
     print(f"host-drift, {at}", file=out)
+    first = state.get("first", {})
     for kind in HAND + INFO:
         for item in state.get("left", {}).get(kind, []):
-            print(f"{kind}\t{item}", file=out)
+            when = first.get(kind, {}).get(item, 0)
+            since = f"\tsince {time.strftime('%Y-%m-%d %H:%M', time.localtime(when))}" if when else ""
+            print(f"{kind}\t{item}{since}", file=out)
     for entry in state.get("unused", []):
         print(f"allowance_unused\t{entry['item']} ({entry['reason']})", file=out)
 

@@ -43,6 +43,12 @@ host_audit_config_dirs:
   - /usr/local/bin
   - /usr/local/sbin
   - /usr/local/libexec
+# The apt option every apt-get run of deepops' own carries, `-o <mark>=<role or
+# program>`, so apt's history (/var/log/apt/history.log records each run's command line)
+# tells it from a person's (roles/host_drift). apt-get -o sets any configuration option
+# (apt-get(8)); one nothing reads changes nothing. Ansible's apt module cannot carry it
+# (host_drift_apt_tools knows its command line by its shape).
+deepops_apt_mark: "DeepOps::Run"
 # The command search path of a script a daemon runs with little or no environment
 # (slurmd's prolog and epilog, systemd-shutdown's hooks): set and exported by the script,
 # so a program it runs through timeout, xargs or env is found in sbin too (glibc's own

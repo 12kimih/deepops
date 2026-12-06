@@ -2547,12 +2547,22 @@ tests:
               summary: "RAID controller 0 on m is not optimal"
               description: "`storcli64 /c0 show all` on m shows its status; `storcli64 /c0 show events type=latest=50` shows why."
 
-  - name: a hand change and a PAM stack pam-auth-update would rewrite alert; leftovers do not
+  - name: a new hand change alerts at once, the standing list and a prompt copy do not; a PAM stack does
     interval: 1m
     input_series:
       - series: 'host_drift_items{host="m", instance="m:9100", kind="prompt_copies", class="hand"}'
         values: '2x20'
+      - series: 'host_drift_new_items{host="m", instance="m:9100", kind="prompt_copies", class="hand"}'
+        values: '1x20'
       - series: 'host_drift_items{host="m", instance="m:9100", kind="unowned_config", class="hand"}'
+        values: '2x20'
+      - series: 'host_drift_new_items{host="m", instance="m:9100", kind="unowned_config", class="hand"}'
+        values: '1x20'
+      - series: 'host_drift_new_item_timestamp_seconds{host="m", instance="m:9100", kind="unowned_config", item="/etc/sudoers.d/extra"}'
+        values: '60x20'
+      - series: 'host_drift_items{host="n1", instance="n1:9100", kind="unowned_config", class="hand"}'
+        values: '3x20'
+      - series: 'host_drift_new_items{host="n1", instance="n1:9100", kind="unowned_config", class="hand"}'
         values: '0x20'
       - series: 'host_drift_items{host="m", instance="m:9100", kind="pam", class="hand"}'
         values: '1x20'
@@ -2560,16 +2570,20 @@ tests:
         values: '427x20'
     alert_rule_test:
       - eval_time: 9m
-        alertname: HostHandChanges
+        alertname: HostHandChangeNew
         exp_alerts: []
       - eval_time: 11m
-        alertname: HostHandChanges
+        alertname: HostHandChangeNew
         exp_alerts:
-          - exp_labels: {severity: warning, host: m, instance: "m:9100", kind: prompt_copies}
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", kind: unowned_config}
             exp_annotations:
-              evidence: "Items: no data. HostHandChanges by host: m 1."
-              summary: "2 hand change(s) of kind prompt_copies on m"
-              description: "Something on the host changed without a package or a deepops role: `sudo host-drift show` there lists each. Settle every one: the role that should own it takes it over (its setting or template), it goes (stale_files_site_rules, playbooks/utilities/stale-files.yml), or the site accepts it in host_drift_allowed with a reason; the next run (hourly) clears this."
+              evidence: "New: /etc/sudoers.d/extra since 1970-01-01 00:01:00 +0000 UTC."
+              summary: "1 new hand change(s) of kind unowned_config on m"
+              description: "Not there at the run before. Whoever made it says why, or `sudo host-drift show` on m names it; settle it as any hand change (a role takes it over, it goes, or host_drift_allowed_here accepts it with a reason). After host_drift_new_hours it joins HostHandChanges."
+      # the standing list waits a day (alert-rules-long.test.yml)
+      - eval_time: 20m
+        alertname: HostHandChanges
+        exp_alerts: []
       - eval_time: 11m
         alertname: HostPamStackDrift
         exp_alerts:

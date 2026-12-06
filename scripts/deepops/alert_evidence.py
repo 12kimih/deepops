@@ -154,6 +154,31 @@ def rows(lead, query, row, by=(), ordered=False, none=NO_DATA):
     )
 
 
+def items_on(lead, selector, item, on, by=(), limit=15, cut=160):
+    """LEAD: each value of label ITEM among the series of SELECTOR (a metric with its
+    matchers), in order, with the values of label ON each has ("ITEM on A, B"); at most
+    LIMIT, each cut to CUT characters, and the rest counted, never left out unsaid: one
+    alert across the hosts that names every item and where it is."""
+    if "`" in selector or not selector.endswith("}"):
+        raise MacroError(f"a selector ends in its matchers and holds no backquote: {selector!r}")
+    by = (by,) if isinstance(by, str) else tuple(by)
+    places = len(re.findall(r"%[qs]", selector.replace("%%", "")))
+    if places != len(by):
+        raise MacroError(f"{places} placeholders for {len(by)} labels in by: {selector!r}")
+    labels = " ".join(f"$labels.{name}" for name in by)
+    items = f"printf `count by ({item}) ({selector})` {labels} | query"
+    where = f"printf `count by ({on}) ({selector[:-1]}, {item}=%q}})` {labels} $s.Labels.{item} | query"
+    rest = f"printf `count(count by ({item}) ({selector})) - {int(limit)} > 0` {labels} | query"
+    return (
+        f'{lead}: {{{{ with {items} }}}}{{{{ range $i, $s := sortByLabel "{item}" . }}}}{{{{ if lt $i {int(limit)} }}}}'
+        f"{{{{ if $i }}}}; {{{{ end }}}}"
+        f'{{{{ reReplaceAll "^(.{{{int(cut)}}}).+$" "${{1}} (cut)" $s.Labels.{item} }}}} on '
+        f'{{{{ range $j, $w := sortByLabel "{on}" ({where}) }}}}{{{{ if $j }}}}, {{{{ end }}}}{{{{ $w.Labels.{on} }}}}{{{{ end }}}}'
+        f"{{{{ end }}}}{{{{ end }}}}{{{{ else }}}}{NO_DATA}{{{{ end }}}}."
+        f'{{{{ with {rest} }}}} And {{{{ printf "%.0f" (. | first | value) }}}} more.{{{{ end }}}}'
+    )
+
+
 def units(pattern, host="host"):
     """The state of the host's systemd services whose name matches PATTERN (a regex
     without the .service); HOST=None looks on every host."""
@@ -334,7 +359,7 @@ def pending_updates():
 
 
 FRAGMENTS = {f.__name__: f for f in (
-    fact, rows, units, booted, stale, never, slurm_node, node_jobs, gpu_holder, gpu_last_holder,
+    fact, rows, items_on, units, booted, stale, never, slurm_node, node_jobs, gpu_holder, gpu_last_holder,
     gpu_state, gpu_outside, memory_users, unit_result, gpu_temperatures, disk_free, disk_growth, disk_users, inode_users, siblings, spread,
     raid_drives, bmc_sensors, pending_updates, io_load, journal_wait,
 )}  # fmt: skip

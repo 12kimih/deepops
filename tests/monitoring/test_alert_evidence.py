@@ -71,6 +71,8 @@ class Fragments(unittest.TestCase):
             ("fact(", "not a list of calls"),
             ("", "no fragment"),
             ("fact()", "missing"),
+            ("items_on('L', 'm{a=%q}', 'item', 'host')", "1 placeholders for 0 labels"),
+            ("items_on('L', 'm', 'item', 'host')", "ends in its matchers"),
         ):
             with self.subTest(macro=macro), self.assertRaises(ae.MacroError) as e:
                 ae.expand(macro)
@@ -81,6 +83,17 @@ class Fragments(unittest.TestCase):
             "rows('L', 'm{h=%q, n=~\"%s.*\"} %% 2', '{a}', by=('h', 'n')); rows('M', 'up', '{a}')"
         )
         self.assertEqual(ae.queries(template), ['m{h="x", n=~"x.*"} % 2', "up"])
+
+    def test_items_on_names_each_item_with_where_it_is_and_counts_the_rest(self):
+        template = ae.expand("items_on('Items', 'm{kind=%q}', 'item', 'host', by='kind', limit=2, cut=9)")
+        self.assertEqual(ae.queries(template), [
+            'count by (item) (m{kind="x"})',
+            'count by (host) (m{kind="x", item="x"})',
+            'count(count by (item) (m{kind="x"})) - 2 > 0',
+        ])  # fmt: skip
+        self.assertIn("{{ if lt $i 2 }}", template)
+        self.assertIn('reReplaceAll "^(.{9}).+$" "${1} (cut)"', template)
+        self.assertTrue(template.startswith("Items: ") and "no data" in template)
 
 
 class Dashboards(unittest.TestCase):

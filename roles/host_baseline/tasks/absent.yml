@@ -204,7 +204,7 @@
         # with them, and apt refuses them without being told; the module cannot tell it.
         - name: Remove the packages of another architecture (Debian)
           change_command:
-            argv: "{{ ['apt-get', 'purge', '-y', '-q', '--allow-remove-essential'] + host_baseline_removal }}"
+            argv: "{{ ['apt-get', '-o', deepops_apt_mark ~ '=host_baseline', 'purge', '-y', '-q', '--allow-remove-essential'] + host_baseline_removal }}"
           environment:
             DEBIAN_FRONTEND: noninteractive
           register: host_baseline_removed_foreign
