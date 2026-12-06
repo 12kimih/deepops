@@ -190,6 +190,12 @@ for ready-to-copy examples.
 The default Slurm deployment includes a collection of prolog and epilog scripts that should be modified to suit a particular system.
 For more information, see the [prolog/epilog documentation](slurm-prolog-epilog/README.md).
 
+The prolog, the epilog and the task prolog are deployed as one set: either tag,
+`--tags prolog` or `--tags epilog`, installs all of them with the libraries they share
+(`roles/slurm/tasks/prolog_epilog.yml`, `compute.yml`), since a part of one counts on
+what a part of the other does. `tests/slurm-prolog-tags` refuses a task that carries
+only one of the two.
+
 From release 26.11 the cleanup that runs when a user's job ends is job-scoped by default and no longer touches the user's other running jobs on the node; `slurm_epilog_cleanup_scope: user` restores the previous behaviour for one release. See [Job-scoped epilog cleanup](epilog-job-scoped-cleanup.md).
 
 ### Lua plugins
