@@ -34,16 +34,35 @@ or one of the ending job's that Slurm could not kill. Per process:
 
 | Process is in… | Epilog does |
 |---|---|
-| a job cgroup | never touches it, whatever `squeue` said, and defers the per-user cleanup |
+| a job cgroup | never touches it, and defers the per-user cleanup |
 | no job cgroup (an orphan, for example a leftover daemon) | kills it only when the user has no other job on the node |
 | Slurm's hierarchy but in no job, or a cgroup entry it cannot read or recognise | leaves it alone, logs it and defers the per-user cleanup |
 
 The file cleanup (`/tmp`, `/dev/shm`), enroot directory removal, and SSH access
 removal still happen per user, because files carry a user id and not a job id.
-They now run only when neither `squeue` nor the node's cgroups show another job
-of that user. If that check cannot be completed, the cleanup is skipped and
-logged, then happens when the user's next job ends. A skipped cleanup is a delay,
-not a loss.
+They now run only when neither the node's job records nor its cgroups show
+another job of that user. If that check cannot be completed, the cleanup is skipped
+and logged, then happens when the user's next job ends. A skipped cleanup is a
+delay, not a loss.
+
+### Asked of the node, never of the controller
+
+Slurm's prolog and epilog page says these scripts "should not call Slurm commands
+(e.g. squeue, scontrol, sacctmgr, etc)". The epilog asks the node instead:
+
+- the job records: the prolog writes one file per job under `slurm_job_records_dir`
+  (`/run/slurm-jobs`, root's alone) holding the job's uid, and the epilog removes its
+  own before it asks. A job allocated on the node with no step running, or a
+  suspended one, has its record. A record whose epilog never ran only defers that
+  user's cleanup on the node until the next reboot empties `/run`. Jobs started
+  before the records existed have none; their processes still count.
+- the cgroups, as above.
+- whether the job had the node to itself (the `*-exclusive-*` parts) comes from
+  `SLURM_JOB_EXCLUSIVE`, which slurmd sets from the job's credential.
+
+With `PrologFlags=Serial` (the role's) slurmd runs one prolog or epilog at a time on
+a node, so a job placed there while an epilog runs starts its prolog, and records
+itself, only after it.
 
 In short: **less is deleted, never more.** Nothing that was spared before is
 removed now.
@@ -64,7 +83,7 @@ removed now.
 - Requires cgroup-based process tracking (`ProctrackType=proctrack/cgroup`, the
   DeepOps default). With a different process tracker the epilog cannot tell
   which job a process belongs to, so it treats every process as unassigned and
-  falls back to asking `squeue`: if the user has another job on the node nothing
+  goes by the job records alone: if the user has another job on the node nothing
   is cleaned up, otherwise all of the user's processes are removed. It does not
   defer. Use `user` (below) or fix the tracker if that is not what you want.
 - Processes started outside Slurm while a job is finishing, for example over

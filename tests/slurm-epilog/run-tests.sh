@@ -128,98 +128,47 @@ cg_none()   { printf '0::/user.slice/user-%s.slice/session-3.scope' "$1"; }
 # run-parts.sh: which jobs count as "the user still has work on this node"
 # ---------------------------------------------------------------------------
 #
-# The harness drives the real script with a stub squeue on PATH. The stub reads
-# its scripted answer from $SQUEUE_FIXTURE so each case controls both the
-# output and the exit status.
+# The harness drives the real script against a fake /proc and a fake job-record
+# directory. A squeue and an scontrol on PATH and at the install path record any call:
+# the script must ask the node only (prolog_epilog.html: no Slurm commands).
 
 setup_runparts() {
     local dir="$work/runparts"
     rm -rf "$dir"
-    mkdir -p "$dir/bin" "$dir/parts"
+    mkdir -p "$dir/bin" "$dir/parts" "$dir/records"
 
     render "shared/bin/run-parts.sh" "$dir/run-parts.sh" || return 1
 
-    # Job scope: the dispatcher also reads the node's own process table. Point
-    # it at a fake /proc and at the helper library rendered into the fixture,
-    # and check the redirects took, as the cleanup setup does: a template edit
-    # that changes those lines would otherwise hand the real /proc back.
-    mkdir -p "$dir/proc"
-    if [ "${RENDER_SCOPE:-job}" = job ]; then
-        mkdir -p "$dir/lib"
-        render "shared/lib/epilog-job-scope.sh" "$dir/lib/epilog-job-scope.sh" || return 1
-        sed -i "s#^epilog_proc_root=.*#epilog_proc_root='$dir/proc'#" "$dir/run-parts.sh"
-        sed -i "s#^job_scope_lib=.*#job_scope_lib='$dir/lib/epilog-job-scope.sh'#" "$dir/run-parts.sh"
-        if ! grep -qF "epilog_proc_root='$dir/proc'" "$dir/run-parts.sh" \
-           || ! grep -qF "job_scope_lib='$dir/lib/epilog-job-scope.sh'" "$dir/run-parts.sh"; then
-            printf '  FAIL harness: the dispatcher /proc root was not redirected into the fixture\n' >&2
-            return 1
-        fi
-        # Every real /proc has processes. One owned by another account keeps an
-        # otherwise empty fixture from reading as "no process table".
-        fake_proc "$dir/proc" 1 0 '0::/init.scope'
+    # Both scopes: the dispatcher reads the node's own process table and job records.
+    # Point it at a fake /proc, a record directory and the helper libraries rendered
+    # into the fixture, and check the redirects took: a template edit that changes
+    # those lines would otherwise hand the real /proc back.
+    mkdir -p "$dir/proc" "$dir/lib"
+    render "shared/lib/epilog-job-scope.sh" "$dir/lib/epilog-job-scope.sh" || return 1
+    render "shared/lib/job-records.sh" "$dir/lib/job-records.sh" || return 1
+    sed -i "s#^epilog_proc_root=.*#epilog_proc_root='$dir/proc'#" "$dir/run-parts.sh"
+    sed -i "s#^job_scope_lib=.*#job_scope_lib='$dir/lib/epilog-job-scope.sh'#" "$dir/run-parts.sh"
+    sed -i "s#^job_records_dir=.*#job_records_dir='$dir/records'#" "$dir/run-parts.sh"
+    sed -i "s#^job_records_lib=.*#job_records_lib='$dir/lib/job-records.sh'#" "$dir/run-parts.sh"
+    if ! grep -qF "epilog_proc_root='$dir/proc'" "$dir/run-parts.sh" \
+       || ! grep -qF "job_scope_lib='$dir/lib/epilog-job-scope.sh'" "$dir/run-parts.sh" \
+       || ! grep -qF "job_records_dir='$dir/records'" "$dir/run-parts.sh" \
+       || ! grep -qF "job_records_lib='$dir/lib/job-records.sh'" "$dir/run-parts.sh"; then
+        printf '  FAIL harness: the dispatcher /proc root or records were not redirected into the fixture\n' >&2
+        return 1
     fi
+    # Every real /proc has processes. One owned by another account keeps an
+    # otherwise empty fixture from reading as "no process table".
+    fake_proc "$dir/proc" 1 0 '0::/init.scope'
 
-    # The script calls squeue twice: once for the jobs on the node (-w only; the
-    # node-wide *-exclusive-* parts run only for the one job there), once for the
-    # user's jobs on the node (-u). $SQUEUE_NODE_JOBS answers the first (default: the
-    # same list as $SQUEUE_JOBS), so a case can put a job of another user on the node.
-    # The stub must honour -t. A stub that answers the same way whatever states
-    # were asked for would let the pre-fix script pass the SUSPENDED case too,
-    # and the test would prove nothing. $SQUEUE_JOBS is "id:STATE" per line and
-    # the stub returns only the ids whose state was requested -- which is what
-    # the real squeue does, and what the fix depends on.
-    cat > "$dir/bin/squeue" <<'STUB'
-#!/usr/bin/env bash
-want_states=""
-prev=""
-by_user=""
-for arg in "$@"; do
-    if [ "$arg" = "Exclusive" ]; then
-        echo "${SQUEUE_EXCLUSIVE:-NO}"  # Slurm's Exclusive field: NODE for --exclusive
-        exit "${SQUEUE_EXCLUSIVE_RC:-0}"
-    fi
-    case "$arg" in -u|--user|--user=*) by_user=1 ;; esac
-    case "$prev" in
-        -t|--states) want_states="$arg" ;;
-    esac
-    case "$arg" in
-        -t*) [ "$arg" != "-t" ] && want_states="${arg#-t}" ;;
-        --states=*) want_states="${arg#--states=}" ;;
-    esac
-    prev="$arg"
-done
-
-if [ -n "${SQUEUE_RC:-}" ] && [ "$SQUEUE_RC" != 0 ]; then
-    exit "$SQUEUE_RC"
-fi
-
-jobs="${SQUEUE_JOBS:-}"
-[ -n "$by_user" ] || jobs="${SQUEUE_NODE_JOBS-$jobs}"
-[ -n "$jobs" ] || exit 0
-
-printf '%s\n' "$jobs" | while IFS=: read -r id state; do
-    [ -n "$id" ] || continue
-    # No -t at all means squeue's default; the scripts under test always pass
-    # one, so treat a missing filter as "match everything" rather than guess.
-    if [ -z "$want_states" ]; then
-        printf '%s\n' "$id"
-        continue
-    fi
-    case ",${want_states}," in
-        *",${state},"*) printf '%s\n' "$id" ;;
-    esac
-done
-exit 0
-STUB
-    chmod +x "$dir/bin/squeue"
+    mkdir -p "$dir/usr/bin"
+    for cmd in squeue scontrol sacct; do
+        printf '#!/usr/bin/env bash\necho "%s $*" >> "%s/SLURM-CALLS"\nexit 0\n' "$cmd" "$dir" > "$dir/bin/$cmd"
+        chmod +x "$dir/bin/$cmd"
+        cp "$dir/bin/$cmd" "$dir/usr/bin/$cmd"
+    done
 
     write_logger_stub "$dir"
-
-    # The script resolves squeue as {{ slurm_install_prefix }}/bin/squeue, so
-    # the stub has to sit at that absolute path rather than merely on PATH.
-    mkdir -p "$dir/usr/bin"
-    cp "$dir/bin/squeue" "$dir/usr/bin/squeue"
-    sed -i "s#^squeue_bin=.*#squeue_bin=\"$dir/usr/bin/squeue\"#" "$dir/run-parts.sh"
 
     # run-parts.sh appends every child script's output to a fixed path under
     # /var/log/slurm. A machine running the tests need not have it, and a
@@ -240,48 +189,52 @@ STUB
 }
 
 runparts_case() {
-    # $1 = label, $2 = expected ran|skipped, $3 = jobs as "id:STATE" lines,
-    # $4 = SQUEUE_RC
-    local label="$1" expect="$2" jobs="${3-}" rc="${4-0}"
-    local dir
+    # $1 = label, $2 = expected ran|skipped, $3 = job records as "id:uid" lines (the
+    # prolog's, shared/lib/job-records.sh), $4 = unused (was squeue's status)
+    local label="$1" expect="$2" records="${3-}"
+    local dir id uid
     dir="$(setup_runparts)" || { no "$label" "harness setup failed"; return; }
+    while IFS=: read -r id uid; do
+        [ -n "$id" ] || continue
+        printf '%s\n' "$uid" > "$dir/records/$id"
+    done <<<"$records"
     # $5 = optional function that builds the fake /proc under $dir/proc
     if [ -n "${5-}" ]; then "$5" "$dir/proc"; fi
 
-    rm -f "$dir/RAN"
+    rm -f "$dir/RAN" "$dir/SLURM-CALLS"
     local out
     out=$(
         PATH="$dir/bin:$PATH" \
         SLURM_JOB_USER=alice SLURM_JOB_UID=1001 SLURM_JOB_ID=1000 SLURMD_NODENAME=node1 \
         HOSTNAME=node1 SLURM_JOBID=1000 \
-        SQUEUE_JOBS="$jobs" SQUEUE_RC="$rc" \
         "$dir/run-parts.sh" "$dir/parts" 2>&1
     )
 
     local actual=skipped
     [ -e "$dir/RAN" ] && actual=ran
 
-    if [ "$actual" = "$expect" ]; then
+    if [ -e "$dir/SLURM-CALLS" ]; then
+        no "$label" "the dispatcher called a Slurm command: $(tr '\n' ' ' < "$dir/SLURM-CALLS")"
+    elif [ "$actual" = "$expect" ]; then
         ok "$label"
     else
         no "$label" "expected $expect, got $actual -- $(printf '%s' "$out" | tail -2 | tr '\n' ' ')"
     fi
 }
 
-echo "run-parts.sh -- last-user-job gate"
+echo "run-parts.sh -- last-user-job gate (job records)"
 runparts_case "no other job of this user runs the cleanup"            ran     ""
-runparts_case "another RUNNING job blocks the cleanup"                skipped "1001:running"
-# The reason this issue exists: a suspended job owns processes and files but
-# never appeared under "-t running".
-runparts_case "a SUSPENDED job blocks the cleanup"                    skipped "1002:suspended"
-runparts_case "a CONFIGURING job blocks the cleanup"                  skipped "1003:configuring"
-# A failed lookup is not evidence of absence.
-runparts_case "squeue failure blocks the cleanup"                     skipped "" 1
+# A recorded job with no process here (allocated with no step running, suspended
+# between steps) is still the user's job on the node.
+runparts_case "another recorded job of the user blocks the cleanup"   skipped "1001:1001"
+runparts_case "another user's recorded job does not block"            ran     "1002:1555"
+# A record that cannot be read is not evidence of absence.
+runparts_case "an unreadable job record blocks the cleanup"           skipped "1003:garbage"
 # The epilog's own job must not count as "another job", or the cleanup would
-# never run again.
-runparts_case "the job's own id does not block its cleanup"           ran     "1000:running"
-runparts_case "own id plus a sibling job still blocks"                skipped "1000:running
-1004:running"
+# never run again (epilog.sh drops it first; the dispatcher skips it as well).
+runparts_case "the job's own record does not block its cleanup"       ran     "1000:1001"
+runparts_case "own record plus a sibling job's still blocks"          skipped "1000:1001
+1004:1001"
 
 # ---------------------------------------------------------------------------
 # 42-lastuserjob-cleanup: whose files may be deleted
@@ -712,8 +665,8 @@ fi  # identity and /proc/self/mountinfo
 #
 # Everything here runs against a fake /proc (fake_proc above) and a recording
 # `kill`, so it needs neither Slurm, cgroups nor root. The ending job is 1000
-# and the user is uid 1001 throughout; "squeue says clear" is the stub with no
-# jobs.
+# and the user is uid 1001 throughout; "no other job is recorded" is an empty
+# record directory.
 
 # Fake process tables for the dispatcher cases.
 proc_other_job_v1() { fake_proc "$1" 2001 1001 "$(cg_v1_job 1001 1002)"; }
@@ -730,9 +683,9 @@ proc_own_and_other() { fake_proc "$1" 2001 1001 "$(cg_v2_job 1000)"; fake_proc "
 echo
 echo "run-parts.sh -- job-scoped guard (scope=job)"
 RENDER_SCOPE=job
-runparts_case "node scan: another job's process (cgroup v1) blocks though squeue is clear" skipped "" 0 proc_other_job_v1
-runparts_case "node scan: another job's process (cgroup v2) blocks though squeue is clear" skipped "" 0 proc_other_job_v2
-runparts_case "node scan: another job's process (cgroup v2, SLUID) blocks though squeue is clear" skipped "" 0 proc_other_job_sluid
+runparts_case "node scan: another job's process (cgroup v1) blocks though no other job is recorded" skipped "" 0 proc_other_job_v1
+runparts_case "node scan: another job's process (cgroup v2) blocks though no other job is recorded" skipped "" 0 proc_other_job_v2
+runparts_case "node scan: another job's process (cgroup v2, SLUID) blocks though no other job is recorded" skipped "" 0 proc_other_job_sluid
 # Slurm kills the ending job's processes before the epilog: one still in a job
 # cgroup is one it could not kill, and the cleanup waits for the next epilog.
 runparts_case "node scan: a process left in any job cgroup blocks"                         skipped "" 0 proc_own_job_only
@@ -742,22 +695,22 @@ runparts_case "node scan: an orphan alone does not block"                       
 runparts_case "node scan: own and other job together block"                                skipped "" 0 proc_own_and_other
 runparts_case "node scan: an unrecognised cgroup layout fails closed"                      skipped "" 0 proc_unrecognised
 runparts_case "node scan: an empty cgroup file fails closed"                               skipped "" 0 proc_unreadable
-runparts_case "squeue still wins when the node scan is clear"                              skipped "1001:running" 0 proc_orphan_only
+runparts_case "a record still wins when the node scan is clear"                           skipped "1002:1001" 0 proc_orphan_only
 
 # No process table at all: a /proc with nothing in it must read as "cannot
 # tell", not as "no other job".
 proc_empty() { rm -rf "$1"; mkdir -p "$1"; }
 runparts_case "node scan: an empty process table fails closed" skipped "" 0 proc_empty
 
-# A dispatcher that cannot load its helper library must defer, not run on
-# squeue alone.
+# A dispatcher that cannot load its helper library must defer, not run on the
+# records alone.
 dir="$(setup_runparts)" || dir=""
 if [ -z "$dir" ]; then
     no "a missing helper library fails closed" "harness setup failed"
 else
     rm -f "$dir/lib/epilog-job-scope.sh" "$dir/RAN"
     out=$(PATH="$dir/bin:$PATH" SLURM_JOB_USER=alice SLURM_JOB_UID=1001 SLURM_JOB_ID=1000 \
-          HOSTNAME=node1 SLURM_JOBID=1000 SQUEUE_JOBS="" SQUEUE_RC=0 \
+          HOSTNAME=node1 SLURM_JOBID=1000 \
           "$dir/run-parts.sh" "$dir/parts" 2>&1); rc=$?
     if [ "$rc" = 0 ] && [ ! -e "$dir/RAN" ] && grep -q 'cannot load' <<<"$out"; then
         ok "a missing helper library fails closed"
@@ -774,7 +727,7 @@ if [ -z "$dir" ]; then
 else
     rm -f "$dir/RAN"
     out=$(PATH="$dir/bin:$PATH" SLURM_JOB_USER="nosuchuser-$$" SLURM_JOB_UID="" SLURM_JOB_ID=1000 \
-          HOSTNAME=node1 SLURM_JOBID=1000 SQUEUE_JOBS="" SQUEUE_RC=0 \
+          HOSTNAME=node1 SLURM_JOBID=1000 \
           "$dir/run-parts.sh" "$dir/parts" 2>&1); rc=$?
     if [ "$rc" = 0 ] && [ ! -e "$dir/RAN" ] && grep -q 'no numeric uid' <<<"$out"; then
         ok "no resolvable uid fails closed"
@@ -784,10 +737,62 @@ else
 fi
 
 echo
-echo "run-parts.sh -- scope=user ignores the node scan"
+echo "run-parts.sh -- scope=user asks the node too"
 RENDER_SCOPE=user
-runparts_case "user scope: another job's cgroup does not block (squeue only)" ran "" 0 proc_other_job_v2
+runparts_case "user scope: another job's cgroup blocks"   skipped "" 0 proc_other_job_v2
+runparts_case "user scope: another job's record blocks"   skipped "1001:1001"
+runparts_case "user scope: alone, the cleanup runs"       ran     ""
 RENDER_SCOPE=job
+
+# --- the job records: written by prolog.sh, dropped by epilog.sh --------------------
+echo
+echo "prolog.sh and epilog.sh -- a record per job on the node, never failing the job"
+jr="$work/job-records"
+rm -rf "$jr"; mkdir -p "$jr/parts-prolog" "$jr/parts-epilog" "$jr/shared/bin" "$jr/shared/lib"
+if render "prolog.sh" "$jr/prolog.sh" && render "epilog.sh" "$jr/epilog.sh" \
+   && render "shared/lib/job-records.sh" "$jr/shared/lib/job-records.sh"; then
+    # The wrappers call the dispatcher and source the library from /etc/slurm; point
+    # them at the fixture (a dispatcher that only records its call) and check it took.
+    printf '#!/usr/bin/env bash\necho "$1" >> "%s/DISPATCHED"\n' "$jr" > "$jr/shared/bin/run-parts.sh"
+    chmod +x "$jr/shared/bin/run-parts.sh"
+    for w in prolog epilog; do
+        sed -i "s#/etc/slurm/shared/#$jr/shared/#g; s#^job_records_dir=.*#job_records_dir='$jr/records'#" "$jr/$w.sh"
+    done
+    if grep -q '/etc/slurm/shared' "$jr/prolog.sh" "$jr/epilog.sh" \
+       || ! grep -qF "job_records_dir='$jr/records'" "$jr/prolog.sh"; then
+        no "the wrappers are redirected into the fixture" "see $jr"
+    else
+        runw() { PATH="$work/logstub/bin:$PATH" SLURM_JOB_USER=alice "$@" 2>&1; }
+        runw env SLURM_JOB_ID=1000 SLURM_JOB_UID=1001 "$jr/prolog.sh" >/dev/null; rc1=$?
+        runw env SLURM_JOB_ID=1001 SLURM_JOB_UID=1001 "$jr/prolog.sh" >/dev/null
+        if [ "$rc1" = 0 ] && [ "$(cat "$jr/records/1000" 2>/dev/null)" = 1001 ] \
+           && [ "$(stat -c %a "$jr/records")" = 700 ] && grep -q 'prolog.d' "$jr/DISPATCHED"; then
+            ok "the prolog records its job (id -> uid, a directory only its owner reads) before the parts"
+        else
+            no "the prolog records its job before the parts" "rc=$rc1 $(ls -la "$jr/records" 2>&1 | tr '\n' ' ')"
+        fi
+        runw env SLURM_JOB_ID=1000 SLURM_JOB_UID=1001 "$jr/epilog.sh" >/dev/null; rc2=$?
+        if [ "$rc2" = 0 ] && [ ! -e "$jr/records/1000" ] && [ -e "$jr/records/1001" ]; then
+            ok "the epilog drops its own job's record and no other"
+        else
+            no "the epilog drops its own job's record and no other" "rc=$rc2 $(ls "$jr/records" | tr '\n' ' ')"
+        fi
+        # A record that cannot be written or dropped is logged; the job goes on.
+        rm -rf "$jr/records"; : > "$jr/records"
+        out=$(runw env SLURM_JOB_ID=1002 SLURM_JOB_UID=1001 "$jr/prolog.sh"); rc3=$?
+        out2=$(runw env SLURM_JOB_ID=1002 SLURM_JOB_UID=1001 "$jr/epilog.sh"); rc4=$?
+        out3=$(runw env SLURM_JOB_ID= SLURM_JOB_UID=1001 "$jr/prolog.sh"); rc5=$?
+        if [ "$rc3/$rc4/$rc5" = 0/0/0 ] && grep -q 'could not record job 1002' <<<"$out" \
+           && grep -q 'could not record job' <<<"$out3"; then
+            ok "a record that cannot be written fails neither the prolog nor the epilog"
+        else
+            no "a record that cannot be written fails neither the prolog nor the epilog" "rc=$rc3/$rc4/$rc5 $out $out2"
+        fi
+        rm -f "$jr/records"
+    fi
+else
+    no "the wrappers and the record library render" "render failed"
+fi
 
 # --- the cgroup spec ------------------------------------------------------------
 # tests/lib/slurm_cgroups.json is the one spec of whose a process is by its
@@ -1118,11 +1123,11 @@ else
     printf '#!/usr/bin/env bash\ntouch "%s/RAN-50"\n' "$dir" > "$dir/parts/$n"; chmod +x "$dir/parts/$n"
     proc_other_job_v2 "$dir/proc"
     PATH="$dir/bin:$PATH" SLURM_JOB_USER=alice SLURM_JOB_UID=1001 SLURM_JOB_ID=1000 HOSTNAME=node1 \
-        SLURM_JOBID=1000 SQUEUE_JOBS="" SQUEUE_RC=0 "$dir/run-parts.sh" "$dir/parts" >/dev/null 2>&1
+        SLURM_JOBID=1000 "$dir/run-parts.sh" "$dir/parts" >/dev/null 2>&1
     skipped_ok=1; [ ! -e "$dir/RAN-50" ] || skipped_ok=0
     rm -f "$dir/proc/2001/cgroup"; cg_none 1001 > "$dir/proc/2001/cgroup"
     PATH="$dir/bin:$PATH" SLURM_JOB_USER=alice SLURM_JOB_UID=1001 SLURM_JOB_ID=1000 HOSTNAME=node1 \
-        SLURM_JOBID=1000 SQUEUE_JOBS="" SQUEUE_RC=0 "$dir/run-parts.sh" "$dir/parts" >/dev/null 2>&1
+        SLURM_JOBID=1000 "$dir/run-parts.sh" "$dir/parts" >/dev/null 2>&1
     if [ "$skipped_ok" = 1 ] && [ -e "$dir/RAN-50" ]; then
         ok "enroot cleanup is skipped when another job is present and runs when last"
     else
@@ -1144,31 +1149,31 @@ if [ -z "$dir" ]; then
 else
     rm -f "$dir/parts/"*
     printf '#!/usr/bin/env bash\ntouch "%s/RAN-X"\n' "$dir" > "$dir/parts/50-exclusive-x"; chmod +x "$dir/parts/50-exclusive-x"
-    runx() { rm -f "$dir/RAN-X"; PATH="$dir/bin:$PATH" SLURM_JOB_USER=alice SLURM_JOB_UID=1001 SLURM_JOB_ID=1000 SLURM_JOBID=1000 \
-             SLURMD_NODENAME=nodeA HOSTNAME=host-a SQUEUE_JOBS="" SQUEUE_RC=0 "$@" "$dir/run-parts.sh" "$dir/parts" >/dev/null 2>&1
+    runx() { rm -f "$dir/RAN-X"; env -u SLURM_JOB_EXCLUSIVE PATH="$dir/bin:$PATH" SLURM_JOB_USER=alice SLURM_JOB_UID=1001 \
+             SLURM_JOB_ID=1000 SLURM_JOBID=1000 SLURMD_NODENAME=nodeA HOSTNAME=host-a "$@" "$dir/run-parts.sh" "$dir/parts" >/dev/null 2>&1
              [ -e "$dir/RAN-X" ] && echo ran || echo skipped; }
-    node=$(runx env SQUEUE_EXCLUSIVE=NODE)
-    shared=$(runx env SQUEUE_EXCLUSIVE=NO)
-    user=$(runx env SQUEUE_EXCLUSIVE=USER)
-    failed=$(runx env SQUEUE_EXCLUSIVE=NODE SQUEUE_EXCLUSIVE_RC=1)
-    if [ "$node/$shared/$user/$failed" = "ran/skipped/skipped/skipped" ]; then
-        ok "node-wide parts: Exclusive=NODE ran; NO, USER and a failed squeue skip"
+    node=$(runx SLURM_JOB_EXCLUSIVE=NODE)
+    shared=$(runx SLURM_JOB_EXCLUSIVE=NO)
+    user=$(runx SLURM_JOB_EXCLUSIVE=USER)
+    missing=$(runx)
+    odd=$(runx SLURM_JOB_EXCLUSIVE=node)
+    if [ "$node/$shared/$user/$missing/$odd" = "ran/skipped/skipped/skipped/skipped" ]; then
+        ok "node-wide parts: SLURM_JOB_EXCLUSIVE=NODE ran; NO, USER, none and an unknown value skip"
     else
-        no "node-wide parts follow Slurm's Exclusive field" "NODE=$node NO=$shared USER=$user failed=$failed"
+        no "node-wide parts follow SLURM_JOB_EXCLUSIVE" "NODE=$node NO=$shared USER=$user none=$missing node=$odd"
     fi
-    # Each context asks for itself: the epilog too, and a failed squeue there skips.
-    epi=$(runx env SLURM_SCRIPT_CONTEXT=epilog_slurmd SQUEUE_EXCLUSIVE=NODE)
-    epifail=$(runx env SLURM_SCRIPT_CONTEXT=epilog_slurmd SQUEUE_EXCLUSIVE=NODE SQUEUE_EXCLUSIVE_RC=1)
-    if [ "$epi/$epifail" = "ran/skipped" ] && ! grep -q 'exclusive_record' "$dir/run-parts.sh"; then
-        ok "the epilog asks Slurm itself; no record of a prolog's change is kept"
+    epi=$(runx SLURM_SCRIPT_CONTEXT=epilog_slurmd SLURM_JOB_EXCLUSIVE=NODE)
+    if [ "$epi" = ran ] && ! grep -q 'exclusive_record' "$dir/run-parts.sh"; then
+        ok "the epilog reads its own job's value; no record of a prolog's change is kept"
     else
-        no "the epilog asks Slurm itself; no record of a prolog's change is kept" "epilog=$epi failed-squeue=$epifail"
+        no "the epilog reads its own job's value; no record of a prolog's change is kept" "epilog=$epi"
     fi
-    if grep -q 'squeue_timeout' "$dir/run-parts.sh" && grep -q -- '-O Exclusive' "$dir/run-parts.sh" \
+    uncommented=$(grep -v '^[[:space:]]*#' "$dir/run-parts.sh")
+    if [ ! -e "$dir/SLURM-CALLS" ] && ! grep -qE '(squeue|scontrol|sacct)' <<<"$uncommented" \
        && ! grep -q '"%h"' "$dir/run-parts.sh"; then
-        ok "squeue is bounded, the Exclusive field is read, and OverSubscribe is not"
+        ok "no Slurm command is run, and OverSubscribe is not read"
     else
-        no "squeue is bounded, the Exclusive field is read, and OverSubscribe is not" "see run-parts.sh"
+        no "no Slurm command is run, and OverSubscribe is not read" "$(cat "$dir/SLURM-CALLS" 2>/dev/null)"
     fi
 fi
 
@@ -1293,8 +1298,8 @@ done
 # shared/lib/log.sh (it never fails a part, both scopes); script 41 is excluded
 # because its match fix applies in both scopes and is covered above, and script 50
 # because it now reads enroot.conf in both scopes (covered below), and run-parts.sh and
-# epilog.sh because their exclusive detection, bounded squeue and never-failing logging
-# changed in both scopes (covered by the dispatcher cases).
+# epilog.sh because their exclusive detection, node-local job check and never-failing
+# logging changed in both scopes (covered by the dispatcher cases).
 echo
 echo "scope=user -- byte-identical to the 26.09 scripts"
 snap_ok() {
@@ -1317,7 +1322,7 @@ for scope in job user; do
     for t in epilog.sh epilog.d/40-lastuserjob-processes epilog.d/41-lastuserjob-ssh \
              epilog.d/42-lastuserjob-cleanup epilog.d/43-lastuserjob-ipc epilog.d/50-lastuserjob-all-enroot-dirs \
              shared/bin/run-parts.sh shared/lib/epilog-job-scope.sh shared/lib/enroot-paths.sh \
-             shared/lib/localusers.sh; do
+             shared/lib/localusers.sh shared/lib/job-records.sh prolog.sh; do
         RENDER_SCOPE=$scope render "$t" "$work/parse-$scope" 2>/dev/null || bad="$bad $t"
     done
     if [ -z "$bad" ]; then

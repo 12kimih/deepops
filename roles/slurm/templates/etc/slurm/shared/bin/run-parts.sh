@@ -16,133 +16,82 @@ log () {
     part_log slurm "$@"
 }
 
-# The node as Slurm names it, which need not be the host name.
-node_name="${SLURMD_NODENAME:-$(hostname -s)}"
-# Every controller call is bounded: a slurmctld that does not answer must cost a
-# skipped cleanup, never a prolog that hangs every job start on this node.
-squeue_timeout=15
-
-# Use an absolute path: slurmd's PATH does not include a custom
-# slurm_install_prefix, and with an empty command result both sides of the
-# comparison below were "" and every job was treated as exclusive.
-squeue_bin="{{ slurm_install_prefix }}/bin/squeue"
 # Where each part's output goes (slurm_log_files in roles/slurm_paths).
 parts_log="{{ slurm_log_files['slurm-prolog-epilog'] }}"
 
-# The kernel's view of whose processes these are (shared/lib/epilog-job-scope.sh):
-# every process of a Slurm job sits under a job cgroup.
+# Nothing here asks slurmctld: prolog_epilog.html, "should not call Slurm commands (e.g.
+# squeue, scontrol, sacctmgr, etc)". Each answer comes from the node: the job's own
+# environment, the jobs this node's prolog recorded, and the kernel's view of whose
+# processes these are.
 epilog_proc_root=/proc
 job_scope_lib='{{ slurm_config_dir }}/shared/lib/epilog-job-scope.sh'
+job_records_dir='{{ slurm_job_records_dir }}'
+job_records_lib='{{ slurm_config_dir }}/shared/lib/job-records.sh'
 
 # Does the job have the node to itself? Only then may the *-exclusive-* parts run: they
-# act on the whole node (the page cache). Slurm's own answer is the job's Exclusive field
-# (squeue -O Exclusive), NODE for a whole-node allocation (--exclusive, or a partition
-# with Exclusive=NODE). OverSubscribe (%h) "does not encode exclusivity" (man squeue): on
-# a partition with OverSubscribe=NO every job reads NO, and taking that for exclusive ran
+# act on the whole node (the page cache). slurmd says so in SLURM_JOB_EXCLUSIVE, from
+# the job's credential (prolog_epilog.html: "Set to NO, NODE, USER, MCS, or TOPO
+# (exclusive disposition for the job; see squeue --Format Exclusive", Prolog and
+# Epilog), NODE for a whole-node allocation (--exclusive, or a partition with
+# Exclusive=NODE). OverSubscribe "does not encode exclusivity" (man squeue): on a
+# partition with OverSubscribe=NO every job reads NO, and taking that for exclusive ran
 # these parts for every job on shared nodes (2026-11-23: other jobs' GPU processes were
-# killed). Each context asks for itself, only when its parts directory has such parts,
-# and a failed squeue skips them. No part changes a device's state for a job to undo
-# after it: the CPU and GPU settings are the node's own policy (roles/power_policy), so
-# nothing a job's prolog set can be left behind when its epilog does not run (2026-11-24:
-# three nodes kept the powersave governor an epilog part set). The lookup runs inside a
-# conditional because of "set -e": a failed squeue must skip the parts, not fail the job.
+# killed). A value missing or not understood skips them. No part changes a device's
+# state for a job to undo after it: the CPU and GPU settings are the node's own policy
+# (roles/power_policy), so nothing a job's prolog set can be left behind when its epilog
+# does not run (2026-11-24: three nodes kept the powersave governor an epilog part set).
 exclusive=0
 if compgen -G "$parts_dir/*-exclusive-*" >/dev/null; then
-    if job_exclusive=$(timeout "$squeue_timeout" "$squeue_bin" -h -j "$SLURM_JOB_ID" -O Exclusive 2>/dev/null); then
-        case "$(printf '%s' "$job_exclusive" | tr -d '[:space:]')" in
-            NODE) exclusive=1 ;;
-            NO|USER|MCS|TOPO) ;;
-            *) log "[WARN] squeue returned no usable Exclusive for job ${SLURM_JOB_ID} ('${job_exclusive}'); not running the node-wide parts." ;;
-        esac
-    else
-        log "[WARN] squeue failed for job ${SLURM_JOB_ID}; not running the node-wide parts."
-    fi
+    case "${SLURM_JOB_EXCLUSIVE-}" in
+        NODE) exclusive=1 ;;
+        NO|USER|MCS|TOPO) ;;
+        *) log "[WARN] no usable SLURM_JOB_EXCLUSIVE for job ${SLURM_JOB_ID} ('${SLURM_JOB_EXCLUSIVE-}'); not running the node-wide parts." ;;
+    esac
 fi
 
-# Find out if there are any more jobs on this node for this user.
-# Same reasoning as above with one difference: a failed lookup must not be read
-# as "no other jobs", because that would run the *-lastuserjob-* cleanup scripts
-# while another job of the same user is still on the node. Piping squeue into
-# "wc -l" also hides its exit status, so the status is captured explicitly.
+# Is this the user's last job on the node? Only then may the *-lastuserjob-* parts run.
+# Asked of the node, two ways, either "another job" enough to skip them:
+# - the jobs this node's prolog recorded (shared/lib/job-records.sh): one from the
+#   start of its prolog to its epilog, whatever its processes do (a job allocated here
+#   with no step running, or suspended, has one); epilog.sh has dropped this job's own;
+# - the kernel: Slurm has killed the ending job's processes and removed its cgroups
+#   before the epilog, so a process of this user still in a job cgroup is another
+#   job's, or one of the ending job's Slurm could not kill.
+# With PrologFlags=Serial (the role's) a job placed here meanwhile has not started its
+# prolog: slurmd runs prologs and epilogs under one prolog_serial_mutex
+# (slurmd_common.c run_prolog, run_epilog).
 #
-# RUNNING alone is too narrow. A job that is SUSPENDED (scontrol suspend, or
-# preempted with SuspendTime) or STOPPED still owns its processes, its files in
-# /tmp and /dev/shm, and its enroot directories; a job that is CONFIGURING or
-# RESIZING has an allocation on this node and is about to. None of those appear
-# under "-t running", so the *-lastuserjob-* scripts would run and reap them.
-# The states are the ones that hold a node (cluster_tools vocab.JOB_HOLDS, the
-# list the maintenance drain waits on), less one:
-#
-# COMPLETING is deliberately absent. The epilog runs while its own job is in
-# that state, so including it would make every job find itself, leave
-# last_user_job at 0, and disable the cleanup entirely.
-lastuserjob_states='{{ 'holding' | slurm_job_states | reject('eq', 'COMPLETING') | join(',') | lower }}'
+# When either view cannot be established (no numeric uid, an unreadable record or
+# cgroup file, a process of the user in Slurm's hierarchy but in no job) the answer is
+# the safe one: another job may be here. The cleanup is deferred to the next job's
+# epilog; it is never guessed at.
 last_user_job=0
-# Asked only when the parts directory has such parts (the epilog's; not the prolog's).
-if ! compgen -G "$parts_dir/*-lastuserjob-*" >/dev/null; then
-    :
-elif user_jobs=$(timeout "$squeue_timeout" "$squeue_bin" -h -u "$SLURM_JOB_USER" -w "$node_name" -t "$lastuserjob_states" -o '%i' 2>/dev/null); then
-    # Drop this job's own entry defensively. It should not be in the states
-    # above, but an id match is cheap and keeps a future state addition from
-    # silently switching the cleanup off.
-    other_jobs=$(printf '%s\n' "$user_jobs" | grep -vxF "$SLURM_JOB_ID" || :)
-    if [ -z "$other_jobs" ]; then
-        last_user_job=1
-    fi
-else
-    log "[WARN] squeue failed while counting jobs for ${SLURM_JOB_USER} on ${node_name}; not running the last-user-job scripts."
-fi
-
-{% if slurm_epilog_cleanup_scope == 'job' %}
-# Job-scoped cleanup (slurm_epilog_cleanup_scope: job). Only meaningful where
-# there are *-lastuserjob-* scripts, i.e. the epilog; the prolog skips it.
-#
-# squeue is the controller's opinion of the node, and it can be behind it: with
-# the default CompleteWait=0 the controller may place a new job of this user
-# here after squeue answered and before the cleanup below runs. The kernel's
-# view cannot be: every process of a Slurm job sits under a job cgroup, and
-# Slurm has killed the ending job's before the epilog, so a process of this
-# user in any job cgroup is direct, node-local evidence that the user is not
-# done here (another job's, or one of the ending job's Slurm could not kill).
-# Either source saying "another job is here" is enough to skip the
-# *-lastuserjob-* scripts.
-#
-# When the local view cannot be established (no numeric uid, unreadable or
-# unrecognised /proc/<pid>/cgroup data, a process of the user in Slurm's
-# hierarchy but in no job) the answer is the safe one: another job
-# may be here. The cleanup is deferred to the next job's epilog; it is never
-# guessed at.
-# node_view: clear (no other job's process found), other_job, or unknown.
-node_view=clear
 if compgen -G "$parts_dir/*-lastuserjob-*" >/dev/null; then
-    node_view=unknown
     # `.` on a missing file must not take the whole epilog down under set -e.
-    if [ -r "$job_scope_lib" ] && . "$job_scope_lib"; then
-        if epilog_resolve_uid; then
-            node_rc=0
-            epilog_other_job_present "$epilog_uid" || node_rc=$?
-            case "$node_rc" in
-                0) node_view=other_job
-                   log "Another job of ${SLURM_JOB_USER} has processes on this node (found by cgroup); not running the last-user-job scripts."
-                   ;;
-                1) node_view=clear ;;
-                *) log "[WARN] could not read the cgroup membership of the processes of ${SLURM_JOB_USER}; assuming another job may be here." ;;
-            esac
-        else
-            log "[WARN] no numeric uid for ${SLURM_JOB_USER}; assuming another job may be here."
-        fi
+    if ! { [ -r "$job_scope_lib" ] && . "$job_scope_lib" && [ -r "$job_records_lib" ] && . "$job_records_lib"; }; then
+        log "[WARN] cannot load ${job_scope_lib} or ${job_records_lib}; assuming another job of ${SLURM_JOB_USER} may be here."
+    elif ! epilog_resolve_uid; then
+        log "[WARN] no numeric uid for ${SLURM_JOB_USER}; assuming another job may be here."
     else
-        log "[WARN] cannot load ${job_scope_lib}; assuming another job of ${SLURM_JOB_USER} may be here."
+        record_rc=0
+        job_record_other "$epilog_uid" "${SLURM_JOB_ID-}" || record_rc=$?
+        cgroup_rc=0
+        epilog_other_job_present "$epilog_uid" || cgroup_rc=$?
+        if [ "$record_rc" = 0 ]; then
+            log "Another job of ${SLURM_JOB_USER} is recorded on this node; not running the last-user-job scripts."
+        elif [ "$cgroup_rc" = 0 ]; then
+            log "Another job of ${SLURM_JOB_USER} has processes on this node (found by cgroup); not running the last-user-job scripts."
+        elif [ "$record_rc" = 1 ] && [ "$cgroup_rc" = 1 ]; then
+            last_user_job=1
+        else
+            log "[WARN] could not read the job records or the cgroup membership of the processes of ${SLURM_JOB_USER}; assuming another job may be here."
+        fi
     fi
-fi
-if [ "$node_view" != clear ]; then
-    last_user_job=0
 fi
 # Scripts that decide per process (40-lastuserjob-processes) read this to know
 # whether the user has no other job here, which is when orphans may be reaped.
 export EPILOG_LAST_USER_JOB="$last_user_job"
 
-{% endif %}
 # Re-implement run-parts since on centos it is just a bash script with no useful flags.
 failed=0
 for script in "$parts_dir"/*; do

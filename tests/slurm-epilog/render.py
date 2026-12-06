@@ -49,6 +49,7 @@ VARS = role_defaults(
     "slurm_config_dir",
     "slurm_install_prefix",
     "slurm_user_runtime_root",
+    "slurm_job_records_dir",
     "slurm_log_files",
     "slurm_job_private_dirs",
     "deepops_system_path",

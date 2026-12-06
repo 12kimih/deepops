@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Helpers for job-scoped epilog cleanup (slurm_epilog_cleanup_scope: job).
 #
-# Sourced by shared/bin/run-parts.sh and epilog.d/40-lastuserjob-processes.
-# Deployed only when the scope is "job".
+# Sourced by shared/bin/run-parts.sh (in every scope) and
+# epilog.d/40-lastuserjob-processes (in scope job).
 #
 # The question these answer is "is this process in a Slurm job?", asked of
-# the node instead of the controller. squeue reports what the controller
+# the node instead of the controller. squeue would report what the controller
 # believes, which can lag the node and cannot see a job placed here a moment
 # ago. The kernel's /proc/<pid>/cgroup cannot be out of date: Slurm puts every
 # process of a job under one job directory, and that is read from the cgroup

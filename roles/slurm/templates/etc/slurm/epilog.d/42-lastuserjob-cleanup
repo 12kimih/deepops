@@ -18,7 +18,7 @@ fi
 #
 # Files carry a uid, never a job id, so deleting "this job's files" from
 # ownership alone is not possible: this script stays per user, and the
-# dispatcher only runs it when neither squeue nor the node's cgroups show
+# dispatcher only runs it when neither the node's job records nor its cgroups show
 # another job of the user.
 {% if '/tmp' in slurm_job_private_dirs and '/dev/shm' in slurm_job_private_dirs %}
 # Every job has its own /tmp and /dev/shm (slurm_job_private_dirs), removed

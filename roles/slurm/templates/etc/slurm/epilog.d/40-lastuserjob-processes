@@ -28,7 +28,7 @@ fi
 #                                ending job's, so this is another job's (or
 #                                one Slurm could not kill)
 #   in no job cgroup (orphan)    kill only when the dispatcher found no other
-#                                job of this user, by squeue and by cgroup
+#                                job of this user, by job record and by cgroup
 #   in Slurm's hierarchy but in  skip and log
 #   no job, or the cgroup file
 #   not understood
@@ -61,7 +61,7 @@ if ! pids=$(epilog_user_pids "$epilog_uid"); then
     exit 0
 fi
 
-# The dispatcher exports 1 only when neither squeue nor the cgroup scan found
+# The dispatcher exports 1 only when neither the job records nor the cgroup scan found
 # another job of this user. Run on its own the script treats orphans as live.
 last_user_job="${EPILOG_LAST_USER_JOB:-0}"
 
