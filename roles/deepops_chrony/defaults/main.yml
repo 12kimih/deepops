@@ -21,8 +21,10 @@ chrony_upstream:
 # cluster keeps one time even while the outside is unreachable. Empty: every host
 # takes time from chrony_upstream itself.
 chrony_serve_hosts: []
-# The networks a serving host answers (chrony.conf allow).
-chrony_serve_networks: "{{ cluster_networks }}"
+# The sources a serving host answers (chrony.conf allow: an address or a subnet): those
+# the cluster trusts (cluster_trusted_sources, roles/network_defaults), as the ingress
+# policy does.
+chrony_serve_networks: "{{ cluster_trusted_sources }}"
 # A serving host that lost every upstream source keeps serving at this stratum (orphan
 # mode, chrony.conf local), so its clients stay in step with one another.
 chrony_serve_orphan_stratum: 10
