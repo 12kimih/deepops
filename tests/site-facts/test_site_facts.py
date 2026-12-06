@@ -72,6 +72,14 @@ class RetiredCommands(unittest.TestCase):
     """The docs check old command names with exactly deepops' rule (retired_names), from
     site.json alone: cluster-docs CI has no deepops checkout (2026-11-27)."""
 
+    def test_each_reports_message_title_is_the_codes(self):
+        """Owner 2026-12-06: the docs name each status message as the code titles it, read
+        from the one place it is built (cluster_tools.cards.status_title), never typed."""
+        data = sf.public(sf.facts(None))
+        self.assertEqual(set(data["report_titles"]), set(data["reports"]))
+        self.assertEqual(data["report_titles"],
+                         {"usage": "GPU 사용 현황", "weekly": "주간 GPU 사용 현황", "disk": "디스크 사용 현황"})  # fmt: skip
+
     def test_the_pattern_compiled_from_site_json_finds_what_retired_names_finds(self):
         import re
         import sys
@@ -642,6 +650,7 @@ class PublicAllowList(unittest.TestCase):
             "chat": {"channels": {"admin": "#x"}, "admin_group": "@ops", "admin_group_id": "S0"},
             "bot": {"command": "/c", "subcommands": [], "token": "x"},
             "reports": {"usage": "hourly", "weekly": "Mon", "disk": "daily", "host": "h"},
+            "report_titles": {"usage": "GPU 사용 현황", "host": "h"},
             "schedules": {"scratch_purge": "*-*-* 03:30:00", "host": "h"},
             "quotas": {"hosts": {"n": {}}},
             "anything_new": {"a": 1},
@@ -667,6 +676,7 @@ class PublicAllowList(unittest.TestCase):
         self.assertEqual(out["chat"], {"channels": {"admin": "#x"}, "admin_group": "@ops"})
         self.assertEqual(set(out["bot"]), {"command", "subcommands"})
         self.assertEqual(set(out["reports"]), {"usage", "weekly", "disk"})
+        self.assertEqual(out["report_titles"], {"usage": "GPU 사용 현황"})
         self.assertEqual(out["schedules"], {"scratch_purge": "*-*-* 03:30:00"})
         self.assertEqual(set(out["commands"]["sq"]) - {"summary_ko"}, {"summary", "usage", "options"})
 

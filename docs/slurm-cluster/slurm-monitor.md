@@ -453,8 +453,9 @@ in each and read by no one): where a person stands is the bot's Home tab and `us
 whose rows name each rule by a link to its page in the user docs (`rules.lines`; a DM's
 header takes plain text only, so the link is there). `cluster-bot restyle` takes the
 line from the earlier messages. Each
-day has one message ("GPU 사용 현황", kept by `cluster_tools.slack.keep`, pinned while its
-day runs: `cluster_tools.slack.pin_only` takes the earlier days' pins off), edited every
+day has one message ("GPU 사용 현황": every status message is titled `<자원> 사용 현황`,
+a week's `주간 <자원> 사용 현황`, by `cluster_tools.cards.status_title`; kept by
+`cluster_tools.slack.keep`, pinned while its day runs: `cluster_tools.slack.pin_only` takes the earlier days' pins off), edited every
 hour with the state now: GPUs allocated, average utilisation, the day's GPU-hours so far
 by person, the jobs leaving their GPUs idle by owner, drained and down nodes with reasons, pending jobs per user, each person's
 running GPUs, and a link to `grafana_root_url`. Each run appends its full record to the
@@ -504,7 +505,7 @@ criteria in the settings' figures. The words are the tool's, as every other rule
 site sets the thresholds.
 
 Every Monday (`slurm_usage_report_weekly_schedule`) it also posts the week ("주간 GPU
-사용"): the GPU-hours jobs held and how many sat idle (at or under the idle threshold
+사용 현황"): the GPU-hours jobs held and how many sat idle (at or under the idle threshold
 for the minute), then "상위 사용자" as every GPU status message shows it, as plain
 names: it mentions no one and ranks no one by idle hours. It touches no job; seeing the
 numbers is the point. Someone over both `slurm_usage_report_repeat_idle_gpu_hours`
@@ -515,8 +516,9 @@ steps to take. The weekly run is its own timer and
 keeps its own state file (`weekly.json` beside the hourly one's); `--weekly` with
 `--dry-run` or `--to` previews it.
 
-Every morning (`slurm_usage_report_disk_schedule`) it posts the day's disk usage, one
-message a day kept as `disk-day <date>` (a second run that day draws it again in place),
+Every morning (`slurm_usage_report_disk_schedule`) it posts the day's disk status ("디스크
+사용 현황"), one message a day kept as `disk-day <date>` (a second run that day draws it
+again in place),
 each day's its own message and kept (the tidy never deletes one), today's pinned in
 place of the day before's, from
 the disk quota metrics ([disk-quota.md](../deepops/disk-quota.md); without them it posts

@@ -84,6 +84,9 @@ Facts:
             with their Korean help, in order (cluster_bot.commands SUBCOMMANDS)
   reports   when the status channel's reports run (systemd OnCalendar):
             usage (slurm_usage_report_schedule), weekly, disk
+  report_titles
+            each of those reports' message title, by the same names, as the code titles
+            it (cluster_tools.cards.status_title)
   schedules when the cluster's other timers that people meet run (OnCalendar):
             scratch_purge (scratch_space_purge_on_calendar: the purge list and cleanup)
   quotas    each host's disk_quota_filesystems and disk_quota_inodes_per_tib (private)
@@ -116,7 +119,7 @@ sys.path.insert(0, str(ROOT / "plugins/module_utils"))
 import cli  # noqa: E402
 from deepops_bool import to_bool  # noqa: E402
 import terms  # noqa: E402
-from cluster_tools import ssh_rate, submit_holds  # noqa: E402
+from cluster_tools import cards, ssh_rate, submit_holds  # noqa: E402
 from repo_files import tracked  # noqa: E402
 import yaml_load  # noqa: E402
 
@@ -189,6 +192,7 @@ PUBLIC = {
     "chat": {"channels", "admin_group"},
     "bot": {"command", "subcommands"},
     "reports": {"usage", "weekly", "disk"},
+    "report_titles": {"usage", "weekly", "disk"},
     "schedules": {"scratch_purge"},
     "messages": {"hold_ended", "hold_disk", "ssh_rate"},
     "storage": None,  # each measured mount, its fields STORAGE_FIELDS
@@ -911,6 +915,7 @@ def facts(config):
         "services": services(config, s),
         "paths": paths(s),
         "reports": {field: s.get(key) for field, key in REPORTS.items()},
+        "report_titles": {field: cards.status_title(field) for field in REPORTS},
         "schedules": {field: s.get(key) for field, key in SCHEDULES.items()},
         "quotas": {"hosts": host_quotas(config), "inodes_per_tib": s.get("disk_quota_inodes_per_tib")},
     }

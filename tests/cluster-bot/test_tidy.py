@@ -371,13 +371,13 @@ class StatusChannel(unittest.TestCase):
     def test_the_hourly_posts_go_every_dated_report_stays(self):
         from datetime import datetime
 
-        from cluster_tools import cards, disk_report, rich, slack
+        from cluster_tools import disk_report, emoji, rich, slack
         from cluster_tools.usage_report import DAY_TITLE
 
         s = FakeChannel()
 
         def report(title, posted, metadata=None, head=None):
-            head = head or cards.title(title, posted, report=True)
+            head = head or rich.header(f"{emoji.REPORT} {title}  {posted}")
             ts = s.add(title, "#status", blocks=[head, *rich.blocks("x")], metadata=metadata)
             m = s.at(ts)
             m["ts"] = m["thread_ts"] = f"{datetime.fromisoformat(posted).timestamp():.1f}"
@@ -433,6 +433,25 @@ class Clearances(unittest.TestCase):
             }
             self.assertEqual(self.planned(self.posted(s, kept, "2026-11-26 09:00")), [], "a kept one stays")
 
+    def test_an_old_disk_report_restyled_to_todays_title_still_goes(self):
+        """Owner 2026-12-06: the disk status message is "디스크 사용 현황"; the restyle
+        renames an old look's title too, and the clearance still knows it by either
+        (cards.status_titles), through its day and no later."""
+        from cluster_bot import restyle
+        from cluster_tools import cards
+
+        for path in sorted(FIXTURES.parent.joinpath("tidy").glob("disk-*.json")):
+            card = json.loads(path.read_text())["messages"][0]
+            renamed, _ = restyle.restyled(card)
+            if not card["text"].startswith("디스크 사용량"):
+                continue  # the English look keeps its title
+            with self.subTest(path.name):
+                for said in (renamed["text"], tidy.title(renamed)):
+                    self.assertTrue(said.startswith(f"{cards.status_title('disk')} 1970-01-08"), said)
+                found = self.posted(FakeChannel(), renamed, "2026-11-26 09:00")
+                self.assertEqual(self.planned(found), ["a disk report of the old look"])
+                self.assertEqual(self.planned(self.posted(FakeChannel(), renamed, "2026-11-27 09:00")), [])
+
     def test_the_first_weekly_summary_goes_and_no_later_one(self):
         """Owner 2026-12-03: the first weekly summary (English, 0 GPU-hours, 2026-11-23)
         goes; a weekly of a later day, or one the bot keeps, stays."""
@@ -453,7 +472,7 @@ class Clearances(unittest.TestCase):
         from cluster_tools import cards, rich
         from cluster_tools.usage_report import DAY_TITLE
 
-        hourly = {"text": DAY_TITLE, "blocks": [cards.title(DAY_TITLE, "2026-11-28 10:00", report=True),
+        hourly = {"text": DAY_TITLE, "blocks": [cards.status("usage", "2026-11-28 10:00"),
                                                 *rich.blocks("x")]}  # fmt: skip
         s = FakeChannel()
         self.assertEqual(self.planned(self.posted(s, hourly, "2026-11-28 10:00")), ["an hourly GPU report"])

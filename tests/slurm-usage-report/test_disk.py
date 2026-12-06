@@ -510,8 +510,11 @@ class RunTests(unittest.TestCase):
         day = datetime.fromtimestamp(NOW).strftime("%Y-%m-%d")
         [(key, legacy)] = self.marks
         self.assertEqual(key, f"disk-day {day}")
-        self.assertTrue(legacy({"text": f"{disk_report.TITLE} {day}: login:/ 75%"}))
-        self.assertFalse(legacy({"text": f"{disk_report.TITLE} 2026-01-01: login:/ 75%"}))
+        # Under today's title or the one before 2026-12-06 (cards.status_titles).
+        for title in ("디스크 사용 현황", "디스크 사용량"):
+            self.assertTrue(legacy({"text": f"{title} {day}: login:/ 75%"}), title)
+            self.assertFalse(legacy({"text": f"{title} 2026-01-01: login:/ 75%"}), title)
+        self.assertFalse(legacy({"text": f"GPU 사용 현황 {day}: x"}), "another report's")
         self.assertEqual(self.pinned, [("CSTATUS", "ts", "disk-day", NOW - report.PIN_LOOKBACK)])
         self.run_disk(site(), ("to", "UME"))
         self.assertEqual(self.pinned, [], "a preview pins nothing")

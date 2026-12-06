@@ -42,7 +42,7 @@ import time
 from collections import namedtuple
 from pathlib import Path
 
-from cluster_tools import emoji, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import cards, emoji, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.usage_report import DAY_TITLE  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
     key_of,
@@ -124,8 +124,11 @@ def _hourly_gpu_report(m, ctx):
 
 # The daily disk report's title as the code wrote it until 2026-11-27, posted with no key:
 # in English until 2026-11-25, then in Korean, the day after one space
-# (tests/cluster-bot/fixtures/tidy: each look from its commit's own code).
-OLD_DISK_TITLE = re.compile(r"(?:Disk usage|디스크 사용량) \d{4}-\d{2}-\d{2}")
+# (tests/cluster-bot/fixtures/tidy: each look from its commit's own code); in Korean as
+# the title was then or as cluster_bot.restyle renamed it since (cards.status_titles).
+OLD_DISK_TITLE = re.compile(
+    "(?:Disk usage|" + "|".join(map(re.escape, cards.status_titles("disk"))) + r") \d{4}-\d{2}-\d{2}"
+)
 
 
 def _old_disk_report(m, ctx):

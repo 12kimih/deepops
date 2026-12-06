@@ -41,7 +41,7 @@ from .slack import bar, escape, pages, table
 
 DAY = 86400
 # The card's and the thread's titles, nouns (the glossary's title forms; owner 2026-11-28).
-TITLE = "디스크 사용량"  # the card's header (cluster_bot.restyle knows the card by it)
+TITLE = cards.status_title("disk")  # the card's header (cluster_bot.restyle knows the card by it)
 PAST_TITLE = cards.TITLES["past_users"]
 PROJECTS_TITLE = cards.TITLES["past_projects"]
 CLEANUP_TITLE = cards.TITLES["cleanup"]
@@ -492,7 +492,7 @@ def render(data, *, people=(), stale_days=0):
     text = f"{TITLE} {stamp}: " + (", ".join(full) or "디스크 수치 없음")
     if rows:
         text += f", 경고 수준 초과 {len(rows)}건"
-    card = [cards.title(TITLE, stamp, report=True)]
+    card = [cards.status("disk", stamp)]
     for key, disk in data["disks"].items():
         mine = [r for r in rows if tuple(r[:2]) == tuple(key)]
         past_rows = cards.sub(PAST_TITLE, "\n".join(past_line(r) for r in mine)) if mine else ""
