@@ -179,7 +179,8 @@ def figures(rule_id, settings):
     (io_slow_minutes), the minutes holding a mount is judged over (io_over_minutes), and
     the share under which a job is never cancelled (io_cancel_spared_share,
     io_report.MATERIAL), and the login node's programs it never ends, by name
-    (io_kept_processes, login_procs.NEVER)."""
+    (io_kept_processes, login_procs.NEVER), and the folders in a person's home whose
+    editor server it never ends (io_kept_editor_dirs, login_procs.EDITOR_DIRS)."""
     if rule_id != "io-heavy":
         return {}
     from . import io_report, login_procs
@@ -188,6 +189,7 @@ def figures(rule_id, settings):
     slow = settings.get("prometheus_nfs_client_slow_ms") or {}
     out = {"io_mounts": mounts, "io_over_minutes": io_report.OVER_MINUTES,
            "io_slow_minutes": io_report.SLOW_MINUTES, "io_kept_processes": sorted(login_procs.NEVER),
+           "io_kept_editor_dirs": [f"~/{d}" for d in login_procs.EDITOR_DIRS],
            "io_slow_seconds": {m: slow[m] / 1000 for m in mounts if isinstance(slow.get(m), (int, float))}}  # fmt: skip
     share = settings.get("slurm_usage_report_io_share")
     if isinstance(share, (int, float)) and not isinstance(share, bool):
