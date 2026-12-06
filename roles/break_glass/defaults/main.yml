@@ -8,3 +8,15 @@
 # family only (pam-auth-update, as roles/ssh_rate). Without such an account the hook is
 # turned off and its files go.
 break_glass_users: "{{ people | default({}) | people_with_role('break_glass') }}"
+
+# Where each last-resort account that is local to the host (in its /etc/passwd) has its
+# home, so its SSH login works while the head node is down: sshd changes into the home,
+# and a home on the head node's NFS export (a hard mount) blocks there with the server
+# gone. "": the roster's own place (people_home_root/<login>), on NFS where /home is.
+# A directory on a local filesystem (/var/lib/break-glass) gives each such account
+# <dir>/<login> there, made from /etc/skel; its old home stays as it is. Only the place
+# of the home changes: who may log in, and how, stays as the roster and sshd say. The
+# role then proves the login (files/break-glass-check: account, password, NSS order,
+# home, keys, PAM, motd, none on a network filesystem or the directory server), and with
+# a directory set refuses a host where the proof fails.
+break_glass_home_root: ""

@@ -1,0 +1,141 @@
+"""roles/break_glass files/break-glass-check: the static proof that a last-resort login
+needs neither a network filesystem nor the directory server (a head node down takes
+/home, the accounts' directory and the NFS-held keys with it). Each check is shown to
+pass on a host set up for it and to fail on the way each one breaks."""
+
+import importlib.machinery
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+import bounds  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+CHECK = ROOT / "roles/break_glass/files/break-glass-check"
+loader = importlib.machinery.SourceFileLoader("break_glass_check", str(CHECK))
+spec = importlib.util.spec_from_loader("break_glass_check", loader)
+bg = importlib.util.module_from_spec(spec)
+loader.exec_module(bg)
+
+MOUNTINFO = """\
+22 1 8:4 / / rw,relatime shared:1 - ext4 /dev/sda4 rw
+23 22 8:2 / /boot rw,relatime shared:2 - ext4 /dev/sda2 rw
+90 22 0:50 / /home rw,relatime shared:40 - nfs4 head:/home rw,vers=4.2
+91 22 0:51 / /sw rw,relatime shared:41 - nfs4 head:/sw rw,vers=4.2
+"""
+PASSWD_NFS = "root:x:0:0:root:/root:/bin/bash\nuser:x:1000:1000:user:/home/user:/bin/bash\n"
+PASSWD_LOCAL = "root:x:0:0:root:/root:/bin/bash\nuser:x:1000:1000:user:/var/lib/break-glass/user:/bin/bash\n"
+SHADOW = "user:$y$j9T$abc$def:20000:0:99999:7:::\n"
+NSSWITCH = "passwd: files sss\ngroup: files sss\nshadow: files sss\nhosts: files dns\n"
+SSHD = "passwordauthentication yes\nkbdinteractiveauthentication no\nauthorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2\n"
+PAM = {
+    "sshd": "@include common-auth\naccount required pam_nologin.so\n@include common-account\n@include common-session\n",
+    "common-auth": "auth [success=2 default=ignore] pam_unix.so nullok\nauth [success=1 default=ignore] pam_sss.so use_first_pass\nauth requisite pam_deny.so\n",
+    "common-account": "account [success=1 new_authtok_reqd=done default=ignore] pam_unix.so\naccount [default=bad success=ok user_unknown=ignore] pam_sss.so\n",
+    "common-session": "session optional pam_sss.so\nsession optional pam_systemd.so\n",
+}
+
+
+class Checks(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        for name, text in PAM.items():
+            self.write(f"etc/pam.d/{name}", text)
+        self.write("etc/update-motd.d/00-header", "#!/bin/sh\n")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def write(self, rel, text):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def check(self, passwd=PASSWD_LOCAL, shadow=SHADOW, nsswitch=NSSWITCH, sshd=SSHD, mountinfo=MOUNTINFO):
+        return bg.check(
+            "user", passwd=passwd, shadow=shadow, nsswitch=nsswitch, mountinfo=mountinfo, sshd=sshd,
+            pamdir=str(self.root / "etc/pam.d"), motd_dir=str(self.root / "etc/update-motd.d"),
+        )  # fmt: skip
+
+    def failing(self, **kw):
+        return sorted(name for name, c in self.check(**kw).items() if c["ok"] is not True)
+
+    def test_a_local_account_with_a_local_home_needs_nothing_remote(self):
+        self.assertEqual(self.failing(), [])
+
+    def test_a_home_on_nfs_fails_the_home_and_the_keys_read_from_it(self):
+        got = self.check(passwd=PASSWD_NFS)
+        self.assertFalse(got["home"]["ok"])
+        self.assertIn("/home/user on nfs4", got["home"]["detail"])
+        self.assertFalse(got["keys"]["ok"], "the client offers keys first: sshd reads them from the home")
+
+    def test_an_account_only_in_the_directory_fails(self):
+        self.assertIn("local_account", self.failing(passwd="root:x:0:0:root:/root:/bin/bash\n"))
+
+    def test_a_locked_or_unreadable_password(self):
+        self.assertIn("local_password", self.failing(shadow="user:!:20000::::::\n"))
+        self.assertIsNone(self.check(shadow=None)["local_password"]["ok"])
+        keys_only = SSHD.replace("passwordauthentication yes", "passwordauthentication no")
+        self.assertTrue(self.check(shadow=None, sshd=keys_only)["local_password"]["ok"])
+
+    def test_the_directory_looked_up_first_fails(self):
+        self.assertIn("nss_files", self.failing(nsswitch="passwd: sss files\ngroup: files\nshadow: files\n"))
+
+    def test_keys_kept_on_nfs_or_fetched_by_a_command_fail(self):
+        on_nfs = SSHD.replace(".ssh/authorized_keys .ssh/authorized_keys2", "/sw/keys/%u")
+        self.assertIn("/sw/keys/user on nfs4", self.check(sshd=on_nfs)["keys"]["detail"])
+        local_first = SSHD.replace(
+            ".ssh/authorized_keys .ssh/authorized_keys2", "/etc/ssh/authorized_keys/%u"
+        )
+        self.assertTrue(self.check(sshd=local_first)["keys"]["ok"])
+        command = SSHD + "authorizedkeyscommand /usr/bin/sss_ssh_authorizedkeys\n"
+        self.assertIn("keys", self.failing(sshd=command))
+
+    def test_a_directory_module_that_can_stop_the_login_fails(self):
+        self.write("etc/pam.d/common-auth", "auth required pam_sss.so\nauth required pam_unix.so\n")
+        self.assertIn("pam", self.failing())
+        self.write("etc/pam.d/common-auth", PAM["common-auth"])
+        self.write(
+            "etc/pam.d/common-account",
+            "account required pam_unix.so\naccount [default=bad success=ok] pam_sss.so\n",
+        )
+        self.assertIn("does not ignore a user it does not know", self.check()["pam"]["detail"])
+
+    def test_a_motd_script_on_nfs_fails_and_is_never_stat_ed(self):
+        os.symlink("/sw/motd/99-news", self.root / "etc/update-motd.d/99-news")
+        got = self.check()["motd"]
+        self.assertFalse(got["ok"])
+        self.assertIn("/sw/motd/99-news on nfs4", got["detail"])
+
+    def test_a_path_is_placed_by_its_mountpoint_alone(self):
+        table = bg.mounts(MOUNTINFO)
+        self.assertEqual(bg.fstype("/home2/x", table), "ext4")
+        self.assertEqual(bg.fstype("/home/a/b", table), "nfs4")
+        self.assertEqual(bg.fstype("/home", table), "nfs4")
+
+    def test_the_command_reports_json_and_its_exit(self):
+        for name, text in (
+            ("etc/passwd", PASSWD_NFS),
+            ("etc/nsswitch.conf", NSSWITCH),
+            ("proc/self/mountinfo", MOUNTINFO),
+        ):
+            self.write(name, text)
+        sshd = self.write("sshd-T", SSHD)
+        done = subprocess.run([sys.executable, str(CHECK), "--root", str(self.root), "--sshd-config", str(sshd), "user"],
+                              capture_output=True, text=True, timeout=bounds.CHILD)  # fmt: skip
+        self.assertEqual(done.returncode, 1, done.stderr)
+        out = json.loads(done.stdout)
+        self.assertFalse(out["ok"])
+        self.assertFalse(out["logins"]["user"]["home"]["ok"])
+
+
+if __name__ == "__main__":
+    unittest.main()

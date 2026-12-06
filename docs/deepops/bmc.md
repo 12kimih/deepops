@@ -213,6 +213,39 @@ does both: set `serial_console_enabled: true` (both cluster deploys run
 at exactly the wrong moment. Which port SOL is wired to is a BIOS setting the OS cannot
 read, so confirm it by attaching during a boot.
 
+## When the head node does not come back
+
+The head node usually holds the only leg on the BMC network, and every login elsewhere
+leans on it (`/home` over NFS, the accounts' directory). So that a head node that does not
+come back from a reboot needs nobody at the rack:
+
+- **A second leg.** Give a second host `bmc_mgmt_interface` and `bmc_mgmt_address` (a
+  free address on the BMC network): it gets the same netplan file, its BMC network is
+  denied to users by `roles/egress_policy` like the head node's, and anything a site
+  derives from `bmc_mgmt_interface` (`ingress_policy_forward_protected_interfaces`)
+  follows it. `playbooks/utilities/bmc.yml -e hostlist=<host>` puts the leg up.
+- **A login that needs no head node.** The last-resort account (`roles/break_glass`) is
+  local on every host; with `break_glass_home_root` its home is on the host's own disk,
+  and the role proves on every host that its login reads nothing from a network
+  filesystem and needs nothing from the directory (`break-glass-check`). Log in so the
+  shell reads no profile (a profile may reach for `/sw` or a module tree on NFS):
+  `ssh -t <account>@<second host> bash --noprofile --norc`.
+
+Then, from that host, with the BMC password typed rather than stored (`read -rs`):
+
+```bash
+read -rs IPMI_PASSWORD; export IPMI_PASSWORD
+ipmitool -I lanplus -C 3 -H <head node bmc_ipaddr> -U <bmc_user_name> -E chassis power status
+ipmitool -I lanplus -C 3 -H <head node bmc_ipaddr> -U <bmc_user_name> -E sel elist
+ipmitool -I lanplus -C 3 -H <head node bmc_ipaddr> -U <bmc_user_name> -E sol activate
+ipmitool -I lanplus -C 3 -H <head node bmc_ipaddr> -U <bmc_user_name> -E chassis power cycle
+unset IPMI_PASSWORD
+```
+
+`sol activate` shows the console (GRUB's menu too, with `roles/serial_console`): pick the
+previous kernel there under "Advanced options" when the new one does not boot. Leave SOL
+with `~~.` over the ssh hop. `chassis power cycle` only when the console shows a hang.
+
 ## When the BMC addresses are unknown
 
 If you inherit hardware that was never configured, the in-band procedure above is still

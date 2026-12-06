@@ -105,6 +105,17 @@ node_exporter's textfile directory; the hook is optional and its command always
 succeeds, so it never blocks a login. `BreakGlassLogin` (severity info: a record in the
 administrators' channel, no mention) says each session for an hour after it opened.
 
+With `break_glass_home_root` (a directory on each host's own disk) the account's home
+is there, so its SSH login works while the head node, and the `/home` it exports, is
+down; the role then proves on every host that the login reads nothing from a network
+filesystem and needs nothing from the directory server, and refuses a host where it
+does (`files/break-glass-check`: the account and its password local, `files` first in
+nsswitch, home and shell local, every `AuthorizedKeysFile` local, no directory module in
+sshd's PAM stacks that could stop it, every motd script local). Without it the role says
+on each host what the login still needs. What only an outage proves: SSSD answering the
+account check "unknown" in time with its server gone, and motd scripts that wait on the
+network while running. See [bmc.md](../deepops/bmc.md#when-the-head-node-does-not-come-back).
+
 ## Unmanaged drop-ins
 
 `playbooks/bootstrap/bootstrap-sudo.yml` grants permanent passwordless root to
