@@ -1322,9 +1322,14 @@ STUB
 #!/usr/bin/env bash
 # sudo -u USER CMD...: CMD as the user, who may not write to root's directories closed
 # to others (the kernel's rule for a user who is not the owner: only the other bits).
+# Only the fixture's own directories lose the bit: the ones above it (the check's
+# scratch, the account's scratch root) are every concurrent run's, which then could not
+# write a file (2026-12-07: a push train failed on Permission denied).
 shift 2
 saved=()
+fixture="$(dirname -- "$ROOT_DIRS")"
 while read -r d; do
+    case "$d" in "$fixture"/*) ;; *) continue ;; esac
     m=$(/usr/bin/env -i PATH=/usr/bin:/bin stat -c %a -- "$d")
     if [ $(( 8#$m & 8#022 )) -eq 0 ]; then chmod a-w -- "$d"; saved+=("$m $d"); fi
 done < "$ROOT_DIRS"
