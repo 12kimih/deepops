@@ -43,12 +43,10 @@ upstreams:
         finding: identity F2B-1
         until: 2027-01-05
       - id: portal-jail
-        text: Only the sshd jail exists; the web portal's password logins (Dex binds to LDAP) have no jail.
-        source: "observed: /etc/fail2ban/jail.conf, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
-        code: [roles/fail2ban/templates/deepops.local.j2]
-        verdict: open
-        finding: identity F2B-2
-        until: 2027-01-05
+        text: 'The web portal''s password logins have a jail of their own (fail2ban_portal), with the [DEFAULT] settings sshd takes and the all-ports ban, reading Apache''s access log of the portal with backend auto (Debian''s [DEFAULT] backend is systemd, which ignores logpath). A jail whose log is missing stops every jail ("Have not found any log file for <jail> jail", client/jailreader.py), so the log exists before fail2ban reads it.'
+        source: "observed: /etc/fail2ban/jail.d/defaults-debian.conf and fail2ban/client/jailreader.py, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
+        code: [roles/fail2ban/templates/deepops.local.j2#portal, "roles/fail2ban/tasks/present.yml#Make the portal's access log", tests/fail2ban/test_portal_failures.py]
+        verdict: conforms
     assumptions:
       - id: auth-limit-lines
         kind: other
@@ -60,8 +58,15 @@ upstreams:
         text: fail2ban reads jail.conf, jail.d/*.conf, jail.local, then jail.d/*.local.
         source: "observed: /etc/fail2ban/jail.conf, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
         code: [roles/fail2ban/vars/main.yml#fail2ban_dropin]
+      - id: portal-log-lines
+        kind: other
+        text: 'Apache''s combined format writes %h, the connection''s address (mod_log_config: "Remote hostname. Will log the IP address if HostnameLookups is set to Off"), first; mod_remoteip alone replaces it with a header''s address, which the role refuses. Dex (ondemand-dex 2.45.1.2) answers a refused password at /dex/auth/<connector>/login with 401 and a login with 303 (server/templates.go password: "w.WriteHeader(http.StatusUnauthorized)"), and logs no client address unless web.clientRemoteIP is set, which OOD''s generator cannot write (dex.rb).'
+        source: "observed: Apache 2.4.58 and ondemand-dex 2.45.1.2 run on loopback (tests/fail2ban/test_portal_failures.py LOG); https://httpd.apache.org/docs/2.4/mod/mod_log_config.html; dex v2.45.1 server/handlers.go, server/server.go"
+        code: [roles/fail2ban/files/deepops-portal.conf, roles/fail2ban/vars/main.yml#fail2ban_apache_remoteip]
       - id: rate-refusals
         kind: other
         text: The SSH rate gate's refusals ("Access denied ... by PAM account configuration") match no line of filter.d/sshd.conf, so they never count toward a ban.
         source: "observed: /etc/fail2ban/filter.d/sshd.conf, fail2ban 1.0.2-3ubuntu0.1, Ubuntu 24.04"
         code: [roles/fail2ban/templates/deepops.local.j2]
+    own_settings:
+      fail2ban_portal: deepops' own switch for the portal jail (a site's policy whether failed portal logins count toward the SSH ban); no fail2ban capability.

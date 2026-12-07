@@ -187,6 +187,9 @@
 # site's [DEFAULT] settings over the distribution's, and addresses never banned.
 #fail2ban_settings: {}  # e.g. {bantime: 1h, findtime: 10m, maxretry: 5}
 #fail2ban_ignoreip: "{{ cluster_trusted_sources }}"
+# Failed password logins at the web portal (Open OnDemand's Dex) count toward the same
+# ban as SSH's, on the portal's host: a jail "portal" with the settings above.
+#fail2ban_portal: false
 
 # The shells people log in with: installed on every host, each reading the cluster's
 # environment in a login and without one (roles/login_shells): bash or zsh, no other.

@@ -25,6 +25,18 @@ fail2ban_settings: {}
 # each wrong password still counts on its own line ("Failed password").
 # tests/fail2ban runs the installed filter on them.
 fail2ban_sshd_count_auth_limit: true
+
+# Failed password logins at the web portal (roles/open_ondemand: Dex's login page behind
+# Apache) count toward the same ban as SSH's: a jail "portal" beside sshd, under the
+# same [DEFAULT] settings (fail2ban_settings, fail2ban_ignoreip) and the same all-ports
+# ban, so cluster-bans and the bot list and lift its bans with sshd's. It reads Apache's
+# access log of the portal (open_ondemand_access_log): Dex answers a refused password
+# with 401 and a login with 303 (dex server/templates.go password, handlers.go
+# handlePasswordLogin), and Apache writes the connection's own address first (%h of the
+# combined format), never a header a client sends. Only on the host that serves the
+# portal (deepops_components); the role refuses one where mod_remoteip would put a
+# header's address there. tests/fail2ban/test_portal_failures.py runs the filter.
+fail2ban_portal: false
 # Addresses never banned, besides the host's own: the sources the cluster trusts
 # (cluster_trusted_sources, roles/network_defaults: its networks, or the inventory's host
 # addresses, never facts, so a host whose facts are stale or missing is still never

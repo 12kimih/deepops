@@ -10,6 +10,9 @@ ssl:
   - 'SSLCertificateFile "{{ open_ondemand_tls_dir }}/fullchain.pem"'
   - 'SSLCertificateKeyFile "{{ open_ondemand_tls_dir }}/privkey.pem"'
 security_strict_transport: true
+# Apache's access log (open_ondemand_access_log), which fail2ban's portal jail reads.
+logroot: {{ open_ondemand_access_log | dirname | to_json }}
+accesslog: {{ open_ondemand_access_log | basename | to_json }}
 host_regex: {{ open_ondemand_host_regex | to_json }}
 # node_uri, rnode_uri and their secure_ forms stay unset: the node proxies are off.
 oidc_crypto_passphrase: {{ open_ondemand_oidc_crypto_passphrase | to_json }}

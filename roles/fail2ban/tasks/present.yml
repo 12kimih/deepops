@@ -21,6 +21,58 @@
     update_cache: true
     cache_valid_time: 3600
 
+- name: Install the portal jail's filter
+  ansible.builtin.copy:
+    src: deepops-portal.conf
+    dest: "{{ fail2ban_portal_filter }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart fail2ban
+
+# The portal jail counts the address Apache logs first (%h). mod_remoteip would put a
+# header's address there ("overrides the client IP address for the connection with the
+# useragent IP address reported in the request header", httpd mod_remoteip), one a client
+# can forge or a proxy's own.
+- name: Prepare the portal jail
+  when: fail2ban_portal_log | length > 0
+  block:
+    - name: Look for mod_remoteip
+      ansible.builtin.stat:
+        path: "{{ fail2ban_apache_remoteip }}"
+      register: fail2ban_remoteip
+
+    - name: Refuse a portal whose Apache logs a header's address
+      ansible.builtin.assert:
+        that: not fail2ban_remoteip.stat.exists
+        fail_msg: >-
+          Apache has mod_remoteip on ({{ fail2ban_apache_remoteip }}): its access log names the
+          address a request header gives, which the portal jail would ban. Turn mod_remoteip
+          off, or set fail2ban_portal false.
+        quiet: true
+
+    # fail2ban starts no jail at all while one jail's log is missing ("Have not found any
+    # log file"), and this play can run before the portal's: the log is made where Apache
+    # will write it, as the apache2 package makes its own (the directory root:adm 0750,
+    # postinst: touch, root:adm, 0640).
+    - name: Make the portal log's directory
+      ansible.builtin.file:
+        path: "{{ fail2ban_portal_log | dirname }}"
+        state: directory
+        owner: root
+        group: adm
+        mode: "0750"
+
+    - name: Make the portal's access log
+      ansible.builtin.file:
+        path: "{{ fail2ban_portal_log }}"
+        state: touch
+        owner: root
+        group: adm
+        mode: "0640"
+        access_time: preserve
+        modification_time: preserve
+
 - name: Write the site's settings
   ansible.builtin.template:
     src: deepops.local.j2

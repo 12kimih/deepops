@@ -17,3 +17,15 @@ banaction = %(banaction_allports)s
 ignoreregex = ^(?:error: )?maximum authentication attempts exceeded for
               ^Disconnecting(?: authenticating user \S+ \S+ port \d+)?: Too many authentication failures
 {% endif %}
+{% if fail2ban_portal_log | length > 0 %}
+
+# Failed password logins at the web portal (fail2ban_portal), under the [DEFAULT]
+# settings above and cut off from every port, as sshd's. Debian's default backend is the
+# journal; this jail reads Apache's file.
+[portal]
+enabled = true
+filter = deepops-portal
+backend = auto
+logpath = {{ fail2ban_portal_log }}
+banaction = %(banaction_allports)s
+{% endif %}

@@ -781,6 +781,8 @@ rsyslog_client_tcp_host: "{{ groups['slurm-master'][0] }}"
 #open_ondemand_url: >-
 #  {{ ('https://' ~ open_ondemand_servername ~ ('' if open_ondemand_port | int == 443
 #      else ':' ~ (open_ondemand_port | int)) ~ '/') if open_ondemand_servername | length > 0 else '' }}
+# Apache's access log of the portal, which fail2ban's portal jail reads (fail2ban_portal).
+#open_ondemand_access_log: "/var/log/apache2/{{ open_ondemand_servername }}_access_ssl.log"
 
 # Certificate chain and private key under the inventory; vault the key.
 #open_ondemand_tls_cert_src: "{{ inventory_dir }}/files/tls/portal.fullchain.pem"  # example

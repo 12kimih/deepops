@@ -11,4 +11,5 @@ galaxy_info:
       versions: [jammy, noble]
 dependencies:
   - role: network_defaults  # cluster_networks, never banned
+  - role: open_ondemand_defaults  # open_ondemand_access_log, the portal jail's log
   - role: slack_defaults  # cluster_bot_host, the bot's way in (cluster_bot_access_items)
