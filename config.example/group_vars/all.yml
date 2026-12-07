@@ -176,6 +176,8 @@
 # through the ingress policy, where only the break_glass accounts log in, by public key
 # only, with the admins' people.yml ssh_keys from a root-owned file. 0: none.
 #sshd_door_port: 0
+# password beside it only with the recovery password (break_glass_password).
+#sshd_door_methods: [publickey]
 #sshd_settings: {}  # e.g. {LoginGraceTime: 20}
 # Host-based authentication among the hosts of one group: users reach the others as
 # themselves without keys of their own (never root); retires the login scripts that made

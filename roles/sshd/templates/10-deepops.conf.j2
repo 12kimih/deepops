@@ -23,13 +23,13 @@ AcceptEnv COLORTERM NO_COLOR
 {% endfor %}
 {% if sshd_door_port | int > 0 %}
 # The last-resort door: on port {{ sshd_door_port | int }} only {{ sshd_door_users | join(', ') }},
-# by public key only, the keys from {{ sshd_door_keys_dir }}/<login> (root's). A Match block
+# by {{ sshd_door_methods | join(' or ') }}, the keys from {{ sshd_door_keys_dir }}/<login> (root's). A Match block
 # runs to the end of the file it is in (sshd_config(5)), so it stays the last.
 Match LocalPort {{ sshd_door_port | int }}
 	AllowUsers {{ sshd_door_users | join(' ') }}
-	AuthenticationMethods publickey
+	AuthenticationMethods {{ sshd_door_methods | join(' ') }}
 	PubkeyAuthentication yes
-	PasswordAuthentication no
+	PasswordAuthentication {{ 'no' if sshd_door_keys_only | bool else 'yes' }}
 	KbdInteractiveAuthentication no
 	HostbasedAuthentication no
 	AuthorizedKeysFile {{ sshd_door_keys_dir }}/%u
