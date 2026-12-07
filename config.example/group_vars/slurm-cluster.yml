@@ -403,6 +403,9 @@ nfs_mounts:
 # the exports writes, and about four times that (roles/nfs).
 #nfs_server_dirty_background_bytes:
 #nfs_server_dirty_bytes:
+# false: the server grants no NFSv4 delegations, for one people also run programs on (a
+# program a client built fails its first start there with "Text file busy"; roles/nfs).
+#nfs_server_delegations: true
 #nfs_tune_network: true      # raise TCP/socket buffers for high-bandwidth NFS (default true)
 
 # Auto-recover nfs-server if a START fails (e.g. rpc.nfsd ENOMEM when a package

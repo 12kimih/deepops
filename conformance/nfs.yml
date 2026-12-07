@@ -24,6 +24,8 @@ upstreams:
       - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.8/net/sunrpc/svc_xprt.c", title: "Linux v6.8, net/sunrpc/svc_xprt.c", read: 2026-12-06}
       - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.8/net/sunrpc/svc.c", title: "Linux v6.8, net/sunrpc/svc.c", read: 2026-12-06}
       - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.8/fs/nfsd/stats.c", title: "Linux v6.8, fs/nfsd/stats.c", read: 2026-12-06}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.8/fs/nfsd/nfs4state.c", title: "Linux v6.8, fs/nfsd/nfs4state.c (nfs4_set_delegation)", read: 2026-12-07}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.8/fs/locks.c", title: "Linux v6.8, fs/locks.c (leases_enable)", read: 2026-12-07}
       - {url: "https://fasterdata.es.net/host-tuning/linux/", title: "ESnet Fasterdata, Linux host tuning", read: 2026-12-06}
     requirements:
       - id: packages
@@ -80,7 +82,7 @@ upstreams:
       - id: dirty-bytes
         text: The vm.dirty_*_bytes forms are the counterparts of the ratios; the last one written wins and the other reads 0.
         source: https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/admin-guide/sysctl/vm.rst
-        code: [roles/nfs/tasks/server.yml#Require both write-back limits or neither, roles/nfs/tasks/server.yml#Limit the unwritten page cache]
+        code: [roles/nfs/tasks/server.yml#Require both write-back limits or neither, roles/nfs/tasks/server.yml#Set the server's kernel settings]
         verdict: conforms
       - id: dirty-values
         text: The kernel names no value for the write-back limits.
@@ -89,12 +91,18 @@ upstreams:
         verdict: deviates
         reason: The role sizes them by the disk behind the exports after SUSE KBs 7008919 and 7010287, and says so in its defaults.
       - id: dirty-removal
-        text: Unsetting the write-back limits removes only the sysctl file; the live values stay (vm.rst, the other form reads 0) until the next boot.
+        text: Unsetting the write-back limits removes only their lines of the sysctl file; the live values stay (vm.rst, the other form reads 0) until the next boot.
         source: https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/admin-guide/sysctl/vm.rst
-        code: [roles/nfs/tasks/server.yml#Remove the write-back limits when unset]
+        code: [roles/nfs/tasks/server.yml#Set the server's kernel settings]
         verdict: open
         finding: storage N5
         until: 2027-01-05
+      - id: write-delegations
+        text: An open for reading and writing is offered a write delegation, held through the server's own read-write file (nfs4_set_delegation, find_rw_file), so a program written that way is busy for an exec on the server until the delegation is returned. The kernel grants delegations by default (leases_enable 1, fs/locks.c); at 0 no lease is set and none is granted.
+        source: https://raw.githubusercontent.com/torvalds/linux/v6.8/fs/nfsd/nfs4state.c
+        code: [roles/nfs/defaults/main.yml#nfs_server_delegations, roles/nfs/tasks/server.yml#Set the server's kernel settings]
+        verdict: conforms
+        expect: {nfs_server_delegations: true}
       - id: oneshot-restart
         text: '"For Type=oneshot, Restart=always and Restart=on-success are not allowed"; Restart=on-failure is allowed. The role says systemd ignores Restart= for the oneshot nfs-server.service (its OnFailure helper also refuses a restart while nfsd threads are stuck, which Restart= cannot express).'
         source: "man:systemd.service(5)"

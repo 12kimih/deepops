@@ -242,7 +242,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | netapp-trident | Trident | `26.10.1` | pending |  |
 | netapp-trident | Trident operator chart | `100.2610.1` | pending |  |
 | netplan | netplan.io | `Ubuntu noble` | 10 requirements | `try-rollback` (os-base N1, 2027-01-05 other)<br>`state-virtual-devices` (os-base N4, 2027-01-05 other)<br>`verify-revert` (os-base N5, 2027-01-05 other)<br>`arm-first-collect` (os-base N2, 2027-01-05 other)<br>`one-host-at-a-time` (os-base N3, 2027-01-05 other)<br>`reconfigure-blip` (cannot verify: networkctl(1) does not say whether reconfigure drops a link's addresses for a moment, 2027-01-05 other) |
-| nfs | NFS server (nfs-kernel-server) | `Ubuntu noble` | 15 requirements | `thread-signal` (storage N2 unverified claim, 2027-01-05 other)<br>`thread-memory` (storage N3 unverified claim, 2027-01-05 other)<br>`dirty-removal` (storage N5, 2027-01-05 other)<br>`oneshot-restart` (storage N1, 2027-01-05 other)<br>`network-tuning` (storage N4 unverified claim, 2027-01-05 other) |
+| nfs | NFS server (nfs-kernel-server) | `Ubuntu noble` | 16 requirements | `thread-signal` (storage N2 unverified claim, 2027-01-05 other)<br>`thread-memory` (storage N3 unverified claim, 2027-01-05 other)<br>`dirty-removal` (storage N5, 2027-01-05 other)<br>`oneshot-restart` (storage N1, 2027-01-05 other)<br>`network-tuning` (storage N4 unverified claim, 2027-01-05 other) |
 | nfs_client | NFS client (nfs-common) | `Ubuntu noble` | 5 requirements | `no-automount-home` (storage N8 unverified claim, 2027-01-05 other) |
 | nfsd_usage | bpftrace | `Ubuntu noble` | 5 requirements |  |
 | nginx_docker_cache | docker-registry-proxy | `0.8.0` | 4 requirements | `no-proxy` (containers N1, parked other) |

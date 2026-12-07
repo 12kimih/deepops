@@ -224,6 +224,22 @@ hardware in `config/group_vars/slurm-cluster.yml`** (site-specific values belong
      fabric; graduate to a parallel filesystem (BeeGFS/Lustre/WekaFS) only if GPUs are
      provably starved.
 
+## Programs run on the server itself
+
+A server of Linux 6.6 or newer lends a client that opens a file for reading and writing
+a write delegation, and keeps the file open for writing itself until the client returns
+it. A linker writes its output that way, so a program built on a client fails its first
+start on the server with `Text file busy`, seconds or minutes later; that start recalls
+the delegation and the next one works. Copied files and programs run on any client are
+not affected.
+
+Where people run programs on a server (a login node exporting `/home`, a compute node
+exporting the scratch space), `nfs_server_delegations: false` in its `host_vars` grants
+none (`fs.leases-enable`), applied at once by `playbooks/generic/nfs-server.yml`, which
+restarts nothing. The price is an OPEN and a CLOSE to the server for each reopen of a
+file: compare `events` (VFS opens) with the OPEN counts in a client's
+`/proc/self/mountstats` for how many that is.
+
 ## NFS server auto-recovery
 
 `nfs-server.service` is a `Type=oneshot` unit, so systemd ignores `Restart=` on it: a

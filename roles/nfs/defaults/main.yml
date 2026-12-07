@@ -58,6 +58,16 @@ nfs_server_threads: 128
 nfs_server_dirty_background_bytes:
 nfs_server_dirty_bytes:
 
+# Whether the server grants NFSv4 delegations: a client then reopens a file it was granted
+# without asking. A server of Linux 6.6 or newer grants write delegations too and holds
+# the file open for writing until the client gives one back, so a program a client wrote
+# (a linker does) fails its first start on the server itself with "Text file busy",
+# however much later; the failed start recalls the delegation and the next one works.
+# false: none are granted (fs.leases-enable 0, for every lease on the host) and those out
+# drain as they are returned, at the price of an OPEN and a CLOSE for each reopen. For a
+# server people also run programs on (a login or compute node that exports storage).
+nfs_server_delegations: true
+
 # Auto-recovery for nfs-server.service. That unit is Type=oneshot: systemd.service(5)
 # refuses Restart=always and on-success for it and allows on-failure, which cannot tell
 # a failed start from nfsd threads stuck in the kernel; instead we install an OnFailure= drop-in pointing at a small helper unit
