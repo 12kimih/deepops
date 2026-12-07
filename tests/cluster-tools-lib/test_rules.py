@@ -296,11 +296,11 @@ class Agreement(unittest.TestCase):
         on = {"person_alerts": ["tunnel"]}
         kim = rules.person_alert("tunnel", "kim", on, prom)
         self.assertEqual((kim.state, [(p.name, p.mine, p.when) for p in kim.parts]),
-                         ("warn", [("n1", "터널 프로그램 `ngrok` 실행 중", "알림")]))  # fmt: skip
+                         ("warn", [("n1", "터널 프로그램 `ngrok` 실행 중", "금지 (종료 필요)")]))  # fmt: skip
         self.assertEqual(kim.parts[0].mine, person_alerts.fact(person_alerts.collect(prom, "kim")[0]))
-        self.assertEqual(kim.parts[0].limit, "터널 프로그램 알림", "only told of: the rule's stance")
+        self.assertEqual(kim.parts[0].limit, "터널 프로그램 금지")
         self.assertEqual(rules.person_alert("tunnel", "lee", on, prom).state, "ok", "pending: not told yet")
-        self.assertEqual(rules.person_alert("exposed-port", "kim", on, prom).state, "off")
+        self.assertEqual(rules.person_alert("gpu-outside-job", "kim", on, prom).state, "off")
         self.assertEqual(rules.person_alert("tunnel", "kim", on, None).state, "?")
 
     def test_a_project_the_caller_answers_for_is_a_place_of_the_disk_row(self):
@@ -545,8 +545,7 @@ class Overview(unittest.TestCase):
             cfg = {"gpu_idle": {"idle_hours": 2, "idle_util_threshold": 0},
                    "disk": {"holds_on": False}, "scratch": {"root": d, "stale_days": 60, "grace_days": 14},
                    "io": {"share": 0.4, "minutes": 15, "mounts": {"/home": {}}}, "ssh": {"on": True}, "ends_dir": d,
-                   "person_alerts": ["container-outside-slurm", "container-login-node", "tunnel", "exposed-port",
-                                     "gpu-outside-job", "outbound-ssh", "gpu-per-node"],
+                   "person_alerts": ["container-outside-slurm", "tunnel", "gpu-outside-job", "outbound-ssh", "gpu-per-node"],
                    "login": {"MemoryMax": "64G", "CPUQuota": "800%", "TasksMax": 4096}}  # fmt: skip
             rows = rules.overview("kim", cfg, prom=Down(), load=load, now=NOW, here=False)
             for r in rows:

@@ -182,14 +182,13 @@ def notice_text(start, end, jobs):
 def move_text(start, end, moves, fates):
     """The DM to a person whose jobs work under a directory the window moves: MOVES
     [(old path, new path)], and what happens to each job by how it stands (FATES:
-    "cancel" the ids running at the start by their time limit, "before" the ids whose
-    limit ends before it, "pending" the ids still to start), a line and a list each, so
-    nobody reads a cancel into a job that ends before the window or has not started."""
+    "cancel" the ids running at the start by their time limit, "pending" the ids still to
+    start), a line and a list each. A job whose limit ends before the window ("before")
+    is not listed: nothing happens to it (owner 2026-12-07)."""
     paths = "\n".join(f"옛 경로: `{old}`\n새 경로: `{new}`" for old, new in moves)
     groups = (
         ("cancel", f"점검 시작 시 실행 중인 잡: {day(start)} 취소"),
-        ("before", "점검 전 시간 제한 종료 잡: 취소 없음"),
-        ("pending", "대기 중인 잡: 점검 시작 시 실행 중인 경우 취소, 점검 뒤 시작 시 옛 경로 없음"),
+        ("pending", "대기 중인 잡: 점검 시작 시 실행 중인 경우 취소, 점검 뒤에는 옛 경로 없음"),
     )
     lines = [f"점검: {span(start, end)}", paths]
     for name, said in groups:

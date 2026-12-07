@@ -164,21 +164,11 @@ Why: No timestamp at all on a host with the unit installed (never ran, or every 
 
 {value} container(s) of {user}of an unknown owner on {host} run outside Slurm past the grace period (severity `warning`)
 
-Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. An owner named here is told by DM, and the administrators once it has stayed a day (ContainerOutsideSlurmUnattended); with none (neither bind mount names a person's home) stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md).
+Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing node: an owner named here is told by DM too (none: no bind mount names a person's home). Stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md).
 
 Evidence: Containers outside Slurm on the host, Past the grace period, Their jobs on the node.
 
-Why: A running container without deepops' label (roles/container_service sets it), created longer ago than the grace period: someone's own, outside Slurm, its limits and its cleanup. Containers belong in jobs (pyxis, or podman in a job). The person who can stop it is its owner (the user label, cluster_tools. container_gc.owner): they are told by DM (user_rule, cluster_tools. person_alerts) and the alert stays on the dashboards (class user). On a computing node it is forbidden (user_rule container-outside-slurm); on any other host, a login node, the person is only told (container-login-node: building and trying an image there is fair, owner 2026-12-05). With no owner named nobody is told, so the alert is the administrators' at once.
-
-### ContainerOutsideSlurmUnattended
-
-Containers of {user} on {host} still run outside Slurm a day after they were told (severity `warning`, after `1d`)
-
-`docker ps --filter label!=deepops.unit` on the host shows them. Stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md).
-
-Evidence: Containers outside Slurm on the host, Past the grace period, Their jobs on the node.
-
-Why: The administrators' turn: the owner's alert has fired for a day, so they were told for a day and it still runs.
+Why: A running container without deepops' label (roles/container_service sets it), created longer ago than the grace period: someone's own, outside Slurm, its limits and its cleanup. Containers belong in jobs (pyxis, or podman in a job). Forbidden on a computing node; on any other host (a login node) containers are allowed (owner 2026-12-07). The owner (the user label, cluster_tools. container_gc.owner; none when no bind mount names a person's home) is told by DM (user_rule, cluster_tools.person_alerts), the administrators at the same time.
 
 ## disk-quota.yml
 
@@ -262,19 +252,21 @@ Why: No timestamp at all on a host with the unit installed (never ran, or every 
 
 {user} runs the tunnel program {process} on {host} (severity `warning`, after `5m`)
 
-Tunnels are not allowed on the cluster. {user} is told by DM while it runs (user_rule, cluster_tools.person_alerts); `pgrep -u {user} -a` on the host shows it.
+Tunnel programs are forbidden on the cluster. {user} is told by DM while it runs (user_rule, cluster_tools.person_alerts); `pgrep -u {user} -a` on the host shows it.
 
 Evidence: Processes, The same user elsewhere, Their jobs on the node.
 
-Why: A tunnel publishes a service inside the cluster to the internet over an allowed port (or relays a login into it), past both the egress and the inbound policy. Security: the administrators' alert stays, and the person who can stop it is told too (user_rule: the rule of cluster_tools.rules its DM is of). Each alert that tells a person stands only while its figures are young: node_exporter serves a stopped producer's last file for ever (EgressPolicyMetricsStale says that).
+Why: A tunnel publishes a service inside the cluster to the internet over an allowed port (or relays a login into it), past both the egress and the inbound policy. Forbidden: the administrators and the person who can stop it are both told (user_rule: the rule of cluster_tools.rules its DM is of). Each alert that tells a person stands only while its figures are young: node_exporter serves a stopped producer's last file for ever (EgressPolicyMetricsStale says that).
 
 ### EgressListenerExposed
 
 {user}'s {process} on {host} listens on {address} port {port}/{proto}, open from outside the cluster (severity `warning`, after `30m`)
 
-No inbound filter keeps this port from the internet. {user} is told by DM while it listens (user_rule, cluster_tools.person_alerts): bound to 127.0.0.1 and reached through an SSH tunnel it is closed. The ingress policy (slurm_enable_ingress_policy) closes every such port on the host.
+No inbound filter keeps this port from the internet. The ingress policy (slurm_enable_ingress_policy) closes every such port on the host: `systemctl status ingress-policy` there.
 
 Evidence: Exposed listeners of the user.
+
+Why: The ingress policy closes every port from outside, so this fires only where it is off or not loaded: a fault for the administrators, no rule for the person (owner 2026-12-07).
 
 ### EgressSshRejected
 

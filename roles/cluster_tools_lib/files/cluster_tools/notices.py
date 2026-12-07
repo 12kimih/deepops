@@ -44,7 +44,6 @@ KINDS = {
     "ssh-warn": "resource",  # new SSH sessions at the warning level (cluster_tools.ssh_rate)
     "ssh-block": "resource",  # new logins refused
     "tunnel": "resource",  # a tunnel program running (cluster_tools.person_alerts)
-    "exposed-port": "resource",  # a port open to the outside
     "gpu-outside-job": "resource",  # a process holding a GPU in no Slurm job
     "outbound-ssh": "resource",  # outbound SSH connections refused past the per-user limit
     # a job holding a number of GPUs on a node outside the site's counts: once per job
@@ -53,7 +52,6 @@ KINDS = {
     # Counted once a day by the cleanup run, its grace in days: told as often as it is
     # measured (an hourly repeat would say a stopped container was running all day).
     "container-outside-slurm": "limit",  # a container outside Slurm past the grace period
-    "container-login-node": "limit",  # a container on a login node past the grace period
     "disk-hard": "limit",  # a disk hard limit reached: writes fail
     "disk-warn": "warning",  # a disk warn level passed
     "scratch-purge": EVENT,  # files to be removed on a date (cluster_tools.scratch_space)

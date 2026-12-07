@@ -535,12 +535,12 @@ class TheRun(Base):
             f"옛 경로: `{data}/alice`\n새 경로: `{home}/alice/from-data/alice`\n"
             f"옛 경로: `{data}/bob`\n새 경로: `{home}/alice/from-data/bob`\n"
             "점검 시작 시 실행 중인 잡: 2026-12-09(수) 02:00 취소\n- `11`\n"
-            "대기 중인 잡: 점검 시작 시 실행 중인 경우 취소, 점검 뒤 시작 시 옛 경로 없음\n- `12`",
+            "대기 중인 잡: 점검 시작 시 실행 중인 경우 취소, 점검 뒤에는 옛 경로 없음\n- `12`",
             texts,
         )
         self.assertEqual(
-            mw.move_text(mw.when(START), mw.when(END), [("/a", "/b")], {"before": ["7"]}).splitlines()[-2:],
-            ["점검 전 시간 제한 종료 잡: 취소 없음", "- `7`"],
+            mw.move_text(mw.when(START), mw.when(END), [("/a", "/b")], {"before": ["7"]}).splitlines()[1:],
+            ["옛 경로: `/a`", "새 경로: `/b`"],
         )
         self.assertEqual(rich.problems(rich.message(texts[-1])), [])
 

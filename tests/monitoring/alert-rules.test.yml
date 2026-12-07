@@ -1494,7 +1494,7 @@ tests:
               evidence: "Processes: 1. The same user elsewhere: cloudflared on n1. Their jobs on the node: none holding a GPU."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "bob runs the tunnel program cloudflared on n1"
-              description: "Tunnels are not allowed on the cluster. bob is told by DM while it runs (user_rule, cluster_tools.person_alerts); `pgrep -u bob -a` on the host shows it."
+              description: "Tunnel programs are forbidden on the cluster. bob is told by DM while it runs (user_rule, cluster_tools.person_alerts); `pgrep -u bob -a` on the host shows it."
 
   - name: a scrape gap keeps an alert firing; its real end clears it keep_firing_for later
     # 2026-12-02 14:45-15:00: master's node_exporter timed out three times while an NFS
@@ -1515,7 +1515,7 @@ tests:
               evidence: "Processes: 1. The same user elsewhere: cloudflared on n1. Their jobs on the node: none holding a GPU."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "bob runs the tunnel program cloudflared on n1"
-              description: "Tunnels are not allowed on the cluster. bob is told by DM while it runs (user_rule, cluster_tools.person_alerts); `pgrep -u bob -a` on the host shows it."
+              description: "Tunnel programs are forbidden on the cluster. bob is told by DM while it runs (user_rule, cluster_tools.person_alerts); `pgrep -u bob -a` on the host shows it."
       - eval_time: 42m
         alertname: EgressTunnelRunning
         exp_alerts:
@@ -1524,7 +1524,7 @@ tests:
               evidence: "Processes: 1. The same user elsewhere: cloudflared on n1. Their jobs on the node: none holding a GPU."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "bob runs the tunnel program cloudflared on n1"
-              description: "Tunnels are not allowed on the cluster. bob is told by DM while it runs (user_rule, cluster_tools.person_alerts); `pgrep -u bob -a` on the host shows it."
+              description: "Tunnel programs are forbidden on the cluster. bob is told by DM while it runs (user_rule, cluster_tools.person_alerts); `pgrep -u bob -a` on the host shows it."
       - eval_time: 46m
         alertname: EgressTunnelRunning
         exp_alerts: []
@@ -1547,12 +1547,12 @@ tests:
       - eval_time: 35m
         alertname: EgressListenerExposed
         exp_alerts:
-          - exp_labels: {severity: warning, user_rule: exposed-port, host: n1, instance: "n1:9100", user: bob, process: python3, proto: tcp, address: "0.0.0.0", port: "8888", exposed: "true"}
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9100", user: bob, process: python3, proto: tcp, address: "0.0.0.0", port: "8888", exposed: "true"}
             exp_annotations:
               evidence: "Exposed listeners of the user: python3 0.0.0.0 8888/tcp on n1."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "bob's python3 on n1 listens on 0.0.0.0 port 8888/tcp, open from outside the cluster"
-              description: "No inbound filter keeps this port from the internet. bob is told by DM while it listens (user_rule, cluster_tools.person_alerts): bound to 127.0.0.1 and reached through an SSH tunnel it is closed. The ingress policy (slurm_enable_ingress_policy) closes every such port on the host."
+              description: "No inbound filter keeps this port from the internet. The ingress policy (slurm_enable_ingress_policy) closes every such port on the host: `systemctl status ingress-policy` there."
 
   - name: outbound SSH over a limit warns per host and limit; other rejections do not
     interval: 1m
@@ -1825,18 +1825,22 @@ tests:
   - name: a container outside Slurm past the grace period warns; a stopped or new one does not
     interval: 1m
     input_series:
-      # no owner named: the administrators' at once
+      # no owner named: the administrators' alone
       - series: 'container_storage_gc_docker_unmanaged_stale{host="n1", instance="n1:9100", state="running", user=""}'
         values: '1x5'
       - series: 'container_storage_gc_docker_unmanaged_stale{host="n2", instance="n2:9100", state="running", user=""}'
         values: '0x5'
       - series: 'container_storage_gc_docker_unmanaged_stale{host="n2", instance="n2:9100", state="stopped", user=""}'
         values: '3x5'
-      # an owner: theirs (class user: no Slack), told by DM (user_rule): forbidden on
-      # a computing node (n2, by the inventory's series), only told of on a login node (l1)
+      # an owner: told by DM (user_rule) with the administrators, on a computing node
+      # (n1, n2, by the inventory's series); a login node's containers (l1) are allowed
       - series: 'container_storage_gc_docker_unmanaged_stale{host="n2", instance="n2:9100", state="running", user="bob"}'
         values: '2x5'
       - series: 'container_storage_gc_docker_unmanaged_stale{host="l1", instance="l1:9100", state="running", user="bob"}'
+        values: '1x5'
+      - series: 'container_storage_gc_docker_unmanaged_stale{host="l1", instance="l1:9100", state="running", user=""}'
+        values: '1x5'
+      - series: 'deepops_slurm_node{host="m", instance="m:9100", node="n1"}'
         values: '1x5'
       - series: 'deepops_slurm_node{host="m", instance="m:9100", node="n2"}'
         values: '1x5'
@@ -1844,27 +1848,18 @@ tests:
       - eval_time: 2m
         alertname: ContainerOutsideSlurm
         exp_alerts:
-          - exp_labels: {severity: warning, host: n1, instance: "n1:9100"}
+          - exp_labels: {severity: warning, user_rule: container-outside-slurm, host: n1, instance: "n1:9100"}
             exp_annotations:
               evidence: "Containers outside Slurm on the host: none. Past the grace period:  running 1. Their jobs on the node: none holding a GPU."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "1 container(s) of an unknown owner on n1 run outside Slurm past the grace period"
-              description: "Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. An owner named here is told by DM, and the administrators once it has stayed a day (ContainerOutsideSlurmUnattended); with none (neither bind mount names a person's home) stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
-          - exp_labels: {severity: warning, class: user, user_rule: container-outside-slurm, user: bob, host: n2, instance: "n2:9100"}
+              description: "Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing node: an owner named here is told by DM too (none: no bind mount names a person's home). Stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
+          - exp_labels: {severity: warning, user_rule: container-outside-slurm, user: bob, host: n2, instance: "n2:9100"}
             exp_annotations:
               evidence: "Containers outside Slurm on the host: none. Past the grace period:  stopped 3, bob running 2. Their jobs on the node: none holding a GPU."
               dashboard: "d/node-exporter-hosts?var-nodename=n2&"
               summary: "2 container(s) of bob on n2 run outside Slurm past the grace period"
-              description: "Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. An owner named here is told by DM, and the administrators once it has stayed a day (ContainerOutsideSlurmUnattended); with none (neither bind mount names a person's home) stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
-          - exp_labels: {severity: warning, class: user, user_rule: container-login-node, user: bob, host: l1, instance: "l1:9100"}
-            exp_annotations:
-              evidence: "Containers outside Slurm on the host: none. Past the grace period: bob running 1. Their jobs on the node: none holding a GPU."
-              dashboard: "d/node-exporter-hosts?var-nodename=l1&"
-              summary: "1 container(s) of bob on l1 run outside Slurm past the grace period"
-              description: "Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. An owner named here is told by DM, and the administrators once it has stayed a day (ContainerOutsideSlurmUnattended); with none (neither bind mount names a person's home) stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
-      - eval_time: 2m
-        alertname: ContainerOutsideSlurmUnattended
-        exp_alerts: []
+              description: "Docker containers deepops did not start have run on the node longer than the cleanup grace period, outside Slurm's limits and cleanup: `docker ps --filter label!=deepops.unit` on the host. Forbidden on a computing node: an owner named here is told by DM too (none: no bind mount names a person's home). Stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
 
   - name: a confirmed GPU diagnostics failure pages; flaky and tool errors warn; a pass is quiet
     interval: 1m

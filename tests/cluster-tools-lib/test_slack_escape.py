@@ -217,7 +217,6 @@ class PersonAlerts(unittest.TestCase):
             with self.subTest(value=value):
                 for item in (
                     self.item("tunnel", process=value),
-                    self.item("exposed-port", process=value, address=value, port=value, proto=value),
                     self.item("gpu-outside-job", process=value, device=value),
                 ):
                     text = person_alerts.dm_text(item)

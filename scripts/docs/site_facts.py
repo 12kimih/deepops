@@ -163,6 +163,7 @@ PUBLIC = {
         "interactive_team_qos",
         "submit_holds",
         "submit_holds_disk",
+        "ports_closed",
         "max_submit_jobs",
         "gpus_per_node",
         "gpu_type_defaulted",
@@ -206,7 +207,6 @@ PUBLIC = {
         "anchor",
         "active",
         "values",
-        "forbids",
         "repeat_hours",
         "alert",
         "after_seconds",
@@ -255,6 +255,7 @@ POLICY = {
     "shared_grace_days": "shared_space_data_grace_days",
     "submit_holds": "slurm_enable_submit_holds",  # past a membership's end, no submitting
     "submit_holds_disk": "submit_holds_disk",  # a person at a disk hard limit cannot submit
+    "ports_closed": "slurm_enable_ingress_policy",  # no port a person opens is reached from outside
 }
 _SIZE_GIB = {"K": 1 / 1024**2, "M": 1 / 1024, "G": 1, "T": 1024}
 
@@ -534,11 +535,10 @@ def person_alerts(alerts=None):
 
 
 def rules_table(settings_, config=None):
-    """[{id, title, action, check, anchor, active, forbids, values}] of every rule that
+    """[{id, title, action, check, anchor, active, values}] of every rule that
     warns, limits or cancels (cluster_tools.rules RULES, in order): what usage and the
     bot show, and the docs' rules table. active: whether this cluster runs it
-    (rules_active, CONFIG's). forbids: whether what the rule names is forbidden or the
-    person is only told (the registry's, owner 2026-12-05). values: each of the rule's
+    (rules_active, CONFIG's). values: each of the rule's
     settings this site resolves to a plain number, word or switch (a mapping, a site's
     own limits per filesystem, stays out), and the figures its texts state that no one
     setting holds (registry.figures). A rule whose notice repeats says how often
@@ -566,7 +566,7 @@ def rules_table(settings_, config=None):
 
     return [
         {"id": r.id, "title": r.title, "action": r.action, "check": r.check, "anchor": r.anchor,
-         "active": active[r.id], "forbids": r.forbids, **repeats(r.id), **alerts.get(r.id, {}),
+         "active": active[r.id], **repeats(r.id), **alerts.get(r.id, {}),
          "values": {**{n: settings_[n] for n in r.settings
                        if isinstance(settings_.get(n), (int, float, str, bool)) and settings_.get(n) != ""},
                     **registry.figures(r.id, settings_)}}

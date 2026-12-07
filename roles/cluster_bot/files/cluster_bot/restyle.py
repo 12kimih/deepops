@@ -298,6 +298,12 @@ WORDING = (
      lambda m: f"{usage_report.REPEATERS_TITLE}: {m[2]}, {usage_report.repeat_weeks(int(m[1]))}"),
     (r"(\*\*)?The bot's token lacks (\d+) scopes(\*\*)?\n",
      lambda m: f"{m[1] or ''}{scopes.MISSING_TITLE}{m[3] or ''}\n{cards.counted(int(m[2]), 'scope', 'scopes')}\n"),
+    # 2026-12-07 (owner): a rule is said directly, with no case where nothing happens and
+    # no edge of its implementation: the DM log's copies of three DMs.
+    (r"\(같은 주소로 연속 [\d,.]+번, 그 뒤 (\S+ [\d,.]+번) 초과\)", r"(같은 주소로 \1 초과)"),
+    (r"\((\d+)일 동안 읽기 없음, 알림 후 \d+일 동안도 읽기 없음\)", r"(\1일 넘게 읽기 없음)"),
+    (r"\n점검 전 시간 제한 종료 잡: 취소 없음\n- [^\n]*", ""),
+    (r"점검 뒤 시작 시 옛 경로 없음", "점검 뒤에는 옛 경로 없음"),
 )  # fmt: skip
 
 

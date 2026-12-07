@@ -1586,7 +1586,9 @@ def alerts(cfg, args):
             to_channel(slack, args.to, "", person_alerts.dm_text(item), cls="report")
         return
     path, state = side_state(cfg, "alerts.json")
-    cache, told = state.get("users", {}), state.get("told", {})
+    # A kind no rule has any more has no tier to forget its notices by: dropped here.
+    cache = state.get("users", {})
+    told = {k: at for k, at in state.get("told", {}).items() if person_alerts.rule_of(k) in notices.KINDS}
     keys = [person_alerts.key(i) for i in items]
     due = set(
         notices.due(

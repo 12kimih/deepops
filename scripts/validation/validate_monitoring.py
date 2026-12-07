@@ -144,7 +144,7 @@ SOURCES = {
     # prometheus.yml run writes (prometheus_user_managers_failed, rules host.yml).
     "user_managers_failed": r"deepops_user_managers_failed_threshold",
     # The inventory's computing nodes, the textfile each prometheus.yml run writes (rules
-    # container-storage.yml: a container outside Slurm is forbidden on one, told of elsewhere).
+    # container-storage.yml: a container outside Slurm is forbidden on one, allowed elsewhere).
     "slurm_nodes": r"deepops_slurm_node",
     # The GPU counts a job may hold on a node, the textfile each prometheus.yml run writes
     # from slurm_job_submit_policy (rules slurm.yml GpuJobPerNodeCount); no sample while

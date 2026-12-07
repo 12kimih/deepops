@@ -230,10 +230,10 @@ with the distribution packages (podman 4.9 on Ubuntu 24.04), each named in
   daily cleanup counts the node's Docker containers without it, running and stopped,
   and those created more than `container_storage_gc_unused_days` ago
   (`container_storage_gc_docker_unmanaged`, `container_storage_gc_docker_unmanaged_stale`);
-  it never touches them. A running one past that age raises `ContainerOutsideSlurm`:
-  its owner (the one person whose home directory holds its bind mounts; Docker records
-  no creator) is told by DM, the administrators once it has stayed a day
-  (`ContainerOutsideSlurmUnattended`) or at once when no owner can be named.
+  it never touches them. A running one past that age on a computing node, where
+  containers outside jobs are forbidden, raises `ContainerOutsideSlurm`: the
+  administrators get it, and its owner (the one person whose home directory holds its
+  bind mounts; Docker records no creator) a DM. On a login node containers are allowed.
   `docker-prune.timer` (`roles/docker`, `docker_prune_after`) removes stopped
   containers, unused images and build cache by age, but never the images deepops'
   services run (`docker-prune-images` holds each for the prune). BuildKit's own garbage

@@ -95,5 +95,4 @@ def failed_removal_admin(path, error):
 
 
 def removed(path, stale_days, grace_days):
-    return (f"공유 데이터 정리 완료: {escape(path)} ({stale_days}일 동안 읽기 없음, "
-            f"알림 후 {grace_days}일 동안도 읽기 없음).")  # fmt: skip
+    return f"공유 데이터 정리 완료: {escape(path)} ({stale_days}일 넘게 읽기 없음)."
