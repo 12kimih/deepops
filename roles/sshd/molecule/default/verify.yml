@@ -11,7 +11,7 @@
 
     - name: Read the effective settings
       ansible.builtin.command:
-        argv: [sshd, -T]
+        argv: [sshd, -T, -C, 'user=root,host=localhost,addr=127.0.0.1,laddr=127.0.0.1,lport=22']
       register: sshd_effective
       changed_when: false
 

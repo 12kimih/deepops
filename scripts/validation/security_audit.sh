@@ -61,7 +61,7 @@ awk -F: '$3==0 && $1!="root"{print "uid0:", $1}' /etc/passwd
 awk -F: '$2=="" {print "empty-password:", $1}' /etc/shadow
 
 h "7 sshd effective settings"
-t sshd -T | grep -E '^(port|permitrootlogin|passwordauthentication|pubkeyauthentication|kbdinteractiveauthentication|allowtcpforwarding|gatewayports|x11forwarding|permittunnel|allowagentforwarding|maxauthtries|permitemptypasswords|usepam) ' | tr '\n' ';'; echo
+t sshd -T -C user=root,host=localhost,addr=127.0.0.1,laddr=127.0.0.1,lport=22 | grep -E '^(port|permitrootlogin|passwordauthentication|pubkeyauthentication|kbdinteractiveauthentication|allowtcpforwarding|gatewayports|x11forwarding|permittunnel|allowagentforwarding|maxauthtries|permitemptypasswords|usepam) ' | tr '\n' ';'; echo
 
 h "8 root authorized_keys (fingerprint options)"
 if [ -f /root/.ssh/authorized_keys ]; then

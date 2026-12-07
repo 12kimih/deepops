@@ -9,19 +9,18 @@
 # that then does not answer puts the previous files back, moves the socket back and
 # fails the run. sshd -t only checks the syntax, never whether systemd can bind.
 #
-# Needs sshd_before and sshd_after (sshd -T), sshd_socket (is-enabled ssh.socket) and
-# the registered results restore.yml reads.
+# Needs sshd_before and sshd_after (sshd -T), sshd_socket (is-enabled ssh.socket),
+# sshd_socket_listens (its Listen) and the registered results restore.yml reads.
 - name: Apply the configuration, or put the previous one back
   vars:
-    # The socket's ListenStream comes from both Port and ListenAddress.
-    _ports_before: "{{ sshd_before.stdout_lines | select('match', '^(port|listenaddress) ') | sort | list }}"
-    _ports_after: "{{ sshd_after.stdout_lines | select('match', '^(port|listenaddress) ') | sort | list }}"
-    _listen_before: "{{ sshd_before.stdout_lines | select('match', '^listenaddress ') | map('regex_replace', '^listenaddress ', '') | list }}"
-    _listen_after: "{{ sshd_after.stdout_lines | select('match', '^listenaddress ') | map('regex_replace', '^listenaddress ', '') | list }}"
     _socket: "{{ sshd_socket.stdout | default('') in ['enabled', 'enabled-runtime', 'static'] }}"
+    _listen_configured: "{{ sshd_before.stdout_lines | select('match', '^listenaddress ') | map('regex_replace', '^listenaddress ', '') | list }}"
+    _listen_held: "{{ sshd_socket_listens.stdout_lines | default([]) | select('search', '[(]Stream[)]') | map('regex_replace', ' [(]Stream[)]$', '') | list }}"
+    _listen_before: "{{ _listen_held if _socket | bool and _listen_held | length > 0 else _listen_configured }}"
+    _listen_after: "{{ sshd_after.stdout_lines | select('match', '^listenaddress ') | map('regex_replace', '^listenaddress ', '') | list }}"
     _service: "{{ 'ssh' if ansible_facts.os_family == 'Debian' else 'sshd' }}"
     _changed: "{{ sshd_dropin is changed or sshd_main is changed or sshd_aside is changed }}"
-    _move: "{{ _changed and _socket | bool and _ports_before != _ports_after }}"
+    _move: "{{ _socket | bool and _listen_before | sort != _listen_after | sort }}"
   block:
     - name: Read how ssh.socket binds
       ansible.builtin.command:
@@ -108,7 +107,7 @@
       vars:
         sshd_answers_on: "{{ _listen_before }}"
         sshd_answers_ignore: true
-      when: _changed | bool
+      when: _changed | bool or _move | bool
 
     - name: Report the configuration put back
       ansible.builtin.fail:

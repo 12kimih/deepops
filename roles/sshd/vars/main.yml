@@ -1,4 +1,7 @@
 ---
+# sshd -T for an ordinary connection: with a Match block (the door's) sshd refuses to
+# print anything unless every criterion it names is given.
+sshd_effective_argv: [sshd, -T, -C, "user=root,host=localhost,addr=127.0.0.1,laddr=127.0.0.1,lport={{ sshd_ports | first }}"]
 # Host-based authentication (sshd_hostbased_group): the client side, and the host key
 # types the members' known hosts list, strongest first (DSA is gone from OpenSSH).
 sshd_hostbased_client_file: /etc/ssh/ssh_config.d/20-hostbased.conf
