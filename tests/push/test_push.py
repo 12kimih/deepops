@@ -417,14 +417,37 @@ class Gate(Base):
         self.assertIn("not checking it again", out.stderr)
         self.assertFalse(runs.exists())
 
-    def test_origin_moved_the_passed_tree_is_checked_in_the_queue(self):
+    def test_a_passed_tree_whose_base_moved_is_checked_again_before_it_queues(self):
         runs = self.counting(self.wt)
         self.record(self.wt)
         self.commit(self.clone, "a")
         git(self.clone, "push", "-q", "origin", "HEAD:main")
         out = self.push(self.wt, env=self.gated())
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertEqual(runs.read_text(), "1 push\n")  # the rebased tree is another tree
+        self.assertEqual(runs.read_text(), "1 \n1 push\n")  # the rebased tree is another tree
+
+    def test_a_branch_that_does_not_rebase_never_queues(self):
+        runs = self.counting(self.wt)
+        self.commit(self.clone, "same")
+        git(self.clone, "push", "-q", "origin", "HEAD:main")
+        (self.wt / "same").write_text("other")
+        git(self.wt, "add", "same")
+        git(self.wt, "commit", "-q", "-m", "conflicts")
+        head = git(self.wt, "rev-parse", "HEAD")
+        out = self.push(self.wt, env=self.gated())
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn("does not rebase onto origin/main", out.stderr)
+        self.assertFalse(runs.exists())  # found before any check
+        self.assertEqual(git(self.wt, "rev-parse", "HEAD"), head)  # left as it was
+
+    def test_the_check_before_the_queue_reads_the_rebased_tree(self):
+        runs = self.counting(self.wt)
+        self.commit(self.clone, "a")
+        git(self.clone, "push", "-q", "origin", "HEAD:main")
+        out = self.push(self.wt, env=self.gated())
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(runs.read_text(), "1 \n1 push\n")
+        self.assertIn("a", self.origin_files())
 
     def test_an_urgent_push_goes_first_and_alone(self):
         runs = self.counting(self.wt)

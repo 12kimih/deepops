@@ -310,6 +310,18 @@ fi
 # is checked at the head instead). The check runs here, in a slot of the commit hooks'.
 # DEEPOPS_PUSH_GATE=0 queues without it (the queue's own tests, whose stub check counts).
 if [[ -z "${urgent}" && "${DEEPOPS_PUSH_GATE:-1}" != 0 ]]; then
+    # Rebased first: a conflict with main is found now, not at the head of the queue
+    # after a whole check (2026-12-07), and the tree checked is the one to be pushed.
+    fetch .
+    if git merge-base --is-ancestor HEAD "${remote}/${branch}"; then
+        echo "push.sh: nothing to push; ${remote}/${branch} already holds HEAD"
+        exit 0
+    fi
+    if ! git rebase -q "${remote}/${branch}"; then
+        git rebase --abort >/dev/null 2>&1 || true
+        echo "push.sh: this branch does not rebase onto ${remote}/${branch} (above); rebase it first; not queued" >&2
+        exit 1
+    fi
     tree="$(git rev-parse 'HEAD^{tree}')"
     passed="$(ls "$(dirname "$(check_pass_file x)")/${tree}-"* 2>/dev/null | head -1 || true)"
     if [[ -n "${passed}" ]]; then
