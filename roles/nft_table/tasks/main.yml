@@ -61,8 +61,11 @@
       {{ nft_table_way_back_seconds | int > 0
          and (nft_table_loaded_before.stdout | default('')).split()[:1] != [nft_table_ruleset | hash('sha256')] }}
 
-# The previous ruleset file is what goes back (the unit reloads it); with none (a first
-# install) the table goes and its unit stops loading it at boot.
+# What goes back is what the kernel held, read from the kernel (nft -s list table, each
+# family), not the ruleset file: the two differ after a hand edit or a run that wrote the
+# file and stopped before loading it. The previous file is kept too and put back, so a
+# boot loads what it loaded before. A kernel that held no table of the name gets none
+# again (the unit stopped; on a first install also disabled and its file removed).
 - name: Refuse while an earlier change is unfinished of table {{ nft_table_name }}
   ansible.builtin.include_role:
     name: way_back
@@ -73,16 +76,25 @@
     way_back_seconds: "{{ nft_table_way_back_seconds }}"
     way_back_what: "the nftables table {{ nft_table_name }} (nft list table inet {{ nft_table_name }})"
     way_back_keep: >-
-      if [ -f {{ (nft_table_name | nft_table_paths).ruleset | quote }} ]; then
-      cp -a {{ (nft_table_name | nft_table_paths).ruleset | quote }} "$1/ruleset"; fi
+      r={{ (nft_table_name | nft_table_paths).ruleset | quote }};
+      if [ -f "$r" ]; then cp -a "$r" "$1/file" || exit 1; fi;
+      for fam in {{ nft_table_families | join(' ') }}; do
+      if t=$(nft -s list table "$fam" {{ nft_table_name | quote }} 2>/dev/null); then
+      printf 'table %s %s {}\ndelete table %s %s\n%s\n' "$fam" {{ nft_table_name | quote }} "$fam" {{ nft_table_name | quote }} "$t" >> "$1/live" || exit 1;
+      fi; done; exit 0
     way_back_restore: >-
-      if [ -f "$1/ruleset" ]; then
-      cp -a "$1/ruleset" {{ (nft_table_name | nft_table_paths).ruleset | quote }}.way-back &&
-      mv -f {{ (nft_table_name | nft_table_paths).ruleset | quote }}.way-back {{ (nft_table_name | nft_table_paths).ruleset | quote }} &&
-      systemctl reload-or-restart {{ (nft_table_name | nft_table_paths).unit | quote }} && echo "the previous table is back";
+      r={{ (nft_table_name | nft_table_paths).ruleset | quote }}; u={{ (nft_table_name | nft_table_paths).unit | quote }};
+      if [ -f "$1/file" ]; then cp -a "$1/file" "$r.way-back" && mv -f "$r.way-back" "$r" || exit 1; else rm -f "$r"; fi;
+      if [ -f "$1/live" ]; then
+      nft -f "$1/live" || exit 1;
+      for fam in {{ nft_table_families | join(' ') }}; do
+      grep -q "^table $fam {{ nft_table_name }} {}$" "$1/live" || nft delete table "$fam" {{ nft_table_name | quote }} 2>/dev/null; done;
+      rm -f {{ (nft_table_name | nft_table_paths).loaded | quote }};
+      echo "the table the kernel held is back";
+      elif [ -f "$1/file" ]; then
+      systemctl stop "$u"; echo "the kernel held no table, as before the change";
       else
-      systemctl disable --now {{ (nft_table_name | nft_table_paths).unit | quote }};
-      rm -f {{ (nft_table_name | nft_table_paths).ruleset | quote }} && echo "the table is gone, as before the change";
+      systemctl disable --now "$u"; echo "the table and its unit are gone, as before the change";
       fi
   when: nft_table_way_back | bool
 

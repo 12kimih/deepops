@@ -6,6 +6,7 @@ until an operator clears it), and nft_table's decision that a converged table ar
 nothing. With DEEPOPS_CONTAINER_TESTS=1 and Docker, nft_table's own scripts put an
 earlier table back into a kernel's ruleset in a throwaway network namespace."""
 
+import base64
 import hashlib
 import json
 import os
@@ -187,34 +188,73 @@ class NftTableKernel(unittest.TestCase):
 
     def script(self, key):
         tasks = yaml.safe_load((ROOT / "roles/nft_table/tasks/main.yml").read_text())
-        given = next(t for t in tasks if str(t.get("name", "")).startswith("Refuse while an earlier change"))[
-            "vars"
-        ]
-        text = given[key]
-        text = text.replace("{{ (nft_table_name | nft_table_paths).ruleset | quote }}", "/etc/t.nft")
-        return text.replace("{{ (nft_table_name | nft_table_paths).unit | quote }}", "t.service")
+        given = next(t for t in tasks if str(t.get("name", "")).startswith("Refuse while an earlier change"))
+        text = given["vars"][key]
+        for placeholder, value in (
+            ("{{ (nft_table_name | nft_table_paths).ruleset | quote }}", "/etc/t.nft"),
+            ("{{ (nft_table_name | nft_table_paths).unit | quote }}", "t.service"),
+            ("{{ (nft_table_name | nft_table_paths).loaded | quote }}", "/run/t.loaded"),
+            ("{{ nft_table_families | join(' ') }}", "inet arp"),
+            ("{{ nft_table_name | quote }}", "t"),
+            ("{{ nft_table_name }}", "t"),
+        ):
+            text = text.replace(placeholder, value)
+        self.assertNotIn("{{", text)
+        return text
 
-    def test_the_previous_table_is_back_in_the_kernel(self):
-        old = "table inet t {}\ndelete table inet t\ntable inet t {\n\tchain input { type filter hook input priority 0; }\n}\n"
-        new = old.replace("priority 0;", "priority 0; policy drop;")
+    def run_case(self, setup):
+        """SETUP (shell) makes the state before the change; then keep, the change (a table
+        that drops everything, in both families), restore. systemctl stands in for the
+        unit: it records each call, and stop deletes the tables as the unit's ExecStop
+        does (roles/nft_table templates/nft-table.service.j2). Prints the input policy before
+        and after the restore, the ruleset file after it, and the stand-in's calls."""
+        scripts = {"keep.sh": self.script("way_back_keep"), "restore.sh": self.script("way_back_restore")}
+        put = "".join(
+            f"printf %s {base64.b64encode(text.encode()).decode()} | base64 -d > /{name}\n"
+            for name, text in scripts.items()
+        )
         body = f"""set -e
 mkdir -p /usr/local/bin /kept
-printf '#!/bin/sh\\nnft -f /etc/t.nft\\n' > /usr/local/bin/systemctl; chmod +x /usr/local/bin/systemctl
-cat > /etc/t.nft <<'X'
-{old}X
+printf '#!/bin/sh\\necho "systemctl $*" >> /calls\\ncase "$*" in *stop*|*--now*) for f in inet arp; do nft delete table $f t 2>/dev/null; done;; esac\\nexit 0\\n' > /usr/local/bin/systemctl; chmod +x /usr/local/bin/systemctl
+{put}
+{setup}
+sh /keep.sh /kept
+printf 'table inet t {{}}\\ndelete table inet t\\ntable inet t {{ chain input {{ type filter hook input priority 0; policy drop; }}; }}\\ntable arp t {{}}\\ndelete table arp t\\ntable arp t {{ chain input {{ type filter hook input priority 0; policy drop; }}; }}\\n' > /etc/t.nft
 nft -f /etc/t.nft
-sh -c '{self.script("way_back_keep")}' keep /kept
-cat > /etc/t.nft <<'X'
-{new}X
-nft -f /etc/t.nft
-nft list chain inet t input | grep -c 'policy drop'
-sh -c '{self.script("way_back_restore")}' restore /kept
-nft list chain inet t input | grep -c 'policy drop' || true
+echo "during: $(nft list tables | tr '\\n' ' ')"
+sh /restore.sh /kept
+echo "after: $(nft list tables | tr '\\n' ' ')"
+echo "policy: $(nft list chain inet t input 2>/dev/null | grep -o 'policy [a-z]*' || echo none)"
+echo "file: $(cat /etc/t.nft 2>/dev/null | head -c 60 | tr '\\n' ' ' || true)"
+echo "calls: $(cat /calls 2>/dev/null | tr '\\n' ' ')"
 """
         done = subprocess.run(["docker", "run", "--rm", "--network", "none", "--cap-add", "NET_ADMIN", self.IMAGE,
                                "sh", "-c", body], capture_output=True, text=True)  # fmt: skip
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(done.stdout.split(), ["1", "the", "previous", "table", "is", "back", "0"])
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return done.stdout
+
+    OLD = "table inet t {}\\ndelete table inet t\\ntable inet t { chain input { type filter hook input priority 0; policy accept; }; }\\n"
+
+    def test_the_table_the_kernel_held_is_back_when_the_file_matched_it(self):
+        out = self.run_case(f"printf '{self.OLD}' > /etc/t.nft; nft -f /etc/t.nft")
+        self.assertIn("during: table inet t table arp t", out)
+        self.assertIn("after: table inet t \n", out)  # the arp table the change added is gone
+        self.assertIn("policy: policy accept", out)
+        self.assertIn("file: table inet t {}", out)
+
+    def test_the_kernel_wins_over_a_file_it_never_loaded(self):
+        # The file was rewritten and never loaded (a hand edit, a run stopped half way).
+        out = self.run_case(
+            f"printf '{self.OLD}' > /etc/t.nft; nft -f /etc/t.nft; echo '# never loaded' > /etc/t.nft"
+        )
+        self.assertIn("policy: policy accept", out)  # what the kernel held, not the file
+        self.assertIn("file: # never loaded", out)  # the file as it was, for the next boot
+
+    def test_a_first_install_leaves_no_table_and_no_unit(self):
+        out = self.run_case(": nothing before")
+        self.assertIn("after: \n", out)
+        self.assertIn("calls: systemctl disable --now t.service", out)
+        self.assertIn("file: \n", out)
 
 
 if __name__ == "__main__":
