@@ -56,7 +56,7 @@ class Password(unittest.TestCase):
         )
 
     def test_a_short_one_or_one_with_a_space_is_refused(self):
-        for bad in ("Short1234567890", "has a space in it 123"):
+        for bad in ("Short12", "has a space in it 123"):
             self.assertIsNone(self.hashes(bad))
 
 

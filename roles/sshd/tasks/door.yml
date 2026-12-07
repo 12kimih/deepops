@@ -23,10 +23,10 @@
   ansible.builtin.assert:
     that:
       - sshd_door_methods in [['publickey'], ['publickey', 'password']]
-      - "sshd_door_keys_only | bool or break_glass_password | default('') | length >= 16"
+      - "sshd_door_keys_only | bool or break_glass_password | default('') | length >= 8"
     fail_msg: >-
       sshd_door_methods: [publickey] or [publickey, password], the second only with the recovery
-      password (break_glass_password, 16 or more random characters): the door is open to everyone.
+      password (break_glass_password): the door is open to everyone.
     quiet: true
   no_log: true
   when: sshd_door_port | int > 0

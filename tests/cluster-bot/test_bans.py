@@ -35,7 +35,10 @@ class Host:
         if self.down:
             raise requests.Failed("no route to host")
         if words[0] == "list":
-            return self.banned
+            return list(self.banned)
+        if words[0] == "ban":
+            self.banned += [{"ip": ip, "jail": "sshd", "since": "2026-12-08 00:00:00"} for ip in words[1:]]
+            return {"banned": list(words[1:])}
         hit = [b for b in self.banned if b["ip"] == words[1]]
         self.banned = [b for b in self.banned if b["ip"] != words[1]]
         return {"ip": words[1], "unbanned": len(hit)}
@@ -132,6 +135,44 @@ class Watch(unittest.TestCase):
         self.assertEqual(len([r for r in self.records() if "New bans\n1 address" in rich.read(r["blocks"])]), 1,
                          "a round with no change records nothing")  # fmt: skip
 
+    def ips(self, host):
+        return sorted(b["ip"] for b in self.hosts[host].banned)
+
+    def test_a_ban_on_one_host_is_made_on_every_host_and_listed_once(self):
+        self.hosts["node2"] = Host(down=True)
+        self.round()
+        self.assertEqual(self.ips("node1"), [BAN["ip"]])
+        self.round()
+        self.assertEqual(self.lists()[0]["text"], "Banned addresses: 1", "a copy is not another address")
+        self.assertEqual(self.records(), [], "nor a new ban")
+        self.hosts["node2"].down = False
+        self.hosts["node1"].banned.append({**BAN, "ip": "198.51.100.9"})
+        self.round()
+        for host in self.hosts:
+            self.assertEqual(self.ips(host), [BAN["ip"], "198.51.100.9"], host)
+        self.assertIn("New bans\n1 address", self.logged())
+
+    def test_a_ban_lifted_is_not_made_again_and_a_new_one_is_shared_anew(self):
+        self.round()
+        for host in ("node1", "login"):  # lifted by hand: the copy, then where it failed
+            kept, self.hosts[host].banned = self.hosts[host].banned, []
+            self.round()
+            self.assertEqual(self.ips(host), [], host)
+            self.hosts[host].banned = kept
+        bans.UnbanFeature(self.hosts).apply({"ip": BAN["ip"]})
+        self.round()
+        self.assertEqual((self.ips("login"), self.ips("node1")), ([], []))
+        self.assertIn("Lifted bans\n1 address", self.logged())
+        self.hosts["node1"].banned = [BAN]
+        self.round()
+        self.assertEqual(self.ips("login"), [BAN["ip"]])
+
+    def test_a_copy_whose_first_ban_is_gone_is_listed(self):
+        self.round()
+        self.hosts["login"].banned = []
+        self.round()
+        self.assertEqual(self.lists()[0]["text"], "Banned addresses: 1", "node1 still bans it")
+
     def test_a_lifted_ban_leaves_the_list_and_goes_in_the_log(self):
         """The list shows the bans now; one gone (an unban, by hand, its ban time over) left
         no trace (owner 2026-11-29): the day's log keeps it. A host that cannot be read
@@ -151,6 +192,7 @@ class Watch(unittest.TestCase):
         """2026-11-26: "외 17개 (가장 최근 40개만 보입니다)", and a body far too long."""
         many = [{"ip": f"203.0.113.{i}", "jail": "sshd", "since": f"2026-11-{1 + i // 10:02d} 00:00:{i % 60:02d}"}
                 for i in range(250)]  # fmt: skip
+        del self.hosts["node1"]  # which would keep its copies of what login lifts below
         self.hosts["login"].banned = many
         self.round()
         (listed,) = self.lists()

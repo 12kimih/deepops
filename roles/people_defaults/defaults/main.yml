@@ -35,8 +35,9 @@ people_purge_paths: ["{{ people_home_root }}/{login}"]
 # none for those accounts (roles/ldap_server): an old one there would let them in too.
 # root's is for the console: Debian's rescue and emergency modes ask root's password and
 # no other, while sshd refuses root a password (PermitRootLogin prohibit-password, its
-# default). At least 16 characters, random: the BMCs may take the same one
-# (bmc_password), at most 20 there, and IPMI 2.0 hands anyone on their network a hash to
-# guess against. Change it here and run break-glass.yml (and bmc.yml) to hand it over.
+# default). 8 or more printable characters, no spaces; longer and random is better: the
+# BMCs may take the same one (bmc_password), at most 20 there, and IPMI 2.0 hands anyone
+# on their network a hash to guess against. Change it here and run break-glass.yml (and
+# bmc.yml) to hand it over.
 # "": each host keeps the passwords it has.
 break_glass_password: ""

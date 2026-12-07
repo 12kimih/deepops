@@ -255,9 +255,10 @@ come back from a reboot needs nobody at the rack:
   takes the port, the block, the keys and the opening away. With
   `sshd_door_methods: [publickey, password]` they may use their password there too, which `roles/sshd` allows
   only with the recovery password (`break_glass_password`). A fail2ban ban closes the
-  door with every other port; each host keeps its own bans, so one that banned an
-  administrator leaves the others open, and `fail2ban-client unban <address>` from
-  another node lifts it. A site may give every compute node the door (a group's
+  door with every other port; while the
+  site has a bot it makes a host's ban on every other one too (within five minutes), so
+  come from an address that was never banned; `fail2ban-client unban <address>` lifts one
+  on the host it is run on. A site may give every compute node the door (a group's
   `sshd_door_port`), so each is reached by itself when the head node is down. The
   ingress policy's per-address meter of new SSH connections counts the door too. Every session raises `BreakGlassLogin`. `break-glass-check`
   proves the door on the host (listening, key only, keys root's, port opened); whether

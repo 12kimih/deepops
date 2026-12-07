@@ -314,7 +314,7 @@ write, never through a shell.
 
 | Service | Offered by | Command | Requests |
 |---|---|---|---|
-| `bans` | `roles/fail2ban` (while there is a bot) | `cluster-bans serve` | list, unban IP |
+| `bans` | `roles/fail2ban` (while there is a bot) | `cluster-bans serve` | list, unban IP, ban IP... |
 | `shared-data` | `roles/shared_space` (while there is a bot) | `shared-data <config> serve` | the shared data requests' downloads and cleanup |
 
 The shared pieces (dispatcher, sudo rule, authorized key) are items of every role that

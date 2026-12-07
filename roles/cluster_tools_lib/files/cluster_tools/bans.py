@@ -1,20 +1,25 @@
-"""bans: fail2ban's bans on this host, read and lifted, for the cluster bot.
+"""bans: fail2ban's bans on this host, read, added and lifted, for the cluster bot.
 
     cluster-bans list         every banned address, as JSON: [{"ip", "jail", "since"}]
     cluster-bans unban IP     IP's ban lifted in every jail, as JSON: {"ip", "unbanned"}
+    cluster-bans ban IP...    each IP banned in the sshd jail, as that jail bans (for its
+                              ban time, on its ports), as JSON: {"banned": [IP, ...]}; one
+                              the jail ignores (the cluster's own) is left out
     cluster-bans serve        one of the above, from SSH_ORIGINAL_COMMAND (cluster-bot-serve)
 
 Through fail2ban-client, the interface fail2ban documents: `status` names the jails,
 `get JAIL banip --with-time` lists each jail's bans with when they began, and
 `unban IP` lifts one in every jail and in fail2ban's database, so a restart does not
-bring it back. Who may ask for an unban is the cluster bot's to decide (an
-administrator approves); this tool takes only a well-formed address. Run as root.
+bring it back; `set sshd banip` bans whatever it is given, the ignored too, so ban()
+looks first. The bot passes on the bans other hosts made and decides who may ask for an
+unban (an administrator approves); this tool takes only well-formed addresses. Run as root.
 Python 3.9 or newer, standard library only.
 """
 
 import ipaddress
 import json
 import os
+import re
 import sys
 
 from . import bot_serve, proc
@@ -23,6 +28,8 @@ from .exits import CANNOT_RUN, OK, CannotRun, NoAnswer
 
 TIMEOUT = 30
 CLIENT = "fail2ban-client"
+# The jail a ban passed on goes in: every host that bans has it (roles/fail2ban).
+JAIL = "sshd"
 
 
 class Error(CannotRun):
@@ -81,7 +88,25 @@ def unban(ip, run=client):
     return {"ip": ip, "unbanned": int(run("unban", ip).strip() or 0)}
 
 
-ARITY = {"list": (0,), "unban": (1,)}
+def ban(ips, run=client):
+    ignored = [ipaddress.ip_network(n, strict=False)
+               for n in re.findall(r"[0-9a-fA-F:.]+(?:/\d+)?(?=\s|$)", run("get", JAIL, "ignoreip")) if _network(n)]  # fmt: skip
+    ips = [ip for ip in map(address, ips) if not any(ipaddress.ip_address(ip) in n for n in ignored)]
+    if ips:
+        run("set", JAIL, "banip", *ips)
+    return {"banned": ips}
+
+
+def _network(text):
+    try:
+        return ipaddress.ip_network(text, strict=False)
+    except ValueError:
+        return None
+
+
+# The most addresses one request bans.
+MOST = 100
+ARITY = {"list": (0,), "unban": (1,), "ban": range(1, MOST + 1)}
 
 
 def served(original):
@@ -99,7 +124,8 @@ def main(argv=None):
         if not args or len(args) - 1 not in ARITY.get(args[0], ()):
             print(__doc__.split("\n\n")[1], file=sys.stderr)
             return CANNOT_RUN
-        result = list_bans() if args[0] == "list" else unban(args[1])
+        op, *ips = args
+        result = list_bans() if op == "list" else ban(ips) if op == "ban" else unban(*ips)
         print(json.dumps(result, sort_keys=True))
         return OK
 
