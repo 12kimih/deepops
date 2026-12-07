@@ -17,9 +17,11 @@ import bounds  # noqa: E402
 spec = importlib.util.spec_from_file_location("check_times", ROOT / "scripts/deepops/check_times.py")
 check_times = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check_times)
-FUNCTIONS = re.search(
-    r"^watch_steps\(\) \{\n.*?^run_one\(\) \{\n.*?^\}$", (ROOT / "scripts/check.sh").read_text(), re.S | re.M
-).group(0)
+CHECK = (ROOT / "scripts/check.sh").read_text()
+FUNCTIONS = "\n".join(
+    re.search(rf"^{name}\(\) \{{\n.*?^\}}$", CHECK, re.S | re.M).group(0)
+    for name in ("end_marked", "watch_steps", "run_one")
+)
 
 
 class Limits(unittest.TestCase):
@@ -34,15 +36,24 @@ watch_steps 0.2 & watcher=$!; disown "$watcher"; run_one 0 & wait; kill "$watche
                 ["bash", "-c", script, "_", command], check=True, capture_output=True, timeout=bounds.CHILD
             )
             d = Path(logs)
+            mark = f"DEEPOPS_HOST_GUARD_LOG={logs}/0.host".encode()
+            self.left = []  # what the step started and still runs
+            for environ in Path("/proc").glob("[0-9]*/environ"):
+                try:
+                    if mark in environ.read_bytes().split(b"\0"):
+                        self.left.append(environ)
+                except OSError:  # another account's, or ended
+                    continue
             return (d / "0.status").read_text().strip(), (d / "0").read_text(), (d / "0.time").exists()
 
     def test_a_step_past_its_limit_ends_and_says_what_it_waited_on(self):
-        for command in (
-            "sleep 60; true",
-            "trap : TERM; while :; do sleep 60; done",
-        ):  # the second ignores TERM
+        # The second ignores TERM; the third's work is in a session of its own, as an
+        # Ansible worker's is, and goes too.
+        ignores = "trap : TERM; while :; do sleep 60; done"
+        for command in ("sleep 60; true", ignores, "setsid sleep 60 & sleep 60; wait"):
             status, log, timed = self.run_step(command, 1)
             self.assertEqual((status, timed), ("FAILED", False), command)
+            self.assertEqual(self.left, [], command)
             self.assertRegex(log, r"ended after \d+s, past its limit of 1s")
             self.assertRegex(log, r"WCHAN[\s\S]*sleep 60")
 
