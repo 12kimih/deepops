@@ -143,15 +143,51 @@ class Filters(unittest.TestCase):
 
         good = {"a": host("10.0.0.1", "aa:bb:cc:dd:ee:01", "aa:bb:cc:dd:ee:01"),
                 "b": host("10.0.0.2", "AA:BB:CC:DD:EE:02", "aa:bb:cc:dd:ee:02", secondary=True)}  # fmt: skip
-        self.assertEqual(networks.cluster_mac_problems(good, ["a", "b"], nets), [])
+
+        def read(hosts):
+            """The facts of HOSTS as read in this run (roles/peer_read)."""
+            return {h: hosts[h]["ansible_facts"] for h in hosts if "ansible_facts" in hosts[h]}
+
+        self.assertEqual(networks.cluster_mac_problems(good, ["a", "b"], nets, read(good)), [])
         bad = {**good,
                "c": host("10.0.0.3", "aa:bb:cc:dd:ee:03", "aa:bb:cc:dd:ee:99"),
                "d": host("10.0.0.4", "", "aa:bb:cc:dd:ee:04"),
                "e": {"ansible_host": "10.0.0.5", "cluster_mac": "aa:bb:cc:dd:ee:05"},
                "f": {"ansible_host": "f.example", "cluster_mac": "aa:bb:cc:dd:ee:06"}}  # fmt: skip
-        problems = networks.cluster_mac_problems(bad, ["a", "b", "c", "d", "e", "f"], nets)
-        self.assertEqual([p.split(":")[0] for p in problems], ["c", "d", "e", "f"])
+        problems = networks.cluster_mac_problems(bad, ["a", "b", "c", "d", "e", "f"], nets, read(bad))
+        # e could not be read: not compared (the caller warns and keeps its declared binding)
+        self.assertEqual([p.split(":")[0] for p in problems], ["c", "d", "f"])
         self.assertIn("10.0.0.3 is on MAC aa:bb:cc:dd:ee:99, cluster_mac says aa:bb:cc:dd:ee:03", problems[0])
+        # Only this run's facts count: a cached copy in hostvars that still shows the old
+        # card is never compared.
+        stale = {**good, "a": host("10.0.0.1", "aa:bb:cc:dd:ee:01", "aa:bb:cc:dd:ee:01")}
+        now = read(good)
+        now["a"] = host("10.0.0.1", "aa:bb:cc:dd:ee:01", "aa:bb:cc:dd:ee:77")["ansible_facts"]
+        self.assertEqual(len(networks.cluster_mac_problems(stale, ["a", "b"], nets, now)), 1)
+
+    def test_ports_outside_an_open_set(self):
+        self.assertEqual(networks.ports_outside([22, 2222, 60005], [22, "60000-60010"]), [2222])
+        self.assertEqual(networks.ports_outside([22], []), [22])
+
+    def test_ssh_sessions_cut(self):
+        nets, bound = ["10.0.0.0/16"], {"10.0.2.1": "aa:bb:cc:00:00:01"}
+        lines = [
+            "ansible - 10.0.1.1 22 lo -",  # the controller to itself: loopback
+            "session - 10.0.2.1 22 eth0 aa:bb:cc:00:00:01",  # a cluster host with its card
+            "session - 10.0.2.1 22 eth0 de:ad:be:ef:00:01",  # its address, another card: cut
+            "session - 10.0.9.9 22 eth0 -",  # in the networks, not bound
+            "session op 192.0.2.7 2222 eth0 -",  # outside, to an open port
+            "session op,kim 192.0.2.7 22 eth0 -",  # outside, to a closed port: cut
+            "session kim 192.0.2.8 22 tailscale0 -",  # a trusted interface
+            "session kim 192.0.2.9 22 eth0 -",  # somebody else's: cut
+        ]
+        cut = networks.ssh_sessions_cut(lines, nets, bound, [2222], ["tailscale0"])
+        self.assertEqual(cut, [lines[2], lines[5], lines[7]])
+        self.assertEqual(networks.ssh_sessions_of(cut, ["op"]), [lines[5]])
+        self.assertEqual(
+            networks.ssh_sessions_of(["ansible - 192.0.2.7 22 eth0 -"], ["op"]),
+            ["ansible - 192.0.2.7 22 eth0 -"],
+        )
 
     def test_ports(self):
         self.assertTrue(networks.port_in_ports("22", [22]))

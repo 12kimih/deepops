@@ -6,14 +6,26 @@ networks | networks_netmask             -> the IPv4 ones as "NETMASK NETWORK" (s
 '192.0.2.7' | ip_in_networks(networks)  -> whether any network holds the address
 addresses | addresses_in_networks(networks) -> those a network holds, in order
 22 | port_in_ports([22, '60000-60010'])  -> whether a port is listed or in a range
-hostvars | cluster_addresses(hosts, networks)
-                                        -> {host: its address inside networks, or ""}
+ports | ports_outside(open)             -> the PORTS no entry of OPEN covers
+lines | ssh_sessions_cut(sources, bound, open, interfaces)
+                                        -> the SSH sessions ("kind users client port
+                                           interface mac" lines) a new connection from
+                                           whose client the ingress policy would drop
+lines | ssh_sessions_of(users)          -> the sessions of USERS: kind ansible, or one
+                                           of USERS among the session's users
+hostvars | cluster_addresses(hosts, networks[, facts])
+                                        -> {host: its address inside networks, or ""};
+                                           FACTS ({host: facts}, roles/peer_read) in place
+                                           of the gathered ones
 hostvars | inventory_cluster_addresses(hosts, networks)
                                         -> {host: its inventory address inside networks, or ""}
 hostvars | inventory_cluster_macs(hosts, networks)
                                         -> {address: the MAC declared for it, or ""}
-hostvars | cluster_mac_problems(hosts, networks)
-                                        -> why the declared MACs cannot be bound ([]: none)
+hostvars | cluster_mac_problems(hosts, networks, facts)
+                                        -> why the declared MACs cannot be bound ([]: none),
+                                           against FACTS read in this run ({host: facts},
+                                           roles/peer_read); a host not in FACTS is not
+                                           compared (its read failed: the caller says so)
 
 A host's cluster address (roles/network_defaults) is its inventory cluster_address when
 set, else the first of its gathered addresses inside the networks: the default route's
@@ -68,12 +80,14 @@ def networks_netmask(networks):
     ]
 
 
-def _address(host_vars, networks):
-    """One host's cluster address from its variables (a hostvars entry)."""
+def _address(host_vars, networks, facts=None):
+    """One host's cluster address from its variables (a hostvars entry), its facts from
+    FACTS when given."""
     pinned = host_vars.get("cluster_address") if hasattr(host_vars, "get") else None
     if pinned:
         return str(pinned)
-    facts = (host_vars.get("ansible_facts") if hasattr(host_vars, "get") else None) or {}
+    if facts is None:
+        facts = (host_vars.get("ansible_facts") if hasattr(host_vars, "get") else None) or {}
     candidates = [
         (facts.get("default_ipv4") or {}).get("address"),
         (facts.get("default_ipv6") or {}).get("address"),
@@ -83,8 +97,15 @@ def _address(host_vars, networks):
     return next(iter(addresses_in_networks([str(a) for a in candidates if a], networks)), "")
 
 
-def cluster_addresses(hostvars, hosts, networks):
-    return {host: (_address(hostvars[host], networks) if host in hostvars else "") for host in hosts or []}
+def cluster_addresses(hostvars, hosts, networks, facts=None):
+    return {
+        host: (
+            _address(hostvars[host], networks, None if facts is None else (facts.get(host) or {}))
+            if host in hostvars
+            else ""
+        )
+        for host in hosts or []
+    }
 
 
 def _inventory_address(host_vars, networks):
@@ -125,23 +146,23 @@ def _fact_mac(facts, address):
     return None
 
 
-def cluster_mac_problems(hostvars, hosts, networks):
+def cluster_mac_problems(hostvars, hosts, networks, facts):
     """Each host whose address cannot be bound to its declared MAC: no inventory address,
-    no MAC declared or not one, no facts to compare with, or facts that show another MAC
-    on the interface holding the address (binding it would cut that host off)."""
+    no MAC declared or not one, or facts read in this run (FACTS, {host: facts}) that show
+    another MAC on the interface holding the address (binding it would cut that host
+    off). A host FACTS lacks is not compared: it could not be read, and the caller
+    handles it; never the fact cache, which may hold a replaced card's MAC."""
     problems = []
+    facts = facts or {}
     for host, address in inventory_cluster_addresses(hostvars, hosts, networks).items():
         host_vars = hostvars[host] if host in hostvars else {}
         mac = str(host_vars.get("cluster_mac") or "").strip().lower()
-        facts = host_vars.get("ansible_facts") or {}
         if not address:
             problems.append(f"{host}: no inventory address inside the cluster's networks")
         elif not MAC.match(mac):
             problems.append(f"{host}: cluster_mac {mac!r} is not a MAC like aa:bb:cc:dd:ee:ff")
-        elif not facts.get("interfaces"):
-            problems.append(f"{host}: no facts to compare cluster_mac with (its facts could not be read)")
-        else:
-            seen = _fact_mac(facts, address)
+        elif host in facts:
+            seen = _fact_mac(facts[host] or {}, address)
             if seen is None:
                 problems.append(f"{host}: no interface holds {address} in its facts")
             elif not seen:
@@ -160,6 +181,40 @@ def port_in_ports(port, ports):
     return False
 
 
+def ports_outside(ports, open_ports):
+    return [port for port in ports or [] if not port_in_ports(port, open_ports)]
+
+
+def ssh_sessions_cut(lines, sources, bound, open_ports, interfaces):
+    """The sessions whose client could not open a new one under the ingress policy: not
+    over loopback or a trusted interface (INTERFACES), not to an open port (OPEN_PORTS),
+    and not from SOURCES, or from a bound address (BOUND, {address: mac}) with another
+    MAC. A line is "kind users client port interface mac", "-" for an unknown field."""
+    cut = []
+    for line in lines or []:
+        fields = str(line).split()
+        if len(fields) < 6:
+            continue
+        _kind, _users, client, port, dev, mac = fields[:6]
+        if dev in list(interfaces or []) + ["lo"] or port_in_ports(port, open_ports):
+            continue
+        if ip_in_networks(client, sources):
+            declared = (bound or {}).get(client)
+            if not declared or mac == "-" or mac.lower() == declared.lower():
+                continue
+        cut.append(str(line))
+    return cut
+
+
+def ssh_sessions_of(lines, users):
+    wanted = {str(u) for u in users or [] if str(u)}
+    return [
+        line
+        for line in lines or []
+        if str(line).split()[:1] == ["ansible"] or wanted & set((str(line).split() + ["", ""])[1].split(","))
+    ]
+
+
 class FilterModule:
     def filters(self):
         return {
@@ -173,4 +228,7 @@ class FilterModule:
             "ip_in_networks": ip_in_networks,
             "addresses_in_networks": addresses_in_networks,
             "port_in_ports": port_in_ports,
+            "ports_outside": ports_outside,
+            "ssh_sessions_cut": ssh_sessions_cut,
+            "ssh_sessions_of": ssh_sessions_of,
         }

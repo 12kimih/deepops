@@ -1,0 +1,57 @@
+---
+- name: Check the peer read request
+  ansible.builtin.assert:
+    that:
+      - (peer_read_facts | length > 0) != (peer_read_argv | length > 0)
+    fail_msg: peer_read takes either peer_read_facts (gather_subset) or peer_read_argv (a command), one of them.
+    quiet: true
+
+# One peer's outcome stays its own: a run_once task whose result is failed or unreachable
+# marks every host of the play failed, silently (ansible-core, the linear strategy:
+# "if (any_errors_fatal or run_once) and not res.utr.ignore_errors: mark_hosts_failed",
+# then every host left is marked failed without counting it in the recap), so the read
+# ignores unreachable peers, errors and failures, and peer_read_unread says which. The
+# result is registered for every host of the play (run_once).
+- name: Read the facts of {{ peer_read_what }}
+  ansible.builtin.setup:
+    gather_subset: "{{ peer_read_facts }}"
+  delegate_to: "{{ item }}"
+  loop: "{{ peer_read_hosts }}"
+  run_once: true
+  ignore_unreachable: true
+  ignore_errors: true
+  failed_when: false
+  register: peer_read_result
+  when: peer_read_facts | length > 0
+
+- name: Read {{ peer_read_what }}
+  ansible.builtin.command:
+    argv: "{{ peer_read_argv }}"
+  delegate_to: "{{ item }}"
+  loop: "{{ peer_read_hosts }}"
+  run_once: true
+  ignore_unreachable: true
+  ignore_errors: true
+  failed_when: false
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+  register: peer_read_command
+  when: peer_read_argv | length > 0
+
+# A peer counts as read only when its own read succeeded in this run
+# (plugins/filter/peer_read.py).
+- name: Note which peers were read
+  ansible.builtin.set_fact:
+    peer_read_output: "{{ _got }}"
+    peer_read_done: "{{ _got | list | sort }}"
+    peer_read_unread: "{{ peer_read_hosts | reject('in', _got) | unique | sort }}"
+  vars:
+    _got: "{{ (peer_read_result if peer_read_facts | length > 0 else peer_read_command).results | default([]) | peer_read_got }}"
+
+- name: Warn of the peers that could not be read
+  warn:
+    msg: >-
+      {{ peer_read_what | capitalize }}: {{ peer_read_unread | join(', ') }} could not be read in this
+      run (unreachable or the read failed); the caller treats them as unread.
+  run_once: true
+  when: peer_read_unread | length > 0

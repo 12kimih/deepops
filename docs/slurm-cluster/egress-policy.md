@@ -109,8 +109,15 @@ turning it on disables ufw, so one tool owns the host's inbound filtering (on Ub
 dropped). The Docker bridge is not let in: the monitoring containers and the registry
 use host networking.
 
-Before turning it on, the role checks the SSH session the run came in on (with a local
-connection, the operator's own login) and refuses if the new rules would cut it.
+Before turning it on, the role checks every SSH session into the host: the one the run
+came in on, and each established connection to a port sshd listens on, with the users
+logged in from its address (systemd-logind). It refuses when the operator (the account
+running Ansible) could not open a new one from where he is logged in, and warns of other
+people's (a session somebody keeps open on a node the site closes to the outside must
+not keep the policy from loading). It also refuses a host that opens some of
+`sshd_ports` to everyone and not the others. On a host that is its own controller
+Ansible's connection arrives over loopback, so the operator's session is the check
+there; nothing proves the path through the site's own firewall.
 
 ### A segment shared with others
 
@@ -130,9 +137,12 @@ host of the inventory can reach:
   of the interface holding its cluster address): a packet from a host's address with
   another source MAC is dropped before any accept, and an ARP message claiming that
   address for another MAC never reaches the neighbour table (a table in the arp family,
-  `arp ingress_policy`). The role refuses unless every host declares a MAC and the
-  hosts' own facts show the same one, and refuses when the SSH session the run came in
-  on arrives from a bound address with another MAC.
+  `arp ingress_policy`). The role refuses unless every host declares a MAC and shows the
+  same one now: every inventory host's network facts are read in the run
+  (`roles/peer_read`), never from the fact cache. A host that cannot be read (down) does
+  not stop the run: it keeps its declared binding, unchecked, and the run warns of it
+  (unbinding it would let any machine take its address). An operator's session from a
+  bound address with another MAC is refused too.
 - `ingress_policy_arp_strict: true`: `arp_ignore=1`, `arp_announce=2`,
   `send_redirects=0` (the kernel's ip-sysctl document), so a host stops answering ARP on
   one network for an address of another (a BMC leg's address on the public port).
@@ -149,18 +159,17 @@ that are no inventory host's, a host's address seen at another MAC than its
 Before switching any of these on, render the ruleset and have the kernel check it as
 root on the host (nothing is loaded): `sudo nft -c -f <file>`. One host can go first
 (`-l <host>`): it trusts every inventory host by address and MAC while the others still
-trust the whole range, so neither side is cut off. The MAC check needs every host's
-facts; the play reads the network facts of the hosts left out of the limit (read-only)
-before it. Switching back is the
-setting off and the same playbook run; at once on one host, `sudo systemctl stop
+trust the whole range, so neither side is cut off. Switching back is the setting off and the same playbook run; at once on one host, `sudo systemctl stop
 ingress-policy` removes the table (both families) until the next start or deploy.
 
 **The way back.** A changed ingress table loads as a transaction (roles/way_back, the
-one roles/netplan uses): the previous ruleset file is kept and the host arms a timer
-(`deepops-ingress-policy-way-back`) that puts it back and reloads it after
-`ingress_policy_way_back_seconds` (300); the run disarms it only once it has reached the
-host again over a new SSH connection. A table that cuts Ansible off is therefore undone
-by the host itself, and the next run refuses until an operator has read
+one roles/netplan uses): what the kernel holds is kept (`nft list table`), with the
+previous ruleset file, and the host arms a timer (`deepops-ingress-policy-way-back`) that
+loads it again after `ingress_policy_way_back_seconds` (300); the run disarms it only
+once it has reached the host again over a new SSH connection. On a host that is its own
+controller that connection is loopback: it proves nothing of the outside path there, and
+the check of the operator's session above is the guard. A table that cuts Ansible off is
+therefore undone by the host itself, and the next run refuses until an operator has read
 /var/backups/nft-table/ingress_policy/rolled-back and removed that directory. A first
 install goes back to no table. A converged run arms nothing.
 
@@ -350,7 +359,7 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 | `ingress_policy_neighbour_metrics` | `false` | Neighbour metrics (node_exporter textfile, cluster_tools.neighbour_metrics): neighbours inside cluster_networks that are not the inventory's hosts, a host's address seen with another MAC than its declared one, and neighbours learned on an interface other than the one holding their network (the host answering ARP across interfaces). |
 | `ingress_policy_neighbour_metrics_interval` | `60s` |  |
 | `ingress_policy_neighbour_recent_seconds` | `900` | A neighbour counts as answered across interfaces while its entry is younger than this. |
-| `ingress_policy_lockout_check` | `true` | Refuse to turn the filter on when the SSH session Ansible (or its operator) came in on would be cut: neither from the cluster's networks or a trusted interface nor to an open port. |
+| `ingress_policy_lockout_check` | `true` | Judge every SSH session into the host before the filter loads: refuse when the one Ansible came in on, or one of the operator's (the account running Ansible), could not be opened again (not from the trusted sources with the declared MAC, not over a trusted interface, not to an open port); warn of other people's. |
 | `ingress_policy_way_back_seconds` | `300` | A changed table loads with a way back (roles/way_back through roles/nft_table): the host puts the previous table back after this many seconds unless the run reaches it again over a new connection first; a converged run arms nothing. 0 loads without one. |
 <!-- END GENERATED: role-variables:ingress_policy -->
 

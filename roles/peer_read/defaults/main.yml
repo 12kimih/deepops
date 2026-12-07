@@ -1,0 +1,35 @@
+---
+# peer_read -- the one way a role reads something from other inventory hosts (its peers,
+# in the run or not): their facts (peer_read_facts), or a read-only command's output
+# (peer_read_argv). Read in this run, never from the fact cache, once for the play, and
+# each peer on its own: a peer that cannot be reached or fails the read is named in
+# peer_read_unread (and warned of), and the run goes on for every other host. The caller
+# decides what an unread peer means.
+#
+#   - ansible.builtin.include_role:
+#       name: peer_read
+#     vars:
+#       peer_read_hosts: "{{ groups['slurm-cluster'] }}"
+#       peer_read_facts: [network]          # gather_subset
+#       peer_read_what: the members' MACs  # named in the warning
+#
+# After it, on every host of the play:
+#   peer_read_done     the peers read in this run, sorted
+#   peer_read_unread   the peers that could not be read, sorted
+#   peer_read_output   {peer: its facts} (peer_read_facts) or {peer: stdout}
+#                      (peer_read_argv), for the peers read
+#
+# The facts are returned, never written into hostvars or the fact cache: a reader of
+# peer_read_output knows they were read now. (A delegated setup's delegate_facts is also
+# lost for every peer of a loop in which one peer is unreachable: the strategy applies
+# facts only from a result that is neither failed nor unreachable.)
+#
+# A delegated per-host probe with run_once (one task for the play) stopped every host of
+# the play on one unreachable peer (ansible-core's strategy fails every host of a
+# run_once task that fails); tests/task-rules refuses one written anywhere else.
+peer_read_hosts: []
+# gather_subset of the setup module.
+peer_read_facts: []
+# A read-only command run on each peer instead (argv); its stdout is the result.
+peer_read_argv: []
+peer_read_what: the peers
