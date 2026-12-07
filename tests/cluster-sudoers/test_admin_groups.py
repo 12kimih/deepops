@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
+import role_tasks  # noqa: E402
 import unrecorded  # noqa: E402
 from ansible_yaml import load  # noqa: E402
 
@@ -86,6 +87,40 @@ class Role(unittest.TestCase):
             '[{\\"group\\": \\"sudo\\", \\"have\\": [\\"bob\\"], \\"want\\": [\\"alice\\"]}', done.stdout
         )
         self.assertIn('\\"want\\": [\\"alice\\", \\"syslog\\"]', done.stdout)
+
+
+class EmptyMembers(unittest.TestCase):
+    """An empty cluster_sudoers_local_members took every roster person out of sudo and
+    adm. Refused, changing nothing, unless cluster_sudoers_local_members_allow_empty says
+    it is meant; with no one to take out it passes. The role's own task and plan."""
+
+    def run_guard(self, members, allow=False, sudo="alice,syslog"):
+        variables = {
+            "cluster_sudoers_local_groups": ["sudo"],
+            "cluster_sudoers_local_members": members,
+            "cluster_sudoers_local_members_allow_empty": allow,
+            "cluster_sudoers_local_people": ["alice", "bob"],
+            "fake_group": {"sudo": ["x", "27", sudo]},
+            "fake_passwd": {"alice": [], "bob": [], "syslog": []},
+        }
+        return role_tasks.run("roles/cluster_sudoers/tasks/main.yml", ["Refuse to take every administrator out"],
+                              variables, replace={"ansible_facts.getent_group": "fake_group",
+                                                  "ansible_facts.getent_passwd": "fake_passwd"})  # fmt: skip
+
+    def test_an_empty_list_that_would_remove_someone_is_refused(self):
+        code, out = self.run_guard([])
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("cluster_sudoers_local_members_allow_empty: true", out)
+
+    def test_a_meant_empty_list_passes(self):
+        self.assertEqual(self.run_guard([], allow=True)[0], 0)
+
+    def test_an_empty_list_with_no_one_to_remove_passes(self):
+        code, out = self.run_guard([], sudo="syslog")
+        self.assertEqual(code, 0, out)
+
+    def test_a_declared_list_passes(self):
+        self.assertEqual(self.run_guard(["alice"])[0], 0)
 
 
 if __name__ == "__main__":

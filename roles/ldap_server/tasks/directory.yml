@@ -15,6 +15,7 @@
     passwords: "{{ ldap_server_tree.passwords }}"
     prune: "{{ ldap_server_tree.prune }}"
     report: "{{ ldap_server_tree.report }}"
+    refuse_prune: "{{ ldap_server_tree.refuse_prune }}"
   vars:
     ldap_server_tree: >-
       {{ people | directory_entries(ldap_suffix,
@@ -22,7 +23,8 @@
            home_root=people_home_root, shell=people_default_shell,
            shadow=(ansible_facts.getent_shadow if ldap_server_password_source == 'shadow' else none),
            exclusive=directory_groups_exclusive, ends=people_login_ends,
-           policy=ldap_server_password_policy, checker=ldap_server_password_checker) }}
+           policy=ldap_server_password_policy, checker=ldap_server_password_checker,
+           allow_empty=directory_allow_empty) }}
   register: ldap_server_sync
 
 # A person is never deleted from the directory: one the roster does not know stays until

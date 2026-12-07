@@ -307,6 +307,8 @@
 #  - path: /export/shared
 #    options: "rw,sync,root_squash,no_subtree_check"
 #nfs_export_clients: "{{ cluster_trusted_sources if cluster_networks | length > 0 else ['*'] }}"
+# An empty nfs_exports over a server's exports is refused unless this says it is meant.
+#nfs_exports_allow_empty: false
 
 # NFS Client
 # This config will mount an NFS share on hosts. An entry without `options` is mounted
@@ -554,6 +556,8 @@ docker_iptables_enabled: true
 #cluster_sudoers_local_groups: [sudo, adm]  # example
 #cluster_sudoers_local_members: "{{ cluster_admins }}"  # example
 #cluster_sudoers_local_people: "{{ people | list }}"  # example
+# An empty member list that would take everyone out is refused unless this says it is meant.
+#cluster_sudoers_local_members_allow_empty: false
 # Remove sudoers drop-ins this role did not write. They are always reported; set this
 # to actually delete them. bootstrap-sudo.yml (run by hand on a new node only) leaves
 # one behind for whoever ran it, granting passwordless root that no group audit shows.
@@ -645,6 +649,10 @@ docker_iptables_enabled: true
 #    gid: "{{ cluster_docker_group_gid }}"
 #    members: "{{ people | people_with_role('docker') }}"
 #directory_groups_exclusive: true
+# An empty group or netgroup list that would remove every one a directory server
+# publishes is refused unless these say it is meant.
+#directory_groups_allow_empty: false
+#directory_netgroups_allow_empty: false
 #
 # Collaboration folders (roles/shared_space) add one group each to these: the roster's
 # `projects` (shared_projects, set beside people above).

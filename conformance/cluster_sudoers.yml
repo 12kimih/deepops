@@ -47,4 +47,5 @@ upstreams:
       cluster_sudoers_nopasswd: deepops' policy choice whether the administrators' rule asks for a password, no sudo capability
       cluster_sudoers_require_netgroup: deepops' own guard that refuses a rule whose netgroup does not resolve on the node
       cluster_sudoers_prune: deepops' own switch to delete sudoers drop-ins it did not write, instead of only reporting them
+      cluster_sudoers_local_members_allow_empty: deepops' own guard that refuses an empty administrator list taking every roster person out of the local groups
       cluster_sudoers_mail: deepops' switch whether to write its Defaults !mailerpath file (no-mail names the sudo setting it writes)

@@ -101,6 +101,21 @@
   tags:
     - nfs
 
+- name: Refuse to remove every export
+  ansible.builtin.assert:
+    that: nfs_exports | length > 0 or nfs_exports_allow_empty | bool or _nfs_exported | length == 0
+    fail_msg: >-
+      nfs_exports is empty, which would stop every export /etc/exports holds
+      ({{ _nfs_exported | join(', ') }}) under its clients; /etc/exports was not changed. Declare
+      them, or set nfs_exports_allow_empty: true to remove them.
+    quiet: true
+  vars:
+    _nfs_exported: >-
+      {{ (nfs_exports_before.content | default('') | b64decode).splitlines() | map('trim')
+         | reject('match', '^(#|$)') | map('split') | map('first') | list }}
+  tags:
+    - nfs
+
 - name: Configure exports
   ansible.builtin.template:
     src: exports.j2

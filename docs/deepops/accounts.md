@@ -52,6 +52,9 @@ The tree is RFC 2307: what NIS served, one to one, so the move keeps every UID a
 
 Each run makes the tree match the roster (`roles/ldap_server/library/ldap_tree.py`).
 Under groups, netgroups, services and policies, anything the roster does not declare is removed.
+An empty roster, group list, netgroup list or reader list would remove every entry of its kind:
+the run stops before any change instead, unless `directory_groups_allow_empty` or
+`directory_netgroups_allow_empty` says the empty list is meant (the roster and the readers never are).
 People are never removed. An account the roster does not list stops the run, so the
 roster gains it as `status: left`.
 Someone leaving has `ends:` (their last day) and keeps logging in for

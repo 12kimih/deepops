@@ -64,6 +64,13 @@ directory_local_groups: >-
 # the next run. false: members are only added (for a group other tooling also fills).
 directory_groups_exclusive: true
 
+# An empty directory_groups_all or directory_netgroups would remove every cluster group
+# or netgroup a directory server publishes (the LDAP tree's prune, NIS's /etc/netgroup).
+# The servers refuse that, changing nothing, unless the emptiness is meant here; a list
+# that is empty where there is nothing to remove passes.
+directory_groups_allow_empty: false
+directory_netgroups_allow_empty: false
+
 # Netgroups: {name, users}. Matched by name, never by number, so they give the same
 # answer inside a Slurm job and over SSH; sudo's +netgroup is the main use
 # (roles/cluster_sudoers). The list is the whole membership.

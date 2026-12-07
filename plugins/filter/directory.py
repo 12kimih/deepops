@@ -34,6 +34,13 @@ Groups, netgroups, readers and policies are the whole declaration: anything else
 their branch is removed. People are never removed: an entry the roster does not know is
 reported, so the roster gains it (status: left) instead.
 
+An empty declaration would remove every entry of its kind: an empty roster every
+per-user group, no cluster groups (GROUPS) every cluster group, no NETGROUPS every
+netgroup, no READERS every reader. Each such branch is in refuse_prune with the reason,
+and ldap_tree refuses, before any change, a prune that would delete anything there.
+ALLOW_EMPTY names the declarations whose emptiness is meant ("groups", "netgroups"): an
+empty roster or reader list is never meant while the server runs.
+
 Passwords: with SHADOW (getent_shadow of the account source, while NIS is the source of
 truth) each active person the source holds gets that hash as {CRYPT} (none if it is
 locked there); without it the directory owns passwords (users change them with passwd).
@@ -90,6 +97,7 @@ def directory_entries(
     ends=None,
     policy=None,
     checker="",
+    allow_empty=(),
 ):
     from ansible.errors import AnsibleFilterError
 
@@ -231,6 +239,9 @@ def directory_entries(
         )
         passwords[dn] = secret
 
+    unknown = sorted(set(allow_empty or ()) - set(EMPTY_ALLOWED))
+    if unknown:
+        problems.append(f"allow_empty: not one of {', '.join(EMPTY_ALLOWED)}: {', '.join(unknown)}")
     if problems:
         raise AnsibleFilterError("the directory cannot be built:\n  " + "\n  ".join(problems))
     return {
@@ -239,7 +250,32 @@ def directory_entries(
         "passwords": passwords,
         "prune": [f"ou={ou},{suffix}" for ou in OUS if ou != "people"],
         "report": [f"ou=people,{suffix}"],
+        "refuse_prune": _refuse_prune(suffix, people, groups, netgroups, passwords, set(allow_empty or ())),
     }
+
+
+# The declarations an empty list of may remove every entry of its kind, when named.
+EMPTY_ALLOWED = ("groups", "netgroups")
+
+
+def _refuse_prune(suffix, people, groups, netgroups, readers, allowed):
+    """{branch DN: why} for each branch an empty declaration would empty."""
+    why = {}
+    if not people:
+        why.setdefault("groups", []).append("the roster (people) is empty")
+    if not groups and "groups" not in allowed:
+        why.setdefault("groups", []).append(
+            "no cluster groups are declared (directory_groups_all); set directory_groups_allow_empty: true"
+            " to remove every one"
+        )
+    if not netgroups and "netgroups" not in allowed:
+        why.setdefault("netgroups", []).append(
+            "no netgroups are declared (directory_netgroups); set directory_netgroups_allow_empty: true"
+            " to remove every one"
+        )
+    if not readers:
+        why.setdefault("services", []).append("no readers are declared (ldap_readers)")
+    return {f"ou={ou},{suffix}": "; ".join(reasons) for ou, reasons in why.items()}
 
 
 def directory_local_leftovers(people, groups, local_passwd, local_group, sss_passwd, sss_group, keep=()):

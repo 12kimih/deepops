@@ -34,6 +34,9 @@ cluster_sudoers_netgroup: ""
 cluster_sudoers_local_groups: []
 cluster_sudoers_local_members: []
 cluster_sudoers_local_people: []
+# An empty cluster_sudoers_local_members takes every roster person out of the groups:
+# refused, changing nothing, unless this says that is meant.
+cluster_sudoers_local_members_allow_empty: false
 
 # false requires a password. Set true only where the password cannot be checked -- a node
 # with no reachable hash for directory users, where a password-requiring rule can

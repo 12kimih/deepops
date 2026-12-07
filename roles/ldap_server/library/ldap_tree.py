@@ -15,6 +15,8 @@ description:
   - Operational attributes an entry lists (pwdEndTime) are read and set like the others.
   - Under each DN in I(prune), children no entry declares are deleted; under each DN in
     I(report) they are only returned (C(undeclared)).
+  - I(refuse_prune) maps a DN of I(prune) to a reason: a prune that would delete any child
+    there fails the run before any change, naming the reason and the children.
   - I(secrets) maps a DN to attributes whose values are secret (password hashes): they
     join that entry's attributes, kept out of every log. I(passwords) maps a DN to its
     password, checked with a bind and set with the password modify operation when the
@@ -41,6 +43,9 @@ options:
     type: list
     elements: str
     default: []
+  refuse_prune:
+    type: dict
+    default: {}
   passwords:
     type: dict
     default: {}
@@ -123,6 +128,7 @@ def main():
             "secrets": {"type": "dict", "default": {}, "no_log": True},
             "prune": {"type": "list", "elements": "str", "default": []},
             "report": {"type": "list", "elements": "str", "default": []},
+            "refuse_prune": {"type": "dict", "default": {}},
             "passwords": {"type": "dict", "default": {}, "no_log": True},
         },
         supports_check_mode=True,
@@ -145,6 +151,23 @@ def main():
             return {k.lower(): [v.decode() for v in vs] for k, vs in attrs.items()}
 
         declared = {norm(e["dn"]) for e in p["entries"]}
+
+        def undeclared(base):
+            try:
+                children = conn.search_s(base, ldap.SCOPE_ONELEVEL, "(objectClass=*)", ["1.1"])
+            except ldap.NO_SUCH_OBJECT:
+                return []
+            return [dn for dn, _ in sorted(children, key=lambda c: -depth(c[0])) if norm(dn) not in declared]
+
+        refused = [
+            f"{base}: {reason}, so the prune would delete {', '.join(dns)}"
+            for base, reason in sorted(p["refuse_prune"].items())
+            if (dns := undeclared(base))
+        ]
+        if refused:
+            conn.unbind_s()
+            module.fail_json(msg="The directory was not changed. " + " ".join(refused), **result)
+
         for entry in sorted(p["entries"], key=lambda e: depth(e["dn"])):
             dn = entry["dn"]
             attrs = {**(entry.get("attributes") or {}), **(p["secrets"].get(dn) or {})}
@@ -186,13 +209,7 @@ def main():
                 conn.passwd_s(dn, None, secret)
 
         for base, remove in [(b, True) for b in p["prune"]] + [(b, False) for b in p["report"]]:
-            try:
-                children = conn.search_s(base, ldap.SCOPE_ONELEVEL, "(objectClass=*)", ["1.1"])
-            except ldap.NO_SUCH_OBJECT:
-                continue
-            for dn, _ in sorted(children, key=lambda c: -depth(c[0])):
-                if norm(dn) in declared:
-                    continue
+            for dn in undeclared(base):
                 if not remove:
                     result["undeclared"].append(dn)
                     continue
