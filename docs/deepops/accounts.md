@@ -108,16 +108,22 @@ checks nothing but `pwdEndTime`. Its settings are `pwdPolicy` attributes
 
 | Setting | What a person sees |
 |---|---|
-| `pwdLockout: true`, `pwdMaxFailure: N`, `pwdFailureCountInterval: S` | After N failed binds in a row (within S seconds) every login with the password fails, the right one too, with the same "Permission denied" or "Invalid credentials" as a wrong one: the server tells no one the account is locked (`ppolicy_use_lockout` off). SSH keys still work (no bind). |
+| `pwdLockout: true`, `pwdMaxFailure: N`, `pwdFailureCountInterval: S` | After N failed binds in a row (within S seconds) every login with the password fails, the right one too, with the same "Permission denied" or "Invalid credentials" as a wrong one: the server tells no one the account is locked (`ppolicy_use_lockout` off). SSH keys still work: a key login binds as no one, and SSSD's account check reads no lock (`ldap_access_order = expire`; `tests/sssd-client/test_key_login_ignores_lock.py` refuses a value that would). |
 | `pwdLockoutDuration: S` | The lock lifts by itself after S seconds; 0 keeps it until an operator lifts it. |
 | `pwdCheckQuality: 2`, `pwdMinLength: N` | A new password shorter than N bytes is refused, by `passwd` and by `ldappasswd` alike ("Password fails quality checking policy"); a value a user sends already hashed is refused too, since its length cannot be checked. |
+
+`tests/directory/test_password_policy.py` applies the role to a throwaway slapd and checks each row.
 
 The read-only accounts are under `services`, which never locks: failed binds against
 `sssd`'s name cannot take every host's lookups offline. Root over `ldapi:///` is a
 password administrator: it may set any password, and the shadow mirror's hashes pass.
-The overlay checks length only; complexity and dictionary checks stay with
-`pam_pwquality`, which only `passwd` through PAM runs. An operator lifts a lock on the
-server:
+The overlay itself checks length only. `ldap_server_refused_passwords` (a file, one
+password per line) adds slapd-contrib's check module (`slapm-ppm(5)`) with cracklib: a
+new password that is on the list, or a variant cracklib makes of one (case, a character
+or two added at either end, reversed), is refused ("Constraint violation", "is too weak"),
+and so is one with fewer than 5 different characters or a run of neighbouring ones
+(`abcdefgh`); it needs `pwdCheckQuality` 1 or 2. The operator is never checked. An
+operator lifts a lock on the server:
 
 ```sh
 sudo ldapmodify -Y EXTERNAL -H ldapi:/// <<'EOF'

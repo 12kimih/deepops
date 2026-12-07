@@ -26,9 +26,16 @@ _ldap_server_items:
   - file:{{ tls_expiry_dir }}/{{ ldap_ca_name | replace('-', '_') }}_ca.json
 
 # With the off-host backups while ldap_server_backup_destinations lists any (the kept
-# metrics with their boot restore, roles/textfile_keep).
+# metrics with their boot restore, roles/textfile_keep), and the check module's packages
+# while ldap_server_refused_passwords is set; its files are listed always
+# (tasks/refused_passwords.yml removes them when it is not set).
 ldap_server_items: >-
-  {{ _ldap_server_items + (ldap_server_offhost_items if ldap_server_backup_destinations | length > 0 else []) }}
+  {{ _ldap_server_items + (ldap_server_offhost_items if ldap_server_backup_destinations | length > 0 else [])
+     + (ldap_server_refused_passwords_packages | map('regex_replace', '^', 'package:') | list
+        if ldap_server_refused_passwords | length > 0 else [])
+     + ldap_server_refused_files | map('regex_replace', '^', 'file:') | list }}
+# The check module and cracklib's dictionary tools (cracklib-format, cracklib-packer).
+ldap_server_refused_passwords_packages: [slapd-contrib, cracklib-runtime]
 
 # The off-host backup (cluster_tools.ldap_backup): its two timed commands and files.
 ldap_server_offhost_command: /usr/local/sbin/ldap-backup
@@ -49,6 +56,22 @@ ldap_server_offhost_items: >-
         'file:' ~ node_exporter_prom_dir ~ '/' ~ ldap_server_offhost_textfile,
         'file:/etc/tmpfiles.d/deepops-textfile-ldap-backup.conf',
         'file:' ~ cluster_tools_lib_config_records ~ '/ldap_server.json'] }}
+
+# The refused passwords (ldap_server_refused_passwords) as cracklib's dictionary: the
+# list beside it, the dictionary as <prefix>.pwd, .pwi and .hwm (cracklib-format(8)).
+# Under /etc/ldap, which Ubuntu's AppArmor profile for slapd lets it read.
+ldap_server_refused_dictionary: /etc/ldap/refused-passwords
+ldap_server_refused_files: >-
+  {{ ['.txt', '.pwd', '.pwi', '.hwm'] | map('regex_replace', '^', ldap_server_refused_dictionary) | list }}
+# The check module (slapd-contrib) and its configuration, the people policy's
+# pwdCheckModuleArg (slapm-ppm(5)): no character class rules (minQuality 0; every other
+# rule is off by default), cracklib against the dictionary.
+ldap_server_ppm: /usr/lib/ldap/ppm.so
+ldap_server_ppm_config: |
+  minQuality 0
+  useCracklib 1
+  cracklibDict {{ ldap_server_refused_dictionary }}
+ldap_server_password_checker: "{{ ldap_server_ppm_config if ldap_server_refused_passwords | length > 0 else '' }}"
 
 # The identity root has over the local socket (SASL EXTERNAL), which manages everything.
 ldap_server_root: gidNumber=0+uidNumber=0,cn=peercred,cn=external,cn=auth
@@ -106,3 +129,5 @@ ldap_server_config:
       objectClass: [olcOverlayConfig, olcPPolicyConfig]
       olcOverlay: ["{0}ppolicy"]
       olcPPolicyDefault: ["{{ 'people' | ldap_policy_dn(ldap_suffix) }}"]
+      # The module the people policy's pwdUseCheckModule runs (ldap_server_refused_passwords).
+      olcPPolicyCheckModule: "{{ [ldap_server_ppm] if ldap_server_password_checker | length > 0 else [] }}"

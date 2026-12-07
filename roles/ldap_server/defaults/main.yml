@@ -42,6 +42,19 @@ ldap_server_password_source: ldap
 #     pwdMinLength: 12            # bytes
 ldap_server_password_policy: {}
 
+# Commonly used passwords refused when a person sets a new one: a file on the controller,
+# one password per line (e.g. "{{ inventory_dir }}/files/ldap/refused-passwords.txt").
+# slapd-contrib's ppm (slapm-ppm(5)) runs as the policy's check module, after the
+# overlay's own checks, so the policy needs pwdCheckQuality 1 or 2; it asks cracklib
+# (FascistCheck, cracklib 2.9) against a dictionary built from the file, and cracklib
+# also refuses on its own what has fewer than 5 different characters or a run of
+# neighbouring ones (abcdefgh, 12345678), and the variants it makes of a listed word:
+# case, a character or two added at either end, reversal (Dragonfly1! and ylfnogard
+# for dragonfly; dragonfly2026 passes). ppm's own character class rules stay off
+# (minQuality 0). tests/directory/test_password_policy.py runs it. The operator over
+# ldapi is a password administrator and is never checked. Empty: no check module.
+ldap_server_refused_passwords: ""
+
 # The server's key and certificate, signed by the cluster CA for ldap_server_names.
 ldap_server_tls_dir: /etc/ldap/tls
 

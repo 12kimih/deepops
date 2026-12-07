@@ -10,6 +10,12 @@
 # source while NIS still serves, so users keep their passwords through the move).
 #ldap_server_password_source: ldap
 
+# The password policy of people's accounts (slapo-ppolicy(5) pwdPolicy attributes; empty:
+# none of its checks), and a list of commonly used passwords refused at a change (needs
+# pwdCheckQuality 1 or 2). docs/deepops/accounts.md, Password policy.
+#ldap_server_password_policy: {}  # e.g. {pwdLockout: true, pwdMaxFailure: 10, pwdLockoutDuration: 900, pwdFailureCountInterval: 900, pwdCheckQuality: 2, pwdMinLength: 8}
+#ldap_server_refused_passwords: ""  # e.g. "{{ inventory_dir }}/files/ldap/refused-passwords.txt"
+
 # A daily dump of the configuration and the tree, the newest kept.
 #ldap_server_backup_dir: /var/backups/slapd
 #ldap_server_backup_keep: 14

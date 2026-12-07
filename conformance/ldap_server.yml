@@ -22,6 +22,9 @@ upstreams:
       - {url: "man:slapd-config(5)", title: "slapd-config(5), slapd 2.6.10+dfsg-0ubuntu0.24.04.1 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "man:slapd-mdb(5)", title: "slapd-mdb(5), slapd 2.6.10+dfsg-0ubuntu0.24.04.1 (Ubuntu 24.04)", read: 2026-12-06}
       - {url: "man:sssd-ldap(5)", title: "sssd-ldap(5), sssd 2.9.4-1.1ubuntu6.9 (Ubuntu 24.04)", read: 2026-12-06}
+      - {url: "man:slapo-ppolicy(5)", title: "slapo-ppolicy(5), slapd 2.6.10+dfsg-0ubuntu0.24.04.1 (Ubuntu 24.04)", read: 2026-12-07}
+      - {url: "man:slapm-ppm(5)", title: "slapm-ppm(5), slapd-contrib 2.6.10+dfsg-0ubuntu0.24.04.1 (Ubuntu 24.04)", read: 2026-12-07}
+      - {url: "https://github.com/cracklib/cracklib/blob/v2.9.6/src/lib/fascist.c", title: "cracklib 2.9.6 FascistCheck", read: 2026-12-07}
     requirements:
       - id: ssf
         text: Require protection for every operation; the local socket (ldapi) gets SSF 71 (olcLocalSSF "The default is 71").
@@ -72,12 +75,15 @@ upstreams:
         finding: identity LDAP-3
         until: 2027-01-05
       - id: password-policy
-        text: 'The ppolicy overlay gives "minimum password length, lockout after repeated failed binds ... arbitrary quality checks"; none is configured, the portal''s LDAP binds are not throttled, and ldappasswd sets any password the ACL lets the user write.'
+        text: 'The ppolicy overlay gives "minimum password length, lockout after repeated failed binds ... arbitrary quality checks". The people policy takes the site''s pwdPolicy values (ldap_server_password_policy: pwdLockout with pwdMaxFailure, pwdLockoutDuration and pwdFailureCountInterval; pwdCheckQuality 2 with pwdMinLength, "if the server is unable to check the syntax it will return an error refusing the password", slapo-ppolicy(5)); the read-only accounts have a policy with none of its checks. "An identity with manage access to the userPassword attribute is considered a password administrator", which ppolicy.c exempts from the quality checks (ppolicy_modify: if (is_pwdadmin) goto do_modify).'
         source: https://www.openldap.org/doc/admin26/overlays.html
-        code: [roles/ldap_server/vars/main.yml#ldap_server_config]
-        verdict: open
-        finding: identity LDAP-2
-        until: 2027-01-05
+        code: [roles/ldap_server/vars/main.yml#ldap_server_config, plugins/filter/directory.py#POLICY_ATTRIBUTES, tests/directory/test_password_policy.py]
+        verdict: conforms
+      - id: check-module
+        text: 'slapd-contrib''s ppm (slapm-ppm(5), OpenLDAP 2.6) is loaded by olcPPolicyCheckModule and enabled per policy with objectClass pwdPolicyChecker, pwdUseCheckModule TRUE and its configuration in pwdCheckModuleArg; "If for some reasons, any parameter is not found, it will be given its default value", and minQuality defaults to 3, so the role sets minQuality 0. With useCracklib 1 it refuses what FascistCheck refuses against cracklibDict (<prefix>.pwd, .pwi, .hwm, made by cracklib-format and cracklib-packer, cracklib-format(8)). The module runs only "if pwdCheckQuality is set to one (1) or two (2)" (slapo-ppolicy(5)). Ubuntu''s AppArmor profile for slapd reads /etc/ldap/** only, so the dictionary is there.'
+        source: "man:slapm-ppm(5)"
+        code: [roles/ldap_server/defaults/main.yml#ldap_server_refused_passwords, roles/ldap_server/vars/main.yml#ldap_server_ppm_config, roles/ldap_server/tasks/refused_passwords.yml, tests/directory/test_password_policy.py]
+        verdict: conforms
       - id: ca-trust-tools
         text: The host's LDAP tools trust the directory's CA, through ca-certificates or TLS_CACERT in /etc/ldap/ldap.conf; the role writes the CA only to its own path.
         source: https://ubuntu.com/server/docs/how-to/sssd/with-ldap/

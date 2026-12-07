@@ -3,7 +3,8 @@
     {{ people | directory_entries(suffix, groups=directory_groups,
                                   netgroups=directory_netgroups, readers=ldap_reader_passwords,
                                   shadow=getent_shadow, ends=people_login_ends,
-                                  policy=ldap_server_password_policy) }}
+                                  policy=ldap_server_password_policy,
+                                  checker=ldap_server_password_checker) }}
 
 gives {entries, secrets, passwords, prune, report} for library/ldap_tree.py (secrets
 and passwords are the values never to log). The tree is RFC 2307,
@@ -24,9 +25,10 @@ what NIS served, one to one:
     ou=services   cn=<reader>: the read-only accounts SSSD and Dex search with, under
                   the services policy.
     ou=policies   cn=people: the password policy of people (POLICY, pwdPolicy attributes,
-                  the overlay's default); cn=services: the readers', with none of its
-                  checks, so failed binds against a reader's name never lock out every
-                  host's lookups.
+                  the overlay's default; with CHECKER, the check module's configuration,
+                  its pwdCheckModuleArg, the module run on each new password);
+                  cn=services: the readers', with none of its checks, so failed binds
+                  against a reader's name never lock out every host's lookups.
 
 Groups, netgroups, readers and policies are the whole declaration: anything else under
 their branch is removed. People are never removed: an entry the roster does not know is
@@ -87,6 +89,7 @@ def directory_entries(
     exclusive=True,
     ends=None,
     policy=None,
+    checker="",
 ):
     from ansible.errors import AnsibleFilterError
 
@@ -100,7 +103,11 @@ def directory_entries(
     unknown = sorted(set(policy or {}) - set(POLICY_ATTRIBUTES))
     if unknown:
         problems.append(f"password policy: not a pwdPolicy attribute: {', '.join(unknown)}")
-    for name, attrs in (("people", policy or {}), ("services", {})):
+    if checker and int((policy or {}).get("pwdCheckQuality", 0)) not in (1, 2):
+        # slapo-ppolicy(5): the module "will be called to further check a new password if
+        # pwdCheckQuality is set to one (1) or two (2)".
+        problems.append("password policy: a check module runs only with pwdCheckQuality 1 or 2")
+    for name, attrs, check in (("people", policy or {}, checker), ("services", {}, "")):
         entries.append(
             {
                 "dn": ldap_policy_dn(name, suffix),
@@ -108,10 +115,13 @@ def directory_entries(
                     # slapo-ppolicy(5) suggests namedPolicy, from namedobject.schema, which
                     # Ubuntu's slapd does not load; organizationalRole, from core, also
                     # names it by cn.
-                    "objectClass": ["organizationalRole", "pwdPolicy"],
+                    "objectClass": ["organizationalRole", "pwdPolicy"]
+                    + (["pwdPolicyChecker"] if check else []),
                     "cn": [name],
                     "pwdAttribute": ["userPassword"],
                     **{a: [_ldap_value(attrs[a])] if a in attrs else [] for a in POLICY_ATTRIBUTES},
+                    "pwdUseCheckModule": ["TRUE"] if check else [],
+                    "pwdCheckModuleArg": [check] if check else [],
                 },
             }
         )
