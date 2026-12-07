@@ -135,6 +135,20 @@ class PeerRead(Run):
         self.assertTrue(got["h1_interfaces"])  # named as hostvars names facts (no ansible_ prefix)
         self.assertIn("could not be read in this run", out)
 
+    def test_the_plays_hosts_keep_their_own_facts(self):
+        """A delegated setup in a run_once loop made every host of the play the last peer:
+        nodes were given another node's network cards, and the fact cache its names."""
+        # Every peer answers: Ansible drops the facts of a loop with one unreachable.
+        (self.base / "inventory").write_text(INVENTORY.partition("\nh3 ")[0] + "\n")
+        play = (
+            PEER_PLAY
+            + """
+    - ansible.builtin.debug:
+        msg: "OWN={{ ansible_facts | default({}) | list }} PEERS={{ hostvars.h1.ansible_facts | default({}) | list }}"
+"""
+        )
+        self.assertIn("OWN=[] PEERS=[]", self.ok(play, facts=["network"], argv=[]))
+
     def test_a_command_that_fails_is_unread_too(self):
         got = self.result(self.ok(PEER_PLAY, facts=[], argv=["sh", "-c", "echo hello"]))
         self.assertEqual((got["done"], got["unread"]), (["h1"], ["h3"]))

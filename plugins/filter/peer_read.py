@@ -1,7 +1,7 @@
 """What a read of other hosts brought back (roles/peer_read).
 
 results | peer_read_got   -> {peer: its facts, or its command's stdout} for each item of a
-                             looped setup or command that was read: reached, and facts
+                             looped read_facts or command that was read: reached, and facts
                              returned or exit status 0
 
 Facts are named as hostvars[peer].ansible_facts names them: without the ansible_ prefix,
@@ -22,8 +22,8 @@ def peer_read_got(results):
     for result in results or []:
         if result.get("unreachable") or result.get("skipped"):
             continue
-        if result.get("ansible_facts"):
-            got[result["item"]] = _named(result["ansible_facts"])
+        if result.get("facts"):
+            got[result["item"]] = _named(result["facts"])
         elif result.get("rc") == 0:
             got[result["item"]] = result.get("stdout", "")
     return got
