@@ -96,12 +96,14 @@ At most a few checks of one account run at once on a host, however they were sta
 a file under `<scratch root>/check-slots` locked with flock for its life, which the
 kernel releases when the run ends however it ends. There is one slot per
 `CHECK_SLOT_CPUS` (4) CPUs the account may use (the cgroup v2 `cpu.max` quotas,
-`cluster_tools/cpus.py`), at least one, and one more kept for `scripts/push.sh`'s check
-(`DEEPOPS_CHECK_PRIORITY=push`), so a push never waits behind commit hooks. A check that
-finds every slot held waits, and says which runs hold them at once and every
+`cluster_tools/cpus.py`), the last of them kept for commit hooks (`--fast`) and at least
+one for any check, and one more kept for `scripts/push.sh`'s check
+(`DEEPOPS_CHECK_PRIORITY=push`), so a push never waits behind commit hooks, nor a hook
+behind full checks alone. Waiting checks are served in the order they came. A check that
+finds every slot held says which runs hold them at once and every
 `CHECK_SLOT_SAY` seconds (60), on the terminal too (a commit hook's own output shows
 only when it ends). A running check takes its share of the CPUs among the slots held,
-again before each step.
+again before each step; the push's check has two shares.
 
 Linting never evaluates a condition. `tests/fact-guards` fails on a task that reads a
 fact an earlier task set only under a condition the read does not stand under: a
