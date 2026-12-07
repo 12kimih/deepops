@@ -172,9 +172,12 @@ reads (its own and the one its inventory is in), in the account's directory and 
 copy of the tree never holds the shared checkout's sync back. `scripts/check.sh` gives
 the plays its tests run lock directories of its own (`DEEPOPS_RUN_LOCKS`,
 `DEEPOPS_SHARED_LOCKS`, in its scratch). `scripts/deepops/sync.py` holds them exclusive while
-it moves the shared checkouts: a run does not start while they move, and sync.py
-refuses while a run of any account reads them, naming it from the kernel's table of
-locks (`/proc/locks`). The locks go with the process however it ends (a dead holder
+it moves the shared checkouts, the moves alone (its fetch before, its report of what
+changed after, with them held shared so no other sync moves the trees it reads): a run
+starting meanwhile waits for the moves up to `DEEPOPS_SYNC_WAIT` seconds (60), says so,
+and is refused past that with the holder and how long it has held. sync.py refuses
+while a run of any account reads them, naming it from the kernel's table of locks
+(`/proc/locks`). The locks go with the process however it ends (a dead holder
 never blocks), so nothing is left to clean up.
 
 ### Run history (ARA)

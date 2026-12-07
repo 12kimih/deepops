@@ -9,7 +9,11 @@ hand-written "is a run going?" check that was wrong. This holds exclusive the ch
 locks every ansible-playbook run holds shared for its whole life (previews too;
 scripts/deepops/deploy_lock.py): each checkout's own, in the account's directory and in
 the one every administrator of the host shares. It refuses while a run of any account reads
-them, naming it, and no run can start while it moves the checkouts.
+them, naming it, and no run can start while it moves the checkouts. It holds them alone
+for the moves only (the fetch comes before, a second at most): the report after them
+took minutes on a loaded host, and a deploy started then was refused. The report runs
+with them held shared: runs may start, another sync may not move the trees it reads. A
+run starting during the moves waits for them (DEEPOPS_SYNC_WAIT, 60 s; run_lock.py).
 
 Each checkout moves only forward (git merge --ff-only) and only when its tracked files
 are unchanged; anything else is said and left as it is. When one moves, it says which
@@ -28,6 +32,7 @@ prometheus.yml run writes it.
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -43,8 +48,13 @@ def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
     )
 
 
+def fetch(repo: Path) -> None:
+    """REPO's remote refs brought up to date; no file a run reads moves."""
+    git(repo, "fetch", "--quiet", "origin", check=False)
+
+
 def forward(repo: Path, dry_run: bool) -> tuple[str, str, str]:
-    """Fast-forward REPO's checked-out branch to its upstream: (what happened, in words,
+    """Fast-forward REPO's checked-out branch to its fetched upstream: (what happened, in words,
     the commit it was at, the commit it is at now or would be at: equal when it stays)."""
     name = repo.name if repo != ROOT else "deepops"
     head = git(repo, "rev-parse", "HEAD", check=False).stdout.strip()
@@ -53,7 +63,6 @@ def forward(repo: Path, dry_run: bool) -> tuple[str, str, str]:
         return f"{name}: detached HEAD, left alone", head, head
     if git(repo, "status", "--porcelain", "--untracked-files=no").stdout.strip():
         return f"{name}: tracked files changed here, left alone (commit or discard them first)", head, head
-    git(repo, "fetch", "--quiet", "origin")
     upstream = f"origin/{branch}"
     new = git(repo, "rev-parse", upstream).stdout.strip()
     if head == new:
@@ -111,19 +120,27 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--dry-run", action="store_true", help="say what would move, move nothing")
     opts = parser.parse_args(argv[1:])
 
-    holder = f"pid {os.getpid()}, scripts/deepops/sync.py moving the shared checkouts"
     repos = [ROOT] + ([ROOT / "config"] if (ROOT / "config" / ".git").exists() else [])
+    # The fetch moves no file a run reads: before the locks, so they are held for the
+    # moves alone (a run starting meanwhile waits for them, DEEPOPS_SYNC_WAIT).
+    for repo in repos:
+        fetch(repo)
+    holder = f"pid {os.getpid()}, scripts/deepops/sync.py moving the shared checkouts, {deploy_lock.since()}"
     held, busy = deploy_lock.hold_checkouts(holder, [str(r) for r in repos])
     try:
         if busy:
             for by in busy:
                 print(f"sync: a run reads the checkouts ({by}); not moving them", file=sys.stderr)
             return 1
+        start = time.monotonic()
         revs = {}
         for repo in repos:
             said, old, new = forward(repo, opts.dry_run)
             print(said)
             revs[repo] = (old, new)
+        # Moved: runs may start; another sync may not move the trees the report reads.
+        deploy_lock.share_held(held)
+        print(f"sync: the checkouts were held alone for {time.monotonic() - start:.1f} s")
         if any(old != new for old, new in revs.values()):
             print("\n".join(expected_report(ROOT / "config", revs, opts.dry_run)))
         return 0

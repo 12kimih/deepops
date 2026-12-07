@@ -99,10 +99,13 @@ class CallbackModule(CallbackBase):
         sources = context.CLIARGS.get("inventory") or ()
         if self._checkouts is None:
             reads = {ROOT} | {deploy_lock.checkout_of(s) for s in sources if os.path.exists(s)}
-            self._checkouts, moving = share_checkouts(reads - {None})
+            # A sync holds them for its moves alone, seconds: waited for, said on screen.
+            wait = int(os.environ.get("DEEPOPS_SYNC_WAIT", "60"))
+            self._checkouts, moving = share_checkouts(reads - {None}, wait=wait, say=display.display)
             if moving:
                 stop(
-                    f"The checkouts this run reads are being moved ({'; '.join(moving)}): run again once that has ended."
+                    f"The checkouts this run reads are being moved ({'; '.join(moving)}), past the {wait} s"
+                    " this run waits: run again once that has ended."
                 )
         if self._held is not None or context.CLIARGS.get("check"):
             return
