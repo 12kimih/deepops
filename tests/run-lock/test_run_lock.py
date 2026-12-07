@@ -249,13 +249,25 @@ class Runs(unittest.TestCase):
             f"import sys, time; sys.path.insert(0, {str(ROOT / 'scripts' / 'deepops')!r}); import deploy_lock\n"
             f"fds, _ = deploy_lock.hold_checkouts('pid 8, sync.py, ' + deploy_lock.since(), [{str(ROOT)!r}],"
             f" base={base!r}, shared_base={str(self.shared)!r})\n"
-            "print('held', flush=True); time.sleep(3)"
+            "print('held', flush=True); time.sleep(600)"
         )
-        run = self.run_play(env={**self.env, "DEEPOPS_SYNC_WAIT": "60"})
-        sync.wait(timeout=unrecorded.TIMEOUT)
-        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertIn("waiting up to 60 s for the checkouts to finish moving (pid 8, sync.py", run.stdout)
-        self.assertIn("PLAY [", run.stdout)
+        # Held until the run says it waits, however long it takes to start on a loaded host.
+        run = subprocess.Popen(
+            [str(BIN / "ansible-playbook"), "-i", "localhost,", str(self.play)],
+            env={**self.env, "DEEPOPS_SYNC_WAIT": "600", "PYTHONUNBUFFERED": "1"},
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )  # fmt: skip
+        self.addCleanup(run.kill)
+        said = ""
+        for line in run.stdout:
+            said += line
+            if "waiting up to 600 s" in line:
+                sync.kill()
+                sync.wait(timeout=unrecorded.TIMEOUT)
+        run.stdout.close()
+        self.assertEqual(run.wait(timeout=unrecorded.TIMEOUT), 0, said)
+        self.assertIn("waiting up to 600 s for the checkouts to finish moving (pid 8, sync.py", said)
+        self.assertLess(said.index("waiting up to"), said.index("PLAY ["))
 
     def spawn_holder(self, code):
         proc = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)

@@ -64,6 +64,18 @@ If SSH requires a password, add the `-k` flag
 
 If sudo requires a password, add the `-K` flag
 
+The sudo password is tried on one host before the others see it
+(`plugins/callback/become_check.py`): every host tries it at once otherwise, and one typo
+is a failed login per host, enough for an account directory to lock the account. When
+that host refuses it, the run stops before the play's first task and names the host.
+The host is the first of the first play that becomes through sudo over SSH; one that
+wants no password (`NOPASSWD`) or is unreachable leaves the answer to the play's other
+hosts. A cached sudo login neither counts nor changes (`sudo -k`). Anything but a refused
+password is left to the run. `--check` and ad-hoc commands are covered too; a password
+from the inventory (`ansible_become_password`) is not a typed one and is not tried first.
+Where one host's password differs from the others', give that host its own
+`ansible_become_password` (vaulted), or leave it out with `-l`.
+
 ## Ansible Playbooks
 
 [Ansible playbooks](https://docs.ansible.com/ansible/latest/user_guide/playbooks.html) are files which manage the configuration of remote machines.
