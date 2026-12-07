@@ -13,6 +13,9 @@
 # The download happens on the Ansible controller at deploy time; nodes fetch nothing.
 # No-op until both are set.
 ai_agent_rules_url: ""
+# present, absent (the files it installed go, and their directories once empty) or kept
+# (do nothing).
+ai_agent_rules_state: present
 ai_agent_rules_sha256: ""
 ai_agent_rules_claude_file: /etc/claude-code/CLAUDE.md
 # This role owns the whole file: Codex admin requirements belong in this role.
