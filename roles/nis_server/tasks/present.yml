@@ -241,7 +241,8 @@
 # removing a user from the list removes their access on the next run.
 #
 # An empty list leaves a hand-written /etc/netgroup alone, but a file this role wrote
-# is rendered empty: emptying the list must revoke what it granted.
+# is rendered empty, revoking what it granted: refused while it holds netgroups unless
+# directory_netgroups_allow_empty says the empty list is meant.
 - name: Check whether /etc/netgroup was written by this role
   ansible.builtin.command:
     cmd: grep -q -F "Written by roles/nis_server" /etc/netgroup
@@ -251,6 +252,26 @@
   failed_when: nis_netgroup_ours.rc | default(0) > 1
   check_mode: false  # read-only; --check needs the result
   when: directory_netgroups | length == 0
+
+- name: Read the netgroups this role published
+  ansible.builtin.command:
+    argv: [awk, '!/^#/ && NF { print $1 }', /etc/netgroup]
+  register: nis_netgroup_published
+  changed_when: false
+  # No file: none published.
+  failed_when: nis_netgroup_published.rc != 0 and 'No such file' not in nis_netgroup_published.stderr
+  check_mode: false  # read-only; --check needs the result
+  when: nis_netgroup_ours.rc | default(1) == 0
+
+- name: Refuse to remove every netgroup
+  ansible.builtin.assert:
+    that: directory_netgroups_allow_empty | bool or nis_netgroup_published.stdout_lines | default([]) | length == 0
+    fail_msg: >-
+      directory_netgroups is empty, which would remove every netgroup /etc/netgroup
+      publishes ({{ nis_netgroup_published.stdout_lines | join(', ') }}); the file was
+      not changed. Declare them, or set directory_netgroups_allow_empty: true to remove them.
+    quiet: true
+  when: nis_netgroup_ours.rc | default(1) == 0
 
 - name: Publish the NIS netgroups
   ansible.builtin.template:

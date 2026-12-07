@@ -64,6 +64,7 @@ def variables(policy, **extra):
         "people_home_root": "/home",
         "people_default_shell": "/bin/bash",
         "directory_groups_exclusive": True,
+        "directory_allow_empty": [],
         "people_login_ends": {},
         "ldap_server_password_policy": policy,
     }

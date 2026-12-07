@@ -155,3 +155,5 @@ upstreams:
         code: [roles/nfs/tasks/server.yml#Ensure statd is enabled, roles/nfs/tasks/server.yml#Ensure nfs server is running]
     commands:
       - {command: "echo x > DIR/f && stat DIR/f && rm DIR/f (an exported directory, from a client)", needs: [packages, exportfs, export-options]}
+    own_settings:
+      nfs_exports_allow_empty: deepops' own guard that refuses an empty export list stopping every export /etc/exports holds

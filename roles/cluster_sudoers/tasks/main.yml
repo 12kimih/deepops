@@ -142,6 +142,17 @@
          | cluster_sudoers_group_plan(ansible_facts.getent_group, ansible_facts.getent_passwd,
                                       cluster_sudoers_local_members, cluster_sudoers_local_people) }}
   block:
+    - name: Refuse to take every administrator out
+      ansible.builtin.assert:
+        that: >-
+          cluster_sudoers_local_members | length > 0 or cluster_sudoers_local_members_allow_empty | bool
+          or cluster_sudoers_local_plan | length == 0
+        fail_msg: >-
+          cluster_sudoers_local_members is empty, which would take every roster person out of
+          {{ cluster_sudoers_local_plan | map(attribute='group') | join(', ') }}; no group was
+          changed. Set it, or cluster_sudoers_local_members_allow_empty: true to remove them.
+        quiet: true
+
     - name: Report the local groups' changes
       ansible.builtin.debug:
         msg: >-

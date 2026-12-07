@@ -3,3 +3,7 @@
 # and one per collaboration folder (shared_projects, the roster's projects), declared
 # once each.
 directory_groups_all: "{{ directory_groups + (shared_projects | people_project_groups) }}"
+# The declarations whose emptiness is meant (plugins/filter/directory.py allow_empty).
+directory_allow_empty: >-
+  {{ (['groups'] if directory_groups_allow_empty | bool else [])
+     + (['netgroups'] if directory_netgroups_allow_empty | bool else []) }}
