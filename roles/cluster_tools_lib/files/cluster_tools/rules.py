@@ -51,6 +51,7 @@ CONFIG_OPTIONAL = {
     "scratch": dict,
     "io": dict,
     "login": dict,
+    "login_people": dict,
     "ssh": dict,
     "person_alerts": list,
     "ends_dir": str,
@@ -124,7 +125,7 @@ RULES = (
           "slurm_usage_report_io_cancel_jobs", "slurm_usage_report_io_end_processes"),
          "usage io", "policy/rules/#io"),
     Rule("login-limits", "로그인 노드 한도", "limit", "user_slice",
-         ("cluster_tools_user_slice_limits",), "usage login-node", "policy/rules/#login"),
+         ("cluster_tools_user_slice_limits", "cluster_tools_user_slice_role_limits"), "usage login-node", "policy/rules/#login"),
     Rule("ssh-rate", "SSH 접속 빈도", "notice, refuse", "ssh_rate",
          ("ssh_rate_refuse_sessions", "ssh_rate_window_minutes", "ssh_rate_block_minutes",
           "ssh_rate_block_max_minutes", "ssh_rate_mode", "cluster_user_warn_fraction"),
@@ -482,10 +483,9 @@ def login(user, cfg, uid, cgroup_root="/sys/fs/cgroup", sample=1.0, sleep=time.s
     memory and tasks now, CPU over SAMPLE seconds."""
     from .render import size
 
-    limits = cfg.get("login")
-    if not limits:
+    if not cfg.get("login"):
         return row("login-limits", "", "", "off")
-    limit = login_limits(limits)
+    limit = login_limits(login_of(user, cfg))
     base = os.path.join(cgroup_root, "user.slice", f"user-{uid}.slice")
     if not os.path.isdir(base):
         return row("login-limits", "이 노드에 세션 없음", limit, "ok")
@@ -534,6 +534,12 @@ LOGIN_LIMITS = {
     "TasksMax": "프로세스",
     "CPUQuota": "CPU",
 }
+
+
+def login_of(user, cfg):
+    """USER's limits on a login node: their role's (login_people, as theirs stand), else
+    everyone's."""
+    return (cfg.get("login_people") or {}).get(user) or cfg["login"]
 
 
 def login_limits(limits):
@@ -690,7 +696,7 @@ def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=Tru
     if here or not cfg.get("login"):
         first = login(user, cfg, uid)
     else:
-        first = elsewhere("login-limits", login_limits(cfg["login"]), "로그인 노드")
+        first = elsewhere("login-limits", login_limits(login_of(user, cfg)), "로그인 노드")
     for rule_id, fn in (
         ("gpu-idle", lambda: gpu_idle(user, cfg, jobs, prom, now)),
         ("disk", lambda: disk(user, cfg, prom, now)),

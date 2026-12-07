@@ -301,10 +301,9 @@
 # it, and each node's NFS writes waited for the journal (2026-12-02 to 2026-12-06).
 - name: Refuse a block-layer write cap on the user slices
   ansible.builtin.assert:
-    that: cluster_tools_user_slice_limits | systemd_write_throttles | length == 0
+    that: item.value | systemd_write_throttles | length == 0
     fail_msg: >-
-      cluster_tools_user_slice_limits sets
-      {{ cluster_tools_user_slice_limits | systemd_write_throttles | join(', ') }}: a write
+      {{ item.key }} sets {{ item.value | systemd_write_throttles | join(', ') }}: a write
       cap in the block layer holds a person's writeback while the filesystem's journal
       waits for it, and every other write on that filesystem waits behind the journal
       (the kernel's cgroup-v2 guide, Writeback: priority inversion). Any local
@@ -313,6 +312,11 @@
       nfs_server_dirty_bytes) and told and ended by the I/O rule. Read caps
       (IOReadBandwidthMax, IOReadIOPSMax) are accepted.
     quiet: true
+  loop: "{{ {'cluster_tools_user_slice_limits': cluster_tools_user_slice_limits} | dict2items + _by_role }}"
+  vars:
+    _by_role: "{{ cluster_tools_user_slice_role_limits | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
 
 # systemd re-applies a slice's resource-control properties on daemon-reload, so a
 # changed limit reaches sessions that are already open.
@@ -320,7 +324,23 @@
   systemd_dropin:
     path: "{{ cluster_tools_user_slice_dir }}/{{ cluster_tools_user_slice_file }}"
     content: "{{ lookup('ansible.builtin.template', 'user-slice-limits.conf.j2') }}"
+  vars:
+    slice_limits_for: Per-user resource limits
+    slice_limits: "{{ cluster_tools_user_slice_limits }}"
   when: cluster_tools_user_slice_limits | length > 0
+
+# Removed with the role: the record's present step takes out what is no longer an item
+# and reloads systemd (roles/component_record).
+- name: Publish the limits of the people whose role has its own
+  systemd_dropin:
+    path: "{{ cluster_tools_user_slice_dir | dirname }}/user-{{ item.value.uid }}.slice.d/{{ _cluster_tools_slice_person_file }}"
+    content: "{{ lookup('ansible.builtin.template', 'user-slice-limits.conf.j2') }}"
+  vars:
+    slice_limits_for: "{{ item.key }}'s own resource limits, by their role,"
+    slice_limits: "{{ item.value.limits }}"
+  loop: "{{ _cluster_tools_slice_people | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
 
 - name: Remove the per-user resource limits
   systemd_dropin:

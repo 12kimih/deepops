@@ -1,8 +1,24 @@
 ---
+# {login: {uid, limits}}: the people whose role gives them login limits of their own.
+_cluster_tools_slice_people: >-
+  {{ people | default({}) | people_slice_limits(cluster_tools_user_slice_role_limits)
+     if cluster_tools_user_slice_limits | length > 0 else {} }}
+# A person's drop-ins are applied with everyone's in the order of their file names
+# (systemd.unit(5)): after 50-limits.conf.
+_cluster_tools_slice_person_file: 60-role-limits.conf
+_cluster_tools_slice_person_dirs: >-
+  {{ [cluster_tools_user_slice_dir | dirname ~ '/user-']
+     | product(_cluster_tools_slice_people.values() | map(attribute='uid'), ['.slice.d']) | map('join') | list }}
+
 # What this component installs, for its record (roles/component_record): the files
 # publish.yml writes under fixed names, and the manifests of the commands and libraries
 # it publishes under the site's names (removed through those manifests, recorded_files).
-cluster_tools_items:
+# A person's login limits leave the record, and with it the host, with their role.
+cluster_tools_items: >-
+  {{ _cluster_tools_fixed_items
+     + ['file:'] | product(_cluster_tools_slice_person_dirs, ['/' ~ _cluster_tools_slice_person_file]) | map('join') | list
+     + ['dir:'] | product(_cluster_tools_slice_person_dirs) | map('join') | list }}
+_cluster_tools_fixed_items:
   - "file:/etc/profile.d/{{ user_environment_files.cluster_tools }}"
   - "file:{{ cluster_tools_motd_dir }}/{{ cluster_tools_motd_file }}"
   - "file:{{ cluster_tools_user_slice_dir }}/{{ cluster_tools_user_slice_file }}"
@@ -84,6 +100,13 @@ _cluster_tools_usage_cfg:
     {{ {'root': scratch_space_root, 'stale_days': scratch_space_stale_days | int,
         'grace_days': scratch_space_grace_days | int} if _cluster_tools_usage_active['scratch-purge'] else {} }}
   login: "{{ cluster_tools_user_slice_limits if _cluster_tools_usage_active['login-limits'] else {} }}"
+  # Those whose role gives them other limits, as theirs stand: everyone's under the role's.
+  login_people: >-
+    {%- set own = {} -%}
+    {%- for name, person in _cluster_tools_slice_people.items() -%}
+    {%- set _ = own.update({name: cluster_tools_user_slice_limits | combine(person.limits)}) -%}
+    {%- endfor -%}
+    {{ own if _cluster_tools_usage_active['login-limits'] else {} }}
   # Its thresholds come with its counts (cluster_tools.ssh_rate's metrics): on is all.
   ssh: "{{ {'on': true} if _cluster_tools_usage_active['ssh-rate'] else {} }}"
   # The rules an alert enforces, each by its id while the cluster runs it.

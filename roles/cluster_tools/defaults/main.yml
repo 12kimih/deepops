@@ -101,3 +101,9 @@ cluster_tools_motd_news: true
 cluster_tools_user_slice_limits: {}
 cluster_tools_user_slice_dir: /etc/systemd/system/user-.slice.d
 cluster_tools_user_slice_file: 50-limits.conf
+# More (or less) for the holders of a role in people.yml: {role: limits}, each key over
+# everyone's above, as disk_quota_filesystems' roles: are. Two roles giving one person a
+# key differently are refused, and so are a write cap and a weight: with equal weights a
+# higher CPUQuota takes only what the others leave. Each such person gets a drop-in of
+# their own user-<uid>.slice, gone with the role. Only where everyone's limits are set.
+cluster_tools_user_slice_role_limits: {}

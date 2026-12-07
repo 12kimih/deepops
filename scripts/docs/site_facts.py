@@ -169,7 +169,7 @@ PUBLIC = {
         "gpu_type_defaulted",
         *SUBMIT_RULES,
     },
-    "login": {"cpus", "memory_gib", "tasks", "private_dirs"},
+    "login": {"cpus", "memory_gib", "tasks", "by_role", "private_dirs"},
     "services": {
         "portal",
         "overview",
@@ -786,14 +786,25 @@ def threads(knobs):
 
 
 def login_limits(config, settings_):
-    """{cpus, memory_gib, tasks, private_dirs}: the user-.slice limits the login nodes
-    get (cluster_tools_user_slice_limits; group_vars/slurm-login.yml over the others),
-    and the directories each login has its own of (roles/login_private_dirs)."""
-    limits = settings_.get("cluster_tools_user_slice_limits") or {}
-    if config:
-        limits = _yaml(Path(config) / "group_vars" / "slurm-login.yml").get(
-            "cluster_tools_user_slice_limits", limits
-        )
+    """{cpus, memory_gib, tasks, by_role, private_dirs}: the user-.slice limits the login
+    nodes give everyone (cluster_tools_user_slice_limits; group_vars/slurm-login.yml over
+    the others), those a role's holders get instead ({role: {cpus, ...}}, no names), and the directories each login has its own of (roles/login_private_dirs)."""
+    own = _yaml(Path(config) / "group_vars" / "slurm-login.yml") if config else {}
+
+    def setting(name):
+        return own.get(name, settings_.get(name)) or {}
+
+    out = _slice_limits(setting("cluster_tools_user_slice_limits"))
+    by_role = {r: _slice_limits(lim) for r, lim in setting("cluster_tools_user_slice_role_limits").items()}
+    if out and any(by_role.values()):
+        out["by_role"] = {r: lim for r, lim in sorted(by_role.items()) if lim}
+    if settings_.get("slurm_enable_login_private_dirs"):
+        out["private_dirs"] = settings_.get("login_private_dirs_paths")
+    return out
+
+
+def _slice_limits(limits):
+    """[Slice] directives as people read them: CPUs, GiB, processes; another is left out."""
     out = {}
     cpu = str(limits.get("CPUQuota", "")).strip()
     if cpu.endswith("%"):
@@ -803,8 +814,6 @@ def login_limits(config, settings_):
         out["memory_gib"] = _whole(float(memory.group(1)) * _SIZE_GIB[memory.group(2)])
     if str(limits.get("TasksMax", "")).isdigit():
         out["tasks"] = int(limits["TasksMax"])
-    if settings_.get("slurm_enable_login_private_dirs"):
-        out["private_dirs"] = settings_.get("login_private_dirs_paths")
     return out
 
 

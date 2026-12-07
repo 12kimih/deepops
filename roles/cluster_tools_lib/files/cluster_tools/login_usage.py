@@ -1,6 +1,6 @@
 """usage login-node: your CPU, memory and tasks on this login node against the limits
-every person's session gets here (cluster_tools_user_slice_limits, the user slice's
-cgroup): memory and tasks now, CPU over one second. Past a limit the node slows you
+the person's sessions get here (cluster_tools_user_slice_limits, their role's own over
+them, the user slice's cgroup): memory and tasks now, CPU over one second. Past a limit the node slows you
 down (CPU) or refuses (memory, new processes). Python 3.9 or newer, standard library only.
 """
 
