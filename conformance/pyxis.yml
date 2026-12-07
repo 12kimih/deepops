@@ -109,6 +109,11 @@ upstreams:
         text: Pyxis's slurmd epilog runs enroot remove as the job's uid and gid, so container paths built from $(id -u) suit container_scope=job.
         source: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/pyxis_slurmd.c
         code: [roles/slurm/defaults/main.yml#slurm_pyxis_container_scope]
+      - id: epilog-needs-enroot
+        kind: other
+        text: With container_scope=job, Pyxis's slurmd epilog runs enroot list as the job user at every job's end and fails when it cannot, which drains the node, so the plugstack entry is only where enroot runs.
+        source: https://raw.githubusercontent.com/NVIDIA/pyxis/v0.24.0/pyxis_slurmd.c
+        code: [roles/slurm/tasks/plugstack.yml#Check that enroot runs here, roles/enroot/tasks/absent.yml#Refuse to remove enroot from under Pyxis]
       - id: required-aborts
         kind: other
         text: A required SPANK plugin that fails to load aborts slurmd ("slurmd initialization failed"), so the plugstack entry must follow the package.

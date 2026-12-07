@@ -1,4 +1,16 @@
 ---
+# A roster change (--tags people) reaches the per-person tasks alone: the ID ranges and
+# the storage directories, never the packages.
+- name: Check that no per-user directory closes a shared one
+  ansible.builtin.include_role:
+    name: user_dir_parents
+    apply:
+      tags: [people]
+  vars:
+    user_dir_parents: ["{{ podman_storage_root }}"]
+    user_dir_parents_setting: podman_storage_root
+  tags: [people]
+
 - name: Find the stores whose network backend is CNI
   ansible.builtin.include_tasks: cni-stores.yml
 
@@ -20,6 +32,7 @@
     group: root
     mode: "0644"
   loop: [subuid, subgid]
+  tags: [people]
 
 # The settings go in before the package: the package's own units start at once (its
 # auto-update timer ran root's podman within the install, 2026-11-29), and root's podman
@@ -119,6 +132,7 @@
     owner: root
     group: root
     mode: "0755"
+  tags: [people]
 
 # Created by root, so no user can take another's name first in a shared parent.
 - name: Create each user's storage directory
@@ -131,6 +145,7 @@
   loop: "{{ podman_subids }}"
   loop_control:
     label: "{{ podman_storage_root }}/{{ item.uid }} ({{ item.name }})"
+  tags: [people]
 
 # A job's XDG_RUNTIME_DIR now comes from Slurm's task prolog (roles/slurm,
 # slurm_user_runtime_root). Earlier releases of this role used a podman wrapper and a

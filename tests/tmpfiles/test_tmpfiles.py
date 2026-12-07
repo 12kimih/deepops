@@ -7,7 +7,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests" / "lib"))
 import in_tree  # noqa: E402
 
-tmpfiles_rule = in_tree.load("plugins/filter/tmpfiles.py").tmpfiles_rule
+_tmpfiles = in_tree.load("plugins/filter/tmpfiles.py")
+tmpfiles_rule = _tmpfiles.tmpfiles_rule
 
 # `systemd-tmpfiles --cat-config` as Ubuntu 24.04 and RHEL 9 print it, cut down.
 UBUNTU = """# /usr/lib/tmpfiles.d/tmp.conf
@@ -51,6 +52,37 @@ class TmpfilesRule(unittest.TestCase):
     def test_rules_that_create_nothing_are_skipped(self):
         text = "x /tmp/systemd-private-*\ne /tmp - - - 5d\nD /tmp 1777 root root 30d\n"
         self.assertEqual(tmpfiles_rule(text, "/tmp"), {"type": "D", "age": "30d"})
+
+
+class UserDirParents(unittest.TestCase):
+    """roles/user_dir_parents: which parents a role may make root's, mode 0755."""
+
+    def shared(self, path, mode=None, own=""):
+        stat = {"exists": False} if mode is None else {"exists": True, "mode": mode}
+        return _tmpfiles.user_dir_parents_shared([{"item": path, "stat": stat}], own) == [path]
+
+    def test_a_system_directory_is_never_closed(self):
+        for path in ("/tmp", "/tmp/", "/scratch", "/var/tmp", "/dev/shm", "/var/lib", "/run/user", "/usr/local/x",
+                     "/var/../tmp"):  # fmt: skip
+            self.assertTrue(self.shared(path), path)
+            self.assertTrue(self.shared(path, "0755", f"d {path} 0755 root root -\n"), path)
+
+    def test_a_directory_of_its_own_is(self):
+        for path in (
+            "/run/enroot",
+            "/var/lib/enroot-cache",
+            "/tmp/enroot-data",
+            "/var/enroot",
+            "/scratch/enroot",
+        ):
+            self.assertFalse(self.shared(path), path)
+            self.assertFalse(self.shared(path, "0755"), path)
+
+    def test_an_open_one_only_where_the_role_made_it(self):
+        self.assertTrue(self.shared("/data/common", "1777"))
+        self.assertTrue(self.shared("/data/common", "0777"))
+        # An earlier release of roles/enroot made its parents 1777.
+        self.assertFalse(self.shared("/run/enroot", "1777", "# x\nd /run/enroot 1777 root root -\n"))
 
 
 if __name__ == "__main__":

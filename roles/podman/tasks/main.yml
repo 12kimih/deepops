@@ -4,7 +4,9 @@
     that: podman_state in ['present', 'absent', 'kept']
     fail_msg: "podman_state must be present, absent or kept, not {{ podman_state }}."
     quiet: true
+  tags: [always]
 
 - name: "Make rootless Podman {{ podman_state }}"
   ansible.builtin.include_tasks: "{{ podman_state }}.yml"
   when: podman_state != 'kept'
+  tags: [always]  # each included task answers to its own tags (present.yml's people)

@@ -86,6 +86,56 @@ class RepoPackage(unittest.TestCase):
             )  # fmt: skip
             self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
 
+    def test_package_files_are_one_transaction(self):
+        """`files`: two packages that need each other at one version, previewed by apt
+        together; a file that cannot be installed is refused with apt's reason."""
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            for name, needs in (
+                ("jp-base", ""),
+                ("jp-caps", "Depends: jp-base (= 2)\n"),
+                ("jp-broken", "Depends: deepops-no-such-package\n"),
+            ):
+                (base / name / "DEBIAN").mkdir(parents=True)
+                (base / name / "DEBIAN/control").write_text(
+                    f"Package: {name}\nVersion: 2\nArchitecture: all\nMaintainer: t <t@example.com>\n"
+                    f"{needs}Description: test\n"
+                )
+                subprocess.run(["dpkg-deb", "-b", str(base / name), str(base / f"{name}.deb")],
+                               check=True, capture_output=True, timeout=bounds.CHILD)  # fmt: skip
+            (base / "play.yml").write_text(FILES.replace("BASE", tmp))
+            done = subprocess.run(
+                [str(PLAYBOOK), "-i", "localhost,", "-c", "local", "--check", str(base / "play.yml")],
+                cwd=ROOT, capture_output=True, text=True, env=unrecorded.env(), timeout=unrecorded.TIMEOUT,
+            )  # fmt: skip
+            self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
+
+    def test_the_transaction_never_removes_first(self):
+        argv = rp.files_argv(["/a.deb", "/b.deb"], "DeepOps::Run")
+        self.assertEqual(argv[-3:], ["install", "/a.deb", "/b.deb"])
+        self.assertIn("DeepOps::Run=repo_package", argv)
+        self.assertIn("-s", rp.files_argv(["/a.deb"], "DeepOps::Run", simulate=True))
+
+
+FILES = """
+- hosts: localhost
+  gather_facts: false
+  tasks:
+    - repo_package: {use: apt, files: [BASE/jp-caps.deb, BASE/jp-base.deb]}
+      register: both
+    - repo_package: {use: apt, files: [BASE/jp-broken.deb]}
+      register: broken
+      ignore_errors: true
+    - repo_package: {use: apt, files: [relative.deb]}
+      register: relative
+      ignore_errors: true
+    - ansible.builtin.assert:
+        that:
+          - both is changed and both.repo_package_installs | sort == ['jp-base', 'jp-caps']
+          - ansible_facts.deepops_packages_named.names.values() | flatten | sort == ['jp-base', 'jp-caps']
+          - broken is failed and 'deepops-no-such-package' in broken.msg
+          - relative is failed
+"""
 
 STATUS = """Package: keep
 Status: install ok installed

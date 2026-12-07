@@ -170,6 +170,15 @@
   vars:
     deepops_phase: install
 
+# Before Slurm: Pyxis, which Slurm then loads, runs enroot at every job's end.
+- name: Install enroot
+  import_playbook: container/enroot.yml
+  vars:
+    deepops_phase: install
+  tags:
+    - enroot
+    - pyxis
+
 - name: Install Slurm
   import_playbook: slurm-cluster/slurm.yml
   vars:
@@ -311,14 +320,6 @@
 
 - name: Set the GPUs' ECC mode
   import_playbook: nvidia-software/nvidia-ecc.yml
-
-- name: Install enroot
-  import_playbook: container/enroot.yml
-  vars:
-    deepops_phase: install
-  tags:
-    - enroot
-    - pyxis
 
 - name: Install pyxis's node setup
   import_playbook: container/pyxis.yml

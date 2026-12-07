@@ -1,4 +1,21 @@
 ---
+# While Slurm loads Pyxis here, every job's end runs `enroot list` (Pyxis's job epilog,
+# pyxis_slurmd.c) and one that cannot run it drains the node.
+- name: Look for Slurm's Pyxis entry
+  ansible.builtin.stat:
+    path: "{{ slurm_pyxis_entry }}"
+  register: enroot_pyxis_entry
+
+- name: Refuse to remove enroot from under Pyxis
+  ansible.builtin.assert:
+    that: not enroot_pyxis_entry.stat.exists
+    fail_msg: >-
+      {{ slurm_pyxis_entry }} is on {{ inventory_hostname }}: Slurm loads Pyxis,
+      which runs enroot at every job's end, and without it each ending job drains the node.
+      playbooks/slurm-cluster/slurm.yml takes the entry out while slurm_install_enroot is off;
+      run it first (slurm-cluster.yml runs both in order). Nothing was removed.
+    quiet: true
+
 # The hook, environment and mount files this role configured go (roles/recorded_files),
 # the RHEL kernel arguments come off (roles/host_baseline, kernel_args), then the
 # packages and the files of the record. The running sysctl values stay until a reboot.

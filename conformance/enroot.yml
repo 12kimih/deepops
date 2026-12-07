@@ -111,10 +111,8 @@ upstreams:
       - id: upgrade
         text: A release is installed and upgraded with apt install ./*.deb.
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/installation.md
-        code: [roles/enroot/tasks/ubuntu.yml#Ubuntu | remove existing enroot before a version change]
-        verdict: open
-        finding: containers E4
-        until: 2027-01-05
+        code: [roles/enroot/tasks/ubuntu.yml#Ubuntu | install enroot from the release .deb, roles/enroot/tasks/redhat.yml#RHEL | install enroot from the release .rpm]
+        verdict: conforms
       - id: gpu-hook
         text: GPU support needs libnvidia-container-tools 1.0 or newer.
         source: https://raw.githubusercontent.com/NVIDIA/enroot/v4.2.1/doc/requirements.md

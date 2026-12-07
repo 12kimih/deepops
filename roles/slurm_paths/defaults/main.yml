@@ -9,6 +9,9 @@ slurm_install_prefix: /usr
 slurm_multiarch: "{{ ansible_facts.architecture | multiarch_tuple }}"
 slurm_plugin_dir: "/usr/lib/{{ slurm_multiarch }}/slurm"
 slurm_config_dir: /etc/slurm
+# The entry that makes Slurm load Pyxis (roles/slurm writes it, where enroot runs;
+# roles/enroot is not removed while it is there).
+slurm_pyxis_entry: "{{ slurm_config_dir }}/plugstack.conf.d/pyxis.conf"
 # Slurm's log files, keyed by the tag a forwarded line carries: slurm.conf and
 # slurmdbd.conf, the prolog and epilog parts, logrotate and the syslog forwarding
 # (roles/rsyslog_client) all take their paths from here.

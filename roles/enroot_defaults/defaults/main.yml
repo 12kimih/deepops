@@ -22,7 +22,8 @@ enroot_cache_path: "/var/lib/enroot-cache/user-$(id -u)"
 enroot_data_path: "/tmp/enroot-data/user-$(id -u)"
 # The per-user paths roles/enroot makes directories for: those of the form
 # <fixed parent>/<name with $(id -u)> (another form is the site's own layout, left to
-# enroot). Each person's is the path with their UID for $(id -u).
+# enroot). Each person's is the path with their UID for $(id -u). The parent must be a
+# directory of its own, not one other programs use (roles/user_dir_parents refuses it).
 enroot_user_dirs: >-
   {{ [enroot_runtime_path, enroot_cache_path, enroot_data_path]
      | select('match', '^/[^$]*/[^/]*[$][(]id -u[)][^/$]*$') | unique | list }}

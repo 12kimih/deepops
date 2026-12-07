@@ -17,9 +17,9 @@
 
 - hosts: "{{ hostlist | default('slurm-cluster') }}"
   become: true
+  # --tags people reaches each person's ID range and store (roles/podman's own tags).
   tags:
     - podman
-    - people  # each person's ID range
   roles:
     - role: deploy_defaults
     - role: podman
