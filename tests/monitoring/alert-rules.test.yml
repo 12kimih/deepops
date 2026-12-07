@@ -1390,13 +1390,13 @@ tests:
               evidence: "NVML index and minor number: GPU 0 minor 0, GPU 1 minor 2, GPU 2 minor 3. GPUs Slurm configures: no data."
               dashboard: "d/gpu-nodes?var-hostname=n2&"
               summary: "Which GPU each Slurm GPU index on n2 is cannot be shown"
-              description: "A GPU's NVML index differs from its minor number (/dev/nvidiaN), or DCGM reports a different number of GPUs than Slurm configures there, so Slurm's index does not name a GPU DCGM measures: compare `nvidia-smi --query-gpu=index,minor_number --format=csv` and `slurmd -G` on the host."
+              description: "A GPU's NVML index differs from its minor number (/dev/nvidiaN), or DCGM reports a different number of GPUs than Slurm configures there, so Slurm's index does not name a GPU DCGM measures: compare `nvidia-smi -q | grep \"Minor Number\"` (the GPUs in NVML's order) and `slurmd -G` on the host."
           - exp_labels: {severity: warning, host: n3}
             exp_annotations:
               evidence: "NVML index and minor number: GPU 0 minor 0. GPUs Slurm configures: 2."
               dashboard: "d/gpu-nodes?var-hostname=n3&"
               summary: "Which GPU each Slurm GPU index on n3 is cannot be shown"
-              description: "A GPU's NVML index differs from its minor number (/dev/nvidiaN), or DCGM reports a different number of GPUs than Slurm configures there, so Slurm's index does not name a GPU DCGM measures: compare `nvidia-smi --query-gpu=index,minor_number --format=csv` and `slurmd -G` on the host."
+              description: "A GPU's NVML index differs from its minor number (/dev/nvidiaN), or DCGM reports a different number of GPUs than Slurm configures there, so Slurm's index does not name a GPU DCGM measures: compare `nvidia-smi -q | grep \"Minor Number\"` (the GPUs in NVML's order) and `slurmd -G` on the host."
 
   - name: a container store cleanup that cannot read when stores were read warns
     interval: 1m
@@ -2387,6 +2387,12 @@ tests:
         values: '_x10 0x110'
       - series: 'host_evidence_sel_event_info{host="n1", instance="n1:9100", place="01", event="12/07/2026 16:37:02 Power Supply PS1, AC lost, Asserted"}'
         values: '_x13 1x50 _x57'
+      - series: 'host_evidence_sel_supplies_detected{host="n1", instance="n1:9100"}'
+        values: '_x13 2x50 _x57'
+      - series: 'ipmi_sensor_state{host="n1", instance="n1:9290", name="PS1 Status", type="Power Supply"}'
+        values: '0x120'
+      - series: 'ipmi_sensor_state{host="n1", instance="n1:9290", name="PS2 Status", type="Power Supply"}'
+        values: '0x120'
       - series: 'ipmi_sel_logs_count{host="n1", instance="n1:9290"}'
         values: '414x2 _x8 424x110'
       - series: 'ipmi_dcmi_power_consumption_watts{host="n1", instance="n1:9290"}'
@@ -2401,7 +2407,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: n1}
             exp_annotations:
-              evidence: "BMC event log: 01 12/07/2026 16:37:02 Power Supply PS1, AC lost, Asserted. Entries it gained in a day: 10. Power before: 2100 W. Jobs on its GPUs in the 15 minutes before the boot: alice job 7 (2 GPUs). Booted the same way in the last hour: n1."
+              evidence: "BMC event log: 01 12/07/2026 16:37:02 Power Supply PS1, AC lost, Asserted. Power supplies the BMC detected anew (all of them: it lost the mains): 2. Power supplies it has: 2. Entries it gained in a day: 10. Power before: 2100 W. Jobs on its GPUs in the 15 minutes before the boot: alice job 7 (2 GPUs). Booted the same way in the last hour: n1."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "n1 went down without shutting down and booted at 1970-01-01 00:10:00 +0000 UTC"
               description: "Power lost, a crash or a reset. `journalctl -b -1 -e` on n1 ends where it stopped; `ipmitool sel elist` there is the hardware's own log."
@@ -3644,6 +3650,26 @@ tests:
               evidence: "Last success 31m 0s ago. Units: no data. Host up for: no data."
               summary: "The acknowledged alerts on m have not been counted for 30 minutes"
               description: "alert-acknowledged could not read Alertmanager's silences, so a silence made by hand would go unseen: `journalctl -u alert-acknowledged` on the host."
+
+  - name: one part of host evidence that keeps failing warns while the rest is read
+    interval: 1m
+    input_series:
+      - series: 'host_evidence_last_success_timestamp_seconds{host="n1", instance="n1:9100"}'
+        values: '0+60x20'
+      - series: 'host_evidence_part_last_success_timestamp_seconds{host="n1", instance="n1:9100", part="systemctl"}'
+        values: '0+60x20'
+      - series: 'host_evidence_part_last_success_timestamp_seconds{host="n1", instance="n1:9100", part="nvidia-smi"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: HostEvidenceStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, instance: "n1:9100", part: nvidia-smi}
+            exp_annotations:
+              evidence: "Last success 12m 0s ago. Units: no data. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "The facts nvidia-smi gives of n1 its alerts state have not been read for 10 minutes"
+              description: "host-evidence gets no answer from nvidia-smi, so the alerts of this host name no process, person or result: `journalctl -u host-evidence` and `systemctl list-timers host-evidence.timer` on the host."
 
   - name: host evidence that stopped warns after 10 minutes; one that never reported after 30
     interval: 1m

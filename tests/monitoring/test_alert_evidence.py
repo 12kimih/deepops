@@ -83,6 +83,9 @@ class Fragments(unittest.TestCase):
             "rows('L', 'm{h=%q, n=~\"%s.*\"} %% 2', '{a}', by=('h', 'n')); rows('M', 'up', '{a}')"
         )
         self.assertEqual(ae.queries(template), ['m{h="x", n=~"x.*"} % 2', "up"])
+        at = ae.expand("rows('L', 'last_over_time(m{h=%q}[1h] @ %.0f)', '{value}', by=('h', 'value'))")
+        self.assertIn("printf `last_over_time(m{h=%q}[1h] @ %.0f)` $labels.h $value | query", at)
+        self.assertEqual(ae.queries(at), ['last_over_time(m{h="x"}[1h] @ 0)'])
 
     def test_items_on_names_each_item_with_where_it_is_and_counts_the_rest(self):
         template = ae.expand("items_on('Items', 'm{kind=%q}', 'item', 'host', by='kind', limit=2, cut=9)")

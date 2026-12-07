@@ -75,6 +75,12 @@ ABSENT_OK = {
     "only with limits": r"disk_quota_limit_(bytes|inodes)|disk_quota_project_\w+",
     # Folders unused past the stale period: none while every folder is in use.
     "only when something is due": r"disk_cleanup_candidate_\w+",
+    # A node out of Slurm's service, a unit that ended by itself or was stopped, a process
+    # outside a job, the first day after a boot; a maintenance window once one is set.
+    "only while there is one": (
+        r"slurm_node_out_since_seconds|host_evidence_(unit_(restarted_timestamp_seconds|stopped_info)|boot_unclean"
+        r"|gpu_process_bytes|outside_job_processes)|deepops_maintenance_window_expected_timestamp_seconds"
+    ),
     "Prometheus' own": r"ALERTS|ALERTS_FOR_STATE",
 }
 
@@ -120,7 +126,8 @@ SOURCES = {
     "disk_cleanup": r"disk_cleanup_\w+",
     # Each host's expected component versions and sources, the textfile written at each
     # prometheus.yml run and sync.py move (scripts/deepops/component_expected.py).
-    "component_expected": r"deepops:component_(pin|source|state):info|deepops_component_(expected_\w+|held_info)",
+    "component_expected": r"deepops:component_(pin|source|state):info|deepops_component_(expected_\w+|held_info)"
+    r"|deepops_(maintenance_window|break_glass)_expected_\w+",
     # Each watched NFS mount's latency thresholds, the textfile each prometheus.yml run
     # writes (prometheus_nfs_client_slow_ms, _stall_ms and _stall_hosts, rules io-usage.yml).
     "nfs_client_slow": r"deepops_nfs_client_(slow|stall)_\w+",

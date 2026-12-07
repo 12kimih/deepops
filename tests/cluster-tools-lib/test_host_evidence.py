@@ -68,7 +68,7 @@ class Host:
 
 
 NVIDIA_SMI = """case "$*" in
-  *--query-gpu=*) printf 'GPU-aaa, 0\\nGPU-bbb, 1\\n' ;;
+  *--query-gpu=*) exit 2 ;;
   *--query-compute-apps=*) printf 'GPU-aaa, 100, 1024\\nGPU-aaa, 101, 512\\nGPU-bbb, 102, 2048\\nGPU-bbb, 103, [N/A]\\nGPU-bbb, 999, 7\\nGPU-zzz, 100, 1\\n' ;;
 esac
 """
@@ -82,6 +82,12 @@ esac
 class Gpu(unittest.TestCase):
     def test_the_processes_on_a_gpu_that_are_in_no_job(self):
         h = Host(self)
+        for place, uuid, minor in (("0000:3d:00.0", "GPU-aaa", 0), ("0000:41:00.0", "GPU-bbb", 1)):
+            card = h.d / "proc/driver/nvidia/gpus" / place
+            card.mkdir(parents=True)
+            (card / "information").write_text(
+                f"Model: \t\t NVIDIA X\nIRQ:   \t\t 90\nGPU UUID: \t {uuid}\nBus Location: \t {place}\nDevice Minor: \t {minor}\n"
+            )
         h.process(100, UID, "python", LOGIN)  # a login's, on card 0
         h.process(101, UID, "python", LOGIN)  # the same command again: summed
         h.process(102, UID, "torchrun", JOB)  # a job's own: Slurm says whose
@@ -90,6 +96,26 @@ class Gpu(unittest.TestCase):
         gpu = {tuple(dict(labels)[k] for k in ("device", "user", "process")): v
                for (name, labels), v in values.items() if name == "host_evidence_gpu_process_bytes"}  # fmt: skip
         self.assertEqual(gpu, {("nvidia0", ME, "python"): 1536 * MIB, ("nvidia1", he.name_of(0), "dcgmi"): 0})
+
+    def test_a_part_that_keeps_failing_keeps_the_time_it_last_answered(self):
+        """nvidia-smi refused one query every minute on every node: a line in the journal,
+        and the run's own time stayed current."""
+        h = Host(self)
+        (h.d / "prom").mkdir()
+        key = prom.key("host_evidence_part_last_success_timestamp_seconds", part="nvidia-smi")
+
+        def at(now, script):
+            cfg = h.cfg(nvidia_smi=h.command("nvidia-smi", script))
+            values = he.collect(cfg, now=now)
+            Path(cfg["textfile"]).write_text(prom.render(values))
+            return values[key]
+
+        self.assertEqual(at(100, "exit 2\n"), 100, "since when it has not")
+        self.assertEqual(at(700, "exit 2\n"), 100)
+        self.assertEqual(at(800, "exit 0\n"), 800)
+        self.assertEqual(at(900, "exit 2\n"), 800)
+        self.assertEqual(at(1000, "echo GPU-x, 1, 5\n"), 800, "processes on cards nothing names are not read")
+        self.assertNotIn(key, he.collect(h.cfg(), now=5), "no nvidia-smi: no such part")
 
     def test_a_host_without_nvidia_smi_or_with_one_that_fails_reports_the_rest(self):
         h = Host(self)
@@ -150,6 +176,10 @@ class Units(unittest.TestCase):
                 list(values),
                 [
                     prom.key("host_evidence_jobs_only"),
+                    *(
+                        prom.key("host_evidence_part_last_success_timestamp_seconds", part=p)
+                        for p in ("systemctl", "systemctl list-dependencies")
+                    ),
                     prom.key("host_evidence_last_success_timestamp_seconds"),
                 ],
             )
@@ -188,8 +218,14 @@ def record(kind, user=b""):
 
 BOOT, DOWN, LOGIN_RECORD = record(2, b"reboot"), record(1, b"shutdown"), record(7, b"alice")
 RUNLEVEL = record(1, b"runlevel")
-SEL = """ 1a7 | 12/07/2026 | 16:37:02 | Power Supply PS1 | Power Supply AC lost | Asserted
- 1a8 | 12/07/2026 | 16:45:12 | System Boot Initiated | Initiated by power up | Asserted
+# `ipmitool sel elist` of a node whose mains went and came back, the day's own after an
+# entry of a planned reboot (two 0xfe) and a lost one, as read (2026-12-07).
+SEL = """ 19c | 11/23/2026 | 01:35:14 AM KST | Unknown #0xfe |  | Asserted
+ 19e | 12/01/2026 | 08:28:32 PM KST | Unknown #0xff |  | Asserted
+ 1a0 | 12/07/2026 | 04:39:16 PM KST | Unknown #0xff |  | Asserted
+ 1a2 | 12/07/2026 | 04:42:49 PM KST | Unknown #0xfe |  | Asserted
+ 1a3 | 12/07/2026 | 04:45:29 PM KST | Power Supply PS1 Status | Presence detected () | Asserted
+ 1a4 | 12/07/2026 | 04:45:29 PM KST | Power Supply PS2 Status | Presence detected () | Asserted
 """
 
 
@@ -227,13 +263,21 @@ class Boot(unittest.TestCase):
                 dict(labels)["event"] for (name, labels) in values if name == "host_evidence_sel_event_info"
             )
 
-        want = ["12/07/2026 16:37:02 Power Supply PS1, Power Supply AC lost, Asserted",
-                "12/07/2026 16:45:12 System Boot Initiated, Initiated by power up, Asserted"]  # fmt: skip
+        want = ["12/07/2026 04:39:16 PM KST Unknown #0xff, Asserted",
+                "12/07/2026 04:42:49 PM KST Unknown #0xfe, Asserted",
+                "12/07/2026 04:45:29 PM KST Power Supply PS1 Status, Presence detected (), Asserted",
+                "12/07/2026 04:45:29 PM KST Power Supply PS2 Status, Presence detected (), Asserted"]  # fmt: skip
         self.assertEqual(events(60), [], "the BMC is not asked while the host still boots")
         self.assertEqual(events(200), want)
         self.assertEqual(events(260), want)
-        self.assertEqual(asked.read_text(), "sel elist last 10\n", "read once")
+        self.assertEqual(asked.read_text(), "sel elist last 16\n", "read once")
+        supplies = prom.key("host_evidence_sel_supplies_detected")
+        self.assertEqual(
+            he.collect(cfg, now=5, uptime=300)[supplies], 2, "every one detected anew: the mains was gone"
+        )
         self.assertEqual(events(4000), [])
+        self.assertEqual(he.sel_time("12/07/2026", "16:45:29"), he.sel_time("12/07/2026", "04:45:29 PM KST"))
+        self.assertIsNone(he.sel_time("Pre-Init", "0000000012"))
         self.assertNotIn(prom.key("host_evidence_boot_unclean"), he.collect(cfg, now=5, uptime=90000))
 
 

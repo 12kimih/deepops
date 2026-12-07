@@ -300,8 +300,8 @@ groups:
           description: >-
             A GPU's NVML index differs from its minor number (/dev/nvidiaN), or DCGM reports a
             different number of GPUs than Slurm configures there, so Slurm's index does not
-            name a GPU DCGM measures: compare `nvidia-smi --query-gpu=index,minor_number
-            --format=csv` and `slurmd -G` on the host.
+            name a GPU DCGM measures: compare `nvidia-smi -q | grep "Minor Number"`
+            (the GPUs in NVML's order) and `slurmd -G` on the host.
           # dashboard: gpus()
           # evidence: rows('NVML index and minor number', 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host=%q}', 'GPU {gpu} minor {value:count}', by='host');
           #   rows('GPUs Slurm configures', 'sum(slurm_gpu_configured{node=%q})', '{value}', by='host')

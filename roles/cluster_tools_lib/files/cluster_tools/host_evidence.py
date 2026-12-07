@@ -8,7 +8,8 @@ read them. Node_exporter textfile series, every minute:
 
   host_evidence_gpu_process_bytes{device,user,process}
       The GPU memory of the processes that hold a GPU and are in no Slurm job
-      (nvidia-smi's compute processes whose /proc/<pid>/cgroup is no job's,
+      (nvidia-smi's compute processes, the card of each by the UUID and minor number in
+      the driver's /proc/driver/nvidia/gpus/*/information, whose /proc/<pid>/cgroup is no job's,
       cluster_tools.job_cgroup), summed per card, user and command. device is the
       card as Slurm names it (nvidia<minor number>), the label the GPU alerts carry.
       A job's own processes are not listed: Slurm's allocation says whose they are.
@@ -44,8 +45,11 @@ read them. Node_exporter textfile series, every minute:
       reach back to the boot before.
   host_evidence_sel_event_info{place,event}  1
       In the first hour after an unclean boot, the last SEL_ENTRIES entries of the BMC's
-      event log (ipmitool sel elist), read once: what the hardware saw. No BMC or no
-      ipmitool: no series.
+      event log (ipmitool sel elist) dated within a day of its newest, read once: what
+      the hardware saw. No BMC or no ipmitool: no series.
+  host_evidence_sel_supplies_detected
+      How many power supplies those entries say the BMC detected ("Presence detected"):
+      all of them means the BMC itself started again, so the mains was gone.
   host_evidence_journal_wait_ratio{device,mountpoint,waits_on}
       What each ext4 journal thread (jbd2/<device>) waited on, as the share of this
       run's looks at its kernel stack (LOOKS, a second apart) it was found waiting
@@ -67,6 +71,10 @@ read them. Node_exporter textfile series, every minute:
       crontab, an at job, a user manager, a daemon a job left), the fact is the same.
   host_evidence_jobs_only
       1 where that rule was read, 0 where the host has none.
+  host_evidence_part_last_success_timestamp_seconds{part}
+      When each command a part of this is read with last answered (since when it has not,
+      for one that never did): a part that keeps failing leaves the others' time current,
+      so it was a line in this unit's journal every minute and nothing said so.
   host_evidence_last_success_timestamp_seconds
       When this was measured.
 
@@ -83,6 +91,7 @@ optionally jobs_only and subuid (the files above, by default the paths the roles
 It reads and changes nothing; the kernel stacks need root. Python 3.9 or newer, standard library only.
 """
 
+import calendar
 import json
 import os
 import re
@@ -105,9 +114,10 @@ IPMI_DEVICE = "/dev/ipmi0"
 # struct utmp of utmp(5), 384 bytes on x86-64 and arm64: ut_type and ut_user are read.
 UTMP, UT_USER = 384, slice(44, 76)
 RUN_LVL, BOOT_TIME = 1, 2
-SEL_ENTRIES = 10
+SEL_ENTRIES = 16
 # When after an unclean boot the BMC's log is read: the BMC and its driver are up.
 SEL_AFTER, SEL_UNTIL = 180, 3600
+SUPPLY = re.compile(r"Power Supply (.+?), Presence detected\b.*, Asserted$")
 USER_SLICE = re.compile(r"^user-(\d+)\.slice$")
 # memory.stat's counts of what cannot be dropped under pressure.
 HELD = ("anon", "shmem")
@@ -174,13 +184,44 @@ def uid_of(status):
     return None
 
 
+# {part: whether every command of it answered} of this run (answer()).
+PARTS = {}
+
+
 def answer(argv, what):
-    """ARGV's output, or None (said on stderr) when it fails or hangs."""
+    """ARGV's output, or None (said on stderr) when it fails or hangs; noted in PARTS as
+    the part WHAT."""
     try:
-        return proc.run(argv, timeout=TIMEOUT, capture_output=True, text=True).stdout
+        out = proc.run(argv, timeout=TIMEOUT, capture_output=True, text=True).stdout
     except (OSError, proc.CalledProcessError, proc.TimeoutExpired) as e:
         print(f"host-evidence: {what}: {e}", file=sys.stderr)
-        return None
+        out = None
+    PARTS[what] = PARTS.get(what, True) and out is not None
+    return out
+
+
+def part_times(kept, now):
+    """{series: when the part last answered} of PARTS: NOW for one that did, else what
+    KEPT (the last textfile's series) holds, else NOW: since when it has not."""
+    out = {}
+    for part, answered in PARTS.items():
+        key = prom.key("host_evidence_part_last_success_timestamp_seconds", part=part)
+        out[key] = int(now if answered else float(kept.get(key, now)))
+    return out
+
+
+def gpu_devices(proc_root):
+    """{GPU UUID: "nvidia<minor number>"} by the driver's own files; nvidia-smi has no
+    query field for the minor number (its -q text alone prints it)."""
+    out, base = {}, os.path.join(proc_root, "driver/nvidia/gpus")
+    for card in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+        fields = dict(
+            line.partition(":")[::2] for line in lines(read(os.path.join(base, card, "information")))
+        )
+        minor = fields.get("Device Minor", "").strip()
+        if minor.isdigit():
+            out[fields.get("GPU UUID", "").strip()] = f"nvidia{minor}"
+    return out
 
 
 def lines(text):
@@ -192,18 +233,14 @@ def gpu_processes(nvidia_smi, proc_root):
     NVIDIA_SMI is not installed or does not answer."""
     if not (os.path.isabs(nvidia_smi) and os.access(nvidia_smi, os.X_OK)) and not shutil.which(nvidia_smi):
         return {}
-    cards = answer([nvidia_smi, "--query-gpu=uuid,minor_number", "--format=csv,noheader"], "nvidia-smi")
+    device = gpu_devices(proc_root)
     apps = answer(
         [nvidia_smi, "--query-compute-apps=gpu_uuid,pid,used_memory", "--format=csv,noheader,nounits"],
         "nvidia-smi",
     )
-    if cards is None or apps is None:
-        return {}
-    device = {}
-    for line in lines(cards):
-        uuid, _, minor = (part.strip() for part in line.partition(","))
-        if minor.isdigit():
-            device[uuid] = f"nvidia{minor}"
+    if lines(apps) and not device:  # processes on cards nothing names: the part is not read
+        print("host-evidence: nvidia-smi: no card in /proc/driver/nvidia/gpus", file=sys.stderr)
+        PARTS["nvidia-smi"] = False
     out = Counter()
     for line in lines(apps):
         uuid, pid, used = (part.strip() for part in (line.split(",") + ["", ""])[:3])
@@ -381,14 +418,28 @@ def boot_unclean(wtmp):
 
 
 def sel_events(ipmitool):
-    """The last entries of the BMC's event log, newest last: "12/07/2026 16:45:12 Power
-    Supply PS1, Power Supply AC lost, Asserted"."""
-    out = []
+    """The last entries of the BMC's event log, newest last, those a day or more older
+    than the newest left out: "12/07/2026 04:45:29 PM KST Power Supply PS1 Status, Presence
+    detected (), Asserted"."""
+    out, dated = [], []
     for line in lines(answer([ipmitool, "sel", "elist", "last", str(SEL_ENTRIES)], "ipmitool sel")):
         _, *cells = [cell.strip() for cell in line.split("|")]
         if len(cells) >= 3:
             out.append(f"{cells[0]} {cells[1]} " + ", ".join(c for c in cells[2:] if c))
-    return out
+            dated.append(sel_time(cells[0], cells[1]))
+    newest = max((t for t in dated if t), default=None)
+    return [e for e, t in zip(out, dated) if not (t and newest - t >= 86400)]
+
+
+def sel_time(day, clock):
+    """The BMC's "12/07/2026", "04:45:29 PM KST" (or a 24-hour clock) as seconds on its own
+    clock, or None ("Pre-Init": before the BMC knew the time)."""
+    for form, words in (("%m/%d/%Y %I:%M:%S %p", 2), ("%m/%d/%Y %H:%M:%S", 1)):
+        try:
+            return calendar.timegm(time.strptime(f"{day} {' '.join(clock.split()[:words])}", form))
+        except ValueError:
+            continue
+    return None
 
 
 def boot_facts(cfg, uptime):
@@ -406,6 +457,9 @@ def boot_facts(cfg, uptime):
                 prom.key(name, place=f"{n:02}", event=e): 1 for n, e in enumerate(sel_events(ipmitool), 1)
             }
         values.update(kept)
+        supplies = {m[1] for k in kept if (m := SUPPLY.search(dict(k[1])["event"]))}
+        if kept:
+            values[prom.key("host_evidence_sel_supplies_detected")] = len(supplies)
     return values
 
 
@@ -522,6 +576,7 @@ def nfsd_blocked(proc_root, names):
 def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
     """{series: value} of this host."""
     values = {}
+    PARTS.clear()
     names = threads(cfg["proc_root"])
     for (device, mount, label), share in journal_waits(cfg["proc_root"], names, looks, sleep).items():
         labels = {"device": device, "mountpoint": mount, "waits_on": label}
@@ -552,6 +607,7 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
     values.update(boot_facts(cfg, uptime))
     for name, ago in restarted_units(units, time.clock_gettime(time.CLOCK_MONOTONIC)).items():
         values[("host_evidence_unit_restarted_timestamp_seconds", (("name", name),))] = int(now - ago)
+    values.update(part_times(prom.parse(read(cfg["textfile"]) or ""), now))
     values[prom.key("host_evidence_last_success_timestamp_seconds")] = int(now)
     return values
 
