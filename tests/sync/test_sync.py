@@ -92,6 +92,44 @@ class Checkouts(unittest.TestCase):
         self.assertEqual((len(fds), moving), (1, []))
         self.close(fds)
 
+    def test_the_checkouts_are_held_alone_for_the_moves_only(self):
+        """The report after the moves took minutes on a loaded host, all of it with the
+        locks held alone: a deploy started then was refused. Now runs may start once the
+        checkouts moved; another sync still may not move them under the report."""
+        seen = {}
+        lock = sync.deploy_lock
+        repos = [str(sync.ROOT)] + (
+            [str(sync.ROOT / "config")] if (sync.ROOT / "config" / ".git").exists() else []
+        )
+
+        def forward(repo, dry_run):
+            fds, moving = lock.share_checkouts(repos, base=os.path.join(self.dir.name, "run"))
+            seen.setdefault("run while moving", moving and "refused")
+            self.close(fds)
+            return "moved", "a", "b"
+
+        def report(config, revs, dry_run):
+            fds, moving = lock.share_checkouts(repos, base=os.path.join(self.dir.name, "run"))
+            seen["run while reporting"] = "runs" if not moving else "refused"
+            self.close(fds)
+            held, busy = lock.hold_checkouts("another sync", repos, base=os.path.join(self.dir.name, "sync2"))
+            seen["another sync while reporting"] = "refused" if busy else "moves"
+            self.close(held)
+            return ["reported"]
+
+        for name, value in (("forward", forward), ("expected_report", report), ("fetch", lambda repo: None)):
+            self.addCleanup(setattr, sync, name, getattr(sync, name))
+            setattr(sync, name, value)
+        self.assertEqual(sync.main(["sync.py"]), 0)
+        self.assertEqual(
+            seen,
+            {
+                "run while moving": "refused",
+                "run while reporting": "runs",
+                "another sync while reporting": "refused",
+            },
+        )
+
     def test_main_refuses_while_a_run_holds_it(self):
         fds, _ = sync.deploy_lock.share_checkouts([str(sync.ROOT)], base=os.path.join(self.dir.name, "other"))
         self.addCleanup(self.close, fds)
@@ -99,6 +137,10 @@ class Checkouts(unittest.TestCase):
 
 
 class Forward(unittest.TestCase):
+    def forward(self, repo, dry_run):
+        sync.fetch(repo)
+        return sync.forward(repo, dry_run)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         base = Path(self.tmp.name)
@@ -120,20 +162,20 @@ class Forward(unittest.TestCase):
 
     def test_moves_forward(self):
         self.advance()
-        self.assertIn("would move", sync.forward(self.clone, dry_run=True)[0])
-        self.assertIn("moved", sync.forward(self.clone, dry_run=False)[0])
-        self.assertIn("up to date", sync.forward(self.clone, dry_run=False)[0])
+        self.assertIn("would move", self.forward(self.clone, dry_run=True)[0])
+        self.assertIn("moved", self.forward(self.clone, dry_run=False)[0])
+        self.assertIn("up to date", self.forward(self.clone, dry_run=False)[0])
 
     def test_changed_files_are_left_alone(self):
         Path(self.clone, "f").write_text("x")
         git(self.clone, "add", "f")
         self.advance()
-        self.assertIn("left alone", sync.forward(self.clone, dry_run=False)[0])
+        self.assertIn("left alone", self.forward(self.clone, dry_run=False)[0])
 
     def test_local_commits_are_left_alone(self):
         commit(self.clone, "mine")
         self.advance()
-        self.assertIn("has commits", sync.forward(self.clone, dry_run=False)[0])
+        self.assertIn("has commits", self.forward(self.clone, dry_run=False)[0])
 
 
 class WritesTheExpectedState(unittest.TestCase):

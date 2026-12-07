@@ -222,17 +222,47 @@ class Runs(unittest.TestCase):
         third = self.run_play()
         self.assertEqual(third.returncode, 0, third.stdout + third.stderr)
 
-    def test_a_run_and_a_preview_stop_while_the_checkouts_move(self):
+    def test_a_run_and_a_preview_stop_while_the_checkouts_move_past_the_wait(self):
         base = self.env["DEEPOPS_RUN_LOCKS"]
         fds, _ = run_lock.deploy_lock.hold_checkouts(
-            "pid 7, sync.py moving the shared checkouts", [str(ROOT)], base=base, shared_base=str(self.shared)
-        )
+            "pid 7, sync.py moving the shared checkouts, since 2026-01-01T00:00:00+00:00",
+            [str(ROOT)], base=base, shared_base=str(self.shared),
+        )  # fmt: skip
         self.addCleanup(lambda: [os.close(fd) for fd in fds])
+        env = {**self.env, "DEEPOPS_SYNC_WAIT": "1"}
         for args in ((), ("--check",)):
-            run = self.run_play(*args)
+            run = self.run_play(*args, env=env)
             self.assertEqual(run.returncode, 4, run.stdout + run.stderr)
-            self.assertIn("are being moved (pid 7, sync.py", run.stderr)
+            err = " ".join(run.stderr.split())
+            self.assertIn("are being moved (pid 7, sync.py", err)
+            self.assertRegex(
+                err, r"since 2026-01-01T00:00:00\+00:00; held for \d+ s\), past the 1 s this run waits"
+            )
+            self.assertIn("waiting up to 1 s for the checkouts to finish moving", run.stdout)
             self.assertNotIn("PLAY [", run.stdout)
+
+    def test_a_run_started_during_a_sync_waits_for_it_and_runs(self):
+        """A sync holds the checkouts for its moves alone: a run starting meanwhile waits
+        (said on screen), then runs."""
+        base = self.env["DEEPOPS_RUN_LOCKS"]
+        sync = self.spawn_holder(
+            f"import sys, time; sys.path.insert(0, {str(ROOT / 'scripts' / 'deepops')!r}); import deploy_lock\n"
+            f"fds, _ = deploy_lock.hold_checkouts('pid 8, sync.py, ' + deploy_lock.since(), [{str(ROOT)!r}],"
+            f" base={base!r}, shared_base={str(self.shared)!r})\n"
+            "print('held', flush=True); time.sleep(3)"
+        )
+        run = self.run_play(env={**self.env, "DEEPOPS_SYNC_WAIT": "60"})
+        sync.wait(timeout=unrecorded.TIMEOUT)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("waiting up to 60 s for the checkouts to finish moving (pid 8, sync.py", run.stdout)
+        self.assertIn("PLAY [", run.stdout)
+
+    def spawn_holder(self, code):
+        proc = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(proc.stdout.close)
+        self.addCleanup(proc.kill)
+        self.assertEqual(proc.stdout.readline().strip(), "held")
+        return proc
 
     def test_a_preview_holds_the_sync_back(self):
         held = Path(self.env["HOME"], "held")

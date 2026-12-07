@@ -26,12 +26,14 @@ releases a lock when its process ends however it ends: there are no pid files, a
 holder never blocks. Only on a local filesystem: /run is tmpfs (flock(2) on NFS: "in
 order to place an exclusive lock, the file must be opened for writing")."""
 
+import datetime
 import fcntl
 import hashlib
 import os
 import pwd
 import re
 import stat
+import time
 
 LOCKS = os.environ.get("DEEPOPS_RUN_LOCKS") or os.path.expanduser("~/.cache/deepops/run-locks")
 # roles/deploy_lock's deploy_lock_dir (a test keeps the two equal). DEEPOPS_SHARED_LOCKS
@@ -198,10 +200,47 @@ def _checkouts(checkouts, base, shared_base, take):
     return held, []
 
 
-def share_checkouts(checkouts=(), base=None, shared_base=None):
+def since():
+    """The holder text's start: "since <ISO time>", which held_for() reads back."""
+    return "since " + datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def held_for(text, now=None):
+    """TEXT (a holder's) with how long it has held, from its "since <ISO time>"."""
+    m = re.search(r"since (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:[+-]\d\d:\d\d|Z))", text)
+    try:
+        start = datetime.datetime.fromisoformat(m.group(1)) if m else None
+    except ValueError:
+        start = None
+    if start is None:
+        return text
+    now = now or datetime.datetime.now().astimezone()
+    return f"{text}; held for {int((now - start).total_seconds())} s"
+
+
+def share_checkouts(checkouts=(), base=None, shared_base=None, wait=0, say=None):
     """The checkouts locks held shared (a run reads the checkouts), or the texts of the
-    sync moving them."""
-    return _checkouts(checkouts, base, shared_base, lambda p: acquire(p, None, shared=True))
+    sync moving them. A sync is short by design: WAIT seconds it is waited for, said once
+    through SAY, before its texts are returned."""
+    deadline = time.monotonic() + wait
+    while True:
+        held, moving = _checkouts(checkouts, base, shared_base, lambda p: acquire(p, None, shared=True))
+        if not moving or time.monotonic() >= deadline:
+            return held, [held_for(m) for m in moving]
+        if say:
+            say(
+                f"waiting up to {wait} s for the checkouts to finish moving ({'; '.join(map(held_for, moving))})"
+            )
+            say = None
+        time.sleep(1)
+
+
+def share_held(fds):
+    """The exclusive locks FDS held shared from now on: runs may start, another sync
+    may not move the checkouts (flock(2): a lock on a file already locked is converted;
+    the conversion is not atomic, so a sync waiting may move them in between)."""
+    for fd in fds:
+        fcntl.flock(fd, fcntl.LOCK_SH)
 
 
 def hold_checkouts(holder, checkouts=(), base=None, shared_base=None):
