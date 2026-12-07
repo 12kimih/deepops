@@ -40,9 +40,9 @@
       ansible.builtin.include_tasks: required.yml
       vars:
         _gone: >-
-          {{ deepops_components | default({}) | dict2items | selectattr('value', 'in', ['absent', 'kept', 'unmanaged'])
-             | map(attribute='key') | list if deepops_phase | default('converge') != 'require' else [] }}
+          {{ deepops_components | dict2items | selectattr('value', 'in', ['absent', 'kept', 'unmanaged'])
+             | map(attribute='key') | list if deepops_phase != 'require' else [] }}
         cluster_tools_lib_required: >-
-          {{ {} if deepops_phase | default('converge') == 'remove' else
+          {{ {} if deepops_phase == 'remove' else
              cluster_tools_lib_used.stdout | from_json | dict2items | rejectattr('value.component', 'in', _gone)
              | map(attribute='value.modules') | combine }}
