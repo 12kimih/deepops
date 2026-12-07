@@ -85,6 +85,15 @@ stale_files_host_rules:
     dirs: [/etc/apt/apt.conf.d]
     pattern: zzzz-temp-installer-unattended-upgrade
     contains: "unattended-upgrades run to avoid failing on battery power"
+  # Ubuntu's installer lets apt take the packages of its own medium unverified and left
+  # that on the installed host, where any CD-ROM source would be trusted
+  # (APT::Authentication::TrustCDROM, HostAptAcceptsUnsigned). Only the file as the
+  # installer writes it: that one line and nothing else.
+  - name: the Ubuntu installer's trust in its own medium
+    type: files
+    dirs: [/etc/apt/apt.conf.d]
+    pattern: 00trustcdrom
+    contains: '\A\s*APT::Authentication::TrustCDROM\s+"true";\s*\Z'
   # An enable link of rc-local.service: the unit has no [Install], and
   # systemd-rc-local-generator pulls it in whenever /etc/rc.local is executable, so a
   # link was always a hand (or old playbook) addition, and without rc.local it starts a
