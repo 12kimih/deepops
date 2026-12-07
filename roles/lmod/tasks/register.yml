@@ -24,7 +24,7 @@
     _lmod_register_block: >-
       {{ lmod_register_paths
          if lmod_register_paths | length == 0 or lmod_register_component | default('') == ''
-            or deepops_component_registry | component_hosts(groups, lmod_register_component, deepops_component_removals)
+            or deepops_component_registry | component_hosts(groups, lmod_register_component, deepops_component_removals | default([]))
          else [] }}
 
 # Nothing to take off a host that has no file.
