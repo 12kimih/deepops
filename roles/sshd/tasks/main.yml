@@ -71,11 +71,21 @@
 
     - name: Read the ports sshd listens on now
       ansible.builtin.command:
-        argv: [sshd, -T]
+        argv: "{{ sshd_effective_argv }}"
       register: sshd_before
       changed_when: false
       failed_when: false
       check_mode: false  # read-only; --check needs the result
+
+    # What ssh.socket really holds: a run that stopped between the files and the socket
+    # leaves them apart, and the next finds the files already right.
+    - name: Read what ssh.socket listens on now
+      ansible.builtin.command:
+        argv: [systemctl, show, -P, Listen, ssh.socket]
+      register: sshd_socket_listens
+      changed_when: false
+      failed_when: false
+      check_mode: false  # read-only
 
     - name: Trust the cluster's hosts, or stop trusting them
       ansible.builtin.include_tasks: hostbased.yml
@@ -171,6 +181,14 @@
               when:
                 - not ansible_check_mode  # a preview wrote nothing (a command is skipped there anyway)
                 - sshd_dropin is changed or sshd_main is changed or sshd_aside is changed
+
+            - name: Read the ports the new configuration gives
+              ansible.builtin.command:
+                argv: "{{ sshd_effective_argv }}"
+              register: sshd_after
+              changed_when: false
+              check_mode: false  # read-only; --check needs the result
+              when: not ansible_check_mode
           rescue:
             - name: Put the previous configuration back
               ansible.builtin.include_tasks: restore.yml
@@ -183,14 +201,6 @@
                      if sshd_check.rc | default(0) != 0
                      else (ansible_failed_task.name ~ ' failed: ' ~ (ansible_failed_result.msg | default('') | trim)) }}
                   The previous files are back in place.
-
-        - name: Read the ports the new configuration gives
-          ansible.builtin.command:
-            argv: [sshd, -T]
-          register: sshd_after
-          changed_when: false
-          check_mode: false  # read-only; --check needs the result
-          when: not ansible_check_mode
 
         - name: Apply the configuration
           ansible.builtin.include_tasks: apply.yml

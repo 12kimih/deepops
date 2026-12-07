@@ -5,6 +5,7 @@ tasks run on localhost with the keys directory moved; and the roster's keys."""
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,7 @@ import bounds  # noqa: E402
 import in_tree  # noqa: E402
 import unrecorded  # noqa: E402
 from ansible_yaml import render, role_variables  # noqa: E402
+from repo_scan import tracked  # noqa: E402
 
 people = in_tree.load("plugins/filter/people.py")
 SSHD = shutil.which("sshd") or "/usr/sbin/sshd"
@@ -102,6 +104,21 @@ class Rendered(unittest.TestCase):
         main = self.effective(config, 22)
         self.assertNotIn("allowusers", main, "the main port lets in whom it did")
         self.assertEqual(main["authorizedkeysfile"], [".ssh/authorized_keys .ssh/authorized_keys2"])
+
+    def test_with_the_door_every_reader_gives_sshd_the_port(self):
+        """A bare sshd -T prints nothing beside a Match LocalPort block: the role stopped
+        between the files and the socket on the first host with a door."""
+        config = self.config(dropin(sshd_ports=[22], sshd_door_port=2222))
+        self.assertNotEqual(self.sshd(config, "-T").returncode, 0, "why each reader gives -C")
+        argv = json.loads(json.dumps(role_variables("sshd")["sshd_effective_argv"]))
+        done = self.sshd(config, *(render(a, {"sshd_ports": [22]}) for a in argv[1:]))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("port 2222", done.stdout.splitlines())
+        bare = re.compile(r"sshd['\"]?,? ['\"]?-T['\"]?(?!['\",]* *['\"]?-C)")
+        for path in tracked("roles", "playbooks", "scripts"):
+            for line in path.read_text(errors="replace").splitlines():
+                if "argv" in line or re.match(r"\s*(t )?sshd -T", line):
+                    self.assertIsNone(bare.search(line), f"{path}: {line.strip()}")
 
     def test_no_door_no_block_and_one_port(self):
         text = dropin(sshd_ports=[22], sshd_door_port=0)
