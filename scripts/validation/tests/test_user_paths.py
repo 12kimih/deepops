@@ -13,6 +13,7 @@ commands print.
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -731,6 +732,26 @@ class JobOutput(unittest.TestCase):
         ctx = vup.Context(args(), Path(tempfile.gettempdir()))
         vup.judge_job_steps(ctx, [vup.STEPS["job_tmp"]], "@@begin job_tmp\nfstype=xfs\n", "sbatch")
         self.assertEqual(ctx.results["job_tmp"]["status"], "fail")
+
+    def test_the_jobs_only_doors_of_an_excepted_account_are_skipped(self):
+        judge = vup.STEPS["job_jobs_only_doors"].func
+        opened = "exempt={}\ncron=open\nat=absent\nlinger={}\nmanager=none\n"
+        with self.assertRaisesRegex(vup.Skip, "as an ordinary user"):
+            judge(None, opened.format(1, "refused"), 0)
+        with self.assertRaisesRegex(vup.Fail, "cron=open"):
+            judge(None, opened.format(0, "refused"), 0)
+        with self.assertRaisesRegex(vup.Fail, "linger=allowed"):  # no door of the exception
+            judge(None, opened.format(1, "allowed"), 0)
+
+    def test_the_nodes_rule_says_who_is_excepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rule = Path(tmp) / "jobs-only.json"
+            rule.write_text(json.dumps({"managed_by": "x", "exempt": ["alice"]}))
+            for login, rc in (("alice", 0), ("ali", 1), ("x", 1)):
+                done = subprocess.run(
+                    [sys.executable, "-I", "-c", vup.JOBS_ONLY_EXEMPT, str(rule), login], check=False
+                )
+                self.assertEqual(done.returncode, rc, login)
 
     def test_an_nfs_tmp_fails(self):
         judge = vup.STEPS["job_tmp"].func

@@ -1363,11 +1363,23 @@ def jobs_only_file():
     return data["deepops_jobs_only_file"]
 
 
+# Exits 0 when the rule (argv 1) excepts the login (argv 2).
+JOBS_ONLY_EXEMPT = "import json, sys; sys.exit(sys.argv[2] not in json.load(open(sys.argv[1]))['exempt'])"
+
+
 def judge_jobs_only_doors(ctx, text, rc):
     """On a jobs-only node every door that starts work outside a job is closed to an
-    ordinary user (roles/node_user_policy); elsewhere there is nothing to prove."""
+    ordinary user (roles/node_user_policy); elsewhere there is nothing to prove. The
+    node's rule names who is excepted: cron, at and a user manager are theirs to have and
+    say nothing of an ordinary user's, while lingering has a list of its own."""
     if "jobs_only=0" in text.splitlines():
         raise Skip("this node is not jobs-only")
+    if "exempt=1" in text.splitlines():
+        judge_keys(linger="refused")(ctx, text, rc)
+        raise Skip(
+            "this account may run outside a job here (node_user_policy_jobs_only_users), so cron, at and a "
+            "user manager may be open to it; run this tier as an ordinary user"
+        )
     return judge_keys(cron="closed|absent", at="closed|absent", linger="refused", manager="none")(
         ctx, text, rc
     )
@@ -1377,6 +1389,8 @@ job_step(
     "job_jobs_only_doors",
     "job-cpu",
     f"[ -r {shlex.quote(jobs_only_file())} ] || {{ echo jobs_only=0; exit 0; }};"
+    f' python3 -I -c {shlex.quote(JOBS_ONLY_EXEMPT)} {shlex.quote(jobs_only_file())} "$(id -un)"'
+    " && echo exempt=1 || echo exempt=0;"
     " if command -v crontab >/dev/null; then crontab -l 2>&1 | grep -q 'not allowed' && echo cron=closed"
     " || echo cron=open; else echo cron=absent; fi;"
     " if command -v at >/dev/null; then at -l 2>&1 | grep -qi permission && echo at=closed || echo at=open;"

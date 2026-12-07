@@ -3,13 +3,14 @@
 # (user_environment, roles/user_environment_defaults; the login values are in
 # /etc/profile.d, roles/cluster_tools). Set when the task has none or carries the login
 # value (inherited from the submitting shell); a value the user chose is left alone.
-# The task's HOME (inside a container the image's account database may not know the
-# user), else the system's.
-home=${HOME:-$(getent passwd "$(id -u)" | cut -d: -f6)}
+# A value under ~ is under the task's HOME; a task without one gets none (the shell's
+# applets cannot ask the directory, and a container's account database may not know the
+# user).
+home=${HOME:-}
 {% for e in user_environment_entries if e.job %}
 {% set login = ('${home}/' ~ e.login[2:]) if e.login.startswith('~/') else e.login %}
 {% set job = ('${home}/' ~ e.job[2:]) if e.job.startswith('~/') else e.job %}
-case {{ '"${' ~ e.name ~ ':-}"' }} in
+{{ '[ -z "$home" ] || ' if e.job.startswith('~/') }}case {{ '"${' ~ e.name ~ ':-}"' }} in
     ''{{ ('|"' ~ login ~ '"') if login else '' }}) echo "export {{ e.name }}={{ job }}" ;;
 esac
 {% endfor %}

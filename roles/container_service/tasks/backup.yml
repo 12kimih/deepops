@@ -53,10 +53,16 @@
         creates: "{{ _copy }}/{{ item | basename }}"
       loop: "{{ _container_service_backup.paths }}"
 
+    # Only what this task made: a directory named as above that holds this service's
+    # state. Whatever else is in the directory, another service's copies too, stays.
     - name: List the copies kept
       find_present:
         paths: "{{ _container_service_backup.dir }}"
-        file_type: directory
+        patterns: ["{{ _container_service_backup.paths | first | basename }}"]
+        file_type: any
+        hidden: true
+        recurse: true
+        depth: 2
       register: container_service_copies
 
     # Named by time first, so the name's order is their age.
@@ -65,5 +71,7 @@
         path: "{{ item }}"
         state: absent
       loop: >-
-        {{ (container_service_copies.files | map(attribute='path') | sort)
+        {{ (container_service_copies.files | map(attribute='path') | map('dirname')
+            | select('match', (_container_service_backup.dir | regex_replace('/*$', '') | regex_escape) ~ '/\d{8}T\d{6}-[^/]+$')
+            | unique | sort)
            [:-(_container_service_backup.keep | int)] }}

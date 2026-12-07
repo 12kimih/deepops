@@ -110,9 +110,10 @@ enroot_people: "{{ people }}"
 # use_enroot_load=1 an image is never squashed on the way to a container (only by
 # --container-save), and -exit-on-error, so a read error fails the save instead of
 # leaving a corrupt image. Home directories are mounted (unlike the guide's example):
-# they are the shared NFS homes jobs expect inside the container too.
+# they are the shared NFS homes jobs expect inside the container too. Pyxis's job epilog
+# runs enroot without HOME, so the configuration path has enroot's own fallback.
 enroot_config: |
-  ENROOT_CONFIG_PATH ${HOME}/.config/enroot
+  ENROOT_CONFIG_PATH ${HOME:-$(echo ~)}/.config/enroot
   ENROOT_SQUASH_OPTIONS -comp zstd -Xcompression-level 3 -b 1M -exit-on-error
   ENROOT_MOUNT_HOME y
   ENROOT_RESTRICT_DEV y

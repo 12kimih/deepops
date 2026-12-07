@@ -86,12 +86,32 @@ class Rotation(unittest.TestCase):
         self.assertEqual(render(expr, {"container_service_installed": {}}).strip(), "")
 
     def test_the_oldest_copies_beyond_keep_go(self):
-        loop = task("Remove the oldest copies beyond keep")["loop"]
-        files = [{"path": f"/b/2026120{d}T000000-13.3.{d}"} for d in (3, 1, 4, 2)]
-        got = render(
-            loop, {"container_service_copies": {"files": files}, "_container_service_backup": {"keep": 3}}
-        )
-        self.assertEqual(got, ["/b/20261201T000000-13.3.1"])
+        """The two tasks run on a directory others use too: only this service's copies
+        go, never another's, nor a directory that only looks like one."""
+        base = local_scratch.directory("container-rotation")
+        self.addCleanup(local_scratch.remove, base)
+        copies = base / "backups"
+        for d in (3, 1, 4, 2):
+            (copies / f"2026120{d}T000000-13.3.{d}/grafana").mkdir(parents=True)
+        others = ["20250101T000000-1.0/other", "20250101T000000-2.0", "etc/grafana", "dpkg"]
+        for name in others:
+            (copies / name).mkdir(parents=True)
+        play = [{"hosts": "localhost", "connection": "local", "gather_facts": False, "tasks": [
+            task("List the copies kept"), task("Remove the oldest copies beyond keep")]}]  # fmt: skip
+        (base / "play.yml").write_text(yaml.safe_dump(play))
+        backup = {"dir": f"{copies}/", "keep": 3, "paths": ["/var/lib/grafana"]}
+        for changed in (1, 0):
+            done = subprocess.run(
+                [str(Path(sys.executable).with_name("ansible-playbook")), "-i", "localhost,", str(base / "play.yml"),
+                 "-e", json.dumps({"_container_service_backup": backup})],
+                cwd=ROOT, capture_output=True, text=True, env=unrecorded.env(), timeout=unrecorded.TIMEOUT,
+            )  # fmt: skip
+            self.assertEqual(done.returncode, 0, done.stdout[-3000:])
+            self.assertIn(f"changed={changed} ", done.stdout)
+        self.assertEqual(sorted(p.name for p in copies.glob("202612*")),
+                         [f"2026120{d}T000000-13.3.{d}" for d in (2, 3, 4)])  # fmt: skip
+        for name in others:
+            self.assertTrue((copies / name).is_dir(), name)
 
 
 if __name__ == "__main__":
