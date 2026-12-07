@@ -50,6 +50,8 @@
         group: root
         mode: "0440"
         validate: "visudo -cf %s"
+      # root needs no grant: the distribution's sudoers has root's rule.
+      when: ansible_facts.env.SUDO_USER | default(ansible_facts.env.USER) != 'root'
       become: true
       become_method: "{{ method }}"
 

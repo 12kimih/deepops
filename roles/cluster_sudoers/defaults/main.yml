@@ -68,7 +68,7 @@ cluster_sudoers_prune: false
 # Exact basenames.
 #
 #   README              ships with the sudo package
-#   root                root's own grant
+#   root                root's own grant (one bootstrap-sudo.yml wrote goes: tasks/main.yml)
 #   90-cloud-init-users cloud-init's grant for the default cloud user, which is the
 #                       only sudo path on a stock cloud image
 cluster_sudoers_keep:
