@@ -196,6 +196,22 @@ class Pass(unittest.TestCase):
             self.assertGreater(state["nodes"]["good"]["diagnosed"], 0)
             self.assertTrue(os.path.exists(f"{d}/raw/bad.json"), "the raw output is kept")
 
+    def test_a_pass_that_finds_every_node_busy_says_so(self):
+        """Every node busy at each weekly pass: it ended in a second as a success, and no
+        node was ever diagnosed."""
+        with tempfile.TemporaryDirectory() as d:
+            cfg = {**CFG, "textfile_dir": f"{d}/prom", "textfile": "gpu-diag.prom", "metrics_file": f"{d}/keep/gpu-diag.prom",
+                   "state_file": f"{d}/state.json", "raw_dir": f"{d}/raw"}  # fmt: skip
+            gd.publish(cfg, gd.read_state(cfg))
+            self.assertNotIn(
+                "gpu_diag_idle_found_nodes", Path(f"{d}/prom/gpu-diag.prom").read_text(), "no pass yet"
+            )
+            said = []
+            with mock.patch.object(gd.slurm, "load", lambda kind: {"nodes": [node("busy", ("MIXED",))]}):
+                gd.run_pass(cfg, now=NOW, log=lambda text, **k: said.append(text))
+            self.assertEqual(said, ["gpu-diag-idle: no GPU node is idle and due; nothing was diagnosed"])
+            self.assertIn("gpu_diag_idle_found_nodes{} 0\n", Path(f"{d}/prom/gpu-diag.prom").read_text())
+
     def test_the_level_needs_its_timeout(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d, "c.json")

@@ -64,7 +64,7 @@ class Host:
                 "textfile": str(self.d / "prom/host-evidence.prom"),
                 "nvidia_smi": nvidia_smi or str(self.d / "no-nvidia-smi"),
                 "systemctl": systemctl or self.command("systemctl", "exit 0\n"),
-                "jobs_only": str(self.d / "jobs-only.json"), "subuid": str(self.d / "subuid")}  # fmt: skip
+                "wtmp": str(self.d / "wtmp"), "jobs_only": str(self.d / "jobs-only.json"), "subuid": str(self.d / "subuid")}  # fmt: skip
 
 
 NVIDIA_SMI = """case "$*" in
@@ -155,9 +155,9 @@ class Units(unittest.TestCase):
             )
 
 
-def shown(name, state, began, ended, kind="notify", remain="no", by="", load="loaded"):
+def shown(name, state, began, ended, kind="notify", remain="no", by="", load="loaded", restarts=0):
     return (f"Id={name}\\nLoadState={load}\\nActiveState={state}\\nType={kind}\\nRemainAfterExit={remain}\\n"
-            f"TriggeredBy={by}\\nActiveEnterTimestampMonotonic={began}\\nInactiveEnterTimestampMonotonic={ended}\\n\\n")  # fmt: skip
+            f"TriggeredBy={by}\\nActiveEnterTimestampMonotonic={began}\\nInactiveEnterTimestampMonotonic={ended}\\nNRestarts={restarts}\\n\\n")  # fmt: skip
 
 
 HOUR = 3600 * 10**6
@@ -181,6 +181,62 @@ esac
 """
 
 
+def record(kind, user=b""):
+    """One wtmp record (struct utmp): its type and its user."""
+    return (kind.to_bytes(2, sys.byteorder) + bytes(42) + user).ljust(he.UTMP, b"\0")
+
+
+BOOT, DOWN, LOGIN_RECORD = record(2, b"reboot"), record(1, b"shutdown"), record(7, b"alice")
+RUNLEVEL = record(1, b"runlevel")
+SEL = """ 1a7 | 12/07/2026 | 16:37:02 | Power Supply PS1 | Power Supply AC lost | Asserted
+ 1a8 | 12/07/2026 | 16:45:12 | System Boot Initiated | Initiated by power up | Asserted
+"""
+
+
+class Boot(unittest.TestCase):
+    def test_a_boot_is_unclean_when_no_shutdown_came_before_it(self):
+        """A node lost power, HostDown resolved at its boot and nothing kept it."""
+        cases = {
+            "power lost": (BOOT + LOGIN_RECORD + BOOT + RUNLEVEL + LOGIN_RECORD, b"", True),
+            "shut down": (BOOT + LOGIN_RECORD + DOWN + BOOT + RUNLEVEL, b"", False),
+            "shut down once, then lost": (BOOT + DOWN + BOOT + BOOT, b"", True),
+            "the records rotated between": (BOOT + RUNLEVEL, BOOT + DOWN, False),
+            "no earlier boot": (BOOT + LOGIN_RECORD, b"", None),
+        }
+        for name, (now, before, want) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as d:
+                Path(d, "wtmp").write_bytes(now)
+                Path(d, "wtmp.1").write_bytes(before)
+                self.assertIs(he.boot_unclean(f"{d}/wtmp"), want)
+        self.assertIsNone(he.boot_unclean("/nonexistent/wtmp"))
+
+    def test_the_bmcs_log_is_read_once_after_an_unclean_boot(self):
+        h = Host(self)
+        (h.d / "wtmp").write_bytes(BOOT + BOOT)
+        (h.d / "ipmi0").write_text("")
+        asked = h.d / "asked"
+        tool = h.command("ipmitool", f"echo \"$*\" >> {asked}\ncat <<'EOF'\n{SEL}EOF\n")
+        cfg = {**h.cfg(), "wtmp": str(h.d / "wtmp"), "ipmitool": tool, "ipmi_device": str(h.d / "ipmi0")}
+
+        def events(uptime):
+            values = he.collect(cfg, now=5, uptime=uptime)
+            (h.d / "prom").mkdir(exist_ok=True)
+            Path(cfg["textfile"]).write_text(prom.render(values))
+            self.assertEqual(values[prom.key("host_evidence_boot_unclean")], 1)
+            return sorted(
+                dict(labels)["event"] for (name, labels) in values if name == "host_evidence_sel_event_info"
+            )
+
+        want = ["12/07/2026 16:37:02 Power Supply PS1, Power Supply AC lost, Asserted",
+                "12/07/2026 16:45:12 System Boot Initiated, Initiated by power up, Asserted"]  # fmt: skip
+        self.assertEqual(events(60), [], "the BMC is not asked while the host still boots")
+        self.assertEqual(events(200), want)
+        self.assertEqual(events(260), want)
+        self.assertEqual(asked.read_text(), "sel elist last 10\n", "read once")
+        self.assertEqual(events(4000), [])
+        self.assertNotIn(prom.key("host_evidence_boot_unclean"), he.collect(cfg, now=5, uptime=90000))
+
+
 class Stopped(unittest.TestCase):
     def test_a_unit_the_boot_starts_that_ran_and_was_stopped(self):
         """2026-12-05: a package's script stopped the accounting database; its unit was
@@ -190,6 +246,19 @@ class Stopped(unittest.TestCase):
         stopped = sorted(dict(labels)["name"] for (name, labels), _ in values.items()
                          if name == "host_evidence_unit_stopped_info")  # fmt: skip
         self.assertEqual(stopped, ["exports.service", "io-usage.timer", "mariadb.service"])
+
+    def test_a_unit_that_ended_by_itself_and_runs_again(self):
+        """2026-12: every container of a controller was removed and started again 10 s
+        later; none was failed or stopped when anything looked."""
+        text = "".join((
+            shown("docker.grafana.service", "active", 2 * HOUR, HOUR, restarts=1),
+            shown("deployed.service", "active", 2 * HOUR, HOUR),  # restarted by hand: NRestarts 0
+            shown("waited.service", "active", 30 * 10**6, 20 * 10**6, restarts=3),  # the boot's own retries
+            shown("getty@tty1.service", "active", 2 * HOUR, HOUR, restarts=2),  # a logout
+            shown("dead.service", "failed", 2 * HOUR, HOUR, restarts=5),  # the failed units' alert
+        )).replace("\\n", "\n")  # fmt: skip
+        units = he.unit_guard.parse(text)
+        self.assertEqual(he.restarted_units(units, 3 * 3600.0), {"docker.grafana.service": 3600.0})
 
     def test_only_the_boot_targets_units_are_asked_for(self):
         h = Host(self)

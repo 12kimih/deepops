@@ -52,6 +52,16 @@ A {service} session on {tty} from {rhost}, opened {value}. If no administrator u
 
 Evidence: Last-resort sessions in the last day.
 
+### BreakGlassHookStale
+
+A last-resort login on {host} would not be reported (severity `warning`, after `3h`)
+
+PAM has not run the login hook, or it could not write, for three hours: `grep break-glass /etc/pam.d/common-session*` and `systemctl status cron` on the host; playbooks/generic/break-glass.yml puts the hook back.
+
+Evidence: Last ran, Units, Host up for.
+
+Why: The hook's own heartbeat: no session of a last-resort account and a hook that no longer runs look the same without it. root's hourly cron session runs the hook on every host (roles/break_glass); three hours are three of them missed. The second half is a host that should report (deepops_break_glass_expected_info, from the config) and has no heartbeat since it booted.
+
 ## cluster-bot.yml
 
 ### ClusterBotScopeMissing
@@ -306,13 +316,11 @@ Evidence: Held by, Model, Slurm state, Host up for.
 
 ### GpuMissing
 
-{host} reports {value} fewer GPUs than it did in the last 7 days (severity `critical`, after `10m`)
+{host} reports {value} fewer GPUs than it should (severity `critical`, after `10m`)
 
 `lspci -d 10de:` on {host} counts the GPUs the bus sees: all of them means the driver lost some (see `journalctl -k | grep -E 'NVRM|Xid'`), fewer means hardware. Drain the node, then power-cycle it through its BMC (playbooks/utilities/power.yml).
 
-Evidence: Fewer than its most in 7 days, Reporting now, Configured in Slurm, Host up for, Slurm state, Jobs holding its GPUs.
-
-Why: Counted against the most the host reported in 7 days, while its exporter answers (a dead exporter is ExporterDown's), so a host whose GPUs all vanish counts too.
+Evidence: Missing, Expected, Reporting now, Configured in Slurm, Host up for, Slurm state, Jobs holding its GPUs.
 
 ### GpuRowRemapFailure
 
@@ -398,7 +406,7 @@ Evidence: Last pass, Slurm state, Units.
 
 No weekly pass found it idle. Run the diagnostics in a quiet hour (playbooks/utilities/gpu-diag.yml -e hostlist={node} drains it first).
 
-Evidence: Last pass, Slurm state, Jobs holding its GPUs.
+Evidence: Last pass, Nodes the last pass found idle and due, Slurm state, Jobs holding its GPUs.
 
 Why: A GPU node no pass found idle for four weeks, counted once the diagnostics have run that long: from the first pass, not from the deploy.
 
@@ -616,6 +624,26 @@ Evidence: Stopped units on the host, Failed units on the host, Host up for.
 
 Why: A unit the host starts at boot that ran and was stopped is inactive, not failed, so the alert above never sees it: a package's script stopped the accounting database that way for three hours (2026-12-05). roles/host_evidence names such units (a service, socket, timer or path among default.target's dependencies that ran ten minutes or more since boot); a unit meant to stay off is disabled or masked, and then is not among them.
 
+### HostBootedAfterCrash
+
+{host} went down without shutting down and booted at {value} (severity `warning`, after `5m`)
+
+Power lost, a crash or a reset. `journalctl -b -1 -e` on {host} ends where it stopped; `ipmitool sel elist` there is the hardware's own log.
+
+Evidence: BMC event log, Entries it gained in a day, Power before, Jobs on its GPUs in the 15 minutes before the boot, Booted the same way in the last hour.
+
+Why: A host that went down without shutting down (its login records have no shutdown before this boot: power lost, a crash, a reset) and is back: HostDown resolves and nothing kept what happened. For an hour after the boot, with what the BMC logged, the power drawn and the jobs held before it. A reboot anyone asks for, by Slurm or by hand, shuts down first; a power cycle through the BMC does not.
+
+### HostServiceRestarted
+
+{value} service(s) on {host} ended by themselves and were started again (severity `warning`)
+
+`journalctl -u NAME` on {host} around that time says how each ended; several at once were ended from outside (a container removed by hand, the memory killer: `journalctl -k`).
+
+Evidence: Started again, Host up for.
+
+Why: A unit that ended by itself and was started again at once is running when anything looks (the failed-units alert waits 5 minutes, ExporterDown 10): the containers of a controller were all removed and back 10 s later with nothing said (2026-12). A deploy or a person restarting a unit is no such end. One alert a host, the units in its evidence; one that keeps ending keeps it firing.
+
 ### HostUserManagersFailed
 
 The systemd user managers of {value} people failed on {host} (severity `warning`, after `5m`)
@@ -740,21 +768,29 @@ Evidence: Units, Host up for.
 
 NFS {operation} on {mountpoint} answers {host} in {value} on average (severity `warning`, after `15m`)
 
-Past the threshold (prometheus_nfs_client_slow_ms) for 15 minutes, so every job on the node waits on its files. The dashboard Storage / NFS and disks shows which nodes and since when: all of them slow points at the server or its disks (Disk busy), one alone at its network or its own queue (NFS queue share).
+Past the threshold (prometheus_nfs_client_slow_ms) for 15 minutes, so every job on the node waits on its files, and on this node alone: its network, or its own queue (NFS queue share on the dashboard Storage / NFS and disks).
 
-Evidence: Largest shares of the disk time behind  over 5 minutes, Its server's journal waited on, NFS server threads blocked.
+Evidence: Largest shares of the disk time behind  over 5 minutes, System services on it, Its server's journal waited on, NFS server threads blocked.
 
-Why: A node's reads or writes on a watched mount slow for 15 minutes: the server, or the network to it, answers this node late.
+Why: One node's reads or writes on a watched mount slow for 15 minutes while the other nodes' are not: its network or its own queue. Several slow at once are the server's (NfsServerSlow, NfsClientStalled): said once, not once a node.
+
+### NfsServerSlow
+
+NFS on {mountpoint} is slow on {value} nodes (severity `warning`, after `1h`)
+
+Their mean READ or WRITE response is past prometheus_nfs_client_slow_ms for an hour: the server or its disk. The dashboard Storage / NFS and disks shows the disk's load and whose it is.
+
+Evidence: Largest shares of the disk time behind  over 5 minutes, System services on it, Its server's journal waited on, NFS server threads blocked.
+
+Why: Several nodes slow for an hour without stalling: the server or its disk. An hour, because shorter spells came with a stall, which tells them.
 
 ### NfsClientStalled
 
-NFS on {mountpoint} stalls on {value} nodes (severity `critical`, after `3m`)
+NFS on {mountpoint} stalls on {value} nodes (severity `critical`, after `2m`)
 
 Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so the jobs on them wait on their files. The server or its disk is the cause: the dashboard Storage / NFS and disks shows the disk's load and whose it is, `usage io --user NAME` one person's.
 
-Evidence: Largest shares of the disk time behind  over 5 minutes, Its server's journal waited on, NFS server threads blocked.
-
-Why: NFS stalls: several nodes' reads or writes on a watched mount at once far past normal (deepops_nfs_client_stall_seconds, prometheus_nfs_client_stall_ms) for 3 minutes. A stall of 10 minutes (writes of 1.5 to 8.4 s on every node) ends before NfsClientSlow's 15 and was told by nothing. It keeps firing 6 hours after the last stall, not the 15 minutes of the other alerts: the stalls of one cause come hours apart, each resolving within minutes, and each was a new message calling the administrators (12 in 72 hours, 2026-12-03 to 12-06, one cause); held, a run of them is one message, and its resolved notice comes 6 hours after the last.
+Evidence: Largest shares of the disk time behind  over 5 minutes, System services on it, Its server's journal waited on, NFS server threads blocked.
 
 ### IoBasisMeasuredMissing
 
@@ -889,6 +925,16 @@ The work {work} of the maintenance window {window} was not done (severity `warni
 Evidence: The window ended, Works.
 
 Why: The window is over and a work it carried is not done (skipped: something was not as expected and nothing was changed). What was announced did not happen.
+
+### MaintenanceWindowNotLoaded
+
+{host} does not hold the maintenance window of {value} (severity `warning`, after `2h`)
+
+The config states it, the host's tool has another or none, so nothing would run at its start: `ansible-playbook -K playbooks/utilities/maintenance-window.yml` loads it; a window no longer meant leaves the schedule.
+
+Evidence: The host's window starts.
+
+Why: The window of the checkouts' config (scripts/deepops/component_expected.py, at each sync) is not the one the host holds: people were told of it, and at its start nothing would run. Every alert above reads the host's own window, so a window never deployed had none of them. Until a day after the announced start.
 
 ### MaintenanceWindowStale
 
@@ -1601,6 +1647,26 @@ Jobs there hold GPUs that have no job utilisation (job_device:dcgm_gpu_util_rati
 Evidence: GPUs allocated, Watched, Jobs holding its GPUs, Units.
 
 Why: The same in part: a node whose jobs hold more GPUs than have a job's utilisation (job_device:*), whatever breaks the join (the mapping, the job metrics). Those GPUs' idleness is not watched, so no notice or cancel reaches their jobs, silently. A job starting or ending leaves a gap for a minute or two; none held 30 minutes.
+
+### SlurmNodeOutOfService
+
+{node} takes no jobs: Slurm has it downdrained after a fault (severity `warning`, after `20m`)
+
+Its host answers. `scontrol show node {node}` and `journalctl -u slurmd` on it say why; once right, `scontrol update nodename={node} state=resume`.
+
+Evidence: Slurm's reason, Slurm state, Jobs holding its GPUs, Host up for.
+
+Why: A node Slurm gives no job to while its host answers: down (slurmd gone, the controller cannot reach it), or drained by Slurm or the health check (a job's epilog failed, a task could not be killed). HostDown sees neither. Left out (cluster_tools.metrics out_kind): a node Slurm is rebooting (the rolling updates) or holds for a maintenance reservation (a window, the GPU diagnostics), and one the diagnostics drained or the rolling update stopped on, which have their own alerts.
+
+### SlurmNodeLeftDrained
+
+{node} has been drained by hand for a day (severity `warning`, after `1d`)
+
+`scontrol update nodename={node} state=resume` once its work is done.
+
+Evidence: Slurm's reason, Slurm state, Jobs holding its GPUs.
+
+Why: A node someone drained and left so for a day: the work is done and the node forgotten, or the drain is known and this says it once a day.
 
 ### SlurmAccountingQueued
 

@@ -98,6 +98,33 @@ groups:
           # evidence: rows('The window ended', 'maintenance_window_end_timestamp_seconds{host=%q, window=%q}', '{value:time}', by=('host', 'window'));
           #   rows('Works', 'maintenance_window_work_done{host=%q, window=%q}', '{work} done {value}', by=('host', 'window'))
           evidence: "The window ended: {{ with printf `maintenance_window_end_timestamp_seconds{host=%q, window=%q}` $labels.host $labels.window | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Works: {{ with printf `maintenance_window_work_done{host=%q, window=%q}` $labels.host $labels.window | query }}{{ range $i, $s := sortByLabel \"work\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.work }} done {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+      # The window of the checkouts' config (scripts/deepops/component_expected.py, at each
+      # sync) is not the one the host holds: people were told of it, and at its start
+      # nothing would run. Every alert above reads the host's own window, so a window never
+      # deployed had none of them. Until a day after the announced start.
+      - alert: MaintenanceWindowNotLoaded
+        expr: |
+          (
+            label_replace(deepops_maintenance_window_expected_timestamp_seconds, "host", "$1", "for_host", "(.+)")
+            > time() - 86400
+          )
+          unless on (host, window) (
+            max by (host, window) (maintenance_window_start_timestamp_seconds)
+            == on (host, window)
+            max by (host, window) (label_replace(deepops_maintenance_window_expected_timestamp_seconds, "host", "$1", "for_host", "(.+)"))
+          )
+        for: 2h
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.host }} does not hold the maintenance window of {{ $value | humanizeTimestamp }}"
+          description: >-
+            The config states it, the host's tool has another or none, so nothing would
+            run at its start: `ansible-playbook -K playbooks/utilities/maintenance-window.yml`
+            loads it; a window no longer meant leaves the schedule.
+          # evidence: fact("The config's window starts {value:time}");
+          #   rows("The host's window starts", 'maintenance_window_start_timestamp_seconds{host=%q, window=%q}', '{value:time}', by=('host', 'window'), none='none is set')
+          evidence: "The config's window starts {{ $value | humanizeTimestamp }}. The host's window starts: {{ with printf `maintenance_window_start_timestamp_seconds{host=%q, window=%q}` $labels.host $labels.window | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}none is set{{ end }}."
       # The tool looks every few minutes; when it stops, a window's start goes unseen.
       - alert: MaintenanceWindowStale
         expr: time() - maintenance_window_last_success_timestamp_seconds > 1200

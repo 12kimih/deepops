@@ -341,6 +341,51 @@ groups:
   # first minute, and the database's unit was inactive, which is not failed.
   - name: slurm-accounting
     rules:
+      # A node Slurm gives no job to while its host answers: down (slurmd gone, the
+      # controller cannot reach it), or drained by Slurm or the health check (a job's
+      # epilog failed, a task could not be killed). HostDown sees neither. Left out
+      # (cluster_tools.metrics out_kind): a node Slurm is rebooting (the rolling updates) or
+      # holds for a maintenance reservation (a window, the GPU diagnostics), and one the
+      # diagnostics drained or the rolling update stopped on, which have their own alerts.
+      - alert: SlurmNodeOutOfService
+        expr: |
+          max by (node, kind) (slurm_node_out_since_seconds{kind=~"down|fault"})
+          and on (node) label_replace(max by (host) (up) == 1, "node", "$1", "host", "(.+)")
+          unless on (node) rolling_updates_failed == 1
+        for: 20m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.node }} takes no jobs: Slurm has it {{ if eq $labels.kind \"down\" }}down{{ else }}drained after a fault{{ end }}"
+          description: >-
+            Its host answers. `scontrol show node {{ $labels.node }}` and `journalctl -u
+            slurmd` on it say why; once right, `scontrol update nodename={{ $labels.node }}
+            state=resume`.
+          # dashboard: hosts('node')
+          # evidence: rows("Slurm's reason", 'slurm_node_out_since_seconds{node=%q}', '{reason} since {value:time}', by='node');
+          #   slurm_node('node');
+          #   node_jobs('node');
+          #   booted('node')
+          evidence: "Slurm's reason: {{ with printf `slurm_node_out_since_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := sortByLabel \"reason\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.reason }} since {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.node | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.node }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A node someone drained and left so for a day: the work is done and the node
+      # forgotten, or the drain is known and this says it once a day.
+      - alert: SlurmNodeLeftDrained
+        expr: |
+          max by (node) (slurm_node_out_since_seconds{kind="hand"})
+          and on (node) label_replace(max by (host) (up) == 1, "node", "$1", "host", "(.+)")
+        for: 1d
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.node }} has been drained by hand for a day"
+          description: "`scontrol update nodename={{ $labels.node }} state=resume` once its work is done."
+          # dashboard: hosts('node')
+          # evidence: rows("Slurm's reason", 'slurm_node_out_since_seconds{node=%q}', '{reason} since {value:time}', by='node');
+          #   slurm_node('node');
+          #   node_jobs('node')
+          evidence: "Slurm's reason: {{ with printf `slurm_node_out_since_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := sortByLabel \"reason\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.reason }} since {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.node | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.node }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: SlurmAccountingQueued
         expr: slurm_slurmdbd_queue_size > 0
         for: 10m

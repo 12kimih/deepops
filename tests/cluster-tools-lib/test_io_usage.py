@@ -384,6 +384,29 @@ class Logins(unittest.TestCase):
             self.assertIn(f'io_usage_login_cost_seconds_total{{user="{NAME}",device="sdb"}} 2.5', h.text())
 
 
+class Services(unittest.TestCase):
+    def test_a_system_services_io_on_the_measured_disks_only(self):
+        """The weekly walk of every file was a third of the writes of a home disk during
+        its stalls, and no count named it."""
+        with tempfile.TemporaryDirectory() as d:
+            h = Host(d)
+            for name in ("scan.service", "home.mount", "backup.slice"):
+                (h.cg / "system.slice" / name).mkdir(parents=True)
+                (h.cg / "system.slice" / name / "io.stat").write_text(
+                    "8:16 rbytes=4096 wbytes=8192 rios=1 wios=2 dbytes=0 dios=0\n8:0 rbytes=1 wbytes=1 rios=1 wios=1\n"
+                )
+            for number, name in (("8:16", "sdb"), ("8:0", "sda")):
+                (h.sys / "dev/block" / number).mkdir(parents=True)
+                (h.sys / "dev/block" / number / "uevent").write_text(f"DEVNAME={name}\n")
+            rows = io_usage.services(str(h.cg), str(h.sys), {"sdb"})
+            self.assertEqual(
+                rows, [("scan.service", "sdb", {"rbytes": 4096, "wbytes": 8192, "rios": 1, "wios": 2})]
+            )
+            text = io_usage.textfile({}, [], [], 1, service_rows=rows)
+            self.assertIn('io_usage_service_written_ios_total{service="scan.service",device="sdb"} 2\n', text)
+            self.assertEqual(io_usage.services(str(h.cg), str(h.sys), set()), [], "no measured mount here")
+
+
 class DeviceMounts(unittest.TestCase):
     """Which local disk holds each measured mount, so a login's io.stat lines (named by
     disk) are charged to the mount without iocost (owner 2026-12-01: it stays off)."""

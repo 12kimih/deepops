@@ -871,7 +871,7 @@ tests:
         exp_alerts:
           - exp_labels: {node: g1, severity: warning}
             exp_annotations:
-              evidence: "Last pass: never. Slurm state: no data. Jobs holding its GPUs: none."
+              evidence: "Last pass: never. Nodes the last pass found idle and due: no data. Slurm state: no data. Jobs holding its GPUs: none."
               dashboard: "d/gpu-nodes?var-hostname=g1&"
               summary: "g1's GPUs have not been diagnosed for four weeks"
               description: >-
@@ -1094,6 +1094,126 @@ tests:
               summary: "No consistency check has completed on RAID controller 0 of o for 30d 2h 0m 0s"
               description: "A stripe whose parity went wrong (a power cut during a write, with no cache protection) stays so until a rebuild computes a drive from it. `storcli64 /c0 show cc` on o shows its mode, its next start and whether one runs; the time counts from the last completed one the collector saw, or from when it began to watch."
 
+  - name: a node drained by hand for a day warns
+    interval: 1h
+    input_series:
+      - series: 'slurm_node_out_since_seconds{host="ctl", instance="ctl:9100", node="n3", kind="hand", reason="disk"}'
+        values: '3600x30'
+      - series: 'up{host="n3", instance="n3:9100"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 20h
+        alertname: SlurmNodeLeftDrained
+        exp_alerts: []
+      - eval_time: 25h
+        alertname: SlurmNodeLeftDrained
+        exp_alerts:
+          - exp_labels: {severity: warning, node: n3}
+            exp_annotations:
+              evidence: "Slurm's reason: disk since 1970-01-01 01:00:00 +0000 UTC. Slurm state: no data. Jobs holding its GPUs: none."
+              dashboard: "d/node-exporter-hosts?var-nodename=n3&"
+              summary: "n3 has been drained by hand for a day"
+              description: "`scontrol update nodename=n3 state=resume` once its work is done."
+
+  - name: a lost GPU is still missing after the week that saw it, by what Slurm has configured; MIG parts are no GPUs
+    interval: 1h
+    input_series:
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{instance="n1:9400", host="n1", gpu="0"}'
+        values: '40x220'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{instance="n1:9400", host="n1", gpu="1"}'
+        values: '40x5 _x215'
+      - series: 'up{instance="n1:9400", host="n1", module="dcgm-exporter"}'
+        values: '1x220'
+      - series: 'slurm_gpu_configured{host="ctl", instance="ctl:9100", node="n1", gpu_type="a"}'
+        values: '2x220'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{instance="n2:9400", host="n2", gpu="0"}'
+        values: '40x220'
+      - series: 'up{instance="n2:9400", host="n2", module="dcgm-exporter"}'
+        values: '1x220'
+      - series: 'slurm_gpu_configured{host="ctl", instance="ctl:9100", node="n2", gpu_type="1g.10gb"}'
+        values: '7x220'
+    alert_rule_test:
+      - eval_time: 200h
+        alertname: GpuMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, host: n1}
+            exp_annotations:
+              evidence: "Missing: 1. Expected: 2. Reporting now: 1. Configured in Slurm: no data. Host up for: no data. Slurm state: no data. Jobs holding its GPUs: none."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
+              summary: "n1 reports 1 fewer GPUs than it should"
+              description: "`lspci -d 10de:` on n1 counts the GPUs the bus sees: all of them means the driver lost some (see `journalctl -k | grep -E 'NVRM|Xid'`), fewer means hardware. Drain the node, then power-cycle it through its BMC (playbooks/utilities/power.yml)."
+
+  - name: a last-resort login hook that stopped, or never ran since the boot, warns; one that runs does not
+    interval: 1h
+    input_series:
+      # n1 ran until hour 2; n2 is expected and has none; n3 runs each hour
+      - series: 'break_glass_hook_last_success_timestamp_seconds{host="n1", instance="n1:9100"}'
+        values: '0 3600 7200x12'
+      - series: 'break_glass_hook_last_success_timestamp_seconds{host="n3", instance="n3:9100"}'
+        values: '0+3600x14'
+      - series: 'deepops_break_glass_expected_info{host="ctl", instance="ctl:9100", for_host="n2"}'
+        values: '1x14'
+      - series: 'deepops_break_glass_expected_info{host="ctl", instance="ctl:9100", for_host="n3"}'
+        values: '1x14'
+      - series: 'node_boot_time_seconds{host="n2", instance="n2:9100"}'
+        values: '0x14'
+      - series: 'node_boot_time_seconds{host="n3", instance="n3:9100"}'
+        values: '0x14'
+    alert_rule_test:
+      - eval_time: 5h
+        alertname: BreakGlassHookStale
+        exp_alerts: []
+      - eval_time: 12h
+        alertname: BreakGlassHookStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1}
+            exp_annotations:
+              evidence: "Last ran: 10h 0m 0s ago. Units: no data. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "A last-resort login on n1 would not be reported"
+              description: &hook "PAM has not run the login hook, or it could not write, for three hours: `grep break-glass /etc/pam.d/common-session*` and `systemctl status cron` on the host; playbooks/generic/break-glass.yml puts the hook back."
+          - exp_labels: {severity: warning, host: n2}
+            exp_annotations:
+              evidence: "Last ran: not since the boot. Units: no data. Host up for: 12h 0m 0s."
+              dashboard: "d/node-exporter-hosts?var-nodename=n2&"
+              summary: "A last-resort login on n2 would not be reported"
+              description: *hook
+
+  - name: a maintenance window of the config the host does not hold warns until a day after its start
+    interval: 1h
+    input_series:
+      # ctl holds none; b holds the config's; c holds an older one
+      - series: 'deepops_maintenance_window_expected_timestamp_seconds{host="ctl", instance="ctl:9100", for_host="ctl", window="maintenance"}'
+        values: '36000x40'
+      - series: 'deepops_maintenance_window_expected_timestamp_seconds{host="ctl", instance="ctl:9100", for_host="b", window="maintenance"}'
+        values: '36000x40'
+      - series: 'maintenance_window_start_timestamp_seconds{host="b", instance="b:9100", window="maintenance"}'
+        values: '36000x40'
+      - series: 'deepops_maintenance_window_expected_timestamp_seconds{host="ctl", instance="ctl:9100", for_host="c", window="maintenance"}'
+        values: '36000x40'
+      - series: 'maintenance_window_start_timestamp_seconds{host="c", instance="c:9100", window="maintenance"}'
+        values: '3600x40'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: MaintenanceWindowNotLoaded
+        exp_alerts: []
+      - eval_time: 4h
+        alertname: MaintenanceWindowNotLoaded
+        exp_alerts:
+          - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100", for_host: ctl, window: maintenance}
+            exp_annotations:
+              evidence: "The config's window starts 1970-01-01 10:00:00 +0000 UTC. The host's window starts: none is set."
+              summary: "ctl does not hold the maintenance window of 1970-01-01 10:00:00 +0000 UTC"
+              description: &load "The config states it, the host's tool has another or none, so nothing would run at its start: `ansible-playbook -K playbooks/utilities/maintenance-window.yml` loads it; a window no longer meant leaves the schedule."
+          - exp_labels: {severity: warning, host: c, instance: "ctl:9100", for_host: c, window: maintenance}
+            exp_annotations:
+              evidence: "The config's window starts 1970-01-01 10:00:00 +0000 UTC. The host's window starts: 1970-01-01 01:00:00 +0000 UTC."
+              summary: "c does not hold the maintenance window of 1970-01-01 10:00:00 +0000 UTC"
+              description: *load
+      - eval_time: 37h
+        alertname: MaintenanceWindowNotLoaded
+        exp_alerts: []
+
   # keep_firing_for 6h (tests/monitoring/test_alert_rules.py, KEEP_FIRING_EPISODE): the
   # stalls of one cause come hours apart, and each was a new message.
   - name: two NFS stalls three hours apart are one alert, resolved six hours after the second
@@ -1104,9 +1224,9 @@ tests:
       - series: 'deepops_nfs_client_stall_hosts{host="prom", instance="prom:9100"}'
         values: '2x14'
       # stalled at 0h and 1h, quiet for three hours, stalled at 5h and 6h, quiet after
-      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n1", mountpoint="/home", operation="WRITE"}'
+      - series: 'host_mount_operation:nfs_response_seconds:mean2m{host="n1", mountpoint="/home", operation="WRITE"}'
         values: '8 8 0.01 0.01 0.01 8 8 0.01x7'
-      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n2", mountpoint="/home", operation="WRITE"}'
+      - series: 'host_mount_operation:nfs_response_seconds:mean2m{host="n2", mountpoint="/home", operation="WRITE"}'
         values: '8 8 0.01 0.01 0.01 8 8 0.01x7'
     alert_rule_test:
       - eval_time: 0h
@@ -1117,7 +1237,7 @@ tests:
         exp_alerts: &stalled
           - exp_labels: {severity: critical, mountpoint: /home}
             exp_annotations:
-              evidence: "No share of the disk time behind /home is recorded. Its server's journal waited on: nothing found. NFS server threads blocked: none found."
+              evidence: "No share of the disk time behind /home is recorded. System services on it: none. Its server's journal waited on: nothing found. NFS server threads blocked: none found."
               dashboard: "d/storage-io?"
               summary: "NFS on /home stalls on 2 nodes"
               description: "Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so the jobs on them wait on their files. The server or its disk is the cause: the dashboard Storage / NFS and disks shows the disk's load and whose it is, `usage io --user NAME` one person's."

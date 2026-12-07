@@ -4,11 +4,24 @@
 # account ({{ break_glass_users | join(', ') }}) it writes the session's time, service and
 # terminal to node_exporter's textfile directory; BreakGlassLogin alerts on it. It always
 # exits 0: a write that fails never blocks the login.
+# root's cron sessions, which open on every host each hour (/etc/crontab), run it through
+# the same PAM line: each writes when it did, so a hook that no longer runs or cannot
+# write is told from no login (BreakGlassHookStale).
+dir={{ node_exporter_prom_dir | quote }}
+if [ "${PAM_SERVICE:-} ${PAM_USER:-}" = "cron root" ]; then
+    file="$dir/break-glass-hook.prom"
+    {
+        echo '# HELP break_glass_hook_last_success_timestamp_seconds When PAM last ran the last-resort login hook (a cron session of root).'
+        echo '# TYPE break_glass_hook_last_success_timestamp_seconds gauge'
+        echo "break_glass_hook_last_success_timestamp_seconds $(date +%s)"
+    } > "$file.$$" 2>/dev/null && mv -f "$file.$$" "$file" 2>/dev/null
+    rm -f "$file.$$" 2>/dev/null
+    exit 0
+fi
 case " {{ break_glass_users | join(' ') }} " in
 *" ${PAM_USER:-} "*) ;;
 *) exit 0 ;;
 esac
-dir={{ node_exporter_prom_dir | quote }}
 file="$dir/break-glass-$PAM_USER.prom"
 tmp="$file.$$"
 label() { printf '%s' "$1" | tr -d '"\\\n' | cut -c1-64; }

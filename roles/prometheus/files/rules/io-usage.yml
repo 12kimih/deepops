@@ -65,10 +65,13 @@ groups:
         expr: |
           host_mount_operation:nfs_response_seconds:mean5m{operation=~"READ|WRITE"}
           > on (mountpoint) group_left () max by (mountpoint) (deepops_nfs_client_slow_seconds)
-      # A node's reads or writes on a watched mount slow for 15 minutes: the server, or
-      # the network to it, answers this node late.
+      # One node's reads or writes on a watched mount slow for 15 minutes while the other
+      # nodes' are not: its network or its own queue. Several slow at once are the
+      # server's (NfsServerSlow, NfsClientStalled): said once, not once a node.
       - alert: NfsClientSlow
-        expr: host_mount_operation:nfs_response_seconds:slow
+        expr: |
+          host_mount_operation:nfs_response_seconds:slow
+          and on (mountpoint) (mount:nfs_slow_hosts:count == 1)
         for: 15m
         keep_firing_for: 15m
         labels: {severity: warning}
@@ -76,10 +79,8 @@ groups:
           summary: "NFS {{ $labels.operation }} on {{ $labels.mountpoint }} answers {{ $labels.host }} in {{ $value | humanizeDuration }} on average"
           description: >-
             Past the threshold (prometheus_nfs_client_slow_ms) for 15 minutes, so every
-            job on the node waits on its files. The dashboard Storage / NFS and disks
-            shows which nodes and since when: all of them slow points at the server or
-            its disks (Disk busy), one alone at its network or its own queue (NFS queue
-            share).
+            job on the node waits on its files, and on this node alone: its network, or
+            its own queue (NFS queue share on the dashboard Storage / NFS and disks).
           # Who loads the mount's disk as the alert fires, as facts (the annotation every
           # alert names its evidence in): the three largest shares of its disk time
           # (user_mount:disk_share:ratio5m) with each one's bytes a second and largest
@@ -88,27 +89,60 @@ groups:
           # what its journal and its NFS threads waited on, roles/host_evidence: a
           # journal waiting on data writeback with the disk not busy is a writeback
           # something holds, as a write cap on a cgroup did, 2026-12-06).
-          # evidence: io_load(); journal_wait()
-          evidence: "{{ $m := $labels.mountpoint -}} {{ with printf \"sort_desc(topk(3, user_mount:disk_share:ratio5m{mountpoint=%q}))\" $m | query -}} Largest shares of the disk time behind {{ $m }} over 5 minutes: {{- range $i, $e := . }}{{ if $i }};{{ end }} {{ $u := $e.Labels.user }}{{ $u }} {{ $e.Value | humanizePercentage }} {{- range printf \"user_direction:io_bytes:rate5m{user=%q}\" $u | query | sortByLabel \"direction\" }}, {{ .Labels.direction }} {{ .Value | humanize1024 }}B/s{{ end }} {{- range printf \"sort_desc(topk(3, sum by (job_id, host) (job_mount:disk_seconds:rate5m{mountpoint=%q, user=%q})))\" $m $u | query }}, job {{ .Labels.job_id }} on {{ .Labels.host }}{{ end }} {{- range printf \"user_source_mount:disk_seconds:rate5m{mountpoint=%q, user=%q, source=\\\"login\\\"} > 0\" $m $u | query }}, login{{ end }} {{- end }}. {{- if printf \"user_mount:disk_share:ratio5m{mountpoint=%q} >= scalar(max(deepops_io_heavy_share))\" $m | query }}{{ else }} None is at the I/O rule's share{{ range query \"max(deepops_io_heavy_share)\" }} ({{ .Value | humanizePercentage }}){{ end }}.{{ end }} {{- else -}} No share of the disk time behind {{ $m }} is recorded. {{- end }} {{- range printf \"mount:disk_busy:ratio5m{mountpoint=%q}\" $m | query }} Its disk is {{ .Value | humanizePercentage }} busy.{{ end }} {{- range printf \"mount:server_dirty_bytes:max{mountpoint=%q}\" $m | query }} Its server holds {{ .Value | humanize1024 }}B of dirty page cache.{{ end }} Its server's journal waited on: {{ with printf `host_evidence_journal_wait_ratio{mountpoint=%q} > 0` $labels.mountpoint | query }}{{ range $i, $s := sortByLabel \"waits_on\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.waits_on }} in {{ $s.Value | humanizePercentage }} of the looks{{ end }}{{ else }}nothing found{{ end }}. NFS server threads blocked: {{ with printf `sum by (waits_on) (host_evidence_nfsd_blocked * on (host) group_left () max by (host) (host_device:io_model_mount:info{mountpoint=%q})) > 0` $labels.mountpoint | query }}{{ range $i, $s := sortByLabel \"waits_on\" . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} on {{ $s.Labels.waits_on }}{{ end }}{{ else }}none found{{ end }}."
+          # evidence: io_load(); io_services(); journal_wait()
+          evidence: "{{ $m := $labels.mountpoint -}} {{ with printf \"sort_desc(topk(3, user_mount:disk_share:ratio5m{mountpoint=%q}))\" $m | query -}} Largest shares of the disk time behind {{ $m }} over 5 minutes: {{- range $i, $e := . }}{{ if $i }};{{ end }} {{ $u := $e.Labels.user }}{{ $u }} {{ $e.Value | humanizePercentage }} {{- range printf \"user_direction:io_bytes:rate5m{user=%q}\" $u | query | sortByLabel \"direction\" }}, {{ .Labels.direction }} {{ .Value | humanize1024 }}B/s{{ end }} {{- range printf \"sort_desc(topk(3, sum by (job_id, host) (job_mount:disk_seconds:rate5m{mountpoint=%q, user=%q})))\" $m $u | query }}, job {{ .Labels.job_id }} on {{ .Labels.host }}{{ end }} {{- range printf \"user_source_mount:disk_seconds:rate5m{mountpoint=%q, user=%q, source=\\\"login\\\"} > 0\" $m $u | query }}, login{{ end }} {{- end }}. {{- if printf \"user_mount:disk_share:ratio5m{mountpoint=%q} >= scalar(max(deepops_io_heavy_share))\" $m | query }}{{ else }} None is at the I/O rule's share{{ range query \"max(deepops_io_heavy_share)\" }} ({{ .Value | humanizePercentage }}){{ end }}.{{ end }} {{- else -}} No share of the disk time behind {{ $m }} is recorded. {{- end }} {{- range printf \"mount:disk_busy:ratio5m{mountpoint=%q}\" $m | query }} Its disk is {{ .Value | humanizePercentage }} busy.{{ end }} {{- range printf \"mount:server_dirty_bytes:max{mountpoint=%q}\" $m | query }} Its server holds {{ .Value | humanize1024 }}B of dirty page cache.{{ end }} System services on it: {{ with printf `sort_desc(topk(3, sum by (service) (rate(io_usage_service_read_ios_total[5m]) * on (host, device) group_left (mountpoint) host_device:io_model_mount:info{mountpoint=%q} + on (host, service, device) rate(io_usage_service_written_ios_total[5m]) * on (host, device) group_left (mountpoint) host_device:io_model_mount:info{mountpoint=%q}) >= 1))` $labels.mountpoint $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.service }} {{ printf \"%.0f\" $s.Value }} I/Os a second{{ end }}{{ else }}none{{ end }}. Its server's journal waited on: {{ with printf `max by (waits_on) (max_over_time(host_evidence_journal_wait_ratio{mountpoint=%q}[10m])) > 0` $labels.mountpoint | query }}{{ range $i, $s := sortByLabel \"waits_on\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.waits_on }} in {{ $s.Value | humanizePercentage }} of the looks{{ end }}{{ else }}nothing found{{ end }}. NFS server threads blocked: {{ with printf `sum by (waits_on) (max_over_time(host_evidence_nfsd_blocked[10m]) * on (host) group_left () max by (host) (host_device:io_model_mount:info{mountpoint=%q})) > 0` $labels.mountpoint | query }}{{ range $i, $s := sortByLabel \"waits_on\" . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} on {{ $s.Labels.waits_on }}{{ end }}{{ else }}none found{{ end }}."
+          dashboard: "d/storage-io?"
+      # Several nodes slow for an hour without stalling: the server or its disk. An hour,
+      # because shorter spells came with a stall, which tells them.
+      - alert: NfsServerSlow
+        expr: mount:nfs_slow_hosts:count >= 2
+        for: 1h
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "NFS on {{ $labels.mountpoint }} is slow on {{ $value }} nodes"
+          description: >-
+            Their mean READ or WRITE response is past prometheus_nfs_client_slow_ms for an
+            hour: the server or its disk. The dashboard Storage / NFS and disks shows the
+            disk's load and whose it is.
+          # evidence: io_load(); io_services(); journal_wait()
+          evidence: "{{ $m := $labels.mountpoint -}} {{ with printf \"sort_desc(topk(3, user_mount:disk_share:ratio5m{mountpoint=%q}))\" $m | query -}} Largest shares of the disk time behind {{ $m }} over 5 minutes: {{- range $i, $e := . }}{{ if $i }};{{ end }} {{ $u := $e.Labels.user }}{{ $u }} {{ $e.Value | humanizePercentage }} {{- range printf \"user_direction:io_bytes:rate5m{user=%q}\" $u | query | sortByLabel \"direction\" }}, {{ .Labels.direction }} {{ .Value | humanize1024 }}B/s{{ end }} {{- range printf \"sort_desc(topk(3, sum by (job_id, host) (job_mount:disk_seconds:rate5m{mountpoint=%q, user=%q})))\" $m $u | query }}, job {{ .Labels.job_id }} on {{ .Labels.host }}{{ end }} {{- range printf \"user_source_mount:disk_seconds:rate5m{mountpoint=%q, user=%q, source=\\\"login\\\"} > 0\" $m $u | query }}, login{{ end }} {{- end }}. {{- if printf \"user_mount:disk_share:ratio5m{mountpoint=%q} >= scalar(max(deepops_io_heavy_share))\" $m | query }}{{ else }} None is at the I/O rule's share{{ range query \"max(deepops_io_heavy_share)\" }} ({{ .Value | humanizePercentage }}){{ end }}.{{ end }} {{- else -}} No share of the disk time behind {{ $m }} is recorded. {{- end }} {{- range printf \"mount:disk_busy:ratio5m{mountpoint=%q}\" $m | query }} Its disk is {{ .Value | humanizePercentage }} busy.{{ end }} {{- range printf \"mount:server_dirty_bytes:max{mountpoint=%q}\" $m | query }} Its server holds {{ .Value | humanize1024 }}B of dirty page cache.{{ end }} System services on it: {{ with printf `sort_desc(topk(3, sum by (service) (rate(io_usage_service_read_ios_total[5m]) * on (host, device) group_left (mountpoint) host_device:io_model_mount:info{mountpoint=%q} + on (host, service, device) rate(io_usage_service_written_ios_total[5m]) * on (host, device) group_left (mountpoint) host_device:io_model_mount:info{mountpoint=%q}) >= 1))` $labels.mountpoint $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.service }} {{ printf \"%.0f\" $s.Value }} I/Os a second{{ end }}{{ else }}none{{ end }}. Its server's journal waited on: {{ with printf `max by (waits_on) (max_over_time(host_evidence_journal_wait_ratio{mountpoint=%q}[10m])) > 0` $labels.mountpoint | query }}{{ range $i, $s := sortByLabel \"waits_on\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.waits_on }} in {{ $s.Value | humanizePercentage }} of the looks{{ end }}{{ else }}nothing found{{ end }}. NFS server threads blocked: {{ with printf `sum by (waits_on) (max_over_time(host_evidence_nfsd_blocked[10m]) * on (host) group_left () max by (host) (host_device:io_model_mount:info{mountpoint=%q})) > 0` $labels.mountpoint | query }}{{ range $i, $s := sortByLabel \"waits_on\" . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} on {{ $s.Labels.waits_on }}{{ end }}{{ else }}none found{{ end }}."
           dashboard: "d/storage-io?"
       # NFS stalls: several nodes' reads or writes on a watched mount at once far past
-      # normal (deepops_nfs_client_stall_seconds, prometheus_nfs_client_stall_ms) for 3
-      # minutes. A stall of 10 minutes (writes of 1.5 to 8.4 s on every node) ends before
-      # NfsClientSlow's 15 and was told by nothing. It keeps firing 6 hours after the
+      # normal (deepops_nfs_client_stall_seconds, prometheus_nfs_client_stall_ms) for 2
+      # minutes of 2-minute means over 10 requests or more. A 5-minute mean kept one event
+      # of any length true for 5 minutes, past the 3 the alert waited, so a wait of two
+      # minutes rang (2026-12-07), and a mean of two requests is no stall. A stall of 10
+      # minutes (writes of 1.5 to 8.4 s on every node) ends before NfsClientSlow's 15 and
+      # was told by nothing. It keeps firing 6 hours after the
       # last stall, not the 15 minutes of the other alerts: the stalls of one cause come
       # hours apart, each resolving within minutes, and each was a new message calling
       # the administrators (12 in 72 hours, 2026-12-03 to 12-06, one cause); held, a run
       # of them is one message, and its resolved notice comes 6 hours after the last.
+      - record: host_mount_operation:nfs_response_seconds:mean2m
+        expr: |
+          sum by (host, mountpoint, operation) (
+            increase(node_mountstats_nfs_operations_response_time_seconds_total{operation=~"READ|WRITE"}[2m])
+            * on (instance, export, mountaddr, protocol) group_left (mountpoint)
+            node_mountstats_nfs_mountpoint_info
+          )
+          / (
+            sum by (host, mountpoint, operation) (
+              increase(node_mountstats_nfs_operations_requests_total{operation=~"READ|WRITE"}[2m])
+              * on (instance, export, mountaddr, protocol) group_left (mountpoint)
+              node_mountstats_nfs_mountpoint_info
+            ) >= 10
+          )
       - alert: NfsClientStalled
         expr: |
           count by (mountpoint) (
             max by (host, mountpoint) (
-              host_mount_operation:nfs_response_seconds:mean5m{operation=~"READ|WRITE"}
+              host_mount_operation:nfs_response_seconds:mean2m
               > on (mountpoint) group_left () max by (mountpoint) (deepops_nfs_client_stall_seconds)
             )
           )
           >= scalar(max(deepops_nfs_client_stall_hosts))
-        for: 3m
+        for: 2m
         keep_firing_for: 6h
         labels: {severity: critical}
         annotations:
@@ -118,8 +152,8 @@ groups:
             the jobs on them wait on their files. The server or its disk is the cause:
             the dashboard Storage / NFS and disks shows the disk's load and whose it is,
             `usage io --user NAME` one person's.
-          # evidence: io_load(); journal_wait()
-          evidence: "{{ $m := $labels.mountpoint -}} {{ with printf \"sort_desc(topk(3, user_mount:disk_share:ratio5m{mountpoint=%q}))\" $m | query -}} Largest shares of the disk time behind {{ $m }} over 5 minutes: {{- range $i, $e := . }}{{ if $i }};{{ end }} {{ $u := $e.Labels.user }}{{ $u }} {{ $e.Value | humanizePercentage }} {{- range printf \"user_direction:io_bytes:rate5m{user=%q}\" $u | query | sortByLabel \"direction\" }}, {{ .Labels.direction }} {{ .Value | humanize1024 }}B/s{{ end }} {{- range printf \"sort_desc(topk(3, sum by (job_id, host) (job_mount:disk_seconds:rate5m{mountpoint=%q, user=%q})))\" $m $u | query }}, job {{ .Labels.job_id }} on {{ .Labels.host }}{{ end }} {{- range printf \"user_source_mount:disk_seconds:rate5m{mountpoint=%q, user=%q, source=\\\"login\\\"} > 0\" $m $u | query }}, login{{ end }} {{- end }}. {{- if printf \"user_mount:disk_share:ratio5m{mountpoint=%q} >= scalar(max(deepops_io_heavy_share))\" $m | query }}{{ else }} None is at the I/O rule's share{{ range query \"max(deepops_io_heavy_share)\" }} ({{ .Value | humanizePercentage }}){{ end }}.{{ end }} {{- else -}} No share of the disk time behind {{ $m }} is recorded. {{- end }} {{- range printf \"mount:disk_busy:ratio5m{mountpoint=%q}\" $m | query }} Its disk is {{ .Value | humanizePercentage }} busy.{{ end }} {{- range printf \"mount:server_dirty_bytes:max{mountpoint=%q}\" $m | query }} Its server holds {{ .Value | humanize1024 }}B of dirty page cache.{{ end }} Its server's journal waited on: {{ with printf `host_evidence_journal_wait_ratio{mountpoint=%q} > 0` $labels.mountpoint | query }}{{ range $i, $s := sortByLabel \"waits_on\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.waits_on }} in {{ $s.Value | humanizePercentage }} of the looks{{ end }}{{ else }}nothing found{{ end }}. NFS server threads blocked: {{ with printf `sum by (waits_on) (host_evidence_nfsd_blocked * on (host) group_left () max by (host) (host_device:io_model_mount:info{mountpoint=%q})) > 0` $labels.mountpoint | query }}{{ range $i, $s := sortByLabel \"waits_on\" . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} on {{ $s.Labels.waits_on }}{{ end }}{{ else }}none found{{ end }}."
+          # evidence: io_load(); io_services(); journal_wait()
+          evidence: "{{ $m := $labels.mountpoint -}} {{ with printf \"sort_desc(topk(3, user_mount:disk_share:ratio5m{mountpoint=%q}))\" $m | query -}} Largest shares of the disk time behind {{ $m }} over 5 minutes: {{- range $i, $e := . }}{{ if $i }};{{ end }} {{ $u := $e.Labels.user }}{{ $u }} {{ $e.Value | humanizePercentage }} {{- range printf \"user_direction:io_bytes:rate5m{user=%q}\" $u | query | sortByLabel \"direction\" }}, {{ .Labels.direction }} {{ .Value | humanize1024 }}B/s{{ end }} {{- range printf \"sort_desc(topk(3, sum by (job_id, host) (job_mount:disk_seconds:rate5m{mountpoint=%q, user=%q})))\" $m $u | query }}, job {{ .Labels.job_id }} on {{ .Labels.host }}{{ end }} {{- range printf \"user_source_mount:disk_seconds:rate5m{mountpoint=%q, user=%q, source=\\\"login\\\"} > 0\" $m $u | query }}, login{{ end }} {{- end }}. {{- if printf \"user_mount:disk_share:ratio5m{mountpoint=%q} >= scalar(max(deepops_io_heavy_share))\" $m | query }}{{ else }} None is at the I/O rule's share{{ range query \"max(deepops_io_heavy_share)\" }} ({{ .Value | humanizePercentage }}){{ end }}.{{ end }} {{- else -}} No share of the disk time behind {{ $m }} is recorded. {{- end }} {{- range printf \"mount:disk_busy:ratio5m{mountpoint=%q}\" $m | query }} Its disk is {{ .Value | humanizePercentage }} busy.{{ end }} {{- range printf \"mount:server_dirty_bytes:max{mountpoint=%q}\" $m | query }} Its server holds {{ .Value | humanize1024 }}B of dirty page cache.{{ end }} System services on it: {{ with printf `sort_desc(topk(3, sum by (service) (rate(io_usage_service_read_ios_total[5m]) * on (host, device) group_left (mountpoint) host_device:io_model_mount:info{mountpoint=%q} + on (host, service, device) rate(io_usage_service_written_ios_total[5m]) * on (host, device) group_left (mountpoint) host_device:io_model_mount:info{mountpoint=%q}) >= 1))` $labels.mountpoint $labels.mountpoint | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.service }} {{ printf \"%.0f\" $s.Value }} I/Os a second{{ end }}{{ else }}none{{ end }}. Its server's journal waited on: {{ with printf `max by (waits_on) (max_over_time(host_evidence_journal_wait_ratio{mountpoint=%q}[10m])) > 0` $labels.mountpoint | query }}{{ range $i, $s := sortByLabel \"waits_on\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.waits_on }} in {{ $s.Value | humanizePercentage }} of the looks{{ end }}{{ else }}nothing found{{ end }}. NFS server threads blocked: {{ with printf `sum by (waits_on) (max_over_time(host_evidence_nfsd_blocked[10m]) * on (host) group_left () max by (host) (host_device:io_model_mount:info{mountpoint=%q})) > 0` $labels.mountpoint | query }}{{ range $i, $s := sortByLabel \"waits_on\" . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} on {{ $s.Labels.waits_on }}{{ end }}{{ else }}none found{{ end }}."
           dashboard: "d/storage-io?"
       # The disk time behind each measured export (io_fairness_models, roles/io_defaults):
       # the one measure the I/O notices, `usage io` and the dashboards judge load by. A

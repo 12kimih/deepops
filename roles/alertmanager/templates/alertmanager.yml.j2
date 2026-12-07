@@ -75,7 +75,7 @@ inhibit_rules:
     equal: [host, mountpoint]
   # A mount stalled on many nodes is also slow on each: the stall is the message.
   - source_matchers: ['alertname="NfsClientStalled"']
-    target_matchers: ['alertname="NfsClientSlow"']
+    target_matchers: ['alertname=~"NfsClientSlow|NfsServerSlow"']
     equal: [mountpoint]
   # A hung GPU is also one busy without a job: one message for it.
   - source_matchers: ['alertname="GpuStuck"']

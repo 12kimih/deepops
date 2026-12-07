@@ -261,7 +261,9 @@ logins and jobs hold without the page cache
 failed unit's result and exit status (`host_evidence_unit_failed_info{name,result,detail}`,
 for `HostSystemdUnitFailed`), each unit the host starts at boot that ran and was
 stopped (`host_evidence_unit_stopped_info{name}`, for `HostServiceStopped`: a stopped
-unit is inactive, not failed, and no exporter says it was meant to run),
+unit is inactive, not failed, and no exporter says it was meant to run), each that
+ended by itself and was started again by systemd
+(`host_evidence_unit_restarted_timestamp_seconds{name}`, for `HostServiceRestarted`),
 and what each ext4 journal thread and the NFS server
 threads waited on, by their kernel stacks
 (`host_evidence_journal_wait_ratio{device,mountpoint,waits_on}`,
@@ -300,7 +302,7 @@ hosts it fires on; a firing message lists only what still fires), says any chang
 `slack_alert_repeat_hours` (`roles/slack_defaults`; once a day, every severity alike: the
 administrators act on the first notice, and an hourly repeat only rang again), and
 suppresses every other alert on a host while `HostDown` fires for it (and a symptom
-while its cause fires: `NfsClientSlow` under `NfsClientStalled`, a filling disk under
+while its cause fires: `NfsClientSlow` and `NfsServerSlow` under `NfsClientStalled`, a filling disk under
 `HostDiskFull`).
 
 An alert reaches only whoever can act on it, by its `class` label:

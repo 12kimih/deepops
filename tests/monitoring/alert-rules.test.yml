@@ -222,15 +222,15 @@ tests:
         values: '40x300'
       - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{instance="n1:9400", host="n1", gpu="1"}'
         values: '40x30 _x270'
-      - series: 'up{instance="n1:9400", host="n1"}'
+      - series: 'up{instance="n1:9400", host="n1", module="dcgm-exporter"}'
         values: '1x300'
       - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{instance="n2:9400", host="n2", gpu="0"}'
         values: '40x30 _x270'
-      - series: 'up{instance="n2:9400", host="n2"}'
+      - series: 'up{instance="n2:9400", host="n2", module="dcgm-exporter"}'
         values: '1x300'
       - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{instance="n3:9400", host="n3", gpu="0"}'
         values: '40x30 _x270'
-      - series: 'up{instance="n3:9400", host="n3"}'
+      - series: 'up{instance="n3:9400", host="n3", module="dcgm-exporter"}'
         values: '1x30 0x270'
     alert_rule_test:
       - eval_time: 20m
@@ -239,17 +239,17 @@ tests:
       - eval_time: 5h
         alertname: GpuMissing
         exp_alerts:
-          - exp_labels: {severity: critical, instance: "n1:9400", host: n1}
+          - exp_labels: {severity: critical, host: n1}
             exp_annotations:
-              evidence: "Fewer than its most in 7 days: 1. Reporting now: 1. Configured in Slurm: no data. Host up for: no data. Slurm state: no data. Jobs holding its GPUs: none."
+              evidence: "Missing: 1. Expected: 2. Reporting now: 1. Configured in Slurm: no data. Host up for: no data. Slurm state: no data. Jobs holding its GPUs: none."
               dashboard: "d/gpu-nodes?var-hostname=n1&"
-              summary: "n1 reports 1 fewer GPUs than it did in the last 7 days"
+              summary: "n1 reports 1 fewer GPUs than it should"
               description: "`lspci -d 10de:` on n1 counts the GPUs the bus sees: all of them means the driver lost some (see `journalctl -k | grep -E 'NVRM|Xid'`), fewer means hardware. Drain the node, then power-cycle it through its BMC (playbooks/utilities/power.yml)."
-          - exp_labels: {severity: critical, instance: "n2:9400", host: n2}
+          - exp_labels: {severity: critical, host: n2}
             exp_annotations:
-              evidence: "Fewer than its most in 7 days: 1. Reporting now: none. Configured in Slurm: no data. Host up for: no data. Slurm state: no data. Jobs holding its GPUs: none."
+              evidence: "Missing: 1. Expected: 1. Reporting now: none. Configured in Slurm: no data. Host up for: no data. Slurm state: no data. Jobs holding its GPUs: none."
               dashboard: "d/gpu-nodes?var-hostname=n2&"
-              summary: "n2 reports 1 fewer GPUs than it did in the last 7 days"
+              summary: "n2 reports 1 fewer GPUs than it should"
               description: "`lspci -d 10de:` on n2 counts the GPUs the bus sees: all of them means the driver lost some (see `journalctl -k | grep -E 'NVRM|Xid'`), fewer means hardware. Drain the node, then power-cycle it through its BMC (playbooks/utilities/power.yml)."
 
   - name: disk alerts skip network filesystems
@@ -2204,27 +2204,27 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, host: n1, mountpoint: /home, operation: WRITE}
             exp_annotations:
-              evidence: "No share of the disk time behind /home is recorded. Its server's journal waited on: nothing found. NFS server threads blocked: none found."
+              evidence: "No share of the disk time behind /home is recorded. System services on it: none. Its server's journal waited on: nothing found. NFS server threads blocked: none found."
               dashboard: "d/storage-io?"
               summary: "NFS WRITE on /home answers n1 in 200ms on average"
-              description: "Past the threshold (prometheus_nfs_client_slow_ms) for 15 minutes, so every job on the node waits on its files. The dashboard Storage / NFS and disks shows which nodes and since when: all of them slow points at the server or its disks (Disk busy), one alone at its network or its own queue (NFS queue share)."
+              description: "Past the threshold (prometheus_nfs_client_slow_ms) for 15 minutes, so every job on the node waits on its files, and on this node alone: its network, or its own queue (NFS queue share on the dashboard Storage / NFS and disks)."
 
-  - name: NFS stalling on several nodes at once is critical after 3 minutes; one node is not
+  - name: NFS stalling on several nodes at once is critical after 2 minutes; one node is not
     interval: 1m
     input_series:
       - series: 'deepops_nfs_client_stall_seconds{host="prom", instance="prom:9100", mountpoint="/home"}'
         values: '1x10'
       - series: 'deepops_nfs_client_stall_hosts{host="prom", instance="prom:9100"}'
         values: '2x10'
-      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n1", mountpoint="/home", operation="WRITE"}'
+      - series: 'host_mount_operation:nfs_response_seconds:mean2m{host="n1", mountpoint="/home", operation="WRITE"}'
         values: '8x10'
-      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n1", mountpoint="/home", operation="READ"}'
+      - series: 'host_mount_operation:nfs_response_seconds:mean2m{host="n1", mountpoint="/home", operation="READ"}'
         values: '1.5x10'
-      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n2", mountpoint="/home", operation="READ"}'
+      - series: 'host_mount_operation:nfs_response_seconds:mean2m{host="n2", mountpoint="/home", operation="READ"}'
         values: '1.5x10'
-      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n3", mountpoint="/home", operation="WRITE"}'
+      - series: 'host_mount_operation:nfs_response_seconds:mean2m{host="n3", mountpoint="/home", operation="WRITE"}'
         values: '0.2x10'
-      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n1", mountpoint="/scratch", operation="WRITE"}'
+      - series: 'host_mount_operation:nfs_response_seconds:mean2m{host="n1", mountpoint="/scratch", operation="WRITE"}'
         values: '9x10'
       # who loads /home meanwhile: alice's two jobs and her login, bob's job, carol and
       # dave below them; the rule's share is 50 %, the disk 70 % busy, 6 GiB dirty
@@ -2260,22 +2260,36 @@ tests:
         values: '0.7x10'
       - series: 'mount:server_dirty_bytes:max{mountpoint="/home"}'
         values: '6442450944x10'
-      # what the server waited on (roles/host_evidence): its journal on file data in
+      # what the server waited on (roles/host_evidence), over by the time the alert
+      # fires and said still: its journal on file data in
       # four of five looks, its NFS threads on the journal; another host's are not it
       - series: 'host_evidence_journal_wait_ratio{host="srv", instance="srv:9100", device="sdb1", mountpoint="/home", waits_on="data writeback"}'
-        values: '0.8x10'
+        values: '0.8x1 _x8'
       - series: 'host_evidence_journal_wait_ratio{host="srv", instance="srv:9100", device="sda4", mountpoint="/", waits_on="the disk"}'
         values: '0.2x10'
       - series: 'host_device:io_model_mount:info{host="srv", device="sdb", mountpoint="/home"}'
         values: '1x10'
       - series: 'host_evidence_nfsd_blocked{host="srv", instance="srv:9100", waits_on="the journal"}'
-        values: '21x10'
+        values: '21x1 0x8'
       - series: 'host_evidence_nfsd_blocked{host="srv", instance="srv:9100", waits_on="the dirty limit"}'
         values: '3x10'
       - series: 'host_evidence_nfsd_blocked{host="other", instance="other:9100", waits_on="the disk"}'
         values: '9x10'
+      # the host's own work on that disk; less than one I/O a second is not said
+      - series: 'io_usage_service_read_ios_total{host="srv", instance="srv:9100", service="disk-quota-scan.service", device="sdb"}'
+        values: '0+22200x10'
+      - series: 'io_usage_service_written_ios_total{host="srv", instance="srv:9100", service="disk-quota-scan.service", device="sdb"}'
+        values: '0+1800x10'
+      - series: 'io_usage_service_read_ios_total{host="srv", instance="srv:9100", service="backup.service", device="sdb"}'
+        values: '0+600x10'
+      - series: 'io_usage_service_written_ios_total{host="srv", instance="srv:9100", service="backup.service", device="sdb"}'
+        values: '0x10'
+      - series: 'io_usage_service_read_ios_total{host="srv", instance="srv:9100", service="ssh.service", device="sdb"}'
+        values: '0+6x10'
+      - series: 'io_usage_service_written_ios_total{host="srv", instance="srv:9100", service="ssh.service", device="sdb"}'
+        values: '0x10'
     alert_rule_test:
-      - eval_time: 2m
+      - eval_time: 1m
         alertname: NfsClientStalled
         exp_alerts: []
       - eval_time: 5m
@@ -2283,10 +2297,182 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, mountpoint: /home}
             exp_annotations:
-              evidence: "Largest shares of the disk time behind /home over 5 minutes: alice 42%, read 100MiB/s, write 2MiB/s, job 7 on n1, job 8 on n2, login; bob 20%, write 50MiB/s, job 9 on n2; carol 5%, login. None is at the I/O rule's share (50%). Its disk is 70% busy. Its server holds 6GiB of dirty page cache. Its server's journal waited on: data writeback in 80% of the looks. NFS server threads blocked: 3 on the dirty limit, 21 on the journal."
+              evidence: "Largest shares of the disk time behind /home over 5 minutes: alice 42%, read 100MiB/s, write 2MiB/s, job 7 on n1, job 8 on n2, login; bob 20%, write 50MiB/s, job 9 on n2; carol 5%, login. None is at the I/O rule's share (50%). Its disk is 70% busy. Its server holds 6GiB of dirty page cache. System services on it: disk-quota-scan.service 400 I/Os a second, backup.service 10 I/Os a second. Its server's journal waited on: data writeback in 80% of the looks. NFS server threads blocked: 3 on the dirty limit, 21 on the journal."
               dashboard: "d/storage-io?"
               summary: "NFS on /home stalls on 2 nodes"
               description: "Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so the jobs on them wait on their files. The server or its disk is the cause: the dashboard Storage / NFS and disks shows the disk's load and whose it is, `usage io --user NAME` one person's."
+
+  - name: one event of a minute and a mean of few requests are no stall
+    interval: 1m
+    input_series:
+      - series: 'deepops_nfs_client_stall_seconds{host="prom", instance="prom:9100", mountpoint="/home"}'
+        values: '1x12'
+      - series: 'deepops_nfs_client_stall_hosts{host="prom", instance="prom:9100"}'
+        values: '2x12'
+      # n1 and n2: 600 writes a minute, those of minute 4 to 5 at 10 s each; n3 and n4:
+      # three writes a minute, each 20 s
+      - series: 'node_mountstats_nfs_mountpoint_info{host="n1", instance="n1:9100", export="srv:/home", mountaddr="10.0.0.1", protocol="tcp", mountpoint="/home"}'
+        values: '1x12'
+      - series: 'node_mountstats_nfs_operations_requests_total{host="n1", instance="n1:9100", export="srv:/home", mountaddr="10.0.0.1", protocol="tcp", operation="WRITE"}'
+        values: '0+600x12'
+      - series: 'node_mountstats_nfs_operations_response_time_seconds_total{host="n1", instance="n1:9100", export="srv:/home", mountaddr="10.0.0.1", protocol="tcp", operation="WRITE"}'
+        values: '0x4 6000x7'
+      - series: 'node_mountstats_nfs_mountpoint_info{host="n2", instance="n2:9100", export="srv:/home", mountaddr="10.0.0.1", protocol="tcp", mountpoint="/home"}'
+        values: '1x12'
+      - series: 'node_mountstats_nfs_operations_requests_total{host="n2", instance="n2:9100", export="srv:/home", mountaddr="10.0.0.1", protocol="tcp", operation="WRITE"}'
+        values: '0+600x12'
+      - series: 'node_mountstats_nfs_operations_response_time_seconds_total{host="n2", instance="n2:9100", export="srv:/home", mountaddr="10.0.0.1", protocol="tcp", operation="WRITE"}'
+        values: '0x4 6000x7'
+      - series: 'node_mountstats_nfs_mountpoint_info{host="n3", instance="n3:9100", export="srv:/home", mountaddr="10.0.0.1", protocol="tcp", mountpoint="/home"}'
+        values: '1x12'
+      - series: 'node_mountstats_nfs_operations_requests_total{host="n3", instance="n3:9100", export="srv:/home", mountaddr="10.0.0.1", protocol="tcp", operation="WRITE"}'
+        values: '0+3x12'
+      - series: 'node_mountstats_nfs_operations_response_time_seconds_total{host="n3", instance="n3:9100", export="srv:/home", mountaddr="10.0.0.1", protocol="tcp", operation="WRITE"}'
+        values: '0+60x12'
+      - series: 'node_mountstats_nfs_mountpoint_info{host="n4", instance="n4:9100", export="srv:/home", mountaddr="10.0.0.1", protocol="tcp", mountpoint="/home"}'
+        values: '1x12'
+      - series: 'node_mountstats_nfs_operations_requests_total{host="n4", instance="n4:9100", export="srv:/home", mountaddr="10.0.0.1", protocol="tcp", operation="WRITE"}'
+        values: '0+3x12'
+      - series: 'node_mountstats_nfs_operations_response_time_seconds_total{host="n4", instance="n4:9100", export="srv:/home", mountaddr="10.0.0.1", protocol="tcp", operation="WRITE"}'
+        values: '0+60x12'
+    promql_expr_test:
+      - expr: count(host_mount_operation:nfs_response_seconds:mean2m > 1)
+        eval_time: 5m
+        exp_samples: [{value: 2}]
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: NfsClientStalled
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: NfsClientStalled
+        exp_alerts: []
+
+  - name: several nodes slow for an hour are one alert, none a node
+    interval: 1m
+    input_series:
+      - series: 'deepops_nfs_client_slow_seconds{host="prom", instance="prom:9100", mountpoint="/home"}'
+        values: '0.1x80'
+      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n1", mountpoint="/home", operation="WRITE"}'
+        values: '0.3x80'
+      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n2", mountpoint="/home", operation="WRITE"}'
+        values: '0.3x80'
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: NfsServerSlow
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: NfsClientSlow
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: NfsServerSlow
+        exp_alerts:
+          - exp_labels: {severity: warning, mountpoint: /home}
+            exp_annotations:
+              evidence: "No share of the disk time behind /home is recorded. System services on it: none. Its server's journal waited on: nothing found. NFS server threads blocked: none found."
+              dashboard: "d/storage-io?"
+              summary: "NFS on /home is slow on 2 nodes"
+              description: "Their mean READ or WRITE response is past prometheus_nfs_client_slow_ms for an hour: the server or its disk. The dashboard Storage / NFS and disks shows the disk's load and whose it is."
+
+  - name: a host back without having shut down says what its BMC logged, its power and its jobs; a clean reboot does not
+    interval: 1m
+    input_series:
+      # n1 last answered at 2m, booted at 10m; n2 was rebooted
+      - series: 'node_boot_time_seconds{host="n1", instance="n1:9100"}'
+        values: '_x10 600x110'
+      - series: 'host_evidence_boot_unclean{host="n1", instance="n1:9100"}'
+        values: '_x10 1x110'
+      - series: 'node_boot_time_seconds{host="n2", instance="n2:9100"}'
+        values: '_x10 600x110'
+      - series: 'host_evidence_boot_unclean{host="n2", instance="n2:9100"}'
+        values: '_x10 0x110'
+      - series: 'host_evidence_sel_event_info{host="n1", instance="n1:9100", place="01", event="12/07/2026 16:37:02 Power Supply PS1, AC lost, Asserted"}'
+        values: '_x13 1x50 _x57'
+      - series: 'ipmi_sel_logs_count{host="n1", instance="n1:9290"}'
+        values: '414x2 _x8 424x110'
+      - series: 'ipmi_dcmi_power_consumption_watts{host="n1", instance="n1:9290"}'
+        values: '2100x2 _x8 900x110'
+      - series: 'slurm_gpu_allocated{host="ctl", instance="ctl:9100", node="n1", gpu="0", user="alice", job_id="7"}'
+        values: '1x8 _x112'
+      - series: 'slurm_gpu_allocated{host="ctl", instance="ctl:9100", node="n1", gpu="1", user="alice", job_id="7"}'
+        values: '1x8 _x112'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HostBootedAfterCrash
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1}
+            exp_annotations:
+              evidence: "BMC event log: 01 12/07/2026 16:37:02 Power Supply PS1, AC lost, Asserted. Entries it gained in a day: 10. Power before: 2100 W. Jobs on its GPUs in the 15 minutes before the boot: alice job 7 (2 GPUs). Booted the same way in the last hour: n1."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "n1 went down without shutting down and booted at 1970-01-01 00:10:00 +0000 UTC"
+              description: "Power lost, a crash or a reset. `journalctl -b -1 -e` on n1 ends where it stopped; `ipmitool sel elist` there is the hardware's own log."
+      - eval_time: 95m
+        alertname: HostBootedAfterCrash
+        exp_alerts: []
+
+  - name: services that ended by themselves and run again are one alert a host
+    interval: 1m
+    input_series:
+      - series: 'host_evidence_unit_restarted_timestamp_seconds{host="n1", instance="n1:9100", name="docker.grafana.service"}'
+        values: '_x5 300x60'
+      - series: 'host_evidence_unit_restarted_timestamp_seconds{host="n1", instance="n1:9100", name="docker.registry.service"}'
+        values: '_x5 300x60'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: HostServiceRestarted
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: HostServiceRestarted
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1}
+            exp_annotations:
+              evidence: "Started again: docker.grafana.service at 1970-01-01 00:05:00 +0000 UTC, docker.registry.service at 1970-01-01 00:05:00 +0000 UTC. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "2 service(s) on n1 ended by themselves and were started again"
+              description: "`journalctl -u NAME` on n1 around that time says how each ended; several at once were ended from outside (a container removed by hand, the memory killer: `journalctl -k`)."
+      - eval_time: 40m
+        alertname: HostServiceRestarted
+        exp_alerts: []
+
+  - name: a node out of Slurm while its host answers warns; a planned one, one by hand and a dead host do not
+    interval: 1m
+    input_series:
+      - series: 'slurm_node_out_since_seconds{host="ctl", instance="ctl:9100", node="n1", kind="fault", reason="Epilog error"}'
+        values: '60x40'
+      - series: 'slurm_node_out_since_seconds{host="ctl", instance="ctl:9100", node="n2", kind="planned", reason="rolling-updates"}'
+        values: '60x40'
+      - series: 'slurm_node_out_since_seconds{host="ctl", instance="ctl:9100", node="n3", kind="hand", reason="disk"}'
+        values: '60x40'
+      - series: 'slurm_node_out_since_seconds{host="ctl", instance="ctl:9100", node="n4", kind="down", reason="Not responding"}'
+        values: '60x40'
+      - series: 'slurm_node_out_since_seconds{host="ctl", instance="ctl:9100", node="n5", kind="down", reason="reboot timed out"}'
+        values: '60x40'
+      - series: 'rolling_updates_failed{host="ctl", instance="ctl:9100", node="n5", reason="x"}'
+        values: '1x40'
+      - series: 'up{host="n1", instance="n1:9100"}'
+        values: '1x40'
+      - series: 'up{host="n2", instance="n2:9100"}'
+        values: '1x40'
+      - series: 'up{host="n3", instance="n3:9100"}'
+        values: '1x40'
+      - series: 'up{host="n4", instance="n4:9100"}'
+        values: '0x40'
+      - series: 'up{host="n5", instance="n5:9100"}'
+        values: '1x40'
+      - series: 'slurm_node_state{host="ctl", instance="ctl:9100", node="n1", state="mixed"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: SlurmNodeOutOfService
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: SlurmNodeOutOfService
+        exp_alerts:
+          - exp_labels: {severity: warning, node: n1, kind: fault}
+            exp_annotations:
+              evidence: "Slurm's reason: Epilog error since 1970-01-01 00:01:00 +0000 UTC. Slurm state: mixed. Jobs holding its GPUs: none. Host up for: no data."
+              dashboard: "d/node-exporter-hosts?var-nodename=n1&"
+              summary: "n1 takes no jobs: Slurm has it drained after a fault"
+              description: "Its host answers. `scontrol show node n1` and `journalctl -u slurmd` on it say why; once right, `scontrol update nodename=n1 state=resume`."
 
   - name: a job's part of a node shared with other people is proven only by its own fetches
     interval: 1m

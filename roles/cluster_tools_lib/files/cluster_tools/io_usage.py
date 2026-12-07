@@ -45,6 +45,12 @@ Node_exporter textfile series:
       Where iocost is on for the disk (roles/io_fairness), the disk time the kernel
       charged the login (cost.usage of io.stat, microseconds of the disk's measured
       model): the same model the rules estimate with elsewhere, counted exactly.
+  io_usage_service_read_bytes_total, io_usage_service_written_bytes_total,
+  io_usage_service_read_ios_total, io_usage_service_written_ios_total {service, device}
+      The same of each system service (system.slice/<name>.service) on the disks under
+      the mounts named: the host's own work on a measured disk (a scan of every file, a
+      backup), which no person's count holds. The NFS server's threads are in no
+      service. A service that ended leaves no counts.
   io_usage_device_mount {device, mountpoint}
       Which local disk holds each of the mounts named (the measured exports, on the
       NFS server: the disk a login's io.stat names its I/O on, a partition's being its
@@ -226,6 +232,17 @@ def carry(now, state):
 LOGIN_KEYS = ("rbytes", "wbytes", "rios", "wios", "cost.usage")
 
 
+def io_stat(text, sys_root):
+    """[(device name, {key: value})] of an io.stat's TEXT, with the LOGIN_KEYS it shows."""
+    rows = []
+    for line in (text or "").splitlines():
+        device, *pairs = line.split()
+        values = dict(pair.split("=", 1) for pair in pairs if "=" in pair)
+        kept = {k: int(values[k]) for k in LOGIN_KEYS if values.get(k, "").isdigit()}
+        rows.append((device_name(sys_root, device), kept))
+    return rows
+
+
 def logins(cgroup_root, sys_root):
     """[(user, device name, {key: value})] from each user-<uid>.slice's io.stat, with the
     LOGIN_KEYS it shows (cost.usage only where iocost is on)."""
@@ -234,11 +251,18 @@ def logins(cgroup_root, sys_root):
     for entry in sorted(os.listdir(base)) if os.path.isdir(base) else []:
         match = USER_SLICE.match(entry)
         stat = read(os.path.join(base, entry, "io.stat")) if match else None
-        for line in (stat or "").splitlines():
-            device, *pairs = line.split()
-            values = dict(pair.split("=", 1) for pair in pairs if "=" in pair)
-            kept = {k: int(values[k]) for k in LOGIN_KEYS if values.get(k, "").isdigit()}
-            rows.append((name_of(int(match[1])), device_name(sys_root, device), kept))
+        rows += [(name_of(int(match[1])), device, kept) for device, kept in io_stat(stat, sys_root)]
+    return rows
+
+
+def services(cgroup_root, sys_root, devices):
+    """[(service, device name, {key: value})] from the io.stat of each service directly
+    under system.slice, on DEVICES (names) only, as logins() reads a login's."""
+    rows = []
+    base = os.path.join(cgroup_root, "system.slice")
+    for entry in sorted(os.listdir(base)) if devices and os.path.isdir(base) else []:
+        stat = read(os.path.join(base, entry, "io.stat")) if entry.endswith(".service") else None
+        rows += [(entry, device, kept) for device, kept in io_stat(stat, sys_root) if device in devices]
     return rows
 
 
@@ -325,7 +349,7 @@ def label(value):
     return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
 
-def textfile(job_rows, login_rows, pressure_rows, now, ids=None, mount_rows=(), local=None):
+def textfile(job_rows, login_rows, pressure_rows, now, ids=None, mount_rows=(), local=None, service_rows=()):
     out, ids, local = [], ids or {}, local or {}
 
     def family(name, kind, text, rows):
@@ -364,6 +388,15 @@ def textfile(job_rows, login_rows, pressure_rows, now, ids=None, mount_rows=(), 
     for name, key, text, scale in LOGIN_FAMILIES:
         family(name, "counter", text,
                [({"user": u, "device": d}, v[key] * scale) for u, d, v in login_rows if key in v])  # fmt: skip
+    for side, key in (
+        ("read_bytes", "rbytes"),
+        ("written_bytes", "wbytes"),
+        ("read_ios", "rios"),
+        ("written_ios", "wios"),
+    ):
+        family(f"io_usage_service_{side}_total", "counter",
+               f"What a system service did on the disk under a measured mount (io.stat {key}).",
+               [({"service": s, "device": d}, v[key]) for s, d, v in service_rows if key in v])  # fmt: skip
     family("io_usage_device_mount", "gauge", "The local disk under a measured mount (1).",
            [({"device": d, "mountpoint": m}, 1) for d, m in mount_rows])  # fmt: skip
     family("io_usage_slice_pressure_seconds_total", "counter", "Time the slice's tasks waited for I/O (io.pressure).",
@@ -387,9 +420,11 @@ def run(cfg, now=None):
     counted = carry(live, state)
     for cgroup, job_id in ids.items():
         state[cgroup]["job_id"] = job_id
+    mounts = device_mounts(cfg.get("mounts", []), cfg["sys_root"])
     text = textfile(counted, logins(cfg["cgroup_root"], cfg["sys_root"]), pressure(cfg["cgroup_root"], cfg["slices"]),
-                    now, ids, device_mounts(cfg.get("mounts", []), cfg["sys_root"]),
-                    job_local(cfg["cgroup_root"], cfg["sys_root"], live))  # fmt: skip
+                    now, ids, mounts,
+                    job_local(cfg["cgroup_root"], cfg["sys_root"], live),
+                    services(cfg["cgroup_root"], cfg["sys_root"], {device for device, _ in mounts}))  # fmt: skip
     os.makedirs(os.path.dirname(os.path.abspath(cfg["state_file"])), exist_ok=True)
     write_atomic(cfg["state_file"], json.dumps(state), mode=0o600)
     write_textfile(cfg["textfile"], text)
