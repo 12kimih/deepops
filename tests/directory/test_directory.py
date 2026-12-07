@@ -72,6 +72,12 @@ class Tree(unittest.TestCase):
         self.assertEqual(entry(got, f"uid=bob,ou=people,{SUFFIX}")["attributes"]["userPassword"], [])
         self.assertNotIn("$y$", str(got["entries"]), "no hash among the logged entries")
 
+    def test_an_account_whose_password_is_the_hosts_has_none_here(self):
+        for shadow in (None, SHADOW):
+            got = build(shadow=shadow, host_password=["alice"])
+            self.assertEqual(entry(got, f"uid=alice,ou=people,{SUFFIX}")["attributes"]["userPassword"], [])
+            self.assertNotIn(f"uid=alice,ou=people,{SUFFIX}", got["secrets"])
+
     def test_someone_the_source_no_longer_holds_keeps_their_password(self):
         got = build(shadow={"alice": SHADOW["alice"]})
         self.assertNotIn("userPassword", entry(got, f"uid=bob,ou=people,{SUFFIX}")["attributes"])

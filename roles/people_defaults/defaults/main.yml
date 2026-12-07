@@ -28,3 +28,15 @@ people_leave_keep_days: "{{ cluster_user_stale_days }}"
 # What playbooks/utilities/people-purge.yml removes of such a person, {login} filled
 # in: each a directory below an absolute one, removed on the host where it is local.
 people_purge_paths: ["{{ people_home_root }}/{login}"]
+
+# The recovery password (vault it): the one password of the last-resort accounts
+# (people.yml role break_glass) and of root on every host, which roles/break_glass sets
+# in the host's own files, so it works with the directory down. The directory then holds
+# none for those accounts (roles/ldap_server): an old one there would let them in too.
+# root's is for the console: Debian's rescue and emergency modes ask root's password and
+# no other, while sshd refuses root a password (PermitRootLogin prohibit-password, its
+# default). At least 16 characters, random: the BMCs may take the same one
+# (bmc_password), at most 20 there, and IPMI 2.0 hands anyone on their network a hash to
+# guess against. Change it here and run break-glass.yml (and bmc.yml) to hand it over.
+# "": each host keeps the passwords it has.
+break_glass_password: ""

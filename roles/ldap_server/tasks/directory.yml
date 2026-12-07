@@ -24,7 +24,8 @@
            shadow=(ansible_facts.getent_shadow if ldap_server_password_source == 'shadow' else none),
            exclusive=directory_groups_exclusive, ends=people_login_ends,
            policy=ldap_server_password_policy, checker=ldap_server_password_checker,
-           allow_empty=directory_allow_empty) }}
+           allow_empty=directory_allow_empty,
+           host_password=(people | people_with_role('break_glass') if break_glass_password | length > 0 else [])) }}
   register: ldap_server_sync
 
 # A person is never deleted from the directory: one the roster does not know stays until

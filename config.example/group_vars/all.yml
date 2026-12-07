@@ -579,6 +579,11 @@ docker_iptables_enabled: true
 # read live from /root/.ssh/*.pub there and pinned to their address with from=: a
 # host's root_access_source (host_vars), else its ansible_host; it must be an IP.
 #root_access_from_hosts: "{{ groups['slurm-master'][:1] }}"  # example
+# absent: no key lets root in over SSH on any host, once the last-resort login is proven.
+#root_access_state: present
+# The recovery password of the last-resort accounts and root (roles/people_defaults):
+# 16 or more random characters, vaulted. "": each host keeps the passwords it has.
+#break_glass_password: ""
 # Docker daemon logins (root's; keep the passwords in Ansible Vault), each
 # {registry, username, password}, e.g. registry nvcr.io, username $oauthtoken. A
 # registry dropped from the list is logged out on the next run.

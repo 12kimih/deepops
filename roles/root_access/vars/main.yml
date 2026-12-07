@@ -2,6 +2,8 @@
 # Root's SSH directory: the break-glass hosts' public keys and the targets'
 # authorized_keys (sshd(8) AUTHORIZED_KEYS FILE FORMAT, root's ~/.ssh).
 _root_access_dir: /root/.ssh
+# roles/break_glass installs it.
+_root_access_check: /usr/local/libexec/break-glass-check
 # The whole authorized_keys the role writes (root_access_lines, tasks/main.yml).
 _root_access_content: |
   # Managed by roles/root_access: root on {{ root_access_from_hosts | join(', ') }} only.

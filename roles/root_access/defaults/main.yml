@@ -12,3 +12,9 @@
 # Opt-in: with an empty list the role changes nothing (it cannot know whether keys in
 # the file were someone's only way in, so turning it off does not empty the file).
 root_access_from_hosts: []
+
+# absent: no host lets root in over SSH by a key, the listed hosts included: root's
+# authorized_keys goes, wherever its keys came from. Administrators come in as themselves
+# and the last-resort account (roles/break_glass) is the way in without the directory, so
+# a host where break-glass-check does not prove that login and its sudo is refused.
+root_access_state: present

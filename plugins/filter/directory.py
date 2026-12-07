@@ -98,6 +98,7 @@ def directory_entries(
     policy=None,
     checker="",
     allow_empty=(),
+    host_password=(),
 ):
     from ansible.errors import AnsibleFilterError
 
@@ -158,7 +159,10 @@ def directory_entries(
             # Mirrored only where the source has the account: one it no longer holds (its
             # local copy retired, playbooks/utilities/retire-local-accounts.yml) keeps
             # the password the directory has; a locked one is locked here too.
-            if shadow is not None and login in shadow:
+            # HOST_PASSWORD's accounts have theirs in each host's files alone.
+            if login in host_password:
+                attrs["userPassword"] = []
+            elif shadow is not None and login in shadow:
                 hash_ = (shadow[login] or [""])[0]
                 if _usable(hash_):
                     secrets[dn] = {"userPassword": [f"{{CRYPT}}{hash_}"]}

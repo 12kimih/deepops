@@ -87,6 +87,10 @@
     - name: Keep each last-resort account in the host's files
       ansible.builtin.include_tasks: accounts.yml
 
+    - name: Set the recovery password
+      ansible.builtin.include_tasks: password.yml
+      when: break_glass_password | length > 0
+
     - name: Install the check of the last-resort login
       ansible.builtin.copy:
         src: break-glass-check
@@ -113,7 +117,7 @@
              | selectattr('value.local_password.ok', 'equalto', false) | map(attribute='key') | list }}
         _said: >-
           {{ inventory_hostname }}: the last-resort login needs the network: {{ _proof | to_json }}{{
-             '. No deploy sets its password: as root on ' ~ inventory_hostname ~ ' run passwd '
+             '. Set break_glass_password, or as root on ' ~ inventory_hostname ~ ' run passwd '
              ~ _no_password | join('; passwd ') ~ ', then run this playbook again'
              if _no_password | length > 0 else '' }}
       when: not ansible_check_mode and break_glass_offline.rc == 1

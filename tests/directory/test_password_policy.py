@@ -67,6 +67,7 @@ def variables(policy, **extra):
         "directory_allow_empty": [],
         "people_login_ends": {},
         "ldap_server_password_policy": policy,
+        "break_glass_password": "",
     }
 
 
