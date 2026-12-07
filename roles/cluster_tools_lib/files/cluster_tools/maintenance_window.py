@@ -54,7 +54,7 @@ import socket
 import sys
 import time
 
-from . import cards, config, job_cgroup, move_to_owners, notices, private_dirs, proc, rich, slurm
+from . import cards, config, dates, job_cgroup, move_to_owners, notices, private_dirs, proc, rich, slurm
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun
 from .files import write_atomic, write_textfile
@@ -102,7 +102,6 @@ DEFAULTS = {
 }
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
 TIME_FORMAT = "%Y-%m-%dT%H:%M"
-WEEKDAYS = "월화수목금토일"
 TIMEOUT = 120
 POLL = 5
 NOTIFY_EVERY = 1800  # seconds between two looks for jobs whose owners are told
@@ -145,23 +144,17 @@ def stamp(seconds):
 
 
 def day(seconds):
-    """ "2026-12-09(수) 02:00": a moment as every Korean message of the cluster writes it."""
-    t = time.localtime(seconds)
-    return f"{time.strftime('%Y-%m-%d', t)}({WEEKDAYS[t.tm_wday]}) {time.strftime('%H:%M', t)}"
-
-
-def clock(seconds):
-    return time.strftime("%H:%M", time.localtime(seconds))
+    """ "2026-12-09(수) 02:00": a moment people plan by, as dates.weekday_minute writes it."""
+    return dates.weekday_minute(seconds)
 
 
 def span(start, end):
     """ "2026-12-09(수) 02:00부터 10:00까지", the end's day too when it is another."""
-    same = time.localtime(start)[:3] == time.localtime(end)[:3]
-    return f"{day(start)}부터 {clock(end) if same else day(end)}까지"
+    return f"{day(start)}부터 {dates.moment(end, start, weekday=True)}까지"
 
 
 def line_start(title, start, end):
-    return f"{title} 시작: {day(start)}, 종료 예정 {clock(end)}"
+    return f"{title} 시작: {day(start)}, 종료 예정 {dates.moment(end, start, weekday=True)}"
 
 
 def line_extended(title, end):

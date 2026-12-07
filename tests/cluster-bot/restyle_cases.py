@@ -330,6 +330,29 @@ def fold_en(pkg):
     return fold(pkg, "en")
 
 
+# A moment late in the day, 1970-01-08 23:00 in Asia/Seoul: what comes later is the next
+# day's (cluster_tools.dates.moment).
+LATE = NOW + 9 * HOUR
+
+
+def fold_late(pkg):
+    """The fold's notice posted at 23:30: its hour ends the next day."""
+    at = LATE + HOUR // 2
+    if hasattr(pkg.slack, "fold_text"):
+        text = pkg.slack.fold_text("ko", at)
+    else:
+        text = pkg.slack.FOLD_TEXT["ko"].format(n=pkg.slack.POST_BUDGET, until="00:00")
+    return [
+        {**pkg.rich.message(text), "metadata": pkg.slack.marked("fold 1970-01-08 23"), "ts": f"{at}.000000"}
+    ]
+
+
+def idle_late(pkg):
+    """The lines of a job leaving its GPUs idle in the hour record of 23:00, its cancel the next day."""
+    lines = pkg.usage_report.idle_measured({"state": {"since": LATE - 6 * HOUR}, "util_peak": 1.0}, CFG, LATE)
+    return [{**m, "ts": f"{LATE}.000000"} for m in line(pkg, "\n".join(lines))]
+
+
 # The bot's (cluster_bot) records and requests in the administrators' channel.
 BANS = [{"ip": "192.0.2.7", "host": "login1", "jail": "sshd", "since": "1970-01-08 12:00"},
         {"ip": "198.51.100.9", "host": "login1", "jail": "sshd", "since": "1970-01-08 13:00"}]  # fmt: skip
@@ -468,6 +491,8 @@ CASES = {
     "disk": disk,
     "fold": fold,
     "fold-en": fold_en,
+    "fold-late": fold_late,
+    "idle-late": idle_late,
     "held": held,
     "decided": decided,
     "bans": bans,

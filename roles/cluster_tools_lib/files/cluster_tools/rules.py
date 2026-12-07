@@ -35,7 +35,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
 
-from . import emoji, slurm
+from . import dates, emoji, slurm
 from .config import require
 from .exits import AT_RISK, OK, UNKNOWN
 from .vocab import IO_OVER, IO_SHARE
@@ -401,7 +401,7 @@ def scratch(user, cfg, prom, now):
 
     total = sum(series(prom, "scratch_space_purge_due_bytes" + who, ()).values())
     first = min(series(prom, "scratch_space_purge_next_timestamp_seconds" + who, ()).values(), default=now)
-    day = time.strftime("%Y-%m-%d", time.localtime(first))
+    day = dates.day(first)
     # A cleanup on report removes nothing (cluster_tools.enforcement): said, never a date.
     if not all(series(prom, "scratch_space_purge_enforced", ()).values() or [1]):
         from .enforcement import REPORT_ONLY
@@ -594,7 +594,7 @@ def ssh(user, cfg, prom, now):
         n, cap = int(counts.get(host, 0)), int(refuse[host])
         limit = f"{int(window.get(host, 600) // 60)}분에 {cap}번"
         if until.get(host, 0) > now:
-            when = time.strftime("%H:%M", time.localtime(until[host])) + "까지 새 접속 거부"
+            when = dates.moment(until[host], now) + "까지 새 접속 거부"
             parts.append(Part(host[0], f"{n}번", limit, "act", when))
         elif n >= warn.get(host, cap):
             parts.append(Part(host[0], f"{n}번", limit, "warn", f"{cap}번 도달 시 새 접속 거부"))
@@ -680,7 +680,7 @@ def membership(user, cfg, now, ends=None):
         )
     soon = date.fromisoformat(ends) - date.fromtimestamp(now) <= timedelta(days=14)
     return row("membership-end", f"종료일 {ends}", "", "warn" if soon else "ok",
-               f"{date.fromisoformat(ends) + timedelta(days=1)}부터 새 잡 제출 보류")  # fmt: skip
+               f"{dates.day(date.fromisoformat(ends) + timedelta(days=1))}부터 새 잡 제출 보류")  # fmt: skip
 
 
 def overview(user, cfg, uid=None, prom=None, load=slurm.load, now=None, here=True, ends=None):

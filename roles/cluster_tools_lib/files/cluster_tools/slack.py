@@ -92,8 +92,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime
 
-from . import rich
+from . import dates, rich
 from .files import count_in_textfile
 from .prom import key
 from .render import printable, width
@@ -180,6 +181,13 @@ FOLD_TEXT = {
 }
 
 
+def fold_text(language, now):
+    """The fold's notice in LANGUAGE posted at NOW: the posts until the hour ends go in its
+    thread (00:00 of the next day after 23:xx, its date said: dates.moment)."""
+    until = dates.moment(datetime.fromtimestamp(now + 3600).replace(minute=0, second=0), now)
+    return FOLD_TEXT[language].format(n=POST_BUDGET, until=until)
+
+
 class Error(RuntimeError):
     """Slack refused or could not be reached; str() says which method and why. CODE is
     Slack's error when it answered and refused (ok false: invalid_auth, token_revoked),
@@ -225,7 +233,7 @@ class DailyLog:
         payload fields this reply carries, and "attachments" it shows) under today's
         message, in order."""
         now = time.time() if now is None else now
-        day = time.strftime("%Y-%m-%d", time.localtime(now))
+        day = dates.day(now)
         if self._cid is None:
             self._cid = channel_id(slack, self.channel)
         cid, start = self._cid, _day_start(now)
@@ -514,8 +522,7 @@ class Slack:
             found = [m["ts"] for m in recent if _key(m) == (key, 0)]
             if found:
                 return found[0]
-            until = time.strftime("%H:00", time.localtime(now + 3600))  # the key's hour ends
-            text = FOLD_TEXT[self.language(channel)].format(n=POST_BUDGET, until=until)
+            text = fold_text(self.language(channel), now)
             ts = self._send(cid, rich.message(text), None, marked(key))
         except Error as e:
             print(f"slack: {channel}: posts not folded: {e}", file=sys.stderr)
@@ -1191,7 +1198,7 @@ def revise(slack, channel, ts, text, blocks=None, metadata=None, *, key, thread_
         version = f"{key} {(before.get('edited') or {}).get('ts') or before['ts']}"
         thread = replies(slack, channel, parent) if thread_ts or before.get("reply_count") else []
         if not any(recorded(r) == version for r in thread):
-            label = EARLIER_TEXT[slack.language(channel)].format(when=time.strftime("%Y-%m-%d %H:%M"))
+            label = EARLIER_TEXT[slack.language(channel)].format(when=dates.minute(time.time()))
             entry = copies(f"_{label}_", [before])
             if before.get("attachments"):
                 entry[1] = (*entry[1], before["attachments"])

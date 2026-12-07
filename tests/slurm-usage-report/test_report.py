@@ -817,9 +817,9 @@ class WeeklyTests(unittest.TestCase):
         text, blocks = report.render_week(rows, 5, top=2, now=7 * 86400)
         self.assertIn("GPU 할당 250시간, GPU 유휴 130시간 (52%)", text)
         self.assertEqual(
-            blocks[0]["text"]["text"], ":bar_chart: 주간 GPU 사용 현황  01-01 09:00 ~ 01-08 09:00"
+            blocks[0]["text"]["text"], ":bar_chart: 주간 GPU 사용 현황  1970-01-01 09:00 ~ 1970-01-08 09:00"
         )
-        self.assertTrue(text.startswith("주간 GPU 사용 현황 01-01 09:00 ~ 01-08 09:00: "), text)
+        self.assertTrue(text.startswith("주간 GPU 사용 현황 1970-01-01 09:00 ~ 1970-01-08 09:00: "), text)
         body = rich.read([b for b in blocks if b["type"] not in ("header", "context")])
         self.assertIn("*GPU 할당 시간*\n250시간", body, "the label names the measure, the value the hours")
         self.assertIn("*GPU 유휴 시간*\n130시간 (52%)", body)

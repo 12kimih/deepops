@@ -29,6 +29,7 @@ import pwd
 import sys
 import time
 
+from . import dates
 from .config import require
 from .files import write_textfile
 from .prom import key, render
@@ -160,9 +161,9 @@ def refused_text(window, count, refuse, until):
     return f"{REFUSED}: {until}까지\n이유: 최근 {window}분 새 접속 {count}번 (차단 기준 {refuse}번)"
 
 
-def message(data, cfg):
-    """The refusal, in Korean, as sshd shows it to the person."""
-    until = time.strftime("%H:%M", time.localtime(data["blocked_until"]))
+def message(data, cfg, now):
+    """The refusal, in Korean, as sshd shows it to the person at NOW."""
+    until = dates.moment(data["blocked_until"], now)
     count = max(len(data.get("sessions") or ()), cfg["refuse_sessions"])
     return f"{refused_text(cfg['window_minutes'], count, cfg['refuse_sessions'], until)}\n{cfg['docs_url']}"
 
@@ -176,7 +177,7 @@ def account(cfg, login, now):
         s.save()
     if allowed:
         return 0
-    print(message(s.data, cfg))  # shown by sshd to a password login (the gate logs it)
+    print(message(s.data, cfg, now))  # shown by sshd to a password login (the gate logs it)
     return REFUSE
 
 

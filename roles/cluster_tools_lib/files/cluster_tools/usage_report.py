@@ -60,6 +60,7 @@ from datetime import datetime
 from . import (
     cards,
     config,
+    dates,
     disk_report,
     enforcement,
     io_report,
@@ -313,7 +314,7 @@ def render_week(rows, threshold, days=WEEK_DAYS, top=cards.TOP, now=None):
     share = idle / held if held else 0
     end = time.time() if now is None else now
     # From and to the run's own minute: a week of 7 x 24 hours, not 8 calendar days.
-    period = f"{datetime.fromtimestamp(end - days * 86400):%m-%d %H:%M} ~ {datetime.fromtimestamp(end):%m-%d %H:%M}"
+    period = dates.period(end - days * 86400, end)
     head = f"{WEEK_TITLE} {period}: GPU 할당 {hours_text(held)}, GPU 유휴 {hours_text(idle)} ({share:.0%})"
     note = f"GPU 유휴 시간: 할당받은 GPU의 사용률이 {util_at_most(threshold)}였던 시간, 1분 단위 집계."
     return head, [
@@ -417,8 +418,8 @@ def idle_measured(j, cfg, now, cancelled=False):
     if j.get("util_peak") is not None:
         out.append(f"  - 최근 {cfg['idle_hours']:g}시간 최대 사용률: {j['util_peak']:g}%")
     if cfg["cancel_after_hours"] > 0 and not cancelled:
-        at = time.localtime(ladder.at(j["state"], cfg["cancel_after_hours"] * 3600))
-        out.append(f"  - 자동 취소 예정: {time.strftime('%H:%M', at)} (유휴 지속 시)")
+        at = ladder.at(j["state"], cfg["cancel_after_hours"] * 3600)
+        out.append(f"  - 자동 취소 예정: {dates.moment(at, now)} (유휴 지속 시)")
     return out
 
 
@@ -473,7 +474,7 @@ def hour_line(report, cancelled=(), hot=()):
     avg = avg_util(report["jobs"])
     waiting = sum(p["jobs"] for p in report["pending"].values())
     parts = [
-        f"**{datetime.fromtimestamp(report['now']):%H:%M}**",
+        f"**{dates.moment(report['now'], report['now'])}**",
         f"GPU {alloc}/{total}장 할당 ({100 * alloc / total:.0f}%), 평균 GPU 사용률 "
         + (f"{avg:.0f}%" if avg is not None else "알 수 없음"),
         f"대기 중인 잡 {waiting}개",
@@ -510,8 +511,8 @@ def status_card(report, cfg):
     avg_text = f"{avg:.0f}%" if avg is not None else "알 수 없음"
     pend_jobs = sum(p["jobs"] for p in report["pending"].values())
     pend_gpus = sum(p["gpus"] for p in report["pending"].values())
-    now = datetime.fromtimestamp(report["now"])
-    text = f"{DAY_TITLE} {now:%Y-%m-%d %H:%M}: GPU {alloc}/{total}장 할당 ({100 * alloc / total:.0f}%), 평균 GPU 사용률 {avg_text}, {IDLE_JOB} {len(report['idle'])}개"
+    now = dates.minute(report["now"])
+    text = f"{DAY_TITLE} {now}: GPU {alloc}/{total}장 할당 ({100 * alloc / total:.0f}%), 평균 GPU 사용률 {avg_text}, {IDLE_JOB} {len(report['idle'])}개"
     facts = [
         ("GPU 할당", f"{alloc}/{total}장 ({100 * alloc / total:.0f}%)", ""),
         ("평균 GPU 사용률", avg_text, ""),
@@ -521,7 +522,7 @@ def status_card(report, cfg):
     ]
     # The time the card stands for in its header, where it is read first (owner 2026-11-30:
     # small print went unseen).
-    blocks = [cards.status("usage", f"{now:%Y-%m-%d %H:%M} 기준"), cards.facts(facts)]
+    blocks = [cards.status("usage", f"{now} 기준"), cards.facts(facts)]
     if report.get("hours") is not None:  # today so far (record_day); None: Prometheus did not answer
         blocks += hours_part(report["hours"])
     owners = by_owner(report["idle"])
@@ -624,7 +625,8 @@ def nodes_section(reasons):
     """The nodes that cannot run jobs (drain or down: the table's 상태), with why."""
     if not reasons:
         return []
-    rows = [(n, node_state_ko(st), since.replace("T", " ")[:16], u, why) for n, st, since, u, why in reasons]
+    rows = [(n, node_state_ko(st), dates.minute(datetime.fromisoformat(since)) if since else "", u, why)
+            for n, st, since, u, why in reasons]  # fmt: skip
     down = table(("노드", "상태", "시작 시각", "설정한 사람", "사유"), rows)
     return cards.part(DOWN_TITLE, down)
 
@@ -910,7 +912,7 @@ def report_once():
         idle=analyze(report["jobs"], gpu, window, cfg["idle_util_threshold"]),
     )
     # Today's GPU-hours so far, for the day message (a preview's too).
-    report["hours"] = day_hours(cfg, datetime.fromtimestamp(now).strftime("%Y-%m-%d"), now)
+    report["hours"] = day_hours(cfg, dates.day(now), now)
     track_idle(report["idle"], state["idle"], now, window)
     # Whom this run tells: a preview tells no one, and records nothing.
     report["due"] = (
@@ -1032,7 +1034,7 @@ def weekly(cfg, args):
         text, blocks = mentioning(
             cfg["admin_mention"], *render_repeaters(heavy, weeks, collect_slurm(now)["jobs"], cfg)
         )
-        week = time.strftime("%G-W%V", time.localtime(now))
+        week = dates.week(now)
         to_channel(slack, args.to, cfg["admin_channel"], text, blocks, cls="action",
                    key=f"repeaters {week} {','.join(heavy)}", repeat=6 * 86400)  # fmt: skip
     if not preview:
@@ -1108,7 +1110,7 @@ def disk(cfg, args):
         )
     )  # fmt: skip
     card, thread = disk_report.render(data, people=set(cfg["people"]), stale_days=cfg["stale_days"])
-    stamp = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+    stamp = dates.day(now)
     failures = []
     if preview:
         post_thread(slack, preview_channel(slack, args.to) or cfg["channel"], card, thread)
@@ -1121,7 +1123,7 @@ def disk(cfg, args):
             kept = keep(slack, cfg["channel"], f"{DISK_KEY} {stamp}", card, thread,
                         legacy=lambda m: (m.get("text") or "").startswith(
                             tuple(f"{t} {stamp}" for t in cards.status_titles("disk"))))  # fmt: skip
-            if stamp == datetime.fromtimestamp(time.time()).strftime("%Y-%m-%d"):  # today's alone
+            if stamp == dates.day(time.time()):  # today's alone
                 pin_only(slack, kept["channel"], kept["ts"], DISK_KEY, now - PIN_LOOKBACK)
         except (RuntimeError, OSError) as e:
             failures.append(f"posting the disk report: {e}")
@@ -1342,7 +1344,9 @@ def io(cfg, args):
         real = [j for j in jobs[key] if enforced(j)]
         only_said = [j for j in jobs[key] if not enforced(j)]
         if real:
-            cancel += io_report.cancel_lines(real, max(ladder.at(records[key], after), now + warn), after)
+            cancel += io_report.cancel_lines(
+                real, max(ladder.at(records[key], after), now + warn), after, now
+            )
         if only_said:
             cancel += io_report.report_lines(only_said, after)
         return io_report.dm_text(item, cfg["io_share"], slow(item), window, cancel)
@@ -1405,7 +1409,7 @@ def io(cfg, args):
                                            "said": f"디스크 사용률 {io_report.percent(disk['busy'])}"}  # fmt: skip
     # The day's list of what a cancel on report only would have done, to the
     # administrators once a day: the day before's, at the first run of a new day.
-    today = time.strftime("%Y-%m-%d", time.localtime(now))
+    today = dates.day(now)
     said_day = (state.get("would_day") or {}).get("day") or today  # a dict: side_state keeps only those
     if not preview and said_day != today:
         text = io_would_text(would, said_day)
@@ -1426,7 +1430,7 @@ def io(cfg, args):
 
 
 def io_day(entry):
-    return time.strftime("%Y-%m-%d", time.localtime(entry.get("t", 0)))
+    return dates.day(entry.get("t", 0))
 
 
 def io_would_text(would, day):
@@ -1439,8 +1443,7 @@ def io_would_text(would, day):
     return "\n".join(
         [f"I/O rule, on report only, {day}: would have cancelled (nothing was)"]
         + [
-            f"- {time.strftime('%H:%M', time.localtime(t))} {escape(user)}: {escape(what)}, "
-            f"{io_report.percent(share)} of `{mount}`"
+            f"- {dates.moment(t, t)} {escape(user)}: {escape(what)}, {io_report.percent(share)} of `{mount}`"
             for t, user, what, mount, share in rows
         ]  # fmt: skip
     )
@@ -1516,7 +1519,7 @@ def ssh(cfg, args):
         texts.append((k, user, ssh_text(user, host, int(n), int(warn[host]), int(refuse.get(host, 0)),
                                         int(window.get(host, 0) // 60))))  # fmt: skip
     for (host, user, start), k in zip(blocked, block_keys):
-        until = time.strftime("%H:%M", time.localtime(untils.get((host, user), start)))
+        until = dates.moment(untils.get((host, user), start), now)
         n = int(counts.get((host, user), 0))
         texts.append((k, user, ssh_text(user, host, n, int(warn.get(host, 0)), int(refuse.get(host, 0)),
                                         int(window.get(host, 0) // 60), until=until)))  # fmt: skip
@@ -1644,7 +1647,7 @@ def record_day(slack, cfg, state, report, cancelled, hot, failures):
     holds the records, never edited or deleted, so a lost state loses none. The first run
     of a new day edits the last day's message once more into that day's summary
     (day_summary), its thread untouched, and starts the new day's."""
-    today = datetime.fromtimestamp(report["now"]).strftime("%Y-%m-%d")
+    today = dates.day(report["now"])
     day = state["day"]
     if day.get("date") and day["date"] != today:
         try:
@@ -1667,7 +1670,7 @@ def record_day(slack, cfg, state, report, cancelled, hot, failures):
     except (RuntimeError, OSError) as e:
         failures.append(f"pinning the day message: {e}")
     append(slack, day["kept"]["channel"], day["kept"]["ts"], hour_record(report, cfg, cancelled, hot),
-           f"{key} {datetime.fromtimestamp(report['now']):%H:%M}")  # fmt: skip
+           f"{key} {dates.moment(report['now'], report['now'])}")  # fmt: skip
 
 
 def io_recent(cfg, since):

@@ -485,7 +485,16 @@ and `cards.part`, `cards.sub` and `cards.facts` refuse a title that breaks the r
 message's header (a status message, an administrators' log, a DM, the bot's Home tab) is
 built in `cluster_tools.cards` (`title`, `status`, `notice`), which refuses such a title
 too; a notice the user docs wrote keeps its own title (`cards.announcement`). A header
-built anywhere else fails `tests/cluster-tools-lib/test_cards.py` (owner 2026-12-07).
+built anywhere else fails `tests/cluster-tools-lib/test_cards.py` (owner 2026-12-07). Every
+date, time and period a message shows takes one form, ISO's date and the 24-hour clock
+(`cluster_tools.dates`: "2026-12-07", "2026-12-07 14:00", a period "2026-11-30 14:00 ~
+2026-12-07 14:00"; a moment shows its clock alone, "14:00", only on the message's own day,
+so a cancel at 01:00 told at 23:00 says "2026-12-08 01:00"; a maintenance notice adds the
+weekday);
+`tests/cluster-tools-lib/test_dates.py` fails on a date formatted anywhere else but
+what no message shows, each named there. `cluster-bot restyle` gives an earlier
+message's dates their year (the weekly period, the disk card's last report) and a time to
+come that fell on the next day its date (from the message's own time).
 
 A job leaves its GPUs idle (named in Slack by `IDLE_JOB` in `cluster_tools.usage_report`)
 when it has run for `slurm_usage_report_idle_hours` and every GPU it holds stayed at or
@@ -510,7 +519,7 @@ criteria in the settings' figures. The words are the tool's, as every other rule
 site sets the thresholds.
 
 Every Monday (`slurm_usage_report_weekly_schedule`) it also posts the week ("주간 GPU
-사용 현황"): the GPU-hours jobs held and how many sat idle (at or under the idle threshold
+사용 현황", its period in the header, "2026-11-30 09:00 ~ 2026-12-07 09:00"): the GPU-hours jobs held and how many sat idle (at or under the idle threshold
 for the minute), then "상위 사용자" as every GPU status message shows it, as plain
 names: it mentions no one and ranks no one by idle hours. It touches no job; seeing the
 numbers is the point. Someone over both `slurm_usage_report_repeat_idle_gpu_hours`

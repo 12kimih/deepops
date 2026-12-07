@@ -42,7 +42,7 @@ import time
 from collections import namedtuple
 from pathlib import Path
 
-from cluster_tools import cards, emoji, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import cards, dates, emoji, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.usage_report import DAY_TITLE  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
     key_of,
@@ -217,7 +217,7 @@ class Context:
 
     def __init__(self, ids, user, known=None, notes=None, seen=None, seen_path=None, today=None, alerts=None):
         self.ids, self.user, self.known, self.alerts = ids, user, dict(known or {}), alerts
-        self.today = today or time.strftime("%Y-%m-%d")  # the day the run's dates compare with
+        self.today = today or dates.day(time.time())  # the day the run's dates compare with
         self.notes, self.seen, self.seen_path = notes or {}, seen or {}, seen_path
         self._recorded = {e["ts"]: nid for nid, e in self.seen.items() if isinstance(e, dict) and e.get("ts")}
         self._sites = {n[: n.index("/news/") + len("/news/")] for n in self.notes if "/news/" in n}
@@ -274,7 +274,7 @@ def title(m):
 
 
 def day(ts):
-    return time.strftime("%Y-%m-%d", time.localtime(float(ts)))
+    return dates.day(float(ts))
 
 
 def survey(messages, ctx):

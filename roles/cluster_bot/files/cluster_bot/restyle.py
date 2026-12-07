@@ -42,7 +42,7 @@ from collections import Counter, namedtuple
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from cluster_tools import cards, emoji, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import cards, dates, emoji, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cluster_bot)
     FOLD_TEXT,
     Error,
@@ -641,7 +641,7 @@ def _disk_tops(m, ctx):
 # week (posted at its period's end, which its header names to the minute from 2026-11-29).
 _DAY_HEAD = re.compile(rf".*{DAY_TITLE}  (\d{{4}}-\d\d-\d\d)(?: (\d\d:\d\d) 기준)?")
 _WEEK_HEAD = re.compile(
-    rf".*{usage_report.WEEK_TITLE}  \d\d-\d\d(?: \d\d:\d\d)? ~ (\d\d-\d\d)(?: (\d\d:\d\d))?"
+    rf".*{usage_report.WEEK_TITLE}  (?:\d{{4}}-)?\d\d-\d\d(?: \d\d:\d\d)? ~ ((?:\d{{4}}-)?\d\d-\d\d)(?: (\d\d:\d\d))?"
 )
 # The lists of GPU-hours before 2026-12-03 (a day's figures summed from its thread, no
 # idle share), each drawn again as today's. The list of 2026-12-03 ("GPU 시간 상위") has
@@ -662,6 +662,8 @@ def _window(header, ts):
         return None
     if ts:  # posted when its week ended, to the second
         end = float(ts)
+    elif len(week[1]) > len("01-01"):  # its header's end, its year said (cluster_tools.dates)
+        end = datetime.strptime(f"{week[1]} {week[2] or '00:00'}", "%Y-%m-%d %H:%M").timestamp()
     else:  # its header's end, in the year that puts it last
         today = datetime.now()
         when = datetime.strptime(f"{today.year}-{week[1]} {week[2] or '00:00'}", "%Y-%m-%d %H:%M")
@@ -679,7 +681,7 @@ def _gpu_hours(m, ctx):
     head = next((b for b in m["blocks"] if b.get("type") == "header"), None)
     text = head["text"]["text"] if head else ""
     window = _window(text, m.get("ts")) if head else None
-    if window is None or ctx.hours is None or f"{datetime.now():%Y-%m-%d}" in text:
+    if window is None or ctx.hours is None or dates.day(datetime.now()) in text:
         return m
     rows = ctx.hours(*window)
     if rows is None:
@@ -890,6 +892,91 @@ def _fold_until(m):
     return m
 
 
+# The dates a message wrote without their year until 2026-12-07 (owner: one form for
+# every date a message shows, cluster_tools.dates): the weekly status message's period
+# after its title, and the disk card's last report of a host. The year is the one the
+# message was posted in (its ts), or its header's date; a month and day past that moment
+# are the year before.
+_NO_YEAR_PERIOD = re.compile(
+    rf"({re.escape(usage_report.WEEK_TITLE)} {{1,2}})(\d\d-\d\d)((?: \d\d:\d\d)?) ~ (\d\d-\d\d)((?: \d\d:\d\d)?)"
+)
+_NO_YEAR_REPORT = re.compile(r"\(마지막 보고 (\d\d-\d\d) (\d\d:\d\d)\)")
+_DATED = re.compile(r"\d{4}-\d\d-\d\d")
+
+
+def _years(m):
+    """Each date M wrote without its year (_NO_YEAR_PERIOD, _NO_YEAR_REPORT) with it, as
+    cluster_tools.dates writes it today; without a ts or a dated header it stays."""
+    head = next((b["text"]["text"] for b in m["blocks"] if b.get("type") == "header"), "")
+    dated = _DATED.search(head)
+    if m.get("ts"):
+        at = datetime.fromtimestamp(float(m["ts"]))
+    elif dated:
+        at = datetime.strptime(dated[0], "%Y-%m-%d")
+    else:
+        return m
+
+    def year(month_day):
+        return f"{at.year - (month_day > f'{at.month:02d}-{at.day:02d}')}-{month_day}"
+
+    def change(text):
+        text = _NO_YEAR_PERIOD.sub(lambda f: f"{f[1]}{year(f[2])}{f[3]} ~ {year(f[4])}{f[5]}", text)
+        return _NO_YEAR_REPORT.sub(lambda f: f"(마지막 보고 {year(f[1])} {f[2]})", text)
+
+    return _texts_changed(m, change)
+
+
+# A time to come written as a clock alone until 2026-12-07 (owner: a moment on another
+# day than the message's says its date, cluster_tools.dates.moment): an idle job's
+# cancel, the I/O cancel, a refused login's end, the fold's end and a maintenance
+# window's end. Each (pattern with the clock as "c", whether the date is written with
+# its weekday, as the maintenance notices write a day).
+def _fold_end(language):
+    before, after = FOLD_TEXT[language].split("{until}")
+    return (
+        re.escape(before).replace(re.escape("{n}"), r"\d+") + r"(?P<c>\d\d:\d\d)(?=" + re.escape(after) + ")"
+    )
+
+
+FUTURE_CLOCKS = (
+    (r"자동 취소 예정: (?P<c>\d\d:\d\d)(?= \(유휴 지속 시\))", False),
+    (r"\(지속 시 (?P<c>\d\d:\d\d)\)", False),
+    (r"(?P<c>\d\d:\d\d)까지 새 접속 거부", False),
+    (r"새 SSH 접속 차단: (?P<c>\d\d:\d\d)까지", False),
+    (_fold_end("en"), False),
+    (_fold_end("ko"), False),
+    (r"종료 예정 (?P<c>\d\d:\d\d)(?![\d(])", True),
+)
+
+
+def _next_day_clocks(m):
+    """Each time to come of FUTURE_CLOCKS that a clock alone set before the message's own
+    moment (its ts): the next day's, its date said as cluster_tools.dates.moment says it.
+    Without a ts it stays."""
+    if not m.get("ts"):
+        return m
+    posted = datetime.fromtimestamp(float(m["ts"]))
+
+    def dated(found, weekday):
+        if re.search(r"(?:\d{4}-\d\d-\d\d|\(\S\)) $", found.string[: found.start("c")]):
+            return found[0]  # its day said already
+        hour, minute = map(int, found["c"].split(":"))
+        at = posted.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if at >= posted.replace(second=0, microsecond=0):
+            return found[0]
+        shown = dates.moment(at + timedelta(days=1), posted, weekday=weekday)
+        return (
+            found[0][: found.start("c") - found.start()] + shown + found[0][found.end("c") - found.start() :]
+        )
+
+    def change(text):
+        for pattern, weekday in FUTURE_CLOCKS:
+            text = re.sub(pattern, lambda f, w=weekday: dated(f, w), text)
+        return text
+
+    return _texts_changed(m, change)
+
+
 # Each header of the administrators' messages that held a count until 2026-12-07 (owner:
 # a title is a name, how many the first line below it): (pattern, match -> (today's
 # name, the line)).
@@ -944,6 +1031,8 @@ RULES = (
     Rule("today's words", "2026-11-30", _todays_words),
     Rule("a day log titled by its name", "2026-12-07", _day_log),
     Rule("a count below its title", "2026-12-07", _count_below_title),
+    Rule("each date with its year", "2026-12-07", _years),
+    Rule("a time to come on its day", "2026-12-07", _next_day_clocks),
     Rule("the accounts' total in the note", "2026-12-03", _others_total),
     Rule("the time in the header", "2026-11-30", _time_in_header),
     Rule("the thread's lists in the note", "2026-11-30", _pointer_in_note),
@@ -1052,9 +1141,7 @@ def context(log, rules_path=None, now=None):
         try:
             return usage_report.collect_hours(prom, float(threshold), start, end)
         except Exception as e:  # noqa: BLE001 - that message keeps its list; say why
-            log(
-                f"the GPU-hours of {datetime.fromtimestamp(start):%Y-%m-%d %H:%M} are not known ({rules.reason(e)})"
-            )
+            log(f"the GPU-hours of {dates.minute(start)} are not known ({rules.reason(e)})")
             return None
 
     return Context(hidden=tuple(disk_report.where(*k) for k in (data or {}).get("hidden", [])),
