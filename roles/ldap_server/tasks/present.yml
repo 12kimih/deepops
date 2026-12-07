@@ -47,6 +47,16 @@
     update_cache: true
     cache_valid_time: 3600
 
+- name: Install the password check module and cracklib's tools
+  repo_package:
+    use: apt
+    name: "{{ ldap_server_refused_passwords_packages }}"
+    state: present
+  when: ldap_server_refused_passwords | length > 0
+
+- name: Build the refused passwords
+  ansible.builtin.import_tasks: refused_passwords.yml
+
 - name: Start slapd
   systemd_unit:
     name: slapd

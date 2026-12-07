@@ -139,6 +139,22 @@ class Tree(unittest.TestCase):
         empty = entry(build(), f"cn=people,ou=policies,{SUFFIX}")["attributes"]
         self.assertEqual(sorted(k for k, v in empty.items() if v and k.startswith("pwd")), ["pwdAttribute"])
 
+    def test_a_check_module_on_people_only_and_only_where_it_runs(self):
+        quality = {"pwdCheckQuality": 2}
+        people = entry(build(policy=quality, checker="minQuality 0\n"), f"cn=people,ou=policies,{SUFFIX}")
+        attrs = people["attributes"]
+        self.assertIn("pwdPolicyChecker", attrs["objectClass"])
+        self.assertEqual(
+            (attrs["pwdUseCheckModule"], attrs["pwdCheckModuleArg"]), (["TRUE"], ["minQuality 0\n"])
+        )
+        services = entry(build(policy=quality, checker="minQuality 0\n"), f"cn=services,ou=policies,{SUFFIX}")
+        self.assertNotIn("pwdPolicyChecker", services["attributes"]["objectClass"])
+        off = entry(build(policy=quality), f"cn=people,ou=policies,{SUFFIX}")["attributes"]
+        self.assertEqual((off["pwdUseCheckModule"], off["pwdCheckModuleArg"]), ([], []), "off removes them")
+        self.assertNotIn("pwdPolicyChecker", off["objectClass"])
+        with self.assertRaisesRegex(Exception, "pwdCheckQuality 1 or 2"):
+            build(policy={}, checker="minQuality 0\n")
+
     def test_an_unknown_policy_attribute_stops_the_build(self):
         with self.assertRaises(Exception) as caught:
             build(policy={"pwdLockot": True})
