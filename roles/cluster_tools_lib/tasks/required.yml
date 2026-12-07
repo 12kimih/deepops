@@ -5,7 +5,7 @@
 # written with. The content is compared, so there is no version to keep.
 - name: Read the live package's modules
   ansible.builtin.command:
-    argv: [sh, -c, 'cd "$1" && exec sha256sum -- *.py', sh, "{{ cluster_tools_lib_dir }}/cluster_tools"]
+    argv: [sh, -c, 'cd -P "$1" && { sha256sum -- *.py ../cluster_bot/*.py || :; }', sh, "{{ cluster_tools_lib_dir }}/cluster_tools"]
   register: cluster_tools_lib_live_modules
   changed_when: false
   check_mode: false  # read-only; --check needs the result

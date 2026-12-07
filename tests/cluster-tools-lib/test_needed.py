@@ -79,15 +79,13 @@ class Package(unittest.TestCase):
         shutil.copytree(
             ROOT / "roles" / "cluster_tools_lib", lib, ignore=shutil.ignore_patterns("__pycache__")
         )
-        for path in (lib / "tasks").glob("*.yml"):
-            path.write_text(re.sub(r"    (owner|group): root\n", "", path.read_text()))
         # Never this host's own units: a real service that imports the package would be
         # looked up and restarted.
         (self.dir / "units").mkdir()
-        release = lib / "tasks" / "release.yml"
-        text = release.read_text()
-        self.assertEqual(text.count("/etc/systemd/system"), 1)
-        release.write_text(text.replace("/etc/systemd/system", str(self.dir / "units")))
+        for path in (lib / "tasks").glob("*.yml"):
+            text = re.sub(r"    (owner|group): root\n", "", path.read_text())
+            path.write_text(text.replace("/etc/systemd/system", str(self.dir / "units")))
+        (self.dir / "roles" / "cluster_bot").symlink_to(ROOT / "roles" / "cluster_bot")
         for name in ("scripts", "plugins"):
             (self.dir / name).symlink_to(ROOT / name)
         (self.dir / "play.yml").write_text(
@@ -99,7 +97,7 @@ class Package(unittest.TestCase):
         wrote = self.dir / "wrote"
         wrote.unlink(missing_ok=True)
         variables = {"cluster_tools_lib_dir": str(self.dir / "lib"), "cluster_tools_lib_config_dir": str(self.dir / "etc"),
-                     "cluster_tools_lib_python": sys.executable, "wrote": str(wrote), "ansible_become": False, "deepops_components": {"fail2ban": "present"}, **extra}  # fmt: skip
+                     "cluster_tools_lib_python": sys.executable, "wrote": str(wrote), "ansible_become": False, "deepops_dir": str(self.dir / "deepops"), "deepops_components": {"fail2ban": "present"}, **extra}  # fmt: skip
         run = subprocess.run(
             [str(BIN / "ansible-playbook"), "-i", "localhost,", "-e", json.dumps(variables), *args, str(self.dir / "play.yml")],
             env=unrecorded.env(ANSIBLE_ROLES_PATH=f"{self.dir}/roles:{ROOT}/roles", HOME=str(self.dir)),

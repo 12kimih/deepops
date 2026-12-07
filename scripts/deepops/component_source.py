@@ -34,6 +34,7 @@ tree with uncommitted changes hashes what is on disk.
 """
 
 import ast
+import fnmatch
 import functools
 import hashlib
 import json
@@ -66,6 +67,7 @@ DEPLOYS = ("playbooks/slurm-cluster.yml", "playbooks/k8s-cluster.yml")
 SKIP_PARTS = ("molecule",)
 FILTERS, ACTIONS, MODULE_UTILS = "plugins/filter", "plugins/action", "plugins/module_utils"
 # A repository path named in a file: a script a task runs, an awk file it ships.
+REPO_GLOB = re.compile(r"\broles/[\w-]+/files/[\w./-]*\*[\w.*-]*")
 REPO_PATH = re.compile(r"\b((?:scripts|plugins)/[\w./-]+\.\w+)")
 # A config file named through inventory_dir, in a default or a config value.
 CONFIG_PATH = re.compile(r"inventory_dir\s*\}\}\s*/([\w./-]+)|inventory_dir\s*~\s*['\"]/([\w./-]+)['\"]")
@@ -391,6 +393,10 @@ class Closure:
         if rel.endswith((".yml", ".yaml", ".j2")):
             code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(("#", "{#")))
             more |= {p for p in REPO_PATH.findall(code) if not p.startswith("plugins/callback/")}
+            # Another role's files taken by a glob (roles/x/files/y/*.py: a program that is
+            # in this role's release).
+            for glob in REPO_GLOB.findall(code):
+                more |= {p for p in self.blobs if fnmatch.fnmatchcase(p, glob) and _wanted(p)}
         if rel.endswith(".py"):
             for name in re.findall(r"module_utils[./](\w+)", text):
                 more.add(f"{MODULE_UTILS}/{name}.py")
@@ -544,8 +550,6 @@ def installed_by(text):
 
 def matches(path, globs, dirs):
     """Whether PATH (files/..., templates/... of a role) is one GLOBS or DIRS install."""
-    import fnmatch
-
     under = path.split("/", 1)[1] if "/" in path else path  # below files/ or templates/
     for candidate in (path, under):
         if any(fnmatch.fnmatchcase(candidate, g) for g in globs):

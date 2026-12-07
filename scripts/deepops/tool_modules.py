@@ -27,9 +27,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import cli  # noqa: E402
+import yaml_load  # noqa: E402
 
 PACKAGE = "cluster_tools"
 LIB = "cluster_tools_lib"
+BOT = "cluster_bot"
 NAMED = re.compile(rf"\b{PACKAGE}\.([a-z_][a-z0-9_]*)")
 # Every command runs through cli (templates/command.j2); __init__ is the package itself.
 ALWAYS = ("__init__", "cli")
@@ -119,6 +121,19 @@ def content(names, modules):
     return {modules[n].name: hashlib.sha256(modules[n].read_bytes()).hexdigest() for n in names}
 
 
+def program(role, root=ROOT):
+    """ROLE's program that is in the package's release ({} for a role with none), as the
+    live package's directory names it."""
+    if role != BOT:
+        return {}
+    roster = yaml_load.load((root / "roles" / LIB / "vars" / "main.yml").read_text())[
+        "_cluster_tools_lib_roster"
+    ]
+    files = {p.name: p for p in (root / "roles" / BOT / "files" / BOT).glob("*.py")}
+    files.update({name: root / source for name, source in roster.items()})
+    return {f"../{BOT}/{n}": hashlib.sha256(p.read_bytes()).hexdigest() for n, p in files.items()}
+
+
 def main(argv):
     parser = cli.parser(__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -144,7 +159,7 @@ def main(argv):
         for role in args.names:
             wanted = runs(role, closure_of, modules)
             if wanted:
-                files = content(closure(wanted, modules), modules)
+                files = {**content(closure(wanted, modules), modules), **program(role)}
                 out[role] = {"component": component.get(role, ""), "modules": files}
     print(json.dumps(out, sort_keys=True))
     return 0

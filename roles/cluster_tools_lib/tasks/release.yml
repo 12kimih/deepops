@@ -7,7 +7,7 @@
 - name: Build the package's release on the controller
   ansible.builtin.command:
     argv: "{{ [ansible_playbook_python, role_path ~ '/files/release.py', 'build', _cluster_tools_lib_build_dir]
-              + cluster_tools_lib_modules }}"
+              + cluster_tools_lib_modules + cluster_tools_lib_programs }}"
   delegate_to: localhost
   become: false
   run_once: true
@@ -60,11 +60,26 @@
     cluster_tools_lib_configs_skip: "{{ ansible_play_role_names }}"
   when: deepops_site_run is not defined
 
+# The programs in the release (the Slack bot) start from it with the interpreter and
+# config this host has, or it does not go live. A site deploy's own plays still bring
+# both level: there the one that fails is not restarted yet, and the last play asks again.
+- name: Look for the programs that would not start from the release
+  ansible.builtin.include_tasks: programs.yml
+
 - name: Read where the live package points
   ansible.builtin.stat:
     path: "{{ cluster_tools_lib_dir }}/cluster_tools"
     get_checksum: false
   register: cluster_tools_lib_live
+
+# A bot installed before its program was in the release has a copy of its own, first on
+# its path: from here it follows the live package (files/release.py, adopt).
+- name: Let the bot's own copy of its program follow the live package
+  change_command:
+    argv: ["{{ cluster_tools_lib_python }}", -I, "{{ _cluster_tools_lib_release_tool }}", adopt,
+           "{{ cluster_tools_lib_dir }}/cluster_tools", "{{ _cluster_tools_lib_bot_copy }}"]
+    unless: [sh, -c, 'test -L "$1" || ! test -d "$1"', sh, "{{ _cluster_tools_lib_bot_copy }}"]
+  when: cluster_tools_lib_live.stat.exists
 
 # KEEP is the release the live path held, kept for a rollback; the first switch replaces
 # the package's earlier real directory, so there is none.
@@ -108,8 +123,43 @@
   check_mode: false  # read-only
   when: cluster_tools_lib_consumer_states is not skipped
 
-- name: Restart each service still running an older cluster_tools package
-  systemd_unit:
-    name: "{{ item }}"
-    state: restarted
-  loop: "{{ cluster_tools_lib_stale.stdout_lines | default([]) }}"
+# Restarted and watched: one that does not stay up puts the release before this one back,
+# with which it ran, and fails the play. Nothing else of the play has run yet.
+- name: Bring each service still running an older package onto this one
+  vars:
+    _before: "{{ (cluster_tools_lib_live.stat.lnk_target | default('')) | dirname }}"
+    _stale: "{{ cluster_tools_lib_stale.stdout_lines | default([]) | reject('in', cluster_tools_lib_not_yet) | list }}"
+  block:
+    - name: Restart each service still running an older cluster_tools package
+      change_command:
+        argv: ["{{ cluster_tools_lib_python }}", -I, "{{ _cluster_tools_lib_release_tool }}", restart,
+               "{{ item }}", "{{ _cluster_tools_lib_up_seconds }}"]
+      loop: "{{ _stale }}"
+  rescue:
+    - name: Put the release before this one back
+      change_command:
+        argv: ["{{ cluster_tools_lib_python }}", -I, "{{ _cluster_tools_lib_release_tool }}", switch,
+               "{{ cluster_tools_lib_dir }}/cluster_tools", "{{ _before }}", "{{ cluster_tools_lib_release.hash }}"]
+      when: cluster_tools_lib_switched is changed and _before | length > 0
+
+    - name: Restart the services on it
+      change_command:
+        argv: ["{{ cluster_tools_lib_python }}", -I, "{{ _cluster_tools_lib_release_tool }}", restart,
+               "{{ item }}", "{{ _cluster_tools_lib_up_seconds }}"]
+      loop: "{{ _stale }}"
+      register: cluster_tools_lib_back
+      failed_when: false  # said below
+      when: cluster_tools_lib_switched is changed and _before | length > 0
+
+    - name: Say which service did not stay up
+      ansible.builtin.fail:
+        msg: >-
+          {{ inventory_hostname }}: {{ ansible_failed_result.results | default([ansible_failed_result])
+             | selectattr('stderr', 'defined') | map(attribute='stderr') | map('trim') | select | join('; ') }}
+          on this checkout's cluster_tools package (journalctl -u {{ _stale | join(' -u ') }}).
+          {{ 'The package before it is live again and '
+             ~ ('its services run.' if cluster_tools_lib_back.results | default([]) | selectattr('rc', 'defined')
+                                       | rejectattr('rc', 'equalto', 0) | list | length == 0
+                else 'a service did not stay up on it either.')
+             if cluster_tools_lib_switched is changed and _before | length > 0
+             else 'There is no package before it to put back.' }}

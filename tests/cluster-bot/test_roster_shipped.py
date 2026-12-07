@@ -1,5 +1,5 @@
-"""roles/cluster_bot installs the roster module (plugins/filter/people.py) into the bot's
-package with every in-tree module it imports, and the set runs there as it is: the
+"""roles/cluster_tools_lib ships the roster module (plugins/filter/people.py) in the bot's
+program with every in-tree module it imports, and the set runs there as it is: the
 bot's own environment, no Ansible. 2026-11-26: people.py came to import days.py, the role
 shipped people.py alone, and the bot failed to start on every restart."""
 
@@ -18,7 +18,10 @@ import bounds  # noqa: E402
 from ansible_yaml import role_vars  # noqa: E402
 
 FILTERS = ROOT / "plugins" / "filter"
-SHIPPED = role_vars("cluster_bot")["_cluster_bot_roster_modules"]
+SHIPPED = {
+    dest: source.removeprefix("plugins/filter/")
+    for dest, source in role_vars("cluster_tools_lib")["_cluster_tools_lib_roster"].items()
+}
 
 
 def sibling_imports(path):
@@ -76,7 +79,7 @@ class OnlyThroughAList(unittest.TestCase):
                 if "plugins/" in str(module(task)[1].get("src", ""))
             }
         )
-        self.assertEqual(found, ["roles/cluster_bot/tasks/present.yml"], "ship a plugin with what it imports")
+        self.assertEqual(found, [], "ship a plugin with what it imports")
 
 
 if __name__ == "__main__":

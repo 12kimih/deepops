@@ -15,6 +15,23 @@ _cluster_tools_lib_shared_modules:
 cluster_tools_lib_modules: >-
   {{ (query('ansible.builtin.fileglob', role_path ~ '/files/cluster_tools/*.py')
       + _cluster_tools_lib_shared_modules) | sort }}
+# The programs that import the package and are none of its modules, in the same release
+# (files/release.py): the Slack bot, with the roster module the deploy itself uses and what
+# that imports, under the bot's own names for them.
+# One shipped without a module it imports failed the bot's every start (2026-11-26).
+_cluster_tools_lib_roster:
+  people_roster.py: plugins/filter/people.py
+  days.py: plugins/filter/days.py
+cluster_tools_lib_programs: >-
+  {{ query('ansible.builtin.fileglob', role_path ~ '/../../roles/cluster_bot/files/cluster_bot/*.py')
+     | map('regex_replace', '^(.*/([^/]+))$', 'cluster_bot/\2=\1') | list
+     + _cluster_tools_lib_roster.keys() | map('regex_replace', '^', 'cluster_bot/')
+       | zip(_cluster_tools_lib_roster.values() | map('regex_replace', '^', role_path ~ '/../../'))
+       | map('join', '=') | list }}
+# Where the bot's own copy of its program was before it was in the release.
+_cluster_tools_lib_bot_copy: "{{ deepops_dir }}/cluster-bot/lib/cluster_bot"
+# How long a restarted service that imports the package must stay up, in seconds.
+_cluster_tools_lib_up_seconds: 20
 # Where each role records its tool's config (cluster_tools.config RECORDS).
 cluster_tools_lib_config_records: "{{ cluster_tools_lib_config_dir }}/configs.d"
 # cluster_tools.config's command line with the package at a given path first on sys.path

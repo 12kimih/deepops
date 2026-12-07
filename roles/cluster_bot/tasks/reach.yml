@@ -12,7 +12,7 @@
       ansible.builtin.command:
         argv: ["{{ _cluster_bot_venv }}/bin/python", -m, cluster_bot.remote, "{{ _cluster_bot_config }}", "{{ _cluster_bot_addresses[item] }}"]
       environment:
-        PYTHONPATH: "{{ _cluster_bot_lib }}:{{ cluster_tools_lib_dir }}"
+        PYTHONPATH: "{{ _cluster_bot_pythonpath }}"
       become: true
       become_user: "{{ cluster_bot_user }}"
       loop: "{{ _cluster_bot_reaches }}"

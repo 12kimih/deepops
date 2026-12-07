@@ -870,3 +870,10 @@
       ansible.builtin.include_role:
         name: cluster_tools_lib
         tasks_from: configs
+
+    - name: Check the programs that import the cluster_tools package
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+        tasks_from: programs
+      vars:
+        cluster_tools_lib_site_end: true
