@@ -107,7 +107,7 @@ class Collect(unittest.TestCase):
     # rows' names are the tool's; the captured answer of 2026-12-03 holds only the state).
     PATROL = ok({"Controller Properties": [
         {"Ctrl_Prop": "PR Mode", "Value": "Auto"}, {"Ctrl_Prop": "PR Execution Delay", "Value": "168 hours"},
-        {"Ctrl_Prop": "PRs completed", "Value": "86"},
+        {"Ctrl_Prop": "PR iterations completed", "Value": "86"},
         {"Ctrl_Prop": "PR Next Start time", "Value": "12/12/2026, 03:00:00"},
         {"Ctrl_Prop": "PR Current State", "Value": "Stopped"}]})  # fmt: skip
     CC = ok({"Controller Properties": [
@@ -195,8 +195,17 @@ class Collect(unittest.TestCase):
         ] = "87"
         self.assertEqual(rm.collect(self.storcli(more), now=3000, seen=seen)[key], 3000, "one completed")
         self.assertEqual(seen, {"0/patrol_read": {"count": 87, "at": 3000}})
-        # A count the answer does not hold (the captured one) says nothing, and keeps nothing.
-        self.assertNotIn(key, rm.collect(self.storcli(ANSWERS), now=4000, seen={}))
+        self.assertEqual(
+            rm.collect(self.storcli(ANSWERS), now=4000, seen=seen)[key], 3000, "a count left out once"
+        )
+        # No count said, as the captured answer: the watch still begins, so none completing comes overdue.
+        seen = {}
+        self.assertEqual(rm.collect(self.storcli(ANSWERS), now=5000, seen=seen)[key], 5000)
+        self.assertEqual(rm.collect(self.storcli(ANSWERS), now=6000, seen=seen)[key], 5000)
+        self.assertEqual(rm.collect(self.storcli(answers), now=7000, seen=seen)[key], 7000, "the first count")
+        # Nothing of the check answered: nothing said.
+        none = {**ANSWERS, "/c0 show patrolread": ok({})}
+        self.assertNotIn(key, rm.collect(self.storcli(none), now=8000, seen={}))
 
     def test_the_command_keeps_the_state_and_reads_the_declaration(self):
         d = Path(tempfile.mkdtemp())

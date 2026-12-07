@@ -266,8 +266,7 @@ groups:
           # evidence: rows('Parts unread', 'raid_metrics_part_unread{host=%q} == 1', '{part}', by='host')
           evidence: "Parts unread: {{ with printf `raid_metrics_part_unread{host=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"part\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.part }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
-      # A patrol read and a consistency check both running read the same drives at once;
-      # on an array that is also what the NFS server writes through, both slow everyone.
+      # A patrol read and a consistency check both running read the same drives at once.
       - alert: RaidBackgroundChecksTogether
         expr: raid_patrol_read_active == 1 and on (instance, controller) raid_consistency_check_active == 1
         for: 6h
@@ -276,12 +275,34 @@ groups:
         annotations:
           summary: "A patrol read and a consistency check run together on RAID controller {{ $labels.controller }} of {{ $labels.host }}"
           description: >-
-            Both read every drive; together they take what NFS clients wait on. Declare their
-            schedules apart (raid_patrol_read and raid_consistency_check, roles/raid_policy;
-            docs/deepops/raid.md), or pause one by hand
-            (`storcli64 /c{{ $labels.controller }} pause patrolread`).
+            Both read every drive, each taking its own share of the drives' time.
+            raid_policy_one_check_at_a_time (roles/raid_policy, docs/deepops/raid.md) keeps
+            them apart; where it is on, `journalctl -u raid-one-check` on
+            {{ $labels.host }} says why it did not.
           # evidence: rows('Patrol read rate', 'raid_patrol_read_rate_percent{host=%q, controller=%q}', '{value}%', by=('host', 'controller'));
           #   rows('Check rate', 'raid_consistency_check_rate_percent{host=%q, controller=%q}', '{value}%', by=('host', 'controller'));
           #   rows('Check progress', 'raid_vd_operation_progress_ratio{host=%q, controller=%q, operation="consistency_check"}', '{vd} {value:percent}', by=('host', 'controller'))
           evidence: "Patrol read rate: {{ with printf `raid_patrol_read_rate_percent{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}%{{ end }}{{ else }}no data{{ end }}. Check rate: {{ with printf `raid_consistency_check_rate_percent{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}%{{ end }}{{ else }}no data{{ end }}. Check progress: {{ with printf `raid_vd_operation_progress_ratio{host=%q, controller=%q, operation=\"consistency_check\"}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"vd\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.vd }} {{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
+      # raid-one-check (roles/raid_policy) pauses the patrol read only while a consistency
+      # check runs; paused with none running, nothing resumes it and the drives' unreadable
+      # sectors stay unfound. A check started by hand may show on its virtual drive only.
+      - alert: RaidPatrolReadLeftPaused
+        expr: |
+          raid_patrol_read_paused == 1
+          unless on (instance, controller) (raid_consistency_check_active == 1)
+          unless on (instance, controller) (raid_vd_operation_active{operation="consistency_check"} == 1)
+        for: 1h
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The patrol read on RAID controller {{ $labels.controller }} of {{ $labels.host }} is paused and no consistency check runs"
+          description: >-
+            `systemctl list-timers raid-one-check.timer` and `journalctl -u raid-one-check`
+            on {{ $labels.host }} say why it was not resumed; one paused by hand goes on with
+            `storcli64 /c{{ $labels.controller }} resume patrolread`.
+          # evidence: rows('Mode', 'raid_patrol_read_mode_info{host=%q, controller=%q}', '{mode}', by=('host', 'controller'));
+          #   rows('Next start', 'raid_patrol_read_next_start_timestamp_seconds{host=%q, controller=%q}', '{value:time}', by=('host', 'controller'));
+          #   units('raid-one-check')
+          evidence: "Mode: {{ with printf `raid_patrol_read_mode_info{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := sortByLabel \"mode\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.mode }}{{ end }}{{ else }}no data{{ end }}. Next start: {{ with printf `raid_patrol_read_next_start_timestamp_seconds{host=%q, controller=%q}` $labels.host $labels.controller | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(raid-one-check)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"

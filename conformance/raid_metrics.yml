@@ -3,8 +3,9 @@
 # (roles/raid_defaults, roles/raid_metrics, roles/raid_policy). No repository carries it:
 # the site pins its own package, so no version pin is in the roles, and the pin here is
 # the releases the cluster is built for. From the upstream conformance audit (storage
-# group, section 9). The only manual read is the 2013 StorCLI Reference Manual, about
-# ten years older than the storcli audited; no storcli release notes were read.
+# group, section 9), against the 2013 StorCLI Reference Manual; the background checks were
+# read again in the 2022 guides (copies a reseller hosts). No storcli release notes were
+# read.
 upstreams:
   - name: Broadcom StorCLI
     pin: roles/slurm/defaults/main.yml#slurm_deb_build_images
@@ -16,6 +17,9 @@ upstreams:
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:
       - {url: "https://docs.broadcom.com/doc/12352476", title: "LSI/Broadcom StorCLI Reference Manual, Rev. F (2013)", read: 2026-12-06}
+      - {url: "https://www.thomas-krenn.com/redx/tools/mb_download.php/mid.yb4c56128ef83f96a/Manual_MR-TM-StorCLI-UG108_20220610.pdf", title: "Broadcom StorCLI 12Gb/s MegaRAID Tri-Mode User Guide 1.8, MR-TM-StorCLI-UG108 (2022): Patrol Read, Consistency Check, Virtual Drive Consistency Check Commands", read: 2026-12-07}
+      - {url: "https://www.thomas-krenn.com/redx/tools/mb_download.php/mid.y879dc08b4b7d6c62/Manual_MR-TM-SW-UG112_20220610.pdf", title: "Broadcom 12Gb/s MegaRAID Tri-Mode Software User Guide, MR-TM-SW-UG112 (2022): Consistency Check, Patrol Read", read: 2026-12-07}
+      - {url: "https://internet-lab.ru/sites/internet-lab.ru/files/special-files/megaraid_sm/MSM_MR_help/MSM_MR_help-3-27.html", title: "MegaRAID Storage Manager help: Background Suspend / Resume Support", read: 2026-12-07}
     requirements:
       - id: write-cache
         text: '"storcli /cx/vx set wrcache=<wt|wb|awb>" "sets the write cache policy on a virtual drive to write back, write through, or always write back"; caching while the BBU is not functioning is off by default ("Disabled is the default"), so WB falls back to write-through without a working BBU or CacheVault.'
@@ -33,11 +37,27 @@ upstreams:
         code: [roles/raid_policy/defaults/main.yml#raid_policy_vds]
         verdict: conforms
       - id: background-work
-        text: set patrolread {=on mode=<auto|manual>}|{off} with starttime and delay set the patrol read's schedule. No role reads or sets the patrol read's or the consistency check's rates or schedule; both can run for days on a write-through parity array that serves NFS, and raid_metrics only alerts when one is overdue.
-        source: https://docs.broadcom.com/doc/12352476
-        code: [roles/raid_defaults/defaults/main.yml#raid_patrol_read_days, roles/raid_defaults/defaults/main.yml#raid_consistency_check_days]
+        text: '"set patrolread=[on [mode=[auto|manual]]]|[off]", "starttime" and "delay", and "set cc=[off|seq|conc] [delay=<value>] starttime=<yyyy/mm/dd hh>" set the schedules, "set prrate" and "set ccrate" the rates.'
+        source: "https://www.thomas-krenn.com/redx/tools/mb_download.php/mid.yb4c56128ef83f96a/Manual_MR-TM-StorCLI-UG108_20220610.pdf"
+        code: [roles/raid_policy/defaults/main.yml#raid_patrol_read, roles/raid_policy/defaults/main.yml#raid_consistency_check]
+        verdict: conforms
+      - id: monthly-check
+        text: '"You should perform a consistency check at least once a month."'
+        source: "https://www.thomas-krenn.com/redx/tools/mb_download.php/mid.y879dc08b4b7d6c62/Manual_MR-TM-SW-UG112_20220610.pdf"
+        code: [roles/raid_defaults/defaults/main.yml#raid_consistency_check_days]
+        verdict: conforms
+      - id: pause-resume
+        text: '"storcli /cx pause patrolread" pauses a running patrol read ("You can run this command only when a patrol read operation is running"), "resume patrolread" resumes it; "You cannot resume a stopped patrol read operation", so it is never stopped. Its states are "Ready, Active, Paused, Aborted, Stopped, or Unknown".'
+        source: "https://www.thomas-krenn.com/redx/tools/mb_download.php/mid.yb4c56128ef83f96a/Manual_MR-TM-StorCLI-UG108_20220610.pdf"
+        code: [roles/raid_policy/defaults/main.yml#raid_policy_one_check_at_a_time, roles/cluster_tools_lib/files/cluster_tools/raid_policy.py#PATROL_STATES]
+        expect: {raid_policy_one_check_at_a_time: false}
+        verdict: conforms
+      - id: paused-check-later
+        text: What a scheduled start does to a paused patrol read, whether a pause or its position survives a reboot, and what a scheduled start does while the last run goes on.
+        source: "https://www.thomas-krenn.com/redx/tools/mb_download.php/mid.yb4c56128ef83f96a/Manual_MR-TM-StorCLI-UG108_20220610.pdf"
+        code: [roles/raid_policy/templates/raid-one-check.timer.j2]
         verdict: open
-        finding: storage R2
+        finding: "cannot verify: neither 2022 guide says; raid-one-check acts on the state it finds every 5 minutes"
         until: 2027-01-05
       - id: last-run-date
         text: The role says the controller keeps no date of its last patrol read or consistency check.
@@ -47,13 +67,28 @@ upstreams:
         finding: "cannot verify: the 2013 manual does not settle what show patrolread and show cc print on current firmware (storage R4)"
         until: 2027-01-05
       - id: current-manual
-        text: The commands are checked against the 2013 manual only.
+        text: The commands other than the background checks' are checked against the 2013 manual only.
         source: https://docs.broadcom.com/doc/12352476
         code: [roles/raid_defaults/defaults/main.yml#raid_storcli]
         verdict: open
-        finding: "cannot verify: the current Broadcom StorCLI / 12Gb/s MegaRAID Tri-Mode Software User Guide and the latest storcli were not read"
+        finding: "cannot verify: the 2022 guides were read for the background checks only, and the latest storcli and its release notes not at all"
         until: 2027-01-05
     assumptions:
+      - id: patrol-read-starts-alone
+        kind: other
+        text: '"Patrol read starts only when the controller is idle for a defined period of time and no other background tasks are active": the overlap is a consistency check starting beside a patrol read, so the patrol read yields.'
+        source: "https://www.thomas-krenn.com/redx/tools/mb_download.php/mid.y879dc08b4b7d6c62/Manual_MR-TM-SW-UG112_20220610.pdf"
+        code: [roles/cluster_tools_lib/files/cluster_tools/raid_policy.py#one_check]
+      - id: resume-position
+        kind: other
+        text: '"Click to resume the patrol read operation from the point where it was suspended last."'
+        source: "https://internet-lab.ru/sites/internet-lab.ru/files/special-files/megaraid_sm/MSM_MR_help/MSM_MR_help-3-27.html"
+        code: [roles/cluster_tools_lib/files/cluster_tools/raid_policy.py#one_check]
+      - id: iterations-row
+        kind: other
+        text: show patrolread names its count "PR iterations completed" (the guide's prose; the row itself was not captured).
+        source: "https://www.thomas-krenn.com/redx/tools/mb_download.php/mid.yb4c56128ef83f96a/Manual_MR-TM-StorCLI-UG108_20220610.pdf"
+        code: ["roles/cluster_tools_lib/files/cluster_tools/raid_metrics.py#PR iterations completed"]
       - id: cli-path
         kind: path
         text: The storcli package installs the CLI as /opt/MegaRAID/storcli/storcli64.

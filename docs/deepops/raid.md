@@ -14,7 +14,7 @@ controller:
 | Component | Switch | Playbook | Does |
 |---|---|---|---|
 | `raid_metrics` | `slurm_enable_raid_metrics` | `playbooks/generic/raid-metrics.yml` | the controller's health as metrics and alerts |
-| `raid_policy` | `slurm_enable_raid_policy` | `playbooks/generic/raid-policy.yml` | each virtual drive at its declared cache policy |
+| `raid_policy` | `slurm_enable_raid_policy` | `playbooks/generic/raid-policy.yml` | each virtual drive at its declared cache policy, the background checks as declared |
 
 Both refuse a host without `raid_storcli` (`roles/raid_defaults`, default
 `/opt/MegaRAID/storcli/storcli64`): no repository carries storcli, so the site pins
@@ -44,6 +44,8 @@ left out, never guessed.
 | `RaidCacheUnprotected` | warning | no CacheVault and no BBU, on a controller not declared to have none: every virtual drive writes through |
 | `RaidCacheProtectionUndeclared` | warning | a CacheVault or BBU on a controller declared to have none |
 | `RaidPatrolReadOverdue`, `RaidConsistencyCheckOverdue` | warning | none completed within the declared days |
+| `RaidBackgroundChecksTogether` | warning | a patrol read and a consistency check have run together for 6 hours |
+| `RaidPatrolReadLeftPaused` | warning | the patrol read paused for an hour with no consistency check running |
 | `RaidVirtualDriveWriteThrough` | warning | a protected cache, yet a virtual drive writes through |
 | `RaidControllerHot` | warning | the ROC above 95 C for 15 minutes |
 | `RaidMetricsStale`, `RaidMetricsNeverReported` | warning | storcli has not answered for 30 minutes |
@@ -67,8 +69,8 @@ a stripe whose parity went wrong, as a power cut during a write leaves it where 
 cache has no protection. In a parity array with no spare drive, what neither found is
 met during a rebuild, when a second error loses the array. The controller keeps no date
 of its last run, so the collector notes when its count of completed runs last rose
-(kept under `deepops_state_dir`), and before the first one counts from when it began to
-watch. These alerts say a schedule is not being kept; `roles/raid_policy` sets one when
+(kept under `deepops_state_dir`), and before the first one, or while the controller says
+no count, counts from when it began to watch. These alerts say a schedule is not being kept; `roles/raid_policy` sets one when
 declared (below).
 
 The collector also exports each check's period (`raid_patrol_read_delay_hours`,
@@ -78,12 +80,8 @@ drive completed), the background rates (`raid_patrol_read_rate_percent`,
 `raid_consistency_check_rate_percent`, `raid_background_init_rate_percent`,
 `raid_rebuild_rate_percent`) and each virtual drive's running consistency check or
 background initialization with its progress (`raid_vd_operation_active`,
-`raid_vd_operation_progress_ratio`). The rate and per-drive answers have not been
-captured from a real controller yet (storcli needs root): the parsers follow the shape of
-the other `show` answers, and a part answered without what they read is
+`raid_vd_operation_progress_ratio`). A part answered without what the parsers read is
 `raid_metrics_part_unread{part}` 1 and `RaidMetricsPartUnread`, never a made-up value.
-`RaidBackgroundChecksTogether` fires when a patrol read and a consistency check have run
-together for 6 hours.
 
 ### Patrol read and consistency check (roles/raid_policy)
 
@@ -102,13 +100,46 @@ consistency check `seq` (one virtual drive at a time), `conc` (all at once: the 
 scheduled runs, `start` the first (the controller's clock). With both on they share one
 period and their starts are at least `raid_policy_check_gap_hours` (72) apart both ways
 round, so neither's scheduled start falls beside the other's; a run that outlasts the gap
-still overlaps, which `RaidBackgroundChecksTogether` says. A start is set when the mode
+still overlaps (the next section keeps the runs themselves apart). A start is set when the mode
 or the period changes and never compared after (the controller moves its next start).
 The commands: `set patrolread=on mode=auto`, `set patrolread delay=<h>`, `set patrolread
 starttime=<yyyy/mm/dd hh>`, `set cc=seq delay=<h> starttime=<yyyy/mm/dd hh>`, and for
-the rates `set prrate=<n>` and `set ccrate=<n>` (the guide shows `show ccrate`; the set
-forms and `show prrate` are not on its pages read). A row of `show patrolread`, `show
+the rates `set prrate=<n>` and `set ccrate=<n>`. A row of `show patrolread`, `show
 cc` or a rate that is not read as expected stops `raid-policy` (no setting is guessed).
+
+### One check at a time
+
+A start kept apart says nothing about a run that takes longer than the gap: a check gives
+way to the host's own I/O, so on a large array in use it can take days or weeks. With
+
+```yaml
+raid_policy_one_check_at_a_time: true   # default false
+```
+
+`raid-one-check.timer` looks at what runs every 5 minutes (`raid-policy one-check`): while
+a consistency check runs, scheduled or started by hand, a running patrol read is paused;
+once none runs, a paused one is resumed. It keeps no state of its own, so it acts on
+whatever runs when it is turned on and after a reboot. The patrol read is the one that
+yields: the MegaRAID guide says it "starts only when the controller is idle for a defined
+period of time and no other background tasks are active", so the overlap is a check
+starting beside a patrol read, and a check reads every stripe of the redundant virtual
+drives itself. It is paused, never stopped: a resumed one goes on "from the point where it
+was suspended last" (MegaRAID Storage Manager help), and a stopped one cannot be resumed.
+
+- A pause or resume that storcli refuses, or that does not show in `show patrolread`
+  within a minute, or a state not read as expected, fails `raid-one-check.service`
+  (`HostSystemdUnitFailed`); an unread state changes nothing. A stopped timer is
+  `HostServiceStopped`.
+- Turning the setting off, or `raid_policy_state: absent`, stops the timer and resumes a
+  paused patrol read before the units go. `RaidPatrolReadLeftPaused` says when one stays
+  paused anyway.
+- A patrol read paused by hand is resumed too.
+- Checks that fill the whole period leave the patrol read no time: `RaidPatrolReadOverdue`
+  says so. Lengthen `delay_hours` of both, or turn the patrol read off.
+
+Broadcom's guides do not say what a scheduled start does to a paused patrol read, whether
+a pause or its position survives a reboot, or what a scheduled start does while the last
+run still goes on. Whatever the controller does, the next look acts on the state it finds.
 
 ## The cache policy (roles/raid_policy)
 

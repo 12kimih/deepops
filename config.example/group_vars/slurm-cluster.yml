@@ -303,6 +303,11 @@ slurm_ha_state_save_location: "/sw/slurm"
 #raid_cache_protection: true
 #raid_patrol_read_days: 30
 #raid_consistency_check_days: 30
+# The two checks' schedules (roles/raid_policy; {}: the controller's own), and whether the
+# patrol read is paused while a consistency check runs (docs/deepops/raid.md).
+#raid_patrol_read: {}
+#raid_consistency_check: {}
+#raid_policy_one_check_at_a_time: false
 # Where users may connect outside the cluster (egress_policy_* in group_vars/all.yml)
 #slurm_enable_egress_policy: false
 # A local resolver that blocks tunnel services by name (dns_resolver_* in all.yml)

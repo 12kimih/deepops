@@ -9,9 +9,15 @@ _raid_policy_cfg:
   consistency_check: "{{ raid_consistency_check }}"
   rate_max: "{{ raid_policy_rate_max | int }}"
   gap_hours: "{{ raid_policy_check_gap_hours | int }}"
+  one_at_a_time: "{{ raid_policy_one_check_at_a_time | bool }}"
+# What keeps the two background checks apart while they run (raid-policy one-check).
+_raid_policy_units: [raid-one-check.timer, raid-one-check.service]
+_raid_policy_timer_file: /etc/systemd/system/raid-one-check.timer
 # What this component installs, for its record (roles/component_record). The drives keep
 # the policy they were set to when it goes: it is the controller's, not a file.
-raid_policy_items:
-  - "file:{{ _raid_policy_command }}"
-  - "file:{{ _raid_policy_config }}"
-  - "file:{{ cluster_tools_lib_config_records }}/raid_policy.json"
+raid_policy_items: >-
+  {{ ((_raid_policy_units | map('regex_replace', '^', 'unit:') | list
+       + _raid_policy_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list)
+      if raid_policy_one_check_at_a_time | bool else [])
+     + ['file:' ~ _raid_policy_command, 'file:' ~ _raid_policy_config,
+        'file:' ~ cluster_tools_lib_config_records ~ '/raid_policy.json'] }}
