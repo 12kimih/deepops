@@ -7,14 +7,13 @@ Type=oneshot
 TimeoutStartSec=50
 # The directory may sit on /run, which is empty after a boot.
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
-# An RMCP ping is plain UDP, so the program runs as none (a transient user); systemd
-# opens its output file, and the finished file replaces the textfile in one rename
-# (node_exporter never reads half of it; it reads only *.prom).
-DynamicUser=yes
-StandardOutput=truncate:{{ node_exporter_prom_dir }}/.{{ _ipmi_exporter_reach_textfile }}.new
-ExecStart={{ _ipmi_exporter_reach_command }} {{ _ipmi_exporter_reach_config }} -
-ExecStartPost=+/bin/mv -f {{ node_exporter_prom_dir }}/.{{ _ipmi_exporter_reach_textfile }}.new {{ node_exporter_prom_dir }}/{{ _ipmi_exporter_reach_textfile }}
+ExecStart={{ _ipmi_exporter_reach_command }} {{ _ipmi_exporter_reach_config }} {{ node_exporter_prom_dir }}/{{ _ipmi_exporter_reach_textfile }}
 Nice=10
+# Root, which owns the textfile directory, and nothing more: an RMCP ping is plain UDP,
+# so the program holds no capability.
+CapabilityBoundingSet=
+ProtectSystem=full
+PrivateTmp=true
 NoNewPrivileges=true
 SyslogLevel=notice
 LogLevelMax=notice

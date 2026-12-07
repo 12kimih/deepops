@@ -56,7 +56,7 @@
     name: textfile_keep
     tasks_from: refresh
   vars:
-    textfile_keep_producers: [host-drift.service]
+    textfile_keep_producers: [{name: host-drift.service, textfile: "{{ _host_drift_textfile | basename }}"}]
 
 - name: Record the component as present
   ansible.builtin.include_role:

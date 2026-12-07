@@ -59,4 +59,4 @@
         name: textfile_keep
         tasks_from: refresh
       vars:
-        textfile_keep_producers: [open-ondemand-tls-metrics.service]
+        textfile_keep_producers: [{name: open-ondemand-tls-metrics.service, textfile: open_ondemand_tls.prom}]

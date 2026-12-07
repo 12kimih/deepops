@@ -6,16 +6,21 @@
 # the deploy when the run fails, with its journal (plugins/action/systemd_unit). A
 # measurement is not a change to the host, so it is never reported as one.
 #
-# A producer is a unit name, which the calling role has just installed: not on the host,
-# the run fails. Or it is {name, playbook, on}, one another role installs: off (its
-# role does not run it here), it is left; on but not installed yet, the run warns and
-# names the playbook, since what this deploy changed stays unseen until it runs (the
-# component record's reader was missing on every host for a day, unseen, 2026-11-27).
+# A run that ended well must also leave its textfile with something in it: two producers
+# wrote an empty one on every run, their services never failed, and the deploy said ok
+# (neighbour-metrics, 2026-12-07). empty: true is for a producer with nothing to report.
+#
+# A producer is {name, textfile}: its unit, and the file it writes in
+# node_exporter_prom_dir. The calling role has just installed it: not on the host, the run
+# fails. With {playbook, on} too, another role installs it: off (its role does not run it
+# here), it is left; on but not installed yet, the run warns and names the playbook,
+# since what this deploy changed stays unseen until it runs (the component record's
+# reader was missing on every host for a day, unseen, 2026-11-27).
 #   - ansible.builtin.include_role:
 #       name: textfile_keep
 #       tasks_from: refresh
 #     vars:
-#       textfile_keep_producers: [os-updates-metrics.service]
+#       textfile_keep_producers: [{name: os-updates-metrics.service, textfile: os-updates.prom}]
 - name: Name the textfile producers
   ansible.builtin.set_fact:
     _textfile_keep_wanted: >-
@@ -76,3 +81,29 @@
     label: "{{ item.item.name }}"
   changed_when: false
   when: item.status.LoadState | default('not-found') == 'loaded'
+
+- name: Read what each producer left
+  ansible.builtin.stat:
+    path: "{{ node_exporter_prom_dir }}/{{ item.item.textfile }}"
+    get_checksum: false
+    get_mime: false
+  loop: "{{ _textfile_keep_producers.results }}"
+  loop_control:
+    label: "{{ item.item.textfile }}"
+  register: _textfile_keep_written
+  when:
+    - item.status.LoadState | default('not-found') == 'loaded'
+    - not ansible_check_mode  # --check ran none
+
+- name: Stop when a producer ended well and left no metrics
+  ansible.builtin.fail:
+    msg: >-
+      {{ item.item.item.name }} ended without an error, but
+      {{ node_exporter_prom_dir }}/{{ item.item.item.textfile }} is
+      {{ 'empty' if item.stat.exists else 'missing' }}: Prometheus gets nothing from it.
+  loop: "{{ _textfile_keep_written.results }}"
+  loop_control:
+    label: "{{ item.item.item.textfile }}"
+  when:
+    - item is not skipped
+    - not item.stat.exists or (item.stat.size == 0 and not item.item.item.empty)

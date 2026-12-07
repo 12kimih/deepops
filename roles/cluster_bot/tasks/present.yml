@@ -257,7 +257,7 @@
     name: textfile_keep
     tasks_from: refresh
   vars:
-    textfile_keep_producers: ["{{ _cluster_bot_scopes_unit }}.service"]
+    textfile_keep_producers: [{name: "{{ _cluster_bot_scopes_unit }}.service", textfile: cluster-bot-scopes.prom}]
   when: _cluster_bot_ready
 
 - name: Record the component as present

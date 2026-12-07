@@ -46,3 +46,10 @@
     enabled: true
     state: "{{ 'restarted' if ipmi_exporter_reach_units is changed else 'started' }}"
     daemon_reload: true
+
+- name: Ask the BMCs now
+  ansible.builtin.include_role:
+    name: textfile_keep
+    tasks_from: refresh
+  vars:
+    textfile_keep_producers: [{name: bmc-reachability.service, textfile: "{{ _ipmi_exporter_reach_textfile }}"}]

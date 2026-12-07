@@ -18,8 +18,7 @@ inventory's hosts (and binds each to its declared MAC); this reports what it see
 Entries in state FAILED or INCOMPLETE hold no MAC and are left out. Python 3.9 or newer,
 standard library only.
 
-`neighbour-metrics CONFIG PATH` writes PATH atomically; PATH "-" writes to standard
-output (the unit runs it unprivileged and lets systemd hold the file).
+`neighbour-metrics CONFIG PATH` writes PATH atomically.
 """
 
 import ipaddress
@@ -142,17 +141,13 @@ def _ip_json(*args):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    if len(argv) != 2 or argv[0].startswith("-"):
-        print("usage: neighbour-metrics CONFIG.json PATH|-  (a node_exporter textfile)", file=sys.stderr)
+    if len(argv) != 2 or any(a.startswith("-") for a in argv):
+        print("usage: neighbour-metrics CONFIG.json PATH  (a node_exporter textfile)", file=sys.stderr)
         return CANNOT_RUN
 
     def body():
         cfg = load_config(argv[0])
-        text = textfile(cfg, _ip_json("-s", "neigh", "show"), _ip_json("addr", "show"))
-        if argv[1] == "-":
-            sys.stdout.write(text)
-        else:
-            write_atomic(argv[1], text)
+        write_atomic(argv[1], textfile(cfg, _ip_json("-s", "neigh", "show"), _ip_json("addr", "show")))
 
     return run_main("neighbour-metrics", body)
 
