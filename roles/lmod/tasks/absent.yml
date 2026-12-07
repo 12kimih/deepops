@@ -1,6 +1,6 @@
 ---
 # Lmod goes with every place present put it: the install (its manifest), the shell init
-# links, the hooks in the shells' system rc files and the module path file. The shared
+# link and the module path file, and what earlier versions wrote for shells. The shared
 # software and module trees are data and stay.
 - name: Remove what this component installed
   ansible.builtin.include_role:
@@ -29,13 +29,8 @@
     - item.stat.islnk | default(false)
     - item.stat.lnk_source | default('') is match(lmod_install_prefix ~ '/lmod/')
 
-- name: Remove the hooks from the shells' rc files
-  ansible.builtin.blockinfile:
-    path: "{{ lmod_shells[item].rc[ansible_facts.os_family] }}"
-    marker: "{{ lmod_shells[item].comment }} {mark} DeepOps: Lmod in every shell (roles/lmod)"
-    state: absent
-  loop: "{{ lmod_shells | dict2items | selectattr('value.rc') | map(attribute='key') | list }}"
-  when: lmod_shells[item].rc[ansible_facts.os_family] | default('') | length > 0
+- name: Remove what earlier versions wrote for shells
+  ansible.builtin.include_tasks: retired.yml
 
 - name: Remove the Lmod install
   ansible.builtin.include_role:

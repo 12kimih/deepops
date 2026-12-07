@@ -3,4 +3,6 @@
 # package (DGX OS's is by model and stays DGX OS's) and the profile script.
 cuda_items: >-
   {{ ([] if is_dgx.stat.exists | default(false) else ['package:' ~ cuda_version])
-     + (['file:/etc/profile.d/cuda-vars.sh'] if cuda_toolkit_add_profile_script | bool else []) }}
+     + (['file:' ~ cuda_profile_script] if cuda_toolkit_add_profile_script | bool else []) }}
+# The profile script, under the name the cluster's environment files list.
+cuda_profile_script: "/etc/profile.d/{{ user_environment_files.cuda }}"

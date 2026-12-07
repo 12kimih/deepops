@@ -129,7 +129,7 @@ def _with(value, number):
 
 def cpu_knob_lines(knobs, shell, command):
     """The lines that set KNOBS (user_environment_cpu_knobs) from COMMAND (cluster_tools.cpus):
-    "sh" and "csh" for a login's profile.d, "prolog" for a Slurm task prolog part (bash,
+    "sh" for the profile.d file, "prolog" for a Slurm task prolog part (bash,
     printing export lines). Only a variable not set yet, or in a job one still carrying the
     value its login set, is set: a user's own value wins."""
     knobs = cpu_knobs(knobs)
@@ -144,17 +144,6 @@ def cpu_knob_lines(knobs, shell, command):
                 f'    [ -n "${{{k["name"]}:-}}" ] || export {k["name"]}="{_with(k["value"], "$" + KINDS[k["kind"]])}"'
             )
         return lines + ["fi"]
-    if shell == "csh":
-        lines = [f"if ( -x {command} ) then",
-                 f"    set _cluster_cpus = `{command}`",
-                 '    if ( "$_cluster_cpus" != "" ) then',
-                 '        setenv CLUSTER_CPUS "$_cluster_cpus"',
-                 '        setenv CLUSTER_BUILD_JOBS "$_cluster_cpus"']  # fmt: skip
-        for k in knobs:
-            value = _with(k["value"], "$" + KINDS[k["kind"]])
-            lines.append(f'        if (! $?{k["name"]}) setenv {k["name"]} "{value}"')
-            lines.append(f'        if ("${k["name"]}" == "") setenv {k["name"]} "{value}"')
-        return lines + ["    endif", "    unset _cluster_cpus", "endif"]
     if shell == "prolog":
         number = {"threads": "$threads", "build": "$build"}
         lines = [f"set -- $({command} --job 2>/dev/null) || exit 0",
@@ -166,7 +155,7 @@ def cpu_knob_lines(knobs, shell, command):
                 f'case "${{{k["name"]}:-}}" in \'\'|"{login}") echo "export {k["name"]}={_with(k["value"], number[k["kind"]])}" ;; esac'
             )
         return lines + ['echo "export CLUSTER_CPUS=$threads"', 'echo "export CLUSTER_BUILD_JOBS=$build"']
-    raise ValueError(f"cpu_knob_lines: shell {shell!r} is not sh, csh or prolog")
+    raise ValueError(f"cpu_knob_lines: shell {shell!r} is not sh or prolog")
 
 
 class FilterModule:

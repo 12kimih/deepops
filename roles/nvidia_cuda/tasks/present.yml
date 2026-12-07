@@ -26,7 +26,7 @@
 - name: Add profile script to set environment for toolkit
   ansible.builtin.copy:
     src: "cuda-vars.sh"
-    dest: "/etc/profile.d/cuda-vars.sh"
+    dest: "{{ cuda_profile_script }}"
     owner: "root"
     group: "root"
     mode: "0644"

@@ -1,6 +1,7 @@
 ---
 dependencies:
   - role: deepops_paths  # deepops_dir, sm_* module paths
+  - role: user_environment_defaults  # user_environment_files, user_environment_shells
 
 galaxy_info:
   namespace: deepops

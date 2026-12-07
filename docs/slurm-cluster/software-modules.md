@@ -15,29 +15,44 @@ This makes it easy to install multiple versions of the same software package and
 DeepOps installs the Lmod tool for managing your Environment Modules.
 The [Lmod documentation](https://lmod.readthedocs.io/en/latest/) provides more information on using Lmod and writing Modules.
 
-### `module` in every shell
+### `module` and the environment in every shell
 
-Users never edit their startup files: `module` works in bash, zsh, tcsh and fish, in a
-login, an interactive shell without a login (`srun --pty bash`), a command over ssh
+Users never edit their startup files: `module` and the cluster's environment variables
+work in bash and zsh, the only login shells the cluster supports
+(`user_environment_shells`, `roles/user_environment_defaults`), in a login, an
+interactive shell without a login (`srun --pty bash`), a command over ssh
 (`ssh node module list`), a non-interactive zsh, and a bash script started from any of
 them, as the [Lmod docs](https://lmod.readthedocs.io/en/latest/030_installing.html) ask.
 
-- `roles/login_shells` installs every shell `people.yml` gives an active person, and bash (`login_shells`), on every host (an account
-  whose shell a node lacks cannot log in there) and makes each login read
-  `/etc/profile.d`, the one place roles put the login environment. Debian's zsh and tcsh
-  read none of it on their own.
-- `roles/lmod` links Lmod's init as `/etc/profile.d/z00_lmod.{sh,csh}` and
-  `/etc/fish/conf.d/z00_lmod.fish`, and puts a hook first in each installed shell's
-  system rc file (`/etc/bash.bashrc`, `/etc/zsh/zshenv`, `/etc/csh.cshrc`), before any
-  early return for shells that are not interactive.
+- The cluster's own environment files are one list (`user_environment_files`):
+  Lmod's init (`z00_lmod.sh`), the users' environment variables (`z10-cluster-tools.sh`),
+  and the system CUDA's and the HPC SDK's paths where those are installed. Each role writes
+  its file under that name in `/etc/profile.d`, and none prints anything.
+- `roles/login_shells` installs every shell `people.yml` gives an active person, and bash
+  (`login_shells`), on every host (an account whose shell a node lacks cannot log in
+  there), and refuses a shell outside `user_environment_shells`. A login reads all of
+  `/etc/profile.d` (Debian's zsh only through the role's block in `/etc/zsh/zprofile`). A
+  shell started without a login reads the listed files and no other, through the role's
+  hook at the top of `/etc/bash.bashrc` (which Ubuntu's bash reads in an interactive
+  shell without a login and for a command sshd runs, bash(1) INVOCATION) and of
+  `/etc/zsh/zshenv` (every zsh): another package's file in `/etc/profile.d` may print,
+  and a byte before a command's output breaks scp, rsync and git over ssh. A login skips
+  the hook (it read the files already), and so does `zsh -f`. The last listed file,
+  `zz-cluster-environment.sh` (`roles/login_shells`), exports `CLUSTER_ENVIRONMENT`
+  (`user_environment_marker`): a shell started from one that read the files inherits
+  what they set and reads them no more, a zsh only Lmod's init (a zsh inherits no
+  function).
 - `roles/cluster_tools` writes the users' environment variables, one list
   (`user_environment` over the defaults in `roles/user_environment_defaults`: the uv
   and pip caches inside a job, SHARED_HF_HUB_CACHE where the site has a model cache), as
-  `/etc/profile.d/z10-cluster-tools.{sh,csh}`; the Slurm task prolog gives a job the
-  value that differs there (the package caches in the job's own `/tmp`). Each is a
-  default: a value the user set wins.
+  `/etc/profile.d/z10-cluster-tools.sh`; the Slurm task prolog gives a job the value that
+  differs there (the package caches in the job's own `/tmp`). Each is a default: a value
+  the user set wins.
 - Each deploy proves it: `roles/lmod/files/lmod-shell-check.py` runs `module --version`
-  as `nobody` with a clean environment in every way each installed shell starts.
+  as `nobody` with a clean environment in every way each supported shell starts, and the
+  user-path suite (`scripts/validation/validate_user_paths.py`) checks every variable,
+  `module` and that nothing else is printed, per shell (`env_<shell>_login`,
+  `env_<shell>_command`) and for a real command over ssh (`env_ssh_command`).
 
 A script must start with `#!/bin/bash` (bash reads `BASH_ENV`; `#!/bin/sh` does not).
 A cron job has no session: begin it with `. /etc/profile.d/z00_lmod.sh`.

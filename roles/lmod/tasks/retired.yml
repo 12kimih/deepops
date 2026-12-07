@@ -1,0 +1,35 @@
+---
+# What earlier versions wrote and the role no longer does (lmod_retired_links,
+# lmod_retired_hooks): the init links of the shells the cluster no longer supports, where
+# they still point into an Lmod of this role, and the hooks in the shells' rc files.
+- name: Look at the retired shell init links
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ lmod_retired_links }}"
+  register: lmod_retired_link_stats
+
+- name: Remove the retired shell init links
+  ansible.builtin.file:
+    path: "{{ item.item }}"
+    state: absent
+  loop: "{{ lmod_retired_link_stats.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when:
+    - item.stat.islnk | default(false)
+    - item.stat.lnk_source | default('') is match(lmod_install_prefix ~ '/lmod/')
+
+- name: Look for the rc files of the retired hooks
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ lmod_retired_hooks.files }}"
+  register: lmod_retired_rc_stats
+
+- name: Remove the retired hooks
+  ansible.builtin.blockinfile:
+    path: "{{ item.0.item }}"
+    marker: "{{ item.1 }}"
+    state: absent
+  loop: "{{ lmod_retired_rc_stats.results | selectattr('stat.exists') | product(lmod_retired_hooks.markers) | list }}"
+  loop_control:
+    label: "{{ item.0.item }}"

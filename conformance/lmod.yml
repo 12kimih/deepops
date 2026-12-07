@@ -34,10 +34,16 @@ upstreams:
         finding: "cannot verify: no RHEL host to run it on; the deviation from TACC's list is unwritten"
         until: 2027-01-05
       - id: profile-links
-        text: Link init/profile and init/cshrc into /etc/profile.d as z00_lmod.sh and z00_lmod.csh, and the fish file into /etc/fish/conf.d.
+        text: Link init/profile into /etc/profile.d as z00_lmod.sh.
         source: https://lmod.readthedocs.io/en/latest/030_installing.html
-        code: [roles/lmod/tasks/present.yml#Link Lmod's shell init into /etc/profile.d, roles/lmod/tasks/present.yml#Link Lmod's fish init into /etc/fish/conf.d, roles/lmod/vars/main.yml#lmod_init_links]
+        code: [roles/lmod/tasks/present.yml#Link Lmod's shell init into /etc/profile.d, roles/lmod/vars/main.yml#lmod_init_links]
         verdict: conforms
+      - id: csh-fish-links
+        text: Link init/cshrc into /etc/profile.d as z00_lmod.csh, and the fish file into /etc/fish/conf.d.
+        source: https://lmod.readthedocs.io/en/latest/030_installing.html
+        code: [roles/lmod/vars/main.yml#lmod_retired_links, roles/lmod/tasks/retired.yml#Remove the retired shell init links]
+        verdict: deviates
+        reason: The cluster supports bash and zsh alone (user_environment_shells, the only login shells roles/login_shells accepts), so the csh and fish init are not linked, and the links earlier versions made are removed.
       - id: modulespath
         text: 'The module path file /etc/lmod/.modulespath ("If this file exists then MODULEPATH_ROOT method is not used"); MODULEPATH is defined before z00_lmod runs, with no module use in later profile.d files. init/profile.in reads the file and skips a listed directory that does not exist.'
         source: https://lmod.readthedocs.io/en/latest/030_installing.html
@@ -46,14 +52,14 @@ upstreams:
       - id: module-every-shell
         text: '"The module command should be available for login shells, interactive shells, and non-interactive shells. The command `ssh YOUR_HOST module list` should work."'
         source: https://lmod.readthedocs.io/en/latest/030_installing.html
-        code: [roles/lmod/tasks/present.yml#Define module in each installed shell that starts without a login, roles/lmod/vars/main.yml#lmod_shells, roles/lmod/tasks/present.yml#Check every shell finds this Lmod]
+        code: [roles/login_shells/tasks/hooks.yml#Read the cluster's environment in each shell started without a login, roles/login_shells/vars/main.yml#login_shells_startup, roles/lmod/tasks/present.yml#Check every shell finds this Lmod]
         verdict: conforms
       - id: profile-d-for-non-login
         text: '"Bash under Ubuntu": bash.bashrc should source all /etc/profile.d/*.sh for non-login shells, and zshenv all of /etc/profile.d/*.sh; the role''s hooks source only z00_lmod.sh.'
         source: https://lmod.readthedocs.io/en/latest/030_installing.html
-        code: [roles/lmod/vars/main.yml#lmod_shells]
+        code: [roles/login_shells/vars/main.yml#login_shells_startup, roles/user_environment_defaults/vars/main.yml#user_environment_files]
         verdict: deviates
-        reason: The hooks make a shell started without a login define module, which is all Lmod needs; the other profile.d files stay with login shells, as the comments in roles/lmod/vars/main.yml and tasks/present.yml say (their effect on the other profile.d files is the user environment group's N1).
+        reason: A shell started without a login reads the cluster's own environment files (user_environment_files, Lmod's init among them) and no other file of /etc/profile.d, from the top of /etc/bash.bashrc and zshenv; another package's file there may print, and a byte before a command's output breaks scp, rsync and git over ssh. A login reads all of /etc/profile.d and skips the hook, and a shell started from one that read them (user_environment_marker) reads them no more (a zsh reads Lmod's init again, for its function), so no file is read twice (user-env N1).
       - id: spider-cache
         text: 'System spider cache choice 1: "Do not create a spider cache for system modules. This will work fine as long as the number of modules is not too large."'
         source: https://lmod.readthedocs.io/en/latest/130_spider_cache.html
@@ -81,12 +87,10 @@ upstreams:
         code: [roles/lmod/defaults/main.yml#lmod_module_paths, roles/lmod/tasks/register.yml#Look for the module path file, roles/easy-build/tasks/main.yml#Put EasyBuild's module tree on every node's module path while it is on, roles/nvidia_hpc_sdk/tasks/main.yml#Put the HPC SDK modulefiles tree on every node's module path while it is on]
         verdict: conforms
       - id: bashrc-ssh-claim
-        text: '"Debian''s bash.bashrc returns at once in those, yet bash reads it for a command run over ssh": the system bashrc under sshd is a Debian build option (SYS_BASHRC, SSH_SOURCE_BASHRC), not checked against bash''s docs and not testable before the new hook is deployed.'
-        source: "observed: roles/lmod/tasks/present.yml comment, Ubuntu 24.04"
-        code: [roles/lmod/tasks/present.yml#Define module in each installed shell that starts without a login]
-        verdict: open
-        finding: user-env 1.4 unverified claim (bash.bashrc over ssh)
-        until: 2027-01-05
+        text: 'bash(1) of Ubuntu 24.04, INVOCATION: "If bash determines it is being run non-interactively in this fashion [by sshd], it reads and executes commands from /etc/bash.bashrc and ~/.bashrc"; README.Debian: bash is "compiled with a special option (-DSYS_BASHRC) that makes bash read /etc/bash.bashrc". bash tells sshd by SSH_CLIENT (the binary holds the name; env -i SSH_CLIENT=... bash -xc true traces bash.bashrc, without it nothing).'
+        source: "observed: man bash and /usr/share/doc/bash/README.Debian.gz, bash 5.2.21-2ubuntu4, Ubuntu 24.04"
+        code: [roles/login_shells/vars/main.yml#login_shells_startup]
+        verdict: conforms
     assumptions:
       - id: cve-fix
         kind: other
@@ -112,7 +116,7 @@ upstreams:
         kind: config-path
         text: '"The system zshenv file is sourced on all shell invocations."'
         source: https://lmod.readthedocs.io/en/latest/030_installing.html
-        code: [roles/lmod/vars/main.yml#lmod_shells]
+        code: [roles/login_shells/vars/main.yml#login_shells_startup]
     commands:
       - {command: "module avail; module avail cuda; module spider cuda", needs: [modulespath, profile-links]}
       - {command: "module load cuda; module load cuda/VERSION; module list; module show cuda/VERSION", needs: [modulespath, profile-links]}

@@ -109,7 +109,8 @@ module, the default CUDA module against the nodes' driver (from Prometheus), uv'
 packed-environment recipe (offline), enroot import, create, start and remove of a small
 pinned image, the registry credentials file (`--credentials FILE` checks an example
 instead of `~/.config/enroot/.credentials`), the environment of login and non-login
-`bash`/`zsh` (what `ssh host cmd` gets), the shared model cache (`--expect-model` names
+`bash`/`zsh` (what `ssh host cmd` gets, with nothing printed besides the command's own
+output) and of a real `ssh <this host> cmd` (skipped for an operator), the shared model cache (`--expect-model` names
 models it must hold), the portal and the links of the login message.
 
 The `policy` tier starts no job either: it reads the rules in force (`--expect-limit

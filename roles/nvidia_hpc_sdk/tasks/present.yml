@@ -184,14 +184,11 @@
 
 - name: Add profile script to add to environment
   ansible.builtin.template:
-    src: "{{ item }}"
-    dest: "/etc/profile.d/{{ item }}"
+    src: z95_nvhpc.sh
+    dest: "/etc/profile.d/{{ user_environment_files.hpcsdk }}"
     owner: "root"
     group: "root"
     mode: "0644"
-  with_items:
-    - "z95_nvhpc.sh"
-    - "z95_nvhpc.csh"
   when: hpcsdk_install_in_path
 
 # Superseded: the LMOD_SITE_MODULEPATH snippets only login bash and csh read.

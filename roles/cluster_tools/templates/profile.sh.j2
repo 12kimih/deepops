@@ -1,11 +1,12 @@
 # {{ ansible_managed }}
 # The users' environment (user_environment, roles/user_environment_defaults), published
 # by roles/cluster_tools. Exported rather than aliased so job scripts and the commands
-# a login starts see the same values; a shell that is no login (`ssh host cmd`,
-# `bash -c`) reads no /etc/profile.d.
+# a login starts see the same values. A login reads it through /etc/profile.d, a shell
+# started without one (`ssh host cmd`, `bash -c`) through roles/login_shells' hook:
+# it prints nothing.
 #
-# Each is a DEFAULT, not an override: a value the session already carries -- one the
-# client forwarded over SSH, or the user set -- is left alone.
+# Each is a DEFAULT, not an override: a value the session already carries, one the
+# client forwarded over SSH or the user set, is left alone.
 {% for e in cluster_tools_profile_entries %}
 {% set rest = e.login[2:] if e.login.startswith('~/') else e.login %}
 [ -n {{ '"${' ~ e.name ~ ':-}"' }} ] || export {{ e.name }}={{ '"$HOME"/' if e.login.startswith('~/') else '' }}{{ rest | quote }}

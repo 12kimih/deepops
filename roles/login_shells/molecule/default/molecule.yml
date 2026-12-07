@@ -3,4 +3,4 @@ provisioner:
   inventory:
     group_vars:
       all:
-        login_shells: [bash, zsh, tcsh, fish]
+        login_shells: [bash, zsh]

@@ -1,0 +1,12 @@
+---
+# The cluster's environment reaches bash and zsh alone, login or not
+# (user_environment_shells): an account with another shell would log in without it.
+- name: Check every login shell is one the cluster's environment reaches
+  ansible.builtin.assert:
+    that: login_shells | difference(user_environment_shells) | length == 0
+    fail_msg: >-
+      login_shells (from the people roster unless set) names
+      {{ login_shells | difference(user_environment_shells) | join(', ') }}, which the cluster's
+      environment does not reach: give those accounts one of
+      {{ user_environment_shells | join(', ') }} (people.yml shell:).
+    quiet: true

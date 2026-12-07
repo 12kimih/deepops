@@ -40,7 +40,7 @@ RECORDED = [
     ("roles/slurm/vars/main.yml", "file:' ~ _slurm_logind_dropin"),
     ("roles/nfs_common/vars/main.yml", "edit:/etc/idmapd.conf"),
     ("roles/lmod/vars/main.yml", "lmod_init_links | map('regex_replace', '^', 'file:')"),
-    ("roles/lmod/vars/main.yml", "map('regex_replace', '^', 'edit:')"),
+    ("roles/login_shells/vars/main.yml", "map('regex_replace', '^', 'edit:')"),
     ("roles/cluster_sudoers/vars/main.yml", "file:/etc/sudoers.d/{{ cluster_sudoers_file }}"),
     ("roles/package_repos/tasks/ubuntu.yml", "edit:/etc/apt/sources.list.d/ubuntu.sources"),
     ("roles/package_repos/tasks/cuda.yml", "edit:{{ package_repos_cuda_source_file }}"),

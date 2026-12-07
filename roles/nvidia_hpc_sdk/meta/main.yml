@@ -1,6 +1,7 @@
 ---
 dependencies:
   - role: deepops_paths  # deepops_cache_dir, deepops_state_dir
+  - role: user_environment_defaults  # user_environment_files (the profile script's name)
 
 galaxy_info:
   namespace: deepops

@@ -145,22 +145,26 @@
     state: absent
   when: user_environment_cpu_knobs | length == 0
 
-- name: Publish the shell environment defaults, for sh and csh
+- name: Publish the shell environment defaults
   ansible.builtin.template:
-    src: "profile.{{ item }}.j2"
-    dest: "/etc/profile.d/{{ cluster_tools_profile_name }}.{{ item }}"
+    src: profile.sh.j2
+    dest: "/etc/profile.d/{{ user_environment_files.cluster_tools }}"
     owner: root
     group: root
     mode: "0644"
-  loop: [sh, csh]
   when: cluster_tools_profile_entries | length > 0 or user_environment_cpu_knobs | length > 0
 
 - name: Remove the shell environment defaults
   ansible.builtin.file:
-    path: "/etc/profile.d/{{ cluster_tools_profile_name }}.{{ item }}"
+    path: "/etc/profile.d/{{ user_environment_files.cluster_tools }}"
     state: absent
-  loop: [sh, csh]
   when: cluster_tools_profile_entries | length == 0 and user_environment_cpu_knobs | length == 0
+
+# The cluster supports bash and zsh alone (user_environment_shells): the csh file goes.
+- name: Remove the csh environment defaults earlier versions wrote
+  ansible.builtin.file:
+    path: /etc/profile.d/z10-cluster-tools.csh
+    state: absent
 
 # Each file keeps its mode from the source, so an example job script stays runnable;
 # a fixed 0644 took the execute bit off every one.

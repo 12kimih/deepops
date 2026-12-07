@@ -17,6 +17,7 @@
   ansible.builtin.include_role:
     name: lmod
     tasks_from: register
+    public: true  # its user_environment_defaults (a dependency) resolve lmod_items
   vars:
     lmod_register_name: easybuild
     lmod_register_paths: ["{{ easybuild_module_path }}"]

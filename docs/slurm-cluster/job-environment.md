@@ -72,8 +72,8 @@ the one count the repository's own tools use too:
 
 An entry's `value` is what the variable gets, `{n}` the number (`MAKEFLAGS=-j{n}`;
 `NVCC_THREADS=1`, so flash-attn's `MAX_JOBS` compilers do not each start four threads).
-One function (`plugins/filter/user_environment.py`, `cpu_knob_lines`) writes the sh and
-csh profile files and the task prolog part from the table, and the user docs list it
+One function (`plugins/filter/user_environment.py`, `cpu_knob_lines`) writes the profile
+file and the task prolog part from the table, and the user docs list it
 (`scripts/docs/site_facts.py`, `threads`).
 
 `CLUSTER_CPUS` and `CLUSTER_BUILD_JOBS` carry the numbers set, so a task replaces a value

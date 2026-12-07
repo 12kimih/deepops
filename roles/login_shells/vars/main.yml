@@ -1,10 +1,54 @@
 ---
-login_shells_supported: [bash, zsh, tcsh, fish, ksh]
-# Part of every system: nothing to install.
-login_shells_builtin: [sh, dash]
-# The shells' own login files this role adds its block to, for its claim (roles/
+# How each supported shell (user_environment_shells) starts without a login, by OS
+# family: the rc file it reads then, where tasks/hooks.yml puts the hook first, before
+# any early return. bash(1), INVOCATION, as Ubuntu 24.04 builds it: an interactive shell
+# that is not a login reads /etc/bash.bashrc, and so does a shell sshd runs a command
+# with ("it reads and executes commands from /etc/bash.bashrc and ~/.bashrc"). zsh(1),
+# STARTUP/SHUTDOWN FILES: every zsh reads zshenv first. RHEL has none for bash: its
+# /etc/bashrc, which a user's ~/.bashrc reads, sources all of /etc/profile.d itself.
+login_shells_startup:
+  bash:
+    binary: /bin/bash
+    rc: {Debian: /etc/bash.bashrc}
+    # In a login, /etc/profile already read /etc/profile.d; a shell started from one that
+    # read the files inherits their variables, and bash its exported functions (module).
+    hook: |
+      if ! shopt -q login_shell && [ -z "${{ '{' }}{{ user_environment_marker }}:-}" ]; then
+        for __deepops_f in {{ _login_shells_files }}; do
+          [ -r "$__deepops_f" ] && . "$__deepops_f"
+        done
+        unset __deepops_f
+      fi
+  zsh:
+    binary: /bin/zsh
+    rc: {Debian: /etc/zsh/zshenv, RedHat: /etc/zshenv}
+    # In a login, zprofile reads /etc/profile.d (tasks/main.yml); under -f (NO_RCS) zsh
+    # reads no other startup file and zshenv skips this too, as zsh(1) asks of it. A zsh
+    # started from one that read the files inherits their variables but no function, so
+    # it reads Lmod's init alone, for module.
+    hook: |
+      if [[ ! -o login && -o rcs ]]; then
+        if [[ -z ${{ '{' }}{{ user_environment_marker }}:-} ]]; then
+          for __deepops_f in {{ _login_shells_files }}; do
+            [[ -r $__deepops_f ]] && . $__deepops_f
+          done
+          unset __deepops_f
+        elif (( ! $+functions[module] )) && [[ -r /etc/profile.d/{{ user_environment_files.lmod }} ]]; then
+          . /etc/profile.d/{{ user_environment_files.lmod }}
+        fi
+      fi
+# The cluster's own environment files (user_environment_files), in the order a login's
+# glob of /etc/profile.d reads them.
+_login_shells_files: "{{ user_environment_files.values() | sort | map('regex_replace', '^', '/etc/profile.d/') | join(' ') }}"
+# The last of the cluster's files, which marks an environment that read them.
+login_shells_marker: "/etc/profile.d/{{ user_environment_files.login_shells }}"
+# Earlier, tcsh logins read /etc/profile.d through this block.
+login_shells_retired_blocks:
+  - {path: /etc/csh.login, marker: "# {mark} DeepOps: /etc/profile.d (roles/login_shells)"}
+# The shells' own files this role adds its block to, for its claim (roles/
 # component_record tasks_from: claim): edit: items, never removed.
 login_shells_items: >-
-  {{ ((['edit:/etc/zsh/zprofile'] if 'zsh' in login_shells else [])
-      + (['edit:/etc/csh.login'] if 'tcsh' in login_shells else []))
-     if ansible_facts.os_family == 'Debian' else [] }}
+  {{ ['file:' ~ login_shells_marker]
+     + (['edit:/etc/zsh/zprofile'] if ansible_facts.os_family == 'Debian' and 'zsh' in login_shells else [])
+     + _login_shells_hooked | map('extract', login_shells_startup) | map(attribute='rc')
+       | map(attribute=ansible_facts.os_family, default='') | select | map('regex_replace', '^', 'edit:') | list }}

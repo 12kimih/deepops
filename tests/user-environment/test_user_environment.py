@@ -37,7 +37,6 @@ RENDERED_DEFAULTS = {
 }
 assert None not in RENDERED_DEFAULTS.values(), RENDERED_DEFAULTS
 PROFILE_SH = "roles/cluster_tools/templates/profile.sh.j2"
-PROFILE_CSH = "roles/cluster_tools/templates/profile.csh.j2"
 PROLOG = "roles/slurm/templates/etc/slurm/task-prolog.d/60-user-environment"
 THREADS = "roles/slurm/templates/etc/slurm/task-prolog.d/65-thread-counts"
 KNOBS = DEFAULTS["user_environment_cpu_knobs"]
@@ -46,7 +45,6 @@ OWNERS = {
     "roles/user_environment_defaults/defaults/main.yml",
     "plugins/filter/user_environment.py",
     PROFILE_SH,
-    PROFILE_CSH,
     PROLOG,
 }
 
@@ -64,7 +62,6 @@ def render(template, entries, cpus_command="/nonexistent", knobs=KNOBS):
     profile = [e for e in entries if e["login"]]
     return env.get_template(template).render(
         ansible_managed="test",
-        cluster_tools_profile_name="z10-test",
         cluster_tools_profile_entries=profile,
         user_environment_entries=entries,
         user_environment_cpu_knobs=knobs,
@@ -181,11 +178,13 @@ class Rendered(unittest.TestCase):
         want["SQ_OPTIONS"] = "/mine"
         self.assertEqual(got, want)
 
-    @unittest.skipUnless(shutil.which("tcsh") or shutil.which("csh"), "csh not installed")
-    def test_profile_csh_gives_the_same(self):
-        shell = shutil.which("tcsh") or shutil.which("csh")
-        sh = self.login_env("sh", render(PROFILE_SH, self.entries))
-        self.assertEqual(self.login_env(shell, render(PROFILE_CSH, self.entries)), sh)
+    def test_a_terminal_default_in_every_shell_and_the_clients_wins(self):
+        # Owner 2026-12-02: the server sets COLORTERM for every login, a client's own wins.
+        entries = user_environment(RENDERED_DEFAULTS, {"COLORTERM": "truecolor"})
+        script = render(PROFILE_SH, entries) + 'printf "%s" "$COLORTERM"\n'
+        env = {"PATH": os.environ["PATH"], "HOME": "/h"}
+        self.assertEqual(run("sh", script, env), "truecolor")
+        self.assertEqual(run("sh", script, {**env, "COLORTERM": "24bit"}), "24bit", "the client's")
 
     def prolog(self, **preset):
         out = run(
@@ -246,14 +245,6 @@ class CpuKnobs(unittest.TestCase):
         got = self.login("sh", PROFILE_SH, OMP_NUM_THREADS="2", MAKEFLAGS="-s")
         want = {**self.want(self.LOGIN, self.LOGIN), "OMP_NUM_THREADS": "2", "MAKEFLAGS": "-s"}
         self.assertEqual(got, {"CLUSTER_CPUS": self.LOGIN, "CLUSTER_BUILD_JOBS": self.LOGIN, **want})
-
-    @unittest.skipUnless(shutil.which("tcsh") or shutil.which("csh"), "csh not installed")
-    def test_a_csh_login_the_same(self):
-        shell = shutil.which("tcsh") or shutil.which("csh")
-        self.assertEqual(
-            self.login(shell, PROFILE_CSH, OMP_NUM_THREADS="2"),
-            self.login("sh", PROFILE_SH, OMP_NUM_THREADS="2"),
-        )
 
     def test_without_the_command_a_login_sets_none(self):
         script = render(PROFILE_SH, []) + 'printf "%s" "${OMP_NUM_THREADS:-unset}"\n'

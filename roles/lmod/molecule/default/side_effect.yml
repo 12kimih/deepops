@@ -19,14 +19,13 @@
       loop:
         - /opt/apps/lmod/lmod
         - /etc/profile.d/z00_lmod.sh
-        - /etc/fish/conf.d/z00_lmod.fish
         - /etc/lmod/.modulespath
         - /sw/modules/all
       register: lmod_paths
 
     - name: Read the shells' rc files for the hooks
       ansible.builtin.command:
-        argv: [grep, -l, "DeepOps: Lmod", /etc/bash.bashrc, /etc/zsh/zshenv, /etc/csh.cshrc]
+        argv: [grep, -l, "DeepOps: Lmod", /etc/bash.bashrc, /etc/zsh/zshenv]
       register: lmod_hooks
       changed_when: false
       failed_when: lmod_hooks.rc > 1
@@ -36,7 +35,7 @@
         exists: "{{ lmod_paths.results | map(attribute='stat.exists') | list }}"
       ansible.builtin.assert:
         that:
-          - exists == [false, false, false, false, true]
+          - exists == [false, false, false, true]
           - lmod_hooks.stdout_lines | length == 0
         fail_msg: "{{ dict(lmod_paths.results | map(attribute='item') | zip(exists)) }} hooks: {{ lmod_hooks.stdout_lines }}"
 
@@ -58,5 +57,5 @@
   become: true
   roles:
     - role: login_shells
-      login_shells: [bash, zsh, tcsh, fish]
+      login_shells: [bash, zsh]
     - role: lmod

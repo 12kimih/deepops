@@ -218,6 +218,7 @@ deepops_component_registry:
       - env_bash_command
       - env_zsh_login
       - env_zsh_command
+      - env_ssh_command
       - job_modules
     rules:
       - {switch: "{{ slurm_install_lmod }}", group: slurm-cluster}
@@ -238,6 +239,7 @@ deepops_component_registry:
       - env_bash_command
       - env_zsh_login
       - env_zsh_command
+      - env_ssh_command
       - docs_links
       - uv_recipe
       - job_uv_tmp
@@ -511,7 +513,7 @@ deepops_managed_roles:
   login_shells:
     kind: permanent
     playbook: playbooks/generic/software.yml
-    user: [env_bash_login, env_bash_command, env_zsh_login, env_zsh_command]
+    user: [env_bash_login, env_bash_command, env_zsh_login, env_zsh_command, env_ssh_command]
   maas-controller: {kind: permanent, playbook: playbooks/provisioning/maas.yml, user: false}
   maintenance: {kind: operation, user: false}
   maintenance_window:

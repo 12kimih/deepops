@@ -44,12 +44,6 @@ cluster_tools_retired_libs: []
 # already resolves elsewhere in PATH is refused rather than left to shadow it.
 cluster_tools_scripts: []
 
-# The users' environment (user_environment, roles/user_environment_defaults) is published
-# through /etc/profile.d under this name, for sh-family shells (<name>.sh) and csh-family
-# ones (<name>.csh), which roles/login_shells makes read /etc/profile.d too. With no
-# entry the files are removed.
-cluster_tools_profile_name: z10-cluster-tools
-
 # Login banner: a title, the commands people should know about, and where to find
 # things. Installed as an update-motd.d fragment so it prints once per login instead
 # of on every interactive shell, and for every login shell rather than bash only. An

@@ -1,18 +1,12 @@
 ---
-- name: Check the login shells are supported
-  ansible.builtin.assert:
-    that: login_shells | difference(login_shells_supported + login_shells_builtin) | length == 0
-    fail_msg: >-
-      login_shells (from the people roster unless set) may name
-      {{ (login_shells_supported + login_shells_builtin) | join(', ') }}, not
-      {{ login_shells | difference(login_shells_supported + login_shells_builtin) | join(', ') }}.
-    quiet: true
+- name: Check the login shells
+  ansible.builtin.import_tasks: supported.yml
 
 # A shell is never removed here: an account may still log in with it.
 - name: Install the login shells (Debian family)
   repo_package:
     use: apt
-    name: "{{ login_shells | difference(login_shells_builtin) }}"
+    name: "{{ login_shells }}"
     state: present
     update_cache: true
     cache_valid_time: 3600
@@ -21,14 +15,14 @@
 - name: Install the login shells (RHEL family)
   repo_package:
     use: dnf
-    name: "{{ login_shells | difference(login_shells_builtin) }}"
+    name: "{{ login_shells }}"
     state: present
   when: ansible_facts.os_family == "RedHat"
 
-# bash and sh read /etc/profile, which reads /etc/profile.d/*.sh, and RHEL's zsh and tcsh
-# read it too (/etc/zprofile, /etc/csh.login). Debian's zsh reads none of it, so a zsh
-# login had no module command and none of the environment roles publish there. The loop
-# is the Lmod docs' for the system zsh files, in zprofile: login shells only, as for bash.
+# bash reads /etc/profile, which reads /etc/profile.d/*.sh, and RHEL's zsh reads it too
+# (/etc/zprofile). Debian's zsh reads none of it, so a zsh login had no module command
+# and none of the environment roles publish there. The loop is the Lmod docs' for the
+# system zsh files, in zprofile: a login reads all of /etc/profile.d, as for bash.
 - name: Read /etc/profile.d in a zsh login (Debian)
   ansible.builtin.blockinfile:
     path: /etc/zsh/zprofile
@@ -46,23 +40,8 @@
     - ansible_facts.os_family == "Debian"
     - "'zsh' in login_shells"
 
-# Debian's tcsh reads /etc/csh.login at login without looking in /etc/profile.d.
-- name: Read /etc/profile.d in a tcsh login (Debian)
-  ansible.builtin.blockinfile:
-    path: /etc/csh.login
-    create: true
-    owner: root
-    group: root
-    mode: "0644"
-    marker: "# {mark} DeepOps: /etc/profile.d (roles/login_shells)"
-    block: |
-      foreach __deepops_f ( `/bin/sh -c 'ls /etc/profile.d/*.csh 2>/dev/null'` )
-        if ( -r $__deepops_f ) source $__deepops_f
-      end
-      unset __deepops_f
-  when:
-    - ansible_facts.os_family == "Debian"
-    - "'tcsh' in login_shells"
+- name: Read the cluster's environment in shells started without a login
+  ansible.builtin.import_tasks: hooks.yml
 
 - name: Record what this role writes
   ansible.builtin.include_role:
