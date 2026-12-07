@@ -286,8 +286,16 @@ process takes with it when it leaves the job are kept.
 ## Caps on a cgroup's I/O: reads only
 
 A cap on what a cgroup reads (`IOReadIOPSMax`, `IOReadBandwidthMax`, the block layer's
-`io.max`) holds one reader back and nobody else: the per-user caps on a login node
+`io.max`) holds back one reader, as the per-user caps on a login node do
 (`cluster_tools_user_slice_limits`) and the weekly scan's (`disk_quota_scan_read_iops`).
+It can hold others too, where the capped process changes the filesystem: a call that has
+opened a journal entry reads the metadata it lacks while it holds the entry (ext4's
+`ext4_dirty_inode` starts one, then `ext4_get_inode_loc` waits for the inode's block;
+Linux 6.8), and the block layer's throttle exempts no metadata read
+(`blk_should_throtl`). A create, a removal or a moved access time is enough, and under
+`lazytime` a directory's access time goes through the journal when its inode is dropped.
+So the tools that walk large trees move no access time (`cluster_tools.cleanup`,
+`open_dir`).
 A cap on what it writes is refused (`roles/cluster_tools`, the filter
 `systemd_write_throttles`). Buffered writes reach the disk later, as writeback charged
 to the cgroup that dirtied the pages, and a journaling filesystem's commit waits for

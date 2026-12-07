@@ -9,6 +9,7 @@ that already matches does nothing; removal takes the quotas back. No real comman
 """
 
 import sys
+import tempfile
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -435,7 +436,38 @@ class Announced(unittest.TestCase):
     def test_the_metrics_run_never_turns_quotas_on(self):
         for host in (FakeHost(on=False), FakeHost(live="rw,noatime", on=False)):
             with self.subTest(host=host.files["/proc/self/mounts"]):
-                self.assertEqual(dq.due_steps(host, self.LATER, NOW + 86400), [])
+                self.assertEqual(dq.due_steps(host, self.LATER, NOW), [], "nothing due: left to the deploy")
+                [(text, act)] = dq.due_steps(host, self.LATER, NOW + 86400)
+                self.assertEqual(text, "set the limits due on /")
+                with self.assertRaisesRegex(dq.Error, "disk-quota.yml"):
+                    act()
+                self.assertFalse(
+                    [a for a in host.ran if a[0] in ("setquota", "quotacheck") or a[:2] == ["quotaon", "-u"]]
+                )
+
+    def test_a_limit_that_cannot_be_set_fails_the_run_once_the_usage_is_written(self):
+        """2026-12-07: it was printed and the run ended well, so no alert said that nobody
+        was held to the limit."""
+
+        class Refuses(FakeHost):
+            def run(self, argv, check=True, timeout=None):
+                if argv[0] == "setquota":
+                    raise OSError("setquota: cannot find user")
+                return super().run(argv, check, timeout)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = {**self.LATER, "textfile": f"{tmp}/q.prom"}
+            for host, now, status in (
+                (Refuses, NOW, 0),
+                (Refuses, NOW + 86400, 1),
+                (FakeHost, NOW + 86400, 0),
+            ):
+                with self.subTest(host=host, now=now), mock.patch.object(dq, "load_config", lambda _: cfg), \
+                        mock.patch.object(dq, "Host", lambda: host(quota_file=True, on=True, csv=self.CSV)), \
+                        mock.patch.object(dq.time, "time", lambda: now):  # fmt: skip
+                    Path(cfg["textfile"]).unlink(missing_ok=True)
+                    self.assertEqual(dq.main(["disk-quota", "c.json", "metrics"]), status)
+                    self.assertIn("disk_quota_used_bytes", Path(cfg["textfile"]).read_text())
 
     def test_a_from_is_not_a_level(self):
         self.assertEqual(dq.levels("x", {"block_hard": "1T", "from": 5}, LEVELS)[1], TB)

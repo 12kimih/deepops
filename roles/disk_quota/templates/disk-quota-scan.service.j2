@@ -7,6 +7,8 @@ Description=Weigh the folders worth cleaning on the counted filesystems
 Type=oneshot
 # A walk of every file of a home server: hours, more than a day under its read cap.
 TimeoutStartSec={{ disk_quota_scan_timeout }}
+# `systemctl stop` is a clean end; a run past the time limit still fails.
+SuccessExitStatus=SIGTERM
 # The inodes and directory entries it looks up are charged to it: reclaimed from here.
 MemoryHigh={{ disk_quota_scan_memory_high }}
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
@@ -15,7 +17,9 @@ ExecStart={{ _disk_quota_command }} {{ _disk_quota_config }} scan
 # read only its class, and the idle class can starve (tests/background-priority).
 Nice=10
 # Its reads are capped instead (disk_quota_scan_read_iops): a walk of every file took a
-# home server's disk for most of a day. A read cap holds no journal entry, unlike a
+# home server's disk for most of a day. A read cap holds a journal entry only where the
+# capped process changes the filesystem (it reads metadata inside the entry): the walk
+# changes nothing, not even access times (cluster_tools.cleanup open_dir), unlike a
 # write cap, so nothing else waits behind it.
 {% for mount, iops in disk_quota_scan_read_iops | dictsort %}
 IOReadIOPSMax={{ mount }} {{ iops | int }}

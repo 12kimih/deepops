@@ -31,7 +31,7 @@ cluster_tools.scratch_space (its daily purge walk, no second one).
 
 When a file was last used is a clock (CLOCKS), each cleanup's setting:
   access         the later of its access and modification times (a directory: its
-                 modification time; its access time moves with every walk's listing)
+                 modification time; its access time moves with anyone's listing)
   modification   the later of its modification and status change times (a directory's
                  too): writes, creation, renames and copies in; reads never count
 The access clock is only as good as the filesystem's record of reads, which
@@ -59,12 +59,48 @@ DAY = 86400
 SIZED_TOP = 50
 
 
+def open_dir(path, flags=0, dir_fd=None):
+    """A descriptor of the directory PATH whose listing leaves no trace. Reading a directory
+    moves its access time (relatime: once a day), so a walk of a large tree without this
+    writes an inode per directory, through the journal, and keeps a directory that
+    systemd-tmpfiles ages by access from ever aging. O_NOATIME is for the directory's
+    owner and root (open(2)); anyone else's walk reads without it."""
+    flags |= os.O_RDONLY | os.O_DIRECTORY
+    try:
+        return os.open(path, flags | os.O_NOATIME, dir_fd=dir_fd)
+    except PermissionError:
+        return os.open(path, flags, dir_fd=dir_fd)
+
+
+def scandir(path, flags=0, dir_fd=None):
+    """os.scandir of PATH read through open_dir. Its entries are good for their name and
+    type alone: their own stat and path belong to a descriptor closed by then."""
+    fd = open_dir(path, flags, dir_fd)
+    try:
+        return os.scandir(fd)  # on a duplicate of its own
+    finally:
+        os.close(fd)
+
+
+def names(path, flags=0, dir_fd=None):
+    """The names in the directory PATH, read through open_dir."""
+    with scandir(path, flags, dir_fd) as entries:
+        return [e.name for e in entries]
+
+
+class Disk:
+    """What walk() reads through where no host of the caller's stands in."""
+
+    lstat = staticmethod(os.lstat)
+    scandir = staticmethod(scandir)
+
+
 def walk(host, top, dev, skip, budget, dirs=None):
     """(path, lstat) of every regular file and symbolic link under TOP (str) on device
     DEV, never following a link nor entering another filesystem, SKIP (paths) left out;
     BUDGET ([n]) counts the entries looked at down to 0, which stops the walk. DIRS, when
     given, is called (path, lstat) for each directory below TOP it enters. HOST has
-    scandir and lstat (os's, or a test's).
+    scandir and lstat (Disk's, or a test's).
 
     What it holds is the directories still to enter (depth first, so the siblings on
     the way down) and one directory's entry at a time: a directory's listing is read as
@@ -128,7 +164,7 @@ def last_use(st, clock=ACCESS):
 def dir_use(st, clock=ACCESS):
     """When a directory was last used by CLOCK: an entry made, removed or renamed in it
     (its modification time), and by the modification clock its inode changed too. Never
-    its access time: listing it (every walk, this one too) moves that."""
+    its access time: anyone's listing of it moves that."""
     if clock == MODIFICATION:
         return max(st.st_mtime, st.st_ctime)
     return st.st_mtime

@@ -193,6 +193,25 @@ class BoundaryTests(unittest.TestCase):
         )
         self.assertEqual(list(self.job_calls(tree)), [1, 2, 3, 4, 5])
 
+    # Directory reads outside cluster_tools.cleanup, and why each may move an access time.
+    OWN_LISTING = {
+        "cleanup.py": "the shared walker itself",
+        "scratch_space.py": "a descriptor cleanup.open_dir opened",
+        "slurm_backup.py": "slurmctld's state directory: small, its own",
+        "maintenance_window.py": "a cgroup's directory: no disk",
+    }
+
+    def test_trees_are_walked_through_the_shared_walker(self):
+        """A listing moves the directory's access time: the weekly scan of a home server
+        wrote 1.6 million inodes that way (2026-12-07). cleanup.walk, scandir and names
+        read without."""
+        found = {
+            p.name
+            for p in tracked("roles/cluster_tools_lib/files/cluster_tools/*.py")
+            if re.search(r"\bos\.(scandir|walk|fwalk)\(|\.rglob\(", p.read_text())
+        }
+        self.assertEqual(found, set(self.OWN_LISTING))
+
     def test_the_reader_bounds_every_call(self):
         calls = [
             node

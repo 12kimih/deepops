@@ -165,7 +165,7 @@ def last_used(path, clock=cleanup.ACCESS):
     and dir_use, the one definition every cleanup judges by): by the access clock a file
     counts when it was written or read, so an image only ever imported again (enroot
     reads its cached layers) is in use; a directory counts only when written, since
-    listing it here sets its access time."""
+    anyone's listing of it sets its access time."""
     newest = 0.0
     level = [str(path)]
     for _ in range(3):
@@ -178,7 +178,7 @@ def last_used(path, clock=cleanup.ACCESS):
             if stat.S_ISDIR(st.st_mode):
                 newest = max(newest, cleanup.dir_use(st, clock))
                 try:
-                    nxt.extend(os.path.join(p, e) for e in os.listdir(p))
+                    nxt.extend(os.path.join(p, e) for e in cleanup.names(p))
                 except OSError:
                     continue
             else:

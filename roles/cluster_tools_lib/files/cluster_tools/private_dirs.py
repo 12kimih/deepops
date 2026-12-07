@@ -22,7 +22,9 @@ already is used as it is. What stays in the shared directory: entries of root an
 system's accounts (below UID_MIN, above UID_MAX, or without a login shell: their
 processes keep the shared directory), of the excluded accounts, of a UID no account has,
 and one whose name the instance holds already (listed). Within one filesystem, so each
-move is a rename.
+move is a rename. Each entry stands for itself: one gone by its turn (a process that
+ended took its socket along) is nothing to move, and one that cannot be read or renamed
+(a dead FUSE mount, a mount point) stays and is listed while the rest move.
 
 NESTED names directories directly in a shared directory that hold one entry per person,
 made by the system so nobody can take another's name first (roles/enroot's
@@ -37,6 +39,7 @@ entry can only land where it was meant to. Python 3.9 or newer, standard library
 import os
 import pwd
 import stat
+from functools import partial
 
 from .exits import CannotRun
 from .files import write_atomic
@@ -163,6 +166,28 @@ def _instance_of(path, login, shared):
     return theirs
 
 
+def _each(entry, out, lstat, move):
+    """MOVE(its lstat) for one ENTRY. What it finds gone is nothing to move; any other error
+    keeps ENTRY where it is, listed in OUT's failed with why, and the next one goes on."""
+    try:
+        st = lstat()
+    except FileNotFoundError:  # gone since the listing
+        return
+    except OSError as e:
+        out["failed"].append([entry, e.strerror])
+        return
+    try:
+        move(st)
+    except OSError as e:
+        try:
+            lstat()
+        except FileNotFoundError:  # gone since it was looked at
+            return
+        except OSError:
+            pass
+        out["failed"].append([entry, e.strerror])
+
+
 def _migrate_nested(holder, path, shared, who, out):
     """Each entry of HOLDER (a directory of NESTED in PATH) into the same name under its
     owner's instance (WHO: uid -> login or None)."""
@@ -174,43 +199,44 @@ def _migrate_nested(holder, path, shared, who, out):
         out["blocked"].append(holder)
         return
     src = os.open(holder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+    def move(name, entry, st):
+        login = who(st.st_uid)
+        if login is None:
+            return
+        there = os.path.join(_instance_of(path, login, shared), os.path.basename(holder))
+        if not os.path.lexists(there):
+            _made_like(there, made)
+        try:
+            dst = os.open(there, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError:  # a link or no directory: not where it was meant to go
+            out["blocked"].append(entry)
+            return
+        try:
+            if os.fstat(dst).st_uid != made.st_uid:
+                out["blocked"].append(entry)
+                return
+            try:
+                os.lstat(name, dir_fd=dst)
+                out["blocked"].append(entry)
+                return
+            except FileNotFoundError:
+                pass
+            os.rename(name, name, src_dir_fd=src, dst_dir_fd=dst)
+            out["moved"].append([entry, os.path.join(there, name)])
+        finally:
+            os.close(dst)
+
     try:
         for name in sorted(os.listdir(src)):
             entry = os.path.join(holder, name)
-            try:
-                login = who(os.lstat(name, dir_fd=src).st_uid)
-            except FileNotFoundError:  # gone since the listing
-                continue
-            if login is None:
-                continue
-            there = os.path.join(_instance_of(path, login, shared), os.path.basename(holder))
-            if not os.path.lexists(there):
-                _made_like(there, made)
-            try:
-                dst = os.open(there, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            except OSError:  # a link or no directory: not where it was meant to go
-                out["blocked"].append(entry)
-                continue
-            try:
-                if os.fstat(dst).st_uid != made.st_uid:
-                    out["blocked"].append(entry)
-                    continue
-                try:
-                    os.lstat(name, dir_fd=dst)
-                    out["blocked"].append(entry)
-                    continue
-                except FileNotFoundError:
-                    pass
-                os.rename(name, name, src_dir_fd=src, dst_dir_fd=dst)
-                out["moved"].append([entry, os.path.join(there, name)])
-            finally:
-                os.close(dst)
+            _each(entry, out, partial(os.lstat, name, dir_fd=src), partial(move, name, entry))
     finally:
         os.close(src)
 
 
 def migrate(paths, excluded, first_uid=None, owned=PARENT, last_uid=None, nested=()):
-    """{"moved": [[from, to]], "blocked": [path]}: see the module. Error before any move
+    """{"moved": [[from, to]], "blocked": [path], "failed": [[path, why]]}: see the module. Error before any move
     when a directory has no instance parent as check_parents() asks, or a directory of
     NESTED is not directly in one of PATHS."""
     first_uid = uid_min() if first_uid is None else first_uid
@@ -222,25 +248,26 @@ def migrate(paths, excluded, first_uid=None, owned=PARENT, last_uid=None, nested
     def who(uid):
         return _login(uid, first_uid, excluded, last_uid)
 
-    out = {"moved": [], "blocked": []}
+    out = {"moved": [], "blocked": [], "failed": []}
+
+    def move(path, shared, name, entry, st):
+        login = who(st.st_uid)
+        if login is None:
+            return
+        to = os.path.join(_instance_of(path, login, shared), name)
+        if os.path.lexists(to):
+            out["blocked"].append(entry)
+            return
+        os.rename(entry, to)
+        out["moved"].append([entry, to])
+
     for path in paths:
         shared = os.lstat(path)
         for name in sorted(os.listdir(path)):
             entry = os.path.join(path, name)
             if entry in holders:  # never moved whole: its entries are, below
                 continue
-            try:
-                login = who(os.lstat(entry).st_uid)
-            except FileNotFoundError:  # gone since the listing
-                continue
-            if login is None:
-                continue
-            to = os.path.join(_instance_of(path, login, shared), name)
-            if os.path.lexists(to):
-                out["blocked"].append(entry)
-                continue
-            os.rename(entry, to)
-            out["moved"].append([entry, to])
+            _each(entry, out, partial(os.lstat, entry), partial(move, path, shared, name, entry))
         for holder in sorted(h for h in holders if os.path.dirname(h) == path.rstrip("/")):
             _migrate_nested(holder, path, shared, who, out)
     return out

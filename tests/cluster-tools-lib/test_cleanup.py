@@ -2,15 +2,71 @@
 is one level below a base, sized by its files, last used by its newest, owned by who
 holds most of it, ranked by size times the days past the stale period."""
 
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
-from cluster_tools import cleanup, prom  # noqa: E402
+from cluster_tools import cleanup, disk_quota, prom, scratch_space, shared_data, tmpfiles_age  # noqa: E402
 
 DAY = 86400
 NOW = 2_000_000_000
+
+
+class NoTrace(unittest.TestCase):
+    """A walk moves no directory's access time, on a filesystem that records them."""
+
+    OLD = NOW - 900 * DAY
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.top = tmp.name
+        self.dirs = [self.top, *(os.path.join(self.top, d) for d in ("a", "a/b", "c"))]
+        for d in self.dirs[1:]:
+            os.mkdir(d)
+        Path(self.top, "a/b/f").write_text("x")
+        self.age()
+
+    def age(self):
+        for d in self.dirs:
+            os.utime(d, (self.OLD, self.OLD))
+
+    def moved(self):
+        out = [d for d in self.dirs if os.lstat(d).st_atime != self.OLD]
+        self.age()
+        return out
+
+    def test_every_walker_leaves_the_access_times(self):
+        dev = os.lstat(self.top).st_dev
+        scratch = scratch_space.Host()
+        scratch.root = self.top
+        for name, host in (("shared", cleanup.Disk), ("quota scan", disk_quota.Host()), ("scratch", scratch)):
+            found = [p for p, _ in cleanup.walk(host, self.top, dev, set(), [100])]
+            self.assertEqual((name, found, self.moved()), (name, [os.path.join(self.top, "a/b/f")], []))
+        fd = cleanup.open_dir(self.top)
+        self.assertIsNone(scratch_space._tree(fd, dev, lambda st, is_dir: None, remove=False))
+        os.close(fd)
+        self.assertEqual(self.moved(), [])
+        shared_data.sizes({"root": os.path.dirname(self.top), "kinds": [os.path.basename(self.top)]})
+        tmpfiles_age.oldest(tmpfiles_age.Rule(self.top, 1, False, "abcm", "ABM"))
+        self.assertEqual(self.moved(), [])
+
+    def test_another_persons_directory_is_still_read(self):
+        real, asked = os.open, []
+
+        def refuses(path, flags, **kw):
+            asked.append(bool(flags & os.O_NOATIME))
+            if flags & os.O_NOATIME:
+                raise PermissionError(1, "Operation not permitted")
+            return real(path, flags, **kw)
+
+        with mock.patch.object(cleanup.os, "open", refuses):
+            self.assertEqual(sorted(cleanup.names(self.top)), ["a", "c"])
+        self.assertEqual(asked, [True, False])
 
 
 class Folders(unittest.TestCase):

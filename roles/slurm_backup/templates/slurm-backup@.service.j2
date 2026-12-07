@@ -16,3 +16,5 @@ Nice=10
 # Each step is bounded by step_timeout; this bounds the whole run, so a hang the
 # program cannot see (a stuck read of a hung mount) still ends and is reported.
 TimeoutStartSec={{ slurm_backup_timeout }}
+# `systemctl stop` is a clean end; a run past the time limit still fails.
+SuccessExitStatus=SIGTERM

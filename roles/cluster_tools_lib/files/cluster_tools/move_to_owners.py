@@ -96,6 +96,9 @@ def plan(cfg):
             uid = os.lstat(path).st_uid
         except FileNotFoundError:  # gone since the listing
             continue
+        except OSError:  # a dead mount: whose it is cannot be read
+            out["blocked"].append(path)
+            continue
         login = cfg["logins"].get(str(uid))
         if login is None:
             out["kept"].append(path)
@@ -169,25 +172,32 @@ def apply(cfg):
     """plan(CFG) carried out: {"moved": [...], "kept", "blocked", "removed": source or
     ""}. Each owner's subdirectory is theirs, with home_mode; an entry whose place
     changed since the plan (its home or subdirectory no longer the owner's own
-    directory, its destination taken) is blocked instead."""
+    directory, its destination taken) or that cannot be renamed (a mount point) is blocked
+    instead, and one gone meanwhile is nothing to move; the rest go on either way."""
     todo = plan(cfg)
     moved, blocked = [], list(todo["blocked"])
     if todo["move"]:
         source_fd = os.open(cfg["source"], _DIR)
         try:
             for move in todo["move"]:
-                if _move(source_fd, os.path.basename(move["path"]), move, cfg):
+                try:
+                    done = _move(source_fd, os.path.basename(move["path"]), move, cfg)
+                except OSError:
+                    done = False
+                if done:
                     moved.append(move)
-                else:
+                elif os.path.lexists(move["path"]):
                     blocked.append(move["path"])
         finally:
             os.close(source_fd)
     removed = ""
     source = cfg["source"]
     if cfg.get("remove_source") and os.path.isdir(source) and not os.path.islink(source):
-        if not os.listdir(source):
+        try:
             os.rmdir(source)
             removed = source
+        except OSError:  # something stayed in it, or came: it is not removed
+            pass
     return {"moved": moved, "kept": todo["kept"], "blocked": sorted(blocked), "removed": removed}
 
 
