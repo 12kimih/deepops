@@ -2,6 +2,10 @@
 
     raid-policy check CONFIG.json     each setting that differs, one line; exit 1 if any
     raid-policy apply CONFIG.json     sets each that differs (storcli), then checks again
+    raid-policy one-check CONFIG.json pauses the patrol read while a consistency check
+                                      runs, resumes it otherwise (one_at_a_time)
+    raid-policy release CONFIG.json   resumes a paused patrol read, whatever else runs
+    raid-policy released CONFIG.json  exit 1 while a patrol read is paused
 
 A virtual drive keeps the policy it was created with until someone sets another by hand
 (2026-12-03: master's two were created write-through and ran so for years; the owner
@@ -30,13 +34,22 @@ controller has it while undeclared ({}):
                      this many hours apart, both ways round, so a scheduled run of one
                      never starts beside the other's (each still runs as long as it takes)
 
+  one_at_a_time      one-check may act (raid-one-check.timer runs it): starts kept apart
+                     cannot keep two runs apart once one outlasts the gap
+
+one-check acts on what runs now and keeps no state of its own. The patrol read yields: the
+MegaRAID guide says it "starts only when ... no other background tasks are active", so
+the overlap that happens is a check starting beside a running patrol read, and a check
+reads every stripe of the redundant drives itself. It is paused, never stopped ("You
+cannot resume a stopped patrol read operation"). A state not read as expected, or a
+pause or resume that does not show, fails the run, and an unread state changes nothing.
+
 The syntax is Broadcom's StorCLI 12Gb/s MegaRAID Tri-Mode guide's ("Patrol Read",
 "Consistency Check"): `set patrolread=on mode=auto|manual` or `=off`, `set patrolread
 delay=<hours>` and `starttime=<yyyy/mm/dd hh>`, `set cc=off|seq|conc delay=<hours>
-starttime=<yyyy/mm/dd hh>`, `show patrolread`, `show cc`, `show ccrate`. `show prrate`,
-`set prrate=` and `set ccrate=` are the same commands' rate forms, not on the pages read,
-and no answer of the rate or schedule commands has been captured (storcli needs root): a
-row read differently than expected stops the run (CannotRun), never a guess. A start is
+starttime=<yyyy/mm/dd hh>`, `pause patrolread`, `resume patrolread`, `show patrolread`,
+`show cc`, `/vall show cc`, and `show` and `set` of prrate and ccrate. A row read
+differently than expected stops the run (CannotRun), never a guess. A start is
 the schedule's anchor: set when the mode or the period changes, never compared after
 (the controller moves its next start each run).
 
@@ -49,6 +62,7 @@ typo never passes as a policy held. Python 3.9 or newer, standard library only.
 
 import re
 import sys
+import time
 
 from . import config
 from .cli import run_main
@@ -62,7 +76,13 @@ CONFIG_OPTIONAL = {
     "consistency_check": dict,
     "rate_max": int,
     "gap_hours": int,
+    "one_at_a_time": bool,
 }
+# The seconds a pause or a resume may take to show, and between two looks.
+SETTLE, LOOK = 60, 5
+# The first words of `show patrolread`'s PR Current State, as the StorCLI guide lists them;
+# its Unknown is no state to act on.
+PATROL_STATES = ("ready", "active", "paused", "aborted", "stopped")
 # The background checks: storcli's show word, the modes, the rows of its answer, the
 # show and set words of its rate.
 CHECKS = {
@@ -170,6 +190,7 @@ def load_config(path):
         cfg.setdefault(name, {})
     cfg.setdefault("rate_max", 30)
     cfg.setdefault("gap_hours", 72)
+    cfg.setdefault("one_at_a_time", False)
     _check_settings(path, "vd", cfg["vd"])
     for name, settings in cfg["vds"].items():
         _check_settings(path, f"vds[{name}]", settings)
@@ -348,9 +369,101 @@ def apply(cfg):
     return AT_RISK if differ or checks else 0
 
 
+def patrol_read(storcli, cid):
+    """(state, mode) of controller CID's patrol read: one of PATROL_STATES, one of _MODES."""
+    from .raid_metrics import properties
+
+    shown = properties(_answer(storcli, cid, "show", "patrolread"))
+    text, mode = shown.get("PR Current State"), _MODES.get(_words(shown.get("PR Mode", "")))
+    state = (str(text or "").lower().split() or [""])[0]
+    if state not in PATROL_STATES or mode is None:
+        raise CannotRun(f"storcli /c{cid} show patrolread: 'PR Current State' {text!r}, 'PR Mode' "
+                        f"{shown.get('PR Mode')!r}: not read as expected, nothing changed")  # fmt: skip
+    return state, mode
+
+
+def consistency_check_runs(storcli, cid):
+    """Whether a consistency check runs on CID: the scheduled one (`show cc`), or one on a
+    virtual drive (`/vall show cc`), which a check started by hand also shows."""
+    from .raid_metrics import operation_rows, properties
+
+    state = properties(_answer(storcli, cid, "show", "cc")).get("CC Current State")
+    rows = operation_rows(_answer(storcli, f"{cid}/vall", "show", "cc"))
+    words = None if rows is None else [str(r.get("Status", "")).lower() for r in rows]
+    if (
+        not state
+        or words is None
+        or not all(w.startswith(("in progress", "not ", "paused", "suspended")) for w in words)
+    ):
+        raise CannotRun(f"storcli /c{cid} show cc, /c{cid}/vall show cc: 'CC Current State' {state!r}, "
+                        f"statuses {words}: not read as expected, nothing changed")  # fmt: skip
+    return str(state).lower().startswith("active") or any(w.startswith("in progress") for w in words)
+
+
+def _patrol(storcli, cid, verb, left):
+    """`storcli /cCID VERB patrolread`, then wait until its state is no longer LEFT."""
+    _answer(storcli, cid, verb, "patrolread")
+    end = time.monotonic() + SETTLE
+    while patrol_read(storcli, cid)[0] == left:
+        if time.monotonic() >= end:
+            raise CannotRun(f"storcli /c{cid} {verb} patrolread: taken, yet still {left} after {SETTLE} s")
+        time.sleep(LOOK)
+
+
+def _controller_ids(storcli):
+    shown = ask(storcli, "/call", "show", "patrolread")
+    if not shown or any(data is None for _, data, _ in shown):
+        raise NoAnswer(
+            f"storcli /call show patrolread: {'; '.join(e for _, _, e in shown) or 'no controller'}"
+        )
+    return [cid for cid, _, _ in shown]
+
+
+def one_check(cfg):
+    """On each controller: the patrol read paused while a consistency check runs, resumed
+    once none does (one whose schedule is off stays as it is)."""
+    if not cfg["one_at_a_time"]:
+        raise CannotRun("one_at_a_time is not declared (raid_policy_one_check_at_a_time): nothing done")
+    for cid in _controller_ids(cfg["storcli"]):
+        state, mode = patrol_read(cfg["storcli"], cid)
+        if state not in ("active", "paused"):
+            continue
+        checking = consistency_check_runs(cfg["storcli"], cid)
+        if checking and state == "active":
+            _patrol(cfg["storcli"], cid, "pause", "active")
+            print(f"/c{cid}: patrol read paused, a consistency check runs")
+        elif not checking and state == "paused" and mode != "off":
+            _patrol(cfg["storcli"], cid, "resume", "paused")
+            print(f"/c{cid}: patrol read resumed, no consistency check runs")
+    return 0
+
+
+def _paused(cfg):
+    """The controllers whose patrol read is paused, its schedule not off."""
+    seen = {cid: patrol_read(cfg["storcli"], cid) for cid in _controller_ids(cfg["storcli"])}
+    return [cid for cid, (state, mode) in seen.items() if state == "paused" and mode != "off"]
+
+
+def release(cfg):
+    for cid in _paused(cfg):
+        _patrol(cfg["storcli"], cid, "resume", "paused")
+        print(f"/c{cid}: patrol read resumed")
+    return 0
+
+
+def released(cfg):
+    return AT_RISK if _paused(cfg) else 0
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    commands = {"apply": apply, "check": check}
+    commands = {
+        "apply": apply,
+        "check": check,
+        "one-check": one_check,
+        "release": release,
+        "released": released,
+    }
     if len(argv) != 2 or argv[0] not in commands:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return CANNOT_RUN

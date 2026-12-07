@@ -11,6 +11,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
@@ -18,7 +19,7 @@ sys.path.insert(0, str(ROOT / "tests/lib"))
 import fake_storcli  # noqa: E402
 from cluster_tools import raid_policy as rp  # noqa: E402
 from cluster_tools.config import ConfigError  # noqa: E402
-from cluster_tools.exits import CannotRun  # noqa: E402
+from cluster_tools.exits import CannotRun, NoAnswer  # noqa: E402
 from fake_storcli import ANSWERS, VALL, ok  # noqa: E402
 
 SET = ok({})
@@ -209,6 +210,93 @@ class Checks(unittest.TestCase):
         self.path = path
         with self.assertRaisesRegex(CannotRun, "PR Mode"):
             rp.check(self.config(patrol_read={"mode": "off"}))
+
+
+class OneCheck(unittest.TestCase):
+    """raid-policy one-check, release and released, against a storcli whose patrol read
+    changes state when told. The shapes of `show cc` and `/vall show cc` are the ones the
+    collector reads on a real controller; the answers of pause and resume are assumed
+    (the guide shows no output): their effect is read back, not their text."""
+
+    def answer(self, pr="Active 0", cc="Active", vd="In progress", mode="Auto"):
+        return {
+            "patrolread": ok({"Controller Properties": [{"Ctrl_Prop": "PR Mode", "Value": mode},
+                                                        {"Ctrl_Prop": "PR Current State", "Value": pr}]}),
+            "cc": ok({"Controller Properties": [{"Ctrl_Prop": "CC Current State", "Value": cc}]}),
+            "vall": ok({"VD Operation Status": [{"VD": 238, "Status": "Not in progress"}, {"VD": 239, "Status": vd}]}),
+        }  # fmt: skip
+
+    def run_one(self, command, deaf=False, one=True, **state):
+        """(status or CannotRun's text, the pause and resume calls) of COMMAND; DEAF: storcli
+        takes a pause or resume and the state stays."""
+        shown, calls = self.answer(**state), []
+
+        def ask(_, target, *args):
+            if args[0] in ("pause", "resume"):
+                calls.append(f"{target} {' '.join(args)}")
+                if not deaf:
+                    now = "Paused" if args[0] == "pause" else "Active 0"
+                    shown.update(patrolread=self.answer(pr=now, mode=state.get("mode", "Auto"))["patrolread"])
+                return [(0, {}, "")]
+            answer = shown["vall" if target.endswith("/vall") else args[1]]["Controllers"][0]
+            return [(0, answer["Response Data"], "")]
+
+        with mock.patch.object(rp, "ask", ask), mock.patch.multiple(rp, SETTLE=0, LOOK=0):
+            try:
+                return Run.run_tool(self, command, {"storcli": "x", "one_at_a_time": one})[0], calls
+            except CannotRun as e:
+                return str(e), calls
+
+    def test_the_patrol_read_yields_to_a_running_check_and_goes_on_after(self):
+        pause, resume = ["/c0 pause patrolread"], ["/c0 resume patrolread"]
+        for why, state, want in (
+            ("both run", {}, pause),
+            ("a check started by hand shows on its drive only", {"cc": "Stopped"}, pause),
+            ("between two drives of a sequential check", {"vd": "Not in progress"}, pause),
+            ("already paused", {"pr": "Paused"}, []),
+            ("the check ended", {"pr": "Paused", "cc": "Stopped", "vd": "Not in progress"}, resume),
+            ("the check was paused", {"pr": "Paused", "cc": "Paused", "vd": "Paused"}, resume),
+            ("only the patrol read runs", {"cc": "Stopped", "vd": "Not in progress"}, []),
+            ("no patrol read runs", {"pr": "Stopped"}, []),
+            ("its schedule is off", {"pr": "Paused", "cc": "Stopped", "vd": "Not in progress", "mode": "Disabled"}, []),
+        ):  # fmt: skip
+            with self.subTest(why):
+                self.assertEqual(self.run_one(rp.one_check, **state), (0, want))
+
+    def test_an_unread_state_changes_nothing_and_fails(self):
+        for state in ({"pr": "Unknown"}, {"pr": None}, {"mode": "?"}, {"cc": None}, {"vd": "Odd"}):
+            with self.subTest(state):
+                said, calls = self.run_one(rp.one_check, **state)
+                self.assertIn("not read as expected, nothing changed", str(said))
+                self.assertEqual(calls, [])
+
+    def test_a_pause_or_resume_that_does_not_show_fails(self):
+        self.assertIn("pause patrolread: taken, yet still active", self.run_one(rp.one_check, deaf=True)[0])
+        self.assertIn("still paused", self.run_one(rp.release, deaf=True, pr="Paused")[0])
+
+    def test_undeclared_does_nothing(self):
+        said, calls = self.run_one(rp.one_check, one=False)
+        self.assertIn("not declared", said)
+        self.assertEqual(calls, [])
+
+    def test_release_resumes_whatever_else_runs(self):
+        self.assertEqual(self.run_one(rp.released, pr="Paused"), (rp.AT_RISK, []))
+        self.assertEqual(self.run_one(rp.release, pr="Paused", one=False), (0, ["/c0 resume patrolread"]))
+        self.assertEqual(self.run_one(rp.released), (0, []))
+        self.assertEqual(self.run_one(rp.release), (0, []))
+
+    def test_a_refused_pause_or_no_controller_fails(self):
+        shown = {f"/{c} show patrolread": self.answer()["patrolread"] for c in ("call", "c0")}
+        path, _ = fake_storcli.storcli(self, {**shown, "/c0 show cc": self.answer()["cc"],
+                                              "/c0/vall show cc": self.answer()["vall"],
+                                              "/c0 pause patrolread": fake_storcli.failed("busy")})  # fmt: skip
+        with self.assertRaisesRegex(CannotRun, "pause patrolread: busy"):
+            rp.one_check({"storcli": path, "one_at_a_time": True})
+        path, _ = fake_storcli.storcli(
+            self, {"/call show patrolread": fake_storcli.failed("No Controller found")}
+        )
+        with self.assertRaisesRegex(NoAnswer, "No Controller found"):
+            rp.one_check({"storcli": path, "one_at_a_time": True})
 
 
 if __name__ == "__main__":

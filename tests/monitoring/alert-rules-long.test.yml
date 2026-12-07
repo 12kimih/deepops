@@ -1199,4 +1199,33 @@ tests:
               evidence: "Patrol read rate: no data. Check rate: 30%. Check progress: no data."
               dashboard: "d/storage-io?"
               summary: "A patrol read and a consistency check run together on RAID controller 0 of m"
-              description: "Both read every drive; together they take what NFS clients wait on. Declare their schedules apart (raid_patrol_read and raid_consistency_check, roles/raid_policy; docs/deepops/raid.md), or pause one by hand (`storcli64 /c0 pause patrolread`)."
+              description: "Both read every drive, each taking its own share of the drives' time. raid_policy_one_check_at_a_time (roles/raid_policy, docs/deepops/raid.md) keeps them apart; where it is on, `journalctl -u raid-one-check` on m says why it did not."
+
+  - name: a patrol read paused with no consistency check running warns; one held for a check does not
+    interval: 30m
+    input_series:
+      - series: 'raid_patrol_read_paused{host="m", instance="m:9100", controller="0"}'
+        values: '1x12'
+      # The check ends at 2h30m.
+      - series: 'raid_consistency_check_active{host="m", instance="m:9100", controller="0"}'
+        values: '1x4 0x8'
+      # Started by hand: on its virtual drive only.
+      - series: 'raid_patrol_read_paused{host="n", instance="n:9100", controller="0"}'
+        values: '1x12'
+      - series: 'raid_consistency_check_active{host="n", instance="n:9100", controller="0"}'
+        values: '0x12'
+      - series: 'raid_vd_operation_active{host="n", instance="n:9100", controller="0", vd="1", operation="consistency_check"}'
+        values: '1x12'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: RaidPatrolReadLeftPaused
+        exp_alerts: []
+      - eval_time: 4h
+        alertname: RaidPatrolReadLeftPaused
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", controller: "0"}
+            exp_annotations:
+              evidence: "Mode: no data. Next start: no data. Units: no data."
+              dashboard: "d/storage-io?"
+              summary: "The patrol read on RAID controller 0 of m is paused and no consistency check runs"
+              description: "`systemctl list-timers raid-one-check.timer` and `journalctl -u raid-one-check` on m say why it was not resumed; one paused by hand goes on with `storcli64 /c0 resume patrolread`."

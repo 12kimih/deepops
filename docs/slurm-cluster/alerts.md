@@ -1388,11 +1388,21 @@ Why: storcli answered a part and nothing the collector reads was in it: the pars
 
 A patrol read and a consistency check run together on RAID controller {controller} of {host} (severity `warning`, after `6h`)
 
-Both read every drive; together they take what NFS clients wait on. Declare their schedules apart (raid_patrol_read and raid_consistency_check, roles/raid_policy; docs/deepops/raid.md), or pause one by hand (`storcli64 /c{controller} pause patrolread`).
+Both read every drive, each taking its own share of the drives' time. raid_policy_one_check_at_a_time (roles/raid_policy, docs/deepops/raid.md) keeps them apart; where it is on, `journalctl -u raid-one-check` on {host} says why it did not.
 
 Evidence: Patrol read rate, Check rate, Check progress.
 
-Why: A patrol read and a consistency check both running read the same drives at once; on an array that is also what the NFS server writes through, both slow everyone.
+Why: A patrol read and a consistency check both running read the same drives at once.
+
+### RaidPatrolReadLeftPaused
+
+The patrol read on RAID controller {controller} of {host} is paused and no consistency check runs (severity `warning`, after `1h`)
+
+`systemctl list-timers raid-one-check.timer` and `journalctl -u raid-one-check` on {host} say why it was not resumed; one paused by hand goes on with `storcli64 /c{controller} resume patrolread`.
+
+Evidence: Mode, Next start, Units.
+
+Why: raid-one-check (roles/raid_policy) pauses the patrol read only while a consistency check runs; paused with none running, nothing resumes it and the drives' unreadable sectors stay unfound. A check started by hand may show on its virtual drive only.
 
 ## rolling-updates.yml
 

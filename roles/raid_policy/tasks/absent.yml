@@ -1,5 +1,8 @@
 ---
 # The drives keep the policy they were set to; only the command and its config go.
+- name: Let go of a paused patrol read
+  ansible.builtin.include_tasks: release.yml
+
 - name: Remove what this component installed
   ansible.builtin.include_role:
     name: component_record

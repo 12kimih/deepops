@@ -42,3 +42,9 @@ raid_patrol_read: {}
 raid_consistency_check: {}
 raid_policy_rate_max: 30
 raid_policy_check_gap_hours: 72
+# True: the two never run together, whatever started them and however long each takes.
+# Every 5 minutes raid-one-check.timer pauses the patrol read while a consistency check
+# runs and resumes it once none does; off again, or the role absent, resumes it. A patrol
+# read paused by hand is resumed too. Turn roles/raid_metrics on with it: its alerts say
+# when a patrol read is left paused or starves.
+raid_policy_one_check_at_a_time: false

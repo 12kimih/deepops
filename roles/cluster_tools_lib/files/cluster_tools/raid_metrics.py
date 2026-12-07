@@ -104,7 +104,7 @@ CONFIG_OPTIONAL = {"cache_protection": bool, "patrol_read_days": NUMBER, "consis
 # start and whether one runs.
 CHECKS = (
     ("patrolread", "patrol_read", "patrol_reads_completed",
-     {"mode": "PR Mode", "completed": "PRs completed", "next": "PR Next Start time", "active": "PR Current State",
+     {"mode": "PR Mode", "completed": "PR iterations completed", "next": "PR Next Start time", "active": "PR Current State",
       "delay": "PR Execution Delay"}),
     ("cc", "consistency_check", "consistency_checks_completed",
      {"mode": "CC Operation Mode", "completed": "CC Number of iterations", "next": "CC Next Starttime",
@@ -285,12 +285,19 @@ def rate_metrics(values, cid, word, name, data):
         values[prom.key(f"raid_{name}_rate_percent", controller=str(cid))] = value
 
 
-def operation_metrics(values, cid, word, operation, data):
-    """Each VD's operation from `/cN/vall show WORD` DATA: its "VD Operation Status" rows
-    ({"VD", "Operation", "Progress%", "Status"}, as storcli's other per-VD answers list
-    rows), progress "-" while none runs."""
+def operation_rows(data):
+    """The "VD Operation Status" rows of `/cN/vall show cc` (bgi) DATA ({"VD", "Operation",
+    "Progress%", "Status"}); None when it holds none that read so."""
     rows = (data or {}).get("VD Operation Status")
     if not isinstance(rows, list) or not all(isinstance(r, dict) and "VD" in r for r in rows):
+        return None
+    return rows
+
+
+def operation_metrics(values, cid, word, operation, data):
+    """Each VD's operation from `/cN/vall show WORD` DATA, progress "-" while none runs."""
+    rows = operation_rows(data)
+    if rows is None:
         unread(values, cid, f"/vall show {word}")
         return
     for r in rows:
@@ -304,10 +311,11 @@ def operation_metrics(values, cid, word, operation, data):
 
 def last_completed(seen, key, completed, now):
     """When KEY's count of completed runs last changed, by what an earlier run SEEN
-    ({key: {"count", "at"}}, updated here). The first sight of it starts the watch at
-    NOW, and so does a count that fell (a controller replaced)."""
+    ({key: {"count", "at"}}, updated here). The first sight of the check starts the watch
+    at NOW, with or without a count (COMPLETED None: a check that never completes must
+    still come overdue), and so does a count that fell (a controller replaced)."""
     was = seen.get(key)
-    if was is None or completed != was.get("count"):
+    if was is None or (completed is not None and completed != was.get("count")):
         seen[key] = {"count": completed, "at": int(now)}
     return seen[key]["at"]
 
@@ -356,8 +364,9 @@ def collect(storcli, now=None, declared=None, seen=None):
         )
         for word, name, counter, rows in CHECKS:
             for _, pdata, _ in optional(storcli, f"/c{cid}", "show", word):
-                completed = check_metrics(values, cid, name, counter, rows, properties(pdata))
-                if completed is not None and seen is not None:
+                props = properties(pdata)
+                completed = check_metrics(values, cid, name, counter, rows, props)
+                if seen is not None and (completed is not None or rows["active"] in props):
                     values[prom.key(f"raid_{name}_last_success_timestamp_seconds", controller=str(cid))] = (
                         last_completed(seen, f"{cid}/{name}", completed, at)
                     )

@@ -1,0 +1,12 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Pause the RAID patrol read while a consistency check runs, resume it after
+
+[Service]
+Type=oneshot
+TimeoutStartSec=10min
+ExecStart={{ _raid_policy_command }} one-check {{ _raid_policy_config }}
+Nice=10
+# Every 5 minutes: the journal keeps each pause, resume and failure, not that it ran.
+SyslogLevel=notice
+LogLevelMax=notice

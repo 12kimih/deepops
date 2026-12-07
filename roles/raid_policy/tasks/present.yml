@@ -46,11 +46,35 @@
   vars:
     cluster_tools_lib_config: {role: raid_policy, module: cluster_tools.raid_policy, file: "{{ _raid_policy_config }}", playbook: playbooks/generic/raid-policy.yml}
 
+- name: Let go of a paused patrol read where the checks may run together
+  ansible.builtin.include_tasks: release.yml
+  when: not raid_policy_one_check_at_a_time | bool
+
 # Only what differs is set; a drive's policy names no drive the controller lacks.
 - name: Set each virtual drive's policy where it differs
   change_command:
     argv: ["{{ _raid_policy_command }}", apply, "{{ _raid_policy_config }}"]
     unless: ["{{ _raid_policy_command }}", check, "{{ _raid_policy_config }}"]
+
+- name: Keep the background checks apart while they run
+  when: raid_policy_one_check_at_a_time | bool
+  block:
+    - name: Install the units that keep the checks apart
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: "/etc/systemd/system/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ _raid_policy_units }}"
+      register: raid_policy_units
+
+    - name: Enable the timer that keeps the checks apart
+      systemd_unit:
+        name: raid-one-check.timer
+        enabled: true
+        state: "{{ 'restarted' if raid_policy_units is changed else 'started' }}"
+        daemon_reload: true
 
 - name: Record the component as present
   ansible.builtin.include_role:

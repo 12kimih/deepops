@@ -1,0 +1,30 @@
+---
+# No patrol read stays paused once nothing would resume it: the timer stops, then a paused
+# one is resumed, and only then do the units go (component_record), so a run that stops
+# here does it again. Nothing is asked of a host that never had the timer.
+- name: Look for the timer that keeps the checks apart
+  ansible.builtin.stat:
+    path: "{{ _raid_policy_timer_file }}"
+  register: raid_policy_timer
+
+- name: Look for storcli
+  ansible.builtin.stat:
+    path: "{{ raid_storcli }}"
+  register: raid_policy_release_storcli
+  when: raid_policy_timer.stat.exists
+
+- name: Stop keeping the checks apart and resume a paused patrol read
+  when:
+    - raid_policy_timer.stat.exists
+    - raid_policy_release_storcli.stat.executable | default(false)  # gone with the controller: none to resume
+  block:
+    - name: Stop the timer and a run of it
+      systemd_unit:
+        name: "{{ item }}"
+        state: stopped
+      loop: "{{ _raid_policy_units }}"
+
+    - name: Resume a paused patrol read
+      change_command:
+        argv: ["{{ _raid_policy_command }}", release, "{{ _raid_policy_config }}"]
+        unless: ["{{ _raid_policy_command }}", released, "{{ _raid_policy_config }}"]
