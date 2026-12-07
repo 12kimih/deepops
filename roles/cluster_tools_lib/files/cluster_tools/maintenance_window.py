@@ -765,7 +765,8 @@ class Run:
         if not ids:
             return
         self.step(f"cancel {len(ids)} jobs" + ("" if need == ALL else f" working under {', '.join(need)}"))
-        rc, _, err = self.host.slurm("scancel", *ids)
+        # A component 0 of a heterogeneous job takes the whole job: it cannot go alone.
+        rc, _, err = slurm.cancel([j for j in jobs if str(j["job_id"]) in ids], self.host.slurm)
         if rc != 0:
             self.note(
                 f"scancel failed ({(err.strip().splitlines() or [f'exit {rc}'])[-1]}): the jobs still running are waited for"

@@ -1751,7 +1751,7 @@ def act(report, cfg, slack, cache, now, failures):
         told = j["state"]["notified"]
         if told is None or told >= now or not ladder.cancel_due(j["state"], now, limit, warn):
             continue
-        if ladder.cancel(j["id"], "gpu-idle", failures, run):
+        if ladder.cancel(j["id"], "gpu-idle", failures, run, label=j["label"]):
             cancelled.append(j)
     for user, jobs in by_owner(cancelled).items():
         try:
