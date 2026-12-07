@@ -285,6 +285,38 @@ class Malformed(unittest.TestCase):
         self.assertEqual(rec["items"], {"file:/run/cdi/x.yaml": ["c"]})
 
 
+class Trees(unittest.TestCase):
+    """A tree: item, a directory its component owns whole, goes with its contents, and only
+    from the host whose record holds the component."""
+
+    def test_the_old_file_item_of_a_tree_leaves_the_record_and_the_tree_stays(self):
+        held = {"components": {"c": {"state": "present", "version": ""}}, "items": {"file:/sw/c": ["c"]}}
+        begun, orphans, _ = run(held, "c", "begin", ["tree:/sw/c"])
+        self.assertFalse(any(orphans.values()))
+        rec, orphans, _ = run(begun, "c", "present", ["tree:/sw/c"])
+        self.assertFalse(any(orphans.values()), "nothing of the tree is removed")
+        self.assertEqual(rec["items"], {"tree:/sw/c": ["c"]})
+        # Absent on a record from before tree: items.
+        self.assertEqual(run(held, "c", "absent", ["tree:/sw/c"])[1]["tree"], ["/sw/c"])
+
+    def test_a_host_that_did_not_install_it_never_takes_it(self):
+        self.assertEqual(run(EMPTY, "c", "absent", ["tree:/sw/c"])[1]["tree"], [])
+
+    def test_it_stays_while_the_record_names_a_path_in_it_or_a_tree_around_it(self):
+        for other in ("file:/sw/c/x", "mount:/sw/c/m", "edit:/sw/c", "tree:/sw/c/y", "dir:/sw/c"):
+            with self.subTest(other=other):
+                rec, _, _ = run(EMPTY, "c", "present", ["tree:/sw/c"])
+                rec, _, _ = run(rec, "d", "present", [other])
+                self.assertEqual(run(rec, "c", "absent")[1]["tree"], [])
+        rec, _, _ = run(EMPTY, "c", "present", ["tree:/sw/c/1"])
+        rec, _, _ = run(rec, "d", "present", ["tree:/sw/c"])
+        self.assertEqual(run(rec, "c", "absent")[1]["tree"], [])
+
+    def test_a_tree_directly_below_the_root_is_malformed(self):
+        self.assertTrue(mod.malformed("tree:/sw"))
+        self.assertFalse(mod.malformed("tree:/sw/cuda"))
+
+
 class UnitOrder(unittest.TestCase):
     def test_what_starts_a_service_stops_before_it(self):
         _, orphans, _ = run(
@@ -410,6 +442,42 @@ class Run(unittest.TestCase):
         self.assertIn("a directory on this host", self.output)
         self.assertEqual(json.loads(self.record.read_text())["items"], {f"file:{conf}/a": ["demo"]})
         self.assertEqual(self.play("present", [f"file:{conf}/a"]), 0, "then nothing to do")
+
+    def test_a_tree_recorded_as_a_file_is_kept_by_present_and_removed_by_absent(self):
+        tree, outside = self.base / "data", self.base / "conf"
+        (tree / "sub").mkdir()
+        (tree / "link").symlink_to(outside)
+        item = [f"tree:{tree}"]
+        self.assertEqual(self.play("absent", item), 0, "no record here: another host's tree")
+        self.record.write_text(json.dumps({
+            "components": {"demo": {"state": "present", "version": ""}}, "items": {f"file:{tree}": ["demo"]},
+        }))  # fmt: skip
+        self.play("present", item)
+        self.assertTrue((tree / "keep").exists() and (tree / "sub").is_dir())
+        self.assertEqual(json.loads(self.record.read_text())["items"], {item[0]: ["demo"]})
+        self.assertEqual(self.play("present", item), 0)
+        self.play("absent", item, check=True)
+        self.assertTrue((tree / "keep").exists(), "--check removes nothing")
+        self.play("absent", item)
+        self.assertEqual(self.removed["tree"], [str(tree)])
+        self.assertFalse(tree.exists())
+        self.assertTrue((outside / "a").exists(), "a link in it is not followed")
+
+    def test_a_tree_that_is_a_packages_a_link_or_holds_a_mount_is_refused(self):
+        self.play("present", ["tree:/usr/share"], fails=True)
+        link = self.base / "link"
+        link.symlink_to(self.base / "data")
+        self.play("present", [f"tree:{link}"], fails=True)
+        self.assertFalse(self.record.exists())
+        # /sys/fs holds mounts on every host.
+        if Path("/sys/fs/cgroup").is_mount():
+            held = {
+                "components": {"demo": {"state": "present", "version": ""}},
+                "items": {"tree:/sys/fs": ["demo"]},
+            }
+            self.record.write_text(json.dumps(held))
+            self.play("absent", [], check=True, fails=True)
+            self.assertEqual(json.loads(self.record.read_text()), held)
 
     def test_a_removal_that_fails_keeps_the_record_for_the_next_run(self):
         """The record is written after the orphans are gone: written first, a failed

@@ -14,4 +14,4 @@
   vars:
     component_record_name: cuda_toolkit
     component_record_action: absent
-    component_record_items: []
+    component_record_items: "{{ cuda_toolkit_items }}"

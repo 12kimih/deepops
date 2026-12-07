@@ -79,9 +79,9 @@ def run_lines(argv):
 
 # What a component record item claims as deepops' own (roles/component_record): the files
 # a role writes (file:), the package's or system's files it edits in place (edit:), and
-# the directories it owns (dir:, everything under them).
+# the directories it owns (dir: and tree:, everything under them).
 CLAIM_FILES = ("file", "edit")
-CLAIM_DIRS = ("dir",)
+CLAIM_DIRS = ("dir", "tree")
 
 
 def record_claims(path):

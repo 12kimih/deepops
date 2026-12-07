@@ -46,7 +46,7 @@
 # never had it removes nothing). Callers restart or rebuild on this, never on the orphans.
 - name: Start the list of what was removed
   ansible.builtin.set_fact:
-    component_record_removed: {mount: [], container: [], unit: [], file: [], dir: [], package: []}
+    component_record_removed: {mount: [], container: [], unit: [], file: [], dir: [], tree: [], package: []}
 
 - name: Remove what no component needs any longer
   when: component_record_result.orphans.values() | map('length') | sum > 0
@@ -145,6 +145,38 @@
         component_record_files.results | select('changed') | map(attribute='item')
         | select('match', '/(etc|usr/lib|lib)/systemd/') | list | length > 0
 
+    # A tree: item, the directory a component owns whole. A link there, or anything
+    # mounted at or below it, fails the task and keeps the record. --check reads only.
+    - name: Remove the trees
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - |
+            import os, shutil, stat, sys
+            path, check = sys.argv[1], sys.argv[2] == "True"
+            try:
+                if not stat.S_ISDIR(os.lstat(path).st_mode):
+                    sys.exit(f"{path} is no directory: left as it is")
+            except FileNotFoundError:
+                print("gone")
+                sys.exit()
+            real = os.path.realpath(path)
+            with open("/proc/self/mountinfo") as f:
+                points = [line.split()[4].encode().decode("unicode_escape") for line in f]
+            mounted = [p for p in points if p == real or p.startswith(real + "/")]
+            if mounted:
+                sys.exit(f"{path}: {', '.join(mounted)} is mounted there: left as it is")
+            if not check:
+                shutil.rmtree(path)
+            print("removed")
+          - "{{ item }}"
+          - "{{ ansible_check_mode }}"
+      register: component_record_trees
+      changed_when: component_record_trees.stdout == 'removed'
+      check_mode: false  # with --check it only reads
+      loop: "{{ component_record_orphans.tree }}"
+
     # A directory goes only when empty: anything left in it is not ours to remove.
     - name: Remove empty directories
       change_command:
@@ -184,6 +216,7 @@
             {{ component_record_stopped.results | default([]) | select('changed') | map(attribute='item.item') | list }}
           file: "{{ component_record_files.results | default([]) | select('changed') | map(attribute='item') | list }}"
           dir: "{{ component_record_rmdir.results | default([]) | select('changed') | map(attribute='item') | list }}"
+          tree: "{{ component_record_trees.results | default([]) | select('changed') | map(attribute='item') | list }}"
           package: >-
             {{ (host_baseline_present | default([])) if component_record_orphans.package | length > 0 else [] }}
 

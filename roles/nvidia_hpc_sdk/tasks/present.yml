@@ -11,7 +11,7 @@
   vars:
     component_record_name: hpcsdk
     component_record_action: begin
-    component_record_items: "{{ hpcsdk_items if hpcsdk_install_in_path else [] }}"
+    component_record_items: "{{ hpcsdk_items }}"
 
 - name: Install the compilers makelocalrc configures for (ubuntu)
   repo_package:
@@ -204,5 +204,5 @@
   vars:
     component_record_name: hpcsdk
     component_record_action: present
-    component_record_items: "{{ hpcsdk_items if hpcsdk_install_in_path else [] }}"
+    component_record_items: "{{ hpcsdk_items }}"
     component_record_version: "{{ hpcsdk_version_dir }}"
