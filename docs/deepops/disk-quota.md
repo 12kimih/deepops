@@ -67,7 +67,7 @@ one key differently is refused (give them their own). `report: false` keeps the
 filesystem out of the daily disk report's card and thread: a login node's own disk is a
 guard (its `/tmp` and `/var/tmp` share it with the controller's state and databases),
 not a place people keep data. It is limited, counted, alerted on and in each person's
-`usage disk` and DMs like any other (`disk_quota_filesystem_reported` 0 tells the report).
+`usage storage` and DMs like any other (`disk_quota_filesystem_reported` 0 tells the report).
 
 ```yaml
 disk_quota_filesystems:
@@ -94,9 +94,9 @@ disk_quota_filesystems:
 
 Until that day the limit is announced: its levels are exported with the day
 (`disk_quota_limit_from_timestamp_seconds`), so the daily disk report and its mentions,
-the DMs, `usage disk`, the bot's Home tab and the alerts tell people at once where they
+the DMs, `usage storage`, the bot's Home tab and the alerts tell people at once where they
 stand, each saying when the limit starts; nothing is refused and no job is held. A
-person past a level is told in figures (`disk_report.dm_text`, and their `usage disk`
+person past a level is told in figures (`disk_report.dm_text`, and their `usage storage`
 row): the usage and the level, how far past it, the moment the limit starts (the day,
 and its time where the series holds one that is not the day's first minute:
 `disk_report.starts_at` is the one reading of it) and what the hard limit does from
@@ -122,13 +122,13 @@ disk_quota_projects:
 `owners` (optional) are the people who answer for the tree: active logins of the roster
 (a deploy refuses anyone else, so a leaver's project is handed over), told by DM when it
 passes its warn level or reaches its limit, as a person past their own level is, and
-shown the project in their `usage disk`. A roster project's folder takes its owners
+shown the project in their `usage storage`. A roster project's folder takes its owners
 from the roster (`owners: "{{ shared_projects.vision.owners }}"`). Without owners nobody
 is told and `DiskQuotaProjectOverWarnLevel` goes to the administrators.
 A tree whose parts have owners of their own exports them
 (`disk_quota_project_part_bytes{part, user, held}`: the shared data's entries, each its
 requester's, docs/slurm-cluster/shared-space.md); an owner's DM then lists their parts
-and `usage disk` shows everyone the parts they hold.
+and `usage storage` shows everyone the parts they hold.
 
 Several trees may share one id, for one limit over them together (each names the same
 `block_hard`; the metrics show the id once, its trees joined). The tree is marked with it (new files inherit it);
@@ -211,11 +211,11 @@ its own daily cleanup walk (`roles/scratch_space`), never a second one: list it 
 
 The same walk sizes every folder: each person's 50 largest with their file counts, the
 rest of theirs as one figure (`disk_folder_bytes`, `disk_folder_files`,
-`disk_folder_rest_*`). `usage disk` lists them, the largest first, so nobody runs `du`
+`disk_folder_rest_*`). `usage storage` lists them, the largest first, so nobody runs `du`
 on a home to find what to delete: on a server of hard disks one `du` of tens of
 millions of files is an hour and a half of the disk's seeks.
 
-Each person sees their own share of the same figures with `usage disk` (the
+Each person sees their own share of the same figures with `usage storage` (the
 `usage` command of `cluster_tools_commands`, `cluster_tools.disk_usage`): their space and files on each
 counted filesystem against the warn level and the limit, their folders by size, those worth cleaning, and
 how much their jobs and logins read and wrote over the last `--hours` (roles/io_usage).
@@ -240,7 +240,7 @@ and `submit_holds_disk`, someone at an enforced hard limit (an announced one hol
 one before its `from` day), of space or of files, on any counted
 filesystem cannot submit
 Slurm jobs until they free space there. `sbatch`, `srun` and `salloc` refuse the job
-with the reason (where, how much, `usage disk` to look; `usage submit` says every
+with the reason (where, how much, `usage storage` to look; `usage submit` says every
 hold); their running jobs go on.
 
 | Setting | What it does |

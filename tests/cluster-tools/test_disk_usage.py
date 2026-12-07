@@ -1,4 +1,4 @@
-"""Tests for usage disk (cluster_tools.disk_usage): one person's figures from Prometheus."""
+"""Tests for usage storage (cluster_tools.disk_usage): one person's figures from Prometheus."""
 
 import re
 import sys
@@ -240,7 +240,7 @@ class CommandTests(unittest.TestCase):
     def test_help_names_the_command(self):
         done = run_tool("disk_usage", "-h")
         self.assertEqual(done.returncode, 0)
-        self.assertIn("Usage: usage disk [OPTIONS]", done.stdout)
+        self.assertIn("Usage: usage storage [OPTIONS]", done.stdout)
 
 
 if __name__ == "__main__":

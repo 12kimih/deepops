@@ -228,7 +228,7 @@ TOOLS = [
     ("tool_qos", ["qos", "--no-color"], (0,), [r"qos( --mine| -m| --me)?"]),
     ("tool_qos_help", ["qos", "--help"], (0,), [r"qos (--help|-h)"]),
     ("tool_usage", ["usage", "--no-color"], (0, 1), [r"usage"]),
-    ("tool_usage_disk", ["usage", "disk", "--no-color"], (0, 1), [r"usage disk.*"]),
+    ("tool_usage_storage", ["usage", "storage", "--no-color"], (0, 1), [r"usage storage.*"]),
     ("tool_usage_io", ["usage", "io", "--no-color"], (0, 1), [r"usage io.*"]),
     ("tool_usage_gpu", ["usage", "gpu", "--help"], (0,), [r"usage gpu.*"]),
     ("tool_usage_submit", ["usage", "submit", "--no-color"], (0, 1), [r"usage submit.*"]),
@@ -1037,11 +1037,11 @@ def size_bytes(text):
 
 @step("policy_disk_limits", "policy")
 def policy_disk_limits(ctx):
-    """The limits `usage disk` reports for this user are the documented ones
+    """The limits `usage storage` reports for this user are the documented ones
     (--expect-limit PLACE=SIZE, from the site's docs)."""
-    rc, out, err = ctx.run(["usage", "disk", "--json"], timeout=120)
+    rc, out, err = ctx.run(["usage", "storage", "--json"], timeout=120)
     if rc not in (0, 1):
-        raise Fail(f"usage disk --json exited {rc}: {last_line(err or out)}")
+        raise Fail(f"usage storage --json exited {rc}: {last_line(err or out)}")
     space = {s["where"]: s for s in json.loads(out).get("space") or []}
     if not ctx.args.expect_limit:
         raise Skip(

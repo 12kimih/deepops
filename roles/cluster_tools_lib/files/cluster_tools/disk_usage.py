@@ -1,4 +1,4 @@
-"""usage disk: your space on each filesystem against its levels, your folders worth
+"""usage storage: your space on each filesystem against its levels, your folders worth
 cleaning, and your files on the scratch space due to be cleaned up, with their dates.
 The exit status is the disk and scratch rules' for you (cluster_tools.rules).
 

@@ -64,7 +64,7 @@ for each entry, so each `<kind>/<name>` is its requester's
 
 | `held` | Whose | What follows |
 |---|---|---|
-| `person` | Its requester, an active person of the roster | Shown in their `usage disk` ("shared data of yours"); counted when the budget is under pressure |
+| `person` | Its requester, an active person of the roster | Shown in their `usage storage` ("shared data of yours"); counted when the budget is under pressure |
 | `left` | Its requester left | Stays while it is used (the cleanup below removes it unused, the administrators' log says so); `PeopleFilesDueSoon` and `PeopleFilesDue` list it with the leaver's other files |
 | `site` | The site's own: `shared_space_data_declared`, and the model cache's hub when it lies under a data directory (roles/model_cache_defaults) | Nothing: its role answers for it |
 | `none` | Nobody's: no entry records it, so it was put there by hand | `SharedDataUnlisted` to the administrators after a day (ask for it through the bot and remove the copy, or declare it) |
@@ -74,7 +74,7 @@ active requesters whose entries are the larger half of what people hold, the lar
 first (`shared_data.ANSWERING`, exported as `disk_quota_project_owner`): the disk DM
 (weekly at the warn level, daily at the budget) names the project and lists their own
 entries with sizes. A requester of a small entry is told nothing and still sees the
-project's standing beside their entries in `usage disk`. With no entry of an active
+project's standing beside their entries in `usage storage`. With no entry of an active
 person, `DiskQuotaProjectOverWarnLevel` is the administrators'.
 
 **Cleanup.** The cluster's one rule for unused files, as on `/scratch`: an entry nobody

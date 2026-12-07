@@ -112,7 +112,7 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(data["projects"][("nfs", "/home", "/home/shared/datasets")]["hard"], 10 * G)
 
     def test_the_disks_in_the_inventorys_order(self):
-        """The card, its thread and `usage disk` list the hosts in the inventory's order
+        """The card, its thread and `usage storage` list the hosts in the inventory's order
         (cluster_tools.site hosts: the login node first), not by name (owner 2026-11-29)."""
         from cluster_tools import site as site_facts
 
@@ -154,14 +154,14 @@ class CollectTests(unittest.TestCase):
         (text, card), thread = disk_report.render(data)
         for shown in (text, text_of(card), *(text_of(b) for _, b in thread)):
             self.assertNotIn("nfs:/ ", shown.replace("nfs:/home", ""))
-        self.assertIn(("nfs", "/", "alice"), data["users"], "still counted: `usage disk` shows it")
+        self.assertIn(("nfs", "/", "alice"), data["users"], "still counted: `usage storage` shows it")
         prom = Prom({"disk_quota_used_bytes": [row(5 * G, host="nfs", filesystem="/", user="alice")]})
         self.assertEqual(list(disk_report.collect(prom, NOW)["disks"]), [("nfs", "/")], "no level anywhere")
 
     def test_a_guard_on_a_hosts_own_disk_is_left_out_though_limited(self):
         """Owner 2026-12-02: a login node's own disk gets everyone's limit, but is no place
         people keep data: disk_quota_filesystem_reported 0 leaves it out of the report,
-        named in "hidden"; the person's own figures stay in "users" (`usage disk`, DMs)."""
+        named in "hidden"; the person's own figures stay in "users" (`usage storage`, DMs)."""
         prom = site()
         prom.now["disk_quota_filesystem_reported"] = [row(0, host="login", filesystem="/"),
                                                       row(1, host="nfs", filesystem="/home")]  # fmt: skip
@@ -378,7 +378,7 @@ class RenderTests(unittest.TestCase):
         # Owner 2026-12-05: every place a person reads says the moment the limit starts,
         # its time too where it is not the day's first minute (a limit from 10:00 read
         # "from the 9th" in the card while the DM said the hour): the card's note, the
-        # DM and `usage disk` take it from the one reading, starts_at.
+        # DM and `usage storage` take it from the one reading, starts_at.
         moment = f"{datetime.fromtimestamp(day):%Y-%m-%d %H:%M}"
         self.assertEqual(text.count(start), 1, "the moment once, in the note")
         self.assertIn(f"한도 적용 시작: {moment} (login:/)", text)
@@ -510,8 +510,8 @@ class RunTests(unittest.TestCase):
         day = datetime.fromtimestamp(NOW).strftime("%Y-%m-%d")
         [(key, legacy)] = self.marks
         self.assertEqual(key, f"disk-day {day}")
-        # Under today's title or the one before 2026-12-06 (cards.status_titles).
-        for title in ("디스크 사용 현황", "디스크 사용량"):
+        # Under today's title or an earlier one (cards.status_titles).
+        for title in ("스토리지 사용 현황", "디스크 사용 현황", "디스크 사용량"):
             self.assertTrue(legacy({"text": f"{title} {day}: login:/ 75%"}), title)
             self.assertFalse(legacy({"text": f"{title} 2026-01-01: login:/ 75%"}), title)
         self.assertFalse(legacy({"text": f"GPU 사용 현황 {day}: x"}), "another report's")

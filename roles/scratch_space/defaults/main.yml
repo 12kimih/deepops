@@ -13,7 +13,7 @@
 # what nobody used for scratch_space_stale_days, a unit at a time (a wholly unused
 # folder whole; never a part of a repository or an environment in use), in its owner's
 # list file, <root>/<login>/.purge-list, and removes it scratch_space_grace_days after it
-# was first listed unless it is used before. `usage disk` (a command people run,
+# was first listed unless it is used before. `usage storage` (a command people run,
 # cluster_tools_builtin) shows the list, with what was used since; the daily disk report
 # tells each person once per removal date. docs/slurm-cluster/scratch.md says what goes
 # and what a read over NFS does to the access clock.

@@ -182,11 +182,11 @@ class Agreement(unittest.TestCase):
         self.assertEqual([p.state for p in row.parts], ["ok", "warn"])
         self.assertEqual((row.state, row.mine), ("warn", "s1:/scratch 5B"))
         lines = rules.lines([row])[0].splitlines()
-        self.assertEqual(lines[0], "- **디스크 한도**", "no mark before the rule's name")
+        self.assertEqual(lines[0], "- **스토리지 한도**", "no mark before the rule's name")
         self.assertEqual(lines[1], "  - nfs1:/home: 1B, 기준 10B")
         self.assertTrue(lines[2].startswith("  - :large_orange_circle: s1:/scratch: 5B, 경고 수준"), lines[2])
         self.assertTrue(lines[2].endswith(", 기준 5B"), lines[2])
-        self.assertEqual(lines[3], "  - 자세히: `usage disk`")
+        self.assertEqual(lines[3], "  - 자세히: `usage storage`")
         self.assertEqual(
             tuple(rules.as_dict([row])[0]["parts"][0]), ("name", "mine", "limit", "state", "when")
         )
@@ -216,11 +216,11 @@ class Agreement(unittest.TestCase):
         and /cluster usage's rows name each rule by a link to its page, which says what
         the rule is and the command that shows more. A site without docs shows the name."""
         row = rules.row("disk", "5T", "10T", "ok")
-        self.assertEqual(rules.lines([row]), ["- **디스크 한도**: 5T\n  - 기준: 10T"])
+        self.assertEqual(rules.lines([row]), ["- **스토리지 한도**: 5T\n  - 기준: 10T"])
         with mock.patch("cluster_tools.site.info", return_value={"docs_url": f"{DOCS}/"}):
             link = rules.doc_link("disk")
             self.assertTrue(link.startswith(f"{DOCS}/"), link)
-            self.assertEqual(rules.lines([row]), [f"- **[디스크 한도]({link})**: 5T\n  - 기준: 10T"])
+            self.assertEqual(rules.lines([row]), [f"- **[스토리지 한도]({link})**: 5T\n  - 기준: 10T"])
 
     def test_scratch_is_the_purge_runs_own_figures(self):
         """What the purge run published for each person (scratch_space.metrics, from the
@@ -305,7 +305,7 @@ class Agreement(unittest.TestCase):
 
     def test_a_project_the_caller_answers_for_is_a_place_of_the_disk_row(self):
         """Owner 2026-12-04: a project past a level is its owners' to act on, so their
-        `usage disk` shows it, judged as their DM is (disk_report.projects_owned)."""
+        `usage storage` shows it, judged as their DM is (disk_report.projects_owned)."""
         prom = FakeProm(
             'disk_quota_project_used_bytes{filesystem="/home",project="data",host="n1"} 950\n'
             'disk_quota_project_limit_bytes{filesystem="/home",project="data",host="n1",kind="warn"} 900\n'

@@ -74,11 +74,14 @@ terms:
       - 에러
     why: The standard word (National Institute of Korean Language), and the one most
       texts use.
-  - use: 디스크 한도
+  - use: 스토리지
     not:
-      - 디스크 할당량
-    why: The disk limit is a 한도 everywhere else (경고 수준과 한도); 할당량 is what a job is
-      given.
+      - 디스크 (?:한도|사용량|사용 현황|리포트|할당량|상한)
+      - 저장 공간
+      - usage disk
+    why: The space people use, its limit (스토리지 한도), amounts and status message
+      (owner, 2026-12-08); 공유 스토리지 is what they load together, 디스크 the hardware (a
+      node's own disk, a RAID's). Its command is `usage storage`.
   - use: 잡을 제출할 수 없습니다
     not:
       - 잡(?:은|이) 제출되지 않
@@ -238,11 +241,11 @@ terms:
     not:
       - 파일\s+시스템
     why: One spacing, the one every page uses.
-  - use: 디스크 한도
+  - use: 스토리지 한도
     not:
       - (?:용량|파일 수) 상한
       - 상한에 이르면
-    why: The disk limit is 한도 (상한 is the GPU power cap's word).
+    why: The storage limit is 한도 (상한 is the GPU power cap's word).
   - use: 태스크 하나의 몫
     not:
       - 작업자 하나의 몫
@@ -269,7 +272,7 @@ terms:
     why: The agents' mode that runs without asking, as the agent rules name it; the owner
       found the long phrase awkward (2026-11-27).
   # The rules that act on a person (usage, the bot, the docs): each title is the
-  # glossary's word (owner, 2026-11-27); GPU 유휴 잡 and 디스크 한도 are above.
+  # glossary's word (owner, 2026-11-27); GPU 유휴 잡 and 스토리지 한도 are above.
   - use: /scratch 정리
     title_not:
       - 스크래치 정리
@@ -344,7 +347,7 @@ terms:
       - 디스크 시간의 \d
       - 디스크 시간 중 내 몫
     why: A person's or a job's share of the time a shared disk spent on reads and writes
-      (owner 2026-12-03); 디스크 시간 was a word nobody knew, 디스크 사용량 is the space.
+      (owner 2026-12-03); 디스크 시간 was a word nobody knew, 스토리지 사용량 is the space.
   - use: 제출 잡 한도
     title_not:
       - 낼 수 있는 잡 수
@@ -371,11 +374,11 @@ terms:
       - ^(?::\w+:\s+)?주간 GPU 사용(?! 현황)
     why: The weekly summary's card, one fixed name in Slack and the docs; its period goes
       in the header's date.
-  - use: 디스크 사용 현황
+  - use: 스토리지 사용 현황
     code: TITLE
     title_not:
-      - ^(?::\w+:\s+)?디스크 (?:사용량|리포트)(?:$|\s+[\d{])
-    why: The daily disk status message. 디스크 사용량 is the amount a person or a place
+      - ^(?::\w+:\s+)?스토리지 (?:사용량|리포트)(?:$|\s+[\d{])
+    why: The daily storage status message. 스토리지 사용량 is the amount a person or a place
       uses, the message is the status of them all.
   # The disk report's parts (owner, 2026-11-28: nouns; 2026-11-29: the same noun in
   # sentences, the clause forms refused).

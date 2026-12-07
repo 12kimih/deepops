@@ -12,8 +12,8 @@ cluster_tools_builtin: [sq, qos, usage]
 # names the replacement from here.
 cluster_tools_retired_builtin:
   gpu-usage: usage gpu
-  disk-usage: usage disk
-  scratch-space: usage disk
+  disk-usage: usage storage
+  scratch-space: usage storage
 # The ones this site publishes, by name, of cluster_tools_builtin. Empty publishes none and
 # removes what was published.
 cluster_tools_commands: []

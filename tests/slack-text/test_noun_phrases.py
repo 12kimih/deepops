@@ -253,7 +253,7 @@ class NounPhrases(unittest.TestCase):
                      "잡을 제출할 수 없다."):  # fmt: skip
             self.assertTrue(_flagged(text), text)
         for text in ("한도(10T) 도달", "어제보다 +10G", "상위 사용자", "종료일 없음", "260시간 (유휴 12%)",
-                     "내 현황: `usage disk`", "화면 기준"):  # fmt: skip
+                     "내 현황: `usage storage`", "화면 기준"):  # fmt: skip
             self.assertIsNone(_flagged(text), text)
 
 

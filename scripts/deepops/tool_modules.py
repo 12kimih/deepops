@@ -10,7 +10,7 @@ A role uses the modules its files name outside comments: `cluster_tools.<name>` 
 and templates, an import in its Python; and what the roles and tasks files it runs do, to
 any depth (component_source.py's closure, which also names the component a role is). A module brings every module it can
 load: each import anywhere in it (inside a function too), and each string that is a
-module's full name ("cluster_tools.usage_disk", what cli.Group loads by name). Two places
+module's full name ("cluster_tools.usage_storage", what cli.Group loads by name). Two places
 compute a name instead, and neither runs inside a role's program: config.py's command line
 (the check of recorded configs) and banner.py (drawn on the controller);
 tests/cluster-tools-lib/test_needed.py refuses a third. The set is so never too small.

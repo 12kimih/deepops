@@ -4,7 +4,7 @@ code, against the thresholds the cluster_tools role renders for this node).
 
     usage                  every rule, one line each (this module)
     usage gpu [JOB]        what your jobs' GPUs did (cluster_tools.gpu_usage)
-    usage disk             your space and files against the limits, folders worth
+    usage storage          your space and files against the limits, folders worth
                            cleaning, scratch files due to go (cluster_tools.disk_usage)
     usage io               your jobs' and logins' I/O, the node's share of the shared
                            storage, a notice due (cluster_tools.io_load)
@@ -32,7 +32,7 @@ from .site import info as site_info
 
 # The --json every subcommand documents in its --help (rules.document writes it).
 JSON_NOTE = (
-    "--json: one object, schema 1: schema (1), command (usage, usage disk, ...), user, at\n"
+    "--json: one object, schema 1: schema (1), command (usage, usage storage, ...), user, at\n"
     "(Unix time), status (the exit status below), rules (one object per rule shown:\n"
     "rule, title, mine, limit, state, when, check, detail, parts: each place a rule is\n"
     "measured at, as name, mine, limit, state, when) and the subcommand's own figures\n"
@@ -45,7 +45,7 @@ GROUP = Group(
     "cluster_tools.usage",
     {
         "gpu": "cluster_tools.gpu_usage",
-        "disk": "cluster_tools.disk_usage",
+        "storage": "cluster_tools.disk_usage",
         "io": "cluster_tools.io_load",
         "submit": "cluster_tools.submit_usage",
         "login-node": "cluster_tools.login_usage",

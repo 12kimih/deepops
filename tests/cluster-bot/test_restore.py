@@ -19,7 +19,7 @@ from fake_slack import FakeChannel  # noqa: E402
 TODAY = time.strftime("%Y-%m-%d")
 
 
-def report(s, text="디스크 사용 현황 2026-11-30", meta=None):
+def report(s, text="스토리지 사용 현황 2026-11-30", meta=None):
     """A bot message with a reply, as the status channel holds one."""
     ts = s.add(text, "#status", blocks=rich.blocks(f"**{text}**"), metadata=meta)
     reply = s.add("people", "#status", thread_ts=ts, blocks=rich.blocks("- alice: 1T"))
@@ -49,9 +49,9 @@ class Restore(unittest.TestCase):
         self.assertEqual([m["ts"] for m in s.posts("CSTATUS")], [], "a dry run posts nothing")
         n, lines = run(s, dry_run=False)
         [back] = s.posts("CSTATUS")
-        self.assertEqual((back["text"], back["metadata"]), ("디스크 사용 현황 2026-11-30", meta))
+        self.assertEqual((back["text"], back["metadata"]), ("스토리지 사용 현황 2026-11-30", meta))
         # As Slack holds it (fake_slack.stored): what it shows, not its JSON.
-        self.assertTrue(slack.shows_alike(back["blocks"], rich.blocks("**디스크 사용 현황 2026-11-30**")))
+        self.assertTrue(slack.shows_alike(back["blocks"], rich.blocks("**스토리지 사용 현황 2026-11-30**")))
         [reply] = s.thread(back["ts"])
         self.assertTrue(slack.shows_alike(reply["blocks"], rich.blocks("- alice: 1T")))
         n, lines = run(s, dry_run=False)
@@ -61,12 +61,12 @@ class Restore(unittest.TestCase):
 
     def test_only_the_named_message(self):
         s = FakeChannel()
-        a, _ = report(s, "디스크 사용 현황 2026-11-29")
-        b, _ = report(s, "디스크 사용 현황 2026-11-30")
+        a, _ = report(s, "스토리지 사용 현황 2026-11-29")
+        b, _ = report(s, "스토리지 사용 현황 2026-11-30")
         deleted(s, a)
         deleted(s, b)
         run(s, dry_run=False, only={b})
-        self.assertEqual([m["text"] for m in s.posts("CSTATUS")], ["디스크 사용 현황 2026-11-30"])
+        self.assertEqual([m["text"] for m in s.posts("CSTATUS")], ["스토리지 사용 현황 2026-11-30"])
 
     def test_a_kept_key_kept_again_is_refused(self):
         """A day's card deleted, and its feature drew the day again: two would stand."""

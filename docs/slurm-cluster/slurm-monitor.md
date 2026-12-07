@@ -67,7 +67,7 @@ fixed UID, so links survive renames:
 | Node Exporter / Hosts | `node-exporter-hosts` | Every host in depth. Upstream "Node Exporter Full" (grafana.com dashboard 1860); panels for collectors or sensors a host lacks stay empty. | `grafana` |
 | Slurm / Scheduler | `slurm-scheduler` | Nodes, CPUs, GPUs, jobs and scheduler health of the Slurm cluster (slurmctld's own metrics). | `grafana` |
 | Storage / NFS and disks | `storage-io` | Who drives the NFS exports and the disks behind them, by node, job, login and person. | `grafana` |
-| Storage / per person | `storage-person` | One person's space and files against their levels, folders worth cleaning, and their jobs' and logins' I/O and disk time on the shared storage: the figures usage disk and usage io print, over time. | `grafana` |
+| Storage / per person | `storage-person` | One person's space and files against their levels, folders worth cleaning, and their jobs' and logins' I/O and disk time on the shared storage: the figures usage storage and usage io print, over time. | `grafana` |
 | Slurm / GPU allocation | `slurm-gpu-allocation` | Who holds which GPU: Slurm allocation (roles/slurm_metrics) against usable capacity, joined with DCGM utilisation; each job's GPU use, with User and Job to pick your own. | `slurm_metrics` |
 <!-- END GENERATED: dashboards -->
 
@@ -186,7 +186,7 @@ one person's queries are bounded: `prometheus_query_timeout` (default `1m`),
 (`25000000`), Prometheus's `--query.*` flags. For the same reason the labels of the
 repository's own collectors carry no command line: `tests/metric-labels` lists every
 label they emit with what it carries, and fails on a new one until it is listed. The
-one path under a home directory is the disk folders `usage disk` shows
+one path under a home directory is the disk folders `usage storage` shows
 (`disk_folder_*`, `disk_cleanup_candidate_*`), listed there as an exception.
 
 After a monitoring deploy, `scripts/validation/validate_monitoring.py --json` (from a
@@ -364,7 +364,7 @@ A project past its warn level (`DiskQuotaProjectOverWarnLevel`) is its owners' t
 on: `owners` in `disk_quota_projects` (active people of the roster; a deploy refuses
 anyone else), and for the shared data's budget the requesters who hold the larger half
 of it, by its ledger (shared-space.md: nobody is written down). They get the disk DM,
-with their own entries listed, and see the project in `usage disk`; without owners the
+with their own entries listed, and see the project in `usage storage`; without owners the
 alert is the administrators'. One person's failed `user@UID.service` is their own and alerts no one;
 `prometheus_user_managers_failed` (3) people's on one host is the host's
 (`HostUserManagersFailed`).

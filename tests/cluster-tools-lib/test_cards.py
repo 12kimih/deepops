@@ -23,7 +23,7 @@ REPORTS = ("disk_report.py", "usage_report.py", "io_report.py")
 class Cards(unittest.TestCase):
     def test_a_header_is_a_noun_and_its_time(self):
         self.assertEqual(
-            cards.title("디스크 사용량", "2026-11-28")["text"]["text"], "디스크 사용량  2026-11-28"
+            cards.title("스토리지 사용량", "2026-11-28")["text"]["text"], "스토리지 사용량  2026-11-28"
         )
 
     def test_a_part_is_its_bold_name_with_no_mark(self):

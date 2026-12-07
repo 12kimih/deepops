@@ -103,11 +103,11 @@ upstreams:
         code: [roles/disk_quota/defaults/main.yml#disk_quota_state]
       - id: rquotad
         kind: service
-        text: quota -v on an NFS client shows the export's usage only with rpc.rquotad on the server (quotarpc.service), which is off; people read usage disk instead.
+        text: quota -v on an NFS client shows the export's usage only with rpc.rquotad on the server (quotarpc.service), which is off; people read usage storage instead.
         source: "observed: quota -v -s as a user, quota 4.06-1build6, Ubuntu 24.04"
         code: [roles/disk_quota/defaults/main.yml#disk_quota_filesystems]
     commands:
-      - {command: "usage disk", needs: [ext4-options, setquota]}
+      - {command: "usage storage", needs: [ext4-options, setquota]}
       - {command: "quota -v -s", needs: [ext4-options]}
       - {command: "dd if=/dev/zero of=DIR/f bs=1M count=2 (past a hard limit: Disk quota exceeded)", needs: [setquota, xfs]}
       - {command: "dd if=/dev/zero of=DIR/f bs=1M count=2 conv=fsync; echo $? (past a hard limit, on an NFS client: non-zero)", needs: [setquota, nfs-write-errors]}

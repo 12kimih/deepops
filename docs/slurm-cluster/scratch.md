@@ -131,7 +131,7 @@ what is listed and what goes.)
    had: no new notice is sent for them. Steps 3 to 5 still hold for each. A run that
    cannot read the fill removes nothing. On `report` the run's log says which units
    would go under the level ("would remove", in that order) and which are kept for it.
-   The list file's header and `usage disk` say the level.
+   The list file's header and `usage storage` say the level.
 
 So a date in a list or a DM is the earliest a unit goes, never a promise that it does.
 
@@ -183,7 +183,7 @@ The cleanup follows no symbolic link and enters no other filesystem.
 
 ### Seeing what will go
 
-- `usage disk` (on the login node and in jobs) lists your units due to go, each with
+- `usage storage` (on the login node and in jobs) lists your units due to go, each with
   its date, and shows the ones you used since the list was written as spared, looking at
   each file again as you run it (a folder by its own modification time; a file used deep
   inside a folder shows at the next run). A folder is one line, its path ending in `/`:
@@ -205,7 +205,7 @@ The cleanup follows no symbolic link and enters no other filesystem.
   was cut short (`max_entries`), what it did not reach stays as last listed and cannot
   go until a walk sees it again.
 - The daily disk report sends you one DM for each new removal date: how many files, how
-  much, the date, and that `usage disk` lists them.
+  much, the date, and that `usage storage` lists them.
 
 ### The rule
 

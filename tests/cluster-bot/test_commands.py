@@ -115,7 +115,7 @@ class Commands(unittest.TestCase):
         self.assertTrue(text.endswith("foot"))
         self.assertNotIn("로그인 노드의 명령", commands.help_lines("/cluster", set()), "none: no heading")
         home = home_blocks.home("alice", False, set(), cluster=names)
-        self.assertIn("'text': 'usage disk', 'style': {'code': True}", str(home), "a subcommand each")
+        self.assertIn("'text': 'usage storage', 'style': {'code': True}", str(home), "a subcommand each")
 
     def test_every_published_command_has_a_korean_summary(self):
         import importlib

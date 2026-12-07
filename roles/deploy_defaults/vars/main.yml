@@ -230,7 +230,7 @@ deepops_component_registry:
       - tool_qos
       - tool_qos_help
       - tool_usage
-      - tool_usage_disk
+      - tool_usage_storage
       - tool_usage_io
       - tool_usage_gpu
       - tool_usage_submit
@@ -428,7 +428,7 @@ deepops_component_registry:
   # The login nodes' disks, the home server's /home and the scratch server's /scratch
   # (disk_quota_filesystems per host).
   disk_quota:
-    user: [tool_usage_disk, policy_disk_limits]
+    user: [tool_usage_storage, policy_disk_limits]
     rules:
       - {switch: "{{ slurm_enable_disk_quota }}", group: slurm-login}
       - {switch: "{{ slurm_enable_disk_quota }}", group: slurm-nfs}
@@ -452,7 +452,7 @@ deepops_component_registry:
   # The fast scratch space, every person's directory on it (roles/scratch_space), on the
   # host whose local filesystem holds it. The directories are data: never removed.
   scratch_space:
-    user: [storage_df, tool_usage_disk]
+    user: [storage_df, tool_usage_storage]
     rules:
       - {switch: "{{ slurm_enable_scratch_space }}", group: scratch-server}
   # The cluster's Slack app (roles/cluster_bot), on one host: the first slurm-master.

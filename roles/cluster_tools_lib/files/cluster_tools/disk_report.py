@@ -118,7 +118,7 @@ def shown(users, projects, reported=None):
     has a level (a person's or a project's); while no place has one (quotas only count,
     before limits are chosen), every counted place. A place REPORTED ({place: 0 or 1},
     disk_quota_filesystem_reported) says 0 for is left out either way: a guard on a host's
-    own disk (roles/disk_quota report: false), shown to each person in `usage disk`."""
+    own disk (roles/disk_quota report: false), shown to each person in `usage storage`."""
     guards = {k for k, v in (reported or {}).items() if not v}
     counted = {k[:2] for k in users} | {k[:2] for k in projects}
     limits = {k[:2] for k, e in (*users.items(), *projects.items()) if limited(e)} - guards
@@ -226,7 +226,7 @@ def starts_at(entry):
     and its time too where it is not the day's first minute, "2026-12-09 10:00" (a limit
     that starts in working hours, after a maintenance). The one reading of the limit's
     "from" (disk_quota_limit_from_timestamp_seconds, the time roles/disk_quota enforces
-    it from), for every place a person reads it: the DM, `usage disk`, the card's note."""
+    it from), for every place a person reads it: the DM, `usage storage`, the card's note."""
     at = datetime.fromtimestamp(entry["from"])
     return dates.day(at) if (at.hour, at.minute) == (0, 0) else dates.minute(at)
 
@@ -286,7 +286,7 @@ def projects_owned(data, owner=None):
     """[(host, filesystem, project, entry, past, owner)] for every project past a level,
     once per owner of it (disk_quota_project_owner: the people who answer for the tree;
     only OWNER's when given), the hard limit first: the rows the owners' DMs and their
-    `usage disk` are written from. A project without an owner has no row: its alert is
+    `usage storage` are written from. A project without an owner has no row: its alert is
     the administrators'."""
     rows = [
         (*k, e, past(e), who)
@@ -489,7 +489,7 @@ def render(data, *, people=(), stale_days=0):
     full = [
         f"{named(data, k)} {100 * f:.0f}%" for k, d in data["disks"].items() if (f := fill_of(d)) is not None
     ]
-    text = f"{TITLE} {stamp}: " + (", ".join(full) or "디스크 수치 없음")
+    text = f"{TITLE} {stamp}: " + (", ".join(full) or "스토리지 수치 없음")
     if rows:
         text += f", 경고 수준 초과 {len(rows)}건"
     card = [cards.status("disk", stamp)]

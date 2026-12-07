@@ -52,7 +52,7 @@ def home(login, projects, root):
         button("참여 요청", "project.join", "join"),
     ]})  # fmt: skip
     blocks.append(rich.context("권한: 소유자와 멤버는 읽기와 쓰기, 열람자는 읽기만. 권한 변경: 새 로그인부터 적용. "
-        "디스크 사용량: 파일을 만든 사람 기준."))  # fmt: skip
+        "스토리지 사용량: 파일을 만든 사람 기준."))  # fmt: skip
     return blocks
 
 
