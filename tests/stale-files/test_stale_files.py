@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import in_tree  # noqa: E402
@@ -233,6 +235,16 @@ class Evidence(unittest.TestCase):
             "contains": "avoid failing on battery",
         }
         self.assertEqual(mod.match_rule(rule), [hit])
+
+    def test_the_installers_trust_in_its_medium_goes_only_as_it_wrote_it(self):
+        [rule] = [r for r in yaml.safe_load((ROOT / "roles/stale_files/defaults/main.yml").read_text())["stale_files_host_rules"]
+                  if r.get("pattern") == "00trustcdrom"]  # fmt: skip
+        rule = {**rule, "dirs": [str(self.tmp / "apt")]}
+        for text, goes in (('APT::Authentication::TrustCDROM "true";\n', True),
+                           ('APT::Authentication::TrustCDROM "true";\nAcquire::http::Proxy "http://p";\n', False),
+                           ('# the rack\'s install medium\nAPT::Authentication::TrustCDROM "true";\n', False)):  # fmt: skip
+            path = self.put("apt/00trustcdrom", text)
+            self.assertEqual(mod.match_rule(rule), [path] if goes else [], text)
 
     def test_ansible_backup_copies_are_told_by_their_name(self):
         name = next(
