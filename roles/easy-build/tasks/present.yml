@@ -79,8 +79,9 @@
     owner: root
     group: root
     mode: "0755"
+  # Not easybuild_venv itself: roles/python_venv makes it, a link.
   loop:
-    - "{{ easybuild_venv }}"
+    - "{{ easybuild_venv | dirname }}"
     - "{{ sm_module_path }}/EasyBuild"
     - /etc/xdg/easybuild.d
 

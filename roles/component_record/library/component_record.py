@@ -8,14 +8,20 @@ description:
   - Keeps one JSON file (an Ansible local fact) per host. C(components) maps a component
     to its state (C(installing) or C(present)) and version. C(items) maps every item a
     component needs (C(package:NAME), C(unit:NAME), C(container:NAME), C(file:PATH),
-    C(dir:PATH), C(mount:MOUNTPOINT) for an fstab entry, C(edit:PATH) for a file of a
+    C(dir:PATH), C(tree:PATH) for a directory the component owns with everything in it,
+    C(mount:MOUNTPOINT) for an fstab entry, C(edit:PATH) for a file of a
     package or of the system a role edits in place) to the set of owners that need it:
     components, and the claims of roles that are no component.
   - An C(edit:) item is only a claim: the file is the package's or the system's, so an
     owner that lets go of it leaves it on the host (a component's removal never deletes
     /etc/login.defs). Readers of the record (module_utils/host_audit.py record_claims:
     the hand-change report, stale_files) count it as deepops' own.
-  - An item that no component needs any longer is an orphan. Orphans leave the record
+  - A C(tree:) item is the one kind removed with its contents. It is at least two levels
+    below /, a real directory (or not there yet), and no package's. C(absent) takes it
+    only where the record holds the component: every other host may see the same tree on
+    shared storage. It stays while the record still names a path in it or a tree around it.
+  - An item that no component needs any longer is an orphan. A path the record still names
+    under another kind (a tree recorded as C(file:) before) is not one to remove. Orphans leave the record
     and are returned, so the caller removes exactly them and nothing another component
     still needs (docs/deepops/component-state.md).
   - Supports check mode; nothing is written then.
@@ -131,7 +137,7 @@ options:
 RETURN = r"""
 orphans:
   description: Items no component needs any longer, to remove, grouped by kind
-    (package, unit, container, file, dir, mount).
+    (package, unit, container, file, dir, tree, mount).
   type: dict
   returned: always
 dropped:
@@ -156,12 +162,12 @@ import re
 import stat
 import tempfile
 
-from ansible.module_utils import deepops_command, deepops_diff
+from ansible.module_utils import deepops_command, deepops_diff, package_files
 from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.deepops_marks import made_by, named_deepops
 
-KINDS = ("package", "unit", "container", "file", "dir", "mount", "edit")
-PATHS = ("file", "dir", "mount", "edit")
+KINDS = ("package", "unit", "container", "file", "dir", "tree", "mount", "edit")
+PATHS = ("file", "dir", "tree", "mount", "edit")
 # What a name of each kind is: a package (or a shell pattern of packages, as host_baseline
 # takes them, with an architecture), a systemd unit (systemd.unit(5) names, escapes
 # included), a container.
@@ -190,6 +196,8 @@ def malformed(item):
             or ident == "/"
         ):
             return "not an absolute, normalised path below /"
+        if kind == "tree" and ident.count("/") < 2:
+            return "a tree directly below /"
         return ""
     return "" if NAMES[kind].fullmatch(ident) else f"not the name of a {kind}"
 
@@ -200,6 +208,19 @@ def a_directory(path):
         return stat.S_ISDIR(os.lstat(path).st_mode)
     except OSError:
         return False
+
+
+def still_named(kind, path, items):
+    """Whether ITEMS, what the record still holds, name PATH, an orphan of KIND, under
+    another kind; for a tree, also a path in it or a tree around it."""
+    for other, _, ident in (i.partition(":") for i in items):
+        if other not in PATHS or other == "mount" and kind != "tree":
+            continue
+        if ident == path or (kind == "tree" and ident.startswith(path + "/")):
+            return True
+        if kind == "tree" and other == "tree" and path.startswith(ident + "/"):
+            return True
+    return False
 
 
 def dump(record):
@@ -233,10 +254,11 @@ def legacy_match(text, patterns):
     return any(re.fullmatch(pattern, text) for pattern in patterns or [])
 
 
-def adoptable(items, owned, exclusive=(), evidence=lambda kind, ident: False):
+def adoptable(items, owned, exclusive=(), evidence=lambda kind, ident: False, recorded=False):
     """The ITEMS absent may take on without a record of them (OWNED: those it has one
     for), by what shows deepops made each: EVIDENCE(kind, ident) for a file, a unit or a
-    directory's name (a pure function, for the tests)."""
+    directory's name; RECORDED, that the record holds the component here, for a tree (a
+    pure function, for the tests)."""
     split = [(item, *item.partition(":")[::2]) for item in items]
     taken = {i for i, kind, ident in split if i in owned}
     for item, kind, ident in split:
@@ -244,7 +266,7 @@ def adoptable(items, owned, exclusive=(), evidence=lambda kind, ident: False):
             taken.add(item)
         elif kind in ("file", "unit") and evidence(kind, ident):
             taken.add(item)
-        elif kind == "mount":
+        elif kind == "mount" or (kind == "tree" and recorded):
             taken.add(item)
     files = [i.partition(":")[2] for i in taken if i.startswith("file:")]
     units = {i.partition(":")[2] for i in taken if i.startswith("unit:")}
@@ -358,7 +380,7 @@ def apply(
     else:
         components.pop(name, None)
         owned = {item for item in items if name in owners.get(item, ())}
-        for item in adoptable(items, owned, exclusive, evidence):
+        for item in adoptable(items, owned, exclusive, evidence, bool(before)):
             owners.setdefault(item, set()).add(name)
         for names in owners.values():
             names.discard(name)
@@ -382,6 +404,8 @@ def apply(
     # A claim lets go and removes nothing; an edited file stays the package's.
     for item in [] if action == "claim" else [o for o in orphans if not malformed(o)]:
         kind, _, ident = item.partition(":")
+        if kind in ("file", "dir", "tree") and still_named(kind, ident, record["items"]):
+            continue
         if kind != "edit":
             grouped[kind].append(ident)
     # What starts a service stops first (a socket, a timer or a path unit), or it could
@@ -440,6 +464,11 @@ def main():
         for i in p["items"]
         if i.startswith("file:") and a_directory(i[5:])
     ]
+    trees = [i for i in p["items"] if i.startswith("tree:") and not malformed(i)]
+    if trees:
+        owned = {package_files.canonical(path) for path in package_files.owned_paths()}
+        bad += [f"{i!r} (a package's)" for i in trees if package_files.canonical(i[5:]) in owned]
+        bad += [f"{i!r} (no directory)" for i in trees if os.path.lexists(i[5:]) and not a_directory(i[5:])]
     if bad:
         module.fail_json(msg=f"{p['name'] or 'the call'}: malformed items, nothing done: {'; '.join(bad)}")
     files = {i.partition(":")[2] for i in p["items"] if i.startswith("file:")}

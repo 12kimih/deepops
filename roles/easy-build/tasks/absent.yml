@@ -9,4 +9,7 @@
   vars:
     component_record_name: easybuild
     component_record_action: absent
-    component_record_items: [file:/etc/xdg/easybuild.d/deepops.cfg, dir:/etc/xdg/easybuild.d]
+    component_record_items:
+      - file:/etc/xdg/easybuild.d/deepops.cfg
+      - dir:/etc/xdg/easybuild.d
+      - "tree:{{ easybuild_venv }}.d"

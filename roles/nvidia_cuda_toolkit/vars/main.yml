@@ -2,6 +2,6 @@
 # What the component installs, for its record (roles/component_record): the trees this
 # role owns whole (defaults/main.yml), on the host that installs them.
 cuda_toolkit_items:
-  - "file:{{ cuda_install_root }}"
-  - "file:{{ cuda_modroot }}/cuda"
-  - "file:{{ cuda_cache_dir }}"
+  - "tree:{{ cuda_install_root }}"
+  - "tree:{{ cuda_modroot }}/cuda"
+  - "tree:{{ cuda_cache_dir }}"

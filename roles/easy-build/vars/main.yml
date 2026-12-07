@@ -6,7 +6,7 @@ easybuild_venv: "{{ sm_software_path }}/EasyBuild/{{ easybuild_version }}"
 # Never easybuild_prefix (what it built) or the account.
 easybuild_items:
   - "file:{{ easybuild_venv }}"
-  - "file:{{ easybuild_venv }}.d"
+  - "tree:{{ easybuild_venv }}.d"
   - "file:{{ sm_module_path }}/EasyBuild/{{ easybuild_version }}.lua"
   - file:/etc/xdg/easybuild.d/deepops.cfg
   - "dir:{{ sm_software_path }}/EasyBuild"

@@ -1,5 +1,5 @@
 ---
-# What the component installs on this host, for its record (roles/component_record):
-# the profile scripts. The tree on shared storage goes by the record (tasks/absent.yml).
-hpcsdk_items:
-  - "file:/etc/profile.d/{{ user_environment_files.hpcsdk }}"
+# What the component installs, for its record (roles/component_record): the tree on
+# shared storage, on the host that installs it, and the profile scripts.
+_hpcsdk_profile_items: ["file:/etc/profile.d/{{ user_environment_files.hpcsdk }}"]
+hpcsdk_items: "{{ ['tree:' ~ hpcsdk_install_dir] + (_hpcsdk_profile_items if hpcsdk_install_in_path else []) }}"
