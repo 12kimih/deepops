@@ -180,6 +180,15 @@ Data is kept for `prometheus_retention_time` (default `90d`) or until it reaches
 `prometheus_retention_size` (default `50GB`), whichever comes first. Config and rule changes
 are checked with `promtool` before they are written, then applied with a live reload.
 
+Every user can query Prometheus, and the same query engine evaluates the alert rules, so
+one person's queries are bounded: `prometheus_query_timeout` (default `1m`),
+`prometheus_query_max_concurrency` (`8`) and `prometheus_query_max_samples`
+(`25000000`), Prometheus's `--query.*` flags. For the same reason the labels of the
+repository's own collectors carry no command line: `tests/metric-labels` lists every
+label they emit with what it carries, and fails on a new one until it is listed. The
+one path under a home directory is the disk folders `usage disk` shows
+(`disk_folder_*`, `disk_cleanup_candidate_*`), listed there as an exception.
+
 After a monitoring deploy, `scripts/validation/validate_monitoring.py --json` (from a
 checkout on any host that reaches Prometheus; read-only) must report `"ok": true`. It
 checks that every target is up, that every rule the repository ships is loaded and every
