@@ -20,9 +20,8 @@
 #                      (peer_read_argv), for the peers read
 #
 # The facts are returned, never written into hostvars or the fact cache: a reader of
-# peer_read_output knows they were read now. (A delegated setup's delegate_facts is also
-# lost for every peer of a loop in which one peer is unreachable: the strategy applies
-# facts only from a result that is neither failed nor unreachable.)
+# peer_read_output knows they were read now (plugins/action/read_facts.py: a delegated
+# setup gives every host of the play the last peer's facts).
 #
 # A delegated per-host probe with run_once (one task for the play) stopped every host of
 # the play on one unreachable peer (ansible-core's strategy fails every host of a

@@ -13,7 +13,7 @@
 # ignores unreachable peers, errors and failures, and peer_read_unread says which. The
 # result is registered for every host of the play (run_once).
 - name: Read the facts of {{ peer_read_what }}
-  ansible.builtin.setup:
+  read_facts:
     gather_subset: "{{ peer_read_facts }}"
   delegate_to: "{{ item }}"
   loop: "{{ peer_read_hosts }}"
