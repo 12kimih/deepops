@@ -54,9 +54,9 @@ upstreams:
         source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html
         code:
           - roles/nvidia_container_toolkit/defaults/main.yml#nvidia_container_toolkit_cdi
-          - roles/nvidia_container_toolkit/tasks/present.yml#Keep the CDI specification refreshed
-          - roles/nvidia_container_toolkit/tasks/present.yml#Refresh the CDI specification after every package change (Debian family)
-          - roles/nvidia_container_toolkit/tasks/present.yml#Generate the CDI specification
+          - roles/nvidia_container_toolkit/tasks/cdi.yml#Keep the CDI specification refreshed
+          - roles/nvidia_container_toolkit/tasks/cdi.yml#Refresh the CDI specification after every package change (Debian family)
+          - roles/nvidia_container_toolkit/tasks/cdi.yml#Generate the CDI specification
         expect: {nvidia_container_toolkit_cdi: true}
         verdict: conforms
       - id: daemon-reload
@@ -88,7 +88,7 @@ upstreams:
         kind: service
         text: The package's nvidia-cdi-refresh path and service units write /var/run/cdi/nvidia.yaml on install, driver changes and boot (the release that brought them, 1.18 in the role's comment, was not checked).
         source: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html
-        code: [roles/nvidia_container_toolkit/tasks/present.yml#Keep the CDI specification refreshed]
+        code: [roles/nvidia_container_toolkit/tasks/cdi.yml#Keep the CDI specification refreshed]
       - id: legacy-hook-reload
         kind: other
         text: A container given GPUs by the legacy hook loses them on every systemd daemon-reload, so dcgm-exporter takes its GPUs as a CDI device.

@@ -261,6 +261,30 @@ class Claims(unittest.TestCase):
         self.assertEqual(orphans["edit"], [])
 
 
+class Malformed(unittest.TestCase):
+    """An item is one of its kinds with an absolute, normalised path or its kind's name: a
+    task result's text in the items once left the real file out of the record, and the
+    file was removed as an orphan."""
+
+    def test_the_shape_of_each_kind(self):
+        good = ["file:/var/run/cdi/nvidia.yaml", "dir:/etc/x", "edit:/etc/login.defs", "mount:/scratch",
+                "package:libc6:i386", "package:datacenter-gpu-manager*", "unit:slapd", "unit:a@b.service",
+                "container:docker.grafana.service"]  # fmt: skip
+        bad = ["file:{'changed': False, 'stat': {'exists': False}}", "file:{{ deepops_cache_dir }}/k",
+               "file:relative", "file:/a/../b", "file:/a/", "dir:/", "file://x", "file:", "file:/a\nb",
+               "socket:/x", "nokind", "unit:a b", "package:a;b", "container:/x"]  # fmt: skip
+        self.assertEqual([i for i in good if mod.malformed(i)], [])
+        self.assertEqual([i for i in bad if not mod.malformed(i)], [])
+
+    def test_a_malformed_item_the_record_held_leaves_it_and_is_never_removed(self):
+        garbage = "file:{'changed': False, 'stat': {'exists': False}}"
+        held = {"components": {"c": {"state": "present", "version": ""}}, "items": {garbage: ["c"]}}
+        rec, orphans, _ = run(held, "c", "present", ["file:/run/cdi/x.yaml"])
+        self.assertEqual(orphans["malformed"], [garbage])
+        self.assertEqual(orphans["file"], [], "nothing to remove for it")
+        self.assertEqual(rec["items"], {"file:/run/cdi/x.yaml": ["c"]})
+
+
 class UnitOrder(unittest.TestCase):
     def test_what_starts_a_service_stops_before_it(self):
         _, orphans, _ = run(
@@ -283,6 +307,13 @@ class Run(unittest.TestCase):
             self.assertNotEqual(done.returncode, 0, done.stdout[-3000:])
             return None
         self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
+        self.output = done.stdout
+        # What the file removal was given (no such task: nothing).
+        self.removal_log = "".join(
+            re.findall(
+                r"TASK \[component_record : Remove files\][^\n]*\n(.*?)(?=\nTASK |\Z)", done.stdout, re.S
+            )
+        )
         encoded = re.search(r"REMOVED=([A-Za-z0-9+/=]+)", done.stdout).group(1)
         self.removed = json.loads(base64.b64decode(encoded))
         return int(done.stdout.rsplit("changed=", 1)[1].split()[0])
@@ -322,6 +353,63 @@ class Run(unittest.TestCase):
         # A directory named deepops a host never had is no evidence: a preview of the
         # removal on such a host (grafana's dashboards on a node without Grafana) is clean.
         self.assertEqual(self.play("absent", [f"dir:{self.base}/dashboards/deepops"], check=True), 0)
+
+    def test_malformed_items_are_refused_before_anything_is_removed(self):
+        conf = self.base / "conf"
+        items = [f"file:{conf}/a", f"file:{conf}/b"]
+        self.play("present", items)
+        before = self.record.read_text()
+        self.play(
+            "present", ["file:{'changed': False, 'stat': {'exists': False}}", f"file:{conf}/b"], fails=True
+        )
+        self.assertTrue((conf / "a").exists(), "the item it stood for is not removed")
+        self.assertEqual(self.record.read_text(), before)
+
+    def test_a_record_with_a_malformed_item_is_repaired_by_the_next_good_run(self):
+        """The state a run that recorded a stat result left: its garbage item, the real
+        file's item gone. The next run with the right items drops the garbage without a
+        removal, records the file again and keeps it."""
+        conf = self.base / "conf"
+        garbage = "file:{'changed': False, 'stat': {'exists': False}}"
+        self.record.write_text(json.dumps({
+            "components": {"demo": {"state": "present", "version": ""}},
+            "items": {garbage: ["demo"], f"file:{conf}/b": ["demo"]},
+        }))  # fmt: skip
+        self.play("present", [f"file:{conf}/a", f"file:{conf}/b"])
+        self.assertNotIn("'changed': False, 'stat'", self.removal_log, "no removal is tried for it")
+        self.assertIn("dropped without a removal", self.output)
+        self.assertEqual(self.removed["file"], [])
+        self.assertTrue((conf / "a").exists() and (conf / "b").exists())
+        self.assertEqual(
+            json.loads(self.record.read_text())["items"],
+            {f"file:{conf}/a": ["demo"], f"file:{conf}/b": ["demo"]},
+        )
+        self.assertEqual(self.play("present", [f"file:{conf}/a", f"file:{conf}/b"]), 0, "then nothing to do")
+
+    def test_a_file_item_naming_a_directory_is_refused_before_anything_is_removed(self):
+        """A name part rendered empty makes a file item the directory itself (the
+        textfile directory, every other role's files in it)."""
+        conf = self.base / "conf"
+        self.play("present", [f"file:{conf}/a", f"file:{conf}/b"])
+        before = self.record.read_text()
+        self.play("present", [f"file:{conf}", f"file:{conf}/b"], fails=True)
+        self.assertTrue((conf / "a").exists() and (conf / "b").exists())
+        self.assertEqual(self.record.read_text(), before)
+
+    def test_a_record_holding_a_directory_or_a_relative_item_removes_nothing(self):
+        conf = self.base / "conf"
+        self.record.write_text(json.dumps({
+            "components": {"demo": {"state": "present", "version": ""}},
+            "items": {f"file:{conf}": ["demo"], "file:conf/a": ["demo"], f"file:{conf}/b": ["demo"]},
+        }))  # fmt: skip
+        self.play("present", [f"file:{conf}/a"])
+        self.assertEqual(
+            self.removed["file"], [f"{conf}/b"], "only the file the record holds and no longer needs"
+        )
+        self.assertTrue((conf / "a").exists() and conf.is_dir())
+        self.assertIn("a directory on this host", self.output)
+        self.assertEqual(json.loads(self.record.read_text())["items"], {f"file:{conf}/a": ["demo"]})
+        self.assertEqual(self.play("present", [f"file:{conf}/a"]), 0, "then nothing to do")
 
     def test_a_removal_that_fails_keeps_the_record_for_the_next_run(self):
         """The record is written after the orphans are gone: written first, a failed

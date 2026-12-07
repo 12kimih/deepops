@@ -107,7 +107,10 @@ skipped `set_fact` leaves the name undefined, unlike a skipped task's `register`
 [`tests/lib/fact_guards.py`](../../tests/lib/fact_guards.py) says what it follows and
 what it cannot see; `python3 tests/lib/fact_guards.py FILE...` checks the files given.
 It also fails on a name read that nothing in the repository defines
-([`tests/lib/undefined_names.py`](../../tests/lib/undefined_names.py)).
+([`tests/lib/undefined_names.py`](../../tests/lib/undefined_names.py)), on a register or
+a set_fact that takes a setting's name outside the role that defines it, and on a
+template inside a string of an expression, which never renders
+([`tests/lib/setting_names.py`](../../tests/lib/setting_names.py)).
 
 Do not run a whole-file `ansible-lint --fix`: it re-serializes every file it touches
 (it has folded long commands, capitalized a Jinja filter and renamed handlers

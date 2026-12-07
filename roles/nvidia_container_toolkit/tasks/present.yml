@@ -15,66 +15,8 @@
   ansible.builtin.include_tasks: redhat.yml
   when: ansible_facts.os_family == "RedHat"
 
-# The CDI specification podman and other CDI clients use (--device nvidia.com/gpu=all).
-# Since 1.18 the package's nvidia-cdi-refresh units write /var/run/cdi/nvidia.yaml on
-# install, driver changes and boot; they are kept on, and a missing spec is made now.
-# https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html
-- name: Keep the CDI specification refreshed
-  systemd_unit:
-    name: nvidia-cdi-refresh.path
-    enabled: true
-    state: started
-  when: nvidia_container_toolkit_cdi | bool
-
-# The units refresh on driver changes only, but the specification names files of other
-# packages too: a desktop purge removed the EGL Wayland ICD it mounts, and every
-# container given --device nvidia.com/gpu=all (dcgm-exporter) failed to start. apt
-# refreshes it after every dpkg run, without waiting (a refresh never holds apt up).
-- name: Refresh the CDI specification after every package change (Debian family)
-  ansible.builtin.copy:
-    content: |
-      // deepops (roles/nvidia_container_toolkit): the CDI specification names files of
-      // other packages; refresh it after every dpkg run.
-      DPkg::Post-Invoke { "if [ -d /run/systemd/system ]; then systemctl --no-block start nvidia-cdi-refresh.service || true; fi"; };
-    dest: "{{ nvidia_container_toolkit_apt_hook }}"
-    owner: root
-    group: root
-    mode: "0644"
-  when:
-    - nvidia_container_toolkit_cdi | bool
-    - ansible_facts.os_family == "Debian"
-
-- name: Give the specification's generation its feature flags
-  systemd_dropin:
-    path: "{{ nvidia_container_toolkit_cdi_dropin }}"
-    content: |
-      # deepops (roles/nvidia_container_toolkit, nvidia_container_toolkit_cdi_feature_flags)
-      [Service]
-      Environment=NVIDIA_CTK_CDI_GENERATE_FEATURE_FLAGS={{ nvidia_container_toolkit_cdi_feature_flags | join(',') }}
-    state: "{{ 'present' if nvidia_container_toolkit_cdi | bool and nvidia_container_toolkit_cdi_feature_flags | length > 0 else 'absent' }}"
-  register: nvidia_container_toolkit_cdi_flags
-
-- name: Generate the CDI specification again with them
-  systemd_unit:
-    name: nvidia-cdi-refresh.service
-    state: restarted
-  when:
-    - nvidia_container_toolkit_cdi | bool
-    - nvidia_container_toolkit_cdi_flags is changed
-
-- name: Check for the CDI specification
-  ansible.builtin.stat:
-    path: "{{ nvidia_container_toolkit_cdi_spec }}"
-  register: nvidia_container_toolkit_cdi_spec
-  when: nvidia_container_toolkit_cdi | bool
-
-- name: Generate the CDI specification
-  systemd_unit:
-    name: nvidia-cdi-refresh.service
-    state: started
-  when:
-    - nvidia_container_toolkit_cdi | bool
-    - not nvidia_container_toolkit_cdi_spec.stat.exists
+- name: Keep the CDI specification for CDI clients
+  ansible.builtin.include_tasks: cdi.yml
 
 - name: Docker | configure NVIDIA runtime
   ansible.builtin.include_tasks: docker.yml

@@ -38,7 +38,6 @@
     - name: Set facts when using Docker container runtime
       ansible.builtin.set_fact:
         etcd_deployment_type: docker
-        gpu_operator_default_runtime: "docker"
       when: container_manager == "docker"
     # For the plays below that do not load kubespray_defaults (container/nvidia-container-toolkit.yml).
     - name: Note whether Docker is the container runtime
