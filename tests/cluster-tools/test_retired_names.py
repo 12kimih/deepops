@@ -60,7 +60,9 @@ class RetiredNames(unittest.TestCase):
         self.assertEqual(found, [], "name usage and its subcommand instead (cluster_tools.usage)")
 
     def test_the_words_are_found_and_the_look_alikes_not(self):
-        self.assertEqual(retired_names.mentions("run `disk-usage` to see"), [(1, "disk-usage", "usage disk")])
+        self.assertEqual(
+            retired_names.mentions("run `disk-usage` to see"), [(1, "disk-usage", "usage storage")]
+        )
         self.assertEqual(retired_names.mentions("gpu-usage JOB")[0][2], "usage gpu")
         for line in ("#gpu-usage", "scratch-space.yml", "scratch-space-purge", "roles/scratch-space"):
             self.assertEqual(retired_names.mentions(line), [], line)

@@ -162,11 +162,11 @@ REVIEWED = {
 }
 
 # (writer, label) that carry a path under a home directory: kept until the owner decides
-# (the folder detail of `usage disk`, the disk report and the storage dashboard).
+# (the folder detail of `usage storage`, the disk report and the storage dashboard).
 PENDING = {
     (CT + "cleanup.py", "path"): (
         "disk_folder_* and disk_cleanup_candidate_*: each person's largest and long-unused folders "
-        "on a measured filesystem (/home/LOGIN/DIR), shown to that person by `usage disk`, the "
+        "on a measured filesystem (/home/LOGIN/DIR), shown to that person by `usage storage`, the "
         "weekly disk report and the storage dashboard"
     ),
 }

@@ -794,7 +794,7 @@ class Show(Base):
 
 class Cli(Base):
     def test_only_the_purge_runs_from_the_command_line(self):
-        # people see their files through usage disk (show), not a command of this module
+        # people see their files through usage storage (show), not a command of this module
         with mock.patch("sys.stderr"):
             self.assertEqual(ss.main(["bogus", "args", "x", "y"]), 2)
             self.assertEqual(ss.main(["--root", self.root]), 2)

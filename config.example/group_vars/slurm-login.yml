@@ -21,7 +21,7 @@
 # disk_quota_* metrics to show how the space is used before you choose limits; a
 # role's limits (roles: {admin: ...}) override these for its holders, a person's
 # disk_quota in people.yml both; report: false keeps a host's own disk out of the daily
-# disk report (each person still sees it in `usage disk`). A limit with from (YYYY-MM-DD) is
+# disk report (each person still sees it in `usage storage`). A limit with from (YYYY-MM-DD) is
 # announced until that day: shown, warned about and mentioned at once, set in the kernel
 # (and holding jobs) only from that day, with no deploy on it. The filesystem needs its quota
 # mount options in host_baseline_mount_options (the role stops, naming them, without):

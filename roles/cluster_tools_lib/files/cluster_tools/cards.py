@@ -12,7 +12,7 @@ read the same way (owner, 2026-11-27: "structured, eye-catching, easy to read").
     counted(n, one, many)      -> how many, the first line under a title that names them
     status_title(report), status_titles(report)
                                -> a status message's title, the one place it is built; and
-                                  with it each title it had before (EARLIER_STATUS_TITLES)
+                                  with it each title it had before (earlier_titles.STATUS)
     TITLES[key], titled(key, place)
                                -> every section's and list's title, the one table of them
     part(label, *pieces)       -> a divider, then a short bold label and its pieces, a blank
@@ -37,7 +37,7 @@ Python 3.9 or newer, standard library only.
 
 import re
 
-from . import emoji, rich, rules
+from . import earlier_titles, emoji, rich, rules
 from .slack import escape
 
 MAX_FACTS = 10  # fields of one section (Slack)
@@ -77,15 +77,7 @@ STATUS = "사용 현황"
 WEEKLY = "주간"
 # Each status message by the report that posts it (the status channel's reports, as the
 # docs' site.json names them): (what it is the status of, its period's word or "").
-STATUS_MESSAGES = {"usage": ("GPU", ""), "weekly": ("GPU", WEEKLY), "disk": ("디스크", "")}
-# The titles each was posted under before today's: cluster_bot.restyle brings an earlier
-# message to today's, and what finds a message by its title (cluster_bot.tidy, the disk
-# report's message posted before its key) knows each of them.
-EARLIER_STATUS_TITLES = {
-    "usage": ("일간 GPU 사용",),  # a day's summary until 2026-11-30
-    "weekly": ("주간 GPU 사용",),  # until 2026-12-06
-    "disk": ("디스크 사용량",),  # until 2026-12-06
-}
+STATUS_MESSAGES = {"usage": ("GPU", ""), "weekly": ("GPU", WEEKLY), "disk": ("스토리지", "")}
 # The administrators' day logs (cluster_tools.slack.DailyLog: one message a day, each entry
 # in its thread), by the key their day's message is marked with (owner 2026-12-07: one
 # form, a name, never a count): its name, then what one entry is and what more are. The
@@ -168,7 +160,7 @@ def status_title(report):
 def status_titles(report):
     """(today's title, *each earlier one) of REPORT's status message: what finds a message
     by its title finds it under either (cluster_bot.restyle rewrites the earlier ones)."""
-    return (status_title(report), *EARLIER_STATUS_TITLES.get(report, ()))
+    return (status_title(report), *earlier_titles.STATUS.get(report, ()))
 
 
 def status(report, when=""):

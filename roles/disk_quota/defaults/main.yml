@@ -35,10 +35,10 @@ disk_quota_state: present
 # a person's own disk_quota for a filesystem in the roster overrides both, and two roles
 # setting one key differently are refused. report: false keeps a filesystem out of the
 # daily disk report's card and thread (a guard on a host's own disk, not a place people
-# keep data): limited, counted, alerted on and in each person's `usage disk` all the same.
+# keep data): limited, counted, alerted on and in each person's `usage storage` all the same.
 # A limit with from (a day, YYYY-MM-DD, or a day and an hour, YYYY-MM-DDTHH:MM;
 # {block_hard: 10T, from: 2026-12-09}) is announced until then: its levels and its day
-# are exported at once, so the daily report, its mentions, `usage disk` and the alerts
+# are exported at once, so the daily report, its mentions, `usage storage` and the alerts
 # tell people now; the kernel gets it (and submit holds start) only from then, set by
 # the metrics run with no deploy, on a filesystem whose quotas are on. A site that
 # starts its limits when a maintenance window ends reads that from its schedule
@@ -56,7 +56,7 @@ disk_quota_inodes_per_tib: 0
 # block_hard); otherwise each id is one tree's. The trees and their data stay when a
 # project goes; only its limit is lifted. owners ([login], active people of the roster;
 # a roster project's folder takes "{{ shared_projects[name].owners }}") answer for the
-# tree: they are told by DM when it passes a level, and see it in `usage disk`; without
+# tree: they are told by DM when it passes a level, and see it in `usage storage`; without
 # owners nobody is, and the administrators' alert says so.
 disk_quota_projects: {}
 

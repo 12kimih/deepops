@@ -36,7 +36,7 @@ class SiteTests(unittest.TestCase):
             self.assertEqual(site.info(str(path))["name"], "x")
 
     def test_hosts_in_the_inventorys_order_then_natural(self):
-        """Every list of hosts (the disk report, usage disk, sq, the GPU report) in one order:
+        """Every list of hosts (the disk report, usage storage, sq, the GPU report) in one order:
         the inventory's, where a login node usually comes first; a host it does not name
         after them, gpu2 before gpu10."""
         with tempfile.TemporaryDirectory() as d:

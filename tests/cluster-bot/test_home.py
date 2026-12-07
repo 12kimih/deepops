@@ -101,10 +101,10 @@ class Home(unittest.TestCase):
         down = rules.unknown("disk", "Prometheus 응답 없음")
         self.assertEqual(
             rules.lines([down]),
-            ["- **디스크 한도**: 확인 불가 (Prometheus 응답 없음)\n  - 자세히: `usage disk`"],
+            ["- **스토리지 한도**: 확인 불가 (Prometheus 응답 없음)\n  - 자세히: `usage storage`"],
         )
         self.assertEqual(
-            rules.lines([rules.row("disk", "", "5 TB", "ok")]), ["- **디스크 한도**\n  - 기준: 5 TB"]
+            rules.lines([rules.row("disk", "", "5 TB", "ok")]), ["- **스토리지 한도**\n  - 기준: 5 TB"]
         )
         self.assertEqual(rules.lines([rules.row("disk", "", "", "off")]), [])
 
@@ -121,10 +121,10 @@ class Home(unittest.TestCase):
                  for e in b["elements"] if e["type"] == "rich_text_list"]  # fmt: skip
         self.assertGreaterEqual(len(lists), 2, "each group a list")
         flat = commands.cluster_lines(["usage"])
-        self.assertIn("- `usage disk`: " + disk_usage.COMMAND.summary_ko, flat)
+        self.assertIn("- `usage storage`: " + disk_usage.COMMAND.summary_ko, flat)
         self.assertFalse([line for line in flat if line.startswith(" ")],
                          "a subcommand an item of the same list, as /cluster's (owner 2026-12-01)")  # fmt: skip
-        self.assertIn("- `usage disk`: ", commands.help_lines("/cluster", (), cluster=["usage"]))
+        self.assertIn("- `usage storage`: ", commands.help_lines("/cluster", (), cluster=["usage"]))
 
 
 if __name__ == "__main__":

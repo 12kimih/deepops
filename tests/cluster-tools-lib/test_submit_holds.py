@@ -32,7 +32,7 @@ class HoldTests(unittest.TestCase):
         self.assertIn("at the hard limit 20G", held[1002])
         self.assertIn("New jobs are held until you free space there", held[1002])
         # The command that shows one's own use anywhere, not quota on a host they cannot log in to.
-        self.assertIn("(`usage disk` shows it)", held[1002])
+        self.assertIn("(`usage storage` shows it)", held[1002])
 
     def test_a_host_whose_figures_stopped_holds_no_one(self):
         data = self.data()

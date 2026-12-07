@@ -26,7 +26,7 @@ theirs as one figure, one series per folder:
   disk_folder_rest_bytes{filesystem, user}     disk_folder_rest_files{filesystem, user}
   disk_folder_rest_folders{filesystem, user}
 
-which `usage disk` lists (cluster_tools.disk_usage). The scanners: cluster_tools.disk_quota (scan, weekly, the home server) and
+which `usage storage` lists (cluster_tools.disk_usage). The scanners: cluster_tools.disk_quota (scan, weekly, the home server) and
 cluster_tools.scratch_space (its daily purge walk, no second one).
 
 When a file was last used is a clock (CLOCKS), each cleanup's setting:

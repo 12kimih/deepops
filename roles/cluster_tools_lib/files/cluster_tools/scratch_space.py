@@ -2,7 +2,7 @@
 
     python3 -m cluster_tools.scratch_space CONFIG.json purge [--check]
                     (root, a daily timer) find, list, remove
-    show(...)       what of a person's is due to go, and when (usage disk)
+    show(...)       what of a person's is due to go, and when (usage storage)
 
 The scratch space is for data in use. What nobody has used for stale_days (by the
 cleanup's clock, cluster_tools.cleanup: by default the later of access and modification
@@ -67,7 +67,7 @@ may hold any bytes.
 The list file, <root>/<login>/<list_name>, is rewritten each run (gone when nothing is
 due): one line per unit, its removal date, its size, its file count and its path (a
 folder's ends in /). A walk cut short leaves what it did not reach as it was listed,
-never removed until a walk sees it again. `usage disk` reads it, and looks at each file
+never removed until a walk sees it again. `usage storage` reads it, and looks at each file
 entry again, so a file used since the list was written shows as spared at once. The
 daily disk report (cluster_tools.usage_report --disk) tells each person once per new
 removal date, from this run's textfile metrics:
@@ -859,7 +859,7 @@ def list_text(cfg, entries, held, now):
         + (f" above_fill={cfg['above_fill']:g}" if cfg.get("above_fill") is not None else ""),
         "# Each entry goes on its date unless used before (read or written). A PATH ending in /",
         "# is a folder: it goes whole, with its FILES files, and using any file in it keeps it",
-        "# whole. `usage disk` shows the list with what was used since. DATE<TAB>BYTES<TAB>FILES<TAB>PATH",
+        "# whole. `usage storage` shows the list with what was used since. DATE<TAB>BYTES<TAB>FILES<TAB>PATH",
     ]
     if cfg.get("above_fill") is not None:
         head.append(f"# Past its DATE an entry goes only while the filesystem is over {100 * cfg['above_fill']:g}%"
@@ -1092,7 +1092,7 @@ USAGE = "python3 -m cluster_tools.scratch_space CONFIG.json purge [--check]"
 
 def main(argv=None):
     """The cleanup, as root from its timer (scratch-space-purge.service): what each person
-    sees of it is usage disk (cluster_tools.disk_usage, through show above)."""
+    sees of it is usage storage (cluster_tools.disk_usage, through show above)."""
     argv = list(sys.argv[1:] if argv is None else argv)
     if len(argv) not in (2, 3) or argv[1] != "purge" or argv[2:] not in ([], ["--check"]):
         print(f"usage: {USAGE}", file=sys.stderr)

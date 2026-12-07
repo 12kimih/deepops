@@ -64,7 +64,7 @@ grace period that turns into a refusal later); it is exported with the usage, fo
 alerts and the people's notices.
 
 A limit with "from" (Unix time) is announced until then: exported with its levels and
-its date (disk_quota_limit_from_timestamp_seconds), so the notices, `usage disk` and the
+its date (disk_quota_limit_from_timestamp_seconds), so the notices, `usage storage` and the
 alerts tell people now, and set in the kernel only from that time. The metrics run
 (every few minutes) sets each limit that has come due itself, on a filesystem whose
 quotas are on; no deploy is needed on the day.

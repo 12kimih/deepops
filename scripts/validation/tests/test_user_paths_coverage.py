@@ -34,7 +34,7 @@ DOC = textwrap.dedent(
 
     !!! note
         ```bash
-        usage disk
+        usage storage
         ```
     """
 )
@@ -51,7 +51,7 @@ class Extraction(unittest.TestCase):
             "enroot import -o a.sqsh docker://nvcr.io#nvidia/pytorch:<x>", found, "split at && and |"
         )
         self.assertIn("#SBATCH --gres=gpu:<x>:1", found)
-        self.assertIn("usage disk", found, "a block inside an admonition")
+        self.assertIn("usage storage", found, "a block inside an admonition")
         self.assertNotIn(
             "machine nvcr.io login $oauthtoken password <x>", found, "text blocks are no commands"
         )

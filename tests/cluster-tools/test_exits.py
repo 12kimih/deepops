@@ -63,7 +63,7 @@ class Commands(unittest.TestCase):
     def test_a_silent_prometheus_is_3(self):
         cfg = self.dir / "dead.json"
         cfg.write_text(json.dumps({"prometheus_url": "http://127.0.0.1:9"}))  # the discard port: refused
-        done = run_tool("usage", "disk", env={"CLUSTER_TOOLS_USAGE_CONFIG": str(cfg)})
+        done = run_tool("usage", "storage", env={"CLUSTER_TOOLS_USAGE_CONFIG": str(cfg)})
         self.assertEqual(done.returncode, exits.UNKNOWN, done.stderr)
 
 
@@ -72,7 +72,16 @@ class Help(unittest.TestCase):
         commands = [sq.COMMAND, qos.COMMAND, usage.COMMAND] + [c for _, c in usage.GROUP.commands()[1:]]
         self.assertEqual(
             {c.name for c in commands},
-            {"sq", "qos", "usage", "usage gpu", "usage disk", "usage io", "usage submit", "usage login-node"},
+            {
+                "sq",
+                "qos",
+                "usage",
+                "usage gpu",
+                "usage storage",
+                "usage io",
+                "usage submit",
+                "usage login-node",
+            },
         )
         for c in commands:
             with self.subTest(command=c.name):

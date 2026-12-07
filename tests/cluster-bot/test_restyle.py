@@ -177,7 +177,7 @@ class Rules(unittest.TestCase):
         old = {"text": "디스크 사용량 2026-11-30: m1:/home 90%, m1:/ 10%", "blocks": blocks}
         m, names = restyle.restyled(old, restyle.Context(shared=("m1:/home",)))
         self.assertIn("shared places by their path", names)
-        self.assertEqual(m["text"], "디스크 사용 현황 2026-11-30: /home 90%, m1:/ 10%")
+        self.assertEqual(m["text"], "스토리지 사용 현황 2026-11-30: /home 90%, m1:/ 10%")
         shown = rich.read(m["blocks"])
         self.assertIn("\n/home\n", shown)
         self.assertIn("\nm1:/\n", shown)
@@ -399,9 +399,9 @@ class Rules(unittest.TestCase):
         """Owner 2026-12-04: no message ends with "내 현황: `usage ...`"; an earlier DM's
         copy in the DM log, a record and a card's small print lose the line, and the I/O
         DM's pointer to the docs with it, each in its blocks and its fallback alike."""
-        dm = {"text": "`n1:/home` 사용량 9.5T: 경고 수준 9T 초과\n내 현황: `usage disk`",
-              "blocks": [cards.title("디스크 한도"), *rich.blocks("`n1:/home` 사용량 9.5T: 경고 수준 9T 초과"),
-                         *rich.blocks("내 현황: `usage disk`")]}  # fmt: skip
+        dm = {"text": "`n1:/home` 사용량 9.5T: 경고 수준 9T 초과\n내 현황: `usage storage`",
+              "blocks": [cards.title("스토리지 한도"), *rich.blocks("`n1:/home` 사용량 9.5T: 경고 수준 9T 초과"),
+                         *rich.blocks("내 현황: `usage storage`")]}  # fmt: skip
         m, applied = restyle.restyled(dm)
         self.assertEqual(applied, ["no step line"])
         self.assertEqual(m["text"], "`n1:/home` 사용량 9.5T: 경고 수준 9T 초과")
@@ -415,8 +415,8 @@ class Rules(unittest.TestCase):
         self.assertNotIn("내 현황", m["text"])
         self.assertNotIn("점유율 계산 방법", m["text"])
         noted = {
-            "text": "디스크 사용량",
-            "blocks": [cards.title("디스크 사용량"), cards.note("내 현황: `usage disk`")],
+            "text": "스토리지 사용량",
+            "blocks": [cards.title("스토리지 사용량"), cards.note("내 현황: `usage storage`")],
         }
         self.assertEqual(
             restyle.restyled(noted)[0]["blocks"], noted["blocks"][:1], "small print that was the step alone"
@@ -600,10 +600,10 @@ class StatusTitles(unittest.TestCase):
 
     def test_each_title_is_a_resource_and_the_status_word(self):
         self.assertEqual({r: cards.status_title(r) for r in cards.STATUS_MESSAGES},
-                         {"usage": "GPU 사용 현황", "weekly": "주간 GPU 사용 현황", "disk": "디스크 사용 현황"})  # fmt: skip
+                         {"usage": "GPU 사용 현황", "weekly": "주간 GPU 사용 현황", "disk": "스토리지 사용 현황"})  # fmt: skip
         for report in cards.STATUS_MESSAGES:
             self.assertTrue(cards.status_title(report).endswith(f" {cards.STATUS}"), report)
-        self.assertLessEqual(set(cards.EARLIER_STATUS_TITLES), set(cards.STATUS_MESSAGES))
+        self.assertLessEqual(set(cards.earlier_titles.STATUS), set(cards.STATUS_MESSAGES))
 
     def test_every_status_message_is_titled_by_cards(self):
         """Each status message today's code posts has the header cards.status builds and a
@@ -638,13 +638,13 @@ class StatusTitles(unittest.TestCase):
     def test_the_source_writes_a_status_title_nowhere_but_cards(self):
         """No module but cards writes a status title (today's or an earlier one, as a
         string of its own or before a space) or the report's mark in a header: a title
-        written by hand elsewhere fails here; an amount ("디스크 사용량: ...") is no title."""
+        written by hand elsewhere fails here; an amount ("스토리지 사용량: ...") is no title."""
         words = [cards.STATUS, *(t for r in cards.STATUS_MESSAGES for t in cards.status_titles(r))]
         written = re.compile("[\"'](?:" + "|".join(map(re.escape, words)) + ")[\"' ]")
         from repo_scan import tracked
 
         for path in tracked("roles/*/files/*.py"):
-            if path.name == "cards.py":
+            if path.name in ("cards.py", "earlier_titles.py"):
                 continue
             text = path.read_text()
             with self.subTest(path.relative_to(ROOT).as_posix()):
@@ -656,7 +656,8 @@ class StatusTitles(unittest.TestCase):
         2026-11-27), the fallback and a thread page; never inside today's, and a word
         that only starts alike (an amount) stays."""
         for old, new, report in (("주간 GPU 사용", "주간 GPU 사용 현황", "weekly"),
-                                 ("디스크 사용량", "디스크 사용 현황", "disk"),
+                                 ("디스크 사용량", "스토리지 사용 현황", "disk"),
+                                 ("디스크 사용 현황", "스토리지 사용 현황", "disk"),
                                  ("일간 GPU 사용", "GPU 사용 현황", "usage")):  # fmt: skip
             for head in (f"{emoji.REPORT} {old}  01-01", f"\U0001f4ca {old}  01-01", f"{old} 01-01"):
                 msg = {"text": f"{old} 01-01: x", "blocks": [rich.header(head), *rich.blocks("본문")]}
@@ -669,8 +670,17 @@ class StatusTitles(unittest.TestCase):
             page, _ = restyle.restyled({"text": f"{old} 자세히 (1/2)", "blocks": rich.blocks("x")})
             self.assertEqual(page["text"], f"{new} 자세히 (1/2)")
             self.assertIn(new, cards.status_titles(report))
-        for kept in ("디스크 사용량: 파일을 만든 사람 기준.", "`/home` 디스크 사용량 3T", "디스크 사용량"):
+        for kept in (
+            "스토리지 사용량: 파일을 만든 사람 기준.",
+            "`/home` 스토리지 사용량 3T",
+            "스토리지 사용량",
+        ):
             self.assertEqual(restyle.restyled({"text": kept, "blocks": rich.blocks(kept)})[1], [], kept)
+
+    def test_the_space_people_use_is_storage_in_every_earlier_message(self):
+        old = "디스크 한도\n`/home` 디스크 사용량 3T, `usage disk`"
+        m, _ = restyle.restyled({"text": old, "blocks": rich.blocks(old)})
+        self.assertEqual(m["text"], "스토리지 한도\n`/home` 스토리지 사용량 3T, `usage storage`")
 
     def test_what_finds_a_status_message_by_its_title_finds_both(self):
         """The GPU-hours rule's window, the disk card's places and top users read the title

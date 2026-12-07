@@ -113,11 +113,11 @@ RULES = (
          ("slurm_usage_report_idle_hours", "slurm_usage_report_idle_util_threshold",
           "slurm_usage_report_cancel_after_hours", "slurm_usage_report_cancel_warn_hours"),
          "usage gpu", "policy/rules/#gpu-idle"),
-    Rule("disk", "디스크 한도", "notice, hold", "disk_report",
+    Rule("disk", "스토리지 한도", "notice, hold", "disk_report",
          ("cluster_user_warn_fraction", "disk_quota_filesystems", "submit_holds_disk"),
-         "usage disk", "policy/rules/#disk"),
+         "usage storage", "policy/rules/#disk"),
     Rule("scratch-purge", "/scratch 정리", "purge", "scratch_space",
-         ("scratch_space_stale_days", "scratch_space_grace_days"), "usage disk", "policy/rules/#scratch"),
+         ("scratch_space_stale_days", "scratch_space_grace_days"), "usage storage", "policy/rules/#scratch"),
     Rule("io-heavy", f"공유 스토리지 {IO_OVER}", "notice, cancel", "io_report",
          ("slurm_usage_report_io_share", "slurm_usage_report_io_minutes", "io_fairness_models",
           "slurm_usage_report_io_cancel_after_hours", "slurm_usage_report_io_cancel_warn_hours",
@@ -289,7 +289,7 @@ def disk(user, cfg, prom, now):
         return unknown("disk", NO_PROMETHEUS)
     data = disk_report.collect(prom, now) or {}
     users = data.get("users", {})
-    # A filesystem only counted (no level: disk_quota_filesystems {}) limits no one: usage disk shows it.
+    # A filesystem only counted (no level: disk_quota_filesystems {}) limits no one: usage storage shows it.
     mine = sorted(
         (k for k in users if k[2] == user and disk_report.limited(users[k])), key=disk_report.place_key
     )

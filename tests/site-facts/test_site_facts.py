@@ -78,7 +78,7 @@ class RetiredCommands(unittest.TestCase):
         data = sf.public(sf.facts(None))
         self.assertEqual(set(data["report_titles"]), set(data["reports"]))
         self.assertEqual(data["report_titles"],
-                         {"usage": "GPU 사용 현황", "weekly": "주간 GPU 사용 현황", "disk": "디스크 사용 현황"})  # fmt: skip
+                         {"usage": "GPU 사용 현황", "weekly": "주간 GPU 사용 현황", "disk": "스토리지 사용 현황"})  # fmt: skip
 
     def test_the_pattern_compiled_from_site_json_finds_what_retired_names_finds(self):
         import re
