@@ -118,6 +118,18 @@ class List(unittest.TestCase):
         )
 
 
+class NoHome(unittest.TestCase):
+    """The task prolog's busybox has no getent, so a task without HOME gets no value under
+    ~ (it became one under /); the others are set as ever."""
+
+    def test_a_value_under_home_needs_one(self):
+        entries = [{"name": "A", "login": "", "job": "~/a"}, {"name": "B", "login": "~/b", "job": "/tmp/b"}]
+        script = render(PROLOG, entries)
+        for env, want in (({"HOME": "/h"}, "export A=/h/a\nexport B=/tmp/b\n"), ({}, "export B=/tmp/b\n")):
+            got = run(shutil.which(TASK_SHELL[0]), script, env, *TASK_SHELL[1:])
+            self.assertEqual(got, want, env)
+
+
 class NotTheClusters(unittest.TestCase):
     """Owner 2026-12-02: the profile set HF_HOME and the logins' uv and pip caches to the
     libraries' own defaults (hiding each user's XDG_CACHE_HOME) and SINFO_FORMAT over
