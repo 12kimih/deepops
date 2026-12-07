@@ -8,7 +8,9 @@ on a busy disk (a home server's) a scan or a backup in it may never finish
 at "the lowest priority"). What holds a scan back is a cap on its reads
 (IOReadIOPSMax, roles/disk_quota disk_quota_scan_read_iops); never a cap on writes,
 which stalls a journaled filesystem for everyone (tests/systemd-unit
-test_write_throttles)."""
+test_write_throttles). The scripts too: check.sh ran in the idle class, and with the disk
+83% busy three of five 4 KiB reads took 10 to 12 s (mq-deadline's prio_aging_expire), 17
+to 25 ms at best-effort 7 (2026-12-07)."""
 
 import re
 import sys
@@ -24,8 +26,8 @@ PRIORITY = re.compile(r"IOSchedulingClass|IOSchedulingPriority|\bionice\b")
 
 class BackgroundPriority(unittest.TestCase):
     def test_nothing_states_an_io_priority(self):
-        files = [p for p in tracked("roles") + tracked("playbooks") if p.is_file()]
-        self.assertGreater(len(files), 500, "the roles and playbooks were scanned")
+        files = [p for p in tracked("roles", "playbooks", "scripts", "plugins") if p.is_file()]
+        self.assertGreater(len(files), 500, "the roles, playbooks and scripts were scanned")
         found = [
             f"{path.relative_to(ROOT)}:{n}"
             for path in files
@@ -33,6 +35,9 @@ class BackgroundPriority(unittest.TestCase):
             if PRIORITY.search(line) and not line.lstrip().startswith("#")
         ]
         self.assertEqual(found, [], "an I/O priority holds nothing back here: cap the reads (IOReadIOPSMax)")
+
+    def test_the_line_check_sh_had_is_found(self):
+        self.assertRegex("    idle=(); command -v ionice >/dev/null && idle=(ionice -c 3)", PRIORITY)
 
     def test_the_weekly_scan_caps_its_reads(self):
         unit = (ROOT / "roles/disk_quota/templates/disk-quota-scan.service.j2").read_text()
