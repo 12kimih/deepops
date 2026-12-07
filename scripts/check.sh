@@ -253,15 +253,28 @@ jobs_now() {
 export PYTHON_CPU_COUNT=1 GOMAXPROCS=1 OMP_NUM_THREADS=1
 logs=""
 scratch_dir logs check
-stop_steps() {
-    local pid
-    for pid in "${logs}"/*.pid; do
-        [ -e "${pid}" ] && kill -- "-$(cat "${pid}")" 2>/dev/null
+# End every process started with MARK (VARIABLE=value) in its environment: TERM, after 5 s
+# KILL, until none is left; 1 when one stays 15 s (waiting on a disk). Not a process
+# group: Ansible's workers have their own, outlive a KILL of the step's, and go on with
+# the stand-ins for the host's commands deleted from PATH, so with the host's own.
+end_marked() {
+    local mark="$1" round=0 found file
+    while mapfile -t found < <(env -u "${mark%%=*}" grep -lzxF -- "${mark}" /proc/[0-9]*/environ 2>/dev/null) &&
+        [ "${#found[@]}" -gt 0 ]; do
+        [ "${round}" -lt 75 ] || return 1
+        for file in "${found[@]}"; do
+            file="${file#/proc/}"
+            kill "-$([ "${round}" -lt 25 ] && echo TERM || echo KILL)" "${file%/environ}" 2>/dev/null || true
+        done
+        sleep 0.2
+        round=$((round + 1))
     done
-    return 0
+}
+stop_steps() {
+    [ ! -d "${logs}/host-guard" ] || end_marked "DEEPOPS_HOST_GUARD=${logs}/host-guard"
 }
 watcher=""
-trap '[ -z "${watcher}" ] || kill "${watcher}" 2>/dev/null; stop_steps; scratch_drop "${logs}"' EXIT
+trap '[ -z "${watcher}" ] || kill "${watcher}" 2>/dev/null; if stop_steps; then scratch_drop "${logs}"; fi' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 # The test playbooks are not runs to keep: no callback plugin directory, no ARA record;
@@ -306,17 +319,14 @@ watch_steps() {
             age=$(($(date +%s) - $(stat -c %Y "${file}" 2>/dev/null || date +%s)))
             if [ ! -e "${file}" ] || [ "${limits[$i]}" -eq 0 ] || [ "${age}" -le "${limits[$i]}" ]; then continue; fi
             group="$(cat "${file}" 2>/dev/null)" || continue
-            if [ -e "${logs}/${i}.late" ]; then
-                kill -KILL -- "-${group}" 2>/dev/null || true
-                continue
-            fi
+            [ ! -e "${logs}/${i}.late" ] || continue
             {
                 printf '\ncheck.sh: ended after %ss, past its limit of %ss. Its processes, with state, CPU time and\n' \
                     "${age}" "${limits[$i]}"
                 printf 'what each waited on in the kernel (WCHAN; D: waiting for a disk or a file server):\n'
                 ps -o pid,stat,etime,time,wchan:24,args -s "${group}"
             } >"${logs}/${i}.late" 2>&1 || true
-            kill -- "-${group}" 2>/dev/null || true
+            end_marked "DEEPOPS_HOST_GUARD_LOG=${logs}/${i}.host" || true
         done
     done
 }
@@ -377,7 +387,7 @@ for i in "${order[@]}"; do
 done
 if failing; then
     : >"${logs}/stopped"
-    stop_steps
+    stop_steps || true
 fi
 wait
 if [ -n "${times}" ]; then
