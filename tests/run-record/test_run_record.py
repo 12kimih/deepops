@@ -216,6 +216,8 @@ class Recording(unittest.TestCase):
             env=env, capture_output=True, text=True, timeout=unrecorded.TIMEOUT,
         )  # fmt: skip
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        if callbacks == CALLBACKS:  # a command's redirected output is the command's own
+            self.assertNotIn("Operations to perform", out.stdout)
         return env, out.stdout + out.stderr
 
     def test_a_long_ad_hoc_command_is_recorded(self):

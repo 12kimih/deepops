@@ -219,6 +219,18 @@ class Socket(unittest.TestCase):
             got = recorder.unix_client(self.path, 30).get("/api/v1/playbooks", limit=1)
         self.assertEqual(got, {"path": "/api/v1/playbooks?limit=1", "host": "localhost"})
 
+    def test_with_the_server_up_the_offline_client_is_never_made(self):
+        """ARA's offline client migrates the database the server has open, at every run."""
+        made = mock.Mock(return_value="offline")
+        with mock.patch.object(recorder, "serves_this_run", return_value=True):
+            with mock.patch.object(recorder, "usable", return_value="/run/x.sock"):
+                client = recorder.client_for_this_run(made, client="offline", timeout=5)
+                self.assertEqual((made.called, client.client.http.trust_env), (False, False))
+                recorder.client_for_this_run(made, client="http", timeout=5, endpoint="http://x")
+                made.assert_called_once_with(client="http", timeout=5, endpoint="http://x")
+            with mock.patch.object(recorder, "usable", return_value=None):
+                self.assertEqual(recorder.client_for_this_run(made, client="offline"), "offline")
+
     def test_the_socket_path_names_the_person(self):
         self.assertEqual(ara_server.socket_path(0), "/run/deepops-ara-root/ara.sock")
 
