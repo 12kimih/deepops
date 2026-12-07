@@ -29,17 +29,21 @@ are class "hand" (roles/prometheus host-drift.yml alerts on them); removed_packa
 and orphan_modules (leftovers, cleaned by policy, not a person's change) and
 deepops_unrecorded (a file a deepops role wrote that no component record claims: the
 role's gap, not a hand change) are class "info". What a package owns, a staged install
-lists or a component record claims is never an item. The slow kinds (dpkg --verify,
-the package list) are read every full_hours, from the state file between; what owns or
-claims an item is applied at every run, so a deploy that records a file clears it at
-the next run. A conffile its own service rewrites (data_conffiles: a database a package
+lists or a component record claims is never an item. The slow kind (changed_conffiles:
+dpkg --verify reads every packaged file) is read every full_hours; between, each file of
+the kept list is read again by itself (host_audit.still_changed), so one put back is no
+item. What owns or claims an item is applied at every run, so a deploy that records a
+file clears it at the next run. A conffile its own service rewrites (data_conffiles: a database a package
 ships as a conffile) is no item.
 
 Each item keeps the time it was first seen (the state file). An item there at the first
 run that kept times (a first deploy, or the first run of this version) has none: it is
 the standing list, never new, so a first deploy reports the whole list without calling
 any of it new; one that appears later is new for new_hours (the alert that asks for a
-look at once, roles/prometheus host-drift.yml), then joins the list.
+look at once, roles/prometheus host-drift.yml), then joins the list. One a component
+record claimed at the run before is not new either: the claim went, nobody changed the
+file (a role put a package's file back and dropped its claim, and the kept list called
+it a new hand change on every host, 2026-12).
 
 CONFIG (roles/host_drift): textfile, state (the whole list, root's), config_dirs,
 records (the component records fact file), manifests (staged installs), apt_history
@@ -97,7 +101,7 @@ HAND = (
     "apt_insecure",
 )
 INFO = ("removed_packages", "orphan_modules", "deepops_unrecorded")
-SLOW = ("changed_conffiles", "removed_packages", "orphan_modules")
+SLOW = ("changed_conffiles",)
 DEBCONF_TIMEOUT = 60
 
 
@@ -134,8 +138,9 @@ def debconf_profiles():
 
 def collect(cfg, now, before):
     """({kind: [item]} of this host now, when the slow kinds were read, the slow kinds as
-    read); those from BEFORE (the last state) while it is younger than full_hours. What
-    owns or claims a path is applied at every run, the slow kinds' too."""
+    they are now, what the component record claims); the slow from BEFORE (the last state)
+    while it is younger than full_hours, each item read again. What owns or claims a path
+    is applied at every run, the slow kinds' too."""
     files, dirs = host_audit.record_claims(cfg["records"])
     owned = {
         package_files.canonical(p)
@@ -144,12 +149,8 @@ def collect(cfg, now, before):
     owned |= files
     raw = before.get("slow", {})
     full = now - before.get("full", 0) >= cfg["full_hours"] * 3600 or not all(k in raw for k in SLOW)
-    if full:
-        raw = {
-            "changed_conffiles": host_audit.changed_conffiles(),
-            "removed_packages": host_audit.removed_packages(),
-            "orphan_modules": host_audit.orphan_modules(owned),
-        }
+    raw = {"changed_conffiles": host_audit.changed_conffiles() if full
+           else host_audit.still_changed(raw["changed_conffiles"])}  # fmt: skip
     data = {package_files.canonical(p) for p in cfg.get("data_conffiles", [])}
     found = {
         "unowned_config": host_audit.unowned_config(cfg["config_dirs"], owned, dirs),
@@ -160,8 +161,8 @@ def collect(cfg, now, before):
             for p in raw["changed_conffiles"]
             if package_files.canonical(p) not in files | data
         ],  # fmt: skip
-        "removed_packages": list(raw["removed_packages"]),
-        "orphan_modules": list(raw["orphan_modules"]),
+        "removed_packages": host_audit.removed_packages(),
+        "orphan_modules": host_audit.orphan_modules(owned),
     }
     since = time.strftime("%Y-%m-%d", time.localtime(now - cfg["apt_days"] * 86400))
     history = sorted(glob.glob(os.path.join(cfg["apt_history"], "history.log*")))
@@ -174,18 +175,27 @@ def collect(cfg, now, before):
         ours += [i[: -len(host_audit.DEEPOPS)] for i in found[kind] if i.endswith(host_audit.DEEPOPS)]
         found[kind] = [i for i in found[kind] if not i.endswith(host_audit.DEEPOPS)]
     found["deepops_unrecorded"] = sorted(ours)
-    return found, (now if full else before.get("full", now)), raw
+    return found, (now if full else before.get("full", now)), raw, sorted(files) + sorted(dirs)
 
 
 def first_seen(found, before, now):
     """{kind: {item: when first seen}} of FOUND: kept from BEFORE's for an item seen then,
     NOW for one new since; 0 for every item when BEFORE kept no times (the standing list
-    at a first run, never new)."""
+    at a first run, never new), and for one a component record claimed then (only its
+    claim went)."""
     known = before.get("first")
     if not isinstance(known, dict):
         return {kind: {item: 0 for item in items} for kind, items in found.items()}
+    claims = before.get("claims", [])
+    files, dirs = {c for c in claims if not c.endswith("/")}, tuple(c for c in claims if c.endswith("/"))
+
+    def since(item):
+        claimed = item.startswith("/") and (package_files.canonical(item) in files or item.startswith(dirs))
+        return 0 if claimed else now
+
     return {
-        kind: {item: known.get(kind, {}).get(item, now) for item in items} for kind, items in found.items()
+        kind: {item: known[kind][item] if item in known.get(kind, {}) else since(item) for item in items}
+        for kind, items in found.items()
     }
 
 
@@ -251,13 +261,13 @@ def read_state(path):
 def run(cfg, now=None):
     now = time.time() if now is None else now
     before = read_state(cfg["state"])
-    found, full, raw = collect(cfg, now, before)
+    found, full, raw, claims = collect(cfg, now, before)
     left, accepted, unused, expired = sift(
         found, cfg["allowed"], time.strftime("%Y-%m-%d", time.localtime(now))
     )
     first = first_seen(found, before, int(now))
     new = new_items(left, first, now, cfg.get("new_hours", NEW_HOURS))
-    state = {"at": int(now), "full": int(full), "kinds": found, "slow": raw, "first": first, "left": left,
+    state = {"at": int(now), "full": int(full), "kinds": found, "slow": raw, "first": first, "claims": claims, "left": left,
              "accepted": accepted, "unused": unused, "expired": expired}  # fmt: skip
     write_atomic(cfg["state"], json.dumps(state, indent=1, sort_keys=True) + "\n", mode=0o600)
     write_atomic(cfg["textfile"], metrics(left, accepted, unused, full, now, cfg["info_limit"], new, expired))

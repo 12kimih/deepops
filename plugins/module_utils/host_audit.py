@@ -9,6 +9,7 @@ removes or changes anything.
     superseded_copy(path, shipped)               why one of them holds nothing the host lacks
     shadowed(path)                               the file a hand copy was made of, by its name
     changed_conffiles()                          a package's conffiles changed (dpkg --verify)
+    still_changed(paths)                         of those found earlier, the ones changed now
     removed_packages()                           removed, not purged (dpkg rc)
     orphan_modules(owned)                        /lib/modules trees no package owns
     apt_insecure()                               apt settings that accept unsigned sources
@@ -208,6 +209,25 @@ def changed_conffiles():
             {ln.split()[-1] for ln in run_lines(["dpkg", "--verify"]) if ln[2:3] == "5" and " c " in ln}
         )
     return sorted({ln.split()[-1] for ln in run_lines(["rpm", "-Va", "--configfiles"]) if ln[2:3] == "5"})
+
+
+def still_changed(paths):
+    """Those of PATHS (an earlier changed_conffiles) changed now, read file by file: on
+    dpkg against the checksum its database holds (one it holds none for stays while the
+    file is there), elsewhere by rpm's word on the packages of these files."""
+    if not paths:
+        return []
+    if not os.path.isdir("/var/lib/dpkg/info"):
+        lines = run_lines(["rpm", "-Vf", "--", *paths])
+        return sorted({ln.split()[-1] for ln in lines if ln[2:3] == "5"} & set(paths))
+    shipped, left = package_files.shipped_checksums(), []
+    for path in paths:
+        try:
+            if _md5(path) != shipped.get(path):
+                left.append(path)
+        except OSError:  # gone: dpkg --verify says missing, not changed
+            continue
+    return left
 
 
 def removed_packages():

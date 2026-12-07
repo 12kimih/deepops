@@ -13,8 +13,8 @@
 # deepops_components (slurm_enable_host_drift).
 host_drift_state: present
 
-# How often the host is read; the slow kinds (dpkg --verify over every package, the
-# removed packages, the kernel module trees) every host_drift_full_hours of those runs.
+# How often the host is read; the slow kind (dpkg --verify over every package)
+# every host_drift_full_hours of those runs, only the files it found between.
 host_drift_interval: 1h
 host_drift_full_hours: 24
 

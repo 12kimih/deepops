@@ -159,6 +159,35 @@ session\trequired\tpam_unix.so
 """
 
 
+class StillChanged(unittest.TestCase):
+    """The kept list of changed conffiles, each file read again (cluster_tools.host_drift)."""
+
+    def test_a_file_put_back_or_gone_leaves_and_an_edit_stays(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            edited, back, gone, unknown = (f"{tmp}/{n}" for n in ("edited", "back", "gone", "unknown"))
+            for path in (edited, back, unknown):
+                Path(path).write_text("x\n")
+            shipped = {edited: "0" * 32, back: ha._md5(back), gone: "0" * 32}
+            with (
+                mock.patch.object(ha.os.path, "isdir", lambda p: True),
+                mock.patch.object(ha.package_files, "shipped_checksums", lambda: shipped),
+            ):
+                self.assertEqual(ha.still_changed([edited, back, gone, unknown]), [edited, unknown])
+                self.assertEqual(ha.still_changed([]), [])
+
+    def test_rpm_is_asked_about_those_files(self):
+        said = ["S.5....T.  c /etc/a", ".......T.  c /etc/b", "S.5....T.    /usr/bin/other"]
+        with (
+            mock.patch.object(ha.os.path, "isdir", lambda p: False),
+            mock.patch.object(
+                ha,
+                "run_lines",
+                side_effect=lambda argv: self.assertEqual(argv[:3], ["rpm", "-Vf", "--"]) or said,
+            ),
+        ):
+            self.assertEqual(ha.still_changed(["/etc/a", "/etc/b"]), ["/etc/a"])
+
+
 class Pam(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

@@ -29,8 +29,9 @@ cluster_tools package beside its own modules).
 | `deepops_unrecorded` | info | a file a deepops role wrote (its name or text says so) that no component record claims: the role's gap |
 
 A link to a package's own file (a maintainer script's, such as landscape's motd) is
-not a hand change. The slow kinds (`changed_conffiles`, `removed_packages`,
-`orphan_modules`) are read every `host_drift_full_hours` (24) and reused between; what a
+not a hand change. The slow kind (`changed_conffiles`) is
+read every `host_drift_full_hours` (24); between, each file found then is read again, so
+one put back is no item; what a
 package owns or a record claims is applied at every run, so a deploy that records a file
 clears it at the next hourly run, not the next full one.
 
