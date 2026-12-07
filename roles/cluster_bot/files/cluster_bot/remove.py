@@ -43,18 +43,14 @@ KEPT_TEXT = "봇이 계속 갱신하는 메시지라 삭제하지 않았습니�
 GONE = "이미 삭제된 메시지입니다."
 NO_LOG = "삭제 기록 채널이 설정되지 않아 삭제하지 않았습니다."
 DONE = "삭제했습니다."
-# The delete log's replies' metadata event_type (cluster_tools.slack.DailyLog).
-LOGGED = "cluster_delete_logged"
-
-
-def log_title(day, count):
-    """The delete log's day message (English: the administrators' channel)."""
-    return f"Deleted bot messages {day}: {count} (each in the thread)"
+# The delete log's key (cluster_tools.cards.DAY_LOGS: its day message, titled there) and
+# its replies' metadata event_type (cluster_tools.slack.DailyLog).
+LOG, LOGGED = "delete-log", "cluster_delete_logged"
 
 
 def log(channel):
     """The delete log in CHANNEL (cluster_tools.slack.DailyLog), None for no channel."""
-    return DailyLog(channel, "delete-log", log_title, LOGGED) if channel else None
+    return DailyLog(channel, LOG, LOGGED) if channel else None
 
 
 def log_entry(name, channel, deleted):

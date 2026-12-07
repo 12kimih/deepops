@@ -376,9 +376,17 @@ def bans_logged(pkg):
     return messages(b.new_bans(BANS[:1])) + messages(b.lifted_bans(BANS[1:]))
 
 
+def day_log(pkg, key, count, earlier):
+    """The day message of the day log KEY with COUNT entries: today's cards.day_log, or
+    EARLIER(), the title the code wrote before it."""
+    if hasattr(pkg.cards, "day_log"):
+        return messages(pkg.cards.day_log(key, "1970-01-08", count))
+    return line(pkg, earlier())
+
+
 def dm_log(pkg):
     """The DM log's day message (slack.DmLog)."""
-    return line(pkg, pkg.slack.dm_log_title("1970-01-08", 2))
+    return day_log(pkg, "dm-log", 2, lambda: pkg.slack.dm_log_title("1970-01-08", 2))
 
 
 def dm_log_entry(pkg):
@@ -416,7 +424,7 @@ def io_dm(pkg):
 
 def delete_log(pkg):
     """The delete log's day message (cluster_bot.remove)."""
-    return line(pkg, bot(pkg, "remove").log_title("1970-01-08", 1))
+    return day_log(pkg, "delete-log", 1, lambda: bot(pkg, "remove").log_title("1970-01-08", 1))
 
 
 def delete_log_entry(pkg):
@@ -426,10 +434,23 @@ def delete_log_entry(pkg):
 
 
 def data_log(pkg):
-    """The shared data's log: its day message, a removal, a removal that failed."""
+    """The shared data's removal log: its day message, a removal, a removal that failed."""
     data = bot(pkg, "data_blocks")
-    return [*line(pkg, data.log_title("1970-01-08", 1)), *line(pkg, data.removed_admin("/data/x", 90, 14)),
+    return [*day_log(pkg, "data-log", 1, lambda: data.log_title("1970-01-08", 1)),
+            *line(pkg, data.removed_admin("/data/x", 90, 14)),
             *line(pkg, data.failed_removal_admin("/data/x", "busy"))]  # fmt: skip
+
+
+def data_preview(pkg):
+    """The shared data's removal preview (a cleanup on report): its day message, an entry."""
+    data = bot(pkg, "data_blocks")
+    return [*day_log(pkg, "data-would-log", 2, lambda: data.would_log_title("1970-01-08", 2)),
+            *line(pkg, data.would_remove_admin("/data/x", 90, 14))]  # fmt: skip
+
+
+def scopes(pkg):
+    """The administrators' notice of the scopes the bot's token lacks (cluster_bot.scopes)."""
+    return line(pkg, bot(pkg, "scopes").message(["pins:write", "bookmarks:read"], [], "/etc/m.json"))
 
 
 CASES = {
@@ -457,6 +478,8 @@ CASES = {
     "delete-log": delete_log,
     "delete-log-entry": delete_log_entry,
     "data-log": data_log,
+    "data-preview": data_preview,
+    "scopes": scopes,
 }
 # The commit from which each case's earlier looks can be brought to today's, and why not
 # before it: a fixture is kept from there on (restyle_fixtures.py).
@@ -474,6 +497,8 @@ FROM = {
                                  "place cannot make two replies of one"),
     "delete-log-entry": ("58427060", "the same, 2026-11-30 (cluster_bot.remove from 97685a68)"),
     "io-dm": ("58427060", "a DM's copy is a reply of its own in the DM log from then (dm-log-entry)"),
+    "scopes": ("c520866b", "until 2026-11-28 the notice was Korean (the administrators' channel is English "
+                           "from then): another language, not another look"),
 }  # fmt: skip
 # Today's message for a case whose renderer the code no longer has: what took its place.
 TODAY = {"hour-line": todays_hour_line, "details": todays_details}

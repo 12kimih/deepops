@@ -23,6 +23,7 @@ import sys
 import time
 from pathlib import Path
 
+from cluster_tools import cards  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.files import write_atomic  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import Error, Slack, mentioning
 
@@ -31,6 +32,8 @@ from . import commands
 TEXTFILE = "cluster-bot-scopes.prom"
 # The same scopes missing are said again at most daily (cluster_tools.slack, an action).
 SCOPES_REPEAT = 86400
+# The notice's title: a name, how many the first line below it (owner 2026-12-07).
+MISSING_TITLE = "Missing scopes"
 
 
 def missing(needed, granted):
@@ -58,7 +61,7 @@ def message(lacking, before, manifest):
     if lacking:
         listed = "\n".join(f"- `{s}`" for s in lacking)
         return (
-            f"**The bot's token lacks {len(lacking)} scopes**\n{listed}\n"
+            cards.sub(MISSING_TITLE, f"{cards.counted(len(lacking), 'scope', 'scopes')}\n{listed}") + "\n"
             f"The features that need them fail (`missing_scope`). Put the content of `{manifest}` "
             "in the Slack app's App Manifest and reinstall the app."
         )

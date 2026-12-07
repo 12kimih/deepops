@@ -1,0 +1,84 @@
+{
+ "text": "The bot's token lacks 2 scopes\n- pins:write\n- bookmarks:read\nThe features that need them fail (missing_scope). Put the content of /etc/m.json in the Slack app's App Manifest and reinstall the app.",
+ "blocks": [
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "The bot's token lacks 2 scopes",
+       "style": {
+        "bold": true
+       }
+      }
+     ]
+    },
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 0,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "pins:write",
+         "style": {
+          "code": true
+         }
+        }
+       ]
+      },
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "bookmarks:read",
+         "style": {
+          "code": true
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "The features that need them fail ("
+      },
+      {
+       "type": "text",
+       "text": "missing_scope",
+       "style": {
+        "code": true
+       }
+      },
+      {
+       "type": "text",
+       "text": "). Put the content of "
+      },
+      {
+       "type": "text",
+       "text": "/etc/m.json",
+       "style": {
+        "code": true
+       }
+      },
+      {
+       "type": "text",
+       "text": " in the Slack app's App Manifest and reinstall the app."
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

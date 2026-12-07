@@ -1,0 +1,61 @@
+{
+ "messages": [
+  {
+   "text": "Data log 1970-01-08: 1 shared entry removed (each in the thread)",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "Data log 1970-01-08: 1 shared entry removed (each in the thread)"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "text": "Removed /data/x: no file read in 90 days, nor within 14 days of the notice",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "Removed /data/x: no file read in 90 days, nor within 14 days of the notice"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "text": "Shared data not removed: /data/x: busy",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "Shared data not removed: /data/x: busy"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

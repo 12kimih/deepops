@@ -674,6 +674,81 @@ class StatusTitles(unittest.TestCase):
         self.assertEqual(m["blocks"][0], cards.status("disk", "2026-12-01"))
 
 
+class AdminTitles(unittest.TestCase):
+    """Owner 2026-12-07: every administrators' day log is titled by one builder
+    (cluster_tools.cards.day_log: its name and day the header, how many the first line),
+    each log its own name; a title of theirs is a name, its count the line below
+    (cards.counted). An earlier message is brought to that look in place, once."""
+
+    def test_each_day_log_has_a_name_of_its_own_and_no_count(self):
+        names = [name for name, _, _ in cards.DAY_LOGS.values()]
+        self.assertEqual(len(set(names)), len(names), "one name per log")
+        self.assertNotEqual(cards.DAY_LOGS["data-log"][0], cards.DAY_LOGS["data-would-log"][0])
+        self.assertEqual(set(cards.EARLIER_DAY_LOGS), set(cards.DAY_LOGS))
+        for key, (name, _, _) in cards.DAY_LOGS.items():
+            text, blocks = cards.day_log(key, "2026-12-07", 3)
+            with self.subTest(key):
+                self.assertEqual(blocks[0], cards.title(name, "2026-12-07"))
+                self.assertEqual(rich.read(blocks[1:]).split(",")[0].split()[0], "3")
+                self.assertTrue(text.startswith(f"{name} 2026-12-07: 3 "), text)
+        self.assertIn("1 DM sent,", cards.day_log("dm-log", "2026-12-07", 1)[0])
+        with self.assertRaises(ValueError):
+            cards.title("New bans: 3")
+
+    def test_an_earlier_day_log_takes_todays_look_once_and_nothing_else_does(self):
+        earlier = {
+            "dm-log": "DM log 2026-12-06: 3 sent to people (each in the thread)",
+            "delete-log": "Deleted bot messages 2026-12-06: 1 (each in the thread)",
+            "data-log": "Data log 2026-12-06: 2 shared entries removed (each in the thread)",
+            "data-would-log": "Data log 2026-12-06: 1 shared entry the cleanup would remove "
+            "(report: nothing removed; each in the thread)",
+        }
+        for key, text in earlier.items():
+            with self.subTest(key):
+                m, applied = restyled(text, rich.blocks(text))
+                self.assertIn("a day log titled by its name", applied)
+                n = int(re.search(r": (\d+) ", text)[1])
+                self.assertEqual((m["text"], m["blocks"]), cards.day_log(key, "2026-12-06", n))
+                self.assertEqual(restyle.restyled(m)[1], [], "once")
+        for kept in (
+            "DM log 2026-12-06: something else",
+            "Data log",
+            "Removed /data/x: no file read in 90 days",
+        ):
+            self.assertEqual(restyled(kept, rich.blocks(kept))[1], [], kept)
+
+    def test_a_count_in_a_title_moves_below_it_once(self):
+        from cluster_bot import bans_blocks
+        from cluster_tools import usage_report
+
+        for old, name, line in (("Banned addresses: 3", bans_blocks.LIST_TITLE, "3 addresses"),
+                                ("Banned addresses: unread", bans_blocks.LIST_TITLE, "Unread"),
+                                ("Idle GPU use 2 weeks running", usage_report.REPEATERS_TITLE, "2 weeks running")):  # fmt: skip
+            with self.subTest(old):
+                m, applied = restyled("x", [rich.header(old), *rich.blocks("body")])
+                self.assertEqual(applied, ["a count below its title"])
+                self.assertEqual(m["blocks"], [cards.title(name), *rich.blocks(line), *rich.blocks("body")])
+                self.assertEqual(restyle.restyled(m)[1], [], "once")
+        today = [cards.title(bans_blocks.LIST_TITLE), *rich.blocks("3 addresses")]
+        self.assertEqual(restyled("x", today)[1], [], "today's header stays")
+        m, _ = restyled("New bans: 2", rich.blocks("**New bans: 2**\n- a\n- b"))
+        self.assertEqual(rich.markdown(m["blocks"][0]), "**New bans**\n2 addresses\n- a\n- b")
+
+    def test_the_source_writes_a_day_log_title_nowhere_but_cards(self):
+        """No module but cards writes a day log's name, today's or an earlier one's start,
+        as a string of its own or before a space or a placeholder; restyle quotes the
+        earlier looks it rewrites."""
+        from repo_scan import tracked
+
+        words = [n for n, _, _ in cards.DAY_LOGS.values()] + ["Deleted bot messages", "Data log"]
+        written = re.compile("[\"'](?:" + "|".join(map(re.escape, words)) + ")[\"' {]")
+        for path in tracked("roles/*/files/*.py"):
+            if path.name in ("cards.py", "restyle.py"):
+                continue
+            with self.subTest(path.relative_to(ROOT).as_posix()):
+                self.assertIsNone(written.search(path.read_text()))
+
+
 class Markdown(unittest.TestCase):
     def test_every_card_the_code_writes_reads_back_as_itself(self):
         """restyle rewrites words in the Markdown a message was written in: rich.markdown

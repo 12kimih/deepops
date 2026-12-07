@@ -104,7 +104,8 @@ once per reason; the rounds keep retrying.
 `shared_space_data_cleanup` is the cleanup's mode (`cluster_tools.enforcement`):
 `enforce` (the default) removes; `report` sends the requester a notice that says nothing
 is removed ("시행 전 (기록만)", no date), tells the administrators once, in a day log of
-its own, each entry it would have removed, and removes nothing (the service refuses a
+its own (the data removal preview; what is removed goes in the data removal log), each
+entry it would have removed, and removes nothing (the service refuses a
 removal on anything but `enforce`); `off` sends no notice and removes nothing. A notice
 sent on `report` is no notice of a removal: on `enforce` the entry gets one first and
 goes `shared_space_data_grace_days` after it.

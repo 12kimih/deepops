@@ -69,36 +69,23 @@ def notice_dm(path, stale_days, removal, enforced=True):
 
 
 def would_remove_admin(path, stale_days, grace_days):
-    """The data log's line on an entry the cleanup on report would have removed (English)."""
+    """The data removal preview's line on an entry the cleanup on report would have
+    removed (English)."""
     return (f"Would remove {escape(path)} (report: nothing removed): no file read in {stale_days} days, "
             f"nor within {grace_days} days of the notice")  # fmt: skip
 
 
-# The administrators' day log of the removed entries (cluster_tools.slack.DailyLog): its
-# key and its replies' event_type. A record, not a notice: nobody has to act on it.
+# The administrators' day log of the removed entries, the data removal log
+# (cluster_tools.slack.DailyLog, titled by cluster_tools.cards.DAY_LOGS): its key and its
+# replies' event_type. A record, not a notice: nobody has to act on it.
 LOG, LOGGED = "data-log", "cluster_data_logged"
-
-
-def log_title(day, count):
-    """The data log's day message (English: the administrators' channel)."""
-    return (
-        f"Data log {day}: {count} shared {'entry' if count == 1 else 'entries'} removed (each in the thread)"
-    )
-
-
-# The day log of the entries a cleanup on report would have removed: its own message, so
-# the removed entries' log never counts one that stayed.
+# The day log of the entries a cleanup on report would have removed, the data removal
+# preview: its own message, so the removal log never counts one that stayed.
 WOULD_LOG, WOULD_LOGGED = "data-would-log", "cluster_data_would_logged"
 
 
-def would_log_title(day, count):
-    """The would-remove log's day message (English: the administrators' channel)."""
-    return (f"Data log {day}: {count} shared {'entry' if count == 1 else 'entries'} the cleanup would remove "
-            "(report: nothing removed; each in the thread)")  # fmt: skip
-
-
 def removed_admin(path, stale_days, grace_days):
-    """The data log's line on a removed entry (English)."""
+    """The data removal log's line on a removed entry (English)."""
     return f"Removed {escape(path)}: no file read in {stale_days} days, nor within {grace_days} days of the notice"
 
 

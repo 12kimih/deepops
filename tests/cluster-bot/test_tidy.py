@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))  # cluster_tools, which the bot imports
 from cluster_bot import notices, remove, tidy  # noqa: E402
+from cluster_tools import cards  # noqa: E402
 from cluster_tools.slack import mentioning, unmentioning  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tests/lib"))
@@ -136,7 +137,9 @@ class Tidy(unittest.TestCase):
         self.assertEqual(pauses, [tidy.PAUSE] * 2)
         self.assertTrue(next(a for a in actions if a["ts"] == self.bans).get("done"))
         # Logged whole first, with the reply it took (owner 2026-11-29).
-        [day] = [m for m in self.slack.posts("CADMIN") if m["text"].startswith("Deleted bot messages ")]
+        [day] = [
+            m for m in self.slack.posts("CADMIN") if m["text"].startswith(f"{cards.DAY_LOGS[remove.LOG][0]} ")
+        ]
         entry, *copied = self.slack.thread(day["ts"])
         self.assertEqual(len(copied), 2, "the message and its reply, a copy each")
         self.assertIn(f"{tidy.TIDY} deleted a bot message in <#", entry["text"])
@@ -321,7 +324,9 @@ class AlertRepeats(unittest.TestCase):
         self.assertEqual([ts for _, ts in self.slack.did("chat.delete")], [*self.hourly, self.again])
         kept = {m["ts"] for m in self.slack.thread(self.group)}
         self.assertEqual(kept, {self.record, self.fewer, self.person})
-        [day] = [m for m in self.slack.posts("CADMIN") if m["text"].startswith("Deleted bot messages ")]
+        [day] = [
+            m for m in self.slack.posts("CADMIN") if m["text"].startswith(f"{cards.DAY_LOGS[remove.LOG][0]} ")
+        ]
         self.assertEqual(len(self.slack.thread(day["ts"])) - 1, 3, "each logged whole first")
 
     def test_a_copy_at_the_interval_is_a_reminder_and_stays(self):
@@ -572,7 +577,7 @@ class Records(unittest.TestCase):
         actions = tidy.tidy(s, {"status": "#status"}, ctx, [].append, remove.log("CADMIN"), dry_run=False,
                             pause=lambda _: None)  # fmt: skip
         self.assertEqual(sum(1 for a in actions if a.get("done")), 30)
-        [day] = [m for m in s.posts("CADMIN") if m["text"].startswith("Deleted bot messages ")]
+        [day] = [m for m in s.posts("CADMIN") if m["text"].startswith(f"{cards.DAY_LOGS[remove.LOG][0]} ")]
         heads = {
             re.sub(r" \(\d+/\d+\)$", "", m["text"]) for m in s.thread(day["ts"]) if " deleted " in m["text"]
         }

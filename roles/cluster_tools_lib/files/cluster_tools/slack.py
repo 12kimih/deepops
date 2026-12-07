@@ -200,7 +200,8 @@ class NotDelivered(Error):
 
 class DailyLog:
     """A record the administrators open only when they want it: in CHANNEL, one message
-    a day titled TITLE(day, count), its count kept up to date, and under it each entry
+    a day, the day log KEY's (cluster_tools.cards.day_log: its name and day the header,
+    how many entries its first line), its count kept up to date, and under it each entry
     (a list of replies). Slack holds it all: the day's message is the bot's one marked
     "KEY DAY" (find()), the count is the replies marked LOGGED (event_type), so any number
     of senders, in any process on any host, share them. Two senders that start a day at
@@ -209,9 +210,15 @@ class DailyLog:
     channel's alerts stay on top. Needs the history scopes (cluster_bot.scopes reports
     them). The DMs' log is one (DmLog), the bot's deletes another (cluster_bot.remove)."""
 
-    def __init__(self, channel, key, title, logged):
-        self.channel, self.key, self.title, self.logged = channel, key, title, logged
+    def __init__(self, channel, key, logged):
+        self.channel, self.key, self.logged = channel, key, logged
         self._cid = None
+
+    def title(self, day, count):
+        """(text, blocks) of DAY's message with COUNT entries (cards.day_log)."""
+        from . import cards  # cards uses this module's escape(): imported when first used
+
+        return cards.day_log(self.key, day, count)
 
     def record(self, slack, entry, now=None):
         """ENTRY ([(text, blocks)], or (text, blocks, extra) where EXTRA may hold "origin",
@@ -237,7 +244,7 @@ class DailyLog:
         found = find(slack, cid, key, oldest=start)
         if found:
             return min(found, key=float)
-        mine = slack.post(cid, self.title(day, 0), metadata=marked(key), cls="log")
+        mine = slack.post(cid, *self.title(day, 0), metadata=marked(key), cls="log")
         oldest = min(find(slack, cid, key, oldest=start) + [mine], key=float)
         if oldest != mine:
             delete(slack, cid, mine)
@@ -251,7 +258,7 @@ class DailyLog:
             n = sum(1 for r in replies(slack, cid, ts) if self._part(r) == 0)
             if n == written:
                 return
-            slack.update(cid, ts, self.title(day, n))
+            slack.update(cid, ts, *self.title(day, n))
             written = n
 
     def _part(self, message):
@@ -267,7 +274,7 @@ class DmLog(DailyLog):
     (dm_log_entry), under the day's message "dm-log DAY"."""
 
     def __init__(self, channel):
-        super().__init__(channel, "dm-log", dm_log_title, DM_LOGGED)
+        super().__init__(channel, "dm-log", DM_LOGGED)
 
 
 def _day_start(now):
@@ -627,11 +634,6 @@ def mentions(msg):
 
     walk([{"text": msg["text"]}, msg["blocks"], msg.get("attachments") or []])
     return found["person"], found["group"]
-
-
-def dm_log_title(day, count):
-    """The day's message the DM lines are threaded under."""
-    return f"DM log {day}: {count} sent to people (each in the thread)"
 
 
 def dm_log_line(kind, login, link=""):

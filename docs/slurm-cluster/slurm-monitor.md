@@ -516,7 +516,8 @@ names: it mentions no one and ranks no one by idle hours. It touches no job; see
 numbers is the point. Someone over both `slurm_usage_report_repeat_idle_gpu_hours`
 and `slurm_usage_report_repeat_idle_share` in each of `slurm_usage_report_repeat_weeks`
 weeks running is an administrators' action in their channel (`slack_channels.admin`, the
-group mentioned once a week at most) with each week's numbers, their jobs now and the
+group mentioned once a week at most), "Repeated idle GPU use", with the weeks below it,
+each week's numbers, their jobs now and the
 steps to take. The weekly run is its own timer and
 keeps its own state file (`weekly.json` beside the hourly one's); `--weekly` with
 `--dry-run` or `--to` previews it.

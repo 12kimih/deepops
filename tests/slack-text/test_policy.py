@@ -57,6 +57,7 @@ def admin_messages():
     yield "ban list, none", bans_blocks.ban_list([], {})
     yield "ban list, unread", bans_blocks.ban_list([], errors, read=False)
     yield "new bans", bans_blocks.new_bans([BAN] * 2)
+    yield "lifted bans", bans_blocks.lifted_bans([BAN])
     yield "held", bot_blocks.held_admin("alice", "new account bob (team-a)", "k1")
     done = Outcome("done", "x", request={"kind": "join"})
     failed = Outcome("refused", "x", {"error": "GitHub PUT /x: 409 conflict"}, request={"kind": "join"})
@@ -67,19 +68,18 @@ def admin_messages():
         )
     yield "scopes lacking", scopes.message(["bookmarks:read", "pins:write"], [], "/etc/cluster-bot/m.json")
     yield "scopes whole", scopes.message([], ["pins:write"], "/etc/cluster-bot/m.json")
-    yield "delete log", remove.log_title("2026-11-28", 1)
+    for key in cards.DAY_LOGS:
+        yield f"day log {key}", cards.day_log(key, "2026-11-28", 1)
     yield (
         "delete entry",
         remove.log_entry("alice", "C1", [({"text": "x", "blocks": rich.blocks("x")}, [{"text": "y"}])]),
     )
-    yield "dm log", slack.dm_log_title("2026-11-28", 3)
     yield "dm log line", slack.dm_log_line("disk", "alice", "https://slack.example/p1")
     yield "repeaters", report.render_repeaters(
         ["bob"], {"bob": [{"idle": 90, "held": 120}] * 2},
         [{"label": "1", "user": "bob", "gpus": [("n1", 0)]}],
         {"repeat_weeks": 2, "repeat_idle_gpu_hours": 50, "repeat_idle_share": 0.5},
     )  # fmt: skip
-    yield "data log", data_blocks.log_title("2026-11-28", 1)
     yield "data log entry", data_blocks.removed_admin("/home/shared/datasets/x", 60, 14)
     yield "data not removed", data_blocks.failed_removal_admin("/home/shared/datasets/x", "SSH failed")
 
