@@ -495,7 +495,7 @@ def queries(template):
     for groups in _QUERY.findall(template):
         raw, quoted = groups[0] or groups[2], groups[1] or groups[3]
         q = raw or json.loads(f'"{quoted}"')
-        out.append(q.replace("%%", "%").replace("%q", '"x"').replace("%s", "x"))
+        out.append(q.replace("%%", "%").replace("%q", '"x"').replace("%s", "x").replace("%.0f", "0"))
     return out
 
 

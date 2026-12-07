@@ -8,15 +8,24 @@ groups:
       # roles/host_evidence reads, every minute, the facts the hosts' alerts state and no
       # exporter gives (the processes on a GPU in no job, who holds the memory, why a unit
       # failed). Without it those alerts say less and a person's GPU process is not told.
+      # One command of it that keeps failing while the rest is read (label part) counts
+      # too: a query nvidia-smi refused failed every minute on every node, and no GPU
+      # process outside a job was ever seen (2026-12).
       - alert: HostEvidenceStale
-        expr: time() - host_evidence_last_success_timestamp_seconds > 600
+        expr: |
+          (time() - host_evidence_last_success_timestamp_seconds > 600)
+          or
+          (
+            time() - host_evidence_part_last_success_timestamp_seconds > 600
+            unless on (instance) (time() - host_evidence_last_success_timestamp_seconds > 600)
+          )
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The facts of {{ $labels.host }} its alerts state have not been read for 10 minutes"
+          summary: "The facts{{ if $labels.part }} {{ $labels.part }} gives{{ end }} of {{ $labels.host }} its alerts state have not been read for 10 minutes"
           description: >-
-            host-evidence failed or stopped, so the alerts of this host name no process,
-            person or result: `journalctl -u host-evidence` and `systemctl list-timers
+            host-evidence {{ if $labels.part }}gets no answer from {{ $labels.part }}{{ else }}failed or stopped{{ end }},
+            so the alerts of this host name no process, person or result: `journalctl -u host-evidence` and `systemctl list-timers
             host-evidence.timer` on the host.
           # evidence: stale('host-evidence')
           evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(host-evidence)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

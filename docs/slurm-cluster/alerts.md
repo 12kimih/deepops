@@ -482,13 +482,13 @@ Why: The unit installed, never a success: the alert above has no timestamp to co
 
 ### HostEvidenceStale
 
-The facts of {host} its alerts state have not been read for 10 minutes (severity `warning`)
+The facts {part} gives of {host} its alerts state have not been read for 10 minutes (severity `warning`)
 
-host-evidence failed or stopped, so the alerts of this host name no process, person or result: `journalctl -u host-evidence` and `systemctl list-timers host-evidence.timer` on the host.
+host-evidence gets no answer from {part}failed or stopped, so the alerts of this host name no process, person or result: `journalctl -u host-evidence` and `systemctl list-timers host-evidence.timer` on the host.
 
 Evidence: Units, Host up for.
 
-Why: roles/host_evidence reads, every minute, the facts the hosts' alerts state and no exporter gives (the processes on a GPU in no job, who holds the memory, why a unit failed). Without it those alerts say less and a person's GPU process is not told.
+Why: roles/host_evidence reads, every minute, the facts the hosts' alerts state and no exporter gives (the processes on a GPU in no job, who holds the memory, why a unit failed). Without it those alerts say less and a person's GPU process is not told. One command of it that keeps failing while the rest is read (label part) counts too: a query nvidia-smi refused failed every minute on every node, and no GPU process outside a job was ever seen (2026-12).
 
 ### HostEvidenceNeverReported
 
@@ -630,7 +630,7 @@ Why: A unit the host starts at boot that ran and was stopped is inactive, not fa
 
 Power lost, a crash or a reset. `journalctl -b -1 -e` on {host} ends where it stopped; `ipmitool sel elist` there is the hardware's own log.
 
-Evidence: BMC event log, Entries it gained in a day, Power before, Jobs on its GPUs in the 15 minutes before the boot, Booted the same way in the last hour.
+Evidence: BMC event log, Power supplies the BMC detected anew (all of them, Power supplies it has, Entries it gained in a day, Power before, Jobs on its GPUs in the 15 minutes before the boot, Booted the same way in the last hour.
 
 Why: A host that went down without shutting down (its login records have no shutdown before this boot: power lost, a crash, a reset) and is back: HostDown resolves and nothing kept what happened. For an hour after the boot, with what the BMC logged, the power drawn and the jobs held before it. A reboot anyone asks for, by Slurm or by hand, shuts down first; a power cycle through the BMC does not.
 
@@ -1632,7 +1632,7 @@ Why: The join above needs the DCGM fields of roles/nvidia-dcgm-exporter's metric
 
 Which GPU each Slurm GPU index on {host} is cannot be shown (severity `warning`, after `30m`)
 
-A GPU's NVML index differs from its minor number (/dev/nvidiaN), or DCGM reports a different number of GPUs than Slurm configures there, so Slurm's index does not name a GPU DCGM measures: compare `nvidia-smi --query-gpu=index,minor_number --format=csv` and `slurmd -G` on the host.
+A GPU's NVML index differs from its minor number (/dev/nvidiaN), or DCGM reports a different number of GPUs than Slurm configures there, so Slurm's index does not name a GPU DCGM measures: compare `nvidia-smi -q | grep "Minor Number"` (the GPUs in NVML's order) and `slurmd -G` on the host.
 
 Evidence: NVML index and minor number, GPUs Slurm configures.
 
