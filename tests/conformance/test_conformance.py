@@ -1,7 +1,8 @@
 """scripts/deepops/conformance.py: the gate passes a tree whose records match its code,
 and fails on a moved pin, a missing record, a dead anchor, an unnamed capability
 default, a conforming requirement the code does not meet (the enroot +caps case), a
-deviation a user command needs, and an open requirement past its date."""
+deviation a user command needs, an open requirement past its date in a component the
+change touches (a warning in any other), and a parked component a config switches on."""
 
 import datetime
 import importlib.util
@@ -87,6 +88,16 @@ upstreams:
       app_force_rebuild: rebuilds deepops' own package; no upstream capability.
 """
 
+DEADLINES = """\
+---
+due:
+  user: 2026-12-31
+  risk: 2026-12-31
+  other: 2027-01-05
+"""
+
+OPEN = "        verdict: open\n        finding: report X1\n      - id: packages"
+
 DISTRO = """\
   - name: tool (Ubuntu package)
     pin: roles/app/meta/main.yml#galaxy_info.platforms
@@ -108,6 +119,8 @@ class Gate(unittest.TestCase):
         self.write("roles/app/tasks/main.yml", TASKS)
         self.write("roles/app/meta/main.yml", META)
         self.write("conformance/app.yml", RECORD)
+        self.write("conformance/deadlines.yml", DEADLINES)
+        self.write("config.example/inventory", "")
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
 
     def write(self, rel, text):
@@ -121,12 +134,15 @@ class Gate(unittest.TestCase):
         self.assertIn(old, text)
         path.write_text(text.replace(old, new))
 
-    def problems(self, today=TODAY):
+    def result(self, today=TODAY, changed=frozenset()):
         subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
-        return conformance.check(self.root, today)[0]
+        return conformance.check(self.root, today, changed=changed, configs=[self.root / "config.example"])
 
-    def assertFails(self, needle, today=TODAY):
-        problems = self.problems(today)
+    def problems(self, today=TODAY, changed=frozenset()):
+        return self.result(today, changed)[0]
+
+    def assertFails(self, needle, today=TODAY, changed=frozenset()):
+        problems = self.problems(today, changed)
         self.assertTrue(any(needle in p for p in problems), f"{needle!r} not in {problems}")
         return problems
 
@@ -233,25 +249,134 @@ class Gate(unittest.TestCase):
         )
         self.assertFails("own_settings.app_install_extra: a package or install switch is upstream's")
 
-    def test_an_open_requirement_passes_until_its_date(self):
+    def open_extra(self, how=""):
+        """The requirement extra, one a user command needs, made open (HOW: more keys)."""
         self.edit("roles/app/defaults/main.yml", "app_install_extra: true", "app_install_extra: false")
         self.edit(
             "conformance/app.yml",
             "        verdict: conforms\n      - id: packages",
-            "        verdict: open\n        finding: report X1\n        until: 2027-01-05\n      - id: packages",
+            OPEN.replace("X1\n", f"X1\n{how}"),
         )
-        self.assertEqual(self.problems(), [])
+
+    def test_an_open_requirement_passes_until_its_classs_date(self):
+        self.open_extra()
+        self.assertEqual(self.result(), ([], [], [], []))
         recs = conformance.records(conformance.Tree(self.root))
         self.assertEqual([q["id"] for _, _, q in conformance.open_items(recs)], ["extra"])
-        self.assertFails("open past its date 2027-01-05", today=datetime.date(2027, 1, 6))
+        # A user command needs it: the user class's date, not other's.
+        self.assertFails("open past its date 2026-12-31", today=datetime.date(2027, 1, 1), changed=None)
 
-    def test_an_open_requirement_needs_a_finding_and_a_date(self):
+    def test_an_items_own_date_counts_only_when_earlier_than_its_classs(self):
+        self.open_extra("        until: 2026-12-10\n")
+        self.assertFails("open past its date 2026-12-10", today=datetime.date(2026, 12, 11), changed=None)
+        self.edit("conformance/app.yml", "until: 2026-12-10", "until: 2027-02-01")
+        self.assertFails("open past its date 2026-12-31", today=datetime.date(2027, 1, 1), changed=None)
+
+    def test_past_its_date_it_fails_a_change_that_touches_its_component(self):
+        self.open_extra()
+        late = datetime.date(2027, 1, 6)
+        for files in ({"roles/app/tasks/main.yml"}, {"conformance/app.yml"}, {"roles/app/defaults/main.yml"}):
+            problems = self.assertFails(
+                "open past its date 2026-12-31 (report X1), and this change touches app", late, files
+            )
+            self.assertEqual(len(problems), 1)
+        problems, _, warnings, _ = self.result(late, {"roles/other/tasks/main.yml", "docs/x.md"})
+        self.assertEqual(problems, [])
+        self.assertEqual(
+            warnings, ["conformance/app.yml: app: extra: open past its date 2026-12-31 (report X1)"]
+        )
+
+    def test_a_risk_and_an_other_item_have_their_classs_dates(self):
+        self.edit(
+            "conformance/app.yml",
+            '    commands:\n      - {command: "app import IMAGE", needs: [extra]}\n',
+            "",
+        )
+        self.open_extra("        class: risk\n")
+        self.assertEqual(self.result(datetime.date(2026, 12, 31))[2], [])
+        self.assertIn("2026-12-31", self.result(datetime.date(2027, 1, 1))[2][0])
+        self.edit("conformance/app.yml", "        class: risk\n", "")
+        self.assertEqual(self.result(datetime.date(2027, 1, 5))[2], [])
+        self.assertIn("2027-01-05", self.result(datetime.date(2027, 1, 6))[2][0])
+
+    def test_a_class_is_risk_or_other_and_only_on_an_open_item(self):
+        self.open_extra("        class: user\n")
+        self.assertFails("class is risk or other")
+        self.edit("conformance/app.yml", "        class: user\n", "")
+        self.edit(
+            "conformance/app.yml",
+            "        verdict: conforms\n    assumptions",
+            "        verdict: conforms\n        until: 2027-01-01\n    assumptions",
+        )
+        self.assertFails("packages: class and until belong to an open requirement")
+
+    def test_an_open_requirement_needs_a_finding_and_the_deadlines_a_date_per_class(self):
         self.edit(
             "conformance/app.yml",
             "        verdict: conforms\n      - id: packages",
             "        verdict: open\n      - id: packages",
         )
         self.assertFails("open needs finding")
+        self.edit("conformance/deadlines.yml", "  risk: 2026-12-31\n", "")
+        self.assertFails("conformance/deadlines.yml: due names one date for each of user, risk, other")
+
+    def park(self, switch=""):
+        self.write(
+            "roles/deploy_defaults/vars/main.yml",
+            REGISTRY.replace("    rules: []", '    rules:\n      - {switch: "{{ app_enable }}", group: all}'),
+        )
+        self.write("roles/deploy_defaults/defaults/main.yml", "---\napp_enable: false\n")
+        self.edit(
+            "conformance/app.yml",
+            "---\nupstreams:",
+            f"---\nparked:\n  reason: no site uses it\n{switch}upstreams:",
+        )
+
+    def test_a_parked_component_has_no_dates_and_is_named_in_the_summary(self):
+        self.park()
+        self.open_extra()
+        problems, _, warnings, summary = self.result(datetime.date(2028, 1, 1), changed=None)
+        self.assertEqual((problems, warnings), ([], []))
+        self.assertEqual(summary, ["parked: app, 1 open (no site uses it; un-parked when {{ app_enable }})"])
+
+    def test_a_parked_component_a_config_switches_on_fails(self):
+        self.park()
+        self.write("config.example/group_vars/all.yml", "---\napp_enable: true\n")
+        self.assertFails("app is parked, but config.example switches it on (@all: {{ app_enable }})")
+        self.write("config.example/inventory", "[all]\nnode1\n")
+        self.assertFails("config.example switches it on (node1: {{ app_enable }})")
+
+    def test_a_parked_registry_component_takes_the_registrys_switch(self):
+        self.park('  switch: "{{ other }}"\n')
+        self.assertFails("parked: switch is the registry's rules for app: leave it out")
+
+    def test_a_parked_role_without_a_registry_switch_uses_its_own(self):
+        self.edit(
+            "conformance/app.yml",
+            "---\nupstreams:",
+            '---\nparked:\n  reason: "off"\n  switch: "{{ app_realm | length > 0 }}"\nupstreams:',
+        )
+        self.write("roles/deploy_defaults/defaults/main.yml", '---\napp_realm: ""\n')
+        self.assertEqual(
+            self.result()[3], ["parked: app, 0 open (off; un-parked when {{ app_realm | length > 0 }})"]
+        )
+        self.write("config.example/group_vars/all.yml", "---\napp_realm: EXAMPLE.ORG\n")
+        self.assertFails("app is parked, but config.example switches it on")
+
+    def test_the_change_is_read_against_the_merge_base(self):
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.org"]
+        subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
+        subprocess.run([*git, "commit", "-qm", "base"], cwd=self.root, check=True)
+        self.assertIsNone(conformance.changed_files(self.root, base="origin/main"))  # no such ref
+        subprocess.run(["git", "branch", "base"], cwd=self.root, check=True)
+        self.write("roles/app/tasks/main.yml", TASKS + "# changed\n")
+        subprocess.run([*git, "commit", "-qam", "change"], cwd=self.root, check=True)
+        self.write("docs/new.md", "untracked\n")
+        self.write("conformance/app.yml", RECORD + "# unstaged\n")
+        self.assertEqual(
+            conformance.changed_files(self.root, base="base"),
+            {"roles/app/tasks/main.yml", "docs/new.md", "conformance/app.yml"},
+        )
 
     def test_a_requirement_cites_a_document_read(self):
         self.edit("conformance/app.yml", "install.md#packages", "other.md")

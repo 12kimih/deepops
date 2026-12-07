@@ -4,6 +4,10 @@
 # audited site has no DGX. Only the DGX OS 7 guide (Ubuntu 24.04) was read; the DGX OS 6
 # and DGX Red Hat guides and the firmware container's release notes
 # (roles/nvidia-dgx-firmware) were not.
+# Parked (docs/deepops/conformance.md, Parked components): its open requirements have
+# no date while no config switches it on.
+parked:
+  reason: "no DGX hosts by default: playbooks/nvidia-dgx/nvidia-dgx.yml is run by hand, no cluster playbook imports it"
 upstreams:
   - name: "DGX OS 6 driver branch"
     pin: "roles/nvidia-dgx/defaults/main.yml#dgx_os6_driver_branch"

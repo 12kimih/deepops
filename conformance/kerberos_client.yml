@@ -4,6 +4,11 @@
 # conformance audit (identity group, section 3), which read MIT's krb5.conf page for
 # krb5 1.22.3. The role's meta still lists the platforms of its 2016 Galaxy import
 # (identity KRB-1), none of which the audit read, so the record was written for none.
+# Parked (docs/deepops/conformance.md, Parked components): its open requirements have
+# no date while no config switches it on.
+parked:
+  reason: "off unless a Kerberos realm is set"
+  switch: "{{ kerberos_client_realm_name | length > 0 }}"
 upstreams:
   - name: MIT Kerberos client (krb5-user)
     pin: roles/kerberos_client/meta/main.yml#galaxy_info.platforms

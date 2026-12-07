@@ -22,6 +22,7 @@ upstreams:
         code: [roles/ara_server/templates/deepops-ara.service.j2#ExecStartPre, roles/ara_server/handlers/main.yml#Restart the ARA server]
         verdict: open
         finding: monitoring ARA RISK (no SQL migration before the server starts)
+        class: risk
         until: 2027-01-05
       - id: sqlite-scale
         text: '"While SQLite is good and fast enough at a small scale, it has been reported to run into concurrency and locking issues that can make MySQL or PostgreSQL a better option at a larger scale".'

@@ -321,6 +321,14 @@ if [ -n "${times}" ]; then
     cat "${logs}"/*.time 2>/dev/null | "${python}" scripts/deepops/check_times.py record "${times}"
 fi
 
+# What a step that passes says still (a "warning: " or "summary: " line: a conformance
+# requirement past its date in a component this change does not touch, the parked ones).
+for i in "${!names[@]}"; do
+    if [ "$(cat "${logs}/${i}.status" 2>/dev/null)" = ok ]; then
+        grep -E '^(warning|summary): ' "${logs}/${i}" | sed "s|^|${names[$i]}: |" || true
+    fi
+done
+
 failed=()
 for i in "${!names[@]}"; do
     if [ -e "${logs}/stopped" ] && [ "$(cat "${logs}/${i}.status" 2>/dev/null || echo stopped)" = stopped ]; then

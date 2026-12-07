@@ -30,6 +30,7 @@ upstreams:
         code: [roles/alertmanager/tasks/present.yml#Run Alertmanager]
         verdict: open
         finding: monitoring Alertmanager RISK (unauthenticated API open to users)
+        class: risk
         until: 2027-01-05
       - id: repeat-vs-retention
         text: '"if repeat_interval is longer then --data.retention, the notification will be repeated at the end of the data retention period instead"; the deadline route''s repeat_interval (1440h) outlasts the default retention (120h), which the role does not raise, so a stage is said about every 5 days, not once.'

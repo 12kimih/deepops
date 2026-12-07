@@ -27,10 +27,20 @@ The gate fails when
   - a conforming requirement on such a default (a value, not a Jinja expression over
     others) lacks `expect`, or an `expect` of a conforming requirement does not hold;
   - a requirement a user command needs deviates or is not applicable;
-  - an open requirement is past its `until` date.
-An open requirement (a reported finding being fixed) passes until its date: `open` lists
-them. A record with `audit: pending` tracks only the version, with the reason no audit
-has been written: `list` shows them.
+  - an open requirement is past its date and the change touches its component (its
+    record, its roles, its pin or a file its code anchors name); past its date in a
+    component the change does not touch, it is a warning line;
+  - a parked component's switch is on in a config (config.example, and the site's).
+An open requirement (a reported finding being fixed) passes until its date: its class's
+in conformance/deadlines.yml (user: a user command needs it; risk: `class: risk`;
+other), or its own `until` when that is earlier. `open` lists them. A parked component (`parked:` in its
+file, one no config switches on) has no dates: the check's summary names it. A record
+with `audit: pending` tracks only the version, with the reason no audit has been
+written: `list` shows them.
+
+The change is what differs from the merge base with origin/main, staged, unstaged and
+untracked files included (scripts/check.sh's); where that cannot be read every
+component counts as touched.
 
 Version schemes (what counts as a patch release, needing only its release notes read):
   semver    MAJOR.MINOR.PATCH[-REVISION]: the first two numbers unchanged
@@ -43,7 +53,9 @@ Version schemes (what counts as a patch release, needing only its release notes 
 
 import datetime
 import json
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -59,6 +71,10 @@ from repo_files import tracked  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 RECORDS = "conformance"
+# The due date of each class of open requirement (not a record).
+DEADLINES = f"{RECORDS}/deadlines.yml"
+CLASSES = ("user", "risk", "other")
+TRUE = ("true", "yes", "1")  # a switch rendered on
 SCHEMES = ("semver", "calendar", "paired", "branch", "distro")
 VERDICTS = ("conforms", "deviates", "not-applicable", "open")
 CAPABILITY_NAME = re.compile(r"_(packages?|plugins?|modules?|features?|caps|capabilities)$")
@@ -264,18 +280,58 @@ def catalog(root=ROOT):
     return found
 
 
-def records(tree):
-    """{component: [record]} from conformance/*.yml; ValueError on a malformed file."""
+def record_files(tree):
+    """{component: (file, its data)} from conformance/*.yml; ValueError on a malformed file."""
     out = {}
     for rel in sorted(f for f in tree.files if re.fullmatch(rf"{RECORDS}/[\w-]+\.ya?ml", f)):
+        if rel == DEADLINES:
+            continue
         try:
             data = parse(tree.text(rel))
         except yaml.YAMLError as e:
             raise ValueError(f"{rel}: not YAML: {str(e).splitlines()[-1].strip()}") from e
         if not isinstance(data, dict) or not isinstance(data.get("upstreams"), list):
             raise ValueError(f"{rel}: a mapping with an upstreams list")
-        out[Path(rel).stem] = [dict(r, _file=rel) for r in data["upstreams"]]
+        out[Path(rel).stem] = (rel, data)
     return out
+
+
+def records(tree):
+    """{component: [record]} from conformance/*.yml; ValueError on a malformed file."""
+    return {
+        comp: [dict(r, _file=rel) for r in data["upstreams"]]
+        for comp, (rel, data) in record_files(tree).items()
+    }
+
+
+def parked(tree):
+    """{component: its parked: mapping} of the components parked in their files."""
+    return {comp: data["parked"] for comp, (_, data) in record_files(tree).items() if "parked" in data}
+
+
+def deadlines(tree):
+    """{class: date} from conformance/deadlines.yml; ValueError when it is not one date
+    per class."""
+    data = parse(tree.text(DEADLINES)) if DEADLINES in tree.files else None
+    due = (data or {}).get("due") if isinstance(data, dict) else None
+    if not isinstance(due, dict) or set(due) != set(CLASSES):
+        raise ValueError(f"{DEADLINES}: due names one date for each of {', '.join(CLASSES)}")
+    try:
+        return {k: as_date(v) for k, v in due.items()}
+    except ValueError as e:
+        raise ValueError(f"{DEADLINES}: a due date is YYYY-MM-DD ({e})") from e
+
+
+def item_class(r, q):
+    """An open requirement's class: user when a user command needs it, else its own."""
+    needs = {n for c in r.get("commands") or [] for n in c.get("needs") or []}
+    return "user" if q.get("id") in needs else q.get("class", "other")
+
+
+def due(r, q, dates):
+    """The date an open requirement is due: its class's, or its own until when earlier."""
+    when = dates[item_class(r, q)]
+    return min(when, as_date(q["until"])) if q.get("until") else when
 
 
 def registry(root):
@@ -338,8 +394,11 @@ def as_date(value):
     return datetime.date.fromisoformat(str(value))
 
 
-def check_record(tree, comp, r, today, problems, notes):
+def check_record(tree, comp, r, today, problems, notes, dates=None, overdue=None):
+    """Judge record R of COMP into PROBLEMS and NOTES; its open requirements past their
+    dates go to OVERDUE as (where, requirement, date)."""
     where = f"{r['_file']}: {r.get('name', '?')}"
+    overdue = [] if overdue is None else overdue
 
     def bad(msg):
         problems.append(f"{where}: {msg}")
@@ -467,16 +526,20 @@ def check_record(tree, comp, r, today, problems, notes):
                     f"{q.get('id')}: conforms on {', '.join(missing)}: say the value the documents ask in expect"
                 )
         if verdict == "open":
-            if not q.get("finding") or not q.get("until"):
-                bad(f"{q.get('id')}: open needs finding (the report's id) and until (a date)")
+            if not q.get("finding"):
+                bad(f"{q.get('id')}: open needs finding (the report's id)")
+            elif q.get("class", "other") not in CLASSES[1:]:
+                bad(f"{q.get('id')}: class is risk or other (user is a requirement a user command needs)")
             else:
                 try:
-                    if as_date(q["until"]) < today:
-                        bad(
-                            f"{q.get('id')}: open past its date {q['until']} ({q['finding']}): fix it or judge it again"
-                        )
+                    when = due(r, q, dates)
                 except ValueError:
                     bad(f"{q.get('id')}: until is a date (YYYY-MM-DD)")
+                else:
+                    if when < today:
+                        overdue.append((where, q, when))
+        elif "class" in q or "until" in q:
+            bad(f"{q.get('id')}: class and until belong to an open requirement")
     verdicts = {q.get("id"): q.get("verdict") for q in reqs}
     for c in r.get("commands") or []:
         if not c.get("command"):
@@ -519,15 +582,93 @@ def referenced(recs):
     return out
 
 
-def check(root=ROOT, today=None):
-    """(problems, notes) of the records against the tree."""
+def touched(tree, comp, rs, changed):
+    """The first changed file that is COMP's: its record file, a file of its roles, its
+    pin's file or a file its code anchors name; None when none is (CHANGED None: unknown,
+    every component is touched)."""
+    if changed is None:
+        return "the change could not be read"
+    files = {f"{RECORDS}/{comp}.yml"}
+    prefixes = tuple(f"roles/{role}/" for r in rs for role in r.get("roles") or [])
+    for r in rs:
+        files.add(str(r.get("pin", "")).partition("#")[0])
+        for item in (r.get("requirements") or []) + (r.get("assumptions") or []):
+            files |= {str(a).partition("#")[0] for a in item.get("code") or []}
+    return next((f for f in sorted(changed) if f in files or f.startswith(prefixes)), None)
+
+
+def changed_files(root=ROOT, base="origin/main"):
+    """The files the change in ROOT holds against its merge base with BASE (committed,
+    staged, unstaged and untracked), or None when git cannot say."""
+
+    def git(*args):
+        out = subprocess.run(
+            ["git", "-C", str(root), *args], capture_output=True, text=True, errors="surrogateescape"
+        )
+        if out.returncode:
+            raise ValueError(out.stderr.strip())
+        return out.stdout.splitlines()
+
+    try:
+        since = git("merge-base", "HEAD", base)[0]
+        # Untracked files are what git status lists as "??" (not ignored ones).
+        untracked = {
+            line[3:] for line in git("status", "--porcelain", "--untracked-files=all") if line[:3] == "?? "
+        }
+        return set(git("diff", "--name-only", since)) | untracked
+    except (ValueError, IndexError, OSError):
+        return None
+
+
+def config_dirs(root=ROOT):
+    """The configs whose switches a parked component must keep off: config.example, and
+    the site's (DEEPOPS_CONFIG_DIR, else config/) when there is one."""
+    site = Path(os.environ.get("DEEPOPS_CONFIG_DIR") or Path(root) / "config")
+    return [Path(root) / "config.example"] + ([site] if (site / "inventory").exists() else [])
+
+
+def switched_on(root, comp, switches, dirs):
+    """Where SWITCHES (templates) of a parked COMP render true: [(config, host, switch)],
+    each host of each config of DIRS resolved as a deploy does (settings.py; a config
+    with no hosts: its all group), a switch that needs what only a host knows counted
+    as on."""
+    import component_expected
+    import settings
+
+    tree = settings.Tree(Path(root))
+    owner_map = settings.owners(tree, private=True)
+    found = []
+    for d in dirs:
+        config = settings.Config(settings.site_tree(d))
+        for host in sorted(config.hosts) or ["@all"]:
+            values = {n: v for n, (v, _) in config.resolve(host, owner_map).items()}
+            for switch in switches:
+                got = component_expected.value(switch, values)
+                if isinstance(got, component_expected.Unchecked) or str(got).strip().lower() in TRUE:
+                    found.append((d.name, host, switch))
+    return found
+
+
+def parked_switches(reg, comp, entry):
+    """The switches of a parked COMP: the registry's rules, or its parked: switch."""
+    rules = (reg.get(comp) or {}).get("rules") or []
+    return [r["switch"] for r in rules if "switch" in r] or ([entry["switch"]] if entry.get("switch") else [])
+
+
+def check(root=ROOT, today=None, changed=None, configs=None):
+    """(problems, notes, warnings, summary) of the records against the tree: CHANGED
+    (the files the change touches; None: unknown) decides whether a requirement past
+    its date is a problem or a warning, CONFIGS (config_dirs()) whether a parked
+    component may stay parked."""
     today = today or datetime.date.today()
     tree = Tree(root)
-    problems, notes = [], []
+    problems, notes, warnings, summary = [], [], [], []
     try:
         recs = records(tree)
+        dates = deadlines(tree)
+        parks = parked(tree)
     except ValueError as e:
-        return [str(e)], notes
+        return [str(e)], notes, warnings, summary
     reg, managed = registry(root)
     for comp, rs in recs.items():
         if comp not in reg and comp not in managed and f"roles/{comp}" not in tree.dirs:
@@ -535,8 +676,39 @@ def check(root=ROOT, today=None):
         names = [r.get("name") for r in rs]
         for n in {n for n in names if names.count(n) > 1}:
             problems.append(f"{RECORDS}/{comp}.yml: {n} twice")
+        overdue = []
         for r in rs:
-            check_record(tree, comp, r, today, problems, notes)
+            check_record(tree, comp, r, today, problems, notes, dates, overdue)
+        count = sum(q.get("verdict") == "open" for r in rs for q in r.get("requirements") or [])
+        if comp in parks:
+            entry = parks[comp] if isinstance(parks[comp], dict) else {}
+            switches = parked_switches(reg, comp, entry)
+            if not isinstance(entry.get("reason"), str) or not entry["reason"]:
+                problems.append(f"{RECORDS}/{comp}.yml: parked needs reason (why no config uses it)")
+            if comp in reg and entry.get("switch"):
+                problems.append(
+                    f"{RECORDS}/{comp}.yml: parked: switch is the registry's rules for {comp}: leave it out"
+                )
+            on = switched_on(root, comp, switches, configs if configs is not None else config_dirs(root))
+            for config, host, switch in on:
+                problems.append(
+                    f"{RECORDS}/{comp}.yml: {comp} is parked, but {config} switches it on ({host}: {switch}): "
+                    "take parked out, so its open requirements have their dates again"
+                )
+            how = (
+                f"un-parked when {' or '.join(switches)}"
+                if switches
+                else "no switch: un-park it by hand before its playbook runs"
+            )
+            summary.append(f"parked: {comp}, {count} open ({entry.get('reason')}; {how})")
+            continue
+        for where, q, when in overdue:
+            text = f"{where}: {q.get('id')}: open past its date {when} ({q['finding']})"
+            hit = touched(tree, comp, rs, changed)
+            if hit:
+                problems.append(f"{text}, and this change touches {comp} ({hit}): fix it or judge it again")
+            else:
+                warnings.append(text)
     # Every pin has a record.
     covered = {}
     for rs in recs.values():
@@ -569,7 +741,7 @@ def check(root=ROOT, today=None):
                     f"and no conformance record names it: cite the requirement or assumption it serves "
                     f"(or own_settings, for a boolean that is deepops' own)"
                 )
-    return problems, notes
+    return problems, notes, warnings, summary
 
 
 def moved_message(r, pinned, kind):
@@ -698,10 +870,24 @@ def open_items(recs):
     return out
 
 
+def open_dates(tree):
+    """[(due date or "parked", class, component, record, requirement)] of every open
+    requirement."""
+    recs, dates, parks = records(tree), deadlines(tree), parked(tree)
+    out = []
+    for comp, rs in sorted(recs.items()):
+        for r in rs:
+            for q in r.get("requirements") or []:
+                if q.get("verdict") == "open":
+                    when = "parked" if comp in parks else str(due(r, q, dates))
+                    out.append((when, item_class(r, q), comp, r["name"], q))
+    return out
+
+
 def cmd_open(root):
-    items = open_items(records(Tree(root)))
-    for comp, name, q in sorted(items, key=lambda i: (str(i[2].get("until")), i[0])):
-        print(f"{q.get('until')}  {comp}/{name}  {q['id']}  [{q.get('finding')}]  {q['text']}")
+    items = open_dates(Tree(root))
+    for when, cls, comp, name, q in sorted(items, key=lambda i: (i[0], i[2])):
+        print(f"{when}  {cls:5}  {comp}/{name}  {q['id']}  [{q.get('finding')}]  {q['text']}")
     print(f"{len(items)} open")
     return 0
 
@@ -742,15 +928,20 @@ def main(argv):
         return cmd_open(ROOT)
     if args.command == "list":
         return cmd_list(ROOT)
-    problems, notes = check(ROOT)
+    problems, notes, warnings, summary = check(ROOT, changed=changed_files(ROOT))
     for n in notes:
         print(f"note: {n}")
+    # scripts/check.sh shows the warning lines of a step that passes.
+    for w in warnings:
+        print(f"warning: {w}, in a component this change does not touch")
     for p in problems:
         print(p, file=sys.stderr)
     if problems:
         print(f"{len(problems)} conformance problem(s): docs/deepops/conformance.md", file=sys.stderr)
         return 1
     recs = records(Tree(ROOT))
+    for s in summary:
+        print(f"summary: {s}")
     print(f"{sum(map(len, recs.values()))} records, {len(open_items(recs))} open requirements")
     return 0
 

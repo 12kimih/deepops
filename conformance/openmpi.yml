@@ -1,6 +1,10 @@
 ---
 # Open MPI built from source (roles/openmpi). From the upstream conformance audit of
 # 2026-12-06 (scheduler group, section 8). Off by default (slurm_cluster_install_openmpi).
+# Parked (docs/deepops/conformance.md, Parked components): its open requirements have
+# no date while no config switches it on.
+parked:
+  reason: "off by default (slurm_cluster_install_openmpi)"
 upstreams:
   - name: "Open MPI"
     pin: "roles/openmpi/defaults/main.yml#openmpi_version"
