@@ -11,7 +11,6 @@ itself is test_egress_policy.py. Documentation-style private ranges only."""
 
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
@@ -20,6 +19,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(ROOT / "tests/lib"))
+import containers  # noqa: E402
 import test_egress_policy as rendering  # noqa: E402
 
 NAME = "deepops-ingress-policy-test"
@@ -48,13 +49,13 @@ CONNECT = "import socket,sys\ns=socket.socket();s.settimeout(2)\ntry:\n    s.con
 
 
 def docker(*argv, check=True, stdin=None):
-    result = subprocess.run(["docker", *argv], input=stdin, capture_output=True, text=True)
+    result = containers.docker(*argv, input=stdin, capture_output=True, text=True)
     if check and result.returncode != 0:
         raise AssertionError(f"docker {' '.join(argv)}: {result.stderr}")
     return result.stdout
 
 
-@unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and shutil.which("docker"),
+@unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and containers.available(),
                      "DEEPOPS_CONTAINER_TESTS=1 and Docker")  # fmt: skip
 class Kernel(unittest.TestCase):
     @classmethod
@@ -87,10 +88,10 @@ class Kernel(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         for name in ("h", "peer", "stranger", "inner", "strict"):
-            subprocess.run(["docker", "stop", "-t", "1", f"{NAME}-{name}"], capture_output=True)
+            containers.docker("stop", "-t", "1", f"{NAME}-{name}", capture_output=True)
         for net in ("lan", "inner"):
-            subprocess.run(["docker", "network", "rm", f"{NAME}-{net}"], capture_output=True)
-        subprocess.run(["docker", "rmi", "-f", NAME], capture_output=True)
+            containers.docker("network", "rm", f"{NAME}-{net}", capture_output=True)
+        containers.docker("rmi", "-f", NAME, capture_output=True)
         shutil.rmtree(cls.dir, ignore_errors=True)
 
     @staticmethod
@@ -162,7 +163,7 @@ class Kernel(unittest.TestCase):
 
     def test_4_arp_ignore_stops_answers_for_another_interfaces_address(self):
         def ask(target):
-            return subprocess.run(["docker", "exec", f"{NAME}-stranger", "arping", "-c", "2", "-w", "3", "-I", "eth0", target],
+            return containers.docker("exec", f"{NAME}-stranger", "arping", "-c", "2", "-w", "3", "-I", "eth0", target,
                                   capture_output=True, text=True).returncode  # fmt: skip
 
         # h (arp_ignore 0, the kernel's default) answers on the LAN for its inner address;

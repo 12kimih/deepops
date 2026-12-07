@@ -117,6 +117,17 @@ Do not run a whole-file `ansible-lint --fix`: it re-serializes every file it tou
 (it has folded long commands, capitalized a Jinja filter and renamed handlers
 without their `notify:` callers). Make targeted edits and read `git diff`.
 
+### A check never acts on its host
+
+The checks may run on a live controller, as someone who may use Docker and operate
+Slurm. `scripts/check.sh` and a test run alone (`tests/lib/strict_unittest.py`) put
+`tests/lib/host_guard.py` in force: the host's own `docker`, `podman`, `systemctl`,
+`scontrol`, `sudo`, `ssh` and the like stand behind a guard that refuses and records the
+call (`systemctl show` and other reads pass), and `DOCKER_HOST` names no socket. A step
+that reached for the host fails with the call and its caller. A test that needs
+containers goes through `tests/lib/containers.py`, which labels what it starts and
+refuses to touch anything else.
+
 ### Secrets and site data
 
 [`scripts/deepops/sensitive_guard.py`](../../scripts/deepops/sensitive_guard.py) keeps

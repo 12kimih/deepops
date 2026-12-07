@@ -11,7 +11,6 @@ Proven here before the first audit deploy (2026-12-01)."""
 
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -20,6 +19,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+sys.path.insert(0, str(ROOT / "tests/lib"))
+import containers  # noqa: E402
 import test_egress_policy as rendering  # noqa: E402
 from cluster_tools import prom  # noqa: E402
 
@@ -59,7 +60,7 @@ CONFIG = '{"table": "egress_policy", "inbound_table": "ingress_policy", "user_ui
          ' "tunnel_programs": []}'  # fmt: skip
 
 
-@unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and shutil.which("docker"),
+@unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and containers.available(),
                      "DEEPOPS_CONTAINER_TESTS=1 and Docker")  # fmt: skip
 class Kernel(unittest.TestCase):
     @classmethod
@@ -71,20 +72,18 @@ class Kernel(unittest.TestCase):
         for name, text in (("probe.py", PROBE), ("metrics.py", METRICS), ("config.json", CONFIG),
                            ("Dockerfile", DOCKERFILE)):  # fmt: skip
             (ctx / name).write_text(text)
-        subprocess.run(["docker", "build", "-q", "-t", NAME, str(ctx)], check=True, capture_output=True)
-        subprocess.run(["docker", "run", "-d", "--rm", "--name", NAME, "--cap-add", "NET_ADMIN", NAME],
+        containers.docker("build", "-q", "-t", NAME, str(ctx), check=True, capture_output=True)
+        containers.docker("run", "-d", "--rm", "--name", NAME, "--cap-add", "NET_ADMIN", NAME,
                        check=True, capture_output=True)  # fmt: skip
 
     @classmethod
     def tearDownClass(cls):
-        subprocess.run(["docker", "stop", NAME], capture_output=True)
-        subprocess.run(["docker", "rmi", "-f", NAME], capture_output=True)
+        containers.docker("stop", NAME, capture_output=True)
+        containers.docker("rmi", "-f", NAME, capture_output=True)
         shutil.rmtree(cls.dir, ignore_errors=True)
 
     def inside(self, *argv, stdin=None):
-        result = subprocess.run(
-            ["docker", "exec", "-i", NAME, *argv], input=stdin, capture_output=True, text=True
-        )
+        result = containers.docker("exec", "-i", NAME, *argv, input=stdin, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 
@@ -137,7 +136,7 @@ class Kernel(unittest.TestCase):
         query = (ROOT / "roles/dns_resolver/vars/main.yml").read_text()
         script = rendering.yaml.safe_load(query)["_dns_resolver_query"]
         for _ in range(20):  # unbound takes a moment to listen
-            result = subprocess.run(["docker", "exec", "-i", NAME, "python3", "-", "127.0.0.1", "www.ngrok.io", "1"],
+            result = containers.docker("exec", "-i", NAME, "python3", "-", "127.0.0.1", "www.ngrok.io", "1",
                                     input=script, capture_output=True, text=True)  # fmt: skip
             if result.returncode == 0 or "timed out" not in result.stderr:
                 break

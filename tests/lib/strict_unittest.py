@@ -14,6 +14,9 @@ import sys
 import unittest
 import warnings
 
+import host_guard
+
+os.environ.update(host_guard.environment())  # no test acts on this host, run by check.sh or alone
 seen = []
 _show = warnings.showwarning
 

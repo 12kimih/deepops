@@ -37,6 +37,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import containers  # noqa: E402
 import unrecorded  # noqa: E402
 import local_scratch  # noqa: E402
 from ansible_yaml import role_defaults, role_variables  # noqa: E402
@@ -71,7 +72,7 @@ def limits(role):
 
 
 def docker(*args, check=True, timeout=300):
-    return subprocess.run(["docker", *args], capture_output=True, text=True, check=check, timeout=timeout)
+    return containers.docker(*args, capture_output=True, text=True, check=check, timeout=timeout)
 
 
 def wait_http(url, timeout=120, auth=None):
@@ -153,7 +154,7 @@ class Container:
         docker("stop", "-t", "5", self.id, check=False)
 
 
-@unittest.skipUnless(shutil.which("docker"), "docker not available")
+@unittest.skipUnless(containers.available(), "docker not available")
 class MonitoringImages(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

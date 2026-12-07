@@ -27,6 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import bounds  # noqa: E402
+import host_guard  # noqa: E402
 import throwaway_slapd  # noqa: E402
 
 SUFFIX = "dc=example,dc=internal"
@@ -225,7 +226,7 @@ class Refusing(Server):
             "ldap_server_refused_passwords": str(listed),
             "ldap_server_refused_dictionary": str(cls.server.dir / "refused-passwords"),
             "ldap_server_ppm": PPM,
-            "ansible_env": {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"},
+            "ansible_env": {"PATH": host_guard.path("/usr/sbin:/usr/bin:/sbin:/bin")},
         }
 
 

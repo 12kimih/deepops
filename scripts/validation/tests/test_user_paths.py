@@ -24,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parents[2] / "tests" / "lib"))
 import bounds  # noqa: E402
+import host_guard  # noqa: E402
 import role_defaults  # noqa: E402
 import validate_user_paths as vup  # noqa: E402
 
@@ -55,6 +56,7 @@ class Safety(unittest.TestCase):
             mock.patch.object(vup, "run_step", lambda ctx, s: calls.append(s.name)),
             mock.patch.object(vup, "tier_job_cpu", lambda ctx: calls.append("job-cpu")),
             mock.patch.object(vup, "tier_job_gpu", lambda ctx: calls.append("job-gpu")),
+            mock.patch.object(vup.slurm, "load", side_effect=vup.slurm.Error("no Slurm here")),
             redirect_stdout(io.StringIO()),
         ):
             rc = vup.main(argv)
@@ -350,7 +352,7 @@ class EnvironmentProbe(unittest.TestCase):
     def probe(self, cpus_command, **env):
         import subprocess
 
-        env = {"PATH": "/usr/bin:/bin", "CPUS_COMMAND": cpus_command, "UV_CACHE_DIR": "/tmp/uv-cache",
+        env = {"PATH": host_guard.path("/usr/bin:/bin"), "CPUS_COMMAND": cpus_command, "UV_CACHE_DIR": "/tmp/uv-cache",
                "PIP_CACHE_DIR": "/tmp/pip-cache", "SHARED_HF_HUB_CACHE": "/h", **env}  # fmt: skip
         out = subprocess.run(
             ["bash", "-c", vup.STEPS["job_environment"].probe],
