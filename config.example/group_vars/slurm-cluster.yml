@@ -178,6 +178,8 @@ slurm_ha_state_save_location: "/sw/slurm"
 # review a new version, put its hash here and redeploy. Empty = off.
 #ai_agent_rules_url: "https://docs.example.org/agents/AGENTS.md"  # example
 #ai_agent_rules_sha256: ""
+# absent removes the files the role installed (empty URL leaves them as they are).
+#ai_agent_rules_state: present
 
 # --- job_submit.lua (optional Lua submit filter) -----------------------------
 # Routes GPU jobs by type, stamps the type on every GPU request (typed QoS limits see

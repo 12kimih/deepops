@@ -425,7 +425,7 @@ WORLD_WRITABLE_OK = {
     "playbooks/slurm-cluster/slurm-validation.yml": "the operator's own output file, written with become: false",
     "roles/nvidia-dgx-firmware/tasks/transfer-logs.yml": "upstream DGX: fetches the dump nvsm itself wrote there",
     "roles/nvidia-dgx-firmware/tasks/clean.yml": "upstream DGX: removes that same nvsm dump",
-    "roles/ai_agent_rules/tasks/main.yml": "fetched on the controller, as the operator (become: false)",
+    "roles/ai_agent_rules/tasks/present.yml": "fetched on the controller, as the operator (become: false)",
     "roles/download/tasks/main.yml": "the assert that refuses these paths names them",
     "roles/slurm_paths/defaults/main.yml": "slurm_job_private_dirs names the directories Slurm makes private per job",
     "roles/user_environment_defaults/defaults/main.yml": "users' job values in the job's own /tmp; the user's tools write there",

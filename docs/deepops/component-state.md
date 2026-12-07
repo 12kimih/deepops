@@ -359,7 +359,7 @@ kind (What a deploy records), so a fix to it is tracked like a component's.
   /etc/hosts, swapoff, bootstrap-python, Kubespray itself.
 - **Policies** are enums, not present/absent: os_updates (security, off, unmanaged:
   off disables unattended upgrades, it does not purge the package), node_user_policy,
-  ai_agent_rules, and `disable-cloud-init` (off re-enables cloud-init). The test keeps
+  ai_agent_rules (`ai_agent_rules_state: absent` removes the files it installed), and `disable-cloud-init` (off re-enables cloud-init). The test keeps
   them on an explicit list and checks each value has its own converging path.
 
 ## Enforcement (tests/component-state)

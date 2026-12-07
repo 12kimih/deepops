@@ -1,0 +1,16 @@
+---
+# What present writes, claimed as this role's own (roles/component_record) and removed
+# by absent; a directory goes only once empty.
+ai_agent_rules_items:
+  - "file:{{ ai_agent_rules_claude_file }}"
+  - "file:{{ ai_agent_rules_codex_file }}"
+  - "dir:{{ ai_agent_rules_claude_file | dirname }}"
+  - "dir:{{ ai_agent_rules_codex_file | dirname }}"
+# The files in the shape present writes them, for a host whose files predate the claim
+# (component_record_legacy): the rules file starts with the marker; the Codex file is
+# the template's comments and its one key. A site's own file in another shape stays.
+ai_agent_rules_legacy: >-
+  {{ {ai_agent_rules_claude_file: [(ai_agent_rules_marker | regex_escape) ~ _ai_agent_rules_any],
+      ai_agent_rules_codex_file: [_ai_agent_rules_codex_shape]} }}
+_ai_agent_rules_any: '[\s\S]*'
+_ai_agent_rules_codex_shape: '(?:#[^\n]*\n)*# Codex admin requirements; the developer instructions are the site.s AI agent rules\.\n(?:#[^\n]*\n)*additional_developer_instructions = "[^\n]*"\n?'
