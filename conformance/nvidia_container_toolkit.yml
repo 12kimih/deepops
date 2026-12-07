@@ -99,4 +99,5 @@ upstreams:
       - {command: "podman run --rm --device nvidia.com/gpu=all IMAGE nvidia-smi -L", needs: [packages, cdi-refresh]}
       - {command: "docker run --rm --gpus 1 IMAGE nvidia-smi -L (admins on a node)", needs: [packages, docker-runtime]}
     own_settings:
+      nvidia_container_toolkit_only_if_missing: Whether a playbook only depends on it, so it is installed where missing and otherwise left as it is; deepops' own rule, no upstream capability.
       nvidia_container_toolkit_set_docker_tuning: Merges deepops' own daemon.json defaults (shm size, memlock and stack ulimits) for plain docker run of NGC containers; the audit judged no document row on it.

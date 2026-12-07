@@ -1,0 +1,48 @@
+---
+# Every role that installs one of the package's programs runs this first, as its meta
+# dependency. Only the package's own playbook (playbooks/slurm-cluster/cluster-tools.yml,
+# cluster_tools_lib_move) and a site deploy switch a live package to this checkout's: run
+# from any other, it changed sq, qos, every timer and the SSH login gate under a name that
+# said one service. There a missing package is published, and a live one is kept where
+# what the play's roles use of it is the same, and refused where it is not.
+- name: Look for the live package
+  ansible.builtin.stat:
+    path: "{{ cluster_tools_lib_dir }}/cluster_tools/__init__.py"
+    get_checksum: false
+  register: cluster_tools_lib_package
+
+- name: Note whether this run applies cluster_tools_lib here
+  ansible.builtin.set_fact:
+    component_record_left: >-
+      {{ component_record_left | default([]) | difference(['cluster_tools_lib']) + (['cluster_tools_lib'] if not (cluster_tools_lib_move | bool or deepops_site_run is defined or not cluster_tools_lib_package.stat.exists) else []) }}
+
+- name: Publish the package
+  ansible.builtin.include_tasks: publish.yml
+  when: "'cluster_tools_lib' not in component_record_left"
+
+- name: Keep the live package where it is what this play's roles need
+  when: "'cluster_tools_lib' in component_record_left"
+  block:
+    - name: Work out what this play's roles use of the package
+      ansible.builtin.command:
+        argv: "{{ [ansible_playbook_python, role_path ~ '/../../scripts/deepops/tool_modules.py', 'roles'] + _roles }}"
+      delegate_to: localhost
+      become: false
+      run_once: true
+      changed_when: false
+      check_mode: false  # read-only
+      register: cluster_tools_lib_used
+      vars:
+        _roles: "{{ (ansible_play_role_names + (ansible_parent_role_names | default([]))) | unique }}"
+
+    # A role whose component goes or is kept off here installs no program.
+    - name: Require it in the live package
+      ansible.builtin.include_tasks: required.yml
+      vars:
+        _gone: >-
+          {{ deepops_components | default({}) | dict2items | selectattr('value', 'in', ['absent', 'kept', 'unmanaged'])
+             | map(attribute='key') | list if deepops_phase | default('converge') != 'require' else [] }}
+        cluster_tools_lib_required: >-
+          {{ {} if deepops_phase | default('converge') == 'remove' else
+             cluster_tools_lib_used.stdout | from_json | dict2items | rejectattr('value.component', 'in', _gone)
+             | map(attribute='value.modules') | combine }}

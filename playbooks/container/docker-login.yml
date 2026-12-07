@@ -2,6 +2,8 @@
 # Ensure Docker is installed and configured
 - name: Install docker
   import_playbook: docker.yml
+  vars:
+    docker_only_if_missing: true
 
 # Log into Docker registries
 - hosts: "{{ hostlist | default('all') }}"

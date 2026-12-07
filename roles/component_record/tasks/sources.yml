@@ -3,6 +3,9 @@
 # end: the last post_task of every play that applies a managed role (a component or one
 # of deepops_managed_roles; tests/component-state enforce it), after its tasks and its
 # handlers, so ComponentNotDeployed and sync.py name a host a later fix has not reached.
+# Not the roles in component_record_left: a shared component the play only depends on
+# (cluster_tools_lib, docker, nvidia_container_toolkit), left here as it was. Each says so
+# itself and takes it back when it applies; the packages it named stay recorded.
 #
 # Whole: the play's roles (ansible_play_role_names, not their dependencies and never a
 # part included with tasks_from), and component_record_sources_also, the roles its
@@ -62,7 +65,9 @@
           {{ (component_record_sources.stdout | from_json)
              if component_record_sources is not skipped and component_record_sources.rc | default(1) == 0
              else {'hosts': {}, 'managed': []} }}
-        _digests: "{{ _applied.hosts.get(inventory_hostname, {}) }}"
+        _digests: >-
+          {{ _applied.hosts.get(inventory_hostname, {}) | dict2items
+             | rejectattr('key', 'in', component_record_left | default([])) | items2dict }}
       component_record:
         path: "{{ component_record_path }}"
         action: sources
@@ -79,7 +84,7 @@
         _named: "{{ ansible_facts.deepops_packages_named | default({}) | packages_named_now }}"
         _whole: >-
           {{ (ansible_play_role_names + component_record_sources_also) | unique
-             if component_record_whole_run else [] }}
+             | difference(component_record_left | default([])) if component_record_whole_run else [] }}
       component_record:
         path: "{{ component_record_path }}"
         action: named

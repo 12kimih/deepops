@@ -2,6 +2,8 @@
 # Run alone it brings the Docker it needs; a deploy imports Docker itself, before it.
 - name: Install docker
   import_playbook: docker.yml
+  vars:
+    docker_only_if_missing: true
   when: deepops_phase == 'converge'
 
 # Every host it runs on converges: present where deepops_components says so (the

@@ -11,3 +11,7 @@ docker_daemon_restart: true
 # The API socket docker.socket listens on (the package's unit, ListenStream), checked
 # after every restart or reload.
 docker_api_socket: /run/docker.sock
+# True where a playbook only depends on Docker: installed where its program is missing,
+# otherwise left exactly as it is, version and settings. playbooks/container/docker.yml
+# and a site deploy are what change it.
+docker_only_if_missing: false

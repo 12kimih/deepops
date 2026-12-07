@@ -35,6 +35,7 @@
 - name: Install Docker on the package build host
   import_playbook: ../container/docker.yml
   vars:
+    docker_only_if_missing: true
     hostlist: slurm-master[0]
     deepops_phase: require  # the build needs it whatever the cluster map says
 

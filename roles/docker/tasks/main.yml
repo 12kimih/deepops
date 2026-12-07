@@ -7,6 +7,21 @@
     fail_msg: "docker_state must be present, absent or kept, not {{ docker_state }}."
     quiet: true
 
+# Looked for as a program, not in the record: a host may have it from elsewhere.
+- name: Look for Docker
+  ansible.builtin.command:
+    argv: [sh, -c, 'PATH="$PATH:/usr/sbin:/usr/local/sbin" command -v dockerd']
+  register: docker_program
+  changed_when: false
+  failed_when: false  # not there
+  check_mode: false  # read-only; --check needs the result
+  when: docker_only_if_missing | bool
+
+- name: Note whether this run applies docker here
+  ansible.builtin.set_fact:
+    component_record_left: >-
+      {{ component_record_left | default([]) | difference(['docker']) + (['docker'] if docker_only_if_missing | bool and (docker_program.rc | default(1) == 0 or docker_state == 'absent') else []) }}
+
 - name: "Make docker {{ docker_state }}"
   ansible.builtin.include_tasks: "{{ docker_state }}.yml"
-  when: docker_state != 'kept'
+  when: docker_state != 'kept' and 'docker' not in component_record_left

@@ -6,6 +6,8 @@
 # container toolkit; a deploy imports it itself, before it.
 - name: Install the NVIDIA Container Toolkit for enroot's GPU hook
   import_playbook: nvidia-container-toolkit.yml
+  vars:
+    nvidia_container_toolkit_only_if_missing: true
   when: deepops_phase == 'converge'
 
 - hosts: "{{ hostlist | default('slurm-cluster') }}"

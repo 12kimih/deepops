@@ -198,6 +198,24 @@ users are told to do works. `scripts/validation/user_paths_coverage.py check` (p
 `scripts/check.sh`) fails when an entry does not say, names a step the suite lacks, or a
 step proves no entry.
 
+### A component another playbook depends on
+
+A playbook never moves a shared component it only depends on. The cluster_tools package,
+Docker and the NVIDIA Container Toolkit are changed by their own playbooks
+(`slurm-cluster/cluster-tools.yml`, `container/docker.yml`,
+`container/nvidia-container-toolkit.yml`) and by a site deploy. Elsewhere:
+
+- Docker and the toolkit are installed where their program is missing and otherwise left
+  as they are (`docker_only_if_missing`, `nvidia_container_toolkit_only_if_missing` on the
+  import).
+- The cluster_tools package is published where there is none. A live one is kept while the
+  modules the play's programs use hold the same code as the checkout
+  (`scripts/deepops/tool_modules.py`); where one differs, the host stops before anything
+  is written, and the message names the `cluster-tools.yml` run to make first. A component
+  being removed needs nothing of it.
+
+A play records none of them as deployed when it left them.
+
 ## What a deploy records
 
 Every role a play applies whole that changes a host has an entry: a component in

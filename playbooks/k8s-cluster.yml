@@ -21,6 +21,18 @@
           Run the Kubernetes playbooks from the Kubespray environment:
           source .venv-kubespray/bin/activate (scripts/setup.sh builds it)
 
+# A site deploy runs every component's play (roles/cluster_tools_lib: it may move the
+# package, and checks the recorded tool configs in the last play).
+- name: Mark the hosts as in a site deploy
+  hosts: all
+  gather_facts: false
+  tags:
+    - always
+  tasks:
+    - name: Note the site deploy
+      ansible.builtin.set_fact:
+        deepops_site_run: k8s-cluster
+
 # Set facts depending on container runtime
 # Use GPU operator when container runtime is not docker
 # etcd_deployment_type must be `host` when container_manager is not `docker`
@@ -560,3 +572,9 @@
   roles:
     - role: deploy_record
       deploy_record_name: k8s-cluster
+  tasks:
+    # Every role ran: no tool may now refuse the config another play wrote.
+    - name: Check the recorded tool configs
+      ansible.builtin.include_role:
+        name: cluster_tools_lib
+        tasks_from: configs
