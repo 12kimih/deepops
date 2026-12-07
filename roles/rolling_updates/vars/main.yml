@@ -1,4 +1,6 @@
 ---
+# The hosts no round may reboot: every other host hangs on them.
+_rolling_updates_never: "{{ groups['slurm-master'] | default([]) | union(groups['slurm-nfs'] | default([])) }}"
 _rolling_updates_command: /usr/local/libexec/rolling-updates
 _rolling_updates_config: "{{ cluster_tools_lib_config_dir }}/rolling-updates.json"
 _rolling_updates_state_file: "{{ deepops_state_dir }}/rolling-updates/state.json"

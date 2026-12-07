@@ -1,0 +1,41 @@
+---
+# Each last-resort account in the host's own files, through roles/local_accounts, the one
+# way a role changes an account (main.yml read getent's local files; _root is where the
+# homes go). One the host has stays as its files say, password and IDs too; only the
+# home's place changes (usermod -d; the old home stays as it is). getent's fields:
+# password, UID, GID, comment, home, shell.
+- name: Note each local last-resort account as the host has it, its home placed
+  ansible.builtin.set_fact:
+    break_glass_local: >-
+      {{ break_glass_local | default({}) | combine({item: {
+           'uid': ansible_facts.getent_passwd[item][1] | int, 'gid': ansible_facts.getent_passwd[item][2] | int,
+           'comment': ansible_facts.getent_passwd[item][3], 'shell': ansible_facts.getent_passwd[item][5],
+           'home': _root ~ '/' ~ item, 'system': false, 'create_home': break_glass_home_root | length > 0}}) }}
+  loop: "{{ break_glass_users | list | select('in', ansible_facts.getent_passwd | default({})) | list }}"
+
+# A reinstalled host has none, and where the login must work without the directory (a
+# homes' directory or the door is set) the role refuses a host without it: it is made as
+# the roster declares it, with no password, which is an administrator's to set. Elsewhere
+# the account is the directory's, and no host gets a local one.
+- name: Note each last-resort account this host lacks as the roster declares it
+  ansible.builtin.set_fact:
+    break_glass_made: >-
+      {{ _declared | dict2items | selectattr('key', 'in', break_glass_users)
+         | rejectattr('key', 'in', ansible_facts.getent_passwd | default({})) | items2dict
+         if break_glass_home_root | length > 0 or sshd_door_port | int > 0 else {} }}
+  vars:
+    _declared: "{{ people | people_local_accounts(_root, people_default_shell) }}"
+
+# The directory may serve the same account: useradd and usermod look names up through
+# every source, find it there and refuse to make it or edit a file that lacks it. With
+# these two libnss_sss.so answers "not found" (_SSS_LOOPS is what sssd sets for itself,
+# the other turns off the cache it would answer from), so only the host's files count.
+- name: Put each last-resort account and its home there
+  ansible.builtin.include_role:
+    name: local_accounts
+    apply:
+      environment:
+        SSS_NSS_USE_MEMCACHE: "NO"
+        _SSS_LOOPS: "NO"
+  vars:
+    local_accounts: "{{ break_glass_local | default({}) | combine(break_glass_made) }}"

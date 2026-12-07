@@ -111,7 +111,10 @@ down; the role then proves on every host that the login reads nothing from a net
 filesystem and needs nothing from the directory server, and refuses a host where it
 does (`files/break-glass-check`: the account and its password local, `files` first in
 nsswitch, home and shell local, every `AuthorizedKeysFile` local, no directory module in
-sshd's PAM stacks that could stop it, every motd script local). Without it the role says
+sshd's PAM stacks that could stop it, every motd script local). A reinstalled host gets
+the account from the roster, without a password; set one there as root (`passwd <login>`,
+which the refusal names) and run the playbook again. An account the host already has keeps
+its password and IDs. Without `break_glass_home_root` the role says
 on each host what the login still needs. What only an outage proves: SSSD answering the
 account check "unknown" in time with its server gone, and motd scripts that wait on the
 network while running. See [bmc.md](../deepops/bmc.md#when-the-head-node-does-not-come-back).
