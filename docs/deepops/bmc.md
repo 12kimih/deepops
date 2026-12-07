@@ -246,18 +246,17 @@ come back from a reboot needs nobody at the rack:
   filesystem and needs nothing from the directory (`break-glass-check`).
 - **A door from outside.** The administrators' keys live in their NFS homes and the
   ingress policy lets nothing new in from outside but the login node's ports, so the
-  second host declares `sshd_door_port` (`roles/network_defaults`): sshd listens there
+  host declares `sshd_door_port` (`roles/network_defaults`): sshd listens there
   too and the ingress policy opens it, from that one setting. On that port only the
   last-resort accounts log in, by public key only (`Match LocalPort`), with the public
   keys of the people holding the admin role (`people.yml` `ssh_keys`), written by
   `roles/sshd` to a root-owned file per account under `/etc/ssh/door_keys`. A key gone
   from the roster goes at the next `playbooks/generic/sshd.yml`; `sshd_door_port: 0`
-  takes the port, the block, the keys and the opening away. fail2ban's sshd jail bans an
-  address on every port (`banaction_allports`), the door's included, and counts the
-  door's failed logins toward the same ban: an address banned once, for good where the
-  site bans for good (`fail2ban_settings` bantime -1), cannot use the door either, so
-  the owner's way in through the door must come from an address that was never banned
-  (a shared address, such as a campus NAT that a member mistyped from, may be). The
+  takes the port, the block, the keys and the opening away. A fail2ban ban on
+  the host closes every port but the door: it takes keys only, so there is no password
+  to guess there, and the way in must not hang on a shared address (a campus NAT) that
+  someone else mistyped from. A site may give every compute node the door (a group's
+  `sshd_door_port`), so each is reached by itself when the head node is down. The
   ingress policy's per-address meter of new SSH connections counts the door too. Every session raises `BreakGlassLogin`. `break-glass-check`
   proves the door on the host (listening, key only, keys root's, port opened); whether
   the site's own firewall passes the port to the host it cannot show.

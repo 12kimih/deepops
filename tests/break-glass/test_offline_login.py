@@ -32,10 +32,13 @@ MOUNTINFO = """\
 PASSWD_NFS = "root:x:0:0:root:/root:/bin/bash\nuser:x:1000:1000:user:/home/user:/bin/bash\n"
 PASSWD_LOCAL = "root:x:0:0:root:/root:/bin/bash\nuser:x:1000:1000:user:/var/lib/break-glass/user:/bin/bash\n"
 SHADOW = "user:$y$j9T$abc$def:20000:0:99999:7:::\n"
+GROUP = "sudo:x:27:alice,user\nuser:x:1000:\n"
+SUDOERS = "root\tALL=(ALL:ALL) ALL\n%admin ALL=(ALL) ALL\n%sudo\tALL=(ALL:ALL) ALL\n"
 NSSWITCH = "passwd: files sss\ngroup: files sss\nshadow: files sss\nhosts: files dns\n"
 SSHD = "passwordauthentication yes\nkbdinteractiveauthentication no\nauthorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2\n"
 PAM = {
     "sshd": "@include common-auth\naccount required pam_nologin.so\n@include common-account\n@include common-session\n",
+    "sudo": "session required pam_limits.so\n@include common-auth\n@include common-account\n",
     "common-auth": "auth [success=2 default=ignore] pam_unix.so nullok\nauth [success=1 default=ignore] pam_sss.so use_first_pass\nauth requisite pam_deny.so\n",
     "common-account": "account [success=1 new_authtok_reqd=done default=ignore] pam_unix.so\naccount [default=bad success=ok user_unknown=ignore] pam_sss.so\n",
     "common-session": "session optional pam_sss.so\nsession optional pam_systemd.so\n",
@@ -59,9 +62,10 @@ class Checks(unittest.TestCase):
         path.write_text(text)
         return path
 
-    def check(self, passwd=PASSWD_LOCAL, shadow=SHADOW, nsswitch=NSSWITCH, sshd=SSHD, mountinfo=MOUNTINFO):
+    def check(self, passwd=PASSWD_LOCAL, shadow=SHADOW, nsswitch=NSSWITCH, sshd=SSHD, mountinfo=MOUNTINFO, group=GROUP,
+              sudoers=SUDOERS):  # fmt: skip
         return bg.check(
-            "user", passwd=passwd, shadow=shadow, nsswitch=nsswitch, mountinfo=mountinfo, sshd=sshd,
+            "user", passwd=passwd, shadow=shadow, group=group, sudoers=sudoers, nsswitch=nsswitch, mountinfo=mountinfo, sshd=sshd,
             pamdir=str(self.root / "etc/pam.d"), motd_dir=str(self.root / "etc/update-motd.d"),
         )  # fmt: skip
 
@@ -85,6 +89,22 @@ class Checks(unittest.TestCase):
         self.assertIsNone(self.check(shadow=None)["local_password"]["ok"])
         keys_only = SSHD.replace("passwordauthentication yes", "passwordauthentication no")
         self.assertTrue(self.check(shadow=None, sshd=keys_only)["local_password"]["ok"])
+
+    def test_sudo_by_a_local_group_and_password_and_each_way_it_fails(self):
+        self.assertTrue(self.check()["sudo"]["ok"])
+        self.assertIn(
+            "sudo", self.failing(group="sudo:x:27:alice\n"), "a netgroup's rule needs the directory"
+        )
+        self.assertIn("sudo", self.failing(sudoers="root ALL=(ALL:ALL) ALL\n%sudo ALL=(ALL:ALL) /bin/ls\n"))
+        self.assertIsNone(self.check(sudoers=None)["sudo"]["ok"])
+        keys_only = SSHD.replace("passwordauthentication yes", "passwordauthentication no")
+        self.assertEqual(
+            self.failing(shadow="user:!:20000::::::\n", sshd=keys_only),
+            ["sudo"],
+            "sudo asks it, sshd does not",
+        )
+        self.write("etc/pam.d/sudo", "auth required pam_sss.so\n")
+        self.assertIn("sudo", self.failing())
 
     def test_the_directory_looked_up_first_fails(self):
         self.assertIn("nss_files", self.failing(nsswitch="passwd: sss files\ngroup: files\nshadow: files\n"))

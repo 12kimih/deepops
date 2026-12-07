@@ -21,6 +21,9 @@ The path of such a login, and what each check proves of it:
                   failure to reach the server could stop: in auth one after pam_unix and
                   not required or requisite, in account one that ignores a user it does
                   not know (user_unknown=ignore) or is optional or sufficient
+  sudo            its sudo works then too: the login is in a local group (/etc/group) that
+                  /etc/sudoers itself grants everything, with a usable local password,
+                  and sudo's PAM stacks hold to the same rule as sshd's
   motd            every script pam_motd runs (/etc/update-motd.d, links followed) on a
                   local filesystem
 
@@ -45,6 +48,7 @@ Python 3.9 or newer, standard library only. Reads, changes nothing.
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -190,7 +194,24 @@ def pam_problems(lines):
     return bad
 
 
-def check(login, *, passwd, shadow, nsswitch, mountinfo, sshd, pamdir, motd_dir):
+def admin_groups(sudoers):
+    """The groups /etc/sudoers itself (no drop-in) lets run everything."""
+    return set(re.findall(r"(?m)^%([\w-]+)\s+ALL\s*=\s*\(ALL(?::ALL)?\)\s+(?:NOPASSWD:\s*)?ALL\s*$", sudoers))
+
+
+def sudo_problems(login, group, sudoers, shadow, pamdir):
+    held = {
+        f[0]
+        for f in (line.split(":") for line in group.splitlines())
+        if len(f) >= 4 and login in f[3].split(",")
+    }
+    bad = [] if held & admin_groups(sudoers) else ["in no local group /etc/sudoers grants everything"]
+    if not usable_hash(shadow, login):
+        bad.append("no usable hash in /etc/shadow")
+    return bad + pam_problems(pam_lines("sudo", pamdir))
+
+
+def check(login, *, passwd, shadow, group, sudoers, nsswitch, mountinfo, sshd, pamdir, motd_dir):
     table = mounts(mountinfo)
     out = {}
     entry = passwd_entry(passwd, login)
@@ -229,6 +250,11 @@ def check(login, *, passwd, shadow, nsswitch, mountinfo, sshd, pamdir, motd_dir)
     }
     bad = pam_problems(pam_lines("sshd", pamdir))
     out["pam"] = {"ok": not bad, "detail": "; ".join(bad) or "no directory module can stop it"}
+    if shadow is None or sudoers is None:
+        out["sudo"] = {"ok": None, "detail": "unknown: /etc/shadow and /etc/sudoers are root's"}
+    else:
+        bad = sudo_problems(login, group, sudoers, shadow, pamdir)
+        out["sudo"] = {"ok": not bad, "detail": "; ".join(bad) or "by a local group and the local password"}
     remote = []
     try:
         scripts = sorted(os.listdir(motd_dir))
@@ -371,6 +397,8 @@ def main(argv=None):
             login,
             passwd=read(os.path.join(root, "etc/passwd")) or "",
             shadow=read(os.path.join(root, "etc/shadow")),
+            group=read(os.path.join(root, "etc/group")) or "",
+            sudoers=read(os.path.join(root, "etc/sudoers")),
             nsswitch=read(os.path.join(root, "etc/nsswitch.conf")) or "",
             mountinfo=read(os.path.join(root, "proc/self/mountinfo")) or "",
             sshd=sshd,
