@@ -4,9 +4,13 @@
 # The commands land in PATH as executables and the defaults in /etc/profile.d, so they
 # reach job scripts and `ssh <node> <cmd>` as well as an interactive prompt. Each piece
 # is opt-in through its own cluster_tools_* variable in config/group_vars. With
-# slurm_install_cluster_tools off (deepops_components) everything is withdrawn.
+# slurm_install_cluster_tools off (deepops_components) everything is withdrawn. Either way
+# it is the one playbook, beside a site deploy, that switches a host's cluster_tools
+# package to this checkout's (roles/cluster_tools_lib); the others refuse a host behind.
 - hosts: "{{ hostlist | default('slurm-cluster') }}"
   become: true
+  vars:
+    cluster_tools_lib_move: true
   tags:
     - cluster-tools
     - people  # each person's membership end comes from the roster (usage)

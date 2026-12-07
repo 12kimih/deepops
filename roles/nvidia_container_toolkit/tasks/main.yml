@@ -12,10 +12,26 @@
     fail_msg: "The nvidia_container_toolkit role supports Ubuntu and Red Hat family hosts only."
   when: nvidia_container_toolkit_state == 'present'
 
+# Looked for as a program, not in the record: a host may have it from elsewhere.
+- name: Look for the NVIDIA Container Toolkit
+  ansible.builtin.command:
+    argv: [sh, -c, 'PATH="$PATH:/usr/sbin:/usr/local/sbin" command -v nvidia-ctk']
+  register: nvidia_container_toolkit_program
+  changed_when: false
+  failed_when: false  # not there
+  check_mode: false  # read-only; --check needs the result
+  when: nvidia_container_toolkit_only_if_missing | bool
+
+- name: Note whether this run applies nvidia_container_toolkit here
+  ansible.builtin.set_fact:
+    component_record_left: >-
+      {{ component_record_left | default([]) | difference(['nvidia_container_toolkit']) + (['nvidia_container_toolkit'] if nvidia_container_toolkit_only_if_missing | bool and (nvidia_container_toolkit_program.rc | default(1) == 0 or nvidia_container_toolkit_state == 'absent') else []) }}
+
 # The toolkit hands a container the host's GPUs: a host without them has nothing to
 # install (ansible_facts.ansible_local.gpus, roles/facts).
 - name: "Make the NVIDIA Container Toolkit {{ nvidia_container_toolkit_state }}"
   ansible.builtin.include_tasks: "{{ nvidia_container_toolkit_state }}.yml"
   when:
     - nvidia_container_toolkit_state != 'kept'
+    - "'nvidia_container_toolkit' not in component_record_left"
     - nvidia_container_toolkit_state == 'absent' or (ansible_facts.ansible_local.gpus.count | default(0) | int) > 0

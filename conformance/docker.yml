@@ -115,6 +115,7 @@ upstreams:
         source: "observed: dpkg -s and dpkg -L containerd.io 2.4.2, Ubuntu 24.04"
         code: [roles/docker/defaults/main.yml#docker_packages]
     own_settings:
+      docker_only_if_missing: Whether a playbook only depends on it, so it is installed where missing and otherwise left as it is; deepops' own rule, no upstream capability.
       docker_service_enabled: Whether the role enables and starts docker.service after install; deepops' own service toggle, the documents read do not speak to it.
       docker_tune_kernel: Raises inotify and neighbour table limits in the role's sysctl file; deepops' own tuning, not a Docker requirement.
       docker_daemon_json_unit_changed: A caller's signal that it changed docker.service's unit files, so dockerd restarts; deepops' own mechanism.

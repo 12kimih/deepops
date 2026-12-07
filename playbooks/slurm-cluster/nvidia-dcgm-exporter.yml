@@ -5,10 +5,14 @@
 # them itself, before it.
 - name: Install docker
   import_playbook: ../container/docker.yml
+  vars:
+    docker_only_if_missing: true
   when: deepops_phase == 'converge'
 
 - name: Install the NVIDIA Container Toolkit
   import_playbook: ../container/nvidia-container-toolkit.yml
+  vars:
+    nvidia_container_toolkit_only_if_missing: true
   when: deepops_phase == 'converge'
 
 # Every host it runs on converges: present where deepops_components says so (the

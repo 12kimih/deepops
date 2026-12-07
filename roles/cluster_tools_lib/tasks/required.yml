@@ -1,0 +1,32 @@
+---
+# Stop this host, before anything is written, where the live package holds other code
+# than this checkout for a module of cluster_tools_lib_required ({file: sha256},
+# scripts/deepops/tool_modules.py): a program never runs other code than its role was
+# written with. The content is compared, so there is no version to keep.
+- name: Read the live package's modules
+  ansible.builtin.command:
+    argv: [sh, -c, 'cd "$1" && exec sha256sum -- *.py', sh, "{{ cluster_tools_lib_dir }}/cluster_tools"]
+  register: cluster_tools_lib_live_modules
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+  when: cluster_tools_lib_required | length > 0
+
+- name: Require the modules this play's programs use
+  ansible.builtin.assert:
+    that: _other | length == 0
+    fail_msg: >-
+      {{ inventory_hostname }} runs another cluster_tools package than this checkout's:
+      {{ _other | join(', ') }} differ, which this playbook's programs use. Nothing was
+      changed. Run playbooks/slurm-cluster/cluster-tools.yml -l {{ inventory_hostname }}{{
+      '' if inventory_hostname in groups['slurm-cluster'] | default([]) else ' -e hostlist=' ~ inventory_hostname }}
+      first, then this playbook again.
+    quiet: true
+  vars:
+    _lines: "{{ cluster_tools_lib_live_modules.stdout_lines | default([]) | map('split') | list }}"
+    _live: "{{ dict(_lines | map('last') | zip(_lines | map('first'))) }}"
+    _other: >-
+      {{ cluster_tools_lib_required | dict2items | difference(_live | dict2items) | map(attribute='key') | sort }}
+
+- name: Note the modules that are this checkout's
+  ansible.builtin.set_fact:
+    cluster_tools_lib_verified: "{{ (cluster_tools_lib_verified | default([]) + (cluster_tools_lib_required | list)) | unique }}"

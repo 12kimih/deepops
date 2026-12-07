@@ -26,12 +26,14 @@
     state: directory
     mode: "0755"
   loop: ["{{ cluster_tools_lib_dir }}", "{{ _cluster_tools_lib_releases }}"]
+  check_mode: false  # as the archive below: a preview of a new host unpacks it too
 
 - name: Install the release tool
   ansible.builtin.copy:
     src: release.py
     dest: "{{ _cluster_tools_lib_release_tool }}"
     mode: "0644"
+  check_mode: false  # what unpacks it
 
 # The release itself is not the live package: a preview unpacks it too, so that the
 # recorded configs are checked against what the run would publish.

@@ -1,4 +1,8 @@
 ---
+# True where a playbook only depends on the NVIDIA Container Toolkit: installed where its program is missing,
+# otherwise left exactly as it is, version and settings. playbooks/container/nvidia-container-toolkit.yml
+# and a site deploy are what change it.
+nvidia_container_toolkit_only_if_missing: false
 # present or absent (docs/deepops/component-state.md): a deploy passes the state from
 # deepops_components; present where something needs it (enroot's GPU hook, a GPU
 # container under Docker, the Kubernetes deploy with host drivers).

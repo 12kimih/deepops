@@ -19,6 +19,31 @@
   vars:
     _args: "{{ cluster_tools_lib_command.args | default([]) }}"
 
+# A role that includes this part alone (units_kept) has not run live.yml. The condition is
+# each step's: once live.yml published or checked the module, the rest is skipped.
+- name: Look at the package behind a command whose role did not ({{ cluster_tools_lib_command.dest | basename }})
+  when: _file not in cluster_tools_lib_verified | default([])
+  vars:
+    _file: "{{ cluster_tools_lib_command.module | split('.') | last }}.py"
+  block:
+    - name: Publish a missing package or check the live one
+      ansible.builtin.include_tasks: live.yml
+
+    - name: Work out what the command uses of the package
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", "{{ role_path }}/../../scripts/deepops/tool_modules.py", modules,
+               "{{ cluster_tools_lib_command.module }}"]
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      check_mode: false  # read-only
+      register: cluster_tools_lib_command_used
+
+    - name: Require it in the live package
+      ansible.builtin.include_tasks: required.yml
+      vars:
+        cluster_tools_lib_required: "{{ cluster_tools_lib_command_used.stdout | from_json }}"
+
 # The destination directory may not exist on a fresh host (/usr/local/libexec, for one).
 # No owner or mode: an existing shared directory (/usr/local/bin) keeps its own; a new
 # one is root's with the default 0755.

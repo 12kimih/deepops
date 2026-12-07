@@ -10,3 +10,4 @@
     - name: "Include nvidia_power_limit"
       ansible.builtin.include_role:
         name: "nvidia_power_limit"
+        public: true  # its include arguments read its own settings (tests/include-scope)
