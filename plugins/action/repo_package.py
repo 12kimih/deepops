@@ -46,6 +46,13 @@ host's component record (or this run's note) has under the task's role; it upgra
 own stack (the driver role, libnvidia-* with nvidia-driver-*). A held package installed
 new changes nothing that runs and is not refused. dnf's installs are not read (excludepkgs binds dnf-automatic only).
 
+`files` (apt only, in place of `name`) is a list of package files on the host installed in
+one apt transaction, as `apt install ./a.deb ./b.deb` does: an upgrade, a downgrade, or a
+package that replaces one it conflicts with. The apt module's `deb` checks each file alone
+against what is installed, so packages that depend on each other at one version could be
+upgraded only by removing them first, the host without them meanwhile. apt's simulation
+decides what there is to do, and the hold above binds it.
+
 Every install names its packages for the host's record (roles/component_record,
 tasks_from sources): what a role installs by name is what the host is meant to have, so
 no role restates its packages in a list for the record to read. The names (versions,
@@ -176,6 +183,18 @@ def simulation_command(args, removals, status="/var/lib/dpkg/status"):
     return (
         "tmp=$(mktemp) && trap 'rm -f \"$tmp\"' EXIT && "
         f'{without} > "$tmp" && {simulate} -o "Dir::State::status=$tmp" {shlex.join(simulation_argv(args))}'
+    )
+
+
+def files_argv(files, mark, simulate=False):
+    """apt-get's command line installing the package FILES in one transaction. MARK
+    (deepops_apt_mark) tells the run from a person's in apt's history."""
+    return (
+        ["apt-get", "-q", "-y", "-o", f"{mark}=repo_package", "-o", "DPkg::Lock::Timeout=600"]
+        + ["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]
+        + ["--no-install-recommends", "--allow-downgrades"]
+        + (["-s"] if simulate else [])
+        + ["install", *files]
     )
 
 
@@ -320,6 +339,8 @@ class ActionModule(ActionBase):
             raise AnsibleActionFail("repo_package: refuse is for apt, and needs a refuse_reason")
         pending = list(task_vars.get("package_repos_unrefreshed") or [])
         removals = list(task_vars.get("host_baseline_unremoved") or [])
+        if "files" in args:
+            return self._install_files(result, args, use, task_vars)
         installs = str(args.get("state", "present")) not in ("absent", "removed")
         held = self._held(task_vars) if use == "apt" and installs else []
         owned = self._owned(args, task_vars) if held else set()
@@ -366,15 +387,61 @@ class ActionModule(ActionBase):
             self._note(result, args, use, task_vars)
         return result
 
+    def _install_files(self, result, args, use, task_vars):
+        """`files`: the package files in one apt transaction."""
+        files = [str(f) for f in args.pop("files") or []]
+        if use != "apt" or args or not files or not all(f.startswith("/") for f in files):
+            raise AnsibleActionFail("repo_package: files is for apt, alone, a list of absolute paths")
+        mark = str(self._templar.template(task_vars.get("deepops_apt_mark") or "DeepOps::Run"))
+        names = self._deb_names(files)
+        simulated = self._low_level_execute_command(
+            shlex.join(["env", "LC_ALL=C", *files_argv(files, mark, simulate=True)]), sudoable=True
+        )
+        out = simulated.get("stdout", "")
+        if simulated.get("rc") != 0:
+            reason = apt_reason(out, simulated.get("stderr", ""))
+            result.update(
+                failed=True, changed=False, stdout=out, msg=f"apt refuses {', '.join(files)}: {reason}"
+            )
+            return result
+        held = self._held(task_vars)
+        stop = held_unowned(held_changes(out, held), held, self._owned({"name": names}, task_vars))
+        if stop:
+            result.update(held_refusal(stop))
+            return result
+        actions = re.findall(r"(?m)^(?:Inst|Remv|Purg) .*", out)
+        result.update(changed=bool(actions), repo_package_installs=installs_of(out))
+        if actions and self._task.check_mode:
+            result["diff"] = {"prepared": "".join(f"{a}\n" for a in actions)}
+        elif actions:
+            argv = ["env", "DEBIAN_FRONTEND=noninteractive", *files_argv(files, mark)]
+            done = self._execute_module(
+                module_name="ansible.legacy.command", module_args={"argv": argv}, task_vars=task_vars
+            )
+            result.update(done)
+            if done.get("failed") or done.get("rc") != 0:
+                result["failed"] = True
+                return result
+        if not self._task.delegate_to:
+            self._note(result, {"name": names}, use, task_vars)
+        return result
+
+    def _deb_names(self, files):
+        """The packages the .deb FILES on the host are, read from each."""
+        names = []
+        for path in files:
+            read = self._low_level_execute_command(
+                shlex.join(["dpkg-deb", "-f", path, "Package"]), sudoable=True
+            )
+            if read.get("rc") == 0:
+                names += named(read.get("stdout", "").strip())
+        return names
+
     def _note(self, result, args, use, task_vars):
         """The packages this install named, into the host's note of this run."""
         names = named(args.get("name") or args.get("pkg"))
         if use == "apt" and args.get("deb") and "://" not in str(args["deb"]) and not self._task.check_mode:
-            read = self._low_level_execute_command(
-                shlex.join(["dpkg-deb", "-f", str(args["deb"]), "Package"]), sudoable=True
-            )
-            if read.get("rc") == 0:
-                names += named(read.get("stdout", "").strip())
+            names += self._deb_names([str(args["deb"])])
         if not names:
             return
         root = Path(__file__).resolve().parents[2]

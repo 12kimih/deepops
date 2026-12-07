@@ -10,9 +10,9 @@
 
 - hosts: "{{ hostlist | default('slurm-cluster') }}"
   become: true
+  # --tags people reaches each person's enroot directories (roles/enroot's own tags).
   tags:
     - enroot
-    - people  # each person's enroot directories
   roles:
     - role: deploy_defaults
     - role: facts

@@ -4,7 +4,9 @@
     that: enroot_state in ['present', 'absent', 'kept']
     fail_msg: "enroot_state must be present, absent or kept, not {{ enroot_state }}."
     quiet: true
+  tags: [always]
 
 - name: "Make enroot {{ enroot_state }}"
   ansible.builtin.include_tasks: "{{ enroot_state }}.yml"
   when: enroot_state != 'kept'
+  tags: [always]  # each included task answers to its own tags (present.yml's people)

@@ -1,0 +1,32 @@
+---
+# A role that keeps a directory per person closes its parent: root's, mode 0755. Were the
+# parent one everybody uses (the system's temporary directory), every other program
+# that writes there would fail, now and after each boot. Refused before anything changes: a
+# directory of the system by its path, and any other that is sticky or open to all now
+# and is not the role's own.
+- name: Read the parents of the per-user directories
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: true
+    get_checksum: false
+    get_mime: false
+  loop: "{{ user_dir_parents }}"
+  register: user_dir_parents_stat
+
+- name: Read which of them the role keeps already
+  ansible.builtin.slurp:
+    src: "{{ user_dir_parents_tmpfiles }}"
+  register: user_dir_parents_kept
+  failed_when: false  # not written yet
+  when: user_dir_parents_tmpfiles | length > 0
+
+- name: Refuse a parent other programs use
+  ansible.builtin.assert:
+    that: _shared | length == 0
+    fail_msg: >-
+      {{ _shared | join(', ') }} on {{ inventory_hostname }} is used by other programs, and the
+      per-user directories' parent becomes root's, mode 0755. Name a directory of their own
+      below it in {{ user_dir_parents_setting }}. Nothing was changed.
+    quiet: true
+  vars:
+    _shared: "{{ user_dir_parents_stat.results | user_dir_parents_shared(user_dir_parents_kept.content | default('') | b64decode) }}"

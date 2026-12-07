@@ -7,6 +7,11 @@
 # the source build and stopped every slurmd). Clients load SPANK plugins too; slurmctld
 # never does. https://slurm.schedmd.com/spank.html
 #
+# The entry is also there only where enroot runs: with it, every job's end runs `enroot
+# list` (Pyxis's job epilog, pyxis_slurmd.c), and one that cannot run it fails the epilog
+# and drains the node. slurm-cluster.yml installs enroot before Slurm, and roles/enroot
+# does not remove it while the entry is there.
+#
 # Slurm reads only plugstack.conf, which includes plugstack.conf.d/*.conf from each
 # host's own disk. plugstack.conf lives on the controllers: slurmctld serves it to
 # slurmd and sackd (configless), so a host other than a controller keeps no copy.
@@ -26,29 +31,56 @@
   when: not is_controller
   tags: config
 
+# The whole program and its libraries, with its per-user paths at a directory that is
+# there, so that nothing is made.
+- name: Check that enroot runs here
+  ansible.builtin.command:
+    argv: [enroot, version]
+  environment:
+    ENROOT_RUNTIME_PATH: /
+    ENROOT_CACHE_PATH: /
+    ENROOT_DATA_PATH: /
+  register: slurm_enroot_runs
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only; --check needs the result
+  when: slurm_pyxis_wanted | bool
+  tags: config
+
+- name: Say that Pyxis waits for enroot
+  warn:
+    msg: >-
+      Pyxis is not configured on {{ inventory_hostname }}: enroot does not run here
+      ({{ slurm_enroot_runs.stderr | default('', true) | trim or slurm_enroot_runs.msg | default('') }}).
+      Run playbooks/container/enroot.yml, then playbooks/slurm-cluster/slurm.yml again.
+  when:
+    - slurm_pyxis_wanted | bool
+    - slurm_enroot_runs.rc | default(1) != 0
+  tags: config
+
 - name: Create the plugstack.conf.d directory
   ansible.builtin.file:
     path: "{{ slurm_config_dir }}/plugstack.conf.d"
     state: directory
     mode: "0755"
-  when: slurm_pyxis_wanted | bool
+  when: slurm_pyxis_wanted | bool and slurm_enroot_runs.rc | default(1) == 0
   tags: config
 
 - name: Configure pyxis
   ansible.builtin.template:
     src: etc/slurm/plugstack.conf.d/pyxis.conf
-    dest: "{{ slurm_config_dir }}/plugstack.conf.d/pyxis.conf"
+    dest: "{{ slurm_pyxis_entry }}"
     mode: "0644"
-  when: slurm_pyxis_wanted | bool
+  when: slurm_pyxis_wanted | bool and slurm_enroot_runs.rc | default(1) == 0
   notify:
     - Restart slurmd
   tags: config
 
 - name: Remove pyxis's plugstack entry
   ansible.builtin.file:
-    path: "{{ slurm_config_dir }}/plugstack.conf.d/pyxis.conf"
+    path: "{{ slurm_pyxis_entry }}"
     state: absent
-  when: not slurm_pyxis_wanted | bool
+  when: not slurm_pyxis_wanted | bool or slurm_enroot_runs.rc | default(1) != 0
   notify:
     - Restart slurmd
   tags: config

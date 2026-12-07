@@ -67,6 +67,7 @@ retired_settings:
   sm_sources_path: easybuild_prefix in roles/deepops_paths (sources live under it)
   sm_build_path: system_accounts.easybuild.home in roles/system_accounts (builds unpack under it)
   slurm_password: slurm_munge_key_file, a vaulted key file (docs/slurm-cluster/munge-key.md)
+  enroot_package_state: nothing; the role installs the release files of enroot_version, upgrading or downgrading to it
   enroot_configure_kernel_options_versions: every installed kernel gets the arguments (roles/host_baseline, kernel_args)
   nvidia_power_limit_persistence_mode: persistence mode is the persistence daemon's (roles/nvidia_driver)
   nvidia_driver_persistenced_dropin: the role owns the nvidia-persistenced unit with persistence mode on (roles/nvidia_driver)

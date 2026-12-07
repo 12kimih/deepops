@@ -1,0 +1,8 @@
+---
+# The directories a role is about to make root's, mode 0755, for a directory per person.
+user_dir_parents: []
+# The tmpfiles.d file the role keeps them in, "" for none: a directory it already has a
+# line for is the role's own, whatever mode an earlier release gave it.
+user_dir_parents_tmpfiles: ""
+# The setting an operator changes, for the refusal.
+user_dir_parents_setting: ""

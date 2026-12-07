@@ -1,4 +1,15 @@
 ---
+- name: Check that no per-user directory closes a shared one
+  ansible.builtin.include_role:
+    name: user_dir_parents
+    apply:
+      tags: [people]
+  vars:
+    user_dir_parents: "{{ enroot_user_dirs | map('dirname') | unique | list }}"
+    user_dir_parents_tmpfiles: "{{ _enroot_tmpfiles_file }}"
+    user_dir_parents_setting: enroot_runtime_path, enroot_cache_path or enroot_data_path
+  tags: [people]
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record
@@ -20,16 +31,6 @@
       user.max_mnt_namespaces: "{{ enroot_max_mnt_namespaces }}"
     host_baseline_sysctl_file: "{{ enroot_sysctl_file }}"
 
-# The set on the host is the one the settings name: the other flavor, or the +caps
-# package once enroot_install_caps is off, goes before the chosen ones are installed
-# (the flavors conflict; +caps takes its capabilities off the helpers as it leaves).
-- name: Remove the enroot packages not chosen
-  ansible.builtin.include_role:
-    name: host_baseline
-    tasks_from: absent
-  vars:
-    host_baseline_absent_packages: "{{ enroot_packages_unwanted }}"
-
 - name: Install enroot (Ubuntu)
   ansible.builtin.include_tasks: ubuntu.yml
   when: ansible_facts.distribution == 'Ubuntu'
@@ -38,8 +39,27 @@
   ansible.builtin.include_tasks: redhat.yml
   when: ansible_facts.os_family == 'RedHat'
 
+# The set on the host is the one the settings name. The +caps package goes once
+# enroot_install_caps is off (it takes its capabilities off the helpers as it leaves), and
+# the other flavor's settings files, which the install above replaced. After the install,
+# never before it: the node keeps an enroot throughout.
+- name: Remove the enroot packages not chosen
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: absent
+  vars:
+    host_baseline_absent_packages: "{{ enroot_packages_unwanted }}"
+
 - name: Hold the image helpers to their file capabilities
   ansible.builtin.include_tasks: capabilities.yml
+
+- name: Create the bash completion directory
+  ansible.builtin.file:
+    path: /etc/bash_completion.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
 
 - name: Install enroot bash completion
   ansible.builtin.file:
@@ -71,9 +91,14 @@
 # first. The parents are closed first, so no new name appears in them; then whatever is
 # in a person's place and is not their own directory (made by someone else while the
 # parents were open to all, or a link) goes with what it holds; then tmpfiles makes
-# what is missing, now and at every boot.
+# what is missing, now and at every boot. A roster change reaches this alone (--tags
+# people), never the packages.
 - name: Make each person's enroot directories
-  ansible.builtin.include_tasks: user-dirs.yml
+  ansible.builtin.include_tasks:
+    file: user-dirs.yml
+    apply:
+      tags: [people]
+  tags: [people]
 
 # System-wide extension dirs run hooks with full capabilities before switch_root,
 # so they must be root-write-only (a user-writable hook is a privesc vector).

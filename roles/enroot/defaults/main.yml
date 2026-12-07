@@ -46,7 +46,6 @@ enroot_install_caps: true
 _enroot_base_pkg: "{{ 'enroot-hardened' if (enroot_hardened | bool) else 'enroot' }}"
 _enroot_caps_pkg: "{{ _enroot_base_pkg }}+caps"
 enroot_packages: "{{ [_enroot_base_pkg] + ([_enroot_caps_pkg] if (enroot_install_caps | bool) else []) }}"
-enroot_package_state: present
 
 # Direct release artifacts (no apt/dnf repo upstream): installation.md installs one
 # .deb on every Debian-based distribution and one .el8 RPM on every RHEL-based one.

@@ -70,7 +70,8 @@ slurm_pyxis_checksums:
 slurm_pyxis_package: nvslurm-plugin-pyxis
 slurm_pyxis_deb_version: "{{ slurm_pyxis_version }}-1+slurm{{ slurm_deb_version | replace('-', '.') }}"
 # pyxis is on every Slurm host when both switches are on, and removed (package and
-# plugstack entry) from every host otherwise.
+# plugstack entry) from every host otherwise; the entry waits for enroot to run there
+# (tasks/plugstack.yml).
 slurm_pyxis_wanted: "{{ slurm_install_enroot | bool and slurm_install_pyxis | bool }}"
 # The build host builds pyxis when any Slurm host in the run wants it (the switches can
 # differ by group): each host notes its own answer in version.yml, which every Slurm

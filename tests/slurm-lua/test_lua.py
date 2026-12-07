@@ -340,12 +340,16 @@ class PyxisEntry(unittest.TestCase):
 
     PLUGSTACK = load("roles/slurm/tasks/plugstack.yml")
 
-    def runs(self, name, wanted):
+    def runs(self, name, wanted, enroot=0):
         task = find(self.PLUGSTACK, name)
         self.assertIsNotNone(task, name)
-        return condition(task.get("when"), variables(slurm_pyxis_wanted=wanted))
+        return condition(
+            task.get("when"), variables(slurm_pyxis_wanted=wanted, slurm_enroot_runs={"rc": enroot})
+        )
 
-    def test_the_entry_is_rendered_wherever_pyxis_is_wanted(self):
+    def test_the_entry_is_rendered_wherever_pyxis_is_wanted_and_enroot_runs(self):
+        self.assertFalse(self.runs("Configure pyxis", True, enroot=2))
+        self.assertTrue(self.runs("Remove pyxis's plugstack entry", True, enroot=2))
         self.assertTrue(self.runs("Configure pyxis", True))
         self.assertFalse(self.runs("Configure pyxis", False))
         self.assertIn("Restart slurmd", find(self.PLUGSTACK, "Configure pyxis")["notify"])
@@ -370,6 +374,7 @@ class PyxisEntry(unittest.TestCase):
         for path in tracked("roles/*/tasks/*.yml", "roles/*/templates/*plugstack*", root=ROOT):
             if path.relative_to(ROOT).parts[1] != "slurm":
                 self.assertNotIn("plugstack.conf", path.read_text(), str(path))
+                self.assertNotRegex(path.read_text(), r"(dest|src): .*slurm_pyxis_entry", str(path))
 
 
 class NodeAccess(unittest.TestCase):
