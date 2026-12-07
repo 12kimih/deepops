@@ -33,6 +33,7 @@ RECORDED = [
     ("roles/open_ondemand/vars/main.yml", "edit:/etc/ood/config/ood_portal.sha256sum"),
     ("roles/open_ondemand/vars/main.yml", "edit:/etc/apache2/ports.conf"),
     ("roles/open_ondemand/vars/main.yml", "edit:/etc/ood/config/nginx_stage.yml"),
+    ("roles/open_ondemand/vars/main.yml", "edit:/etc/ood/dex/config.yaml"),
     ("roles/people/vars/main.yml", "edit:/etc/login.defs"),
     ("roles/slurm/vars/main.yml", "edit:/etc/pam.d/sshd"),
     ("roles/slurm/vars/main.yml", "file:/etc/logrotate.d/slurm"),
@@ -43,7 +44,7 @@ RECORDED = [
     ("roles/login_shells/vars/main.yml", "map('regex_replace', '^', 'edit:')"),
     ("roles/cluster_sudoers/vars/main.yml", "file:/etc/sudoers.d/{{ cluster_sudoers_file }}"),
     ("roles/package_repos/tasks/ubuntu.yml", "edit:/etc/apt/sources.list.d/ubuntu.sources"),
-    ("roles/package_repos/tasks/cuda.yml", "edit:{{ package_repos_cuda_source_file }}"),
+    ("roles/package_repos/tasks/cuda_claim.yml", "'edit:' ~ package_repos_cuda_source_file"),
     (
         "roles/package_repos/tasks/claim.yml",
         "'file:/etc/apt/preferences.d/' ~ package_repos_r.name ~ '.pref'",
