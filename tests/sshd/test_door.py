@@ -105,6 +105,15 @@ class Rendered(unittest.TestCase):
         self.assertNotIn("allowusers", main, "the main port lets in whom it did")
         self.assertEqual(main["authorizedkeysfile"], [".ssh/authorized_keys .ssh/authorized_keys2"])
 
+    def test_the_door_with_a_password_takes_either_from_the_same_accounts(self):
+        config = self.config(
+            dropin(sshd_ports=[22], sshd_door_port=2222, sshd_door_methods=["publickey", "password"])
+        )
+        door = self.effective(config, 2222)
+        self.assertEqual(door["authenticationmethods"], ["publickey password"])
+        self.assertEqual((door["passwordauthentication"], door["allowusers"]), (["yes"], ["user"]))
+        self.assertEqual(door["kbdinteractiveauthentication"], ["no"])
+
     def test_with_the_door_every_reader_gives_sshd_the_port(self):
         """A bare sshd -T prints nothing beside a Match LocalPort block: the role stopped
         between the files and the socket on the first host with a door."""

@@ -185,6 +185,14 @@ class Door(unittest.TestCase):
         self.assertEqual(self.failing(), [])
         self.assertEqual(self.failing(nft=None), [], "a host without the ingress table filters nothing")
 
+    def test_a_door_that_takes_a_password_too(self):
+        both = DOOR.replace("passwordauthentication no", "passwordauthentication yes").replace(
+            "methods publickey", "methods publickey password"
+        )
+        self.assertEqual(self.failing(door_sshd=both, methods="publickey password"), [])
+        self.assertEqual(self.failing(door_sshd=both), ["door_auth"], "keys only was asked for")
+        self.assertEqual(self.failing(methods="publickey password"), ["door_auth"])
+
     def test_each_way_a_door_fails(self):
         self.assertEqual(self.failing(listening="port 22\n"), ["door_listen"])
         self.assertEqual(

@@ -30,8 +30,8 @@ The path of such a login, and what each check proves of it:
 With --door-port (roles/sshd's last-resort door), for that port too:
   door_listen     sshd listens on it (sshd -T's ports)
   door_auth       on it only public keys let the login in (no password, no
-                  keyboard-interactive, AuthenticationMethods publickey) and AllowUsers
-                  names the login
+                  keyboard-interactive, AuthenticationMethods publickey), or with
+                  --door-methods the ones it names, and AllowUsers names the login
   door_keys       the keys file sshd reads there holds at least one key, and the file and
                   every directory above it are root's and writable by nobody else
   door_open       the ingress policy lets the port in (its table's inbound_tcp set; a
@@ -302,7 +302,7 @@ def ports_in_set(text):
     return out
 
 
-def check_door(login, port, *, listening, door_sshd, keys_text, keys_problems, nft):
+def check_door(login, port, *, listening, door_sshd, keys_text, keys_problems, nft, methods="publickey"):
     """The door's checks: LISTENING, sshd -T's global output; DOOR_SSHD, its output for a
     connection to PORT as LOGIN; KEYS_TEXT and KEYS_PROBLEMS, the keys file's content
     and root_only()'s answer; NFT, the inbound_tcp set's listing, or None without the
@@ -312,18 +312,18 @@ def check_door(login, port, *, listening, door_sshd, keys_text, keys_problems, n
     out["door_listen"] = {"ok": port in ports, "detail": f"sshd listens on {sorted(ports)}"}
     s = sshd_settings(door_sshd)
     bad = []
-    if "no" not in s.get("passwordauthentication", ["?"]):
-        bad.append("password login allowed")
+    if ("yes" if "password" in methods.split() else "no") not in s.get("passwordauthentication", ["?"]):
+        bad.append("password login refused" if "password" in methods.split() else "password login allowed")
     if "no" not in s.get("kbdinteractiveauthentication", ["?"]):
         bad.append("keyboard-interactive login allowed")
-    if s.get("authenticationmethods", [""])[0] != "publickey":
+    if s.get("authenticationmethods", [""])[0] != methods:
         bad.append(f"AuthenticationMethods {' '.join(s.get('authenticationmethods', ['any']))}")
     allowed = " ".join(s.get("allowusers", [])).split()
     if login not in allowed:
         bad.append(f"AllowUsers {' '.join(allowed) or 'unset'} does not name {login}")
     out["door_auth"] = {
         "ok": not bad,
-        "detail": "; ".join(bad) or f"public key only, AllowUsers {' '.join(allowed)}",
+        "detail": "; ".join(bad) or f"{methods.replace(' ', ' or ')}, AllowUsers {' '.join(allowed)}",
     }
     keys = [line for line in (keys_text or "").splitlines() if line.strip() and not line.startswith("#")]
     problems = list(keys_problems) + ([] if keys else ["no key in it"])
@@ -354,7 +354,7 @@ def sshd_t(login="root", port=22):
     return subprocess.run(argv, capture_output=True, text=True, timeout=30, check=False).stdout
 
 
-def door(login, port):
+def door(login, port, methods="publickey"):
     """check_door() on this host: sshd, the keys file it names, the ingress table."""
     door_sshd = sshd_t(login, port)
     files = [f for f in sshd_settings(door_sshd).get("authorizedkeysfile", [""])[0].split() if f]
@@ -375,7 +375,7 @@ def door(login, port):
     except FileNotFoundError:
         nft = None
     return check_door(login, port, listening=sshd_t(), door_sshd=door_sshd, keys_text=keys_text,
-                      keys_problems=problems, nft=nft)  # fmt: skip
+                      keys_problems=problems, nft=nft, methods=methods)  # fmt: skip
 
 
 def main(argv=None):
@@ -384,6 +384,7 @@ def main(argv=None):
     p.add_argument("--root", default="/", help="read /etc and /proc under this directory (tests)")
     p.add_argument("--sshd-config", default="", help="sshd -T output to read instead of running sshd")
     p.add_argument("--door-port", type=int, default=0, help="roles/sshd's last-resort door, checked too")
+    p.add_argument("--door-methods", default="publickey", help="the door's AuthenticationMethods")
     args = p.parse_args(argv)
     root = args.root
     result = {"ok": True, "logins": {}}
@@ -405,7 +406,7 @@ def main(argv=None):
             motd_dir=os.path.join(root, "etc/update-motd.d"),
         )
         if args.door_port:
-            checks.update(door(login, args.door_port))
+            checks.update(door(login, args.door_port, args.door_methods))
         result["logins"][login] = checks
         if any(c["ok"] is not True for c in checks.values()):
             result["ok"] = False

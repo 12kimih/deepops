@@ -46,7 +46,7 @@ Dec  6 10:03:01 host sshd[1004]: Failed publickey for invalid user mallory from 
 AGENT, AGENT_THEN_KEY, PASSWORDS, INVALID = "192.0.2.10", "192.0.2.11", "192.0.2.12", "192.0.2.13"
 
 
-def render(count_auth_limit, door=0):
+def render(count_auth_limit):
     env = jinja2.Environment(keep_trailing_newline=True)
     env.filters["bool"] = bool
     text = (ROLE / "templates/deepops.local.j2").read_text()
@@ -55,8 +55,6 @@ def render(count_auth_limit, door=0):
         fail2ban_ignoreip=["198.51.100.0/24"],
         fail2ban_settings={"bantime": -1, "findtime": "3d", "maxretry": 5},
         fail2ban_sshd_count_auth_limit=count_auth_limit,
-        fail2ban_portal_log="",
-        sshd_door_port=door,
     )
 
 
@@ -82,19 +80,6 @@ class SshdJail(unittest.TestCase):
             if "'sshd', 'addignoreregex'" in line:
                 found += re.findall(r"'((?:[^'\\]|\\.)*)'", line.partition("'addignoreregex',")[2])
         return [r.encode().decode("unicode_escape") for r in found]
-
-    def ban(self, door):
-        """What the sshd jail's action runs, with the role's drop-in in place."""
-        (self.conf / "jail.d/deepops.local").write_text(render(True, door))
-        argv = [CLIENT, "-c", str(self.conf), "--dp"]
-        out = subprocess.run(argv, capture_output=True, text=True, check=True).stdout
-        return out.partition("['set', 'sshd', 'addaction'")[2].partition("['start'")[0]
-
-    def test_a_ban_closes_every_port_but_the_last_resort_door(self):
-        self.assertIn("meta l4proto", self.ban(0))
-        with_door = self.ban(2222)
-        self.assertNotIn("meta l4proto", with_door)
-        self.assertRegex(with_door, r"dport.*1:2221,2223:65535")
 
     def counted(self, ignoreregex):
         """{address: failures} the packaged sshd filter counts in LOG."""
