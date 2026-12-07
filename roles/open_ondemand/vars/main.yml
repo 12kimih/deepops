@@ -47,8 +47,8 @@ open_ondemand_apache_conf: /etc/apache2/conf-available/zz-deepops-open-ondemand.
 # with ondemand as a dependency and stays when the component goes (other sites may use
 # it); /etc/ood and the generated Apache config go with the ondemand package's purge.
 # The packages' own config files the role writes (Apache's ports.conf, OOD's ood_portal.yml
-# and nginx_stage.yml, and the portal config and checksum OOD's generator writes from them)
-# are edit: items, claimed and never removed: absent.yml gives Apache its stock ports.conf.
+# and nginx_stage.yml, and the portal's and Dex's config and the checksum OOD's generator
+# writes from them) are edit: items, claimed and never removed: absent.yml gives Apache its stock ports.conf.
 open_ondemand_items: >-
   {{ ['package:ondemand', 'package:ondemand-dex', 'package:ondemand-nginx', 'package:ondemand-passenger',
       'package:nodejs', 'package:libapache2-mod-auth-openidc',
@@ -63,7 +63,7 @@ open_ondemand_items: >-
       'file:/etc/ood/config/clusters.d/' ~ open_ondemand_cluster_name ~ '.yml',
       'edit:/etc/apache2/ports.conf', 'edit:/etc/ood/config/ood_portal.yml',
       'edit:/etc/ood/config/nginx_stage.yml', 'edit:/etc/ood/config/ood_portal.sha256sum',
-      'edit:/etc/apache2/sites-available/ood-portal.conf']
+      'edit:/etc/apache2/sites-available/ood-portal.conf', 'edit:/etc/ood/dex/config.yaml']
      + (['unit:open-ondemand-tls-metrics.timer', 'unit:open-ondemand-tls-metrics.service',
          'file:/etc/systemd/system/open-ondemand-tls-metrics.timer',
          'file:/etc/systemd/system/open-ondemand-tls-metrics.service',

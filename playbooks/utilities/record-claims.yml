@@ -25,3 +25,8 @@
         name: slurm
         tasks_from: claim
         public: true
+    - name: Record the CUDA repository's source where this host has it
+      ansible.builtin.include_role:
+        name: package_repos
+        tasks_from: cuda_claim
+      when: ansible_facts.os_family == 'Debian'

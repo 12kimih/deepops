@@ -1,0 +1,18 @@
+---
+# The CUDA repository's source is the keyring package's conffile, rewritten by cuda.yml: an
+# edit: item. A host upgraded from another OS release keeps that release's build of
+# the package (the version is the same), which lists another file name: without the
+# record this one is nobody's. Record-only, so playbooks/utilities/record-claims.yml runs
+# it where the role that adds the repository has not run since.
+- name: Look for the CUDA repository's source
+  ansible.builtin.stat:
+    path: "{{ package_repos_cuda_source_file }}"
+  register: package_repos_cuda_source_stat
+
+- name: Record the CUDA repository's source
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: claim
+  vars:
+    component_record_name: "package_repo:cuda"
+    component_record_items: "{{ ['edit:' ~ package_repos_cuda_source_file] if package_repos_cuda_source_stat.stat.exists else [] }}"
