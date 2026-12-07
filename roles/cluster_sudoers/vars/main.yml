@@ -6,3 +6,5 @@ _cluster_sudoers_mail_items: "{{ [] if cluster_sudoers_mail | bool else ['file:'
 # Where sudo is told to send no mail (cluster_sudoers_mail false): a name sudo reads (no
 # dot), this role's own.
 _cluster_sudoers_mail_file: /etc/sudoers.d/deepops-no-mail
+# What playbooks/bootstrap/bootstrap-sudo.yml wrote when root ran it (tasks/main.yml).
+_cluster_sudoers_bootstrap_root: "root ALL=(ALL) NOPASSWD:ALL\n"

@@ -21,6 +21,35 @@
     state: absent
   when: cluster_sudoers_mail | bool
 
+# bootstrap-sudo.yml run as root once wrote root a rule of its own, which gives root
+# nothing: the distribution's /etc/sudoers already does, and sudo asks root for no
+# password (sudoers(5), authenticate). Only that exact file goes, and only beside that
+# rule; a sudoers.d/root saying anything else stays (cluster_sudoers_keep) and is
+# reported (roles/host_drift).
+- name: Look for root's own rule from a bootstrap run as root
+  ansible.builtin.stat:
+    path: /etc/sudoers.d/root
+    checksum_algorithm: sha256
+  register: cluster_sudoers_root_rule
+
+- name: Check that /etc/sudoers itself gives root everything
+  ansible.builtin.command:
+    argv: [grep, -qE, '^root[[:space:]]+ALL=\(ALL(:ALL)?\)[[:space:]]+(NOPASSWD:[[:space:]]*)?ALL[[:space:]]*$', /etc/sudoers]
+  register: cluster_sudoers_root_stock
+  changed_when: false
+  failed_when: cluster_sudoers_root_stock.rc > 1
+  check_mode: false  # read-only; --check needs the result
+  when: cluster_sudoers_root_rule.stat.exists
+
+- name: Remove root's own rule from a bootstrap run as root
+  ansible.builtin.file:
+    path: /etc/sudoers.d/root
+    state: absent
+  when:
+    - cluster_sudoers_root_rule.stat.exists
+    - cluster_sudoers_root_rule.stat.checksum | default('') == _cluster_sudoers_bootstrap_root | hash('sha256')
+    - cluster_sudoers_root_stock.rc == 0
+
 # Off: take our rule away (and nothing else), then stop.
 - name: Remove the administrator sudoers rule while cluster_sudoers_netgroup is empty
   when: cluster_sudoers_netgroup | length == 0
