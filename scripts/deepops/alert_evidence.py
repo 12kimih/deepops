@@ -30,7 +30,8 @@ bytes, percent, duration (seconds), time (Unix), si, count (no decimals), .1f.
 In fact() they are the alert's own; in rows() each result's.
 
 In a query, %q is filled with the alert's label named in `by`, in order (quoted), %s
-the same unquoted (inside a regex).
+the same unquoted (inside a regex), and %.0f the alert's own value ("value" in `by`: a
+time to ask about, `@ %.0f`).
 
 Usage: alert_evidence.py [--check]   (--check reports a stale file and exits 1)
 """
@@ -137,12 +138,16 @@ def rows(lead, query, row, by=(), ordered=False, none=NO_DATA):
     if "`" in query:
         raise MacroError(f"a query holds no backquote: {query!r}")
     by = (by,) if isinstance(by, str) else tuple(by)
-    places = len(re.findall(r"%[qs]", query.replace("%%", "")))
+    places = len(re.findall(r"%(?:[qs]|\.0f)", query.replace("%%", "")))
     if places != len(by):
         raise MacroError(f"{places} placeholders for {len(by)} labels in by: {query!r}")
     source = f"query `{query}`"
     if by:
-        source = f"printf `{query}` " + " ".join(f"$labels.{name}" for name in by) + " | query"
+        source = (
+            f"printf `{query}` "
+            + " ".join("$value" if name == "value" else f"$labels.{name}" for name in by)
+            + " | query"
+        )
     items = "."
     if not ordered:
         keys = list(dict.fromkeys(name for name, _ in FIELD.findall(row) if name != "value"))
@@ -339,16 +344,27 @@ def io_load():
     )  # fmt: skip
 
 
+def io_services():
+    """The host's own work on the disk behind the alert's mount: the three system services
+    with the most I/Os there (roles/io_usage), which no person's share holds."""
+    disk = "* on (host, device) group_left (mountpoint) host_device:io_model_mount:info{mountpoint=%q}"
+    ios = (f"rate(io_usage_service_read_ios_total[5m]) {disk} "
+           f"+ on (host, service, device) rate(io_usage_service_written_ios_total[5m]) {disk}")  # fmt: skip
+    return rows("System services on it", f"sort_desc(topk(3, sum by (service) ({ios}) >= 1))",
+                "{service} {value:count} I/Os a second", by=("mountpoint", "mountpoint"), none="none", ordered=True)  # fmt: skip
+
+
 def journal_wait():
-    """What the server of the alert's mount waited on as the alert fires
+    """What the server of the alert's mount waited on in the 10 minutes before the alert
+    fires (the alert's mean and wait outlast the event that caused it), the largest of each
     (roles/host_evidence): its filesystem's journal thread, behind which every write
     waits, and its NFS server threads in uninterruptible sleep. The collector looks a
     few times a minute, so a short wait may be missed: none found is said as that."""
     return " ".join((
-        rows("Its server's journal waited on", "host_evidence_journal_wait_ratio{mountpoint=%q} > 0",
+        rows("Its server's journal waited on", "max by (waits_on) (max_over_time(host_evidence_journal_wait_ratio{mountpoint=%q}[10m])) > 0",
              "{waits_on} in {value:percent} of the looks", by="mountpoint", none="nothing found"),
         rows("NFS server threads blocked",
-             "sum by (waits_on) (host_evidence_nfsd_blocked * on (host) group_left () "
+             "sum by (waits_on) (max_over_time(host_evidence_nfsd_blocked[10m]) * on (host) group_left () "
              "max by (host) (host_device:io_model_mount:info{mountpoint=%q})) > 0",
              "{value:count} on {waits_on}", by="mountpoint", none="none found"),
     ))  # fmt: skip
@@ -362,7 +378,7 @@ def pending_updates():
 FRAGMENTS = {f.__name__: f for f in (
     fact, rows, items_on, units, booted, stale, never, slurm_node, node_jobs, gpu_holder, gpu_last_holder,
     gpu_state, gpu_outside, memory_users, unit_result, gpu_temperatures, disk_free, disk_growth, disk_users, inode_users, siblings, spread,
-    raid_drives, bmc_sensors, pending_updates, io_load, journal_wait,
+    raid_drives, bmc_sensors, pending_updates, io_load, io_services, journal_wait,
 )}  # fmt: skip
 
 

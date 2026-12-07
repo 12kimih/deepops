@@ -260,6 +260,50 @@ groups:
           #   booted()
           evidence: "Stopped units on the host: {{ with printf `host_evidence_unit_stopped_info{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}no data{{ end }}. Failed units on the host: {{ with printf `node_systemd_unit_state{host=%q, state=\"failed\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }}{{ end }}{{ else }}none{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A host that went down without shutting down (its login records have no shutdown
+      # before this boot: power lost, a crash, a reset) and is back: HostDown resolves
+      # and nothing kept what happened. For an hour after the boot, with what the BMC
+      # logged, the power drawn and the jobs held before it. A reboot anyone asks for,
+      # by Slurm or by hand, shuts down first; a power cycle through the BMC does not.
+      - alert: HostBootedAfterCrash
+        expr: |
+          max by (host) (node_boot_time_seconds)
+          and on (host) (host_evidence_boot_unclean == 1)
+          and on (host) (time() - node_boot_time_seconds < 3600)
+        for: 5m
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.host }} went down without shutting down and booted at {{ $value | humanizeTimestamp }}"
+          description: >-
+            Power lost, a crash or a reset. `journalctl -b -1 -e` on {{ $labels.host }}
+            ends where it stopped; `ipmitool sel elist` there is the hardware's own log.
+          # evidence: rows("BMC event log", 'host_evidence_sel_event_info{host=%q}', '{place} {event}', by='host');
+          #   rows('Entries it gained in a day', 'ipmi_sel_logs_count{host=%q} - min_over_time(ipmi_sel_logs_count{host=%q}[1d])', '{value}', by=('host', 'host'));
+          #   rows('Power before', 'last_over_time(ipmi_dcmi_power_consumption_watts{host=%q}[1h] @ %.0f)', '{value:count} W', by=('host', 'value'));
+          #   rows('Jobs on its GPUs in the 15 minutes before the boot', 'count by (user, job_id) (last_over_time(slurm_gpu_allocated{node=%q}[15m] @ %.0f))', '{user} job {job_id} ({value} GPUs)', by=('host', 'value'), none='none');
+          #   rows('Booted the same way in the last hour', 'host_evidence_boot_unclean == 1 and on (host) (time() - node_boot_time_seconds < 3600)', '{host}')
+          evidence: "BMC event log: {{ with printf `host_evidence_sel_event_info{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"place\" (sortByLabel \"event\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.place }} {{ $s.Labels.event }}{{ end }}{{ else }}no data{{ end }}. Entries it gained in a day: {{ with printf `ipmi_sel_logs_count{host=%q} - min_over_time(ipmi_sel_logs_count{host=%q}[1d])` $labels.host $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Power before: {{ with printf `last_over_time(ipmi_dcmi_power_consumption_watts{host=%q}[1h] @ %.0f)` $labels.host $value | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. Jobs on its GPUs in the 15 minutes before the boot: {{ with printf `count by (user, job_id) (last_over_time(slurm_gpu_allocated{node=%q}[15m] @ %.0f))` $labels.host $value | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}. Booted the same way in the last hour: {{ with query `host_evidence_boot_unclean == 1 and on (host) (time() - node_boot_time_seconds < 3600)` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
+      # A unit that ended by itself and was started again at once is running when anything
+      # looks (the failed-units alert waits 5 minutes, ExporterDown 10): the containers of a
+      # controller were all removed and back 10 s later with nothing said (2026-12). A
+      # deploy or a person restarting a unit is no such end. One alert a host, the units
+      # in its evidence; one that keeps ending keeps it firing.
+      - alert: HostServiceRestarted
+        expr: count by (host) (host_evidence_unit_restarted_timestamp_seconds > time() - 900)
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} service(s) on {{ $labels.host }} ended by themselves and were started again"
+          description: >-
+            `journalctl -u NAME` on {{ $labels.host }} around that time says how each
+            ended; several at once were ended from outside (a container removed by hand,
+            the memory killer: `journalctl -k`).
+          # evidence: rows('Started again', 'host_evidence_unit_restarted_timestamp_seconds{host=%q} > time() - 900', '{name} at {value:time}', by='host');
+          #   booted()
+          evidence: "Started again: {{ with printf `host_evidence_unit_restarted_timestamp_seconds{host=%q} > time() - 900` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} at {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # The user managers of this many people failed on one host at once
       # (prometheus_user_managers_failed, deepops_user_managers_failed_threshold): a
       # cause in the system (the PAM stack, logind, the home filesystem), not in each

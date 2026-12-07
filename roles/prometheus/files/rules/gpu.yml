@@ -37,33 +37,44 @@ groups:
           #   booted()
           evidence: "Held by: {{ with printf `host_device:slurm_gpu_allocated:max{host=%q} and on (host, device) host_gpu:dcgm_slurm_device:info{host=%q, gpu=%q}` $labels.host $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }}{{ end }}{{ else }}no job{{ end }}. Model: {{ with printf `max by (modelName) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q, gpu=%q})` $labels.host $labels.gpu | query }}{{ range $i, $s := sortByLabel \"modelName\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.modelName }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
-      # Counted against the most the host reported in 7 days, while its exporter answers
-      # (a dead exporter is ExporterDown's), so a host whose GPUs all vanish counts too.
+      # Counted against the most the host reported in 7 days and against what Slurm has
+      # configured (its whole GPUs: a MIG type counts parts), so a lost GPU does not
+      # resolve by itself on the eighth day; while its exporter answers (a dead exporter
+      # is ExporterDown's), so a host whose GPUs all vanish counts too.
+      - record: host:gpus_expected:max
+        expr: |
+          max by (host) (
+            label_replace(max_over_time(count by (host) (DCGM_FI_DEV_GPU_TEMP_CELSIUS)[7d:30m]), "from", "seen", "", "")
+            or
+            label_replace(
+              sum by (node) (slurm_gpu_configured{gpu_type!~"[0-9]+g[.].*"}), "host", "$1", "node", "(.+)"
+            )
+          )
       - alert: GpuMissing
         expr: |
           (
-            max_over_time(count by (instance, host) (DCGM_FI_DEV_GPU_TEMP_CELSIUS)[7d:30m])
-            - (count by (instance, host) (DCGM_FI_DEV_GPU_TEMP_CELSIUS)
-               or 0 * max_over_time(count by (instance, host) (DCGM_FI_DEV_GPU_TEMP_CELSIUS)[7d:30m]))
+            host:gpus_expected:max
+            - (count by (host) (DCGM_FI_DEV_GPU_TEMP_CELSIUS) or 0 * host:gpus_expected:max)
           ) > 0
-          and on (instance) up == 1
+          and on (host) (up{module="dcgm-exporter"} == 1)
         for: 10m
         keep_firing_for: 15m
         labels: {severity: critical}
         annotations:
-          summary: "{{ $labels.host }} reports {{ $value }} fewer GPUs than it did in the last 7 days"
+          summary: "{{ $labels.host }} reports {{ $value }} fewer GPUs than it should"
           description: >-
             `lspci -d 10de:` on {{ $labels.host }} counts the GPUs the bus sees: all of
             them means the driver lost some (see `journalctl -k | grep -E 'NVRM|Xid'`),
             fewer means hardware. Drain the node, then power-cycle it through its BMC
             (playbooks/utilities/power.yml).
-          # evidence: fact('Fewer than its most in 7 days: {value}');
+          # evidence: fact('Missing: {value}');
+          #   rows('Expected', 'host:gpus_expected:max{host=%q}', '{value}', by='host');
           #   rows('Reporting now', 'count(DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})', '{value}', by='host', none='none');
           #   rows('Configured in Slurm', 'max(slurm_node_gpus{node=%q})', '{value}', by='host');
           #   booted();
           #   slurm_node();
           #   node_jobs()
-          evidence: "Fewer than its most in 7 days: {{ $value }}. Reporting now: {{ with printf `count(DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}none{{ end }}. Configured in Slurm: {{ with printf `max(slurm_node_gpus{node=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
+          evidence: "Missing: {{ $value }}. Expected: {{ with printf `host:gpus_expected:max{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Reporting now: {{ with printf `count(DCGM_FI_DEV_GPU_TEMP_CELSIUS{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}none{{ end }}. Configured in Slurm: {{ with printf `max(slurm_node_gpus{node=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       - alert: GpuRowRemapFailure
         expr: DCGM_FI_DEV_ROW_REMAP_FAILED > 0
@@ -236,9 +247,10 @@ groups:
             (playbooks/utilities/gpu-diag.yml -e hostlist={{ $labels.node }} drains it first).
           # dashboard: gpus('node')
           # evidence: rows('Last pass', 'time() - gpu_diag_idle_node_last_success_timestamp_seconds{node=%q}', '{value:duration} ago', by='node', none='never');
+          #   rows('Nodes the last pass found idle and due', 'gpu_diag_idle_found_nodes', '{value}');
           #   slurm_node('node');
           #   node_jobs('node')
-          evidence: "Last pass: {{ with printf `time() - gpu_diag_idle_node_last_success_timestamp_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.node | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
+          evidence: "Last pass: {{ with printf `time() - gpu_diag_idle_node_last_success_timestamp_seconds{node=%q}` $labels.node | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }} ago{{ end }}{{ else }}never{{ end }}. Nodes the last pass found idle and due: {{ with query `gpu_diag_idle_found_nodes` }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.node | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Jobs holding its GPUs: {{ with printf `count by (user, job_id) (slurm_gpu_allocated{node=%q})` $labels.node | query }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"job_id\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} ({{ $s.Value }} GPUs){{ end }}{{ else }}none{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.node }}var-hostname={{ . | urlquery }}&{{ end }}"
       - alert: GpuDiagNotRunning
         expr: gpu_diag_idle_last_success_timestamp_seconds > 0 and time() - gpu_diag_idle_last_success_timestamp_seconds > 8 * 86400

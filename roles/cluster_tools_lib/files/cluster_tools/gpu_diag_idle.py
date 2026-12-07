@@ -266,9 +266,10 @@ def diagnose(node, cfg, dry_run=False, log=print):
 # --- Metrics -------------------------------------------------------------------------
 
 
-def textfile(state, pass_started, first_pass=0):
+def textfile(state, pass_started, first_pass=0, found=None):
     """The metrics for STATE ({node: record}), the time the last pass started and the
-    time the first one did (0 before any), from which a node counts as overdue."""
+    time the first one did (0 before any), from which a node counts as overdue; FOUND:
+    how many nodes the last pass found idle and due (None: a state kept before it was)."""
     lines = [
         "# HELP gpu_diag_idle_last_success_timestamp_seconds When the last pass over the idle GPU nodes started.",
         "# TYPE gpu_diag_idle_last_success_timestamp_seconds gauge",
@@ -276,6 +277,14 @@ def textfile(state, pass_started, first_pass=0):
         "# HELP gpu_diag_idle_since_seconds When the first pass ran (0: none yet).",
         "# TYPE gpu_diag_idle_since_seconds gauge",
         series("gpu_diag_idle_since_seconds", {}, int(first_pass)),
+    ]
+    if found is not None:
+        lines += [
+            "# HELP gpu_diag_idle_found_nodes GPU nodes the last pass found idle and due for a diagnosis.",
+            "# TYPE gpu_diag_idle_found_nodes gauge",
+            series("gpu_diag_idle_found_nodes", {}, found),
+        ]
+    lines += [
         "# HELP gpu_diag_idle_node_last_success_timestamp_seconds When a node's GPUs were last diagnosed (pass, fail or flaky).",
         "# TYPE gpu_diag_idle_node_last_success_timestamp_seconds gauge",
     ]
@@ -299,7 +308,7 @@ def textfile(state, pass_started, first_pass=0):
 
 def publish(cfg, kept):
     """Write the metrics of KEPT (read_state) to the kept file and the textfile directory."""
-    text = textfile(kept["nodes"], kept["pass_started"], kept["first_pass"])
+    text = textfile(kept["nodes"], kept["pass_started"], kept["first_pass"], kept["found"])
     for path in (cfg["metrics_file"], os.path.join(cfg["textfile_dir"], cfg["textfile"])):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         write_atomic(path, text)
@@ -310,10 +319,11 @@ def read_state(cfg):
         with open(cfg["state_file"]) as f:
             data = json.load(f)
     except FileNotFoundError:
-        return {"pass_started": 0, "first_pass": 0, "nodes": {}}
+        return {"pass_started": 0, "first_pass": 0, "found": None, "nodes": {}}
     return {
         "pass_started": data.get("pass_started", 0),
         "first_pass": data.get("first_pass", 0),
+        "found": data.get("found"),
         "nodes": data.get("nodes", {}),
     }
 
@@ -325,6 +335,9 @@ def run_pass(cfg, dry_run=False, now=None, log=print):
     started = time.time() if now is None else now
     kept = read_state(cfg)
     nodes = candidates(slurm.load("nodes")["nodes"], kept["nodes"], cfg, started)
+    if not nodes:
+        # Every node busy ends the pass in a second, which read as a healthy run.
+        log("gpu-diag-idle: no GPU node is idle and due; nothing was diagnosed")
     per_node = 2 * timeout_of(cfg) + 300
     for node in nodes:
         if time.time() - started + per_node > cfg["budget_seconds"] and not dry_run:
@@ -345,7 +358,7 @@ def run_pass(cfg, dry_run=False, now=None, log=print):
         }  # fmt: skip
     if dry_run:
         return 0
-    kept["pass_started"] = int(started)
+    kept["pass_started"], kept["found"] = int(started), len(nodes)
     kept["first_pass"] = kept["first_pass"] or int(started)
     os.makedirs(os.path.dirname(cfg["state_file"]), exist_ok=True)
     write_atomic(cfg["state_file"], json.dumps(kept, indent=1, sort_keys=True))

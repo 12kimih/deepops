@@ -56,6 +56,18 @@ class Session(unittest.TestCase):
             self.assertEqual(self.run_as(user, PAM_SERVICE="sshd").returncode, 0)
         self.assertEqual(list(self.prom.iterdir()), [])
 
+    def test_roots_cron_session_says_the_hook_runs(self):
+        """No login and a hook that no longer runs looked the same: root's hourly cron
+        session, through the same PAM line, writes the heartbeat and no session."""
+        self.assertEqual(self.run_as("root", PAM_SERVICE="cron").returncode, 0)
+        self.assertEqual([p.name for p in self.prom.iterdir()], ["break-glass-hook.prom"])
+        text = (self.prom / "break-glass-hook.prom").read_text()
+        self.assertRegex(text, r"(?m)^break_glass_hook_last_success_timestamp_seconds \d+$")
+        for user, service in (("root", "sshd"), ("alice", "cron")):
+            (self.prom / "break-glass-hook.prom").unlink(missing_ok=True)
+            self.run_as(user, PAM_SERVICE=service)
+            self.assertEqual(list(self.prom.iterdir()), [], (user, service))
+
     def test_a_label_cannot_break_the_metric(self):
         self.run_as("spare", PAM_SERVICE="sshd", PAM_RHOST='a"b\\c\nd')
         self.assertIn('rhost="abcd"', (self.prom / "break-glass-spare.prom").read_text())

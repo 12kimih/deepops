@@ -7,6 +7,9 @@ Slurm's own exporters report jobs and nodes, not which GPU each job holds. This 
   slurm_node_drain{node}               1 when the drain flag is set beside that state
   slurm_node_schedulable{node}         1 when a new job can start there (vocab.node_schedulable,
                                        the definition sq's free capacity uses)
+  slurm_node_out_since_seconds{node,kind,reason}   a node that is down or drained: since
+                                       when (Slurm's reason_changed_at), Slurm's reason,
+                                       and whose doing it is (out_kind)
   slurm_metrics_updated_timestamp_seconds   when this data was read from Slurm
 so a dashboard can show who holds which GPU, and an alert can compare DCGM utilisation
 with allocation (a busy GPU no job holds). Label names avoid those the scrape attaches
@@ -23,6 +26,7 @@ file's mtime, so they hold whatever the file is called. Python 3.9 or newer, sta
 library only.
 """
 
+import re
 import sys
 import time
 
@@ -31,6 +35,33 @@ from .cli import run_main
 from .exits import CANNOT_RUN
 from .files import write_atomic
 from .prom import series
+
+
+# Reasons Slurm or the health check sets by itself (Slurm 26.05: slurmctld's and slurmd's
+# own strings; NHC heads its notes "NHC: "): nobody decided the node should be out.
+FAULT = re.compile(
+    r"NHC\b|Not responding|Node unexpectedly rebooted|reboot timed out|batch job complete failure|Kill task failed"
+    r"|Prolog error|Epilog error|Duplicate jobid|Low (RealMemory|TmpDisk|CPUs|socket)|.*count reported lower"
+)
+# Flags of a node Slurm itself is rebooting, powering or holding for a maintenance
+# reservation (scontrol reboot, as the rolling updates do; a window; the GPU diagnostics).
+PLANNED = {"REBOOT_REQUESTED", "REBOOT_ISSUED", "MAINTENANCE", "POWERING_DOWN", "POWERED_DOWN", "POWERING_UP"}
+REASON_LENGTH = 80
+
+
+def out_kind(state, reason):
+    """Why a node that is down or drained is out: "planned" (PLANNED), "diag" (failed GPU
+    diagnostics, GpuDiagFailed's), "down", "fault" (FAULT), or "hand": someone drained
+    it. None for a node in service."""
+    flags = {f.upper() for f in state}
+    down = vocab.node_base(state) in ("down", "error", "fail", "unknown")
+    if not down and not vocab.node_drain(state):
+        return None
+    if flags & PLANNED:
+        return "planned"
+    if reason.startswith("gpu-diag: "):
+        return "diag"
+    return "down" if down else "fault" if FAULT.match(reason) else "hand"
 
 
 def textfile(jobs_data, nodes_data, now=None):
@@ -61,7 +92,18 @@ def textfile(jobs_data, nodes_data, now=None):
     for node in nodes_data["nodes"]:
         for gtype, count in sorted(slurm.node_gpus(node.get("gres")).items()):
             lines.append(series("slurm_gpu_configured", {"node": node["name"], "gpu_type": gtype}, count))
-    # No reason text as a label: it is free text, so every new reason would be a new series.
+    lines += [
+        "# HELP slurm_node_out_since_seconds Since when a node is down or drained, with Slurm's reason.",
+        "# TYPE slurm_node_out_since_seconds gauge",
+    ]
+    # The reason is free text: a label only here, where a series lasts as long as the outage.
+    for node in nodes_data["nodes"]:
+        reason = node.get("reason") or ""
+        kind = out_kind(node["state"], reason)
+        if kind:
+            labels = {"node": node["name"], "kind": kind, "reason": reason[:REASON_LENGTH]}
+            since = slurm.num(node.get("reason_changed_at")) or 0
+            lines.append(series("slurm_node_out_since_seconds", labels, int(since)))
     for name, help_text, value in (
         ("slurm_node_state", "Slurm's base state of a node, 1 for the current one.", None),
         ("slurm_node_drain", "1 when the node's drain flag is set.", vocab.node_drain),

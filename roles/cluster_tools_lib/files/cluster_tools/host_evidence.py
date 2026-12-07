@@ -30,6 +30,22 @@ read them. Node_exporter textfile series, every minute:
       (2026-12-05): node_exporter gives a unit's state, not that it is meant to run.
       Left out: a oneshot that does not stay active, a service a timer, path or
       socket starts, and what ran only briefly (a boot-time job).
+  host_evidence_unit_restarted_timestamp_seconds{name}
+      Each such unit that runs now because it ended by itself and systemd started it
+      again (NRestarts, which a start by hand or a deploy sets back to 0): when this run
+      began. It is neither failed nor stopped, so nothing above names it: every
+      container of a controller was removed and back 10 s later, unseen (2026-12).
+      Left out: a run that began within STOPPED_AFTER of the boot (a service that
+      waited for another), and a login prompt, which ends at each logout.
+  host_evidence_boot_unclean
+      In the first day after a boot: 1 when the host went down without shutting down
+      (power lost, a crash, a reset), 0 after a shutdown, by the login records (wtmp(5):
+      systemd writes a shutdown record on the way down). No series where they do not
+      reach back to the boot before.
+  host_evidence_sel_event_info{place,event}  1
+      In the first hour after an unclean boot, the last SEL_ENTRIES entries of the BMC's
+      event log (ipmitool sel elist), read once: what the hardware saw. No BMC or no
+      ipmitool: no series.
   host_evidence_journal_wait_ratio{device,mountpoint,waits_on}
       What each ext4 journal thread (jbd2/<device>) waited on, as the share of this
       run's looks at its kernel stack (LOOKS, a second apart) it was found waiting
@@ -81,9 +97,17 @@ from .exits import CANNOT_RUN
 from .files import write_textfile
 
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "textfile": str, "nvidia_smi": str, "systemctl": str}
-CONFIG_OPTIONAL = {"jobs_only": str, "subuid": str}
+CONFIG_OPTIONAL = {"jobs_only": str, "subuid": str, "wtmp": str, "ipmitool": str, "ipmi_device": str}
 JOBS_ONLY = "/etc/deepops/jobs-only.json"
 SUBUID = "/etc/subuid"
+WTMP = "/var/log/wtmp"
+IPMI_DEVICE = "/dev/ipmi0"
+# struct utmp of utmp(5), 384 bytes on x86-64 and arm64: ut_type and ut_user are read.
+UTMP, UT_USER = 384, slice(44, 76)
+RUN_LVL, BOOT_TIME = 1, 2
+SEL_ENTRIES = 10
+# When after an unclean boot the BMC's log is read: the BMC and its driver are up.
+SEL_AFTER, SEL_UNTIL = 180, 3600
 USER_SLICE = re.compile(r"^user-(\d+)\.slice$")
 # memory.stat's counts of what cannot be dropped under pressure.
 HELD = ("anon", "shmem")
@@ -92,7 +116,8 @@ ENDED = {"1": "status", "2": "signal", "3": "signal"}
 TIMEOUT = 15
 # How long a unit must have run for its stop to be one: a job of the boot runs seconds.
 STOPPED_AFTER = 600
-STOPPED = "Id,LoadState,ActiveState,Type,RemainAfterExit,TriggeredBy,ActiveEnterTimestampMonotonic,InactiveEnterTimestampMonotonic"
+STOPPED = "Id,LoadState,ActiveState,Type,RemainAfterExit,TriggeredBy,ActiveEnterTimestampMonotonic,InactiveEnterTimestampMonotonic,NRestarts"
+LOGIN_PROMPT = re.compile(r"(serial-|container-|console-)?getty(@|[.])")
 # How often a run looks at the journal threads' stacks, and how far apart (seconds): a
 # stall of a few seconds is seen by some of them.
 LOOKS = 5
@@ -322,17 +347,90 @@ def failed_units(systemctl):
     return out
 
 
-def stopped_units(systemctl):
-    """The units the host starts at boot that ran and were stopped (see the module's
-    text), or [] where SYSTEMCTL does not answer."""
+def boot_units(systemctl):
+    """{unit: its STOPPED properties} of the units the host starts at boot, or {} where
+    SYSTEMCTL does not answer."""
     listed = answer([systemctl, "list-dependencies", "--plain", "--all", "--no-pager", "default.target"],
                     "systemctl list-dependencies")  # fmt: skip
     names = unit_guard.wanted(listed or "")  # the units the boot target pulls in
     if not names:
-        return []
+        return {}
     shown = answer([systemctl, "show", "--no-pager", f"--property={STOPPED}", "--", *names], "systemctl show")
+    return unit_guard.parse(shown or "")
+
+
+def boot_unclean(wtmp):
+    """Whether the host went down without a shutdown before its last boot, by WTMP and
+    the one rotated before it (WTMP.1); None where they hold no earlier boot."""
+    booted = False
+    for path in (wtmp, wtmp + ".1"):
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+        except OSError:
+            continue
+        for at in range(len(data) // UTMP * UTMP - UTMP, -1, -UTMP):
+            kind = int.from_bytes(data[at : at + 2], sys.byteorder)
+            if kind == BOOT_TIME:
+                if booted:
+                    return True
+                booted = True
+            elif kind == RUN_LVL and booted and data[at : at + UTMP][UT_USER].rstrip(b"\0") == b"shutdown":
+                return False
+    return None
+
+
+def sel_events(ipmitool):
+    """The last entries of the BMC's event log, newest last: "12/07/2026 16:45:12 Power
+    Supply PS1, Power Supply AC lost, Asserted"."""
     out = []
-    for name, unit in unit_guard.parse(shown or "").items():
+    for line in lines(answer([ipmitool, "sel", "elist", "last", str(SEL_ENTRIES)], "ipmitool sel")):
+        _, *cells = [cell.strip() for cell in line.split("|")]
+        if len(cells) >= 3:
+            out.append(f"{cells[0]} {cells[1]} " + ", ".join(c for c in cells[2:] if c))
+    return out
+
+
+def boot_facts(cfg, uptime):
+    """{series: value} of how the host came to this boot (see the module's text)."""
+    unclean = boot_unclean(cfg.get("wtmp", WTMP)) if uptime < 86400 else None
+    if unclean is None:
+        return {}
+    values = {prom.key("host_evidence_boot_unclean"): int(unclean)}
+    ipmitool = cfg.get("ipmitool", "ipmitool")
+    if unclean and SEL_AFTER <= uptime < SEL_UNTIL and os.path.exists(cfg.get("ipmi_device", IPMI_DEVICE)):
+        name = "host_evidence_sel_event_info"
+        kept = {k: 1 for k in prom.parse(read(cfg["textfile"]) or "") if k[0] == name}
+        if not kept and shutil.which(ipmitool):  # once: the BMC is slow, and nothing changes
+            kept = {
+                prom.key(name, place=f"{n:02}", event=e): 1 for n, e in enumerate(sel_events(ipmitool), 1)
+            }
+        values.update(kept)
+    return values
+
+
+def restarted_units(units, uptime):
+    """{unit: seconds since it began to run} of UNITS that ended by themselves and were
+    started again by systemd (see the module's text). UPTIME: seconds since boot."""
+    out = {}
+    for name, unit in units.items():
+        if unit.get("ActiveState") != "active" or LOGIN_PROMPT.match(name):
+            continue
+        restarts, began = unit.get("NRestarts", ""), unit.get("ActiveEnterTimestampMonotonic", "")
+        if (
+            restarts.isdigit()
+            and began.isdigit()
+            and int(restarts)
+            and int(began) >= STOPPED_AFTER * 1_000_000
+        ):
+            out[name] = uptime - int(began) / 1e6
+    return out
+
+
+def stopped_units(units):
+    """The units of UNITS (boot_units) that ran and were stopped (see the module's text)."""
+    out = []
+    for name, unit in units.items():
         if unit.get("LoadState") != "loaded" or unit.get("ActiveState") != "inactive":
             continue
         try:  # microseconds since boot; 0 for never
@@ -421,7 +519,7 @@ def nfsd_blocked(proc_root, names):
     return dict(out)
 
 
-def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep):
+def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
     """{series: value} of this host."""
     values = {}
     names = threads(cfg["proc_root"])
@@ -446,11 +544,15 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep):
         # "name" as node_exporter's unit series have it (prom.key takes the series' name first)
         labels = {"name": name, "result": result, "detail": detail}
         values[("host_evidence_unit_failed_info", tuple(sorted(labels.items())))] = 1
-    for name in stopped_units(cfg["systemctl"]):
+    now = time.time() if now is None else now
+    units = boot_units(cfg["systemctl"])
+    for name in stopped_units(units):
         values[("host_evidence_unit_stopped_info", (("name", name),))] = 1
-    values[prom.key("host_evidence_last_success_timestamp_seconds")] = int(
-        time.time() if now is None else now
-    )
+    uptime = time.clock_gettime(time.CLOCK_BOOTTIME) if uptime is None else uptime
+    values.update(boot_facts(cfg, uptime))
+    for name, ago in restarted_units(units, time.clock_gettime(time.CLOCK_MONOTONIC)).items():
+        values[("host_evidence_unit_restarted_timestamp_seconds", (("name", name),))] = int(now - ago)
+    values[prom.key("host_evidence_last_success_timestamp_seconds")] = int(now)
     return values
 
 

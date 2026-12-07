@@ -248,9 +248,11 @@ uv run ansible-playbook -l <nfs server> playbooks/slurm-cluster/nfsd-usage-probe
 
 `host_mount_operation:nfs_response_seconds:mean5m` is each node's mean wait for each
 operation. NfsClientSlow warns when one node's READ or WRITE passes
-`prometheus_nfs_client_slow_ms` (100 ms) for 15 minutes; NfsClientStalled is critical
+`prometheus_nfs_client_slow_ms` (100 ms) for 15 minutes while the others' do not,
+NfsServerSlow when two or more nodes' do for an hour; NfsClientStalled is critical
 when `prometheus_nfs_client_stall_hosts` (2) nodes or more pass
-`prometheus_nfs_client_stall_ms` (1 s) at once for 3 minutes: the server or its disk,
+`prometheus_nfs_client_stall_ms` (1 s) at once for 2 minutes (2-minute means of ten
+requests or more): the server or its disk,
 in a stall too short for the first. It keeps firing for 6 hours after the last stall
 (the others for 15 minutes), so the stalls of one cause, hours apart, are one message.
 

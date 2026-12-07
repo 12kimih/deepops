@@ -94,6 +94,31 @@ class TextfileTests(unittest.TestCase):
         # One series per node and metric: no reason text, so no unbounded labels.
         self.assertEqual(len(re.findall(r"^slurm_node_state\{", text, re.M)), 3)
 
+    def test_a_node_out_of_service_says_since_when_why_and_whose_doing(self):
+        since = {"set": True, "infinite": False, "number": 1000}
+        cases = {
+            "a": (["MIXED", "DRAIN"], "Epilog error", "fault"),
+            "b": (["IDLE", "DRAIN"], "NHC: check_fs_mount: /x not mounted", "fault"),
+            "c": (["DOWN", "NOT_RESPONDING"], "Not responding", "down"),
+            "d": (["MIXED", "DRAIN", "REBOOT_REQUESTED"], "rolling-updates 2026-12", "planned"),
+            "e": (["IDLE", "DRAIN", "MAINTENANCE", "RESERVED"], "x", "planned"),
+            "f": (["IDLE", "DRAIN"], "gpu-diag: memory", "diag"),
+            "g": (["IDLE", "DRAIN"], "fan " + "x" * 200, "hand"),
+            "h": (["IDLE", "MAINTENANCE", "RESERVED"], "", None),
+            "i": (["MIXED"], "an old reason", None),
+        }
+        nodes = [{"name": n, "gres": "", "state": s, "reason": r, "reason_changed_at": since}
+                 for n, (s, r, _) in cases.items()]  # fmt: skip
+        text = metrics.textfile({"jobs": []}, {"nodes": nodes})
+        got = dict(
+            re.findall(
+                r'^slurm_node_out_since_seconds\{node="(\w)",kind="(\w+)",reason="[^"]{1,80}"\} 1000$',
+                text,
+                re.M,
+            )
+        )
+        self.assertEqual(got, {n: kind for n, (_, _, kind) in cases.items() if kind})
+
 
 class WriteTests(unittest.TestCase):
     def test_command_writes_and_keeps_the_old_file_on_failure(self):

@@ -4,6 +4,7 @@ each role's own record expression resolved with the role defaults and a config
 read."""
 
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -40,6 +41,42 @@ def config_dir(test, **group_vars):
     for group, values in group_vars.items():
         (path / "group_vars" / f"{group}.yml").write_text(yaml.safe_dump(values))
     return path
+
+
+class Promised(unittest.TestCase):
+    """What the config says a host does, for the alert that compares it with the host: a
+    window moved in the schedule and never deployed passed its hour unsaid (2026-12)."""
+
+    def promised(self, files=None, **group_vars):
+        path = config_dir(self, **group_vars)
+        for name, text in (files or {}).items():
+            (path / name).write_text(text)
+        tree = settings.Tree(ROOT)
+        config = settings.Config(settings.site_tree(path))
+        rows = component_expected.promised(tree, config, settings.owners(tree, private=True), path)
+        return rows["deepops_maintenance_window_expected_timestamp_seconds"], rows[
+            "deepops_break_glass_expected_info"
+        ]
+
+    def test_the_window_of_the_schedule_and_the_hosts_that_report_last_resort_logins(self):
+        lookup = "{{ lookup('ansible.builtin.file', inventory_dir ~ '/%s.yml') | from_yaml }}"
+        window, hook = self.promised(
+            {"schedule.yml": "maintenance: {start: 2027-01-05T02:00, end: 2027-01-05T03:00}\n"},
+            all={"schedule": lookup % "schedule", "break_glass_users": ["spare"],
+                 "maintenance_window_start": "{{ (schedule | schedule_window('maintenance')).start }}"},
+        )  # fmt: skip
+        start = int(time.mktime(time.strptime("2027-01-05T02:00", "%Y-%m-%dT%H:%M")))
+        self.assertEqual(
+            window, [({"for_host": "login1", "window": "maintenance"}, start)], "slurm-master[0] only"
+        )
+        self.assertEqual([labels["for_host"] for labels, _ in hook], ["login1", "node1", "node2"])
+
+    def test_nothing_set_or_a_window_taken_back_promises_nothing(self):
+        self.assertEqual(self.promised(), ([], []))
+        window, _ = self.promised(
+            all={"maintenance_window_start": "2027-01-05T02:00", "maintenance_window_state": "absent"}
+        )
+        self.assertEqual(window, [])
 
 
 class Expressions(unittest.TestCase):

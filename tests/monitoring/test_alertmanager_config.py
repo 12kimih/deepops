@@ -148,7 +148,8 @@ class Inhibition(unittest.TestCase):
             for r in config()["inhibit_rules"]
         }
         self.assertEqual(
-            rules[(('alertname="NfsClientStalled"',), ('alertname="NfsClientSlow"',))], ["mountpoint"]
+            rules[(('alertname="NfsClientStalled"',), ('alertname=~"NfsClientSlow|NfsServerSlow"',))],
+            ["mountpoint"],
         )
         self.assertEqual(
             rules[

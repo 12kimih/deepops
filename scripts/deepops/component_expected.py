@@ -15,7 +15,9 @@ left unchecked, with the reason.
 
   component_expected.py [--config DIR] textfile [--out FILE]
       node_exporter textfile metrics, deepops_component_expected_{version,source,state}_info
-      {for_host, component, ...} and deepops_component_held_info{component, reason}:
+      {for_host, component, ...}, deepops_component_held_info{component, reason}, and what
+      a host should be doing by the config (PROMISED: the maintenance window it should
+      hold, the last-resort logins it should report):
       roles/prometheus writes them into component_expected_dir at each prometheus.yml
       run, and scripts/deepops/sync.py after each move of the checkouts, so
       ComponentVersionNotPinned, ComponentNotDeployed and ComponentNeverDeployed
@@ -28,6 +30,7 @@ Nothing connects to a host and nothing is decrypted (a vaulted value is unknown)
 """
 
 import os
+import re
 import socket
 import sys
 import tempfile
@@ -121,6 +124,75 @@ def expected(config, owner_map, exprs, hosts=None):
     return out
 
 
+# What the config promises a host does, as a series an alert compares with what the host
+# says it does: {series: (help, playbook whose hosts it is for, labels, value)}, labels and
+# value expressions resolved for the host; no series where the value is empty, 0 or needs
+# what only a run knows. A window moved in the schedule and not deployed passed its hour
+# with nothing to say so (2026-12).
+PROMISED = {
+    "deepops_maintenance_window_expected_timestamp_seconds": (
+        "When the maintenance window a host should hold starts (maintenance_window_start).",
+        "playbooks/utilities/maintenance-window.yml",
+        {"window": "{{ maintenance_window_name }}"},
+        "{{ (maintenance_window_start | string | to_datetime('%Y-%m-%dT%H:%M')).strftime('%s') | int"
+        " if maintenance_window_state == 'present' and maintenance_window_start | string | length > 0 else 0 }}",
+    ),
+    "deepops_break_glass_expected_info": (
+        "A host whose last-resort logins are reported (roles/break_glass; value always 1).",
+        "playbooks/generic/break-glass.yml",
+        {},
+        "{{ 1 if break_glass_users | length > 0 else 0 }}",
+    ),
+}
+
+
+def promised(tree, config, owner_map, config_dir):
+    """{series: [(labels, value)]} of PROMISED."""
+    out = {}
+    for name, (_, playbook, labels, wanted) in PROMISED.items():
+        plays = component_source._load(tree.text(playbook)) or []
+        out[name] = []
+        for host in sorted(config.hosts):
+            values = {k: v for k, (v, _) in config.resolve(host, owner_map).items()}
+            values = with_config_files(values, config_dir)
+            if not any(host in play_hosts(config, play["hosts"], values) for play in plays):
+                continue
+            got = value(wanted, values)
+            if not isinstance(got, Unchecked) and str(got).isdigit() and int(got):
+                out[name].append(
+                    ({"for_host": host, **{k: render(v, values) for k, v in labels.items()}}, int(got))
+                )
+    return out
+
+
+# A setting read from a file of the config (the schedule, the roster).
+CONFIG_FILE = re.compile(r"lookup\('ansible\.builtin\.file', inventory_dir ~ '/([\w.-]+)'\)")
+
+
+def with_config_files(values, config_dir):
+    """VALUES with each lookup of a file beside the inventory replaced by that file's text:
+    no lookup plugin is loaded here, so none of the config's can run a command."""
+    out = dict(values)
+    for name, setting in values.items():
+        for file in CONFIG_FILE.findall(setting) if isinstance(setting, str) else ():
+            path, text = Path(config_dir, file), "_config_file_" + re.sub(r"\W", "_", file)
+            if path.is_file():
+                out[text] = path.read_text()
+                out[name] = out[name].replace(
+                    f"lookup('ansible.builtin.file', inventory_dir ~ '/{file}')", text
+                )
+    return out
+
+
+def play_hosts(config, pattern, values):
+    """targets() of a play's hosts PATTERN, a group's member by place (group[0]) too."""
+    got = render(pattern, values)
+    m = re.fullmatch(r"([\w-]+)\[(\d+)\]", got)
+    if m and not isinstance(got, Unchecked):
+        return set(list(config.group_hosts.get(m[1], ()))[int(m[2]) :][:1])
+    return targets(config, pattern, values)
+
+
 def _components_filter():
     """plugins/filter/components.py, the filter every deploy computes its map with."""
     import importlib.util
@@ -166,9 +238,11 @@ class State:
     """Each host's expected versions and sources, for one deepops tree and config, the
     playbook of each component on each host (an expression resolved there), the
     components the site holds back (deepops_deploy_holds, {name: reason}) and the state
-    the deploy gives each component on each host (desired())."""
+    the deploy gives each component on each host (desired()), and what the config
+    promises (promised())."""
 
-    def __init__(self, versions, sources, playbooks=None, holds=None, states=None):
+    def __init__(self, versions, sources, playbooks=None, holds=None, states=None, promises=None):
+        self.promises = promises or {}
         self.versions, self.sources = versions, sources
         self.playbooks, self.holds, self.states = playbooks or {}, holds or {}, states or {}
 
@@ -251,6 +325,7 @@ def state(config_dir, rev=None, config_rev=None):
         playbooks,
         holds,
         desired(tree, config, owner_map),
+        promised(tree, config, owner_map, config_dir),
     )
 
 
@@ -310,6 +385,9 @@ def textfile(current, playbooks):
     ]
     for name, reason in sorted(current.holds.items()):
         lines.append(f"deepops_component_held_info{{{_labels(component=name, reason=reason)}}} 1")
+    for name, rows in sorted(current.promises.items()):
+        lines += [f"# HELP {name} {PROMISED[name][0]}", f"# TYPE {name} gauge"]
+        lines += [f"{name}{{{_labels(**labels)}}} {number}" for labels, number in rows]
     return "\n".join(lines) + "\n"
 
 
