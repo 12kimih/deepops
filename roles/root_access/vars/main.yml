@@ -1,0 +1,10 @@
+---
+# Root's SSH directory: the break-glass hosts' public keys and the targets'
+# authorized_keys (sshd(8) AUTHORIZED_KEYS FILE FORMAT, root's ~/.ssh).
+_root_access_dir: /root/.ssh
+# The whole authorized_keys the role writes (root_access_lines, tasks/main.yml).
+_root_access_content: |
+  # Managed by roles/root_access: root on {{ root_access_from_hosts | join(', ') }} only.
+  {% for line in root_access_lines %}
+  {{ line }}
+  {% endfor %}

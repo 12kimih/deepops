@@ -1,20 +1,42 @@
 ---
 # Host-based authentication among the members of sshd_hostbased_group (defaults): the
 # files sshd and ssh read, written from every member's current host keys and cluster
-# address; removed when the group is "".
+# address, read in this run (roles/peer_read); removed when the group is "".
+#
+# A member that cannot be read (down, being reinstalled) does not stop the run: its lines
+# stay in each host's files as they are, neither added nor dropped, so it is trusted
+# exactly as before; a member never written before stays out until it can be read.
 - name: Read every member's host keys and addresses
-  ansible.builtin.setup:
-    gather_subset: ["!all", "!min", network, ssh_host_pub_keys]
-  delegate_to: "{{ item }}"
-  delegate_facts: true
-  loop: "{{ groups[sshd_hostbased_group] | default([]) }}"
-  run_once: true
+  ansible.builtin.include_role:
+    name: peer_read
+  vars:
+    peer_read_hosts: "{{ groups[sshd_hostbased_group] | default([]) }}"
+    peer_read_facts: ["!all", "!min", network, ssh_host_pub_keys]
+    peer_read_what: the members' host keys, for host-based authentication
   when: sshd_hostbased_group | length > 0
+
+- name: Read the trust files as they are, for the members not read
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop: ["{{ sshd_hostbased_known_hosts }}", "{{ sshd_hostbased_equiv }}"]
+  register: sshd_hostbased_current
+  failed_when: false
+  when:
+    - sshd_hostbased_group | length > 0
+    - peer_read_unread | default([]) | length > 0
 
 - name: Write the members' trust files
   when: sshd_hostbased_group | length > 0
   vars:
-    sshd_hostbased_members: "{{ hostvars | cluster_addresses(groups[sshd_hostbased_group], cluster_networks) }}"
+    sshd_hostbased_members: "{{ hostvars | cluster_addresses(peer_read_done, cluster_networks, peer_read_output) }}"
+    # The unread members by name and inventory address, and their lines as they are.
+    _unread_names: >-
+      {{ peer_read_unread + (hostvars | inventory_cluster_addresses(peer_read_unread, cluster_networks)).values() | select | list }}
+    _current: >-
+      {{ dict((sshd_hostbased_current.results | default([])) | map(attribute='item')
+              | zip((sshd_hostbased_current.results | default([])) | map(attribute='content', default='') | map('b64decode'))) }}
+    sshd_hostbased_kept_known: "{{ _current[sshd_hostbased_known_hosts] | default('') | ssh_lines_naming(_unread_names) }}"
+    sshd_hostbased_kept_equiv: "{{ _current[sshd_hostbased_equiv] | default('') | ssh_lines_naming(_unread_names) }}"
   block:
     - name: Require every member's cluster address
       ansible.builtin.assert:
@@ -23,7 +45,7 @@
           - sshd_hostbased_members | dict2items | rejectattr('value') | list | length == 0
         fail_msg: >-
           Host-based authentication needs every host it runs on in {{ sshd_hostbased_group }},
-          and an address in cluster_networks for every member (none for:
+          and an address in cluster_networks for every member read (none for:
           {{ sshd_hostbased_members | dict2items | rejectattr('value') | map(attribute='key') | join(', ') or '-' }}).
         quiet: true
 
@@ -33,14 +55,14 @@
         fail_msg: "{{ item }} reported no SSH host key ({{ sshd_hostbased_kinds | join(', ') }})."
         quiet: true
       vars:
-        _facts: "{{ hostvars[item].ansible_facts | default({}) }}"
-      loop: "{{ groups[sshd_hostbased_group] }}"
+        _facts: "{{ peer_read_output[item] }}"
+      loop: "{{ peer_read_done }}"
       run_once: true
 
     - name: Write the members' host keys
       ansible.builtin.template:
         src: ssh_known_hosts.j2
-        dest: /etc/ssh/ssh_known_hosts
+        dest: "{{ sshd_hostbased_known_hosts }}"
         owner: root
         group: root
         mode: "0644"
@@ -48,7 +70,7 @@
     - name: Write the members sshd trusts
       ansible.builtin.template:
         src: shosts.equiv.j2
-        dest: /etc/ssh/shosts.equiv
+        dest: "{{ sshd_hostbased_equiv }}"
         owner: root
         group: root
         mode: "0644"
@@ -80,7 +102,7 @@
 # Off: the files go, where this role wrote them (a site's own known hosts file stays).
 - name: Find the trust files this role wrote
   ansible.builtin.command:
-    argv: [grep, -l, -F, "roles/sshd", /etc/ssh/ssh_known_hosts, /etc/ssh/shosts.equiv, "{{ sshd_hostbased_client_file }}"]
+    argv: [grep, -l, -F, "roles/sshd", "{{ sshd_hostbased_known_hosts }}", "{{ sshd_hostbased_equiv }}", "{{ sshd_hostbased_client_file }}"]
   register: sshd_hostbased_ours
   changed_when: false
   failed_when: sshd_hostbased_ours.rc > 2

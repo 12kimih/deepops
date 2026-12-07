@@ -158,6 +158,14 @@
    has (a registered result, the package facts): the modules install only what is
    missing, and a skipped install names nothing, so in a whole run its packages would
    leave the record. An exception stays with its reason in INSTALL_GATED_OK.
+36. A task that reads from other hosts, delegated over a loop of hosts with run_once,
+   is roles/peer_read's alone: a run_once task whose result is failed or unreachable
+   marks every host of the play failed without counting it (ansible-core's linear
+   strategy), so one host that was down stopped ingress-policy.yml, sshd.yml and
+   root-access.yml everywhere, even with -l (2026-12). peer_read reads each host on its
+   own and names the ones it could not read. A delegation to the controller
+   (localhost) is not such a read; an exception stays with its reason in
+   RUN_ONCE_PROBE_OK.
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
@@ -481,6 +489,14 @@ HOST_STATE = re.compile(
     r"\.(?:rc|stdout|stdout_lines|stat|results)\b|\bis (?:not )?(?:changed|failed|skipped)\b"
     r"|ansible_facts\.packages|_missing\b|_installed\b"
 )
+# (file, task): a run_once read delegated over a loop of hosts that must stop the run
+# when one host cannot be read (rule 36).
+RUN_ONCE_PROBE_OK = {
+    ("roles/site_secrets/tasks/main.yml", "Read the installed copies to adopt"): (
+        "a secret installed on a host is adopted, never replaced: when its host cannot be"
+        " read the run stops, or a new secret would be made over the installed one"
+    ),
+}
 INSTALL_GATED_OK = {
     "roles/deepops_chrony/tasks/absent.yml": "puts systemd-timesyncd back only where chrony is taken away",
     "roles/nvidia-mig-manager/tasks/main.yml": "a downloaded package file, only on a MIG-capable GPU",
@@ -1124,6 +1140,22 @@ class TaskRules(unittest.TestCase):
                     offenders.append(f"{rel(path)}: {task.get('name')}: {target}")
         scan.check(self)
         self.assertEqual(offenders, [], "delegate to a value that falls back to a host")
+
+    def test_reads_from_other_hosts_go_through_peer_read(self):
+        offenders, scan = [], Scan(RUN_ONCE_PROBE_OK, minimum=MINIMUM_FILES)
+        for path in map(scan.seen, ansible_files()):
+            if rel(path).startswith("roles/peer_read/"):
+                continue
+            for task in tasks(path):
+                looped = "loop" in task or any(key.startswith("with_") for key in task)
+                target = str(task.get("delegate_to") or "").strip()
+                if not (task.get("run_once") and target and looped) or target in ("localhost", "127.0.0.1"):
+                    continue
+                if scan.excuse((rel(path), task.get("name"))):
+                    continue
+                offenders.append(f"{rel(path)}: {task.get('name')}: delegate_to {target}")
+        scan.check(self)
+        self.assertEqual(offenders, [], "read other hosts with include_role: peer_read")
 
     def test_no_handler_includes_a_role(self):
         # ansible-core refuses include_role in a handler, also through an included task

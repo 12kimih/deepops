@@ -1,0 +1,66 @@
+"""The lines of SSH trust files that name given hosts, to keep a peer's lines as they are
+when it cannot be read in a run (roles/peer_read: peer_read_unread), and root's
+break-glass lines (roles/root_access).
+
+text | ssh_lines_naming(names)          -> the lines whose first field (comma-separated
+                                           names, known_hosts(5) and shosts.equiv) holds
+                                           one of NAMES, comments and blanks aside
+text | authorized_keys_from(addresses)  -> the authorized_keys lines whose from= option
+                                           (sshd(8) AUTHORIZED_KEYS FILE FORMAT) is one of
+                                           ADDRESSES
+hostvars | root_access_sources(hosts)   -> {host: the address it connects from}: its
+                                           root_access_source, else its ansible_host
+output | root_access_key_lines(sources) -> one from="<source>" line per public key in
+                                           OUTPUT ({host: its *.pub files' text})
+
+Standard library only.
+"""
+
+import re
+
+FROM = re.compile(r'(?:^|,)from="([^"]*)"')
+
+
+def _lines(text):
+    return [line for line in (text or "").splitlines() if line.strip() and not line.lstrip().startswith("#")]
+
+
+def ssh_lines_naming(text, names):
+    wanted = {str(n) for n in names or [] if str(n)}
+    return [line for line in _lines(text) if wanted & set(line.split()[0].split(","))]
+
+
+def authorized_keys_from(text, addresses):
+    wanted = {str(a) for a in addresses or [] if str(a)}
+    out = []
+    for line in _lines(text):
+        match = FROM.search(line.split()[0])
+        if match and match.group(1) in wanted:
+            out.append(line)
+    return out
+
+
+def root_access_sources(hostvars, hosts):
+    return {
+        host: str(hostvars[host].get("root_access_source") or hostvars[host].get("ansible_host") or host)
+        for host in hosts or []
+    }
+
+
+def root_access_key_lines(output, sources):
+    return [
+        f'from="{sources[host]}" {key.strip()}'
+        for host in sources
+        for key in str((output or {}).get(host, "")).splitlines()
+        if key.strip()
+    ]
+
+
+class FilterModule:
+    def filters(self):
+        return {
+            "ssh_lines_naming": ssh_lines_naming,
+            "authorized_keys_from": authorized_keys_from,
+            "root_access_sources": root_access_sources,
+            "root_access_key_lines": root_access_key_lines,
+        }

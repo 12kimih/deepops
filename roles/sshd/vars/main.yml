@@ -2,6 +2,10 @@
 # Host-based authentication (sshd_hostbased_group): the client side, and the host key
 # types the members' known hosts list, strongest first (DSA is gone from OpenSSH).
 sshd_hostbased_client_file: /etc/ssh/ssh_config.d/20-hostbased.conf
+# The members' host keys (ssh(1) GLOBAL_KNOWN_HOSTS_FILE) and the hosts sshd trusts for
+# host-based logins (sshd(8) shosts.equiv): the paths both read by default.
+sshd_hostbased_known_hosts: /etc/ssh/ssh_known_hosts
+sshd_hostbased_equiv: /etc/ssh/shosts.equiv
 sshd_hostbased_kinds: [ed25519, ecdsa, rsa]
 # The door's keys: one file per account, root's (sshd_door_users, sshd_door_keys).
 sshd_door_keys_dir: /etc/ssh/door_keys
@@ -11,6 +15,6 @@ sshd_door_keys_dir: /etc/ssh/door_keys
 sshd_items: >-
   {{ ['file:/etc/ssh/sshd_config.d/10-deepops.conf']
      + (['edit:/etc/ssh/sshd_config'] if ansible_facts.os_family == 'Debian' else [])
-     + (['file:/etc/ssh/ssh_known_hosts', 'file:/etc/ssh/shosts.equiv', 'file:' ~ sshd_hostbased_client_file]
+     + (['file:' ~ sshd_hostbased_known_hosts, 'file:' ~ sshd_hostbased_equiv, 'file:' ~ sshd_hostbased_client_file]
         if sshd_hostbased_group | length > 0 else [])
      + (['dir:' ~ sshd_door_keys_dir] if sshd_door_port | int > 0 else []) }}

@@ -66,9 +66,10 @@ ingress_policy_neighbour_metrics_interval: 60s
 # A neighbour counts as answered across interfaces while its entry is younger than this.
 ingress_policy_neighbour_recent_seconds: 900
 
-# Refuse to turn the filter on when the SSH session Ansible (or its operator) came in on
-# would be cut: neither from the cluster's networks or a trusted interface nor to an
-# open port.
+# Judge every SSH session into the host before the filter loads: refuse when the one
+# Ansible came in on, or one of the operator's (the account running Ansible), could not be
+# opened again (not from the trusted sources with the declared MAC, not over a trusted
+# interface, not to an open port); warn of other people's.
 ingress_policy_lockout_check: true
 
 # A changed table loads with a way back (roles/way_back through roles/nft_table): the host
