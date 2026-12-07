@@ -8,6 +8,9 @@
     config_dirs: "{{ stale_files_config_dirs }}"
     manifests: "{{ source_build_manifests }}"  # what a build from source installed is owned
     ignore: "{{ stale_files_ignore }}"
+    # What each copy held, kept in the run's record with its removal.
+    copy_diffs: true
+    diff_skip: "{{ stale_files_diff_skip }}"
     # What deepops records writing (roles/component_record) is its own, not a leftover.
     records: "{{ deepops_component_record }}"
   register: stale_files_result
@@ -16,6 +19,7 @@
   ansible.builtin.debug:
     msg:
       removed_or_found: "{{ stale_files_result.stale }}"
+      copies_held: "{{ stale_files_result.diffs | dict2items | selectattr('value.diff', 'defined') | items2dict }}"
       refused_held_by_a_package_or_role: "{{ stale_files_result.refused }}"
       unowned_unmatched: "{{ stale_files_result.unowned }}"
       audit: "{{ stale_files_result.audit }}"

@@ -94,6 +94,9 @@ pcie_acs_service: disable-acs.service
 # the node takes jobs again (roles/nhc check_units_kept).
 units_kept_program: /usr/local/libexec/units-kept
 units_kept_snapshot: /var/lib/os-updates/units-before-upgrade.json
+# Removes the copies package upgrades leave beside configuration files, after each dpkg
+# run (cluster_tools.package_copies, roles/os_updates).
+package_copies_program: /usr/local/libexec/package-copies
 # Holds the host's power management at full performance, at boot and on a timer, and
 # reports what it found (roles/power_policy).
 power_policy_program: /usr/local/sbin/power-policy

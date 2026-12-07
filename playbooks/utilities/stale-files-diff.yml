@@ -1,9 +1,8 @@
 ---
-# What each hand copy the site declares for removal holds against the file it shadows
-# (roles/stale_files tasks_from: diff): stale_files_site_rules and
-# stale_files_site_rules_here, the paths they match now, each as a unified diff from the
-# managed file to the copy, read in the run's record (ARA) before the deploy's
-# host-baseline run removes them. Changes nothing. A copy or file not readable by
+# What the next host-baseline or leftovers run removes (roles/stale_files tasks_from: diff:
+# the host rules, stale_files_site_rules and stale_files_site_rules_here), each copy as a
+# unified diff from the file it shadows, and what each package's configuration file
+# changed by no role sets, read in the run's record (ARA) first. Changes nothing. A copy or file not readable by
 # everyone (a secret's mode) or under stale_files_diff_skip is named and never shown; a
 # path a package or a role holds is listed as refused.
 #

@@ -76,7 +76,8 @@ reboots each as it empties and returns it to service. See
 | `utilities/stale-files.yml` | slurm-cluster | what retired installs left behind and what no package, rule or component claims; changes nothing |
 | `utilities/site-facts.yml` | slurm-cluster | what only root can read, into the run history: each BMC's cipher suites and which ones a session opens, the forwarding state, the sockets listening beyond loopback with their uids, the RAID controller's background checks and cache policy, and which BMCs answer on each BMC network leg; changes nothing |
 | `utilities/nfs-tls-test.yml` | slurm-node | on the two compute nodes it is given, a two-node test of NFS with mutual TLS on throwaway exports, with its verdict and measurements; removes all it added; see [nfs-tls.md](nfs-tls.md) |
-| `utilities/stale-files-diff.yml` | all | each hand copy the site declares for removal (`stale_files_site_rules`, `stale_files_site_rules_here`) as a diff against the file it shadows, never a file that may hold a secret; changes nothing; see [host-drift.md](host-drift.md) |
+| `utilities/stale-files-diff.yml` | all | what the next `host-baseline.yml` or `leftovers.yml` removes, each copy as a diff against the file it shadows, and what each configuration file changed by no role sets, never a file that may hold a secret; changes nothing; see [host-drift.md](host-drift.md) |
+| `generic/leftovers.yml` | all | only the removals of leftovers `host-baseline.yml` and the driver role also do: no package goes, no service restarts, no reboot; see [host-drift.md](host-drift.md) |
 
 ## GPUs
 

@@ -11,6 +11,9 @@
 - name: Install the full upgrade and Slurm's reboot program
   ansible.builtin.include_tasks: upgrade_command.yml
 
+- name: Clean up after each package run
+  ansible.builtin.include_tasks: package_copies.yml
+
 # apt keeps every package it downloads (/var/cache/apt/archives) unless told not to:
 # Ubuntu's `apt` command deletes them after installing, apt-get and python-apt (Ansible's
 # apt module, unattended-upgrades) do not, and the daily apt job cleans nothing while

@@ -1,0 +1,50 @@
+---
+# The copies dpkg, ucf and package scripts leave beside configuration files go after each
+# dpkg run, whoever ran it: unattended upgrades, a rolling update's, a deploy's install, a
+# person's (cluster_tools.package_copies says which; the journal keeps what each held).
+- name: Install the command that removes the copies upgrades leave
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ package_copies_program }}"
+      module: cluster_tools.package_copies
+
+- name: Install the unit that removes the copies upgrades leave
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/package-copies.service
+    content: |
+      # Managed by roles/os_updates.
+      [Unit]
+      Description=Remove the copies package upgrades leave beside configuration files
+
+      [Service]
+      Type=oneshot
+      TimeoutStartSec=15min
+      ExecStart={{ package_copies_program }} --records {{ deepops_component_record }}
+      Nice=10
+    owner: root
+    group: root
+    mode: "0644"
+  register: os_updates_package_copies_unit
+
+- name: Read the changed unit
+  systemd_unit:
+    daemon_reload: true
+  when:
+    - os_updates_package_copies_unit is changed
+    - ansible_facts.service_mgr == 'systemd'
+
+# --no-block: dpkg does not wait; || true: a host without systemd (a container) still
+# installs packages.
+- name: Remove the copies after each dpkg run
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/55deepops-package-copies
+    content: |
+      // Managed by DeepOps (roles/os_updates).
+      DPkg::Post-Invoke { "systemctl start --no-block package-copies.service >/dev/null 2>&1 || true"; };
+    owner: root
+    group: root
+    mode: "0644"
+    validate: apt-config -c %s dump

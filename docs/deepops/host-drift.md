@@ -19,7 +19,7 @@ cluster_tools package beside its own modules).
 |---|---|---|
 | `unowned_config` | hand | a file in `host_audit_config_dirs` (roles/deepops_paths: profile.d, cron, sudoers.d, apt, sysctl.d, modprobe.d, udev, `/usr/local/{bin,sbin,libexec}`, ...) no package owns and no component record claims |
 | `unit_overrides` | hand | a unit file or drop-in under `/etc/systemd/system` no package owns |
-| `prompt_copies` | hand | `.dpkg-old`, `.ucf-dist`, `.bak` and the like under `/etc` that still differ from the file they sit beside (see below) |
+| `prompt_copies` | hand | `.dpkg-old`, `.ucf-dist`, `.bak` and the like under `/etc` (see below) |
 | `changed_conffiles` | hand | a package's conffile changed from what it ships (`dpkg --verify`), unless a role records it as its edit or its own service rewrites it (`host_drift_data_conffiles`: a database the package ships as a conffile, such as Dex's) |
 | `hand_apt` | hand | an apt run a person typed in the last `host_drift_apt_days` (apt's history; `host_drift_apt_tools` names the tools' command lines, see below) |
 | `pam` | hand | a `/etc/pam.d/common-*` line pam-auth-update wrote but the file no longer has, a record that differs from what it wrote, or `pam_systemd` where sshd adopts logins into Slurm jobs |
@@ -29,9 +29,11 @@ cluster_tools package beside its own modules).
 | `deepops_unrecorded` | info | a file a deepops role wrote (its name or text says so) that no component record claims: the role's gap |
 
 A link to a package's own file (a maintainer script's, such as landscape's motd) is
-not a hand change. The slow kind (`changed_conffiles`) is
-read every `host_drift_full_hours` (24); between, each file found then is read again, so
-one put back is no item; what a
+not a hand change, nor is a file that says an installed package's script generated it
+when that script names it (screen's tmpfiles entry), nor a backup such a script keeps to
+put back when its package goes (systemd-resolved's copy of `/etc/resolv.conf`). The slow
+kind (`changed_conffiles`) is read every `host_drift_full_hours` (24); between, each file
+found then is read again, so one put back is no item; what a
 package owns or a record claims is applied at every run, so a deploy that records a file
 clears it at the next hourly run, not the next full one.
 
@@ -48,15 +50,22 @@ apt module, which no option of its own can mark, is known by its exact command l
 the module's options is still a person's. Runs from before the mark are settled like
 any other item, by date (below).
 
-A package upgrade leaves a prompt copy beside a configuration file someone changed: its
-own version as `.dpkg-dist` or `.ucf-dist`, or the old file as `.dpkg-old`. The
-host-baseline run (roles/stale_files, rule type `prompt_copies`) removes a copy that
-holds nothing the host lacks: one equal to the file, or a package's offer beside a file
-that is already what the installed package ships. One that still differs stays in this
-list until a person has read it; then a rule for that host lets it go
-(`stale_files_site_rules_here` in its host_vars). The lasting fix is the role's: a
+A package upgrade leaves copies beside a configuration file: the version it replaced
+(`.dpkg-old`, `.ucf-old`, adduser's `.update-old`), or its own version beside a changed
+file (`.dpkg-dist`, `.ucf-dist`). The first goes; the second goes once the file is what
+the installed package ships or a role's record claims it. apt starts
+`package-copies.service` after each dpkg run (roles/os_updates), so an upgrade cleans up
+after itself whoever ran it, and `journalctl -u package-copies` keeps what each copy held;
+the host-baseline run (roles/stale_files, rule type `prompt_copies`) does the same, and
+also takes an editor's copy equal to its file. What stays is a hand change: a package's
+version beside a file changed by hand, or a hand copy that differs, which a rule for that
+host lets go once read (`stale_files_site_rules_here` in its host_vars). dpkg's working
+files (`.dpkg-new`, `.dpkg-tmp`) are never touched. The lasting fix is the role's: a
 setting written to a drop-in (`*.d/`) leaves the package's file as shipped, and no
 upgrade leaves a copy.
+
+`playbooks/generic/leftovers.yml` runs only these removals, without the rest of
+host-baseline: no package goes, no service restarts, no reboot.
 
 `sudo host-drift show` on the host prints the last run's whole list, by kind, and the
 allowances that matched nothing.
@@ -92,8 +101,8 @@ host) or `stale_files_site_rules_here` (one host), the rule types of
 name, `glob`); the host-baseline run removes what they match, once (a later run finds
 nothing). A path a package owns, a build's manifest lists or a component record claims
 stops that run before anything is removed, naming it: the site's rules carry
-`owned: refuse`. Before declaring one, `playbooks/utilities/stale-files-diff.yml` shows
-each path the rules match against the file it shadows (by its name: a `.bak` or editor
+`owned: refuse`. Before that, `playbooks/utilities/stale-files-diff.yml` shows what each
+package's configuration file changed by no role sets, and each path the rules match against the file it shadows (by its name: a `.bak` or editor
 copy, a dated copy such as `name.2025-01-31` or `name.20250131_120000`, Ansible's backup)
 as a unified diff in the run's record, read-only; a copy or file not readable by everyone
 (a secret's mode) or under `stale_files_diff_skip` is named and never shown. What deepops' own roles write or

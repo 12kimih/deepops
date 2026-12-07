@@ -246,6 +246,20 @@ class Evidence(unittest.TestCase):
             path = self.put("apt/00trustcdrom", text)
             self.assertEqual(mod.match_rule(rule), [path] if goes else [], text)
 
+    def test_the_installers_and_fwupds_leftovers_go_only_as_they_wrote_them(self):
+        rules = {
+            r["pattern"]: r for r in role_defaults("stale_files")["stale_files_host_rules"] if "pattern" in r
+        }
+        line = 'Aptitude::Get-Root-Command "sudo:/usr/bin/sudo";\n'
+        for text, goes in ((line, True), (line + 'APT::Get::Assume-Yes "true";\n', False)):
+            path = self.put("apt/00aptitude", text)
+            found = mod.match_rule({**rules["00aptitude"], "dirs": [str(self.tmp / "apt")]})
+            self.assertEqual(found, [path] if goes else [], text)
+        old = self.put("fwupd/uefi_capsule.conf.old")
+        self.put("fwupd/fwupd.conf")
+        [rule] = [r for r in rules.values() if r["dirs"] == ["/etc/fwupd"]]
+        self.assertEqual(mod.match_rule({**rule, "dirs": [str(self.tmp / "fwupd")]}), [old])
+
     def test_ansible_backup_copies_are_told_by_their_name(self):
         name = next(
             r["pattern"]
@@ -261,21 +275,23 @@ class Evidence(unittest.TestCase):
         rule = {"type": "files", "dirs": [str(self.tmp / "etc")], "pattern": name}
         self.assertEqual(mod.match_rule(rule), [copy])
 
-    def test_prompt_copies_go_only_when_they_hold_nothing_the_host_lacks(self):
+    def test_prompt_copies_go_only_when_they_hold_nothing_the_host_needs(self):
         self.put("etc/chrony/chrony.conf", "pool a\n")
         same = self.put("etc/chrony/chrony.conf.ucf-old", "pool a\n")
         grub = self.put("etc/default/grub", "GRUB_TIMEOUT=0\n")
         offer = self.put("etc/default/grub.ucf-dist", "GRUB_TIMEOUT=10\n")
         self.put("etc/sudoers", "root ALL=(ALL) ALL\n")
-        self.put("etc/sudoers.dpkg-old", "someone ALL=(ALL) ALL\n")
+        old = self.put("etc/sudoers.dpkg-old", "someone ALL=(ALL) ALL\n")
+        self.put("etc/sudoers.bak", "someone ALL=(ALL) ALL\n")
         rule = {"type": "prompt_copies", "dirs": [str(self.tmp / "etc")]}
         with mock.patch.object(mod, "shipped_checksums", return_value={}):
-            self.assertEqual(mod.match_rule(rule), [same])
+            self.assertEqual(mod.match_rule(rule), sorted([same, old]))
+            self.assertEqual(mod.match_rule(rule, {grub}), sorted([same, old, offer]), "a role writes it")
         import hashlib
 
         md5 = hashlib.md5(Path(grub).read_bytes(), usedforsecurity=False).hexdigest()
         with mock.patch.object(mod, "shipped_checksums", return_value={grub: md5}):
-            self.assertEqual(mod.match_rule(rule), sorted([same, offer]))
+            self.assertEqual(mod.match_rule(rule), sorted([same, old, offer]))
 
     def test_shipped_checksums_read_dpkg_and_ucf(self):
         out = " /etc/a.conf 0123\n /etc/gone.conf 4567 obsolete\n\n /etc/b.conf 89ab\n"
