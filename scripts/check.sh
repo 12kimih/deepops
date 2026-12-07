@@ -50,6 +50,9 @@ if [ -z "${DEEPOPS_CHECK_UV:-}" ]; then
     # A worktree's .venv is a link to the environment of its uv.lock, shared with the
     # worktrees at the same lock: a changed lock moves the link first, so uv never
     # changes an environment under the others (scripts/deepops/worktree.py).
+    # shellcheck source=scripts/deepops/scratch.sh
+    . scripts/deepops/scratch.sh
+    local_caches || exit 2  # before uv, whose cache is one of them
     if [ -L .venv ]; then python3 scripts/deepops/worktree.py env --quiet .; fi
     DEEPOPS_CHECK_UV=1 exec uv run --locked -- scripts/check.sh "$@"
 fi

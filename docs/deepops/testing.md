@@ -94,6 +94,11 @@ is predictable, so it is used only as the account's own directory (`private_dir`
 0700, a link or a directory another account owns refused, with what to do); the
 check slots below live in it.
 
+The caches the checks read (uv, pip, pre-commit, Go, Python bytecode
+where a prefix is set, `XDG_CACHE_HOME`) move to `<scratch root>/cache` when they are on
+another filesystem than the scratch root, such as a busy shared home (`local_caches`);
+the first run there fills them.
+
 At most a few checks of one account run at once on a host, however they were started
 (a commit hook, by hand, `scripts/push.sh` and its train): each first holds a check slot,
 a file under `<scratch root>/check-slots` locked with flock for its life, which the

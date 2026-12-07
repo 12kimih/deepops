@@ -6,6 +6,7 @@
 #                                   <variable> (never $(...): the lock is this shell's)
 #   scratch_drop "${dir}"           remove it (from the caller's EXIT trap)
 #   private_dir <path>              make PATH this account's own directory, or refuse
+#   local_caches                    the tools' caches on the root's filesystem (below)
 #
 # A trap removes a directory only when the script gets to run it. A run killed outright
 # (SIGKILL from a timeout, a closed session's process group) left its mktemp directory in
@@ -230,4 +231,42 @@ check_pass_key() {
 
 check_pass_file() {
     printf '%s/deepops-check-passes/%s\n' "$(git rev-parse --path-format=absolute --git-common-dir)" "$1"
+}
+
+# The caches the checks read, on the scratch root's filesystem: a home may be a shared,
+# busy or capped disk (a push held the queue 15 minutes while `go vet` waited on
+# ~/.cache/go-build, and one role's lint opened 3,000 files under a home bytecode cache).
+# A cache that resolves to another filesystem moves under <root>/cache, for this process
+# and what it starts; one already on that filesystem stays (CI's restored uv cache). It
+# fills again by itself when it is gone.
+#
+#   local_caches   export the variables of the caches that move
+_filesystem() {  # the device of PATH, or of its nearest directory that exists
+    local path="$1"
+    while [ ! -e "${path}" ] && [ "${path}" != / ] && [ "${path}" != . ]; do path="$(dirname -- "${path}")"; done
+    stat -L -c %d -- "${path}"
+}
+
+local_caches() {
+    local root xdg here pair name current
+    root="$(scratch_root)"
+    mkdir -p -- "$(dirname -- "${root}")"
+    private_dir "${root}" && private_dir "${root}/cache" || return 1
+    here="$(_filesystem "${root}")"
+    xdg="${XDG_CACHE_HOME:-${HOME}/.cache}"
+    # Each with the default its tool uses; XDG_CACHE_HOME is ansible-lint's and others'.
+    local -a caches=(
+        "UV_CACHE_DIR=${UV_CACHE_DIR:-${xdg}/uv}"
+        "PIP_CACHE_DIR=${PIP_CACHE_DIR:-${xdg}/pip}"
+        "PRE_COMMIT_HOME=${PRE_COMMIT_HOME:-${xdg}/pre-commit}"
+        "GOCACHE=${GOCACHE:-${xdg}/go-build}"
+        "GOMODCACHE=${GOMODCACHE:-${GOPATH:-${HOME}/go}/pkg/mod}"
+        "XDG_CACHE_HOME=${xdg}"
+    )
+    # Unset, bytecode goes beside its source, where the checkout is.
+    [ -z "${PYTHONPYCACHEPREFIX:-}" ] || caches+=("PYTHONPYCACHEPREFIX=${PYTHONPYCACHEPREFIX}")
+    for pair in "${caches[@]}"; do
+        name="${pair%%=*}" current="${pair#*=}"
+        [ "$(_filesystem "${current}")" = "${here}" ] || export "${name}=${root}/cache/${name}"
+    done
 }
