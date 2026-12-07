@@ -9,7 +9,7 @@ long they held it while others waited, and the rule's steps over that.
     judged_share(prom)     -> the share Prometheus' rule judges by, None without its rule
     parts(item)            -> their sources there, the largest first: jobs, login
                               processes and the rest of each node's logins
-    dm_text(item, share, slow, window, cancel)   cancel_lines(jobs, at, after)
+    dm_text(item, share, slow, window, cancel)   cancel_lines(jobs, at, after, now)
     report_lines(jobs, after)   the same of a cancel on report only
     cancelled_text(item, jobs, share, slow, window, after)
     notice_seconds(minutes, after_hours, warn_hours) -> the time held their DM goes at
@@ -33,10 +33,9 @@ cluster_tools.usage_report --io tells the people, cancels and records them for t
 status channel's day message. Python 3.9 or newer, standard library only.
 """
 
-import time
 from collections import defaultdict
 
-from . import enforcement
+from . import dates, enforcement
 from .disk_report import host_of
 from .render import span
 from .slack import escape
@@ -288,13 +287,13 @@ def notice_seconds(minutes, after_hours=0, warn_hours=0):
     return (after_hours - warn_hours) * 3600 if after_hours > 0 else minutes * 60
 
 
-def cancel_lines(jobs, at, after):
+def cancel_lines(jobs, at, after, now):
     """What the DM adds for a person whose sources JOBS (targets) the rule will cancel,
     as facts: the time held the cancel comes at (AFTER seconds), the clock time that is
-    if they keep holding the mount (AT), and the jobs and processes. The cancel's guards (ladder.cancel_due,
+    if they keep holding the mount (AT, its day too when not NOW's), and the jobs and processes. The cancel's guards (ladder.cancel_due,
     MATERIAL) only ever spare a job, so the DM does not list them (owner 2026-12-05: the
     conditions read as too many); the docs' rule page does."""
-    return [f"자동 취소: 누적 {span(after)} (지속 시 {time.strftime('%H:%M', time.localtime(at))})",
+    return [f"자동 취소: 누적 {span(after)} (지속 시 {dates.moment(at, now)})",
             *(f"- {source_name(j)}" for j in jobs)]  # fmt: skip
 
 

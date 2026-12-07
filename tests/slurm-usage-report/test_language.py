@@ -173,7 +173,7 @@ class Language(unittest.TestCase):
         for item in (jobs_and_login, {**jobs_and_login, "jobs": []}):
             jobs = io_report.targets(item, 0.4)
             said = io_report.dm_text(
-                item, 0.4, ["n1"], 10800, io_report.cancel_lines(jobs, 0, 3600) if jobs else ()
+                item, 0.4, ["n1"], 10800, io_report.cancel_lines(jobs, 0, 3600, 0) if jobs else ()
             )
             self.assertKorean("I/O DM", said)
             self.assertShown("I/O DM", said)

@@ -56,7 +56,7 @@ from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
-from cluster_tools import cards, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import cards, dates, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import (
     Error,
     Slack,
@@ -152,7 +152,7 @@ def _complete(n):
 def _day(value):
     """VALUE when it is a YYYY-MM-DD day, else None."""
     try:
-        return date.fromisoformat(value).isoformat() if isinstance(value, str) else None
+        return dates.day(date.fromisoformat(value)) if isinstance(value, str) else None
     except ValueError:
         return None
 
@@ -512,7 +512,7 @@ def main(argv=None):
         print(f"notices: {line}")
 
     actions = round_(lambda: fetch_json(docs["url"]), slack, docs["channel"], docs["seen"], docs["pinned"],
-                     date.today().isoformat(), say, remove.log(cfg["channels"]["admin"]),
+                     dates.day(date.today()), say, remove.log(cfg["channels"]["admin"]),
                      dry_run=args.dry_run, adopt=True, mention=docs.get("mention", ""))  # fmt: skip
     if not args.dry_run:  # the owner's run also says what it left, as the dry run does
         changed = bool(said)

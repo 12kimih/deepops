@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime
 from fnmatch import fnmatch
 from pathlib import Path
 from unittest import mock
@@ -238,8 +239,13 @@ class Rules(unittest.TestCase):
         for path in sorted(FIXTURES.glob("*.json")):
             old = json.loads(path.read_text())
             with self.subTest(path.name):
-                # Each message with its own thread: a disk card's pages are in its fixture.
-                msgs = old.get("messages") or [old]
+                # Each message with its own thread: a disk card's pages are in its fixture;
+                # each posted at the moment every case stands at (its ts dates a date
+                # written without its year).
+                msgs = [
+                    {**m, "ts": m.get("ts") or f"{restyle_cases.NOW}.000000"}
+                    for m in old.get("messages") or [old]
+                ]
                 thread = tuple(m for m in msgs if m.get("thread"))
                 ctx_ = empty if restyle_cases.case_of(path) == "weekly-empty" else ctx
                 got = [
@@ -747,6 +753,49 @@ class AdminTitles(unittest.TestCase):
                 continue
             with self.subTest(path.relative_to(ROOT).as_posix()):
                 self.assertIsNone(written.search(path.read_text()))
+
+
+class LaterClocks(unittest.TestCase):
+    """Owner 2026-12-07: a time to come on another day than the message's says its date
+    (cluster_tools.dates.moment); an earlier message that wrote such a clock alone takes
+    the date from its own moment (ts), once; a clock later the same day stays."""
+
+    def test_a_clock_before_the_messages_moment_is_the_next_days(self):
+        with kst():
+            late = f"{datetime(2026, 12, 7, 23, 0).timestamp()}"
+            cases = (
+                (
+                    "  - 자동 취소 예정: 01:00 (유휴 지속 시)",
+                    "  - 자동 취소 예정: 2026-12-08 01:00 (유휴 지속 시)",
+                ),
+                ("자동 취소: 누적 30분 (지속 시 00:30)", "자동 취소: 누적 30분 (지속 시 2026-12-08 00:30)"),
+                ("`n1` 새 SSH 접속 차단: 00:10까지", "`n1` 새 SSH 접속 차단: 2026-12-08 00:10까지"),
+                ("login1: 00:10까지 새 접속 거부", "login1: 2026-12-08 00:10까지 새 접속 거부"),
+                (
+                    slack.FOLD_TEXT["en"].format(n=20, until="00:00"),
+                    slack.FOLD_TEXT["en"].format(n=20, until="2026-12-08 00:00"),
+                ),
+                (
+                    "점검 시작: 2026-12-07(월) 23:00, 종료 예정 03:00",
+                    "점검 시작: 2026-12-07(월) 23:00, 종료 예정 2026-12-08(화) 03:00",
+                ),
+            )
+            for old, new in cases:
+                with self.subTest(old):
+                    m, applied = restyle.restyled({"text": old, "blocks": rich.blocks(old), "ts": late})
+                    self.assertIn("a time to come on its day", applied)
+                    self.assertEqual(
+                        (m["text"], rich.markdown(m["blocks"][0])), (new, new.replace("`n1`", "`n1`"))
+                    )
+                    self.assertEqual(restyle.restyled(m)[1], [], "once")
+            for kept, ts in (
+                ("  - 자동 취소 예정: 23:30 (유휴 지속 시)", late),
+                ("  - 자동 취소 예정: 01:00 (유휴 지속 시)", None),
+            ):
+                with self.subTest(kept=kept, ts=ts):
+                    self.assertEqual(
+                        restyle.restyled({"text": kept, "blocks": rich.blocks(kept), "ts": ts})[1], []
+                    )
 
 
 class Markdown(unittest.TestCase):

@@ -1,0 +1,45 @@
+{
+ "text": "  - GPU 유휴: 6시간째\n  - 최근 4시간 최대 사용률: 1%\n  - 자동 취소 예정: 01:00 (유휴 지속 시)",
+ "blocks": [
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_list",
+     "style": "bullet",
+     "indent": 1,
+     "elements": [
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "GPU 유휴: 6시간째"
+        }
+       ]
+      },
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "최근 4시간 최대 사용률: 1%"
+        }
+       ]
+      },
+      {
+       "type": "rich_text_section",
+       "elements": [
+        {
+         "type": "text",
+         "text": "자동 취소 예정: 01:00 (유휴 지속 시)"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "ts": "655200.000000"
+}

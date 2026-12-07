@@ -35,7 +35,7 @@ import time
 from datetime import date
 from pathlib import Path
 
-from cluster_tools import config, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import config, dates, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import Error as SlackError
 from cluster_tools.slack import DailyLog, DmCounts, DmLog, Slack, escape, mentioning, pages  # the library
 
@@ -306,7 +306,7 @@ def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
         view = accounts_blocks.leave_form(
             user,
             body["user_id"] in admins,
-            time.strftime("%Y-%m-%d"),
+            dates.day(time.time()),
             leave.get("grace_days"),
             leave.get("keep_days"),
         )
@@ -784,7 +784,7 @@ def main(argv=None):
                 docs["channel"],
                 docs["seen"],
                 docs["pinned"],
-                date.today().isoformat(),
+                dates.day(date.today()),
                 lambda line: print(f"cluster-bot: docs notices: {line}", file=sys.stderr),
                 remove.log(channels["admin"]),
                 mention=docs.get("mention", ""),
@@ -800,7 +800,7 @@ def main(argv=None):
                 dms,
                 kept["channels"],
                 kept["state"],
-                date.today().isoformat(),
+                dates.day(date.today()),
                 lambda line: print(f"cluster-bot: channel guides: {line}", file=sys.stderr),
                 guides.service_urls(cfg.get("connect") or {}),
             )

@@ -1,0 +1,27 @@
+{
+ "text": "한 시간에 메시지가 20개를 넘어, 이번 시간의 나머지는 이 스레드에 있습니다.",
+ "blocks": [
+  {
+   "type": "rich_text",
+   "elements": [
+    {
+     "type": "rich_text_section",
+     "elements": [
+      {
+       "type": "text",
+       "text": "한 시간에 메시지가 20개를 넘어, 이번 시간의 나머지는 이 스레드에 있습니다."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "metadata": {
+  "event_type": "cluster_kept",
+  "event_payload": {
+   "key": "fold 1970-01-08 23",
+   "part": 0
+  }
+ },
+ "ts": "657000.000000"
+}

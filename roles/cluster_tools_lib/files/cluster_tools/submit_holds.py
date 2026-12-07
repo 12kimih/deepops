@@ -29,7 +29,7 @@ import pwd
 import sys
 import time
 
-from . import config, disk_report
+from . import config, dates, disk_report
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, UNKNOWN
 from .files import write_atomic
@@ -80,7 +80,7 @@ def disk_holds(data):
 
 def ends_holds(ends, now):
     """{login: reason} for everyone past their end NOW (the day after `ends`, local)."""
-    today = time.strftime("%Y-%m-%d", time.localtime(now))
+    today = dates.day(now)
     return {
         login: (
             f"{ENDED} {e['ends']}. New jobs are refused; your login stops on"

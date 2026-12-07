@@ -61,7 +61,7 @@ class Decide(unittest.TestCase):
 
     def test_the_message_names_the_count_the_time_and_controlmaster(self):
         _, data = ssh_rate.decide(opened(5), CFG, NOW)
-        text = ssh_rate.message(data, CFG)
+        text = ssh_rate.message(data, CFG, NOW)
         self.assertTrue(text.startswith(ssh_rate.REFUSED))
         for part in (
             "최근 10분 새 접속 5번 (차단 기준 5번)",

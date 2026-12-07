@@ -2,9 +2,7 @@
 file name and an error are the home server's answer: each escaped into the text
 (cluster_tools.slack.escape)."""
 
-import time
-
-from cluster_tools import rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools import dates, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.enforcement import REPORT_ONLY
 from cluster_tools.render import size
 from cluster_tools.slack import escape
@@ -51,7 +49,7 @@ def ended(state, path, entry):
 
 
 def _date(ts):
-    return time.strftime("%Y-%m-%d", time.localtime(ts))
+    return dates.day(ts)
 
 
 def notice_dm(path, stale_days, removal, enforced=True):

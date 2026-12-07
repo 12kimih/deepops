@@ -33,7 +33,7 @@ Python 3.9 or newer, standard library only.
 from collections import defaultdict
 from datetime import datetime
 
-from . import cards, rules
+from . import cards, dates, rules
 from .enforcement import REPORT_ONLY
 from .render import size
 from .site import host_key
@@ -228,7 +228,7 @@ def starts_at(entry):
     "from" (disk_quota_limit_from_timestamp_seconds, the time roles/disk_quota enforces
     it from), for every place a person reads it: the DM, `usage disk`, the card's note."""
     at = datetime.fromtimestamp(entry["from"])
-    return f"{at:%Y-%m-%d}" if (at.hour, at.minute) == (0, 0) else f"{at:%Y-%m-%d %H:%M}"
+    return dates.day(at) if (at.hour, at.minute) == (0, 0) else dates.minute(at)
 
 
 def starts_text(entry):
@@ -484,7 +484,7 @@ def render(data, *, people=(), stale_days=0):
     by DM, and the DM alone says what a limit means for their jobs). Then the projects past a level. The thread holds each
     filesystem's people, every one, everyone else, the projects and the folders worth
     cleaning. With no PEOPLE (no roster) every user is ranked."""
-    stamp = datetime.fromtimestamp(data["now"]).strftime("%Y-%m-%d")
+    stamp = dates.day(data["now"])
     rows = over_warn(data)
     full = [
         f"{named(data, k)} {100 * f:.0f}%" for k, d in data["disks"].items() if (f := fill_of(d)) is not None
@@ -502,7 +502,7 @@ def render(data, *, people=(), stale_days=0):
     if shared:
         card += cards.part(PROJECTS_TITLE, "\n".join(shared))
     stale = [
-        f"{h} (마지막 보고 {datetime.fromtimestamp(t).strftime('%m-%d %H:%M')})"
+        f"{h} (마지막 보고 {dates.minute(t)})"
         for h, t in sorted(data["reported"].items(), key=lambda r: host_key(r[0]))
         if data["now"] - t > STALE
     ]
@@ -634,7 +634,7 @@ def purge_key(k, entry):
     cleanup on report ("purge-report ...") says nothing is removed, so it is never the
     record a removal waits for (purge_told_at reads "purge" keys alone)."""
     kind = "purge" if entry.get("enforced", True) else "purge-report"
-    return f"{kind} {k[0]} {k[1]} {datetime.fromtimestamp(entry['next']).strftime('%Y-%m-%d')}"
+    return f"{kind} {k[0]} {k[1]} {dates.day(entry['next'])}"
 
 
 # A person whose list grew since their last notice is told again, this far apart at
@@ -674,7 +674,7 @@ def purge_told_metrics(told):
 
 
 def purge_dm_text(k, entry):
-    when = datetime.fromtimestamp(entry["next"]).strftime("%Y-%m-%d")
+    when = dates.day(entry["next"])
     unused = f"{entry['stale_days']}일 넘게 쓰지 않은 파일 {entry['files']:,}개 ({size(entry['bytes'])})"
     if entry.get("enforced", True):
         lines = [f"삭제 예정: {unused}, {when}부터"]

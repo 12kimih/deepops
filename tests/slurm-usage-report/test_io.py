@@ -314,7 +314,9 @@ class Collect(unittest.TestCase):
         rep = io_report.collect(Prom(), MOUNTS, 15, WINDOW)
         alice = io_report.heavy(rep, 900)[0]
         jobs = io_report.targets(alice, 0.4)
-        warn = io_report.dm_text(alice, 0.4, ["n1", "n2"], WINDOW, io_report.cancel_lines(jobs, NOW, 3600))
+        warn = io_report.dm_text(
+            alice, 0.4, ["n1", "n2"], WINDOW, io_report.cancel_lines(jobs, NOW, 3600, NOW)
+        )
         gone = io_report.cancelled_text(alice, jobs, 0.4, ["n1", "n2"], WINDOW, 3600)
         for said in (warn, gone):
             text, blocks = cards.notice("io-heavy", said)
