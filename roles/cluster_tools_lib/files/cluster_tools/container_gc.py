@@ -17,9 +17,12 @@ so this follows whatever the roles wrote there. A user's whole store is removed 
 
 never while the uid runs one of the store's busy programs, by its kernel name, the name
 it was started by or the script an interpreter runs (checked again just before each
-removal). A store is renamed away first, then recreated empty and owned by its
-user where the config says so (a parent only root may write to) unless the user left,
-then deleted without crossing a mount. Only a real directory owned by the uid its name carries is touched.
+removal). What a store holds is moved into a trash directory first, then deleted
+without crossing a mount. The directory itself stays, always: its parent may be one only
+root may write to, where the user cannot make it again, and Pyxis's job epilog needs
+enroot's at every job end (a missing one drains the node). Only the directory of a user
+who left goes too, and not while they still run anything on the node (a last job). Only
+a real directory owned by the uid its name carries is touched.
 The config's mode (cluster_tools.enforcement) says whether it removes: enforce does;
 report works out the same and logs what it would remove, and removes nothing (the
 unit is left out to turn it off). The run's result is written as node_exporter
@@ -187,6 +190,13 @@ def last_used(path, clock=cleanup.ACCESS):
     return newest
 
 
+def holds_anything(path):
+    try:
+        return bool(cleanup.names(path))
+    except OSError:
+        return False
+
+
 def used_ratio(path):
     st = os.statvfs(path)
     used = st.f_blocks - st.f_bfree
@@ -195,7 +205,7 @@ def used_ratio(path):
 
 
 def stores_found(parent, regex, uid_min):
-    """[(uid, path, stat)] of the per-user directories under PARENT."""
+    """[(uid, path)] of the per-user directories under PARENT."""
     found = []
     try:
         names = os.listdir(parent)
@@ -213,13 +223,26 @@ def stores_found(parent, regex, uid_min):
             continue
         if uid < uid_min or not os.path.isdir(path) or os.path.islink(path) or st.st_uid != uid:
             continue
-        found.append((uid, path, st))
+        found.append((uid, path))
     return sorted(found)
 
 
-def remove(path, st, recreate, dry_run, mode=enforcement.ENFORCE):
-    """Move PATH into a fresh trash directory beside it, recreate it empty for its user
-    where RECREATE says, then delete the trash. The trash is made by mkdtemp: ours
+def empty(path, uid, trash):
+    """Move what UID's directory PATH holds into TRASH. PATH is held open and never
+    followed as a link, so nobody can put another directory in its place meanwhile."""
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        if os.fstat(fd).st_uid != uid:
+            raise OSError(f"no longer uid {uid}'s")
+        for name in os.listdir(fd):
+            os.rename(name, os.path.join(trash, name), src_dir_fd=fd)
+    finally:
+        os.close(fd)
+
+
+def remove(path, uid, left, dry_run, mode=enforcement.ENFORCE):
+    """Move what UID's store PATH holds (PATH itself too when they LEFT) into a fresh
+    trash directory beside it, then delete the trash. The trash is made by mkdtemp: ours
     (this uid, mode 0700) under a name no one can guess, so a user who writes to the
     parent cannot take or block it. Whether the store went; a failure is logged and the
     run goes on with the next store. Refused unless MODE is enforce."""
@@ -229,15 +252,19 @@ def remove(path, st, recreate, dry_run, mode=enforcement.ENFORCE):
     parent = os.path.dirname(path)
     try:
         trash = tempfile.mkdtemp(prefix=TRASH_PREFIX, dir=parent)
-        os.rename(path, os.path.join(trash, "store"))
-        if recreate:
-            os.mkdir(path, 0o700)
-            os.chown(path, st.st_uid, st.st_gid)
-            os.chmod(path, 0o700)
     except OSError as e:
         log(f"could not remove {path}: {e}")
         return False
-    return remove_trash(trash)
+    moved = True
+    try:
+        if left:
+            os.rename(path, os.path.join(trash, "store"))
+        else:
+            empty(path, uid, trash)
+    except OSError as e:
+        log(f"could not remove {path}: {e}")
+        moved = False
+    return remove_trash(trash) and moved
 
 
 def leftover_trash(parent):
@@ -380,35 +407,37 @@ def run(cfg, dry_run=False, now=None, proc_root="/proc", clock_known=cleanup.clo
         clock = cleanup.ACCESS if known else cleanup.MODIFICATION
         if not known:
             log(f"{name}: no store is removed as unused: {how}")
-        for uid, path, st in stores_found(parent, regex, uid_min):
+        for uid, path in stores_found(parent, regex, uid_min):
             if busy(uid, programs, procs):
                 spared += 1
                 continue
             reason = None
             if active is not None and uid not in active:
                 reason = "left"
+            elif not holds_anything(path):
+                continue
             elif known and now - last_used(path, clock) > unused:
                 reason = "unused"
             if reason is None:
-                idle.append((last_used(path, clock), uid, path, st))
+                idle.append((last_used(path, clock), uid, path))
                 continue
-            if busy(uid, programs, processes(proc_root)):
+            left, procs_now = reason == "left", processes(proc_root)
+            if busy(uid, programs, procs_now) or (left and uid in procs_now):
                 spared += 1
                 continue
-            recreate = store.get("recreate", False) and reason != "left"
             log(f"{name}: {verb} {path} ({reason})")
-            if remove(path, st, recreate, look, mode):
+            if remove(path, uid, left, look, mode):
                 removed[reason] += 1
             else:
                 ok = False
-        for _, uid, path, st in sorted(idle):
+        for _, uid, path in sorted(idle):
             if look or used_ratio(parent) <= limit:
                 break
             if busy(uid, programs, processes(proc_root)):
                 spared += 1
                 continue
             log(f"{name}: {verb} {path} (filesystem above {cfg['max_used_percent']}%)")
-            if remove(path, st, store.get("recreate", False), look, mode):
+            if remove(path, uid, False, look, mode):
                 removed["full"] += 1
             else:
                 ok = False

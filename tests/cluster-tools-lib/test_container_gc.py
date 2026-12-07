@@ -92,7 +92,7 @@ class Collect(unittest.TestCase):
             "max_used_percent": 100,
             "active_uids": None,
             "uid_min": 0,
-            "stores": [{"name": "podman", "kind": "podman", "config": str(conf), "recreate": True,
+            "stores": [{"name": "podman", "kind": "podman", "config": str(conf),
                         "busy": ["podman", "conmon"]}],
         }  # fmt: skip
 
@@ -127,17 +127,49 @@ class Collect(unittest.TestCase):
             "0",
         )
 
-    def test_an_unused_store_is_emptied_and_recreated_for_its_user(self):
+    def test_an_unused_store_is_emptied_and_its_directory_never_goes(self):
+        """A config from before enroot's parent was closed said not to make the directory
+        again: the cleanup took it, and Pyxis's epilog drained four nodes. No setting
+        decides it now, and the directory is the same one throughout."""
+        self.cfg["stores"][0]["recreate"] = False  # what such a config still says
         path = self.store(20)
+        path.chmod(0o700)
+        before = path.stat()
         lines, ok = gc.run(self.cfg, proc_root=self.proc)
         self.assertTrue(ok)
         self.assertEqual(list(path.iterdir()), [])
-        self.assertEqual((path.stat().st_uid, path.stat().st_mode & 0o777), (ME, 0o700))
+        after = path.stat()
+        self.assertEqual((after.st_ino, after.st_uid, after.st_mode), (before.st_ino, ME, before.st_mode))
         self.assertEqual(
             self.metrics(lines)[prom.key("container_storage_gc_removed", store="podman", reason="unused")],
             "1",
         )
         self.assertEqual([p.name for p in self.stores.iterdir()], [str(ME)])  # no trash left
+
+    def test_an_empty_directory_is_no_store_to_remove(self):
+        path = self.stores / str(ME)
+        path.mkdir()
+        os.utime(path, (1, 1))
+        self.cfg["max_used_percent"] = 0
+        lines, ok = gc.run(self.cfg, proc_root=self.proc)
+        self.assertTrue(ok and path.exists())
+        got = self.metrics(lines)
+        for reason in ("unused", "full"):
+            self.assertEqual(
+                got[prom.key("container_storage_gc_removed", store="podman", reason=reason)], "0"
+            )
+
+    def test_a_link_put_in_a_stores_place_is_not_followed(self):
+        other, trash = self.root / "other", self.root / "trash"
+        other.mkdir()
+        trash.mkdir()
+        (other / "keep").write_text("")
+        os.symlink(other, self.stores / str(ME))
+        with self.assertRaises(OSError):
+            gc.empty(str(self.stores / str(ME)), ME, str(trash))
+        with self.assertRaises(OSError):
+            gc.empty(str(other), ME + 1, str(trash))
+        self.assertTrue((other / "keep").exists())
 
     def test_a_store_only_read_is_in_use(self):
         # enroot imports again from its cached layers without writing them.
@@ -179,7 +211,7 @@ class Collect(unittest.TestCase):
         self.assertNotIn(prom.key("container_storage_gc_removed", store="podman", reason="unused"), got)
         self.assertEqual(got[prom.key("container_storage_gc_enforced")], "0")
         with self.assertRaises(gc.enforcement.NotEnforced):
-            gc.remove(str(path), path.stat(), True, False, "report")
+            gc.remove(str(path), ME, False, False, "report")
         self.assertTrue((path / "storage.lock").exists())
         lines, _ = gc.run(self.cfg, proc_root=self.proc)
         self.assertEqual(self.metrics(lines)[prom.key("container_storage_gc_enforced")], "1")
@@ -249,6 +281,14 @@ class Collect(unittest.TestCase):
         self.assertEqual(
             self.metrics(lines)[prom.key("container_storage_gc_removed", store="podman", reason="left")], "1"
         )
+
+    def test_a_user_who_left_keeps_the_store_while_their_last_job_runs(self):
+        path = self.store(20)
+        self.cfg["active_uids"] = [ME + 1]
+        self.running("python", ["python", "train.py"])
+        lines, _ = gc.run(self.cfg, proc_root=self.proc)
+        self.assertTrue((path / "storage.lock").exists())
+        self.assertEqual(self.metrics(lines)[prom.key("container_storage_gc_busy", store="podman")], "1")
 
     def test_a_full_disk_removes_idle_stores_oldest_first(self):
         path = self.store(1)

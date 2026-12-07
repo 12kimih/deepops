@@ -5,6 +5,8 @@
 # switch and the target group, roles/deploy_defaults/vars/main.yml), removed elsewhere.
 - hosts: "{{ hostlist | default('slurm-cluster') }}"
   become: true
+  vars:
+    docker_only_if_missing: true  # it reads dockerd's socket; a restart is docker.yml's
   roles:
     - role: deploy_defaults
     - role: container_storage_gc
