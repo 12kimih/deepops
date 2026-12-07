@@ -24,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parents[2] / "tests" / "lib"))
 import bounds  # noqa: E402
+import role_defaults  # noqa: E402
 import validate_user_paths as vup  # noqa: E402
 
 FIXTURES = HERE / "fixtures" / "user-paths"
@@ -402,7 +403,7 @@ class JobEnvironment(unittest.TestCase):
             f.write("user_environment_defaults:\n  A: {job: /tmp/a}\n  B:\n    login: x\n    job: /tmp/b\n"
                     "  C: same\n  D: {login: y}\nuser_environment_cpu_knobs:\n  - name: K\n    kind: threads\n")  # fmt: skip
         self.addCleanup(os.unlink, f.name)
-        self.assertEqual(vup.job_set_names(Path(f.name)), {"A", "B", "K", *vup.KNOB_NUMBERS})
+        self.assertEqual(vup.job_set_names(Path(f.name)), {"A", "B", "K", *role_defaults.KNOB_NUMBERS})
 
     def test_the_job_environment_leaves_the_callers_values_out(self):
         ctx = vup.Context(args(), Path(tempfile.gettempdir()))
@@ -765,6 +766,65 @@ class Facts(unittest.TestCase):
             self.assertEqual(vup.main(["--list"]), 0)
         self.assertIn("enroot_import", out.getvalue())
         json.dumps([s.name for s in vup.STEPS.values()])
+
+
+class SshCommand(unittest.TestCase):
+    """env_ssh_command with a fake ssh (a script on PATH answering as sshd would, after the
+    login shell's startup files ran): every promised variable and nothing printed beside
+    the command's output passes; a byte more or a variable missing fails; no ssh without a
+    password skips; an operator skips."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.profile = self.dir / "z10.sh"
+        self.profile.write_text('[ -n "${A:-}" ] || export A=1\n')
+        self.lmod = self.dir / "z00_lmod.sh"
+
+    def run_step(self, startup, rc=0, operator=False):
+        ssh = self.dir / "ssh"
+        # sshd runs the command (the last argument) with the user's shell after its startup files.
+        ssh.write_text(
+            f'#!/bin/sh\n{startup}\nfor a; do last=$a; done\nexec env -i A="${{A:-}}" sh -c "$last"; exit {rc}\n'
+        )
+        if rc:
+            ssh.write_text(f"#!/bin/sh\necho 'Permission denied (publickey).' >&2\nexit {rc}\n")
+        ssh.chmod(0o755)
+        ctx = vup.Context(args("--operator" if operator else "--no-operator"), self.dir)
+        with (
+            mock.patch.object(vup, "PROFILE", self.profile),
+            mock.patch.object(vup, "LMOD_INIT", self.lmod),
+            mock.patch.dict(os.environ, {"PATH": f"{self.dir}:{os.environ['PATH']}"}),
+        ):
+            try:
+                return "pass", vup.env_ssh_command(ctx)
+            except vup.Skip as e:
+                return "skip", str(e)
+            except vup.Fail as e:
+                return "fail", str(e)
+
+    def test_the_environment_and_nothing_else_passes(self):
+        self.assertEqual(self.run_step("export A=1")[0], "pass")
+
+    def test_a_byte_from_a_startup_file_fails(self):
+        status, why = self.run_step("export A=1; echo noise")
+        self.assertEqual(status, "fail")
+        self.assertIn("6 characters", why)
+        self.assertEqual(self.run_step("export A=1; echo noise >&2")[0], "fail")
+
+    def test_a_missing_variable_fails(self):
+        self.assertEqual(self.run_step(":"), ("fail", "unset: A"))
+
+    def test_module_missing_fails_where_lmod_is(self):
+        self.lmod.write_text("")
+        self.assertEqual(self.run_step("export A=1"), ("fail", "`module` is not defined"))
+
+    def test_no_ssh_without_a_password_skips(self):
+        self.assertEqual(self.run_step("", rc=255)[0], "skip")
+
+    def test_an_operator_skips(self):
+        self.assertEqual(self.run_step("export A=1", operator=True)[0], "skip")
 
 
 if __name__ == "__main__":

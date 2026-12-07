@@ -1,54 +1,24 @@
 ---
-# The shells Lmod is hooked into where installed, and the system rc file each reads when
-# it starts without a login (none: a login is all it has, or its distribution's rc file
-# already reads /etc/profile.d, as RHEL's /etc/bashrc does).
-lmod_shells:
-  bash:
-    binary: /bin/bash
-    comment: "#"
-    rc: {Debian: /etc/bash.bashrc}
-    hook: |
-      if ! type module >/dev/null 2>&1 && [ -r /etc/profile.d/z00_lmod.sh ]; then
-        . /etc/profile.d/z00_lmod.sh
-      fi
-  # zshenv: every zsh, scripts and ssh commands included (the docs' file for zsh).
-  zsh:
-    binary: /bin/zsh
-    comment: "#"
-    rc: {Debian: /etc/zsh/zshenv, RedHat: /etc/zshenv}
-    hook: |
-      if (( ! $+functions[module] )) && [[ -r /etc/profile.d/z00_lmod.sh ]]; then
-        . /etc/profile.d/z00_lmod.sh
-      fi
-  # csh.cshrc: every tcsh, login or not.
-  tcsh:
-    binary: /bin/tcsh
-    comment: "#"
-    rc: {Debian: /etc/csh.cshrc}
-    hook: |
-      if ( -r /etc/profile.d/z00_lmod.csh ) then
-        source /etc/profile.d/z00_lmod.csh
-      endif
-  # fish reads /etc/fish/conf.d in every start: the link below is its hook.
-  fish:
-    binary: /usr/bin/fish
-    comment: "#"
-    rc: {}
-    hook: ""
-
-# Where Lmod's shell init is linked in.
+# Where Lmod's shell init is linked in: its sh init under the name the cluster's
+# environment files list (user_environment_files), which every login reads through
+# /etc/profile.d and roles/login_shells has every shell without a login read.
 lmod_init_links:
-  - /etc/profile.d/z00_lmod.sh
+  - "/etc/profile.d/{{ user_environment_files.lmod }}"
+# What earlier versions wrote for shells the cluster no longer supports (tcsh, fish), and
+# the hooks they put in the shells' rc files before roles/login_shells read the
+# cluster's environment files: removed by present and absent (tasks/retired.yml).
+lmod_retired_links:
   - /etc/profile.d/z00_lmod.csh
   - /etc/fish/conf.d/z00_lmod.fish
+lmod_retired_hooks:
+  files: [/etc/bash.bashrc, /etc/zsh/zshenv, /etc/zshenv, /etc/csh.cshrc]
+  markers:
+    - "# {mark} DeepOps: Lmod in every shell (roles/lmod)"
+    - "# {mark} DeepOps: Lmod (roles/lmod)"
 # What this component installs, for its record (roles/component_record), besides the
-# install itself (roles/source_build's manifest). The rc files the hooks go in are the
-# shells' own: edit: items, claimed and never removed (absent.yml takes the blocks out).
-# The module path file holds other roles' trees too (tasks_from: register); they mean
-# nothing without Lmod. Its build tools stay: other software may need them.
+# install itself (roles/source_build's manifest). The module path file holds other
+# roles' trees too (tasks_from: register); they mean nothing without Lmod. Its build
+# tools stay: other software may need them.
 lmod_items: >-
   {{ lmod_init_links | map('regex_replace', '^', 'file:') | list
-     + ['file:/etc/lmod/.modulespath', 'file:' ~ lmod_properties_file, 'dir:/etc/lmod']
-     + lmod_shells.values() | map(attribute='rc') | map('dict2items') | flatten
-       | selectattr('key', 'equalto', ansible_facts.os_family) | map(attribute='value')
-       | map('regex_replace', '^', 'edit:') | list }}
+     + ['file:/etc/lmod/.modulespath', 'file:' ~ lmod_properties_file, 'dir:/etc/lmod'] }}

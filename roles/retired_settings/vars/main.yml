@@ -190,7 +190,8 @@ retired_settings:
   nis_client_remove_caches: directory_remove_caches in roles/directory_defaults
   nis_client_nsswitch: none; each directory client adds its own source to nsswitch.conf (roles/nsswitch)
   easybuild_home: system_accounts.easybuild.home (the build account's home) in roles/system_accounts
-  cluster_tools_profile_file: cluster_tools_profile_name in roles/cluster_tools (the name without .sh; a .csh is written beside it)
+  cluster_tools_profile_file: nothing; the file's name is user_environment_files.cluster_tools in roles/user_environment_defaults (vars), the one list of the cluster's environment files every shell reads
+  cluster_tools_profile_name: nothing; the file's name is user_environment_files.cluster_tools in roles/user_environment_defaults (vars), the one list of the cluster's environment files every shell reads; the csh file went with tcsh (user_environment_shells)
   slurm_usage_report_script: none; the command's path is the role's own (/usr/local/libexec/slurm-usage-report)
   slurm_usage_report_config_dir: none; the configuration is /etc/cluster-tools/slurm-usage-report.json, as every cluster tool's
   slurm_usage_report_svc_name: none; the units and the state directory are named slurm-usage-report by the role

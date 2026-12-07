@@ -3,7 +3,7 @@ galaxy_info:
   namespace: deepops
   role_name: login_shells
   author: DeepOps
-  description: The site's login shells, installed everywhere and reading /etc/profile.d
+  description: The site's login shells, installed everywhere and reading the cluster's environment
   license: BSD-3-Clause
   min_ansible_version: "2.17"
   platforms:
@@ -13,3 +13,4 @@ galaxy_info:
       versions: ["8", "9"]
 dependencies:
   - role: people_defaults  # the roster the default reads
+  - role: user_environment_defaults  # user_environment_shells, user_environment_files

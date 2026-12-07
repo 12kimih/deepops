@@ -1,0 +1,56 @@
+---
+# A shell started without a login (a command over ssh, `bash -c`, a zsh script) reads
+# the cluster's own environment files and nothing else of /etc/profile.d: another
+# package's file there may print, and a byte before a command's own output breaks scp,
+# rsync and git over ssh. A login reads them through /etc/profile.d and skips the hook,
+# so no shell reads one twice. Tagged always: the claim (tasks/main.yml) reads the list.
+- name: Find the supported shells installed here
+  ansible.builtin.stat:
+    path: "{{ login_shells_startup[item].binary }}"
+  loop: "{{ user_environment_shells }}"
+  register: login_shells_binaries
+  tags: [always]
+
+- name: Note the shells to hook
+  ansible.builtin.set_fact:
+    _login_shells_hooked: >-
+      {{ login_shells_binaries.results | selectattr('stat.exists') | map(attribute='item')
+         | select('in', login_shells_startup | dict2items
+                        | selectattr('value.rc.' ~ ansible_facts.os_family, 'defined') | map(attribute='key'))
+         | list }}
+  tags: [always]
+
+# Read last of the cluster's files, in a login and without one: a shell started from
+# one that read them reads them no more (the hooks below).
+- name: Mark an environment that read the cluster's files
+  ansible.builtin.copy:
+    dest: "{{ login_shells_marker }}"
+    content: |
+      # roles/login_shells: this environment read the cluster's own files in /etc/profile.d.
+      export {{ user_environment_marker }}=1
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Read the cluster's environment in each shell started without a login
+  ansible.builtin.blockinfile:
+    path: "{{ login_shells_startup[item].rc[ansible_facts.os_family] }}"
+    marker: "# {mark} DeepOps: the cluster environment without a login (roles/login_shells)"
+    insertbefore: BOF
+    block: "{{ login_shells_startup[item].hook }}"
+  loop: "{{ _login_shells_hooked }}"
+
+- name: Look for the blocks of the shells no longer supported
+  ansible.builtin.stat:
+    path: "{{ item.path }}"
+  loop: "{{ login_shells_retired_blocks }}"
+  register: login_shells_retired
+
+- name: Remove the blocks of the shells no longer supported
+  ansible.builtin.blockinfile:
+    path: "{{ item.item.path }}"
+    marker: "{{ item.item.marker }}"
+    state: absent
+  loop: "{{ login_shells_retired.results | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item.path }}"

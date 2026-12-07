@@ -1,3 +1,24 @@
 ---
 # Derived, not a setting: the entries every reader renders (plugins/filter/user_environment.py).
 user_environment_entries: "{{ user_environment_defaults | user_environment(user_environment) }}"
+
+# The shells the cluster's environment reaches, in a login and in a shell started
+# without one (a command over ssh, `bash -c`, a zsh script): the only login shells an
+# account may have (roles/login_shells refuses another). The user-path suite proves each
+# (scripts/validation/validate_user_paths.py reads this line: env_<shell>_login,
+# env_<shell>_command).
+user_environment_shells: [bash, zsh]
+# The files in /etc/profile.d that carry the cluster's environment, by the role that
+# writes each. A login reads all of /etc/profile.d; a shell started without a login
+# reads these alone (roles/login_shells): another package's file there may print, and a
+# byte before a command's own output breaks scp, rsync and git over ssh. None of these
+# prints (tests/user-environment runs each). They are read in the order of their names,
+# so the last one, roles/login_shells' own, exports user_environment_marker: a shell
+# started from one that read them inherits what they set and reads them no more.
+user_environment_files:
+  cuda: cuda-vars.sh
+  lmod: z00_lmod.sh
+  cluster_tools: z10-cluster-tools.sh
+  hpcsdk: z95_nvhpc.sh
+  login_shells: zz-cluster-environment.sh
+user_environment_marker: CLUSTER_ENVIRONMENT

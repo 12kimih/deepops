@@ -53,7 +53,7 @@ people:
   alice:
     uid: 1001
     name: Alice Example
-    shell: /bin/bash
+    shell: /bin/bash   # bash or zsh: the cluster's environment reaches no other
     slack: U0ALICE01
     accounts:
       admin: {qos: [high_a, low, urgent]}

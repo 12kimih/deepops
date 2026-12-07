@@ -1,30 +1,66 @@
 ---
-# A variable /etc/profile.d publishes reaches a login of every shell that reads it.
+# A login of every supported shell reads all of /etc/profile.d; a shell started without
+# one (a command over ssh, `zsh -c`) reads the cluster's own files alone and prints
+# nothing; a shell outside the supported ones is refused.
 - name: Verify
   hosts: all
   become: true
-  gather_facts: false
+  gather_facts: true
+  vars_files: [../../../user_environment_defaults/vars/main.yml]
+  vars:
+    clean: [env, -i, PATH=/usr/bin:/bin, HOME=/tmp, TERM=dumb, "SSH_CLIENT=192.0.2.1 50000 22"]
+    login_shells_probe: 'printf %s "${DEEPOPS_CLUSTER:-}|${DEEPOPS_OTHER:-}"'
   tasks:
-    - name: Publish a test variable
+    - name: Publish a test variable in a file of the cluster's and in another one
       ansible.builtin.copy:
-        dest: "/etc/profile.d/zz-molecule.{{ item }}"
-        content: "{{ 'export' if item == 'sh' else 'setenv' }} DEEPOPS_MOLECULE{{ '=' if item == 'sh' else ' ' }}seen\n"
+        dest: "/etc/profile.d/{{ item.name }}"
+        content: "{{ item.content }}"
         mode: "0644"
-      loop: [sh, csh]
+      loop:
+        - {name: "{{ user_environment_files.cluster_tools }}", content: "export DEEPOPS_CLUSTER=seen\n"}
+        - {name: zz-molecule.sh, content: "export DEEPOPS_OTHER=seen\necho noise >&2\n"}
 
-    # tcsh takes -l only alone, so every login reads the command from stdin.
-    - name: Read it from each login shell
+    - name: Read both from each login shell
       ansible.builtin.command:
-        argv: [runuser, -u, nobody, --, "{{ item }}", -l]
-        stdin: echo $DEEPOPS_MOLECULE
-      register: login_shells_seen
+        argv: [runuser, -u, nobody, --, "{{ item }}", -l, -c, 'echo "$DEEPOPS_CLUSTER $DEEPOPS_OTHER"']
+      register: login_shells_login
       changed_when: false
-      loop: [/bin/bash, /bin/zsh, /bin/tcsh]
+      loop: "{{ user_environment_shells | map('regex_replace', '^', '/bin/') | list }}"
 
-    - name: Check every login read /etc/profile.d
+    - name: Read them from each shell started without a login
+      ansible.builtin.command:
+        argv: "{{ ['runuser', '-u', 'nobody', '--'] + clean + [item, '-c', login_shells_probe] }}"
+      register: login_shells_command
+      changed_when: false
+      loop: "{{ user_environment_shells | map('regex_replace', '^', '/bin/') | list }}"
+
+    - name: Check a login read all of /etc/profile.d and a command only the cluster's file, silently
       ansible.builtin.assert:
-        that: item.stdout_lines[-1] | default('') == 'seen'  # tcsh warns of no tty first
-        fail_msg: "{{ item.item }}: {{ item.stdout }} {{ item.stderr }}"
-      loop: "{{ login_shells_seen.results }}"
-      loop_control:
-        label: "{{ item.item }}"
+        that:
+          - login_shells_login.results | map(attribute='stdout_lines') | map('last') | unique | list == ['seen seen']
+          - login_shells_command.results | map(attribute='stdout') | unique | list == ['seen|']
+          - login_shells_command.results | map(attribute='stderr') | unique | list == ['']
+        fail_msg: "{{ login_shells_login.results | map(attribute='stdout') | list }} {{ login_shells_command.results | map(attribute='stdout') | list }} {{ login_shells_command.results | map(attribute='stderr') | list }}"
+
+    - name: Remove the test files
+      ansible.builtin.file:
+        path: "/etc/profile.d/{{ item }}"
+        state: absent
+      loop: ["{{ user_environment_files.cluster_tools }}", zz-molecule.sh]
+
+    - name: Refuse a shell the cluster's environment does not reach
+      block:
+        - name: Apply the role with tcsh
+          ansible.builtin.include_role:
+            name: login_shells
+            tasks_from: supported
+            public: true  # its user_environment_defaults (a dependency) read where it is included
+          vars:
+            login_shells: [bash, tcsh]
+        - name: Never reached
+          ansible.builtin.fail:
+            msg: the role accepted tcsh
+      rescue:
+        - name: Check it was tcsh that stopped it
+          ansible.builtin.assert:
+            that: "'tcsh, which the cluster' in ansible_failed_result.msg"

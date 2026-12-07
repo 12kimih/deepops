@@ -5,6 +5,7 @@
 #   - ansible.builtin.include_role:
 #       name: lmod
 #       tasks_from: register
+#       public: true    # lmod's dependencies resolve its own values
 #     vars:
 #       lmod_register_name: nvidia_hpc_sdk        # one block per name
 #       lmod_register_paths: ["/opt/nvidia/hpc_sdk/modulefiles"]   # [] removes the block

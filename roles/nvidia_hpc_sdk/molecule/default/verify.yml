@@ -5,8 +5,8 @@
   tasks:
     - name: Look for the profile scripts
       ansible.builtin.stat:
-        path: "/etc/profile.d/z95_nvhpc.{{ item }}"
-      loop: [sh, csh]
+        path: "/etc/profile.d/{{ item }}"
+      loop: [z95_nvhpc.sh, z95_nvhpc.csh]
       register: hpcsdk_profile
 
     - name: The HPC SDK is off the profile

@@ -1,10 +1,10 @@
 ---
-# Every supported shell installed first, as roles/login_shells does in a deploy, so the
-# role hooks and checks each of them.
+# Every supported shell installed first, with the hook that has a shell without a login
+# read Lmod's init, as roles/login_shells does in a deploy, so the role checks each.
 - name: Converge
   hosts: all
   become: true
   roles:
     - role: login_shells
-      login_shells: [bash, zsh, tcsh, fish]
+      login_shells: [bash, zsh]
     - role: lmod

@@ -68,6 +68,7 @@ sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 from cluster_tools import proc, site, slurm  # noqa: E402
 
 import slurm_job  # noqa: E402
+from role_defaults import job_set_names, role_list, role_mapping  # noqa: E402
 
 TIERS = ("local", "policy", "job-cpu", "job-gpu")
 JOB_PREFIX = "deepops-user-paths"
@@ -469,25 +470,33 @@ def cuda_default_vs_driver(ctx):
 
 # --- local: shells and their environment ---------------------------------------------
 
-PROFILE = Path("/etc/profile.d/z10-cluster-tools.sh")
+# The shells the cluster's environment reaches and the files that carry it, as the
+# roles declare them (roles/user_environment_defaults): a step for each shell.
+SHELLS = tuple(role_list("user_environment_defaults", "user_environment_shells", "vars"))
+ENV_FILES = role_mapping("user_environment_defaults", "user_environment_files", "vars")
+PROFILE = Path("/etc/profile.d") / ENV_FILES["cluster_tools"]
+LMOD_INIT = Path("/etc/profile.d") / ENV_FILES["lmod"]
 
 
-def promised_names(path=PROFILE):
-    """The variables the cluster's login profile exports (roles/cluster_tools)."""
-    text = path.read_text()
+def promised_names(path=None):
+    """The variables the cluster's profile (PATH, by default PROFILE: roles/cluster_tools)
+    exports."""
+    text = (path or PROFILE).read_text()
     names = set(re.findall(r"export (\w+)=", text))
     for m in re.finditer(r"export ((?:\w+ ?)+)$", text, re.M):
         names |= set(m.group(1).split())
     return sorted(names)
 
 
+# What sshd sets, by which bash tells a command run over ssh (bash(1), INVOCATION).
+SSH_CLIENT = "192.0.2.1 50000 22"
+
+
 def shell_env(ctx, shell, flags):
     """{name: value} and whether `module` is defined, in SHELL started with FLAGS (as
     `ssh host cmd` starts the login shell non-interactively), clean of dotfiles."""
     script = "env; type module >/dev/null 2>&1 && echo MODULE_DEFINED=1"
-    rc, out, err = ctx.run(
-        [shell, *flags, script], timeout=60, env=ctx.clean_env(SSH_CLIENT="192.0.2.1 50000 22")
-    )
+    rc, out, err = ctx.run([shell, *flags, script], timeout=60, env=ctx.clean_env(SSH_CLIENT=SSH_CLIENT))
     if rc != 0:
         raise Fail(f"{shell} exited {rc}: {last_line(err or out)}")
     env = dict(ln.split("=", 1) for ln in out.splitlines() if "=" in ln)
@@ -506,16 +515,25 @@ def _environment(shell, flags):
         problems = []
         if missing:
             problems.append("unset: " + " ".join(missing))
-        if not has_module and Path("/etc/profile.d/z00_lmod.sh").exists():
+        if not has_module and LMOD_INIT.exists():
             problems.append("`module` is not defined")
+        if "-l" not in flags:
+            # Nothing but the command's own output: a byte more breaks scp, rsync and git.
+            rc, out, err = ctx.run([path, *flags, ":"], timeout=60, env=ctx.clean_env(SSH_CLIENT=SSH_CLIENT))
+            if out or err:
+                problems.append(
+                    f"`{shell} -c :` printed {len(out) + len(err)} characters: {last_line(err or out)}"
+                )
         if problems:
             raise Fail("; ".join(problems))
-        return f"{len(promised_names())} variables and module"
+        return f"{len(promised_names())} variables and module" + (
+            "" if "-l" in flags else ", nothing printed"
+        )
 
     return check
 
 
-for _shell in ("bash", "zsh"):
+for _shell in SHELLS:
     step(
         f"env_{_shell}_login",
         "local",
@@ -525,6 +543,53 @@ for _shell in ("bash", "zsh"):
     step(f"env_{_shell}_command", "local", doc=f"`{_shell} -c` (as `ssh host cmd` runs) has them too")(
         _environment(_shell, ["-c"])
     )
+
+
+@step("env_ssh_command", "local")
+def env_ssh_command(ctx):
+    """A command over ssh to this host, as sshd runs it (the caller's own login shell,
+    no login): every variable the cluster promises and `module`, and the output is the
+    command's alone."""
+    if not PROFILE.exists():
+        raise Skip(f"{PROFILE} is absent (roles/cluster_tools not deployed here)")
+    is_operator, why = operator(ctx.args)
+    if is_operator:
+        raise Skip(f"an operator's login may differ from a user's; run this as an ordinary user ({why})")
+    host = socket.gethostname()
+    begin, end = "deepops-begin", "deepops-end"
+    script = f"echo {begin}; env; type module >/dev/null 2>&1 && echo MODULE_DEFINED=1; printf {end}"
+    argv = [
+        "ssh",
+        "-T",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "LogLevel=ERROR",
+        "-o",
+        "ConnectTimeout=10",
+        host,
+        script,
+    ]
+    rc, out, err = ctx.run(argv, timeout=60)
+    if rc == 255:
+        raise Skip(f"no ssh to {host} without a password here: {last_line(err)}")
+    if rc != 0:
+        raise Fail(f"ssh {host} exited {rc}: {last_line(err or out)}")
+    before, _, rest = out.partition(begin + "\n")
+    body, _, after = rest.rpartition(end)
+    extra = before + after + err
+    if extra or not rest:
+        raise Fail(
+            f"{len(extra)} characters beside the command's output (from the shell's startup files,"
+            f" the cluster's or the caller's own): {last_line(extra) if extra else 'no output'}"
+        )
+    env = dict(ln.split("=", 1) for ln in body.splitlines() if "=" in ln)
+    missing = [n for n in promised_names() if not env.get(n)]
+    if missing:
+        raise Fail("unset: " + " ".join(missing))
+    if env.get("MODULE_DEFINED") != "1" and LMOD_INIT.exists():
+        raise Fail("`module` is not defined")
+    return f"{host}: {len(promised_names())} variables and module, nothing printed"
 
 
 @step("login_private_tmp", "local")
@@ -1512,36 +1577,10 @@ def work_dir(ctx):
 
 # What the cluster sets inside a job (roles/user_environment_defaults): the entries with
 # a job value (the task prolog's 60-user-environment), every CPU knob and the two numbers
-# the knobs carry (65-thread-counts). A value the caller set wins in a job by design, so
-# the jobs are submitted without these names: what the steps judge is the cluster's.
+# the knobs carry (65-thread-counts), read by role_defaults.job_set_names. A value the
+# caller set wins in a job by design, so the jobs are submitted without these names:
+# what the steps judge is the cluster's.
 ENVIRONMENT_TABLE = ROOT / "roles/user_environment_defaults/defaults/main.yml"
-KNOB_NUMBERS = ("CLUSTER_CPUS", "CLUSTER_BUILD_JOBS")  # plugins/filter/user_environment.py KINDS
-
-
-def job_set_names(path=ENVIRONMENT_TABLE):
-    """The names the cluster sets inside a job, read from the table without PyYAML (a
-    validator runs where it may be missing): `  NAME: {job: ...}` or a NAME whose
-    indented lines give `job:` under user_environment_defaults, and each `- name:` of
-    user_environment_cpu_knobs. tests check it against the deploy's own reading."""
-    names, block, current = set(KNOB_NUMBERS), None, None
-    for line in path.read_text().splitlines():
-        top = re.match(r"(\w+):", line)
-        if top:
-            block, current = top.group(1), None
-            continue
-        if block == "user_environment_defaults":
-            m = re.match(r"  (\w+):(.*)", line)
-            if m:
-                current = m.group(1)
-                if re.search(r"\bjob:\s*\S", m.group(2)):
-                    names.add(current)
-            elif current and re.match(r"    job:\s*\S", line):
-                names.add(current)
-        elif block == "user_environment_cpu_knobs":
-            m = re.match(r"  - name:\s*(\w+)", line)
-            if m:
-                names.add(m.group(1))
-    return names
 
 
 # An empty registry login file for podman in the jobs: given explicitly (REGISTRY_AUTH_FILE,

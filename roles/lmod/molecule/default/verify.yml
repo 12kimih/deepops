@@ -9,13 +9,13 @@
     # The role's own check, again, from outside the run that installed it.
     - name: Ask every shell, in every way it starts, for Lmod's version
       ansible.builtin.script:
-        cmd: ../../files/lmod-shell-check.py --version {{ lmod_version }} --shells bash,zsh,tcsh,fish --ssh-reads-system-rc true
+        cmd: ../../files/lmod-shell-check.py --version {{ lmod_version }} --shells bash,zsh --ssh-reads-system-rc true
         executable: python3
       changed_when: false
 
     - name: Read the hooks' place in bash.bashrc
       ansible.builtin.command:
-        argv: [grep, -n, -e, "DeepOps: Lmod", -e, 'PS1" ] && return', /etc/bash.bashrc]
+        argv: [grep, -n, -e, "DeepOps: the cluster environment", -e, "DeepOps: Lmod", -e, 'PS1" ] && return', /etc/bash.bashrc]
       register: lmod_bashrc
       changed_when: false
 
@@ -23,7 +23,7 @@
       ansible.builtin.assert:
         that:
           - lmod_bashrc.stdout_lines | length == 3
-          - "'BEGIN DeepOps: Lmod in every shell' in lmod_bashrc.stdout_lines[0]"
+          - "'BEGIN DeepOps: the cluster environment without a login' in lmod_bashrc.stdout_lines[0]"
           - "'return' in lmod_bashrc.stdout_lines[2]"
         fail_msg: "{{ lmod_bashrc.stdout }}"
 
