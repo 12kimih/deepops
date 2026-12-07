@@ -16,7 +16,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/lib"))
-from cluster_tools import rich, slack  # noqa: E402
+from cluster_tools import cards, rich, slack  # noqa: E402
 from fake_slack import FakeChannel  # noqa: E402
 
 
@@ -255,7 +255,11 @@ class DmLogTests(unittest.TestCase):
         self.assertTrue(slack.shows_alike(head["blocks"], rich.blocks(line)))
         self.assertTrue(slack.shows_alike(copy["blocks"], sent["blocks"]), "the DM's own blocks, nothing cut")
         self.assertEqual([r["metadata"]["event_payload"]["part"] for r in (head, copy)], [0, 1])
-        self.assertEqual(day["text"], slack.dm_log_title(time.strftime("%Y-%m-%d"), 1))
+        self.assertEqual(day["text"], cards.day_log("dm-log", time.strftime("%Y-%m-%d"), 1)[0])
+        # Its header the log's name and day, how many its first line (owner 2026-12-07).
+        self.assertEqual(
+            rich.read(day["blocks"]), f"DM log  {time.strftime('%Y-%m-%d')}\n1 DM sent, each in the thread"
+        )
 
     def test_a_dm_at_slacks_limit_is_copied_as_it_went(self):
         """Merged with the line naming it, a DM of 50 blocks was past Slack's limit
@@ -266,7 +270,9 @@ class DmLogTests(unittest.TestCase):
         head, copy = self.ch.thread(day["ts"])
         self.assertTrue(slack.shows_alike(copy["blocks"], blocks))
         self.assertEqual(len(copy["blocks"]), 50, "as Slack took it")
-        self.assertEqual(day["text"], slack.dm_log_title(time.strftime("%Y-%m-%d"), 1), "one DM, two replies")
+        self.assertEqual(
+            day["text"], cards.day_log("dm-log", time.strftime("%Y-%m-%d"), 1)[0], "one DM, two replies"
+        )
 
     def test_two_senders_interleaving_share_one_day_message_and_its_count(self):
         bot, report = Sender(self.ch), Sender(self.ch)
@@ -276,7 +282,7 @@ class DmLogTests(unittest.TestCase):
         bot.dm("U3", "reminder", kind="data-reminder", login="park")
         [day] = self.days()
         self.assertEqual(len(self.ch.thread(day["ts"])), 6, "each DM: its line and its copy")
-        self.assertEqual(day["text"], slack.dm_log_title(time.strftime("%Y-%m-%d"), 3))
+        self.assertEqual(day["text"], cards.day_log("dm-log", time.strftime("%Y-%m-%d"), 3)[0])
 
     def test_a_count_written_over_by_another_sender_is_set_right(self):
         bot, report = Sender(self.ch), Sender(self.ch)
@@ -292,7 +298,7 @@ class DmLogTests(unittest.TestCase):
         self.ch.update = late
         bot.dm("U3", "third", kind="project", login="park")
         [day] = self.days()
-        self.assertEqual(day["text"], slack.dm_log_title(time.strftime("%Y-%m-%d"), 3))
+        self.assertEqual(day["text"], cards.day_log("dm-log", time.strftime("%Y-%m-%d"), 3)[0])
 
     def test_a_new_day_starts_a_new_message(self):
         log, sender = slack.DmLog("#alerts"), Sender(self.ch)
@@ -304,7 +310,7 @@ class DmLogTests(unittest.TestCase):
                 now=time.mktime((2026, 11, day, 12, 0, 0, 0, 0, -1)),
             )
         self.assertEqual([m["text"] for m in self.days()],
-                         [slack.dm_log_title("2026-11-24", 1), slack.dm_log_title("2026-11-25", 1)])  # fmt: skip
+                         [cards.day_log("dm-log", "2026-11-24", 1)[0], cards.day_log("dm-log", "2026-11-25", 1)[0]])  # fmt: skip
 
     def test_an_unlogged_dm_or_no_log_posts_the_dm_alone(self):
         for sender, log in ((Sender(self.ch), False), (Sender(self.ch, log=""), True)):

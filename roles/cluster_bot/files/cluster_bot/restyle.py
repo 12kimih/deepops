@@ -85,7 +85,7 @@ from cluster_tools.usage_report import (  # the cluster's library (PYTHONPATH, r
     IDLE_JOB,
 )
 
-from . import remove
+from . import bans_blocks, remove, scopes
 
 # A rule's APPLY takes the message, or with CONTEXTUAL the message and the Context too.
 Rule = namedtuple("Rule", "name since apply contextual", defaults=(False,))
@@ -212,7 +212,7 @@ WORDING = (
      r"공유 스토리지 부하: `\3` \4 평균 \5, 디스크 처리량의 \6 (최근 \2분 평균, `\1` 노드).\n"
      r"- `\1` 잡 `\8`: 약 \9 (그 노드 \4 \7위)\n잡별 몫: 그 노드의 공유 스토리지 I/O를 잡별 읽기, 쓰기 바이트로 나눈 추정."),
     (r"잡별 읽기, 쓰기 호출량 비율로 나눈 추정\.", "잡별 읽기, 쓰기 호출의 횟수와 바이트로 나눈 추정."),
-    # The DM log's day message of 2026-11-28 (cluster_tools.slack.dm_log_title).
+    # The DM log's day message of 2026-11-25 as the look of 2026-11-28 (cards.EARLIER_DAY_LOGS).
     (r":\w+: Notices sent to people by DM on (\d{4}-\d\d-\d\d): (\d+) \(each in the thread\)",
      r"DM log \1: \2 sent to people (each in the thread)"),
     # 2026-12-03 (owner): one title rule, "[qualifier] [subject]", no count, unit or
@@ -289,6 +289,15 @@ WORDING = (
      rf"\1\n- 현재: {disk_report.consequences(True)}"),
     (r"(?m)^(\s*- running now: 1) jobs$", r"\1 job"),
     (r"\b1 shared entries removed", "1 shared entry removed"),
+    # 2026-12-07 (owner): a title is a name, how many the first line below it
+    # (cluster_tools.cards.counted); the headers themselves: COUNTED_TITLES.
+    (r"(?m)^\*\*(New|Lifted) bans: (\d+)\*\*$",
+     lambda m: f"**{m[1]} bans**\n{bans_blocks.addresses(int(m[2]))}"),
+    (r"^Banned addresses: \d+: every ban", f"{bans_blocks.LIST_TITLE}: every ban"),
+    (r"^Idle GPU use (\d+) weeks running: (.+)$",
+     lambda m: f"{usage_report.REPEATERS_TITLE}: {m[2]}, {usage_report.repeat_weeks(int(m[1]))}"),
+    (r"(\*\*)?The bot's token lacks (\d+) scopes(\*\*)?\n",
+     lambda m: f"{m[1] or ''}{scopes.MISSING_TITLE}{m[3] or ''}\n{cards.counted(int(m[2]), 'scope', 'scopes')}\n"),
 )  # fmt: skip
 
 
@@ -475,8 +484,12 @@ def _is_part(block):
 
 
 # Bold names that start a block but name no part (cards.part), so no divider: the ban
-# list's summary and the ban log's entries (cluster_bot.bans_blocks).
-NOT_PARTS = re.compile(r"By host|(?:New|Lifted) bans: \d+")
+# list's summary and the ban log's entries (cluster_bot.bans_blocks), the scopes notice.
+NOT_PARTS = re.compile(
+    "|".join(
+        map(re.escape, ("By host", bans_blocks.NEW_TITLE, bans_blocks.LIFTED_TITLE, scopes.MISSING_TITLE))
+    )
+)
 
 
 def _sections(m):
@@ -877,6 +890,49 @@ def _fold_until(m):
     return m
 
 
+# Each header of the administrators' messages that held a count until 2026-12-07 (owner:
+# a title is a name, how many the first line below it): (pattern, match -> (today's
+# name, the line)).
+COUNTED_TITLES = (
+    (r"Banned addresses: (\d+)", lambda m: (bans_blocks.LIST_TITLE, bans_blocks.addresses(int(m[1])))),
+    (r"Banned addresses: (none|unread)", lambda m: (bans_blocks.LIST_TITLE, m[1].capitalize())),
+    (r"Idle GPU use (\d+) weeks running",
+     lambda m: (usage_report.REPEATERS_TITLE, usage_report.repeat_weeks(int(m[1])))),
+)  # fmt: skip
+
+
+def _count_below_title(m):
+    """A header that held its count (COUNTED_TITLES) as today's: the name alone, the count
+    the line right below it."""
+    out = []
+    for block in m["blocks"]:
+        text = block["text"]["text"] if block.get("type") == "header" else None
+        found = next(
+            ((re.fullmatch(p, text), f) for p, f in COUNTED_TITLES if text and re.fullmatch(p, text)), None
+        )
+        if found:
+            name, line = found[1](found[0])
+            out += [cards.title(name), *rich.blocks(line)]
+        else:
+            out.append(block)
+    return {**m, "blocks": out}
+
+
+def _day_log(m):
+    """A day log's day message of an earlier look, text alone with its count in its title
+    (cluster_tools.cards.EARLIER_DAY_LOGS), as cards.day_log writes it today: its name and
+    day the header, how many the first line."""
+    if any(b.get("type") == "header" for b in m["blocks"]):
+        return m
+    for key, patterns in cards.EARLIER_DAY_LOGS.items():
+        for pattern in patterns:
+            found = re.fullmatch(pattern, m["text"])
+            if found:
+                text, blocks = cards.day_log(key, found["day"], int(found["count"]))
+                return {**m, "text": text, "blocks": blocks}
+    return m
+
+
 # What a later look changed, oldest first: (name, since, apply(message) -> message), a
 # message {"text", "blocks", "attachments", "metadata"} (the metadata only read).
 RULES = (
@@ -886,6 +942,8 @@ RULES = (
     Rule("a limit's start in the note", "2026-11-29", _announced),
     Rule("a decided request kept", "2026-11-29", _request_kept),
     Rule("today's words", "2026-11-30", _todays_words),
+    Rule("a day log titled by its name", "2026-12-07", _day_log),
+    Rule("a count below its title", "2026-12-07", _count_below_title),
     Rule("the accounts' total in the note", "2026-12-03", _others_total),
     Rule("the time in the header", "2026-11-30", _time_in_header),
     Rule("the thread's lists in the note", "2026-11-30", _pointer_in_note),

@@ -70,7 +70,11 @@ Past 20 top-level posts of the bot in one channel within the hour (`POST_BUDGET`
 from Slack, every sender together), the rest of the hour go in the thread of one message
 saying so, and `SlackChannelPostsHigh` names the channel; what the administrators need
 not act on (deletes, removed shared entries, the DMs) goes in day logs, one
-message a day each, mentioning no one.
+message a day each, mentioning no one: the DM log, the delete log, the data removal log
+and the data removal preview (`cluster_tools.cards.DAY_LOGS`), each titled by its name
+and day, how many entries the first line below (owner 2026-12-07: a title is a name; the
+administrators' messages carry no count in a title either, as "Banned addresses" and
+"New bans" with the number below).
 
 What a newcomer needs before the first login (`cluster_bot_connect`: the SSH host and
 port and the guide from `cluster_info`, the portal's `open_ondemand_url`

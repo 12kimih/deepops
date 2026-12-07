@@ -8,6 +8,8 @@ read the same way (owner, 2026-11-27: "structured, eye-catching, easy to read").
     announcement(title)        -> the header of a notice the user docs wrote (their checks)
     status(report, when)       -> a status message's header: emoji.REPORT, its title
                                   (status_title) and its time
+    day_log(key, day, count)   -> an administrators' day log's day message (DAY_LOGS)
+    counted(n, one, many)      -> how many, the first line under a title that names them
     status_title(report), status_titles(report)
                                -> a status message's title, the one place it is built; and
                                   with it each title it had before (EARLIER_STATUS_TITLES)
@@ -84,9 +86,40 @@ EARLIER_STATUS_TITLES = {
     "weekly": ("주간 GPU 사용",),  # until 2026-12-06
     "disk": ("디스크 사용량",),  # until 2026-12-06
 }
+# The administrators' day logs (cluster_tools.slack.DailyLog: one message a day, each entry
+# in its thread), by the key their day's message is marked with (owner 2026-12-07: one
+# form, a name, never a count): its name, then what one entry is and what more are. The
+# header is the name and the day (day_log); how many is the body's first line. English:
+# the administrators' channel.
+DAY_LOGS = {
+    "dm-log": ("DM log", "DM sent", "DMs sent"),
+    "delete-log": ("Delete log", "delete", "deletes"),
+    "data-log": ("Data removal log", "shared entry removed", "shared entries removed"),
+    "data-would-log": (
+        "Data removal preview",
+        "shared entry the cleanup would remove",
+        "shared entries the cleanup would remove",
+    ),
+}
+# Each day log's day message as the code wrote it before (its whole text, the day and the
+# count in it): cluster_bot.restyle brings it to day_log's look. The two data logs had
+# one name ("Data log") until 2026-12-07.
+EARLIER_DAY_LOGS = {
+    "dm-log": (r"DM log (?P<day>\S+): (?P<count>\d+) sent to people \(each in the thread\)",),
+    "delete-log": (r"Deleted bot messages (?P<day>\S+): (?P<count>\d+) \(each in the thread\)",),
+    "data-log": (
+        r"Data log (?P<day>\S+): (?P<count>\d+) shared entr(?:y|ies) removed \(each in the thread\)",
+    ),
+    "data-would-log": (
+        r"Data log (?P<day>\S+): (?P<count>\d+) shared entr(?:y|ies) the cleanup would remove "
+        r"\(report: nothing removed; each in the thread\)",
+    ),
+}
 DIVIDER = {"type": "divider"}
-# What a title may not carry: a count with its unit, or anything in parentheses.
-_COUNTED = re.compile(r"\d[\d,.]*\s*(?:명|개|대|장|건|시간|일|%)|[()]")
+# What a title may not carry: a count with its unit, a number standing alone (an English
+# title's count, "New bans: 3"; a number within a name, "gpu8:/scratch", is the name's),
+# or anything in parentheses.
+_COUNTED = re.compile(r"\d[\d,.]*\s*(?:명|개|대|장|건|시간|일|%)|(?<![\w./:-])\d[\d,.]*(?![\w./:-])|[()]")
 
 
 def check_label(label):
@@ -142,6 +175,21 @@ def status(report, when=""):
     """The header of REPORT's status message: emoji.REPORT, its title, then WHEN (its date,
     time or period) if given. A status message is titled here alone."""
     return _header(f"{emoji.REPORT} {check_label(status_title(report))}", when)
+
+
+def counted(n, one, many):
+    """How many, as the first line of a body under a title (owner 2026-12-07: a title is
+    a name; its count goes below it): "1 address", "3 addresses"."""
+    return f"{n} {one if n == 1 else many}"
+
+
+def day_log(key, day, count):
+    """(text, blocks) of the day message of the day log KEY (DAY_LOGS) for DAY with COUNT
+    entries: its name and day as the header, how many as the first line ("3 DMs sent,
+    each in the thread"); the fallback the same, "DM log 2026-12-07: 3 DMs sent, ..."."""
+    name, one, many = DAY_LOGS[key]
+    line = f"{counted(count, one, many)}, each in the thread"
+    return f"{name} {day}: {line}", [title(name, day), *rich.blocks(line)]
 
 
 def part(label, *pieces):

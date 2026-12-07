@@ -242,7 +242,7 @@ class Handlers(unittest.TestCase):
         class Log:
             """The administrators' data log (cluster_tools.slack.DailyLog)."""
 
-            def __init__(self, channel, key, title, kind):
+            def __init__(self, channel, key, kind):
                 self.channel = channel
 
             def record(self, slack, entry):

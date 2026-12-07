@@ -117,7 +117,7 @@ class Watch(unittest.TestCase):
         self.hosts["node1"].banned = wave
         self.round()
         shown = self.logged()
-        self.assertIn("New bans: 200", shown)
+        self.assertIn("New bans\n200 addresses", shown, "a title is a name, the count below it")
         self.assertTrue(all(b["ip"] in shown for b in wave), "every new ban, none cut")
         self.assertNotIn("<!", shown, "a record mentions no one")
         (listed,) = self.lists()
@@ -125,9 +125,11 @@ class Watch(unittest.TestCase):
         self.assertEqual(len(self.slack.posts()), 1, "no other message in the channel")
         self.hosts["node1"].banned = wave + [{**BAN, "ip": "198.51.100.250"}]
         self.round()
-        self.assertEqual([rich.read(r["blocks"]).splitlines()[0] for r in self.records()][-1], "New bans: 1")
+        self.assertEqual(
+            [rich.read(r["blocks"]).splitlines()[:2] for r in self.records()][-1], ["New bans", "1 address"]
+        )
         self.round()
-        self.assertEqual(len([r for r in self.records() if "New bans: 1" in rich.read(r["blocks"])]), 1,
+        self.assertEqual(len([r for r in self.records() if "New bans\n1 address" in rich.read(r["blocks"])]), 1,
                          "a round with no change records nothing")  # fmt: skip
 
     def test_a_lifted_ban_leaves_the_list_and_goes_in_the_log(self):
@@ -140,7 +142,7 @@ class Watch(unittest.TestCase):
         self.hosts["node1"].down = True  # unread: its ban is not lifted
         self.hosts["login"].banned = []
         self.round()
-        self.assertIn("Lifted bans: 1", self.logged())
+        self.assertIn("Lifted bans\n1 address", self.logged())
         self.assertNotIn("198.51.100.9", self.logged().split("Lifted bans")[1])
         self.assertIn(BAN["ip"], self.logged())
         self.assertEqual(self.lists()[0]["text"], "Banned addresses: 1")
@@ -167,7 +169,9 @@ class Watch(unittest.TestCase):
         replies = self.slack.thread(listed["ts"])
         pages = [r for r in replies if not slack.recorded(r)]
         self.assertEqual(len(pages), 1, "the extra pages are deleted")
-        self.assertIn("Lifted bans: 247", self.logged(), "the 247 gone from the list are in its thread")
+        self.assertIn(
+            "Lifted bans\n247 addresses", self.logged(), "the 247 gone from the list are in its thread"
+        )
         self.assertEqual(rich.read(replies[0]["blocks"]).count("`203.0.113."), 3)
 
     def test_a_lost_record_finds_the_list_and_posts_no_second(self):
@@ -215,7 +219,7 @@ class Watch(unittest.TestCase):
         self.assertEqual([m["text"] for m in self.slack.posts()], ["Banned addresses: 1"], "no log")
         self.hosts["node1"].banned = [{**BAN, "ip": "198.51.100.9"}]
         self.round()
-        self.assertIn("New bans: 1", self.logged())
+        self.assertIn("New bans\n1 address", self.logged())
 
     def test_a_host_read_for_the_first_time_tells_nothing_new(self):
         self.hosts["node1"].down = True
@@ -229,7 +233,7 @@ class Watch(unittest.TestCase):
         del self.seen["read"]
         self.hosts["login"].banned = [BAN, {**BAN, "ip": "198.51.100.9"}]
         self.round()
-        self.assertIn("New bans: 1", self.logged())
+        self.assertIn("New bans\n1 address", self.logged())
 
     def test_a_deleted_list_is_posted_again(self):
         self.round()
@@ -342,7 +346,8 @@ class Reasons(unittest.TestCase):
         self.assertIn("cluster-bot.yml", shown)
         (text, blocks), _ = bans.bans_blocks.ban_list([], {})
         self.assertEqual(text, "Banned addresses: none")
-        self.assertEqual([b["type"] for b in blocks], ["header", "context"], "said once, in the header")
+        self.assertEqual([b["type"] for b in blocks], ["header", "rich_text", "context"])
+        self.assertEqual(rich.read(blocks[:2]), "Banned addresses\nNone", "a name, then how many")
 
 
 if __name__ == "__main__":

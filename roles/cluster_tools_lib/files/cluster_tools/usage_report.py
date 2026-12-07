@@ -972,11 +972,21 @@ def repeaters(weeks, cfg):
     return sorted(u for u, ws in weeks.items() if n > 0 and len(ws) >= n and all(heavy(w) for w in ws[-n:]))
 
 
+# The administrators' notice of the people idle over the thresholds week after week: its
+# title, a name (owner 2026-12-07: a title carries no count), and the weeks as its first
+# line (repeat_weeks).
+REPEATERS_TITLE = "Repeated idle GPU use"
+
+
+def repeat_weeks(n):
+    return f"{cards.counted(n, 'week', 'weeks')} running"
+
+
 def render_repeaters(users, weeks, jobs, cfg):
-    """(text, blocks) for the administrators, in English: who, each week's numbers and
-    their jobs now as bullets, then the steps to take."""
-    title = f"Idle GPU use {cfg['repeat_weeks']} weeks running"
-    head = f"{title}: {', '.join(users)}"
+    """(text, blocks) for the administrators, in English: how many weeks, who, each
+    week's numbers and their jobs now as bullets, then the steps to take."""
+    weeks_running = repeat_weeks(cfg["repeat_weeks"])
+    head = f"{REPEATERS_TITLE}: {', '.join(users)}, {weeks_running}"
     lines = []
     for u in users:
         lines.append(f"- **{escape(u)}**")
@@ -999,7 +1009,7 @@ def render_repeaters(users, weeks, jobs, cfg):
         f"Thresholds: {cfg['repeat_idle_gpu_hours']:g} idle GPU-hours and {cfg['repeat_idle_share']:.0%} "
         "of the hours held, each week."
     )
-    blocks = [cards.title(title), *cards.part("People", "\n".join(lines)),
+    blocks = [cards.title(REPEATERS_TITLE), *rich.blocks(weeks_running), *cards.part("People", "\n".join(lines)),
               *cards.part("What to do", "\n".join(steps)), cards.note(note)]  # fmt: skip
     return head, blocks
 

@@ -48,7 +48,10 @@ class Shortcut(unittest.TestCase):
         self.assertNotIn(self.reply, self.kept())
         self.assertIn(self.person_reply, self.kept(), "a person's reply stays")
         [day] = self.day_messages()
-        self.assertTrue(day["text"].startswith("Deleted bot messages "), day["text"])
+        self.assertTrue(day["text"].startswith("Delete log "), day["text"])
+        self.assertEqual(
+            day["blocks"][0]["text"]["text"], f"Delete log  {day['text'].split()[2].rstrip(':')}"
+        )
         replies = self.slack.thread(day["ts"])
         self.assertEqual(len(replies), 3, "the line naming it, then each message as it was, a reply each")
         entry = replies[0]

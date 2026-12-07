@@ -645,12 +645,9 @@ def data_rounds(dms, data, cfg, slack_of):
             dms.dm(who or "", text, blocks, kind="data-unused", login=login)
         elif event == "would_remove":
             line = data_blocks.would_remove_admin(path, stale, grace)
-            DailyLog(
-                channels["admin"],
-                data_blocks.WOULD_LOG,
-                data_blocks.would_log_title,
-                data_blocks.WOULD_LOGGED,
-            ).record(dms, pages(line, rich.blocks(line)))
+            DailyLog(channels["admin"], data_blocks.WOULD_LOG, data_blocks.WOULD_LOGGED).record(
+                dms, pages(line, rich.blocks(line))
+            )
         elif event == "removed":  # done: the requester's DM and the log, neither stops the other
             failed = None
             if who:
@@ -659,7 +656,7 @@ def data_rounds(dms, data, cfg, slack_of):
                 except Exception as e:  # noqa: BLE001 - raised after the log line is written
                     failed = e
             line = data_blocks.removed_admin(path, stale, grace)
-            DailyLog(channels["admin"], data_blocks.LOG, data_blocks.log_title, data_blocks.LOGGED).record(
+            DailyLog(channels["admin"], data_blocks.LOG, data_blocks.LOGGED).record(
                 dms, pages(line, rich.blocks(line))
             )
             if failed is not None:
