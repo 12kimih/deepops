@@ -24,6 +24,15 @@
   register: component_record_result
   changed_when: false
 
+# An item the record held that names nothing real (written before items were checked)
+# leaves it with its last owner; nothing is removed for it (library/component_record).
+- name: Say what the record drops without removing it
+  ansible.builtin.debug:
+    msg: >-
+      {{ component_record_name }}: items of the record dropped without a removal:
+      {{ component_record_result.dropped | join('; ') }}
+  when: component_record_result.dropped | default([]) | length > 0
+
 # The calling role, removed, has nothing to run again after a pending reboot.
 - name: Withdraw the removed component's reboot request
   ansible.builtin.file:
@@ -103,12 +112,31 @@
       register: component_record_stopped
       when: item.status.LoadState | default('not-found') not in ['not-found', 'masked']
 
+    # Unlinked, never a tree: the file module's state absent removes a directory with
+    # everything in it. A directory found at a file item's path fails the task. --check
+    # reads only.
     - name: Remove files
-      ansible.builtin.file:
-        path: "{{ item }}"
-        state: absent
-      loop: "{{ component_record_orphans.file }}"
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - |
+            import os, stat, sys
+            path, check = sys.argv[1], sys.argv[2] == "True"
+            try:
+                if stat.S_ISDIR(os.lstat(path).st_mode):
+                    sys.exit(f"{path} is a directory, not a file of the record: left as it is")
+                if not check:
+                    os.unlink(path)
+                print("removed")
+            except FileNotFoundError:
+                print("gone")
+          - "{{ item }}"
+          - "{{ ansible_check_mode }}"
       register: component_record_files
+      changed_when: component_record_files.stdout == 'removed'
+      check_mode: false  # with --check it only reads
+      loop: "{{ component_record_orphans.file }}"
 
     - name: Reload systemd after unit files went
       systemd_unit:

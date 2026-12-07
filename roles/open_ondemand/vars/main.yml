@@ -54,7 +54,7 @@ open_ondemand_items: >-
       'package:nodejs', 'package:libapache2-mod-auth-openidc',
       'file:/etc/apt/sources.list.d/ondemand-web.sources', 'file:/etc/apt/sources.list.d/nodesource.sources',
       'file:/etc/apt/keyrings/ondemand-web.asc', 'file:/etc/apt/keyrings/nodesource.asc',
-      'file:{{ deepops_cache_dir }}/package-repos/ondemand-web.key', 'file:{{ deepops_cache_dir }}/package-repos/nodesource.key',
+      'file:' ~ deepops_cache_dir ~ '/package-repos/ondemand-web.key', 'file:' ~ deepops_cache_dir ~ '/package-repos/nodesource.key',
       'file:' ~ open_ondemand_tls_dir ~ '/fullchain.pem', 'file:' ~ open_ondemand_tls_dir ~ '/privkey.pem',
       'dir:' ~ open_ondemand_tls_dir, 'file:/usr/local/sbin/open-ondemand-dpkg-verify',
       'file:/etc/apache2/conf-enabled/' ~ (open_ondemand_apache_conf | basename), 'file:' ~ open_ondemand_apache_conf,

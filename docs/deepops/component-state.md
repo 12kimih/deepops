@@ -55,6 +55,13 @@ or a run from another operator's machine.
   containers: no special cases, and nothing another component needs is purged. An
   orphaned fstab entry is removed from fstab, never unmounted: the live mount stays
   until the next boot (unmounting under logged-in users fails or hangs).
+- **Only well-formed items.** A path item (`file:`, `dir:`, `edit:`, `mount:`) is an
+  absolute, normalised path below `/`, a name item its kind's name, and a `file:` item
+  is no directory on the host. A call given any other item fails before anything is
+  worked out or removed: a task result's text in a component's items once left its
+  real file out of the record, and the file went as an orphan. Such an item the record
+  already holds leaves it with its last owner and is never acted on; the run says so.
+  A file goes by unlink, a directory only when empty: never a tree.
 - **Edits and claims.** A package's or the system's file a role edits in place
   (`edit:<path>`: `/etc/login.defs`, `/etc/pam.d/sshd`, a line in `/etc/idmapd.conf`) is an
   item like any other, but never removed: an owner letting go of it leaves the file. A

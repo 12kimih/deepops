@@ -70,4 +70,3 @@ upstreams:
       - {command: "module load cuda && ncu --metrics sm__cycles_elapsed.avg ./a.out (inside a Slurm job)", needs: [profiling-conflict]}
     own_settings:
       dcgm_exporter_service_enabled: deepops' own switch for starting its exporter unit at boot.
-      has_gpus: deepops' own gate, set by the playbook on GPU hosts; no upstream capability behind it.

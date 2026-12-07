@@ -134,6 +134,11 @@ orphans:
     (package, unit, container, file, dir, mount).
   type: dict
   returned: always
+dropped:
+  description: Malformed items the record held that nothing needs any longer, left out
+    of the record and never removed (they name nothing real).
+  type: list
+  returned: always
 before:
   description: The component's entry before this call (empty when it had none).
   type: dict
@@ -148,6 +153,7 @@ written:
 import json
 import os
 import re
+import stat
 import tempfile
 
 from ansible.module_utils import deepops_command, deepops_diff
@@ -155,6 +161,45 @@ from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.deepops_marks import made_by, named_deepops
 
 KINDS = ("package", "unit", "container", "file", "dir", "mount", "edit")
+PATHS = ("file", "dir", "mount", "edit")
+# What a name of each kind is: a package (or a shell pattern of packages, as host_baseline
+# takes them, with an architecture), a systemd unit (systemd.unit(5) names, escapes
+# included), a container.
+NAMES = {
+    "package": re.compile(r"[A-Za-z0-9*?\[][A-Za-z0-9+._~:*?\[\]-]*"),
+    "unit": re.compile(r"[A-Za-z0-9][A-Za-z0-9:_.\\@-]*"),  # a name without a suffix is a service
+    "container": re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*"),
+}
+
+
+def malformed(item):
+    """Why ITEM is no item a removal may act on, or "" (a pure function, for the tests).
+    A path is absolute and normalised, never / itself; a name is its kind's shape. A
+    record item that is neither (a template's text, a task result's repr) once made a
+    component's real file an orphan, and the file was removed."""
+    kind, sep, ident = str(item).partition(":")
+    if not sep or kind not in KINDS:
+        return f"not KIND:ID with KIND one of {', '.join(KINDS)}"
+    if not ident or any(c in ident for c in "\n\r\t\0"):
+        return "an empty name, or one with a control character"
+    if kind in PATHS:
+        if (
+            not ident.startswith("/")
+            or ident.startswith("//")
+            or os.path.normpath(ident) != ident
+            or ident == "/"
+        ):
+            return "not an absolute, normalised path below /"
+        return ""
+    return "" if NAMES[kind].fullmatch(ident) else f"not the name of a {kind}"
+
+
+def a_directory(path):
+    """Whether PATH is a directory on this host, its link not followed."""
+    try:
+        return stat.S_ISDIR(os.lstat(path).st_mode)
+    except OSError:
+        return False
 
 
 def dump(record):
@@ -170,6 +215,15 @@ def load(path):
         data = {}
     data.setdefault("components", {})
     data.setdefault("items", {})
+    if (
+        not isinstance(data["components"], dict)
+        or not isinstance(data["items"], dict)
+        or not all(
+            isinstance(owners, list) and all(isinstance(o, str) for o in owners)
+            for owners in data["items"].values()
+        )
+    ):
+        raise ValueError(f"{path} is not a component record: components and items must be mappings")
     return data
 
 
@@ -322,8 +376,11 @@ def apply(
     if named_before:
         record["named"] = named_before
     grouped = {kind: [] for kind in KINDS}
+    # A malformed item the record held (written before items were checked) is dropped
+    # from it once nothing needs it, and never removed: it names nothing real.
+    grouped["malformed"] = [item for item in orphans if malformed(item)]
     # A claim lets go and removes nothing; an edited file stays the package's.
-    for item in [] if action == "claim" else orphans:
+    for item in [] if action == "claim" else [o for o in orphans if not malformed(o)]:
         kind, _, ident = item.partition(":")
         if kind != "edit":
             grouped[kind].append(ident)
@@ -361,7 +418,10 @@ def main():
     p = module.params
     if (p["action"] in ("sources", "named")) == bool(p["name"]):
         module.fail_json(msg="name is required, except with action sources or named, which take none")
-    data = load(p["path"])
+    try:
+        data = load(p["path"])
+    except ValueError as e:
+        module.fail_json(msg=f"{e}; nothing done")
     owners_claimed = {n for names in data["items"].values() for n in names}
     components = set(data["components"])
     if p["action"] == "claim" and p["name"] in components:
@@ -370,9 +430,18 @@ def main():
         module.fail_json(
             msg=f"{p['name']} claims files as a role that is no component; a component needs its own name"
         )
-    bad = [i for i in p["items"] if i.partition(":")[0] not in KINDS or not i.partition(":")[2]]
+    # Before anything is worked out or removed: a malformed item would leave the real one
+    # it stands for out of the record, and a removal would take that.
+    bad = [f"{i!r} ({malformed(i)})" for i in p["items"] if malformed(i)]
+    # A file item is removed by unlink; one naming a directory (a name part rendered
+    # empty: the directory itself) would stand for the whole tree.
+    bad += [
+        f"{i!r} (a directory on this host)"
+        for i in p["items"]
+        if i.startswith("file:") and a_directory(i[5:])
+    ]
     if bad:
-        module.fail_json(msg=f"items must be KIND:ID with KIND one of {', '.join(KINDS)}: {bad}")
+        module.fail_json(msg=f"{p['name'] or 'the call'}: malformed items, nothing done: {'; '.join(bad)}")
     files = {i.partition(":")[2] for i in p["items"] if i.startswith("file:")}
     stray = sorted(set(p["legacy"]) - files)
     if stray:
@@ -417,6 +486,10 @@ def main():
         p["named"],
         p["whole"],
     )
+    dropped = [f"{i} ({malformed(i)})" for i in orphans.pop("malformed", [])]
+    # A file orphan that is a directory here is no file of the record's: never removed.
+    dropped += [f"file:{f} (a directory on this host)" for f in orphans["file"] if a_directory(f)]
+    orphans["file"] = [f for f in orphans["file"] if not a_directory(f)]
     changed = bookkeeping(record) != bookkeeping(data)
     # Written, a source digest alone too: what exports the record runs again (its readers).
     written = record != data and p["write"] and not module.check_mode
@@ -429,7 +502,12 @@ def main():
         os.replace(tmp, p["path"])
     diff = deepops_diff.text(p["path"], dump(data), dump(record))
     module.exit_json(
-        changed=changed, written=written, orphans=orphans, before=before, diff=diff if changed else {}
+        changed=changed,
+        written=written,
+        orphans=orphans,
+        dropped=dropped,
+        before=before,
+        diff=diff if changed else {},
     )
 
 
