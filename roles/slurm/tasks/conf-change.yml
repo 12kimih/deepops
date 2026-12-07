@@ -14,12 +14,18 @@
   failed_when: false  # a file not written yet
   no_log: true  # it holds the database password
 
+# A second run of the role in one invocation must not take the first one's differences
+# for its own: they would explain what its files do not (slurm_conf_guard).
+- name: Start the list of differences empty
+  ansible.builtin.set_fact:
+    slurm_conf_declared: []
+
 - name: Work out what this run changes in the Slurm config files
   vars:
     _before: "{{ slurm_conf_before.results | selectattr('item', 'eq', item.conf) | first | default(slurm_dbd_conf_before) }}"
     _new: "{{ lookup('ansible.builtin.template', item.template) }}"
   ansible.builtin.set_fact:
-    slurm_conf_declared: "{{ slurm_conf_declared | default([]) + (_before.content | b64decode | slurm_conf_diff(_new, item.conf)) }}"
+    slurm_conf_declared: "{{ slurm_conf_declared + (_before.content | b64decode | slurm_conf_diff(_new, item.conf)) }}"
   loop:
     - {conf: slurm.conf, template: "{{ slurm_conf_template }}"}
     - {conf: cgroup.conf, template: "{{ slurm_cgroup_conf_template }}"}
@@ -32,11 +38,11 @@
 - name: Show what this run changes in the Slurm config files
   ansible.builtin.debug:
     msg: "{{ slurm_conf_declared | map('slurm_conf_difference_line') | list }}"
-  when: slurm_conf_declared | default([]) | length > 0
+  when: slurm_conf_declared | length > 0
 
 - name: Refuse a change that costs running jobs or the controller's state
   vars:
-    _risky: "{{ slurm_conf_declared | default([]) | slurm_conf_risky(slurm_conf_accepted_changes) }}"
+    _risky: "{{ slurm_conf_declared | slurm_conf_risky(slurm_conf_accepted_changes) }}"
   ansible.builtin.assert:
     that: _risky | length == 0
     fail_msg: |-

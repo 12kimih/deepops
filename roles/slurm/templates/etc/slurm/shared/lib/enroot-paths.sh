@@ -1,31 +1,44 @@
 # shellcheck shell=bash
-# Sourced by the enroot prolog and epilog. enroot's configuration (enroot.conf, then
-# enroot.conf.d/*.conf in name order, the last setting winning, as enroot reads them)
-# is the one place its per-user paths are set; reading it here at job time keeps the
-# prolog and epilog in step with it whichever play wrote it.
+# Sourced by the enroot prolog and epilog and the podman prolog. Each tool's own
+# configuration is the one place its per-user paths are set; reading it here at job time
+# (container_conf.py beside this file, which reads it as the tool does) keeps the parts
+# in step with it whichever play wrote it.
 # Its messages go through part_log (log.sh), loaded here so every part that sources
 # this library has it.
 . '{{ slurm_config_dir }}/shared/lib/log.sh'
 
 enroot_conf=/etc/enroot/enroot.conf
+podman_conf=/etc/containers/storage.conf
+container_conf='{{ slurm_config_dir }}/shared/lib/container_conf.py'
 
-# enroot_user_path KEY: the job user's value of KEY (ENROOT_RUNTIME_PATH, ...), expanded
-# by their shell as enroot expands it ("$(id -u)", "${HOME}"). Fails when no file sets
-# KEY: enroot's built-in default is then in use, which it manages itself.
-enroot_user_path() {
-    local value files
-    files=$(ls -1 "$enroot_conf" "$enroot_conf".d/*.conf 2>/dev/null) || :
-    [ -n "$files" ] || return 1
-    # shellcheck disable=SC2086 # the paths have no spaces (enroot's own layout)
-    value=$(awk -v key="$1" '$1 == key { sub(/^[^ \t]+[ \t]+/, ""); v = $0 } END { print v }' $files)
-    [ -n "$value" ] || return 1
-    value=$(sudo -u "$SLURM_JOB_USER" sh -c "echo \"$value\"") || return 1
+# container_user_path TOOL CONF [KEY]: the job user's path in TOOL's configuration,
+# expanded by their bash as enroot expands it ("$(id -u)", "${HOME}", "$UID"). Fails when
+# nothing sets it: the tool's built-in default is then in use, which it manages itself. A
+# configuration that cannot be read is logged too.
+container_user_path() {
+    local value rc=0
+    value=$(python3 -I "$container_conf" "$@") || rc=$?
+    [ "$rc" -le 1 ] || part_log "slurm-$1" "cannot read $2 (exit $rc)"
+    [ "$rc" = 0 ] || return 1
+    # shellcheck disable=SC2016 # expanded by the user's shell
+    value=$(sudo -u "$SLURM_JOB_USER" bash -c 'eval echo "$1"' _ "$value") || return 1
     # Never a path that could reach beyond the user's own directory.
     case "$value" in
         /*/*) ;;
         *) return 1 ;;
     esac
     printf '%s\n' "$value"
+}
+
+# enroot_user_path KEY: the job user's value of KEY (ENROOT_RUNTIME_PATH, ...).
+enroot_user_path() {
+    container_user_path enroot "$enroot_conf" "$1"
+}
+
+# container_make_dir PATH: make PATH, the job user's, mode 0700. Only as root and only
+# under enroot_root_only_parent.
+container_make_dir() {
+    install -d -m 0700 -o "$SLURM_JOB_UID" -g "$(id -g -- "$SLURM_JOB_USER")" -- "$1" 2>/dev/null
 }
 
 # enroot_owned_dir PATH: PATH is a real directory (not a symlink) owned by the job user.

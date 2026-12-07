@@ -130,9 +130,13 @@
     - prolog
     - epilog
 
+# container_conf.py is cluster_tools' reader of enroot's and podman's configuration (one
+# file, two consumers).
 - name: Collect the shared prolog and epilog libraries
   ansible.builtin.set_fact:
-    slurm_shared_libs: "{{ query('ansible.builtin.fileglob', role_path ~ '/templates/etc/slurm/shared/lib/*') | sort }}"
+    slurm_shared_libs: >-
+      {{ query('ansible.builtin.fileglob', role_path ~ '/templates/etc/slurm/shared/lib/*') | sort
+         + [role_path ~ '/../cluster_tools_lib/files/cluster_tools/container_conf.py'] }}
   tags:
     - prolog
     - epilog

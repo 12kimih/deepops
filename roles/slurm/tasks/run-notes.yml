@@ -1,0 +1,10 @@
+---
+# What one run of the role notes for its own later tasks, empty at its start. Facts and
+# registered results last for the whole ansible-playbook invocation, so a second run in
+# it (two playbooks on one command line) would restart slurmctld for the first one's
+# changes. conf-change.yml starts its own list (slurm_conf_declared) the same way.
+- name: Start this run's notes empty
+  ansible.builtin.set_fact:
+    slurm_ctld_restart_pending: false  # handlers, for controller_restart.yml
+    slurm_reconfigure_pending: false
+    slurm_nodes_told: {}  # controller_restart.yml: its rescue may come before the result

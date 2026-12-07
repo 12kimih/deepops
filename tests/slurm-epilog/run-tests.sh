@@ -55,6 +55,21 @@ STUB
     chmod +x "$1/bin/logger"
 }
 
+# render.py needs jinja2 and PyYAML: the python3 on PATH, else the repository's own
+# environment. Without either nothing can be rendered, and nothing is tested.
+python=""
+for candidate in python3 "$repo/.venv/bin/python"; do
+    if "$candidate" "$here/render.py" "$templates/shared/lib/log.sh" "$work/probe" 2>"$work/probe.err"; then
+        python=$candidate
+        break
+    fi
+done
+if [ -z "$python" ]; then
+    printf 'cannot render the templates: no python3 with jinja2 and PyYAML on PATH or in %s (scripts/setup.sh makes it)\n%s\n' \
+        "$repo/.venv" "$(tail -1 "$work/probe.err")" >&2
+    exit 2
+fi
+
 render() {
     # $1 = template path relative to $templates, $2 = output path
     # Per-job private directories are off unless a case names them (RENDER_PRIVATE_DIRS,
@@ -65,9 +80,11 @@ render() {
     cached="$work/rendered/$(printf '%s\n' "$1" "${RENDER_SCOPE:-job}" "${RENDER_PRIVATE_DIRS-}" | sha256sum | cut -c1-16)"
     if [ ! -e "$cached" ]; then
         mkdir -p "$work/rendered"
-        python3 "$here/render.py" "$templates/$1" "$cached.new" "${RENDER_SCOPE:-job}" "${RENDER_PRIVATE_DIRS-}" || return 1
+        "$python" "$here/render.py" "$templates/$1" "$cached.new" "${RENDER_SCOPE:-job}" "${RENDER_PRIVATE_DIRS-}" || return 1
         # Every part logs through shared/lib/log.sh: point it at the harness's copy.
         sed -i "s#/etc/slurm/shared/lib/log.sh#$work/shared-lib/log.sh#" "$cached.new"
+        # roles/slurm ships the reader beside the libraries (compute.yml).
+        sed -i "s#/etc/slurm/shared/lib/container_conf.py#$repo/roles/cluster_tools_lib/files/cluster_tools/container_conf.py#" "$cached.new"
         mv "$cached.new" "$cached"
     fi
     cp "$cached" "$2"
@@ -1193,20 +1210,29 @@ if render "shared/lib/enroot-paths.sh" "$ed/lib.sh"; then
     chmod +x "$ed/bin/sudo" "$ed/bin/id"
     cat > "$ed/enroot.conf" <<'CONF'
 #ENROOT_RUNTIME_PATH        ${XDG_RUNTIME_DIR}/enroot
-ENROOT_RUNTIME_PATH /run/enroot/old-$(id -u)
-# BEGIN ANSIBLE MANAGED BLOCK (roles/enroot)
-ENROOT_RUNTIME_PATH /run/enroot/user-$(id -u)
+ENROOT_RUNTIME_PATH=/run/enroot/user-$(id -u)  # enroot's own form takes both
+ENROOT_RUNTIME_PATH /run/enroot/later-$(id -u)
 ENROOT_DATA_PATH /
 CONF
+    mkdir "$ed/enroot.conf.d"
+    printf 'ENROOT_RUNTIME_PATH /run/enroot/dropin-$(id -u)\n' > "$ed/enroot.conf.d/95-site.conf"
     got=$(PATH="$ed/bin:$PATH" SLURM_JOB_USER=alice bash -c ". '$ed/lib.sh'
         enroot_user_path ENROOT_RUNTIME_PATH; echo rc=\$?
         enroot_user_path ENROOT_CACHE_PATH; echo rc=\$?
         enroot_user_path ENROOT_DATA_PATH; echo rc=\$?" 2>&1 | tr '\n' ' ')
     want="/run/enroot/user-1001 rc=0 rc=1 rc=1 "
     if [ "$got" = "$want" ]; then
-        ok "the last setting wins, an unset key and a path at / are refused"
+        ok "the first setting wins as in enroot, an unset key and a path at / are refused"
     else
-        no "the last setting wins, an unset key and a path at / are refused" "got: $got"
+        no "the first setting wins as in enroot, an unset key and a path at / are refused" "got: $got"
+    fi
+    # A reader that cannot run is logged and reads as unset, never an exit of the part.
+    got=$(PATH="$ed/bin:$PATH" SLURM_JOB_USER=alice bash -c ". '$ed/lib.sh'
+        container_conf=/nonexistent.py; enroot_user_path ENROOT_RUNTIME_PATH; echo rc=\$?" 2>&1)
+    if grep -q '^rc=1$' <<<"$got" && grep -q 'slurm-enroot: cannot read' <<<"$got"; then
+        ok "a reader that cannot run is logged and no path is used"
+    else
+        no "a reader that cannot run is logged and no path is used" "got: $got"
     fi
     # Root clears only where no user can redirect the path; elsewhere the user does.
     got=$(bash -c ". '$ed/lib.sh'
@@ -1281,6 +1307,55 @@ if RENDER_PRIVATE_DIRS="$ep/run" render "prolog.d/50-all-enroot-dirs" "$ep/50p";
     fi
 else
     no "enroot prolog renders with private directories" "render failed"
+fi
+
+# --- podman's store at job start ---------------------------------------------------
+# A person added after the last deploy has no store directory, and its parent is root's
+# alone: the prolog makes it. One that is there is left alone, whatever it is, and no
+# failure reaches slurmd (a prolog that exits non-zero drains the node).
+echo
+echo "51-all-podman-dir -- a missing store is made, one that is there is kept"
+pd="$work/podman"; rm -rf "$pd"; mkdir -p "$pd/bin" "$pd/root/store" "$pd/open"
+chmod 1777 "$pd/open"
+printf '#!/bin/sh\nshift 2\nexec "$@"\n' > "$pd/bin/sudo"
+printf '#!/bin/sh\nexit 0\n' > "$pd/bin/podman"
+printf '#!/bin/sh\necho "$*" >> "%s/log"\n' "$pd" > "$pd/bin/logger"
+# The fixture's closed directories read as root's (the stand-in above all of them).
+printf '#!/bin/sh\n[ "$2" = %%u ] && { echo 0; exit 0; }\nexec /usr/bin/stat "$@"\n' > "$pd/bin/stat"
+chmod +x "$pd/bin/"*
+if render "shared/lib/enroot-paths.sh" "$pd/lib.sh" && render "prolog.d/51-all-podman-dir" "$pd/51"; then
+    sed -i "s#^podman_conf=.*#podman_conf='$pd/storage.conf'#" "$pd/lib.sh"
+    sed -i "s#/etc/slurm/shared/lib/enroot-paths.sh#$pd/lib.sh#" "$pd/51"
+    u=$(id -u)
+    run51() { PATH="$pd/bin:$PATH" SLURM_JOB_USER="$(id -un)" SLURM_JOB_UID="$u" bash "$pd/51" 2>/dev/null; }
+    store() { printf '[storage]\nrootless_storage_path = "%s/$UID"\n' "$1" > "$pd/storage.conf"; }
+    store "$pd/root/store"
+    run51; rc=$?; t1=$(stat -c %a "$pd/root/store/$u" 2>&1)
+    echo image > "$pd/root/store/$u/f"; run51; rc="$rc$?"; t2=$(cat "$pd/root/store/$u/f")
+    rm -rf "$pd/root/store/$u"; ln -s /nonexistent "$pd/root/store/$u"; run51; rc="$rc$?"
+    t3=$([ -L "$pd/root/store/$u" ] && echo link)
+    store "$pd/open"; run51; rc="$rc$?"; t4=$(ls -A "$pd/open")
+    rm "$pd/storage.conf"; run51; rc="$rc$?"; t5=$([ -e "$pd/log" ] && echo logged)
+    if [ "$rc" = 00000 ] && [ "$t1/$t2/$t3/$t4/$t5" = 700/image/link// ]; then
+        ok "made when missing; kept when there, a link too; none under an open parent or without a setting; exit 0"
+    else
+        no "made when missing; kept when there, a link too; none under an open parent or without a setting; exit 0" \
+           "rc=$rc got=$t1/$t2/$t3/$t4/$t5"
+    fi
+    # What can fail: the directory cannot be made, the reader cannot run, the library is gone.
+    store "$pd/root/store"; rm -f "$pd/root/store/$u"
+    printf '#!/bin/sh\nexit 1\n' > "$pd/bin/install"; chmod +x "$pd/bin/install"
+    run51; rc=$?; t1=$(grep -c 'cannot make' "$pd/log")
+    printf '#!/bin/sh\nexit 127\n' > "$pd/bin/python3"; chmod +x "$pd/bin/python3"
+    run51; rc="$rc$?"; t2=$(grep -c 'cannot read' "$pd/log")
+    rm "$pd/lib.sh"; run51; rc="$rc$?"
+    if [ "$rc/$t1/$t2" = 000/1/1 ]; then
+        ok "a directory that cannot be made, a reader that cannot run and a missing library: logged, exit 0"
+    else
+        no "a directory that cannot be made, a reader that cannot run and a missing library: logged, exit 0" "rc=$rc/$t1/$t2"
+    fi
+else
+    no "podman prolog renders" "render failed"
 fi
 
 # --- enroot at every job end: the prolog, Pyxis's job epilog and the epilog together ---
@@ -1457,7 +1532,8 @@ for scope in job user; do
     for t in epilog.sh epilog.d/40-lastuserjob-processes epilog.d/41-lastuserjob-ssh \
              epilog.d/42-lastuserjob-cleanup epilog.d/43-lastuserjob-ipc epilog.d/50-lastuserjob-all-enroot-dirs \
              shared/bin/run-parts.sh shared/lib/epilog-job-scope.sh shared/lib/enroot-paths.sh \
-             shared/lib/localusers.sh shared/lib/job-records.sh prolog.sh; do
+             shared/lib/localusers.sh shared/lib/job-records.sh prolog.sh \
+             prolog.d/50-all-enroot-dirs prolog.d/51-all-podman-dir; do
         RENDER_SCOPE=$scope render "$t" "$work/parse-$scope" 2>/dev/null || bad="$bad $t"
     done
     if [ -z "$bad" ]; then

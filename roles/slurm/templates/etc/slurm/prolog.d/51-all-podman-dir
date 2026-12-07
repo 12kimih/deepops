@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# The job user's podman store on the node's disk, when it is missing: its parent is root's
+# alone, so podman cannot make it, and roles/podman makes it only at a deploy, for the
+# roster (with the ID range, which podman needs too). One that is there is never touched: it holds the
+# user's images. Nothing here fails the prolog, which would drain the node.
+set -u
+
+command -v podman >/dev/null || exit 0  # podman not installed
+. '{{ slurm_config_dir }}/shared/lib/enroot-paths.sh' || exit 0
+
+path=$(container_user_path podman "$podman_conf") || exit 0
+if [ ! -e "$path" ] && [ ! -L "$path" ] && enroot_root_only_parent "$path"; then
+    container_make_dir "$path" || part_log slurm-podman "cannot make $path for $SLURM_JOB_USER"
+fi
+exit 0
