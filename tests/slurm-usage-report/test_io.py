@@ -468,7 +468,7 @@ class IoCancel(unittest.TestCase):
 
     CFG = dict(Run.CFG, io_share=0.4, io_cancel_after_hours=1, io_cancel_warn_hours=0.5)
     CANCELS = [(verb, *rest) for job in ("101", "102", "103") for verb, rest in (
-        ("scontrol", ("update", f"JobId={job}", "AdminComment=cluster-rule-cancel io-heavy")),
+        ("scontrol", ("--json", "show", "jobs", job)), ("scontrol", ("update", f"JobId={job}", "AdminComment=cluster-rule-cancel io-heavy")),
         ("scancel", (job,)), ("scontrol", ("--json", "show", "jobs", job)))]  # fmt: skip
 
     def run_io(self, prom, d, now, member=True, fail=False, **cfg):
@@ -495,12 +495,9 @@ class IoCancel(unittest.TestCase):
         def slurm(*argv):
             if argv[0] != "squeue":
                 calls.append(argv)
-                # Slurm's record of a job once scancelled (ladder.cancel reads it back).
-                return (
-                    job_reply(argv[-1], "CANCELLED", "COMPLETING")
-                    if argv[:2] == ("scontrol", "--json")
-                    else ""
-                )
+                # Slurm's record of a job, before and after its scancel (ladder.cancel reads both).
+                state = ("CANCELLED", "COMPLETING") if ("scancel", argv[-1]) in calls else ("RUNNING",)
+                return job_reply(argv[-1], *state) if argv[:2] == ("scontrol", "--json") else ""
             if prom.running is None:
                 raise report.Error("squeue: slurmctld does not answer")
             return "\n".join(prom.running) + "\n"

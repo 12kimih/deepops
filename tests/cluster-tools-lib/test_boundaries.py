@@ -149,6 +149,50 @@ class BoundaryTests(unittest.TestCase):
         )
         self.assertEqual(list(self.slurm_argvs(tree)), [1, 3, 4])
 
+    @staticmethod
+    def job_calls(tree):
+        """Lines of every call that names jobs to Slurm by id: one whose arguments begin
+        with scancel, or with scontrol and, before anything not a literal, a job verb,
+        `show job` or an update's JobId or JobName."""
+        verbs = {"hold", "uhold", "holdu", "release", "requeue", "requeuehold", "suspend", "resume", "top",
+                 "notify", "job", "jobs"}  # fmt: skip
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call) or not node.args or not isinstance(node.args[0], ast.Constant):
+                continue
+            words = [ast.unparse(a).strip("f'\"") for a in node.args]
+            tool = words[0].rsplit("/", 1)[-1]
+            if tool == "scancel" or (
+                tool == "scontrol"
+                and any(w in verbs or re.match(r"(?i)job(id|name)?=", w) for w in words[1:])
+            ):
+                yield node.lineno
+
+    def test_only_the_reader_names_a_job_to_slurm(self):
+        """A bare id can be a whole array (cluster_tools.slurm, Acting on one job)."""
+        offenders = [
+            f"{p.relative_to(ROLES)}:{n}"
+            for p in tracked("roles/*/files/*.py")
+            if p != READER
+            for n in self.job_calls(ast.parse(p.read_text()))
+        ]
+        self.assertEqual(
+            offenders, [], "act on a job with slurm.cancel or slurm.comment, read it with job_records"
+        )
+        acting = {
+            f.name
+            for f in ast.walk(ast.parse(READER.read_text()))
+            if isinstance(f, ast.FunctionDef) and list(self.job_calls(f))
+        }
+        self.assertEqual(acting, {"cancel", "comment"}, "each takes a record and names it by address()")
+
+    def test_the_check_sees_each_way_to_name_a_job(self):
+        tree = ast.parse(
+            'run("scancel", j)\nrun("scontrol", "update", f"JobId={j}", "x=1")\nrun("scontrol", "requeue", j)\n'
+            'run("scontrol", "--json", "show", "job", j)\nhost.slurm("/usr/bin/scancel", *ids)\n'
+            'run("scontrol", "update", f"nodename={n}", "state=drain")\nrun("scontrol", "show", "reservation", r)\n'
+        )
+        self.assertEqual(list(self.job_calls(tree)), [1, 2, 3, 4, 5])
+
     def test_the_reader_bounds_every_call(self):
         calls = [
             node

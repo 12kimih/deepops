@@ -62,6 +62,10 @@ class SchemaError(Error):
     release that renamed something."""
 
 
+class NotOneJob(Error):
+    """A job id that does not lead to exactly one job to act on."""
+
+
 def run(*cmd):
     """stdout of a Slurm client command; Missing, or Failed when it fails or has not
     answered within TIMEOUT seconds."""
@@ -129,6 +133,8 @@ _JOB_FIELDS = (
     "array_job_id",
     "array_task_id",
     "array_task_string",
+    "het_job_id",
+    "het_job_offset",
     "time_limit",
     "start_time",
     "submit_time",
@@ -389,6 +395,67 @@ def accounting_label(job):
     array's unstarted tasks keeps its own id: sacct gives their set as a bitmap."""
     array = job.get("array") or {}
     return _label(job["job_id"], num(array.get("job_id")), num(array.get("task_id")))
+
+
+# --- Acting on one job ---------------------------------------------------------------
+#
+# A bare job id selects more than its job: the last task of an array to start keeps the
+# array's own id, and to scancel and scontrol update that id is every task, running and
+# pending (scancel(1), scontrol(1) JobId=; Slurm 26.05.6 src/slurmctld/job_mgr.c
+# job_str_signal, update_job_str); a heterogeneous job's first component has the whole
+# job's id. `scontrol --json show job` answers with every task or component as well,
+# whichever form it is given. So these functions are the only ones that name a job to
+# Slurm, and they take its record (tests/cluster-tools-lib/test_boundaries.py).
+
+
+def job_records(job_id, run=run):
+    """What Slurm answers for JOB_ID, through RUN: the job, or every task of the array or
+    component of the heterogeneous job that has this id. [] when it knows none."""
+    return parse("jobs", run(*QUERIES["jobs"][0], str(job_id)))["jobs"]
+
+
+def with_id(job_id, jobs):
+    """The record among JOBS whose own id is JOB_ID, or None."""
+    return next((j for j in jobs if str(j["job_id"]) == str(job_id)), None)
+
+
+def address(job):
+    """The form that selects exactly the job of the record JOB: ARRAY_TASK, JOB+OFFSET
+    for a component of a heterogeneous job, else its id. NotOneJob for the record of an
+    array's tasks that have not started."""
+    array, task, het = num(job["array_job_id"]), num(job["array_task_id"]), num(job["het_job_id"])
+    if array:
+        if task is None:
+            raise NotOneJob(f"job {job['job_id']} is the tasks of array {array} not started yet, not one job")
+        return f"{array}_{task}"
+    return f"{het}+{num(job['het_job_offset']) or 0}" if het else str(job["job_id"])
+
+
+def cancel_takes(job, run=run):
+    """The ids of the jobs a cancel of the record JOB ends with it: none, but for a
+    heterogeneous job, whose component 0 cannot be cancelled alone (scancel(1)), nor any
+    component with SchedulerParameters=whole_hetjob."""
+    het = num(job["het_job_id"])
+    if not het:
+        return []
+    if num(job["het_job_offset"]) and not re.search(
+        r"whole_(hetjob|pack)", run("scontrol", "show", "config")
+    ):
+        return []
+    others = (
+        j for j in job_records(het, run) if num(j["het_job_id"]) == het and j["job_id"] != job["job_id"]
+    )
+    return [str(j["job_id"]) for j in others if {"RUNNING", "SUSPENDED", "PENDING"} & set(j["job_state"])]
+
+
+def comment(job, text, run=run):
+    """Write TEXT in the AdminComment of the job of the record JOB."""
+    return run("scontrol", "update", f"JobId={address(job)}", f"AdminComment={text}")
+
+
+def cancel(jobs, run=run):
+    """Cancel the jobs of the records JOBS, and no other."""
+    return run("scancel", *[address(j) for j in jobs])
 
 
 # --- Generic resources (GRES) -------------------------------------------------------

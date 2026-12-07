@@ -89,16 +89,14 @@ def told_by_a_rule(env):
     if env.get("SLURM_JOB_STATE") != "CANCELLED" or not env.get("SLURM_JOB_ID"):
         return False
     try:
-        jobs = (
-            json.loads(slurm.run("scontrol", "--json", "show", "job", env["SLURM_JOB_ID"])).get("jobs") or []
-        )
-    except (slurm.Missing, slurm.Failed, ValueError) as e:
+        job = slurm.with_id(env["SLURM_JOB_ID"], slurm.job_records(env["SLURM_JOB_ID"], slurm.run))
+    except slurm.Error as e:
         print(
             f"job-notice: job {env['SLURM_JOB_ID']}: its AdminComment not read ({e}); notice sent",
             file=sys.stderr,
         )
         return False
-    return any(rule_cancelled(j.get("admin_comment")) for j in jobs)
+    return bool(job) and rule_cancelled(job.get("admin_comment"))
 
 
 def bullets(lines):

@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from cluster_tools import maintenance_window as mw  # noqa: E402
 from cluster_tools import move_to_owners, notices, private_dirs, rich, slack  # noqa: E402
 from fake_slack import FakeDM  # noqa: E402
+from slurm_reply import value  # noqa: E402
 
 START, END = "2026-12-09T02:00", "2026-12-09T10:00"
 ME = pwd.getpwuid(os.getuid()).pw_name
@@ -46,7 +47,9 @@ def job(job_id, user, end, cwd="/home/x/work", state="RUNNING", **more):
     return {
         "job_id": job_id, "user_name": user, "job_state": [state], "current_working_directory": cwd,
         "command": f"{cwd}/run.sh", "standard_output": f"{cwd}/out", "standard_error": "",
-        "end_time": {"set": True, "infinite": False, "number": mw.when(end)}, **more,
+        "end_time": {"set": True, "infinite": False, "number": mw.when(end)},
+        "array_job_id": value(0), "array_task_id": value(None), "het_job_id": value(0), "het_job_offset": value(0),
+        **more,
     }  # fmt: skip
 
 
@@ -124,7 +127,7 @@ class World(mw.Host):
         if argv[0] in self.fail:
             return self.fail[argv[0]], "", "refused"
         if argv[0] == "scancel":
-            self.queue = [j for j in self.queue if str(j["job_id"]) not in argv[1:]]
+            self.queue = [j for j in self.queue if mw.slurm.address(j) not in argv[1:]]
         elif argv[:2] == ["loginctl", "terminate-user"]:
             self.sessions = [s for s in self.sessions if str(s[0]) != argv[2]]
             # what stood when a session was ended: the settings, and whether anything had moved
@@ -295,6 +298,18 @@ class Needs(Base):
 
 
 class TheRun(Base):
+    def test_a_cancelled_task_leaves_the_rest_of_its_array(self):
+        """The last started task has the array's own id, and `scancel <array id>` is every task."""
+        data = str(self.w.dir / "data")
+        self.w.queue = [
+            job(9, "a", "2026-12-12T00:00", cwd=f"{data}/a", array_job_id=value(9), array_task_id=value(3)),
+            job(10, "a", "2026-12-12T00:00", array_job_id=value(9), array_task_id=value(0), state="PENDING"),
+        ]
+        run, _ = self.started([self.move()])
+        run.cancel_jobs([data])
+        self.assertEqual([c for c in self.words() if c.startswith("scancel")], ["scancel 9_3"])
+        self.assertEqual([j["job_id"] for j in self.w.queue], [10])
+
     def test_a_window_that_moves_a_directory_ends_only_what_works_there(self):
         data = str(self.w.dir / "data")
         self.w.queue = [

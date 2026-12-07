@@ -60,6 +60,8 @@ JOB_FIELDS = (
     "array_job_id",
     "array_task_id",
     "array_task_string",
+    "het_job_id",
+    "het_job_offset",
     "gres_detail",
     "time_limit",
     "start_time",

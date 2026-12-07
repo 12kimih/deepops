@@ -1,6 +1,7 @@
-"""A Slurm JSON reply for one job, as `scontrol --json show jobs ID` gives it: the first
-job of the recorded 25.11 fixture with its id and state replaced, so the reply has
-every field cluster_tools.slurm.FIELDS asks for."""
+"""Slurm's answers about jobs, for tests. job_reply: the JSON `scontrol --json show jobs
+ID` gives for one job, made from the first job of the recorded 25.11 fixture, so it has
+every field cluster_tools.slurm.FIELDS asks for. Controller: a slurmctld that takes each
+form of a job id for what the real one does."""
 
 import json
 from pathlib import Path
@@ -8,9 +9,70 @@ from pathlib import Path
 FIXTURE = Path(__file__).resolve().parents[1] / "cluster-tools/fixtures/slurm-25.11/jobs.json"
 
 
+def value(n):
+    return {"set": n is not None, "infinite": False, "number": n or 0}
+
+
+def record(job_id, *state, array=0, task=None, tasks="", het=0, offset=0, **more):
+    """A job's record: ARRAY and TASK of an array's task (TASKS and no TASK: the record of
+    those not started), HET and OFFSET of a heterogeneous job's component."""
+    return dict(
+        json.loads(FIXTURE.read_text())["jobs"][0], job_id=int(job_id), job_state=list(state),
+        array_job_id=value(array), array_task_id=value(task), array_task_string=tasks,
+        het_job_id=value(het), het_job_offset=value(offset), **more,
+    )  # fmt: skip
+
+
+def reply(jobs):
+    return json.dumps(dict(json.loads(FIXTURE.read_text()), jobs=jobs))
+
+
 def job_reply(job_id, *state):
     """The reply naming JOB_ID in STATE (job_state flags, e.g. "CANCELLED", "COMPLETING");
     no state at all: a reply without its record."""
-    data = json.loads(FIXTURE.read_text())
-    job = dict(data["jobs"][0], job_id=int(job_id), job_state=list(state))
-    return json.dumps(dict(data, jobs=[job] if state else []))
+    return reply([record(job_id, *state)] if state else [])
+
+
+class Controller:
+    """slurm.run against the records JOBS. A bare id is every task of the array with that
+    id, or the whole heterogeneous job; ARRAY_TASK and JOB+OFFSET are one, but component 0
+    cancels them all (Slurm 26.05.6 src/slurmctld/job_mgr.c job_str_signal, update_job_str,
+    pack_one_job; `show job` drops what follows the number)."""
+
+    def __init__(self, *jobs, config=""):
+        self.jobs, self.config, self.calls = list(jobs), config, []
+
+    def selected(self, text):
+        for sep, whole, part in (
+            ("_", "array_job_id", "array_task_id"),
+            ("+", "het_job_id", "het_job_offset"),
+        ):
+            number, found, index = text.partition(sep)
+            if found:
+                return [j for j in self.jobs if j[whole]["number"] == int(number)
+                        and j[part]["set"] and j[part]["number"] == int(index)]  # fmt: skip
+        own = [j for j in self.jobs if j["job_id"] == int(text)]
+        return own + [j for j in self.jobs if j not in own
+                      and int(text) in (j["array_job_id"]["number"], j["het_job_id"]["number"])]  # fmt: skip
+
+    def __call__(self, *cmd):
+        self.calls.append(cmd)
+        if cmd == ("scontrol", "show", "config"):
+            return self.config
+        if cmd[:4] == ("scontrol", "--json", "show", "jobs"):
+            return reply(self.selected(cmd[4].split("_")[0].split("+")[0]))
+        if cmd[:2] == ("scontrol", "update"):
+            for j in self.selected(cmd[2].partition("=")[2]):
+                j["admin_comment"] = cmd[3].partition("=")[2]
+        if cmd[0] == "scancel":
+            for text in cmd[1:]:
+                for j in self.selected(text.removesuffix("+0")):
+                    if {"RUNNING", "SUSPENDED", "PENDING"} & set(j["job_state"]):
+                        j["job_state"] = ["CANCELLED"]
+        return ""
+
+    def cancelled(self):
+        return [j["job_id"] for j in self.jobs if j["job_state"] == ["CANCELLED"]]
+
+    def marked(self):
+        return [j["job_id"] for j in self.jobs if j.get("admin_comment")]

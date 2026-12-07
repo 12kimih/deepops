@@ -39,7 +39,7 @@ def running(job_id, user, partition, nodes, cpu, mem_g, gres, start=None, **extr
         "tres_alloc_str": f"cpu={cpu},mem={mem_g}G,node=1,billing={cpu},gres/gpu={gres},gres/gpu:{gtype}={gres}",
         "tres_per_node": f"gres/gpu:{gtype}:{gres}", "array_job_id": value(0),
         "array_task_id": {"set": False, "infinite": False, "number": 0}, "array_task_string": "",
-        "gres_detail": [], "time_limit": value(1440), "start_time": value(start), "submit_time": value(start - 60),
+        "het_job_id": value(0), "het_job_offset": value(0), "gres_detail": [], "time_limit": value(1440), "start_time": value(start), "submit_time": value(start - 60),
         "priority": value(100), **extra,
     }  # fmt: skip
 
