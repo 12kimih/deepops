@@ -256,7 +256,7 @@ Tunnels are not allowed on the cluster. {user} is told by DM while it runs (user
 
 Evidence: Processes, The same user elsewhere, Their jobs on the node.
 
-Why: A tunnel publishes a service inside the cluster to the internet over an allowed port (or relays a login into it), past both the egress and the inbound policy. Security: the administrators' alert stays, and the person who can stop it is told too (user_rule: the rule of cluster_tools.rules its DM is of).
+Why: A tunnel publishes a service inside the cluster to the internet over an allowed port (or relays a login into it), past both the egress and the inbound policy. Security: the administrators' alert stays, and the person who can stop it is told too (user_rule: the rule of cluster_tools.rules its DM is of). Each alert that tells a person stands only while its figures are young: node_exporter serves a stopped producer's last file for ever (EgressPolicyMetricsStale says that).
 
 ### EgressListenerExposed
 
@@ -1530,7 +1530,7 @@ GPUs are used through Slurm jobs. {user} is told by DM while the process runs (u
 
 Evidence: GPU memory, Their processes on GPUs in no job, Held by.
 
-Why: A person's process holds a GPU in no Slurm job (roles/host_evidence: nvidia-smi's compute processes whose cgroup is no job's): started outside Slurm (a container, a service of their own) or left behind by a job that ended. The person who can stop it is told by DM (user_rule, cluster_tools.person_alerts); the alert stays on the dashboards (class user), and the administrators' is GpuBusyWithoutJob above, once the card is busy with no job holding it. root's are not a person's (a diagnostic, a burn-in).
+Why: A person's process holds a GPU in no Slurm job (roles/host_evidence: nvidia-smi's compute processes whose cgroup is no job's): started outside Slurm (a container, a service of their own) or left behind by a job that ended. The person who can stop it is told by DM (user_rule, cluster_tools.person_alerts); the alert stays on the dashboards (class user), and the administrators' is GpuBusyWithoutJob above, once the card is busy with no job holding it. root's are not a person's (a diagnostic, a burn-in). Only while the figures are young: node_exporter serves a stopped producer's last file for ever (HostEvidenceStale says that).
 
 ### GpuJobPerNodeCount
 

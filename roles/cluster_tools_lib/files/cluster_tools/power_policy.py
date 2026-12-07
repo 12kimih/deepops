@@ -162,6 +162,12 @@ def gpu_rows(nvidia_smi):
     return rows
 
 
+def power_target(row, cap):
+    """The power limit ROW's GPU should hold, in watts: CAP as set (roles/nvidia_power_limit
+    has kept it within the card's own range, above its default too), else its default."""
+    return cap or _number(row["power.default_limit"])
+
+
 def gpu_off(row, cap):
     """{setting: (holds, wants)} for each of GPU_SETTINGS this GPU is off on."""
     off = {}
@@ -169,9 +175,7 @@ def gpu_off(row, cap):
         off["gpu/persistence"] = (row["persistence_mode"], "Enabled")
     limit, default = _number(row["power.limit"]), _number(row["power.default_limit"])
     if limit is not None and default is not None:
-        # The cap is the target as set: roles/nvidia_power_limit has kept it within the
-        # card's own range, above its default too.
-        want = cap if cap else default
+        want = power_target(row, cap)
         if abs(limit - want) > WATTS_SLACK:
             off["gpu/power_limit"] = (f"{limit:g} W", f"{want:g} W")
     for kind in ("graphics", "memory"):
@@ -187,8 +191,7 @@ def gpu_fixes(index, setting, row, cap):
     """The nvidia-smi arguments that put SETTING back on GPU INDEX ([] for none: the
     persistence mode is nvidia-persistenced's)."""
     if setting == "gpu/power_limit":
-        default = _number(row["power.default_limit"])
-        return [["-i", index, "-pl", f"{min(default, cap) if cap else default:g}"]]
+        return [["-i", index, "-pl", f"{power_target(row, cap):g}"]]
     if setting == "gpu/application_clocks":
         return [["-i", index, "-rac"]]
     if setting == "gpu/clock_lock":

@@ -82,6 +82,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import ssl
 import sys
@@ -104,6 +105,13 @@ CHUNK = 1 << 20
 # A read that stalls this long fails the download; the unit's RuntimeMaxSec bounds it all.
 READ_TIMEOUT = 120
 START_TIMEOUT = 60
+# An entry still "fetching" this long after it was asked for has its unit, or lost it.
+STARTED_BY = 2 * START_TIMEOUT
+# The bot gives up on a listing after 120 s, and the command it started would go on
+# reading a disk that is already behind: it ends itself before that.
+LIST_LIMIT = 100
+# A download is refused on sizes older than this: the hourly metrics run stopped.
+MEASURED_WITHIN = 86400
 # The files looked at per entry when reading its last use: an entry is a download kept as
 # published (an archive stays packed), so a few files; the bound keeps an odd one cheap.
 WALK_BUDGET = 100000
@@ -247,6 +255,76 @@ def usage(cfg, found=None):
     return {kind: sum(names.values()) for kind, names in (sizes(cfg) if found is None else found).items()}
 
 
+def measured_file(cfg):
+    return cfg["ledger"] + ".measured"
+
+
+def measured(cfg, entries, oldest=None):
+    """{kind: bytes on disk} as the metrics run last measured it, with what ENTRIES (the
+    ledger) says arrived since: the bot's listing never walks every file itself. Measured
+    here when no run has yet. Unanswered when the figure is from before OLDEST."""
+    try:
+        with open(measured_file(cfg)) as f:
+            doc = json.load(f)
+        at, kinds = doc["at"], dict(doc["kinds"])
+    except (OSError, ValueError, KeyError):
+        return usage(cfg)
+    if oldest is not None and at < oldest:
+        raise Unanswered("the shared data was last measured too long ago (shared-data-metrics.service)")
+    for e in entries.values():
+        if e.get("state") == "done" and e.get("ended", 0) >= at and e["kind"] in kinds:
+            kinds[e["kind"]] += e.get("bytes", 0)
+    return kinds
+
+
+def unit_gone(kind, name):
+    """Whether systemd knows no running download of KIND/NAME; False when it does not say."""
+    rc, out, _ = proc.outcome(
+        ["systemctl", "show", "--property=ActiveState", "--value", f"{unit_name(kind, name)}.service"],
+        timeout=20,
+    )
+    return rc == 0 and out.strip() in ("inactive", "failed")
+
+
+def settle(cfg, now, gone=unit_gone):
+    """The downloads whose unit ended without a word (a reboot, its time limit, a kill)
+    marked failed and what they left removed, so the name and the budget are free again."""
+
+    def lost(e):
+        return (
+            e.get("state") == "fetching"
+            and now - e.get("asked", 0) > STARTED_BY
+            and gone(e["kind"], e["name"])
+        )
+
+    if not any(lost(e) for e in read_ledger(cfg).values()):
+        return
+    with ledger(cfg) as doc:
+        for e in doc.values():
+            if lost(e):
+                shutil.rmtree(partial_of(cfg, e["kind"], e["name"]), ignore_errors=True)
+                e.update(state="failed", error="the download was stopped before its end", ended=int(now))
+
+
+@contextmanager
+def one_listing(cfg):
+    """One listing reads the disk at a time, and none for longer than LIST_LIMIT seconds,
+    its wait for another included (Unanswered)."""
+
+    def stop(*_):
+        raise Unanswered(f"no listing within {LIST_LIMIT} s: the shared data's disk is slow")
+
+    before = signal.signal(signal.SIGALRM, stop)
+    signal.alarm(LIST_LIMIT)
+    try:
+        with open(cfg["ledger"] + ".list.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, before)
+
+
 def parts(cfg, found, entries):
     """Each name under a kind (FOUND, sizes) with whose it is, by the ledger (ENTRIES):
     [{part, bytes, owner, held}], held "person" (its requester, active), "left" (its
@@ -306,7 +384,7 @@ def listing(cfg, clock_known=cleanup.clock_known):
         entry.pop("uses", None)  # recorded by a button before the access times counted
         if entry.get("state") == "done":
             entry["used"] = last_used(cfg, entry)
-    kinds = usage(cfg)
+    kinds = measured(cfg, entries)
     known, how = clock_known(cfg["root"], cleanup.ACCESS)
     return {"entries": entries, "kinds": kinds, "used": sum(kinds.values()), "budget": cfg["budget"],
             "cleanup": cfg.get("cleanup", enforcement.ENFORCE), "clock": cleanup.ACCESS, "clock_known": known, "clock_how": how}  # fmt: skip
@@ -330,7 +408,8 @@ def fetch(cfg, kind, name, url, sha256, max_bytes, requester, now, start=None, r
         raise Error(f"not a size in bytes: {max_bytes!r}") from None
     if limit < 1:
         raise Error("the size is 1 byte or more")
-    used = sum(usage(cfg).values())
+    settle(cfg, now)
+    used = sum(measured(cfg, read_ledger(cfg), now - MEASURED_WITHIN).values())
     with ledger(cfg) as doc:
         # Downloads still running count with what they may grow to.
         coming = sum(e.get("max_bytes", 0) for e in doc.values() if e.get("state") == "fetching")
@@ -411,6 +490,11 @@ def file_name(url):
     return base[:200] or "download"
 
 
+def partial_of(cfg, kind, name):
+    """Where a download is written until it is whole: hidden, beside its place."""
+    return os.path.join(cfg["root"], kind, f".{name}.partial")
+
+
 def download(cfg, kind, name, now=time.time, opener=None, resolve=socket.getaddrinfo):
     """The download fetch started (as the writer): into a hidden directory beside its
     place, checked, then moved there in one rename; the ledger says how it ended."""
@@ -418,7 +502,7 @@ def download(cfg, kind, name, now=time.time, opener=None, resolve=socket.getaddr
     entry = read_ledger(cfg).get(f"{kind}/{name}") or {}
     if entry.get("state") != "fetching":
         raise Error(f"{kind}/{name} is not waiting for a download")
-    partial = os.path.join(os.path.dirname(where), f".{name}.partial")
+    partial = partial_of(cfg, kind, name)
     shutil.rmtree(partial, ignore_errors=True)
     os.mkdir(partial, 0o755)
     try:
@@ -435,16 +519,23 @@ def download(cfg, kind, name, now=time.time, opener=None, resolve=socket.getaddr
                         raise Error(f"larger than the {entry['max_bytes']} bytes asked for")
                     digest.update(chunk)
                     out.write(chunk)
+                # An early end of the connection reads as the end of the body: http.client
+                # raises nothing for read(n) (cpython Lib/http/client.py, HTTPResponse.read).
+                whole = (getattr(resp, "headers", None) or {}).get("Content-Length")
+                if whole is not None and size != int(whole):
+                    raise Unanswered(f"the download broke off at {size} of {whole} bytes")
                 out.flush()
                 os.fsync(out.fileno())
         if entry["sha256"] != "-" and digest.hexdigest() != entry["sha256"]:
             raise Error(f"the sha256 is {digest.hexdigest()}, not the {entry['sha256']} given")
         os.rename(partial, where)
-    except (Error, OSError, ValueError) as e:
+    except (Error, OSError, ValueError, http.client.HTTPException) as e:
         shutil.rmtree(partial, ignore_errors=True)
         with ledger(cfg) as doc:
-            doc[f"{kind}/{name}"].update(state="failed", error=str(e), ended=int(now()))
-        raise (Unanswered if isinstance(e, (NoAnswer, OSError)) else Error)(f"{kind}/{name}: {e}") from None
+            doc[f"{kind}/{name}"].update(state="failed", error=str(e) or type(e).__name__, ended=int(now()))
+        raise (Unanswered if isinstance(e, (NoAnswer, OSError, http.client.HTTPException)) else Error)(
+            f"{kind}/{name}: {e}"
+        ) from None
     with ledger(cfg) as doc:
         doc[f"{kind}/{name}"].update(state="done", bytes=size, sha256_got=digest.hexdigest(),
                                      file=os.path.basename(target), ended=int(now()))  # fmt: skip
@@ -489,6 +580,7 @@ def metrics(cfg, now, clock_known=cleanup.clock_known):
             values[key("shared_data_bot_last_success_timestamp_seconds")] = int(f.read().strip() or 0)
     labels = {"filesystem": mount_of(cfg["root"]), "project": cfg["project"]}
     found = sizes(cfg)
+    write_atomic(measured_file(cfg), json.dumps({"at": int(now), "kinds": usage(cfg, found)}) + "\n")
     held = parts(cfg, found, read_ledger(cfg))
     for p in held:
         values[key("disk_quota_project_part_bytes", part=p["part"], user=p["owner"], held=p["held"],
@@ -508,7 +600,9 @@ def serve(cfg, original, now):
     op, args = words[0], words[1:]
     if op == "list":  # the bot's rounds and its requests: stamped for the staleness alert
         write_atomic(round_file(cfg), f"{int(now)}\n")
-        return listing(cfg)
+        with one_listing(cfg):
+            settle(cfg, now)
+            return listing(cfg)
     if op == "fetch":
         return fetch(cfg, *args, now)
     return remove(cfg, *args)

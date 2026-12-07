@@ -956,6 +956,13 @@ tests:
         values: '1073741824x30'
       - series: 'host_evidence_gpu_process_bytes{host="n1", instance="n1:9100", device="nvidia1", user="root", process="dcgmi"}'
         values: '0x30'
+      - series: 'host_evidence_last_success_timestamp_seconds{host="n1", instance="n1:9100"}'
+        values: '0+60x30'
+      # n2's producer stopped: its last file tells nobody.
+      - series: 'host_evidence_gpu_process_bytes{host="n2", instance="n2:9100", device="nvidia0", user="lee", process="python"}'
+        values: '1073741824x30'
+      - series: 'host_evidence_last_success_timestamp_seconds{host="n2", instance="n2:9100"}'
+        values: '-1800x30'
     alert_rule_test:
       - eval_time: 10m
         alertname: GpuBusyWithoutJob
@@ -1469,6 +1476,15 @@ tests:
         values: '1x10'
       - series: 'egress_policy_tunnel_processes{host="n2", instance="n2:9100", user="dave", process="ngrok"}'
         values: '1 1 1 stale _x6'  # stopped: its line leaves the textfile
+      # n3's producer stopped: the last file is served for ever, and tells nobody.
+      - series: 'egress_policy_tunnel_processes{host="n3", instance="n3:9100", user="eve", process="ngrok"}'
+        values: '1x10'
+      - series: 'egress_policy_metrics_timestamp_seconds{host="n1", instance="n1:9100"}'
+        values: '0+60x10'
+      - series: 'egress_policy_metrics_timestamp_seconds{host="n2", instance="n2:9100"}'
+        values: '0+60x10'
+      - series: 'egress_policy_metrics_timestamp_seconds{host="n3", instance="n3:9100"}'
+        values: '-1800x10'
     alert_rule_test:
       - eval_time: 10m
         alertname: EgressTunnelRunning
@@ -1488,6 +1504,8 @@ tests:
     input_series:
       - series: 'egress_policy_tunnel_processes{host="n1", instance="n1:9100", user="bob", process="cloudflared"}'
         values: '1x15 stale _x2 1x10 stale _x30'
+      - series: 'egress_policy_metrics_timestamp_seconds{host="n1", instance="n1:9100"}'
+        values: '0+60x60'
     alert_rule_test:
       - eval_time: 17m
         alertname: EgressTunnelRunning
@@ -1518,6 +1536,10 @@ tests:
         values: '1x40'
       - series: 'egress_policy_user_listener{host="n2", instance="n2:9100", user="dave", process="torchrun", proto="tcp", address="::", port="29500", exposed="false"}'
         values: '1x40'
+      - series: 'egress_policy_metrics_timestamp_seconds{host="n1", instance="n1:9100"}'
+        values: '0+60x40'
+      - series: 'egress_policy_metrics_timestamp_seconds{host="n2", instance="n2:9100"}'
+        values: '0+60x40'
     alert_rule_test:
       - eval_time: 20m
         alertname: EgressListenerExposed
@@ -1544,6 +1566,8 @@ tests:
       # Who is refused now and how many addresses each connects to (the policy's sets:
       # a user is held 10 minutes after their last rejection; no address is a label). One
       # past their own limit is told by DM; the node's limit names no one to tell.
+      - series: 'egress_policy_metrics_timestamp_seconds{host="n1", instance="n1:9100"}'
+        values: '0+60x40'
       - series: 'egress_policy_user_rejected_packets{host="n1", instance="n1:9100", reason="ssh_node", user="kim"}'
         values: '_ _ _ 5 9 9 9 9 9 9 9 9 9 9 _ _ _ _ _ _'
       - series: 'egress_policy_user_rejected_packets{host="n1", instance="n1:9100", reason="ssh_user", user="lee"}'

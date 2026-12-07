@@ -124,6 +124,8 @@ class Prom:
         for host, i in GPUS:
             if "FB_USED" in expr:
                 value = 10.0
+            elif "count_over_time" in expr:
+                value = 1e6  # measured in every minute of the window
             elif "max_over_time" in expr:
                 value = BUSY.get((host, i), 0.0)
             else:

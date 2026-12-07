@@ -235,10 +235,20 @@ def per_gpu(prom, expr):
     return out
 
 
+# The part of the idle window's minutes a GPU must have been measured in to be judged.
+SEEN = 0.9
+
+
 def collect_gpus(prom, window):
+    # max_over_time takes whatever samples there are: after an exporter's outage the last
+    # minutes stood for the whole window. A GPU seen too little has no data, never idle.
+    minutes = per_gpu(
+        prom, f"count_over_time((max by (host, gpu) (DCGM_FI_DEV_GPU_UTIL_RATIO))[{window}s:1m])"
+    )
+    # Percent, the unit idle_util_threshold is set in; DCGM reports a 0 to 1 ratio.
+    peaks = per_gpu(prom, f"100 * max_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO[{window}s])")
     return {
-        # Percent, the unit idle_util_threshold is set in; DCGM reports a 0 to 1 ratio.
-        "util_max": per_gpu(prom, f"100 * max_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO[{window}s])"),
+        "util_max": {g: v for g, v in peaks.items() if minutes.get(g, 0) >= SEEN * (window // 60)},
         "util": per_gpu(prom, "100 * avg_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO[10m])"),
         "mem_gib": per_gpu(prom, "DCGM_FI_DEV_FB_USED_BYTES / 2^30"),
     }

@@ -211,6 +211,23 @@ class Jobs(unittest.TestCase):
             self.assertIn(f"io_usage_job_read_bytes_total{{{series(7)}}} 112", h.text())
             self.assertIn(f"io_usage_job_read_syscalls_total{{{series(7)}}} 1", h.text())
 
+    def test_a_counter_never_goes_back(self):
+        """A child reaped between the read of its parent and its own is in neither: a drop
+        would read as a restart from 0, and the job's whole total as new."""
+        with tempfile.TemporaryDirectory() as d:
+            h = Host(d)
+            figures = []
+            h.task(10, 7, 100, 10)
+            h.task(11, 7, 50, 5, ppid=10)
+            for parent in (100, 100, 170, 200):
+                h.task(10, 7, parent, 10)
+                io_usage.run(h.cfg())
+                figures.append(next(int(line.split()[-1]) for line in h.text().splitlines()
+                                    if line.startswith(f"io_usage_job_read_bytes_total{{{series(7)}}}")))  # fmt: skip
+                if len(figures) == 1:
+                    h.gone(11)
+            self.assertEqual(figures, [150, 150, 170, 200])
+
     def test_a_child_reaped_into_its_parent_is_not_counted_twice(self):
         with tempfile.TemporaryDirectory() as d:
             h = Host(d)

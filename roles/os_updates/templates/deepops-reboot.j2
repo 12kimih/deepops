@@ -21,7 +21,18 @@
 # logged, to measure os_updates_reboot_upgrade_seconds.
 set -u
 node=$(hostname -s)
-if scontrol show node -o "$node" 2>/dev/null | grep -q "Reason={{ os_updates_rolling_reason }} "; then
+# Which reboot this is, only slurmctld knows: without its answer the node would reboot
+# without its upgrade and count as updated. So no answer is no reboot.
+tries=0
+until record=$(scontrol show node -o "$node" 2>/dev/null) && [ -n "$record" ]; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 6 ]; then
+        logger -p user.err -t deepops-reboot "slurmctld does not say why $node reboots: not rebooting"
+        exit 1
+    fi
+    sleep 10
+done
+if printf '%s\n' "$record" | grep -q "Reason={{ os_updates_rolling_reason }} "; then
     if ! systemd-cat -t deepops-reboot {{ units_kept_program }} snapshot {{ units_kept_snapshot }}; then
         logger -p user.err -t deepops-reboot "no snapshot of the units $node keeps up: not upgrading (journalctl -t deepops-reboot)"
         exit 1

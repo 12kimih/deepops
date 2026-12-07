@@ -4,6 +4,7 @@ count), checked by its sha256, started as the writer; the ledger records it and 
 people report; the usage is the budget's project series."""
 
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -157,6 +158,68 @@ class SharedData(unittest.TestCase):
         )
         self.assertFalse(os.path.lexists(os.path.join(self.root, "datasets/ok")))
         self.assertEqual(shared_data.read_ledger(self.cfg), {})
+
+    def test_a_download_cut_short_is_failed(self):
+        """2026-12-07: http.client ends read(n) at an early end of the connection and raises
+        nothing: 1000 of 1000000 bytes were recorded as done."""
+
+        def short(req, timeout):
+            page = Page(b"x" * 1000, "https://data.example/set.tar")
+            page.headers = {"Content-Length": "1000000"}
+            return page
+
+        def broken(req, timeout):
+            raise http.client.IncompleteRead(b"")
+
+        for name, opener, why in (
+            ("short", short, "broke off at 1000 of 1000000"),
+            ("chunked", broken, "Incomplete"),
+        ):
+            self.fetch(name)
+            with self.assertRaisesRegex(shared_data.Unanswered, why):
+                shared_data.download(
+                    self.cfg, "datasets", name, now=lambda: 2000, opener=opener, resolve=self.resolve
+                )
+            self.assertEqual(shared_data.read_ledger(self.cfg)[f"datasets/{name}"]["state"], "failed")
+        self.assertEqual(os.listdir(os.path.join(self.root, "datasets")), [])
+
+    def test_a_download_whose_unit_is_gone_frees_its_name_and_budget(self):
+        self.fetch("lost")
+        partial = Path(self.root, "datasets/.lost.partial")
+        partial.mkdir()
+        state = lambda: shared_data.read_ledger(self.cfg)["datasets/lost"]["state"]  # noqa: E731
+        shared_data.settle(self.cfg, 1010, gone=lambda *a: True)
+        self.assertEqual(state(), "fetching", "its unit may still be starting")
+        shared_data.settle(self.cfg, 5000, gone=lambda *a: False)
+        self.assertEqual(state(), "fetching", "it runs, or systemd does not say")
+        shared_data.settle(self.cfg, 5000, gone=lambda *a: True)
+        self.assertEqual((state(), partial.exists()), ("failed", False))
+        for rc, out, gone in ((0, "inactive", True), (0, "active", False), (1, "", False), (124, "", False)):
+            with mock.patch.object(shared_data.proc, "outcome", return_value=(rc, out, "")):
+                self.assertEqual(shared_data.unit_gone("datasets", "x"), gone)
+
+    def test_the_listing_takes_the_sizes_the_metrics_run_measured(self):
+        Path(self.root, "models", "w.bin").write_bytes(b"z" * 8192)
+        shared_data.metrics(self.cfg, 5000)
+        with mock.patch.object(shared_data, "sizes", side_effect=AssertionError("walked")):
+            before = shared_data.serve(self.cfg, "list", 6000)["kinds"]
+            self.assertGreaterEqual(before["models"], 8192)
+            late = {
+                "datasets/a": {"kind": "datasets", "name": "a", "state": "done", "ended": 5500, "bytes": 700}
+            }
+            self.assertEqual(shared_data.measured(self.cfg, late)["datasets"], before["datasets"] + 700)
+            with self.assertRaisesRegex(shared_data.Unanswered, "last measured"):
+                shared_data.fetch(self.cfg, "datasets", "b", "https://data.example/a", "-", "1", "alice",
+                                  5001 + shared_data.MEASURED_WITHIN, start=self.started.append, resolve=self.resolve)  # fmt: skip
+
+    def test_a_listing_ends_itself_and_waits_for_another_no_longer(self):
+        with (
+            mock.patch.object(shared_data, "LIST_LIMIT", 1),
+            open(self.cfg["ledger"] + ".list.lock", "a") as other,
+        ):
+            shared_data.fcntl.flock(other, shared_data.fcntl.LOCK_EX)
+            with self.assertRaisesRegex(shared_data.Unanswered, "no listing within 1 s"):
+                shared_data.serve(self.cfg, "list", 0)
 
     def test_the_bot_may_no_longer_record_a_use(self):
         with self.assertRaises(bot_serve.Error):

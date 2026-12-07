@@ -16,7 +16,10 @@ The file is a line "generated <unix time>", then "<uid> <reason>" per person hel
 rendered job_submit.lua reads it at most once a minute and trusts it for `max_age`
 seconds (submit_holds_max_age), so a writer that stopped holds no one once it is stale;
 the metrics carry `max_age` for the alert that says so first (SubmitHoldsStale). A run that cannot read Prometheus still writes the ends holds and
-keeps the last file's disk holds, exits 3 and leaves the metrics (so the alert fires).
+keeps the last file's disk holds until the last good read (its own metrics' last success)
+is `max_age` old, exits 3 and leaves the metrics (so the alert fires). A host whose disk
+figures stopped (disk_quota_last_success_timestamp_seconds, FRESH) holds no one: whoever
+freed space there since could not be seen to (DiskQuotaMetricsStale says it).
 A login the host cannot resolve is skipped, said on standard error.
 
 CONFIG: prometheus_url, file (the holds), disk, ends, textfile (node_exporter's), max_age
@@ -32,8 +35,8 @@ import time
 from . import config, dates, disk_report
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, UNKNOWN
-from .files import write_atomic
-from .prom import key, render
+from .files import read_textfile, write_atomic
+from .prom import key, parse, render
 from .prometheus import Error as PrometheusError
 from .prometheus import Prometheus
 
@@ -46,6 +49,8 @@ CONFIG_OPTIONAL = {"max_age": int, "disk_from": (int, float)}
 ENDED = "Your membership ended on"
 # How a disk hold's reason begins (the user docs quote both, scripts/docs/site_facts.py).
 DISK_HELD = "Your disk use on"
+FRESH = 3600  # seconds: DiskQuotaMetricsStale's own (roles/prometheus rules disk-quota.yml)
+MAX_AGE = 3600  # how long kept disk holds stand under a config written before max_age
 
 
 def load_config(path):
@@ -62,9 +67,11 @@ def uid_of(login):
 
 def disk_holds(data):
     """{login: reason} for everyone at a disk hard limit in DATA (disk_report.collect),
-    the worst of their filesystems."""
+    the worst of their filesystems, on the hosts whose figures are young (FRESH)."""
     out = {}
     for row in disk_report.over_warn(data):
+        if data["now"] - data["reported"].get(row[0], 0) > FRESH:
+            continue
         # In English, as every message sbatch shows (job_submit.lua); the figures are the
         # notices' own (disk_report.amounts).
         place, what, used, level, kind, _ = disk_report.amounts(row)
@@ -124,6 +131,11 @@ def kept_disk_holds(path):
     return out
 
 
+def last_success(path):
+    """When a run last read everything, from its own metrics at PATH; 0 when not known."""
+    return float(parse(read_textfile(path)).get(key("submit_holds_last_success_timestamp_seconds"), 0))
+
+
 def text(held, now):
     """The holds file: its stamp, then a line per uid (a reason is one line)."""
     lines = [f"generated {int(now)}"]
@@ -156,7 +168,9 @@ def main(argv=None):
                 data = disk_report.collect(Prometheus(cfg["prometheus_url"]), now)
             except PrometheusError as e:  # the ends holds still go out; the disk ones stay
                 print(f"submit-holds: {e}", file=sys.stderr)
-                kept, failed = kept_disk_holds(cfg["file"]), True
+                failed = True
+                if now - last_success(cfg["textfile"]) <= cfg.get("max_age", MAX_AGE):
+                    kept = kept_disk_holds(cfg["file"])
         held = {**kept, **holds(data, cfg, now)}
         write_atomic(cfg["file"], text(held, now), mode=0o644)
         if failed:

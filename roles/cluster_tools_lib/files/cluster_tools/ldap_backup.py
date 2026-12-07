@@ -75,7 +75,7 @@ def backup(cfg):
     now = dt.datetime.now()
     stamp = int(now.timestamp())
     day = now.strftime("%Y-%m-%d")
-    weekly = now.isoweekday() == cfg["weekly_day"]
+    since = sets.weekly_since(now, cfg["weekly_day"])
     timeout = cfg["step_timeout"]
     values = {series("last_run_timestamp_seconds"): stamp}
     failed = False
@@ -91,7 +91,7 @@ def backup(cfg):
             try:
                 if files is None:
                     raise RuntimeError("nothing to copy: building the backup failed")
-                size = sets.deliver(dest, staging, files, day, weekly, timeout)
+                size = sets.deliver(dest, staging, files, day, since, timeout)
                 values[series("last_success_timestamp_seconds", **where)] = stamp
                 values[series("last_size_bytes", **where)] = size
                 values[series("last_status", **where)] = 1

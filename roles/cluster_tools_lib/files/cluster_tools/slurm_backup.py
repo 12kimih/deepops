@@ -215,13 +215,25 @@ def build(cfg, staging, timeout):
     return files
 
 
-def deliver(dest, staging, files, day, weekly, timeout):
+def weekly_since(now, weekday):
+    """The last WEEKDAY (1 Monday to 7) up to NOW, YYYY-MM-DD: the day the week's set is
+    due from."""
+    return (now - dt.timedelta(days=(now.isoweekday() - weekday) % 7)).strftime("%Y-%m-%d")
+
+
+def deliver(dest, staging, files, day, since, timeout):
+    """Write DAY's set to DEST: the daily one, and the weekly one when DAY is the day it is
+    due from (SINCE, weekly_since) or the newest is older than that: a host down on that
+    day makes it on its next run."""
     owner = dest.get("owner", "root")
     wanted = [f for f in files if f != MUNGE_FILE or dest.get("munge_key")]
     sums = "".join(
         line + "\n" for line in (staging / SUMS_FILE).read_text().splitlines() if line.split()[-1] in wanted
     )
     write = ["sh", "-c", 'umask 077 && cat > "$1"', "sh"]
+    have = run_as(owner, ["sh", "-c", 'if [ -d "$1" ]; then ls -1A "$1"; fi', "sh", str(Path(dest["path"]) / "weekly")],
+                  timeout, capture_output=True, text=True).stdout.split()  # fmt: skip
+    weekly = day == since or (max((n for n in have if DATE.match(n)), default=since) < since)
     for kind in ["daily"] + (["weekly"] if weekly else []):
         base = Path(dest["path"]) / kind
         partial, final = base / f".{day}.partial", base / day
@@ -247,7 +259,7 @@ def backup(cfg):
     now = dt.datetime.now()
     stamp = int(now.timestamp())
     day = now.strftime("%Y-%m-%d")
-    weekly = now.isoweekday() == int(cfg.get("weekly_day", 7))
+    since = weekly_since(now, int(cfg.get("weekly_day", 7)))
     timeout = int(cfg.get("step_timeout", STEP_TIMEOUT))
     values = {series("last_run_timestamp_seconds"): stamp}
     failed = False
@@ -263,7 +275,7 @@ def backup(cfg):
             try:
                 if files is None:
                     raise RuntimeError("nothing to copy: building the backup failed")
-                size = deliver(dest, staging, files, day, weekly, timeout)
+                size = deliver(dest, staging, files, day, since, timeout)
                 values[series("last_success_timestamp_seconds", **where)] = stamp
                 values[series("last_size_bytes", **where)] = size
                 values[series("last_status", **where)] = 1
