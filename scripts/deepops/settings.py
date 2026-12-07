@@ -553,10 +553,12 @@ def deployed(config_dir, hosts):
     the controller, so nothing connects to a host; a host without a fresh cached record
     is left out."""
     ansible = Path(sys.executable).with_name("ansible")
-    env = dict(CLEAN_ENV, ANSIBLE_LOAD_CALLBACK_PLUGINS="1", ANSIBLE_STDOUT_CALLBACK="ansible.builtin.json")
+    # The configured inventory, not one given with -i: only its facts are kept
+    # (plugins/cache/inventory_facts.py).
+    env = dict(CLEAN_ENV, ANSIBLE_LOAD_CALLBACK_PLUGINS="1", ANSIBLE_STDOUT_CALLBACK="ansible.builtin.json",
+               ANSIBLE_INVENTORY=str(Path(config_dir).resolve() / "inventory"))  # fmt: skip
     out = subprocess.run(
-        [str(ansible) if ansible.exists() else "ansible", "-i", str(Path(config_dir) / "inventory"),
-         ":".join(hosts), "-m", "ansible.builtin.debug", "-a", "var=ansible_local.deepops_deploy"],
+        [str(ansible) if ansible.exists() else "ansible", ":".join(hosts), "-m", "ansible.builtin.debug", "-a", "var=ansible_local.deepops_deploy"],
         cwd=ROOT, capture_output=True, text=True, errors="replace", env=env,
     )  # fmt: skip
     try:

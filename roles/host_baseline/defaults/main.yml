@@ -17,7 +17,7 @@ host_baseline_absent_packages: []
 # What a removal may never take along (tasks_from: absent): a package named for removal
 # goes, but one of these that apt would remove with it (a reverse dependency, a freed
 # dependency) stops the run before anything is removed. Every package a component
-# records (ansible_facts.ansible_local.deepops_components) is protected the same way,
+# records (roles/component_record) is protected the same way,
 # so removing a desktop never takes the NVIDIA driver that depends on
 # xserver-xorg-core. Shell-style patterns.
 host_baseline_protected_packages:

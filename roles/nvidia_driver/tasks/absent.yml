@@ -24,9 +24,14 @@
       {{ nvidia_driver_query.stdout_lines | dpkg_packages('known')
          if ansible_facts.os_family == 'Debian' else nvidia_driver_query.stdout_lines }}
 
-- name: Read the record
+- name: Read the component record
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: read
+
+- name: Note whether the driver is recorded
   ansible.builtin.set_fact:
-    nvidia_driver_recorded: "{{ 'nvidia_driver' in (ansible_facts.ansible_local.deepops_components.components | default({})) }}"
+    nvidia_driver_recorded: "{{ 'nvidia_driver' in (component_record_read.components | default({})) }}"
 
 - name: Remove the driver from a drained node
   when: nvidia_driver_found | length > 0 or nvidia_driver_recorded | bool

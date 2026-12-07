@@ -33,10 +33,7 @@ def conf(varfile, family, gpus=0, record=None, **overrides):
     """nhc.conf for a host of FAMILY with GPUS, whose component record (roles/component_record)
     holds RECORD ({component: state})."""
     local = {**FACTS["ansible_local"], "gpus": {"count": gpus}}
-    if record is not None:
-        local["deepops_components"] = {
-            "components": {k: {"state": v, "version": ""} for k, v in record.items()}
-        }
+    components = {k: {"state": v, "version": ""} for k, v in (record or {}).items()}
     paths = role_defaults("deepops_paths")
     variables = {
         **{name: paths[name] for name in ("units_kept_program", "units_kept_snapshot")},
@@ -44,6 +41,7 @@ def conf(varfile, family, gpus=0, record=None, **overrides):
         **yaml.safe_load((ROLE / "vars" / varfile).read_text()),
         "ansible_managed": "",
         "ansible_facts": {**FACTS, "os_family": family, "ansible_local": local},
+        "component_record_read": {} if record is None else {"components": components},
         **overrides,
     }
     return render((ROLE / "templates" / "nhc.conf.j2").read_text(), variables)

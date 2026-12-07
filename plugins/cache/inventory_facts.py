@@ -1,0 +1,142 @@
+"""inventory_facts: facts are read from a host in the run that uses them; between runs only
+what a run needs of hosts it does not contact is kept.
+
+ansible.cfg gathers with `gathering = smart`, once per host and run. Over Ansible's own
+jsonfile cache that was once per host and day: "now", the component record, accounts,
+packages, MACs and mounts were up to 24 hours old in every later run (a backup named by
+the cached clock replaced the one before it). Here the mark that says "already gathered"
+is never kept, so every run reads its own hosts: about 3 s for nine of them at once.
+
+Kept on disk, for a run limited to some hosts (-l) or one that contacts none
+(scripts/deepops/settings.py diff, playbooks/slurm-cluster/slurm-conf-compare.yml): what
+a host is (KEEP: its names, system, addresses), what its hardware measures and the
+record of its last deploy (KEEP_LOCAL). Nothing else: no time, no MAC, no component
+record, no account. What must be true of another host now is read from it,
+by a delegated task.
+
+Only for the inventory Ansible is configured with (ansible.cfg, ANSIBLE_INVENTORY): a
+run given another one with -i (a test's, a scratch play's) neither reads nor writes the
+files, where test hosts once sat beside the site's.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+
+from ansible import constants as C
+from ansible import context
+from ansible.plugins.cache import BaseFileCacheModule
+
+DOCUMENTATION = """
+name: inventory_facts
+short_description: facts in memory, and on disk what a run needs of hosts it does not contact
+description:
+  - Facts live in memory for the run, as with the memory plugin; a few that only change
+    with the host itself are kept as JSON files between runs.
+options:
+  _uri:
+    required: true
+    description: Directory the files are kept in
+    type: path
+    env:
+      - name: ANSIBLE_CACHE_PLUGIN_CONNECTION
+    ini:
+      - key: fact_caching_connection
+        section: defaults
+  _prefix:
+    default: ""
+    description: Prefix of the files' names
+    env:
+      - name: ANSIBLE_CACHE_PLUGIN_PREFIX
+    ini:
+      - key: fact_caching_prefix
+        section: defaults
+  _timeout:
+    default: 86400
+    description: Seconds after which a file is no longer read (0, never)
+    type: integer
+    env:
+      - name: ANSIBLE_CACHE_PLUGIN_TIMEOUT
+    ini:
+      - key: fact_caching_timeout
+        section: defaults
+"""
+
+KEEP = re.compile(
+    r"ansible_(hostname|fqdn|nodename|domain|architecture|machine|system|os_family|distribution(_\w+)?"
+    r"|pkg_mgr|service_mgr|virtualization_type|memtotal_mb|interfaces|default_ipv[46]|all_ipv[46]_addresses)"
+)
+KEEP_LOCAL = ("gpus", "job_scratch", "memory", "topology", "deepops_deploy")
+KEEP_INTERFACE = ("device", "ipv4", "ipv4_secondaries", "ipv6")
+
+
+def kept(facts):
+    """What of one host's FACTS outlives the run."""
+    out = {name: value for name, value in facts.items() if KEEP.fullmatch(name)}
+    for name in ("ansible_default_ipv4", "ansible_default_ipv6"):
+        if isinstance(out.get(name), dict):
+            out[name] = {k: v for k, v in out[name].items() if k != "macaddress"}
+    for interface in facts.get("ansible_interfaces") or ():
+        name = "ansible_" + re.sub(r"[-:.]", "_", interface)
+        if isinstance(facts.get(name), dict):
+            out[name] = {k: v for k, v in facts[name].items() if k in KEEP_INTERFACE}
+    local = facts.get("ansible_local")
+    if isinstance(local, dict) and any(name in local for name in KEEP_LOCAL):
+        out["ansible_local"] = {name: local[name] for name in KEEP_LOCAL if name in local}
+    return out
+
+
+def configured_inventory():
+    """Whether this run's inventory is the one Ansible is configured with, or part of it."""
+
+    def real(sources):
+        return {s if "," in s else os.path.realpath(s) for s in sources or ()}
+
+    used = real(context.CLIARGS.get("inventory"))
+    return bool(used) and used <= real(C.DEFAULT_HOST_LIST)
+
+
+class CacheModule(BaseFileCacheModule):
+    _persistent = False  # in memory as they are: no JSON of every fact at every read
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._written = {}
+        self._on_disk = configured_inventory()
+
+    def get(self, key):
+        if key not in self._cache and not self._on_disk:
+            raise KeyError(key)
+        return super().get(key)
+
+    def contains(self, key):
+        return key in self._cache or (self._on_disk and bool(super().contains(key)))
+
+    def keys(self):
+        return list({*self._cache, *(super().keys() if self._on_disk else ())})
+
+    def delete(self, key):
+        self._written.pop(key, None)
+        if self._on_disk:
+            super().delete(key)
+        else:
+            self._cache.pop(key, None)
+
+    def set(self, key, value):
+        """In memory, whole; on disk what is kept of it, when that changed in this run."""
+        self._cache[key] = value
+        if not self._on_disk:
+            return
+        text = json.dumps(kept(value), default=str, sort_keys=True)
+        if text not in ("{}", self._written.get(key)):
+            super().set(key, value)
+            self._written[key] = text
+
+    def _load(self, filepath):
+        return kept(json.loads(Path(filepath).read_text(encoding="utf-8")))
+
+    def _dump(self, value, filepath):
+        Path(filepath).write_text(json.dumps(kept(value), default=str, sort_keys=True), encoding="utf-8")

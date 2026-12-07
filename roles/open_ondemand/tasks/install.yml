@@ -49,7 +49,7 @@
     - name: Archive the old configuration and site files
       community.general.archive:
         path: [/etc/ood, /var/www/ood, /etc/apache2/sites-available/ood-portal.conf]
-        dest: "{{ open_ondemand_backup_dir }}/before-rebuild-{{ ansible_facts.date_time.iso8601_basic_short }}.tar.gz"
+        dest: "{{ open_ondemand_backup_dir }}/before-rebuild-{{ now(utc=true, fmt='%Y%m%dT%H%M%SZ') }}.tar.gz"
         format: gz
         owner: root
         group: root

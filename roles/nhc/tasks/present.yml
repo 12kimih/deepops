@@ -50,6 +50,11 @@
     group: "root"
     mode: "0644"
 
+- name: Read the component record (nhc_check_pcie_acs)
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: read
+
 - name: Install NHC config
   ansible.builtin.template:
     src: "{{ nhc_config_template }}"
