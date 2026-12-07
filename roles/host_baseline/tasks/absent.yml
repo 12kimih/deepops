@@ -42,6 +42,11 @@
     - name: Remove what of them is on the host
       when: host_baseline_present | length > 0
       block:
+        - name: Read the component record
+          ansible.builtin.include_role:
+            name: component_record
+            tasks_from: read
+
         # ufw's removal stops it first when it is enabled (its prerm runs ufw-init stop),
         # which resets the iptables filter policies to ACCEPT and drops its chains: on a
         # host that still relies on it that opens the firewall. Disabled (ENABLED=no, as

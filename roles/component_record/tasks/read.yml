@@ -1,0 +1,14 @@
+---
+# The host's record as it is now, in component_record_read ({} where no play has recorded
+# one yet). Everything that decides by the record reads it here: the fact gathered from
+# the same file (ansible_facts.ansible_local.deepops_components) is from the start of the run, before
+# the components this run already recorded (tests/fact-cache).
+- name: Read the component record
+  ansible.builtin.slurp:
+    src: "{{ component_record_path }}"
+  register: component_record_file
+  failed_when: false  # none yet
+
+- name: Note the component record
+  ansible.builtin.set_fact:
+    component_record_read: "{{ ((component_record_file.content | default('') | b64decode) or '{}') | from_json }}"

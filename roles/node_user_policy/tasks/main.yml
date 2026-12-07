@@ -102,7 +102,7 @@
     # mv keeps owner, mode and content; a later one of the same name gets a dated name.
     - name: Move the crontabs of users not allowed one out of the spool
       change_command:
-        argv: [mv, --, "{{ item }}", "{{ node_user_policy_cron_aside_dir }}/{{ item | basename }}.{{ ansible_facts.date_time.iso8601_basic_short }}"]
+        argv: [mv, --, "{{ item }}", "{{ node_user_policy_cron_aside_dir }}/{{ item | basename }}.{{ now(utc=true, fmt='%Y%m%dT%H%M%SZ') }}"]
       loop: "{{ _unlisted }}"
       when: node_user_policy_cron_remove_unlisted | bool
 

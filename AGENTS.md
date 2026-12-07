@@ -169,9 +169,9 @@ at the minimums in `roles/runai` (`runai_gpu_operator_min_version`, `runai_gpu_f
   visible inside Slurm jobs. Test with
   `srun --gpus=1 nvidia-smi`, or `validate_slurm.py`, never with bare SSH
   `nvidia-smi`.
-- **Ansible fact caching can serve stale facts** when an inventory hostname
-  is reused for a different machine or after an OS reinstall. Rerun with
-  `--flush-cache`.
+- **A `-l` run knows the hosts it leaves out from an earlier run's facts**
+  (names, addresses, hardware; `plugins/cache/inventory_facts.py`): after a host
+  was replaced or reinstalled, include it in the run or add `--flush-cache`.
 - **Open vs proprietary NVIDIA kernel modules matter per GPU generation.**
   Turing and newer support the open kernel modules; older GPUs (e.g. Pascal)
   need `nvidia_driver_kernel_modules: proprietary`. A wrong choice

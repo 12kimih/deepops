@@ -1,4 +1,9 @@
 ---
+- name: Read the component record
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: read
+
 # Every piece of publish.yml removes what it published when its setting is empty, so
 # removal is the same tasks with nothing to publish: one code path, no second copy.
 # motd-news goes back to the OS default. The shared directories' copies are left: users
@@ -13,7 +18,7 @@
 
 - name: Withdraw everything this component published
   when: >-
-    'cluster_tools' in (ansible_facts.ansible_local.deepops_components.components | default({}))
+    'cluster_tools' in (component_record_read.components | default({}))
     or cluster_tools_published.stat.exists
   ansible.builtin.include_tasks: publish.yml
   vars:

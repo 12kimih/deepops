@@ -74,5 +74,5 @@ nhc_gpu_check_remapped_rows: true
 # A check of a program a node does not have yet fails on every node and drains them
 # all: the configured state once enabled it before the role had run anywhere.
 nhc_check_pcie_acs: >-
-  {{ ((ansible_facts.ansible_local.deepops_components | default({})).components | default({})).pcie_acs.state
+  {{ ((component_record_read | default({})).components | default({})).pcie_acs.state
      | default('') == 'present' }}

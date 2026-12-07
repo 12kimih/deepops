@@ -94,7 +94,9 @@ def _address(host_vars, networks, facts=None):
         *(facts.get("all_ipv4_addresses") or []),
         *(facts.get("all_ipv6_addresses") or []),
     ]
-    return next(iter(addresses_in_networks([str(a) for a in candidates if a], networks)), "")
+    held = addresses_in_networks([str(a) for a in candidates if a], networks)
+    # A host this run has no facts of (-l) is at the address the inventory reaches it by.
+    return next(iter(held), "") or _inventory_address(host_vars, networks)
 
 
 def cluster_addresses(hostvars, hosts, networks, facts=None):

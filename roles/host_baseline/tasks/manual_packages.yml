@@ -44,17 +44,22 @@
   register: host_baseline_manual_record
   failed_when: false  # none yet
 
-# The record itself, not the fact gathered from it: the fact cache may hold yesterday's,
-# before a deploy named its packages. None yet (a host no play has recorded): nothing is
-# marked or removed this run, since no record is not "no role installs anything".
-- name: Read the packages the roles' installs named
-  ansible.builtin.slurp:
-    src: "{{ deepops_component_record }}"
-  register: host_baseline_named_record
-  failed_when: false  # none yet
+# The packages the roles' installs named. None yet (a host no play has recorded): nothing
+# is marked or removed this run, since no record is not "no role installs anything".
+- name: Read the component record
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: read
 
-# Days are the host's (date_time.date): the record's days are, and the controller's
-# date differs where the time zones do.
+# Days are the host's: the record's days are, and the controller's date differs where
+# the time zones do.
+- name: Read the host's date
+  ansible.builtin.command:
+    argv: [date, +%F]
+  register: host_baseline_today
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
 - name: Plan the marks
   ansible.builtin.set_fact:
     host_baseline_manual_plan: >-
@@ -62,12 +67,11 @@
          | packages_manual_plan(host_baseline_auto_now.stdout_lines,
                                 ((host_baseline_manual_record.content | default('') | b64decode) or '{}') | from_json,
                                 _host_baseline_manual_claimed + host_baseline_base_system.stdout_lines,
-                                ansible_facts.date_time.date, host_baseline_manual_packages_only,
+                                host_baseline_today.stdout, host_baseline_manual_packages_only,
                                 _installs, host_baseline_manual_packages_grace_days) }}
   vars:
     _installs: >-
-      {{ (host_baseline_named_record.content | b64decode | from_json | packages_named)
-         if host_baseline_named_record.content | default('') else none }}
+      {{ (component_record_read | packages_named) if component_record_read | length > 0 else none }}
 
 # A package the site keeps after all, or a component now records, is marked by name
 # again; the record forgets it.

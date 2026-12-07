@@ -1,9 +1,11 @@
 ---
 - name: Manage the OpenSSH server's settings
   when: sshd_manage | bool
-  vars:
-    sshd_aside_dir: "{{ sshd_backup_dir }}/{{ ansible_facts.date_time.iso8601_basic_short }}"
   block:
+    - name: Name the directory this run keeps set-aside files in
+      ansible.builtin.set_fact:
+        sshd_aside_dir: "{{ sshd_backup_dir }}/{{ now(utc=true, fmt='%Y%m%dT%H%M%SZ') }}"
+
     - name: Check the settings
       ansible.builtin.assert:
         that:

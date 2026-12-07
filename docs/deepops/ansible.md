@@ -241,7 +241,7 @@ uv run ara playbook prune --days 365 --confirm            # drop old runs
 ```
 
 Values a task marks `no_log` are recorded as censored and extra vars not at all; host
-facts are kept with the run, as the fact cache keeps them. Test playbooks (`scripts/check.sh`,
+facts are kept with the run. Test playbooks (`scripts/check.sh`,
 `scripts/deepops/molecule.py`) leave no record: they point `ANSIBLE_CALLBACK_PLUGINS`
 at an empty directory.
 
@@ -299,11 +299,11 @@ Ansible is configured by default in DeepOps to use SSH multiplexing to speed up 
 find ~/.ssh -type s -delete
 ```
 
-_Fact cache inconsistencies_
+_Facts of hosts outside the run_
 
-By default Ansible caches facts about hosts for 24h to speed up provisioning. If a host's details change in that amount of time, you'll want to flush the fact cache so that Ansible will re-collect information about the host.
+Every run reads its own hosts' facts, once (about 3 s for nine hosts). Between runs only what a run needs of hosts it does not contact is kept, for 24 hours in `~/.cache/deepops/ansible-facts` (`plugins/cache/inventory_facts.py`): a host's names, system and addresses, what its hardware measures, and the record of its last deploy. A run limited with `-l` and the previews that contact no host read those.
 
-Add the `--flush-cache` flag to any `ansible-playbook` run to flush the fact cache and force Ansible to re-learn host information.
+After an address or the hardware of a host changed, include it in the next run, or add `--flush-cache` to drop what is kept. A run given another inventory with `-i` than the configured one keeps and reads none of it.
 
 ## Reference Documentation
 

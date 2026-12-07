@@ -135,7 +135,7 @@
         argv:
           - mv
           - "{{ slurm_state_save_location }}/clustername"
-          - "{{ slurm_state_save_location }}/clustername.{{ slurm_rename_from }}.{{ ansible_facts.date_time.epoch }}"
+          - "{{ slurm_state_save_location }}/clustername.{{ slurm_rename_from }}.{{ now().timestamp() | int }}"
 
 - hosts: slurm-master
   become: true
