@@ -10,3 +10,10 @@ open_ondemand_port: 443
 open_ondemand_url: >-
   {{ ('https://' ~ open_ondemand_servername ~ ('' if open_ondemand_port | int == 443
       else ':' ~ (open_ondemand_port | int)) ~ '/') if open_ondemand_servername | length > 0 else '' }}
+
+# Apache's access log of the portal: roles/open_ondemand gives it to OOD's generator
+# (ood_portal.yml logroot and accesslog: it writes <logroot>/<accesslog>, view.rb
+# log_filename) and fail2ban's portal jail reads it (fail2ban_portal). The default is the
+# name the generator gives it on its own: <servername>_access_ssl.log under
+# /var/log/apache2 on Debian. The error log goes to the same directory.
+open_ondemand_access_log: "/var/log/apache2/{{ open_ondemand_servername }}_access_ssl.log"

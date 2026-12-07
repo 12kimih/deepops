@@ -1,8 +1,16 @@
 ---
 fail2ban_dropin: /etc/fail2ban/jail.d/deepops.local
+# The portal jail's filter (files/deepops-portal.conf) and the log it reads: empty when
+# fail2ban_portal is off or this host does not serve the portal.
+fail2ban_portal_filter: /etc/fail2ban/filter.d/deepops-portal.conf
+fail2ban_portal_log: >-
+  {{ open_ondemand_access_log if fail2ban_portal | bool
+     and (deepops_components | default({})).get('open_ondemand') == 'present' else '' }}
+# Where Apache's enabled modules are: mod_remoteip there would log a header's address.
+fail2ban_apache_remoteip: /etc/apache2/mods-enabled/remoteip.load
 # What this component installs, for its record (roles/component_record).
 fail2ban_items: >-
-  {{ ['package:fail2ban', 'unit:fail2ban.service', 'file:' ~ fail2ban_dropin]
+  {{ ['package:fail2ban', 'unit:fail2ban.service', 'file:' ~ fail2ban_dropin, 'file:' ~ fail2ban_portal_filter]
      + ((cluster_bot_access_items + ['file:' ~ _fail2ban_bans_command,
                                      'file:' ~ cluster_bot_serve_dir ~ '/' ~ _fail2ban_bot_service.name ~ '.json'])
         if cluster_bot_host | length > 0 else []) }}

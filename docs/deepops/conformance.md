@@ -174,7 +174,7 @@ upstreams:
 | easybuild | setuptools (for EasyBuild) | `82.0.1` | pending |  |
 | egress_policy | nftables | `Ubuntu noble` | 10 requirements | `flush-others` (os-base F3, 2027-01-05)<br>`dynamic-sets` (os-base F6, 2027-01-05) |
 | enroot | enroot | `4.2.1` | 17 requirements | `check-tool` (containers E5, 2027-01-05)<br>`credentials` (containers E2, 2027-01-05)<br>`upgrade` (containers E4, 2027-01-05) |
-| fail2ban | fail2ban | `Ubuntu noble` | 6 requirements | `shared-address-ban` (identity F2B-1, 2027-01-05)<br>`portal-jail` (identity F2B-2, 2027-01-05) |
+| fail2ban | fail2ban | `Ubuntu noble` | 6 requirements | `shared-address-ban` (identity F2B-1, 2027-01-05) |
 | gpu_operator | GPU Operator chart | `v26.7.3` | pending |  |
 | gpu_operator | GPU Operator driver | `580.196.07` | pending |  |
 | grafana | Grafana | `13.3.1` | 8 requirements | `security-fixes` (monitoring Grafana STALE-VERSION (13.3.2 security fixes), 2027-01-05)<br>`auth-proxy` (monitoring Grafana RISK (auth proxy header spoofable by local users), 2027-01-05)<br>`database-backup` (monitoring Grafana DEVIATION (no database backup before an upgrade), 2027-01-05)<br>`log-filter-claim` (monitoring Grafana unverified claim (search-manifest-watcher), 2027-01-05)<br>`provisioning-folders-claim` (monitoring Grafana unverified claim (provisioning and folders), 2027-01-05)<br>`user-path` (monitoring Grafana NO-SMOKE-TEST (portal user path), 2027-01-05) |
