@@ -1,0 +1,336 @@
+"""No metric label carries a command line or a path under a home directory.
+
+Every series the collectors of this repository write is readable by every user:
+Prometheus and node_exporter answer anyone on the cluster networks, and users' tools read
+them by design. A label value is where a collector puts text it read on a host, so each
+label name a writer emits (scripts/deepops/metric_labels.py) is listed here with what it
+carries. A name that can hold a path, a program or free text is reviewed per writer:
+why its value is no command line and no path under a home directory. A new label, a
+reviewed name in another writer, or a labels argument the scanner cannot read fails
+until it is listed; an entry nothing emits any more fails too.
+"""
+
+import importlib.util
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location("metric_labels", ROOT / "scripts/deepops/metric_labels.py")
+labels = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(labels)
+
+CT = "roles/cluster_tools_lib/files/cluster_tools/"
+
+# Names that can hold a path, a program, a command or free text: never plain, always
+# reviewed per writer.
+FREE = {
+    "args", "argv", "cgroup", "cmd", "cmdline", "comm", "command", "comment", "cwd", "destination", "detail",
+    "dir", "directory", "exe", "file", "filename", "folder", "item", "matchers", "mount", "mountpoint", "name",
+    "path", "playbook", "process", "program", "reason", "source",
+}  # fmt: skip
+
+# Label names that carry an identifier, a number or a word of a fixed set.
+PLAIN = {
+    "account": "a Slurm account",
+    "address": "an IP address (a listener, a neighbour)",
+    "alertname": "an alert rule's name",
+    "channel_role": "a Slack channel's role in the configuration",
+    "class": "a fixed class word",
+    "clock": "whether a clock is trusted",
+    "component": "a component name from the component map",
+    "configured_write": "a RAID write policy word",
+    "controller": "a RAID controller index",
+    "created_by": "the login that created an Alertmanager silence",
+    "device": "a block or GPU device name (sda, nvidia0)",
+    "event": "a hardware event of the host's BMC (its sensor and what it reported)",
+    "dg": "a RAID disk group number",
+    "direction": "read or write",
+    "drained": "a node state word",
+    "drive": "a RAID drive slot",
+    "ends": "a date",
+    "exposed": "true or false",
+    "filesystem": "a configured filesystem's mount point (/home): the filesystem, never a path in it",
+    "firmware": "a firmware version",
+    "for_host": "an inventory host",
+    "gpu": "a GPU index",
+    "gpu_type": "a GPU type of the Slurm configuration",
+    "held": "whether a quota is held",
+    "id": "an Alertmanager silence id",
+    "io": "a RAID I/O policy word",
+    "job_id": "a Slurm job id",
+    "kind": "a fixed kind word",
+    "login": "a login name",
+    "media": "a drive media type",
+    "mode": "a fixed mode word",
+    "model": "a hardware model",
+    "node": "a node name",
+    "operation": "a RAID operation word",
+    "owner": "a login or project owning a quota",
+    "package": "a Debian package name",
+    "part": "a fixed part word",
+    "partition": "a Slurm partition",
+    "per": "a fixed unit word",
+    "phase": "a maintenance phase word",
+    "place": "a Slack place word",
+    "port": "a port number",
+    "project": "a project (shared space) name",
+    "project_id": "a quota project id",
+    "proto": "tcp or udp",
+    "read": "a RAID read policy word",
+    "result": "a fixed result word",
+    "rhost": "the remote address of a login",
+    "scope": "a Slack API scope",
+    "scratch_host": "an inventory host",
+    "sender": "a fixed sender word",
+    "service": "a PAM service name",
+    "setting": "a power setting name",
+    "slice": "a top-level systemd slice (system.slice, user.slice)",
+    "slot": "a drive slot number",
+    "state": "a fixed state word",
+    "store": "a container store name of the configuration",
+    "tests": "a DCGM diagnostic level",
+    "tty": "a terminal name (pts/N)",
+    "type": "a RAID type word",
+    "until": "a date",
+    "target": "an inventory host (the one whose BMC answers)",
+    "user": "a login name",
+    "vd": "a RAID virtual drive number",
+    "version": "a package or component version",
+    "waits_on": "a fixed word for the kernel function waited on",
+    "window": "a maintenance window name",
+    "work": "a fixed work word",
+    "write": "a RAID write policy word",
+}
+
+# (writer, label): why the value is no command line and no path under a home directory.
+REVIEWED = {
+    (CT + "alert_acknowledged.py", "matchers"): "the label matchers of an acknowledgement in the site config",
+    (CT + "alert_acknowledged.py", "reason"): "the reason an administrator wrote in the site config",
+    (CT + "alert_acknowledged.py", "comment"): "the comment of a silence administrators set in Alertmanager",
+    (CT + "container_gc.py", "reason"): "a fixed reason word (unused, full)",
+    (CT + "metrics.py", "reason"): (
+        "why a node is down or drained, as an administrator or a health check wrote it in Slurm; "
+        "sinfo shows every user the same"
+    ),
+    (CT + "egress_metrics.py", "process"): (
+        "a socket owner's comm (/proc/PID/comm, 15 bytes, the program name without arguments) or a "
+        "tunnel program name of the configuration; never argv, which the collector reads only to match"
+    ),
+    (CT + "egress_metrics.py", "reason"): "a fixed word of the egress rule that counted the packet",
+    (CT + "host_drift.py", "item"): (
+        "a host's hand change for administrators: a path under /etc, a unit, a package, or (hand_apt) "
+        '"DATE TIME LOGIN: COMMAND" of an apt run no tool pattern matches; apt writes the same line '
+        "to /var/log/apt/history.log, which the host already lets every user read (0644), and only "
+        "administrators run apt"
+    ),
+    (CT + "host_evidence.py", "detail"): "a unit's result word and exit code or signal",
+    (
+        CT + "host_evidence.py",
+        "mountpoint",
+    ): "where the block device of a journal thread (jbd2) is mounted: a local disk root mounted",
+    (CT + "host_evidence.py", "name"): "a failed system unit's name (system manager units only)",
+    (
+        CT + "host_evidence.py",
+        "process",
+    ): "a GPU process's comm outside jobs (the program name, 15 bytes, no arguments)",
+    (CT + "host_evidence.py", "source"): "login or job",
+    (CT + "io_fairness.py", "mount"): "a mount of the io_fairness configuration",
+    (CT + "io_usage.py", "cgroup"): "a Slurm job's cgroup path under the Slurm slice (job id, no user path)",
+    (CT + "io_usage.py", "mountpoint"): "a measured mount of the configuration",
+    (CT + "ldap_backup.py", "destination"): "a backup destination directory of the configuration",
+    (CT + "slurm_backup.py", "destination"): "a backup destination directory of the configuration",
+    (
+        CT + "tmpfiles_age.py",
+        "path",
+    ): "the directory of an age rule in deepops' own /etc/tmpfiles.d/deepops-*.conf",
+    ("roles/nfs/tasks/server.yml", "path"): "an NFS export of the configuration",
+    ("roles/nfs/tasks/server.yml", "mountpoint"): "the filesystem an NFS export lives on",
+    (
+        "roles/nfs_client/files/nfs-client-retry",
+        "mountpoint",
+    ): "an NFS mount point of /etc/fstab, from the configuration",
+    ("roles/node_user_policy/tasks/main.yml", "name"): "user@UID.service of a lingering user",
+    ("roles/os_updates/files/os-updates-metrics", "source"): "a package archive (suite) name",
+    ("roles/people/tasks/purge_metric.yml", "path"): (
+        "the home or scratch directory of a person whose purge is due, from a configured template "
+        "with {login}: the directory itself, no path in it, and the login is a label beside it"
+    ),
+    ("roles/prometheus/tasks/present.yml", "mountpoint"): "an NFS mount point of the configuration",
+    ("scripts/deepops/component_expected.py", "playbook"): "a playbook of this repository",
+    ("scripts/deepops/component_expected.py", "reason"): "a fixed reason word",
+    ("scripts/deepops/component_expected.py", "source"): "a component's source digest",
+}
+
+# (writer, label) that carry a path under a home directory: kept until the owner decides
+# (the folder detail of `usage disk`, the disk report and the storage dashboard).
+PENDING = {
+    (CT + "cleanup.py", "path"): (
+        "disk_folder_* and disk_cleanup_candidate_*: each person's largest and long-unused folders "
+        "on a measured filesystem (/home/LOGIN/DIR), shown to that person by `usage disk`, the "
+        "weekly disk report and the storage dashboard"
+    ),
+}
+
+# (writer, labels argument the scanner cannot read): the label names it carries, read by hand.
+BY_HAND = {
+    (CT + "neighbour_metrics.py", "labels"): {
+        "interface",
+        "address",
+        "mac",
+        "declared_mac",
+        "network_interface",
+    },
+    (CT + "rolling_updates.py", "state['failed']"): {"node", "reason"},
+    # PROMISED's labels, each a setting of the site config.
+    ("scripts/deepops/component_expected.py", "{k: render(v, values) for k, v in labels.items()}"): {
+        "window"
+    },
+}
+# Plain names only BY_HAND writers emit.
+PLAIN_BY_HAND = {
+    "interface": "a network interface name",
+    "mac": "a MAC address",
+    "declared_mac": "a MAC address of the inventory",
+    "network_interface": "a network interface name",
+}
+REVIEWED_BY_HAND = {
+    (CT + "rolling_updates.py", "reason"): "a fixed word for why a node's update failed",
+}
+
+
+def problems(scan, plain=None, reviewed=None, pending=None, by_hand=None):
+    """What SCAN ({writer: (names, unresolved)}) emits that the lists do not say, and the
+    entries nothing emits."""
+    plain = {**PLAIN, **PLAIN_BY_HAND} if plain is None else plain
+    reviewed = {**REVIEWED, **REVIEWED_BY_HAND} if reviewed is None else reviewed
+    pending = PENDING if pending is None else pending
+    by_hand = BY_HAND if by_hand is None else by_hand
+    out, seen, used_by_hand = [], set(), set()
+    for writer, (names, unresolved) in sorted(scan.items()):
+        names = set(names)
+        for argument in sorted(unresolved):
+            if (writer, argument) in by_hand:
+                used_by_hand.add((writer, argument))
+                names |= by_hand[(writer, argument)]
+            else:
+                out.append(f"{writer}: labels {argument!r} not read; list what it carries in BY_HAND")
+        for name in sorted(names):
+            if (writer, name) in reviewed or (writer, name) in pending:
+                seen.add((writer, name))
+            elif name in FREE:
+                out.append(
+                    f"{writer}: label {name!r} can hold a path or a command line; review it in REVIEWED"
+                )
+            elif name not in plain:
+                out.append(
+                    f"{writer}: label {name!r} is not listed; say what it carries in PLAIN or REVIEWED"
+                )
+    out += [
+        f"{w}: {n!r} is listed but not emitted"
+        for w, n in sorted(set(reviewed) | set(pending))
+        if (w, n) not in seen
+    ]
+    out += [f"{w}: BY_HAND {a!r} is no unread argument" for w, a in sorted(set(by_hand) - used_by_hand)]
+    return out
+
+
+def scan_text(name, text):
+    return {name: labels.labels_of(name, text)}
+
+
+def fixture(scan, reviewed=None, by_hand=None):
+    """problems() of a fixture SCAN against the plain names and only the entries given."""
+    return problems(scan, reviewed=reviewed or {}, pending={}, by_hand=by_hand or {})
+
+
+class Repository(unittest.TestCase):
+    def test_every_label_is_listed_and_none_carries_a_command_line(self):
+        scan = labels.scan()
+        self.assertGreater(len(scan), 30, "the writers were found")
+        self.assertEqual(problems(scan), [])
+
+    def test_the_lists_agree(self):
+        self.assertFalse(FREE & set(PLAIN) | FREE & set(PLAIN_BY_HAND), "a free-text name is never plain")
+        self.assertFalse(set(REVIEWED) & set(PENDING))
+        for entry in (*REVIEWED, *PENDING, *REVIEWED_BY_HAND):
+            self.assertTrue((ROOT / entry[0]).is_file(), entry)
+
+    def test_the_scan_holds_still(self):
+        self.assertEqual(labels.scan(), labels.scan())
+
+
+class Scanner(unittest.TestCase):
+    """The three cases on fixtures: a listed label passes, an unlisted or free-text one is
+    refused, and what cannot be read is refused until listed by hand."""
+
+    def test_a_listed_writer_passes(self):
+        text = 'from .prom import key\n\ndef f(u):\n    return {key("x_total", user=u): 1}\n'
+        self.assertEqual(fixture(scan_text("w.py", text)), [])
+
+    def test_a_command_line_label_is_refused(self):
+        text = (
+            "from .prom import series\n\n"
+            "def f(argv, u):\n"
+            '    labels = {"user": u, "cmdline": " ".join(argv)}\n'
+            '    return series("x", labels, 1)\n'
+        )
+        self.assertEqual(
+            fixture(scan_text("w.py", text)),
+            ["w.py: label 'cmdline' can hold a path or a command line; review it in REVIEWED"],
+        )
+        self.assertEqual(fixture(scan_text("w.py", text), reviewed={("w.py", "cmdline"): "x"}), [])
+
+    def test_an_unlisted_label_is_refused(self):
+        text = '#!/bin/sh\nprintf \'# TYPE x gauge\\nx{colour="%s"} 1\\n\' "$c"\n'
+        self.assertEqual(
+            fixture(scan_text("w.sh", text)),
+            ["w.sh: label 'colour' is not listed; say what it carries in PLAIN or REVIEWED"],
+        )
+
+    def test_what_cannot_be_read_is_refused(self):
+        text = "from . import prom\n\ndef f(rows):\n    return [prom.series('x', r, 1) for r in rows]\n"
+        self.assertEqual(
+            fixture(scan_text("w.py", text)), ["w.py: labels 'r' not read; list what it carries in BY_HAND"]
+        )
+        self.assertEqual(fixture(scan_text("w.py", text), by_hand={("w.py", "r"): {"user"}}), [])
+
+    def test_a_stale_entry_is_refused(self):
+        self.assertEqual(
+            problems({}, reviewed={("w.py", "path"): "x"}, pending={}, by_hand={}),
+            ["w.py: 'path' is listed but not emitted"],
+        )
+
+    def test_the_forms_writers_use(self):
+        cases = {
+            # prom.key keywords, **labels from a dict in the function, a local function's dict
+            'from . import prom\ndef lab(e):\n    return {"a": e}\ndef f(e):\n    extra = {"b": 1}\n'
+            '    extra["c"] = 2\n    return prom.key("x", **lab(e), **extra, d=3)\n': {"a", "b", "c", "d"},
+            # a ("name", tuple(sorted(labels.items()))) key and a (labels, value) row
+            'from . import prom\ndef f(n):\n    labels = {"name": n}\n'
+            '    return {("x", tuple(sorted(labels.items()))): 1, "rows": [({"e": 1}, 2)]}\n': {"name", "e"},
+            # a wrapper passing **labels on, called with keywords
+            "from .prom import key\ndef series(name, prefix='p_', **labels):\n    return key(prefix + name, **labels)\n"
+            "def f(p):\n    return series('x', destination=p)\n": {"destination"},
+            # the text format in an f-string and in a Jinja template
+            'def f(m):\n    return f\'# TYPE x gauge\\nx{{mountpoint="{m}",kind="k"}} 1\'\n': {
+                "mountpoint",
+                "kind",
+            },
+        }
+        for text, expected in cases.items():
+            with self.subTest(expected=sorted(expected)):
+                self.assertEqual(labels.labels_of("w.py", text), (expected, set()))
+        jinja = '# TYPE x gauge\n{% for r in rs %}\nx{path="{{ r.path }}",mountpoint="{{ r.m | trim }}"} 1\n{% endfor %}\n'
+        self.assertEqual(labels.labels_of("t.yml", jinja), ({"path", "mountpoint"}, set()))
+
+    def test_a_reader_is_not_a_writer(self):
+        """disk_report's own series(prom, query, labels) reads Prometheus: no labels."""
+        text = (
+            "from .prom import key as k\ndef series(prom, query, labels, at=None):\n    return {}\n"
+            "def f(p):\n    return series(p, 'q', ('a',), at=1), k('x', b=1)\n"
+        )
+        self.assertEqual(labels.labels_of("w.py", text), ({"b"}, set()))
+
+
+if __name__ == "__main__":
+    unittest.main()

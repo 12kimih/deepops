@@ -46,3 +46,12 @@ _prometheus_secrets_subdir: secrets
 _prometheus_secrets: >-
   {{ dict([['alertmanager', alertmanager_web_password]]
      + prometheus_exporters | map(attribute='module') | zip(prometheus_exporters | map(attribute='password', default='')) | list) }}
+# The container's command line (roles/container_service escapes each argument).
+_prometheus_args: >-
+  {{ ['--config.file=/etc/prometheus/prometheus.yml', '--storage.tsdb.path=/prometheus',
+      '--storage.tsdb.retention.time=' ~ prometheus_retention_time]
+     + (['--storage.tsdb.retention.size=' ~ prometheus_retention_size] if prometheus_retention_size else [])
+     + ['--query.timeout=' ~ prometheus_query_timeout,
+        '--query.max-concurrency=' ~ prometheus_query_max_concurrency,
+        '--query.max-samples=' ~ prometheus_query_max_samples,
+        '--web.listen-address=:' ~ prometheus_port] }}

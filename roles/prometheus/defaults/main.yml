@@ -22,6 +22,17 @@ prometheus_cfg_evaluation_interval: 15s
 prometheus_retention_time: 90d
 prometheus_retention_size: 50GB
 
+# Query limits (--query.timeout, --query.max-concurrency, --query.max-samples). One query
+# engine answers every user, Grafana and the rule evaluations, so these bound what one
+# person's queries can take from the alerts: a rule waiting for a slot waits within its
+# own timeout. The heaviest query of the tools (a week of GPU hours) peaks near 0.6M
+# samples in 1 s; a sample in memory is at least 16 bytes (promql.FPoint), so the slots
+# times the samples (8 x 25M, 3.2 GB) stay under prometheus_max_memory beside the TSDB.
+# Prometheus's own defaults are 2m, 20 and 50000000.
+prometheus_query_timeout: 1m
+prometheus_query_max_concurrency: 8
+prometheus_query_max_samples: 25000000
+
 # slurmctld's own metrics (MetricsType=metrics/openmetrics in slurm.conf), one scrape
 # job per set at /metrics/<set> on its port. The first controller only: a standby
 # redirects there. jobs-users-accts is left out: one series per user and account grows
