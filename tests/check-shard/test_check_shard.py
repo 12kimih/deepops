@@ -45,5 +45,31 @@ class Shard(unittest.TestCase):
             self.assertIn("CHECK_SHARD is K/N", run.stderr)
 
 
+class ConfigSteps(unittest.TestCase):
+    """check.sh --config, which push.sh runs when only the site config moved: every step
+    whose script reads the site config, and no other."""
+
+    CHECK = (ROOT / "scripts" / "check.sh").read_text()
+
+    def test_every_step_whose_script_reads_the_site_config_is_one(self):
+        steps = re.findall(
+            r'^ *(step|config_step) ".*?"(?: \\\n *)? "\$\{python\}" (scripts/\S+\.py)', self.CHECK, re.M
+        )
+        self.assertGreater(len(steps), 10)
+        for kind, script in steps:
+            reads = re.search(r"DEEPOPS_CONFIG_DIR|config/sensitive-patterns", (ROOT / script).read_text())
+            self.assertEqual(kind, "config_step" if reads else "step", script)
+
+    def test_config_keeps_those_and_any_other_run_has_all(self):
+        block = re.search(r"^step\(\) \{\n.*?^config_step\(\) \{\n.*?^\}$", self.CHECK, re.S | re.M).group(0)
+        for config_only, want in (("true", "b"), ("false", "a b c")):
+            script = f"names=(); commands=(); config_only={config_only}\n{block}\n"
+            script += 'step a true; config_step b true; step c true; echo "${names[*]}"'
+            run = subprocess.run(
+                ["bash", "-euc", script], capture_output=True, text=True, timeout=bounds.CHILD
+            )
+            self.assertEqual((run.stdout.strip(), run.returncode), (want, 0), run.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

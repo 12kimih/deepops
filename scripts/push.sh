@@ -173,6 +173,7 @@ config_origin() {  # the config's origin main now ("" for a config that is no ch
 
 # Rebase onto origin/main and run the full check there, with the config tree; base and
 # config_base are what was checked. Exits when origin already holds HEAD.
+passed_tree=""  # the tree this run's own full check passed on
 check_on_origin() {
     fetch .
     base="$(git rev-parse "${remote}/${branch}")"
@@ -187,22 +188,40 @@ check_on_origin() {
         exit 0
     fi
     make_config_tree || exit 2
-    local key
-    if key="$(check_pass_key . "${config_tree_dir}")" && [[ -e "$(check_pass_file "${key}")" ]]; then
+    local key tree
+    key="$(check_pass_key . "${config_tree_dir}" || true)"
+    if [[ -n "${key}" && -e "$(check_pass_file "${key}")" ]]; then
         echo "push.sh: this tree passed the full check with this config ($(cat "$(check_pass_file "${key}")")); not checking it again" >&2
         return 0
     fi
+    # The site's config is not this repository's: a commit landed there does not undo a
+    # full pass of this very tree. Only the steps that judge the config run on it (two
+    # passes of half an hour were thrown away for config pushes, 2026-12-07).
+    tree="$(git rev-parse 'HEAD^{tree}')"
+    if [[ "${tree}" == "${passed_tree}" ]] || compgen -G "$(check_pass_file "${tree}")-*" >/dev/null; then
+        echo "push.sh: this tree passed the full check with another commit of the site config; running only the steps that judge the config (check.sh --config)" >&2
+        DEEPOPS_CONFIG_DIR="${config_tree_dir}" "${check[@]}" --config
+        if [[ -n "${key}" ]]; then
+            mkdir -p "$(dirname "$(check_pass_file "${key}")")"
+            date -Is > "$(check_pass_file "${key}")"
+        fi
+        return 0
+    fi
     DEEPOPS_CONFIG_DIR="${config_tree_dir}" "${check[@]}"
+    passed_tree="${tree}"
 }
 
 # The check and the push, again while origin moves under the check. What is pushed is the
 # commit that was checked, by name: a commit made in the checkout during the check stays
 # behind and is said.
 check_and_push() {
+    local now config_now
     while :; do
         check_on_origin
         fetch .
-        if [[ "$(git rev-parse "${remote}/${branch}")" == "${base}" && "$(config_origin)" == "${config_base}" ]]; then
+        now="$(git rev-parse "${remote}/${branch}")"
+        config_now="$(config_origin)"
+        if [[ "${now}" == "${base}" && "${config_now}" == "${config_base}" ]]; then
             git push -q "${remote}" "${checked}:${branch}"
             echo "push.sh: pushed $(git log --oneline -1 "${checked}")"
             if [[ "$(git rev-parse HEAD)" != "${checked}" ]]; then
@@ -217,7 +236,11 @@ check_and_push() {
             fi
             exit 0
         fi
-        echo "push.sh: origin moved since the check; rebasing and checking again" >&2
+        if [[ "${now}" != "${base}" ]]; then
+            echo "push.sh: deepops' origin moved since the check (${base:0:12} -> ${now:0:12}); rebasing and checking again" >&2
+        else
+            echo "push.sh: only the site config's origin moved since the check (${config_base:0:12} -> ${config_now:0:12}); the full check stands" >&2
+        fi
     done
 }
 

@@ -20,9 +20,10 @@ the lock through its rebase onto origin/main, the full check and the push, so wo
 push one at a time in the order they came, each checked once on what it is pushed onto
 (the pushes waiting behind the first ride with it: one check and one push for all; a
 failed one of those is then checked alone, `DEEPOPS_PUSH_TRAIN=0` for none)
-and with the machine to itself. If origin/main or the site config's origin moved under
-the check all the same (a push made without the script), it rebases and checks again,
-so what is pushed is always what was checked. A waiting push says behind whom, and a
+and with the machine to itself. If origin/main moved under the check all the same (a
+push made without the script), it rebases and checks again, so what is pushed is always
+what was checked. If only the site config's origin moved, the full check stands and
+just the steps that judge the config run on its new commit (`check.sh --config`). A waiting push says behind whom, and a
 push that died holds no place. Checking at the same time and pushing in turn was the
 earlier way: every push made the checks of the others stale, so the later of two
 always checked twice and ten starved each other. `scripts/check.sh` takes its share of
