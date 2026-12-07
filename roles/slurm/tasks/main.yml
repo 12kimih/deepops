@@ -2,6 +2,13 @@
 # The includes below are tagged always: an untagged include is skipped under --tags,
 # and the tasks it holds (such as the `config` ones) would never be reached. Each
 # included task still answers to its own tags.
+- name: Forget what an earlier run in this invocation noted
+  ansible.builtin.include_tasks:
+    file: run-notes.yml
+    apply:
+      tags: [always]
+  tags: always
+
 - name: Setup role
   ansible.builtin.include_tasks: setup-role.yml
   tags: always

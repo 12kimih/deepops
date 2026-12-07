@@ -17,7 +17,9 @@ differ from before only where the files do, else the previous files come back.
 import importlib.util
 import json
 import os
+import re
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -27,7 +29,9 @@ import yaml
 
 ROOT = Path(os.environ.get("DEEPOPS_TEST_ROOT", Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import in_tree  # noqa: E402
+import unrecorded  # noqa: E402
 from ansible_yaml import load, same_name  # noqa: E402
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -327,6 +331,31 @@ class FakeModule:
         raise Done(result)
 
 
+# One run of the role on a controller, cut down to what keeps a run's notes: the role's
+# own files and handlers, with a stand-in scontrol. The daemons' own tasks stay out (this
+# host may be a controller): "Restart slurmctld" and "Reconfigure slurmd" only set a fact.
+TWICE = """
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - ansible.builtin.include_role: {name: slurm, tasks_from: run-notes, handlers_from: main, public: true}
+    - ansible.builtin.slurp: {src: "{{ slurm_config_dir }}/slurm.conf"}
+      loop: [slurm.conf]
+      register: slurm_conf_before
+    - ansible.builtin.include_role: {name: slurm, tasks_from: conf-change}
+    - ansible.builtin.copy: {src: "{{ slurm_conf_template }}", dest: "{{ slurm_config_dir }}/slurm.conf"}
+      notify: [Restart slurmctld, Reconfigure slurmd]
+    - ansible.builtin.meta: flush_handlers
+    - ansible.builtin.debug:
+        msg: >-
+          SAW {{ slurm_conf_declared | length }} {{ slurm_ctld_restart_pending | bool }}
+          {{ slurm_reconfigure_pending | bool }} {{ slurm_nodes_told is changed }} END
+    - ansible.builtin.command: "true"
+      register: slurm_nodes_told
+"""
+
+
 class Guard(unittest.TestCase):
     """slurm_conf_guard against a scontrol, sacctmgr and sacct that answer from files."""
 
@@ -448,6 +477,28 @@ esac
         before = self.before()
         self.fake("sacctmgr", "printf 'c|a|u|\\nc|a|v|\\nc|a|w|\\n'\n")
         self.assertIsInstance(self.verify(before), Done)
+
+    def test_the_second_run_starts_with_nothing_of_the_firsts(self):
+        etc = self.root / "etc"
+        etc.mkdir()
+        (etc / "slurm.conf").write_text("ClusterName=c\nMinJobAge=120\n")
+        new = self.root / "new.conf"
+        new.write_text("ClusterName=c\nMinJobAge=300\n")
+        play = self.root / "play.yml"
+        play.write_text(TWICE)
+        install = self.root / "usr"
+        install.mkdir()
+        (install / "bin").symlink_to(self.bin)
+        settings = {"slurm_config_dir": str(etc), "slurm_install_prefix": str(install), "is_controller": True,
+                    "is_compute": False, "facts_ready": True, "slurm_conf_template": str(new)}  # fmt: skip
+        done = subprocess.run(
+            [str(Path(sys.executable).with_name("ansible-playbook")), "-i", "localhost,", str(play), str(play),
+             "-e", json.dumps(settings)],
+            cwd=ROOT, capture_output=True, text=True, env=unrecorded.env(), timeout=unrecorded.TIMEOUT,
+        )  # fmt: skip
+        self.assertEqual(done.returncode, 0, done.stdout[-4000:] + done.stderr[-2000:])
+        self.assertEqual(re.findall(r"SAW (.*?) END", " ".join(done.stdout.split())),
+                         ["1 True True False", "0 False False False"])  # fmt: skip
 
 
 class Role(unittest.TestCase):

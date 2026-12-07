@@ -31,10 +31,6 @@ ACCEPTED = {
     ("roles/nvidia-dgx-firmware/tasks/update-firmware.yml", "fw_update_json"): (
         "read under nv_fw_power_cycle_needed, which is set only where fw_update_json.FirmwareLoadAction is defined"
     ),
-    ("roles/slurm/tasks/conf-compare.yml", "slurm_conf_differences"): (
-        "read in an assert's fail_msg, rendered only when its that (slurm_conf_differences | default([]) "
-        "| length == 0) fails, which needs the name defined"
-    ),
 }
 
 

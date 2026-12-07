@@ -7,6 +7,7 @@ while its user runs one of the store's programs.
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -15,6 +16,8 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/lib"))
+import bounds  # noqa: E402
 from cluster_tools import container_gc as gc  # noqa: E402
 from cluster_tools import prom  # noqa: E402
 
@@ -23,14 +26,39 @@ DAY = 86400
 
 
 class Paths(unittest.TestCase):
-    def test_enroot_reads_conf_d_last_setting_wins(self):
+    def test_enroots_first_setting_wins(self):
         with tempfile.TemporaryDirectory() as tmp:
             conf = Path(tmp, "enroot.conf")
             conf.write_text("#ENROOT_CACHE_PATH ${XDG_CACHE_HOME}/enroot\n")
             Path(tmp, "enroot.conf.d").mkdir()
             Path(tmp, "enroot.conf.d", "10-a.conf").write_text("ENROOT_CACHE_PATH /a/user-$(id -u)\n")
             Path(tmp, "enroot.conf.d", "90-b.conf").write_text("ENROOT_CACHE_PATH /b/user-$(id -u)\n")
-            self.assertEqual(gc.enroot_value(conf, "ENROOT_CACHE_PATH"), "/b/user-$(id -u)")
+            self.assertEqual(gc.enroot_value(conf, "ENROOT_CACHE_PATH"), "/a/user-$(id -u)")
+            # Hand-set in enroot.conf itself: read first. An empty value sets nothing.
+            conf.write_text("ENROOT_CACHE_PATH\nENROOT_CACHE_PATH = /c \nENROOT_CACHE_PATH /d\n")
+            self.assertEqual(gc.enroot_value(conf, "ENROOT_CACHE_PATH"), "/c")
+
+    def test_the_reader_is_enroots(self):
+        """The same files through enroot 4.2.1's own loop (config::load, config::export)."""
+        loop = (
+            'for f in "$1" "$1".d/*.conf; do while IFS=$\' \\t=\' read -r key value; do'
+            ' if [[ "$key" =~ ^ENROOT_[[:upper:]_]+$ ]]; then export "$key=${!key:-$(eval echo "$value")}"; fi;'
+            ' done < "$f"; done; echo "${ENROOT_CACHE_PATH-}"'
+        )
+        env = {k: v for k, v in os.environ.items() if not k.startswith("ENROOT_")}
+        for first, second in (
+            ("ENROOT_CACHE_PATH /a\n", "ENROOT_CACHE_PATH /b\n"), ("", "ENROOT_CACHE_PATH=/b\n"),
+            ("ENROOT_CACHE_PATH\n", "\t ENROOT_CACHE_PATH\t=\t/b \n"), ("ENROOT_CACHE_PATH /a", "ENROOT_CACHE_PATH /b\n"),
+            ("#ENROOT_CACHE_PATH /a\n", "# ENROOT_CACHE_PATH /c\nENROOT_CACHE_PATH /b\nENROOT_CACHE_PATH /d\n"),
+        ):  # fmt: skip
+            with self.subTest(first=first, second=second), tempfile.TemporaryDirectory() as tmp:
+                conf = Path(tmp, "enroot.conf")
+                conf.write_text(first)
+                Path(tmp, "enroot.conf.d").mkdir()
+                Path(tmp, "enroot.conf.d", "90-a.conf").write_text(second)
+                own = subprocess.run(["bash", "-c", loop, "_", str(conf)], env=env, capture_output=True, text=True,
+                                     check=True, timeout=bounds.CHILD)  # fmt: skip
+                self.assertEqual(gc.enroot_value(conf, "ENROOT_CACHE_PATH"), own.stdout.strip())
 
     def test_podman_reads_the_storage_table(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -67,6 +67,7 @@ from pathlib import Path
 
 from . import cleanup, config, enforcement, proc
 from .cli import run_main
+from .container_conf import enroot_value, podman_value
 from .exits import CANNOT_RUN
 from .files import read_textfile, write_textfile
 from .prom import series
@@ -79,42 +80,6 @@ TRASH_PREFIX = ".gc-"
 
 def log(msg):
     print(f"container-storage-gc: {msg}", file=sys.stderr)
-
-
-def enroot_value(conf, key):
-    """KEY's value as enroot reads it: enroot.conf, then enroot.conf.d/*.conf in name
-    order, the last setting winning."""
-    conf = Path(conf)
-    files = [conf] + sorted(Path(str(conf) + ".d").glob("*.conf"))
-    value = None
-    for path in files:
-        try:
-            lines = path.read_text().splitlines()
-        except OSError:
-            continue
-        for line in lines:
-            fields = line.strip().split(None, 1)
-            if len(fields) == 2 and fields[0] == key:
-                value = fields[1].strip()
-    return value
-
-
-def podman_value(conf):
-    """rootless_storage_path from a storage.conf (its [storage] table)."""
-    try:
-        text = Path(conf).read_text()
-    except OSError:
-        return None
-    table = None
-    for line in text.splitlines():
-        line = line.split("#", 1)[0].strip()
-        if line.startswith("["):
-            table = line.strip("[] ")
-        elif table == "storage":
-            m = re.fullmatch(r'rootless_storage_path\s*=\s*"([^"]*)"', line)
-            if m:
-                return m.group(1)
-    return None
 
 
 def pattern(template):

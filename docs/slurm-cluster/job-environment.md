@@ -13,12 +13,14 @@ name order by `shared/bin/run-parts.sh` (prolog, epilog) and `task-prolog.sh`.
 | enroot data, unpacked containers (`/tmp/enroot-data/user-<uid>`) | `enroot_data_path` (same file) | the host's: `roles/enroot`, per roster person; prolog `50-all-enroot-dirs` when missing. In a job: enroot, in the job's `/tmp` | in a job: with the job's `/tmp`; the host's contents: epilog `50-lastuserjob-all-enroot-dirs`, last job; the directory stays |
 | enroot cache, image layers (`/var/lib/enroot-cache/user-<uid>`) | `enroot_cache_path` (same file) | `roles/enroot`, per roster person; prolog `50-all-enroot-dirs` when missing | `container-storage-gc` daily (made again empty): unused for `container_storage_gc_unused_days`, user left, or disk full |
 | pyxis runtime (`/run/pyxis/<uid>`) | `slurm_pyxis_runtime_path` (plugstack.conf) | pyxis | its squashfs files by pyxis; the directory is empty after each step |
-| podman storage (`/var/lib/podman-storage/<uid>`) | `podman_storage_root`, written to `/etc/containers/storage.conf` | `roles/podman`, per roster person | `container-storage-gc` daily, as for the enroot cache |
+| podman storage (`/var/lib/podman-storage/<uid>`) | `podman_storage_root`, written to `/etc/containers/storage.conf` | `roles/podman`, per roster person; prolog `51-all-podman-dir` when missing | `container-storage-gc` daily, as for the enroot cache |
 | podman runtime (`$XDG_RUNTIME_DIR/containers`, `libpod`) | the job runtime dir | podman | with the job runtime dir |
 
 The prolog, epilog and cleanup read the enroot and podman paths from the tools' own
-files at run time (`shared/lib/enroot-paths.sh`, `cluster_tools.container_gc`), so a
-path changed in one setting is followed everywhere.
+files at run time through one reader (`cluster_tools.container_conf`, which
+`roles/slurm` also ships into `shared/lib`), so a path changed in one setting is
+followed everywhere. As in enroot, the first file that sets a key wins: `enroot.conf`,
+then `enroot.conf.d/*.conf` in name order.
 
 The parents of the enroot and podman directories are root's, mode 0755, and each
 person's directory in them is theirs, mode 0700, made by the system (the roles, the
@@ -26,7 +28,8 @@ prolog as root), never by the user: enroot uses whatever directory is in a user'
 and takes cached layers by file name, so under a parent anyone could write to (as these
 were, 1777) one user could make another's directory first and plant layers in it. Under
 a parent others may write to (a site's own layout) the prolog leaves the directory to
-the user.
+the user. The roles refuse a path whose parent other programs use (`/tmp/enroot-$(id -u)`,
+which would close `/tmp` itself) before they change anything (`roles/user_dir_parents`).
 
 An enroot directory, once made, stays, and every job's prolog makes the job user's on
 the host when it is missing, the data path too although a job has its own `/tmp`:
@@ -35,7 +38,10 @@ job epilog runs `enroot list` as the job user on the host, outside the job, at e
 end (`container_scope=job`). A path missing under a parent only root may write to fails
 that epilog, and Slurm drains the node ("Epilog error"). The last job's epilog
 therefore empties the runtime and data directories instead of removing them (the rule
-is stated once, in `roles/enroot_defaults`).
+is stated once, in `roles/enroot_defaults`). For the same reason Slurm loads Pyxis only
+where enroot runs: a deploy installs enroot first, `roles/slurm` leaves the plugstack
+entry out where it does not run, `roles/enroot` refuses its removal while the entry is
+there, and a new enroot version replaces the old one in one package transaction.
 
 ## Task prolog
 
