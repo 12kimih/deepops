@@ -20,14 +20,17 @@ slurm_usage_report_cancel_warn_hours: 1
 
 # The I/O rule. A person holds a measured export (io_fairness_models, roles/io_defaults)
 # while their share of the disk time behind it, their jobs on every node and their
-# logins together, is io_share or more and a client of that mount is slow (the
-# NfsClientSlow alert's judgement); Prometheus judges it, each minute
+# logins together, is io_share or more and io_slow_nodes clients of that mount or more
+# are slow at once (the NfsClientSlow alert's judgement), within 15 minutes; Prometheus judges it, each minute
 # (user_mount:disk_share:heavy, roles/prometheus rules io-usage.yml). The steps count
 # how long that held within the last io_cancel_window_hours, added up, so the load split
 # over many jobs and stalls that come and go count as what they are: io_minutes of it
 # and the person is told (roles/slurm_usage_report), or, with the cancel below on, at
 # its warning's step instead: one DM says the share and the cancel ahead.
 slurm_usage_report_io_share: 0.4
+# One node's few writes pass the slow mark now and then with the disk as it always is;
+# a person who holds the disk slows most nodes (scripts/deepops/nfs_stalls.py replays it).
+slurm_usage_report_io_slow_nodes: 1
 # What a person's share is measured on: estimate, each node's NFS traffic split among
 # its jobs by their system calls (a part of a node shared with other people counts
 # toward a cancel only where the job's own fetches bear it out); or measured, what the

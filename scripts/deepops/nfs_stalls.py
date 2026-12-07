@@ -4,7 +4,7 @@
     scripts/deepops/nfs_stalls.py [--since WHEN] [--until WHEN] [--split WHEN ...]
                                   [--mount /home] [--url URL] [--usage CONFIG.json]
                                   [--share F] [--warn-hours H] [--after-hours H]
-                                  [--window-hours H] [--events] [--bases]
+                                  [--window-hours H] [--nodes N] [--events] [--bases]
 
 Run on a host that reaches Prometheus (the cluster's site file names it, else --url).
 It reads and changes nothing. WHEN is "YYYY-MM-DD HH:MM", local time; --since is 14
@@ -56,7 +56,7 @@ SITE = "/etc/cluster-tools/cluster.json"
 USAGE = "/etc/cluster-tools/usage.json"
 # The signs of slow clients the replay compares; "rule" is the deployed one.
 SIGNS = {
-    "rule": "READ or WRITE past the slow threshold on a node",
+    "rule": "READ or WRITE past the slow threshold on the rule's nodes",
     "read": "READ past it on a node",
     "three": "READ or WRITE past it on three nodes",
     "others": "READ or WRITE past it on a node the person has no job on",
@@ -238,7 +238,7 @@ def fetch_rule(prom, mount, start, end):
     }
 
 
-def replay(data, sign, share, slow, stall, warn, after, window):
+def replay(data, sign, share, slow, stall, warn, after, window, nodes=1):
     """[(kind, user, time, cumulative seconds, share)] of the rule over DATA: a person
     holds while their share over 15 minutes is at SHARE or more and SIGN was true in
     those minutes; told ("told") at WARN cumulative seconds within WINDOW while holding,
@@ -255,17 +255,17 @@ def replay(data, sign, share, slow, stall, warn, after, window):
     for (user,), points in data["login"].items():
         for t, v in points.items():
             seconds[user][t] = seconds[user].get(t, 0.0) + v
-    nodes = sorted({host for host, _ in data["response"]})
+    hosts = sorted({host for host, _ in data["response"]})
 
     def past(t, level, operations=("READ", "WRITE"), without=()):
         return [
-            h for h in nodes
+            h for h in hosts
             if h not in without and any(data["response"].get((h, op), {}).get(t, 0.0) > level for op in operations)
         ]  # fmt: skip
 
     def slow_then(user, t):
         if sign == "rule":
-            return bool(past(t, slow))
+            return len(past(t, slow)) >= nodes
         if sign == "read":
             return bool(past(t, slow, ("READ",)))
         if sign == "three":
@@ -463,6 +463,7 @@ def main(argv=None, out=sys.stdout):
     parser.add_argument("--warn-hours", type=float)
     parser.add_argument("--after-hours", type=float)
     parser.add_argument("--window-hours", type=float)
+    parser.add_argument("--nodes", type=int)
     parser.add_argument("--events", action="store_true")
     parser.add_argument("--bases", action="store_true")
     args = parser.parse_args(argv)
@@ -493,7 +494,7 @@ def main(argv=None, out=sys.stdout):
         return 0
     after, warn = round(given["after"] * 3600), round(given["warn"] * 3600)
     figures = {
-        "share": given["share"], "slow": slow, "stall": stall,
+        "share": given["share"], "slow": slow, "stall": stall, "nodes": args.nodes or rule.get("slow_nodes") or 1,
         # the step that tells is "warn" hours before the one that ends
         "warn": after - warn, "after": after, "window": round(given["window"] * 3600),
     }  # fmt: skip

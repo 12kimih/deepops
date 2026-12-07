@@ -13,7 +13,7 @@ long they held it while others waited, and the rule's steps over that.
     report_lines(jobs, after)   the same of a cancel on report only
     cancelled_text(item, jobs, share, slow, window, after)
     notice_seconds(minutes, after_hours, warn_hours) -> the time held their DM goes at
-    slow_words(at), over_words(share, at) -> the rule's terms, in figures
+    slow_words(at), over_words(share, at, nodes) -> the rule's terms, in figures
 
 Disk time is the one measure, and Prometheus does the sums (roles/prometheus rules
 io-usage.yml): every source's I/O costed by the disk's measured model (io_fairness_models,
@@ -231,11 +231,11 @@ def slow_words(at):
     return f"응답 시간 {at:g}초 초과" if at else "응답 지연"
 
 
-def over_words(share, at):
-    """What holding a mount (IO_OVER) is, in figures: a share of SHARE or more while a
-    node's response there is past AT seconds. The rule's row says it (`usage io`,
+def over_words(share, at, nodes=1):
+    """What holding a mount (IO_OVER) is, in figures: a share of SHARE or more while
+    NODES nodes' response there or more is past AT seconds. The rule's row says it (`usage io`,
     rules.io_limit); the DMs state the two measures beside it (measures)."""
-    return f"{IO_SHARE} {percent(share)} 이상, {slow_words(at)} 노드 1대 이상"
+    return f"{IO_SHARE} {percent(share)} 이상, {slow_words(at)} 노드 {nodes}대 이상"
 
 
 def measures(item, share, slow):
