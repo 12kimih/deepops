@@ -167,11 +167,11 @@ class Run(unittest.TestCase):
                                                  "dir:/opt/deepops": {}}}))  # fmt: skip
         self.cfg = {**Config.CFG, "textfile": str(self.tmp / "out.prom"), "state": str(self.tmp / "state.json"),
                     "records": str(records), "manifests": str(self.tmp / "none"), "apt_history": str(self.tmp)}  # fmt: skip
-        self.calls = []
+        self.calls, self.put_back, self.hand = [], set(), []
         ha = hd.host_audit
         patches = {
             "unowned_config": lambda dirs, owned, claimed: (
-                ["/etc/cron.d/hand", "/etc/cron.d/ours (deepops)"]
+                ["/etc/cron.d/hand", "/etc/cron.d/ours (deepops)", *self.hand]
                 + (["/etc/recorded.conf"] if "/etc/recorded.conf" not in owned else [])
             ),
             "unit_overrides": lambda owned: [],
@@ -179,6 +179,7 @@ class Run(unittest.TestCase):
             "changed_conffiles": lambda: (
                 self.calls.append("dpkg") or ["/etc/bash.bashrc", "/etc/recorded.conf", "/etc/edited.conf"]
             ),
+            "still_changed": lambda paths: [p for p in paths if p not in self.put_back],
             "removed_packages": lambda: ["old"],
             "orphan_modules": lambda owned: [],
             "pam_drift": lambda recorded=None: [],
@@ -227,6 +228,9 @@ class Run(unittest.TestCase):
         hd.run(self.cfg, now=1000 + 3600)
         state = json.loads(Path(self.cfg["state"]).read_text())
         self.assertEqual(state["left"]["changed_conffiles"], ["/etc/edited.conf"], "the claim left: reported")
+        self.assertEqual(
+            state["first"]["changed_conffiles"], {"/etc/edited.conf": 0}, "and not new: only its claim went"
+        )
         items["edit:/etc/edited.conf"] = {}
         records.write_text(json.dumps({"items": items}))
         hd.run(self.cfg, now=1000 + 7200)
@@ -235,6 +239,40 @@ class Run(unittest.TestCase):
             "changed_conffiles", state["left"], "claimed again: cleared before the next full run"
         )
         self.assertEqual(self.calls, ["dpkg"])
+
+    def test_a_file_put_back_as_its_claim_goes_is_no_item_and_a_hand_edit_still_is(self):
+        """2026-12: a role took its block out of a package's file and dropped its claim
+        between two slow reads; the kept list called it a new hand change on every host."""
+        hd.run(self.cfg, now=1000)
+        self.put_back = {"/etc/edited.conf"}
+        Path(self.cfg["records"]).write_text(json.dumps({"items": {"file:/etc/recorded.conf": {}}}))
+        hd.run(self.cfg, now=1000 + 3600)
+        state = json.loads(Path(self.cfg["state"]).read_text())
+        self.assertNotIn("changed_conffiles", state["left"])
+        self.assertNotIn("/etc/edited.conf", state["slow"]["changed_conffiles"])
+        # the next slow read finds it edited by hand: new
+        later = 1000 + 25 * 3600
+        hd.run(self.cfg, now=later)
+        state = json.loads(Path(self.cfg["state"]).read_text())
+        self.assertEqual(state["first"]["changed_conffiles"], {"/etc/edited.conf": later})
+        values = hd.prom.parse(Path(self.cfg["textfile"]).read_text())
+        self.assertEqual(
+            values[hd.prom.key("host_drift_new_items", kind="changed_conffiles", **{"class": "hand"})], "1"
+        )
+
+    def test_the_state_of_the_release_before_keeps_its_list_and_is_read_again(self):
+        """What a deploy finds on a host: the old state, the item already called new."""
+        old = {"at": 900, "full": 900, "slow": {"changed_conffiles": ["/etc/edited.conf"], "removed_packages": [], "orphan_modules": []},
+               "first": {"changed_conffiles": {"/etc/edited.conf": 800}}}  # fmt: skip
+        Path(self.cfg["state"]).write_text(json.dumps(old))
+        Path(self.cfg["records"]).write_text(json.dumps({"items": {}}))
+        self.put_back = {"/etc/edited.conf"}
+        hd.run(self.cfg, now=1000)
+        self.assertEqual(self.calls, [], "no slow read needed")
+        values = hd.prom.parse(Path(self.cfg["textfile"]).read_text())
+        self.assertEqual(
+            values[hd.prom.key("host_drift_new_items", kind="changed_conffiles", **{"class": "hand"})], "0"
+        )
 
     def test_a_service_s_own_data_conffile_is_no_item(self):
         hd.run({**self.cfg, "data_conffiles": ["/etc/edited.conf"]}, now=1000)
@@ -250,15 +288,14 @@ class Run(unittest.TestCase):
         self.assertFalse(
             [v for v in values if v[0] == "host_drift_new_item_timestamp_seconds"], "a first run"
         )
-        records = Path(self.cfg["records"])
-        records.write_text(json.dumps({"items": {"edit:/etc/edited.conf": {}}}))
+        self.hand = ["/etc/cron.d/later"]
         hd.run(self.cfg, now=2000)
         values = hd.prom.parse(Path(self.cfg["textfile"]).read_text())
         k = hd.prom.key
         self.assertEqual(values[k("host_drift_new_items", kind="unowned_config", **{"class": "hand"})], "1")
         self.assertEqual(
             values[
-                k("host_drift_new_item_timestamp_seconds", kind="unowned_config", item="/etc/recorded.conf")
+                k("host_drift_new_item_timestamp_seconds", kind="unowned_config", item="/etc/cron.d/later")
             ],
             "2000",
         )
@@ -271,12 +308,12 @@ class Run(unittest.TestCase):
         lines = out.getvalue().splitlines()
         self.assertIn("unowned_config\t/etc/cron.d/hand", lines)
         hd.run({**self.cfg, "allowed": []}, now=1000 + 3600)
-        Path(self.cfg["records"]).write_text(json.dumps({"items": {}}))
+        self.hand = ["/etc/cron.d/later"]
         hd.run({**self.cfg, "allowed": []}, now=1000 + 7200)
         out = __import__("io").StringIO()
         hd.show({**self.cfg}, out)
         since = __import__("time").strftime("%Y-%m-%d %H:%M", __import__("time").localtime(1000 + 7200))
-        self.assertIn(f"unowned_config\t/etc/recorded.conf\tsince {since}", out.getvalue().splitlines())
+        self.assertIn(f"unowned_config\t/etc/cron.d/later\tsince {since}", out.getvalue().splitlines())
         self.assertIn("removed_packages\told", lines)
         self.assertIn("allowance_unused\t/nothing (stale)", lines)
 
