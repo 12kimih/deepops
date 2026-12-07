@@ -538,6 +538,19 @@ class GpuIndexTests(unittest.TestCase):
             self.assertEqual(report.per_gpu(prom, "q"), {("n", 1): 70.0, ("n", 0): 0.0})
         self.assertIn("group_left (device) host_gpu:dcgm_slurm_device:info", asked[0])
 
+    def test_a_gpu_measured_in_part_of_the_window_has_no_peak(self):
+        """2026-12-07: after an exporter's outage the window's last minutes stood for all of
+        it, and a job loading data counted as idle for two hours."""
+
+        def query(expr):
+            seen = "count_over_time(" in expr
+            return [{"metric": {"host": "n", "gpu": str(i), "device": f"nvidia{i}"}, "value": [0, str(v if seen else 0)]}
+                    for i, v in enumerate((120, 108, 107, 5))]  # fmt: skip
+
+        self.assertEqual(
+            report.collect_gpus(mock.Mock(query=query), 7200)["util_max"], {("n", 0): 0, ("n", 1): 0}
+        )
+
 
 class ConfigTests(unittest.TestCase):
     BASE = {"slack_token": "t", "channel": "#c", "prometheus_url": "", "idle_hours": 2,

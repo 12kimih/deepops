@@ -246,6 +246,7 @@ class Gpus(unittest.TestCase):
         self.assertEqual(self.run_gpus(fix=True)[0]["gpu/power_limit"], (1, 0, 0))
         self.rows(self.card("0", pl="300.00"))
         self.assertEqual(self.run_gpus(fix=True)[0]["gpu/power_limit"], (1, 1, 0))
+        self.assertEqual(self.calls(), ["-i 0 -pl 350"], "put back to the cap, not the default")
 
     def test_a_driver_without_gpus_has_no_gpu_settings(self):
         (self.d / "rc-query").write_text("6")  # No devices were found

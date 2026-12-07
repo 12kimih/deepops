@@ -34,6 +34,13 @@ class HoldTests(unittest.TestCase):
         # The command that shows one's own use anywhere, not quota on a host they cannot log in to.
         self.assertIn("(`usage disk` shows it)", held[1002])
 
+    def test_a_host_whose_figures_stopped_holds_no_one(self):
+        data = self.data()
+        data["reported"]["login"] = NOW - 2 * submit_holds.FRESH
+        self.assertEqual(submit_holds.holds(data, DISK, NOW, UIDS.get), {})
+        del data["reported"]["login"]
+        self.assertEqual(submit_holds.holds(data, DISK, NOW, UIDS.get), {})
+
     def test_no_one_before_the_limit_is_enforced_nor_without_an_account(self):
         announced = self.data()
         for entry in announced["users"].values():
@@ -84,11 +91,19 @@ class HoldTests(unittest.TestCase):
                 json.dumps({**DISK, "prometheus_url": "http://x", "file": str(holds), "textfile": str(prom)})
             )
             holds.write_text("generated 1\n1002 at the hard limit\n")
+            good = f"submit_holds_last_success_timestamp_seconds{{}} {int(time.time()) - 60}\n"
+            prom.write_text(good)
             away = mock.patch.object(submit_holds.disk_report, "collect", side_effect=PrometheusError("away"))
             with away, mock.patch("sys.stderr"):
                 self.assertEqual(submit_holds.main(["submit-holds", str(cfg)]), 3)
             self.assertTrue(holds.read_text().endswith("\n1002 at the hard limit\n"))
-            self.assertFalse(prom.exists(), "no success is recorded: SubmitHoldsStale fires")
+            self.assertEqual(prom.read_text(), good, "no success is recorded: SubmitHoldsStale fires")
+            prom.write_text(f"submit_holds_last_success_timestamp_seconds{{}} {int(time.time()) - 7200}\n")
+            with away, mock.patch("sys.stderr"):
+                self.assertEqual(submit_holds.main(["submit-holds", str(cfg)]), 3)
+            self.assertEqual(
+                len(holds.read_text().splitlines()), 1, "read too long ago: nobody is held by it"
+            )
             with mock.patch.object(submit_holds.disk_report, "collect", return_value=None):
                 self.assertEqual(submit_holds.main(["submit-holds", str(cfg)]), 0)
             self.assertTrue(holds.read_text().startswith("generated "))
@@ -118,6 +133,9 @@ class EndsTests(unittest.TestCase):
             cfg, holds, prom = Path(d, "c.json"), Path(d, "holds"), Path(d, "h.prom")
             cfg.write_text(json.dumps({**DISK, "ends": self.ENDS, "prometheus_url": "http://x",
                                        "file": str(holds), "textfile": str(prom)}))  # fmt: skip
+            prom.write_text(
+                f"submit_holds_last_success_timestamp_seconds{{}} {int(self.at('2026-11-22')) - 60}\n"
+            )
             holds.write_text("generated 1\n1002 at the hard limit\n1003 Your membership ended on old\n")
             away = mock.patch.object(submit_holds.disk_report, "collect", side_effect=PrometheusError("away"))
             today = mock.patch.object(submit_holds.time, "time", return_value=self.at("2026-11-22"))

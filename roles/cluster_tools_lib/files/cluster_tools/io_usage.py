@@ -195,7 +195,11 @@ def carry(now, state):
     """{job: {"read", "written", "uid"}}: counters that never go back. A process gone since
     the last run whose parent is still one of the job's processes was reaped into it (the
     parent's counts now hold its own); one whose parent is not took its counts away, so
-    they are kept as lost. STATE ({job: {"procs", "lost"}}) is updated; jobs gone leave it."""
+    they are kept as lost. A child reaped between the read of its parent and its own is in
+    neither for that run, and a parent that ignores SIGCHLD never gets its children's
+    counts: the figure then stays where it was until the sum passes it, since Prometheus
+    reads a drop as a restart from 0 and counts the job's whole total again. STATE ({job:
+    {"procs", "lost", "said"}}) is updated; jobs gone leave it."""
     out = {}
     for job, seen in now.items():
         prev = state.get(job, {"procs": {}})
@@ -206,10 +210,11 @@ def carry(now, state):
             if key not in seen["procs"] and kept[PPID] not in live_pids:
                 for i, at in enumerate(AT):
                     lost[i] += kept[at] if at < len(kept) else 0
-        out[job] = {name: sum(p[at] for p in seen["procs"].values()) + lost[i]
+        said = prev.get("said") or {}
+        out[job] = {name: max(sum(p[at] for p in seen["procs"].values()) + lost[i], said.get(name, 0))
                     for i, (name, at) in enumerate(zip(COUNTS, AT))}  # fmt: skip
+        state[job] = {"procs": seen["procs"], "lost": lost, "said": dict(out[job])}
         out[job]["uid"] = seen["uid"]
-        state[job] = {"procs": seen["procs"], "lost": lost}
     for job in set(state) - set(now):
         del state[job]
     return out

@@ -304,17 +304,26 @@ def gone_wrong(node, booted, reason):
     return node["reason"] or vocab.node_state(node["state"])
 
 
-def step(state, cluster, reason, now, facts=lambda: (None, "not asked"), cfg=None):
+def step(state, cluster, reason, now, facts=lambda: (None, "not asked"), cfg=None, keep=lambda state: None):
     """STATE moved on once: the node in progress read (back, still going, or failed), then
     the next node asked for, if none is in progress and slurmctld runs the reboot program
     CFG names (unarmed). CLUSTER is a Slurm; FACTS() gives the nodes' update facts
-    (read_facts), asked only when a node is to be picked. Returns (state, [what it did],
-    [why no node may be asked for])."""
+    (read_facts), asked only when a node is to be picked. KEEP(state) saves the state
+    before a node is asked for ("asking"): slurmctld may take a request whose answer never
+    came, and that node is then found in progress, not out of service with another asked
+    for beside it. Returns (state, [what it did], [why no node may be asked for])."""
     said = []
     if not state.get("round") or state.get("failed"):
         return state, said, []
     state = json.loads(json.dumps(state))
     nodes = cluster.nodes()
+    asking = state.pop("asking", None)
+    if asking and asking["node"] in nodes:
+        node = nodes[asking["node"]]
+        if flags(node) & REBOOTING or node["reason"].startswith(reason) or node["boot"] > asking["issued"]:
+            state["pending"].remove(asking["node"])
+            state["current"] = asking
+            said.append(f"{asking['node']}: asked to reboot, though the answer never came")
     current = state.get("current")
     if current:
         node = nodes.get(current["node"]) or {
@@ -357,9 +366,11 @@ def step(state, cluster, reason, now, facts=lambda: (None, "not asked"), cfg=Non
         return state, said, []
     ends = cluster.ends()
     name = min(take, key=lambda n: (ends.get(n, 0), state["pending"].index(n)))
+    asked = {"node": name, "issued": now, "why": take[name]}
+    keep({**state, "asking": asked})
     cluster.reboot(name, f"{reason} {state['round']}")
     state["pending"].remove(name)
-    state["current"] = {"node": name, "issued": now, "why": take[name]}
+    state["current"] = asked
     state["passed_over"] = {**{n: f"out of service ({why})" for n, why in out.items()}, **level}
     said.append(f"{name}: asked to reboot when empty ({take[name]}; {jobs_until(ends.get(name, 0), now)})")
     said += [f"{n}: passed over for now, {why}" for n, why in state["passed_over"].items()]
@@ -439,7 +450,8 @@ def main(argv=None, cluster=None, now=None, facts=None):
             state = new
         else:
             state, said, refused = step(state, cluster_, cfg["reason"], at,
-                                        facts or (lambda: read_facts(cfg.get("prometheus_url", ""))), cfg)  # fmt: skip
+                                        facts or (lambda: read_facts(cfg.get("prometheus_url", ""))), cfg,
+                                        keep=lambda s: save(cfg["state"], s))  # fmt: skip
         save(cfg["state"], state)
         for line in said:
             print(f"rolling-updates: {line}")

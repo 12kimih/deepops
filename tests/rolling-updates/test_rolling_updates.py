@@ -90,6 +90,36 @@ class Round(unittest.TestCase):
         self.assertEqual(self.state["done"], ["g1"])
         self.assertEqual(self.taken(), ["g1", "g2"], "then the next")
 
+    def test_a_request_taken_without_an_answer_is_found_again(self):
+        """2026-12-07: scontrol gave up after slurmctld had taken the request. The state did
+        not know the node, the next step took it for one out of service and asked for
+        another beside it."""
+        kept = []
+
+        def move(reaches):
+            def reboot(name, why):
+                if reaches:
+                    self.slurm.table[name].update(state=["MIXED", "DRAIN", "REBOOT_REQUESTED"], reason=why)
+                raise ru.slurm.Failed("scontrol: no answer in 20 s")
+
+            with mock.patch.object(self.slurm, "reboot", reboot), self.assertRaises(ru.slurm.Failed):
+                ru.step(self.state, self.slurm, REASON, NOW, lambda: (None, "no answer"), ARMED, kept.append)
+            self.state = json.loads(json.dumps(kept[-1]))
+
+        move(reaches=False)
+        self.move(NOW + 600)
+        self.assertEqual(
+            (self.taken(), self.state["current"]["node"]), (["g1"], "g1"), "never taken: asked again"
+        )
+        self.setUp()
+        move(reaches=True)
+        self.move(NOW + 600)
+        self.assertEqual((self.taken(), self.state["current"]["node"]), ([], "g1"), "in progress: no other")
+        self.assertEqual(self.state["pending"], ["g2", "g3"])
+        self.back("g1", NOW + 900)
+        self.move(NOW + 1200)
+        self.assertEqual((self.state["done"], self.taken()), (["g1"], ["g2"]))
+
     def test_a_node_that_does_not_come_back_stops_the_round(self):
         self.move()
         self.back("g1", NOW + 600, state=["IDLE", "DRAIN"], reason="NHC: check_nv_gpu_count: 7 of 8 GPUs")

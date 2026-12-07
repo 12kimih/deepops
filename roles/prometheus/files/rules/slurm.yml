@@ -150,9 +150,12 @@ groups:
       # stop it is told by DM (user_rule, cluster_tools.person_alerts); the alert stays
       # on the dashboards (class user), and the administrators' is GpuBusyWithoutJob
       # above, once the card is busy with no job holding it. root's are not a person's
-      # (a diagnostic, a burn-in).
+      # (a diagnostic, a burn-in). Only while the figures are young: node_exporter serves
+      # a stopped producer's last file for ever (HostEvidenceStale says that).
       - alert: GpuProcessOutsideJob
-        expr: max by (instance, host, device, user, process) (host_evidence_gpu_process_bytes{user!="root"})
+        expr: |
+          max by (instance, host, device, user, process) (host_evidence_gpu_process_bytes{user!="root"})
+          and on (instance) time() - host_evidence_last_success_timestamp_seconds <= 600
         for: 15m
         keep_firing_for: 15m
         labels: {severity: warning, class: user, user_rule: gpu-outside-job}

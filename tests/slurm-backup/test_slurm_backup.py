@@ -130,12 +130,21 @@ class Backup(unittest.TestCase):
         prom = (self.base / "prom" / "slurm-backup.prom").read_text()
         self.assertIn(f'slurm_backup_last_status{{destination="{self.base / "secondary"}"}} 1', prom)
 
+    def test_the_weeks_set_is_due_from_the_weekly_day_until_one_is_made(self):
+        day = sb.dt.datetime(2026, 11, 25, 3)  # a Wednesday
+        self.assertEqual([sb.weekly_since(day, d) for d in (3, 7, 1, 4)],
+                         ["2026-11-25", "2026-11-22", "2026-11-23", "2026-11-19"])  # fmt: skip
+
     def test_weekly_copy_and_retention(self):
         for day in ("2026-11-20", "2026-11-21", "2026-11-22"):  # 22nd is a Sunday
             self.run_on(day, 0)
         self.assertEqual(sorted(os.listdir(self.base / "primary" / "daily")), ["2026-11-21", "2026-11-22"])
         self.assertEqual(os.listdir(self.base / "primary" / "weekly"), ["2026-11-22"])
         self.assertEqual(len(os.listdir(self.base / "secondary" / "daily")), 3)
+        for day in ("2026-11-28", "2026-12-01", "2026-12-02"):  # down on Sunday the 29th
+            self.run_on(day, 0)
+        self.assertIn("2026-12-01", os.listdir(self.base / "secondary" / "weekly"))
+        self.assertNotIn("2026-12-02", os.listdir(self.base / "secondary" / "weekly"), "once a week")
 
     def prom(self):
         return (self.base / "prom" / "slurm-backup.prom").read_text()

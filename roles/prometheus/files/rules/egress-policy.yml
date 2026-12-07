@@ -50,9 +50,13 @@ groups:
       # A tunnel publishes a service inside the cluster to the internet over an allowed
       # port (or relays a login into it), past both the egress and the inbound policy.
       # Security: the administrators' alert stays, and the person who can stop it is
-      # told too (user_rule: the rule of cluster_tools.rules its DM is of).
+      # told too (user_rule: the rule of cluster_tools.rules its DM is of). Each alert that
+      # tells a person stands only while its figures are young: node_exporter serves a
+      # stopped producer's last file for ever (EgressPolicyMetricsStale says that).
       - alert: EgressTunnelRunning
-        expr: egress_policy_tunnel_processes > 0
+        expr: |
+          egress_policy_tunnel_processes > 0
+          and on (instance) time() - egress_policy_metrics_timestamp_seconds <= 15 * 60
         for: 5m
         keep_firing_for: 15m
         labels: {severity: warning, user_rule: tunnel}
@@ -68,7 +72,9 @@ groups:
           evidence: "Processes: {{ $value }}. The same user elsewhere: {{ with printf `egress_policy_tunnel_processes{user=%q} > 0` $labels.user | query }}{{ range $i, $s := sortByLabel \"process\" (sortByLabel \"host\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.process }} on {{ $s.Labels.host }}{{ end }}{{ else }}no data{{ end }}. Their jobs on the node: {{ with printf `count by (job_id) (slurm_gpu_allocated{node=%q, user=%q})` $labels.host $labels.user | query }}{{ range $i, $s := sortByLabel \"job_id\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.job_id }}{{ end }}{{ else }}none holding a GPU{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       - alert: EgressListenerExposed
-        expr: egress_policy_user_listener{exposed="true"} == 1
+        expr: |
+          egress_policy_user_listener{exposed="true"} == 1
+          and on (instance) time() - egress_policy_metrics_timestamp_seconds <= 15 * 60
         for: 30m
         keep_firing_for: 15m
         labels: {severity: warning, user_rule: exposed-port}
@@ -112,7 +118,9 @@ groups:
       # the administrators' is EgressSshRejected above. The node's limit (ssh_node) is
       # everyone's together and names no one.
       - alert: EgressSshUserRejected
-        expr: max by (instance, host, user) (egress_policy_user_rejected_packets{reason="ssh_user"}) > 0
+        expr: |
+          max by (instance, host, user) (egress_policy_user_rejected_packets{reason="ssh_user"}) > 0
+          and on (instance) time() - egress_policy_metrics_timestamp_seconds <= 15 * 60
         keep_firing_for: 15m
         labels: {severity: warning, class: user, user_rule: outbound-ssh}
         annotations:
