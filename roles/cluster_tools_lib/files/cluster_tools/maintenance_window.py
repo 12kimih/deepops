@@ -45,6 +45,7 @@ Everything this runs from is on the local disk: the package, the config, the sta
 Python 3.9 or newer, standard library only.
 """
 
+import fcntl
 import json
 import os
 import pwd
@@ -53,6 +54,7 @@ import shlex
 import socket
 import sys
 import time
+from contextlib import contextmanager
 
 from . import cards, config, dates, job_cgroup, move_to_owners, notices, private_dirs, proc, rich, slurm
 from .cli import run_main
@@ -104,6 +106,8 @@ TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
 TIME_FORMAT = "%Y-%m-%dT%H:%M"
 TIMEOUT = 120
 POLL = 5
+SESSION_WAIT = 30  # seconds for the processes of ended login sessions to be gone
+LOCK_WAIT = 30  # seconds an administrator's command waits for a look of the timer to end
 NOTIFY_EVERY = 1800  # seconds between two looks for jobs whose owners are told
 ALL = "all"  # a work's need: every job stops
 NOTICE_KIND = "maintenance-cancel"
@@ -271,6 +275,25 @@ class Host:
 
     def first_uid(self):
         return uid_min()
+
+    def session_groups(self, uid):
+        """{cgroup directory: inode} of the login sessions and the manager of UID now. A
+        session opened later is another directory, or the same name with another inode."""
+        base, out = f"/sys/fs/cgroup/user.slice/user-{uid}.slice", {}
+        try:
+            for entry in os.scandir(base):
+                if entry.is_dir(follow_symlinks=False):
+                    out[entry.path] = entry.stat(follow_symlinks=False).st_ino
+        except OSError:  # none
+            pass
+        return out
+
+    def populated(self, group, inode):
+        """Whether the cgroup GROUP, still the one INODE names, holds a process."""
+        try:
+            return os.stat(group).st_ino == inode and "populated 1" in self.read(f"{group}/cgroup.events")
+        except OSError:  # gone
+            return False
 
     def outside_sessions(self, keep):
         """{login: count} of the processes of people (by UID, but the logins KEEP) that
@@ -477,7 +500,7 @@ class MoveToOwners:
             run.host.log(f"{self.label}: {move['path']} -> {move['to']}")
         for path in done["kept"] + done["blocked"]:
             run.note(
-                f"{self.label}: {path} stays (owner not an active person, its destination exists, or its place there is not the owner's own)"
+                f"{self.label}: {path} stays (owner not an active person, its destination exists, its place there is not the owner's own, or it cannot be renamed)"
             )
 
     def finish(self, run):
@@ -547,7 +570,9 @@ class PrivateDirs:
         return []
 
     def done(self, run):
-        return private_dirs.active(self.work["conf_file"])
+        # The settings alone do not say that the entries moved: carry() marks its start in
+        # the window's state and takes the mark away once it went through every entry.
+        return private_dirs.active(self.work["conf_file"]) and self.label not in run.state["work"]
 
     def refusals(self, run):
         out = []
@@ -584,11 +609,13 @@ class PrivateDirs:
             raise Skip("no login to prove it with (the window's login_users, none of them excluded)")
         try:
             private_dirs.check_parents(self.work["paths"], self.parent)
+            run.began(self.label)
             wrote = private_dirs.activate(self.work["conf_file"], self.work["conf_text"])
             wrong = self.unproven(run)
             if wrong:
                 if wrote:
                     private_dirs.deactivate(self.work["conf_file"])
+                    run.ended(self.label)
                 raise Skip("; ".join(wrong))
             run.end_sessions(self.work["excluded"])
             moved = private_dirs.migrate(
@@ -598,8 +625,11 @@ class PrivateDirs:
                 nested=self.work.get("nested") or [],
             )
             run.host.log(f"{self.label}: {len(moved['moved'])} entries moved into their owners' instances")
+            run.ended(self.label)
             for path in moved["blocked"]:
                 run.note(f"{self.label}: {path} stays in the shared directory (the instance has the name)")
+            for path, why in moved["failed"]:
+                run.note(f"{self.label}: {path} stays in the shared directory ({why})")
             # What runs outside a session is not ended and keeps the shared directories:
             # its owner's entries moved away from under it, so an administrator hears whose.
             stray = {} if run.rehearsal else run.host.outside_sessions(self.work["excluded"])
@@ -662,7 +692,8 @@ class Run:
         if not isinstance(state, dict):
             state = {}
         if state.get("window") != self.cfg["start"]:
-            state = {"window": self.cfg["start"], "phase": "idle", "told": state.get("told", {})}
+            state = {"window": self.cfg["start"], "phase": "idle", "told": state.get("told", {}),
+                     "work": state.get("work", {})}  # fmt: skip
         for name, empty in (("steps", []), ("marks", {}), ("told", {}), ("work", {})):
             state.setdefault(name, empty)
         state.setdefault("end", self.cfg["end"])
@@ -688,6 +719,16 @@ class Run:
         """A step that must be seen to end: begun and not ended, the finish holds."""
         self.state["marks"].setdefault(name, {})[edge] = self.host.now()
         self.step(f"{name}: {edge}")
+
+    def began(self, label):
+        """The work LABEL changes things from here on; until ended() it is not done,
+        whatever the system shows. Kept from one window to the next."""
+        self.state["work"][label] = self.host.now()
+        self.save()
+
+    def ended(self, label):
+        self.state["work"].pop(label, None)
+        self.save()
 
     def interrupted(self, name):
         mark = self.state["marks"].get(name, {})
@@ -821,7 +862,10 @@ class Run:
     def end_sessions(self, keep):
         """Every login session (and own systemd manager) of a person ended, but of the
         logins KEEP, of the system's accounts, and of whoever carries this run. A work
-        calls it at the step its order asks; a rehearsal ends no one's."""
+        calls it at the step its order asks; a rehearsal ends no one's. loginctl does not
+        wait for the processes, which still write and remove files as they end: they are
+        waited for, SESSION_WAIT seconds at most (someone who logs in again meanwhile
+        finds an empty /tmp, so not until the last one is gone)."""
         if self.rehearsal:
             return
         mine, first = self.host.own_user(), self.host.first_uid()
@@ -829,16 +873,26 @@ class Run:
         if users is None:
             self.note("loginctl did not list who is logged in: no login session was ended")
             return
-        ended, failed = [], []
+        ended, failed, groups = [], [], {}
         for uid, login in users:
             if uid < first or login in keep or uid == mine:
                 continue
+            groups[login] = self.host.session_groups(uid)
             rc, _, err = self.host.outcome(["loginctl", "terminate-user", str(uid)], timeout=TIMEOUT)
             (ended if rc == 0 else failed).append(login)
         if ended:
             self.step(f"ended the login sessions of {len(ended)} people")
         if failed:
             self.note(f"loginctl terminate-user failed for {', '.join(failed)}: their sessions may still run")
+        deadline = self.host.now() + SESSION_WAIT
+        while True:
+            left = [u for u in ended if any(self.host.populated(g, i) for g, i in groups[u].items())]
+            if not left:
+                return
+            if self.host.now() >= deadline:
+                self.note(f"processes of ended login sessions were still running: {', '.join(left)}")
+                return
+            self.host.sleep(1)
 
     # the proof that people can log in again
 
@@ -897,7 +951,7 @@ class Run:
         if problems:
             raise Hold("; ".join(problems))
         self.open()
-        undone = [w.label for w in self.works if not w.done(self)]
+        undone = [w.label for w in self.works if not w.done(self) or w.label in dict(skipped)]
         self.say(line_end(self.cfg["title"], self.host.now()))
         if undone or self.notes:
             reasons = "; ".join(f"{label}: {why}" for label, why in skipped)
@@ -1075,6 +1129,32 @@ class Run:
 # --- Commands ----------------------------------------------------------------------------
 
 
+@contextmanager
+def only_run(cfg, who, wait=0):
+    """The window's run held by this process alone (a lock beside the state file) while the
+    block runs. Yields "" then, or the holder's own words when another process still has
+    it after WAIT seconds. The lock goes with the process, however it ends, so a phase
+    "running" read under it is a run that was interrupted, never one an administrator or
+    the timer is carrying."""
+    path = cfg["state_file"] + ".lock"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(os.open(path, os.O_RDWR | os.O_CREAT, 0o600), "r+") as lock:
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    yield lock.read().strip() or "another process"
+                    return
+                time.sleep(0.2)
+        lock.truncate(0)
+        lock.write(f"`{who}`, PID {os.getpid()}, since {stamp(time.time())}")
+        lock.flush()
+        yield ""
+
+
 def check(cfg, host=None):
     """What would refuse each work now, a line each; the status is 1 when anything would."""
     run = Run(cfg, host)
@@ -1104,17 +1184,21 @@ def main(argv=None):
         cfg = load_config(path)
         if command == "check":
             return check(cfg)
-        run = Run(cfg)
         if command == "needs":
-            print(json.dumps(run.needs(), sort_keys=True))
+            print(json.dumps(Run(cfg).needs(), sort_keys=True))
             return OK
-        if command == "works":
+        # The state is read under the lock: what another run wrote until now is in it.
+        with only_run(cfg, command, wait=LOCK_WAIT if command == "works" else 0) as holder:
+            if command == "tick":
+                return OK if holder else Run(cfg).tick_now()
+            if holder:
+                raise Error(f"the window is being carried by {holder}: nothing done")
+            run = Run(cfg)
             if not run.start:
                 raise Error(f"{path}: no window is set")
             status = run.works_now()
             run.metrics()
             return status
-        return run.tick_now()
 
     return run_main("maintenance-window", go)
 

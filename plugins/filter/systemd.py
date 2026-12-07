@@ -26,7 +26,8 @@ def systemd_write_throttles(settings):
     while the filesystem's journal waits for it, so every other write on that filesystem
     waits behind the journal (the kernel's cgroup-v2 guide, Writeback: priority
     inversion); every local filesystem with a journal or a log is exposed. A read cap
-    (IOReadBandwidthMax, IOReadIOPSMax) holds no journal entry and is not listed."""
+    (IOReadBandwidthMax, IOReadIOPSMax) is not listed: it can hold the journal only while
+    a call that changes the filesystem reads metadata (docs/slurm-cluster/io-fairness.md)."""
     if not isinstance(settings, dict):
         raise AnsibleFilterError(f"systemd_write_throttles: a mapping of directives, not {settings!r}")
     return sorted(k for k in settings if str(k) in WRITE_THROTTLES)

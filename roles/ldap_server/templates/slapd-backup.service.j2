@@ -6,4 +6,6 @@ After=slapd.service
 [Service]
 Type=oneshot
 TimeoutStartSec=1h
+# `systemctl stop` is a clean end; a run past the time limit still fails.
+SuccessExitStatus=SIGTERM
 ExecStart={{ ldap_server_backup_script }}

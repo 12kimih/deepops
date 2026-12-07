@@ -5,6 +5,8 @@ Description=Write what was changed on this host by hand as node_exporter metrics
 [Service]
 Type=oneshot
 TimeoutStartSec=30min
+# `systemctl stop` is a clean end; a run past the time limit still fails.
+SuccessExitStatus=SIGTERM
 # The directory may sit on /run, which is empty after a boot.
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
 ExecStart={{ _host_drift_command }} run --config {{ _host_drift_config }}

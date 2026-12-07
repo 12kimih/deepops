@@ -93,6 +93,7 @@ import re
 import stat
 import sys
 import time
+from functools import partial
 from pathlib import Path
 
 from . import cleanup, config, proc
@@ -275,7 +276,7 @@ class Host:
         return os.lstat(path)
 
     def scandir(self, path):
-        return os.scandir(path)
+        return cleanup.scandir(path)
 
     def glob(self, pattern):
         return sorted(p for p in glob.glob(pattern) if os.path.isdir(p) and not os.path.islink(p))
@@ -671,15 +672,22 @@ def scan(host, cfg, now):
 def due_steps(host, cfg, now):
     """[(description, action)] that set the limits come due at NOW, on each filesystem
     whose quotas are on (the metrics run's): never a quotacheck or a quotaon, which are
-    a deploy's; a filesystem not ready is left to it."""
+    a deploy's. A filesystem not ready is left to it, and while limits are due there that
+    is a step that fails with why: nobody is held to them."""
+
+    def not_ready(why):
+        raise Error(f"{why}: run playbooks/generic/disk-quota.yml")
+
     out = []
-    for mount in cfg.get("filesystems") or {}:
+    for mount, limits in (cfg.get("filesystems") or {}).items():
         try:
-            if filesystem_steps(host, mount, cfg):
-                continue
-        except Error:
-            continue
-        out += limit_steps(host, mount, cfg, now)
+            why = "its quotas are off" if filesystem_steps(host, mount, cfg) else ""
+        except Error as e:
+            why = str(e)
+        if not why:
+            out += limit_steps(host, mount, cfg, now)
+        elif due(limits, now):
+            out.append((f"set the limits due on {mount}", partial(not_ready, why)))
     return out
 
 
@@ -748,15 +756,18 @@ def main(argv=None):
         cfg = load_config(args[0])
         host = Host()
         if args[1] == "metrics":
+            refused = 0
             for text, action in due_steps(host, cfg, time.time()):
                 print(text)
                 try:
                     action()
                 except Exception as e:  # noqa: BLE001 - the usage is still written
                     print(f"disk-quota: {text}: {e}", file=sys.stderr)
+                    refused += 1
             if cfg.get("textfile"):
                 write_atomic(cfg["textfile"], metrics(host, cfg, time.time()))
-            return OK
+            # A limit not set fails the unit, which an alert names (HostSystemdUnitFailed).
+            return 1 if refused else OK
         if args[1] == "scan":
             if cfg.get("scan"):
                 write_textfile(

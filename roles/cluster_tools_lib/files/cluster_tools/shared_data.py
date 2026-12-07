@@ -84,7 +84,6 @@ import re
 import shutil
 import socket
 import ssl
-import stat
 import sys
 import time
 import urllib.parse
@@ -224,32 +223,22 @@ def read_ledger(cfg):
 def sizes(cfg):
     """{kind: {name: bytes on disk}} of the shared data, each name directly under a kind
     with everything in it: nothing followed through a link, no other filesystem
-    entered."""
+    entered. What goes while it is read is not counted."""
     out = {}
     for kind in cfg["kinds"]:
         top = os.path.join(cfg["root"], kind)
-        out[kind] = {}
+        found = out[kind] = {}
+
+        def add(path, st, top=top, found=found):
+            name = path[len(top) + 1 :].split("/", 1)[0]
+            found[name] = found.get(name, 0) + st.st_blocks * 512
+
         try:
             dev = os.lstat(top).st_dev
-            names = list(os.scandir(top))
         except OSError:
             continue
-        for first in names:
-            st = first.stat(follow_symlinks=False)
-            total, stack = st.st_blocks * 512, []
-            if stat.S_ISDIR(st.st_mode) and st.st_dev == dev:
-                stack.append(first.path)
-            while stack:
-                try:
-                    entries = list(os.scandir(stack.pop()))
-                except OSError:
-                    continue
-                for e in entries:
-                    st = e.stat(follow_symlinks=False)
-                    total += st.st_blocks * 512
-                    if stat.S_ISDIR(st.st_mode) and st.st_dev == dev:
-                        stack.append(e.path)
-            out[kind][first.name] = total
+        for path, st in cleanup.walk(cleanup.Disk, top, dev, set(), [float("inf")], dirs=add):
+            add(path, st)
     return out
 
 
@@ -303,7 +292,7 @@ def last_used(cfg, entry):
         dev = os.lstat(where).st_dev
     except OSError:
         return int(newest)
-    for _, st in cleanup.walk(os, where, dev, set(), [WALK_BUDGET]):
+    for _, st in cleanup.walk(cleanup.Disk, where, dev, set(), [WALK_BUDGET]):
         newest = max(newest, cleanup.last_use(st))
     return int(newest)
 

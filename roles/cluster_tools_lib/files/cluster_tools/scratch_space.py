@@ -252,16 +252,12 @@ class Host:
         """PATH's entries; under the root reached as open_parent does, so a directory
         swapped for a link while the walk runs lists nothing of another person's."""
         if not (self.root and path.startswith(self.root + os.sep)):
-            return list(os.scandir(path))
+            return cleanup.scandir(path)
         fd, name = self.open_parent(self.root, path)
         try:
-            dfd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            return cleanup.scandir(name, os.O_NOFOLLOW, dir_fd=fd)
         finally:
             os.close(fd)
-        try:
-            return list(os.scandir(dfd))
-        finally:
-            os.close(dfd)
 
     def open_parent(self, root, path):
         """(directory fd, name) of PATH under ROOT, reached one component at a time
@@ -313,7 +309,7 @@ class Host:
             why = judge(st, True)
             if why:
                 return why
-            dfd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            dfd = cleanup.open_dir(name, os.O_NOFOLLOW, dir_fd=fd)
             try:
                 why = _tree(dfd, st.st_dev, judge, remove=False)
                 if why:
@@ -384,31 +380,33 @@ def _tree(dfd, dev, judge, remove):
     None or why it must stay), deepest first; with REMOVE each is removed once judged
     (its contents first). None when all of it passed (and, with REMOVE, went), else why
     not, at the first entry that did not."""
-    for e in list(os.scandir(dfd)):
-        st = os.stat(e.name, dir_fd=dfd, follow_symlinks=False)
+    with os.scandir(dfd) as entries:
+        found = [e.name for e in entries]
+    for name in found:
+        st = os.stat(name, dir_fd=dfd, follow_symlinks=False)
         if st.st_dev != dev:
-            return f"{e.name}: another filesystem"
+            return f"{name}: another filesystem"
         if stat.S_ISDIR(st.st_mode):
             why = judge(st, True)
             if why:
-                return f"{e.name}: {why}"
-            cfd = os.open(e.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dfd)
+                return f"{name}: {why}"
+            cfd = cleanup.open_dir(name, os.O_NOFOLLOW, dir_fd=dfd)
             try:
                 why = _tree(cfd, dev, judge, remove)
             finally:
                 os.close(cfd)
             if why:
-                return f"{e.name}/{why}"
+                return f"{name}/{why}"
             if remove:
-                os.rmdir(e.name, dir_fd=dfd)
+                os.rmdir(name, dir_fd=dfd)
         elif stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode):
             why = judge(st, False)
             if why:
-                return f"{e.name}: {why}"
+                return f"{name}: {why}"
             if remove:
-                os.unlink(e.name, dir_fd=dfd)
+                os.unlink(name, dir_fd=dfd)
         else:
-            return f"{e.name}: neither a file nor a directory"
+            return f"{name}: neither a file nor a directory"
     return None
 
 

@@ -6,9 +6,11 @@ stand-ins that keep what was asked of them, in order. What must hold: the window
 only what its works need stopped, the way in (sshd, the PAM stack) is never touched, a
 work is never carried twice, and a window that cannot end well stays closed and says so."""
 
+import errno
 import json
 import os
 import pwd
+import subprocess
 import sys
 import tempfile
 import types
@@ -70,12 +72,20 @@ class World(mw.Host):
         self.fail = {}
         self.namespace_works, self.proved, self.at_end = True, [], []
         self.stray = {}
+        self.dying = {}  # uid: seconds its processes outlive loginctl terminate-user
 
     def now(self):
         return self.t
 
     def sleep(self, seconds):
         self.t += seconds
+        self.dying = {uid: left - seconds for uid, left in self.dying.items()}
+
+    def session_groups(self, uid):
+        return {f"user-{uid}.slice/session-1.scope": uid}
+
+    def populated(self, group, inode):
+        return self.dying.get(inode, 0) > 0
 
     def log(self, text):
         self.logged.append(text)
@@ -690,7 +700,7 @@ class Works(Base):
         again = private_dirs.migrate([str(tmp)], ["root"], first_uid=0, owned=(UID, 0o755))
         self.assertEqual(
             again,
-            {"moved": [], "blocked": [str(tmp / "work")]},
+            {"moved": [], "blocked": [str(tmp / "work")], "failed": []},
             "a name the instance holds is not written over",
         )
         self.assertEqual(private_dirs.migrate([str(tmp)], [ME], first_uid=0, owned=(UID, 0o755))["moved"], [])
@@ -722,7 +732,7 @@ class Works(Base):
         # a name the instance holds is not written over; one of an excluded login stays
         (holder / f"user-{UID}").mkdir()
         again = private_dirs.migrate([str(tmp)], ["root"], first_uid=0, owned=(UID, 0o755), nested=nested)
-        self.assertEqual(again, {"moved": [], "blocked": [str(holder / f"user-{UID}")]})
+        self.assertEqual(again, {"moved": [], "blocked": [str(holder / f"user-{UID}")], "failed": []})
         self.assertEqual(
             private_dirs.migrate([str(tmp)], [ME], first_uid=0, owned=(UID, 0o755), nested=nested)["moved"],
             [],
@@ -764,6 +774,80 @@ class Works(Base):
         run.tick_now()
         self.assertEqual(run.state["phase"], "done")
         self.assertTrue((self.w.dir / "tmp-inst" / ME / "enroot-data" / f"user-{UID}").is_dir())
+
+    def entries(self):
+        return sorted(p.name for p in (self.w.dir / "tmp").iterdir())
+
+    def test_private_dirs_one_entry_that_goes_or_cannot_move_leaves_the_rest_moving(self):
+        """2026-12-07: a socket its dying owner removed between the look at it and its
+        rename ended the move. The rest stayed behind and the window said done."""
+        for name in ("a.sock", "dead", "held", "z.txt"):
+            (self.w.dir / "tmp" / name).write_text("x")
+        rename, lstat = os.rename, os.lstat
+
+        def renames(src, dst, **kw):
+            if str(src).endswith("a.sock"):
+                os.unlink(src)
+            if str(src).endswith("held"):
+                raise OSError(errno.EBUSY, "Device or resource busy")
+            return rename(src, dst, **kw)
+
+        def looks(path, **kw):
+            if str(path).endswith("tmp/dead"):
+                raise OSError(errno.ENOTCONN, "Transport endpoint is not connected")
+            return lstat(path, **kw)
+
+        run, chat = self.started([self.private()])
+        with (
+            mock.patch.object(private_dirs.os, "rename", renames),
+            mock.patch.object(private_dirs.os, "lstat", looks),
+        ):
+            run.tick_now()
+        self.assertEqual(self.entries(), ["dead", "held"], "mine.txt and z.txt moved")
+        self.assertEqual(run.state["phase"], "done", "every entry was gone through")
+        [said] = [t for c, _, t in chat.posts if c == "#admin"]
+        self.assertIn("tmp/dead stays in the shared directory (Transport endpoint is not connected)", said)
+        self.assertIn("tmp/held stays in the shared directory (Device or resource busy)", said)
+        self.assertNotIn("a.sock", said)
+
+    def test_private_dirs_cut_short_are_not_done_and_the_administrators_hear(self):
+        run, chat = self.started([self.private()])
+        with mock.patch.object(private_dirs, "migrate", side_effect=OSError(5, "Input/output error")):
+            run.tick_now()
+        self.assertTrue((self.w.dir / "namespace.conf").exists(), "the settings are on")
+        self.assertEqual(run.state["phase"], "skipped")
+        self.assertTrue([t for c, _, t in chat.posts if c == "#admin" and "Not done: private_dirs" in t])
+        self.assertIn('maintenance_window_work_done{window="maintenance",work="private_dirs"} 0',
+                      (self.w.dir / "mw.prom").read_text())  # fmt: skip
+        later, _ = self.started([self.private()], start="2026-12-16T02:00", end="2026-12-16T10:00")
+        self.assertFalse(later.works[0].done(later), "the next window still has it to do")
+        again, _ = self.started([self.private()])
+        self.assertEqual(again.works_now(), 0)
+        self.assertEqual((again.state["phase"], self.entries()), ("done", []))
+
+    def test_a_skipped_work_is_told_whatever_the_system_shows(self):
+        run, chat = self.started([{"kind": "stop"}])
+        Stop.is_done = True
+        run.finish([("stop", "half of it")])
+        self.assertEqual(run.state["phase"], "skipped")
+        self.assertTrue(
+            [t for c, _, t in chat.posts if c == "#admin" and "Not done: stop (stop: half of it)" in t]
+        )
+
+    def test_private_dirs_move_once_the_ended_sessions_processes_are_gone(self):
+        for seconds, said in ((3, False), (500, True)):
+            with self.subTest(seconds=seconds):
+                self.w.sessions, self.w.dying = (
+                    [(2001, "alice"), (2003, "admin1")],
+                    {2001: seconds, 2003: 999},
+                )
+                run, _ = self.started([self.private()])
+                began = self.w.t
+                run.end_sessions(["admin1"])
+                self.assertEqual(self.w.t - began, min(seconds, mw.SESSION_WAIT))
+                self.assertEqual(
+                    run.notes, ["processes of ended login sessions were still running: alice"] if said else []
+                )
 
     def test_private_dirs_are_seen_to_work_before_anything_of_anyones_moves(self):
         run, _ = self.started([self.private()])
@@ -843,6 +927,64 @@ class Works(Base):
         self.assertIn("pam_namespace is not in", run.works[0].refusals(run)[0])
         self.assertTrue(private_dirs.activate(str(self.w.dir / "c"), "x\n"))
         self.assertFalse(private_dirs.activate(str(self.w.dir / "c"), "x\n"))
+
+
+class OneRunAtATime(Base):
+    """2026-12-07: the timer's look took the phase "running" of a window an administrator was
+    carrying for a run that had been interrupted, and opened the cluster in the middle."""
+
+    def setUp(self):
+        super().setUp()
+        self.config([{"kind": "stop"}])
+        self.path = str(self.w.dir / "config.json")
+        self.ran = []
+        test = self
+
+        class Run:
+            start = 1
+
+            def __init__(self, cfg):
+                pass
+
+            def tick_now(self):
+                test.ran.append("tick")
+                return 0
+
+            def works_now(self):
+                test.ran.append("works")
+                return 0
+
+            def metrics(self):
+                pass
+
+        for target, name, value_ in ((mw, "Run", Run), (mw, "LOCK_WAIT", 0.3)):
+            patch = mock.patch.object(target, name, value_)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_a_look_of_the_timer_leaves_a_run_under_way_alone_and_works_refuses(self):
+        cfg = mw.load_config(self.path)
+        with mw.only_run(cfg, "works") as holder:
+            self.assertEqual(holder, "")
+            self.assertEqual(mw.main([self.path, "tick"]), 0)
+            with mock.patch("sys.stderr") as err:
+                self.assertEqual(mw.main([self.path, "works"]), 2)
+            said = "".join(c.args[0] for c in err.write.call_args_list)
+            self.assertIn(f"`works`, PID {os.getpid()}", said)
+            self.assertEqual(self.ran, [])
+        self.assertEqual((mw.main([self.path, "tick"]), mw.main([self.path, "works"])), (0, 0))
+        self.assertEqual(self.ran, ["tick", "works"])
+
+    def test_the_lock_goes_with_a_killed_run(self):
+        code = (f"import sys, time; sys.path.insert(0, {str(ROOT / 'roles/cluster_tools_lib/files')!r})\n"
+                f"from cluster_tools import maintenance_window as mw\n"
+                f"with mw.only_run(mw.config.require({self.path!r}, mw.CONFIG_KEYS, mw.CONFIG_OPTIONAL), 'works') as h:\n"
+                f"    print('held', flush=True); time.sleep(60)\n")  # fmt: skip
+        with subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True) as child:
+            self.assertEqual(child.stdout.readline(), "held\n")
+            self.assertEqual((mw.main([self.path, "tick"]), self.ran), (0, []))
+            child.kill()
+        self.assertEqual((mw.main([self.path, "tick"]), self.ran), (0, ["tick"]))
 
 
 class Config(Base):

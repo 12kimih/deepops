@@ -311,7 +311,7 @@
       filesystem with a journal or a log is exposed. Take it out: writers are slowed in
       their own write call by the dirty limits (vm.dirty_bytes; on an NFS server
       nfs_server_dirty_bytes) and told and ended by the I/O rule. Read caps
-      (IOReadBandwidthMax, IOReadIOPSMax) hold no journal entry and may stay.
+      (IOReadBandwidthMax, IOReadIOPSMax) are accepted.
     quiet: true
 
 # systemd re-applies a slice's resource-control properties on daemon-reload, so a

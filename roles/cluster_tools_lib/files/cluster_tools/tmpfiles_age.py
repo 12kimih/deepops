@@ -28,6 +28,7 @@ import re
 import stat
 from collections import namedtuple
 
+from . import cleanup
 from .prom import key
 
 # Lines whose age cleans (tmpfiles.d(5): "The age field only applies to lines starting
@@ -89,23 +90,23 @@ def oldest(rule, budget=BUDGET):
 
     def walk(path, dev, depth):
         try:
-            entries = list(os.scandir(path))
+            names = cleanup.names(path)
         except OSError:
             return False
-        for entry in entries:
+        for child in (os.path.join(path, name) for name in names):
             if seen[0] >= budget:
                 return True
             seen[0] += 1
             try:
-                st = entry.stat(follow_symlinks=False)
+                st = os.lstat(child)
             except OSError:
                 continue
             if st.st_dev != dev:
                 continue  # another filesystem: systemd leaves it
             kept_level = rule.keep_first and depth == 0
             if stat.S_ISDIR(st.st_mode):
-                busy = walk(entry.path, dev, depth + 1)
-                if not busy and not kept_level and not _has_entries(entry.path):
+                busy = walk(child, dev, depth + 1)
+                if not busy and not kept_level and not _has_entries(child):
                     t = _newest(st, rule.age_by_dir)
                     if t is not None:
                         found.append(t)
@@ -128,7 +129,7 @@ def oldest(rule, budget=BUDGET):
 
 def _has_entries(path):
     try:
-        with os.scandir(path) as it:
+        with cleanup.scandir(path) as it:
             return any(True for _ in it)
     except OSError:
         return True

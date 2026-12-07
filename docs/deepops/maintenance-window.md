@@ -65,7 +65,8 @@ The private directories are switched in an order that leaves no session looking 
 shared `/tmp` while its entries move out of it: the settings first (a session opened
 from then on is private), the proof with a new session of each sample login (settings
 that do not work are taken back, with nothing ended and nothing moved), then every
-session still open ended, then the entries moved. Someone who logs in during those
+session still open ended (their processes are waited for, 30 seconds at most), then the
+entries moved. Someone who logs in during those
 seconds finds their own, empty `/tmp`, and their entries appear in it. A whole tree
 under a top-level entry (a workspace under `/var/tmp/<login>` with its virtual
 environments and git worktrees) moves by that one rename and is at the same absolute
@@ -83,7 +84,10 @@ unknown stays.
 An entry that cannot move stays, and is said: one whose owner is not an active person of
 the roster, whose destination exists, or whose owner's home or folder there is a link or
 another's (`move_to_owners`: the move runs as root where its owner writes); one of
-root's or a system account's, or whose name the instance already holds (`private_dirs`).
+root's or a system account's, or whose name the instance already holds (`private_dirs`);
+one that cannot be read or renamed (a mount point, a dead FUSE mount). The rest move. A
+move cut short leaves the work not done, whatever the settings file says: the
+administrators are called and `maintenance-window <config> works` carries it again.
 
 ## What happens at the start
 
@@ -106,6 +110,10 @@ A work still running near the window's end extends the window by
 the tool, logins not proven) holds: the window's end moves `maintenance_window_hold_hours`
 out, the administrators' group is mentioned in their channel, and `maintenance-window
 <config> works` finishes and opens once someone has seen to it.
+
+One process carries a window at a time (a lock beside the state file): while an
+administrator's `works` runs, the timer does nothing, and `works` refuses while a run of
+the timer is under way, naming it.
 
 The run never touches sshd, its settings or the PAM stack, and refuses no login. It runs
 from the local disk (`/usr/local/lib/cluster-tools`, `/etc/cluster-tools`,
