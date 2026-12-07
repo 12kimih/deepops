@@ -584,7 +584,7 @@ docker_iptables_enabled: true
 # absent: no key lets root in over SSH on any host, once the last-resort login is proven.
 #root_access_state: present
 # The recovery password of the last-resort accounts and root (roles/people_defaults):
-# 16 or more random characters, vaulted. "": each host keeps the passwords it has.
+# 8 or more characters, vaulted. "": each host keeps the passwords it has.
 #break_glass_password: ""
 # Docker daemon logins (root's; keep the passwords in Ansible Vault), each
 # {registry, username, password}, e.g. registry nvcr.io, username $oauthtoken. A

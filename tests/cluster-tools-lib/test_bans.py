@@ -46,10 +46,25 @@ class Bans(unittest.TestCase):
             with self.subTest(address=bad), self.assertRaises(bans.Error):
                 bans.unban(bad, run)
 
-    def test_the_bot_key_may_ask_only_for_the_list_and_an_unban(self):
+    def test_a_ban_passed_on_leaves_out_what_the_jail_ignores(self):
+        ignored = "These IP addresses/networks are ignored:\n|- 127.0.0.0/8\n|- ::1\n`- 198.51.100.0/24\n"
+        run = fake(
+            {
+                ("get", "sshd", "ignoreip"): ignored,
+                ("set", "sshd", "banip", "192.0.2.7", "2001:db8::5"): "2\n",
+            }
+        )
+        got = bans.ban(["192.0.2.7", "198.51.100.9", "127.0.0.1", "2001:DB8::5"], run)
+        self.assertEqual(got, {"banned": ["192.0.2.7", "2001:db8::5"]})
+        self.assertEqual(bans.ban(["198.51.100.9"], run), {"banned": []}, "nothing asked of fail2ban")
+        with self.assertRaises(bans.Error):
+            bans.ban(["192.0.2.0/24"], run)
+
+    def test_the_bot_key_may_ask_only_for_these(self):
         self.assertEqual(bans.served("unban 192.0.2.7"), ["cluster-bans", "unban", "192.0.2.7"])
         self.assertEqual(bans.served("list"), ["cluster-bans", "list"])
-        for bad in ("", "ban 192.0.2.7", "unban", "list x", "unban a b"):
+        self.assertEqual(bans.served("ban 192.0.2.7 192.0.2.8")[1:], ["ban", "192.0.2.7", "192.0.2.8"])
+        for bad in ("", "ban", "ban" + " 192.0.2.7" * 101, "unban", "list x", "unban a b", "status"):
             with self.subTest(request=bad), self.assertRaises(bans.Error):
                 bans.served(bad)
 
@@ -58,8 +73,8 @@ class Bans(unittest.TestCase):
         err = io.StringIO()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
             self.assertEqual(bans.main(["cluster-bans", "unban", "192.0.2"]), 2)
-            self.assertEqual(bans.main(["cluster-bans", "ban", "192.0.2.7"]), 2)
-            with mock.patch.dict(bans.os.environ, {"SSH_ORIGINAL_COMMAND": "ban 192.0.2.7"}):
+            self.assertEqual(bans.main(["cluster-bans", "stop"]), 2)
+            with mock.patch.dict(bans.os.environ, {"SSH_ORIGINAL_COMMAND": "stop"}):
                 self.assertEqual(bans.main(["cluster-bans", "serve"]), 2)
             with mock.patch.object(bans.proc, "run", side_effect=down):
                 self.assertEqual(bans.main(["cluster-bans", "list"]), 3)

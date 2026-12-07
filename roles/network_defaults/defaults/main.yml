@@ -58,8 +58,9 @@ sshd_ports: [22]
 sshd_door_port: 0
 # How they log in there (sshd's AuthenticationMethods, any one of them): publickey, and
 # password for an administrator without one of the keys at hand. A password only with the
-# recovery password (break_glass_password, 16 or more random characters,
-# roles/people_defaults), which nobody guesses over SSH; roles/sshd refuses it otherwise.
+# recovery password (break_glass_password, roles/people_defaults), one the site chose and
+# the bans guard (roles/fail2ban), never whatever a host's account had; roles/sshd
+# refuses it otherwise.
 sshd_door_methods: [publickey]
 sshd_door_keys_only: "{{ sshd_door_methods == ['publickey'] }}"
 # Every port sshd listens on: the ports and the door.
