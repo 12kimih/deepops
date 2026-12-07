@@ -134,7 +134,7 @@ SOURCES = {
     # Each measured disk's cost model, the I/O rule's share and its basis, the textfile
     # each prometheus.yml run writes from io_fairness_models, slurm_usage_report_io_share
     # and slurm_usage_report_io_basis (rules io-usage.yml: disk time).
-    "io_cost_model": r"deepops_io_(cost_seconds|sequential_bytes|heavy_share|basis_measured)",
+    "io_cost_model": r"deepops_io_(cost_seconds|sequential_bytes|heavy_share|heavy_slow_nodes|basis_measured)",
     # Each job's disk time on each measured mount on each basis, recorded by the rules
     # each prometheus.yml run renders per mount (roles/prometheus templates/rules/io-mounts.yml).
     "io_mounts": r"job_mount:disk_seconds_(estimated|measured):rate5m",
