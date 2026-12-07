@@ -2946,6 +2946,34 @@ tests:
           - labels: '{user="alice", mountpoint="/home"}'
             value: 1500
 
+  - name: a person holds a disk only while the rule's number of nodes is slow at once
+    interval: 1m
+    input_series:
+      - series: 'deepops_io_heavy_share{host="prom", instance="prom:9100"}'
+        values: '0.25x60'
+      - series: 'deepops_io_heavy_slow_nodes{host="prom", instance="prom:9100"}'
+        values: '3x60'
+      - series: 'deepops_nfs_client_slow_seconds{host="prom", instance="prom:9100", mountpoint="/home"}'
+        values: '0.1x60'
+      - series: 'user_mount:disk_share:ratio5m{user="alice", mountpoint="/home"}'
+        values: '0.4x60'
+      # two nodes slow all hour, the third from minute 30
+      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n1", mountpoint="/home", operation="WRITE"}'
+        values: '0.5x60'
+      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n2", mountpoint="/home", operation="READ"}'
+        values: '0.5x60'
+      - series: 'host_mount_operation:nfs_response_seconds:mean5m{host="n3", mountpoint="/home", operation="WRITE"}'
+        values: '0.01x29 0.5x30'
+    promql_expr_test:
+      - expr: user_mount:disk_share:heavy
+        eval_time: 25m
+        exp_samples: []
+      - expr: user_mount:disk_share:heavy
+        eval_time: 35m
+        exp_samples:
+          - labels: 'user_mount:disk_share:heavy{user="alice", mountpoint="/home"}'
+            value: 0.4
+
   - name: NFS client latency per node, mount and operation, and its queue share
     interval: 1m
     input_series:

@@ -137,6 +137,9 @@
       # HELP deepops_io_heavy_share The share of a measured disk's time from which a person holds it while its clients are slow (slurm_usage_report_io_share).
       # TYPE deepops_io_heavy_share gauge
       deepops_io_heavy_share {{ slurm_usage_report_io_share | float }}
+      # HELP deepops_io_heavy_slow_nodes The nodes slow at once from which a measured disk's clients count as slow for the I/O rule (slurm_usage_report_io_slow_nodes).
+      # TYPE deepops_io_heavy_slow_nodes gauge
+      deepops_io_heavy_slow_nodes {{ slurm_usage_report_io_slow_nodes | int }}
       # HELP deepops_io_basis_measured Whether the I/O rule judges by the NFS server's measure (1) or the estimate (0) (slurm_usage_report_io_basis).
       # TYPE deepops_io_basis_measured gauge
       deepops_io_basis_measured {{ 1 if slurm_usage_report_io_basis == 'measured' else 0 }}

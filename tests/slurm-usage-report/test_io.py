@@ -256,7 +256,7 @@ class Collect(unittest.TestCase):
         self.assertEqual(io_report.slow_words(2), "응답 시간 2초 초과")
         self.assertEqual(io_report.slow_words(None), "응답 지연")
         self.assertEqual(
-            io_report.over_words(0.25, 0.1), "I/O 점유율 25% 이상, 응답 시간 0.1초 초과 노드 1대 이상"
+            io_report.over_words(0.25, 0.1, 3), "I/O 점유율 25% 이상, 응답 시간 0.1초 초과 노드 3대 이상"
         )
 
     def test_the_minutes_the_texts_state_are_the_records(self):

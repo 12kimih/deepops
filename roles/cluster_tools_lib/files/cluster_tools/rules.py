@@ -119,7 +119,7 @@ RULES = (
     Rule("scratch-purge", "/scratch 정리", "purge", "scratch_space",
          ("scratch_space_stale_days", "scratch_space_grace_days"), "usage storage", "policy/rules/#scratch"),
     Rule("io-heavy", f"공유 스토리지 {IO_OVER}", "notice, cancel", "io_report",
-         ("slurm_usage_report_io_share", "slurm_usage_report_io_minutes", "io_fairness_models",
+         ("slurm_usage_report_io_share", "slurm_usage_report_io_slow_nodes", "slurm_usage_report_io_minutes", "io_fairness_models",
           "slurm_usage_report_io_cancel_after_hours", "slurm_usage_report_io_cancel_warn_hours",
           "slurm_usage_report_io_cancel_window_hours", "prometheus_nfs_client_slow_ms",
           "slurm_usage_report_io_cancel_jobs", "slurm_usage_report_io_end_processes"),
@@ -403,16 +403,16 @@ def scratch(user, cfg, prom, now):
     )
 
 
-def io_limit(share, notice, cancel=0, window=0, slow_at=None, report=()):
+def io_limit(share, notice, cancel=0, window=0, slow_at=None, report=(), nodes=1):
     """The I/O rule's levels, as the rule row says them, in figures: what holding a
-    mount is (io_report.over_words: the share, and the response time, SLOW_AT seconds,
-    past which a node is slow), the time of it, added up within WINDOW hours, the DM
+    mount is (io_report.over_words: the share, the response time, SLOW_AT seconds,
+    past which a node is slow, and how many NODES are), the time of it, added up within WINDOW hours, the DM
     goes at (NOTICE seconds), and the cancel's (CANCEL hours, 0: none). REPORT: the
     kinds of source ("job", "process") whose cancel the site only records for now."""
     from . import io_report
     from .render import span
 
-    text = f"{io_report.over_words(share, slow_at)}: 누적 {span(notice)} DM 알림"
+    text = f"{io_report.over_words(share, slow_at, nodes)}: 누적 {span(notice)} DM 알림"
     if not cancel:
         return text
     text = f"{text}, {span(cancel * 3600)} 자동 취소 (최근 {span(window * 3600)})"
@@ -454,7 +454,7 @@ def io(user, cfg, prom):
 
     def part(mount):
         limit = io_limit(share, notice, cancel, window, report["mounts"].get(mount, {}).get("slow_at"),
-                         io_report_only(rule))  # fmt: skip
+                         io_report_only(rule), int(rule.get("slow_nodes") or 1))  # fmt: skip
         p = mine.get(mount)
         if p is None:
             return Part(mount, f"{IO_SHARE} {io_report.percent(0.0)}", limit, "ok", "")
