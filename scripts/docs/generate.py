@@ -551,14 +551,21 @@ def gen_partitions(_arg, page=None):
 def gen_conformance(_arg, _page=None):
     """Each upstream conformance record: its version, and its open requirements with
     their dates (scripts/deepops/conformance.py)."""
-    rows = ["| Component | Upstream | Version | Record | Open (finding, until) |", "|---|---|---|---|---|"]
-    for comp, records in sorted(conformance.records(conformance.Tree(ROOT)).items()):
+    rows = [
+        "| Component | Upstream | Version | Record | Open (finding, due and class) |",
+        "|---|---|---|---|---|",
+    ]
+    tree = conformance.Tree(ROOT)
+    dates = {
+        (comp, name, q["id"]): f"{when} {cls}" for when, cls, comp, name, q in conformance.open_dates(tree)
+    }
+    for comp, records in sorted(conformance.records(tree).items()):
         for r in records:
             version = ", ".join(r["version"]) if isinstance(r["version"], list) else r["version"]
             reqs = r.get("requirements") or []
             state = "pending" if r.get("audit") == "pending" else f"{len(reqs)} requirements"
             opened = "<br>".join(
-                f"`{q['id']}` ({cell(q.get('finding'))}, {q.get('until')})"
+                f"`{q['id']}` ({cell(q.get('finding'))}, {dates[(comp, r['name'], q['id'])]})"
                 for q in reqs
                 if q.get("verdict") == "open"
             )

@@ -30,6 +30,7 @@ upstreams:
         code: [roles/grafana/defaults/main.yml#grafana_auth_proxy_whitelist, roles/grafana/defaults/main.yml#grafana_socket_group, roles/grafana/templates/grafana.ini.j2#auth.proxy]
         verdict: open
         finding: monitoring Grafana RISK (auth proxy header spoofable by local users)
+        class: risk
         until: 2027-01-05
       - id: database-backup
         text: '"We recommend that you back up your Grafana database so that you can roll back", "shut down your Grafana service before backing up the SQLite database"; v13.0 migrates folders and dashboards to unified storage on startup and can fail with "database is locked". The role restarts a new image on the same data directory, and nothing backs it up.'

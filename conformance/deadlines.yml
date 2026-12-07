@@ -1,0 +1,12 @@
+---
+# When an open requirement (verdict: open) is due, by its class (docs/deepops/
+# conformance.md, Deadlines); an item's own until counts only when it is earlier.
+#   user   a requirement a user command needs (commands[].needs); derived, never written
+#   risk   a finding its report rated a risk: class: risk on the item
+#   other  every other open requirement
+# Past its date, an item fails a change that touches its component and is a warning
+# for every other change; a parked component's items have no date.
+due:
+  user: 2026-12-31
+  risk: 2026-12-31
+  other: 2027-01-05

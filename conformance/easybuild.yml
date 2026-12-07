@@ -2,6 +2,10 @@
 # EasyBuild in a hash-pinned venv (roles/easy-build). From the upstream conformance audit
 # of 2026-12-06 (user environment group, section 2). Off by default (slurm_install_easybuild).
 # The two docs pages were read through a fetch summary; the 5.4.2 source where they lag.
+# Parked (docs/deepops/conformance.md, Parked components): its open requirements have
+# no date while no config switches it on.
+parked:
+  reason: "off by default (slurm_install_easybuild)"
 upstreams:
   - name: "EasyBuild"
     pin: "roles/easy-build/defaults/main.yml#easybuild_version"

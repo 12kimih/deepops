@@ -3,6 +3,10 @@
 # docker-registry-proxy) and its Docker clients (roles/nginx-docker-registry-cache-client).
 # Written from the upstream conformance audit of 2026-12-06 (containers group, section 7),
 # read against the project's README while the component was off at the audited site.
+# Parked (docs/deepops/conformance.md, Parked components): its open requirements have
+# no date while no config switches it on.
+parked:
+  reason: "off by default (slurm_enable_nginx_docker_cache)"
 upstreams:
   - name: "docker-registry-proxy"
     pin: "roles/nginx-docker-registry-cache/defaults/main.yml#nginx_docker_cache_image"

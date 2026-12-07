@@ -5,6 +5,10 @@
 # InfiniBand. The DOCA-Host installation guide of 3.2.3 was not read, so what the role
 # takes from it stays open (install-guide). nvidia_peermem ships with the driver: its
 # record follows the driver branch.
+# Parked (docs/deepops/conformance.md, Parked components): its open requirements have
+# no date while no config switches it on.
+parked:
+  reason: "no InfiniBand by default: playbooks/utilities/mofed.yml is run by hand"
 upstreams:
   - name: "NVIDIA DOCA (MOFED)"
     pin: "roles/mofed/defaults/main.yml#mofed_doca_version"

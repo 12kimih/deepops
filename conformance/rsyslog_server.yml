@@ -21,6 +21,7 @@ upstreams:
         code: [roles/rsyslog_server/defaults/main.yml#rsyslog_log_retention_days, roles/rsyslog_server/tasks/present.yml#Expire old client logs]
         verdict: open
         finding: monitoring rsyslog RISK (client log retention not taking effect)
+        class: risk
         until: 2027-01-05
       - id: udp-listener
         text: '"by UDP design, rsyslogd can not identify a spoofed sender address in UDP syslog packets"; the doc recommends TCP only. The UDP listener is on by default though every client forwards over TCP, with no reason written.'
