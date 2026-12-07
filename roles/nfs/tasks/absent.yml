@@ -20,3 +20,12 @@
     component_record_items: "{{ nfs_items }}"
     # The server package is the server's alone (a hand-made server once kept exporting).
     component_record_exclusive_packages: [nfs-kernel-server]
+
+# Leases work for everyone else on the host again now, not at the next boot.
+- name: Let the kernel grant leases again
+  ansible.builtin.include_role:
+    name: host_baseline
+    tasks_from: sysctl_reset
+  vars:
+    host_baseline_sysctls_reset:
+      fs.leases-enable: 1

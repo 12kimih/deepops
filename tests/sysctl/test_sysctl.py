@@ -108,6 +108,8 @@ class BootOrder(unittest.TestCase):
         self.assertEqual(
             sysctl.sysctl_boot_mismatches("", {"vm.x": "1 2"}), ["vm.x: boot applies nothing, not 1 2"]
         )
+        # null: a key the role does not set, so nothing is asked of boot.
+        self.assertEqual(sysctl.sysctl_boot_mismatches("", {"vm.x": None}), [])
 
 
 # The login node on 2026-12-03: enroot's earlier file beside the one it writes now, and a

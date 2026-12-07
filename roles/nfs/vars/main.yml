@@ -9,10 +9,10 @@ nfs_items: >-
         'file:' ~ _nfs_autorestart_dropin, 'dir:' ~ _nfs_autorestart_dropin | dirname,
         'file:' ~ node_exporter_prom_dir ~ '/' ~ nfs_exports_textfile ~ '.prom',
         'file:' ~ node_exporter_prom_keep_dir ~ '/' ~ nfs_exports_textfile ~ '.prom',
-        'file:/etc/tmpfiles.d/deepops-textfile-' ~ nfs_exports_textfile ~ '.conf']
-     + (['file:' ~ nfs_sysctl_file] if nfs_server_dirty_bytes is not none else [])
+        'file:/etc/tmpfiles.d/deepops-textfile-' ~ nfs_exports_textfile ~ '.conf',
+        'file:' ~ nfs_sysctl_file]
      + (['file:' ~ _nfs_conf_dropin] if nfs_common_conf_dropins | bool else ['edit:/etc/nfs.conf']) }}
-# The server's own kernel settings (the write-back limits).
+# The server's own kernel settings (delegations, the write-back limits).
 nfs_sysctl_file: "{{ deepops_sysctl_prefix }}nfs.conf"
 # The server's own settings beside /etc/nfs.conf, where nfs-utils reads them
 # (nfs_common_conf_dropins, roles/nfs_common).

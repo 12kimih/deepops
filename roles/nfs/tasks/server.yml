@@ -65,7 +65,9 @@
   tags:
     - nfs
 
-- name: Limit the unwritten page cache
+# Delegations are always stated, so a switch turned back is applied too; write-back
+# limits left unset (null) are taken out of the file.
+- name: Set the server's kernel settings
   ansible.builtin.include_role:
     name: host_baseline
     tasks_from: sysctl
@@ -73,18 +75,10 @@
       tags: [nfs]
   vars:
     host_baseline_sysctls:
-      vm.dirty_background_bytes: "{{ nfs_server_dirty_background_bytes | int }}"
-      vm.dirty_bytes: "{{ nfs_server_dirty_bytes | int }}"
+      fs.leases-enable: "{{ nfs_server_delegations | bool | int }}"
+      vm.dirty_background_bytes: "{{ nfs_server_dirty_background_bytes }}"
+      vm.dirty_bytes: "{{ nfs_server_dirty_bytes }}"
     host_baseline_sysctl_file: "{{ nfs_sysctl_file }}"
-  when: nfs_server_dirty_bytes is not none
-  tags:
-    - nfs
-
-- name: Remove the write-back limits when unset
-  ansible.builtin.file:
-    path: "{{ nfs_sysctl_file }}"
-    state: absent
-  when: nfs_server_dirty_bytes is none
   tags:
     - nfs
 

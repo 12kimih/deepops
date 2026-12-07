@@ -83,6 +83,8 @@ def sysctl_boot_mismatches(text, wanted):
     boot = sysctl_boot_values(text)
     wrong = []
     for key, value in (wanted or {}).items():
+        if value is None:  # not set by the role
+            continue
         found = boot.get(_key(key))
         if found is None or found["value"] != _value(value):
             have = f"{found['value']} from {found['file']}" if found else "nothing"
