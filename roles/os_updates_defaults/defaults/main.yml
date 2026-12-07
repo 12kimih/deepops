@@ -58,5 +58,6 @@ os_updates_lists_max_age_days: 3
 # playbook, since what it recorded stays unseen until the producer's next run.
 deepops_component_record_readers:
   - name: os-updates-metrics.components.service
+    textfile: os-updates-components.prom
     playbook: playbooks/generic/os-updates.yml
     "on": "{{ os_updates_policy != 'unmanaged' and os_updates_metrics | bool }}"

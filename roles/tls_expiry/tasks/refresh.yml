@@ -7,10 +7,20 @@
     get_checksum: false
   register: tls_expiry_installed
 
+- name: Look for declared certificates
+  find_present:
+    paths: "{{ tls_expiry_dir }}"
+    patterns: "*.json"
+  register: tls_expiry_declared
+  when: tls_expiry_installed.stat.exists
+
 - name: Publish the certificate expiry
   ansible.builtin.include_role:
     name: textfile_keep
     tasks_from: refresh
   vars:
-    textfile_keep_producers: [tls-expiry.service]
+    textfile_keep_producers:
+      - name: tls-expiry.service
+        textfile: "{{ _tls_expiry_name }}.prom"
+        empty: "{{ tls_expiry_declared.matched == 0 }}"  # the last declaration went
   when: tls_expiry_installed.stat.exists

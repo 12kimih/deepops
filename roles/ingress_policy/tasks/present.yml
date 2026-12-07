@@ -224,3 +224,12 @@
     component_record_name: ingress_policy
     component_record_action: present
     component_record_items: "{{ ingress_policy_items }}"
+
+# Last: metrics that fail stop the run only once the table is in force and recorded.
+- name: Read the neighbours now
+  ansible.builtin.include_role:
+    name: textfile_keep
+    tasks_from: refresh
+  vars:
+    textfile_keep_producers: [{name: neighbour-metrics.service, textfile: "{{ _ingress_policy_textfile }}"}]
+  when: ingress_policy_neighbour_metrics | bool

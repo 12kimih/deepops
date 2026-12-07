@@ -12,8 +12,7 @@ same tag). It needs no credentials and no privilege, and only the BMC itself ans
 
 `target` is the inventory host whose BMC it is. Python 3.9 or newer, standard library only.
 
-`bmc-reachability CONFIG PATH` writes PATH atomically; PATH "-" writes to standard output
-(the unit runs it unprivileged and lets systemd hold the file).
+`bmc-reachability CONFIG PATH` writes PATH atomically.
 """
 
 import ipaddress
@@ -123,19 +122,15 @@ def textfile(targets, answered, now=None):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    if len(argv) != 2 or argv[0].startswith("-"):
-        print("usage: bmc-reachability CONFIG.json PATH|-  (a node_exporter textfile)", file=sys.stderr)
+    if len(argv) != 2 or any(a.startswith("-") for a in argv):
+        print("usage: bmc-reachability CONFIG.json PATH  (a node_exporter textfile)", file=sys.stderr)
         return CANNOT_RUN
 
     def body():
         cfg = load_config(argv[0])
         targets = {h: str(a) for h, a in cfg["targets"].items()}
         answered = probe(targets, cfg.get("timeout_seconds", 1), cfg.get("attempts", 3))
-        text = textfile(targets, answered)
-        if argv[1] == "-":
-            sys.stdout.write(text)
-        else:
-            write_atomic(argv[1], text)
+        write_atomic(argv[1], textfile(targets, answered))
 
     return run_main("bmc-reachability", body)
 

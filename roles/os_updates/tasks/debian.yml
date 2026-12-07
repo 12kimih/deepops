@@ -256,7 +256,7 @@
         name: textfile_keep
         tasks_from: refresh
       vars:
-        textfile_keep_producers: [os-updates-metrics.service]
+        textfile_keep_producers: [{name: os-updates-metrics.service, textfile: os-updates.prom}]
 
 - name: Remove the pending-updates metrics when they are off
   when: not os_updates_metrics | bool

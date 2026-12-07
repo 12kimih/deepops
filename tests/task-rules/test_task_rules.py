@@ -166,6 +166,12 @@
    own and names the ones it could not read. A delegation to the controller
    (localhost) is not such a read; an exception stays with its reason in
    RUN_ONCE_PROBE_OK.
+37. A unit whose StandardOutput or StandardError is truncate: or file: has exactly one
+   command line. systemd opens the file again for each one (systemd.exec(5):
+   "re-truncated for each command line"; file: writes from its beginning again), so an
+   ExecStartPost that moved the finished file moved an empty one: neighbour-metrics
+   never reported, and its service never failed (2026-12-07). A program writes its own
+   file (cluster_tools.files write_atomic).
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
@@ -1581,6 +1587,26 @@ class TaskRules(unittest.TestCase):
                     offenders.append(f"{path.relative_to(ROOT)}: {task.get('name')}")
         self.assertEqual(offenders, [], "a missing unit is not-found, no failure: drop failed_when (rule 34)")
 
+    def test_a_unit_that_writes_its_output_to_a_file_runs_one_command(self):
+        scan, offenders = Scan(minimum=MINIMUM_FILES), []
+        for path in map(scan.seen, tracked("roles/**", "playbooks/**", "config.example/**")):
+            if path.is_file() and not rel(path).startswith("roles/galaxy/"):
+                offenders += [f"{rel(path)}: {o}" for o in reopened_output(path.read_text(errors="replace"))]
+        self.assertEqual(offenders, [], "let the program write the file itself (rule 37)")
+        scan.check(self)
+
+    def test_an_output_file_opened_again_is_found(self):
+        unit = "[Service]\nStandardOutput=truncate:/run/x/.y.new\nExecStart=/bin/y -\n"
+        self.assertEqual(reopened_output(unit), [])
+        for more in ("ExecStartPost=+/bin/mv a b\n", "ExecStartPre=/bin/z\n", "ExecStart=/bin/z\n"):
+            self.assertEqual(reopened_output(unit + more), ["StandardOutput=truncate:/run/x/.y.new"], more)
+            self.assertEqual(reopened_output((unit + more).replace("truncate:", "append:")), [], more)
+        self.assertEqual(len(reopened_output("[Service]\nStandardError = file:/x\n")), 1, "a drop-in")
+        inline = "      a: |\n        [Service]\n        ExecStart=/a\n      b: |\n        [Service]\n"
+        one = "        StandardOutput=file:/x\n        ExecStart=/b\n        [Install]\n"
+        self.assertEqual(reopened_output(inline + one), [], "each unit on its own")
+        self.assertEqual(len(reopened_output(inline + "        ExecStop=/c\n" + one)), 1)
+
     def test_a_block_condition_set_inside_it_is_found(self):
         block = yaml.safe_load("""
         - when: [x | length == 0, done is not defined]
@@ -1591,6 +1617,18 @@ class TaskRules(unittest.TestCase):
               vars: {y: 1}
         """)[0]
         self.assertEqual(sorted(references({"when": block["when"]}) & set_inside(block)), ["done", "x"])
+
+
+def reopened_output(text):
+    """The output files of TEXT's [Service] sections (a unit, or units inline in YAML) that
+    more than one command line opens, or a drop-in whose command lines are elsewhere."""
+    found = []
+    for section in re.split(r"(?m)^\s*(?=\[\w+\]\s*$)", text):
+        if section.startswith("[Service]"):
+            commands = re.findall(r"(?m)^\s*Exec\w+\s*=", section)
+            outputs = re.findall(r"(?m)^\s*(Standard(?:Output|Error)\s*=\s*(?:truncate|file):.*)$", section)
+            found += outputs if len(commands) != 1 else []
+    return found
 
 
 def set_inside(task):
