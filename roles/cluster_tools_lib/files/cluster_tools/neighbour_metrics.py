@@ -15,7 +15,10 @@ inventory's hosts (and binds each to its declared MAC); this reports what it see
       interfaces: net.ipv4.conf arp_ignore is not 1)
   ingress_policy_neighbours_last_success_timestamp_seconds
 
-Entries in state FAILED or INCOMPLETE hold no MAC and are left out. Python 3.9 or newer,
+Only what the kernel knows now: an entry it reaches, or one confirmed or updated within
+recent_seconds. A STALE one stays in the table for as long as nothing needs its place, a
+machine seen once yesterday too. Entries in state FAILED or INCOMPLETE hold no MAC and are
+left out. Python 3.9 or newer,
 standard library only.
 
 `neighbour-metrics CONFIG PATH` writes PATH atomically.
@@ -34,6 +37,14 @@ from .prom import series
 
 CONFIG_KEYS = {"networks": list, "hosts": dict, "recent_seconds": int}
 SKIPPED_STATES = {"FAILED", "INCOMPLETE"}
+
+
+def current(entry, seconds):
+    """Whether ENTRY says what is there now, by its state or its youngest time."""
+    if "STALE" not in (entry.get("state") or []):
+        return True
+    ages = [int(entry[k]) for k in ("confirmed", "updated") if entry.get(k) is not None]
+    return bool(ages) and min(ages) <= seconds
 
 
 def load_config(path):
@@ -87,7 +98,7 @@ def textfile(cfg, neigh_json, addr_json, now=None):
             continue
         dev, mac = entry.get("dev", ""), str(entry["lladdr"]).lower()
         text = str(address)
-        if _within(address, networks):
+        if _within(address, networks) and current(entry, cfg["recent_seconds"]):
             if text not in hosts:
                 unknown.append({"interface": dev, "address": text, "mac": mac})
             elif hosts[text] and hosts[text] != mac:

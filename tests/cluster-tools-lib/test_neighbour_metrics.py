@@ -57,6 +57,14 @@ class Neighbours(unittest.TestCase):
                          ['ingress_policy_neighbour_mac_mismatch{interface="pub0",address="10.9.2.1",'
                           'mac="aa:bb:cc:00:00:66",declared_mac="aa:bb:cc:00:00:21"} 1'])  # fmt: skip
 
+    def test_a_stale_entry_counts_only_while_it_is_recent(self):
+        """A machine seen once kept a critical alert firing 21 hours later."""
+        old = neigh("10.9.2.1", "pub0", state="STALE", updated=76244) | {"used": 76268, "confirmed": 76268}
+        name = "ingress_policy_neighbour_mac_mismatch"
+        self.assertEqual(values(nm.textfile(CFG, [old], ADDR), name), [])
+        for now in (old | {"confirmed": 60}, old | {"updated": 60}, old | {"state": ["REACHABLE"]}):
+            self.assertEqual(len(values(nm.textfile(CFG, [now], ADDR), name)), 1, now)
+
     def test_a_recent_neighbour_of_another_interfaces_network_was_answered_across(self):
         entries = [neigh("198.51.100.7", "pub0"), neigh("198.51.100.8", "pub0", updated=5000),
                    neigh("198.51.100.9", "bmc0"), neigh("203.0.113.5", "pub0")]  # fmt: skip
