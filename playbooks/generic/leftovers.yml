@@ -1,0 +1,35 @@
+---
+# Only the removals of leftovers that host-baseline.yml and the driver role also do, for a
+# deploy without the rest: what retired installs, installers and package upgrades left
+# (roles/stale_files), the mount units a removed snapd left, and the hand copies of the
+# nouveau blacklist. Removes no package, restarts no service, needs no reboot.
+# playbooks/utilities/stale-files-diff.yml shows first what goes.
+#
+#   ansible-playbook -K playbooks/generic/leftovers.yml [-l <hosts>]
+- hosts: "{{ hostlist | default('all') }}"
+  become: true
+  tags:
+    - leftovers
+  tasks:
+    - name: Remove the mount units a removed snapd left
+      ansible.builtin.include_role:
+        name: host_baseline
+        tasks_from: snap_units
+
+    - name: Remove the hand copies of the nouveau blacklist
+      ansible.builtin.include_role:
+        name: nvidia_driver
+        tasks_from: nouveau
+        public: true
+      when: ansible_facts.os_family == 'Debian'
+
+    - name: Remove what retired installs and upgrades left
+      ansible.builtin.include_role:
+        name: stale_files
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources
+      vars:
+        component_record_sources_also: [stale_files]

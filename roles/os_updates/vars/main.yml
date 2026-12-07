@@ -19,6 +19,7 @@ os_updates_items: >-
   {{ (['file:/etc/apt/apt.conf.d/51deepops-phased-updates', 'file:/etc/apt/apt.conf.d/52deepops-unattended-upgrades',
        'file:/etc/apt/apt.conf.d/53deepops-package-cache', 'file:/etc/apt/apt.conf.d/54deepops-os-updates-metrics',
        'edit:/etc/apt/apt.conf.d/20auto-upgrades', 'file:/etc/needrestart/conf.d/50-deepops.conf',
+       'file:/etc/apt/apt.conf.d/55deepops-package-copies', 'file:/etc/systemd/system/package-copies.service',
        'file:/usr/local/sbin/os-updates-metrics', 'file:' ~ _os_updates_upgrade_command,
        'file:' ~ _os_updates_reboot_command]
       + ['service', 'timer', 'publish.service', 'components.service']

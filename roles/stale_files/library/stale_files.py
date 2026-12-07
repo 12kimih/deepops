@@ -32,10 +32,11 @@ Each rule names its evidence, never a guess from a file name alone:
                removed install's library path (a CUDA runfile's /usr/local/cuda-X.Y)
     prompt_copies  the copies a conffile prompt or an editor left beside a file under
                `dirs` (.dpkg-dist, .ucf-old, .bak, ...; host_audit names them) that hold
-               nothing the host lacks: one equal to the file it sits beside, or a
-               package's offer beside a file that is already what the package ships.
-               One that differs otherwise stays, for a person to read (the audit and
-               the daily drift check list it)
+               nothing the host needs (host_audit.superseded_copy): the version a package
+               replaced, a package's offer beside a file that is what the package ships
+               or that a role writes, or one equal to the file it sits beside. An offer
+               beside a hand-changed file and a hand copy that differs stay (the audit
+               and the drift check list them)
 
 Nothing a package owns is touched, whatever a rule says, nor anything the manifest of
 a staged install in `manifests` lists (roles/source_build: a build from source owns its
@@ -70,13 +71,10 @@ With copy_diffs, each path the rules match is shown against the file it is a cop
 the site declares it for removal; never a file that may hold a secret.
 """
 
-import difflib
-import fnmatch
 import glob
 import os
 import re
 import shutil
-import stat
 import struct
 
 from ansible.module_utils import deepops_diff
@@ -84,9 +82,11 @@ from ansible.module_utils.package_files import FS, canonical, owned_paths, shipp
 from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.host_audit import (
     audit,
+    changed_conffiles,
+    copy_diffs,
     prompt_copies,
     record_claims,
-    shadowed,
+    settings_lines,
     superseded_copy,
     text_matches,
 )
@@ -111,6 +111,10 @@ options:
     type: bool
     default: false
     description: Each matched copy against the file it shadows (copy_diffs()), read-only.
+  conffiles:
+    type: bool
+    default: false
+    description: What each package's configuration file changed by no role sets (host_audit.settings_lines), read-only.
   diff_skip: {type: list, elements: str, default: [], description: Shell patterns never diffed.}
   config_dirs: {type: list, elements: path, default: []}
   manifests: {type: path, description: The directory of staged_install manifests (*.json).}
@@ -227,7 +231,7 @@ REQUIRED_LISTS = {
 }
 
 
-def match_rule(rule):
+def match_rule(rule, claimed=frozenset()):
     kind = rule["type"]
     empty = [key for key in REQUIRED_LISTS.get(kind, ()) if not rule[key]]
     if empty:
@@ -325,7 +329,7 @@ def match_rule(rule):
     elif kind == "prompt_copies":
         shipped = shipped_checksums()
         for top in rule["dirs"]:
-            found += [path for path in prompt_copies(top) if superseded_copy(path, shipped)]
+            found += [path for path in prompt_copies(top) if superseded_copy(path, shipped, claimed)]
     else:
         raise ValueError(f"unknown rule type {kind!r}")
     return sorted(set(found))
@@ -373,11 +377,12 @@ def plan(rules, owned, ignore, refused=None):
     it (what deepops itself installs there), and how far up each removal prunes. A rule
     with owned: refuse that matches what stays raises RuleError, or, given REFUSED (a
     dict), adds it there by rule name (a report lists it)."""
-    keep = owned | {canonical(p).rstrip("/") for p in ignore}
+    claimed = {canonical(p).rstrip("/") for p in ignore}
+    keep = owned | claimed
     stale, kept, within = {}, [], {}
     for rule in rules:
         try:
-            paths = match_rule(rule)
+            paths = match_rule(rule, claimed)
         except (KeyError, ValueError, re.error) as err:
             raise RuleError(f"stale_files rule {rule.get('name', rule)}: {err}") from err
         mine = [p for p in paths if not owned_below(p, keep)]
@@ -397,59 +402,6 @@ def plan(rules, owned, ignore, refused=None):
     return stale, kept, within
 
 
-# A diff longer than this many lines is cut, the rest counted.
-DIFF_LINES = 200
-
-
-def copy_diffs(paths, skip=(), limit=DIFF_LINES):
-    """{path: what the copy at PATH holds against the file it shadows (host_audit.shadowed)}:
-    {"shadows", "diff"} (a unified diff from that file to the copy, "" when equal), or
-    {"shadows", "skipped": why}. Never shown: a copy or file not readable by everyone
-    (the mode of one that may hold a secret, as every role writes its secrets) or under
-    one of SKIP (shell patterns), a binary file, a tree."""
-    out = {}
-    for path in sorted(paths):
-        beside = shadowed(path)
-        entry = {"shadows": beside}
-        out[path] = entry
-        if os.path.isdir(path) and not os.path.islink(path):
-            entry["skipped"] = "a tree"
-            continue
-        if beside is None:
-            entry["skipped"] = "no file of the name it copies beside it"
-            continue
-        if any(fnmatch.fnmatchcase(p, pattern) for p in (path, beside) for pattern in skip):
-            entry["skipped"] = "the site keeps it from diffs (stale_files_diff_skip)"
-            continue
-        try:
-            if any(not os.stat(p).st_mode & stat.S_IROTH for p in (path, beside)):
-                entry["skipped"] = "not readable by everyone: it may hold a secret"
-                continue
-            with open(beside, "rb") as f:
-                old = f.read(1 << 20)
-            with open(path, "rb") as f:
-                new = f.read(1 << 20)
-        except OSError as e:
-            entry["skipped"] = f"unreadable: {e.strerror}"
-            continue
-        if b"\0" in old or b"\0" in new:
-            entry["skipped"] = "binary"
-            continue
-        lines = list(
-            difflib.unified_diff(
-                old.decode(errors="replace").splitlines(),
-                new.decode(errors="replace").splitlines(),
-                fromfile=beside,
-                tofile=path,
-                lineterm="",
-            )
-        )
-        if len(lines) > limit:
-            lines = lines[:limit] + [f"({len(lines) - limit} more lines)"]
-        entry["diff"] = "\n".join(lines)
-    return out
-
-
 def main():
     module = AnsibleModule(
         argument_spec={
@@ -462,6 +414,7 @@ def main():
             "config_dirs": {"type": "list", "elements": "path", "default": []},
             "manifests": {"type": "path"},
             "copy_diffs": {"type": "bool", "default": False},
+            "conffiles": {"type": "bool", "default": False},
             "diff_skip": {"type": "list", "elements": "str", "default": []},
         },
         supports_check_mode=True,
@@ -496,6 +449,9 @@ def main():
             top = "/".join(path.split("/")[:5])
             unowned[top] = unowned.get(top, 0) + 1
     found = audit(module.params["config_dirs"], owned | ignored, claimed) if module.params["audit"] else {}
+    changed = []
+    if module.params["conffiles"]:
+        changed = [p for p in changed_conffiles() if canonical(p) not in claimed_files]
     module.exit_json(
         changed=bool(removing),
         diff=deepops_diff.actions(f"remove {p}" for p in every) if removing else {},
@@ -505,6 +461,7 @@ def main():
         unowned=dict(sorted(unowned.items())),
         audit=found,
         diffs=diffs,
+        conffiles=settings_lines(changed),
     )
 
 

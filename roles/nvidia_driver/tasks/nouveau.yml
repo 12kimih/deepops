@@ -3,7 +3,9 @@
 # (/lib/modprobe.d/nvidia-graphics-drivers.conf). The copies hand setups added before
 # go, each told by its text, only while that package file blacklists nouveau: the block
 # appended to kmod's /etc/modprobe.d/blacklist.conf (which then matches what kmod
-# ships), a blacklist-nouveau.conf saying nothing else, and an empty nvidia.conf.
+# ships; one was typed "nouvaeu"), a blacklist-nouveau.conf saying nothing else, and an
+# empty nvidia.conf. Nothing changes for a running kernel, and the next boot reads the
+# package's file. Also run alone by playbooks/generic/leftovers.yml.
 - name: Read the driver package's module blacklist
   ansible.builtin.slurp:
     src: /lib/modprobe.d/nvidia-graphics-drivers.conf
@@ -18,7 +20,7 @@
     - name: Remove the nouveau block appended to kmod's blacklist
       ansible.builtin.replace:
         path: /etc/modprobe.d/blacklist.conf
-        regexp: '(?<=\n)\n?(?:^(?:blacklist (?:lbm-)?nouveau|options nouveau modeset=0|alias (?:lbm-)?nouveau [o0]ff)[ \t]*\n)+'
+        regexp: '(?<=\n)\n?(?:^(?:blacklist (?:lbm-)?nouv(?:ea|ae)u|options nouveau modeset=0|alias (?:lbm-)?nouveau [o0]ff)[ \t]*\n)+'
         replace: ""
 
     - name: Read the other nouveau and nvidia modprobe files

@@ -94,6 +94,19 @@ stale_files_host_rules:
     dirs: [/etc/apt/apt.conf.d]
     pattern: 00trustcdrom
     contains: '\A\s*APT::Authentication::TrustCDROM\s+"true";\s*\Z'
+  # user-setup (the Debian installer's, and the Ubuntu desktop installer's) tells aptitude
+  # to become root through sudo; only as it writes it: that one line and nothing else.
+  - name: the installer's aptitude setting
+    type: files
+    dirs: [/etc/apt/apt.conf.d]
+    pattern: 00aptitude
+    contains: '\A\s*Aptitude::Get-Root-Command\s+"sudo:/usr/bin/sudo";\s*\Z'
+  # fwupd 1.9 merged its per-plugin files into fwupd.conf and renamed each to .old
+  # (libfwupdplugin/fu-config.c); it never reads them again, and a purge leaves them.
+  - name: the configuration files fwupd merged into fwupd.conf
+    type: files
+    dirs: [/etc/fwupd]
+    pattern: '[a-z0-9_]+\.conf\.old'
   # An enable link of rc-local.service: the unit has no [Install], and
   # systemd-rc-local-generator pulls it in whenever /etc/rc.local is executable, so a
   # link was always a hand (or old playbook) addition, and without rc.local it starts a
@@ -122,12 +135,12 @@ stale_files_host_rules:
     type: files
     dirs: [/etc]
     pattern: '.+\.\d+\.\d{4}-\d\d-\d\d@\d\d:\d\d:\d\d~'
-  # What a package upgrade leaves beside a configuration file someone changed (its own
-  # version as .dpkg-dist or .ucf-dist, or the old one as .dpkg-old), and an editor's
-  # copies: gone once they hold nothing the host lacks (equal to the file, or an offer
-  # beside the package's current version). One that still differs stays and is reported
-  # until a person has read it (roles/host_drift).
-  - name: prompt copies that hold nothing the host lacks
+  # What a package upgrade leaves beside a configuration file: the version it replaced
+  # (.dpkg-old, .ucf-old, .update-old) goes, and its own version (.dpkg-dist, .ucf-dist)
+  # once the file is the package's or a role's; an editor's copy once it equals the file
+  # (host_audit.superseded_copy). The run's record keeps what each held. Between deploys
+  # each dpkg run removes the packages' own (roles/os_updates, package-copies).
+  - name: prompt copies that hold nothing the host needs
     type: prompt_copies
     dirs: [/etc]
   # A kernel removed without purging, or by hand, leaves its module tree: one per kernel

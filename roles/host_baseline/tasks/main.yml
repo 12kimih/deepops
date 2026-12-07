@@ -30,6 +30,10 @@
     - ansible_facts.os_family == 'Debian'
     - host_baseline_absent_packages | length == 0
 
+- name: Remove the mount units a removed snapd left
+  ansible.builtin.include_tasks: snap_units.yml
+  when: not deepops_containerized | bool
+
 - name: Mark the packages nothing claims automatic (Debian)
   ansible.builtin.include_tasks: manual_packages.yml
   when:

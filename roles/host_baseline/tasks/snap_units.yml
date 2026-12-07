@@ -1,0 +1,39 @@
+---
+# The mount units snapd wrote for a snap's own mounts (snapctl mount: X-SnapdOrigin=
+# mount-control, such as firefox's host-hunspell) outlive snapd: its purge removes only
+# units named snap-* (snapd.postrm), so each boot mounts them again. They go once snapd
+# is gone: stopped (a bind mount of a package's directory), disabled, removed.
+- name: Look for snapd
+  ansible.builtin.stat:
+    path: /usr/lib/snapd/snapd
+  register: host_baseline_snapd
+
+- name: Find the mount units snapd left
+  find_present:
+    paths: /etc/systemd/system
+    patterns: "*.mount"
+    contains: 'X-SnapdOrigin=mount-control\s*$'
+  register: host_baseline_snap_leftovers
+  when: not host_baseline_snapd.stat.exists
+
+- name: Remove the mount units snapd left
+  when: host_baseline_snap_leftovers.files | default([]) | length > 0
+  block:
+    - name: Stop and disable the mount units snapd left
+      change_command:
+        argv: [systemctl, disable, --now, "{{ item.path | basename }}"]
+      loop: "{{ host_baseline_snap_leftovers.files }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Remove their unit files
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ host_baseline_snap_leftovers.files }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Read the units without them
+      systemd_unit:
+        daemon_reload: true
