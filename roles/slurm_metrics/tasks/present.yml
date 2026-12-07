@@ -6,6 +6,15 @@
     fail_msg: "slurm_metrics_interval: {{ slurm_metrics_interval }} is not 60s or 2min"
     quiet: true
 
+- name: Look for a restart an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: "{{ slurm_metrics_svc_name }}.timer"
+    restart_due_paths:
+      - "/etc/systemd/system/{{ slurm_metrics_svc_name }}.timer"
+    restart_due_handler: Restart slurm metrics timer
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record

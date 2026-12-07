@@ -1,4 +1,18 @@
 ---
+- name: Look for a restart an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: "{{ _cluster_bot_unit }}"
+    restart_due_paths:
+      - "{{ _cluster_bot_lib }}"
+      - "{{ _cluster_bot_config }}"
+      - "{{ _cluster_bot_github_key }}"
+      - "{{ _cluster_bot_tokens.bot }}"
+      - "{{ _cluster_bot_tokens.app }}"
+      - "/etc/systemd/system/{{ _cluster_bot_unit }}"
+    restart_due_handler: Restart the cluster bot
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record
@@ -69,11 +83,13 @@
     python_venv_steps: "{{ _cluster_bot_venv_steps }}"
 
 - name: Restart the bot for its new venv
-  ansible.builtin.debug:
-    msg: The bot's venv was built; the bot restarts.
+  ansible.builtin.include_role:
+    name: restart_due
+    tasks_from: ask
+  vars:
+    restart_due_unit: "{{ _cluster_bot_unit }}"
+    restart_due_handler: Restart the cluster bot
   when: python_venv_built is changed
-  changed_when: true
-  notify: Restart the cluster bot
 
 # The DM log's day message and count are read from Slack now (cluster_tools.slack.DmLog),
 # shared with every other sender; the bot's own copy of them goes.

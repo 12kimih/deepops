@@ -1,0 +1,7 @@
+---
+- name: Look for a restart left undone of {{ restart_due_unit }}
+  restart_due:
+    unit: "{{ restart_due_unit }}"
+    paths: "{{ restart_due_paths }}"
+    record: "{{ restart_due_dir }}/{{ restart_due_owner }}-{{ restart_due_unit }}.json"
+  notify: "{{ restart_due_handler }}"

@@ -128,6 +128,16 @@
           loop_control:
             label: "GPU {{ item.split(',')[0] | trim }}"
 
+        - name: Look for a restart an earlier run left undone
+          ansible.builtin.include_role:
+            name: restart_due
+          vars:
+            restart_due_unit: "{{ nvidia_power_limit_service_name }}"
+            restart_due_paths:
+              - "{{ nvidia_power_limit_conf_file }}"
+              - "/etc/systemd/system/{{ nvidia_power_limit_service_name }}"
+            restart_due_handler: Restart nvidia-power-limit
+
         # Written before the unit, which refuses to start without it. It also carries the
         # wattage, so a changed cap shows up here rather than in the unit file.
         - name: Write the node's GPU power-limit configuration

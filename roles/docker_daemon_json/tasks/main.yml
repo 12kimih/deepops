@@ -75,9 +75,22 @@
   notify: "{{ 'Reload dockerd' if _changed.reload | default(false) else 'Restart dockerd' }}"
   when: docker_daemon_json_result is changed
 
-- name: Restart dockerd for its changed unit
-  ansible.builtin.debug:
-    msg: The unit files of docker.service changed; dockerd restarts.
-  changed_when: true
-  notify: Restart dockerd
+- name: Keep the restart asked for until dockerd restarts
+  ansible.builtin.include_role:
+    name: restart_due
+    tasks_from: ask
+  vars:
+    restart_due_unit: docker.service
+    restart_due_handler: Restart dockerd
+    restart_due_owner: docker_restart
+  when: docker_daemon_json_result is changed and not (docker_daemon_json_result.stdout | from_json).reload | default(false)
+
+- name: Restart dockerd for its changed unit files
+  ansible.builtin.include_role:
+    name: restart_due
+    tasks_from: ask
+  vars:
+    restart_due_unit: docker.service
+    restart_due_handler: Restart dockerd
+    restart_due_owner: docker_restart
   when: docker_daemon_json_unit_changed | bool

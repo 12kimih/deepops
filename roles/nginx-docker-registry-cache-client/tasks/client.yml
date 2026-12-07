@@ -3,9 +3,18 @@
   systemd_dropin:
     path: "{{ nginx_docker_cache_docker_config_dest }}"
     content: "{{ lookup('ansible.builtin.template', nginx_docker_cache_docker_config_src) }}"
+  register: nginx_docker_cache_dropin
   when: nginx_docker_cache_dockerd_clients
-  notify:
-    - Restart dockerd
+
+- name: Restart dockerd for its proxy
+  ansible.builtin.include_role:
+    name: restart_due
+    tasks_from: ask
+  vars:
+    restart_due_unit: docker.service
+    restart_due_handler: Restart dockerd
+    restart_due_owner: docker_restart
+  when: nginx_docker_cache_dropin is changed
 
 # The site's own CA when it gave one, else the one the proxy made (read from the cache
 # host above).

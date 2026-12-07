@@ -1,4 +1,17 @@
 ---
+- name: Look for a restart an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: "{{ slurm_usage_report_run.unit }}.timer"
+    restart_due_paths:
+      - "/etc/systemd/system/{{ slurm_usage_report_run.unit }}.timer"
+    restart_due_handler: Restart usage report timers
+  loop: "{{ slurm_usage_report_runs }}"
+  loop_control:
+    loop_var: slurm_usage_report_run
+    label: "{{ slurm_usage_report_run.unit }}"
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record

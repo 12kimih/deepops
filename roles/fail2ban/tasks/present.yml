@@ -5,6 +5,17 @@
     fail_msg: roles/fail2ban supports the Debian family (its defaults are Debian's jail.d).
     quiet: true
 
+- name: Look for a restart an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: fail2ban.service
+    restart_due_paths:
+      - "{{ fail2ban_portal_filter }}"
+      - "{{ fail2ban_dropin }}"
+      - /etc/fail2ban/jail.local
+    restart_due_handler: Restart fail2ban
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record

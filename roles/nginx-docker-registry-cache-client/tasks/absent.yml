@@ -22,8 +22,11 @@
   ansible.builtin.include_tasks: trust.yml
 
 - name: Restart Docker without the proxy
-  ansible.builtin.debug:
-    msg: The proxy drop-in of docker.service is gone; dockerd restarts.
-  changed_when: true
-  notify: Restart dockerd
+  ansible.builtin.include_role:
+    name: restart_due
+    tasks_from: ask
+  vars:
+    restart_due_unit: docker.service
+    restart_due_handler: Restart dockerd
+    restart_due_owner: docker_restart
   when: nginx_docker_cache_docker_config_dest in component_record_removed.file

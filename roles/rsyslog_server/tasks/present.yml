@@ -1,4 +1,13 @@
 ---
+- name: Look for a restart an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: rsyslog.service
+    restart_due_paths:
+      - "{{ _rsyslog_server_file }}"
+    restart_due_handler: Restart rsyslog
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record
