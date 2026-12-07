@@ -330,6 +330,23 @@ class Changes(unittest.TestCase):
         ).holds
         self.assertEqual(holds, {"slurm": "window"})
 
+    def test_what_others_need_runs_first_and_a_playbook_without_hosts_is_left_out(self):
+        """fail2ban.yml refuses a host whose cluster_tools package is behind, so the list
+        puts cluster-tools.yml before it; a Slurm site was told to run the Kubernetes ones."""
+        first = component_playbooks.movers()
+        self.assertEqual(first, ["playbooks/slurm-cluster/cluster-tools.yml", "playbooks/container/docker.yml",
+                                 "playbooks/container/nvidia-container-toolkit.yml"])  # fmt: skip
+        books = {"lib": first[0], "docker": first[1], "fail2ban": "playbooks/a.yml", "k8s": "playbooks/k.yml"}
+        lines = component_expected.describe(
+            {}, {"n1": list(books)}, books, first=first, nowhere={"playbooks/k.yml"}
+        )
+        runs = [line.split(" -K ")[1] for line in lines if " -K " in line]
+        self.assertEqual(runs, [first[0], first[1], "playbooks/a.yml"])
+        state = component_expected.state(config_dir(self))
+        self.assertEqual({p.split("/")[1] for p in state.nowhere}, {"k8s-cluster"})
+        self.assertNotIn("playbooks/utilities/ara-server.yml", state.nowhere)
+        self.assertEqual({r["cluster_tools_lib"] for r in state.playbooks.values()}, {first[0]})
+
     def test_nothing_moved_says_so(self):
         same = {"n1": {"a": "1"}}
         self.assertEqual(

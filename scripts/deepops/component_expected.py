@@ -46,6 +46,9 @@ ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE_MARKS = ("{{", "{%")
 
 
+PACKAGE_ROLE = "cluster_tools_lib"
+
+
 class Unchecked(str):
     """Why a component's expected version is not known (a str: the reason)."""
 
@@ -237,14 +240,17 @@ def desired(tree, config, owner_map, hosts=None):
 class State:
     """Each host's expected versions and sources, for one deepops tree and config, the
     playbook of each component on each host (an expression resolved there), the
-    components the site holds back (deepops_deploy_holds, {name: reason}) and the state
-    the deploy gives each component on each host (desired()), and what the config
-    promises (promised())."""
+    components the site holds back (deepops_deploy_holds, {name: reason}), the state
+    the deploy gives each component on each host (desired()), what the config promises
+    (promised()), the playbooks to run before the others (component_playbooks.movers) and
+    those no inventory host is in (idle())."""
 
-    def __init__(self, versions, sources, playbooks=None, holds=None, states=None, promises=None):
+    def __init__(self, versions, sources, playbooks=None, holds=None, states=None, promises=None,
+                 first=(), nowhere=()):  # fmt: skip
         self.promises = promises or {}
         self.versions, self.sources = versions, sources
         self.playbooks, self.holds, self.states = playbooks or {}, holds or {}, states or {}
+        self.first, self.nowhere = first, nowhere
 
 
 def targets(config, pattern, values):
@@ -261,6 +267,29 @@ def targets(config, pattern, values):
         hosts = every if name in ("all", "*") else set(config.group_hosts.get(name, ())) | ({name} & every)
         found = found - hosts if op == "!" else found & hosts if op == "&" else found | hosts
     return found
+
+
+def someone(config, pattern):
+    """Whether PATTERN names any host: localhost always is one, and a group's part
+    (slurm-master[0]) is when the group has hosts."""
+    return "localhost" in pattern or bool(targets(config, re.sub(r"\[[^\]]*\]", "", pattern), {}))
+
+
+def idle(config, owner_map, playbooks, parsed):
+    """The PLAYBOOKS whose every play names only hosts this inventory has none of (a
+    Kubernetes playbook on a Slurm site). PARSED gives a playbook's plays. One with a host
+    pattern that cannot be read, or no play of its own, is never idle."""
+    values = {}
+    for host in sorted(config.hosts)[:1]:  # a play's hosts may read hostlist alone (task rule 4)
+        values = {name: value for name, (value, _) in config.resolve(host, owner_map).items()}
+    out = set()
+    for playbook in playbooks:
+        plays = parsed(playbook)
+        patterns = [str(p["hosts"]) for p in plays or [] if isinstance(p, dict) and "hosts" in p]
+        read = [render(p, values) if "{{" in p else p for p in patterns]
+        if read and not any(isinstance(p, Unchecked) or someone(config, str(p)) for p in read):
+            out.add(playbook)
+    return out
 
 
 def cover(reach, own=None):
@@ -315,10 +344,12 @@ def state(config_dir, rev=None, config_rev=None):
     import component_playbooks
 
     closure = component_source.Closure(tree)
-    shared = {name: closure.shared_playbooks(name) for name in sorted(closure.shared)}
+    # The cluster_tools package moves by its own playbook alone; the others only need it.
+    shared = {name: closure.shared_playbooks(name) for name in sorted(set(closure.shared) - {PACKAGE_ROLE})}
     playbooks, holds = host_playbooks(
         config, owner_map, component_playbooks.playbooks(tree.root), shared=shared
     )
+    named = {p for row in playbooks.values() for p in row.values()}
     return State(
         expected(config, owner_map, expressions(tree)),
         component_source.Sources(tree, config, owner_map).all(),
@@ -326,6 +357,8 @@ def state(config_dir, rev=None, config_rev=None):
         holds,
         desired(tree, config, owner_map),
         promised(tree, config, owner_map, config_dir),
+        component_playbooks.movers(tree.root),
+        idle(config, owner_map, named, closure.parsed),
     )
 
 
@@ -451,11 +484,12 @@ def moved(before, after):
     return out
 
 
-def describe(found, sources, playbooks, per_host=None, holds=None):
+def describe(found, sources, playbooks, per_host=None, holds=None, first=(), nowhere=()):
     """Lines saying which hosts' expected versions and sources moved, and which
     playbooks bring them level. FOUND: changes(); SOURCES: moved(); PER_HOST: each
     host's own playbook of a component ({host: {component: playbook}}); HOLDS: the
-    components the site holds back ({name: reason}), named apart and never to run."""
+    components the site holds back ({name: reason}), named apart and never to run; FIRST:
+    the playbooks others need run before them, in order; NOWHERE: those with no host here."""
     lines, needed, wanted = [], set(), set()
     per_host, holds = per_host or {}, holds or {}
     if found:
@@ -485,7 +519,8 @@ def describe(found, sources, playbooks, per_host=None, holds=None):
         found = per_host.get(host, {}).get(component) or playbooks.get(component)
         return found if found and "{{" not in found else None
 
-    runs = sorted({playbook(h, c) for h, c in wanted if c not in holds and playbook(h, c)})
+    runs = {playbook(h, c) for h, c in wanted if c not in holds and playbook(h, c)} - set(nowhere)
+    runs = [p for p in first if p in runs] + sorted(runs - set(first))
     if runs:
         lines.append("  run, to deploy them:")
         lines += [f"    uv run ansible-playbook -K {p}" for p in runs]
@@ -530,7 +565,7 @@ def report(before, after, playbooks):
     """describe() of what moved from BEFORE to AFTER (two State), after the expressions
     that fail in AFTER (broken())."""
     return broken(after) + describe(changes(before.versions, after.versions), moved(before.sources, after.sources),
-                                    playbooks, after.playbooks, after.holds)  # fmt: skip
+                                    playbooks, after.playbooks, after.holds, after.first, after.nowhere)  # fmt: skip
 
 
 def broken(current):
