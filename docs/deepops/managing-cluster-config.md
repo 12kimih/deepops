@@ -78,7 +78,7 @@ diff shows which secret changed. Run it from the DeepOps root so `ansible.cfg` s
 the password file; `--prompt` reads the value without echo or shell history:
 
 ```bash
-ansible-vault encrypt_string --prompt --name slurm_db_password
+uv run scripts/deepops/vault_set.py slurm_db_password   # typed twice, never shown
 # paste the printed `slurm_db_password: !vault |` block into config/group_vars/<group>.yml
 ```
 
