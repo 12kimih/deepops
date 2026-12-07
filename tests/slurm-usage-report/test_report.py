@@ -467,8 +467,11 @@ class RunTests(unittest.TestCase):
             self.assertEqual(codes, [1])
             state = json.loads(Path(f"{d}/state.json").read_text())
             # alice was told and is not told again next run; bob was not, so he is retried.
-            self.assertIsNotNone(state["idle"]["1"]["notified"])
-            self.assertIsNone(state["idle"]["2"]["notified"])
+            self.assertEqual((state["idle"]["1"]["notified"], state["idle"]["1"]["missed"]), (NOW, {}))
+            self.assertEqual(state["idle"]["2"]["notified"], NOW, "tried: the rule's clock runs")
+            self.assertEqual(
+                (list(state["idle"]["2"]["missed"]), list(state["told"])), (["notified"], ["alice"])
+            )
             self.assertEqual([m for m, _ in dms].count("UALICE"), 1)
             dms, _, _ = self.run_hours(d, [NOW + 3600], idle, fail={"UBOB"})
             self.assertNotIn("UALICE", [m for m, _ in dms])
@@ -796,14 +799,79 @@ class CancelTests(unittest.TestCase):
         self.assertEqual(self.told, {"u": NOW})
         self.assertEqual([j["state"]["notified"] for j in jobs], [NOW, NOW])
 
-    def test_an_owner_without_a_slack_member_is_not_counted_as_told(self):
-        j = self.job("7", None)
-        self.run_act([j], due=["u"], member="")
-        self.assertIsNone(j["state"]["notified"])
-        self.assertEqual(self.told, {})
+    def rounds(self, send, token="t"):
+        """A job idle from NOW - 2 h under a cancel at 6 h warned 1 h ahead, a run an hour,
+        each DM sent by SEND (None: delivered): (hours from NOW at which it was cancelled,
+        [(hour, kind, untold)] of the DMs tried, the job's state)."""
+        job = dict(self.job("7", None), state={"since": NOW - 2 * 3600, "notified": None})
+        cancelled, tried, told = [], [], {}
+        chat = mock.Mock(token=token)
+        for hour in range(6):
+            now = NOW + hour * 3600
 
-    def test_cancelled_only_after_the_owner_was_told_in_an_earlier_run(self):
-        self.assertEqual(self.run_act([self.job("7", None, warned=NOW - 600)]), [])  # never told
+            def dm(member, *_, kind, login, untold=False, hour=hour):
+                tried.append((hour, kind, untold))
+                if send:
+                    raise send
+
+            def slurm_answer(*cmd, hour=hour):
+                if cmd[0] == "scancel":
+                    cancelled.append(hour)
+                return (
+                    job_reply(cmd[-1], "CANCELLED" if cancelled else "RUNNING") if cmd[1] == "--json" else ""
+                )
+
+            chat.dm = dm
+            with (
+                mock.patch.object(report, "slack_id", lambda *a: "UU"),
+                mock.patch.object(report, "run", slurm_answer),
+            ):
+                report.act({"idle": [job], "due": [] if "u" in told else ["u"], "told": told},
+                           dict(self.CFG, cancel_after_hours=6), chat, {}, now, [])  # fmt: skip
+            if cancelled:
+                break
+        return cancelled, tried, job["state"]
+
+    def test_the_cancel_follows_the_notices_tried_whether_or_not_they_arrived(self):
+        """Owner 2026-12-07: every automatic measure runs even when its notice could not be
+        delivered. Slack away or the owner not linked to it: the notice and the warning
+        are tried at the same hours, the cancel comes at the same hour, and the
+        administrators' log of the last DM says the notices before it reached no one."""
+        delivered = [(0, "idle", False), (3, "idle-cancel-warning", False), (4, "idle-cancelled", False)]
+        self.assertEqual(self.rounds(None)[:2], ([4], delivered))
+        for error in (
+            report.NotDelivered("u is not linked", code="unlinked"),
+            RuntimeError("Slack is away"),
+            OSError("x"),
+        ):
+            with self.subTest(error=error):
+                cancelled, tried, state = self.rounds(error)
+                self.assertEqual(cancelled, [4])
+                self.assertEqual([t for t in tried if t[1] != "idle"],
+                                 [(3, "idle-cancel-warning", False), (4, "idle-cancelled", True)])  # fmt: skip
+                self.assertEqual(
+                    [t[0] for t in tried if t[1] == "idle"][:3], [0, 1, 2], "tried again each run"
+                )
+                self.assertEqual(
+                    (state["notified"], state["warned"]), (NOW, NOW + 3 * 3600), "the first attempts"
+                )
+
+    def test_the_hourly_reminder_does_not_put_the_cancel_off(self):
+        """2026-12-07: each reminder counted as the job's notice, so the notice was always of
+        this run and no job was cancelled while its owner was reminded every hour."""
+        job = dict(self.job("7", NOW - 4 * 3600, warned=NOW - 3600))
+        self.assertEqual(self.run_act([job], due=["u"]), ["7"])
+        self.assertEqual(
+            [c.kwargs["kind"] for c in self.slack.dm.call_args_list], ["idle-cancelled"], "one DM"
+        )
+
+    def test_a_run_that_tried_no_notice_is_none(self):
+        for send, token in ((None, ""), (report.NotDelivered("printed", code="dry_run"), "t")):
+            cancelled, _, state = self.rounds(send, token)
+            self.assertEqual((cancelled, state["notified"], state.get("warned")), ([], None, None))
+
+    def test_cancelled_only_after_the_owners_notice_was_tried_in_an_earlier_run(self):
+        self.assertEqual(self.run_act([self.job("7", None, warned=NOW - 600)]), [])  # no notice tried
         self.assertEqual(
             self.run_act([self.job("7", NOW - 3600)], cancel_warn_hours=0), ["7"]
         )  # no warning step

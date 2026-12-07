@@ -622,10 +622,10 @@ class RunTests(unittest.TestCase):
             self.assertFalse([p for p in posted if "삭제 예정" in p[1] and p[0] == "UALICE"])
 
     def test_the_cleanup_reads_who_was_told_and_a_list_that_grew_is_told_again(self):
-        """Owner 2026-12-06: the cleanup removes a file only once a notice reached its
-        owner while it was listed, so what Slack took is exported for it, and a person
-        whose DM failed or who has no Slack member is no record: nothing of theirs goes.
-        Entries listed after the last notice are told again, a week apart at least."""
+        """The cleanup removes a file only once a notice was tried while it was listed
+        (owner 2026-12-07: delivered or not), so when each was first tried is exported for
+        it, and whom it did not reach (a DM that failed, no Slack member). Entries listed
+        after the last notice are told again, a week apart at least."""
         prom = site()
         due = NOW + 14 * disk_report.DAY
 
@@ -647,8 +647,14 @@ class RunTests(unittest.TestCase):
                 self.run_disk(prom, state=d)
                 first = Path(told).read_text()
                 self.assertIn(f'{disk_report.PURGE_TOLD}{{scratch_host="gpu8",user="alice"}} {NOW}', first)
-                self.assertNotIn('user="bob"', first, "the DM failed: no record")
-                self.assertNotIn('user="zed"', first, "no Slack member: no record")
+                self.assertNotIn(f'{disk_report.PURGE_MISSED}{{scratch_host="gpu8",user="alice"}}', first)
+                for user in ("bob", "zed"):  # his DM failed; zed has no Slack member
+                    self.assertIn(
+                        f'{disk_report.PURGE_TOLD}{{scratch_host="gpu8",user="{user}"}} {NOW}', first
+                    )
+                    self.assertIn(f'{disk_report.PURGE_MISSED}{{scratch_host="gpu8",user="{user}"}} 1', first)
+                self.run_disk(prom, state=d, now=NOW + disk_report.DAY)
+                self.assertEqual(Path(told).read_text(), first, "a retry does not move the first attempt")
                 # entries listed since, three days on: not yet again
                 listed(NOW + 2 * disk_report.DAY)
                 posted, _, _ = self.run_disk(prom, state=d, now=NOW + 3 * disk_report.DAY)

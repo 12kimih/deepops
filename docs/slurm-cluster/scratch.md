@@ -107,15 +107,17 @@ what is listed and what goes.)
    the list and the notice (a folder whose group cannot be read counts as busy). On that
    date it goes even if jobs still run. When Slurm cannot be read, nothing is removed
    that day.
-5. And only once its owner was told (`scratch_space_purge_requires_notice`, on by
+5. And only after a notice (`scratch_space_purge_requires_notice`, on by
    default): the notice is the usage report's DM (`roles/slurm_usage_report`), which
-   records each one Slack took and exports when
+   records when each was first tried and exports it
    (`slurm_usage_report_purge_told_timestamp_seconds{scratch_host, user}`); the cleanup
-   reads that record from Prometheus. A unit goes when a notice was delivered while it
-   was listed and `cluster_user_grace_days` or more ago. A person with no Slack member,
-   or whose DM failed, loses nothing until one is delivered: their units stay listed
-   past their date, counted in `scratch_space_purge_untold_files{user}`, and the usage
-   report tells them at its next run; entries listed after a person's last notice are
+   reads that record from Prometheus. A unit goes when a notice was first tried while it
+   was listed and `cluster_user_grace_days` or more ago, delivered or not: one that
+   reached no one (no Slack member, a DM that failed) is tried again at each run,
+   exported (`slurm_usage_report_purge_undelivered{scratch_host, user}`), and the
+   cleanup's journal says so beside each unit it removes. Units with no notice tried yet
+   stay listed past their date, counted in `scratch_space_purge_untold_files{user}`;
+   entries listed after a person's last notice are
    told again a week later at the earliest and wait the grace period from then. While
    the record cannot be read (`scratch_space_purge_notice_known` 0: no Prometheus, the
    usage report not deployed) nothing is removed.

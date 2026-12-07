@@ -94,11 +94,11 @@ Evidence: In 1h, Units.
 
 {sender} on {host} could not tell people who are not linked to Slack (severity `warning`)
 
-They were due a notice and were not told, so no rule acts on them on that notice. Link each one (`slack` in people.yml, then the people deploy), or act yourself.
+They were due a notice and were not told; a measure the notice announces (a cancel, a removal) still comes at its time. Link each one (`slack` in people.yml, then the people deploy), or tell them yourself.
 
 Evidence: Not linked, DMs in 1h.
 
-Why: A DM meant for a person not linked to Slack (no member ID: people.yml's slack, or the email lookup): Slack.dm counts it by login and raises, so nobody records it as told and no rule's step that needs its notice delivered follows (the I/O and idle-GPU cancels, the scratch and shared data removals wait). Counted again at each run that is due to tell them, so it fires while it goes on.
+Why: A DM meant for a person not linked to Slack (no member ID: people.yml's slack, or the email lookup): Slack.dm counts it by login and raises. A rule's measure follows the attempt all the same (the I/O and idle-GPU cancels, the scratch and shared data removals: cluster_tools.notices attempt). Counted again at each run that is due to tell them, so it fires while it goes on.
 
 ### SlackChannelPostsHigh
 

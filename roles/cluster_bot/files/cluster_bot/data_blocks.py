@@ -5,7 +5,7 @@ file name and an error are the home server's answer: each escaped into the text
 from cluster_tools import dates, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.enforcement import REPORT_ONLY
 from cluster_tools.render import size
-from cluster_tools.slack import escape
+from cluster_tools.slack import UNTOLD, escape
 
 from .blocks import field
 
@@ -82,9 +82,11 @@ LOG, LOGGED = "data-log", "cluster_data_logged"
 WOULD_LOG, WOULD_LOGGED = "data-would-log", "cluster_data_would_logged"
 
 
-def removed_admin(path, stale_days, grace_days):
-    """The data removal log's line on a removed entry (English)."""
-    return f"Removed {escape(path)}: no file read in {stale_days} days, nor within {grace_days} days of the notice"
+def removed_admin(path, stale_days, grace_days, untold=False):
+    """The data removal log's line on a removed entry (English); UNTOLD: the notice before
+    it reached no one."""
+    return (f"Removed {escape(path)}: no file read in {stale_days} days, nor within {grace_days} days of the notice"
+            + (f" ({UNTOLD})" if untold else ""))  # fmt: skip
 
 
 def failed_removal_admin(path, error):

@@ -31,14 +31,14 @@ marked so in the list and the metrics, and goes on that date whatever runs then 
 a standing exemption). When Slurm cannot be read, nothing is removed that run. The
 clock must be one the filesystem records: on a noatime mount the access clock is unknown
 (cleanup.clock_known), and then nothing is listed or removed.
-A unit goes only once its owner was told: the notice that it is listed is a DM sent
-elsewhere (cluster_tools.usage_report --disk), which records each one Slack took and
-exports when (TOLD, read from Prometheus). A unit is removed when that record shows a
-notice delivered while it was on the list and grace_days or more ago; a person
-without one (no Slack member, a DM that failed) loses nothing and is counted
-(scratch_space_purge_untold_files) until a notice reaches them, and when the record
-cannot be read nothing is removed that run (owner 2026-12-06: a notice promised must
-have been delivered; notice_required false is for a site that sends none).
+A unit goes only after a notice: the DM that it is listed is sent elsewhere
+(cluster_tools.usage_report --disk), which records when each was first tried and exports
+it (TOLD, read from Prometheus). A unit is removed when that record shows a notice tried
+while it was on the list and grace_days or more ago, delivered or not (owner 2026-12-07:
+every measure runs even when its notice could not be delivered; the run says whose did
+not arrive, MISSED). Files with no such notice yet stay and are counted
+(scratch_space_purge_untold_files), and when the record cannot be read nothing is
+removed that run (notice_required false is for a site that sends none).
 With above_fill (a fraction of the filesystem; null: off), a unit whose date has come
 goes only while the filesystem is fuller than that: the units unused longest first,
 each counted off the fill by its size, until the fill is at the level or below; the
@@ -122,6 +122,7 @@ from .prom import key, render
 from .prometheus import Error as PrometheusError
 from .prometheus import Prometheus
 from .render import size
+from .slack import UNTOLD
 
 DAY = 86400
 LIST_NAME = ".purge-list"
@@ -141,7 +142,7 @@ CONFIG_KEYS = {
     "textfile": str,
 }
 # notice_required (true): a unit goes only once its owner's notice is recorded as
-# delivered; prometheus_url, where that record is read; notice_host, this host as the
+# tried; prometheus_url, where that record is read; notice_host, this host as the
 # record names it (none: any host's record of the person counts). mode: enforce or
 # report (cluster_tools.enforcement). clock: cluster_tools.cleanup CLOCKS. markers: the
 # names that make the directory holding one whole (null: MARKERS). mixed: split or keep. keep_marker: a
@@ -166,9 +167,11 @@ CONFIG_DEFAULTS = {"notice_required": True, "prometheus_url": "", "notice_host":
                    "above_fill": None}  # fmt: skip
 # The state file's layout: 2 since the cleanup removes by unit (2026-12-06).
 STATE_VERSION = 2
-# When each person's latest notice of their listed files was delivered, as the sender
-# exports it (cluster_tools.usage_report purge_notices): {scratch_host, user}.
+# When each person's latest notice of their listed files was first tried, and 1 for whom
+# it reached no one, as the sender exports them (cluster_tools.usage_report
+# purge_notices): {scratch_host, user}.
 TOLD = "slurm_usage_report_purge_told_timestamp_seconds"
+MISSED = "slurm_usage_report_purge_undelivered"
 # The refresh watch, gone with the owner's decision (refreshing access times is allowed).
 CONFIG_RETIRED = {"burst_files": "2026-11-29", "burst_share": "2026-11-29", "burst_window": "2026-11-29"}
 
@@ -214,22 +217,24 @@ class Host:
         return {j["user_name"] for j in jobs if vocab.job_holds(j["job_state"])}
 
     def told(self, cfg):
-        """{login: when their latest notice of listed files was delivered}, or None when
-        the record cannot be read (no Prometheus set, no answer): the purge then removes
-        nothing."""
+        """{login: (when their latest notice of listed files was first tried, whether it
+        reached no one)}, or None when the record cannot be read (no Prometheus set, no
+        answer): the purge then removes nothing."""
         if not cfg["prometheus_url"]:
             return None
         try:
-            rows = Prometheus(cfg["prometheus_url"]).query(TOLD)
+            tried, lost = (Prometheus(cfg["prometheus_url"]).query(name) for name in (TOLD, MISSED))
         except PrometheusError:
             return None
+
+        def mine(rows):
+            return [(r["metric"]["user"], float(r["value"][1])) for r in rows if r["metric"].get("user")
+                    and (not cfg["notice_host"] or r["metric"].get("scratch_host") == cfg["notice_host"])]  # fmt: skip
+
+        missed = {user for user, _ in mine(lost)}
         out = {}
-        for r in rows:
-            m = r["metric"]
-            if cfg["notice_host"] and m.get("scratch_host") != cfg["notice_host"]:
-                continue
-            if m.get("user"):
-                out[m["user"]] = max(out.get(m["user"], 0.0), float(r["value"][1]))
+        for user, at in mine(tried):
+            out[user] = (max(out.get(user, (0.0,))[0], at), user in missed)
         return out
 
     def fill(self, root):
@@ -707,8 +712,8 @@ def remove(host, cfg, due, now, check, say):
     untold: {login: files kept for want of a notice}, known: whether the notices' record
     was read, would: files a run on report would have removed, would_bytes}. A unit of
     a person with a running job is deferred once instead; nothing goes when Slurm is
-    unreadable. With notice_required a unit goes only when its owner's notice was
-    delivered while it was listed and grace_days or more ago (Host.told); nothing goes
+    unreadable. With notice_required a unit goes only when its owner's notice was first
+    tried while it was listed and grace_days or more ago (Host.told); nothing goes
     when that record cannot be read. With above_fill the units whose date has come are
     taken unused longest first and go only while the filesystem is fuller than it, each
     counted off the fill by its size (the rest kept: fill_kept); nothing goes when the
@@ -726,8 +731,8 @@ def remove(host, cfg, due, now, check, say):
     told = host.told(cfg) if cfg["notice_required"] and acts else {}
     if told is None:
         if ready:
-            say("the record of delivered notices could not be read: nothing is removed this run "
-                "(a file goes only once its owner was told)")  # fmt: skip
+            say("the record of the notices could not be read: nothing is removed this run "
+                "(a file goes only after a notice)")  # fmt: skip
         out["known"] = False
         return out
     used_bytes = total_bytes = None
@@ -766,11 +771,11 @@ def remove(host, cfg, due, now, check, say):
         return f"{holders[0]} (a member of {rel[0]})" if holders else None
 
     for path in ready:
-        entry = due[path]
+        entry, missed = due[path], False
         if not entry.get("ident"):
             continue  # kept from a cut-short walk: removed only once a walk has seen it again
         if cfg["notice_required"] and acts:
-            at = told.get(entry["user"])
+            at, missed = told.get(entry["user"], (None, False))
             if at is None or at < listed_at(entry, grace) or at + grace > now:
                 untold[entry["user"]] += entry.get("files", 1)
                 continue
@@ -789,7 +794,7 @@ def remove(host, cfg, due, now, check, say):
             if used_bytes is not None:
                 used_bytes -= entry.get("bytes", 0)
             continue
-        say(f"remove {label(path, entry)}")
+        say(f"remove {label(path, entry)}" + (f" ({UNTOLD})" if missed else ""))
         if not check:
             try:
                 why = host.remove_unit(cfg["root"], path, entry, judge_for(cfg, {**entry, "path": path}, now),
@@ -821,7 +826,7 @@ def remove(host, cfg, due, now, check, say):
                 say(f"remove the emptied directory {escape(d)}")
                 d = os.path.dirname(d)
     for login, n in sorted(untold.items()):
-        say(f"keep {n} files of {login} whose date has come: no notice delivered while they were listed, "
+        say(f"keep {n} files of {login} whose date has come: no notice tried while they were listed, "
             f"{cfg['grace_days']} days ago or more")  # fmt: skip
     for login, n in sorted(fill_kept.items()):
         say(

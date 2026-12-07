@@ -201,9 +201,9 @@ class Error(RuntimeError):
 class NotDelivered(Error):
     """A DM that reached no one: the person is not linked to Slack (no member ID), or
     the run is a dry run (printed, never sent). Slack.dm raises it, the one place that
-    can confirm a delivery, so no caller records a person as told, and no rule's step
-    that needs its notice delivered follows, on a DM nobody received. CODE: "unlinked"
-    or "dry_run"."""
+    can confirm a delivery, so no caller records a person as told on a DM nobody received
+    (a measure that follows a notice goes by its attempt, cluster_tools.notices). CODE:
+    "unlinked" or "dry_run"."""
 
 
 class DailyLog:
@@ -552,13 +552,36 @@ class Slack:
         a run goes (cluster_tools.usage_report --to), which tells no one anything."""
         return self.call("conversations.open", users=member)["channel"]["id"]
 
-    def dm(self, member, text, blocks=None, *, kind, login, log=True, thread_ts=None):
+    def dm(self, member, text, blocks=None, *, kind, login, log=True, thread_ts=None, untold=False):
+        """_dm. With UNTOLD it tells of a measure taken though the notice before it reached no
+        one (cluster_tools.notices.attempt): the log says so, whether this DM arrives or not."""
+        try:
+            return self._dm(
+                member, text, blocks, kind=kind, login=login, log=log, thread_ts=thread_ts, untold=untold
+            )
+        except Error:
+            if untold and not self.dry_run:
+                print(f"dm {kind} {login}: {UNTOLD}, nor was this", file=sys.stderr)
+                if log and self.dm_log is not None:
+                    self._log_dm(kind, login, rich.message(text, blocks or None), "", untold)
+            raise
+
+    def _log_dm(self, kind, login, msg, link, untold):
+        try:
+            self.dm_log.record(self, dm_log_entry(kind, login, msg, link, untold))
+        except (Error, OSError) as e:
+            self._count(kind, "log_failed")
+            print(
+                f"slack: the DM to {login} ({kind}) was {'sent' if link else 'not sent'}; logging it failed: {e}",
+                file=sys.stderr,
+            )
+
+    def _dm(self, member, text, blocks, *, kind, login, log, thread_ts, untold):
         """A direct message to MEMBER (a member ID) about KIND for LOGIN, in the thread of
         an earlier one with THREAD_TS; (channel, ts), once Slack answered ok with both.
         It is delivered only then: with no MEMBER (LOGIN not linked to Slack: counted
         as unlinked, for the administrators' SlackDmUnlinked) or in a dry run (printed)
-        it raises NotDelivered, so a caller records no notice and nothing that rests on
-        one follows.
+        it raises NotDelivered, so a caller records nobody as told.
         With log and a dm_log (DmLog), the log gets the message as sent, under a line
         naming the kind, the login and a link (dm_log_entry). The log failing is said on
         stderr, never undoes or repeats the sent DM. With counts (DmCounts), each DM counts
@@ -584,10 +607,11 @@ class Slack:
         if logged and not self.dry_run:
             try:
                 link = self.call("chat.getPermalink", channel=channel, message_ts=ts).get("permalink", "")
-                self.dm_log.record(self, dm_log_entry(kind, login, msg, link))
             except (Error, OSError) as e:
                 self._count(kind, "log_failed")
                 print(f"slack: the DM to {login} ({kind}) was sent; logging it failed: {e}", file=sys.stderr)
+            else:
+                self._log_dm(kind, login, msg, link, untold)
         return channel, ts
 
     def _count(self, kind, result):
@@ -643,9 +667,15 @@ def mentions(msg):
     return found["person"], found["group"]
 
 
-def dm_log_line(kind, login, link=""):
-    """The line heading one logged DM: what kind, to whom, a link to it."""
-    return f"`{escape(kind)}` to **{escape(login)}**" + (f"  <{link}|open>" if link else "")
+# What the administrators' records say of a measure whose notice reached no one.
+UNTOLD = "notice before it not delivered"
+
+
+def dm_log_line(kind, login, link="", untold=False):
+    """The line heading one logged DM: what kind, to whom, a link to it; UNTOLD: the
+    measure it tells of followed a notice nobody got."""
+    head = f"`{escape(kind)}` to **{escape(login)}**" + (f"  <{link}|open>" if link else "")
+    return head + (f" ({UNTOLD})" if untold else "")
 
 
 def copies(head, messages):
@@ -663,10 +693,10 @@ def copies(head, messages):
     return out
 
 
-def dm_log_entry(kind, login, msg, link=""):
+def dm_log_entry(kind, login, msg, link="", untold=False):
     """The log's replies [(text, blocks)] for the DM MSG (rich.message, as dm() sent it):
     dm_log_line, then the DM as it was (copies())."""
-    return copies(dm_log_line(kind, login, link), [msg])
+    return copies(dm_log_line(kind, login, link, untold), [msg])
 
 
 def _retry_after(error):

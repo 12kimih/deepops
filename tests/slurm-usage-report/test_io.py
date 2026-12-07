@@ -589,14 +589,29 @@ class IoCancel(unittest.TestCase):
             _, calls, _ = self.run_io(self.held(120), d, NOW + 1800)
             self.assertEqual(calls, self.CANCELS)
 
-    def test_a_warning_that_did_not_reach_them_cancels_nothing_and_goes_again(self):
+    def test_the_cancel_comes_its_lead_after_the_warning_was_first_tried(self):
+        """Owner 2026-12-07: every automatic measure runs even when its notice could not be
+        delivered: with Slack away throughout, or nobody linked, at the same time as ever."""
+        for how in ({"fail": True}, {"member": False}):
+            with self.subTest(how), tempfile.TemporaryDirectory() as d:
+                _, calls, saved = self.steps(d, 55, **how)
+                record = saved["holders"]["io alice /home"]
+                self.assertEqual(
+                    (calls, record["warned"], list(record["missed"])), ([], NOW + 1800, ["warned"])
+                )
+                _, calls, _ = self.run_io(self.held(60), d, NOW + 3600, **how)
+                self.assertEqual(calls, self.CANCELS)
+
+    def test_a_warning_nobody_got_goes_again_and_says_the_first_ones_time(self):
         with tempfile.TemporaryDirectory() as d:
-            _, calls, saved = self.steps(d, 90, fail=True)
-            self.assertEqual(calls, [])
-            self.assertIsNone(saved["holders"]["io alice /home"]["warned"])
-            posted, calls, _ = self.run_io(self.held(95), d, NOW + 95 * 60)
+            self.steps(d, 40, fail=True)
+            posted, calls, saved = self.run_io(self.held(45), d, NOW + 45 * 60)
             self.assertEqual((len(posted), calls), (1, []), "the warning, once Slack takes it")
-            _, calls, _ = self.run_io(self.held(125), d, NOW + 125 * 60)
+            self.assertIn(time.strftime("%H:%M", time.localtime(NOW + 3600)), posted[0][1])
+            self.assertEqual(saved["holders"]["io alice /home"]["missed"], {})
+            posted, calls, _ = self.run_io(self.held(50), d, NOW + 50 * 60)
+            self.assertEqual((posted, calls), ([], []), "once")
+            _, calls, _ = self.run_io(self.held(60), d, NOW + 3600)
             self.assertEqual(calls, self.CANCELS)
 
     def test_with_the_cancel_off_the_dm_goes_at_the_notices_time(self):
@@ -864,11 +879,6 @@ class IoCancel(unittest.TestCase):
             recorded = {}
             self.assertEqual([c["label"] for c in report.io_cancelled(cfg, recorded)], ["101", "102", "103"])
             self.assertEqual(report.io_cancelled(cfg, recorded), [], "named once")
-
-    def test_no_warning_delivered_means_no_cancel(self):
-        with tempfile.TemporaryDirectory() as d:
-            _, calls, _ = self.steps(d, 180, member=False)
-            self.assertEqual(calls, [])
 
     def test_off_tracks_but_never_acts(self):
         with tempfile.TemporaryDirectory() as d:
