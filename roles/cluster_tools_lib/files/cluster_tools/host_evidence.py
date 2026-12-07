@@ -596,17 +596,16 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
         for user, size in table.items():
             values[prom.key("host_evidence_user_memory_bytes", user=user, source=source)] = size
     for name, (result, detail) in failed_units(cfg["systemctl"]).items():
-        # "name" as node_exporter's unit series have it (prom.key takes the series' name first)
-        labels = {"name": name, "result": result, "detail": detail}
-        values[("host_evidence_unit_failed_info", tuple(sorted(labels.items())))] = 1
+        # "name" as node_exporter's unit series have it
+        values[prom.key("host_evidence_unit_failed_info", name=name, result=result, detail=detail)] = 1
     now = time.time() if now is None else now
     units = boot_units(cfg["systemctl"])
     for name in stopped_units(units):
-        values[("host_evidence_unit_stopped_info", (("name", name),))] = 1
+        values[prom.key("host_evidence_unit_stopped_info", name=name)] = 1
     uptime = time.clock_gettime(time.CLOCK_BOOTTIME) if uptime is None else uptime
     values.update(boot_facts(cfg, uptime))
     for name, ago in restarted_units(units, time.clock_gettime(time.CLOCK_MONOTONIC)).items():
-        values[("host_evidence_unit_restarted_timestamp_seconds", (("name", name),))] = int(now - ago)
+        values[prom.key("host_evidence_unit_restarted_timestamp_seconds", name=name)] = int(now - ago)
     values.update(part_times(prom.parse(read(cfg["textfile"]) or ""), now))
     values[prom.key("host_evidence_last_success_timestamp_seconds")] = int(now)
     return values

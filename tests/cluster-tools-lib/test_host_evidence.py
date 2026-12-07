@@ -168,6 +168,14 @@ class Units(unittest.TestCase):
                                  "home.mount": ("timeout", "timeout"),
                                  "killed.service": ("signal", "signal, signal 9")})  # fmt: skip
 
+    def test_the_next_run_reads_back_what_this_one_wrote(self):
+        h = Host(self)
+        (h.d / "prom").mkdir()
+        cfg = h.cfg(systemctl=h.command("systemctl", SYSTEMCTL))
+        first = he.collect(cfg, now=5)
+        Path(cfg["textfile"]).write_text(prom.render(first))
+        self.assertEqual(set(he.collect(cfg, now=6)), set(first))
+
     def test_no_failed_unit_and_a_systemctl_that_fails_are_no_series(self):
         h = Host(self)
         for script in ("exit 0\n", "exit 1\n"):

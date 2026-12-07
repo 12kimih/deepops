@@ -18,6 +18,12 @@ class Prom(unittest.TestCase):
         self.assertEqual(text.splitlines()[0], "a{} 1")
         self.assertEqual(prom.parse(text), {k: str(v) for k, v in values.items()})
 
+    def test_a_label_may_have_any_name(self):
+        """host-evidence writes a label called "name" (as node_exporter's unit series) and
+        reads its own file back: the first failed unit on a host ended every later run."""
+        values = {prom.key("m", name="a.service", labels="b", self="c"): 1}
+        self.assertEqual(prom.parse(prom.render(values)), {k: str(v) for k, v in values.items()})
+
     def test_parse_skips_comments(self):
         self.assertEqual(prom.parse("# HELP m x\n# TYPE m gauge\nm{} 2\n"), {prom.key("m"): "2"})
 
