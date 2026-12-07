@@ -463,6 +463,12 @@ class Agreement(unittest.TestCase):
             )
             self.assertEqual(row.state, "act")
 
+    def test_a_person_with_a_roles_limits_is_shown_their_own(self):
+        cfg = {"login": {"CPUQuota": "800%"}, "login_people": {"boss": {"CPUQuota": "1600%"}}}
+        with tempfile.TemporaryDirectory() as root:
+            limit = {user: rules.login(user, cfg, 1000, cgroup_root=root).limit for user in ("boss", "kim")}
+        self.assertEqual(limit, {"boss": "CPU 16개", "kim": "CPU 8개"})
+
     def test_the_queue_is_slurms_max_submit_with_array_tasks(self):
         jobs = {"jobs": [{"user_name": "kim", "account": "a", "job_state": ["PENDING"], "array_task_string": "0-8"},
                          {"user_name": "kim", "account": "a", "job_state": ["RUNNING"]}]}  # fmt: skip

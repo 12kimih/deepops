@@ -40,8 +40,9 @@ class WriteThrottles(unittest.TestCase):
 
     def test_the_user_slices_are_checked_before_they_are_written(self):
         text = (ROOT / "roles/cluster_tools/tasks/publish.yml").read_text()
-        refuse = text.index("cluster_tools_user_slice_limits | systemd_write_throttles | length == 0")
+        refuse = text.index("item.value | systemd_write_throttles | length == 0")
         self.assertLess(refuse, text.index("- name: Publish the per-user resource limits"))
+        self.assertLess(refuse, text.index("- name: Publish the limits of the people whose role has its own"))
 
     def test_no_role_writes_a_write_cap_itself(self):
         found = [

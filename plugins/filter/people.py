@@ -736,7 +736,8 @@ def _disk_limits(people, filesystems):
         site, by_role = _site_limits(mount, entry)
         out[mount] = {}
         for name, p in sorted(_active(people).items()):
-            limits = {**site, **_role_limits(mount, name, p.get("roles") or [], by_role),
+            limits = {**site, **_role_limits(f"disk_quota_filesystems[{mount}].roles", name, p.get("roles") or [],
+                                             by_role, "give that person their own disk_quota"),
                       **((p.get("disk_quota") or {}).get(mount) or {})}  # fmt: skip
             if any(limits.get(k) not in (None, "", 0, "0") for k in QUOTA_KEYS):
                 out[mount][name] = limits
@@ -771,16 +772,37 @@ def _site_limits(mount, entry):
     return {k: v for k, v in entry.items() if k in LIMIT_KEYS}, by_role
 
 
-def _role_limits(mount, name, held, by_role):
-    """The limits on MOUNT of the roles NAME holds (HELD) in BY_ROLE, merged: two roles
-    setting one key differently are refused, never one picked."""
+def _role_limits(setting, name, held, by_role, instead):
+    """The limits of the roles NAME holds (HELD) in BY_ROLE ({role: limits}, SETTING's),
+    merged: two roles setting one key differently are refused, never one picked, with
+    what to do INSTEAD."""
     out = {}
     for role in sorted(set(held) & set(by_role)):
         for k, v in by_role[role].items():
             if k in out and out[k] != v:
-                _filter_error(f"disk_quota_filesystems[{mount}].roles: {name} holds roles giving {k} "
-                              f"{out[k]!r} and {v!r}: give that person their own disk_quota")  # fmt: skip
+                _filter_error(f"{setting}: {name} holds roles giving {k} {out[k]!r} and {v!r}: {instead}")
             out[k] = v
+    return out
+
+
+def people_slice_limits(people, role_limits, today=None):
+    """{login: {uid, limits}} of the members whose roles have login limits of their own in
+    ROLE_LIMITS (cluster_tools_user_slice_role_limits, {role: {[Slice] directive: value}}):
+    the keys those roles set, over everyone's. A weight is refused: it is what shares a
+    busy node equally, so a higher quota takes only what others leave."""
+    where = "cluster_tools_user_slice_role_limits"
+    if not isinstance(role_limits, dict) or not all(isinstance(lim, dict) for lim in role_limits.values()):
+        _filter_error(f"{where} is role -> its limits ({{admin: {{CPUQuota: 1600%}}}}), not {role_limits!r}")
+    weights = sorted({k for lim in role_limits.values() for k in lim if "Weight" in str(k)})
+    if weights:
+        _filter_error(f"{where} sets {', '.join(weights)}: every person's weight stays equal")
+    out = {}
+    for name, p in sorted(_member(people, today).items()):
+        limits = _role_limits(
+            where, name, p.get("roles") or [], role_limits, "give both roles the same value"
+        )
+        if limits:
+            out[name] = {"uid": p["uid"], "limits": limits}
     return out
 
 
@@ -841,6 +863,7 @@ class FilterModule:
             "people_disk_quotas": people_disk_quotas,
             "people_disk_limited": people_disk_limited,
             "people_disk_unreported": people_disk_unreported,
+            "people_slice_limits": people_slice_limits,
             "people_check": people_check,
             "people_project_groups": people_project_groups,
             "people_projects_at": people_projects_at,

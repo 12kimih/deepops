@@ -179,6 +179,25 @@ class Derive(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(AnsibleFilterError):
                 people.people_disk_quotas(p, {"/": bad})
 
+    def test_login_limits_of_a_role_are_its_members(self):
+        from ansible.errors import AnsibleFilterError
+
+        p = copy.deepcopy(self.p)
+        p["dave"]["roles"] = ["admin"]
+        limits = {"admin": {"CPUQuota": "1600%"}, "docker": {"TasksMax": 9}}
+        got = people.people_slice_limits(p, limits)
+        self.assertEqual(got["dave"], {"uid": p["dave"]["uid"], "limits": {"CPUQuota": "1600%"}})
+        self.assertEqual(got["alice"]["limits"].get("TasksMax"), 9)
+        self.assertNotIn("bob", got)
+        self.assertEqual(people.people_slice_limits(p, {}), {})
+        p["dave"]["ends"] = "2020-01-01"
+        self.assertNotIn("dave", people.people_slice_limits(p, limits), "a role ends with the membership")
+        p["dave"].update(roles=["admin", "docker"], ends=None)
+        for bad in ({"admin": {"CPUQuota": "1%"}, "docker": {"CPUQuota": "2%"}}, {"admin": {"CPUWeight": 500}},
+                    {"admin": "1600%"}, ["admin"]):  # fmt: skip
+            with self.subTest(bad=bad), self.assertRaises(AnsibleFilterError):
+                people.people_slice_limits(p, bad)
+
     def test_limited_when_someone_is_on_some_hosts_filesystem(self):
         self.assertTrue(people.people_disk_limited(self.p, [{}, {"/": {}}]), "alice's own on /")
         self.assertFalse(people.people_disk_limited({}, [{"/data": {"block_hard": "2T"}}]), "no one")

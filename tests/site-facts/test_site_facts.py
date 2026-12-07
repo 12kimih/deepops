@@ -603,6 +603,17 @@ class LoginLimits(unittest.TestCase):
                 sf.facts(config)["login"], {"cpus": 2.5, "memory_gib": 0.5}, "an unset limit is left out"
             )
 
+    def test_a_roles_own_limits_beside_everyones(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp)
+            (config / "group_vars" / "slurm-login.yml").write_text(
+                'cluster_tools_user_slice_limits: {CPUQuota: "800%", TasksMax: 4096}\n'
+                'cluster_tools_user_slice_role_limits: {admin: {CPUQuota: "1600%"}}\n'
+            )
+            self.assertEqual(
+                sf.facts(config)["login"], {"cpus": 8, "tasks": 4096, "by_role": {"admin": {"cpus": 16}}}
+            )
+
     def test_the_directories_each_login_has_its_own_of(self):
         """roles/login_private_dirs' directories, public, only while its switch is on."""
         with tempfile.TemporaryDirectory() as tmp:

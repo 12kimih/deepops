@@ -10,6 +10,10 @@
 #  CPUQuota: "1200%"   # 12 cores
 #  MemoryMax: 64G
 #  TasksMax: 4096
+# Other limits for the holders of a role in people.yml, each key over everyone's. Never a
+# weight: with equal weights a higher quota takes only what the others leave.
+#cluster_tools_user_slice_role_limits: {}
+#cluster_tools_user_slice_role_limits: {admin: {CPUQuota: "2000%"}}  # example
 
 # Per-user disk quotas on the login nodes' local disks (roles/disk_quota; switch
 # slurm_enable_disk_quota): everyone in the roster, administrators too (their own
