@@ -69,6 +69,26 @@ def managed(root=ROOT):
     )
 
 
+def movers(root=ROOT):
+    """The playbooks that alone move a component others only depend on, first those the
+    rest refuse to run without: the one whose play moves the cluster_tools package
+    (cluster_tools_lib_move), then those another playbook imports with
+    <component>_only_if_missing."""
+    package, imported = set(), set()
+    for path in repo_files.tracked("playbooks", root=root):
+        if path.suffix not in (".yml", ".yaml"):
+            continue
+        plays = yaml_load.load(path.read_text())
+        for play in plays if isinstance(plays, list) else []:
+            variables = play.get("vars") or {} if isinstance(play, dict) else {}
+            if variables.get("cluster_tools_lib_move"):
+                package.add(path.relative_to(root).as_posix())
+            if play.get("import_playbook") and any(str(v).endswith("_only_if_missing") for v in variables):
+                target = (path.parent / play["import_playbook"]).resolve()
+                imported.add(target.relative_to(root.resolve()).as_posix())
+    return sorted(package) + sorted(imported - package)
+
+
 PLAYBOOK_PATH = re.compile(r"playbooks/[\w./-]+\.ya?ml")
 
 
