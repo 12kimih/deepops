@@ -199,8 +199,10 @@ with the distribution packages (podman 4.9 on Ubuntu 24.04), each named in
   read or a write, or least recently used first while the filesystem is above
   `container_storage_gc_max_used_percent`, never while that user runs the tool. Reads
   count only where the filesystem records them: on a noatime mount no store goes as
-  unused (`ContainerStorageCleanupClockUnknown`). A podman store is recreated empty for
-  its user, unless they left. `container_storage_gc_mode: report` removes nothing and
+  unused (`ContainerStorageCleanupClockUnknown`). What the store holds goes;
+  the user's directory stays, since they cannot make it again under a root-only parent
+  and Pyxis needs enroot's at every job end (only a user who left loses it, once
+  nothing of theirs runs there). `container_storage_gc_mode: report` removes nothing and
   logs what it would remove (the switch every cleanup shares). Its metrics feed the
   `ContainerStorageCleanupStale` alert; the disk itself is covered by the existing
   filesystem alerts. `container-storage-gc /etc/cluster-tools/container-storage-gc.json

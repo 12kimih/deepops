@@ -411,16 +411,15 @@ class ContainerStore(Timeline):
         for p in (image / "layer", image, image.parent):
             os.utime(p, (start, start))
         cfg = {"unused_days": GRACE, "max_used_percent": 100, "active_uids": None, "uid_min": 0,
-               "stores": [{"name": "podman", "kind": "podman", "config": str(conf), "recreate": True, "busy": ["podman"]}]}  # fmt: skip
+               "stores": [{"name": "podman", "kind": "podman", "config": str(conf), "busy": ["podman"]}]}  # fmt: skip
         removed = []
         for day in range(2 * GRACE):
             now = start + day * DAY + HOUR
-            before = os.lstat(image.parent).st_ino
+            before = image.exists()
             with quiet(), redirect_stdout(io.StringIO()):
                 container_gc.run(cfg, now=now, proc_root=f"{self.d}/proc", clock_known=lambda *a: (True, ""))
-            if os.lstat(image.parent).st_ino != before:
+            if before and not image.exists():
                 removed.append(day)
-                os.utime(image.parent, (now, now))  # the store made again is of that run
         self.assertEqual(removed, [GRACE])
 
 

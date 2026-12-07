@@ -15,20 +15,16 @@ container_storage_gc_items: >-
         'file:' ~ cluster_tools_lib_config_records ~ '/container_storage_gc.json'] }}
 # Each store: where its per-user path is set, and the programs that use it (matched as
 # prefixes of a process's names: its kernel name, argv[0], or the script an interpreter
-# runs, as enroot runs under bash). Each store is recreated empty for its user (not for
-# one who left the roster): roles/podman and roles/enroot make them under parents only
-# root may write to, where the user cannot make their own.
+# runs, as enroot runs under bash).
 _container_storage_gc_stores:
   - name: podman
     kind: podman
     config: /etc/containers/storage.conf
-    recreate: true
     busy: [podman, conmon, crun, slirp4netns, pasta, catatonit, buildah]
   - name: enroot-cache
     kind: enroot
     config: /etc/enroot/enroot.conf
     key: ENROOT_CACHE_PATH
-    recreate: true
     busy: [enroot, mksquashfs, unsquashfs]
 _container_storage_gc_cfg:
   mode: "{{ container_storage_gc_mode | enforcement_mode('container_storage_gc_mode') }}"
