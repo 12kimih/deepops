@@ -51,9 +51,7 @@ _cluster_tools_usage_active:
   # where their measure is (the container cleanup's count, the egress policy's metrics,
   # the host evidence's GPU processes).
   container-outside-slurm: "{{ slurm_enable_monitoring | bool and slurm_enable_container_storage_gc | bool }}"
-  container-login-node: "{{ slurm_enable_monitoring | bool and slurm_enable_container_storage_gc | bool }}"
   tunnel: "{{ slurm_enable_monitoring | bool and slurm_enable_egress_policy | bool }}"
-  exposed-port: "{{ slurm_enable_monitoring | bool and slurm_enable_egress_policy | bool }}"
   gpu-outside-job: "{{ slurm_enable_monitoring | bool }}"
   outbound-ssh: "{{ slurm_enable_monitoring | bool and slurm_enable_egress_policy | bool }}"
   # Judged on Slurm's allocation by an alert (rules/slurm.yml GpuJobPerNodeCount).
@@ -90,7 +88,6 @@ _cluster_tools_usage_cfg:
   ssh: "{{ {'on': true} if _cluster_tools_usage_active['ssh-rate'] else {} }}"
   # The rules an alert enforces, each by its id while the cluster runs it.
   person_alerts: >-
-    {{ ['container-outside-slurm', 'container-login-node', 'tunnel', 'exposed-port', 'gpu-outside-job',
-        'outbound-ssh', 'gpu-per-node'] | select('in', _cluster_tools_usage_active | dict2items | selectattr('value') | map(attribute='key'))
+    {{ ['container-outside-slurm', 'tunnel', 'gpu-outside-job', 'outbound-ssh', 'gpu-per-node'] | select('in', _cluster_tools_usage_active | dict2items | selectattr('value') | map(attribute='key'))
        | list }}
   warn_fraction: "{{ cluster_user_warn_fraction | float }}"

@@ -455,22 +455,17 @@ class RulesActive(unittest.TestCase):
             self.assertFalse(self.active(config)["disk"], "no one active is limited")
             self.assertTrue(all(isinstance(r["active"], bool) for r in sf.public(sf.facts(config))["rules"]))
 
-    def test_a_rule_says_whether_it_forbids_and_when_and_how_often_it_tells(self):
-        """Owner 2026-12-05: forbidden or only told is the rule's, said once
-        (cluster_tools.rules Rule.forbids); the docs state it, the alert's time and the
-        notice's repeat from the same sources as the tools."""
+    def test_a_rule_says_when_and_how_often_it_tells(self):
+        """The docs state the alert's time and the notice's repeat from the same sources
+        as the tools; whether a rule forbids is no field (owner 2026-12-07: none only tells)."""
         with tempfile.TemporaryDirectory() as tmp:
             rows = {r["id"]: r for r in sf.public(sf.facts(site(tmp)))["rules"]}
-        self.assertEqual(sorted(i for i, r in rows.items() if r["forbids"]),
-                         ["container-outside-slurm", "gpu-outside-job"])  # fmt: skip
+        self.assertNotIn("forbids", rows["tunnel"])
         self.assertEqual(
             {i: (rows[i]["alert"], rows[i]["after_seconds"], rows[i]["repeat_hours"])
-             for i in ("gpu-outside-job", "tunnel", "exposed-port", "container-outside-slurm",
-                       "container-login-node")},
+             for i in ("gpu-outside-job", "tunnel", "container-outside-slurm")},
             {"gpu-outside-job": ("GpuProcessOutsideJob", 900, 1), "tunnel": ("EgressTunnelRunning", 300, 1),
-             "exposed-port": ("EgressListenerExposed", 1800, 1),
-             "container-outside-slurm": ("ContainerOutsideSlurm", 0, 24),
-             "container-login-node": ("ContainerOutsideSlurm", 0, 24)},
+             "container-outside-slurm": ("ContainerOutsideSlurm", 0, 24)},
         )  # fmt: skip
         self.assertNotIn("alert", rows["disk"])
         self.assertEqual(rows["gpu-idle"]["repeat_hours"], 1)
@@ -484,8 +479,7 @@ class RulesActive(unittest.TestCase):
             rows = {r["id"]: r for r in sf.public(sf.facts(site(tmp)))["rules"]}
         self.assertEqual(
             {i: r["admins_after_seconds"] for i, r in rows.items() if "alert" in r},
-            {"container-outside-slurm": 86400, "container-login-node": 86400, "tunnel": 0,
-             "exposed-port": 0, "gpu-outside-job": None, "outbound-ssh": None, "gpu-per-node": None},
+            {"container-outside-slurm": 0, "tunnel": 0, "gpu-outside-job": None, "outbound-ssh": None, "gpu-per-node": None},
         )  # fmt: skip
         self.assertNotIn("admins_after_seconds", rows["disk"])
         # The administrators' own alert of the same matter, with its own condition: a
@@ -535,6 +529,21 @@ class RulesActive(unittest.TestCase):
             (86400, [{"alert": "MineSeen", "after_seconds": 300}]),
             "one with a condition of its own is the administrators' own, and another alert's is not this one's",
         )
+
+    def test_the_tunnel_rule_carries_its_programs_and_whether_they_are_blocked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp)
+            (config / "group_vars" / "all.yml").write_text(
+                "egress_policy_tunnel_programs_allowed: [tailscaled]\nslurm_enable_ingress_policy: true\n"
+            )
+            facts = sf.public(sf.facts(config))
+        got = next(r["values"] for r in facts["rules"] if r["id"] == "tunnel")
+        self.assertEqual(
+            (got["tunnel_programs_allowed"], got["egress_policy_mode"]), (["tailscaled"], "reject")
+        )
+        self.assertIn("cloudflared", got["tunnel_programs"])
+        self.assertNotIn("tailscaled", got["tunnel_programs"])
+        self.assertIs(facts["policy"]["ports_closed"], True)
 
     def test_the_io_rule_carries_its_figures_to_the_public_data(self):
         """Owner 2026-12-04: a notice typed "0.1초" and "5%" by hand; the rule's values hold

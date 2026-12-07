@@ -226,9 +226,8 @@ def _pick(item, share, gone, unnamed, unmeasured, by):
 
 
 def slow_words(at):
-    """What "slow" is, in figures: a mount's mean response (over SLOW_MINUTES, the
-    docs' rule page says) past AT seconds (SLOW_AT); the bare word only where
-    Prometheus names no figure."""
+    """What "slow" is, in figures: a mount's mean response (over SLOW_MINUTES) past AT
+    seconds (SLOW_AT); the bare word only where Prometheus names no figure."""
     return f"응답 시간 {at:g}초 초과" if at else "응답 지연"
 
 
@@ -291,8 +290,8 @@ def cancel_lines(jobs, at, after, now):
     """What the DM adds for a person whose sources JOBS (targets) the rule will cancel,
     as facts: the time held the cancel comes at (AFTER seconds), the clock time that is
     if they keep holding the mount (AT, its day too when not NOW's), and the jobs and processes. The cancel's guards (ladder.cancel_due,
-    MATERIAL) only ever spare a job, so the DM does not list them (owner 2026-12-05: the
-    conditions read as too many); the docs' rule page does."""
+    MATERIAL) only ever spare a job, so no text lists them (owner 2026-12-05: the
+    conditions read as too many)."""
     return [f"자동 취소: 누적 {span(after)} (지속 시 {dates.moment(at, now)})",
             *(f"- {source_name(j)}" for j in jobs)]  # fmt: skip
 
@@ -390,8 +389,8 @@ def dm_text(item, share, slow=(), window=0, cancel=()):
     long they held the mount within WINDOW seconds (what the rule's steps count), the two
     measures of holding it (their share against the rule's SHARE, the nodes whose reads
     or writes there were slow: SLOW), where it came from, and with CANCEL (cancel_lines)
-    the cancel ahead. How a share is estimated and what the cancel spares is the docs'
-    (the rule's page, linked from its name in the Home tab: rules.lines). Without WINDOW
+    the cancel ahead. The rule itself is the docs'
+    (its page, linked from its name in the Home tab: rules.lines). Without WINDOW
     (an earlier DM, which counted no time: cluster_bot.restyle) the time is left out."""
     held = f" 누적: {span(item['held'])} (최근 {span(window)})" if window else ""
     return "\n".join([

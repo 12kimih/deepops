@@ -93,8 +93,8 @@
       deepops_user_managers_failed_threshold {{ prometheus_user_managers_failed | int }}
 
 # The hosts Slurm runs jobs on, by the inventory: what tells a computing node from a
-# login node in a rule (a container outside Slurm is forbidden on the one and only
-# told of on the other, container-storage.yml). Slurm's own node series would do
+# login node in a rule (a container outside Slurm is forbidden on the one and allowed
+# on the other, container-storage.yml). Slurm's own node series would do
 # while slurmctld answers; the inventory says it whether or not it does.
 - name: Publish the computing nodes
   ansible.builtin.include_role:

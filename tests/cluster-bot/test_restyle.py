@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "roles/cluster_bot/files"),
                 str(ROOT / "tests/lib"), str(Path(__file__).parent)]  # fmt: skip
 import restyle_cases  # noqa: E402
-from cluster_bot import remove, restyle  # noqa: E402
-from cluster_tools import cards, emoji, rich, slack  # noqa: E402
+from cluster_bot import data_blocks, remove, restyle  # noqa: E402
+from cluster_tools import cards, emoji, maintenance_window, rich, slack  # noqa: E402
 from fake_slack import FakeChannel  # noqa: E402
 
 # A disk card part as cards.part wrote it before 2026-11-30: the mark before the name.
@@ -341,6 +341,28 @@ class Rules(unittest.TestCase):
             self.assertEqual(restyle.restyled(m)[1], [], "once")
         note = "한도 적용 시작: 2026-12-09"
         self.assertEqual(restyle.restyled({"text": note, "blocks": rich.blocks(note)})[1], [])
+
+    def test_a_dms_copy_says_the_rule_directly_as_todays(self):
+        """Owner 2026-12-07: no case where nothing happens, no edge of the implementation."""
+        start = maintenance_window.when("2026-12-09T02:00")
+        moved = maintenance_window.move_text(
+            start, start + 3600, [("/a", "/b")], {"cancel": ["1"], "pending": ["3"]}
+        )
+        earlier = moved.replace("점검 뒤에는 옛 경로 없음", "점검 뒤 시작 시 옛 경로 없음").replace(
+            "대기 중인 잡:", "점검 전 시간 제한 종료 잡: 취소 없음\n- `2`, `4`\n대기 중인 잡:")  # fmt: skip
+        self.assertNotEqual(earlier, moved)
+        for old, new in (
+            ("`n2` 외부 SSH 새 접속 거부 중 (같은 주소로 연속 30번, 그 뒤 분당 20번 초과)",
+             "`n2` 외부 SSH 새 접속 거부 중 (같은 주소로 분당 20번 초과)"),
+            ("공유 데이터 정리 완료: /d/x (60일 동안 읽기 없음, 알림 후 14일 동안도 읽기 없음).",
+             data_blocks.removed("/d/x", 60, 14)),
+            (earlier, moved),
+        ):  # fmt: skip
+            with self.subTest(old=old):
+                m, names = restyle.restyled({"text": old, "blocks": rich.blocks(old)})
+                shown = "\n".join(filter(None, (rich.markdown(b) for b in m["blocks"])))
+                self.assertEqual((names, m["text"], shown), (["today's words"], new, new))
+                self.assertEqual(restyle.restyled(m)[1], [], "once")
 
     def test_a_place_the_disk_report_no_longer_shows_goes_from_its_earlier_cards(self):
         """Owner 2026-12-02: a filesystem only counted (a login node's own disk) left the

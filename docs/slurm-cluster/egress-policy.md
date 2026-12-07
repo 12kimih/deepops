@@ -275,10 +275,11 @@ figures.
 All six are `severity: warning`: Alertmanager posts them to the Slack channel without
 the mention that critical alerts carry, so they never page; `EgressSshUserRejected`
 (`class: user`) goes to no channel, the administrators' is `EgressSshRejected`
-(`tests/monitoring-smoke` checks the routing). `EgressTunnelRunning` and
-`EgressListenerExposed` also tell the person they name, by DM, while they fire (their
-`user_rule` label; docs/slurm-cluster/slurm-monitor.md): the one who can stop the
-program or bind it to 127.0.0.1. A program in `egress_policy_tunnel_programs_allowed`
+(`tests/monitoring-smoke` checks the routing). `EgressTunnelRunning` also tells the
+person it names, by DM, while it fires (its `user_rule` label;
+docs/slurm-cluster/slurm-monitor.md): tunnel programs are forbidden.
+`EgressListenerExposed` is the administrators' alone: the ingress policy closes every
+port a person opens, so it fires only where that policy is missing. A program in `egress_policy_tunnel_programs_allowed`
 is in neither the metrics nor the alert, so nobody is told of it.
 
 ## Turning it on

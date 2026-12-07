@@ -158,10 +158,7 @@ class Language(unittest.TestCase):
              "labels": {"process": "python", "device": "nvidia0"}},
             {"rule": "container-outside-slurm", "host": "n1", "user": "alice",
              "labels": {person_alerts.CONTAINERS: 2.0, person_alerts.CONTAINER_DAYS: 14.0}},
-            {"rule": "container-login-node", "host": "n1", "user": "alice", "labels": {}},
             {"rule": "tunnel", "host": "n1", "user": "alice", "labels": {"process": "ngrok"}},
-            {"rule": "exposed-port", "host": "n1", "user": "alice",
-             "labels": {"process": "python", "port": "8888", "proto": "tcp", "address": "0.0.0.0"}},
             {"rule": "outbound-ssh", "host": "n1", "user": "alice",
              "labels": {person_alerts.SSH_LIMIT: (20.0, "minute", 30.0)}},
         ):  # fmt: skip

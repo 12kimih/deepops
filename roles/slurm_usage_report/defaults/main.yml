@@ -66,9 +66,8 @@ slurm_usage_report_io_schedule: "*:0/5"
 slurm_usage_report_ssh_schedule: "*:0/5"
 
 # The notices of the alerts that name a person (systemd OnCalendar, every 5 minutes): an
-# alert about what one person runs (a container outside Slurm, a tunnel program, a port
-# open to the outside; the rules with a user_rule label, roles/prometheus) is told to
-# that person by DM while it fires, again by its kind's tier (cluster_tools.
+# alert about what one person runs (a container outside Slurm, a tunnel program; the
+# rules with a user_rule label, roles/prometheus) is told to that person by DM while it fires, again by its kind's tier (cluster_tools.
 # person_alerts). The administrators read them in the DM log, no channel line.
 slurm_usage_report_alerts_schedule: "*:0/5"
 

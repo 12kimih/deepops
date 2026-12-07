@@ -311,7 +311,7 @@ An alert reaches only whoever can act on it, by its `class` label:
 |---|---|---|
 | (none): a fault | `HostDown`, `RaidCacheUnprotected` | Slack, reminded daily until fixed (a known fault awaiting a part: acknowledge it with an expiry, below) |
 | `backlog`: work waiting for a run | `ComponentNotDeployed`, `ComponentNeverDeployed`, `ComponentVersionNotPinned`, `HostHandChanges` | Slack when it begins, then at most twice a day with whatever joined or left since (its route's `group_interval` is half the reminder's interval), reminded daily like a fault: its members change as commits land and playbooks run, and each change said at once was a notice a commit. One alert a playbook (a component, a kind of hand change), the hosts in its command or its evidence |
-| `user`: a person's own state | `DiskQuotaOverWarnLevel`, `SshLoginRefused`, `ContainerOutsideSlurm` and `DiskQuotaProjectOverWarnLevel` with an owner | nowhere: the person is told by DM and on the status cards (`cluster_tools.notices`); dashboards keep the alert |
+| `user`: a person's own state | `DiskQuotaOverWarnLevel`, `SshLoginRefused`, and `DiskQuotaProjectOverWarnLevel` with an owner | nowhere: the person is told by DM and on the status cards (`cluster_tools.notices`); dashboards keep the alert |
 | `deadline`: a date coming | `TlsCertificateExpiring`, `PeopleFilesDueSoon` | once per stage, 30d info, 14d warning, 7d and 1d critical (`rules/deadlines.yml`, the one place the stages are set); past it, an outage reminded daily. A deadline that is a task, not an outage (a leaver's files), is one notice a week ahead at its alert's own severity |
 
 An alert about what one person runs carries `user_rule`, the rule of
@@ -322,21 +322,21 @@ one judgement: the expression and its `for` are written once, in the rule file
 (`cluster_tools.person_alerts` reads the firing `ALERTS`). The class still says whether
 the administrators see it:
 
-| Alert | `user_rule` | Stance | The person | The administrators |
+| Alert | `user_rule` | The rule | The person | The administrators |
 |---|---|---|---|---|
-| `ContainerOutsideSlurm` on a computing node | `container-outside-slurm` | forbidden | DM, daily (it is counted daily) | only once it has stayed a day (`ContainerOutsideSlurmUnattended`), or at once when no owner can be named |
-| `ContainerOutsideSlurm` on any other host | `container-login-node` | told | DM, daily | the same |
-| `EgressTunnelRunning` | `tunnel` | told | DM, hourly | Slack as before (security) |
-| `EgressListenerExposed` | `exposed-port` | told | DM, hourly | Slack as before (security) |
+| `ContainerOutsideSlurm` (computing nodes) | `container-outside-slurm` | forbidden | DM, daily (it is counted daily) | Slack, at the same time |
+| `EgressTunnelRunning` | `tunnel` | forbidden | DM, hourly | Slack, at the same time |
 | `GpuProcessOutsideJob` | `gpu-outside-job` | forbidden | DM, hourly | `GpuBusyWithoutJob`, once the card is busy with no job holding it |
-| `EgressSshUserRejected` | `outbound-ssh` | a limit | DM, hourly | `EgressSshRejected`, as before |
-| `GpuJobPerNodeCount` | `gpu-per-node` | told | DM, once per job and node | never (class user; nothing is cancelled) |
+| `EgressSshUserRejected` | `outbound-ssh` | a limit | DM, hourly | `EgressSshRejected` |
+| `GpuJobPerNodeCount` | `gpu-per-node` | a limit | DM, once per job and node | never (class user; nothing is cancelled) |
 
-The stance is the rule's, said once (`cluster_tools.rules`, `Rule.forbids`): what a
-forbidden rule names has to stop, and its DM ends with that line, its `usage` row and
-the docs' data (`site.json`, `rules[].forbids`) say it; a rule that only tells states
-the fact and no more. Nothing is stopped for the person either way. What the
-administrators hear is in the rule files too, and the docs' data read it from there.
+A rule forbids a thing or limits an amount; none only tells (owner 2026-12-07). What a
+forbidden rule names has to stop: its DM ends with that line and its `usage` row says
+it. A limit has a level of its own there (`cluster_tools.person_alerts`, `TEXTS`).
+Containers on a login node are allowed, and a port a person opens is closed from outside
+by the ingress policy: neither is a rule.
+
+What the administrators hear is in the rule files too, and the docs' data read it from there.
 Their alert of the same matter names the person's in its `person_alert` annotation, the
 one place the two are paired. One that reads the person's alert firing
 (`ALERTS{alertname="..."}`) passes that alert on: `rules[].admins_after_seconds` is its
@@ -347,7 +347,7 @@ person alone; `EgressSshRejected`: by host, at once) is listed in
 `rules[].admins_alerts` with its `for` and its words (`cluster_tools.person_alerts`,
 `ADMINS`): what it is about, and what reaches the person alone. A computing node is
 a host of the inventory's `slurm-node` group, which the Prometheus host publishes as
-`deepops_slurm_node` for the rule to tell the two apart. A container's DM states how
+`deepops_slurm_node` for the rule to read. A container's DM states how
 many run and the grace period (`container_storage_gc_unused_days`, which each host
 publishes with its count).
 

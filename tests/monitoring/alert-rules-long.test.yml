@@ -974,26 +974,6 @@ tests:
               summary: "The rolling update on ctl has not run for a day"
               description: "Its hourly timer stopped or fails: `systemctl status rolling-updates.timer rolling-updates.service` on ctl."
 
-  - name: a container outside Slurm whose owner was told for a day is the administrators'
-    interval: 1h
-    input_series:
-      - series: 'container_storage_gc_docker_unmanaged_stale{host="n2", instance="n2:9100", state="running", user="bob"}'
-        values: '1x30'
-    alert_rule_test:
-      - eval_time: 12h
-        alertname: ContainerOutsideSlurmUnattended
-        exp_alerts: []
-      - eval_time: 27h
-        alertname: ContainerOutsideSlurmUnattended
-        exp_alerts:
-          - exp_labels: {severity: warning, user: bob, host: n2, instance: "n2:9100"}
-            exp_annotations:
-              person_alert: ContainerOutsideSlurm
-              evidence: "Containers outside Slurm on the host: none. Past the grace period: bob running 1. Their jobs on the node: none holding a GPU."
-              dashboard: "d/node-exporter-hosts?var-nodename=n2&"
-              summary: "Containers of bob on n2 still run outside Slurm a day after they were told"
-              description: "`docker ps --filter label!=deepops.unit` on the host shows them. Stop them, and have the work run as a job (pyxis, or podman in a job; docs/container/podman.md)."
-
   - name: a leaver's files are said once a week before they are due, then as the task they are
     # Owner 2026-12-04: one notice 7 days ahead, on the deadlines' own stages; the 7d
     # and 1d stages are one alert (no second notice), and past the due time the task is
