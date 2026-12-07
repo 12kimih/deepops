@@ -13,8 +13,8 @@ person whose jobs' GPUs all stayed idle for the whole window gets a DM, once for
 such jobs, again at its tier's repeat while any stays idle (cluster_tools.notices).
 Each DM of the rule states its criterion, what was measured and what follows when
 (idle_text: owner 2026-12-05, a message that judges a job says by which figures).
-Can optionally cancel such jobs once idle for longer, each only after its owner was told
-and warned by DM in earlier runs, and tells the owner by DM once it is done.
+Can optionally cancel such jobs once idle for longer, each only after the notice and the
+warning to its owner were tried in earlier runs, and tells the owner by DM once it is done.
 
 With --weekly it posts the week instead: the GPU-hours jobs held and how many sat idle,
 the top people by each as text. Seeing it is the point: no job is touched. Someone who
@@ -800,7 +800,7 @@ def load_config(path):
     if not all(isinstance(m, str) and m.startswith("/") for m in cfg["io_mounts"]):
         raise ConfigError(f"{path}: io_mounts are the measured mounts' paths")
     if cfg["cancel_after_hours"] > 0:
-        # A job is cancelled only after its owner was told in an earlier run, so the
+        # A job is cancelled only after its owner's notice was tried in an earlier run, so the
         # policy needs room between turning idle and being cancelled.
         if cfg["cancel_after_hours"] <= cfg["idle_hours"]:
             raise ConfigError(f"{path}: cancel_after_hours must exceed idle_hours")
@@ -1157,7 +1157,14 @@ def disk(cfg, args):
     if not quiet:
         write_atomic(
             path,
-            json.dumps({"users": cache, "told": told, "purge_told": state.get("purge_told", {})}),
+            json.dumps(
+                {
+                    "users": cache,
+                    "told": told,
+                    "purge_told": state.get("purge_told", {}),
+                    "purge_missed": state.get("purge_missed", {}),
+                }
+            ),
             mode=0o600,
         )
     if failures:
@@ -1231,7 +1238,7 @@ def io(cfg, args):
     they have jobs the cancel would take (io_report.targets), those and the cancel's
     time. That DM is the cancel's warning, on the ladder every cancelling rule shares
     (cluster_tools.ladder): once they held the mount io_cancel_after_hours, and the
-    warning reached them io_cancel_warn_hours ago at least, in an earlier run, those
+    warning was first tried io_cancel_warn_hours ago at least, in an earlier run, those
     jobs are cancelled and they are told that instead of the notice again. Their login
     processes on this node are sources like their jobs (name_logins: named by process
     where io_login_host says which node this is) and are ended the same way (io_cancel;
@@ -1321,7 +1328,8 @@ def io(cfg, args):
                                 "is not ended: its I/O was not measured (a /proc/<pid>/io or the user slice's io.stat unread)")  # fmt: skip
     for key, record in records.items():
         if now_held[key]["held"] < after - warn:
-            record["warned"] = None  # under the warning's step again: the next one is new
+            # under the warning's step again: the next one is new
+            record["warned"], record["missed"] = None, {}
     # A warning not yet given goes now, whatever the repeat says of the notice before it.
     warnings = {k for k, r in records.items() if jobs[k] and ladder.warn_due(r, now, after, warn)}
     keys = set(notices.due([io_report.user_key(p) for p in people], told, now,
@@ -1345,7 +1353,10 @@ def io(cfg, args):
         only_said = [j for j in jobs[key] if not enforced(j)]
         if real:
             cancel += io_report.cancel_lines(
-                real, max(ladder.at(records[key], after), now + warn), after, now
+                real,
+                max(ladder.at(records[key], after), (records[key].get("warned") or now) + warn),
+                after,
+                now,
             )
         if only_said:
             cancel += io_report.report_lines(only_said, after)
@@ -1372,6 +1383,7 @@ def io(cfg, args):
         gone = [j for j in jobs[key] if enforced(j) and io_cancel(j, item, failures, mode_of(j))]
         if not gone:
             continue
+        missed = "warned" in (records[key].get("missed") or {})
         del holders[key]
         for j in gone:
             label = j["job"] if "job" in j else f"프로세스 {j['comm']}"
@@ -1379,7 +1391,8 @@ def io(cfg, args):
         try:
             member = slack_id(item["user"], cfg, slack, cache)
             said = io_report.cancelled_text(item, gone, cfg["io_share"], slow(item), window, after)
-            slack.dm(member, *cards.notice("io-heavy", said), kind="io-cancelled", login=item["user"])
+            slack.dm(member, *cards.notice("io-heavy", said), kind="io-cancelled", login=item["user"],
+                     untold=missed)  # fmt: skip
         except NotDelivered:
             pass  # not linked: counted for SlackDmUnlinked
         except (RuntimeError, OSError) as e:
@@ -1388,17 +1401,19 @@ def io(cfg, args):
         key = io_report.user_key(item)
         if key not in keys or key in going or preview:
             continue
-        try:
-            member = slack_id(item["user"], cfg, slack, cache)
+
+        def send(item=item, key=key):
             kind = "io-cancel-warning" if jobs[key] else "io"
-            slack.dm(member, *cards.notice("io-heavy", text(item)), kind=kind, login=item["user"])
+            slack.dm(slack_id(item["user"], cfg, slack, cache), *cards.notice("io-heavy", text(item)),
+                     kind=kind, login=item["user"])  # fmt: skip
+
+        # With jobs to cancel it is the cancel's warning: a later run may follow it.
+        marks = [ladder.mark(records[key], "warned")] if jobs[key] else []
+        error = notices.attempt(marks, now, send, slack.token)
+        if error is None:
             told[key] = int(now)
-            if jobs[key] and not records[key].get("warned"):
-                records[key]["warned"] = now  # the cancel's warning: a later run may cancel
-        except NotDelivered:
-            pass  # not linked: not warned, so never cancelled; counted for SlackDmUnlinked
-        except (RuntimeError, OSError) as e:
-            failures.append(f"notifying {item['user']}: {e}")
+        elif not isinstance(error, NotDelivered):  # that is SlackDmUnlinked's
+            failures.append(f"notifying {item['user']}: {error}")
     recent = {k: v for k, v in (state.get("recent") or {}).items()
               if isinstance(v, dict) and now - v.get("t", 0) < RECENT_HOURS * 3600}  # fmt: skip
     for item in people:
@@ -1593,37 +1608,42 @@ def purge_notices(cfg, slack, cache, state, now, preview):
     """Tell each person once per removal date of the scratch cleanup (cluster_tools.
     scratch_space) in a DM (it is their files going, not a disk card), and again, a
     week apart at least, when their list grew since: the cleanup removes a file only
-    once a notice reached its owner while the file was listed. What Slack took is the
-    record (purge_told), exported for the cleanup to read (purge_told_textfile); a DM
-    that failed, or a person with no Slack member, is no record, so nothing of theirs
-    goes. The failures, as text."""
+    once a notice was tried while the file was listed. The record (purge_told: when each
+    was first tried, purge_missed: why nobody got it, notices.attempt) is exported for
+    the cleanup to read (purge_told_textfile); one nobody got is tried again each run.
+    The failures, as text."""
     purge = disk_report.collect_purge(Prometheus(cfg["prometheus_url"]))
-    told = state.setdefault("purge_told", {})
+    told, missed = state.setdefault("purge_told", {}), state.setdefault("purge_missed", {})
     entries = {disk_report.purge_key(k, e): (k, e) for k, e in purge["due"].items()}
     keys = set(notices.due(
         list(entries), told, now, notices.repeat_seconds("scratch-purge"), forget=disk_report.PURGE_FORGET
     ))  # fmt: skip
     last = disk_report.purge_told_at(told)
-    keys |= {key for key, (k, e) in entries.items() if disk_report.purge_again(e, last.get(k), now)}
+    again = {key for key, (k, e) in entries.items() if disk_report.purge_again(e, last.get(k), now)}
+    for key in set(missed) - set(told):
+        del missed[key]
     failures = []
+    keys |= again | (set(missed) & set(entries))
     for key in sorted(keys):
         if preview:
             continue
-        try:
+        if key in again and slack.token:
+            told.pop(key, None)  # a notice of its own, of the entries listed since
+
+        def send(key=key):
             k, entry = entries[key]
-            member = slack_id(k[1], cfg, slack, cache)
             text = disk_report.purge_dm_text(k, entry)
-            slack.dm(member, *cards.notice("scratch-purge", text), kind="scratch-purge", login=k[1])
-            told[key] = int(now)
-        except NotDelivered:
-            pass  # not linked: no record, so nothing of theirs is removed; SlackDmUnlinked
-        except (RuntimeError, OSError) as e:
-            failures.append(f"scratch cleanup notice {key}: {e}")
+            slack.dm(slack_id(k[1], cfg, slack, cache), *cards.notice("scratch-purge", text),
+                     kind="scratch-purge", login=k[1])  # fmt: skip
+
+        error = notices.attempt([(told, key, missed)], int(now), send, slack.token)
+        if error is not None and not isinstance(error, NotDelivered):  # that is SlackDmUnlinked's
+            failures.append(f"scratch cleanup notice {key}: {error}")
     if not preview and cfg.get("purge_told_textfile"):
         try:
-            write_textfile(cfg["purge_told_textfile"], disk_report.purge_told_metrics(told))
+            write_textfile(cfg["purge_told_textfile"], disk_report.purge_told_metrics(told, missed))
         except OSError as e:
-            failures.append(f"writing the record of delivered scratch cleanup notices: {e}")
+            failures.append(f"writing the record of the scratch cleanup notices: {e}")
     return failures
 
 
@@ -1689,6 +1709,13 @@ def io_recent(cfg, since):
     return [(m, sorted(said)) for m, said in sorted(mounts.items())]
 
 
+def untold(record):
+    """Whether no notice of the job of RECORD reached its owner: neither the reminder nor
+    the warning tried for it."""
+    tried = {k for k in ("notified", "warned") if record.get(k) is not None}
+    return bool(tried) and tried <= set(record.get("missed") or {})
+
+
 def act(report, cfg, slack, cache, now, failures):
     """Tell the people due a notice (report["due"]) about all their jobs leaving their GPUs
     idle at once, by DM, and cancel those idle too long, warning each person once ahead for all their jobs
@@ -1700,31 +1727,39 @@ def act(report, cfg, slack, cache, now, failures):
     owners = by_owner(report["idle"])
     limit, warn = cfg["cancel_after_hours"] * 3600, cfg["cancel_warn_hours"] * 3600
 
+    def going(j):
+        """J is cancelled this run: its owner's notice, and its warning, were tried in an
+        earlier one (cluster_tools.ladder, notices.attempt)."""
+        told = j["state"]["notified"]
+        return told is not None and told < now and ladder.cancel_due(j["state"], now, limit, warn)
+
+    ends = {id(j) for j in report["idle"] if going(j)}
+
     def to_warn(j):
         """J is due its last word before a cancel this run (the warning below)."""
-        return ladder.warn_due(j["state"], now, limit, warn)
+        return id(j) not in ends and ladder.warn_due(j["state"], now, limit, warn)
+
+    def tell(user, kind, jobs, dm_kind, key):
+        """One DM of KIND (idle_text) for JOBS, tried and recorded in each under KEY; why
+        nobody got it, or None."""
+
+        def send():
+            text = idle_text(kind, jobs, cfg, now)
+            slack.dm(
+                slack_id(user, cfg, slack, cache), *cards.notice("gpu-idle", text), kind=dm_kind, login=user
+            )
+
+        error = notices.attempt([ladder.mark(j["state"], key) for j in jobs], now, send, slack.token)
+        if error is not None and not isinstance(error, NotDelivered):  # that is SlackDmUnlinked's
+            failures.append(f"{'warning' if key == 'warned' else 'notifying'} {user}: {error}")
+        return error
 
     for user in report["due"]:
-        jobs = [j for j in owners[user] if not to_warn(j)]
+        jobs = [j for j in owners[user] if not to_warn(j) and id(j) not in ends]
         if not jobs:
-            continue  # the warning tells them, below
-        # Told means a DM reached them; only then may cancelling follow.
-        try:
-            member = slack_id(user, cfg, slack, cache)
-        except (RuntimeError, OSError) as e:
-            failures.append(f"looking up {user}: {e}")
-            continue
-        try:
-            text = idle_text("notice", jobs, cfg, now)
-            slack.dm(member, *cards.notice("gpu-idle", text), kind="idle", login=user)
-        except NotDelivered:
-            continue  # not linked: not told, so never cancelled; counted for SlackDmUnlinked
-        except (RuntimeError, OSError) as e:
-            failures.append(f"notifying {user}: {e}")
-            continue
-        report["told"][user] = now
-        for j in jobs:
-            j["state"]["notified"] = now
+            continue  # the warning, or the cancel's own DM, tells them, below
+        if tell(user, "notice", jobs, "idle", "notified") is None:
+            report["told"][user] = now  # else due again at the next run
 
     cancelled = []
     if cfg["cancel_after_hours"] <= 0:
@@ -1733,23 +1768,10 @@ def act(report, cfg, slack, cache, now, failures):
     # their jobs about to go, once each.
     for user, jobs in owners.items():
         ahead = [j for j in jobs if to_warn(j)]
-        if not ahead:
-            continue
-        try:
-            member = slack_id(user, cfg, slack, cache)
-            text = idle_text("warning", ahead, cfg, now)
-            slack.dm(member, *cards.notice("gpu-idle", text), kind="idle-cancel-warning", login=user)
-            for j in ahead:
-                j["state"]["warned"] = now
-        except NotDelivered:
-            pass  # not linked: not warned, so never cancelled; counted for SlackDmUnlinked
-        except (RuntimeError, OSError) as e:
-            failures.append(f"warning {user}: {e}")
+        if ahead:
+            tell(user, "warning", ahead, "idle-cancel-warning", "warned")
     for j in report["idle"]:
-        # Only once the owner was told, and warned, in an earlier run (cluster_tools.ladder):
-        # a lost state file or a failed message never turns into a cancel without warning.
-        told = j["state"]["notified"]
-        if told is None or told >= now or not ladder.cancel_due(j["state"], now, limit, warn):
+        if id(j) not in ends:
             continue
         if ladder.cancel(j["id"], "gpu-idle", failures, run, label=j["label"]):
             cancelled.append(j)
@@ -1757,7 +1779,8 @@ def act(report, cfg, slack, cache, now, failures):
         try:
             member = slack_id(user, cfg, slack, cache)
             text = idle_text("cancelled", jobs, cfg, now)
-            slack.dm(member, *cards.notice("gpu-idle", text), kind="idle-cancelled", login=user)
+            slack.dm(member, *cards.notice("gpu-idle", text), kind="idle-cancelled", login=user,
+                     untold=any(untold(j["state"]) for j in jobs))  # fmt: skip
         except NotDelivered:
             pass  # not linked: counted for SlackDmUnlinked
         except (RuntimeError, OSError) as e:

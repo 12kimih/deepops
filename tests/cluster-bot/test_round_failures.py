@@ -154,38 +154,32 @@ class SharedData(unittest.TestCase):
         self.assertNotIn("datasets/b", self.entries, "removed though its telling failed")
         self.assertEqual(self.round(81 * DAY)[0], [], "a removal is never tried twice")
 
-    def test_a_requester_not_linked_to_slack_is_not_told_so_loses_nothing(self):
-        """Owner 2026-12-06: nothing of a person's goes without a notice Slack confirmed.
-        A requester with no Slack member gets no notice (Slack.dm: NotDelivered), so the
-        entry is never removed on it; once linked, the notice goes and its grace starts."""
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        cfg = {**CFG, "data": {"stale_days": 60, "grace_days": 14, "seen": f"{tmp.name}/seen.json"}}
-        dms, linked = DMs(), {}
-        round_ = app.data_rounds(dms, self.feature, cfg, linked.get)
-        self.entries["datasets/a"] = {
-            "kind": "datasets",
-            "name": "a",
-            "requester": "x",
-            "state": "done",
-            "ended": 1,
-        }
-
-        def at(now):
-            with mock.patch.object(app.time, "time", lambda: now), mock.patch("sys.stderr", io.StringIO()):
-                round_()
-
-        for now in (0, 61 * DAY, 80 * DAY):
-            at(now)
-        self.assertIn("datasets/a", self.entries, "never told, never removed")
-        self.assertEqual(dms.sent, [])
-        linked["x"] = "UX"
-        at(81 * DAY)
-        self.assertEqual([(m, k) for m, _, _, k, _, _ in dms.sent], [("UX", "data-unused")])
-        at(94 * DAY)
-        self.assertIn("datasets/a", self.entries, "the grace counts from the notice delivered")
-        at(95 * DAY)
-        self.assertNotIn("datasets/a", self.entries)
+    def test_the_removal_follows_the_notice_tried_whether_or_not_it_arrived(self):
+        """Owner 2026-12-07: every automatic measure runs even when its notice could not be
+        delivered. The grace counts from the first attempt; a later one that arrives says
+        the same date; the removal log says when none did."""
+        for case, linked, broken, sent, untold in (
+            ("delivered", {"x": "UX"}, (), 1, False),
+            ("not linked", {}, (), 0, True),
+            ("Slack refuses throughout", {"x": "UX"}, {"UX"}, 0, True),
+        ):
+            with self.subTest(case), tempfile.TemporaryDirectory() as tmp:
+                cfg = {**CFG, "data": {"stale_days": 60, "grace_days": 14, "seen": f"{tmp}/seen.json"}}
+                dms = Flaky(broken)
+                entry = {"kind": "datasets", "name": "a", "requester": "x", "state": "done", "ended": 1}
+                self.entries["datasets/a"] = entry
+                with mock.patch.object(app, "DailyLog") as log, mock.patch("sys.stderr", io.StringIO()):
+                    for day in (0, 61, 62, 74):
+                        # A round of its own each time: the attempt is in the file, not the process.
+                        with mock.patch.object(app.time, "time", lambda day=day: day * DAY):
+                            app.data_rounds(dms, self.feature, cfg, linked.get)()
+                        self.assertIn("datasets/a", self.entries, day)
+                    with mock.patch.object(app.time, "time", lambda: 75 * DAY):
+                        app.data_rounds(dms, self.feature, cfg, linked.get)()
+                self.assertNotIn("datasets/a", self.entries)
+                self.assertEqual(len([s for s in dms.sent if s[3] == "data-unused"]), sent)
+                line = log.return_value.record.call_args.args[1][0][0]
+                self.assertEqual("(notice before it not delivered)" in line, untold)
 
 
 class Held(unittest.TestCase):

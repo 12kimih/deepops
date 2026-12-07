@@ -318,6 +318,21 @@ class DmLogTests(unittest.TestCase):
                 sender.dm("U1", "Job 42 ended.", kind="job", login="kim", log=log)
                 self.assertEqual(self.days(), [])
 
+    def test_a_measures_dm_says_in_the_log_that_the_notice_before_it_was_not_delivered(self):
+        self.assertEqual(slack.dm_log_line("io-cancelled", "kim", untold=True),
+                         "`io-cancelled` to **kim** (notice before it not delivered)")  # fmt: skip
+        client = slack.Slack("t", dm_log=mock.Mock())
+        with mock.patch("sys.stderr"), self.assertRaises(slack.NotDelivered):
+            client.dm("", "x", kind="io-cancelled", login="kim", untold=True)
+        line = client.dm_log.record.call_args.args[1][0][0]
+        self.assertIn(
+            "notice before it not delivered", line, "the DM itself reached no one either: still recorded"
+        )
+        client.dm_log.reset_mock()
+        with self.assertRaises(slack.NotDelivered):
+            client.dm("", "x", kind="io-cancelled", login="kim")
+        client.dm_log.record.assert_not_called()
+
     def test_a_failed_log_never_fails_the_sent_dm(self):
         sender = Sender(FakeChannel(no_history=True))
         sender.ch.add("x", "#alerts", bot=("BX", "AX"))

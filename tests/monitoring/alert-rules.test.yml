@@ -2867,7 +2867,7 @@ tests:
             exp_annotations:
               evidence: "Not linked, DMs in 1h: kim io-cancel-warning 1."
               summary: "slurm-usage-report on ctl could not tell people who are not linked to Slack"
-              description: "They were due a notice and were not told, so no rule acts on them on that notice. Link each one (`slack` in people.yml, then the people deploy), or act yourself."
+              description: "They were due a notice and were not told; a measure the notice announces (a cancel, a removal) still comes at its time. Link each one (`slack` in people.yml, then the people deploy), or tell them yourself."
       - eval_time: 5m
         alertname: SlackDmUnlinked
         exp_alerts:
@@ -2875,7 +2875,7 @@ tests:
             exp_annotations:
               evidence: "Not linked, DMs in 1h: kim io-cancel-warning 1, lee idle 1."
               summary: "slurm-usage-report on ctl could not tell people who are not linked to Slack"
-              description: "They were due a notice and were not told, so no rule acts on them on that notice. Link each one (`slack` in people.yml, then the people deploy), or act yourself."
+              description: "They were due a notice and were not told; a measure the notice announces (a cancel, a removal) still comes at its time. Link each one (`slack` in people.yml, then the people deploy), or tell them yourself."
 
   - name: more than 20 top-level posts in a channel within the hour warns, replies do not count
     interval: 5m

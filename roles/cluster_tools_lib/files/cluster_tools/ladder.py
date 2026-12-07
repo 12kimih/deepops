@@ -8,8 +8,9 @@ leaving their GPUs idle, people holding the shared disk while others wait).
 
 A record (a job, or a person on a disk) enters a rule's ladder when its condition first
 holds (since), is warned WARN seconds before AFTER, and is cancelled once AFTER has
-passed, only when the warning went out in an earlier run: a failed message or a lost
-state never turns into a cancel without warning. The clock is one of two. A condition
+passed, only when the warning was tried in an earlier run (cluster_tools.notices.attempt:
+delivered or not): a run that tried none, or a lost state, never turns into a cancel.
+One nobody got (missed) is tried again until the cancel. The clock is one of two. A condition
 that must hold without a break (idle GPUs) counts from when it began: a record whose
 condition stops holding leaves the ladder FORGET seconds after the last run that saw
 it, so one missed run or scrape gap does not reset its clock; one not seen for STALE
@@ -56,18 +57,24 @@ def track(ids, state, now, forget, stale, back=0, held=None):
 
 def warn_due(record, now, after, warn):
     """The job of RECORD is due its warning this run: AFTER and WARN (seconds) set, WARN
-    or less left before its cancel, and not warned yet."""
-    return bool(after > 0 and warn and now - record["since"] >= after - warn and not record.get("warned"))
+    or less left before its cancel, and not warned yet, or nobody got it."""
+    waits = not record.get("warned") or "warned" in (record.get("missed") or {})
+    return bool(after > 0 and warn and now - record["since"] >= after - warn and waits)
 
 
 def cancel_due(record, now, after, warn, lead=0):
     """The job of RECORD is cancelled this run: AFTER has passed since its condition
-    began, and its warning (when WARN is set) went out in an earlier run, LEAD seconds
-    ago or more."""
+    began, and its warning (when WARN is set) was first tried in an earlier run, LEAD
+    seconds ago or more."""
     if after <= 0 or now - record["since"] < after:
         return False
     warned = record.get("warned")
     return not warn or (warned is not None and warned < now and now - warned >= lead)
+
+
+def mark(record, key):
+    """RECORD's notice KEY as cluster_tools.notices.attempt marks it."""
+    return record, key, record.setdefault("missed", {})
 
 
 def at(record, after):

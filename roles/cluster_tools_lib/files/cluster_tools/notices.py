@@ -18,8 +18,20 @@ some days, so a daily run's weekly notice never slips a day. A key no longer cur
 stays in TOLD until FORGET seconds (by default REPEAT, less LEEWAY) have passed since its
 notice: a state that dips under its level for one run and comes back is not told again
 sooner than REPEAT (2026-12-03: forgetting at once re-told a person whose share hovered
-at the level every few runs). Python 3.9 or newer, standard library only.
+at the level every few runs).
+
+    error = attempt(marks, now, send, token)   a notice an automatic measure follows
+
+A measure (a cancel, a removal) comes its lead time after its notice was first tried,
+delivered or not (owner 2026-12-07): someone not linked to Slack, or Slack away, stops no
+rule. Each mark is (times, key, missed), dictionaries of the caller's state: the first
+attempt's time is times[key], which a retry never moves, and missed[key] says why nobody
+got it, until a retry does. The caller saves both before a later run may act, so a run
+that never tried, or whose record was lost, is no notice. Python 3.9 or newer, standard
+library only.
 """
+
+from .slack import NotDelivered
 
 # The tiers with a repeat, in hours by default (the site's notice_repeat_hours).
 DEFAULT_HOURS = {"resource": 1, "limit": 24, "warning": 168}
@@ -51,6 +63,28 @@ KINDS = {
     "maintenance-cancel": EVENT,
     "maintenance-move": EVENT,  # jobs working under a directory a window moves, with the new path
 }
+
+
+def attempt(marks, now, send, token=True):
+    """Try a notice with SEND() and record it in MARKS; None once it was delivered, else the
+    error. Without a TOKEN, or in a dry run, nothing was tried and nothing is recorded."""
+    if not token:
+        return NotDelivered("no Slack token: nobody is told", code="off")
+    error = None
+    try:
+        send()
+    except (RuntimeError, OSError) as e:  # slack.Error is a RuntimeError
+        if getattr(e, "code", None) == "dry_run":
+            return e
+        error = e
+    for times, key, missed in marks:
+        if told_at(times, key) is None:
+            times[key] = now
+        if error is None:
+            missed.pop(key, None)
+        else:
+            missed[key] = str(error)
+    return error
 
 
 def told_at(told, key):

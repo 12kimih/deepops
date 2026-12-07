@@ -8,7 +8,7 @@ class FakeDM:
     def dm_channel(self, member):
         return member
 
-    def dm(self, member, text, blocks=None, *, kind, login, log=True, thread_ts=None):
+    def dm(self, member, text, blocks=None, *, kind, login, log=True, thread_ts=None, untold=False):
         refuse_unlinked(member, kind, login)
         channel = self.dm_channel(member)
         ts = self.post(channel, text, blocks, thread_ts=thread_ts)

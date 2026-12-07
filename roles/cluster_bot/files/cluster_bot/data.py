@@ -31,6 +31,7 @@ import re
 import sys
 
 from cluster_tools import enforcement
+from cluster_tools.notices import attempt
 
 from .requests import Failed, Feature, Refused
 
@@ -125,12 +126,15 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None):
     """One round: SAY(event, key, entry, **more) for each download that ended since the
     last round ("done", "failed"), each entry newly due for a notice ("notice", with
     removal: when it goes, and enforced: whether it will), each removed after its notice
-    ("removed"), each that would have been on report ("would_remove", once) and each
+    ("removed", with untold: that notice reached no one), each that would have been on report ("would_remove", once) and each
     removal that failed for a reason not told yet ("failed_removal", with error). SEEN
-    ({told, notices, reported, would, failed}, the caller keeps it) is updated; the first
+    ({told, notices, missed, reported, would, failed}, the caller keeps it) is updated; the first
     round only learns what ended already. Failed when the service cannot be read: nothing
     changes. A SAY that raises is said (LOG) and its mark taken back, so the next round
-    tells that one again; it never stops the round nor repeats what was told. A removal
+    tells that one again; it never stops the round nor repeats what was told. A notice
+    counts from when it was first tried, delivered or not (cluster_tools.notices.attempt;
+    owner 2026-12-07): one nobody got is tried again each round, its removal date the
+    first one's. A removal
     is done whatever its telling comes to (the next round cannot remove it again)."""
     log = log or (lambda line: print(f"cluster-bot: shared data: {line}", file=sys.stderr))
 
@@ -162,7 +166,7 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None):
     told, notices = seen.setdefault("told", {}), seen.setdefault("notices", {})
     # Notices sent on report (no removal said), and the entries told as would-be removals.
     reported, would = seen.setdefault("reported", {}), seen.setdefault("would", {})
-    failed = seen.setdefault("failed", {})
+    failed, missed = seen.setdefault("failed", {}), seen.setdefault("missed", {})
     marks = notices if enforced else reported
     for key, entry in sorted(entries.items()):
         state = entry.get("state")
@@ -174,10 +178,14 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None):
         if state != "done" or not judged:
             continue
         if now - last_use(entry) < stale_days * DAY:
-            for kept in (notices, reported, would, failed):
+            for kept in (notices, reported, would, failed, missed):
                 kept.pop(key, None)  # used again: the notice is over
-        elif key not in marks:
-            mark(marks, key, now, "notice", entry, removal=now + grace_days * DAY, enforced=enforced)
+        elif key not in marks or (key in missed and now - marks[key] < grace_days * DAY):
+            removal = marks.get(key, now) + grace_days * DAY
+            error = attempt([(marks, key, missed)], now,
+                            lambda: say("notice", key, entry, removal=removal, enforced=enforced))  # fmt: skip
+            if error is not None:
+                log(f"notice {key} not delivered: {error}")
         elif not enforced:
             if now - marks[key] >= grace_days * DAY and key not in would:
                 mark(would, key, now, "would_remove", entry)
@@ -190,7 +198,7 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None):
                 continue
             notices.pop(key)
             failed.pop(key, None)
-            told_ok("removed", key, entry)
-    for kept in (told, notices, reported, would, failed):
+            told_ok("removed", key, entry, untold=missed.pop(key, None) is not None)
+    for kept in (told, notices, reported, would, failed, missed):
         for gone in set(kept) - set(entries):
             kept.pop(gone)

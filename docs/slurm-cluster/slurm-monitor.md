@@ -507,8 +507,8 @@ names them either way.
 sat idle that long (0 = never), tells the owner by DM and names it in the hour's line;
 it marks the job's AdminComment first (`vocab.RULE_CANCEL_MARK`, set as root, a Slurm
 administrator), so the job's own end notice (`job-notice`) is not sent as well. A
-job is cancelled only after its owner was told of it by DM in an earlier report and
-warned `slurm_usage_report_cancel_warn_hours` ahead (one DM for all their jobs about to
+job is cancelled only after a DM of it to its owner was tried in an earlier report
+(delivered or not) and a warning `slurm_usage_report_cancel_warn_hours` ahead (one DM for all their jobs about to
 go; a job warned in a run is not in that run's reminder too: one fact, one DM), so the
 setting must exceed `slurm_usage_report_idle_hours`; the deploy checks the
 config and stops on a mistake. The three DMs (the notice, the warning, the cancel done)

@@ -19,7 +19,7 @@ _scratch_space_cfg:
   state: /var/lib/scratch-space/state.json
   textfile: "{{ _scratch_space_textfile }}"
   textfile_kept: "{{ _scratch_space_kept }}"
-  # A file goes only once its owner's notice is recorded as delivered: the record is
+  # A file goes only once its owner's notice is recorded as tried: the record is
   # the usage report's (roles/slurm_usage_report), read from Prometheus under this
   # host's name.
   notice_required: "{{ scratch_space_purge_requires_notice | bool }}"

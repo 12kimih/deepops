@@ -32,17 +32,30 @@ class Everyone(dict):
 EVERYONE = Everyone()
 
 
+class Told:
+    """The record as ss.Host.told gives it: (when tried, whether it reached no one)."""
+
+    def __init__(self, at, missed):
+        self.at, self.missed = at, missed
+
+    def get(self, login, default=None):
+        at = self.at.get(login)
+        return default if at is None else (at, login in self.missed)
+
+
 class Host(ss.Host):
     """The real filesystem, with paths that seem to be another filesystem."""
 
-    def __init__(self, other=(), busy=frozenset(), members=None, told=EVERYONE):
+    def __init__(self, other=(), busy=frozenset(), members=None, told=EVERYONE, missed=()):
         self.other, self.busy, self.members = set(other), busy, members or {}
-        self.told_at = told
+        self.told_at, self.missed = told, set(missed)
 
     def told(self, cfg):
-        """{login: when their notice was delivered}; EVERYONE: each as their files were
+        """{login: when their notice was tried}; EVERYONE: each as their files were
         first listed (NOW); None: the record cannot be read."""
-        return self.told_at
+        if self.told_at is None:
+            return None
+        return Told(self.told_at, self.missed)
 
     def running_users(self):
         return self.busy  # None: Slurm unreadable
@@ -140,9 +153,8 @@ class Cleanup(Base):
         self.assertEqual(values[prom.key("scratch_space_purge_removed_files")], "1")
 
     def test_a_file_goes_only_once_its_owner_was_told(self):
-        """Owner 2026-12-06: the first real removal was four days off, of files of eleven
-        people, and nothing tied it to the notice having reached them: it went by the
-        day the file was listed. A notice promised must have been delivered."""
+        """A file goes by its notice, not by the day it was listed: one tried while it was
+        listed, the grace period ago (owner 2026-12-07: delivered or not)."""
         old = self.file("alice/run1/out.bin", 70)
 
         def run(day, told, **cfg):  # noqa: E306
@@ -152,7 +164,7 @@ class Cleanup(Base):
             return os.path.exists(old), values
 
         run(0, {})
-        there, values = run(14, {})  # no Slack member, or the DM failed: no record
+        there, values = run(14, {})  # no notice was tried
         self.assertTrue(there)
         self.assertEqual(values[prom.key("scratch_space_purge_untold_files", user="alice")], "1")
         self.assertEqual(
@@ -167,6 +179,20 @@ class Cleanup(Base):
         self.assertTrue(run(23, {"alice": NOW + 10 * DAY})[0])
         self.assertFalse(run(24, {"alice": NOW + 10 * DAY})[0], "the grace period after the notice")
 
+    def test_a_notice_that_reached_no_one_removes_as_any_and_the_run_says_so(self):
+        old = self.file("alice/run1/out.bin", 70)
+        self.run_at(NOW, host=Host())
+        self.run_at(NOW + 14 * DAY, host=Host(missed=["alice"]))
+        self.assertFalse(os.path.exists(old))
+        line = next(s for s in self.said if s.startswith("remove ") and "emptied" not in s)
+        self.assertIn("(notice before it not delivered)", line)
+
+    def test_a_notice_that_arrived_is_not_said_missing(self):
+        self.file("alice/run1/out.bin", 70)
+        self.run_at(NOW, host=Host())
+        self.run_at(NOW + 14 * DAY, host=Host())
+        self.assertNotIn("not delivered", " ".join(self.said))
+
     def test_a_site_that_sends_no_notice_says_so_and_removes_by_the_list(self):
         old = self.file("alice/run1/out.bin", 70)
         self.cfg["notice_required"] = False
@@ -179,9 +205,15 @@ class Cleanup(Base):
                 {"metric": {"user": "alice", "scratch_host": "s1"}, "value": [0, "300"]},
                 {"metric": {"user": "bob", "scratch_host": "s2"}, "value": [0, "200"]}]  # fmt: skip
         cfg = dict(self.cfg, prometheus_url="http://p", notice_host="s1")
-        with mock.patch.object(ss, "Prometheus", lambda url: mock.Mock(query=lambda expr: rows)):
-            self.assertEqual(ss.Host().told(cfg), {"alice": 300.0}, "another host's record is not this one's")
-            self.assertEqual(ss.Host().told(dict(cfg, notice_host="")), {"alice": 300.0, "bob": 200.0})
+        lost = [{"metric": {"user": "bob", "scratch_host": "s2"}, "value": [0, "1"]}]
+        answer = {ss.TOLD: rows, ss.MISSED: lost}.get
+        with mock.patch.object(ss, "Prometheus", lambda url: mock.Mock(query=answer)):
+            self.assertEqual(
+                ss.Host().told(cfg), {"alice": (300.0, False)}, "another host's record is not this one's"
+            )
+            self.assertEqual(
+                ss.Host().told(dict(cfg, notice_host="")), {"alice": (300.0, False), "bob": (200.0, True)}
+            )
         self.assertIsNone(ss.Host().told(self.cfg), "no Prometheus set: unknown, so nothing goes")
 
         def down(url):

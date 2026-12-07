@@ -53,10 +53,9 @@ scratch_space_purge_whole_markers: null
 scratch_space_purge_mixed: split
 # A name people may put in a folder to keep it whole and never listed ("": none).
 scratch_space_purge_keep_marker: ""
-# A listed file is removed only once a notice of it reached its owner (a DM Slack took,
+# A listed file is removed only once a notice of it was tried (a DM to its owner,
 # recorded by roles/slurm_usage_report and read from Prometheus), scratch_space_grace_days
-# ago or more: a person without a Slack member, or whose DM failed, loses nothing until
-# one is delivered, and while the record cannot be read nothing is removed. False only
+# ago or more, delivered or not; while the record cannot be read nothing is removed. False only
 # where the site sends no such notice and says so to its people another way.
 scratch_space_purge_requires_notice: true
 # A fill level (a fraction of the filesystem, 0.8 for 80%): a listed unit whose date

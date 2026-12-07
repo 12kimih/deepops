@@ -638,15 +638,17 @@ def purge_key(k, entry):
 
 
 # A person whose list grew since their last notice is told again, this far apart at
-# least: the cleanup removes a file only once a notice reached its owner while the file
-# was listed (cluster_tools.scratch_space), so entries listed later wait for this one.
+# least: the cleanup removes a file only once a notice was tried while the file was
+# listed (cluster_tools.scratch_space), so entries listed later wait for this one.
 PURGE_AGAIN = 7 * DAY
-# When each person's latest notice was delivered, for the cleanup to read from Prometheus.
+# When each person's latest notice was first tried, for the cleanup to read from
+# Prometheus, and 1 for whom it reached no one.
 PURGE_TOLD = "slurm_usage_report_purge_told_timestamp_seconds"
+PURGE_MISSED = "slurm_usage_report_purge_undelivered"
 
 
 def purge_told_at(told):
-    """{(host, user): when their latest notice was delivered} of the notices' record TOLD
+    """{(host, user): when their latest notice was first tried} of the notices' record TOLD
     ({purge_key: time}; a key is "purge HOST USER DATE")."""
     out = {}
     for key_, at in told.items():
@@ -664,13 +666,21 @@ def purge_again(entry, last, now):
     )
 
 
-def purge_told_metrics(told):
-    """The textfile of the delivered notices (PURGE_TOLD{scratch_host, user})."""
+def purge_told_metrics(told, missed=()):
+    """The textfile of the notices' record (PURGE_TOLD, PURGE_MISSED{scratch_host, user}),
+    MISSED the keys of those nobody got."""
     from .prom import key as series_key
     from .prom import render
 
-    return render({series_key(PURGE_TOLD, scratch_host=host, user=user): int(at)
-                   for (host, user), at in sorted(purge_told_at(told).items())})  # fmt: skip
+    last = purge_told_at(told)
+    lost = purge_told_at({key_: told[key_] for key_ in missed if key_ in told})
+    values = {
+        series_key(PURGE_TOLD, scratch_host=host, user=user): int(at)
+        for (host, user), at in sorted(last.items())
+    }
+    values.update({series_key(PURGE_MISSED, scratch_host=host, user=user): 1
+                   for (host, user), at in sorted(lost.items()) if at == last[(host, user)]})  # fmt: skip
+    return render(values)
 
 
 def purge_dm_text(k, entry):

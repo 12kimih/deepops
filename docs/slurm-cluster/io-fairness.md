@@ -109,7 +109,8 @@ which a job is never cancelled. The rule's steps count how long that held within
   level, and only jobs that are a material part of it (`io_report.targets`,
   `MATERIAL`: a fifth of the level each). The DM above is the warning: the cancel
   comes `slurm_usage_report_io_cancel_warn_hours` (1) after it at the earliest, only
-  while they hold the disk, and a DM that could not be delivered cancels nothing. They
+  while they hold the disk. A DM that could not be delivered counts from its first
+  attempt and is tried again at each run until the cancel. They
   are told once the jobs went (`io_report.cancelled_text`: what went and the share they
   are left with), in place of the notice's repeat; each job is marked first like the idle cancel
   (`vocab.RULE_CANCEL_MARK`, so no end mail of its own), and the hour's record names
