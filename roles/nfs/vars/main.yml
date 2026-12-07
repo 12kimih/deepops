@@ -17,6 +17,8 @@ nfs_sysctl_file: "{{ deepops_sysctl_prefix }}nfs.conf"
 # The server's own settings beside /etc/nfs.conf, where nfs-utils reads them
 # (nfs_common_conf_dropins, roles/nfs_common).
 _nfs_conf_dropin: /etc/nfs.conf.d/zz-deepops-nfs.conf
+# How many threads nfsd runs now (nfsd(7)).
+_nfs_threads_file: /proc/fs/nfsd/threads
 # The package's /etc/nfs.conf as shipped, where the package keeps a copy (Debian family:
 # ucf installs the file from it).
 _nfs_conf_shipped: /usr/share/nfs-common/conffiles/nfs.conf

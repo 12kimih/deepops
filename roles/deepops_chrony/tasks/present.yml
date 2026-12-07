@@ -1,4 +1,13 @@
 ---
+- name: Look for a restart an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: "{{ chrony_service_name }}.service"
+    restart_due_paths:
+      - "{{ chrony_config_location }}"
+    restart_due_handler: Restart chrony
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record

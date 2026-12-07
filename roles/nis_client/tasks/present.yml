@@ -7,6 +7,16 @@
     fail_msg: "Set nis_domain and nis_server in config/group_vars."
     quiet: true
 
+- name: Look for a restart an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: ypbind.service
+    restart_due_paths:
+      - /etc/yp.conf
+      - /etc/defaultdomain
+    restart_due_handler: Restart nis
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record

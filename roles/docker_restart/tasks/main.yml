@@ -1,0 +1,11 @@
+---
+# A dockerd restart a role asked for (restart_due, tasks_from: ask) that no run has made
+# yet: the run ended before its handler, or docker_daemon_restart staged it. Asked for by
+# marker, never by daemon.json's own date: a key dockerd re-reads needs no restart.
+- name: Look for a dockerd restart an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: docker.service
+    restart_due_handler: Restart dockerd
+    restart_due_owner: docker_restart

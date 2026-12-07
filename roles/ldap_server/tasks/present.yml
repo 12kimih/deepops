@@ -15,6 +15,17 @@
       or shadow, and ldap_server_names.
     quiet: true
 
+- name: Look for a restart an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: slapd.service
+    restart_due_paths:
+      - "{{ ldap_server_tls_dir }}/server.crt"
+      - "{{ ldap_server_tls_dir }}/server.key"
+      - "{{ ldap_ca_file }}"
+    restart_due_handler: Restart slapd
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record

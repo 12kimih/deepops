@@ -21,19 +21,20 @@ from command_launcher import install  # noqa: E402
 LIB = ROOT / "roles/cluster_tools_lib/files"
 BOT = ROOT / "roles/cluster_bot/files"
 LINE = "dm welcome user1 D0123ABCD 1.2"
-SPEAKER = f"import time\n\n\ndef main():\n    print({LINE!r})\n    time.sleep(60)\n"
+SPEAKER = f"import time\n\n\ndef main():\n    print({LINE!r})\n    time.sleep(120)\n"
 
 
 def first_line(argv, env=None):
-    """The first line ARGV writes to a pipe while it is still running, or "" when none
-    comes within a few seconds; the program is stopped as systemd stops it (SIGTERM)."""
+    """The first line ARGV writes to a pipe while it is still running (SPEAKER runs longer
+    than this waits, so a line held back until the end never comes), or ""; a loaded host
+    took over 5 s to start one. The program is stopped as systemd stops it (SIGTERM)."""
     p = subprocess.Popen(argv, stdout=subprocess.PIPE, env=env, text=True)
     try:
-        ready = select.select([p.stdout], [], [], 5)[0]
+        ready = select.select([p.stdout], [], [], 90)[0]
         return p.stdout.readline().strip() if ready else ""
     finally:
         p.send_signal(signal.SIGTERM)
-        p.communicate(timeout=10)
+        p.communicate(timeout=90)
 
 
 class LineOutput(unittest.TestCase):
@@ -47,10 +48,10 @@ class LineOutput(unittest.TestCase):
 
     def test_every_bot_program_writes_each_line_at_once(self):
         env = {"PATH": os.environ.get("PATH", ""), "PYTHONPATH": f"{BOT}:{LIB}"}
-        code = f"import cluster_bot, time; print({LINE!r}); time.sleep(60)"
+        code = f"import cluster_bot, time; print({LINE!r}); time.sleep(120)"
         started = time.monotonic()
         self.assertEqual(first_line([sys.executable, "-c", code], env), LINE)
-        self.assertLess(time.monotonic() - started, 15)
+        self.assertLess(time.monotonic() - started, 100)
 
 
 if __name__ == "__main__":

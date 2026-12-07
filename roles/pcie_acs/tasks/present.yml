@@ -1,4 +1,14 @@
 ---
+- name: Look for a restart an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: "{{ pcie_acs_service }}"
+    restart_due_paths:
+      - "{{ pcie_acs_program }}"
+      - "/etc/systemd/system/{{ pcie_acs_service }}"
+    restart_due_handler: Restart pcie-acs
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record

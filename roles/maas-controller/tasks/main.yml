@@ -65,6 +65,15 @@
     mode: "0644"
   when: maas_admin_account_created is changed
 
+- name: Look for a restart an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: maas-regiond.service
+    restart_due_paths:
+      - "/etc/maas/regiond.conf"
+    restart_due_handler: Restart maas-regiond
+
 - name: Configure region controller URL
   ansible.builtin.lineinfile:
     path: /etc/maas/regiond.conf

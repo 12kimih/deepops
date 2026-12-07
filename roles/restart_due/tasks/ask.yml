@@ -1,0 +1,21 @@
+---
+# Ask for a restart that no file of restart_due_paths tells of (a rebuilt environment, a
+# changed package, a setting only some changes of which need a restart), so that it is
+# asked again by the role's next look (tasks/main.yml, which runs before this) if this
+# run never reaches its handler.
+- name: Make the directory of the notes
+  ansible.builtin.file:
+    path: "{{ restart_due_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Ask for a restart of {{ restart_due_unit }}
+  ansible.builtin.copy:
+    content: "{{ now(utc=true).isoformat() }}\n"
+    dest: "{{ restart_due_dir }}/{{ restart_due_owner }}-{{ restart_due_unit }}.asked"
+    owner: root
+    group: root
+    mode: "0600"
+  notify: "{{ restart_due_handler }}"

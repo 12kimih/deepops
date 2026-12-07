@@ -1,4 +1,15 @@
 ---
+- name: Look for a restart an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: "{{ grafana_svc_name }}"
+    restart_due_paths:
+      - "{{ grafana_config_dir }}/grafana.ini"
+      - "{{ grafana_config_dir }}/provisioning"
+      - "/etc/systemd/system/{{ grafana_svc_name }}"
+    restart_due_handler: Restart grafana
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record

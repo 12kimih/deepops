@@ -1,4 +1,13 @@
 ---
+- name: Look for a restart an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: systemd-journald.service
+    restart_due_paths:
+      - "{{ _journald_dropin }}"
+    restart_due_handler: Restart journald
+
 - name: Create journald's drop-in directory
   ansible.builtin.file:
     path: "{{ _journald_dropin | dirname }}"

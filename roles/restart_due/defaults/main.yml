@@ -1,0 +1,33 @@
+---
+# restart_due -- a service that runs with an older configuration than its files hold is
+# restarted, whichever run wrote them.
+#
+# A handler runs at the end of its play. A play that fails after a file was written, or
+# is interrupted, or loses the host, never reaches it, and the next run finds the file
+# already right and asks for nothing: sssd kept an old CA, fail2ban an old ban list. A
+# role that restarts a service through a handler includes this first, before it changes
+# anything:
+#
+#   - ansible.builtin.include_role:
+#       name: restart_due
+#     vars:
+#       restart_due_unit: sssd.service
+#       restart_due_paths: [/etc/sssd/sssd.conf]
+#       restart_due_handler: Restart sssd
+#
+# The handler is notified when a file differs from what it held the last time this looked
+# and changed after the unit started (library/restart_due.py). The role's own tasks keep
+# their notify: one run restarts once, for both. Only the files a restart is needed for;
+# a directory stands for the files in it.
+#
+# Not force_handlers: that restarts a service at once on a host whose play just failed,
+# with half of its configuration written, and still loses the restart when the run is
+# interrupted or the host is lost.
+restart_due_unit: ""
+restart_due_paths: []
+restart_due_handler: ""
+# Two roles may each write a part of one unit's configuration (rsyslog's).
+restart_due_owner: "{{ ansible_parent_role_names | first }}"
+# What each file held when this last looked. In /run on purpose: a boot starts every
+# service with the files as they are, so nothing is due after one.
+restart_due_dir: /run/deepops-restart-due

@@ -279,6 +279,31 @@
   tags:
     - nfs
 
+# From what the kernel runs, not only from a file this run changed: a play that ended
+# before its handler left the old count, and the next found the file already right.
+- name: Read how many threads nfsd runs
+  ansible.builtin.command:
+    argv: [cat, "{{ _nfs_threads_file }}"]
+  register: nfs_threads_running
+  changed_when: false
+  failed_when: false  # nfsd is not loaded
+  check_mode: false  # read-only; --check needs the result
+  when: nfs_exports | length > 0
+  tags:
+    - nfs
+
+- name: Apply the thread count where nfsd runs another
+  ansible.builtin.debug:
+    msg: "nfsd runs {{ nfs_threads_running.stdout | trim }} threads, not {{ nfs_server_threads }}."
+  changed_when: true
+  notify: Apply nfsd thread count
+  when:
+    - nfs_exports | length > 0
+    - nfs_threads_running.stdout | default('') | trim is match('^[1-9][0-9]*$')
+    - nfs_threads_running.stdout | trim | int != nfs_server_threads | int
+  tags:
+    - nfs
+
 # nfs-server.service is Type=oneshot (systemd.service(5): Restart=on-failure only, and it
 # cannot tell a failed start from stuck nfsd threads). To make a failed
 # START self-heal (classically rpc.nfsd ENOMEM when a package upgrade bounces the NFS

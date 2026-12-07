@@ -1,4 +1,27 @@
 ---
+- name: Look for a restart an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: apache2.service
+    restart_due_paths:
+      - "{{ open_ondemand_tls_dir }}/fullchain.pem"
+      - "{{ open_ondemand_tls_dir }}/privkey.pem"
+      - /etc/apache2/ports.conf
+      - "{{ open_ondemand_apache_conf }}"
+      - "{{ open_ondemand_generated_files[0] }}"
+    restart_due_handler: Restart apache2
+
+- name: Look for a restart an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: ondemand-dex.service
+    restart_due_paths:
+      - "{{ open_ondemand_generated_files[1] }}"
+      - "{{ open_ondemand_dex_dropin }}"
+    restart_due_handler: Restart ondemand-dex
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record

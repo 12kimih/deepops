@@ -54,6 +54,16 @@
     mode: "0700"
   when: ara_server_state == 'present'
 
+- name: Look for a restart an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: "{{ ara_server_unit }}"
+    restart_due_paths:
+      - "/etc/systemd/system/{{ ara_server_unit }}"
+    restart_due_handler: Restart the ARA server
+  when: ara_server_state == 'present'
+
 - name: Write the ARA server unit
   ansible.builtin.template:
     src: deepops-ara.service.j2

@@ -11,6 +11,16 @@
 - name: Load OS-specific NIS server variables
   ansible.builtin.include_vars: "{{ ansible_facts.os_family }}.yml"
 
+- name: Look for a restart an earlier run left undone
+  ansible.builtin.include_role:
+    name: restart_due
+  vars:
+    restart_due_unit: "{{ nis_server_service }}.service"
+    restart_due_paths:
+      - "{{ nis_server_securenets_path }}"
+      - /etc/ypserv.conf
+    restart_due_handler: Restart ypserv
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record
