@@ -18,6 +18,8 @@ from __future__ import annotations
 from ara.plugins.callback.ara_default import DOCUMENTATION  # noqa: F401  # the loader reads it here
 from ara.plugins.callback.ara_default import CallbackModule as AraCallbackModule
 
+import contextlib
+import functools
 import os
 import socket
 import sys
@@ -25,6 +27,7 @@ import sys
 import requests
 import urllib3
 from ansible.utils.display import Display
+from ara.clients import utils as client_utils
 from ara.clients.http import AraHttpClient
 
 # The probe and the note, shared with the doctor (scripts/deepops/ara_server.py); realpath:
@@ -142,6 +145,28 @@ def unix_client(path, timeout):
     return client
 
 
+def client_for_this_run(made, client="offline", timeout=30, **options):
+    """The client ARA's callback records with, MADE (its own get_client) deciding the rest.
+
+    ARA's offline client starts its database layer for every request, about 4 s a task;
+    its API server (roles/ara_server) does not. When nothing chose a client (offline is
+    ARA's default), the run's database is the one the server serves, and the running
+    person's own server answers on its socket (scripts/deepops/ara_server.py), the run
+    records through it; otherwise offline. Decided before ARA makes the offline client,
+    which migrates the database the server has open and prints Django's report of it to
+    the standard output (2026-12-07: in the redirected output of an ad-hoc command);
+    where it is used, the report goes to the standard error."""
+    if client == "offline" and serves_this_run():
+        path = usable()
+        if path:
+            # Never shorter than the server's worker (ara_server.RECORDER_TIMEOUT); a longer
+            # api_timeout someone set is kept.
+            return unix_client(path, max(timeout, RECORDER_TIMEOUT))
+        Display().display(offline_note())
+    with contextlib.redirect_stdout(sys.stderr):
+        return made(client=client, timeout=timeout, **options)
+
+
 class PlaybookStats:
     """Ansible's stats of a command (summed over its playbooks) as one playbook's: each
     host's counts less BEFORE ({host: counts} of the playbooks before it)."""
@@ -170,20 +195,12 @@ class PlaybookStats:
 
 class CallbackModule(AraCallbackModule):
     def set_options(self, task_keys=None, var_options=None, direct=None):
-        super().set_options(task_keys=task_keys, var_options=var_options, direct=direct)
-        # ARA's offline client starts its database layer for every request, about 4 s a
-        # task; its API server (roles/ara_server) does not. When nothing chose a client
-        # (offline is ARA's default), the run's database is the one the server serves,
-        # and the running person's own server answers on its socket
-        # (scripts/deepops/ara_server.py), the run records through it; otherwise offline.
-        if self.client is not None and self.get_option("api_client") == "offline" and serves_this_run():
-            path = usable()
-            if path:
-                # Never shorter than the server's worker (ara_server.RECORDER_TIMEOUT); a longer
-                # api_timeout someone set is kept.
-                self.client = unix_client(path, max(self.get_option("api_timeout"), RECORDER_TIMEOUT))
-            else:
-                Display().display(offline_note())
+        made = client_utils.get_client
+        client_utils.get_client = functools.partial(client_for_this_run, made)
+        try:
+            super().set_options(task_keys=task_keys, var_options=var_options, direct=direct)
+        finally:
+            client_utils.get_client = made
         if self.client is not None:
             self.client = BoundedClient(self.client)
 
