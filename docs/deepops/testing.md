@@ -31,6 +31,9 @@ the CPUs among the runs alive again before each step, so a run that began beside
 others speeds up when they end.
 
 What keeps the queue short:
+- A step that runs past its limit is ended and fails, its log saying what each of its
+  processes waited on in the kernel: five times its last time, at least 5 and at most 20
+  minutes (`check_times.py`; `CHECK_STEP_LIMIT` sets another, 0 none).
 - Only a commit whose tree passed the full check joins the queue: push.sh rebases it
   onto origin/main first (a conflict ends the push there), runs the check when no
   pass is recorded for the rebased tree, and a failure there never queues. A

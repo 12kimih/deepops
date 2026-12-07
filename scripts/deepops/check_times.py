@@ -5,6 +5,7 @@
                                   stdout, longest last time first, unknown ones first
     check_times.py record TIMES   "SECONDS<TAB>NAME" lines on stdin: this run's times,
                                   kept over TIMES' others
+    check_times.py limits TIMES   step names on stdin; the seconds each may take (limit())
     check_times.py split TIMES NAME
                                   exit 0 when the step NAME (a test file's) took
                                   SPLIT_SECONDS or more last time, run whole or as its
@@ -37,6 +38,10 @@ import cli  # noqa: E402
 UNKNOWN = float("inf")
 # A test file whose last run took this long runs as its methods, side by side.
 SPLIT_SECONDS = 60
+# How long a step may take: LIMIT_TIMES its last time, within these bounds; one never
+# measured gets the most. The longest, all of ansible-lint, takes six minutes on a loaded
+# host; a step waiting on something that never comes held its check slot for half an hour.
+LIMIT_TIMES, LIMIT_LEAST, LIMIT_MOST = 5, 300, 1200
 
 
 def load(path):
@@ -55,6 +60,11 @@ def load(path):
 def order(names, times):
     """Indexes of NAMES, longest known time first, unknown first of all, ties declared."""
     return sorted(range(len(names)), key=lambda i: (-times.get(names[i], UNKNOWN), i))
+
+
+def limit(name, times):
+    """The seconds the step NAME may take before check.sh ends it."""
+    return int(min(LIMIT_MOST, max(LIMIT_LEAST, LIMIT_TIMES * times.get(name, UNKNOWN))))
 
 
 def slow(name, times):
@@ -78,7 +88,7 @@ def record(path, new):
 
 def main(argv):
     parser = cli.parser(__doc__)
-    parser.add_argument("action", choices=("order", "record", "split"))
+    parser.add_argument("action", choices=("order", "record", "limits", "split"))
     parser.add_argument("times", metavar="TIMES")
     parser.add_argument("name", nargs="?", metavar="NAME")
     args = parser.parse_args(argv)
@@ -88,6 +98,9 @@ def main(argv):
     lines = sys.stdin.read().splitlines()
     if args.action == "order":
         print("\n".join(str(i) for i in order(lines, load(path))))
+    elif args.action == "limits":
+        times = load(path)
+        print("\n".join(str(limit(name, times)) for name in lines))
     else:
         new = {}
         for line in lines:

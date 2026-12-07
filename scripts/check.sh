@@ -257,7 +257,8 @@ stop_steps() {
     done
     return 0
 }
-trap 'stop_steps; scratch_drop "${logs}"' EXIT
+watcher=""
+trap '[ -z "${watcher}" ] || kill "${watcher}" 2>/dev/null; stop_steps; scratch_drop "${logs}"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 # The test playbooks are not runs to keep: no callback plugin directory, no ARA record;
@@ -290,6 +291,32 @@ export ANSIBLE_CACHE_PLUGIN=memory
 mkdir "${logs}/host-guard"
 while IFS= read -r line; do export "${line?}"; done < <("${python}" tests/lib/host_guard.py "${logs}/host-guard")
 [ -n "${DEEPOPS_HOST_GUARD:-}" ] || { echo "tests/lib/host_guard.py gave no guard; nothing is run" >&2; exit 2; }
+# End a step that runs past its limit (limits, from its own last times: check_times.py),
+# so one waiting for what never comes does not hold a check slot or the push queue. Its
+# log then says what each of its processes was waiting on (the kernel's wchan).
+# CHECK_STEP_LIMIT=SECONDS is every step's limit instead; 0 for none.
+watch_steps() {
+    local file i group age
+    while sleep "${1:-5}"; do
+        for file in "${logs}"/*.pid; do
+            i="$(basename "${file}" .pid)"
+            age=$(($(date +%s) - $(stat -c %Y "${file}" 2>/dev/null || date +%s)))
+            if [ ! -e "${file}" ] || [ "${limits[$i]}" -eq 0 ] || [ "${age}" -le "${limits[$i]}" ]; then continue; fi
+            group="$(cat "${file}" 2>/dev/null)" || continue
+            if [ -e "${logs}/${i}.late" ]; then
+                kill -KILL -- "-${group}" 2>/dev/null || true
+                continue
+            fi
+            {
+                printf '\ncheck.sh: ended after %ss, past its limit of %ss. Its processes, with state, CPU time and\n' \
+                    "${age}" "${limits[$i]}"
+                printf 'what each waited on in the kernel (WCHAN; D: waiting for a disk or a file server):\n'
+                ps -o pid,stat,etime,time,wchan:24,args -s "${group}"
+            } >"${logs}/${i}.late" 2>&1 || true
+            kill -- "-${group}" 2>/dev/null || true
+        done
+    done
+}
 run_one() {
     local i="$1" start=${SECONDS} status=ok pid
     # Its own session and process group (setsid): stop_steps ends the step and all it
@@ -305,8 +332,9 @@ run_one() {
     rm -f "${logs}/${i}.pid"
     # Ended by a fail-fast stop, not by a fault of its own: no result, no time kept.
     if [ "${status}" = FAILED ] && [ -e "${logs}/stopped" ]; then status=stopped; fi
+    if [ -e "${logs}/${i}.late" ]; then cat "${logs}/${i}.late" >>"${logs}/${i}"; fi
     echo "${status}" >"${logs}/${i}.status"
-    [ "${status}" = stopped ] || printf '%s\t%s\n' "$((SECONDS - start))" "${names[$i]}" >"${logs}/${i}.time"
+    [ "${status}" = stopped ] || [ -e "${logs}/${i}.late" ] || printf '%s\t%s\n' "$((SECONDS - start))" "${names[$i]}" >"${logs}/${i}.time"
     printf '%-6s %4ss  %s\n' "${status}" "$((SECONDS - start))" "${names[$i]}"
 }
 # CHECK_SHARD=K/N (CI's parallel jobs): this run takes the steps whose place in the
@@ -330,6 +358,11 @@ fi
 mapfile -t order < <(printf '%s\n' "${names[@]}" | "${python}" scripts/deepops/check_times.py order "${times}")
 echo "Running ${#names[@]} checks, ${jobs_max} at a time for now (${usable} usable CPUs, ${check_slot_shares} of ${running} shares held)"
 started=${SECONDS}
+mapfile -t limits < <(printf '%s\n' "${names[@]}" | "${python}" scripts/deepops/check_times.py limits "${times}")
+if [ -n "${CHECK_STEP_LIMIT:-}" ]; then limits=("${limits[@]/*/${CHECK_STEP_LIMIT}}"); fi
+watch_steps &
+watcher=$!
+disown "${watcher}"  # no step: neither counted nor waited for
 # CHECK_FAIL_FAST (scripts/push.sh sets it): the first failed step ends the run, the
 # others stopped or never started; a failed check of a push costs its first failure,
 # not all of its steps (one failed at 10 s and the run went on for minutes).
