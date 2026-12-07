@@ -252,9 +252,13 @@ come back from a reboot needs nobody at the rack:
   keys of the people holding the admin role (`people.yml` `ssh_keys`), written by
   `roles/sshd` to a root-owned file per account under `/etc/ssh/door_keys`. A key gone
   from the roster goes at the next `playbooks/generic/sshd.yml`; `sshd_door_port: 0`
-  takes the port, the block, the keys and the opening away. fail2ban bans an address on
-  every port, the door's included, and the ingress policy's per-address meter of new
-  SSH connections counts it. Every session raises `BreakGlassLogin`. `break-glass-check`
+  takes the port, the block, the keys and the opening away. fail2ban's sshd jail bans an
+  address on every port (`banaction_allports`), the door's included, and counts the
+  door's failed logins toward the same ban: an address banned once, for good where the
+  site bans for good (`fail2ban_settings` bantime -1), cannot use the door either, so
+  the owner's way in through the door must come from an address that was never banned
+  (a shared address, such as a campus NAT that a member mistyped from, may be). The
+  ingress policy's per-address meter of new SSH connections counts the door too. Every session raises `BreakGlassLogin`. `break-glass-check`
   proves the door on the host (listening, key only, keys root's, port opened); whether
   the site's own firewall passes the port to the host it cannot show.
 
