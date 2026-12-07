@@ -218,8 +218,11 @@ fi
 # slice throttled the whole slice, its owner's shell included. usable is the CPUs this
 # account may use (cpus.py: the cgroup v2 cpu.max quotas up to the root, the affinity).
 # A run first takes one of the account's check slots (scratch.sh check_slot_take): one
-# per CHECK_SLOT_CPUS (4) usable CPUs, at least one, and one more kept for push.sh's check.
-# A run that finds them all held waits, saying for whom. Then it takes its share of
+# per CHECK_SLOT_CPUS (4) usable CPUs, the last of them kept for commit hooks (--fast), at
+# least one for any check, and one more kept for push.sh's: three on eight CPUs. A fourth
+# would leave each run two steps at a time as three do, eight steps beside up to three
+# ansible-lints of four CPUs. A run that finds them all held waits its turn, saying for whom.
+# The push's check has two shares of the CPUs: a whole queue waits on it. Then it takes its share of
 # the CPUs among the slots held, again before each step: at most a few checks share
 # them, each with whole CPUs, rather than every check on one CPU's share or less.
 # shellcheck source=scripts/deepops/scratch.sh
@@ -228,10 +231,12 @@ fi
 # meanwhile is not what was checked).
 pass_key="$(check_pass_key . "${DEEPOPS_CONFIG_DIR:-config}" || true)"
 usable="$("${python}" roles/cluster_tools_lib/files/cluster_tools/cpus.py)"
-general=$((usable / ${CHECK_SLOT_CPUS:-4}))
-check_slot_take slot_fd $((general > 0 ? general : 1)) || exit 2
+general=$((usable / ${CHECK_SLOT_CPUS:-4} - 1))
+kind=check
+if "${fast}"; then kind=hook; fi
+check_slot_take slot_fd $((general > 0 ? general : 1)) "${kind}" || exit 2
 running="$(check_slots_held)"
-share=$((usable / (running > 0 ? running : 1)))
+share=$((usable * check_slot_shares / (running > 0 ? running : 1)))
 jobs_max="${CHECK_JOBS:-$((share > 0 ? share : 1))}"
 # The share is taken again before each step: a run that began beside others kept their
 # share long after they had ended (2026-12-06).
@@ -239,7 +244,7 @@ jobs_now() {
     [ -z "${CHECK_JOBS:-}" ] || { echo "${CHECK_JOBS}"; return; }
     local alive now
     alive="$(check_slots_held)"
-    now=$((usable / (alive > 0 ? alive : 1)))
+    now=$((usable * check_slot_shares / (alive > 0 ? alive : 1)))
     echo $((now > 0 ? now : 1))
 }
 export PYTHON_CPU_COUNT=1 GOMAXPROCS=1 OMP_NUM_THREADS=1
@@ -323,7 +328,7 @@ fi
 # the run then ends about when its work per CPU does (scripts/deepops/check_times.py).
 # Outside a git checkout there are no times, and the order is the declared one.
 mapfile -t order < <(printf '%s\n' "${names[@]}" | "${python}" scripts/deepops/check_times.py order "${times}")
-echo "Running ${#names[@]} checks, ${jobs_max} at a time for now (${usable} usable CPUs, ${running} check slot(s) held)"
+echo "Running ${#names[@]} checks, ${jobs_max} at a time for now (${usable} usable CPUs, ${check_slot_shares} of ${running} shares held)"
 started=${SECONDS}
 # CHECK_FAIL_FAST (scripts/push.sh sets it): the first failed step ends the run, the
 # others stopped or never started; a failed check of a push costs its first failure,

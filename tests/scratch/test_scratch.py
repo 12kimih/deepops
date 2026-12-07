@@ -168,9 +168,7 @@ class Slots(unittest.TestCase):
     hook runs, and a slot whose holder died free again (the kernel's flock)."""
 
     # Takes a slot (GENERAL general ones), says so, then waits for a line.
-    HOLD = (
-        f'set -euo pipefail; . "{LIB}"; check_slot_take fd "$1"; echo "took $(check_slots_held)"; read -r _'
-    )
+    HOLD = f'set -euo pipefail; . "{LIB}"; check_slot_take fd "$1" "$2"; echo "took $(check_slots_held)"; read -r _'
 
     def setUp(self):
         holder = tempfile.TemporaryDirectory()
@@ -182,9 +180,9 @@ class Slots(unittest.TestCase):
         }
         self.env.pop("DEEPOPS_CHECK_PRIORITY", None)
 
-    def hold(self, general=1, **env):
+    def hold(self, general=1, kind="check", **env):
         proc = subprocess.Popen(
-            ["bash", "-c", self.HOLD, "_", str(general)], env={**self.env, **env},
+            ["bash", "-c", self.HOLD, "_", str(general), kind], env={**self.env, **env},
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )  # fmt: skip
         self.addCleanup(self.end, proc)
@@ -218,6 +216,49 @@ class Slots(unittest.TestCase):
         self.assertEqual(second.stdout.readline().strip(), "took 1")
         self.assertIn("check: slot general-0 taken after", second.stderr.readline())
 
+    def waiting(self, **kwargs):
+        """A run that has said it waits (its ticket is then in line)."""
+        proc = self.hold(**kwargs)
+        self.assertIn("check: waiting 0s", proc.stderr.readline())
+        return proc
+
+    def release(self, proc):
+        proc.stdin.write("\n")
+        proc.stdin.flush()
+        proc.wait(timeout=bounds.CHILD)
+
+    def test_waiters_are_served_in_the_order_they_came(self):
+        first = self.hold()
+        self.assertEqual(first.stdout.readline().strip(), "took 1")
+        line = [self.waiting() for _ in range(3)]
+        self.release(first)
+        for i, proc in enumerate(line):
+            self.assertEqual(proc.stdout.readline().strip(), "took 1")
+            self.assertTrue(all(later.poll() is None for later in line[i + 1 :]))
+            self.release(proc)
+        self.assertEqual(list((Path(self.env["DEEPOPS_SCRATCH_ROOT"]) / "check-waiters").iterdir()), [])
+
+    def test_a_dead_waiter_holds_no_one_back(self):
+        first = self.hold()
+        self.assertEqual(first.stdout.readline().strip(), "took 1")
+        dead, second = self.waiting(), self.waiting()
+        dead.kill()
+        dead.wait(timeout=bounds.CHILD)
+        self.release(first)
+        self.assertEqual(second.stdout.readline().strip(), "took 1")
+
+    def test_a_hook_has_its_own_slot_beside_waiting_checks(self):
+        first = self.hold()
+        self.assertEqual(first.stdout.readline().strip(), "took 1")
+        check = self.waiting()
+        hook = self.hold(kind="hook")
+        self.assertEqual(hook.stdout.readline().strip(), "took 2")
+        second = self.waiting(kind="hook")  # the hooks' is held, and the check came first
+        self.release(first)
+        self.assertEqual(check.stdout.readline().strip(), "took 2")
+        self.release(hook)
+        self.assertEqual(second.stdout.readline().strip(), "took 2")
+
     def test_a_dead_holders_slot_is_free(self):
         dead = self.hold()
         self.assertEqual(dead.stdout.readline().strip(), "took 1")
@@ -231,7 +272,7 @@ class Slots(unittest.TestCase):
         hook = self.hold()
         self.assertEqual(hook.stdout.readline().strip(), "took 1")
         push = self.hold(DEEPOPS_CHECK_PRIORITY="push")
-        self.assertEqual(push.stdout.readline().strip(), "took 2")
+        self.assertEqual(push.stdout.readline().strip(), "took 3", "the push's slot has two shares")
         # Its own slot held, a push takes a general one when free, else waits too.
         second = self.hold(DEEPOPS_CHECK_PRIORITY="push")
         self.assertIn("waiting 0s for one of 2 check slots", second.stderr.readline())
