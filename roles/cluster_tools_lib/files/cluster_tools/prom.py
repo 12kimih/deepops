@@ -20,7 +20,8 @@ def _escape(value):
     return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
 
-def key(name, **labels):
+def key(name, /, **labels):
+    """The series NAME with LABELS; positional, so a label may be called "name" too."""
     return (name, tuple(sorted(labels.items())))
 
 

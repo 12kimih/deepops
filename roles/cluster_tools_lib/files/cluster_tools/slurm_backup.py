@@ -116,7 +116,7 @@ def to_remove(names, keep):
     return dated[: max(len(dated) - keep, 0)] + sorted(n for n in names if PARTIAL.match(n))
 
 
-def series(name, prefix=PREFIX, **labels):
+def series(name, prefix=PREFIX, /, **labels):
     """A metric key for this program's series (the prefix added; another program on
     this mechanism, cluster_tools.ldap_backup, passes its own)."""
     return key(prefix + name, **labels)

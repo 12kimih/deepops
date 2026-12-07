@@ -54,7 +54,7 @@ def load_config(path):
     return cfg
 
 
-def series(name, **labels):
+def series(name, /, **labels):
     return sets.series(name, PREFIX, **labels)
 
 
