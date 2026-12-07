@@ -15,9 +15,10 @@
 # OMP_NUM_THREADS), and each runs in its own process group, which goes with the run
 # however it ends.
 # Each prints one line when it ends, with its time; a failed one then prints its
-# output in full. CHECK_JOBS=1 runs them one by one. They run niced, at idle I/O
-# priority: the host may be a login node or the controller, whose users and services
-# come first.
+# output in full. CHECK_JOBS=1 runs them one by one. They run niced: the
+# host may be a login node or the controller, whose users and services come first. No I/O
+# priority: in the idle class each read waited up to 10 s on a busy disk, a `go vet` of
+# seconds stood for half an hour (tests/background-priority).
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -45,8 +46,7 @@ if [ -z "${DEEPOPS_CHECK_UV:-}" ]; then
     # worktrees at the same lock: a changed lock moves the link first, so uv never
     # changes an environment under the others (scripts/deepops/worktree.py).
     if [ -L .venv ]; then python3 scripts/deepops/worktree.py env --quiet .; fi
-    idle=(); command -v ionice >/dev/null && idle=(ionice -c 3)   # Linux; elsewhere plain
-    DEEPOPS_CHECK_UV=1 exec "${idle[@]}" uv run --locked -- scripts/check.sh "$@"
+    DEEPOPS_CHECK_UV=1 exec uv run --locked -- scripts/check.sh "$@"
 fi
 python=python3
 
