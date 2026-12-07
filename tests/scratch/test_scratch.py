@@ -163,6 +163,56 @@ class Private(unittest.TestCase):
         self.assertIn("owned by uid 0", done.stderr)
 
 
+@unittest.skipUnless(
+    os.access("/dev/shm", os.W_OK) and os.stat("/dev/shm").st_dev != os.stat(tempfile.gettempdir()).st_dev,
+    "needs a second filesystem (/dev/shm)",
+)
+class Caches(unittest.TestCase):
+    """A cache on another filesystem than the scratch root moves beside it; one already
+    there stays. /dev/shm stands in for the home on another disk."""
+
+    NAMES = "UV_CACHE_DIR PIP_CACHE_DIR PRE_COMMIT_HOME GOCACHE GOMODCACHE XDG_CACHE_HOME".split()
+
+    def setUp(self):
+        for name, where in (("near", None), ("far", "/dev/shm")):
+            holder = tempfile.TemporaryDirectory(dir=where)
+            self.addCleanup(holder.cleanup)
+            setattr(self, name, Path(holder.name))
+        self.root = self.near / "root"
+
+    def caches(self, home, **env):
+        """The variables local_caches leaves set, for a person whose home is HOME."""
+        show = "; ".join(f'echo "{n}=${{{n}:-}}"' for n in [*self.NAMES, "PYTHONPYCACHEPREFIX"])
+        done = subprocess.run(
+            ["bash", "-c", f'set -euo pipefail; . "{LIB}"; local_caches; local_caches; {show}'],
+            env={"PATH": os.environ["PATH"], "HOME": str(home), "DEEPOPS_SCRATCH_ROOT": str(self.root), **env},
+            check=True, capture_output=True, text=True, timeout=bounds.CHILD,
+        )  # fmt: skip
+        return dict(line.split("=", 1) for line in done.stdout.splitlines())
+
+    def test_caches_of_a_home_on_another_disk_move(self):
+        got = self.caches(self.far, PYTHONPYCACHEPREFIX=str(self.far / "pyc"))
+        self.assertEqual(got, {n: f"{self.root}/cache/{n}" for n in [*self.NAMES, "PYTHONPYCACHEPREFIX"]})
+
+    def test_caches_on_the_same_disk_stay(self):
+        got = self.caches(self.near)
+        self.assertEqual(set(got.values()), {""})
+
+    def test_a_cache_the_person_already_put_there_stays(self):
+        mine = str(self.near / "uv")
+        got = self.caches(self.far, UV_CACHE_DIR=mine)
+        self.assertEqual((got["UV_CACHE_DIR"], got["GOCACHE"]), (mine, f"{self.root}/cache/GOCACHE"))
+        self.assertEqual(got["PYTHONPYCACHEPREFIX"], "")  # never set where it was not
+
+    def test_a_root_of_another_account_is_refused(self):
+        done = subprocess.run(
+            ["bash", "-c", f'. "{LIB}"; local_caches'], env={**os.environ, "DEEPOPS_SCRATCH_ROOT": "/usr"},
+            capture_output=True, text=True, timeout=bounds.CHILD,
+        )  # fmt: skip
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("owned by uid 0", done.stderr)
+
+
 class Slots(unittest.TestCase):
     """At most so many checks of the account at once, the push's check never behind
     hook runs, and a slot whose holder died free again (the kernel's flock)."""

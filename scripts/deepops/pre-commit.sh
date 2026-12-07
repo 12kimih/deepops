@@ -19,6 +19,7 @@ tree="$(git write-tree)"
 mapfile -d '' -t files < <(git diff --cached --name-only --diff-filter=d -z)
 clear_git_env
 
+local_caches
 work=""
 scratch_dir work hook
 trap 'drop_tree "${repo}" "${work}/tree"; scratch_drop "${work}"' EXIT
