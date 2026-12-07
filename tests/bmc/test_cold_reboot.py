@@ -18,6 +18,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import bounds  # noqa: E402
+import host_guard  # noqa: E402
 
 TEMPLATE = ROOT / "roles/bmc/templates/bmc-cold-reboot.j2"
 DEFAULTS = yaml.safe_load((ROOT / "roles/deepops_paths/defaults/main.yml").read_text())
@@ -60,7 +61,7 @@ class ColdReboot(unittest.TestCase):
                 path.write_text(f"#!/bin/sh\n{body}\n")
                 path.chmod(0o755)
             env = {
-                "BMC_COLD_REBOOT_PATH": f"{bin_dir}:/usr/bin:/bin",
+                "BMC_COLD_REBOOT_PATH": f"{bin_dir}:" + host_guard.path("/usr/bin:/bin"),
                 # a character device every host has, standing in for /dev/ipmi0
                 "BMC_COLD_REBOOT_DEVICE": "/dev/null" if device else str(Path(d, "none")),
             }

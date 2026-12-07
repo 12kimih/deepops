@@ -2,6 +2,8 @@
 previewed under --check instead of failing, and everything else is systemd_service's."""
 
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,6 +16,7 @@ import unrecorded  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import bounds  # noqa: E402
+import host_guard  # noqa: E402
 
 PLAYBOOK = Path(sys.executable).with_name("ansible-playbook")
 MISSING = "deepops-test-not-installed.service"
@@ -38,10 +41,24 @@ def enabled_unit():
     return next((line.split()[0] for line in out.splitlines() if line.split()), None)
 
 
+# The host's systemctl for what reads it; a reload and an enable are done without it: the
+# host may be a live controller.
+READING_SYSTEMCTL = """#!/bin/sh
+for arg in "$@"; do case $arg in -*) ;; enable | daemon-reload) exit 0 ;; *) break ;; esac; done
+exec %s "$@"
+"""
+
+
 def run(*extra, play=PLAY):
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "play.yml").write_text(play)
+        path = host_guard.path(os.environ["PATH"])
+        fake = Path(tmp) / "bin" / "systemctl"
+        fake.parent.mkdir()
+        fake.write_text(READING_SYSTEMCTL % shutil.which("systemctl", path=path))
+        fake.chmod(0o755)
         env = unrecorded.env(
+            PATH=f"{fake.parent}:{path}",
             ANSIBLE_ACTION_PLUGINS=str(ROOT / "plugins" / "action"),
             ANSIBLE_LOAD_CALLBACK_PLUGINS="1",
             ANSIBLE_STDOUT_CALLBACK="ansible.builtin.json",
@@ -129,7 +146,7 @@ class Settle(unittest.TestCase):
                 **props,
             }.items():
                 Path(fake, prop).write_text(values + "\n")
-            env = {"PATH": f"{fake}:/usr/bin:/bin", "FAKE": fake}
+            env = {"PATH": f"{fake}:" + host_guard.path("/usr/bin:/bin"), "FAKE": fake}
             done = subprocess.run(["sh", "-c", self.su.SETTLE_SCRIPT, "sh", "x.service", "3"], env=env,
                                   capture_output=True, text=True, timeout=bounds.CHILD)  # fmt: skip
             return done.returncode, done.stdout
@@ -198,7 +215,7 @@ class SystemdUnit(unittest.TestCase):
         self.assertFalse(got["enabled"].get("changed") or got["enabled"].get("failed"), got["enabled"])
 
     def enable_with(self, report):
-        """Enable an enabled unit for real, systemd-analyze printing REPORT."""
+        """Enable an enabled unit (no link to make), systemd-analyze printing REPORT."""
         unit = enabled_unit()
         if not unit:
             self.skipTest("no enabled service unit")

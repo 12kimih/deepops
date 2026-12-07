@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import bounds  # noqa: E402
+import host_guard  # noqa: E402
 import unrecorded  # noqa: E402
 
 PLAYBOOK = Path(sys.executable).with_name("ansible-playbook")
@@ -169,7 +170,7 @@ class Simulation(unittest.TestCase):
             for tool in ("dpkg", "apt-get"):
                 (base / "bin" / tool).chmod(0o755)
             command = rp.simulation_command({"name": ["new"]}, removals, status=str(base / "status"))
-            env = {**os.environ, "PATH": f"{base / 'bin'}:/usr/bin:/bin"}
+            env = {**os.environ, "PATH": f"{base / 'bin'}:" + host_guard.path("/usr/bin:/bin")}
             out = subprocess.run(
                 ["/bin/sh", "-c", command],
                 env=env,

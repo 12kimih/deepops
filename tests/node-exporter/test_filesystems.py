@@ -7,14 +7,13 @@ The flag replaces node_exporter's own exclusion list, so the role's list starts 
 that default: checked against the pinned image's --help where Docker has it."""
 
 import re
-import shutil
-import subprocess
 import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import containers  # noqa: E402
 from ansible_yaml import load, role_defaults  # noqa: E402
 from bounds import CHILD  # noqa: E402
 
@@ -54,11 +53,11 @@ class Filesystems(unittest.TestCase):
 
     def test_the_list_holds_node_exporters_own_default(self):
         image = DEFAULTS["node_exporter_container"]
-        if not shutil.which("docker"):
+        if not containers.available():
             self.skipTest("docker not found")
-        if subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode:
+        if containers.docker("image", "inspect", image, capture_output=True).returncode:
             self.skipTest(f"{image} not pulled here")
-        done = subprocess.run(["docker", "run", "--rm", "--entrypoint", "/bin/node_exporter", image, "--help"],
+        done = containers.docker("run", "--rm", "--entrypoint", "/bin/node_exporter", image, "--help",
                               capture_output=True, text=True, timeout=CHILD)  # fmt: skip
         default = re.search(
             r'--collector\.filesystem\.fs-types-exclude="\^\((.*?)\)\$"', done.stdout + done.stderr

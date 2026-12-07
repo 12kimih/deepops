@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 sys.path.insert(0, str(ROOT / "scripts" / "validation"))
 import bounds  # noqa: E402
+import host_guard  # noqa: E402
 import in_tree  # noqa: E402
 
 _filters = in_tree.load("plugins/filter/user_environment.py")
@@ -73,7 +74,7 @@ def marker_file():
 
 
 def clean(**extra):
-    return {"PATH": "/usr/bin:/bin", "HOME": "/nonexistent", "TERM": "dumb", **extra}
+    return {"PATH": host_guard.path("/usr/bin:/bin"), "HOME": "/nonexistent", "TERM": "dumb", **extra}
 
 
 def run(argv, **extra):

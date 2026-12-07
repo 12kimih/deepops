@@ -110,6 +110,10 @@ class Handlers(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.prefs = os.path.join(tmp.name, "prefs.json")
+        # No Slurm to ask: the home tab asks it for a person's jobs, the live one's here.
+        path = mock.patch.dict(os.environ, PATH=tmp.name)
+        path.start()
+        self.addCleanup(path.stop)
         CFG["prefs_file"] = self.prefs
         self.engine = mock.Mock(features={"join": object()})
         self.engine.approvers.return_value = []  # held for the administrators

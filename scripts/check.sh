@@ -267,14 +267,24 @@ export ANSIBLE_VAULT_PASSWORD_FILE="${logs}/vault-pass"
 # in another checkout failed once it was gone ("The module interpreter ... was not
 # found": the runai role tests, 2026-11-24).
 export ANSIBLE_CACHE_PLUGIN=memory
+# No step acts on this host, which may be a live controller: the host's docker, systemctl,
+# scontrol and the like are refused, the Docker socket is not named (tests/lib/host_guard.py).
+# A refused call is written to the step's .host file and fails it.
+mkdir "${logs}/host-guard"
+while IFS= read -r line; do export "${line?}"; done < <("${python}" tests/lib/host_guard.py "${logs}/host-guard")
+[ -n "${DEEPOPS_HOST_GUARD:-}" ] || { echo "tests/lib/host_guard.py gave no guard; nothing is run" >&2; exit 2; }
 run_one() {
     local i="$1" start=${SECONDS} status=ok pid
     # Its own session and process group (setsid): stop_steps ends the step and all it
     # started, a test's ansible-playbook or container among them.
-    setsid nice -n 10 bash -c "${commands[$i]}" >"${logs}/${i}" 2>&1 </dev/null &
+    DEEPOPS_HOST_GUARD_LOG="${logs}/${i}.host" setsid nice -n 10 bash -c "${commands[$i]}" >"${logs}/${i}" 2>&1 </dev/null &
     pid=$!
     echo "${pid}" >"${logs}/${i}.pid"
     wait "${pid}" || status=FAILED
+    if [ -s "${logs}/${i}.host" ]; then
+        status=FAILED
+        { echo "It reached for this host:"; cat "${logs}/${i}.host"; } >>"${logs}/${i}"
+    fi
     rm -f "${logs}/${i}.pid"
     # Ended by a fail-fast stop, not by a fault of its own: no result, no time kept.
     if [ "${status}" = FAILED ] && [ -e "${logs}/stopped" ]; then status=stopped; fi

@@ -15,6 +15,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests" / "lib"))
 import bounds  # noqa: E402
+import host_guard  # noqa: E402
 
 ROOT = Path(os.environ.get("DEEPOPS_TEST_ROOT", Path(__file__).resolve().parents[2]))
 
@@ -56,7 +57,7 @@ esac
             )
             env = {
                 **os.environ,
-                "PATH": f"{binary}:/usr/bin:/bin",
+                "PATH": f"{binary}:" + host_guard.path("/usr/bin:/bin"),
                 "CALLS": str(root / "calls"),
                 "CAPACITY": capacity,
                 "PODS": str(sum(value or 0 for value in capacities)),

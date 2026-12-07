@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import unrecorded  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import host_guard  # noqa: E402
 import in_tree  # noqa: E402
 
 changes = in_tree.load("plugins/filter/netplan.py").netplan_connection_changes
@@ -230,7 +231,7 @@ class WayBack(unittest.TestCase):
         stub = self.bin / "netplan"
         stub.write_text(f'#!/bin/sh\necho "$@" > {self.base}/netplan-args\nexit {netplan_exit}\n')
         stub.chmod(0o755)
-        env = {"PATH": f"{self.bin}:/usr/bin:/bin"}
+        env = {"PATH": f"{self.bin}:" + host_guard.path("/usr/bin:/bin")}
         return subprocess.run(
             ["sh", "-c", script, "x", str(self.keep)], env=env, capture_output=True, text=True
         )

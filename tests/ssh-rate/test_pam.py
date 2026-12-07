@@ -24,6 +24,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/lib"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 import bounds  # noqa: E402
+import containers  # noqa: E402
+import host_guard  # noqa: E402
 from cluster_tools.ssh_rate import REFUSED as ssh_rate_REFUSED  # noqa: E402  the message's one source
 
 NAME = "deepops-ssh-rate-test"
@@ -57,7 +59,7 @@ def render(template, values):
     return text.replace("{{ ansible_managed | comment }}", "# test")
 
 
-@unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and shutil.which("docker"),
+@unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and containers.available(),
                      "DEEPOPS_CONTAINER_TESTS=1 and Docker")  # fmt: skip
 class Pam(unittest.TestCase):
     @classmethod
@@ -75,20 +77,20 @@ class Pam(unittest.TestCase):
         (ctx / "ssh-rate.json").write_text(json.dumps(CONFIG))
         (ctx / "Dockerfile").write_text(DOCKERFILE)
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(ctx / "id")], check=True)
-        subprocess.run(["docker", "build", "-q", "-t", NAME, str(ctx)], check=True, capture_output=True)
-        subprocess.run(["docker", "run", "-d", "--rm", "--name", NAME, "-p", f"127.0.0.1:{PORT}:22", NAME],
+        containers.docker("build", "-q", "-t", NAME, str(ctx), check=True, capture_output=True)
+        containers.docker("run", "-d", "--rm", "--name", NAME, "-p", f"127.0.0.1:{PORT}:22", NAME,
                        check=True, capture_output=True)  # fmt: skip
         # A short control path: a socket path is at most 104 bytes.
         cls.control = tempfile.mktemp(prefix="srcm-", dir="/tmp")  # noqa: S306 - ssh makes the socket itself
 
     @classmethod
     def tearDownClass(cls):
-        subprocess.run(["docker", "stop", NAME], capture_output=True)
-        subprocess.run(["docker", "rmi", "-f", NAME], capture_output=True)
+        containers.docker("stop", NAME, capture_output=True)
+        containers.docker("rmi", "-f", NAME, capture_output=True)
         shutil.rmtree(cls.dir, ignore_errors=True)
 
     def ssh(self, user, *extra, command="true"):
-        argv = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+        argv = [host_guard.real("ssh"), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
                 "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=10", "-i", f"{self.dir}/id", "-p", str(PORT), *extra,
                 f"{user}@127.0.0.1", command]  # fmt: skip
         if not any(e.startswith("ControlPath=") for e in extra):  # a new connection each time
@@ -96,7 +98,7 @@ class Pam(unittest.TestCase):
         return subprocess.run(argv, capture_output=True, text=True, timeout=bounds.CHILD)
 
     def inside(self, script):
-        return subprocess.run(["docker", "exec", NAME, "sh", "-c", script], capture_output=True, text=True)
+        return containers.docker("exec", NAME, "sh", "-c", script, capture_output=True, text=True)
 
     def state(self, user):
         return json.loads(self.inside(f"cat /run/deepops/ssh-rate/{user}").stdout or "{}")
@@ -115,7 +117,7 @@ class Pam(unittest.TestCase):
         self.assertNotIn("새 SSH 접속", refused.stderr, "a key login sees no PAM message")
         if shutil.which("sshpass"):
             password = subprocess.run(
-                ["sshpass", "-p", "pw-kim-1", "ssh", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+                ["sshpass", "-p", "pw-kim-1", host_guard.real("ssh"), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
                  "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password", "-p", str(PORT),
                  "kim@127.0.0.1", "true"], capture_output=True, text=True, timeout=bounds.CHILD)  # fmt: skip
             self.assertIn(ssh_rate_REFUSED, password.stderr, "a password login sees the message")

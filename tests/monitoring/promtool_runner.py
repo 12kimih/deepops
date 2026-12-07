@@ -9,10 +9,14 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import containers  # noqa: E402
+
 RENDERED = ROOT / "roles/prometheus/templates/rules"
 
 
@@ -47,28 +51,25 @@ def run(args, cwd, mounts=()):
     tool = shutil.which(os.environ.get("PROMTOOL", "promtool"))
     if tool:
         return subprocess.run([tool, *args], cwd=cwd, capture_output=True, text=True, check=False)
-    if not shutil.which("docker"):
+    if not containers.available():
         raise unittest.SkipTest("promtool not found: set PROMTOOL or install docker")
     dirs = sorted({str(Path(d).resolve()) for d in (cwd, *mounts)})
     binds = [arg for d in dirs for arg in ("--mount", f"type=bind,src={d},dst={d},readonly")]
-    return subprocess.run(
-        [
-            "docker",
-            "run",
-            "--rm",
-            "-u",
-            f"{os.getuid()}:{os.getgid()}",
-            # The CPUs scripts/check.sh gives a step (GOMAXPROCS=1), which a container
-            # does not inherit: without it promtool took every core.
-            *(["--env", "GOMAXPROCS"] if "GOMAXPROCS" in os.environ else []),
-            *binds,
-            "-w",
-            str(Path(cwd).resolve()),
-            "--entrypoint",
-            "promtool",
-            prometheus_image(),
-            *args,
-        ],
+    return containers.docker(
+        "run",
+        "--rm",
+        "-u",
+        f"{os.getuid()}:{os.getgid()}",
+        # The CPUs scripts/check.sh gives a step (GOMAXPROCS=1), which a container
+        # does not inherit: without it promtool took every core.
+        *(["--env", "GOMAXPROCS"] if "GOMAXPROCS" in os.environ else []),
+        *binds,
+        "-w",
+        str(Path(cwd).resolve()),
+        "--entrypoint",
+        "promtool",
+        prometheus_image(),
+        *args,
         capture_output=True,
         text=True,
         check=False,

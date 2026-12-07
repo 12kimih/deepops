@@ -133,6 +133,8 @@ class Checkouts(unittest.TestCase):
     def test_main_refuses_while_a_run_holds_it(self):
         fds, _ = sync.deploy_lock.share_checkouts([str(sync.ROOT)], base=os.path.join(self.dir.name, "other"))
         self.addCleanup(self.close, fds)
+        self.addCleanup(setattr, sync, "fetch", sync.fetch)
+        sync.fetch = lambda repo: None  # main fetches first: not from the real origin
         self.assertEqual(sync.main(["sync.py", "--dry-run"]), 1)
 
 

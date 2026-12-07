@@ -21,6 +21,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
+sys.path.insert(0, str(ROOT / "tests/lib"))
+import containers  # noqa: E402
 import unrecorded  # noqa: E402
 
 # Records every call; `show` answers nothing (no unit of the name), as systemctl does
@@ -164,7 +166,7 @@ class NftTableDecision(unittest.TestCase):
         self.assertFalse(self.decide("", ruleset, seconds=0))
 
 
-@unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and shutil.which("docker"),
+@unittest.skipUnless(os.environ.get("DEEPOPS_CONTAINER_TESTS") == "1" and containers.available(),
                      "DEEPOPS_CONTAINER_TESTS=1 and Docker")  # fmt: skip
 class NftTableKernel(unittest.TestCase):
     """nft_table's keep and restore scripts, as its tasks give them to way_back, with the
@@ -179,11 +181,11 @@ class NftTableKernel(unittest.TestCase):
             "FROM ubuntu:24.04\nRUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq"
             " --no-install-recommends nftables netbase >/dev/null && rm -rf /var/lib/apt/lists/*\n"
         )
-        subprocess.run(["docker", "build", "-q", "-t", cls.IMAGE, cls.dir], check=True, capture_output=True)
+        containers.docker("build", "-q", "-t", cls.IMAGE, cls.dir, check=True, capture_output=True)
 
     @classmethod
     def tearDownClass(cls):
-        subprocess.run(["docker", "rmi", "-f", cls.IMAGE], capture_output=True)
+        containers.docker("rmi", "-f", cls.IMAGE, capture_output=True)
         shutil.rmtree(cls.dir, ignore_errors=True)
 
     def script(self, key):
@@ -228,8 +230,8 @@ echo "policy: $(nft list chain inet t input 2>/dev/null | grep -o 'policy [a-z]*
 echo "file: $(cat /etc/t.nft 2>/dev/null | head -c 60 | tr '\\n' ' ' || true)"
 echo "calls: $(cat /calls 2>/dev/null | tr '\\n' ' ')"
 """
-        done = subprocess.run(["docker", "run", "--rm", "--network", "none", "--cap-add", "NET_ADMIN", self.IMAGE,
-                               "sh", "-c", body], capture_output=True, text=True)  # fmt: skip
+        done = containers.docker("run", "--rm", "--network", "none", "--cap-add", "NET_ADMIN", self.IMAGE,
+                               "sh", "-c", body, capture_output=True, text=True)  # fmt: skip
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return done.stdout
 

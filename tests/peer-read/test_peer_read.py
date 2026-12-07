@@ -20,11 +20,15 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import unrecorded  # noqa: E402
 
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import host_guard  # noqa: E402
+
 PY = shutil.which("python3") or sys.executable
+SSH = host_guard.real("ssh") or "ssh"  # past the guard: with ProxyCommand=false nothing is reached
 INVENTORY = f"""
 [all]
 h1 ansible_connection=local ansible_python_interpreter={PY} ansible_host=127.0.0.1 cluster_address=127.0.0.1
-h3 ansible_connection=ssh ansible_host=127.0.0.3 ansible_ssh_common_args='-o ProxyCommand=false' ansible_python_interpreter={PY}
+h3 ansible_connection=ssh ansible_host=127.0.0.3 ansible_ssh_common_args='-o ProxyCommand=false' ansible_ssh_executable={SSH} ansible_python_interpreter={PY}
 
 [members]
 h1
@@ -264,8 +268,8 @@ class RootAccess(Run):
         [all]
         h1 ansible_connection=local ansible_python_interpreter={py} ansible_host=127.0.0.1
         bg1 ansible_connection=local ansible_python_interpreter={py} ansible_host=127.0.0.1
-        bg3 ansible_connection=ssh ansible_host=127.0.0.3 ansible_ssh_common_args='-o ProxyCommand=false' ansible_python_interpreter={py}
-        """).format(py=PY)  # fmt: skip
+        bg3 ansible_connection=ssh ansible_host=127.0.0.3 ansible_ssh_common_args='-o ProxyCommand=false' ansible_ssh_executable={SSH} ansible_python_interpreter={py}
+        """).format(py=PY, SSH=SSH)  # fmt: skip
 
     def setUp(self):
         super().setUp()
