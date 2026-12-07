@@ -1,0 +1,60 @@
+"""scripts/check.sh ends a step past its limit and says what it waited on: three checks
+held their slots for half an hour on a `go vet` whose reads never came (2026-12-07). The
+watcher and the step runner are check.sh's own, run on stand-in steps."""
+
+import importlib.util
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import bounds  # noqa: E402
+
+spec = importlib.util.spec_from_file_location("check_times", ROOT / "scripts/deepops/check_times.py")
+check_times = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(check_times)
+FUNCTIONS = re.search(
+    r"^watch_steps\(\) \{\n.*?^run_one\(\) \{\n.*?^\}$", (ROOT / "scripts/check.sh").read_text(), re.S | re.M
+).group(0)
+
+
+class Limits(unittest.TestCase):
+    def run_step(self, command, limit):
+        """(status, log, whether a time was kept) of COMMAND run as a step."""
+        with tempfile.TemporaryDirectory() as logs:
+            script = f"""set -euo pipefail; logs={logs}; names=(step); commands=("$1"); limits=({limit})
+{FUNCTIONS}
+watch_steps 0.2 & watcher=$!; disown "$watcher"; run_one 0 & wait; kill "$watcher"
+"""
+            subprocess.run(
+                ["bash", "-c", script, "_", command], check=True, capture_output=True, timeout=bounds.CHILD
+            )
+            d = Path(logs)
+            return (d / "0.status").read_text().strip(), (d / "0").read_text(), (d / "0.time").exists()
+
+    def test_a_step_past_its_limit_ends_and_says_what_it_waited_on(self):
+        for command in (
+            "sleep 60; true",
+            "trap : TERM; while :; do sleep 60; done",
+        ):  # the second ignores TERM
+            status, log, timed = self.run_step(command, 1)
+            self.assertEqual((status, timed), ("FAILED", False), command)
+            self.assertRegex(log, r"ended after \d+s, past its limit of 1s")
+            self.assertRegex(log, r"WCHAN[\s\S]*sleep 60")
+
+    def test_a_step_within_its_limit_or_with_none_is_left_alone(self):
+        for limit in (30, 0):
+            self.assertEqual(self.run_step("echo fine; sleep 1.5", limit), ("ok", "fine\n", True))
+
+    def test_the_limit_comes_from_the_steps_last_time(self):
+        times = {"quick": 2, "lint": 130, "stuck once": 2107}
+        got = {name: check_times.limit(name, times) for name in [*times, "never run"]}
+        self.assertEqual(got, {"quick": 300, "lint": 650, "stuck once": 1200, "never run": 1200})
+
+
+if __name__ == "__main__":
+    unittest.main()
