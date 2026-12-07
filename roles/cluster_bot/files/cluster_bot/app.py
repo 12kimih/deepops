@@ -117,6 +117,16 @@ def load(path):
     return cfg
 
 
+def preflight(path):
+    """What a start needs of this host: the Slack libraries, every module and a config
+    load() takes. Run before a release with this program goes live (release.py)."""
+    import slack_bolt.adapter.socket_mode  # noqa: F401
+
+    from . import github, people_roster  # noqa: F401
+
+    load(path)
+
+
 def refused_token(dms):
     """Slack's refusal of the bot's token (auth.test answered ok false: revoked, invalid),
     or "" when it took it. No answer at all raises (cluster_tools.slack.Error): a start

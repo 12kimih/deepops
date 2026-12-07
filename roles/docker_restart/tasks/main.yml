@@ -9,3 +9,5 @@
     restart_due_unit: docker.service
     restart_due_handler: Restart dockerd
     restart_due_owner: docker_restart
+  # A playbook that only depends on Docker leaves it running as it is.
+  when: not docker_only_if_missing | default(false) | bool

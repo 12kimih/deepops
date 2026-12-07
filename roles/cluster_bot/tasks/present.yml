@@ -5,7 +5,6 @@
   vars:
     restart_due_unit: "{{ _cluster_bot_unit }}"
     restart_due_paths:
-      - "{{ _cluster_bot_lib }}"
       - "{{ _cluster_bot_config }}"
       - "{{ _cluster_bot_github_key }}"
       - "{{ _cluster_bot_tokens.bot }}"
@@ -104,29 +103,6 @@
   ansible.builtin.file:
     path: "{{ _cluster_bot_prefix }}/requirements.txt"
     state: absent
-
-- name: Install the bot's program
-  ansible.builtin.copy:
-    src: cluster_bot
-    dest: "{{ _cluster_bot_lib }}/"
-    owner: root
-    group: root
-    mode: u=rwX,go=rX
-  notify: Restart the cluster bot
-
-# The roster's checks and editors, the very file the deploy and people.py use: account
-# requests edit the roster as an administrator would.
-- name: Install the roster module and what it imports
-  ansible.builtin.copy:
-    src: "{{ role_path }}/../../plugins/filter/{{ item.value }}"
-    dest: "{{ _cluster_bot_lib }}/cluster_bot/{{ item.key }}"
-    owner: root
-    group: root
-    mode: "0644"
-  loop: "{{ _cluster_bot_roster_modules | dict2items }}"
-  loop_control:
-    label: "{{ item.key }}"
-  notify: Restart the cluster bot
 
 - name: Write the GitHub App's private key
   ansible.builtin.copy:
@@ -233,6 +209,11 @@
     group: root
     mode: "0644"
   notify: Restart the cluster bot
+
+- name: Remove the program's earlier place
+  ansible.builtin.file:
+    path: "{{ _cluster_bot_lib }}"
+    state: absent
 
 - name: Install the administrators' command (cluster-bot notices [--dry-run])
   ansible.builtin.template:

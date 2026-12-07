@@ -214,6 +214,13 @@ Docker and the NVIDIA Container Toolkit are changed by their own playbooks
   is written, and the message names the `cluster-tools.yml` run to make first. A component
   being removed needs nothing of it.
 
+A program that imports the package without being one of its modules (the Slack bot) is in
+the same release: one switch moves both. Before the switch its code and config are tried
+from the release with the interpreter the host has; after it, each service that imports
+the package is restarted and watched, and one that does not stay up puts the release
+before it back and fails the play. `generic/cluster-bot.yml` installs the bot's unit,
+libraries and config, not its program.
+
 A play records none of them as deployed when it left them.
 
 ## What a deploy records

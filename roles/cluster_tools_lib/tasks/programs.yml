@@ -1,0 +1,29 @@
+---
+# Start the code and config of each program that imports the package (the Slack bot) from
+# the unpacked release, with the interpreter its unit names. cluster_tools_lib_not_yet: in a
+# site deploy, the units that cannot use it until their own play has run.
+- name: Try each program that imports the package from the release
+  ansible.builtin.command:
+    argv: ["{{ cluster_tools_lib_python }}", -I, "{{ _cluster_tools_lib_release_tool }}", preflight,
+           "{{ _cluster_tools_lib_release_dir }}", /etc/systemd/system]
+  register: cluster_tools_lib_preflight
+  changed_when: false
+  failed_when: cluster_tools_lib_preflight.rc not in [0, 1]
+  check_mode: false  # read-only; --check needs the result
+
+- name: Require that each starts from it
+  ansible.builtin.assert:
+    that: >-
+      cluster_tools_lib_preflight.rc == 0 or cluster_tools_lib_publish_refused | bool
+      or (deepops_site_run is defined and not cluster_tools_lib_site_end | default(false))
+    quiet: true
+    fail_msg: >-
+      {{ inventory_hostname }}: these would not start from this checkout's cluster_tools package:
+      {{ cluster_tools_lib_preflight.stdout_lines | join('; ') }}. The live package is unchanged.
+      A key the program newly requires is optional while older configs lack it; or
+      -e cluster_tools_lib_publish_refused=true to publish anyway, and run
+      playbooks/generic/cluster-bot.yml right after.
+
+- name: Note the services to leave until their own play has run
+  ansible.builtin.set_fact:
+    cluster_tools_lib_not_yet: "{{ cluster_tools_lib_preflight.stdout_lines | map('split', ':') | map('first') | list }}"

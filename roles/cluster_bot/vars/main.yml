@@ -8,17 +8,14 @@ _cluster_bot_venv_steps:
       slack_bolt=={{ cluster_bot_slack_bolt_version }} --hash=sha256:{{ cluster_bot_sha256.slack_bolt[cluster_bot_slack_bolt_version] }}
       slack_sdk=={{ cluster_bot_slack_sdk_version }} --hash=sha256:{{ cluster_bot_sha256.slack_sdk[cluster_bot_slack_sdk_version] }}
       ruamel.yaml=={{ cluster_bot_ruamel_yaml_version }} --hash=sha256:{{ cluster_bot_sha256.ruamel_yaml[cluster_bot_ruamel_yaml_version] }}
+# Where its program was before it was in the cluster_tools package's release.
 _cluster_bot_lib: "{{ _cluster_bot_prefix }}/lib"
-# The roster module (plugins/filter/people.py, the very file the deploy uses) and every
-# in-tree module it imports, installed side by side in the bot's package by these names:
-# shipped alone, its import of days failed and the bot never started (2026-11-26).
-_cluster_bot_roster_modules:
-  people_roster.py: people.py
-  days.py: days.py
 # How the bot's Python runs: its unit and the administrators' command (cluster-bot.j2)
 # both take these, so the two never name a different interpreter, path or config.
 _cluster_bot_python: "{{ _cluster_bot_venv }}/bin/python"
-_cluster_bot_pythonpath: "{{ _cluster_bot_lib }}:{{ cluster_tools_lib_dir }}"
+# The program and the package it imports are one release (roles/cluster_tools_lib,
+# files/release.py), both found there, so one switch moves both.
+_cluster_bot_pythonpath: "{{ cluster_tools_lib_dir }}"
 _cluster_bot_admin_command: /usr/local/sbin/cluster-bot
 _cluster_bot_etc: /etc/cluster-bot
 _cluster_bot_config: "{{ _cluster_bot_etc }}/config.json"

@@ -49,7 +49,7 @@ class PublishOrder(unittest.TestCase):
             [str(Path(sys.executable).with_name("ansible-playbook")), "-i", "localhost,", "-c", "local",
              str(d / "play.yml"), "-e", f"cluster_tools_lib_dir={d / 'lib'}",
              "-e", f"cluster_tools_lib_config_dir={d / 'etc'}", "-e", f"cluster_tools_lib_python={sys.executable}",
-             "-e", "ansible_become=false"],
+             "-e", "ansible_become=false", "-e", f"deepops_dir={d / 'deepops'}"],
             capture_output=True, text=True, env=env, cwd=ROOT, timeout=unrecorded.TIMEOUT,
         )  # fmt: skip
         return done, live
