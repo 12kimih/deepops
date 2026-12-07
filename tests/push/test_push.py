@@ -162,7 +162,7 @@ class Push(Base):
         self.commit(self.wt, "b")
         out = self.push(self.wt)
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertIn("origin moved since the check", out.stderr)
+        self.assertIn("deepops' origin moved since the check", out.stderr)
         self.assertEqual(self.origin_files(), ["b", "c", "scripts"])
 
     def test_checkouts_check_one_at_a_time_in_the_order_they_came_each_once(self):
@@ -212,7 +212,9 @@ rm {log}/$(basename "$PWD").running""",
         )
         pushed = [base, git(self.origin, "rev-parse", "main~2"), git(self.origin, "rev-parse", "main~1")]
         self.assertEqual([line.split()[1] for line in lines], pushed, "each checked on the push before it")
-        self.assertFalse(any("origin moved since the check" in err for _, err in outs), "no check was wasted")
+        self.assertFalse(
+            any("deepops' origin moved since the check" in err for _, err in outs), "no check was wasted"
+        )
         self.assertEqual(sum("waiting in the queue behind" in err for _, err in outs), 2)
         self.assertEqual(list(queue.iterdir()), [], "a push leaves the queue when it ends")
 
@@ -502,19 +504,45 @@ class SiteConfig(Base):
         self.assertEqual((self.config / "setting").read_text(), "old\n")
         self.assertEqual(git(self.config, "worktree", "list").count("\n"), 0, "the throwaway tree is gone")
 
-    def test_a_config_change_landed_during_the_check_is_checked_before_the_push(self):
+    def lands_once(self, push):
+        """A check that notes its mode and the config it read, and runs PUSH the first time."""
+        flag = self.tmp / "landed"
+        self.check(self.wt, f'echo "${{1:-full}} $(cat "$DEEPOPS_CONFIG_DIR/setting")" >> {self.seen}; '
+                            f"[ -e {flag} ] || {{ touch {flag}; {push}; }}")  # fmt: skip
+        git(self.wt, "commit", "-q", "-am", "check that lands a change once")
+
+    def config_peer(self):
         peer = self.tmp / "config-peer"
         git(self.tmp, "clone", "-q", str(self.config_origin), str(peer))
         (peer / "setting").write_text("new\n")
         git(peer, "commit", "-q", "-am", "peer")
-        flag = self.tmp / "landed"
-        self.check(self.wt, f'cat "$DEEPOPS_CONFIG_DIR/setting" >> {self.seen}; '
-                            f"[ -e {flag} ] || {{ touch {flag}; git -C {peer} push -q origin HEAD:main; }}")  # fmt: skip
-        git(self.wt, "commit", "-q", "-am", "check that lands a config change once")
+        return f"git -C {peer} push -q origin HEAD:main"
+
+    def test_a_config_change_landed_during_the_check_reruns_the_config_steps_only(self):
+        self.lands_once(self.config_peer())
         out = self.push_with_config()
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertIn("origin moved since the check", out.stderr)
-        self.assertEqual(self.seen.read_text(), "old\nnew\n", "checked again with the landed config")
+        self.assertIn("only the site config's origin moved since the check", out.stderr)
+        self.assertIn("running only the steps that judge the config", out.stderr)
+        self.assertEqual(self.seen.read_text(), "full old\n--config new\n")
+
+    def test_deepops_moving_during_the_check_redoes_all_of_it(self):
+        self.commit(self.clone, "a")
+        self.lands_once(f"git -C {self.clone} push -q origin HEAD:main; {self.config_peer()}")
+        out = self.push_with_config()
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("deepops' origin moved since the check", out.stderr)
+        self.assertEqual(self.seen.read_text(), "full old\nfull new\n")
+
+    def test_a_config_the_tree_fails_with_pushes_nothing(self):
+        self.lands_once(self.config_peer())
+        self.check(
+            self.wt, (self.wt / "scripts/check.sh").read_text().split("\n", 1)[1] + '[ "$1" != --config ]'
+        )
+        git(self.wt, "commit", "-q", "-am", "the config steps fail")
+        self.assertNotEqual(self.push_with_config().returncode, 0)
+        self.assertEqual(self.seen.read_text(), "full old\n--config new\n")
+        self.assertEqual(self.origin_files(), ["scripts"])
 
     def test_an_unpushed_config_commit_is_checked_on_top(self):
         self.land_in_config("new\n")

@@ -5,6 +5,9 @@
 #                             generated docs, linters, sensitive data, the unit suites
 #                             not marked .slow, ansible-lint of the changed Ansible
 #                             files); CI runs everything
+#   scripts/check.sh --config the steps that judge the site config (config_step below):
+#                             scripts/push.sh, for a tree that passed the full check with
+#                             another commit of the config
 #   scripts/check.sh --missing-tools   the packages of the tools it needs that are missing
 #
 # The checks are independent, so they run in parallel (CHECK_JOBS at a time, default
@@ -37,6 +40,8 @@ missing_tools() {
 if [ "${1:-}" = "--missing-tools" ]; then missing_tools; exit 0; fi
 fast=false
 [ "${1:-}" = "--fast" ] && fast=true
+config_only=false
+[ "${1:-}" = "--config" ] && config_only=true
 
 # Run under uv, which first makes .venv match uv.lock, so the tools are always the
 # pinned ones however this script was started.
@@ -54,15 +59,21 @@ names=()
 commands=()
 # step NAME COMMAND...: one check; it runs later, with the others.
 step() {
+    if "${config_only}"; then return; fi
     names+=("$1"); shift
     commands+=("$(printf '%q ' "$@")")
 }
+# config_step NAME COMMAND...: one that reads the site config itself, run by --config too.
+config_step() {
+    local config_only=false
+    step "$@"
+}
 
 step "ansible.cfg has only known settings" ansible-config validate
-step "Galaxy collections and roles match roles/requirements.yml" "${python}" scripts/deepops/galaxy.py --check
+config_step "Galaxy collections and roles match roles/requirements.yml" "${python}" scripts/deepops/galaxy.py --check
 step "style is normalized" "${python}" scripts/deepops/normalize-ansible-style.py --check .
 # deepops' pages, and the site config's (DEEPOPS_CONFIG_DIR) when it has some.
-step "generated docs are current" "${python}" scripts/docs/generate.py --check
+config_step "generated docs are current" "${python}" scripts/docs/generate.py --check
 step "generated dashboards are current" "${python}" scripts/dashboards/build.py --check
 step "generated component playbook rules are current" "${python}" scripts/deepops/component_playbooks.py --check
 # Each component users use names the user-path steps proving it, and every command in
@@ -70,16 +81,16 @@ step "generated component playbook rules are current" "${python}" scripts/deepop
 step "every user-facing component and documented command has a user-path step" "${python}" scripts/validation/user_paths_coverage.py check
 # Each external component's record of the documents read for its pinned version
 # (docs/deepops/conformance.md): a moved pin, a dead anchor or an unnamed switch fails.
-step "conformance records match the pins and the code" "${python}" scripts/deepops/conformance.py check
+config_step "conformance records match the pins and the code" "${python}" scripts/deepops/conformance.py check
 step "alert evidence annotations are what their macros say" "${python}" scripts/deepops/alert_evidence.py --check
 step "the alert reference is what the rules say" "${python}" scripts/deepops/alert_reference.py --check
 step "role templates parse as Jinja" "${python}" scripts/deepops/check-template-syntax.py
-step "people rosters are valid (config.example, and config if present)" "${python}" scripts/deepops/people.py check
-step "configs state only what differs, nothing set goes unread, docs name real paths and settings" "${python}" scripts/deepops/config_lint.py
+config_step "people rosters are valid (config.example, and config if present)" "${python}" scripts/deepops/people.py check
+config_step "configs state only what differs, nothing set goes unread, docs name real paths and settings" "${python}" scripts/deepops/config_lint.py
 # The user docs site's data file (scripts/docs/site_facts.py), when a checkout of it is
 # named (DEEPOPS_DOCS_SITE).
 if [ -n "${DEEPOPS_DOCS_SITE:-}" ]; then
-    step "the user docs' data file matches the code and the site config" \
+    config_step "the user docs' data file matches the code and the site config" \
         "${python}" scripts/docs/site_facts.py --public "${DEEPOPS_DOCS_SITE}/data/site.json" --check
 fi
 # Linters judge the files git tracks, staged ones included (git add a new file to have it
@@ -94,7 +105,7 @@ mapfile -d '' py_files < <(tracked '*.py' '*.pyi')
 step "yamllint" yamllint --no-warnings "${yaml_files[@]}"
 step "ruff" ruff check --force-exclude "${py_files[@]}"
 step "ruff format (run: uv run ruff format)" ruff format --check --force-exclude "${py_files[@]}"
-step "no secrets or site data in tracked files" "${python}" scripts/deepops/sensitive_guard.py tree
+config_step "no secrets or site data in tracked files" "${python}" scripts/deepops/sensitive_guard.py tree
 
 # Unit suites: the quick ones also run in --fast (the commit hook); a suite marks
 # itself slow with a .slow file and then runs only in the full check. They run without
@@ -116,6 +127,7 @@ times="${git_dir:+${git_dir}/deepops-check-times}"
 # Through tests/lib/strict_unittest.py: unittest that also fails on a ResourceWarning.
 strict="$(pwd)/tests/lib/strict_unittest.py"
 mapfile -d '' -t test_files < <(git ls-files -z -- 'tests/*/test_*.py')
+if "${config_only}"; then test_files=(); fi
 # --fast (the commit hook) runs the test files this branch's change can reach (against
 # main, staged and untracked files too; scripts/deepops/test_scope.py), all of them
 # when it touches what every test stands on or CHECK_ALL_TESTS is set. The full check
@@ -174,7 +186,7 @@ if "${fast}"; then
     fi
 fi
 
-if ! "${fast}"; then
+if ! "${fast}" && ! "${config_only}"; then
     mapfile -t missing < <(missing_tools)
     if [ "${#missing[@]}" -gt 0 ]; then
         echo "Missing tools; run scripts/setup.sh, or: sudo apt-get install ${missing[*]}" >&2
@@ -359,7 +371,7 @@ fi
 echo "All checks passed ($((SECONDS - started))s)."
 # A full pass on a committed tree is recorded (scratch.sh check_pass_key): push.sh lets
 # only such a commit into its queue, and checks again only what changed since.
-if ! "${fast}" && [ -n "${pass_key}" ] && [ "${pass_key}" = "$(check_pass_key . "${DEEPOPS_CONFIG_DIR:-config}" || true)" ]; then
+if ! "${fast}" && ! "${config_only}" && [ -n "${pass_key}" ] && [ "${pass_key}" = "$(check_pass_key . "${DEEPOPS_CONFIG_DIR:-config}" || true)" ]; then
     pass_file="$(check_pass_file "${pass_key}")"
     mkdir -p "$(dirname "${pass_file}")"
     date -Is >"${pass_file}"
