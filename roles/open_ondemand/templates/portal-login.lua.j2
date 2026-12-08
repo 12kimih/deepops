@@ -1,0 +1,24 @@
+-- {{ ansible_managed }}
+-- Who a signed-in person is on this cluster (open_ondemand_login: slack). Apache runs this
+-- for every request that needs a login, after mod_auth_openidc read who it is and before
+-- anything uses the name: the Slack member ID becomes the account, for the portal, the
+-- services behind it and the log alike. Anyone else is refused, and so is everyone when
+-- the list cannot be read. Read at each request: a roster change counts at once.
+require "apache2"
+
+function account(r)
+  -- No name: the login's own redirect address, which mod_auth_openidc answers.
+  if r.user == nil or r.user == "" then
+    return apache2.DECLINED
+  end
+  for line in io.lines("{{ open_ondemand_login_map }}") do
+    local id, login = line:match("^(%S+) (%S+)$")
+    if id == r.user then
+      r.user = login
+      return apache2.DECLINED
+    end
+  end
+  -- As character references: Apache sends its error pages as iso-8859-1.
+  r:custom_response(403, {{ open_ondemand_login_refused.encode('ascii', 'xmlcharrefreplace').decode() | to_json }})
+  return 403
+end

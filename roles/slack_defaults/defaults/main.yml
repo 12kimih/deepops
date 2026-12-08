@@ -6,6 +6,10 @@
 # feature that posts or listens uses it. Empty turns the Slack features off.
 slack_bot_token: ""
 
+# The workspace's ID (T..., in the address of Slack in a browser): the one whose members
+# may sign in to the portal (open_ondemand_login: slack).
+slack_team_id: ""
+
 # Cluster user -> Slack member ID (or an email to look up), for every tool that mentions
 # or messages a person: the roster's `slack` attribute.
 slack_members: "{{ people | people_attr('slack') }}"

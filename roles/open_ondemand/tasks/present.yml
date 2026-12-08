@@ -54,6 +54,20 @@
       (open_ondemand_session_max_hours) as unused (open_ondemand_session_idle_hours).
     quiet: true
 
+- name: Check the sign-in with Slack has what it needs
+  ansible.builtin.assert:
+    that:
+      - open_ondemand_login in ['ldap', 'slack']
+      - open_ondemand_login != 'slack' or open_ondemand_slack_client_id | string | length > 0
+      - open_ondemand_login != 'slack' or open_ondemand_slack_client_secret | length > 0
+      - open_ondemand_login != 'slack' or slack_team_id is match('^[TE][A-Z0-9]+$')
+      - open_ondemand_login != 'slack' or open_ondemand_login_members | length > 0
+    fail_msg: >-
+      open_ondemand_login is ldap or slack; slack needs open_ondemand_slack_client_id,
+      open_ondemand_slack_client_secret (vaulted), slack_team_id (T...) and people with a
+      slack ID in the roster (docs/deepops/accounts.md).
+    quiet: true
+
 # Every connector names the server it binds to: the built-in one reads it from the
 # [ldap-server] group, which an inventory may lack while ldap_suffix is set.
 - name: Check every Dex connector has its server

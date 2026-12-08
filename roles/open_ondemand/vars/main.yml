@@ -65,6 +65,7 @@ open_ondemand_items: >-
       'edit:/etc/apache2/ports.conf', 'edit:/etc/ood/config/ood_portal.yml',
       'edit:/etc/ood/config/nginx_stage.yml', 'edit:/etc/ood/config/ood_portal.sha256sum',
       'edit:/etc/apache2/sites-available/ood-portal.conf', 'edit:/etc/ood/dex/config.yaml']
+     + (['file:' ~ open_ondemand_login_map, 'file:' ~ open_ondemand_login_hook] if open_ondemand_login == 'slack' else [])
      + (['unit:open-ondemand-tls-metrics.timer', 'unit:open-ondemand-tls-metrics.service',
          'file:/etc/systemd/system/open-ondemand-tls-metrics.timer',
          'file:/etc/systemd/system/open-ondemand-tls-metrics.service',
@@ -78,6 +79,38 @@ open_ondemand_legacy_items:
   - package:ondemand-release-web-latest
 # The packages the per-run check verifies.
 open_ondemand_verified_packages: [ondemand, ondemand-dex, ondemand-nginx, ondemand-passenger, nodejs]
+
+# Sign in with Slack (https://docs.slack.dev/authentication/sign-in-with-slack/) through
+# Dex's OpenID Connect connector (connector/oidc/oidc.go). A member ID is unique within
+# its workspace only, so the workspace is checked as well: its ID is the one group, and
+# allowedGroups refuses any other. The name Dex passes on is the member ID, which
+# portal-login.lua turns into the account. No email: only the profile scope is asked.
+# The workspace in authURL skips Slack's question which one, and its consent page once a
+# person has agreed.
+open_ondemand_dex_slack_connector:
+  type: oidc
+  id: slack
+  name: Slack
+  config:
+    issuer: https://slack.com
+    clientID: "{{ open_ondemand_slack_client_id }}"
+    clientSecret: "{{ open_ondemand_slack_client_secret }}"
+    redirectURI: "{{ open_ondemand_url }}dex/callback"
+    providerDiscoveryOverrides:
+      authURL: "https://slack.com/openid/connect/authorize?team={{ slack_team_id }}"
+    scopes: [profile]
+    userNameKey: https://slack.com/user_id
+    overrideClaimMapping: true
+    claimMapping:
+      preferred_username: https://slack.com/user_id
+      groups: https://slack.com/team_id
+    insecureEnableGroups: true
+    allowedGroups: ["{{ slack_team_id }}"]
+# Who may enter with Slack: each member ID, and each account by its own name (a login made
+# with a password before the switch lasts until it ends), in portal-login.lua's lines.
+open_ondemand_login_map: /etc/ood/config/portal-logins
+open_ondemand_login_hook: /etc/ood/config/portal-login.lua
+open_ondemand_login_members: "{{ slack_members | dict2items | selectattr('value', 'match', '^[UW][A-Z0-9]+$') | list }}"
 
 # Dex's connector to the cluster's LDAP (roles/directory_defaults, docs/deepops/accounts.md;
 # https://dexidp.io/docs/connectors/ldap/): StartTLS on 389 against the cluster's own CA,
