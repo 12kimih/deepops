@@ -17,3 +17,8 @@ open_ondemand_url: >-
 # name the generator gives it on its own: <servername>_access_ssl.log under
 # /var/log/apache2 on Debian. The error log goes to the same directory.
 open_ondemand_access_log: "/var/log/apache2/{{ open_ondemand_servername }}_access_ssl.log"
+
+# The portal's logins, one encrypted file each (mod_auth_openidc's file cache), below the
+# directory its package keeps for Apache alone: a login outlives an Apache restart, and
+# playbooks/utilities/portal-sign-out.yml ends every one by removing them.
+open_ondemand_session_dir: /var/cache/apache2/mod_auth_openidc/sessions

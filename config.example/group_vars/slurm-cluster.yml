@@ -806,6 +806,12 @@ rsyslog_client_tcp_host: "{{ groups['slurm-master'][0] }}"
 #open_ondemand_dex_ldap_name: "{{ open_ondemand_cluster_title }}"
 #open_ondemand_oidc_crypto_passphrase: "{{ vault_open_ondemand_oidc_crypto_passphrase }}"  # example
 
+# How long a login lasts, in hours (unused, and at most); persistent: past closing the
+# browser too. playbooks/utilities/portal-sign-out.yml ends every login at once.
+#open_ondemand_session_idle_hours: 8
+#open_ondemand_session_max_hours: 8
+#open_ondemand_session_persistent: false
+
 # Directories the file browser and shell may open.
 #open_ondemand_allowlist_paths:
 #  - /home

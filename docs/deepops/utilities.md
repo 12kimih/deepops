@@ -65,6 +65,7 @@ reboots each as it empties and returns it to service. See
 | `utilities/mofed.yml` | all | NVIDIA DOCA-OFED for InfiniBand or RoCE adapters |
 | `utilities/move-to-owners.yml` | slurm-nfs | moves each top-level entry of a directory everyone wrote into (`move_to_owners_source`, e.g. a shared data directory) into its owner's home under `move_to_owners_subdir`: a rename on the homes' filesystem, entries of non-members or with an existing destination stay and are listed; moves only with `move_to_owners_confirm=yes` |
 | `utilities/people-purge.yml` | all | removes the files (`people_purge_paths`) of everyone whose `ends` lies `people_leave_keep_days` behind, on the host where each is local, once `people_purge_confirm` names exactly them; see [accounts.md](accounts.md) |
+| `utilities/portal-sign-out.yml` | slurm-master | ends every login of the Open OnDemand portal at once (a lost or stolen device): everyone signs in again |
 | `utilities/retire-local-accounts.yml` | all | the last step of a move to LDAP: removes the local copies of directory accounts; see [accounts.md](accounts.md) |
 
 ## Audits

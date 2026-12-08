@@ -43,12 +43,15 @@
       - open_ondemand_host_regex not in ['', '[^/]+', '.*', '()']
       - open_ondemand_allowlist_paths | length > 0
       - open_ondemand_cluster_name | length > 0
+      - open_ondemand_session_idle_hours | float > 0
+      - open_ondemand_session_max_hours | float >= open_ondemand_session_idle_hours | float
     fail_msg: >-
       Open OnDemand needs a Debian-family host, open_ondemand_servername, TLS files
       (open_ondemand_tls_cert_src, open_ondemand_tls_key_src), a vaulted
       open_ondemand_oidc_crypto_passphrase of 32+ characters, at least one Dex connector
       (without one Dex serves a static ood@localhost user), a host regex that is not
-      allow-any, an allowlist and a cluster name.
+      allow-any, an allowlist, a cluster name, and logins that last at least as long in all
+      (open_ondemand_session_max_hours) as unused (open_ondemand_session_idle_hours).
     quiet: true
 
 # Every connector names the server it binds to: the built-in one reads it from the

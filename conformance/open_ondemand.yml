@@ -72,6 +72,12 @@ upstreams:
         source: https://github.com/OSC/ondemand/blob/v4.2.5/ood-portal-generator/lib/ood_portal_generator/view.rb
         code: [roles/open_ondemand/defaults/main.yml#open_ondemand_oidc_crypto_passphrase, roles/open_ondemand/tasks/present.yml#Check the portal settings, roles/open_ondemand/tasks/config.yml#Generate the Apache and Dex configuration]
         verdict: conforms
+      - id: login-sessions
+        text: 'oidc_session_inactivity_timeout and oidc_session_max_duration default to 28800 s, and oidc_settings adds any other mod_auth_openidc directive. That module keeps sessions in shared memory unless OIDCCacheType says otherwise, and its cookie ends with the browser unless OIDCSessionType ends in ":persistent". Shown on 2026-12-08 with Apache 2.4.58, the module 2.4.15.1 and Dex on loopback: a login in shared memory was gone after an Apache restart, one in files was not, and removing the files ended it.'
+        source: https://github.com/OSC/ondemand/blob/v4.2.5/ood-portal-generator/lib/ood_portal_generator/view.rb
+        code: [roles/open_ondemand/defaults/main.yml#open_ondemand_session_idle_hours, roles/open_ondemand/defaults/main.yml#open_ondemand_session_persistent, roles/open_ondemand/templates/ood_portal.yml.j2#OIDCCacheType, roles/open_ondemand/tasks/config.yml#Create the directory of the portal's logins]
+        expect: {open_ondemand_session_persistent: false}
+        verdict: conforms
       - id: cluster-file-name
         text: The cluster file is named after Slurm's ClusterName ("important"); from 4.1 OnDemand passes the file name to Slurm.
         source: https://osc.github.io/ood-documentation/latest/installation/resource-manager/slurm.html

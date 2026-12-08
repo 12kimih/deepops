@@ -1,0 +1,28 @@
+---
+# End every login of the Open OnDemand portal at once, for a lost or stolen device: the
+# logins are files on the portal host (open_ondemand_session_dir), and a browser whose
+# file is gone signs in again. One person's login cannot be told from another's (the
+# files are encrypted), so everyone signs in again; nothing else is interrupted.
+#
+#   ansible-playbook -K playbooks/utilities/portal-sign-out.yml
+#
+# Whoever knows the person's password signs in again: change that too.
+- hosts: "{{ hostlist | default('slurm-master') }}"
+  become: true
+  gather_facts: false
+  roles:
+    - role: open_ondemand_defaults  # open_ondemand_session_dir
+  tasks:
+    - name: Find the portal's logins
+      find_present:
+        paths: "{{ open_ondemand_session_dir }}"
+        patterns: ["mod-auth-openidc-*"]
+      register: portal_sign_out_files
+
+    - name: End every login of the portal
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ portal_sign_out_files.files }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
