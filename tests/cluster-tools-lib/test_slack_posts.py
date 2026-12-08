@@ -77,7 +77,10 @@ class Posts(unittest.TestCase):
     def test_the_fold_speaks_its_channels_language(self):
         for i in range(slack.POST_BUDGET + 1):
             self.slack.post("#status", f"report {i}", cls="report")
-        self.assertRegex(self.ch.posts("CSTATUS")[-1]["text"], r"최근 1시간 메시지 \d+개 초과: \d\d:00까지")
+        self.assertRegex(
+            self.ch.posts("CSTATUS")[-1]["text"],
+            r"최근 1시간 메시지 \d+개 초과: (\d{4}-\d\d-\d\d )?\d\d:00까지",
+        )  # dated past midnight
 
     def test_a_day_log_is_never_folded_and_no_history_never_stops_a_post(self):
         for i in range(slack.POST_BUDGET):
