@@ -65,6 +65,12 @@ def env(base=None, **extra):
     each environment gets lock directories of its own inside those: plays of tests side
     by side against the same inventory (localhost,) never hold each other's lock."""
     source = os.environ if base is None else base
+    inventory = extra.get("ANSIBLE_INVENTORY", "x")
+    if not all(part.strip() for part in inventory.split(",")):
+        raise ValueError(
+            f"ANSIBLE_INVENTORY={inventory!r} is a list of paths: its empty name is the current directory,"
+            " whose programs Ansible would run; give -i 'localhost,' or an inventory file"
+        )
     locks = {
         name: tempfile.mkdtemp(prefix="run-", dir=source[name])
         for name in ("DEEPOPS_RUN_LOCKS", "DEEPOPS_SHARED_LOCKS")
