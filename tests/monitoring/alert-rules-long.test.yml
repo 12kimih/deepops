@@ -1329,3 +1329,36 @@ tests:
               dashboard: "d/storage-io?"
               summary: "The patrol read on RAID controller 0 of m is paused and no consistency check runs"
               description: "`systemctl list-timers raid-one-check.timer` and `journalctl -u raid-one-check` on m say why it was not resumed; one paused by hand goes on with `storcli64 /c0 resume patrolread`."
+
+  - name: a tmpfiles.d age rule that keeps entries two days past its age warns
+    interval: 1h
+    input_series:
+      # 90 days; the oldest kept entry written 93 days before the start: removed by nothing.
+      - series: 'deepops_tmpfiles_age_seconds{host="m", instance="m:9100", path="/var/log/deepops-hosts"}'
+        values: '7776000x28'
+      - series: 'tmpfiles_entries_since_seconds{host="m", instance="m:9100", path="/var/log/deepops-hosts"}'
+        values: '-8035200+0x28'
+      # One day past its age: the daily cleanup has yet to come.
+      - series: 'deepops_tmpfiles_age_seconds{host="n", instance="n:9100", path="/var/log/deepops-hosts"}'
+        values: '7776000x28'
+      - series: 'tmpfiles_entries_since_seconds{host="n", instance="n:9100", path="/var/log/deepops-hosts"}'
+        values: '-7862400+0x28'
+      # A rule deployed today over entries 463 days old: the first daily cleanup, 22 hours
+      # later, removes them.
+      - series: 'deepops_tmpfiles_age_seconds{host="o", instance="o:9100", path="/var/log/deepops-hosts"}'
+        values: '7776000x28'
+      - series: 'tmpfiles_entries_since_seconds{host="o", instance="o:9100", path="/var/log/deepops-hosts"}'
+        values: '-40000000x21 -7690000x6'
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: RetentionRuleBehind
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: RetentionRuleBehind
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: "m:9100", path: /var/log/deepops-hosts}
+            exp_annotations:
+              evidence: "Oldest entry: 94d 3h 0m 0s. Rule age: 90d 0h 0m 0s."
+              dashboard: "d/node-exporter-hosts?var-nodename=m&"
+              summary: "/var/log/deepops-hosts on m keeps entries past its tmpfiles.d age"
+              description: "Its rule (`grep -rn /var/log/deepops-hosts /etc/tmpfiles.d` there) removes nothing older: `systemctl list-timers systemd-tmpfiles-clean.timer`, `journalctl -u systemd-tmpfiles-clean`, and the rule's age-by: one that counts access keeps whatever someone reads."
