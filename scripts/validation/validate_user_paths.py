@@ -2101,7 +2101,7 @@ def submit_policy(text):
         elif raw in ("true", "false"):
             value = raw == "true"
         elif raw.startswith("{"):
-            value = [int(x) for x in re.findall(r"-?\d+", raw)]
+            value = re.findall(r'"(.*?)"', raw) or [int(x) for x in re.findall(r"-?\d+", raw)]
         else:
             value = int(raw)
         found[m.group(1)] = value
@@ -2132,6 +2132,14 @@ def lua_pattern(pattern):
         )
         i += 1
     return "".join(out)
+
+
+def interactive_qos(policy, qos):
+    """Whether the site's submit POLICY lets an interactive GPU job run on QOS."""
+    patterns = policy.get("INTERACTIVE_GPU_QOS") or []
+    if isinstance(patterns, str):  # a plugin deployed before the rule took several
+        patterns = [patterns]
+    return bool(qos) and any(re.search(lua_pattern(p), qos) for p in patterns)
 
 
 def refusal_cases(policy, gpu_type, types):
@@ -2442,8 +2450,7 @@ def tier_policy_rules(ctx):
         own = qos
         if name == "gpu_rule_interactive_qos":
             # the smoke QoS (or the default one) is no team QoS: interactive GPU jobs are refused on it
-            pattern = lua_pattern(policy.get("INTERACTIVE_GPU_QOS", ""))
-            refused = not (ctx.args.qos and re.search(pattern, ctx.args.qos))
+            refused = not interactive_qos(policy, ctx.args.qos)
         cmd = [argv[0], "--test-only", "--time=1", *own, *argv[1:]] + (
             ["--wrap", "true"] if argv[0] == "sbatch" else ["true"]
         )

@@ -337,7 +337,7 @@ class InteractiveTeamQos(unittest.TestCase):
                 sf.facts(config)["policy"]["interactive_team_qos"], False, "the role default: no rule"
             )
             (config / "group_vars" / "slurm-cluster.yml").write_text(
-                'slurm_job_submit_policy: {interactive_gpu_qos: "^team_"}\n'
+                'slurm_job_submit_policy: {interactive_gpu_qos: ["^team_"]}\n'
             )
             every = sf.facts(config)
         self.assertIs(every["policy"]["interactive_team_qos"], True)

@@ -658,7 +658,7 @@ local DEFAULT_GPU_TYPE      = "a100"
 local STRICT_GPU_TYPE       = true
 local GPU_JOBS_USE_DEFAULTS = true
 local GPUS_PER_NODE         = { 1, 2, 4, 8 }
-local INTERACTIVE_GPU_QOS   = "^team"
+local INTERACTIVE_GPU_QOS   = { "^team", "^urgent$" }
 local SUBMIT_HOLDS_MAX_AGE  = 1800
 """
 
@@ -666,7 +666,20 @@ local SUBMIT_HOLDS_MAX_AGE  = 1800
         policy = vup.submit_policy(self.LUA)
         self.assertEqual(policy["GPUS_PER_NODE"], [1, 2, 4, 8])
         self.assertIs(policy["STRICT_GPU_TYPE"], True)
-        self.assertEqual(policy["INTERACTIVE_GPU_QOS"], "^team")
+        self.assertEqual(policy["INTERACTIVE_GPU_QOS"], ["^team", "^urgent$"])
+
+    def test_an_interactive_job_runs_on_a_qos_some_pattern_matches(self):
+        policy = vup.submit_policy(self.LUA)
+        for qos, runs in (
+            ("team_a", True),
+            ("urgent", True),
+            ("urgent2", False),
+            ("low", False),
+            (None, False),
+        ):
+            with self.subTest(qos=qos):
+                self.assertIs(vup.interactive_qos(policy, qos), runs)
+        self.assertIs(vup.interactive_qos({"INTERACTIVE_GPU_QOS": "^team"}, "team_a"), True)
 
     def test_cases_follow_the_policy(self):
         cases = {c[0]: c for c in vup.refusal_cases(vup.submit_policy(self.LUA), "a100", ["a100", "h100"])}

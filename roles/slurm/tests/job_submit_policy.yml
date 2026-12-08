@@ -14,4 +14,4 @@ slurm_job_submit_policy:
   gpu_jobs_use_defaults: true
   gpus_per_node: [1, 2, 4, 8]
   gpu_nodes_shared: true
-  interactive_gpu_qos: ""
+  interactive_gpu_qos: []

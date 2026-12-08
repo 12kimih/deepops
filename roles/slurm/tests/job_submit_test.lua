@@ -519,7 +519,7 @@ print("== R. interactive GPU sessions only on a matching QoS ==")
 do
     local saved = PLUGIN
     local n
-    PLUGIN, n = PLUGIN:gsub('local INTERACTIVE_GPU_QOS%s*=%s*"[^"]*"', 'local INTERACTIVE_GPU_QOS = "^high_"', 1)
+    PLUGIN, n = PLUGIN:gsub('local INTERACTIVE_GPU_QOS%s*=%s*{[^}]*}', 'local INTERACTIVE_GPU_QOS = { "^high_", "^urgent$" }', 1)
     assert(n == 1, "no INTERACTIVE_GPU_QOS line in " .. plugin_path)
     with_site(TWO_TYPES)
     t = {gres = "gpu:a100:1"}
@@ -529,6 +529,10 @@ do
     check("R2 on the default QoS refused", submit(t), slurm.ERROR)
     t = {gres = "gpu:a100:1", qos = "high_t1"}
     check("R3 on a team QoS accepted", submit(t), slurm.SUCCESS)
+    t = {gres = "gpu:a100:1", qos = "urgent"}
+    check("R3 on the administrators' QoS accepted", submit(t), slurm.SUCCESS)
+    t = {gres = "gpu:a100:1", qos = "urgent2"}
+    check("R3 on a QoS no pattern matches refused", submit(t), slurm.ERROR)
     t = {gres = "gpu:a100:1", script = "#!/bin/bash\ntrain"}
     check("R4 a batch job needs no team QoS", submit(t), slurm.SUCCESS)
     t = {partition = "cpu"}
@@ -679,7 +683,7 @@ end
 -- R2: a later component of a heterogeneous job carries no script, batch or not.
 do
     local saved, n = PLUGIN, nil
-    PLUGIN, n = PLUGIN:gsub('local INTERACTIVE_GPU_QOS%s*=%s*"[^"]*"', 'local INTERACTIVE_GPU_QOS = "^high_"', 1)
+    PLUGIN, n = PLUGIN:gsub('local INTERACTIVE_GPU_QOS%s*=%s*{[^}]*}', 'local INTERACTIVE_GPU_QOS = { "^high_", "^urgent$" }', 1)
     assert(n == 1, "no INTERACTIVE_GPU_QOS line in " .. plugin_path)
     with_site(TWO_TYPES)
     t = real_desc({tres_per_node = "gres/gpu:a100:1", het_job_offset = 1})
