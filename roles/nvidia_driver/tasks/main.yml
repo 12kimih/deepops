@@ -23,3 +23,15 @@
       nvidia_driver_state == 'absent'
       or (ansible_facts.ansible_local.gpus.count | default(0) | int) > 0
       or nvidia_driver_force_install | bool
+
+- name: Record a host without GPUs, or with DGX OS, as having nothing to install
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: nothing
+  vars:
+    component_record_name: nvidia_driver
+  when:
+    - nvidia_driver_state == 'present'
+    - >-
+      nvidia_driver_dgx.stat.exists
+      or ((ansible_facts.ansible_local.gpus.count | default(0) | int) == 0 and not nvidia_driver_force_install | bool)

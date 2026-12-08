@@ -615,6 +615,33 @@ class RunSources(unittest.TestCase):
         self.play()
         self.assertEqual(self.recorded(), self.expected())
 
+    def test_a_host_with_nothing_to_install_records_the_component(self):
+        self.set_upstream("ntp.example.invalid")
+        old = """        name: component_record
+      vars:
+        component_record_name: chrony
+        component_record_action: present
+"""
+        self.assertIn(old, SOURCE_PLAY)
+        new = """        name: component_record
+        tasks_from: nothing
+      vars:
+        component_record_name: chrony
+"""
+        self.playbook.write_text(SOURCE_PLAY.replace(old, new))
+        # b holds it already, installed while it had what the component needs.
+        held = {"components": {"chrony": {"state": "present", "version": "1"}},
+                "items": {"file:/nonexistent/chrony.conf": ["chrony"]}}  # fmt: skip
+        Path(f"{self.record}-b").write_text(json.dumps(held))
+        self.play()
+        self.assertEqual(self.recorded(), self.expected())
+        data = json.loads(Path(f"{self.record}-b").read_text())
+        self.assertEqual(data["items"], held["items"], "what the host runs on stays")
+        self.assertEqual(data["components"]["chrony"]["version"], "1")
+        before = Path(f"{self.record}-a").read_bytes()
+        self.play()
+        self.assertEqual(Path(f"{self.record}-a").read_bytes(), before, "a rerun writes nothing")
+
     def named(self, host="a"):
         return json.loads(Path(f"{self.record}-{host}").read_text()).get("named", {})
 

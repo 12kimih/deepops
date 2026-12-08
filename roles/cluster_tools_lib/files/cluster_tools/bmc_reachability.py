@@ -6,6 +6,8 @@ RMCP presence ping, as ipmitool does before a session (src/plugins/lanplus/lanpl
 ipmiv2_lan_ping and ipmi_handle_pong: UDP port 623, RMCP version 0x06, sequence 0xff, class
 0x06 ASF; ASF IANA 0x000011be, type 0x80 ping with a tag; the pong is type 0x40 with the
 same tag). It needs no credentials and no privilege, and only the BMC itself answers it.
+As ipmitool, it does not read the pong's IANA number: some firmware sends it in the other
+byte order (be110000), and two healthy BMCs counted as silent for it (2026-12-08).
 
   bmc_reachability_up{target,address}            1 when a pong came back, 0 when none did
   bmc_reachability_last_success_timestamp_seconds
@@ -60,8 +62,8 @@ def pong_tag(data):
     """The tag of an RMCP presence pong, or None for any other packet."""
     if len(data) < 12:
         return None
-    ver, _res, _seq, cls, iana, kind, tag = struct.unpack(">BBBBIBB", data[:10])
-    if ver != 0x06 or cls != 0x06 or iana != ASF_IANA or kind != PONG:
+    ver, _res, _seq, cls, _iana, kind, tag = struct.unpack(">BBBBIBB", data[:10])
+    if ver != 0x06 or cls != 0x06 or kind != PONG:
         return None
     return tag
 
