@@ -241,7 +241,7 @@ upstreams:
       - id: job-submit-lua
         text: job_submit.lua sits in the slurm.conf directory, must be fast (it runs under slurmctld's locks) and is reloaded when its mtime changes.
         source: https://slurm.schedmd.com/job_submit_plugins.html
-        code: [roles/slurm/tasks/controller.yml#Configure job_submit.lua, roles/slurm/templates/etc/slurm/job_submit.lua.j2]
+        code: [roles/slurm/tasks/job_submit.yml#Render job_submit.lua, roles/slurm/templates/etc/slurm/job_submit.lua.j2]
         verdict: conforms
       - id: authinfo-format
         text: slurmdbd.conf documents AuthInfo as socket=<path>; a bare socket path (and AccountingStoragePass naming the socket) is the old format.
