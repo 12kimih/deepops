@@ -115,6 +115,12 @@ class Sources(unittest.TestCase):
                         f"roles/{shared_role}/tasks/main.yml",
                         self.closure.reached(role).get(shared_role, set()),
                     )
+                    # Nor through a part that runs some of it, or a glob in its variables;
+                    # only a file a part it includes names (cpus.py).
+                    files = {line.split()[0] for line in self.closure.code(name, role)[1]}
+                    package = {f for f in files if f.startswith(f"roles/{shared_role}/files/")}
+                    parts = "".join(map(self.closure.text, self.closure.reached(role).get(shared_role, ())))
+                    self.assertEqual(sorted(f for f in package if f.rpartition("/")[2] not in parts), [])
 
     def test_everything_recorded_has_its_playbook(self):
         """A digest the alert and sync.py compare names the playbook that brings its hosts

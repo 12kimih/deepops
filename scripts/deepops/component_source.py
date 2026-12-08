@@ -187,7 +187,7 @@ class Closure:
         self._playbook_roles = None
         self._inert = {}
         self.shared = shared_roles(tree)
-        self._reached, self._pulls = {}, {}
+        self._reached, self._pulls, self._whole = {}, {}, {}
         self.filters = self._filter_names()
         self.actions = {
             PurePosixPath(p).stem for p in self.files if p.startswith(ACTIONS + "/") and p.endswith(".py")
@@ -293,12 +293,27 @@ class Closure:
                 if not shared:
                     todo += [(dep, "main") for dep in sorted(self.meta_deps(name))]
             rel = self.task_file(name, entry)
-            if rel is None or rel in found[name]:
+            if rel is None or rel in found[name] or shared and rel in self.whole_run(name):
                 continue
             found[name].add(rel)
             todo += self.steps(rel)
         self._reached[role], self._pulls[role] = found, pulls
         return found
+
+    def whole_run(self, role):
+        """ROLE's own tasks files its main runs. Of a shared role they are its own digest's,
+        also where a part others include runs them (cluster_tools_lib's command looks at the
+        live package first): one changed module put 38 components behind (2026-12-08)."""
+        if role not in self._whole:
+            found, todo = set(), [self.task_file(role, "main")]
+            while todo:
+                rel = todo.pop()
+                if rel is None or rel in found:
+                    continue
+                found.add(rel)
+                todo += [self.task_file(role, entry) for name, entry in self.steps(rel) if name == role]
+            self._whole[role] = found
+        return self._whole[role]
 
     def own_entries(self, role):
         """Where ROLE's own run starts: main, and for a role that is not shared every
@@ -471,15 +486,16 @@ class Closure:
             run |= {p for p in self.role_files(r) if PurePosixPath(p).parts[2] == "handlers"}
             said = "\n".join(self.text(p) for p in sorted(run))
             # Globs and directories the code installs by (a fileglob over role_path/files,
-            # with_fileglob, a src directory), also as the role's own defaults give them.
-            named = (
-                said
-                + "\n"
-                + "\n".join(
+            # with_fileglob, a src directory), also as the role's own defaults give them; a
+            # shared role's defaults give what its whole run installs (the package).
+            named = "\n".join(
+                [said]
+                + [
                     self.text(p)
                     for p in self.role_files(r)
                     if PurePosixPath(p).parts[2] in ("defaults", "vars")
-                )
+                    and (r == role or r not in self.shared)
+                ]
             )
             globs, dirs = installed_by(named)
             for p in self.role_files(r):
