@@ -392,5 +392,13 @@ class Plan(unittest.TestCase):
         self.assertEqual(deleted, ["name=a", "name=lab"])
 
 
+class DefaultAccount(unittest.TestCase):
+    def test_it_is_set_in_this_cluster_alone(self):
+        """2026-12-08: a new person's was set in every cluster the database holds; one of
+        them, the cluster's old name, refused, and the run ended there."""
+        self.assertEqual(acct.default_account("eve", "ops", "c1"),
+                         ["modify", "user", "where", "name=eve", "cluster=c1", "set", "defaultaccount=ops"])  # fmt: skip
+
+
 if __name__ == "__main__":
     unittest.main()

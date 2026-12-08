@@ -608,6 +608,20 @@ def still_running(cmd, output):
 # --- module ----------------------------------------------------------------------
 
 
+def default_account(user, account, cluster):
+    """The command that makes ACCOUNT the default of USER in CLUSTER alone: a database that
+    holds another cluster (an old name of this one) refuses it for a person never in it there."""
+    return [
+        "modify",
+        "user",
+        "where",
+        f"name={user}",
+        f"cluster={cluster}",
+        "set",
+        f"defaultaccount={account}",
+    ]
+
+
 def main():
     module = AnsibleModule(
         argument_spec={
@@ -654,7 +668,10 @@ def main():
     )
     default_accounts = {
         r["user"]: r["defaultaccount"]
-        for r in rows(read("show", "user", "format=user,defaultaccount"), "user,defaultaccount")
+        for r in rows(
+            read("show", "user", "withassoc", "where", *where, "format=user,defaultaccount"),
+            "user,defaultaccount",
+        )
     }
     try:
         planned, unmanaged = plan(
@@ -675,7 +692,7 @@ def main():
         if isinstance(cmd, tuple):  # ("default", user, account): only when it differs
             _, user, account = cmd
             if default_accounts.get(user) != account:
-                cmds.append(["modify", "user", "where", f"name={user}", "set", f"defaultaccount={account}"])
+                cmds.append(default_account(user, account, cluster))
         else:
             cmds.append(cmd)
 
