@@ -124,8 +124,8 @@ slurm_accounting_file: ""
 # cpu_partitions (comma-separated), gpu_partitions (GPU type -> partitions, in fill
 # order), default_gpu_type, strict_gpu_type, force_gpu_partition, gpu_jobs_use_defaults,
 # gpus_per_node (allowed per-node counts, [] = any), gpu_nodes_shared, and
-# interactive_gpu_qos (a Lua pattern an srun/salloc GPU job's QoS must match, "" = no
-# rule). The default routes nothing and refuses nothing.
+# interactive_gpu_qos (Lua patterns, one of which an srun/salloc GPU job's QoS must match,
+# [] = no rule). The default routes nothing and refuses nothing.
 slurm_job_submit_policy:
   cpu_partitions: ""
   gpu_partitions: {}
@@ -135,4 +135,4 @@ slurm_job_submit_policy:
   gpu_jobs_use_defaults: false
   gpus_per_node: []
   gpu_nodes_shared: false
-  interactive_gpu_qos: ""
+  interactive_gpu_qos: []

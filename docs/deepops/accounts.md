@@ -241,7 +241,8 @@ after a `--tags people` run. `open_ondemand_login: ldap` goes back to the passwo
 
 1. At api.slack.com/apps, create an app for this alone ("Create New App", then the choice
    that starts from scratch) in the workspace. It needs no scope, no bot and no install.
-2. Under "OAuth & Permissions", add the redirect URL `<open_ondemand_url>dex/callback`.
+2. Under "OAuth & Permissions", add the redirect URL `<open_ondemand_url>dex/callback`
+   and press "Save URLs" (adding it alone keeps nothing: "redirect_uri did not match").
 3. From "Basic Information", set `open_ondemand_slack_client_id`, and vault the client
    secret: `uv run scripts/deepops/vault_set.py open_ondemand_slack_client_secret`.
 4. Set `slack_team_id` (the T... in the address of Slack in a browser) and

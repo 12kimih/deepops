@@ -198,7 +198,7 @@ slurm_ha_state_save_location: "/sw/slurm"
 #  gpu_jobs_use_defaults: true
 #  gpus_per_node: [1, 2, 4, 8]
 #  gpu_nodes_shared: true
-#  interactive_gpu_qos: "^high_"
+#  interactive_gpu_qos: ["^high_", "^urgent$"]
 
 # --- Backups of the controller (roles/slurm_backup) --------------------------
 # Daily: accounting database dump, StateSaveLocation and (where munge_key) the MUNGE

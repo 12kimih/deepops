@@ -61,11 +61,12 @@
 --   GPU_NODES_SHARED       true  -- a CPU-only job may not take a GPU node to itself
 --                          (--exclusive in any form, --mem=0): its GPUs would sit idle
 --                          for its whole run. false -- no such rule.
---   INTERACTIVE_GPU_QOS    a Lua pattern an interactive GPU job's QoS must match: a
---                          session started with srun or salloc (no batch script)
---                          holds its GPUs while someone sits at a shell, so it runs
---                          only on such a QoS (a team's own, e.g. "^high_"), which
---                          it must name with --qos. "" = no such rule.
+--   INTERACTIVE_GPU_QOS    Lua patterns, one of which an interactive GPU job's QoS must
+--                          match: a session started with srun or salloc (no batch
+--                          script) holds its GPUs while someone sits at a shell, so it
+--                          runs only on such a QoS (a team's own, "^high_", or the
+--                          administrators', "^urgent$"), which it must name with
+--                          --qos. {} = no such rule.
 --   SUBMIT_HOLDS_FILE      the submission holds (roles/submit_holds writes it): people
 --                          who may not submit for now, each with the reason they are
 --                          shown. Set by the role, not here; "" = no holds.
@@ -85,7 +86,7 @@ local FORCE_GPU_PARTITION   = {{ lua_bool(p.force_gpu_partition) }}
 local GPU_JOBS_USE_DEFAULTS = {{ lua_bool(p.gpu_jobs_use_defaults) }}
 local GPUS_PER_NODE         = { {{ p.gpus_per_node | map('int') | join(', ') }} }
 local GPU_NODES_SHARED      = {{ lua_bool(p.gpu_nodes_shared) }}
-local INTERACTIVE_GPU_QOS   = {{ lua_str(p.interactive_gpu_qos) }}
+local INTERACTIVE_GPU_QOS   = { {% for pattern in ([p.interactive_gpu_qos] if p.interactive_gpu_qos is string else p.interactive_gpu_qos) | select %}{{ lua_str(pattern) }}{{ ", " if not loop.last }}{% endfor %} }
 local SUBMIT_HOLDS_FILE     = {{ lua_str(job_submit_holds_file | default('')) }}
 local SUBMIT_HOLDS_MAX_AGE  = {{ job_submit_holds_max_age | int }}
 {% raw %}
@@ -100,6 +101,14 @@ for gtype, parts in pairs(GPU_TYPE_TO_PARTITION) do
     if type(parts) ~= "table" then parts = { parts } end
     GPU_TYPE_PARTITION[gtype] = table.concat(parts, ",")
     for _, part in ipairs(parts) do PARTITION_TO_GPU_TYPE[part] = gtype end
+end
+
+-- Whether QOS, as named with --qos, is one an interactive GPU session may run on.
+local function interactive_qos(qos)
+    for _, pattern in ipairs(INTERACTIVE_GPU_QOS) do
+        if qos ~= nil and string.find(qos, pattern) then return true end
+    end
+    return false
 end
 
 local function sorted_keys(t)
@@ -669,9 +678,8 @@ local function job_submit(job_desc, part_list, submit_uid)
     -- sends it with the first only; slurmctld calls this hook per component before it
     -- builds theirs, proc_req.c), so one cannot be told from an salloc's: held to the
     -- same rule, and told so.
-    if INTERACTIVE_GPU_QOS ~= "" and job_desc.script == nil and not admin then
-        local qos = job_desc.qos
-        if qos == nil or qos == "" or not string.find(qos, INTERACTIVE_GPU_QOS) then
+    if #INTERACTIVE_GPU_QOS > 0 and job_desc.script == nil and not admin then
+        if not interactive_qos(job_desc.qos) then
             local offset = job_desc.het_job_offset
             if offset ~= nil and offset ~= slurm.NO_VAL and offset > 0 then
                 slurm.log_user("GPUs in a later component of a heterogeneous job run on " ..
