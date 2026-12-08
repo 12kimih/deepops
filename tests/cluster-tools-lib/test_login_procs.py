@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -14,6 +15,9 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 from cluster_tools import login_procs  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "tests/lib"))
+import bounds  # noqa: E402
 
 G = 2**30
 
@@ -239,6 +243,10 @@ class End(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:  # what a session stands on, by its name
             os.symlink(shutil.which("sleep"), f"{d}/screen")
             kept = self.child(f"{d}/screen", "300")
+            # exec closes the pipe Popen waits on before it gives the process its new name.
+            end = time.monotonic() + bounds.CHILD
+            while Path(f"/proc/{kept.pid}/comm").read_text() != "screen\n" and time.monotonic() < end:
+                time.sleep(0.01)
             with self.assertRaises(PermissionError, msg="what a session stands on"):
                 login_procs.end(self.key(kept), os.getuid())
             self.assertIsNone(kept.poll())

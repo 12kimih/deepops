@@ -9,6 +9,12 @@
         remove KIND NAME                         its directory and its entry go
     cluster-shared-data CONFIG.json download KIND NAME
                                                (the writer; fetch starts it as a unit)
+    cluster-shared-data CONFIG.json adopt KIND NAME SOURCE MANIFEST REQUESTER
+                                               (root, an administrator) what REQUESTER
+                                                already has below SOURCE, moved here
+                                                (cluster_tools.shared_data_adopt)
+    cluster-shared-data CONFIG.json verify KIND NAME
+                                               (the writer; adopt starts it as a unit)
     cluster-shared-data CONFIG.json metrics    (root, a daily timer) the usage against
                                                 the budget
 
@@ -80,6 +86,7 @@ import http.client
 import ipaddress
 import json
 import os
+import pwd
 import re
 import shutil
 import signal
@@ -91,7 +98,7 @@ import urllib.parse
 import urllib.request
 from contextlib import contextmanager
 
-from . import bot_serve, cleanup, config, enforcement, proc
+from . import bot_serve, cleanup, config, enforcement, proc, shared_data_adopt
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun, NoAnswer
 from .files import write_atomic, write_textfile
@@ -423,17 +430,82 @@ def fetch(cfg, kind, name, url, sha256, max_bytes, requester, now, start=None, r
         doc[f"{kind}/{name}"] = {"kind": kind, "name": name, "url": url, "sha256": sha256,
                                  "max_bytes": limit, "requester": requester, "asked": int(now),
                                  "state": "fetching"}  # fmt: skip
-    argv = ["systemd-run", "--quiet", "--collect", f"--unit={unit_name(kind, name)}",
-            f"--uid={cfg['writer']}", f"--gid={cfg['writer']}",
-            "--property=Nice=10", "--property=RuntimeMaxSec=2d",
-            cfg["command"], cfg["config"], "download", kind, name]  # fmt: skip
     try:
-        (start or (lambda a: proc.run(a, timeout=START_TIMEOUT, capture_output=True, text=True)))(argv)
+        start_unit(cfg, "download", kind, name, "2d", start)
     except (OSError, proc.CalledProcessError, proc.TimeoutExpired) as e:
         with ledger(cfg) as doc:
             doc[f"{kind}/{name}"].update(state="failed", error=f"the download did not start: {e}")
         raise Error(f"the download did not start: {e}") from None
     return {"started": unit_name(kind, name)}
+
+
+def start_unit(cfg, op, kind, name, limit, start=None):
+    """Start OP of KIND/NAME as a unit of its own, the writer's, for LIMIT at most
+    (START(argv), systemd-run by default)."""
+    argv = ["systemd-run", "--quiet", "--collect", f"--unit={unit_name(kind, name)}",
+            f"--uid={cfg['writer']}", f"--gid={cfg['writer']}",
+            "--property=Nice=10", f"--property=RuntimeMaxSec={limit}",
+            cfg["command"], cfg["config"], op, kind, name]  # fmt: skip
+    (start or (lambda a: proc.run(a, timeout=START_TIMEOUT, capture_output=True, text=True)))(argv)
+
+
+def manifest_of(cfg, kind, name):
+    """Where an adopted entry's manifest is kept, beside the ledger."""
+    return os.path.join(os.path.dirname(cfg["ledger"]), f"{kind}-{name}.manifest.json")
+
+
+def adopt(cfg, kind, name, source, manifest, requester, now, start=None, writer=None):
+    """What REQUESTER has below SOURCE of the published MANIFEST becomes the entry
+    KIND/NAME (shared_data_adopt), recorded as theirs; its contents are then read and
+    compared by a unit of its own (verify)."""
+    where = path_of(cfg, kind, name)
+    if not LOGIN.fullmatch(requester):
+        raise Error(f"not a login: {requester!r}")
+    doc = shared_data_adopt.load_manifest(manifest)
+    size = sum(f["size"] for f in doc["files"].values())
+    if writer is None:
+        account = pwd.getpwnam(cfg["writer"])
+        writer = (account.pw_uid, account.pw_gid)
+    settle(cfg, now)
+    used = sum(measured(cfg, read_ledger(cfg), now - MEASURED_WITHIN).values())
+    with ledger(cfg) as entries:
+        coming = sum(e.get("max_bytes", 0) for e in entries.values() if e.get("state") == "fetching")
+        if used + coming + size > cfg["budget"]:
+            raise Error(
+                f"{size} bytes do not fit the budget ({used} used, {coming} coming, of {cfg['budget']})"
+            )
+        entry = entries.get(f"{kind}/{name}")
+        if (entry and entry.get("state") != "failed") or os.path.lexists(where):
+            raise Error(f"{kind}/{name} exists already")
+        moved = shared_data_adopt.adopt(where, partial_of(cfg, kind, name), source, doc, requester, writer)
+        kept = manifest_of(cfg, kind, name)
+        write_atomic(kept, json.dumps(doc) + "\n")
+        entries[f"{kind}/{name}"] = {"kind": kind, "name": name, "url": doc["url"], "revision": doc["revision"],
+                                     "sha256": "-", "max_bytes": size, "bytes": size, "files": moved["files"],
+                                     "requester": requester, "asked": int(now), "ended": int(now),
+                                     "state": "done"}  # fmt: skip
+    try:
+        start_unit(cfg, "verify", kind, name, "7d", start)
+    except (OSError, proc.CalledProcessError, proc.TimeoutExpired) as e:
+        raise Error(f"{kind}/{name} is in place, and its check did not start: {e}") from None
+    return {"adopted": f"{kind}/{name}", **moved, "verifying": unit_name(kind, name)}
+
+
+def verify(cfg, kind, name, now=time.time, pace=None):
+    """An adopted entry's files read and compared with what was published (as the writer);
+    the ledger gets "verified": {"files", "bad", "at"}. A file that differs is an Error."""
+    where, kept = path_of(cfg, kind, name), manifest_of(cfg, kind, name)
+    doc = shared_data_adopt.load_manifest(kept)
+    pace = pace or shared_data_adopt.pacer(shared_data_adopt.VERIFY_RATE)
+    found = shared_data_adopt.verify(where, doc, kept + ".found", pace)
+    with ledger(cfg) as entries:
+        if f"{kind}/{name}" in entries:
+            entries[f"{kind}/{name}"]["verified"] = {**found, "at": int(now())}
+    if found["bad"]:
+        raise Error(
+            f"{kind}/{name}: {len(found['bad'])} files differ from what was published: {found['bad'][:5]}"
+        )
+    return {"verified": f"{kind}/{name}", "files": found["files"]}
 
 
 class _Pinned(http.client.HTTPSConnection):
@@ -555,6 +627,9 @@ def remove(cfg, kind, name):
         elif os.path.lexists(where):
             os.unlink(where)
         gone = doc.pop(f"{kind}/{name}", None) is not None
+        for kept in (manifest_of(cfg, kind, name), manifest_of(cfg, kind, name) + ".found"):
+            if os.path.exists(kept):
+                os.unlink(kept)
     return {"removed": f"{kind}/{name}", "recorded": gone}
 
 
@@ -610,7 +685,7 @@ def serve(cfg, original, now):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    ops = {("serve", 0), ("metrics", 0), ("download", 2)}
+    ops = {("serve", 0), ("metrics", 0), ("download", 2), ("verify", 2), ("adopt", 5)}
     if len(argv) < 2 or (argv[1], len(argv) - 2) not in ops:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return CANNOT_RUN
@@ -621,6 +696,10 @@ def main(argv=None):
             result = serve(cfg, os.environ.get("SSH_ORIGINAL_COMMAND"), time.time())
         elif argv[1] == "download":
             result = download(cfg, *argv[2:])
+        elif argv[1] == "adopt":
+            result = adopt(cfg, *argv[2:], time.time())
+        elif argv[1] == "verify":
+            result = verify(cfg, *argv[2:])
         else:
             return metrics(cfg, time.time()) or OK
         print(json.dumps(result, sort_keys=True))

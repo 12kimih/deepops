@@ -13,3 +13,5 @@ pages:
 not_testable:
   - command: 'podman (container|system|image) prune.*|podman system reset.*'
     why: it deletes the caller's own containers, images or store; a smoke test keeps a user's state
+  - command: 'sudo cluster-shared-data .* adopt .*'
+    why: an administrator's, with root; it moves a person's files into the shared data
