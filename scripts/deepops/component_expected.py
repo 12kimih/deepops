@@ -524,6 +524,7 @@ def describe(found, sources, playbooks, per_host=None, holds=None, first=(), now
     if runs:
         lines.append("  run, to deploy them:")
         lines += [f"    uv run ansible-playbook -K {p}" for p in runs]
+        lines.append("  or, with everything else that is behind: uv run scripts/deepops/deploy.py")
     held = sorted(c for c in needed if c in holds)
     if held:
         lines.append("  held back by the site (deepops_deploy_holds), not to run now:")

@@ -142,7 +142,7 @@ or a run from another operator's machine.
   `shared`, next section, the cluster_tools package): a fix to the package is one
   playbook for the package, not one for every tool that pulls it in, while the parts a
   tool includes with `tasks_from` (its config, its command) stay that tool's. `ComponentNotDeployed` names each
-  playbook, after three days, that has hosts whose recorded digest is not what the
+  playbook, after a day, that has hosts whose recorded digest is not what the
   checkouts give now, with those hosts in its command and the components beside it (one
   alert a playbook: a change across the roles is a line a playbook, not one a host and
   component); a host with no digest yet is not compared. `ComponentNeverDeployed` names
@@ -150,11 +150,15 @@ or a run from another operator's machine.
   on each host (`deepops_component_expected_state_info`, the registry's own
   `components_desired` over the switches as the config resolves them), and a component
   wanted present with no digest there, on a host that reports its record, warns after
-  three days with the playbook (2026-12-02: master's rsyslog config dated from June,
+  a day with the playbook (2026-12-02: master's rsyslog config dated from June,
   imjournal holding 27G of deleted journals, and nothing said so). A component the site
   holds back (`deepops_deploy_holds`, `deepops_component_held_info`) never warns. A shared plugin is code of
   every component that uses it, so a change there flags them all at once (one
   notification, grouped by alert): the whole deploy brings them level.
+  `scripts/deepops/deploy.py` brings every host level in one command: it reads what is
+  behind here, orders the playbooks as the site's deploy does and runs each by itself on
+  the hosts that lack it, so a failure stops no other (`--list`, `-l`, `--only`, `--skip`).
+  It says what the site holds back, with the reason, every time.
   `scripts/deepops/sync.py` prints which hosts' expected versions and sources a move
   changed and the playbooks to run; `component_expected.py changes --from REV` says the
   same for any revision.

@@ -265,14 +265,14 @@ groups:
           or on (host, component) label_replace(deepops:component_pending:info, "role", "$1", "component", "(.+)")
       # One alert a playbook to run, not one a host and component: a change across the
       # roles left 298 host-and-component pairs behind at once (2026-12-05), each its own
-      # line of one message that grew at every pair's third day. Its value is the hosts
-      # behind; the notice names them in the command and the components beside it. Three
-      # days: a sync is not an emergency, and a fresh deploy shows at the host's next
-      # os-updates run (daily). Work waiting for a run, not a fault (class backlog,
+      # line of one message that grew as each pair came due. Its value is the hosts
+      # behind; the notice names them in the command and the components beside it. A
+      # day: a sync is not an emergency. Three let 65 components fall behind unsaid
+      # (2026-12-08): playbooks were run by hand, a few at a time. Work waiting for a run, not a fault (class backlog,
       # roles/alertmanager: said when it begins, then at most twice a day).
       - alert: ComponentNotDeployed
         expr: count by (playbook, role) (count by (playbook, role, host) (deepops:component_behind:info{reason="older"}))
-        for: 3d
+        for: 1d
         keep_firing_for: 15m
         labels: {severity: warning, class: backlog}
         annotations:
@@ -285,12 +285,13 @@ groups:
             deploys what the checkouts now hold
             {{- else }}The playbook that applies the role deploys it{{ end }}
             (scripts/deepops/component_expected.py changes --from REV says what moved).
+            `uv run scripts/deepops/deploy.py` runs every playbook that is behind.
           # evidence: rows('Components', 'count by (component) (deepops:component_behind:info{reason="older", playbook=%q, role=%q})', '{component}', by=('playbook', 'role'))
           evidence: "Components: {{ with printf `count by (component) (deepops:component_behind:info{reason=\"older\", playbook=%q, role=%q})` $labels.playbook $labels.role | query }}{{ range $i, $s := sortByLabel \"component\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.component }}{{ end }}{{ else }}no data{{ end }}."
-      # Three days, as the drift: a new component or host is deployed the same day.
+      # A day, as the drift: a new component or host is deployed the same day.
       - alert: ComponentNeverDeployed
         expr: count by (playbook, role) (count by (playbook, role, host) (deepops:component_behind:info{reason="never"}))
-        for: 3d
+        for: 1d
         keep_firing_for: 15m
         labels: {severity: warning, class: backlog}
         annotations:
@@ -305,6 +306,7 @@ groups:
             {{ range $i, $s := sortByLabel "host" (printf "count by (host) (deepops:component_behind:info{reason=\"never\", playbook=%q, role=%q})" $labels.playbook $labels.role | query) }}{{ if $i }},{{ end }}{{ $s.Labels.host }}{{ end }}`
             deploys it.
             {{- else }}The playbook that applies the role deploys it.{{ end }}
+            `uv run scripts/deepops/deploy.py` runs every playbook that is behind.
           # evidence: rows('Components', 'count by (component) (deepops:component_behind:info{reason="never", playbook=%q, role=%q})', '{component}', by=('playbook', 'role'))
           evidence: "Components: {{ with printf `count by (component) (deepops:component_behind:info{reason=\"never\", playbook=%q, role=%q})` $labels.playbook $labels.role | query }}{{ range $i, $s := sortByLabel \"component\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.component }}{{ end }}{{ else }}no data{{ end }}."
       - alert: OsKernelsDiffer

@@ -374,7 +374,7 @@ tests:
       - series: 'deepops_component_held_info{host="m", instance="m:9100", component="slurm", reason="the template window"}'
         values: '1x80'
     alert_rule_test:
-      - eval_time: 71h
+      - eval_time: 23h
         alertname: ComponentNotDeployed
         exp_alerts: []
       # one alert a playbook, its hosts in the command: not one a host and component
@@ -385,12 +385,12 @@ tests:
             exp_annotations:
               evidence: "Components: nvidia_power_limit."
               summary: "2 host(s) run playbooks/nvidia-software/nvidia-power-limit.yml as deployed from older code or config"
-              description: "`ansible-playbook -K playbooks/nvidia-software/nvidia-power-limit.yml -l n1,n2` deploys what the checkouts now hold (scripts/deepops/component_expected.py changes --from REV says what moved)."
+              description: "`ansible-playbook -K playbooks/nvidia-software/nvidia-power-limit.yml -l n1,n2` deploys what the checkouts now hold (scripts/deepops/component_expected.py changes --from REV says what moved). `uv run scripts/deepops/deploy.py` runs every playbook that is behind."
           - exp_labels: {severity: warning, class: backlog, role: site_role}
             exp_annotations:
               evidence: "Components: site_role."
               summary: "1 host(s) run site_role as deployed from older code or config"
-              description: "The playbook that applies the role deploys it (scripts/deepops/component_expected.py changes --from REV says what moved)."
+              description: "The playbook that applies the role deploys it (scripts/deepops/component_expected.py changes --from REV says what moved). `uv run scripts/deepops/deploy.py` runs every playbook that is behind."
     promql_expr_test:
       - expr: deepops:component_behind:info
         eval_time: 78h
@@ -402,7 +402,7 @@ tests:
           - labels: 'deepops:component_behind:info{host="n1", component="site_role", reason="older", role="site_role"}'
             value: 1
 
-  - name: a component the deploy wants present but never recorded on a host warns after 3 days
+  - name: a component the deploy wants present but never recorded on a host warns after a day
     interval: 1h
     input_series:
       # n1 reports its record (chrony) but none of rsyslog_server: never deployed whole
@@ -430,7 +430,7 @@ tests:
       - series: 'deepops_component_expected_state_info{host="m", instance="m:9100", for_host="n2", component="rsyslog_server", state="present"}'
         values: '1x80'
     alert_rule_test:
-      - eval_time: 71h
+      - eval_time: 23h
         alertname: ComponentNeverDeployed
         exp_alerts: []
       - eval_time: 78h
@@ -440,7 +440,7 @@ tests:
             exp_annotations:
               evidence: "Components: rsyslog_server."
               summary: "1 host(s) should have what playbooks/generic/rsyslog-server.yml deploys but no whole deploy of it is recorded there"
-              description: "What runs there, if anything, is from before the component records or put there by hand. `ansible-playbook -K playbooks/generic/rsyslog-server.yml -l n1` deploys it."
+              description: "What runs there, if anything, is from before the component records or put there by hand. `ansible-playbook -K playbooks/generic/rsyslog-server.yml -l n1` deploys it. `uv run scripts/deepops/deploy.py` runs every playbook that is behind."
 
   - name: a broken dpkg or apt warns after an hour
     interval: 1h
