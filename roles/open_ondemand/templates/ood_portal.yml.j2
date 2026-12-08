@@ -27,6 +27,10 @@ oidc_settings:
 dex:
   connectors: {{ open_ondemand_dex_connectors | to_json }}
 custom_vhost_directives:
+{% if open_ondemand_login == 'slack' %}
+  # Every page behind the login: the Slack member ID becomes the account, or is refused.
+  - 'LuaHookAuthChecker {{ open_ondemand_login_hook }} account early'
+{% endif %}
   # Plain HTTP on the TLS port (a browser given http://): mod_ssl answers 400; sending
   # that answer to the https:// address turns it into the redirect people expect.
   - 'ErrorDocument 400 {{ open_ondemand_url }}'

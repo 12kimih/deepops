@@ -230,6 +230,23 @@ retires the old login scripts (`/etc/profile.d/ssh-key.sh`, `.csh`) that made ev
 user an unprotected key pair and authorized it; keys users already have stay theirs.
 Setting the group back to `""` removes the files.
 
+## Signing in to the portal with Slack
+
+`open_ondemand_login: slack` lets people into Open OnDemand, and the services behind it,
+with the Slack account the roster names (`slack`), without a password of the cluster's.
+Slack says which member of the workspace a browser belongs to; the roster says which
+account that is. Accounts, their names and their passwords stay as they are (`sudo`, SSH).
+Whoever is not on the roster is refused, and someone taken off it at the next request
+after a `--tags people` run. `open_ondemand_login: ldap` goes back to the password.
+
+1. At api.slack.com/apps, create an app for this alone ("Create New App", then the choice
+   that starts from scratch) in the workspace. It needs no scope, no bot and no install.
+2. Under "OAuth & Permissions", add the redirect URL `<open_ondemand_url>dex/callback`.
+3. From "Basic Information", set `open_ondemand_slack_client_id`, and vault the client
+   secret: `uv run scripts/deepops/vault_set.py open_ondemand_slack_client_secret`.
+4. Set `slack_team_id` (the T... in the address of Slack in a browser) and
+   `open_ondemand_login: slack`, and run `playbooks/slurm-cluster/open-ondemand.yml`.
+
 ## Running it
 
 - **People join, change or leave in `people.yml`.** One `slurm-cluster.yml --tags people`

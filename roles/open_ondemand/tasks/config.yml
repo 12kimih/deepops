@@ -82,6 +82,42 @@
     group: www-data
     mode: "0700"
 
+# With --tags people as well: who joined enters, and who left is refused at the next
+# request, a login still open included. Two people with one member ID would share an
+# account, so that is refused.
+- name: Check each Slack member is one person
+  ansible.builtin.assert:
+    that: open_ondemand_login_members | map(attribute='value') | unique | length == open_ondemand_login_members | length
+    fail_msg: Two people in the roster have the same slack ID.
+    quiet: true
+  when: open_ondemand_login == 'slack'
+  tags: [people]
+
+- name: Write who enters the portal with Slack
+  ansible.builtin.copy:
+    dest: "{{ open_ondemand_login_map }}"
+    owner: root
+    group: www-data
+    mode: "0640"
+    content: |
+      # Managed by DeepOps (roles/open_ondemand): Slack member ID or account, then the account.
+      {% for person in open_ondemand_login_members %}
+      {{ person.value }} {{ person.key }}
+      {{ person.key }} {{ person.key }}
+      {% endfor %}
+  when: open_ondemand_login == 'slack'
+  tags: [people]
+
+- name: Install the portal's account lookup
+  ansible.builtin.template:
+    src: portal-login.lua.j2
+    dest: "{{ open_ondemand_login_hook }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: open_ondemand_login == 'slack'
+  notify: Restart apache2
+
 - name: Configure the portal
   ansible.builtin.template:
     src: ood_portal.yml.j2

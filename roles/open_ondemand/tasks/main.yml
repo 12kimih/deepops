@@ -4,7 +4,9 @@
     that: open_ondemand_state in ['present', 'absent', 'kept']
     fail_msg: "open_ondemand_state must be present, absent or kept, not {{ open_ondemand_state }}."
     quiet: true
+  tags: [always]
 
 - name: "Make open_ondemand {{ open_ondemand_state }}"
   ansible.builtin.include_tasks: "{{ open_ondemand_state }}.yml"
   when: open_ondemand_state != 'kept'
+  tags: [always]  # each included task answers to its own tags (config.yml's people)

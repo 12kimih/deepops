@@ -86,8 +86,10 @@ slurm_ha_state_save_location: "/sw/slurm"
 # it) every feature that posts uses, the channels by purpose (Alertmanager posts to
 # admin), and the administrators' user group (slack_admin_group, its @handle, and
 # slack_admin_group_id, its S... ID; empty: each run looks it up by the handle), which
-# critical alerts and the usage report's and the bot's notices mention.
+# critical alerts and the usage report's and the bot's notices mention. slack_team_id is
+# the workspace's T... ID, for signing in to the portal with Slack.
 #slack_bot_token: ""
+#slack_team_id: ""
 #slack_channels:
 #  status: "#gpu-usage"
 #  admin: "#alerts"
@@ -800,9 +802,16 @@ rsyslog_client_tcp_host: "{{ groups['slurm-master'][0] }}"
 
 # Login through Dex (required). With the cluster's own LDAP (ldap_suffix) the role
 # connects to it by itself (roles/open_ondemand: open_ondemand_dex_ldap_connector, the
-# dex reader's password made by roles/site_secrets); set connectors only for another
-# identity source. Vault the passphrase (32+ random characters).
-#open_ondemand_dex_connectors: "{{ [open_ondemand_dex_ldap_connector] if ldap_suffix | length > 0 else [] }}"
+# dex reader's password made by roles/site_secrets); open_ondemand_login: slack signs
+# people in with Slack instead (docs/deepops/accounts.md; vault the client secret). Set
+# connectors only for another identity source. Vault the passphrase (32+ random characters).
+#open_ondemand_login: ldap
+#open_ondemand_slack_client_id: ""
+#open_ondemand_slack_client_secret: ""
+#open_ondemand_login_refused: This Slack account belongs to no account of this cluster. Ask an administrator.
+#open_ondemand_dex_connectors: >-
+#  {{ [open_ondemand_dex_slack_connector] if open_ondemand_login == 'slack'
+#     else [open_ondemand_dex_ldap_connector] if ldap_suffix | length > 0 else [] }}
 #open_ondemand_dex_ldap_name: "{{ open_ondemand_cluster_title }}"
 #open_ondemand_oidc_crypto_passphrase: "{{ vault_open_ondemand_oidc_crypto_passphrase }}"  # example
 

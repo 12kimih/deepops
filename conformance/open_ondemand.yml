@@ -212,6 +212,8 @@ upstreams:
     documents:
       - {url: https://osc.github.io/ood-documentation/latest/authentication/dex.html, title: OnDemand authentication with Dex, read: 2026-12-06}
       - {url: https://dexidp.io/docs/connectors/ldap/, title: Dex LDAP connector (fetch summary), read: 2026-12-06}
+      - {url: https://github.com/dexidp/dex/blob/v2.45.1/connector/oidc/oidc.go, title: Dex OpenID Connect connector (v2.45.1), read: 2026-12-08}
+      - {url: https://docs.slack.dev/authentication/sign-in-with-slack, title: Using Sign in with Slack, read: 2026-12-08}
       - {url: https://github.com/OSC/ondemand/blob/v4.2.5/ood-portal-generator/lib/ood_portal_generator/dex.rb, title: ood-portal-generator dex.rb (v4.2.5), read: 2026-12-06}
       - {url: https://github.com/OSC/ondemand/blob/v4.2.5/ood-portal-generator/lib/ood_portal_generator/view.rb, title: ood-portal-generator view.rb (v4.2.5), read: 2026-12-06}
     requirements:
@@ -239,6 +241,16 @@ upstreams:
         text: 'emailAttr: "Required. Attribute to map to Email."'
         source: https://dexidp.io/docs/connectors/ldap/
         code: [roles/open_ondemand/vars/main.yml#emailAttr]
+        verdict: conforms
+      - id: slack-sign-in
+        text: 'Sign in with Slack is OpenID Connect from issuer https://slack.com: a redirect URL in the app''s settings, the openid scope (email and profile optional), the client ID and secret, and the workspace as `team`, with which a person who agreed before is "signed in directly, bypassing the consent screen". The ID token carries https://slack.com/user_id and https://slack.com/team_id.'
+        source: https://docs.slack.dev/authentication/sign-in-with-slack
+        code: [roles/open_ondemand/vars/main.yml#open_ondemand_dex_slack_connector, roles/open_ondemand/defaults/main.yml#open_ondemand_slack_client_id, roles/open_ondemand/templates/portal-login.lua.j2]
+        verdict: conforms
+      - id: slack-workspace
+        text: A string groups claim is the one group (the claim claimMapping.groups names, with overrideClaimMapping), and a person in none of allowedGroups is refused; preferred_username is taken from the claim named there alone. Run whole in tests/open-ondemand/test_slack_login.py.
+        source: https://github.com/dexidp/dex/blob/v2.45.1/connector/oidc/oidc.go
+        code: [roles/open_ondemand/vars/main.yml#allowedGroups]
         verdict: conforms
       - id: localhost-only
         text: Behind Apache (dex_uri default /dex), Dex should "listen only on localhost and only via HTTP".
