@@ -1470,8 +1470,13 @@ class TaskRules(unittest.TestCase):
     def test_ansible_managed_only_in_a_template(self):
         # ansible_managed is defined for the template module's source alone: in a copy's
         # content (or any other module's arguments) it is undefined and fails the task at
-        # run time, which lint and the syntax check never see (ARA 219, 2026-11-23).
+        # run time, which lint and the syntax check never see (ARA 219, 2026-11-23). A role
+        # variable that holds it fails the same way where a task writes it (ARA 842).
         scan, offenders = Scan(minimum=MINIMUM_FILES), []
+        for path in tracked("roles/*/defaults/*.yml", "roles/*/vars/*.yml"):
+            for number, line in enumerate(path.read_text().splitlines(), 1):
+                if re.match(r"[^#]*\bansible_managed\b", line):
+                    offenders.append(f"{rel(path)}:{number}")
         for path in map(scan.seen, ansible_files()):
             for task in tasks(path):
                 for key, value in task.items():
