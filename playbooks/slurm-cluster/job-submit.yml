@@ -1,0 +1,21 @@
+---
+# The submit policy alone (roles/slurm tasks/job_submit.yml: job_submit.lua from
+# slurm_job_submit_policy): the same tasks slurm.yml runs, without its packages, other
+# configuration or restarts. slurmctld takes the new file at the next submission.
+#
+#   ansible-playbook -K playbooks/slurm-cluster/job-submit.yml
+- hosts: "{{ hostlist | default('slurm-master') }}"
+  become: true
+  roles:
+    - role: deploy_defaults  # deepops_components
+  tasks:
+    - name: Read the Slurm role's settings for this host
+      ansible.builtin.include_role:
+        name: slurm
+        tasks_from: setup-role
+        public: true
+    - name: Configure the submit policy
+      ansible.builtin.include_role:
+        name: slurm
+        tasks_from: job_submit
+        public: true

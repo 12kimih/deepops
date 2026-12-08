@@ -1,0 +1,68 @@
+---
+# The submit policy, also run alone by playbooks/slurm-cluster/job-submit.yml:
+# job_submit.lua when the lua plugin is enabled, the role's template rendered from
+# slurm_job_submit_policy (only its [1] block is Jinja; the Lua is raw), or a site's own
+# file installed as it is. Only slurmctld reads it, anew at the next submission once the
+# file is newer (src/lua/slurm_lua.c slurm_lua_loadscript), so nothing is restarted; a
+# script it cannot load it logs, and goes on with the one before.
+# https://slurm.schedmd.com/job_submit_plugins.html
+- name: Configure the submit policy
+  when: "'lua' in slurm_job_submit_plugins"
+  block:
+    - name: Note where slurmctld's log ends
+      ansible.builtin.stat:
+        path: "{{ slurm_log_files.slurmctld }}"
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      register: slurm_job_submit_log
+
+    # It reads the submission holds where roles/submit_holds writes them.
+    - name: Render job_submit.lua
+      ansible.builtin.template:
+        src: "{{ slurm_job_submit_template }}"
+        dest: "{{ slurm_config_dir }}/job_submit.lua"
+        mode: "0644"
+      vars:
+        job_submit_holds_file: "{{ slurm_submit_holds_file if deepops_components.submit_holds == 'present' else '' }}"
+        job_submit_holds_max_age: "{{ submit_holds_max_age }}"
+      register: slurm_job_submit_rendered
+      when: slurm_job_submit_template is match('.*[.]j2$')
+
+    - name: Install the site's own job_submit.lua
+      ansible.builtin.copy:
+        src: "{{ slurm_job_submit_template }}"
+        dest: "{{ slurm_config_dir }}/job_submit.lua"
+        mode: "0644"
+      register: slurm_job_submit_copied
+      when: slurm_job_submit_template is not match('.*[.]j2$')
+
+    # No log yet: no slurmctld has run here, and the first one reads the new file.
+    - name: Check slurmctld took the new script
+      when:
+        - slurm_job_submit_rendered is changed or slurm_job_submit_copied is changed
+        - slurm_job_submit_log.stat.exists
+        - not ansible_check_mode
+      block:
+        # A test-only submission goes through the script and starts nothing; whether it
+        # is accepted (no node in service, slurmctld down) says nothing about the script.
+        - name: Make slurmctld read it
+          ansible.builtin.command:
+            argv: ["{{ slurm_install_prefix }}/bin/sbatch", --test-only, --time=1, --wrap=true]
+          changed_when: false
+          failed_when: false
+
+        - name: Read what slurmctld logged since
+          ansible.builtin.command:
+            argv: [tail, -c, "+{{ slurm_job_submit_log.stat.size + 1 }}", "{{ slurm_job_submit_log.stat.path }}"]
+          register: slurm_job_submit_logged
+          changed_when: false
+          check_mode: false  # read-only; --check needs the result
+
+        - name: Refuse a script slurmctld could not load
+          ansible.builtin.assert:
+            that: slurm_job_submit_logged.stdout is not search('using previous script')
+            fail_msg: >-
+              slurmctld goes on with the submit policy it had:
+              {{ slurm_job_submit_logged.stdout_lines | select('search', 'using previous script') | join('; ') }}
+            quiet: true
