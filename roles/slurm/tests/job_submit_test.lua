@@ -535,6 +535,15 @@ do
     check("R3 on a QoS no pattern matches refused", submit(t), slurm.ERROR)
     t = {gres = "gpu:a100:1", script = "#!/bin/bash\ntrain"}
     check("R4 a batch job needs no team QoS", submit(t), slurm.SUCCESS)
+    local waiting = {partition = "gpu-a100", tres_per_node = "gres/gpu:a100:1", qos = "high_t1"}
+    local batch = {partition = "gpu-a100", tres_per_node = "gres/gpu:a100:1", qos = "high_t1", script = "#!/bin/sh\n"}
+    check("R8 a waiting session stays off the default QoS", modify({qos = "low"}, waiting), slurm.ERROR)
+    check("R8 told why", logged("do not run on the default QoS"), true)
+    check("R8 to another allowed one it may move", modify({qos = "urgent"}, waiting), slurm.SUCCESS)
+    check("R8 another change of it is no matter of the QoS", modify({}, waiting), slurm.SUCCESS)
+    check("R8 a batch job moves as it likes", modify({qos = "low"}, batch), slurm.SUCCESS)
+    check("R8 a CPU session too", modify({qos = "low"}, {partition = "cpu", qos = "high_t1"}), slurm.SUCCESS)
+    check("R8 root moves any", modify({qos = "low"}, waiting, 0), slurm.SUCCESS)
     t = {partition = "cpu"}
     check("R5 an interactive CPU session is not concerned", submit(t), slurm.SUCCESS)
     -- The weekly GPU diagnostics as srun sends them (cluster_tools.gpu_diag_idle

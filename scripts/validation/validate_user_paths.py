@@ -2193,7 +2193,7 @@ def refusal_cases(policy, gpu_type, types):
                 "gpu_rule_interactive_qos",
                 ["srun", "--gres=gpu:%s:1" % t],
                 True,
-                "an interactive GPU job without a team QoS",
+                "an interactive GPU job on the default QoS",
             )
         )
     return cases
@@ -2449,7 +2449,7 @@ def tier_policy_rules(ctx):
     for name, argv, refused, why in refusal_cases(policy, gpu_type, types):
         own = qos
         if name == "gpu_rule_interactive_qos":
-            # the smoke QoS (or the default one) is no team QoS: interactive GPU jobs are refused on it
+            # the smoke QoS (or the default one) is none a session may run on: interactive GPU jobs are refused on it
             refused = not interactive_qos(policy, ctx.args.qos)
         cmd = [argv[0], "--test-only", "--time=1", *own, *argv[1:]] + (
             ["--wrap", "true"] if argv[0] == "sbatch" else ["true"]
