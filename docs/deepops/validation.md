@@ -117,11 +117,11 @@ The `policy` tier starts no job either: it reads the rules in force (`--expect-l
 /home=10T` for documented limits, the notice services, this login's caps) and asks Slurm
 with `--test-only` about each submit rule the site's `job_submit.lua` policy turns on (an
 unknown or missing GPU type, a GPU count or memory option it refuses, two GPU types, an
-interactive GPU job off a team QoS): the refusal, or not, is the answer.
+interactive GPU job on the default QoS): the refusal, or not, is the answer.
 
 The job tiers run only when named, on the QoS `--qos` names (a smoke job must not take a
 team's quota). Every job is a batch job that waits for itself (`sbatch --wait`; a site
-may refuse interactive GPU jobs off a team QoS). Before each job the suite reads the
+may refuse interactive GPU jobs on the default QoS). Before each job the suite reads the
 nodes and jobs once and pins the job (`--nodelist`) to a node whose free cores of the kind
 the job may use (a CPU job never gets the cores `RestrictedCoresPerGPU` keeps for GPU
 jobs, nor specialized ones), memory and GPUs cover it, or, with `--may-preempt QOS`, a

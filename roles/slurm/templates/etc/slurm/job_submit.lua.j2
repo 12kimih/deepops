@@ -111,6 +111,12 @@ local function interactive_qos(qos)
     return false
 end
 
+local function reject_interactive()
+    slurm.log_user("Interactive GPU jobs (srun, salloc) do not run on the default QoS: " ..
+                   "add --qos=<team QoS> (the qos command lists yours).")
+    return slurm.ERROR
+end
+
 local function sorted_keys(t)
     local keys = {}
     for k in pairs(t) do keys[#keys + 1] = k end
@@ -682,14 +688,12 @@ local function job_submit(job_desc, part_list, submit_uid)
         if not interactive_qos(job_desc.qos) then
             local offset = job_desc.het_job_offset
             if offset ~= nil and offset ~= slurm.NO_VAL and offset > 0 then
-                slurm.log_user("GPUs in a later component of a heterogeneous job run on " ..
-                               "your team's QoS, batch or not: add --qos=<team QoS> to " ..
+                slurm.log_user("GPUs in a later component of a heterogeneous job do not run " ..
+                               "on the default QoS, batch or not: add --qos=<team QoS> to " ..
                                "that component (the qos command lists yours).")
-            else
-                slurm.log_user("Interactive GPU jobs (srun, salloc) run on your team's QoS: " ..
-                               "add --qos=<team QoS> (the qos command lists yours).")
+                return slurm.ERROR
             end
-            return slurm.ERROR
+            return reject_interactive()
         end
     end
 
@@ -810,6 +814,13 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
         slurm.log_user("The GPUs or the node count of a GPU job cannot be changed; submit " ..
                        "it again instead.")
         return slurm.ERROR
+    end
+
+    -- A session submitted on an allowed QoS does not move to another one while it waits.
+    -- slurmctld keeps a batch job's script and no other's (get_job_script).
+    if #INTERACTIVE_GPU_QOS > 0 and is_nonempty(job_desc.qos) and
+       not interactive_qos(job_desc.qos) and job_rec ~= nil and job_rec.script == nil then
+        return reject_interactive()
     end
 
     if GPU_JOBS_USE_DEFAULTS then
