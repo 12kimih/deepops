@@ -1,0 +1,35 @@
+---
+# The privilege list as this firmware reads it, found by trying: sessions are opened with
+# the list as written, and where they fit the other reading alone, the list is written by
+# that one and tried again. One board of a fleet read it by number while the others of
+# its model line read it by entry, so its encrypted suite was closed and an unencrypted
+# one open. Over KCS, which needs no suite, so a wrong list never locks the role out.
+- name: Try the cipher suites as written
+  ansible.builtin.include_tasks:
+    file: cipher_check.yml
+    apply:
+      tags: [bmc]
+  vars:
+    bmc_cipher_check_fail: "{{ bmc_cipher_index != 'auto' }}"
+  tags:
+    - bmc
+
+- name: Write the list as this firmware reads it, and try again
+  when: not bmc_cipher_good | bool
+  tags:
+    - bmc
+  block:
+    - name: Write the list by the reading the sessions fit
+      ansible.builtin.include_tasks:
+        file: ciphers.yml
+        apply:
+          tags: [bmc]
+      vars:
+        bmc_cipher_found: "{{ bmc_cipher_fits | first }}"
+      when: bmc_cipher_fits | length == 1
+
+    - name: Try the cipher suites again
+      ansible.builtin.include_tasks:
+        file: cipher_check.yml
+        apply:
+          tags: [bmc]

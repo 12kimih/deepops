@@ -152,7 +152,7 @@
       when: bmc_password | length > 0
 
     - name: Read back which cipher suites open a session
-      ansible.builtin.include_tasks: cipher_check.yml
+      ansible.builtin.include_tasks: cipher_settle.yml
       when:
         - bmc_cipher_suites is not none
         - bmc_cipher_readback | bool

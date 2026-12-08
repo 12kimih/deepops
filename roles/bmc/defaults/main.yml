@@ -43,12 +43,13 @@ bmc_auth_types: null
 bmc_cipher_suites: null
 # How this firmware reads the privilege list (LAN parameter 24) that closes them: entry,
 # a position per suite of its list (the IPMI 2.0 specification's wording), or number, a
-# position per suite ID (ipmitool's man page, FreeIPMI, OpenBMC); vendors differ
-# (plugins/filter/bmc.py). The read-back below tells which one a board applies.
-bmc_cipher_index: entry
+# position per suite ID (ipmitool's man page, FreeIPMI, OpenBMC); boards of one vendor
+# differ (plugins/filter/bmc.py). auto: the one the read-back's sessions fit
+# (tasks/cipher_settle.yml); entry without the read-back.
+bmc_cipher_index: auto
 # After closing them, open a session with each suite the BMC lists (and 0) from the
 # controller, as out-of-band power control does, and fail when one without encryption
-# opens or bmc_cipher_suite does not (tasks/cipher_check.yml). It needs bmc_ipaddr,
+# opens or bmc_cipher_suite does not (tasks/cipher_check.yml) and no reading helps. It needs bmc_ipaddr,
 # bmc_password and the controller's reach to the BMC network; false skips it.
 bmc_cipher_readback: true
 

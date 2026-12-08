@@ -11,6 +11,9 @@ lan | bmc_auth_enables(['md5'])                  -> the 5 bytes of LAN parameter
 lan | bmc_cipher_privs([3, 17], 'entry')         -> the 15-character privilege list that
                                                     leaves exactly those suites open (ADMIN),
                                                     a position per list entry or per number
+lan | bmc_cipher_reading([3, 17], 'auto')        -> the reading to write the list by: the one
+                                                    declared; auto: number where the list is
+                                                    already that one, else entry
 lan | bmc_cipher_readings({3: true, 2: false})   -> {entry: bool, number: bool}: which
                                                     reading of the privilege list the
                                                     sessions that opened agree with
@@ -44,10 +47,10 @@ parameter). Which suite a position stands for is read two ways, and firmware dif
   cipher suite 0"), FreeIPMI (ipmi-config: "index at [id] not [i]"), OpenBMC (CipherID0
   to 15) and other firmware (Launchpad bug 1916860) read it so; suites past 14 have no
   position.
-bmc_cipher_index says which one a host's firmware applies (`entry` by default). Only a
-session tells for certain: tasks/cipher_check.yml opens one with each listed suite from
-the management host and fails when a suite without encryption opens, naming the reading
-the result fits (bmc_cipher_readings).
+Only a session tells which one a firmware applies (and an update may change it):
+tasks/cipher_check.yml opens one with each listed suite from the management host and
+names the reading the result fits (bmc_cipher_readings). With bmc_cipher_index auto
+tasks/cipher_settle.yml then writes the list by that one; a host may declare one.
 """
 
 import ipaddress
@@ -134,7 +137,17 @@ def bmc_cipher_privs(lan, allowed, index="entry"):
                 f" (positions 0 to {PRIVS_LENGTH - 1}): leave them out of bmc_cipher_suites"
             )
         return "".join("a" if s in allowed else "X" for s in range(PRIVS_LENGTH))
-    raise ValueError(f"bmc_cipher_index is one of {list(CIPHER_INDEXES)}, not {index!r}")
+    raise ValueError(f"bmc_cipher_index is auto or one of {list(CIPHER_INDEXES)}, not {index!r}")
+
+
+def bmc_cipher_reading(lan, allowed, declared="auto"):
+    if declared != "auto":
+        return declared
+    try:
+        written = bmc_cipher_privs(lan, allowed, "number")
+    except ValueError:  # a suite without a position by number
+        return "entry"
+    return "number" if lan["cipher_privs"] == written else "entry"
 
 
 def _open_by(lan, index):
@@ -203,6 +216,7 @@ class FilterModule:
             "bmc_lan": bmc_lan,
             "bmc_auth_enables": bmc_auth_enables,
             "bmc_cipher_privs": bmc_cipher_privs,
+            "bmc_cipher_reading": bmc_cipher_reading,
             "bmc_cipher_readings": bmc_cipher_readings,
             "bmc_cipher_unencrypted": bmc_cipher_unencrypted,
             "bmc_addresses": bmc_addresses,

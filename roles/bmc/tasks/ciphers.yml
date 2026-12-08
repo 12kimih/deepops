@@ -15,10 +15,13 @@
   tags:
     - bmc
 
-# bmc_cipher_privs refuses a suite the BMC does not list.
+# bmc_cipher_privs refuses a suite the BMC does not list. bmc_cipher_found: the reading the
+# sessions fit (cipher_settle.yml).
 - name: Work out the cipher suite privileges
   ansible.builtin.set_fact:
-    bmc_cipher_privs_want: "{{ bmc_lan_now | bmc_cipher_privs(bmc_cipher_suites, bmc_cipher_index) }}"
+    bmc_cipher_privs_want: "{{ bmc_lan_now | bmc_cipher_privs(bmc_cipher_suites, _reading) }}"
+  vars:
+    _reading: "{{ bmc_cipher_found | default(bmc_lan_now | bmc_cipher_reading(bmc_cipher_suites, bmc_cipher_index)) }}"
   tags:
     - bmc
 
