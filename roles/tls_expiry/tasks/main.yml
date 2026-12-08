@@ -20,15 +20,13 @@
       module: cluster_tools.tls_expiry
 
 - name: Install the certificate expiry units
-  ansible.builtin.copy:
-    dest: "/etc/systemd/system/tls-expiry.{{ item.key }}"
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
     owner: root
     group: root
     mode: "0644"
-    content: "{{ item.value }}"
-  loop: "{{ _tls_expiry_units | dict2items }}"
-  loop_control:
-    label: "tls-expiry.{{ item.key }}"
+  loop: [tls-expiry.service, tls-expiry.timer]
   register: tls_expiry_units
 
 - name: Enable the certificate expiry timer
