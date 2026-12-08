@@ -8,6 +8,13 @@
 scratch_space_root: /scratch
 # A file unused this long is listed for removal (roles/scratch_space: the cleanup).
 scratch_space_stale_days: "{{ cluster_user_stale_days }}"
-# A listed file goes this many days after it was first listed (its owner told), unless
+# A listed file goes this many days after it got its removal date (its owner told), unless
 # used meanwhile: the cluster's one grace period.
 scratch_space_grace_days: "{{ cluster_user_grace_days }}"
+# Fill levels (fractions of the filesystem, 0.8 for 80%): only while the scratch
+# filesystem is fuller than above_fill do listed units get a removal date, the ones unused
+# longest first, as many as bring it down to down_to_fill (null: above_fill too); at
+# above_fill or under, every date is taken back and nothing goes. null: off, every listed
+# unit gets its date at once.
+scratch_space_purge_above_fill: null
+scratch_space_purge_down_to_fill: null

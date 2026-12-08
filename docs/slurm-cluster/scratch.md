@@ -88,10 +88,14 @@ what is listed and what goes.)
 
 ### When it goes
 
-1. A unit nobody used for `cluster_user_stale_days` is listed for its owner, with its
-   removal date: `cluster_user_grace_days` after it was first listed. The date stays the
-   same on the next runs while the unit stays as it is (its files and bytes); a unit
-   that grows or changes is a new one, with a new date.
+1. A unit nobody used for `cluster_user_stale_days` is listed for its owner. It gets a
+   removal date, `cluster_user_grace_days` ahead, and its owner a DM: at once, or, where the
+   site sets a fill level (`scratch_space_purge_above_fill`, a fraction; off by default),
+   only while the scratch filesystem is fuller than that level. Then the units unused
+   longest get one, as many as bring the filesystem down to
+   `scratch_space_purge_down_to_fill`; the others stay listed without a date, and nothing
+   of them goes. The date stays the same on the next runs while the unit stays as it is
+   (its files and bytes); a unit that grows or changes is a new one.
 2. Using anything of a listed unit in the meantime takes it off the list on the next
    run (see "Last used" below for what counts as using). Nothing else keeps it: there
    is no button to press.
@@ -111,8 +115,8 @@ what is listed and what goes.)
    default): the notice is the usage report's DM (`roles/slurm_usage_report`), which
    records when each was first tried and exports it
    (`slurm_usage_report_purge_told_timestamp_seconds{scratch_host, user}`); the cleanup
-   reads that record from Prometheus. A unit goes when a notice was first tried while it
-   was listed and `cluster_user_grace_days` or more ago, delivered or not: one that
+   reads that record from Prometheus. A unit goes when a notice was first tried since it
+   got its date and `cluster_user_grace_days` or more ago, delivered or not: one that
    reached no one (no Slack member, a DM that failed) is tried again at each run,
    exported (`slurm_usage_report_purge_undelivered{scratch_host, user}`), and the
    cleanup's journal says so beside each unit it removes. Units with no notice tried yet
@@ -121,17 +125,13 @@ what is listed and what goes.)
    told again a week later at the earliest and wait the grace period from then. While
    the record cannot be read (`scratch_space_purge_notice_known` 0: no Prometheus, the
    usage report not deployed) nothing is removed.
-6. Where the site sets a fill level (`scratch_space_purge_above_fill`, a fraction; off
-   by default), a unit whose date has come goes only while the scratch filesystem is
-   fuller than that level. The run reads the fill once (`statvfs`, in use as `df`
-   counts it), takes the units unused longest first, and counts each one's size off
-   the fill as it goes, until the fill is at the level or below; the rest stay listed
-   past their date, counted in `scratch_space_purge_fill_kept_files{user}`, and go on a
-   later run that finds the filesystem fuller than the level again, by the notice they
-   had: no new notice is sent for them. Steps 3 to 5 still hold for each. A run that
-   cannot read the fill removes nothing. On `report` the run's log says which units
-   would go under the level ("would remove", in that order) and which are kept for it.
-   The list file's header and `usage storage` say the level.
+6. With a fill level, a run that finds the filesystem at the level or under (`statvfs`,
+   in use as `df` counts it) takes every date back: people made the room themselves, and a
+   unit dated again later gets a new date and a new DM. Over it, the units whose date has
+   come go unused longest first, each one's size counted off the fill, until it is down to
+   `scratch_space_purge_down_to_fill`. Steps 3 to 5 still hold for each. A run that cannot
+   read the fill gives no date and removes nothing. The list file's header and `usage
+   storage` say the level.
 
 So a date in a list or a DM is the earliest a unit goes, never a promise that it does.
 
@@ -191,7 +191,7 @@ The cleanup follows no symbolic link and enters no other filesystem.
   "would go" and the text says nothing is removed.
 
   ```text
-  Files of yours on /scratch unused for 60 days: each goes on its date unless you use it (read or write) before. 41,212 due (1.4T), 1 spared since the list was written. A folder (ending in /) goes whole, and using any file in it keeps it whole.
+  Files of yours on /scratch unused for 60 days: each with a date goes then unless you use it (read or write) before. 41,212 due (1.4T), 0 without a date (0), 1 spared since the list was written. A folder (ending in /) goes whole, and using any file in it keeps it whole.
 
   STATUS                         SIZE     FILES  PATH
   goes 2026-12-21                1.2T    41,211  /scratch/alice/run3/

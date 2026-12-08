@@ -542,7 +542,7 @@ steps to take. The weekly run is its own timer and
 keeps its own state file (`weekly.json` beside the hourly one's); `--weekly` with
 `--dry-run` or `--to` previews it.
 
-Every morning (`slurm_usage_report_disk_schedule`) it posts the day's disk status ("디스크
+Every morning (`slurm_usage_report_disk_schedule`) it posts the day's storage status ("스토리지
 사용 현황"), one message a day kept as `disk-day <date>` (a second run that day draws it
 again in place),
 each day's its own message and kept (the tidy never deletes one), today's pinned in

@@ -51,14 +51,14 @@ class Facts(unittest.TestCase):
                           {"node1": "disk_quota_filesystems: {/data: {block_hard: 1T}}\n"})  # fmt: skip
             every = sf.facts(config)
         self.assertEqual(every["policy"]["stale_days"], 30)
-        self.assertEqual(every["policy"]["grace_days"], 14, "the role default where the site sets none")
+        self.assertEqual(every["policy"]["grace_days"], 3, "the role default where the site sets none")
         self.assertEqual(every["policy"]["cancel_after_hours"], 0, "the role's default: no cancel")
         self.assertNotIn(
             "idle_notify", every["policy"], "retired: the owner of a job leaving its GPUs idle is told by DM"
         )
         self.assertEqual(
             (every["policy"]["shared_stale_days"], every["policy"]["shared_grace_days"]),
-            (30, 14),
+            (30, 3),
             "the shared data's cleanup, from the site's stale_days and the default grace",
         )
         self.assertEqual(every["policy"]["leave_grace_days"], 30, "a template over the site's stale_days")

@@ -31,6 +31,7 @@ _scratch_space_cfg:
   keep_marker: "{{ scratch_space_purge_keep_marker }}"
   markers: "{{ scratch_space_purge_whole_markers }}"  # null: the tool's own list
   above_fill: "{{ scratch_space_purge_above_fill }}"  # null: off
+  down_to_fill: "{{ scratch_space_purge_down_to_fill }}"
 
 # What this component installs, for its record (roles/component_record): the cleanup's
 # timer, its service and files. Never the directories: they hold people's data.

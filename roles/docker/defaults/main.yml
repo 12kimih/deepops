@@ -161,7 +161,7 @@ docker_sysctls:
 # only (below).
 # Without it a node kept everything anyone ever ran or pulled: four-month-old stopped
 # containers holding their images (2026-11). The age is the site's one cleanup period
-# (cluster_user_grace_days), as for the other container stores
+# (cluster_user_cache_days), as for the other container stores
 # (roles/container_storage_gc). "" = no timer (and an existing one is removed).
 # deepops' own services lose nothing to it: roles/container_service runs each with
 # `docker run --rm`, so a stopped one is never a container to prune, and the images
@@ -169,7 +169,7 @@ docker_sysctls:
 # prune: `until` is the image's build time, so without that a service stopped at that
 # moment, however briefly, lost an image built long ago and needed the registry to
 # start again).
-docker_prune_after: "{{ (cluster_user_grace_days | int * 24) ~ 'h' }}"
+docker_prune_after: "{{ (cluster_user_cache_days | int * 24) ~ 'h' }}"
 docker_prune_schedule: daily
 
 # The build cache is BuildKit's to collect, as Docker documents

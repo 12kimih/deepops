@@ -76,7 +76,7 @@ COMMAND = Command(
         opt_user("someone else's figures instead of yours", metavar="NAME"),
         opt_json("one object, schema 1 (below)"),
     ],
-    usage="usage [gpu|disk|io|submit|login-node] [OPTIONS]",
+    usage="usage [gpu|storage|io|submit|login-node] [OPTIONS]",
     machine="--json",
     notes=NOTES,
     summary_ko="규칙별 내 현황 (경고, 한도, 취소)",
