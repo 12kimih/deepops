@@ -399,7 +399,7 @@ class ContainerStore(Timeline):
     def test_removed_once_after_the_period(self):
         self.assertEqual(
             defaults("container_storage_gc")["container_storage_gc_unused_days"],
-            "{{ cluster_user_grace_days }}",
+            "{{ cluster_user_cache_days }}",
         )
         stores, conf = Path(self.d, "stores"), Path(self.d, "storage.conf")
         image = stores / str(ME) / "image"

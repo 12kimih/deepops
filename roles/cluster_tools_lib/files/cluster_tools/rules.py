@@ -377,7 +377,9 @@ def scratch(user, cfg, prom, now):
         return row("scratch-purge", "", "", "off")
     if prom is None:
         return unknown("scratch-purge", NO_PROMETHEUS)
-    limit = f"{rule['stale_days']}일 미사용 파일, 알림 {rule['grace_days']}일 뒤 정리"
+    level = rule.get("above_fill")
+    over = f"{rule['root']} 사용률 {100 * level:g}% 초과 시 " if level else ""
+    limit = f"{rule['stale_days']}일 미사용 파일, {over}알림 {rule['grace_days']}일 뒤 정리"
     runs = series(prom, "scratch_space_last_success_timestamp_seconds", ())
     if not runs:  # the purge has never run: nothing is purged
         return row("scratch-purge", "", "", "off")
@@ -385,10 +387,17 @@ def scratch(user, cfg, prom, now):
         return unknown("scratch-purge", "정리 작업 이틀 넘게 미실행")
     who = "{user=" + quoted(user) + "}"
     files = sum(series(prom, "scratch_space_purge_due_files" + who, ()).values())
-    if not files:
-        return row("scratch-purge", "정리 예정 파일 없음", limit, "ok")
     from .render import size
 
+    if not files:  # listed at most: nothing has a removal date
+        listed = sum(series(prom, "scratch_space_purge_listed_files" + who, ()).values())
+        total = sum(series(prom, "scratch_space_purge_listed_bytes" + who, ()).values())
+        have = (
+            f"정리 예정 파일 없음 (미사용 파일 {int(listed):,}개 {size(total)})"
+            if listed
+            else "정리 예정 파일 없음"
+        )
+        return row("scratch-purge", have, limit, "ok")
     total = sum(series(prom, "scratch_space_purge_due_bytes" + who, ()).values())
     first = min(series(prom, "scratch_space_purge_next_timestamp_seconds" + who, ()).values(), default=now)
     day = dates.day(first)

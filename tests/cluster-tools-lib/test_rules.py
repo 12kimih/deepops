@@ -226,10 +226,11 @@ class Agreement(unittest.TestCase):
         """What the purge run published for each person (scratch_space.metrics, from the
         plan it writes their list from): every caller reads it, the bot too (the list
         is in the person's own directory: Permission denied, 2026-11-27)."""
-        cfg = {"scratch": {"root": "/s", "stale_days": 60, "grace_days": 14}}
-        due = {"/s/kim/a": {"user": "kim", "due": NOW + 9 * 86400, "bytes": 100},
-               "/s/kim/b": {"user": "kim", "due": NOW + 2 * 86400, "bytes": 50},
-               "/s/lee/c": {"user": "lee", "due": NOW + 86400, "bytes": 7}}  # fmt: skip
+        cfg = {"scratch": {"root": "/s", "stale_days": 60, "grace_days": 3, "above_fill": 0.8}}
+        due = {"/s/kim/a": {"user": "kim", "due": NOW + 9 * 86400, "dated": NOW, "bytes": 100},
+               "/s/kim/b": {"user": "kim", "due": NOW + 2 * 86400, "dated": NOW, "bytes": 50},
+               "/s/lee/c": {"user": "lee", "due": NOW + 86400, "dated": NOW, "bytes": 7},
+               "/s/choi/d": {"user": "choi", "due": None, "dated": None, "bytes": 2048}}  # fmt: skip
         text = scratch_space.metrics(
             {"root": "/s", "stale_days": 60}, due, scratch_space.NOTHING_DONE, 3, False, NOW, None
         )
@@ -238,7 +239,10 @@ class Agreement(unittest.TestCase):
         first = time.strftime("%Y-%m-%d", time.localtime(NOW + 2 * 86400))
         self.assertEqual((row.state, row.detail["first"]), ("act", first))
         self.assertIn("2개", row.mine)
+        self.assertIn("/s 사용률 80% 초과 시 알림 3일 뒤 정리", row.limit)
         self.assertEqual(rules.scratch("park", cfg, prom, NOW).state, "ok", "nothing of theirs due")
+        listed = rules.scratch("choi", cfg, prom, NOW)
+        self.assertEqual((listed.state, listed.mine), ("ok", "정리 예정 파일 없음 (미사용 파일 1개 2K)"))
         self.assertEqual(rules.scratch("kim", cfg, prom, NOW + 3 * 86400).state, "?", "the run stopped")
         self.assertEqual(
             rules.scratch("kim", cfg, FakeProm(""), NOW).state, "off", "never ran: not in effect"

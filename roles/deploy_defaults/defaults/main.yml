@@ -154,11 +154,14 @@ slurm_enable_cluster_bot: false
 # (sbatch --mail-type=END,FAIL, or SBATCH_MAIL_TYPE in a person's shell), as Slurm defines.
 slurm_enable_job_notices: true
 
-# How long users have to clean up what the cluster will otherwise remove: unused
-# container stores (roles/container_storage_gc), unused files on /scratch, and every
-# other user-facing cleanup reads this one value. Quotas have none: their warn level only
-# notifies, and only the hard limit refuses a write.
-cluster_user_grace_days: 14
+# How long before it removes a person's files the cluster tells them: unused files on
+# /scratch, unused shared data, and every other cleanup that gives notice reads this one
+# value. Quotas have none: their warn level only notifies, and only the hard limit refuses
+# a write.
+cluster_user_grace_days: 3
+# When what can be made or pulled again counts as unused and goes, without a notice: the
+# container stores on each node (roles/container_storage_gc) and what Docker kept.
+cluster_user_cache_days: 14
 # When a person's files count as unused: what the cluster removes once they have gone
 # this long untouched (files on /scratch, a former member's files and login) and what
 # the cleanup reports list. One value, so every cleanup agrees.

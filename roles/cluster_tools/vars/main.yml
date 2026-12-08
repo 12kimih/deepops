@@ -98,7 +98,7 @@ _cluster_tools_usage_cfg:
         'holds_on': slurm_enable_submit_holds | bool and submit_holds_disk | bool} if _cluster_tools_usage_active['disk'] else {} }}
   scratch: >-
     {{ {'root': scratch_space_root, 'stale_days': scratch_space_stale_days | int,
-        'grace_days': scratch_space_grace_days | int} if _cluster_tools_usage_active['scratch-purge'] else {} }}
+        'grace_days': scratch_space_grace_days | int, 'above_fill': scratch_space_purge_above_fill} if _cluster_tools_usage_active['scratch-purge'] else {} }}
   login: "{{ cluster_tools_user_slice_limits if _cluster_tools_usage_active['login-limits'] else {} }}"
   # Those whose role gives them other limits, as theirs stand: everyone's under the role's.
   login_people: >-

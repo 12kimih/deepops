@@ -262,9 +262,12 @@
 # NFS server are kept then; name one here to remove it where nothing wants it.
 #deepops_component_removals: []
 
-# How long users have to clean up before the cluster removes their data (unused
-# container stores, unused files on /scratch, ...): one value for all of them.
-#cluster_user_grace_days: 14
+# How long before it removes a person's files (unused on /scratch, unused shared data,
+# ...) the cluster tells them: one value for all of them.
+#cluster_user_grace_days: 3
+# When what can be made or pulled again counts as unused and goes, without a notice (the
+# container stores on each node, what Docker kept).
+#cluster_user_cache_days: 14
 # When files count as unused: removed after this long untouched (/scratch, a former
 # member's files and login) and listed by the cleanup reports.
 #cluster_user_stale_days: 60
@@ -297,9 +300,10 @@
 # A listed file goes only once a notice of it reached its owner (a DM Slack took,
 # recorded by the usage report), the grace period ago or more; no record, no removal.
 #scratch_space_purge_requires_notice: true
-# A unit past its date goes only while /scratch is fuller than this fraction, unused
-# longest first, until it is back at the level (0.8: 80%); null: on its date.
+# Listed files get a removal date only while /scratch is fuller than above_fill (0.8: 80%),
+# the ones unused longest first, as many as bring it down to down_to_fill; null: all at once.
 #scratch_space_purge_above_fill: null
+#scratch_space_purge_down_to_fill: null
 #scratch_space_purge_on_calendar: "*-*-* 03:30:00"
 
 # NFS Server
