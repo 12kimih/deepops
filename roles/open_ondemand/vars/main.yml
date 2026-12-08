@@ -39,6 +39,7 @@ open_ondemand_generated_files: [/etc/apache2/sites-available/ood-portal.conf, /e
 # The portal's top menu, beside the package's ondemand.yml.
 open_ondemand_menu_file: /etc/ood/config/ondemand.d/deepops-menu.yml
 # The overview page's widget (the dashboard's config root views/widgets, a partial).
+open_ondemand_signed_out_page: /var/www/ood/public/signed-out.html  # OOD's public_root, served at /public
 open_ondemand_widget_file: /etc/ood/config/apps/dashboard/views/widgets/_cluster_overview.html.erb
 # Apache's server-wide settings (its name, and nothing of its version or OS on a page),
 # sorting after Ubuntu's conf-enabled/security.conf.
@@ -59,7 +60,7 @@ open_ondemand_items: >-
       'dir:' ~ open_ondemand_tls_dir, 'tree:' ~ open_ondemand_session_dir,
       'file:/usr/local/sbin/open-ondemand-dpkg-verify',
       'file:/etc/apache2/conf-enabled/' ~ (open_ondemand_apache_conf | basename), 'file:' ~ open_ondemand_apache_conf,
-      'file:' ~ open_ondemand_menu_file, 'file:' ~ open_ondemand_widget_file,
+      'file:' ~ open_ondemand_menu_file, 'file:' ~ open_ondemand_widget_file, 'file:' ~ open_ondemand_signed_out_page,
       'file:' ~ open_ondemand_dex_dropin, 'dir:' ~ open_ondemand_dex_dropin | dirname,
       'file:/etc/ood/config/clusters.d/' ~ open_ondemand_cluster_name ~ '.yml',
       'edit:/etc/apache2/ports.conf', 'edit:/etc/ood/config/ood_portal.yml',

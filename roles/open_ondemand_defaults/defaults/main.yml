@@ -10,6 +10,8 @@ open_ondemand_port: 443
 open_ondemand_url: >-
   {{ ('https://' ~ open_ondemand_servername ~ ('' if open_ondemand_port | int == 443
       else ':' ~ (open_ondemand_port | int)) ~ '/') if open_ondemand_servername | length > 0 else '' }}
+# Where signing out of the portal, and of a service behind its login, goes.
+open_ondemand_logout_url: "{{ open_ondemand_url ~ 'logout' if open_ondemand_url | length > 0 else '' }}"
 
 # Apache's access log of the portal: roles/open_ondemand gives it to OOD's generator
 # (ood_portal.yml logroot and accesslog: it writes <logroot>/<accesslog>, view.rb

@@ -26,7 +26,14 @@ oidc_settings:
   OIDCCacheDir: {{ open_ondemand_session_dir | to_json }}
 dex:
   connectors: {{ open_ondemand_dex_connectors | to_json }}
+# Not the generator's /logout, which ends the login and goes to the portal's first page:
+# that page needs a login, and an identity provider that still knows the browser (Slack)
+# gives it one unasked, so nobody was ever signed out. With Dex the generator sets its
+# target whatever logout_redirect says (dex.rb oidc_attributes); false, not null, which it
+# drops, leaves the address out (view.rb), and the first directive below serves it.
+logout_uri: false
 custom_vhost_directives:
+  - 'Redirect "/logout" "/oidc?logout={{ (open_ondemand_url ~ 'public/' ~ open_ondemand_signed_out_page | basename) | urlencode | replace('/', '%2F') }}"'
 {% if open_ondemand_login == 'slack' %}
   # Every page behind the login: the Slack member ID becomes the account, or is refused.
   - 'LuaHookAuthChecker {{ open_ondemand_login_hook }} account early'

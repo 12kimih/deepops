@@ -238,6 +238,8 @@ Slack says which member of the workspace a browser belongs to; the roster says w
 account that is. Accounts, their names and their passwords stay as they are (`sudo`, SSH).
 Whoever is not on the roster is refused, and someone taken off it at the next request
 after a `--tags people` run. `open_ondemand_login: ldap` goes back to the password.
+Signing out, in the portal or in Grafana behind it (`grafana_signout_url`), ends the portal's
+login and not the browser's Slack login: "Sign in" then asks for nothing.
 
 1. At api.slack.com/apps, create an app for this alone ("Create New App", then the choice
    that starts from scratch) in the workspace. It needs no scope, no bot and no install.

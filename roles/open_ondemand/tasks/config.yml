@@ -118,6 +118,14 @@
   when: open_ondemand_login == 'slack'
   notify: Restart apache2
 
+- name: Write the page people who signed out land on
+  ansible.builtin.template:
+    src: signed-out.html.j2
+    dest: "{{ open_ondemand_signed_out_page }}"
+    owner: root
+    group: root
+    mode: "0644"
+
 - name: Configure the portal
   ansible.builtin.template:
     src: ood_portal.yml.j2

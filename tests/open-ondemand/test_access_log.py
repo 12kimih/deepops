@@ -62,6 +62,14 @@ class Generated(unittest.TestCase):
         self.assertEqual(declared, self.generate(config))
         self.assertIn('CustomLog "/var/log/apache2/portal.example.org_access_ssl.log" combined', declared)
 
+    def test_the_only_logout_is_the_roles(self):
+        conf = self.generate(portal_yml(open_ondemand_port=8443))
+        redirects = [
+            line.strip() for line in conf.splitlines() if line.strip().startswith('Redirect "/logout"')
+        ]
+        page = "https%3A%2F%2Fportal.example.org%3A8443%2Fpublic%2Fsigned-out.html"
+        self.assertEqual(redirects, [f'Redirect "/logout" "/oidc?logout={page}"'])
+
     def test_another_log_is_where_apache_writes(self):
         conf = self.generate(portal_yml(open_ondemand_access_log="/var/log/apache2/portal.log"))
         self.assertIn('CustomLog "/var/log/apache2/portal.log" combined', conf)

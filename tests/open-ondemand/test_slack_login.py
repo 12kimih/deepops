@@ -3,7 +3,8 @@ connector and Apache hook, with the installed Dex, Apache and mod_auth_openidc, 
 Slack played here. A person on the roster arrives as their account, everywhere behind the
 login; a member of the workspace who is not on it, a member ID of another workspace and
 everyone while the list is unreadable are refused; someone taken off it is refused at the
-next request, their login still open. Skipped where the portal is not installed."""
+next request, their login still open. Who signs out stays out until they sign in again,
+although Slack still knows their browser. Skipped where the portal is not installed."""
 
 import base64
 import http.cookiejar
@@ -30,7 +31,7 @@ import bounds  # noqa: E402
 from ansible_yaml import render, role_variables  # noqa: E402
 
 MODULES = Path("/usr/lib/apache2/modules")
-LOAD = ("mpm_event", "authn_core", "authz_core", "authz_user", "headers", "lua", "auth_openidc")
+LOAD = ("mpm_event", "alias", "authn_core", "authz_core", "authz_user", "headers", "lua", "auth_openidc")
 APACHE = shutil.which("apache2", path="/usr/sbin:/usr/bin")
 DEX = shutil.which("ondemand-dex", path="/usr/sbin:/usr/bin")
 TEAM = "T0HOME"
@@ -136,6 +137,12 @@ class SlackLogin(unittest.TestCase):
         templates = ROOT / "roles/open_ondemand/templates"
         (cls.tmp / "login.lua").write_text(render((templates / "portal-login.lua.j2").read_text(), v))
         hook = re.search(r"'(LuaHookAuthChecker .*)'", (templates / "ood_portal.yml.j2").read_text())[1]
+        logout = re.search(r"'(Redirect \"/logout\" .*)'", (templates / "ood_portal.yml.j2").read_text())[1]
+        logout = render(logout, {**v, "open_ondemand_url": f"{cls.url}/"})
+        (cls.tmp / "public").mkdir()
+        (cls.tmp / "public" / Path(v["open_ondemand_signed_out_page"]).name).write_text(
+            render((templates / "signed-out.html.j2").read_text(), {**v, "open_ondemand_cluster_title": "c"})
+        )
         (cls.tmp / "www").mkdir()
         (cls.tmp / "www/page").write_text("in")
         (cls.tmp / "apache.conf").write_text(
@@ -148,6 +155,7 @@ class SlackLogin(unittest.TestCase):
             "<Location />\nAuthType openid-connect\nRequire valid-user\n"
             # As a service behind the portal gets it (open_ondemand_proxied_services).
             'RequestHeader set X-User "expr=%{REMOTE_USER}"\nHeader set X-User "expr=%{req:X-User}"\n</Location>\n'
+            f"{logout}\nAlias /public {cls.tmp}/public\n<Location /public>\nAuthType None\nRequire all granted\n</Location>\n"
             f"LogFormat '%u %U' user\nCustomLog {cls.log} user\n"
         )
         cls.start([DEX, "serve", str(cls.tmp / "dex.json")], "dex.log", f"http://127.0.0.1:{dex}/dex/healthz")
@@ -193,6 +201,18 @@ class SlackLogin(unittest.TestCase):
         self.assertEqual((Slack.asked["team"], Slack.asked["scope"]), (TEAM, "openid profile"))
         self.assertEqual(self.open(), (200, "alice", "in"))  # the login kept
         self.assertEqual(self.log.read_text().splitlines()[-1], "alice /page")
+
+    def test_who_signs_out_stays_out_until_they_sign_in_again(self):
+        """2026-12-08: the generator's /logout went to a page behind the login, and Slack
+        signed the person in again before they saw anything."""
+        self.assertEqual(self.open()[0], 200)
+        Slack.asked = {}
+        with self.browser.open(f"{self.url}/logout", timeout=bounds.CHILD) as answer:
+            self.assertEqual(answer.url, f"{self.url}/public/signed-out.html")
+            self.assertIn("You are signed out.", answer.read().decode())
+        self.assertEqual(Slack.asked, {}, "signed in again unasked")
+        self.assertEqual(self.open()[0], 200)
+        self.assertNotEqual(Slack.asked, {}, "the login was still open")
 
     def test_a_member_not_on_the_roster_is_refused(self):
         Slack.who = (TEAM, "U0OTHER")
