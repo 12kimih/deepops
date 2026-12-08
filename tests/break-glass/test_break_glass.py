@@ -32,7 +32,8 @@ class Session(unittest.TestCase):
         self.prom.mkdir()
         self.cmd = self.tmp / "break-glass-session"
         self.cmd.write_text(render("break-glass-session.j2", break_glass_users=["user", "spare"],
-                                   node_exporter_prom_dir=str(self.prom)))  # fmt: skip
+                                   node_exporter_prom_dir=str(self.prom), sshd_door_keys_dir=str(self.tmp)))  # fmt: skip
+        (self.tmp / "user").write_text("ssh-rsa AAAAone kim@laptop\nssh-rsa AAAAtwo lee@desk 2026\n")
         self.cmd.chmod(0o755)
 
     def run_as(self, user, **pam):
@@ -45,11 +46,40 @@ class Session(unittest.TestCase):
         text = (self.prom / "break-glass-user.prom").read_text()
         self.assertRegex(
             text,
-            r'break_glass_session_timestamp_seconds\{user="user",service="login",tty="tty2",rhost=""\} \d+\n',
+            r'break_glass_session_timestamp_seconds\{user="user",service="login",tty="tty2",rhost="",how="",traced="no"\} \d+\n',
         )
         self.assertEqual(
             sorted(p.name for p in self.prom.iterdir()), ["break-glass-user.prom"], "no temporary left"
         )
+
+    def test_a_session_whose_person_is_on_record_is_traced(self):
+        """Only someone's own sudo and the host-based hop: a shared password, a key, root's
+        or the account's own sudo, or no word from sshd alerts. Each kind in its own file,
+        so a traced session never hides one that is not."""
+        cases = (
+            ({"PAM_SERVICE": "sudo", "PAM_RUSER": "kim"}, "sudo by kim", "yes"),
+            ({"PAM_SERVICE": "sshd", "SSH_AUTH_INFO_0": "hostbased ssh-ed25519 AAAA"}, "hostbased", "yes"),
+            ({"PAM_SERVICE": "sudo", "PAM_RUSER": "user"}, "sudo by user", "no"),
+            ({"PAM_SERVICE": "sudo", "PAM_RUSER": "root"}, "sudo by root", "no"),
+            ({"PAM_SERVICE": "sudo"}, "sudo by unknown", "no"),
+            ({"PAM_SERVICE": "su", "PAM_RUSER": "kim"}, "", "no"),
+            ({"PAM_SERVICE": "sshd", "SSH_AUTH_INFO_0": "password"}, "password", "no"),
+            (
+                {"PAM_SERVICE": "sshd", "SSH_AUTH_INFO_0": "publickey ssh-rsa AAAAtwo"},
+                "key lee@desk 2026",
+                "no",
+            ),
+            ({"PAM_SERVICE": "sshd", "SSH_AUTH_INFO_0": "publickey ssh-rsa AAAAnone"}, "key ", "no"),
+            ({"PAM_SERVICE": "sshd"}, "", "no"),
+        )
+        for pam, how, traced in cases:
+            with self.subTest(pam=pam):
+                for old in self.prom.iterdir():
+                    old.unlink()
+                self.assertEqual(self.run_as("user", **pam).returncode, 0)
+                [file] = self.prom.iterdir()
+                self.assertEqual(file.name, f"break-glass-user{'-traced' if traced == 'yes' else ''}.prom")
+                self.assertIn(f'how="{how}",traced="{traced}"}} ', file.read_text())
 
     def test_anyone_else_writes_nothing(self):
         for user in ("alice", "use", "user2"):

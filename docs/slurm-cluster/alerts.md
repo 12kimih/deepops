@@ -48,7 +48,7 @@ Evidence: Last run, Last success, Units, Host up for.
 
 Last-resort account {user} opened a session on {host} (severity `info`)
 
-A {service} session on {tty} from {rhost}, opened {value}. If no administrator used it, see `last {user}` on the host.
+A {service} session on {tty} from {rhost} by {how}, opened {value}. If no administrator used it, see `last {user}` on the host.
 
 Evidence: Last-resort sessions in the last day.
 

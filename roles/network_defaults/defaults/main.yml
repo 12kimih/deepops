@@ -51,8 +51,8 @@ egress_policy_mode: reject
 sshd_ports: [22]
 # A last-resort door (0: none): one more port sshd listens on, open to everyone through
 # the ingress policy, where only the last-resort accounts (people.yml role break_glass)
-# log in, by public key only, with the keys of the people holding the admin role
-# (people.yml ssh_keys) from a root-owned file on the host's own disk (roles/sshd). For a
+# log in, with the keys they have on every host: those of the people holding the admin
+# role (people.yml ssh_keys), from a root-owned file on its own disk (roles/sshd). For a
 # host reached from outside while the head node, its NFS homes and its directory are
 # down: a second host with a leg on the BMC network (docs/deepops/bmc.md).
 sshd_door_port: 0
@@ -63,5 +63,8 @@ sshd_door_port: 0
 # refuses it otherwise.
 sshd_door_methods: [publickey]
 sshd_door_keys_only: "{{ sshd_door_methods == ['publickey'] }}"
+# The last-resort accounts' keys on every host, a root-owned file per account (roles/sshd
+# writes them, roles/break_glass names the key a session came in with).
+sshd_door_keys_dir: /etc/ssh/door_keys
 # Every port sshd listens on: the ports and the door.
 sshd_listen_ports: "{{ sshd_ports + ([sshd_door_port | int] if sshd_door_port | int > 0 else []) }}"

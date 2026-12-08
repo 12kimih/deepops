@@ -174,7 +174,8 @@
 #sshd_ports: [22]
 # A last-resort door on a host (roles/network_defaults): one more port, open to everyone
 # through the ingress policy, where only the break_glass accounts log in, by public key
-# only, with the admins' people.yml ssh_keys from a root-owned file. 0: none.
+# only. 0: none. Their keys, on every host and port: the admins' people.yml ssh_keys,
+# from a root-owned file.
 #sshd_door_port: 0
 # password beside it only with the recovery password (break_glass_password).
 #sshd_door_methods: [publickey]

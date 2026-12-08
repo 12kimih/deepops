@@ -248,11 +248,12 @@ come back from a reboot needs nobody at the rack:
   ingress policy lets nothing new in from outside but the login node's ports, so the
   host declares `sshd_door_port` (`roles/network_defaults`): sshd listens there
   too and the ingress policy opens it, from that one setting. On that port only the
-  last-resort accounts log in, by public key only (`Match LocalPort`), with the public
-  keys of the people holding the admin role (`people.yml` `ssh_keys`), written by
-  `roles/sshd` to a root-owned file per account under `/etc/ssh/door_keys`. A key gone
-  from the roster goes at the next `playbooks/generic/sshd.yml`; `sshd_door_port: 0`
-  takes the port, the block, the keys and the opening away. With
+  last-resort accounts log in, by public key only (`Match LocalPort`). Their keys are the
+  same on every host and port, the head node's too: the public keys of the people
+  holding the admin role (`people.yml` `ssh_keys`), written by `roles/sshd` to a
+  root-owned file per account under `/etc/ssh/door_keys` (`Match User`), never a home's.
+  A key gone from the roster goes at the next `playbooks/generic/sshd.yml`;
+  `sshd_door_port: 0` takes the port, its block and the opening away. With
   `sshd_door_methods: [publickey, password]` they may use their password there too, which `roles/sshd` allows
   only with the recovery password (`break_glass_password`). A fail2ban ban closes the
   door with every other port; while the
@@ -260,7 +261,7 @@ come back from a reboot needs nobody at the rack:
   come from an address that was never banned; `fail2ban-client unban <address>` lifts one
   on the host it is run on. A site may give every compute node the door (a group's
   `sshd_door_port`), so each is reached by itself when the head node is down. The
-  ingress policy's per-address meter of new SSH connections counts the door too. Every session raises `BreakGlassLogin`. `break-glass-check`
+  ingress policy's per-address meter of new SSH connections counts the door too. Every session through it raises `BreakGlassLogin`, which names the key. `break-glass-check`
   proves the door on the host (listening, key only, keys root's, port opened); whether
   the site's own firewall passes the port to the host it cannot show.
 

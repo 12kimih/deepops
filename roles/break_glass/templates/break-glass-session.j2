@@ -1,9 +1,14 @@
 #!/bin/sh
 # {{ ansible_managed }}
 # PAM runs this when a session opens (pam_exec, type=open_session). For a last-resort
-# account ({{ break_glass_users | join(', ') }}) it writes the session's time, service and
-# terminal to node_exporter's textfile directory; BreakGlassLogin alerts on it. It always
-# exits 0: a write that fails never blocks the login.
+# account ({{ break_glass_users | join(', ') }}) it writes the session's time, service,
+# terminal and how it was let in to node_exporter's textfile directory. It always exits
+# 0: a write that fails never blocks the login.
+# A session is traced (a record, no alert) when the person behind it is on record: opened
+# by someone's own sudo, whose log names them, or by host-based login, which only a
+# session of the same account on another cluster host can open, itself reported there.
+# BreakGlassLogin alerts on any other: a shared password, a key, a console. Each kind has
+# its own file: a traced session never hides one that is not.
 # root's cron sessions, which open on every host each hour (/etc/crontab), run it through
 # the same PAM line: each writes when it did, so a hook that no longer runs or cannot
 # write is told from no login (BreakGlassHookStale).
@@ -22,15 +27,39 @@ case " {{ break_glass_users | join(' ') }} " in
 *" ${PAM_USER:-} "*) ;;
 *) exit 0 ;;
 esac
+# sshd tells PAM how the login was proven (SSH_AUTH_INFO_0: "publickey ssh-rsa AAAA...");
+# a key is named by its comment in the administrators' list.
+traced=no how=
+case "${PAM_SERVICE:-}" in
+sudo | sudo-i)
+    how="sudo by ${PAM_RUSER:-unknown}"
+    case " {{ break_glass_users | join(' ') }} root " in
+    *" ${PAM_RUSER:-root} "*) ;;
+    *) traced=yes ;;
+    esac
+    ;;
+sshd)
+    set -f
+    # shellcheck disable=SC2086  # its words: method, key type, key
+    set -- ${SSH_AUTH_INFO_0:-}
+    how="${1:-}"
+    case "$how" in
+    hostbased) traced=yes ;;
+    publickey) how="key $(awk -v key="${3:-}" 'key != "" && $2 == key { $1 = $2 = ""; sub(/^ +/, ""); print; exit }' \
+        {{ sshd_door_keys_dir | quote }}/"$PAM_USER" 2>/dev/null)" ;;
+    esac
+    ;;
+esac
 file="$dir/break-glass-$PAM_USER.prom"
+[ "$traced" = no ] || file="$dir/break-glass-$PAM_USER-traced.prom"
 tmp="$file.$$"
 label() { printf '%s' "$1" | tr -d '"\\\n' | cut -c1-64; }
 {
     echo '# HELP break_glass_session_timestamp_seconds When a last-resort account last opened a session here.'
     echo '# TYPE break_glass_session_timestamp_seconds gauge'
-    printf 'break_glass_session_timestamp_seconds{user="%s",service="%s",tty="%s",rhost="%s"} %s\n' \
+    printf 'break_glass_session_timestamp_seconds{user="%s",service="%s",tty="%s",rhost="%s",how="%s",traced="%s"} %s\n' \
         "$(label "$PAM_USER")" "$(label "${PAM_SERVICE:-}")" "$(label "${PAM_TTY:-}")" \
-        "$(label "${PAM_RHOST:-}")" "$(date +%s)"
+        "$(label "${PAM_RHOST:-}")" "$(label "$how")" "$traced" "$(date +%s)"
 } > "$tmp" 2>/dev/null && mv -f "$tmp" "$file" 2>/dev/null
 rm -f "$tmp" 2>/dev/null
 exit 0

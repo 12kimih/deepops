@@ -1,8 +1,8 @@
 ---
-# The last-resort door's keys (sshd_door_port, sshd_door_users, sshd_door_keys): one
-# root-owned file per account in sshd_door_keys_dir, exactly the roster's keys, written
-# before sshd checks the configuration that names them. With the door off the directory
-# goes. A key file is root's and sshd reads it as such (StrictModes: no part of its path
+# The last-resort accounts' keys (sshd_door_users, sshd_door_keys), for every port of
+# every host and the door (sshd_door_port): one root-owned file per account in
+# sshd_door_keys_dir, exactly the roster's keys, written before sshd checks the
+# configuration that names them. With no such account or key the directory goes. A key file is root's and sshd reads it as such (StrictModes: no part of its path
 # may be writable by another than root or the account).
 - name: Refuse a door that would let nobody in, or share a port
   ansible.builtin.assert:
@@ -31,10 +31,10 @@
   no_log: true
   when: sshd_door_port | int > 0
 
-- name: Keep the door's keys
-  when: sshd_door_port | int > 0
+- name: Keep the last-resort accounts' keys
+  when: sshd_last_resort_keys | bool
   block:
-    - name: Make the directory of the door's keys
+    - name: Make the directory of the keys
       ansible.builtin.file:
         path: "{{ sshd_door_keys_dir }}"
         state: directory
@@ -64,8 +64,8 @@
         state: absent
       loop: "{{ sshd_door_files.files | map(attribute='path') | reject('in', sshd_door_users | map('regex_replace', '^', sshd_door_keys_dir ~ '/') | list) | list }}"
 
-- name: Take the door's keys away
+- name: Take the keys away
   ansible.builtin.file:
     path: "{{ sshd_door_keys_dir }}"
     state: absent
-  when: sshd_door_port | int == 0
+  when: not sshd_last_resort_keys | bool

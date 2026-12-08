@@ -1,5 +1,5 @@
 ---
-# sshd -T for an ordinary connection: with a Match block (the door's) sshd refuses to
+# sshd -T for an ordinary connection: with a Match block sshd refuses to
 # print anything unless every criterion it names is given.
 sshd_effective_argv: [sshd, -T, -C, "user=root,host=localhost,addr=127.0.0.1,laddr=127.0.0.1,lport={{ sshd_ports | first }}"]
 # Host-based authentication (sshd_hostbased_group): the client side, and the host key
@@ -10,8 +10,9 @@ sshd_hostbased_client_file: /etc/ssh/ssh_config.d/20-hostbased.conf
 sshd_hostbased_known_hosts: /etc/ssh/ssh_known_hosts
 sshd_hostbased_equiv: /etc/ssh/shosts.equiv
 sshd_hostbased_kinds: [ed25519, ecdsa, rsa]
-# The door's keys: one file per account, root's (sshd_door_users, sshd_door_keys).
-sshd_door_keys_dir: /etc/ssh/door_keys
+# The last-resort accounts' keys: one file per account, root's (sshd_door_users,
+# sshd_door_keys), kept on every host whose roster has such an account and a key.
+sshd_last_resort_keys: "{{ sshd_door_users | length > 0 and sshd_door_keys | length > 0 }}"
 # What this role writes, for its claim (roles/component_record tasks_from: claim). The
 # package's sshd_config is put back as shipped (an edit: item, never removed); the
 # host-based files are written only for sshd_hostbased_group's members.
@@ -20,4 +21,4 @@ sshd_items: >-
      + (['edit:/etc/ssh/sshd_config'] if ansible_facts.os_family == 'Debian' else [])
      + (['file:' ~ sshd_hostbased_known_hosts, 'file:' ~ sshd_hostbased_equiv, 'file:' ~ sshd_hostbased_client_file]
         if sshd_hostbased_group | length > 0 else [])
-     + (['dir:' ~ sshd_door_keys_dir] if sshd_door_port | int > 0 else []) }}
+     + (['dir:' ~ sshd_door_keys_dir] if sshd_last_resort_keys | bool else []) }}
