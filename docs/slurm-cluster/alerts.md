@@ -1152,23 +1152,23 @@ Why: Every host at the same version can still be behind the repository: a pin bu
 
 ### ComponentNotDeployed
 
-{value} host(s) run {playbook}{role} as deployed from older code or config (severity `warning`, class `backlog`, after `3d`)
+{value} host(s) run {playbook}{role} as deployed from older code or config (severity `warning`, class `backlog`, after `1d`)
 
-`ansible-playbook -K {playbook} -l {host}` deploys what the checkouts now hold The playbook that applies the role deploys it (scripts/deepops/component_expected.py changes --from REV says what moved).
+`ansible-playbook -K {playbook} -l {host}` deploys what the checkouts now hold The playbook that applies the role deploys it (scripts/deepops/component_expected.py changes --from REV says what moved). `uv run scripts/deepops/deploy.py` runs every playbook that is behind.
 
 Evidence: Components.
 
-Why: One alert a playbook to run, not one a host and component: a change across the roles left 298 host-and-component pairs behind at once (2026-12-05), each its own line of one message that grew at every pair's third day. Its value is the hosts behind; the notice names them in the command and the components beside it. Three days: a sync is not an emergency, and a fresh deploy shows at the host's next os-updates run (daily). Work waiting for a run, not a fault (class backlog, roles/alertmanager: said when it begins, then at most twice a day).
+Why: One alert a playbook to run, not one a host and component: a change across the roles left 298 host-and-component pairs behind at once (2026-12-05), each its own line of one message that grew as each pair came due. Its value is the hosts behind; the notice names them in the command and the components beside it. A day: a sync is not an emergency. Three let 65 components fall behind unsaid (2026-12-08): playbooks were run by hand, a few at a time. Work waiting for a run, not a fault (class backlog, roles/alertmanager: said when it begins, then at most twice a day).
 
 ### ComponentNeverDeployed
 
-{value} host(s) should have what {playbook}{role} deploys but no whole deploy of it is recorded there (severity `warning`, class `backlog`, after `3d`)
+{value} host(s) should have what {playbook}{role} deploys but no whole deploy of it is recorded there (severity `warning`, class `backlog`, after `1d`)
 
-What runs there, if anything, is from before the component records or put there by hand. `ansible-playbook -K {playbook} -l {host}` deploys it. The playbook that applies the role deploys it.
+What runs there, if anything, is from before the component records or put there by hand. `ansible-playbook -K {playbook} -l {host}` deploys it. The playbook that applies the role deploys it. `uv run scripts/deepops/deploy.py` runs every playbook that is behind.
 
 Evidence: Components.
 
-Why: Three days, as the drift: a new component or host is deployed the same day.
+Why: A day, as the drift: a new component or host is deployed the same day.
 
 ### OsKernelsDiffer
 

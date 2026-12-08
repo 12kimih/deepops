@@ -185,6 +185,8 @@ at the minimums in `roles/runai` (`runai_gpu_operator_min_version`, `runai_gpu_f
 
 Move a shared checkout (the clone deploys run from, and its config) only with
 `scripts/deepops/sync.py`: it fast-forwards both and refuses while a deploy runs.
+Then deploy with `uv run scripts/deepops/deploy.py` (a first host with `-l`): it runs every
+playbook some host is behind on, each by itself, so nothing is left to be remembered.
 
 Commit messages follow one standard, checked on commit and push
 (`scripts/deepops/commit_message.py`): a `<type>(<scope>): <summary>` subject of at

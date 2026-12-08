@@ -1,0 +1,115 @@
+"""scripts/deepops/deploy.py: what is behind, in the deploy's order, each playbook by
+itself; a failure stops no other, but a refused password or the package's playbook does;
+and the password really reaches sudo."""
+
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
+import deploy  # noqa: E402
+import unrecorded  # noqa: E402
+
+
+def behind(host, component, playbook):
+    return {"host": host, "component": component, **({"playbook": playbook} if playbook else {})}
+
+
+class Plan(unittest.TestCase):
+    RANKS = ["playbooks/a/tools.yml", "playbooks/a/one.yml", "playbooks/a/two.yml"]
+    SAMPLES = [
+        behind("n2", "two", "playbooks/a/two.yml"),
+        behind("n1", "two", "playbooks/a/two.yml"),
+        behind("n1", "extra", "playbooks/a/two.yml"),
+        behind("n1", "other", "playbooks/b/other.yml"),
+        behind("n1", "tools", "playbooks/a/tools.yml"),
+        behind("n1", "facts", ""),
+    ]
+
+    def test_the_deploys_order_then_the_rest(self):
+        runs, rest = deploy.plan(self.SAMPLES, self.RANKS)
+        self.assertEqual(
+            runs,
+            [
+                ("playbooks/a/tools.yml", ["n1"], ["tools"]),
+                ("playbooks/a/two.yml", ["n1", "n2"], ["extra", "two"]),
+                ("playbooks/b/other.yml", ["n1"], ["other"]),
+            ],
+        )
+        self.assertEqual(rest, ["facts"])
+
+    def test_limited(self):
+        self.assertEqual(
+            [r[0] for r in deploy.plan(self.SAMPLES, self.RANKS, limit=("n2",))[0]], [self.RANKS[2]]
+        )
+        self.assertEqual(
+            [r[0] for r in deploy.plan(self.SAMPLES, self.RANKS, only=("two",))[0]], [self.RANKS[2]]
+        )
+        self.assertNotIn(
+            self.RANKS[2], [r[0] for r in deploy.plan(self.SAMPLES, self.RANKS, skip=("two",))[0]]
+        )
+
+    def test_the_repositorys_order(self):
+        ranks = deploy.order()
+        self.assertEqual(ranks[0], "playbooks/slurm-cluster/cluster-tools.yml")
+        self.assertEqual(len(ranks), len(set(ranks)))
+        self.assertEqual([p for p in ranks if not (ROOT / p).is_file()], [])
+        self.assertLess(
+            ranks.index("playbooks/generic/nfs-server.yml"), ranks.index("playbooks/generic/nfs-client.yml")
+        )
+
+
+class Runs(unittest.TestCase):
+    RUNS = [(p, ["n1"], []) for p in ("tools", "one", "two")]
+
+    def go(self, codes, first=("tools",)):
+        ran = []
+
+        def run(playbook, hosts, password):
+            ran.append(playbook)
+            return codes.get(playbook, 0)
+
+        return deploy.deploy(self.RUNS, "x", first=first, run=run, say=lambda *a, **k: None), ran
+
+    def test_a_failure_stops_no_other(self):
+        self.assertEqual(self.go({"one": 2}), ([("one", "exit 2")], ["tools", "one", "two"]))
+        self.assertEqual(self.go({"one": 4}), ([("one", "exit 4")], ["tools", "one", "two"]))
+
+    def test_a_refused_password_is_tried_once_and_the_package_goes_first(self):
+        left = [("one", "not run"), ("two", "not run")]
+        self.assertEqual(self.go({"tools": 4}, first=()), ([("tools", "exit 4"), *left], ["tools"]))
+        self.assertEqual(self.go({"tools": 2}), ([("tools", "exit 2"), *left], ["tools"]))
+
+    def test_the_password_reaches_sudo(self):
+        with tempfile.TemporaryDirectory() as d:
+            play, hosts = Path(d) / "play.yml", Path(d) / "hosts"
+            hosts.write_text("localhost ansible_connection=local\n")
+            play.write_text(
+                textwrap.dedent(f"""\
+                - hosts: localhost
+                  gather_facts: false
+                  tasks:
+                    - ansible.builtin.command: "true"
+                      become: true
+                      vars: {{ansible_become_exe: {d}/sudo}}
+                """)
+            )
+            fake = Path(d) / "sudo"
+            # sudo's prompt (-p TEXT), the password from its standard input, then the command
+            fake.write_text(
+                '#!/bin/sh\nwhile [ "$1" != "-p" ]; do shift || exit 9; done\nprintf "%s" "$2" >&2; read -r word\n'
+                f'printf "%s" "$word" > {d}/got; shift 4; exec "$@"\n'
+            )
+            fake.chmod(0o755)
+            env = unrecorded.env(ANSIBLE_STDOUT_CALLBACK="default", ANSIBLE_INVENTORY=str(hosts))
+            with mock.patch.dict("os.environ", env, clear=True):
+                code = deploy.run(str(play), ["localhost"], "pa ss'w$rd")
+            self.assertEqual((code, (Path(d) / "got").read_text()), (0, "pa ss'w$rd"))
+
+
+if __name__ == "__main__":
+    unittest.main()
