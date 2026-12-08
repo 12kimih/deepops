@@ -45,13 +45,15 @@ groups:
       # that keeps an entry well past its age, as systemd-tmpfiles judges entries
       # (cluster_tools.tmpfiles_age, measured by journal-retention.timer): the rule
       # removes nothing. systemd-tmpfiles-clean.timer runs daily, so an entry outlives
-      # the age by up to a day; two days past it, the cleanup is not happening. The
-      # client log rule counted access, which every reader renews, and kept 500 days for 90.
+      # the age by up to a day; two days past it, the cleanup is not happening. A new or
+      # changed rule finds entries of any age and its first cleanup up to a day away, so
+      # that day is waited out too (for). The client log rule counted access, which every
+      # reader renews, and kept 500 days for 90.
       - alert: RetentionRuleBehind
         expr: >-
           (time() - tmpfiles_entries_since_seconds) - deepops_tmpfiles_age_seconds
             > 2 * 86400
-        for: 1h
+        for: 26h
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:

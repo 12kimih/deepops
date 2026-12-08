@@ -516,13 +516,13 @@ Why: A measure that stopped: the alert above is blind.
 
 ### RetentionRuleBehind
 
-{path} on {host} keeps entries past its tmpfiles.d age (severity `warning`, after `1h`)
+{path} on {host} keeps entries past its tmpfiles.d age (severity `warning`, after `26h`)
 
 Its rule (`grep -rn {path} /etc/tmpfiles.d` there) removes nothing older: `systemctl list-timers systemd-tmpfiles-clean.timer`, `journalctl -u systemd-tmpfiles-clean`, and the rule's age-by: one that counts access keeps whatever someone reads.
 
 Evidence: Oldest entry, Rule age.
 
-Why: A tmpfiles.d age rule deepops writes (/etc/tmpfiles.d/deepops-*.conf: the client logs of roles/rsyslog_server, the login instances of roles/login_private_dirs) that keeps an entry well past its age, as systemd-tmpfiles judges entries (cluster_tools.tmpfiles_age, measured by journal-retention.timer): the rule removes nothing. systemd-tmpfiles-clean.timer runs daily, so an entry outlives the age by up to a day; two days past it, the cleanup is not happening. The client log rule counted access, which every reader renews, and kept 500 days for 90.
+Why: A tmpfiles.d age rule deepops writes (/etc/tmpfiles.d/deepops-*.conf: the client logs of roles/rsyslog_server, the login instances of roles/login_private_dirs) that keeps an entry well past its age, as systemd-tmpfiles judges entries (cluster_tools.tmpfiles_age, measured by journal-retention.timer): the rule removes nothing. systemd-tmpfiles-clean.timer runs daily, so an entry outlives the age by up to a day; two days past it, the cleanup is not happening. A new or changed rule finds entries of any age and its first cleanup up to a day away, so that day is waited out too (for). The client log rule counted access, which every reader renews, and kept 500 days for 90.
 
 ### HostDiskAlmostFull
 
