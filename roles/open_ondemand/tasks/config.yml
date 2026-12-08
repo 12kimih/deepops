@@ -73,6 +73,15 @@
     state: absent
   when: open_ondemand_old_login_read.rc == 1
 
+# Apache's alone: whoever reads these files and the passphrase has the logins.
+- name: Create the directory of the portal's logins
+  ansible.builtin.file:
+    path: "{{ open_ondemand_session_dir }}"
+    state: directory
+    owner: www-data
+    group: www-data
+    mode: "0700"
+
 - name: Configure the portal
   ansible.builtin.template:
     src: ood_portal.yml.j2

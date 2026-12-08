@@ -16,6 +16,14 @@ accesslog: {{ open_ondemand_access_log | basename | to_json }}
 host_regex: {{ open_ondemand_host_regex | to_json }}
 # node_uri, rnode_uri and their secure_ forms stay unset: the node proxies are off.
 oidc_crypto_passphrase: {{ open_ondemand_oidc_crypto_passphrase | to_json }}
+# How long a login lasts (open_ondemand_session_*), kept in files: Apache's shared memory,
+# the module's default, forgets every login at a restart.
+oidc_session_inactivity_timeout: {{ (open_ondemand_session_idle_hours | float * 3600) | int }}
+oidc_session_max_duration: {{ (open_ondemand_session_max_hours | float * 3600) | int }}
+oidc_settings:
+  OIDCSessionType: "server-cache{{ ':persistent' if open_ondemand_session_persistent | bool else '' }}"
+  OIDCCacheType: file
+  OIDCCacheDir: {{ open_ondemand_session_dir | to_json }}
 dex:
   connectors: {{ open_ondemand_dex_connectors | to_json }}
 custom_vhost_directives:

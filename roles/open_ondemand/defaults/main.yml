@@ -51,6 +51,12 @@ open_ondemand_dex_ldap_name: "{{ open_ondemand_cluster_title }}"
 # mod_auth_openidc's session encryption passphrase; update_ood_portal refuses to run
 # without one. Vault a long random value per site.
 open_ondemand_oidc_crypto_passphrase: ""
+# How long a login lasts, in hours: unused, and at most however much it is used (both
+# OOD's own 8). With persistent on, closing the browser does not end it. A lost device
+# holds its login until then: playbooks/utilities/portal-sign-out.yml ends all of them.
+open_ondemand_session_idle_hours: 8
+open_ondemand_session_max_hours: 8
+open_ondemand_session_persistent: false
 
 # Hosts the portal may proxy to, as a regex. Used only by the node proxies, which stay
 # off (no interactive apps); still never the allow-any default "[^/]+".
