@@ -14,10 +14,10 @@ sshd_backup_dir: /var/backups/sshd
 
 # A last-resort door: sshd_door_port (roles/network_defaults, where the inbound filter
 # reads it too; 0: none). On that port a Match LocalPort block lets in only these
-# accounts, by public key only, whatever the main settings allow, with these keys from a
-# root-owned file per account in sshd_door_keys_dir (the host's own disk, not the
-# home). A key gone from the roster goes at the next run; the door switched off takes
-# the port, the block and the files away.
+# accounts, by sshd_door_methods, whatever the main settings allow; switched off, the port
+# and the block go. Door or not, on every port these accounts' keys are these, from a
+# root-owned file per account in sshd_door_keys_dir (the host's own disk, not the home):
+# one list for every host. A key gone from the roster goes at the next run.
 sshd_door_users: "{{ people | default({}) | people_with_role('break_glass') }}"
 sshd_door_keys: "{{ people | default({}) | people_ssh_keys('admin') }}"
 

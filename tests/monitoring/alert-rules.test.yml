@@ -3236,13 +3236,16 @@ tests:
     input_series:
       - series: 'break_glass_session_timestamp_seconds{host="n1", instance="n1:9100", user="user", service="login", tty="tty2", rhost=""}'
         values: '240x70'
+      # an administrator's hop from the head node: no alert, named as evidence
+      - series: 'break_glass_session_timestamp_seconds{host="n2", instance="n2:9100", user="user", service="sshd", tty="ssh", rhost="m", how="hostbased", traced="yes"}'
+        values: '240x70'
     alert_rule_test:
       - eval_time: 5m
         alertname: BreakGlassLogin
         exp_alerts:
           - exp_labels: {severity: info, host: n1, instance: "n1:9100", user: user, service: login, tty: tty2}
             exp_annotations:
-              evidence: "Last-resort sessions in the last day: user on n1 (login tty2 ) at 1970-01-01 00:04:00 +0000 UTC."
+              evidence: "Last-resort sessions in the last day: user on n1 (login tty2  ) at 1970-01-01 00:04:00 +0000 UTC, user on n2 (sshd ssh m hostbased) at 1970-01-01 00:04:00 +0000 UTC."
               dashboard: "d/node-exporter-hosts?var-nodename=n1&"
               summary: "Last-resort account user opened a session on n1"
               description: "A login session on tty2, opened 1970-01-01 00:04:00 +0000 UTC. If no administrator used it, see `last user` on the host."

@@ -103,7 +103,13 @@ adds a PAM session hook on every host that writes the time, service, terminal an
 remote host of each session such an account opens (console, SSH, su, sudo) to
 node_exporter's textfile directory; the hook is optional and its command always
 succeeds, so it never blocks a login. `BreakGlassLogin` (severity info: a record in the
-administrators' channel, no mention) says each session for an hour after it opened.
+administrators' channel, no mention) says each session for an hour after it opened,
+and how it was let in (a password, whose key).
+
+While the NFS homes hang, an administrator's own login does too. From the head node,
+`sudo -u <last-resort account> ssh <host>` gets in without a key (host-based
+authentication, `sshd_hostbased_group`), then `sudo -i` with the recovery password. Such
+a session raises no alert: sudo's log on the head node names the person.
 
 With `break_glass_home_root` (a directory on each host's own disk) the account's home
 is there, so its SSH login works while the head node, and the `/home` it exports, is

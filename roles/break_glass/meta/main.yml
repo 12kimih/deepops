@@ -2,4 +2,4 @@
 dependencies:
   - role: people_defaults  # people
   - role: prometheus_paths  # node_exporter_prom_dir
-  - role: network_defaults  # sshd_door_port (roles/sshd's last-resort door)
+  - role: network_defaults  # sshd_door_port, sshd_door_keys_dir (roles/sshd)

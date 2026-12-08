@@ -4,21 +4,24 @@
 # mention and no reminder beyond the daily one (owner 2026-12-02: the account is used at
 # the KVM switch during physical checks; a use is said, not raised). It fires for an hour
 # after the session opened; another session (another terminal or service) is said too.
+# Not one whose person is on record already (traced="yes": an administrator's own sudo on
+# the head node and the host-based hop from it, the way in while the homes hang; owner
+# 2026-12-08): it stays a metric, and evidence of the next alert.
 groups:
   - name: break-glass
     rules:
       - alert: BreakGlassLogin
-        expr: break_glass_session_timestamp_seconds > time() - 3600
+        expr: break_glass_session_timestamp_seconds{traced!="yes"} > time() - 3600
         keep_firing_for: 15m
         labels: {severity: info}
         annotations:
           summary: "Last-resort account {{ $labels.user }} opened a session on {{ $labels.host }}"
           description: >-
             A {{ $labels.service }} session{{ if $labels.tty }} on {{ $labels.tty }}{{ end }}{{ if $labels.rhost }}
-            from {{ $labels.rhost }}{{ end }}, opened {{ $value | humanizeTimestamp }}. If no administrator
+            from {{ $labels.rhost }}{{ end }}{{ if $labels.how }} by {{ $labels.how }}{{ end }}, opened {{ $value | humanizeTimestamp }}. If no administrator
             used it, see `last {{ $labels.user }}` on the host.
-          # evidence: rows('Last-resort sessions in the last day', 'break_glass_session_timestamp_seconds > time() - 86400', '{user} on {host} ({service} {tty} {rhost}) at {value:time}')
-          evidence: "Last-resort sessions in the last day: {{ with query `break_glass_session_timestamp_seconds > time() - 86400` }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"host\" (sortByLabel \"service\" (sortByLabel \"tty\" (sortByLabel \"rhost\" .)))) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} on {{ $s.Labels.host }} ({{ $s.Labels.service }} {{ $s.Labels.tty }} {{ $s.Labels.rhost }}) at {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
+          # evidence: rows('Last-resort sessions in the last day', 'break_glass_session_timestamp_seconds > time() - 86400', '{user} on {host} ({service} {tty} {rhost} {how}) at {value:time}')
+          evidence: "Last-resort sessions in the last day: {{ with query `break_glass_session_timestamp_seconds > time() - 86400` }}{{ range $i, $s := sortByLabel \"user\" (sortByLabel \"host\" (sortByLabel \"service\" (sortByLabel \"tty\" (sortByLabel \"rhost\" (sortByLabel \"how\" .))))) }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} on {{ $s.Labels.host }} ({{ $s.Labels.service }} {{ $s.Labels.tty }} {{ $s.Labels.rhost }} {{ $s.Labels.how }}) at {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # The hook's own heartbeat: no session of a last-resort account and a hook that no
       # longer runs look the same without it. root's hourly cron session runs the hook on
