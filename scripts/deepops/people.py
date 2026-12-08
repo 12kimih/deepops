@@ -66,7 +66,7 @@ def accounting_file(config):
     for name in ("all.yml", "slurm-cluster.yml"):
         path = config / "group_vars" / name
         if path.is_file():
-            value = (yaml_load.load(path.read_text()) or {}).get("slurm_accounting_file", value)
+            value = (yaml_load.load_config(path.read_text()) or {}).get("slurm_accounting_file", value)
     if not value:
         return None
     rendered = jinja2.Environment(undefined=jinja2.StrictUndefined).from_string(value)  # noqa: S701

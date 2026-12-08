@@ -394,6 +394,14 @@ class Edit(unittest.TestCase):
         done = self.run_people("add", str(self.roster), "eve", "--account", "team-a", "--slack", "U0X")
         self.assertEqual(done.returncode, 0, done.stderr)
 
+    def test_a_vaulted_setting_beside_the_accounting_file_is_read_over(self):
+        """2026-12-08: the first inline !vault value in group_vars/all.yml stopped every add."""
+        (self.dir / "group_vars" / "all.yml").write_text(
+            "secret: !vault |\n  $ANSIBLE_VAULT;1.1;AES256\n  6162\n"
+        )
+        done = self.run_people("add", str(self.roster), "eve", "--account", "team-a", "--slack", "U0X")
+        self.assertEqual(done.returncode, 0, done.stderr)
+
     def test_an_edit_leaves_a_long_line_elsewhere_as_it_was(self):
         long = "description: sudo on every node and SSH to compute nodes without a job" + ", and more" * 10
         text = self.before.replace(

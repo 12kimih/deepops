@@ -110,7 +110,6 @@ from pathlib import Path
 import jinja2
 import jinja2.meta
 import jinja2.nativetypes
-import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
@@ -260,14 +259,6 @@ POLICY = {
 _SIZE_GIB = {"K": 1 / 1024**2, "M": 1 / 1024, "G": 1, "T": 1024}
 
 
-class _Loader(yaml_load.Loader):
-    """YAML with Ansible's tags: a vaulted value reads as None (never decrypted here)."""
-
-
-_Loader.add_constructor("!vault", lambda loader, node: None)
-_Loader.add_constructor("!unsafe", lambda loader, node: loader.construct_scalar(node))
-
-
 def _yaml(path):
     try:
         text = Path(path).read_text()
@@ -279,7 +270,7 @@ def _yaml(path):
 @functools.cache
 def _parsed(text):
     """TEXT's YAML, parsed once: every settings() reads all the role defaults again."""
-    return yaml.load(text, Loader=_Loader) or {}
+    return yaml_load.load_config(text) or {}
 
 
 def _literal(value):

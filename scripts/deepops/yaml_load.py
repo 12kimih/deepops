@@ -2,6 +2,8 @@
 
     load(text_or_stream)      -> the document, as yaml.safe_load gives it
     load_all(text_or_stream)  -> its documents, as yaml.safe_load_all gives them
+    load_config(text)         -> a site's settings (group_vars, host_vars): Ansible's tags
+                                 read too, a vaulted value as None (never decrypted)
     Loader                    -> the loader class, to subclass for a tag of one's own
 
 PyYAML's own parser is pure Python, and parsing the repository's YAML was most of the
@@ -17,6 +19,18 @@ Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 def load(stream):
     return yaml.load(stream, Loader=Loader)  # noqa: S506 - a safe loader
+
+
+class ConfigLoader(Loader):
+    """YAML with Ansible's tags: a vaulted value reads as None."""
+
+
+ConfigLoader.add_constructor("!vault", lambda loader, node: None)
+ConfigLoader.add_constructor("!unsafe", lambda loader, node: loader.construct_scalar(node))
+
+
+def load_config(stream):
+    return yaml.load(stream, Loader=ConfigLoader)  # noqa: S506 - a safe loader
 
 
 def load_all(stream):
