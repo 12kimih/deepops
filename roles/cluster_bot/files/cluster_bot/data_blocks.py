@@ -41,7 +41,10 @@ def form(kinds):
 
 
 def ended(state, path, entry):
-    """The requester's DM when a download ended."""
+    """The requester's DM when a download ended, or what they had was moved here (adopt)."""
+    if state == "done" and entry.get("files"):
+        return (f"공유 데이터로 이동 완료: {escape(path)} (파일 {entry['files']:,}개, {size(entry.get('bytes', 0))}), "
+                "모든 사용자 읽기 가능.")  # fmt: skip
     if state == "done":
         return (f"내려받기 완료: {escape(path)} ({escape(entry.get('file'))}, {size(entry.get('bytes', 0))}), "
                 "모든 사용자 읽기 가능.")  # fmt: skip

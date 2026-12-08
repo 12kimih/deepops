@@ -47,6 +47,25 @@ systemd unit running as `shared`, at a low CPU priority, into
   where, the size, the checksums, when it came and the uses people recorded.
 - Never on `/scratch`: the shared data is kept, the scratch space is cleaned.
 
+**What someone already has.** A dataset or model from the Hugging Face Hub in a person's
+home becomes shared data without a second download, when they ask for it. An
+administrator writes the publisher's list of one revision and moves the files it names:
+
+```sh
+uv run scripts/deepops/hub_manifest.py datasets/OWNER/NAME > /var/tmp/manifest.json
+sudo cluster-shared-data /etc/cluster-tools/shared-data.json adopt datasets NAME /home/<login>/<folder> /var/tmp/manifest.json <login>
+```
+
+- `<folder>` is a whole download (`hf download --local-dir`): every published file at its
+  published path, of its published size, or nothing moves.
+- The move is a rename: at once, whatever the size. The folder is then the repository as
+  published, so `load_dataset("/home/shared/datasets/NAME")` reads it as the Hub's.
+- A link stays where each file was, and whatever else is in the folder (the download's
+  cache, unpacked files) stays the person's.
+- A unit of its own (`shared-data-datasets-NAME`) then reads every file, at 200 MB/s at
+  most, and compares it with what was published; the ledger's `verified` says the result.
+- A gated repository's terms hold for everyone who reads the copy.
+
 **The budget.** `shared_space_data_budget` (20T) covers all the data directories
 together. Until `/home` has project quotas, `shared-data-metrics.timer` (hourly) exports
 the usage as the disk quota metrics' project series (`project="shared-data"`, hard = the
