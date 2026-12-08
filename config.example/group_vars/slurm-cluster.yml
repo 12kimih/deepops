@@ -762,6 +762,8 @@ docker_registry_mirrors: "{{ groups['slurm-master'] | map('regex_replace', '^(.*
 #grafana_cfg_pass: deepops
 # Public URL Grafana uses in the links it generates.
 #grafana_root_url: "http://cluster.example:3000/"  # example
+# Behind the portal's login: "Sign out" ends that login.
+#grafana_signout_url: "{{ open_ondemand_logout_url }}"  # example
 # Grafana folder of the provisioned dashboards; name it after the cluster's system ID,
 # one folder per cluster.
 #grafana_dashboard_folder: cluster-name  # example
@@ -809,6 +811,8 @@ rsyslog_client_tcp_host: "{{ groups['slurm-master'][0] }}"
 #open_ondemand_slack_client_id: ""
 #open_ondemand_slack_client_secret: ""
 #open_ondemand_login_refused: This Slack account belongs to no account of this cluster. Ask an administrator.
+#open_ondemand_signed_out_text: You are signed out.
+#open_ondemand_signed_out_button: Sign in
 #open_ondemand_dex_connectors: >-
 #  {{ [open_ondemand_dex_slack_connector] if open_ondemand_login == 'slack'
 #     else [open_ondemand_dex_ldap_connector] if ldap_suffix | length > 0 else [] }}

@@ -82,6 +82,8 @@ the portal host.
 | `open_ondemand_slack_client_id` | `''` | The Slack app people sign in with: its client ID and client secret (vault it), from the app's "Basic Information". An app of its own, never the bot's: it asks only who a person is and can read or post nothing. |
 | `open_ondemand_slack_client_secret` | `''` |  |
 | `open_ondemand_login_refused` | `This Slack account belongs to no account of this cluster. Ask an administrator.` | What a person signed in to Slack and not on the roster reads (HTTP 403). |
+| `open_ondemand_signed_out_text` | `You are signed out.` | The page a person who signed out lands on, outside the login: its text, and the button back in. |
+| `open_ondemand_signed_out_button` | `Sign in` |  |
 | `open_ondemand_dex_ldap_name` | `'{{ open_ondemand_cluster_title }}'` | The name on the login page's button for the cluster's LDAP. |
 | `open_ondemand_oidc_crypto_passphrase` | `''` | mod_auth_openidc's session encryption passphrase; update_ood_portal refuses to run without one. Vault a long random value per site. |
 | `open_ondemand_session_idle_hours` | `8` | How long a login lasts, in hours: unused, and at most however much it is used (both OOD's own 8). With persistent on, closing the browser does not end it. A lost device holds its login until then: playbooks/utilities/portal-sign-out.yml ends all of them. |

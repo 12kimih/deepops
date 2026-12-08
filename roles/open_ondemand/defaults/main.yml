@@ -61,6 +61,10 @@ open_ondemand_slack_client_id: ""
 open_ondemand_slack_client_secret: ""
 # What a person signed in to Slack and not on the roster reads (HTTP 403).
 open_ondemand_login_refused: This Slack account belongs to no account of this cluster. Ask an administrator.
+# The page a person who signed out lands on, outside the login: its text, and the button
+# back in.
+open_ondemand_signed_out_text: You are signed out.
+open_ondemand_signed_out_button: Sign in
 # The name on the login page's button for the cluster's LDAP.
 open_ondemand_dex_ldap_name: "{{ open_ondemand_cluster_title }}"
 # mod_auth_openidc's session encryption passphrase; update_ood_portal refuses to run

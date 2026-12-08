@@ -23,6 +23,10 @@ grafana_service_enabled: true
 # grafana_port, grafana_listen_address, grafana_auth_proxy_header and grafana_socket,
 # which the portal reads too: roles/prometheus_paths.
 grafana_auth_proxy_whitelist: 127.0.0.1
+# Where Grafana's "Sign out" goes: while a reverse proxy signs people in, the address that
+# ends the proxy's own login (open_ondemand_logout_url behind the portal). Without one the
+# proxy would sign them straight back in, so "Sign out" is not shown.
+grafana_signout_url: ""
 # The reverse proxy's group, the one that may connect to grafana_socket (Apache's:
 # www-data on Debian and Ubuntu, apache on RHEL).
 grafana_socket_group: "{{ 'www-data' if ansible_facts.os_family | default('Debian') == 'Debian' else 'apache' }}"

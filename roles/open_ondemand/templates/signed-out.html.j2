@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<!-- {{ ansible_managed }} -->
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ open_ondemand_cluster_title | e }}</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body { font: 1rem/1.6 system-ui, sans-serif; margin: 20vh auto 0; max-width: 28rem; padding: 0 1rem; text-align: center; }
+      a { display: inline-block; margin-top: 1rem; padding: .5rem 1.25rem; border: 1px solid; border-radius: .375rem; color: inherit; text-decoration: none; }
+    </style>
+  </head>
+  <body>
+    <h1>{{ open_ondemand_cluster_title | e }}</h1>
+    <p>{{ open_ondemand_signed_out_text | e }}</p>
+    <a href="/">{{ open_ondemand_signed_out_button | e }}</a>
+  </body>
+</html>
