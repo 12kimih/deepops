@@ -35,3 +35,14 @@
     - nvidia_container_toolkit_state != 'kept'
     - "'nvidia_container_toolkit' not in component_record_left"
     - nvidia_container_toolkit_state == 'absent' or (ansible_facts.ansible_local.gpus.count | default(0) | int) > 0
+
+- name: Record a host without GPUs as having nothing to install
+  ansible.builtin.include_role:
+    name: component_record
+    tasks_from: nothing
+  vars:
+    component_record_name: nvidia_container_toolkit
+  when:
+    - nvidia_container_toolkit_state == 'present'
+    - "'nvidia_container_toolkit' not in component_record_left"
+    - (ansible_facts.ansible_local.gpus.count | default(0) | int) == 0
