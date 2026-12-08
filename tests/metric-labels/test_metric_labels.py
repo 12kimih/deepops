@@ -31,6 +31,7 @@ FREE = {
 
 # Label names that carry an identifier, a number or a word of a fixed set.
 PLAIN = {
+    "traced": "yes or no",
     "account": "a Slurm account",
     "address": "an IP address (a listener, a neighbour)",
     "alertname": "an alert rule's name",
@@ -104,6 +105,10 @@ PLAIN = {
 
 # (writer, label): why the value is no command line and no path under a home directory.
 REVIEWED = {
+    ("roles/break_glass/templates/break-glass-session.j2", "how"): (
+        "how a last-resort session was let in: sshd's method, the login whose sudo opened it, or the comment of "
+        "an administrator's key in the site config; quotes, backslashes and line breaks removed"
+    ),
     (CT + "alert_acknowledged.py", "matchers"): "the label matchers of an acknowledgement in the site config",
     (CT + "alert_acknowledged.py", "reason"): "the reason an administrator wrote in the site config",
     (CT + "alert_acknowledged.py", "comment"): "the comment of a silence administrators set in Alertmanager",
