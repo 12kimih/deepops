@@ -1,14 +1,17 @@
 """chrony.conf as roles/deepops_chrony renders it: upstream everywhere by default, or
 the cluster's own time servers serving the rest."""
 
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from ansible_yaml import ROOT, render, role_defaults  # noqa: E402
+from ansible_yaml import ROOT, load, render, role_defaults  # noqa: E402
 
 ROLE = ROOT / "roles/deepops_chrony"
 TEMPLATE = (ROLE / "templates/chrony.conf.j2").read_text()
@@ -56,6 +59,36 @@ class Upstream(unittest.TestCase):
         # chrony 4 warns about each and ignores it; they only hid real warnings.
         for gone in ("stratumweight", "commandkey", "generatecommandkey"):
             self.assertEqual(directives(conf(), gone), [], gone)
+
+
+CHRONYD = shutil.which("chronyd", path="/usr/sbin:/sbin:/usr/bin")
+
+
+class Validate(unittest.TestCase):
+    """The handler restarted chronyd on whatever the template wrote: a configuration
+    chronyd refuses stopped time service until a hand fix. chronyd -p reads the
+    candidate first (chronyd(8))."""
+
+    def test_the_candidate_is_read_by_chronyd_before_it_is_installed(self):
+        tasks = load("roles/deepops_chrony/tasks/present.yml")
+        write = next(t for t in tasks if t.get("name") == "Copy the chrony.conf template file")
+        self.assertEqual(write["template"]["validate"], "chronyd -p -f %s")
+
+    @unittest.skipUnless(CHRONYD, "chronyd is not installed here")
+    def test_chronyd_takes_what_the_role_renders_and_refuses_a_broken_one(self):
+        for os_name in ("debian", "redhat"):
+            for settings in ({}, Serving.SERVED):
+                with self.subTest(os=os_name, served=bool(settings)), tempfile.TemporaryDirectory() as d:
+                    path = Path(d, "chrony.conf")
+                    path.write_text("\n".join(conf(os=os_name, **settings)) + "\n")
+                    done = subprocess.run([CHRONYD, "-p", "-f", str(path)], capture_output=True, text=True)
+                    self.assertEqual(done.returncode, 0, done.stderr)
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "chrony.conf").write_text("server\n")
+            done = subprocess.run(
+                [CHRONYD, "-p", "-f", str(Path(d, "chrony.conf"))], capture_output=True, text=True
+            )
+            self.assertNotEqual(done.returncode, 0)
 
 
 class Serving(unittest.TestCase):

@@ -13,6 +13,7 @@ upstreams:
     documents:
       - {url: https://manpages.ubuntu.com/manpages/noble/man5/chrony.conf.5.html, title: chrony.conf(5) (chrony 4.5), read: 2026-12-06}
       - {url: https://chrony-project.org/news.html, title: chrony news, read: 2026-12-06}
+      - {url: https://chrony-project.org/doc/4.5/chronyd.html, title: chronyd(8) (chrony 4.5), read: 2026-12-10}
     requirements:
       - id: package-defaults
         text: The package's reference config on Ubuntu 24.04 sets confdir, sourcedir /etc/chrony/sources.d, keyfile, driftfile, ntsdumpdir, logdir, maxupdateskew 100.0, rtcsync, makestep 1 3 and leapsectz right/UTC; the template keeps them.
@@ -47,6 +48,11 @@ upstreams:
         text: A source is reachable after configuring (chronyc -n -c sources, reach not 0).
         source: "observed: chronyc -n sources as an unprivileged user, chrony 4.5-1ubuntu4.2"
         code: ["roles/deepops_chrony/tasks/present.yml#Check chrony reaches a time source"]
+        verdict: conforms
+      - id: validate
+        text: 'chronyd -p "can be used to verify the syntax of the configuration", the files confdir reads included; chrony.conf is checked so (-f, the candidate) before it is installed and chronyd restarted on it.'
+        source: https://chrony-project.org/doc/4.5/chronyd.html
+        code: ["roles/deepops_chrony/tasks/present.yml#Copy the chrony.conf template file"]
         verdict: conforms
       - id: restart-on-change
         text: A configuration change restarts chronyd; only sources.d files are taken with chronyc reload sources.
