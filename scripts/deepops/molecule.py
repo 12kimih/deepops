@@ -36,8 +36,10 @@ import cli  # noqa: E402
 import unrecorded  # noqa: E402
 from repo_files import ROOT, tracked  # noqa: E402
 
-sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files/cluster_tools"))
-import cpus  # noqa: E402
+# The package's parent, never the package's own directory: on the path, its modules
+# (rich.py, config.py) would hide the PyPI packages and the modules of those names.
+sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
+from cluster_tools import cpus  # noqa: E402
 
 # ROLE/SCENARIO: why CI does not run it. None is excluded today.
 EXCLUDED = {}

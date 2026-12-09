@@ -63,6 +63,14 @@ class FilterPath(unittest.TestCase):
         self.assertEqual(run.returncode, 1, run.stderr)
         self.assertIn("after the run", run.stderr)
 
+    def test_a_packages_own_directory_on_the_path_fails(self):
+        """scripts/deepops/molecule.py put cluster_tools itself on the path: its rich.py
+        hid the PyPI package rich from everything imported after."""
+        package = ROOT / "roles/cluster_tools_lib/files/cluster_tools"
+        run = self.run_in(f"import sys\nsys.path.insert(0, {str(package)!r})\n" + self.OK, "test_m")
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertIn("cluster_tools'", run.stderr)
+
     def test_a_module_that_leaves_the_path_alone_passes(self):
         self.assertEqual(self.run_in(self.OK, "test_m").returncode, 0)
 
