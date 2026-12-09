@@ -37,7 +37,9 @@ ingress_policy_internal_sources: "{{ cluster_trusted_sources }}"
 # roles/network_defaults): a packet from that address with another source MAC is
 # dropped, and so is an ARP message claiming that address for another MAC (a table in
 # the arp family), so a machine on the same segment cannot take a cluster host's
-# address while that host's MAC is not its own. Refused unless every trusted host
+# address while that host's MAC is not its own. Only the hosts on this host's own links
+# are bound (inside a prefix of its interfaces): one behind a router arrives with the
+# router's MAC and is trusted by address alone. Refused unless every trusted host
 # declares its MAC and the declared MACs match the hosts' own (facts); a replaced
 # network card needs its new MAC in the inventory and this role run on every host first.
 ingress_policy_mac_binding: false

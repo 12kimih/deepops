@@ -84,7 +84,7 @@
 - name: Judge each SSH session's way back in
   vars:
     _operator: "{{ lookup('ansible.builtin.env', 'SUDO_USER') or lookup('ansible.builtin.env', 'USER') }}"
-    _bound: "{{ (hostvars | inventory_cluster_macs(cluster_hosts, cluster_networks)) if ingress_policy_mac_binding | bool else {} }}"
+    _bound: "{{ _ingress_policy_bound if ingress_policy_mac_binding | bool else {} }}"
     _cut: >-
       {{ ingress_policy_sessions.stdout_lines
          | ssh_sessions_cut(ingress_policy_internal_sources, _bound, _ingress_policy_tcp_open, ingress_policy_trusted_interfaces) }}

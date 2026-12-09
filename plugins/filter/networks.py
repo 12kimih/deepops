@@ -19,8 +19,13 @@ hostvars | cluster_addresses(hosts, networks[, facts])
                                            of the gathered ones
 hostvars | inventory_cluster_addresses(hosts, networks)
                                         -> {host: its inventory address inside networks, or ""}
-hostvars | inventory_cluster_macs(hosts, networks)
-                                        -> {address: the MAC declared for it, or ""}
+hostvars | inventory_cluster_macs(hosts, networks[, on_link])
+                                        -> {address: the MAC declared for it, or ""};
+                                           with ON_LINK (host_networks) only the
+                                           addresses inside one of those prefixes
+facts | host_networks                   -> the prefixes of this host's own interfaces
+                                           (address and netmask in its facts, secondaries
+                                           too), the links its neighbours are on
 hostvars | cluster_mac_problems(hosts, networks, facts)
                                         -> why the declared MACs cannot be bound ([]: none),
                                            against FACTS read in this run ({host: facts},
@@ -37,6 +42,11 @@ facts are missing would otherwise drop out of the trusted set and be cut off): a
 inventory cluster_address, else its ansible_host when that is an address inside the
 networks. Its cluster_mac is the MAC of the interface holding that address, declared in
 the inventory, never learned.
+
+A MAC is seen only from a host on the same link: a packet from a host behind a router
+carries the router's MAC. So a host binds only the addresses on its own links (ON_LINK,
+the prefixes of its own interfaces); a host on another subnet is trusted by address
+alone, as without binding.
 """
 
 import ipaddress
@@ -125,13 +135,35 @@ def inventory_cluster_addresses(hostvars, hosts, networks):
     }
 
 
-def inventory_cluster_macs(hostvars, hosts, networks):
+def inventory_cluster_macs(hostvars, hosts, networks, on_link=None):
     macs = {}
     for host, address in inventory_cluster_addresses(hostvars, hosts, networks).items():
-        if address:
+        if address and (on_link is None or ip_in_networks(address, on_link)):
             mac = str(hostvars[host].get("cluster_mac") or "").strip().lower()
             macs[address] = mac
     return macs
+
+
+def host_networks(facts):
+    """The prefixes of the interfaces in FACTS (a host's own ansible_facts), sorted."""
+    facts = facts if hasattr(facts, "get") else {}
+    found = set()
+    for name in facts.get("interfaces") or []:
+        iface = facts.get(name) or facts.get(str(name).replace("-", "_")) or {}
+        held = [iface.get("ipv4") or {}] + list(iface.get("ipv4_secondaries") or [])
+        for entry in held:
+            if entry.get("address") and entry.get("netmask"):
+                try:
+                    found.add(ipaddress.ip_interface(f"{entry['address']}/{entry['netmask']}").network)
+                except ValueError:
+                    continue
+        for entry in iface.get("ipv6") or []:
+            if entry.get("address") and entry.get("prefix") is not None:
+                try:
+                    found.add(ipaddress.ip_interface(f"{entry['address']}/{entry['prefix']}").network)
+                except ValueError:
+                    continue
+    return [str(net) for net in sorted(found, key=lambda net: (net.version, net))]
 
 
 MAC = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
@@ -191,7 +223,8 @@ def ssh_sessions_cut(lines, sources, bound, open_ports, interfaces):
     """The sessions whose client could not open a new one under the ingress policy: not
     over loopback or a trusted interface (INTERFACES), not to an open port (OPEN_PORTS),
     and not from SOURCES, or from a bound address (BOUND, {address: mac}) with another
-    MAC. A line is "kind users client port interface mac", "-" for an unknown field."""
+    MAC or one not known (the drop matches every MAC but the declared one). A line is
+    "kind users client port interface mac", "-" for an unknown field."""
     cut = []
     for line in lines or []:
         fields = str(line).split()
@@ -202,7 +235,7 @@ def ssh_sessions_cut(lines, sources, bound, open_ports, interfaces):
             continue
         if ip_in_networks(client, sources):
             declared = (bound or {}).get(client)
-            if not declared or mac == "-" or mac.lower() == declared.lower():
+            if not declared or mac.lower() == declared.lower():
                 continue
         cut.append(str(line))
     return cut
@@ -226,6 +259,7 @@ class FilterModule:
             "cluster_addresses": cluster_addresses,
             "inventory_cluster_addresses": inventory_cluster_addresses,
             "inventory_cluster_macs": inventory_cluster_macs,
+            "host_networks": host_networks,
             "cluster_mac_problems": cluster_mac_problems,
             "ip_in_networks": ip_in_networks,
             "addresses_in_networks": addresses_in_networks,

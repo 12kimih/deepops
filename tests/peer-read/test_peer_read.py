@@ -53,6 +53,7 @@ MAC_PLAY = f"""
 - hosts: all
   gather_facts: false
   roles: [network_defaults]
+  vars_files: [{ROOT}/roles/ingress_policy/vars/main.yml]
   tasks:
     - ansible.builtin.include_tasks: {ROOT}/roles/ingress_policy/tasks/mac_check.yml
     - ansible.builtin.debug:

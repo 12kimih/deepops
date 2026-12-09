@@ -8,8 +8,8 @@
 {% set bound = ingress_policy_mac_binding | bool %}
 {% set protected = ingress_policy_forward_protected_interfaces | map('to_json') | join(', ') %}
 {% set allowed_in = (ingress_policy_forward_protected_interfaces + ingress_policy_trusted_interfaces) | unique | map('to_json') | join(', ') %}
-{# Address-MAC pairs of the inventory's hosts (ingress_policy_mac_binding). #}
-{% set pairs = (hostvars | inventory_cluster_macs(cluster_hosts, cluster_networks)) if bound else {} %}
+{# Address-MAC pairs of the inventory's hosts on this host's own links (ingress_policy_mac_binding). #}
+{% set pairs = _ingress_policy_bound if bound else {} %}
 table inet ingress_policy {}
 delete table inet ingress_policy
 {# Always created and deleted, so a load without MAC binding removes an earlier one. #}

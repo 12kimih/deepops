@@ -62,6 +62,8 @@ def render(role, name, host="n1", groups=None, **overrides):
     env.filters["combine"] = lambda *dicts: {k: v for d in dicts for k, v in d.items()}
     env.filters["zip"] = lambda *seqs: list(zip(*seqs))
     env.filters["bool"] = lambda value: str(value).lower() in ("true", "yes", "1", "on")
+    env.tests["search"] = lambda value, pattern: re.search(pattern, str(value)) is not None
+    env.filters["extract"] = lambda key, container: container[key]
     values = {**load(role), "ansible_managed": "managed", "node_exporter_prom_dir": "/run/prometheus"}
     values.update(inventory_hostname=host, groups=groups or {"slurm-login": ["login1"]})
     nets = ["192.0.2.0/24", "198.51.100.7", "2001:db8::/32"]
@@ -70,7 +72,7 @@ def render(role, name, host="n1", groups=None, **overrides):
     # Role defaults that refer to other values, typed as Ansible types them (a list stays
     # a list).
     native = jinja2.nativetypes.NativeEnvironment()
-    native.filters = env.filters
+    native.filters, native.tests = env.filters, env.tests
     for key, value in values.items():
         if isinstance(value, str) and "{{" in value:
             values[key] = native.from_string(value).render(**values)
@@ -165,6 +167,30 @@ class Filters(unittest.TestCase):
         now["a"] = host("10.0.0.1", "aa:bb:cc:dd:ee:01", "aa:bb:cc:dd:ee:77")["ansible_facts"]
         self.assertEqual(len(networks.cluster_mac_problems(stale, ["a", "b"], nets, now)), 1)
 
+    def test_only_the_addresses_on_the_hosts_own_links_are_bound(self):
+        """Two subnets of the cluster joined by a router: a packet from the other one
+        carries the router's MAC, so binding its hosts' addresses dropped them all, and
+        their sessions were not counted as cut."""
+        nets = ["10.0.0.0/16"]
+        hostvars = {"a1": {"ansible_host": "10.0.1.1", "cluster_mac": "aa:bb:cc:00:01:01"},
+                    "a2": {"ansible_host": "10.0.1.2", "cluster_mac": "aa:bb:cc:00:01:02"},
+                    "b1": {"ansible_host": "10.0.2.1", "cluster_mac": "aa:bb:cc:00:02:01"}}  # fmt: skip
+        facts_a1 = {"interfaces": ["lo", "eth-0"],
+                    "lo": {"ipv4": {"address": "127.0.0.1", "netmask": "255.0.0.0"}},
+                    "eth_0": {"ipv4": {"address": "10.0.1.1", "netmask": "255.255.255.0"},
+                              "ipv4_secondaries": [{"address": "10.0.3.1", "netmask": "255.255.255.128"}],
+                              "ipv6": [{"address": "fe80::1", "prefix": "64"}]}}  # fmt: skip
+        on_link = networks.host_networks(facts_a1)
+        self.assertEqual(on_link, ["10.0.1.0/24", "10.0.3.0/25", "127.0.0.0/8", "fe80::/64"])
+        bound = networks.inventory_cluster_macs(hostvars, ["a1", "a2", "b1"], nets, on_link)
+        self.assertEqual(bound, {"10.0.1.1": "aa:bb:cc:00:01:01", "10.0.1.2": "aa:bb:cc:00:01:02"})
+        # Without ON_LINK every address, as the neighbour metrics read them.
+        self.assertEqual(len(networks.inventory_cluster_macs(hostvars, ["a1", "a2", "b1"], nets)), 3)
+        # b1's session arrives through the router: trusted by its address, not cut.
+        router = "session op 10.0.2.1 22 eth-0 aa:bb:cc:ff:ff:ff"
+        self.assertEqual(networks.ssh_sessions_cut([router], nets, bound, [], []), [])
+        self.assertEqual(networks.host_networks({}), [])
+
     def test_ports_outside_an_open_set(self):
         self.assertEqual(networks.ports_outside([22, 2222, 60005], [22, "60000-60010"]), [2222])
         self.assertEqual(networks.ports_outside([22], []), [22])
@@ -180,9 +206,12 @@ class Filters(unittest.TestCase):
             "session op,kim 192.0.2.7 22 eth0 -",  # outside, to a closed port: cut
             "session kim 192.0.2.8 22 tailscale0 -",  # a trusted interface
             "session kim 192.0.2.9 22 eth0 -",  # somebody else's: cut
+            # A bound address whose MAC is not known: the drop takes every MAC but the
+            # declared one, so it is cut (it passed before).
+            "session - 10.0.2.1 22 eth0 -",
         ]
         cut = networks.ssh_sessions_cut(lines, nets, bound, [2222], ["tailscale0"])
-        self.assertEqual(cut, [lines[2], lines[5], lines[7]])
+        self.assertEqual(cut, [lines[2], lines[5], lines[7], lines[8]])
         self.assertEqual(networks.ssh_sessions_of(cut, ["op"]), [lines[5]])
         self.assertEqual(
             networks.ssh_sessions_of(["ansible - 192.0.2.7 22 eth0 -"], ["op"]),
@@ -307,6 +336,10 @@ class Ruleset(unittest.TestCase):
 
 
 class Ingress(unittest.TestCase):
+    # The rendering host's own link: 192.0.2.0/24 (cluster_networks also holds
+    # 198.51.100.7, reached through a router).
+    FACTS = {"interfaces": ["eth0"], "eth0": {"ipv4": {"address": "192.0.2.9", "netmask": "255.255.255.0"}}}
+
     def nft(self, **overrides):
         return render(INGRESS, "ingress-policy.nft.j2", **overrides)
 
@@ -350,7 +383,8 @@ class Ingress(unittest.TestCase):
     def test_mac_binding_drops_an_impostor_before_any_accept(self):
         hostvars = {"a": {"ansible_host": "192.0.2.1", "cluster_mac": "aa:bb:cc:dd:ee:01"},
                     "b": {"ansible_host": "192.0.2.2", "cluster_mac": "aa:bb:cc:dd:ee:02"}}  # fmt: skip
-        text = self.nft(ingress_policy_mac_binding=True, hostvars=hostvars, cluster_hosts=["a", "b"])
+        text = self.nft(ingress_policy_mac_binding=True, hostvars=hostvars, cluster_hosts=["a", "b"],
+                        ansible_facts=self.FACTS)  # fmt: skip
         self.assertIn("set bound4 { type ether_addr . ipv4_addr; elements = "
                       "{ aa:bb:cc:dd:ee:01 . 192.0.2.1, aa:bb:cc:dd:ee:02 . 192.0.2.2 }; }", text)  # fmt: skip
         drop = text.index(
@@ -362,6 +396,17 @@ class Ingress(unittest.TestCase):
         self.assertIn("set bound4 { type ipv4_addr . ether_addr; elements = "
                       "{ 192.0.2.1 . aa:bb:cc:dd:ee:01, 192.0.2.2 . aa:bb:cc:dd:ee:02 }; }", arp)  # fmt: skip
         self.assertIn("arp saddr ip @bound_addresses4 arp saddr ip . arp saddr ether != @bound4", arp)
+
+    def test_a_host_on_another_subnet_is_not_bound(self):
+        """Its packets carry the router's MAC: bound, it was dropped before the
+        established accept, its sessions too."""
+        hostvars = {"a": {"ansible_host": "192.0.2.1", "cluster_mac": "aa:bb:cc:dd:ee:01"},
+                    "r": {"ansible_host": "198.51.100.7", "cluster_mac": "aa:bb:cc:dd:ee:07"}}  # fmt: skip
+        text = self.nft(ingress_policy_mac_binding=True, hostvars=hostvars, cluster_hosts=["a", "r"],
+                        ansible_facts=self.FACTS)  # fmt: skip
+        self.assertIn("set bound_addresses4 { type ipv4_addr; elements = { 192.0.2.1 }; }", text)
+        self.assertNotIn("198.51.100.7 . ", text)
+        self.assertNotIn(". 198.51.100.7", text)
 
     def test_nothing_new_is_forwarded_into_a_protected_interface(self):
         text = self.nft(
