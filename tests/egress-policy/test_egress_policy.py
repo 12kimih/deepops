@@ -570,6 +570,29 @@ class ResolverAddress(unittest.TestCase):
                     if "copy" in t and "[Resolve]" in t["copy"]["content"]]  # fmt: skip
         self.assertEqual(dropin.splitlines()[1:], ["[Resolve]", "DNS=", "DNS=127.0.0.1", "Domains=~."])
 
+    def test_absent_leaves_a_sites_own_resolv_conf(self):
+        """Off, the role re-linked a resolv.conf naming resolved's upstream file on every
+        deploy, also where this resolver was never set up and the site chose that file.
+        Now only with the evidence the package removal uses: its configuration or drop-in."""
+        import tempfile
+
+        import role_tasks
+
+        upstream, stub = "/run/systemd/resolve/resolv.conf", "/run/systemd/resolve/stub-resolv.conf"
+        for conf, dropin, linked in ((False, False, upstream), (True, False, stub), (False, True, stub)):
+            with self.subTest(conf=conf, dropin=dropin), tempfile.TemporaryDirectory() as d:
+                resolv = Path(d, "resolv.conf")
+                resolv.symlink_to(upstream)
+                code, out = role_tasks.run(
+                    "roles/dns_resolver/tasks/absent.yml",
+                    ["Note whether this resolver was set up here", "Name the systemd-resolved stub in /etc/resolv.conf"],
+                    {"dns_resolver_conf_found": {"stat": {"exists": conf}}, "dns_resolver_dropin": {"changed": dropin},
+                     "dns_resolver_resolv_conf": {"stat": {"lnk_source": upstream}}},
+                    replace={"path: /etc/resolv.conf": f"path: {resolv}"},
+                )  # fmt: skip
+                self.assertEqual(code, 0, out)
+                self.assertEqual(str(resolv.readlink()), linked)
+
     def test_the_stub_is_checked_as_unbound_is(self):
         from ansible_yaml import load as load_tasks
 
