@@ -10,7 +10,8 @@
 # Check before committing:  uv run scripts/deepops/people.py check
 #
 # Person keys: uid (required, unique, >= 1000), name, shell, accounts (Slurm account ->
-# association options such as qos), default_account (needed with several accounts),
+# association options: qos, max_jobs, grp_tres and the rest of
+# docs/slurm-cluster/accounting.md), default_account (needed with several accounts),
 # roles, status (active, the default, or left), plus the attributes declared below.
 #
 # Someone who leaves becomes `status: left` with no roles or accounts. The entry

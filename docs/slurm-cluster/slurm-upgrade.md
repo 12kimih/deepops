@@ -216,12 +216,13 @@ export and the cluster's passwd file, into a new directory (mode 0700):
 uv run scripts/deepops/slurm_snapshot.py config <export> --passwd /etc/passwd --out <draft>
 ```
 
-- `files/slurm/accounting.yml`: the QoS and the account tree in the schema of
-  `slurm_accounting_file` (`roles/slurm/library/slurm_accounting.py`), read with that
-  module's own parsing.
+- `files/slurm/accounting.yml`: the QoS and the account tree, with every limit, in the
+  schema of `slurm_accounting_file` ([accounting.md](accounting.md)), read with the
+  accounting module's own parsing.
 - `people.yml`: one entry per login of UID 1000 or more that has an association or an
-  existing home, its UID from passwd, its accounts with a member's own QoS or default
-  QoS where they differ from the account's, and `default_account` where it has several.
+  existing home, its UID from passwd, its accounts with a member's own limits and its
+  QoS or default QoS where they differ from the account's, and `default_account` where
+  it has several.
   It passes `people.py check`; add the site's roles and attributes. A Slurm user without
   a passwd entry has no UID to keep, so it is not added (the module reports its
   associations as unmanaged).
@@ -231,13 +232,13 @@ uv run scripts/deepops/slurm_snapshot.py config <export> --passwd /etc/passwd --
   partitions, each node's gres.conf lines, and the settings the role works out
   (`slurm_cluster_name`, the ports, `StateSaveLocation`).
 
-Each draft ends with what deepops has no setting for (a QoS or association limit its
-accounting file has no key for, a key the role works out from the inventory, a key
-Slurm retired), and `NOT-EXPRESSED.txt` lists all of it, with the settings deepops
-adds that the old file left to Slurm, and the `sacctmgr` commands the accounting module
-would still run against the exported database (none, for a draft that reproduces it,
-besides declaring a QoS a member already inherits). Nothing is dropped in silence; what
-is listed there is carried by hand or becomes a deepops setting.
+Each draft ends with what deepops has no setting for (an association on a partition
+or its comment, a key the role works out from the inventory, a key Slurm retired), and
+`NOT-EXPRESSED.txt` lists all of it, with the settings deepops adds that the old file
+left to Slurm, and the `sacctmgr` commands the accounting module would still run
+against the exported database (none, for a draft that reproduces it, besides declaring
+a QoS a member already inherits). Nothing is dropped in silence; what is listed there
+is carried by hand or becomes a deepops setting.
 
 ## Moving from the source build
 

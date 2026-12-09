@@ -1,0 +1,151 @@
+# The Slurm accounting file
+
+QoS, the account tree and every association's limits are declared in one file,
+`slurm_accounting_file` (`config.example/files/slurm/accounting.yml`), and the people
+in them come from the roster (`slurm_accounting_users: "{{ people | people_accounting }}"`,
+[accounts.md](../deepops/accounts.md)). `playbooks/slurm-cluster/slurm.yml --tags
+accounting` makes the accounting database match it with `sacctmgr`
+(`roles/slurm/library/slurm_accounting.py`); with `--check --diff` it shows the
+commands first. A converged database plans no command.
+
+```yaml
+qos:
+  high:
+    priority: 10000
+    preempt: [low]
+    grp_tres: {gres/gpu: 8}           # in all, for the QoS
+    max_tres_per_job: {gres/gpu: 4}
+    max_submit_jobs_per_user: 200
+defaults:
+  member: {fairshare: 1, max_jobs: 8} # every association, unless its own says otherwise
+accounts:
+  team-a:
+    parent: lab
+    qos: [high, low]
+    max_jobs: 16                      # per user, unless the member sets its own
+    members: [alice, {user: bob, max_jobs: 2}]
+```
+
+A person's own association settings are those of their roster entry,
+`accounts: {team-a: {max_jobs: 2}}`, checked by `people.py check` with the same table.
+
+## What each key means
+
+Every setting `sacctmgr(1)` of the pinned Slurm has for a QoS, an association and an
+account is a key, named after the option's long name in snake case
+(`MaxTRESPU`, MaxTRESPerUser: `max_tres_per_user`). The tables below are generated from
+the one table the module reads, compares and sets them by
+(`plugins/module_utils/slurm_accounting_spec.py` `FIELDS`); `slurm_snapshot.py config`
+drafts and reports by it too, so a setting it lacks shows there as not expressed.
+
+- A key the table does not hold, or a value of the wrong kind, fails the run (and
+  `people.py check`, for a member's options): a typo never passes as no limit.
+- A limit left out is cleared (`-1`, a TRES map one TRES at a time), as is one a
+  later version of the file drops. A description, an organization, an account's QoS
+  and default QoS left out are left as they are; a member without its own QoS or
+  default QoS has its account's, as Slurm resolves them.
+- A count is a whole number. A time is a Slurm time (`MM`, `HH:MM:SS`, `D-HH:MM:SS`);
+  `grace_time` is seconds. A TRES map is TRES to count (`{gres/gpu: 8, cpu: 64}`);
+  memory (`mem`, `gres/gpumem`, a burst buffer) is MiB or carries a unit, `256G`,
+  compared in MiB. The `*_mins` maps count TRES-minutes.
+- Each TRES a limit names must be tracked (`AccountingStorageTRES`): slurmctld counts
+  no other, so such a limit holds nothing and fails the run. With
+  `require_gres_totals: true`, a maximum on a typed GPU (`gres/gpu:a100`) needs one on
+  `gres/gpu`, at most the sum of the typed ones: a request naming no type counts
+  against no typed limit.
+- `defaults.account` and `defaults.member` state a setting once for every account
+  (root aside) and every association; any setting may be defaulted but QoS (and an
+  account's description).
+
+### QoS
+
+<!-- BEGIN GENERATED: accounting-fields:qos -->
+| Key | sacctmgr | Kind | Unset |
+|---|---|---|---|
+| `priority` | `Priority` | count | `0` |
+| `preempt` | `Preempt` | names | none (cleared) |
+| `preempt_mode` | `PreemptMode` | mode | `cluster` |
+| `flags` | `Flags` | flags | none (cleared) |
+| `grp_tres` | `GrpTRES` | TRES map | none (cleared) |
+| `max_tres_per_user` | `MaxTRESPU` | TRES map | none (cleared) |
+| `max_wall` | `MaxWall` | time (minutes) | none (cleared) |
+| `usage_factor` | `UsageFactor` | number | `1.0` |
+| `grace_time` | `GraceTime` | seconds | `0` |
+| `preempt_exempt_time` | `PreemptExemptTime` | time (seconds) | none (cleared) |
+| `grp_jobs` | `GrpJobs` | count | none (cleared) |
+| `grp_jobs_accrue` | `GrpJobsAccrue` | count | none (cleared) |
+| `grp_submit_jobs` | `GrpSubmitJobs` | count | none (cleared) |
+| `grp_tres_mins` | `GrpTRESMins` | TRES map | none (cleared) |
+| `grp_tres_run_mins` | `GrpTRESRunMins` | TRES map | none (cleared) |
+| `grp_wall` | `GrpWall` | time (minutes) | none (cleared) |
+| `limit_factor` | `LimitFactor` | number | none (cleared) |
+| `max_jobs_accrue_per_account` | `MaxJobsAccruePA` | count | none (cleared) |
+| `max_jobs_accrue_per_user` | `MaxJobsAccruePU` | count | none (cleared) |
+| `max_jobs_per_account` | `MaxJobsPA` | count | none (cleared) |
+| `max_jobs_per_user` | `MaxJobsPU` | count | none (cleared) |
+| `max_submit_jobs_per_account` | `MaxSubmitJobsPA` | count | none (cleared) |
+| `max_submit_jobs_per_user` | `MaxSubmitJobsPU` | count | none (cleared) |
+| `max_tres_per_job` | `MaxTRES` | TRES map | none (cleared) |
+| `max_tres_mins_per_job` | `MaxTRESMins` | TRES map | none (cleared) |
+| `max_tres_per_account` | `MaxTRESPA` | TRES map | none (cleared) |
+| `max_tres_per_node` | `MaxTRESPerNode` | TRES map | none (cleared) |
+| `max_tres_run_mins_per_account` | `MaxTRESRunMinsPA` | TRES map | none (cleared) |
+| `max_tres_run_mins_per_user` | `MaxTRESRunMinsPU` | TRES map | none (cleared) |
+| `min_prio_threshold` | `MinPrioThresh` | count | none (cleared) |
+| `min_tres_per_job` | `MinTRES` | TRES map (minimum) | none (cleared) |
+| `usage_threshold` | `UsageThreshold` | number | none (cleared) |
+| `description` | `Description` | text | left as it is |
+<!-- END GENERATED: accounting-fields:qos -->
+
+A preempted QoS without its own `grace_time` takes slurm.conf's `KillWait`, so a
+preempted job gets as long to stop as one at its time limit.
+
+### Associations: an account's and a member's
+
+<!-- BEGIN GENERATED: accounting-fields:association -->
+| Key | sacctmgr | Kind | Unset |
+|---|---|---|---|
+| `fairshare` | `Fairshare` | shares | `1` |
+| `priority` | `Priority` | count | none (cleared) |
+| `qos` | `QOS` | names | left as it is |
+| `max_submit_jobs` | `MaxSubmitJobs` | count | none (cleared) |
+| `grp_jobs` | `GrpJobs` | count | none (cleared) |
+| `grp_jobs_accrue` | `GrpJobsAccrue` | count | none (cleared) |
+| `grp_submit_jobs` | `GrpSubmitJobs` | count | none (cleared) |
+| `grp_tres` | `GrpTRES` | TRES map | none (cleared) |
+| `grp_tres_mins` | `GrpTRESMins` | TRES map | none (cleared) |
+| `grp_tres_run_mins` | `GrpTRESRunMins` | TRES map | none (cleared) |
+| `grp_wall` | `GrpWall` | time (minutes) | none (cleared) |
+| `max_jobs` | `MaxJobs` | count | none (cleared) |
+| `max_jobs_accrue` | `MaxJobsAccrue` | count | none (cleared) |
+| `max_tres_per_job` | `MaxTRES` | TRES map | none (cleared) |
+| `max_tres_mins_per_job` | `MaxTRESMins` | TRES map | none (cleared) |
+| `max_tres_per_node` | `MaxTRESPerNode` | TRES map | none (cleared) |
+| `max_wall` | `MaxWall` | time (minutes) | none (cleared) |
+| `default_qos` | `DefaultQOS` | name | left as it is |
+<!-- END GENERATED: accounting-fields:association -->
+
+`max_jobs` counts a user's running jobs in the association, `max_submit_jobs` their
+pending and running ones, `max_jobs_accrue` their pending ones that accrue age
+priority; `max_tres_per_job`, `max_tres_mins_per_job` and `max_wall` hold each job,
+`max_tres_per_node` each node of it. An account's hold its members and sub-accounts
+that set none of their own (sacctmgr(1): "overridden if set directly on a user"); the
+`grp_*` hold the association and its children together.
+
+### Accounts
+
+Besides `parent` (root by default) and `members`:
+
+<!-- BEGIN GENERATED: accounting-fields:account -->
+| Key | sacctmgr | Kind | Unset |
+|---|---|---|---|
+| `description` | `Description` | text | left as it is |
+| `organization` | `Organization` | text | left as it is |
+<!-- END GENERATED: accounting-fields:account -->
+
+## From a cluster deepops did not build
+
+`scripts/deepops/slurm_snapshot.py config` drafts this file and the roster's accounts
+from an export of the old database ([slurm-upgrade.md](slurm-upgrade.md)), each setting
+by the same table; what it cannot state (an association on a partition, an
+association's comment) is listed in its `NOT-EXPRESSED.txt`.

@@ -13,20 +13,27 @@ description:
 options:
   spec:
     description:
-      - "C(qos): name -> {priority, preempt, preempt_mode, grp_tres, max_tres_per_user,
-        max_wall, usage_factor, flags, grace_time, preempt_exempt_time, description}.
-        C(grace_time) is in seconds; C(preempt_exempt_time) a Slurm time (minimum run
-        time before a job of the QoS can be preempted)."
-      - "C(accounts): name -> {parent, fairshare, priority, qos, default_qos,
-        description, organization, members}. C(fairshare) takes an integer or
-        C(parent). C(members) lists user names, or {user, fairshare, priority, qos,
-        default_qos} for a member that differs from the account; a member without
-        C(qos) or C(default_qos) inherits the account's, as Slurm does."
+      - "Every QoS, association and account setting sacctmgr(1) has is a key of the
+        spec: the table FIELDS in module_utils/slurm_accounting_spec.py, listed with
+        sacctmgr's name, unit and default in docs/slurm-cluster/accounting.md. A key the
+        table does not hold, or a value of the wrong kind, fails the run. A limit left
+        out of the spec is cleared (sacctmgr's -1); a description, an organization, an
+        account's QoS and default QoS left out are left as they are."
+      - "C(qos): name -> its settings (priority, preempt, preempt_mode, flags, grp_tres,
+        max_tres_per_job, max_tres_per_user, max_submit_jobs_per_user, min_tres_per_job,
+        max_wall, grace_time, description, ...). C(grace_time) is in seconds; times are
+        Slurm times; a TRES map is TRES -> count ({gres/gpu: 8, mem: 256G})."
+      - "C(accounts): name -> {parent, members, and the association and account
+        settings: fairshare, priority, qos, default_qos, max_jobs, max_submit_jobs,
+        grp_tres, ..., description, organization}. C(fairshare) takes an integer or
+        C(parent). C(members) lists user names, or {user, and association settings} for
+        a member that differs from the account; a member without C(qos) or
+        C(default_qos) inherits the account's, as Slurm does."
       - "C(defaults): {account: {...}, member: {...}}, a policy stated once: each account
-        but root (whose shares Slurm never uses) takes C(account)'s options (fairshare,
-        priority, max_submit_jobs, organization) unless it sets its own, and each
-        association C(member)'s (fairshare, priority, max_submit_jobs). QoS stay
-        per account: members inherit them as Slurm does."
+        but root (whose shares Slurm never uses) takes C(account)'s settings unless it
+        sets its own, and each association C(member)'s. Any association setting may be
+        defaulted (and organization for accounts) but QoS, which stay per account:
+        members inherit them as Slurm does."
       - "C(users): name -> {accounts, default_account}. C(accounts) maps account ->
         member options (as in an account's C(members)), so membership can be given per
         user instead of per account, for example derived from a people roster. Both
@@ -64,11 +71,12 @@ options:
     elements: str
   accounting_storage_tres:
     description:
-      - AccountingStorageTRES from slurm.conf. When given, a QoS limit on a GRES, license
-        or burst buffer it does not track fails the run (slurmctld counts no such TRES,
-        so the limit would hold nothing). With C(require_gres_totals: true) in I(spec),
-        a QoS that limits a typed GRES (gres/gpu:<type>) must also limit the GRES in all
-        (gres/gpu), at most the sum of its typed limits.
+      - AccountingStorageTRES from slurm.conf. When given, a TRES limit (of a QoS, an
+        account or a member) on a GRES, license or burst buffer it does not track fails
+        the run (slurmctld counts no such TRES, so the limit would hold nothing). With
+        C(require_gres_totals: true) in I(spec), a TRES maximum on a typed GRES
+        (gres/gpu:<type>) must come with one on the GRES in all (gres/gpu), at most the
+        sum of its typed limits.
     type: list
     elements: str
   sacctmgr:
@@ -80,85 +88,52 @@ options:
 import shlex
 
 from ansible.module_utils import deepops_command, deepops_diff
-from ansible.module_utils.basic import AnsibleModule
+from ansible.module_utils import slurm_accounting_spec as acct_spec
 from ansible.module_utils.slurm_accounting_spec import (
+    ACCOUNT,
+    ASSOC,
+    QOS,
     ROOT,
     desired_accounts,
     desired_qos,
     desired_users,
-    fairshare,
+    fields,
     members,
-    minutes,
-    priority,
-    seconds,
 )
+from ansible.module_utils.basic import AnsibleModule
 
-QOS_FIELDS = "name,priority,preempt,preemptmode,flags,grptres,maxtrespu,maxwall,usagefactor,gracetime,preemptexempttime,description"
-ASSOC_FIELDS = "account,user,parentname,fairshare,priority,qos,defaultqos,maxsubmit"
-ACCOUNT_FIELDS = "account,description,organization"
+# What is read, in the order sacctmgr -nP prints it: every field of the table
+# (slurm_accounting_spec.FIELDS), by the name `set` takes too.
+QOS_FIELDS = ",".join(["name"] + [f.name for f in fields(QOS)])
+ASSOC_FIELDS = ",".join(["account", "user", "parentname"] + [f.name for f in fields(ASSOC)])
+ACCOUNT_FIELDS = ",".join(["account"] + [f.name for f in fields(ACCOUNT)])
 BUILTIN_QOS = {"normal"}
 
 
 # --- parsing sacctmgr -nP output -------------------------------------------------
 
 
-def rows(text, fields):
-    names = fields.split(",")
+def rows(text, columns):
+    names = columns.split(",")
     return [dict(zip(names, line.split("|"))) for line in text.splitlines() if line.strip()]
 
 
-def tres(text):
-    """'gres/gpu:a10=6,cpu=4' -> {'gres/gpu:a10': 6, 'cpu': 4}."""
-    out = {}
-    for item in filter(None, (text or "").split(",")):
-        key, _, value = item.partition("=")
-        out[key] = int(value) if value.lstrip("-").isdigit() else value
-    return out
-
-
-def names(text):
-    return sorted(filter(None, (text or "").split(",")))
-
-
 def current_qos(text):
-    found = {}
-    for r in rows(text, QOS_FIELDS):
-        found[r["name"]] = {
-            "priority": int(r["priority"] or 0),
-            "preempt": names(r["preempt"]),
-            "preempt_mode": (r["preemptmode"] or "cluster").lower(),
-            "flags": names(r["flags"]),
-            "grp_tres": tres(r["grptres"]),
-            "max_tres_per_user": tres(r["maxtrespu"]),
-            "max_wall": minutes(r["maxwall"]),
-            "usage_factor": float(r["usagefactor"] or 1),
-            "grace_time": seconds(r["gracetime"]) or 0,
-            "preempt_exempt_time": seconds(r["preemptexempttime"]),
-            "description": r["description"],
-        }
-    return found
+    return {r["name"]: acct_spec.read(fields(QOS), r) for r in rows(text, QOS_FIELDS)}
 
 
 def current_assocs(assoc_text, account_text):
     info = {r["account"]: r for r in rows(account_text, ACCOUNT_FIELDS)}
     accounts, users = {}, {}
     for r in rows(assoc_text, ASSOC_FIELDS):
-        entry = {
-            "fairshare": fairshare(r["fairshare"]),
-            "priority": priority(r["priority"]),
-            "qos": names(r["qos"]),
-            "default_qos": r["defaultqos"] or None,
-            "max_submit_jobs": priority(r["maxsubmit"]),
-        }
+        entry = acct_spec.read(fields(ASSOC), r)
         if r["user"]:
             users.setdefault(r["user"], {})[r["account"]] = entry
         else:
-            meta = info.get(r["account"], {})
             accounts[r["account"]] = {
                 **entry,
                 "parent": r["parentname"] or None,
-                "description": meta.get("description"),
-                "organization": meta.get("organization"),
+                **acct_spec.read(fields(ACCOUNT), info.get(r["account"], {})),
             }
     return accounts, users
 
@@ -166,80 +141,12 @@ def current_assocs(assoc_text, account_text):
 # --- planning ----------------------------------------------------------------------
 
 
-def fmt_tres(want, have):
-    """grptres value that sets `want` and clears keys only `have` holds (-1 clears)."""
-    merged = {**{k: -1 for k in have if k not in want}, **want}
-    return ",".join(f"{k}={v}" for k, v in sorted(merged.items()))
-
-
-def fmt_seconds(value):
-    """Seconds -> a Slurm time; -1 clears it."""
-    if value is None:
-        return "-1"
-    d, rem = divmod(value, 86400)
-    return f"{d}-{rem // 3600:02d}:{rem % 3600 // 60:02d}:{rem % 60:02d}"
-
-
-def fmt_minutes(value):
-    if value is None:
-        return "-1"
-    d, rem = divmod(value, 1440)
-    return f"{d}-{rem // 60:02d}:{rem % 60:02d}:00"
-
-
-def same_text(want, have):
-    """Slurm stores QoS and account descriptions lowercased, so compare without case."""
-    return (want or "").casefold() == (have or "").casefold()
-
-
 def qos_changes(want, have):
-    sets = []
-    if have is None or want["priority"] != have["priority"]:
-        sets.append(f"priority={want['priority']}")
-    if have is None or want["preempt"] != have["preempt"]:
-        sets.append("preempt=" + ",".join(want["preempt"]))
-    # A new QoS starts on the cluster's mode; set any other on creation, not a run later.
-    if want["preempt_mode"] != (have or {}).get("preempt_mode", "cluster"):
-        sets.append(f"preemptmode={want['preempt_mode']}")
-    if have is None or want["flags"] != have["flags"]:
-        sets.append("flags=" + (",".join(want["flags"]) if want["flags"] else "-1"))
-    for key, field in (("grp_tres", "grptres"), ("max_tres_per_user", "maxtrespu")):
-        before = (have or {}).get(key, {})
-        if want[key] != before and (want[key] or before):
-            sets.append(f"{field}={fmt_tres(want[key], before)}")
-    if want["max_wall"] != (have or {}).get("max_wall"):
-        sets.append(f"maxwall={fmt_minutes(want['max_wall'])}")
-    if want["usage_factor"] != (have or {}).get("usage_factor", 1.0):
-        sets.append(f"usagefactor={want['usage_factor']}")
-    if want["grace_time"] != (have or {}).get("grace_time", 0):
-        sets.append(f"gracetime={want['grace_time']}")
-    if want["preempt_exempt_time"] != (have or {}).get("preempt_exempt_time"):
-        sets.append(f"preemptexempttime={fmt_seconds(want['preempt_exempt_time'])}")
-    if want["description"] is not None and not same_text(
-        want["description"], (have or {}).get("description")
-    ):
-        sets.append(f"description={want['description']}")
-    return sets
+    return acct_spec.changes(fields(QOS), want, have)
 
 
 def assoc_sets(want, have, account_level):
-    sets = []
-    if want["fairshare"] != (have or {}).get("fairshare"):
-        sets.append(f"fairshare={want['fairshare'] if want['fairshare'] is not None else -1}")
-    if want["priority"] != (have or {}).get("priority"):
-        sets.append(f"priority={want['priority'] if want['priority'] is not None else -1}")
-    if want["qos"] is not None and want["qos"] != (have or {}).get("qos"):
-        sets.append("qos=" + ",".join(want["qos"]))
-    if want["max_submit_jobs"] != (have or {}).get("max_submit_jobs"):
-        value = want["max_submit_jobs"]
-        sets.append(f"maxsubmitjobs={value if value is not None else -1}")
-    if want["default_qos"] is not None and want["default_qos"] != (have or {}).get("default_qos"):
-        sets.append(f"defaultqos={want['default_qos']}")
-    if account_level:
-        for key in ("description", "organization"):
-            if want[key] is not None and not same_text(want[key], (have or {}).get(key)):
-                sets.append(f"{key}={want[key]}")
-    return sets
+    return acct_spec.changes(fields(ASSOC) + (fields(ACCOUNT) if account_level else ()), want, have)
 
 
 def ordered_accounts(accounts):
@@ -375,7 +282,7 @@ def priority_layout(spec, weights, flags):
     tiers = [p * w["qos"] if "NO_NORMAL_QOS" in flags else p / top_qos * w["qos"] for p in qos]
     accounts = desired_accounts(spec)
     assoc = [a["priority"] or 0 for a in accounts.values()]
-    assoc += [opts.get("priority") or 0 for _, _, opts in members(spec)]
+    assoc += [opts.get("priority") or 0 for _, _, opts, _ in members(spec)]
     top_assoc = max(assoc, default=0)
     assoc_max = top_assoc * w["assoc"] if "NO_NORMAL_ASSOC" in flags else (w["assoc"] if top_assoc else 0)
     return tiers, assoc_max + w["fairshare"] + w["age"]
@@ -397,47 +304,61 @@ def check_qos_tiers(spec, weights, flags):
 # default Billing, CPU, Energy, Memory, Node, FS/Disk, Pages and VMem are tracked").
 # The rest (gres/, license/, bb/, ...) counts only once named there.
 DEFAULT_TRES = {"billing", "cpu", "energy", "mem", "node", "fs/disk", "pages", "vmem"}
-LIMIT_KEYS = ("grp_tres", "max_tres_per_user")
+
+
+def tres_limits(spec):
+    """(who, field key, kind, {TRES: value}) of every TRES map SPEC sets: on its QoS, its
+    accounts and its members' associations."""
+    accounts = desired_accounts(spec)
+    entities = [(f"qos {n}", QOS, q) for n, q in sorted(desired_qos(spec).items())]
+    entities += [(f"account {n}", ASSOC, a) for n, a in sorted(accounts.items())]
+    entities += [
+        (f"{user}@{account}", ASSOC, a)
+        for user, u in sorted(desired_users(spec, accounts, {}).items())
+        for account, a in sorted(u["associations"].items())
+    ]
+    for who, on, entity in entities:
+        for f in fields(on):
+            if f.kind.tres and entity[f.key]:
+                yield who, f.key, f.kind.tres, entity[f.key]
 
 
 def check_tres_limits(spec, tracked=None, totals=False):
-    """The errors of the QoS limits in SPEC: with TRACKED (AccountingStorageTRES), a limit
+    """The errors of the TRES limits in SPEC: with TRACKED (AccountingStorageTRES), a limit
     on a TRES slurmctld does not count; with TOTALS (require_gres_totals), a typed GRES
-    limit without its GRES's total, or a total above the sum of the typed ones.
+    maximum without its GRES's total, or a total above the sum of the typed ones.
 
     A typed request counts into the untyped TRES as well, so a total limit holds every
     request; a typed limit holds only the requests that name the type (resource_limits:
     "if a user requests a generic gres, the type's limit will not be enforced")."""
     errors = []
     tracked = None if tracked is None else {t.strip().lower() for t in tracked if t.strip()}
-    for name, q in sorted(desired_qos(spec).items()):
-        for field in LIMIT_KEYS:
-            limits = q[field]
-            if tracked is not None:
-                for key in sorted(limits):
-                    if key.lower() not in DEFAULT_TRES | tracked:
-                        errors.append(
-                            f"qos {name}: {field} limits {key}, which AccountingStorageTRES does not "
-                            "track: slurmctld counts none of it, so the limit holds nothing"
-                        )
-            if not totals:
-                continue
-            typed = {}
-            for key, value in limits.items():
-                if key.startswith("gres/") and ":" in key:
-                    typed.setdefault(key.split(":", 1)[0], []).append(value)
-            for gres, values in sorted(typed.items()):
-                if gres not in limits:
+    for who, field, bound, limits in tres_limits(spec):
+        if tracked is not None:
+            for key in sorted(limits):
+                if key.lower() not in DEFAULT_TRES | tracked:
                     errors.append(
-                        f"qos {name}: {field} limits types of {gres} but not {gres} itself: a request "
-                        f"naming no type counts against no typed limit; add {gres} (at most "
-                        f"{sum(values)}, the sum of the typed ones)"
+                        f"{who}: {field} limits {key}, which AccountingStorageTRES does not "
+                        "track: slurmctld counts none of it, so the limit holds nothing"
                     )
-                elif limits[gres] > sum(values):
-                    errors.append(
-                        f"qos {name}: {field} {gres}={limits[gres]} is above the sum of its typed "
-                        f"limits ({sum(values)}): requests naming no type could pass all of them"
-                    )
+        if not totals or bound != "max":
+            continue
+        typed = {}
+        for key, value in limits.items():
+            if key.startswith("gres/") and ":" in key:
+                typed.setdefault(key.split(":", 1)[0], []).append(value)
+        for gres, values in sorted(typed.items()):
+            if gres not in limits:
+                errors.append(
+                    f"{who}: {field} limits types of {gres} but not {gres} itself: a request "
+                    f"naming no type counts against no typed limit; add {gres} (at most "
+                    f"{sum(values)}, the sum of the typed ones)"
+                )
+            elif limits[gres] > sum(values):
+                errors.append(
+                    f"{who}: {field} {gres}={limits[gres]} is above the sum of its typed "
+                    f"limits ({sum(values)}): requests naming no type could pass all of them"
+                )
     return errors
 
 
@@ -480,11 +401,12 @@ def main():
         supports_check_mode=True,
     )
     spec = module.params["spec"]
-    if spec.get("require_qos_tiers"):
-        error = check_qos_tiers(spec, module.params["priority_weights"], module.params["priority_flags"])
-        if error:
-            module.fail_json(msg=error)
     try:
+        acct_spec.check_top(spec)
+        if spec.get("require_qos_tiers"):
+            error = check_qos_tiers(spec, module.params["priority_weights"], module.params["priority_flags"])
+            if error:
+                module.fail_json(msg=error)
         errors = check_tres_limits(
             spec, module.params["accounting_storage_tres"], bool(spec.get("require_gres_totals"))
         )

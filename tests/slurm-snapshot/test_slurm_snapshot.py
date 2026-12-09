@@ -30,8 +30,15 @@ ClusterName             = {CLUSTER}
 KillWait                = 30 sec
 SLURM_CONF              = /etc/slurm/slurm.conf
 """
-# Headers as sacctmgr prints them for a format field, where they differ.
+# Headers as sacctmgr prints them for a format field, where they differ (sacctmgr's
+# _get_print_field, 26.05).
 HEADER = {
+    "Fairshare": "Share",
+    "GrpSubmitJobs": "GrpSubmit",
+    "MaxSubmitJobs": "MaxSubmit",
+    "MaxSubmitJobsPA": "MaxSubmitPA",
+    "MaxSubmitJobsPU": "MaxSubmitPU",
+    "MinPrioThresh": "MinPrioThres",
     "DefaultQOS": "Def QOS",
     "DefaultAccount": "Def Acct",
     "DefaultWCKey": "Def WCKey",
@@ -50,9 +57,10 @@ QOS = [
     {"Name": "normal", "ID": "1", "UsageFactor": "1.000000", "PreemptMode": "cluster", "MaxSubmitPU": "200",
      "Descr": "normal qos"},
     {"Name": "low", "ID": "2", "UsageFactor": "1.000000", "PreemptMode": "cluster", "MaxWall": "1-00:00:00",
-     "Descr": "default tier"},
+     "MaxTRESPU": "cpu=64,mem=256G", "Descr": "default tier"},
     {"Name": "high", "ID": "3", "Priority": "10000", "Preempt": "low", "UsageFactor": "1.000000",
-     "PreemptMode": "cluster", "GrpTRES": "gres/gpu=8", "MaxTRES": "gres/gpu=4", "Descr": "team tier"},
+     "PreemptMode": "cluster", "GrpTRES": "gres/gpu=8", "MaxTRES": "gres/gpu=4", "MinTRES": "gres/gpu=1",
+     "Descr": "team tier"},
 ]  # fmt: skip
 # Associations: their own values (wopl) and what Slurm resolves (inherited from parents).
 OWN = [
@@ -61,12 +69,12 @@ OWN = [
     {"Account": "lab", "ParentName": "root", "Share": "parent", "QOS": "low", "Def QOS": "low", "MaxSubmit": "500",
      "ID": "3"},
     {"Account": "team-a", "ParentName": "lab", "Share": "1", "QOS": "high,low", "ID": "4"},
-    {"Account": "team-b", "ParentName": "lab", "Share": "1", "ID": "5"},
-    {"Account": "team-a", "User": "alice", "Share": "1", "ID": "6"},
+    {"Account": "team-b", "ParentName": "lab", "Share": "1", "MaxJobs": "5", "ID": "5"},
+    {"Account": "team-a", "User": "alice", "Share": "1", "MaxJobs": "2", "ID": "6"},
     {"Account": "team-b", "User": "alice", "Share": "1", "QOS": "low", "ID": "7"},
     {"Account": "team-a", "User": "bob", "Share": "1", "QOS": "high", "ID": "8"},
     {"Account": "team-a", "User": "bob", "Partition": "gpu", "Share": "1", "QOS": "high", "ID": "9"},
-    {"Account": "team-b", "User": "carol", "Share": "1", "GrpJobs": "4", "ID": "10"},
+    {"Account": "team-b", "User": "carol", "Share": "1", "GrpJobs": "4", "Comment": "moved", "ID": "10"},
     {"Account": "team-b", "User": "grace.h", "Share": "1", "ID": "11"},
     {"Account": "team-a", "User": "root", "Share": "1", "ID": "12"},
 ]  # fmt: skip
@@ -507,7 +515,8 @@ class Config(unittest.TestCase):
         self.assertEqual(sorted(people), ["alice", "bob", "dave"])
         self.assertEqual(people["alice"]["uid"], 1001)
         self.assertEqual(people["alice"]["name"], "Alice Example")
-        self.assertEqual(people["alice"]["accounts"], {"team-a": {}, "team-b": {}})
+        # A member's own limit is the roster's, as its QoS is (people_accounting).
+        self.assertEqual(people["alice"]["accounts"], {"team-a": {"max_jobs": 2}, "team-b": {}})
         self.assertEqual(people["alice"]["default_account"], "team-a")
         self.assertEqual(people["bob"]["accounts"], {"team-a": {"qos": ["high"]}})
         self.assertEqual(people["bob"]["shell"], "/bin/zsh")
@@ -520,8 +529,12 @@ class Config(unittest.TestCase):
         # declares (alice twice, bob's default QoS): nothing changes for jobs.
         self.assertEqual(self.summary["accounting_explicit_only"], 3, self.report)
         self.assertEqual(self.spec["qos"]["high"], {"priority": 10000, "preempt": ["low"],
-                                                    "grp_tres": {"gres/gpu": 8}, "description": "team tier"})  # fmt: skip
+                                                    "grp_tres": {"gres/gpu": 8}, "max_tres_per_job": {"gres/gpu": 4},
+                                                    "min_tres_per_job": {"gres/gpu": 1}, "description": "team tier"})  # fmt: skip
+        self.assertEqual(self.spec["qos"]["normal"]["max_submit_jobs_per_user"], 200)
         self.assertEqual(self.spec["qos"]["low"]["max_wall"], "1-00:00:00")
+        self.assertEqual(self.spec["qos"]["low"]["max_tres_per_user"], {"cpu": 64, "mem": "256G"})
+        self.assertEqual(self.spec["accounts"]["team-b"]["max_jobs"], 5)
         self.assertEqual(self.spec["accounts"]["lab"]["fairshare"], "parent")
         self.assertEqual(self.spec["accounts"]["lab"]["max_submit_jobs"], 500)
         self.assertNotIn("qos", self.spec["accounts"]["team-b"])
@@ -537,10 +550,8 @@ class Config(unittest.TestCase):
 
     def test_what_deepops_cannot_say_is_listed(self):
         for line in (
-            "qos normal: MaxSubmitPU=200",
-            "qos high: MaxTRES=gres/gpu=4",
             "bob@team-a on partition gpu",
-            "carol@team-b: GrpJobs=4",
+            "carol@team-b: Comment=moved",
             "1 Slurm user(s) with associations and no passwd entry",
             "login Grace.H (uid 1006, 1 association(s)): not a login name the roster takes",
             "root: UID below 1000, not a person, with association(s) in team-a",
@@ -552,6 +563,8 @@ class Config(unittest.TestCase):
         ):
             self.assertIn(line, self.report)
         self.assertEqual(self.summary["unmanaged"]["associations"], 3)
+        # Every QoS and association limit sacctmgr has is a key of the accounting file.
+        self.assertEqual(self.summary["not_expressed"]["accounting"], 2, self.report)
 
     def test_the_slurm_settings_keep_what_differs(self):
         g = self.group

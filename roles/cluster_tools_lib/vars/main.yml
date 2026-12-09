@@ -22,6 +22,8 @@ cluster_tools_lib_modules: >-
 _cluster_tools_lib_roster:
   people_roster.py: plugins/filter/people.py
   days.py: plugins/filter/days.py
+  # The table of a member's Slurm association options the roster check reads.
+  slurm_accounting_spec.py: plugins/module_utils/slurm_accounting_spec.py
 cluster_tools_lib_programs: >-
   {{ query('ansible.builtin.fileglob', role_path ~ '/../../roles/cluster_bot/files/cluster_bot/*.py')
      | map('regex_replace', '^(.*/([^/]+))$', 'cluster_bot/\2=\1') | list

@@ -14,23 +14,39 @@ import in_tree  # noqa: E402
 
 acct = in_tree.load("roles/slurm/library/slurm_accounting.py")
 
-QOS = "\n".join(
+spec_utils = in_tree.load("plugins/module_utils/slurm_accounting_spec.py")
+
+
+def psv(columns, records):
+    """RECORDS ({sacctmgr name: value}) as sacctmgr -nP prints them for format=COLUMNS."""
+    names = columns.split(",")
+    return "\n".join("|".join(r.get(n, "") for n in names) for r in records)
+
+
+QOS = psv(
+    acct.QOS_FIELDS,
     [
-        "normal|0||cluster|||||1.000000|00:00:00||Normal QOS default",
-        "low|0||cluster||||1-00:00:00|1.000000|00:00:00||low",
-        "high_a|10000|low|cluster||gres/gpu:x=4,gres/gpu:y=2|||1.000000|00:00:00||high_a",
-    ]
-)
-ASSOC = "\n".join(
+        {"name": "normal", "Priority": "0", "PreemptMode": "cluster", "UsageFactor": "1.000000",
+         "GraceTime": "00:00:00", "Description": "Normal QOS default"},
+        {"name": "low", "Priority": "0", "PreemptMode": "cluster", "MaxWall": "1-00:00:00",
+         "UsageFactor": "1.000000", "GraceTime": "00:00:00", "Description": "low"},
+        {"name": "high_a", "Priority": "10000", "Preempt": "low", "PreemptMode": "cluster",
+         "GrpTRES": "gres/gpu:x=4,gres/gpu:y=2", "UsageFactor": "1.000000", "GraceTime": "00:00:00",
+         "Description": "high_a"},
+    ],
+)  # fmt: skip
+ASSOC = psv(
+    acct.ASSOC_FIELDS,
     [
-        "root|||1||normal||",
-        "root|root||0||normal||",
-        "lab||root|parent||low|low|500",  # account|user|parent|fairshare|priority|qos|defaultqos|maxsubmit
-        "a||lab|parent||high_a,low|low|",
-        "a|alice||1||high_a,low|low|",
-        "a|bob||1||high_a,low|low|",
-    ]
-)
+        {"account": "root", "Fairshare": "1", "QOS": "normal"},
+        {"account": "root", "user": "root", "Fairshare": "0", "QOS": "normal"},
+        {"account": "lab", "parentname": "root", "Fairshare": "parent", "QOS": "low", "DefaultQOS": "low",
+         "MaxSubmitJobs": "500"},
+        {"account": "a", "parentname": "lab", "Fairshare": "parent", "QOS": "high_a,low", "DefaultQOS": "low"},
+        {"account": "a", "user": "alice", "Fairshare": "1", "QOS": "high_a,low", "DefaultQOS": "low"},
+        {"account": "a", "user": "bob", "Fairshare": "1", "QOS": "high_a,low", "DefaultQOS": "low"},
+    ],
+)  # fmt: skip
 ACCOUNTS = "\n".join(["root|default root account|root", "lab|lab|lab", "a|team a|lab"])
 
 SPEC = {
@@ -104,11 +120,11 @@ class Plan(unittest.TestCase):
         self.assertEqual(cmds, [])
 
     def test_slurm_times_read_as_seconds(self):
-        self.assertEqual(acct.seconds("00:02:00"), 120)
-        self.assertEqual(acct.seconds("1-00:00:00"), 86400)
-        self.assertEqual(acct.seconds("10"), 600)  # a bare number is minutes, as Slurm reads it
-        self.assertEqual(acct.minutes("00:00:30"), 1)  # a limit is never shortened
-        self.assertEqual(acct.fmt_seconds(600), "0-00:10:00")
+        self.assertEqual(spec_utils.seconds("00:02:00"), 120)
+        self.assertEqual(spec_utils.seconds("1-00:00:00"), 86400)
+        self.assertEqual(spec_utils.seconds("10"), 600)  # a bare number is minutes, as Slurm reads it
+        self.assertEqual(spec_utils.minutes("00:00:30"), 1)  # a limit is never shortened
+        self.assertEqual(spec_utils.fmt_seconds(600), "0-00:10:00")
 
     def test_defaults_state_a_policy_once_and_plan_the_same(self):
         # The same accounts with fairshare: parent stated once instead of per account,
@@ -158,7 +174,6 @@ class Plan(unittest.TestCase):
                 "set",
                 "priority=20000",
                 "preempt=high_a,low",
-                "flags=-1",
             ],
             cmds,
         )
@@ -368,15 +383,15 @@ class Plan(unittest.TestCase):
         self.assertEqual(unmanaged["associations"], [])
 
     def test_time_parsing(self):
-        self.assertEqual(acct.minutes("1-00:00:00"), 1440)
-        self.assertEqual(acct.minutes("02:30:00"), 150)
-        self.assertEqual(acct.minutes("UNLIMITED"), None)
-        self.assertEqual(acct.fmt_minutes(1440), "1-00:00:00")
+        self.assertEqual(spec_utils.minutes("1-00:00:00"), 1440)
+        self.assertEqual(spec_utils.minutes("02:30:00"), 150)
+        self.assertEqual(spec_utils.minutes("UNLIMITED"), None)
+        self.assertEqual(spec_utils.fmt_minutes(1440), "1-00:00:00")
         # After a day count the first field is hours: 2-12 is two and a half days.
-        self.assertEqual(acct.minutes("2-12"), 3600)
-        self.assertEqual(acct.minutes("2-12:30"), 3630)
-        self.assertEqual(acct.minutes("90"), 90)
-        self.assertEqual(acct.minutes("90:30"), 91)  # MM:SS, seconds round up
+        self.assertEqual(spec_utils.minutes("2-12"), 3600)
+        self.assertEqual(spec_utils.minutes("2-12:30"), 3630)
+        self.assertEqual(spec_utils.minutes("90"), 90)
+        self.assertEqual(spec_utils.minutes("90:30"), 91)  # MM:SS, seconds round up
 
     def test_a_new_qos_gets_its_preempt_mode_on_creation(self):
         s = copy(SPEC)
@@ -390,6 +405,186 @@ class Plan(unittest.TestCase):
         cmds, _ = plan(s, prune=True)
         deleted = [c[3] for c in cmds if c[:2] == ["delete", "account"]]
         self.assertEqual(deleted, ["name=a", "name=lab"])
+
+
+# One value of each kind as a spec states it, and as `sacctmgr -nP show` prints it once set.
+SAMPLES = {
+    "count": (3, "3"),
+    "TRES map": ({"cpu": 4, "mem": "1G"}, "cpu=4,mem=1G"),
+    "TRES map (minimum)": ({"gres/gpu": 1}, "gres/gpu=1"),
+    "time (minutes)": ("2-00:00:00", "2-00:00:00"),
+    "time (seconds)": ("00:10:00", "00:10:00"),
+    "seconds": (30, "00:00:30"),
+    "number": (0.5, "0.500000"),
+    "flags": (["DenyOnLimit"], "DenyOnLimit"),
+    "names": (["low"], "low"),
+    "mode": ("requeue", "requeue"),
+    "name": ("low", "low"),
+    "text": ("x", "x"),
+    "shares": (5, "5"),
+}
+# What a limit left out of the spec is set to: sacctmgr(1) "set a new value of -1", a TRES
+# one TRES at a time; Preempt and QosLevel to ''.
+CLEARED = {
+    "count": "-1",
+    "TRES map": "cpu=-1,mem=-1",
+    "TRES map (minimum)": "gres/gpu=-1",
+    "time (minutes)": "-1",
+    "time (seconds)": "-1",
+    "number": "-1",
+    "flags": "-1",
+    "names": "",
+}
+# A setting Slurm gives a value when it is unset goes back to that value.
+DEFAULTED = {
+    "priority": "0",
+    "usage_factor": "1.0",
+    "grace_time": "0",
+    "preempt_mode": "cluster",
+    "fairshare": "1",
+}
+
+
+def cleared(f):
+    if f.key in DEFAULTED and f.default is not None:
+        return DEFAULTED[f.key]
+    return CLEARED.get(f.kind.name)
+
+
+def qos_text(**columns):
+    base = {
+        "name": "q",
+        "Priority": "0",
+        "PreemptMode": "cluster",
+        "UsageFactor": "1.000000",
+        "GraceTime": "00:00:00",
+    }
+    return psv(
+        acct.QOS_FIELDS,
+        [{"name": "low", **{k: v for k, v in base.items() if k != "name"}}, {**base, **columns}],
+    )
+
+
+def assoc_text(**columns):
+    """Root, account a and its member alice; alice shows the QoS she inherits from root."""
+    return psv(acct.ASSOC_FIELDS, [
+        {"account": "root", "Fairshare": "1", "QOS": "low"},
+        {"account": "a", "parentname": "root", "Fairshare": "1", **columns},
+        {"account": "a", "user": "alice", "Fairshare": "1", "QOS": "low", **columns},
+    ])  # fmt: skip
+
+
+class EveryField(unittest.TestCase):
+    """Each setting of the table is read, compared, set and cleared by the table alone."""
+
+    def plan(self, spec, qos="", assoc="", accounts="a|x|y"):
+        cur_qos = acct.current_qos(qos or qos_text())
+        cur_accounts, cur_users = acct.current_assocs(assoc or assoc_text(), accounts)
+        cmds, _ = acct.plan(spec, cur_qos, cur_accounts, cur_users, CLUSTER)
+        return [c for c in cmds if not isinstance(c, tuple)]
+
+    def test_every_kind_has_samples(self):
+        self.assertEqual({f.kind.name for f in spec_utils.FIELDS}, set(SAMPLES))
+
+    def test_each_qos_setting_is_kept_and_cleared(self):
+        for f in spec_utils.fields(spec_utils.QOS):
+            value, printed = SAMPLES[f.kind.name]
+            if f.key == "preempt_mode":
+                value, printed = "requeue", "requeue"
+            with self.subTest(field=f.key):
+                spec = {"qos": {"low": {}, "q": {f.key: value}}}
+                self.assertEqual(
+                    self.plan(spec, qos_text(**{f.name: printed})), [], "set as stated: nothing to do"
+                )
+                changed = self.plan(spec)
+                self.assertEqual(len(changed), 1)
+                self.assertEqual(changed[0][:5], ["modify", "qos", "where", "name=q", "set"])
+                self.assertTrue(changed[0][5].startswith(f"{f.name.lower()}="), changed)
+                if cleared(f) is not None and not f.keep:
+                    gone = self.plan({"qos": {"low": {}, "q": {}}}, qos_text(**{f.name: printed}))
+                    self.assertEqual(gone, [["modify", "qos", "where", "name=q", "set",
+                                             f"{f.name.lower()}={cleared(f)}"]])  # fmt: skip
+
+    def test_each_association_setting_is_kept_and_cleared_on_accounts_and_members(self):
+        for f in spec_utils.fields(spec_utils.ASSOC):
+            value, printed = SAMPLES[f.kind.name]
+            if f.key == "qos":  # another than the one alice inherits
+                value, printed = ["q"], "q"
+            with self.subTest(field=f.key):
+                member = {"user": "alice", f.key: value}
+                spec = {"qos": {"low": {}, "q": {}}, "accounts": {"a": {f.key: value, "members": [member]}}}
+                self.assertEqual(self.plan(spec, assoc=assoc_text(**{f.name: printed})), [])
+                changed = self.plan(spec)
+                self.assertEqual([c[1] for c in changed], ["account", "user"], changed)
+                self.assertTrue(all(c[-1].startswith(f"{f.name.lower()}=") for c in changed), changed)
+                if cleared(f) is not None and not f.keep:
+                    bare = {"qos": {"low": {}, "q": {}}, "accounts": {"a": {"members": ["alice"]}}}
+                    gone = self.plan(bare, assoc=assoc_text(**{f.name: printed}))
+                    self.assertEqual([c[-1] for c in gone], [f"{f.name.lower()}={cleared(f)}"] * 2)
+
+    def test_a_member_limit_from_the_defaults_or_its_own(self):
+        spec = {"qos": {"low": {}}, "defaults": {"member": {"max_jobs": 2}},
+                "accounts": {"a": {"members": ["alice"]}}}  # fmt: skip
+        self.assertEqual(self.plan(spec, assoc=assoc_text(MaxJobs="2"))[:1],
+                         [["modify", "account", "where", "name=a", f"cluster={CLUSTER}", "set", "maxjobs=-1"]])  # fmt: skip
+        spec["accounts"]["a"]["members"] = [{"user": "alice", "max_jobs": 1}]
+        self.assertIn(["modify", "user", "where", "name=alice", "account=a", f"cluster={CLUSTER}", "set",
+                       "maxjobs=1"], self.plan(spec, assoc=assoc_text(MaxJobs="2")))  # fmt: skip
+
+    def test_memory_compares_in_mib_whatever_its_unit(self):
+        for stated in ("256G", 262144, "262144M", "0.25T"):
+            with self.subTest(stated=stated):
+                spec = {"qos": {"low": {}, "q": {"max_tres_per_user": {"mem": stated}}}}
+                self.assertEqual(self.plan(spec, qos_text(MaxTRESPU="mem=256G")), [])
+        spec = {"qos": {"low": {}, "q": {"max_tres_per_user": {"mem": "128G", "cpu": 8}}}}
+        self.assertEqual(self.plan(spec, qos_text(MaxTRESPU="mem=256G")),
+                         [["modify", "qos", "where", "name=q", "set", "maxtrespu=cpu=8,mem=131072"]])  # fmt: skip
+
+    def test_a_key_the_table_does_not_hold_fails(self):
+        for spec, where in (
+            ({"qos": {"q": {"max_tres_per_usr": {"cpu": 1}}}}, "qos.q: unknown key max_tres_per_usr"),
+            ({"accounts": {"a": {"maxjobs": 1}}}, "accounts.a: unknown key maxjobs"),
+            ({"accounts": {"a": {"members": [{"user": "alice", "max_job": 1}]}}},
+             "accounts.a.members.alice: unknown key max_job"),
+            ({"accounts": {"a": {}}, "users": {"alice": {"accounts": {"a": {"grp_tres": 4}}}}},
+             "users.alice.accounts.a.grp_tres: a mapping"),
+            ({"qos": {"q": {"max_jobs_per_user": -1}}}, "qos.q.max_jobs_per_user: -1 is not a whole number"),
+            ({"qos": {"q": {"grp_wall": "soon"}}}, "qos.q.grp_wall: 'soon' is not a Slurm time"),
+        ):  # fmt: skip
+            with self.subTest(where=where), self.assertRaisesRegex(ValueError, where):
+                self.plan(spec)
+        with self.assertRaisesRegex(ValueError, "the spec: unknown key qoss"):
+            spec_utils.check_top({"qoss": {}})
+        with self.assertRaisesRegex(ValueError, "users.alice: unknown key default_acount"):
+            spec_utils.check_top({"users": {"alice": {"default_acount": "a"}}})
+
+    def test_a_tres_limit_of_an_association_is_checked_too(self):
+        spec = {"accounts": {"a": {"grp_tres": {"gres/gpu": 4}, "members": [{"user": "alice",
+                                                                             "max_tres_per_job": {"license/x": 1}}]}}}  # fmt: skip
+        errors = acct.check_tres_limits(spec, ["gres/gpu"])
+        self.assertEqual(len(errors), 1, errors)
+        self.assertRegex(errors[0], "^alice@a: max_tres_per_job limits license/x")
+        spec["accounts"]["a"]["grp_tres"] = {"gres/gpu:x": 4}
+        self.assertRegex(
+            acct.check_tres_limits(spec, None, totals=True)[0], "^account a: grp_tres limits types"
+        )
+
+    def test_an_account_with_no_qos_stated_as_none_stays_converged(self):
+        spec = {"qos": {"low": {}, "q": {}}, "accounts": {"a": {"qos": []}}}
+        self.assertEqual(self.plan(spec, assoc=assoc_text()), [])
+        self.assertEqual(self.plan(spec, assoc=assoc_text(QOS="low"))[0][-1], "qos=")
+
+    def test_a_minimum_needs_no_total(self):
+        spec = {"qos": {"q": {"min_tres_per_job": {"gres/gpu:x": 1}}}}
+        self.assertEqual(acct.check_tres_limits(spec, None, totals=True), [])
+
+    def test_the_table_names_each_setting_once(self):
+        for on in (spec_utils.QOS, spec_utils.ASSOC, spec_utils.ACCOUNT):
+            entity = spec_utils.fields(on)
+            for attr in ("key", "name", "header"):
+                values = [getattr(f, attr) for f in entity]
+                self.assertEqual(len(values), len(set(values)), f"{on}: a {attr} twice")
+        self.assertEqual(acct.QOS_FIELDS.split(",")[1:], [f.name for f in spec_utils.fields(spec_utils.QOS)])
 
 
 class DefaultAccount(unittest.TestCase):

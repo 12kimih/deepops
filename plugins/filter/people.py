@@ -29,8 +29,8 @@ A roster file declares the roles a site uses and the people:
         shell: /bin/bash          # optional, the login shell
         slack: U0ALICE01          # an attribute declared above
         accounts:                 # optional, Slurm account -> association options
-          team1: {}
-          admin: {qos: [high, urgent]}
+          team1: {max_jobs: 4}    # (docs/slurm-cluster/accounting.md: fairshare,
+          admin: {qos: [high, urgent]}  # qos, max_jobs, grp_tres, ...)
         default_account: admin    # needed with several accounts
         roles: [admin]
         disk_quota:               # optional, per filesystem, over the site's limits
@@ -62,6 +62,26 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import days  # noqa: E402  (plugins/filter/days.py: the one reading of a day)
+
+
+def _accounting_spec():
+    """plugins/module_utils/slurm_accounting_spec.py, the one table of a Slurm
+    association's settings, loaded from its file: beside this one where the cluster bot
+    ships both (roles/cluster_tools_lib _cluster_tools_lib_roster), else in the tree."""
+    import importlib.util
+
+    name = "deepops_people_slurm_accounting_spec"
+    if name not in sys.modules:
+        here = Path(__file__).resolve().parent
+        path = here / "slurm_accounting_spec.py"
+        if not path.is_file():
+            path = here.parent / "module_utils" / "slurm_accounting_spec.py"
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        sys.modules[name] = module
+    return sys.modules[name]
+
 
 STATUSES = ("active", "left")
 KEYS = {
@@ -422,6 +442,8 @@ def check(roster, uid_min=UID_MIN):
         if not isinstance(accounts, dict):
             problems.append(f"{where}.accounts: must be a mapping of account -> options")
             accounts = {}
+        for account, options in accounts.items():
+            problems += _accounting_spec().member_problems(options, f"{where}.accounts.{account}")
         default = p.get("default_account")
         if default is not None and default not in accounts:
             problems.append(f"{where}.default_account: {default} is not one of its accounts")
