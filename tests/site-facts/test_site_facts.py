@@ -14,11 +14,16 @@ sf = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sf)
 
 
-def site(tmp, all_yml="", host_vars=None):
+# A site's bot token, vaulted as a site keeps it: the cluster tells people
+# (cluster_person_notices) unless a test says otherwise.
+VAULTED_TOKEN = "slack_bot_token: !vault |\n  $ANSIBLE_VAULT;1.1;AES256\n  3132\n"
+
+
+def site(tmp, all_yml="", host_vars=None, token=True):
     config = Path(tmp) / "config"
     (config / "group_vars").mkdir(parents=True)
     (config / "host_vars").mkdir()
-    (config / "group_vars" / "all.yml").write_text(all_yml)
+    (config / "group_vars" / "all.yml").write_text((VAULTED_TOKEN if token else "") + all_yml)
     for host, text in (host_vars or {}).items():
         (config / "host_vars" / host).write_text(text)
     return config
@@ -295,6 +300,40 @@ class Dates(unittest.TestCase):
             sf.public({"events": {"maintenance": "status", "other": "x"}})["events"],
             {"maintenance": "status"},
         )
+
+
+class WhoIsTold(unittest.TestCase):
+    """The docs read whom the cluster tells as every role does (cluster_person_notices,
+    roles/deploy_defaults vars): slack with a bot token. Without one, or on none, no
+    page promises a DM: notify is none, no job notice, no repeat."""
+
+    def facts(self, all_yml="", token=True):
+        with tempfile.TemporaryDirectory() as tmp:
+            facts = sf.public(sf.facts(site(tmp, all_yml, token=token)))
+        return facts["services"], {r["id"]: r for r in facts["rules"]}
+
+    def test_slack_with_a_token_tells(self):
+        services, rules = self.facts()
+        self.assertEqual((services["notify"], services["job_notices"]), ("slack", True))
+        self.assertEqual(rules["gpu-idle"]["repeat_hours"], 1)
+
+    def test_no_token_or_none_tells_nobody(self):
+        for all_yml, token in (("", False), ("cluster_notify_medium: none\n", True),
+                               ("slurm_enable_job_notices: true\n", False)):  # fmt: skip
+            with self.subTest(all_yml=all_yml, token=token):
+                services, rules = self.facts(all_yml, token)
+                self.assertEqual((services["notify"], services["job_notices"]), ("none", False))
+                self.assertNotIn("repeat_hours", rules["gpu-idle"])
+                self.assertNotIn("알림", rules["gpu-idle"]["action"])
+
+    def test_a_rule_whose_enforcer_is_not_installed_is_off(self):
+        """The usage report enforces the idle GPU and I/O rules, the scratch space's
+        cleanup the scratch rule: off with them, whatever else is on."""
+        _, rules = self.facts("slurm_enable_monitoring: false\nslurm_enable_scratch_space: false\n")
+        self.assertEqual({i: rules[i]["active"] for i in ("gpu-idle", "io-heavy", "scratch-purge")},
+                         dict.fromkeys(("gpu-idle", "io-heavy", "scratch-purge"), False))  # fmt: skip
+        _, rules = self.facts("slurm_enable_scratch_space: true\n")
+        self.assertTrue(rules["scratch-purge"]["active"])
 
 
 class ServicesAndPaths(unittest.TestCase):

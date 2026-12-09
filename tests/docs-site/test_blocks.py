@@ -293,7 +293,13 @@ class Blocks(unittest.TestCase):
 
     def test_the_services_as_the_cluster_runs_them_and_never_an_address(self):
         def with_(**svc):
-            base = {"portal": True, "overview": "클러스터", "menu": ["Grafana"], "dashboard": True}
+            base = {
+                "portal": True,
+                "overview": "클러스터",
+                "menu": ["Grafana"],
+                "dashboard": True,
+                "notify": "slack",
+            }
             return dict(
                 DATA,
                 commands={
@@ -313,6 +319,11 @@ class Blocks(unittest.TestCase):
         self.assertIn("홈 탭", blocks.service(with_(job_notices=True, bot=True), "job_notices"))
         self.assertNotIn("홈 탭", blocks.service(with_(job_notices=True, bot=False), "job_notices"))
         self.assertIn("보내지 않습니다", blocks.service(with_(job_notices=False), "job_notices"))
+        self.assertIn("보내지 않습니다", blocks.service(with_(job_notices=True, notify="none"), "job_notices"),
+                      "a job notice is a person's notice: none where nobody is told")  # fmt: skip
+        self.assertIn(
+            "소유자에게 DM으로 알려", blocks.service(with_(job_notices=True, bot=False), "job_notices")
+        )
         for text in (blocks.service(with_(), "dashboard"), blocks.service(with_(), "overview")):
             self.assertNotRegex(text, r"<|https?://|도입")
 
@@ -629,6 +640,65 @@ class FromTheData(unittest.TestCase):
         off = dict(d, services={"bot": False})
         self.assertIn("관리자", blocks.body(off, "bot:join"))
         self.assertIn("관리자", blocks.body(off, "bot:unban_agents"))
+
+
+class NobodyTold(unittest.TestCase):
+    """A cluster that tells nobody (services.notify none, cluster_notify_medium): the
+    policy page is the notice, so every rule says what is done and when, and no sentence
+    promises a DM, a warning or a repeat (site_facts drops the notice from each action)."""
+
+    USAGE = {"usage": {"summary": "s", "summary_ko": "현황", "usage": "usage", "options": [], "subcommands": [
+        {"name": n, "summary_ko": n, "options": []} for n in ("gpu", "storage", "io", "login-node")]}}  # fmt: skip
+
+    def data(self, **values):
+        rules = [
+            dict(r, action=", ".join(a for a in r["action"].split(", ") if a != "notice"),
+                 values={**r["values"], **values.get(r["id"], {})})
+            for r in DATA["rules"]
+        ]  # fmt: skip
+        return dict(DATA, rules=rules, commands={**DATA["commands"], **self.USAGE},
+                    services=dict(DATA["services"], notify="none"))  # fmt: skip
+
+    def test_no_rule_promises_a_notice(self):
+        d = self.data()
+        for block in ("rule:gpu-idle", "rule:scratch-purge", "rule:ssh-rate", "rule:io-heavy", "rule:outbound-ssh",
+                      "rule:tunnel", "rule:gpu-outside-job", "rule:container-outside-slurm", "quota:section"):  # fmt: skip
+            with self.subTest(block=block):
+                text = blocks.body(d, block)
+                for promise in ("DM", "메일", "알려 드", "미리"):
+                    self.assertNotIn(promise, text)
+        self.assertEqual(
+            blocks.body(d, "rule:gpu-idle"),
+            "잡이 할당받은 GPU를 **모두 쓰지 않으면** **6시간째에 알림 없이 자동으로 취소**합니다. "
+            "한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n",
+        )
+        self.assertIn("**14일 뒤**에 알림 없이 정리합니다", blocks.body(d, "rule:scratch-purge"))
+        io = blocks.body(d, "rule:io-heavy")
+        self.assertIn("- 누적 **1시간**: 내 잡과 로그인 노드 프로세스 가운데 점유율이 큰 것부터", io)
+        self.assertNotIn("- 누적 **30분**", io, "no notice step")
+        self.assertIn("알림 없이 자동으로 취소합니다", io)
+        self.assertEqual(blocks.body(d, "rule:outbound-ssh").count("거부됩니다"), 1)
+
+    def test_no_figure_of_a_warning_or_a_notice_step(self):
+        d = self.data()
+        self.assertEqual(blocks.body(d, "rule:gpu-idle:cancel"), "6시간\n")
+        for gone in ("rule:gpu-idle:warn", "rule:io-heavy:notice", "rule:io-heavy:lead"):
+            with self.subTest(block=gone), self.assertRaises(SystemExit):
+                blocks.body(d, gone)
+
+    def test_the_page_says_it_is_the_notice(self):
+        said = blocks.body(self.data(), "service:notify")
+        self.assertIn("**알림 없이**", said)
+        self.assertIn("이 규정 페이지가 안내입니다", said)
+        self.assertEqual(
+            blocks.body(DATA, "service:notify"), "규정에 따른 알림과 자동 조치 예고는 DM으로 보내 드립니다.\n"
+        )
+        with self.assertRaises(ValueError):
+            blocks.told(self.data())
+
+    def test_without_a_cancel_the_rule_is_shown_where_one_looks(self):
+        d = self.data(**{"gpu-idle": {"slurm_usage_report_cancel_after_hours": 0}})
+        self.assertIn("`usage gpu`에 표시됩니다", blocks.body(d, "rule:gpu-idle"))
 
 
 if __name__ == "__main__":

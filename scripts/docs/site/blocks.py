@@ -47,7 +47,9 @@ Generators:
                   queued-jobs, io-heavy (the share while the storage is slow, the time
                   added up, the DM and the cancel), outbound-ssh, and the forbidden ones
                   (below); a rule the cluster does not run says so, or nothing. How a
-                  person is told is the cluster's (services.notify: TOLD, "DM으로" or "메일로")
+                  person is told is the cluster's (services.notify: TOLD, "DM으로" or "메일로";
+                  none: nobody is told, so no sentence promises a notice, a warning or a
+                  repeat, and each says the measure comes with no notice)
   rule:io-heavy:share, :nodes, :over, :slow, :mean, :spared, :window, :notice, :cancel, :lead,
                   :targets
                   one figure of the I/O rule as a notice lists it: 25%, 3대, 15분, 0.1초, 5분, 5%,
@@ -80,8 +82,10 @@ Generators:
                   where the portal's overview page and the monitoring dashboard are, as the
                   cluster runs them (site.json services), or that they are not; no address
   service:job_notices
-                  what --mail-type does: a Slack DM to the job's owner (services.job_notices),
+                  what --mail-type does: a DM to the job's owner (services.job_notices, told()),
                   muted from the bot's Home tab when the bot runs, or nothing
+  service:notify  how a person is told of a rule (services.notify): by DM, or, where the
+                  cluster tells nobody (none), that no notice comes and this page is it
   paths:shared_data the shared data folders, as paths
   chat:ROLE       the Slack channel of ROLE (announce, help, status, admin), as code
   rule:sessions   whether srun and salloc GPU sessions must name a team QoS, checked at
@@ -235,21 +239,35 @@ def submit_refusals(data):
 
 
 # How the cluster tells a person of a rule (services.notify, the site's
-# cluster_notify_medium): as the sentences say it.
+# cluster_notify_medium): as the sentences say it. none: nobody is told (deepops
+# cluster_tools.notices NONE), and no sentence says a notice comes.
 TOLD = {"slack": "DM으로", "email": "메일로"}
+NONE = "none"
 
 
 def notify(data):
-    """How the cluster tells a person (services.notify): slack or email."""
+    """How the cluster tells a person (services.notify): slack, email or none."""
     medium = data["services"]["notify"]
-    if medium not in TOLD:
-        raise ValueError(f"services.notify {medium!r}: one of {sorted(TOLD)}")
+    if medium not in TOLD and medium != NONE:
+        raise ValueError(f"services.notify {medium!r}: one of {sorted([*TOLD, NONE])}")
     return medium
 
 
+def tells(data):
+    """Whether the cluster tells a person of a rule at all (services.notify not none)."""
+    return notify(data) != NONE
+
+
 def told(data):
-    """How a person is told, as a sentence says it: "DM으로", "메일로"."""
+    """How a person is told, as a sentence says it: "DM으로", "메일로". A sentence of a
+    cluster that tells nobody never asks (tells)."""
+    if not tells(data):
+        raise ValueError("services.notify is none: nobody is told, and no sentence says how")
     return TOLD[notify(data)]
+
+
+# What a measure comes with where nobody is told (services.notify none).
+UNTOLD = "알림 없이"
 
 
 def rule(data, rule_id):
@@ -275,6 +293,13 @@ def idle_rule(data):
     if not r["active"]:
         return f"{term(data, 'idle_job')}을 따로 알리거나 취소하지 않습니다.\n"
     told, cancel = _hours(v["slurm_usage_report_idle_hours"]), v.get("slurm_usage_report_cancel_after_hours")
+    if not tells(data):  # nobody told: the cancel alone, or `usage` alone
+        then = (
+            f"**{_hours(cancel)}째에 {UNTOLD} 자동으로 취소**합니다"
+            if cancel
+            else f"**{told}**부터 {command(data, 'usage:gpu')}에 표시됩니다"
+        )
+        return f"잡이 할당받은 GPU를 **모두 쓰지 않으면** {then}. 한 장이라도 쓰면 시간은 처음부터 다시 셉니다.\n"
     if "notice" in r["action"]:
         again = f"{_hours(r['repeat_hours'])}마다 " if r.get("repeat_hours") else ""
         then = f"**{told}**부터 {again}{'알려 드리고' if cancel else '알려 드립니다'}"
@@ -299,6 +324,11 @@ def scratch_rule(data):
     which = (
         f"사용률이 **{_percent(fill)}**를 넘으면 {unused}을 오래 쓰지 않은 것부터" if fill else f"{unused}은"
     )
+    if not tells(data):  # nobody told: listed, then removed the grace days later
+        return (
+            f"{which} 정리 목록에 오르고 **{v['scratch_space_grace_days']}일 뒤**에 {UNTOLD} 정리합니다. "
+            f"그사이 읽거나 쓴 파일은 남습니다. 정리 예정 파일은 {command(data, 'usage:storage')}로 보실 수 있습니다.\n"
+        )
     return (
         f"{which} {told(data)} 알려 드리고 **{v['scratch_space_grace_days']}일 뒤**에 정리합니다. "
         "그사이 읽거나 쓴 파일은 남습니다.\n"
@@ -324,11 +354,15 @@ def ssh_rate_rule(data):
         "넘게 열면"
     )
     if v["ssh_rate_mode"] != "refuse":
+        if not tells(data):
+            return text + f" {command(data, 'usage:login-node')}에 표시됩니다. 접속은 막지 않습니다.\n"
         return text + f" {told(data)} 알려 드립니다.\n"
+    # Nobody told (none): the refusal is said to the client at its login, nothing ahead.
+    ahead = f" {warn}이 되면 {told(data)} 미리 알려 드립니다." if tells(data) else ""
     return (
         text + f" 새 접속이 **{v['ssh_rate_block_minutes']}분 동안 차단**됩니다. 차단 중에 계속 시도하면 "
-        f"최대 {v['ssh_rate_block_max_minutes']}분까지 늘어납니다. 열려 있는 접속은 유지됩니다. "
-        f"{warn}이 되면 {told(data)} 미리 알려 드립니다.\n"
+        f"최대 {v['ssh_rate_block_max_minutes']}분까지 늘어납니다. 열려 있는 접속은 유지됩니다."
+        f"{ahead}\n"
     )
 
 
@@ -355,10 +389,9 @@ def idle_figures(data):
     v = rule(data, "gpu-idle")["values"]
     out = {"told": _hours(v["slurm_usage_report_idle_hours"])}
     if v.get("slurm_usage_report_cancel_after_hours"):
-        out.update(
-            cancel=_hours(v["slurm_usage_report_cancel_after_hours"]),
-            warn=_hours(v["slurm_usage_report_cancel_warn_hours"]),
-        )
+        out["cancel"] = _hours(v["slurm_usage_report_cancel_after_hours"])
+        if tells(data):  # nobody told: no warning, so no figure of one
+            out["warn"] = _hours(v["slurm_usage_report_cancel_warn_hours"])
     return out
 
 
@@ -395,15 +428,16 @@ def io_figures(data):
         v.get("slurm_usage_report_io_cancel_warn_hours", 0),
     )
     if after:
-        out.update(window=_hours(v["slurm_usage_report_io_cancel_window_hours"]), notice=_hours(after - warn),
-                   cancel=_hours(after), lead=_hours(warn))  # fmt: skip
+        out.update(window=_hours(v["slurm_usage_report_io_cancel_window_hours"]), cancel=_hours(after))
+        if tells(data):  # nobody told: no DM, so no notice and no lead
+            out.update(notice=_hours(after - warn), lead=_hours(warn))
         # A switch on report lists without ending anything: not said as cancelled.
         ended = [name for key, name in (("slurm_usage_report_io_cancel_jobs", "잡"),
                                         ("slurm_usage_report_io_end_processes", "로그인 노드 프로세스"))
                  if v.get(key, "enforce") == "enforce"]  # fmt: skip
         if ended:
             out["targets"] = "내 " + "과 ".join(ended)
-    else:
+    elif tells(data):
         out["notice"] = _hours(v["slurm_usage_report_io_minutes"] / 60)
     return out
 
@@ -427,12 +461,16 @@ def io_rule(data):
         f"**I/O 점유율**은 {mounts} 디스크를 쓴 시간 가운데 내 잡과 로그인 노드 프로세스가 차지한 비율입니다. "
         f"{over}점유율이 **{f['share']} 이상**이고 {mounts} 응답이 {slow} 컴퓨팅 노드가 **{f['nodes']} 이상**이면 **과다 점유**입니다."
     )
+    if "targets" not in f and not tells(data):  # no cancel, and nobody told
+        return f"{head} 내 점유율과 과다 점유 시간은 {command(data, 'usage:io')}로 보실 수 있습니다.\n"
     if "targets" not in f:  # no cancel, or each of its switches on report
         return f"{head} 과다 점유가 **{f['notice']}** 이어지면 {told(data)} 알려 드립니다.\n"
+    notice = f"- 누적 **{f['notice']}**: {told(data)} 알려 드립니다.\n" if tells(data) else ""
+    how = "자동으로 취소합니다" if tells(data) else f"{UNTOLD} 자동으로 취소합니다"
     return (
         f"{head} 과다 점유 시간은 최근 **{f['window']}**을 합산합니다.\n\n"
-        f"- 누적 **{f['notice']}**: {told(data)} 알려 드립니다.\n"
-        f"- 누적 **{f['cancel']}**: {f['targets']} 가운데 점유율이 큰 것부터, 내 점유율이 {f['share']} 미만이 될 때까지 자동으로 취소합니다."
+        + notice
+        + f"- 누적 **{f['cancel']}**: {f['targets']} 가운데 점유율이 큰 것부터, 내 점유율이 {f['share']} 미만이 될 때까지 {how}."
         + (
             " 로그인 셸과 `tmux`처럼 접속을 유지하는 프로세스는 제외합니다."
             if "프로세스" in f["targets"]
@@ -485,8 +523,18 @@ def admins_after(entry):
 
 def hears(entry, data):
     """Who hears of what ENTRY forbids: the person, and the administrators when they are
-    told at the same time (admins_after)."""
+    told at the same time (admins_after); where nobody is told (services.notify none),
+    the administrators alone, when they hear at all, else nobody ("")."""
+    if not tells(data):
+        return "관리자에게" if admins_after(entry) is not None else ""
     return "본인과 관리자에게" if admins_after(entry) == 0 else f"본인에게 {told(data)}"
+
+
+def _admins(entry, data):
+    """Where nobody is told: " 관리자에게 알립니다." when the administrators hear of what
+    ENTRY forbids (hears), else ""."""
+    who = hears(entry, data)
+    return f" {who} 알립니다." if who else ""
 
 
 def gpu_outside_rule(data):
@@ -494,6 +542,8 @@ def gpu_outside_rule(data):
     r = rule(data, "gpu-outside-job")
     if not r["active"]:
         return "\n"
+    if not tells(data):
+        return f"Slurm 잡 밖에서 GPU를 쓰는 프로세스는 **금지**입니다.{_admins(r, data)}\n"
     when = f"{_span(r['after_seconds'])} 넘게 이어지면 " if r.get("after_seconds") else ""
     again = r.get("repeat_hours")
     tell = f"알리고, 계속되면 {_span(again * 3600)}마다 다시 알려 드립니다" if again else "알려 드립니다"
@@ -505,6 +555,10 @@ def container_rule(data):
     r = rule(data, "container-outside-slurm")
     if not r["active"]:
         return "\n"
+    if not tells(data):
+        return (
+            f"컨테이너는 Slurm 잡 안에서 실행하세요. 잡 밖의 컨테이너는 **금지**입니다.{_admins(r, data)}\n"
+        )
     return f"컨테이너는 Slurm 잡 안에서 실행하세요. 잡 밖의 컨테이너는 **금지**이며, {hears(r, data)} 알립니다.\n"
 
 
@@ -528,6 +582,8 @@ def tunnel_rule(data):
     usable = "".join(
         f" {TUNNELS_ALLOWED[p]} 사용할 수 있습니다." for p in v.get("tunnel_programs_allowed", ())
     )
+    if not tells(data):
+        return f"{like}터널 프로그램은 {blocked}.{_admins(r, data)}{usable}\n"
     return f"{like}터널 프로그램은 {blocked}. 실행하면 {hears(r, data)} 알립니다.{usable}\n"
 
 
@@ -690,14 +746,23 @@ def service(data, name):
             return "대시보드 주소는 관리자에게 문의해 주세요.\n"
         return f"웹 대시보드는 운영하지 않습니다. {command(data, 'sq')}와 {command(data, 'usage:gpu')}로 확인해 주세요.\n"
     if name == "job_notices":
-        if not svc["job_notices"]:
+        # A job notice is a person's notice: none where the cluster tells nobody.
+        if not svc["job_notices"] or not tells(data):
             return "잡에 `--mail-type`을 적어도 알림은 보내지 않습니다.\n"
         mute = " 받지 않으려면 봇의 홈 탭에서 끄실 수 있습니다." if svc["bot"] else ""
         return (
             "잡에 `--mail-type=END,FAIL`(또는 `BEGIN`, `ALL` 등)을 적으면 그 일이 생길 때 잡의 소유자에게 "
-            "Slack DM으로 알려 드립니다. `--mail-user`는 필요 없습니다. "
+            f"{told(data)} 알려 드립니다. `--mail-user`는 필요 없습니다. "
             f"짧은 사이에 생긴 알림은 한 메시지로 모아 드립니다.{mute}\n"
         )
+    if name == "notify":
+        if not tells(data):
+            return (
+                "규정에 따른 자동 조치(잡 취소, 프로세스 종료, 파일 정리, 접속 차단)는 **알림 없이** 이루어집니다. "
+                "DM이나 메일로 미리 알려 드리지 않으니, 이 규정 페이지가 안내입니다. "
+                f"내 현황은 {command(data, 'usage')}로 보실 수 있습니다.\n"
+            )
+        return f"규정에 따른 알림과 자동 조치 예고는 {told(data)} 보내 드립니다.\n"
     raise SystemExit(f"unknown generated block: service:{name}")
 
 
@@ -851,8 +916,13 @@ def quota_section(data):
     rows = [(_place(m), f"{size(v['block_hard_bytes'])} | {count(v['inode_hard'])}") for m, v in q.items()]
     return (
         f"사람마다 아래 스토리지 한도(용량과 파일 수)가 있습니다. {start}한도에 도달하면 그 공간에 {at}. "
-        "사용량이 한도 아래로 내려가면 바로 풀립니다. "
-        f"한도의 {round(p['warn_fraction'] * 100)}%에 이르면 {told(data)} 미리 알려 드립니다.\n\n"
+        "사용량이 한도 아래로 내려가면 바로 풀립니다."
+        + (
+            f" 한도의 {round(p['warn_fraction'] * 100)}%에 이르면 {told(data)} 미리 알려 드립니다."
+            if tells(data)
+            else ""
+        )
+        + "\n\n"
         + "| 공간 | 용량 한도 | 파일 수 한도 |\n|---|---|---|\n"
         + "".join(f"| {a} | {b} |\n" for a, b in rows)
         + f"\n- 파일 수 한도는 용량에 비례합니다(1 TiB당 약 {_per_tib(data)}). "

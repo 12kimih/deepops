@@ -7,22 +7,34 @@ _slurm_usage_report_config: "{{ cluster_tools_lib_config_dir }}/{{ _slurm_usage_
 # The runs: the hourly report, the weekly summary, the daily disk usage report, the
 # I/O notices, the SSH rate notices and the notices of the alerts that name a person, each its own service and timer (one template pair), sharing the
 # configuration; all but the hourly keep their own state files beside its. args is a
-# list, so a run without any adds nothing to its command line. quiet: a run every few
-# minutes keeps systemd's start and finish lines out of the journal.
-slurm_usage_report_runs:
-  - {unit: "{{ _slurm_usage_report_name }}", args: [], schedule: "{{ slurm_usage_report_schedule }}",
-     what: GPU usage report}
-  - {unit: "{{ _slurm_usage_report_name }}-weekly", args: [--weekly],
+# list, so a run without any adds nothing to its command line. run: the name its last
+# success goes by (_slurm_usage_report_success, SlurmUsageReportRunStale). quiet: a run every few
+# minutes keeps systemd's start and finish lines out of the journal. acts: the run
+# cancels what a rule says (the idle GPUs', the I/O rule's), the only runs a cluster that
+# tells nobody keeps (cluster_person_notices false: the others only tell people).
+_slurm_usage_report_all_runs:
+  - {unit: "{{ _slurm_usage_report_name }}", run: hourly, args: [], schedule: "{{ slurm_usage_report_schedule }}",
+     what: GPU usage report, acts: true}
+  - {unit: "{{ _slurm_usage_report_name }}-weekly", run: weekly, args: [--weekly],
      schedule: "{{ slurm_usage_report_weekly_schedule }}", what: weekly GPU usage summary}
-  - {unit: "{{ _slurm_usage_report_name }}-disk", args: [--disk],
+  - {unit: "{{ _slurm_usage_report_name }}-disk", run: disk, args: [--disk],
      schedule: "{{ slurm_usage_report_disk_schedule }}", what: daily disk usage report}
-  - {unit: "{{ _slurm_usage_report_name }}-io", args: [--io], schedule: "{{ slurm_usage_report_io_schedule }}",
-     what: I/O notices, quiet: true}
-  - {unit: "{{ _slurm_usage_report_name }}-ssh", args: [--ssh], schedule: "{{ slurm_usage_report_ssh_schedule }}",
+  - {unit: "{{ _slurm_usage_report_name }}-io", run: io, args: [--io], schedule: "{{ slurm_usage_report_io_schedule }}",
+     what: I/O notices, quiet: true, acts: true}
+  - {unit: "{{ _slurm_usage_report_name }}-ssh", run: ssh, args: [--ssh], schedule: "{{ slurm_usage_report_ssh_schedule }}",
      what: SSH rate notices, quiet: true}
-  - {unit: "{{ _slurm_usage_report_name }}-alerts", args: [--alerts],
+  - {unit: "{{ _slurm_usage_report_name }}-alerts", run: alerts, args: [--alerts],
      schedule: "{{ slurm_usage_report_alerts_schedule }}", what: notices of the alerts that name a person,
      quiet: true}
+# Whether this cluster tells a person anything (cluster_person_notices, roles/
+# deploy_defaults: slack with a bot token): where it tells nobody, the report is the
+# rules' enforcer alone, on the channel none (cluster_tools.notices): it needs no bot
+# token, keeps only the runs that act and writes no DM record; the administrators'
+# channel still gets what it gets where a token is set (slurm_usage_report_admin_channel).
+_slurm_usage_report_tells: "{{ cluster_person_notices }}"
+slurm_usage_report_runs: >-
+  {{ _slurm_usage_report_all_runs if _slurm_usage_report_tells | bool
+     else _slurm_usage_report_all_runs | selectattr('acts', 'defined') | list }}
 # What this component installs, for its record (roles/component_record). Its state files
 # (when each job turned idle, whom it notified, each person's weeks) are data and stay.
 _slurm_usage_report_units: "{{ slurm_usage_report_runs | map(attribute='unit') | product(['.timer', '.service']) | map('join') | list }}"
@@ -30,9 +42,15 @@ slurm_usage_report_items: >-
   {{ _slurm_usage_report_units | map('regex_replace', '^', 'unit:') | list
      + _slurm_usage_report_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
      + ['file:' ~ _slurm_usage_report_command, 'file:' ~ _slurm_usage_report_config,
-        'file:' ~ cluster_tools_lib_config_records ~ '/slurm_usage_report.json',
-        'file:' ~ _slurm_usage_report_dm_metrics, 'file:' ~ _slurm_usage_report_dm_metrics ~ '.lock',
-        'file:' ~ _slurm_usage_report_purge_told] }}
+        'file:' ~ cluster_tools_lib_config_records ~ '/slurm_usage_report.json']
+     + slurm_usage_report_runs | map(attribute='run')
+       | map('regex_replace', '^', 'file:' ~ _slurm_usage_report_success.split('{run}')[0])
+       | map('regex_replace', '$', _slurm_usage_report_success.split('{run}')[1]) | list
+     + (['file:' ~ _slurm_usage_report_dm_metrics, 'file:' ~ _slurm_usage_report_dm_metrics ~ '.lock',
+         'file:' ~ _slurm_usage_report_purge_told] if _slurm_usage_report_tells | bool else []) }}
+# Each run's last success, {run} its name (cluster_tools.usage_report succeeded): root's
+# textfile directory, the runs being root's.
+_slurm_usage_report_success: "{{ node_exporter_prom_dir }}/slurm-usage-report-{run}.prom"
 # What its DMs came to, for Prometheus (cluster_tools.slack.DmCounts); with the component.
 _slurm_usage_report_dm_metrics: "{{ node_exporter_unprivileged_dir }}/slack-dm-slurm-usage-report.prom"
 # When each person's notice of the scratch cleanup was delivered, for the cleanup to read

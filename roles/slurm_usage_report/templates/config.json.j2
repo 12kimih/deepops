@@ -1,16 +1,23 @@
+{#- Where the cluster tells nobody (_slurm_usage_report_tells false: cluster_notify_medium
+    none, or slack without a bot token) the report runs on the channel none and nothing a
+    person reads is configured: no status channel, no member map, no DM log or record.
+    The administrators' channel stays where a bot token is set. -#}
+{% set tells = _slurm_usage_report_tells | bool %}
 {{ {
   "_comment": "Written by roles/slurm_usage_report; edits are overwritten.",
+  "notify_medium": cluster_notify_medium if tells else "none",
+  "success_textfile": _slurm_usage_report_success,
   "slack_token": slurm_usage_report_token,
-  "channel": slurm_usage_report_channel,
+  "channel": slurm_usage_report_channel if tells else "",
   "prometheus_url": slurm_usage_report_prometheus_url,
   "idle_hours": slurm_usage_report_idle_hours | float,
   "idle_util_threshold": slurm_usage_report_idle_util_threshold | float,
   "cancel_after_hours": slurm_usage_report_cancel_after_hours | float,
   "cancel_warn_hours": slurm_usage_report_cancel_warn_hours | float,
-  "user_map": slurm_usage_report_user_map,
-  "email_domain": slurm_usage_report_email_domain,
+  "user_map": slurm_usage_report_user_map if tells else {},
+  "email_domain": slurm_usage_report_email_domain if tells else "",
   "state_file": "/var/lib/" ~ _slurm_usage_report_name ~ "/state.json",
-  "admin_channel": slurm_usage_report_admin_channel,
+  "admin_channel": slurm_usage_report_admin_channel if tells or slurm_usage_report_token | length > 0 else "",
   "admin_mention": slack_admin_mention,
   "repeat_idle_gpu_hours": slurm_usage_report_repeat_idle_gpu_hours | float,
   "repeat_idle_share": slurm_usage_report_repeat_idle_share | float,
@@ -30,7 +37,7 @@
   "io_end_processes": slurm_usage_report_io_end_processes,
   "ssh_rate": slurm_enable_ssh_rate | bool,
   "notice_repeat_hours": slurm_usage_report_notice_repeat_hours,
-  "dm_log_channel": slack_dm_log_channel,
-  "dm_metrics": _slurm_usage_report_dm_metrics,
-  "purge_told_textfile": _slurm_usage_report_purge_told
+  "dm_log_channel": slack_dm_log_channel if tells else "",
+  "dm_metrics": _slurm_usage_report_dm_metrics if tells else "",
+  "purge_told_textfile": _slurm_usage_report_purge_told if tells else ""
 } | to_nice_json }}

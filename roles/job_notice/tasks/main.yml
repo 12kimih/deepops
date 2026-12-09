@@ -5,6 +5,19 @@
     fail_msg: "job_notice_state must be present, absent or kept, not {{ job_notice_state }}."
     quiet: true
 
+# A job notice is a DM to a person: a cluster that tells nobody has none to send (its
+# switch's default, slurm_enable_job_notices, follows cluster_person_notices).
+- name: Check the cluster tells people
+  ansible.builtin.assert:
+    that: cluster_person_notices | bool
+    fail_msg: >-
+      Job notices are on and the cluster tells nobody (cluster_person_notices:
+      cluster_notify_medium is {{ cluster_notify_medium }}, a bot token
+      {{ 'set' if slack_bot_token | default('', true) else 'unset' }}): a job notice is a
+      Slack DM to the job's owner. Leave slurm_enable_job_notices unset or false.
+    quiet: true
+  when: job_notice_state == 'present'
+
 - name: "Make job notices {{ job_notice_state }}"
   ansible.builtin.include_tasks: "{{ job_notice_state }}.yml"
   when: job_notice_state != 'kept'

@@ -96,14 +96,14 @@ slurm_ha_state_save_location: "/sw/slurm"
 #  admin: "#alerts"
 #  help: "#help"
 #  announce: "#announcements"
+# Whether a person is told of a rule at all is cluster_person_notices
+# (cluster_notify_medium, all.yml, with slack_bot_token); the settings below say where
+# the administrators see alerts and reports, which none keeps.
 # Where the alerts go (Alertmanager, the first notices' keeper, the bot's tidy): by
 # default the admin channel's name. Give its ID (C..., in the channel's details in
 # Slack), which a rename never breaks; config_lint and a deploy warn of a #name here.
 #slack_alert_channel: "{{ slack_channels.admin }}"
 #slack_alert_channel: "C0123456789"  # example
-# How the cluster tells a person of a rule: slack (a DM) or email (no role sends it yet;
-# docs/deepops/multi-cluster.md).
-#cluster_notify_medium: slack
 # Who each announcement in the announce channel notifies, its first word as Slack's API
 # writes it (@here, @channel, a user group by its S... ID, or "" for no one).
 #slack_announce_mention: "<!here>"
@@ -151,7 +151,11 @@ slurm_ha_state_save_location: "/sw/slurm"
 #slurm_usage_report_repeat_idle_gpu_hours: 50
 #slurm_usage_report_repeat_idle_share: 0.5
 #slurm_usage_report_repeat_weeks: 2
+# Where nobody is told (cluster_person_notices false): no channel post or DM; only the
+# hourly and I/O runs stay, and cancel_after_hours of idle GPUs (idle_hours or more)
+# cancels with no warning (cancel_warn_hours and the repeat hours are not read).
 #slurm_usage_report_cancel_after_hours: 0
+#slurm_usage_report_cancel_warn_hours: 1
 #slurm_usage_report_user_map: "{{ slack_members }}"
 # The daily disk usage report, from the disk quota metrics (slurm_enable_disk_quota):
 # each counted filesystem, its people (every one, in the thread), the projects, and
@@ -166,7 +170,9 @@ slurm_ha_state_save_location: "/sw/slurm"
 # and their login processes on the report's node, are cancelled, the largest first
 # until the rest is under io_share. With the cancel on
 # the one DM goes io_cancel_warn_hours of it ahead instead and says the cancel too
-# (docs/slurm-cluster/io-fairness.md). Each kind of source is cancelled (enforce) or only
+# (docs/slurm-cluster/io-fairness.md); where nobody is told (cluster_person_notices false)
+# there is no DM and io_cancel_warn_hours is not read: the cancel comes at
+# io_cancel_after_hours. Each kind of source is cancelled (enforce) or only
 # worked out and told, with the day's list to the administrators (report):
 # io_cancel_jobs, io_end_processes.
 #slurm_usage_report_io_share: 0.4
