@@ -112,8 +112,9 @@ and once a day before. At the start the run:
    each of `maintenance_window_login_users` can read their key file), removes the
    reservation, and says the end. The cluster is open as soon as the work ends.
 
-A work still running near the window's end extends the window by
-`maintenance_window_extend_minutes` and says so. A run that cannot end well (a fault of
+A work that begins within ten minutes of the window's end, or after it (the works before
+it ran long, or an administrator's `works` came late), first extends the window by
+`maintenance_window_extend_minutes` from then and says so. A run that cannot end well (a fault of
 the tool, logins not proven) holds: the window's end moves `maintenance_window_hold_hours`
 out, the administrators' group is mentioned in their channel, and `maintenance-window
 <config> works` finishes and opens once someone has seen to it.
