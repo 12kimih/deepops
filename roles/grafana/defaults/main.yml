@@ -12,7 +12,7 @@ grafana_data_dir: /var/lib/grafana
 grafana_backup_dir: /var/backups/grafana
 grafana_backup_keep: 3
 grafana_user_id: "{{ system_accounts.grafana.uid }}"  # the image's user (roles/system_accounts)
-grafana_container: "grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101"
+grafana_container: "grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2"
 grafana_svc_name: "docker.grafana.service"
 # The container's CPUs and memory (Docker's --cpus and --memory, roles/container_service);
 # "" for no limit.
@@ -38,12 +38,13 @@ grafana_cfg_pass: deepops
 grafana_anonymous_enabled: true
 grafana_anonymous_role: Viewer
 # Loggers held to a level of their own (grafana.ini [log] filters: logger: level).
-# Grafana 13.3's search manifest watcher warns at every poll that it found no app
-# manifests ("zero manifests, keeping previous set", twice in 45 seconds, 3,000 lines a
-# day), which is how a Grafana with no app plugins always is: the release has no setting
-# that stops the watcher (its [unified_storage] manifest_* keys point it at a remote
-# store's router), and upstream has since called the empty answer a normal steady state.
-# Its errors still show. Take the entry out with the Grafana release that stops warning.
+# Grafana 13.3's search manifest watcher warned at every poll that it found no app
+# manifests ("zero manifests, keeping previous set"); 13.4 logs that at debug, as "An
+# empty list is a normal, steady state on installs without app manifests"
+# (pkg/storage/unified/resource/manifest_watcher.go at v13.4.0). The logger still warns
+# and informs on other events (a source that failed, a new manifest set), so the entry
+# stays until a boot of the pinned image (tests/monitoring-smoke) shows it quiet without.
+# Its errors still show.
 grafana_log_filters:
   search-manifest-watcher: error
 
