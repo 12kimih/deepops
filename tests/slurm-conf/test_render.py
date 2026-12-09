@@ -73,6 +73,35 @@ def lines(text):
     return [x for x in text.splitlines() if x and not x.startswith("#")]
 
 
+class Retention(unittest.TestCase):
+    """Owner 2026-12-10: every kind of accounting record kept 24 months, archived first;
+    one figure (slurm_db_keep_months)."""
+
+    def dbd(self, **site):
+        values = variables(site)
+        values["slurm_db_password"] = "x"
+        return [x for x in lines(rendered("slurmdbd.conf", values)) if x.startswith(("Purge", "Archive"))]
+
+    def test_one_figure_for_every_record_each_archived_first(self):
+        got = self.dbd(slurm_db_keep_months=24, slurm_db_archive_dir="/srv/archive")
+        self.assertIn("ArchiveDir=/srv/archive", got)
+        for purge, archive in sc.DB_RECORDS:
+            self.assertIn(f"{purge}=24months", got)
+            self.assertIn(f"{archive}=YES", got)
+        self.assertEqual(len(got), 1 + 2 * len(sc.DB_RECORDS))
+
+    def test_none_by_default_and_a_sites_own_key_wins(self):
+        self.assertEqual(self.dbd(), [])
+        got = self.dbd(slurm_db_keep_months=24, slurm_dbd_conf={"PurgeStepAfter": "6months"})
+        self.assertIn("PurgeStepAfter=6months", got)
+
+    def test_refused_where_it_cannot_mean_anything(self):
+        with self.assertRaises(sc.Error):
+            sc.slurm_dbd_retention(-1, "/a")
+        with self.assertRaises(sc.Error):
+            sc.slurm_dbd_retention(24, "relative")
+
+
 class Settings(unittest.TestCase):
     def test_a_later_layer_wins_and_null_leaves_a_key_out(self):
         out = sc.slurm_settings(

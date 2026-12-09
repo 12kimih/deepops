@@ -264,6 +264,19 @@
   tags:
     - always
 
+# slurmdbd writes the archive files itself, as SlurmUser. Not claimed: the files are the
+# records, kept whatever happens to the role.
+- name: Create the accounting archive directory
+  when: slurm_db_keep_months | int > 0
+  ansible.builtin.file:
+    path: "{{ slurm_db_archive_dir }}"
+    state: directory
+    owner: "{{ slurm_username }}"
+    group: "{{ slurm_username }}"
+    mode: "0700"
+  tags:
+    - config
+
 - name: Configure slurmdbd.conf
   diff: false  # the file holds a secret; --diff would print it
   ansible.builtin.template:
