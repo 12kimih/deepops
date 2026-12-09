@@ -1,6 +1,7 @@
 """Run the alert rule unit tests (alert-rules*.test.yml) with promtool."""
 
 import re
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,6 +9,12 @@ from pathlib import Path
 import yaml
 
 import promtool_runner
+
+sys.path.insert(0, str(promtool_runner.ROOT / "tests" / "lib"))
+import in_tree  # noqa: E402
+
+# A Prometheus duration (1d12h, 90m) in seconds: the filter's one reading of it.
+seconds = in_tree.load("plugins/filter/alertmanager.py", "alertmanager_filter").duration
 
 HERE = Path(__file__).resolve().parent
 # One file per evaluation interval: promtool evaluates every rule at the file's
@@ -34,14 +41,6 @@ KEEP_FIRING_EXEMPT = {
 KEEP_FIRING_EPISODE = {
     "NfsClientStalled": ("6h", "stalls of one cause come hours apart; each called the administrators"),
 }
-UNITS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800, "y": 31536000}
-
-
-def seconds(duration):
-    """A Prometheus duration (1d12h, 90m) in seconds."""
-    parts = re.findall(r"(\d+)(ms|[smhdwy])", duration)
-    assert parts and "".join(n + u for n, u in parts) == duration, duration
-    return sum(int(n) * UNITS[u] for n, u in parts)
 
 
 def all_groups():
@@ -150,11 +149,11 @@ class AlertRuleTests(unittest.TestCase):
     def test_power_policy_waits_span_several_runs(self):
         # The rules are static; the timer runs every power_policy_interval. A wait under
         # a few runs would page between two runs that set a switched setting back.
-        def seconds(span):
+        def timer_seconds(span):  # a systemd time span, the timer's interval
             number, unit = re.fullmatch(r"(\d+)\s*(s|min|m|h)?", str(span)).groups()
             return int(number) * {"h": 3600, "min": 60, "m": 60}.get(unit, 1)
 
-        interval = seconds(
+        interval = timer_seconds(
             yaml.safe_load((promtool_runner.ROOT / "roles/power_policy/defaults/main.yml").read_text())[
                 "power_policy_interval"
             ]

@@ -449,19 +449,16 @@ def rules_active(config):
     return out
 
 
-# Prometheus' duration units (its configuration docs, <duration>): ms, s, m, h, d, w, y.
-_SPAN = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800, "y": 31536000}
-_DURATION = re.compile(r"(\d+)(ms|[smhdwy])")
-
-
 def _seconds(span):
     """A rule file's duration ("15m", "1d", "1h30m", "500ms"; none: 0) in seconds, as
-    Prometheus reads it; anything else is refused."""
-    text = str(span or "")
-    if text and _DURATION.sub("", text):
-        raise SystemExit(f"site_facts: {text!r} is not a Prometheus duration")
-    total = sum(int(n) * _SPAN[unit] for n, unit in _DURATION.findall(text))
-    return int(total) if float(total).is_integer() else total
+    Prometheus reads it (plugins/filter/alertmanager.py duration, the one reading);
+    anything else is refused."""
+    if span in (None, ""):
+        return 0
+    try:
+        return _filter("alertmanager").duration(span)
+    except ValueError:
+        raise SystemExit(f"site_facts: {span!r} is not a Prometheus duration") from None
 
 
 def alert_rules():
