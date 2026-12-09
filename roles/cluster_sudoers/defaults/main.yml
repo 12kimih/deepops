@@ -65,7 +65,14 @@ cluster_sudoers_require_netgroup: true
 # A drop-in owned by a PACKAGE is never reported or pruned. Ownership is asked of
 # dpkg/rpm rather than matched against a list of names, so components installed later
 # are covered without being listed here.
+#
+# The grant this run itself becomes root by (the drop-in bootstrap-sudo.yml named after
+# the login Ansible comes in as) stays while sudo shows that login no other grant, and
+# a prune is made with a way back (roles/way_back): unless become works again over a
+# new connection afterwards, the host puts the removed drop-ins back by itself after
+# cluster_sudoers_way_back_seconds.
 cluster_sudoers_prune: false
+cluster_sudoers_way_back_seconds: 120
 
 # Additionally never reported or pruned -- files no package owns that must survive.
 # Exact basenames.

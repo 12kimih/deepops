@@ -241,12 +241,104 @@
       they are leftovers (a .dpkg-old backup, an editor file) rather than a risk.
   when: cluster_sudoers_inert | length > 0
 
+# Ansible's own way to root may be one of them: the grant bootstrap-sudo.yml wrote for
+# the login this run comes in as. It stays unless sudo shows the login another grant.
+# One that asks a password a run without -K cannot give is caught by the proof below.
+- name: Keep the grant this run becomes root by
+  when:
+    - cluster_sudoers_prune | bool
+    - cluster_sudoers_unmanaged | length > 0
+  block:
+    - name: Read the login this run becomes root from
+      ansible.builtin.command:
+        argv: [id, -un]
+      become: false
+      register: cluster_sudoers_login
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+
+    - name: Read the login's own grant and what sudo grants it
+      when:
+        - cluster_sudoers_login.stdout != 'root'
+        - (cluster_sudoers_login.stdout | sudoers_dropin_name) in cluster_sudoers_unmanaged
+      block:
+        - name: Read the login's own grant
+          ansible.builtin.slurp:
+            src: "/etc/sudoers.d/{{ cluster_sudoers_login.stdout | sudoers_dropin_name }}"
+          register: cluster_sudoers_login_rule
+
+        - name: Read what sudo grants the login
+          ansible.builtin.command:
+            argv: [sudo, -l, -U, "{{ cluster_sudoers_login.stdout }}"]
+          environment:
+            LC_ALL: C
+          register: cluster_sudoers_login_grants
+          changed_when: false
+          failed_when: false
+          check_mode: false  # read-only; --check needs the result
+
+    - name: Note the drop-ins to remove
+      ansible.builtin.set_fact:
+        cluster_sudoers_prune_now: >-
+          {{ cluster_sudoers_unmanaged | reject('eq', _own) | list if _only else cluster_sudoers_unmanaged }}
+      vars:
+        _own: "{{ cluster_sudoers_login.stdout | sudoers_dropin_name }}"
+        _only: >-
+          {{ cluster_sudoers_login_rule.content is defined
+             and not (cluster_sudoers_login_grants.stdout | default('')
+                      | sudoers_other_grant(cluster_sudoers_login_rule.content | b64decode)) }}
+
+    - name: Report the grant kept as this run's way to root
+      ansible.builtin.debug:
+        msg: >-
+          /etc/sudoers.d/{{ cluster_sudoers_login.stdout | sudoers_dropin_name }} stays: it is
+          the only grant sudo shows {{ cluster_sudoers_login.stdout }}, whom this run becomes
+          root as. Grant the login another way (cluster_sudoers_netgroup) first.
+      when: cluster_sudoers_prune_now | length < cluster_sudoers_unmanaged | length
+
+# Removed with a way back (roles/way_back): the host puts the drop-ins back by itself
+# unless become works again over a new connection afterwards. A grant the count above
+# could not see as the last (another drop-in removed here, a netgroup that does not
+# resolve) cannot cut the run off root for good.
 - name: Remove unmanaged sudoers drop-ins
-  ansible.builtin.file:
-    path: "/etc/sudoers.d/{{ item }}"
-    state: absent
-  loop: "{{ cluster_sudoers_unmanaged }}"
-  when: cluster_sudoers_prune | bool
+  when:
+    - cluster_sudoers_prune | bool
+    - cluster_sudoers_prune_now | default([]) | length > 0
+  vars:
+    way_back_name: deepops-sudoers-prune-way-back
+    way_back_dir: "{{ _cluster_sudoers_way_back_dir }}"
+    way_back_seconds: "{{ cluster_sudoers_way_back_seconds }}"
+    way_back_what: the drop-ins in /etc/sudoers.d
+    way_back_keep: >-
+      for f in {{ cluster_sudoers_prune_now | map('quote') | join(' ') }};
+      do cp -a -- "/etc/sudoers.d/$f" "$1/" || exit 1; done
+    way_back_restore: >-
+      for f in {{ cluster_sudoers_prune_now | map('quote') | join(' ') }};
+      do cp -a -- "$1/$f" /etc/sudoers.d/ || exit 1; done; echo "the removed drop-ins are back"
+  block:
+    - name: Refuse while an earlier removal is unfinished
+      ansible.builtin.include_role:
+        name: way_back
+        tasks_from: check
+
+    - name: Arm the way back of the removal
+      ansible.builtin.include_role:
+        name: way_back
+        tasks_from: arm
+
+    - name: Remove each drop-in
+      ansible.builtin.file:
+        path: "/etc/sudoers.d/{{ item }}"
+        state: absent
+      loop: "{{ cluster_sudoers_prune_now }}"
+
+    # A new connection, become included (the play's): sudo reads its rules every time.
+    - name: Prove this run still becomes root, and disarm the way back
+      ansible.builtin.include_role:
+        name: way_back
+        tasks_from: confirm
+        apply:
+          become: true
 
 # Catch a broken /etc/sudoers, or a drop-in this role does not own, before the play
 # ends. Only a parse error is fatal: visudo also exits non-zero for a drop-in whose

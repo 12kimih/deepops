@@ -17,7 +17,7 @@ upstreams:
       - id: drop-in-names
         text: sudo skips drop-in names that "end in '~' or contain a '.' character".
         source: "man:sudoers(5)"
-        code: [roles/cluster_sudoers/defaults/main.yml#cluster_sudoers_file, roles/cluster_sudoers/tasks/main.yml#Assert the sudoers filename is one sudo will actually read]
+        code: [roles/cluster_sudoers/defaults/main.yml#cluster_sudoers_file, roles/cluster_sudoers/tasks/main.yml#Assert the sudoers filename is one sudo will actually read, plugins/filter/sudoers.py#sudoers_dropin_name]
         verdict: conforms
       - id: no-mail
         text: 'mailerpath: "negate to prevent sudo from sending mail" (Defaults !mailerpath).'
