@@ -91,12 +91,13 @@ class ProjectFeature(RosterFeature):
         P = self.people
         try:
             if op == "new":
-                new, gid, read_gid = P.roster_project_new(
+                made = P.roster_project_new(
                     text, name, [req["user"], *req.get("owners", [])], req.get("purpose", ""),
                     members=req.get("members", []), viewers=req.get("viewers", []),
                     reserved=self.s["reserved_gids"], gid_min=self.s["gid_min"], place=req.get("place", "home"),
                 )  # fmt: skip
-                extra = f"\n- groups: {name} (gid {gid}), {name}{P.READ_SUFFIX} (gid {read_gid})"
+                new = made.text
+                extra = f"\n- groups: {name} (gid {made.gid}), {name}{P.READ_SUFFIX} (gid {made.read_gid})"
             elif op == "set":
                 new, extra = P.roster_project_set(text, name, req["login"], req.get("role")), ""
             elif op in ("join", "leave"):

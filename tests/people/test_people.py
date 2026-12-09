@@ -404,6 +404,31 @@ class Check(unittest.TestCase):
     def test_not_a_roster(self):
         self.assertTrue(people.check({"alice": {"uid": 1001}}))
 
+    def test_a_malformed_roster_is_reported_never_raised_on(self):
+        """A person or a list of names YAML read as something else: each is a problem
+        with where it is, not a crash of the deploy's check or the commit hook's."""
+        for mutate, problem in (
+            (lambda r: r["people"].update(eve="eve"), "people.eve: must be a mapping"),
+            (lambda r: r["people"].update(eve=[1002]), "people.eve: must be a mapping"),
+            (lambda r: r["people"]["bob"].update(roles=[{"a": 1}]), "people.bob.roles: must be a list of roles"),
+            (lambda r: r["people"]["bob"].update(roles="admin"), "people.bob.roles: must be a list of roles"),
+            (lambda r: r.update(several_accounts="admin"), "several_accounts: must be a list of roles"),
+            (lambda r: r.update(several_accounts=[{"a": 1}]), "several_accounts: must be a list of roles"),
+            (lambda r: r.update(attributes="slack"), "attributes: must be a list of person keys"),
+            (lambda r: r.update(member_keys=[["slack"]]), "member_keys: must be a list of person keys"),
+            (lambda r: r.update(reserved_logins=[True]), "reserved_logins: must be a list of names"),
+            (lambda r: r["roles"].update(admin="sudo"), "roles.admin: must be a mapping of description, requires"),
+            (lambda r: r["roles"]["docker"].update(requires=["admin"]), "roles.docker.requires: unknown role ['admin']"),
+            (lambda r: r["people"]["alice"].update(default_account=["admin"]),
+             "people.alice.default_account: ['admin'] is not one of its accounts"),
+            (lambda r: r["people"]["bob"].update({1: "x"}), "people.bob.1: unknown key"),
+            (lambda r: r.setdefault("projects", {}).update(
+                vision={"gid": 50001, "read_gid": 50002, "owners": ["alice", {"a": 1}]}),
+             "projects.vision.owners: YAML read it as a dict ({'a': 1}), not a name: write the login in quotes"),
+        ):  # fmt: skip
+            with self.subTest(problem=problem):
+                self.assertIn(problem, self.problems(mutate))
+
 
 class ExampleConfig(unittest.TestCase):
     """config.example's roster and accounting file make one consistent spec."""
@@ -513,15 +538,29 @@ class Edit(unittest.TestCase):
         no or on is a boolean; 1e3 is a number to the editor's 1.2."""
         text = self.before
         for login in ("no", "on", "yes", "1e3", "1.5", "2024-01-01", "a.b", "Ab", "1ab"):
-            text, _uid = people.roster_add(text, login, "team-a", slack="U0X")
+            text = people.roster_add(text, login, "team-a", slack="U0X").text
         read = yaml.safe_load(text)
         for login in ("no", "on", "yes", "1e3", "1.5", "2024-01-01", "a.b", "Ab", "1ab"):
             with self.subTest(login=login):
                 self.assertIn(login, read["people"])
         self.assertIn("  'no':\n", text)
         self.assertIn("  a.b:\n", text, "only what needs it is quoted")
-        text = people.roster_project_new(text, "vision", ["on"], gid_min=50001)[0]
+        text = people.roster_project_new(text, "vision", ["on"], gid_min=50001).text
         self.assertEqual(yaml.safe_load(text)["projects"]["vision"]["owners"], ["on"])
+
+    def test_a_new_uid_or_gid_is_no_id_the_roster_holds(self):
+        """A person's UID is also their own group's GID, so it never lands on a project's
+        group: the next UID after 49999 was 50000, the project's, and every add was refused."""
+        roster = (
+            "people:\n  alice: {uid: 49999}\nprojects:\n"
+            "  vision: {gid: 50000, read_gid: 50001, owners: [alice]}\n"
+        )
+        self.assertEqual(people.taken_ids(yaml.safe_load(roster), [7]), {49999, 50000, 50001, 7})
+        added = people.roster_add(roster, "bob", "team-a", reserved=[50002])
+        self.assertEqual(added.uid, 50003)
+        self.assertEqual(yaml.safe_load(added.text)["people"]["bob"]["uid"], 50003)
+        made = people.roster_project_new(added.text, "audio", ["bob"], gid_min=49998)
+        self.assertEqual((made.gid, made.read_gid), (49998, 50002), "around every UID and GID")
 
     def test_add_refuses_a_login_equal_to_another_but_for_case(self):
         with self.assertRaisesRegex(people.EditError, "people.alice: Alice differs only in case"):
@@ -603,6 +642,7 @@ people:
                 )
         self.assertTrue(any("no login has" in p for p in problems(ok, name="bob")))
         self.assertTrue(any("lowercase" in p for p in problems(ok, name="Bad_Name")))
+        self.assertTrue(any("lowercase" in p for p in problems(ok, name="vision\n")), "$ takes a newline")
 
     def test_a_project_lives_on_home_or_scratch(self):
         roster = yaml.safe_load(self.PROJECTS)
@@ -616,16 +656,17 @@ people:
         self.assertIn("projects.vision.place: one of home, scratch", people.project_problems(roster))
         with self.assertRaises(ValueError):
             people.people_projects_at(roster["projects"], "tape")
-        text, _, _ = people.roster_project_new(
+        text = people.roster_project_new(
             self.PROJECTS, "fast", ["alice"], gid_min=50000, place="scratch"
-        )
+        ).text
         self.assertEqual(yaml.safe_load(text)["projects"]["fast"]["place"], "scratch")
 
     def test_project_editors_keep_the_roster_valid(self):
-        text, gid, read_gid = people.roster_project_new(
+        made = people.roster_project_new(
             self.PROJECTS, "vision", ["alice"], "eval set", members=["bob"], reserved=[50000], gid_min=50000
         )
-        self.assertEqual((gid, read_gid), (50001, 50002), "the lowest free GIDs above the reserved")
+        self.assertEqual((made.gid, made.read_gid), (50001, 50002), "the lowest free GIDs above the reserved")
+        text = made.text
         proj = yaml.safe_load(text)["projects"]["vision"]
         self.assertEqual((proj["owners"], proj["members"], proj["purpose"]), (["alice"], ["bob"], "eval set"))
         text = people.roster_project_set(text, "vision", "carol", "viewers")

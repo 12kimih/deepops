@@ -119,10 +119,11 @@ class JoinFeature(RosterFeature):
         text, sha = self._read(self.s["roster"])
         accounts = self._accounts()
         try:
-            new, uid = self.people.roster_add(text, req["user"], req["account"], req.get("name"), req.get("slack"),
-                                              self.s["reserved"], accounts)  # fmt: skip
+            added = self.people.roster_add(text, req["user"], req["account"], req.get("name"), req.get("slack"),
+                                           self.s["reserved"], accounts)  # fmt: skip
         except self.people.EditError as e:
             raise Refused(str(e)) from None
+        new, uid = added.text, added.uid
         key = sshkeys.parse(req["key"])
         body = (f"Account request from Slack ({req.get('slack', '')}), approved in the admin channel.\n\n"
                 f"- login: {req['user']} (uid {uid})\n- account: {req['account']}\n"
