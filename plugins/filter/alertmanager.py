@@ -18,15 +18,19 @@ import re
 import yaml
 
 ROOT_REPEAT = "4h"
+# Prometheus' duration units (configuration.md, <duration>), Alertmanager's too.
 UNITS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800, "y": 31536000}
 
 
 def duration(text):
-    """A Prometheus duration (1d12h, 30s) in seconds."""
+    """A Prometheus duration (1d12h, 30s, 500ms) in seconds, an int when whole: the one
+    reading of one, for this filter, the docs' site facts and the rule tests. ValueError
+    for anything else."""
     parts = re.findall(r"(\d+)(ms|[smhdwy])", str(text))
     if not parts or "".join(n + u for n, u in parts) != str(text):
         raise ValueError(f"not a duration: {text!r}")
-    return sum(int(n) * UNITS[u] for n, u in parts)
+    total = sum(int(n) * UNITS[u] for n, u in parts)
+    return int(total) if float(total).is_integer() else total
 
 
 def alertmanager_repeat_seconds(text):
