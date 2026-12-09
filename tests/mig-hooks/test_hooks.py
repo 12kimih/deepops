@@ -18,8 +18,17 @@ from ansible_yaml import canonical, render, same_name  # noqa: E402
 from repo_scan import module  # noqa: E402
 
 ROOT = Path(os.environ.get("DEEPOPS_TEST_ROOT", Path(__file__).resolve().parents[2]))
-PLAY = canonical(yaml.safe_load((ROOT / "playbooks/nvidia-software/nvidia-mig.yml").read_text()))[0]
-APPLY = next(task for task in PLAY["tasks"] if same_name(task.get("name"), "Apply MIG configuration"))
+PLAYS = canonical(yaml.safe_load((ROOT / "playbooks/nvidia-software/nvidia-mig.yml").read_text()))
+PLAY = PLAYS[0]
+APPLY_PLAY = next(
+    p for p in PLAYS if any(same_name(t.get("name"), "Apply MIG configuration") for t in p["tasks"])
+)
+APPLY = next(task for task in APPLY_PLAY["tasks"] if same_name(task.get("name"), "Apply MIG configuration"))
+NOTE = next(
+    task
+    for task in PLAY["tasks"]
+    if same_name(task.get("name"), "Note whether a MIG layout is to be applied")
+)
 DEFAULTS = yaml.safe_load((ROOT / "roles/deploy_defaults/defaults/main.yml").read_text())
 
 
@@ -32,6 +41,8 @@ class Hooks(unittest.TestCase):
         variables = {**DEFAULTS, "inventory_dir": "/cfg", **values}
         for name, value in PLAY["vars"].items():  # the play's, in order, as Ansible would
             variables[name] = render(value, variables)
+        # The first play notes the configuration file; the second applies it.
+        variables["mig_selected_config"] = render(NOTE["set_fact"]["mig_selected_config"], variables)
         return [render(arg, variables) for arg in module(APPLY)[1]["argv"]]
 
     def test_the_packaged_hooks_and_the_selected_profile_reach_the_environment(self):
@@ -51,6 +62,41 @@ class Hooks(unittest.TestCase):
     def test_a_site_hooks_file_with_spaces_stays_one_argument(self):
         args = self.render({"mig_manager_hooks": "/etc/mig/custom hooks.yaml"})
         self.assertIn("--setenv=MIG_PARTED_HOOKS_FILE=/etc/mig/custom hooks.yaml", args)
+
+
+class Drained(unittest.TestCase):
+    """A layout change destroys the GPU instances jobs run in: only the nodes with one
+    pending go on, a batch at a time, each drained and empty first."""
+
+    def test_the_apply_runs_serially_on_pending_nodes_after_the_drain_check(self):
+        self.assertEqual(APPLY_PLAY["hosts"], "mig_pending")
+        self.assertEqual(APPLY_PLAY["serial"], "{{ maintenance_serial | default(1) }}")
+        self.assertEqual(APPLY_PLAY["max_fail_percentage"], 0)
+        names = [t.get("name") for t in APPLY_PLAY["tasks"]]
+        drained = APPLY_PLAY["tasks"][0]
+        self.assertEqual(drained["include_role"], {"name": "maintenance", "tasks_from": "require_drained"})
+        self.assertLess(0, names.index("Apply MIG configuration"))
+        self.assertNotIn("serial", PLAY, "the probe and the install stay parallel")
+
+    def test_a_node_joins_the_apply_only_with_a_change_pending(self):
+        group = next(t for t in PLAY["tasks"] if "group_by" in t)
+        self.assertEqual(group["group_by"]["key"], "mig_pending")
+        self.assertEqual(group["when"], "mig_change_pending | bool")
+        pending = NOTE["set_fact"]["mig_change_pending"]
+        base = {
+            "has_mig": {"rc": 0},
+            "mig_in_place": {"rc": 0},
+            "mig_config": {"changed": False},
+            "mig_config_file": "/etc/nvidia-mig-manager/config.yaml",
+            "mig_manager_hooks": "/etc/nvidia-mig-manager/hooks.yaml",
+            "mig_manager_profile": "all-1g.10gb",
+        }
+        env = " ".join(render(e, base) for e in NOTE["vars"]["mig_environment"])
+        done = {**base, **NOTE["vars"], "mig_persisted": {"stdout": env}}
+        self.assertFalse(render(pending, done))
+        self.assertTrue(render(pending, {**done, "mig_in_place": {"rc": 1}}))
+        self.assertTrue(render(pending, {**done, "mig_persisted": {"stdout": ""}}))
+        self.assertFalse(render(pending, {**done, "has_mig": {"rc": 1}}))
 
 
 if __name__ == "__main__":

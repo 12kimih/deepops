@@ -2,6 +2,13 @@
 # Install the NVIDIA MIG Manager tooling on all MIG-capable nodes and apply the
 # profile, mig_manager_profile (roles/deploy_defaults; override it in config/group_vars
 # or per node), from the package's mig-parted configuration or the site's own.
+#
+# Applying a layout destroys the GPU instances jobs run in. So the first play, on every
+# host at once, installs and works out where a change is pending (mig_pending); only
+# those nodes go on to the second, maintenance_serial at a time (default 1), and each
+# must be drained and empty in Slurm first (roles/maintenance require_drained; -e
+# maintenance_undrained_ok=true goes ahead anyway). A node whose GPUs already hold the
+# layout is never asked to drain.
 
 # Check if MIG capabilities and software on nodes
 - hosts: all
@@ -132,6 +139,64 @@
       check_mode: false  # read-only; --check needs the result
       when: has_mig.rc == 0
 
+    # A changed configuration is applied even when the GPUs match it, so the hook
+    # persists it for the boot-time reapply.
+    - name: Note whether a MIG layout is to be applied
+      ansible.builtin.set_fact:
+        mig_selected_config: "{{ mig_config_file }}"
+        mig_change_pending: >-
+          {{ has_mig.rc == 0
+             and (mig_in_place.rc != 0 or mig_config is changed
+                  or not (mig_persisted.stdout.split() is superset(mig_environment))) }}
+      vars:
+        mig_environment:
+          - MIG_PARTED_CONFIG_FILE={{ mig_config_file }}
+          - MIG_PARTED_HOOKS_FILE={{ mig_manager_hooks }}
+          - MIG_PARTED_SELECTED_CONFIG={{ mig_manager_profile }}
+
+    - name: Put the nodes with a pending MIG change in their own group
+      ansible.builtin.group_by:
+        key: mig_pending
+      changed_when: false
+      when: mig_change_pending | bool
+
+    # The site's own configuration once the site leaves it, where nothing is pending (the
+    # boot-time reapply names the package's already); a node with a change pending loses
+    # it after the apply below.
+    - name: Remove the site's former mig-parted configuration
+      ansible.builtin.file:
+        path: "{{ mig_manager_config }}"
+        state: absent
+      when:
+        - has_mig.rc == 0
+        - not mig_change_pending | bool
+        - mig_manager_config_src | length == 0
+        - mig_manager_config != mig_package_config
+  post_tasks:
+    - name: Record what this play deployed
+      ansible.builtin.include_role:
+        name: component_record
+        tasks_from: sources
+      vars:
+        component_record_sources_also: [facts, nvidia-mig-manager]
+
+# Only the nodes with a change pending, a batch at a time, each drained and empty first.
+- hosts: mig_pending
+  become: true
+  serial: "{{ maintenance_serial | default(1) }}"
+  max_fail_percentage: 0
+  roles:
+    - role: deploy_defaults
+  vars:
+    mig_package_config: /etc/nvidia-mig-manager/config.yaml
+  tasks:
+    - name: Require the node drained and empty before its MIG layout changes
+      ansible.builtin.include_role:
+        name: maintenance
+        tasks_from: require_drained
+      vars:
+        maintenance_change: the MIG layout change (mig_manager_profile {{ mig_manager_profile }})
+
     # As the package's own service applies it (service.sh): the configuration, hooks
     # and profile in the environment, so the apply-start hook persists all three for
     # the boot-time reapply. nvidia-mig-parted drives the same GPUs as the probe, so it
@@ -145,30 +210,18 @@
           - --pipe
           - --collect
           - --quiet
-          - "--setenv=MIG_PARTED_CONFIG_FILE={{ mig_config_file }}"
+          - "--setenv=MIG_PARTED_CONFIG_FILE={{ mig_selected_config }}"
           - "--setenv=MIG_PARTED_HOOKS_FILE={{ mig_manager_hooks }}"
           - "--setenv=MIG_PARTED_SELECTED_CONFIG={{ mig_manager_profile }}"
           - --
           - nvidia-mig-parted
           - apply
       register: mig_apply
-      # A changed configuration is applied even when the GPUs match it, so the hook
-      # persists it for the boot-time reapply.
-      when:
-        - has_mig.rc == 0
-        - >-
-          mig_in_place.rc != 0 or mig_config is changed
-          or not (mig_persisted.stdout.split() is superset(mig_environment))
-      vars:
-        mig_environment:
-          - MIG_PARTED_CONFIG_FILE={{ mig_config_file }}
-          - MIG_PARTED_HOOKS_FILE={{ mig_manager_hooks }}
-          - MIG_PARTED_SELECTED_CONFIG={{ mig_manager_profile }}
 
     - name: Assert MIG configuration was applied
       ansible.builtin.command: >-
         systemd-run --wait --pipe --collect --quiet --
-        nvidia-mig-parted assert -f {{ mig_config_file }}
+        nvidia-mig-parted assert -f {{ mig_selected_config }}
         -c {{ mig_manager_profile }}
       changed_when: false
       when:
@@ -177,12 +230,11 @@
 
     # The site's own configuration once the site leaves it: the boot-time reapply names
     # the package's now (applied above whenever it named another file).
-    - name: Remove the site's former mig-parted configuration
+    - name: Remove the site's former mig-parted configuration after the apply
       ansible.builtin.file:
         path: "{{ mig_manager_config }}"
         state: absent
       when:
-        - has_mig.rc == 0
         - mig_manager_config_src | length == 0
         - mig_manager_config != mig_package_config
 
@@ -192,7 +244,6 @@
       ansible.builtin.stat:
         path: /lib/systemd/system/nvidia-cdi-refresh.service
       register: mig_cdi_refresh
-      when: has_mig.rc == 0
 
     - name: Regenerate the CDI specification for the MIG layout
       systemd_unit:
@@ -201,10 +252,3 @@
       when:
         - mig_apply is changed
         - mig_cdi_refresh.stat.exists
-  post_tasks:
-    - name: Record what this play deployed
-      ansible.builtin.include_role:
-        name: component_record
-        tasks_from: sources
-      vars:
-        component_record_sources_also: [facts, nvidia-mig-manager]
