@@ -273,6 +273,13 @@ class Gate(unittest.TestCase):
         self.edit("conformance/app.yml", "until: 2026-12-10", "until: 2027-02-01")
         self.assertFails("open past its date 2026-12-31", today=datetime.date(2027, 1, 1), changed=None)
 
+    def test_an_until_yaml_reads_as_a_timestamp_is_its_day(self):
+        """A datetime beside the deadlines' dates raised a TypeError past every check."""
+        self.open_extra("        until: 2026-12-10 10:00:00\n")
+        self.assertFails("open past its date 2026-12-10", today=datetime.date(2026, 12, 11), changed=None)
+        self.edit("conformance/app.yml", "until: 2026-12-10 10:00:00", "until: soon")
+        self.assertFails("extra: until is a date (YYYY-MM-DD)")
+
     def test_past_its_date_it_fails_a_change_that_touches_its_component(self):
         self.open_extra()
         late = datetime.date(2027, 1, 6)
@@ -345,6 +352,8 @@ class Gate(unittest.TestCase):
         self.write("config.example/group_vars/all.yml", "---\napp_enable: true\n")
         self.assertFails("app is parked, but config.example switches it on (@all: {{ app_enable }})")
         self.write("config.example/inventory", "[all]\nnode1\n")
+        self.assertFails("config.example switches it on (node1: {{ app_enable }})")
+        self.write("config.example/group_vars/all.yml", '---\napp_enable: "on"\n')  # Ansible's bool: on
         self.assertFails("config.example switches it on (node1: {{ app_enable }})")
 
     def test_a_parked_registry_component_takes_the_registrys_switch(self):
