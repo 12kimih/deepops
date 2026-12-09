@@ -126,11 +126,8 @@
     state: present
     install_recommends: false
     update_cache: true
-    refuse: ["linux-image-"]
-    refuse_reason: >-
-      a new kernel comes on every node at once, in the maintenance upgrade
-      (playbooks/utilities/apt-upgrade.yml), which brings the driver's modules for it;
-      run that, then this playbook
+    refuse: "{{ nvidia_driver_kernel_images }}"
+    refuse_reason: "{{ nvidia_driver_kernel_refusal }}"
   register: nvidia_driver_install_archive
   when: nvidia_driver_install_method == 'ubuntu_repo'
 

@@ -1,6 +1,7 @@
 ---
 # A GPU host as the role leaves it, short of the kernel modules (a container runs the
-# host's kernel): the archive's userspace and tools, the persistence unit and the pin.
+# host's kernel): the driver's userspace and tools, the persistence unit, and what holds
+# the branch (the Ubuntu archive pin; Rocky 9's module stream, Rocky 10's version lock).
 - name: Prepare
   hosts: all
   become: true
@@ -10,15 +11,7 @@
         name: [nvidia-headless-no-dkms-580-server-open, nvidia-utils-580-server]
         install_recommends: false
         update_cache: true
-
-    - name: Write the role's persistence unit
-      ansible.builtin.copy:
-        dest: /etc/systemd/system/nvidia-persistenced.service
-        content: |
-          # roles/nvidia_driver: persistence mode on, started at boot
-          [Service]
-          ExecStart=/usr/bin/nvidia-persistenced --user nvidia-persistenced --persistence-mode --verbose
-        mode: "0644"
+      when: ansible_facts.os_family == 'Debian'
 
     - name: Write the role's archive pin
       ansible.builtin.copy:
@@ -28,4 +21,47 @@
           Package: *nvidia*:any
           Pin: origin developer.download.nvidia.com
           Pin-Priority: -1
+        mode: "0644"
+      when: ansible_facts.os_family == 'Debian'
+
+    - name: Hold the driver's branch and install its persistence daemon from the CUDA repository
+      when: ansible_facts.os_family == 'RedHat'
+      block:
+        - name: Add the CUDA repository
+          ansible.builtin.include_role:
+            name: package_repos
+            tasks_from: cuda
+
+        - name: Enable the branch's module stream (Rocky 9)
+          ansible.builtin.command: dnf -y module enable nvidia-driver:580-open
+          changed_when: true
+          when: ansible_facts.distribution_major_version == '9'
+
+        - name: Install dnf's versionlock plugin (Rocky 10)
+          ansible.builtin.dnf:
+            name: python3-dnf-plugin-versionlock
+          when: ansible_facts.distribution_major_version == '10'
+
+        - name: Write the role's branch lock (Rocky 10)
+          ansible.builtin.blockinfile:
+            path: /etc/dnf/plugins/versionlock.list
+            marker: "# {mark} roles/nvidia_driver: the driver branch (nvidia_driver_branch)"
+            block: |
+              nvidia-modprobe-3:580.*
+              nvidia-persistenced-3:580.*
+              libnvidia-cfg-3:580.*
+          when: ansible_facts.distribution_major_version == '10'
+
+        # libnvidia-cfg comes as a dependency: the removal takes it too.
+        - name: Install the persistence daemon and nvidia-modprobe
+          ansible.builtin.dnf:
+            name: [nvidia-persistenced, nvidia-modprobe]
+
+    - name: Write the role's persistence unit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/nvidia-persistenced.service
+        content: |
+          # roles/nvidia_driver: persistence mode on, started at boot
+          [Service]
+          ExecStart=/usr/bin/nvidia-persistenced --user nvidia-persistenced --persistence-mode --verbose
         mode: "0644"

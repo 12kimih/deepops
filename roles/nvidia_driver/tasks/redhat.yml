@@ -1,128 +1,153 @@
 ---
-# RHEL/Rocky: install the driver from NVIDIA's cuda-rhel repository using dnf
-# module streams. The "-open" stream + the nvidia-open meta installs the open
-# kernel modules; "-dkms" + cuda-drivers installs the proprietary modules.
-# https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/red-hat-enterprise-linux.html
-- name: Determine the NVIDIA driver module stream and package (RHEL/Rocky)
-  ansible.builtin.set_fact:
-    nvidia_driver_rhel_stream_resolved: >-
-      {{ nvidia_driver_rhel_module_stream if (nvidia_driver_rhel_module_stream | length > 0)
-         else 'nvidia-driver:' ~ nvidia_driver_branch
-              ~ ('-open' if (nvidia_driver_kernel_modules == 'open') else '-dkms') }}
-    nvidia_driver_rhel_package_resolved: >-
-      {{ nvidia_driver_rhel_package if (nvidia_driver_rhel_package | length > 0)
-         else ('nvidia-open' if (nvidia_driver_kernel_modules == 'open') else 'cuda-drivers') }}
-
-- name: Add the CUDA repository (RHEL/Rocky)
+# Rocky Linux 9 and 10: the driver from NVIDIA's CUDA network repository, step by step as
+# the Driver Installation Guide's Rocky Linux section gives it (conformance/nvidia_driver.yml):
+# Preparation (the running kernel's headers and development packages; CRB and EPEL, which
+# the driver's packages depend on), Network Repository Installation, the branch (a DNF
+# module stream on Rocky 9, a version lock on Rocky 10, vars/main.yml), then the full
+# driver's metapackage: nvidia-open for the open modules, cuda-drivers for the
+# proprietary ones (580 and older). The modules are built by DKMS for the running kernel,
+# or come prebuilt on a precompiled stream (nvidia_driver_rhel_module_stream).
+- name: Add the CUDA repository (RHEL family)
   ansible.builtin.include_role:
     name: package_repos
     tasks_from: cuda
 
-# CodeReady Builder / CRB provides build deps (e.g. dkms). On Rocky/Alma this is
-# enabled with dnf config-manager; on RHEL proper it is the codeready-builder
-# repo enabled via subscription-manager (override nvidia_driver_rhel_crb_repo).
-- name: Read the enabled repositories (RHEL/Rocky)
-  ansible.builtin.command:
-    argv: [dnf, -q, repolist, --enabled]
-  register: nvidia_driver_rhel_repos
-  changed_when: false
-  check_mode: false  # read-only; --check needs the result
+# "The NVIDIA driver rpm packages depend on other external packages ... only available on
+# third-party repositories, such as EPEL": CRB, then EPEL (roles/package_repos), for DKMS
+# and what it builds with. A precompiled stream needs neither.
+- name: Add EPEL and CodeReady Builder, which DKMS comes from
+  ansible.builtin.include_role:
+    name: package_repos
+    tasks_from: epel
+  when: nvidia_driver_rhel_dkms | bool
 
-- name: Enable the CodeReady Builder (CRB) repository (RHEL/Rocky)
-  change_command:
-    argv: [dnf, config-manager, --set-enabled, "{{ nvidia_driver_rhel_crb_repo }}"]
-  when: >-
-    nvidia_driver_rhel_crb_repo not in
-    (nvidia_driver_rhel_repos.stdout_lines | map('split') | map('first') | list)
-
-# Per the official guide, kernel-devel is pinned to the running kernel while
-# kernel-headers is the unversioned arch package (a single version that tracks
-# the userspace ABI, not the running kernel). Pinning kernel-headers to
-# ansible_facts.kernel can fail to resolve when no matching version is published.
-# https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/red-hat-enterprise-linux.html
-- name: Install matching kernel headers and development packages (RHEL/Rocky)
+# Installed first, at the running kernel's version, so DKMS builds for the kernel that
+# runs; kept in step by the maintenance upgrade (the matched metapackage is upgraded with
+# the kernel it names).
+- name: Install the running kernel's headers and development packages (RHEL family)
   repo_package:
     use: dnf
-    name:
-      - "kernel-devel-{{ ansible_facts.kernel }}"
-      - "kernel-headers"
+    name: ["{{ nvidia_driver_rhel_kernel_devel }}", kernel-headers]
     state: present
+    refuse: "{{ nvidia_driver_kernel_images }}"
+    refuse_reason: "{{ nvidia_driver_kernel_refusal }}"
+  when: nvidia_driver_rhel_dkms | bool
 
 # Gather installed packages so the purge can be skipped when the target driver is
 # already present. Without this guard the find/purge below would match the driver
 # this role just installed and remove it on every re-run, forcing a reboot loop.
-- name: Gather installed package facts (RHEL/Rocky)
+- name: Gather installed package facts (RHEL family)
   ansible.builtin.package_facts:
     manager: rpm
   when: nvidia_driver_purge_existing | bool
 
 # A switch: the target is not installed, or the installed one is of another branch
 # (nvidia-open / cuda-drivers carry no branch in their names).
-- name: Decide whether the driver switches (RHEL/Rocky)
+- name: Decide whether the driver switches (RHEL family)
   ansible.builtin.set_fact:
     nvidia_driver_switch: >-
-      {{ (nvidia_driver_rhel_package_resolved | trim) not in ansible_facts.packages
-         or ansible_facts.packages[nvidia_driver_rhel_package_resolved | trim][0].version is not match(nvidia_driver_branch ~ '\.') }}
+      {{ (nvidia_driver_rhel_target | trim) not in ansible_facts.packages
+         or ansible_facts.packages[nvidia_driver_rhel_target | trim][0].version is not match(nvidia_driver_branch ~ '\.') }}
   when: nvidia_driver_purge_existing | bool
 
-- name: Find pre-existing NVIDIA driver packages (RHEL/Rocky)
-  ansible.builtin.shell:
-    cmd: >-
-      rpm -qa --qf '%{NAME}\n' 'nvidia-*' 'kmod-nvidia-*' 'cuda-drivers*' 2>/dev/null
-      | grep -vE 'container' || true
-  register: nvidia_driver_existing_packages
-  changed_when: false
-  check_mode: false
+- name: Find the NVIDIA driver packages a switch removes (RHEL family)
+  ansible.builtin.include_tasks: installed.yml
   when:
     - nvidia_driver_purge_existing | bool
     - nvidia_driver_switch | bool
 
-- name: Remove the other NVIDIA driver packages (RHEL/Rocky)
+- name: Remove the other NVIDIA driver packages (RHEL family)
   ansible.builtin.include_tasks: purge.yml
   vars:
-    nvidia_driver_purge_target: "{{ nvidia_driver_rhel_package_resolved }}"
-    nvidia_driver_purge_packages: "{{ nvidia_driver_existing_packages.stdout_lines | default([]) }}"
+    nvidia_driver_purge_target: "{{ nvidia_driver_rhel_target }}"
+    nvidia_driver_purge_packages: "{{ nvidia_driver_found | default([]) if nvidia_driver_switch | default(false) | bool else [] }}"
 
-- name: Reset the NVIDIA driver dnf module (RHEL/Rocky)
-  change_command:
-    argv: [dnf, -y, module, reset, nvidia-driver]
-  when:
-    - nvidia_driver_purge_existing | bool
-    - nvidia_driver_switch | bool
+# Rocky 9: "When upgrading the driver to a different stream: dnf module reset
+# nvidia-driver; dnf module enable nvidia-driver:<stream>".
+- name: Select the driver branch's module stream (Rocky 9)
+  when: nvidia_driver_rhel_module_streams | bool
+  block:
+    - name: Reset the NVIDIA driver dnf module
+      change_command:
+        argv: [dnf, -y, module, reset, nvidia-driver]
+      when:
+        - nvidia_driver_purge_existing | bool
+        - nvidia_driver_switch | bool
 
-- name: Read the enabled NVIDIA driver module stream (RHEL/Rocky)
-  ansible.builtin.command:
-    argv: [dnf, -q, module, list, --enabled, nvidia-driver]
-  register: nvidia_driver_rhel_module
-  changed_when: false
-  failed_when: false  # none enabled yet: dnf says so and exits non-zero
-  check_mode: false  # read-only; --check needs the result
+    - name: Read the enabled NVIDIA driver module stream
+      ansible.builtin.command:
+        argv: [dnf, -q, module, list, --enabled, nvidia-driver]
+      register: nvidia_driver_rhel_module
+      changed_when: false
+      failed_when: false  # none enabled yet: dnf says so and exits non-zero
+      check_mode: false  # read-only; --check needs the result
 
-- name: Enable the NVIDIA driver dnf module stream (RHEL/Rocky)
-  change_command:
-    argv: [dnf, -y, module, enable, "{{ nvidia_driver_rhel_stream_resolved }}"]
-  when: >-
-    nvidia_driver_rhel_module.stdout is not search('(?m)^nvidia-driver\\s+'
-    ~ (nvidia_driver_rhel_stream_resolved.split(':') | last | regex_escape) ~ '\\s.*\\[e\\]')
+    - name: Enable the NVIDIA driver dnf module stream
+      change_command:
+        argv: [dnf, -y, module, enable, "{{ nvidia_driver_rhel_stream }}"]
+      when: >-
+        nvidia_driver_rhel_module.stdout is not search('(?m)^nvidia-driver\\s+'
+        ~ (nvidia_driver_rhel_stream.split(':') | last | regex_escape) ~ '\\s.*\\[e\\]')
 
-- name: Install the NVIDIA driver (RHEL/Rocky)
+# Rocky 10, a flat repository: the branch is a version lock (dnf's versionlock plugin,
+# "Make sure the python3-dnf-plugin-versionlock package is installed"). NVIDIA's lock
+# command, dnf versionlock *nvidia*<branch>*, locks the versions there are today; the
+# guide's alternative locks the branch: one line per package, "<name>-<epoch>:<branch>.*"
+# here, the form the plugin parses (NVIDIA's own example lines "libnvidia*3:575*" it
+# cannot: "could not parse pattern", dnf 4.20).
+- name: Lock the driver packages to the branch (Rocky 10)
+  when: not nvidia_driver_rhel_module_streams | bool
+  block:
+    - name: Install dnf's versionlock plugin
+      repo_package:
+        use: dnf
+        name: python3-dnf-plugin-versionlock
+        state: present
+
+    # Past the lock there is: the old branch's lock hides a new branch from the query.
+    - name: Read the branch's packages in the CUDA repository
+      ansible.builtin.command:
+        argv: >-
+          {{ ['dnf', '-q', '--disableplugin=versionlock', 'repoquery', '--qf', '%{name}-%{epoch}:' ~ nvidia_driver_branch ~ '.*']
+             + nvidia_driver_rhel_lock_selectors }}
+      register: nvidia_driver_rhel_branch_packages
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+
+    # An empty lock would let the newest branch in.
+    - name: Require the branch in the CUDA repository
+      ansible.builtin.fail:
+        msg: >-
+          The CUDA repository (package_repos_cuda_url) has no package of driver branch
+          {{ nvidia_driver_branch }}: check nvidia_driver_branch and the repository.
+      when:
+        - not ansible_check_mode
+        - nvidia_driver_rhel_branch_packages.stdout_lines | select | list | length == 0
+
+    - name: Lock the NVIDIA driver packages to the branch
+      ansible.builtin.blockinfile:
+        path: "{{ nvidia_driver_rhel_locklist }}"
+        marker: "{{ nvidia_driver_rhel_lock_marker }}"
+        block: "{{ nvidia_driver_rhel_branch_packages.stdout_lines | select | unique | sort | join('\n') }}"
+        create: true
+        owner: root
+        group: root
+        mode: "0644"
+
+- name: Install the NVIDIA driver (RHEL family)
   repo_package:
     use: dnf
-    name: "{{ nvidia_driver_rhel_package_resolved }}"
+    name: "{{ nvidia_driver_rhel_target }}"
     state: present
+    refuse: "{{ nvidia_driver_kernel_images }}"
+    refuse_reason: "{{ nvidia_driver_kernel_refusal }}"
   register: nvidia_driver_install
 
-# Fabric Manager (opt-in, NVSwitch HGX), branch-matched to the driver. Through 615 the
-# enabled stream's fm profile names the packages of its branch (nvidia-fabric-manager and
-# libnvidia-nscq-<branch> until 575, unversioned from 580); the 620 streams have no fm
-# profile and name them directly.
-# https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/optional-components.html
-- name: Install NVIDIA Fabric Manager and NSCQ (RHEL/Rocky)
+# Fabric Manager (opt-in, NVSwitch HGX), branch-matched to the driver
+# (nvidia_driver_rhel_fabricmanager_packages).
+- name: Install NVIDIA Fabric Manager and NSCQ (RHEL family)
   repo_package:
     use: dnf
-    name: >-
-      {{ ['@' ~ (nvidia_driver_rhel_stream_resolved | trim) ~ '/fm']
-         if nvidia_driver_branch | int <= 615
-         else ['nvidia-fabricmanager-direct', 'libnvidia-nscq'] }}
+    name: "{{ nvidia_driver_rhel_fabricmanager_packages }}"
     state: present
   when: nvidia_driver_fabricmanager | bool

@@ -29,7 +29,7 @@ full). Removed earlier, its dependencies, the running driver among them, would g
 come back. Everything else (the branch's shared packages, branchless ones such as
 libnvidia-egl-wayland1) stays.
 
-The packages among apt names that put an NVIDIA kernel module on disk (a preview's
+The packages among apt or dnf names that put an NVIDIA kernel module on disk (a preview's
 installs: a reboot follows only those):
     {{ names | nvidia_module_packages }}   -> ["linux-modules-nvidia-580-server-open-generic", ...]
 """
@@ -81,14 +81,17 @@ def nvidia_module_on_disk(version, license_text):
 
 
 # Packages that put an NVIDIA kernel module on disk: the archive's prebuilt modules and
-# the objects linked at install, and every DKMS package (the archive's nvidia-dkms-*, the
-# CUDA repository's nvidia-kernel-open-dkms and nvidia-dkms-*). What the userspace,
-# X driver and libraries bring needs no reboot.
-_MODULE_PREFIXES = ("linux-modules-nvidia-", "linux-objects-nvidia-")
+# the objects linked at install, every DKMS package (the archive's nvidia-dkms-*, the
+# CUDA repository's nvidia-kernel-open-dkms and nvidia-dkms-*), and on the RHEL family
+# the CUDA repository's kmod-nvidia-open-dkms, kmod-nvidia-latest-dkms and the prebuilt
+# kmod-nvidia-<version>-<kernel> (Red Hat's kmod-nvidia-open). What the userspace, X
+# driver and libraries bring needs no reboot.
+_MODULE_PREFIXES = ("linux-modules-nvidia-", "linux-objects-nvidia-", "kmod-nvidia-")
 
 
 def nvidia_module_packages(names):
-    """The NAMES (apt names, an arch suffix allowed) that install an NVIDIA kernel module."""
+    """The NAMES (apt or dnf names, an arch suffix allowed) that install an NVIDIA kernel
+    module."""
     found = []
     for package in names or []:
         name = str(package).split(":", 1)[0]

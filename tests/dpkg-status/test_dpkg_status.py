@@ -170,7 +170,7 @@ class Readers(unittest.TestCase):
         self.assertEqual(got, ["libc6"])
 
     def test_the_driver_and_kernel_readers(self):
-        found = task("roles/nvidia_driver/tasks/absent.yml", "Note the driver's packages on the host")
+        found = task("roles/nvidia_driver/tasks/installed.yml", "Note the driver's packages on the host")
         got = render(found["set_fact"]["nvidia_driver_found"], {
             "nvidia_driver_query": self.lines("ii  nvidia-driver-580-server-open 580\nun  nvidia-common \n"),
             "ansible_facts": {"os_family": "Debian"},
