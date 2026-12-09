@@ -306,10 +306,11 @@ ansible-playbook -K playbooks/slurm-cluster/slurm-cluster-rename.yml
 
 It refuses unless every host already holds `slurm_munge_key_file`'s key. It drains every
 partition, so nothing new is submitted while the name changes, then refuses unless no job
-is left unfinished (let the jobs end, or cancel them, and run it again); a refusal puts
-each partition back as it was. Then it takes a backup, adds the new cluster to
-accounting, stops `slurmctld`, sets the old `clustername` file aside (kept as
-`clustername.<old name>.<time>`), deploys the controller under the new name (the
+is left unfinished (let the jobs end, or cancel them, and run it again). Then it takes a
+backup, adds the new cluster to accounting, stops `slurmctld` on every controller (a
+backup controller left running would take over on the old name's state), and sets the
+old `clustername` file aside (kept as `clustername.<old name>.<time>`); a failure up to
+there starts every `slurmctld` again and puts each partition back as it was. It then deploys the controller under the new name (the
 accounting associations from `slurm_accounting_file` are created for it), and restarts
 `slurmd` and `sackd`, which fetch the new configuration, and checks that each node runs
 on it (its copy names the new cluster, and `slurmctld` holds each `slurmd`'s
