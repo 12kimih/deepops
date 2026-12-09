@@ -1624,11 +1624,11 @@ Why: A hung GPU: fully busy with no job holding it and no memory in use (no proc
 
 Slurm GPU allocation data on {host} is stale or unreadable (severity `warning`, after `5m`)
 
-`systemctl status slurm-gpu-metrics` and `journalctl -u slurm-gpu-metrics` on the host say why; GpuBusyWithoutJob is off meanwhile.
+`systemctl status slurm-gpu-metrics` and `journalctl -u slurm-gpu-metrics` on the host say why; GpuBusyWithoutJob is off meanwhile. A writer that publishes no slurm_metrics_max_age_seconds predates it: rerun the slurm_metrics play there.
 
 Evidence: Last written, Textfile errors, Units, Host up for.
 
-Why: The textfile error counts only on the host that writes the allocation data.
+Why: The textfile error counts only on the host that writes the allocation data. Stale past the age the writer publishes with it (its interval's, roles/slurm_metrics).
 
 ### SlurmGpuMetricsNeverReported
 

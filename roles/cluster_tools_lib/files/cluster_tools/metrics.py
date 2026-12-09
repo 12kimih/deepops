@@ -11,6 +11,9 @@ Slurm's own exporters report jobs and nodes, not which GPU each job holds. This 
                                        when (Slurm's reason_changed_at), Slurm's reason,
                                        and whose doing it is (out_kind)
   slurm_metrics_updated_timestamp_seconds   when this data was read from Slurm
+  slurm_metrics_max_age_seconds        how old that may grow before the data counts as
+                                       stale (--max-age, from the timer's interval): the
+                                       alerts compare with it, so any interval holds
 so a dashboard can show who holds which GPU, and an alert can compare DCGM utilisation
 with allocation (a busy GPU no job holds). Label names avoid those the scrape attaches
 itself, which would be renamed exported_*: `job` and `instance` (Prometheus's own) and
@@ -64,13 +67,21 @@ def out_kind(state, reason):
     return "down" if down else "fault" if FAULT.match(reason) else "hand"
 
 
-def textfile(jobs_data, nodes_data, now=None):
+# The age past which the data is stale when no --max-age is given: five runs of the
+# default one-minute timer.
+MAX_AGE = 300
+
+
+def textfile(jobs_data, nodes_data, now=None, max_age=MAX_AGE):
     """The metrics for a `scontrol -d --json show jobs` and a `show nodes` reply, read
-    at NOW (default: the current time)."""
+    at NOW (default: the current time), stale once MAX_AGE seconds old."""
     lines = [
         "# HELP slurm_metrics_updated_timestamp_seconds When this data was read from Slurm.",
         "# TYPE slurm_metrics_updated_timestamp_seconds gauge",
         series("slurm_metrics_updated_timestamp_seconds", {}, int(time.time() if now is None else now)),
+        "# HELP slurm_metrics_max_age_seconds How old this data may grow before it is stale.",
+        "# TYPE slurm_metrics_max_age_seconds gauge",
+        series("slurm_metrics_max_age_seconds", {}, int(max_age)),
         "# HELP slurm_gpu_allocated 1 for each GPU a job holds.",
         "# TYPE slurm_gpu_allocated gauge",
     ]
@@ -118,13 +129,25 @@ def textfile(jobs_data, nodes_data, now=None):
     return "\n".join(lines) + "\n"
 
 
+USAGE = "usage: metrics [--max-age SECONDS] PATH  (a node_exporter textfile, e.g. .../slurm-gpu.prom)"
+
+
 def main(argv=None):
-    argv = sys.argv[1:] if argv is None else argv
+    argv = list(sys.argv[1:] if argv is None else argv)
+    max_age = MAX_AGE
+    if argv[:1] == ["--max-age"]:
+        if len(argv) < 2 or not argv[1].isdigit() or int(argv[1]) <= 0:
+            print(USAGE, file=sys.stderr)
+            return CANNOT_RUN
+        max_age, argv = int(argv[1]), argv[2:]
     if len(argv) != 1 or argv[0].startswith("-"):
-        print("usage: metrics PATH  (a node_exporter textfile, e.g. .../slurm-gpu.prom)", file=sys.stderr)
+        print(USAGE, file=sys.stderr)
         return CANNOT_RUN
     return run_main(
-        "metrics", lambda: write_atomic(argv[0], textfile(slurm.load("jobs_detail"), slurm.load("nodes")))
+        "metrics",
+        lambda: write_atomic(
+            argv[0], textfile(slurm.load("jobs_detail"), slurm.load("nodes"), max_age=max_age)
+        ),
     )
 
 

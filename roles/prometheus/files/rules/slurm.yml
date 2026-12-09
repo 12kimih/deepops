@@ -110,13 +110,15 @@ groups:
       # The GPUs no Slurm job holds, on nodes in service, while the allocation data is
       # fresh: the one definition the alerts on GPUs outside Slurm read. Never a drained
       # node: maintenance (a DCGM diagnostic, a burn-in) uses its GPUs outside Slurm on
-      # purpose; and a stale allocation file must never page.
+      # purpose; and a stale allocation file must never page. Fresh is younger than the
+      # age its writer publishes (slurm_metrics_max_age_seconds, from its interval): a
+      # fixed bound under a longer interval read every file as stale.
       - record: host_device:slurm_gpu_unheld:info
         expr: |
           max by (host, device) (host_gpu:dcgm_slurm_device:info)
           unless on (host, device) host_device:slurm_gpu_allocated:max
           unless on (host) label_replace(max by (node) (slurm_node_drain) == 1, "host", "$1", "node", "(.*)")
-          and on () (time() - max(slurm_metrics_updated_timestamp_seconds) < 300)
+          and on () count(time() - slurm_metrics_updated_timestamp_seconds < slurm_metrics_max_age_seconds)
       - alert: GpuBusyWithoutJob
         expr: |
           host_device:dcgm_busy_ratio:max > 0
@@ -228,11 +230,13 @@ groups:
           #   slurm_node()
           evidence: "Busy: {{ $value | humanizePercentage }}. Memory in use: {{ with printf `host_device:dcgm_fb_used_bytes:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize1024 }}B{{ end }}{{ else }}no data{{ end }}. Power: {{ with printf `host_device:dcgm_power_watts:max{host=%q, device=%q}` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} W{{ end }}{{ else }}no data{{ end }}. Last held by: {{ with printf `topk(1, max_over_time(timestamp(host_device:slurm_gpu_allocated:max{host=%q, device=%q})[6h:1m]))` $labels.host $labels.device | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} job {{ $s.Labels.job_id }} until {{ $s.Value | humanizeTimestamp }}{{ end }}{{ else }}no job in 6h{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
-      # The textfile error counts only on the host that writes the allocation data.
+      # The textfile error counts only on the host that writes the allocation data. Stale
+      # past the age the writer publishes with it (its interval's, roles/slurm_metrics).
       - alert: SlurmGpuMetricsStale
         expr: |
-          time() - slurm_metrics_updated_timestamp_seconds > 300
+          time() - slurm_metrics_updated_timestamp_seconds > slurm_metrics_max_age_seconds
           or (node_textfile_scrape_error > 0 and on (instance) slurm_metrics_updated_timestamp_seconds)
+          or (slurm_metrics_updated_timestamp_seconds unless on (instance) slurm_metrics_max_age_seconds)
         for: 5m
         keep_firing_for: 15m
         labels: {severity: warning}
@@ -240,7 +244,9 @@ groups:
           summary: "Slurm GPU allocation data on {{ $labels.host }} is stale or unreadable"
           description: >-
             `systemctl status slurm-gpu-metrics` and `journalctl -u slurm-gpu-metrics` on
-            the host say why; GpuBusyWithoutJob is off meanwhile.
+            the host say why; GpuBusyWithoutJob is off meanwhile. A writer that publishes
+            no slurm_metrics_max_age_seconds predates it: rerun the slurm_metrics play
+            there.
           # evidence: rows('Last written', 'time() - slurm_metrics_updated_timestamp_seconds{host=%q}', '{value:duration} ago', by='host');
           #   rows('Textfile errors', 'node_textfile_scrape_error{host=%q}', '{value}', by='host');
           #   units('slurm-gpu-metrics|slurmctld');
