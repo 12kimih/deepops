@@ -137,13 +137,19 @@ network while running. See [bmc.md](../deepops/bmc.md#when-the-head-node-does-no
 ## Unmanaged drop-ins
 
 `playbooks/bootstrap/bootstrap-sudo.yml` grants permanent passwordless root to
-**whoever runs it**, on every host it touches, as `/etc/sudoers.d/<their-name>`. Such a
-file grants root independently of any group, so `getent group sudo` does not show it.
-It is therefore run by hand on a new node only, never as part of the cluster deploy
-playbooks, and the grant is removed once the node is in the cluster.
+**whoever runs it**, on every host it touches, as `/etc/sudoers.d/<their-name>` (each
+character but letters, digits, `_` and `-` made `_`: sudo skips a name with a dot).
+Such a file grants root independently of any group, so `getent group sudo` does not
+show it. It is therefore run by hand on a new node only (`-l <new-node>`; it refuses to
+run without a limit), never as part of the cluster deploy playbooks, and the grant is
+removed once the node is in the cluster.
 
 `cluster_sudoers` **reports** every drop-in it did not write, on every run. Set
-`cluster_sudoers_prune: true` to delete them, after reviewing the reported list.
+`cluster_sudoers_prune: true` to delete them, after reviewing the reported list. The
+grant of the login the run itself comes in as stays while `sudo -l -U <login>` shows it
+no other grant, and every prune is made with a way back: unless `become` works again
+over a new connection afterwards, the host puts the removed drop-ins back by itself
+after `cluster_sudoers_way_back_seconds` (120).
 
 Two things are never touched:
 

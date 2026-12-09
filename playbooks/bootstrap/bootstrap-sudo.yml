@@ -8,8 +8,23 @@
 #   ansible-playbook -K -l <new-node> playbooks/bootstrap/bootstrap-sudo.yml
 #
 # Remove the grant once the node is in the cluster: cluster_sudoers_prune deletes
-# drop-ins it did not write (roles/cluster_sudoers).
+# drop-ins it did not write (roles/cluster_sudoers), but keeps the one of the login a
+# run comes in as while sudo shows that login no other grant.
+#
+# The file is named after the login, each character but A-Z a-z 0-9 _ - made "_": sudo
+# skips a name with a dot (sudoers(5)), so first.last's grant would have been silently
+# ignored (plugins/filter/sudoers.py, sudoers_dropin_name).
 - hosts: all
+  pre_tasks:
+    # A personal NOPASSWD grant on every host of the inventory is never meant.
+    - name: Refuse to run without a limit
+      ansible.builtin.assert:
+        that: ansible_limit is defined and ansible_limit | length > 0
+        fail_msg: >-
+          bootstrap-sudo.yml grants passwordless sudo to whoever runs it: name the new
+          nodes with -l <new-node>.
+        quiet: true
+      run_once: true
   roles:
     - role: proxy_defaults
   tasks:
@@ -45,7 +60,7 @@
     - name: "Grant password-less sudo to user \"{{ ansible_facts.env.SUDO_USER | default(ansible_facts.env.USER) }}\""
       ansible.builtin.copy:
         content: "{{ ansible_facts.env.SUDO_USER | default(ansible_facts.env.USER) }} ALL=(ALL) NOPASSWD:ALL\n"
-        dest: "/etc/sudoers.d/{{ ansible_facts.env.SUDO_USER | default(ansible_facts.env.USER) }}"
+        dest: "/etc/sudoers.d/{{ ansible_facts.env.SUDO_USER | default(ansible_facts.env.USER) | sudoers_dropin_name }}"
         owner: root
         group: root
         mode: "0440"

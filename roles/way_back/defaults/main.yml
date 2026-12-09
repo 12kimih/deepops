@@ -20,7 +20,8 @@
 # next run refuses (check) until an operator has read what the rollback left. The timer
 # is the host's own (systemd-run), so a session that ends cannot take the way back with it.
 # A converged run, which changes nothing, never arms one: the caller includes arm and
-# confirm only for a change. roles/netplan and roles/nft_table use it.
+# confirm only for a change. roles/netplan, roles/nft_table and roles/cluster_sudoers
+# (a prune, proven by become) use it.
 
 # The transient unit's name (<name>.timer, <name>.service).
 way_back_name: ""
