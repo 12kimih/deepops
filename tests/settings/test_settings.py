@@ -103,6 +103,36 @@ class Resolution(unittest.TestCase):
         self.assertEqual(got["x_inv_host"], 1)
         self.assertNotIn("inventory_dir", got)
 
+    def test_only_the_files_ansible_reads_are_vars(self):
+        """A backup, a note or a hidden file beside the vars was read as the group's own,
+        and every file of NAME, NAME.yml and NAME.yaml, where Ansible reads the first."""
+        files = {
+            "group_vars/all/main.yml": "a: 1\n",
+            "group_vars/all/more": "b: 1\n",
+            "group_vars/all/sub/deep.json": "c: 1\n",  # YAML, as Ansible reads a .json
+            "group_vars/all/main.yml~": "a: backup\n",
+            "group_vars/all/README.md": "a: note\n",
+            "group_vars/all/.hidden.yml": "a: hidden\n",
+            "group_vars/all/old.d/x.yml": "a: in a directory with an extension\n",
+            "group_vars/all.yml": "a: shadowed by the directory all/\n",
+            "group_vars/child.yml~": "a: backup\n",
+            "group_vars/child.yaml": "d: 1\n",
+            "group_vars/child.json": '{"d": 2}\n',
+            "host_vars/gpu1.example.org": "e: 1\n",
+            "host_vars/notes.md": "f: 1\n",
+        }  # fmt: skip
+        self.assertEqual(S.var_files(sorted(files)), {
+            "group_vars/all/main.yml": ("group", "all"),
+            "group_vars/all/more": ("group", "all"),
+            "group_vars/all/sub/deep.json": ("group", "all"),
+            "group_vars/child.yaml": ("group", "child"),
+            "host_vars/gpu1.example.org": ("host", "gpu1.example.org"),
+            "host_vars/notes.md": ("host", "notes.md"),  # a host of that name would read it
+        })  # fmt: skip
+        c = self.config({"inventory": "[child]\nh1\n", **files})
+        got = {k: v for k, (v, _) in c.resolve("h1", owned()).items()}
+        self.assertEqual({k: got.get(k) for k in "abcd"}, {"a": 1, "b": 1, "c": 1, "d": 1})
+
     def test_dashed_group_names_keep_their_children(self):
         c = self.config({"inventory": "[slurm-node]\nh1\n[slurm-cluster:children]\nslurm-node\n"})
         self.assertEqual(c.hosts["h1"], ["all", "slurm-cluster", "slurm-node"])

@@ -21,6 +21,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
+import settings  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = Path(os.environ.get("DEEPOPS_CONFIG_DIR", ROOT / "config"))
@@ -37,27 +38,15 @@ class Vaulted(str):
 Loader.add_constructor("!vault", lambda loader, node: Vaulted(loader.construct_scalar(node)))
 
 
-SUFFIXES = ("", ".yml", ".yaml", ".json")
-
-
 def var_files(kind, name=None):
-    """The files Ansible reads for KIND (group_vars, host_vars) and NAME: the file NAME
-    itself, whatever its name holds after a dot (a host gpu1.example.org), NAME.yml,
-    NAME.yaml, NAME.json, or the files of the directory NAME/; every name when None."""
+    """The files Ansible reads for KIND (group_vars, host_vars) and NAME (a host or a
+    group; every name when None), by settings.var_files, the one rule of them: never a
+    backup, a hidden file or a note beside the vars."""
     base = CONFIG / kind
     if not base.is_dir():
         return []
-    if name:
-        candidates = [base / name, *(base / (name + suffix) for suffix in SUFFIXES if suffix)]
-    else:
-        candidates = [p for p in sorted(base.iterdir()) if p.is_dir() or p.suffix in SUFFIXES]
-    files = []
-    for path in candidates:
-        if path.is_dir():
-            files += sorted(p for p in path.rglob("*") if p.is_file() and p.suffix in SUFFIXES)
-        elif path.is_file():
-            files.append(path)
-    return files
+    rels = sorted(p.relative_to(CONFIG).as_posix() for p in base.rglob("*") if p.is_file())
+    return [CONFIG / rel for rel, (_, entity) in settings.var_files(rels).items() if name in (None, entity)]
 
 
 def vaulted_in(files, name):
