@@ -17,6 +17,12 @@ slack_members: "{{ people | people_attr('slack') }}"
 # looked up); a notice sent to an address in it names that login.
 slack_email_domain: ""
 
+# How the cluster tells a person of a rule (a notice, a warning, a cancel): slack, a DM
+# through the bot token; or email, which no role sends yet: slurm_usage_report refuses it
+# until one does (docs/deepops/multi-cluster.md). The user docs say it (site.json
+# services.notify, scripts/docs/site_facts.py).
+cluster_notify_medium: slack
+
 # The channels by what they are for, and the language the cluster writes there
 # (cluster_tools.slack.LANGUAGE; a DM to a person is Korean):
 #   status    what everyone may look at: the hourly and weekly GPU usage, storage (Korean)

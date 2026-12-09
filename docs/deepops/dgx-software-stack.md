@@ -12,60 +12,31 @@ The role has two implementation paths:
 
 | Base OS | DGX software path | Notes |
 | ------- | ----------------- | ----- |
-| Ubuntu 22.04 | DGX OS 6 software stack | Uses the official DGX OS 6 repository archive and system-specific packages. |
 | Ubuntu 24.04 | DGX OS 7 software stack | Uses the official DGX OS 7 repository archive and unified `nvidia-system-*` packages. |
 | Ubuntu 26.04 | DGX OS 7 software stack | No dedicated DGX OS yet; follows the DGX OS 7 (24.04) path. |
-| Red Hat Enterprise Linux 8 / Rocky Linux 8 | DGX Software for RHEL 8 | Uses the official NVIDIA repository setup RPM and DGX configuration groups. |
 | Red Hat Enterprise Linux 9 / Rocky Linux 9 | DGX Software for RHEL 9 | Uses the official NVIDIA repository setup RPM and DGX configuration groups. |
 
-The legacy DGX OS 4/5 (Ubuntu 18.04/20.04) and RHEL 7 paths have been removed; the
-role now fails on Ubuntu older than 22.04 and on RHEL-family majors older than 8.
-
-The EL8 work addresses GitHub issue
-[#1120](https://github.com/NVIDIA/deepops/issues/1120).
+The DGX OS 4 to 6 (Ubuntu 18.04 to 22.04) and RHEL 7 and 8 paths have been removed
+([Platforms](platforms.md)); the role stops on any release its tables do not name. The
+Red Hat path is not yet ported to Rocky Linux ([Platforms](platforms.md)).
 
 ## Official References
 
-- [Installing DGX Software on Ubuntu](https://docs.nvidia.com/dgx/dgx-os-6-user-guide/installing_on_ubuntu.html)
 - [Customizing Ubuntu Installation with DGX Software](https://docs.nvidia.com/dgx/dgx-os-7-user-guide/installing_on_ubuntu.html)
-- [DGX Software for Red Hat Enterprise Linux 8 Installation Guide](https://docs.nvidia.com/dgx/dgx-rhel8-install-guide/index.html)
-- [DGX Software for Red Hat Enterprise Linux 8 Release Notes](https://docs.nvidia.com/dgx/dgx-rhel8-sw-release-notes/index.html)
 - [DGX Software for Red Hat Enterprise Linux 9 User Guide](https://docs.nvidia.com/dgx/dgx-el9-user-guide/index.html)
 
-## Ubuntu 22.04 / DGX OS 6
-
-The role follows the DGX OS 6 guide:
-
-1. Install the DGX repository files from
-   `https://repo.download.nvidia.com/baseos/ubuntu/jammy/dgx-repo-files.tgz`.
-2. Install the system-specific DGX configuration and tools packages.
-3. Install `linux-tools-nvidia` and `nvidia-peermem-loader`.
-4. Optionally install the NVIDIA driver, Docker/NVIDIA Container Toolkit, NVSM,
-   serial-over-LAN, logrotate, and additional DGX OS administration/development
-   packages.
-
-The default driver branch is `550`, matching the DGX OS 6 examples. The switches on
-this page are role defaults (`roles/nvidia-dgx/defaults/main.yml`), so set them in
-`config/group_vars` like any other setting:
-
-```yaml
-dgx_os6_driver_branch: "580"
-```
-
-## Red Hat Enterprise Linux 8 and 9
+## Red Hat Enterprise Linux 9
 
 The role follows the official Red Hat DGX software guides:
 
 1. Optionally enable the required Red Hat subscription repositories on RHEL.
    This is skipped automatically on Rocky Linux.
-2. Install the NVIDIA DGX repository setup RPM for EL8 or EL9.
+2. Install the NVIDIA DGX repository setup RPM for EL9.
 3. Install the DGX configuration group for the detected DGX platform.
 4. Optionally install the NVIDIA driver module and support packages.
-5. Optionally install Docker CE and the NVIDIA Container Runtime group.
+5. Optionally install the NVIDIA Container Runtime group.
 
-The default driver stream uses DKMS on EL8 so current EL8 minor kernels can
-build a matching NVIDIA kernel module: `525-dkms` on most EL8 systems,
-`535-dkms` on EL8 DGX H100, and `580` on EL9. EL9 NVSwitch systems install the
+The default driver stream is `580`; NVSwitch systems install the
 open-kernel-module stream by default. Override the branch when a validated DGX
 release note calls for another stream:
 

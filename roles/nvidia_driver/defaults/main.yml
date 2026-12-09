@@ -103,5 +103,5 @@ nvidia_driver_persistenced: true
 # https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/index.html
 nvidia_driver_fabricmanager: false
 
-# RHEL/Rocky: the CodeReady Builder / CRB repository name (powertools on EL8, crb on EL9+).
-nvidia_driver_rhel_crb_repo: "{{ 'powertools' if ansible_facts.distribution_major_version | int == 8 else 'crb' }}"
+# Rocky Linux: the CodeReady Builder repository's name.
+nvidia_driver_rhel_crb_repo: crb

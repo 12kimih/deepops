@@ -6,12 +6,9 @@ galaxy_info:
   description: Let only the cluster's networks and the open ports reach a host, with nftables
   license: BSD-3-Clause
   min_ansible_version: "2.17"
-  platforms:
-    - name: Ubuntu
-      versions: [jammy, noble]
-    - name: EL
-      versions: ["8", "9"]
 dependencies:
+  - role: platforms
+    vars: {platforms_role: ingress_policy}
   - role: network_defaults  # cluster_networks, cluster_trusted_sources, cluster_hosts
   - role: deepops_paths  # deepops_sysctl_prefix
   - role: cluster_tools_lib  # the neighbour metrics program

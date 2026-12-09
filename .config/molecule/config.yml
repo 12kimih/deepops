@@ -8,8 +8,11 @@ dependency:
 driver:
   name: docker
 platforms:
-  # Ubuntu 24.04 with systemd as PID 1, as on the nodes, so services start and restart
-  # as in a deploy. Never privileged: a privileged container sees the host's devices
+  # One platform: the run's, from deepops_platforms (roles/platforms/vars/main.yml), whose
+  # image scripts/deepops/molecule.py gives as DEEPOPS_MOLECULE_IMAGE (each pinned there by
+  # digest): every scenario runs on each platform its role is ported to, systemd as PID 1,
+  # as on the nodes, so services start and restart as in a deploy. Never privileged: a
+  # privileged container sees the host's devices
   # and kernel, and a role then configures the real hardware (the bmc scenario once set
   # the Docker host's own BMC address through its /dev/ipmi0). systemd needs only
   # SYS_ADMIN and the cgroup tree. SYS_PTRACE lets root read another user's
@@ -20,13 +23,12 @@ platforms:
   # modules cannot be loaded and /proc/sys is read-only, as a role on a real node expects
   # of a host without that hardware.
   # Groups a scenario needs come from provisioner.inventory.hosts, not a platform copy.
-  # The image has only a `latest` tag: image_pins.py check reports when it moves.
-  # The name is the role's (scripts/deepops/molecule.py sets it) and the scenario's, so
-  # scenarios run at once on one Docker host never share a container.
+  # The name is the role's and the platform's (molecule.py sets it) and the scenario's,
+  # so runs at once on one Docker host never share a container.
   - name: "${DEEPOPS_MOLECULE_INSTANCE:-instance}-${MOLECULE_SCENARIO_NAME}"
-    image: "geerlingguy/docker-ubuntu2404-ansible:latest@sha256:01adc699145ab47eb196b5aa7b056af80548502f8bc99e230afcffb6700cac3d"
+    image: "${DEEPOPS_MOLECULE_IMAGE}"
     pre_build_image: true
-    # The image ships a policy-rc.d that refuses every service start a package asks
+    # The Debian images ship a policy-rc.d that refuses every service start a package asks
     # for; a node has none (roles/quiet_install writes its own only for an install).
     command: sh -c 'rm -f /usr/sbin/policy-rc.d; exec /lib/systemd/systemd'
     capabilities:

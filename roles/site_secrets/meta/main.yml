@@ -2,3 +2,6 @@
 galaxy_info:
   namespace: deepops
   role_name: site_secrets
+dependencies:
+  - role: platforms
+    vars: {platforms_role: site_secrets}
