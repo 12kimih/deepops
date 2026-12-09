@@ -54,6 +54,38 @@ PORTS                    NAMES
 0da9e3f1a7c8        nvcr.io/nvidia/k8s/dcgm-exporter   "/usr/bin/dcgm-expor..." 56 minutes ago      Up 56 minutes                                docker.dcgm-exporter.service
 ```
 
+### node-exporter on Rocky Linux
+
+node-exporter runs the same pinned container on every platform, as its README's Docker
+form (`--net=host --pid=host`, the host's `/` read-only at `/host`). Two things differ
+on Rocky Linux:
+
+- **SELinux stays enforcing.** The container runs with
+  `--security-opt label=disable` (`node_exporter_security_options`), Docker's way to
+  turn off label confinement for one container, so it reads the host's `/`, `/proc`,
+  `/sys` and D-Bus whether or not Docker's own SELinux support (`selinux-enabled` in
+  `daemon.json`) is on. Nothing on the host is relabelled: Docker's `:z`/`:Z` on a
+  system directory "renders your host machine inoperable". The exporter's
+  `node_selinux_*` metrics describe the container's view, not the host's (the collector
+  reads the process's own mounts and `/etc/selinux/config`); deepops reads none of them.
+- **firewalld filters port 9100.** Docker adds no firewall rule for a host-network
+  container, so `node_exporter_port` is filtered like any host process. firewalld is
+  Rocky Linux's firewall, and its default zone, `public`, lets in only ssh, cockpit and
+  dhcpv6-client: where it runs, Prometheus' scrapes from another host are rejected (the
+  target is down, and `ExporterDown` or, with every exporter of the host shut out,
+  `HostDown` fires) until the port is opened. Open it to the Prometheus host alone, with
+  firewalld's predefined service for it:
+
+  ```bash
+  sudo firewall-cmd --permanent --zone=public \
+    --add-rich-rule='rule family="ipv4" source address="<prometheus-host-address>" service name="prometheus-node-exporter" accept'
+  sudo firewall-cmd --reload
+  ```
+
+  Use the zone the host's interface is in (`firewall-cmd --get-active-zones`). The
+  role does not open it: inbound filtering is the site's, or `roles/ingress_policy`'s
+  where that runs. The other exporters' ports (the table above) need the same.
+
 ## Grafana
 
 Grafana provisions these dashboards into one folder (`grafana_dashboard_folder`; name it

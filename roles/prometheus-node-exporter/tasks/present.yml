@@ -43,10 +43,12 @@
 
 # The host's /proc and /sys come through the root bind (rslave, so a mount made after
 # the start, NFS or /scratch, shows too): Docker masks parts of the container's own
-# (/proc/interrupts, /sys/.../thermal_throttle, powercap). The systemd collector needs
-# D-Bus, which Docker's default AppArmor profile blocks. The unit carries the image, the
-# collectors and the limits; the scrape targets are Prometheus's, so node-exporter
-# restarts for the unit, never for them.
+# (/proc/interrupts, /sys/.../thermal_throttle, powercap). The host's AppArmor or SELinux
+# confinement is lifted for this container (node_exporter_security_options). The unit
+# carries the image, the collectors and the limits; the scrape targets are Prometheus's,
+# so node-exporter restarts for the unit, never for them. Docker adds no firewall rule
+# for host networking: where a host firewall runs (firewalld on Rocky Linux), the port
+# is open to the Prometheus host only if the site opens it (docs/slurm-cluster/slurm-monitor.md).
 - name: Run node-exporter
   ansible.builtin.include_role:
     name: container_service
@@ -58,7 +60,7 @@
       image: "{{ node_exporter_container }}"
       options: >-
         {{ ['--network host', '--pid=host']
-           + (['--security-opt apparmor=unconfined'] if _systemd else []) }}
+           + node_exporter_security_options | map('regex_replace', '^', '--security-opt ') | list }}
       cpus: "{{ node_exporter_max_cpu }}"
       memory: "{{ node_exporter_max_memory }}"
       mounts: >-

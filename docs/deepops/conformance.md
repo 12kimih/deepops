@@ -249,7 +249,8 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | nfsd_usage | bpftrace | `ubuntu-24.04` | 5 requirements |  |
 | nginx_docker_cache | docker-registry-proxy | `0.8.0` | 4 requirements | `no-proxy` (containers N1, parked other) |
 | nhc | LBNL Node Health Check | `1.5.1` | 4 requirements | `cycle-claim` (scheduler S13 unverified claim, 2027-01-05 other) |
-| node_exporter | node_exporter | `v1.13.1` | 7 requirements | `tmpfiles-order-claim` (monitoring node_exporter unverified claim (tmpfiles ordering), 2027-01-05 other) |
+| node_exporter | node_exporter | `v1.13.1` | 8 requirements | `tmpfiles-order-claim` (monitoring node_exporter unverified claim (tmpfiles ordering), 2027-01-05 other) |
+| node_exporter | node_exporter's container on the host (AppArmor, SELinux, host firewall) | `ubuntu-24.04, rocky-9, rocky-10` | 5 requirements |  |
 | nvidia-dgx | DGX OS 7 driver branch (in the driver package name) | `580` | 10 requirements | `system-packages` (nvidia X2, parked other)<br>`kernel-and-tools` (nvidia X3, parked other)<br>`driver-pinning` (nvidia X4, parked other)<br>`doca-ofed` (nvidia X8, parked other)<br>`persistenced-user` (nvidia 12.2 (persistenced as root), parked other)<br>`other-platforms` (cannot verify: the DGX Red Hat user guide was not read (nvidia section 12.1), parked other) |
 | nvidia-mig-manager | mig-parted | `0.15.2` | pending |  |
 | nvidia-network-operator | Network Operator chart | `26.10.0` | pending |  |

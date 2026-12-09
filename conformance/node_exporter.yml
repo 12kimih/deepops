@@ -1,7 +1,8 @@
 ---
 # node_exporter (roles/prometheus-node-exporter) and its textfiles kept over a reboot
 # (roles/textfile_keep). From the upstream conformance audit of 2026-12-06 (monitoring
-# group, node_exporter section).
+# group, node_exporter section); the README read again on 2026-12-10 for the Rocky Linux
+# port, whose host side (SELinux, AppArmor, the host firewall) is the second record.
 upstreams:
   - name: "node_exporter"
     pin: "roles/prometheus-node-exporter/defaults/main.yml#node_exporter_container"
@@ -10,7 +11,11 @@ upstreams:
     roles: [prometheus-node-exporter, textfile_keep]
     release_notes: https://github.com/prometheus/node_exporter/releases
     documents:
-      - {url: https://raw.githubusercontent.com/prometheus/node_exporter/v1.13.1/README.md, title: README, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/prometheus/node_exporter/v1.13.1/README.md, title: "README (Installation and Usage: Linux distribution packages, Ansible, Docker)", read: 2026-12-10}
+      - {url: https://prometheus.io/docs/guides/node-exporter/, title: Monitoring Linux host metrics with the Node Exporter, read: 2026-12-10}
+      - {url: https://github.com/prometheus/node_exporter/blob/v1.13.1/Dockerfile, title: Dockerfile (USER nobody), read: 2026-12-10}
+      - {url: https://github.com/prometheus/node_exporter/blob/v1.13.1/collector/selinux_linux.go, title: selinux collector source, read: 2026-12-10}
+      - {url: https://github.com/opencontainers/selinux/blob/v1.15.1/go-selinux/selinux_linux.go, title: "go-selinux v1.15.1 (node_exporter v1.13.1's go.mod): GetEnabled, DefaultEnforceMode", read: 2026-12-10}
       - {url: https://github.com/prometheus/node_exporter/blob/v1.13.1/collector/textfile.go, title: textfile collector source, read: 2026-12-06}
       - {url: https://github.com/prometheus/node_exporter/blob/v1.13.1/collector/filesystem_linux.go, title: filesystem collector source (Linux), read: 2026-12-06}
       - {url: https://github.com/prometheus/node_exporter/blob/v1.13.1/collector/filesystem_common.go, title: filesystem collector source (common), read: 2026-12-06}
@@ -20,6 +25,11 @@ upstreams:
         text: 'The container form --net="host" --pid="host" -v "/:/host:ro,rslave" with --path.rootfs=/host (procfs and sysfs paths set too); AppArmor unconfined for systemd''s D-Bus, with the reason written.'
         source: https://raw.githubusercontent.com/prometheus/node_exporter/v1.13.1/README.md
         code: [roles/prometheus-node-exporter/tasks/present.yml#Run node-exporter]
+        verdict: conforms
+      - id: install-method
+        text: 'The README offers three installs: the distribution packages (on Enterprise Linux EPEL''s golang-github-prometheus-node-exporter, "available for EPEL 7, 8 and 9"), the Prometheus Community Ansible role, and the container. The role runs the container on every platform: the one pinned version everywhere, EPEL 10 not being among the README''s releases.'
+        source: https://raw.githubusercontent.com/prometheus/node_exporter/v1.13.1/README.md
+        code: [roles/prometheus-node-exporter/defaults/main.yml#node_exporter_container]
         verdict: conforms
       - id: textfile-repeatable
         text: '--collector.textfile.directory: "Directory to read text files with metrics from, supports glob matching. (repeatable)".'
@@ -59,5 +69,92 @@ upstreams:
         text: node_exporter has a hidden --collector.filesystem.mount-timeout (5s) and stat-workers (4), so a blocking statfs is mitigated upstream, not removed.
         source: https://github.com/prometheus/node_exporter/blob/v1.13.1/collector/filesystem_linux.go
         code: [roles/prometheus-node-exporter/defaults/main.yml#node_exporter_fs_types_exclude]
+      - id: selinux-collector-view
+        kind: other
+        text: 'The default-on selinux collector asks go-selinux, which looks for a writable selinuxfs at /sys/fs/selinux and in /proc/self/mountinfo and reads /etc/selinux/config: the container''s own, not --path.sysfs or the host''s root (whose submounts Docker makes read-only with the read-only bind on kernels from 5.12). In the container node_selinux_* describe its own view, not the host''s; no rule, dashboard or tool of deepops reads them.'
+        source: https://github.com/opencontainers/selinux/blob/v1.15.1/go-selinux/selinux_linux.go
+        code: [roles/prometheus-node-exporter/defaults/main.yml#node_exporter_disabled_collectors, docs/slurm-cluster/slurm-monitor.md]
     own_settings:
       node_exporter_service_enabled: Whether systemd starts deepops' container unit at boot; a service toggle of our own, no upstream capability.
+
+  # The host's side of the same container: what the host's mandatory access control
+  # (AppArmor on Ubuntu, SELinux on Rocky Linux) and its firewall do to it, read per
+  # platform. Image, flags and Docker are the first record's, the same on each.
+  - name: node_exporter's container on the host (AppArmor, SELinux, host firewall)
+    pin: roles/platforms/vars/main.yml#deepops_platforms
+    scheme: distro
+    version: [ubuntu-24.04, rocky-9, rocky-10]
+    roles: [prometheus-node-exporter]
+    release_notes: https://wiki.rockylinux.org/releases/release_notes/10_3/
+    documents:
+      - {url: https://docs.docker.com/reference/cli/docker/container/run/, title: "docker container run (Optional security options (--security-opt); Mount volumes from container: labels; --privileged)", read: 2026-12-10}
+      - {url: https://docs.docker.com/engine/storage/bind-mounts/, title: "Bind mounts (Options for --mount; Recursive mounts; Configure the SELinux label)", read: 2026-12-10}
+      - {url: https://docs.docker.com/reference/cli/dockerd/, title: "dockerd (--selinux-enabled; the daemon.json example, selinux-enabled false)", read: 2026-12-10}
+      - {url: https://docs.docker.com/engine/security/, title: "Docker Engine security (Other kernel security features: Red Hat's SELinux policies for Docker)", read: 2026-12-10}
+      - {url: https://docs.docker.com/engine/security/apparmor/, title: "AppArmor security profiles for Docker (docker-default, --security-opt apparmor=)", read: 2026-12-10}
+      - {url: https://docs.docker.com/engine/install/rhel/, title: Install Docker Engine on RHEL (the prerequisite roles/docker installs), read: 2026-12-10}
+      - {url: https://docs.docker.com/engine/network/packet-filtering-firewalls/, title: "Packet filtering and firewalls (no rules for host networking; Integration with firewalld)", read: 2026-12-10}
+      - {url: https://docs.docker.com/engine/network/drivers/host/, title: Host network driver, read: 2026-12-10}
+      - {url: https://github.com/containers/container-selinux/blob/v2.250.0/container.te, title: "container-selinux 2.250.0 policy (Rocky Linux 9.9 and 10.3 ship 4:2.250.0): spc_t, container_runtime_t", read: 2026-12-10}
+      - {url: https://github.com/containers/container-selinux/blob/v2.250.0/container.fc, title: "container-selinux 2.250.0 file contexts (Docker's image stores)", read: 2026-12-10}
+      - {url: https://github.com/containers/podman/blob/main/docs/source/markdown/options/security-opt.md, title: "podman --security-opt (label=disable: Turn off label separation)", read: 2026-12-10}
+      - {url: https://docs.rockylinux.org/guides/security/learning_selinux/, title: "Rocky Linux: SELinux security (Operating modes: Enforcing, the default; disabling)", read: 2026-12-10}
+      - {url: https://docs.rockylinux.org/guides/security/firewalld/, title: "Rocky Linux: iptables guide to firewalld (zones, sources, services, --permanent and --reload)", read: 2026-12-10}
+      - {url: https://docs.rockylinux.org/guides/security/firewalld-beginners/, title: "Rocky Linux: firewalld for beginners", read: 2026-12-10}
+      - {url: https://github.com/firewalld/firewalld/blob/v1.3.4/doc/xml/firewall-cmd.xml.in, title: "firewall-cmd(1), firewalld 1.3.4 (Rocky Linux 9.9; 2.4.3's the same for these options)", read: 2026-12-10}
+      - {url: https://github.com/firewalld/firewalld/blob/v1.3.4/doc/xml/firewalld.richlanguage.xml, title: "firewalld.richlanguage(5), firewalld 1.3.4 (2.4.3's has the same source and service elements and examples)", read: 2026-12-10}
+      - {url: https://github.com/firewalld/firewalld/blob/v2.4.3/doc/xml/firewalld.zone.xml, title: "firewalld.zone(5), firewalld 2.4.3 (Rocky Linux 10.3): target, source", read: 2026-12-10}
+      - {url: https://github.com/firewalld/firewalld/blob/v1.3.4/doc/xml/firewalld.zone.xml, title: "firewalld.zone(5), firewalld 1.3.4 (Rocky Linux 9.9): target, source", read: 2026-12-10}
+      - {url: https://github.com/firewalld/firewalld/blob/v2.4.3/config/services/prometheus-node-exporter.xml, title: "firewalld's prometheus-node-exporter service, 9100/tcp (the same in 1.3.4)", read: 2026-12-10}
+    requirements:
+      - id: selinux-enforcing
+        text: 'SELinux "Enforcing: Default mode for Rocky Linux", and "Disabling SELinux is done at your own risk! It is better to learn how SELinux works than to disable it systematically!": the role changes no SELinux mode, boolean, file context or label.'
+        source: https://docs.rockylinux.org/guides/security/learning_selinux/
+        code: [roles/prometheus-node-exporter/vars/main.yml#node_exporter_security_options]
+        verdict: conforms
+      - id: label-disable
+        text: '"Labeling systems like SELinux require placing proper labels on volume content mounted into a container. Without a label, the security system might prevent the processes running inside the container from using the content. By default, Docker does not change the labels set by the OS", and --security-opt="label=disable" "Turn off label confinement for the container": the host''s /, /proc, /sys and D-Bus socket the exporter reads are not labelled for containers, so on the RHEL family its container runs with label=disable, whichever way the daemon''s selinux-enabled is set.'
+        source: https://docs.docker.com/reference/cli/docker/container/run/
+        code: [roles/prometheus-node-exporter/vars/main.yml#node_exporter_security_options, "roles/prometheus-node-exporter/tasks/present.yml#Run node-exporter"]
+        verdict: conforms
+      - id: no-relabel
+        text: '"Use extreme caution with these options. Bind-mounting a system directory such as /home or /usr with the Z option renders your host machine inoperable", and "It is not possible to modify the SELinux label using the --mount flag": the host''s root is bound with --mount, never relabelled.'
+        source: https://docs.docker.com/engine/storage/bind-mounts/
+        code: [roles/container_service/templates/container.service.j2, "roles/prometheus-node-exporter/tasks/present.yml#Run node-exporter"]
+        verdict: conforms
+      - id: apparmor-override
+        text: '"When you run a container, it uses the docker-default policy unless you override it with the security-opt option": on Ubuntu the exporter''s container runs apparmor=unconfined while the systemd collector, which talks to D-Bus, is on.'
+        source: https://docs.docker.com/engine/security/apparmor/
+        code: [roles/prometheus-node-exporter/vars/main.yml#node_exporter_security_options]
+        verdict: conforms
+      - id: firewall-scope
+        text: 'firewalld "is the recommended and included firewall with Rocky Linux"; of a service its guide asks "whether the service needs to be open to the world. If not, consider applying more granularity in your rules", by source (a zone''s sources, or a rich rule''s source address, firewalld.richlanguage(5) Example 3). The role opens no port; the monitoring docs open firewalld''s prometheus-node-exporter service to the Prometheus host''s address alone, --permanent and then --reload ("Current permanent configuration will become new runtime configuration").'
+        source: https://docs.rockylinux.org/guides/security/firewalld/
+        code: [docs/slurm-cluster/slurm-monitor.md]
+        verdict: conforms
+    assumptions:
+      - id: host-network-no-rules
+        kind: port
+        text: '"Docker creates firewall rules for bridge networks. No rules are created for ipvlan, macvlan or host networking": node_exporter_port, on the host''s network, is filtered by the host''s firewall like a host process. firewalld''s default zone public lets in ssh, dhcpv6-client and, as Rocky Linux ships it, cockpit; a packet a zone''s rules do not match is rejected (firewalld.zone(5), target: 1.3.4 "If the target is not specified, every packet not matching any rule will be rejected", 2.4.3 "If unspecified, the default behavior applies: ICMP will be accepted and everything else will be rejected").'
+        source: https://docs.docker.com/engine/network/packet-filtering-firewalls/
+        code: [roles/prometheus_paths/defaults/main.yml#node_exporter_port, docs/slurm-cluster/slurm-monitor.md]
+      - id: firewalld-service
+        kind: port
+        text: firewalld 1.3.4 and 2.4.3 define the service prometheus-node-exporter as 9100/tcp, node_exporter_port's default.
+        source: https://github.com/firewalld/firewalld/blob/v2.4.3/config/services/prometheus-node-exporter.xml
+        code: [roles/prometheus_paths/defaults/main.yml#node_exporter_port]
+      - id: unconfined-domains
+        kind: other
+        text: 'With no process label set (label=disable, or the daemon''s SELinux support off) the container''s process is not container_t: container-selinux runs a program the runtime starts from Docker''s image stores (container_ro_file_t, container_var_lib_t) as spc_t, and both container_runtime_t and spc_t are unconfined domains (unconfined_domain, unconfined_domain_noaudit) that may talk on the system bus (dbus_chat_system_bus(spc_t)).'
+        source: https://github.com/containers/container-selinux/blob/v2.250.0/container.te
+        code: [roles/prometheus-node-exporter/vars/main.yml#node_exporter_security_options]
+      - id: daemon-selinux-default
+        kind: other
+        text: dockerd's --selinux-enabled ("Enable selinux support") is false unless set, and roles/docker writes no selinux-enabled into daemon.json, so on deepops' Docker label=disable changes nothing today; it keeps the exporter reading the host where a site sets it.
+        source: https://docs.docker.com/reference/cli/dockerd/
+        code: [roles/docker/defaults/main.yml#docker_daemon_options]
+      - id: dbus-socket-path
+        kind: path
+        text: The system bus listens on /run/dbus/system_bus_socket on Rocky Linux 9 and 10 (dbus-broker) as on Ubuntu, the path the systemd collector's mount binds.
+        source: "observed: dbus.socket ListenStream in rockylinux/rockylinux:9 (9.9) and :10 (10.3)"
+        code: ["roles/prometheus-node-exporter/tasks/present.yml#Run node-exporter"]

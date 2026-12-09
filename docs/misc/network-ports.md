@@ -44,6 +44,9 @@ or listing known ports that we configure within DeepOps itself.
   - NFS server: 2049/tcp, 2049/udp
   - [NFS firewall guide](https://tldp.org/HOWTO/NFS-HOWTO/security.html#FIREWALLS)
 - The ports deepops' roles configure: [below](#ports-deepops-configures)
+- On Rocky Linux, firewalld's default zone lets none of deepops' ports in from other hosts; how to
+  open an exporter's port to the Prometheus host alone:
+  [Slurm Monitor](../slurm-cluster/slurm-monitor.md#node-exporter-on-rocky-linux)
 
 ## Ports deepops configures
 
