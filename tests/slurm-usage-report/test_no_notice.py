@@ -1,0 +1,201 @@
+"""The usage report on a cluster that tells nobody (notify_medium none, the site's
+cluster_notify_medium): each cancel comes once its condition has held its time, with no
+notice, warning or message before or after it, nothing tries to reach Slack, and the
+journal says what was done (no cluster needed)."""
+
+import io
+import json
+import sys
+import tempfile
+import unittest
+import urllib.request
+from pathlib import Path
+from unittest import mock
+
+ROLES = Path(__file__).resolve().parents[2] / "roles"
+sys.path.insert(0, str(ROLES / "cluster_tools_lib/files"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/lib"))
+import test_io  # noqa: E402
+import test_report  # noqa: E402
+from slurm_reply import job_reply  # noqa: E402
+from cluster_tools import ladder, notices  # noqa: E402
+from cluster_tools import usage_report as report  # noqa: E402
+
+NOW = test_report.NOW
+NONE = {"notify_medium": "none", "slack_token": "", "channel": "", "user_map": {}, "admin_channel": ""}
+
+
+class NoSlack:
+    """A Slack client any use of which fails the test: built (client() makes one), never
+    asked anything."""
+
+    token = ""
+    counts = None
+
+    def __init__(self, *_, **__):
+        pass
+
+    def __getattr__(self, name):
+        raise AssertionError(f"Slack.{name} called on a cluster that tells nobody")
+
+
+def no_network(*_, **__):
+    raise AssertionError("a request left the host on a cluster that tells nobody")
+
+
+class Ladder(unittest.TestCase):
+    """cluster_tools.ladder takes the channel: the one place a cancel waits for a notice."""
+
+    def test_nobody_told_cancels_at_the_threshold_with_no_notice_tried(self):
+        record = {"since": NOW - 7200, "notified": None, "warned": None}
+        self.assertTrue(ladder.cancel_due(record, NOW, 7200, 3600, lead=3600, channel="none", first="notified"))
+        self.assertFalse(ladder.cancel_due(record, NOW - 1, 7200, 3600, channel="none"), "not before its time")
+        self.assertFalse(ladder.cancel_due(record, NOW, 0, 0, channel="none"), "0 is never")
+        self.assertFalse(ladder.warn_due(record, NOW, 7200, 3600, channel="none"), "no warning")
+
+    def test_on_slack_the_notice_and_the_warning_still_come_first(self):
+        record = {"since": NOW - 7200, "notified": None, "warned": None}
+        self.assertFalse(ladder.cancel_due(record, NOW, 7200, 3600, channel="slack", first="notified"))
+        self.assertTrue(ladder.warn_due(record, NOW, 7200, 3600, channel="slack"))
+        told = dict(record, notified=NOW - 3600, warned=NOW - 3600)
+        self.assertTrue(ladder.cancel_due(told, NOW, 7200, 3600, channel="slack", first="notified"))
+        self.assertFalse(ladder.cancel_due(dict(told, notified=NOW), NOW, 7200, 3600, first="notified"),
+                         "a notice of this run is none yet")  # fmt: skip
+
+    def test_the_channel_is_one_of_the_known(self):
+        self.assertEqual(notices.CHANNELS, ("slack", "none"))
+        self.assertEqual((notices.tells("slack"), notices.tells("none")), (True, False))
+        with self.assertRaisesRegex(notices.ConfigError, "notify_medium is one of slack, none"):
+            notices.channel("email", "notify_medium")
+
+
+class Config(unittest.TestCase):
+    def load(self, **change):
+        return test_report.ConfigTests.load(self, **change)
+
+    BASE = dict(test_report.ConfigTests.BASE, **NONE)
+
+    def test_the_cancel_may_come_at_the_idle_hours_and_the_warning_is_not_read(self):
+        cfg = self.load(cancel_after_hours=2, cancel_warn_hours=5)
+        self.assertEqual((cfg["notify_medium"], cfg["cancel_after_hours"]), ("none", 2))
+        cfg = self.load(io_cancel_after_hours=1, io_cancel_warn_hours=2)
+        self.assertEqual(cfg["io_cancel_after_hours"], 1)
+
+    def test_what_cannot_hold_is_still_refused(self):
+        for change, word in (({"cancel_after_hours": 1}, "idle_hours or more"),
+                             ({"io_cancel_after_hours": 4}, "at most io_cancel_window_hours"),
+                             ({"notify_medium": "email"}, "notify_medium is one of")):  # fmt: skip
+            with self.subTest(change=change), self.assertRaisesRegex(report.ConfigError, word):
+                self.load(**change)
+
+    def test_slack_is_the_default_and_keeps_its_steps(self):
+        base = test_report.ConfigTests.BASE
+        with tempfile.TemporaryDirectory() as d:
+            Path(f"{d}/c.json").write_text(json.dumps(dict(base, cancel_after_hours=2)))
+            with self.assertRaisesRegex(report.ConfigError, "exceed"):
+                report.load_config(f"{d}/c.json")
+            Path(f"{d}/c.json").write_text(json.dumps(base))
+            self.assertEqual(report.load_config(f"{d}/c.json")["notify_medium"], "slack")
+
+
+class Hourly(unittest.TestCase):
+    """The hourly run: an idle job cancelled the run that first finds it idle for its
+    cancel_after_hours (here the idle hours themselves), no status message, no DM."""
+
+    def run_hourly(self, d, idle, argv=(), now=NOW, **cfg):
+        config = dict(test_report.CONFIG, **NONE, state_file=f"{d}/state.json", **cfg)
+        Path(f"{d}/config.json").write_text(json.dumps(config))
+        gone, err = set(), io.StringIO()
+
+        def slurm_answer(*cmd):
+            if cmd[0] == "scancel":
+                gone.update(cmd[1:])
+            if cmd[:4] != ("scontrol", "--json", "show", "jobs"):
+                return ""
+            return job_reply(cmd[-1], *(("CANCELLED", "COMPLETING") if cmd[-1] in gone else ("RUNNING",)))
+
+        def refused(*_, **__):
+            raise AssertionError("no status message where nobody is told")
+
+        data = {"jobs": [dict(j) for j in idle], "nodes": {"gpu1": 8}, "reasons": [], "pending": {}}
+        with mock.patch.object(sys, "argv", ["r", "--config", f"{d}/config.json", *argv]), \
+                mock.patch.object(report, "collect_slurm", lambda now: dict(data)), \
+                mock.patch.object(report, "collect_gpus", lambda *_: {}), \
+                mock.patch.object(report, "analyze", lambda jobs, *_: jobs), \
+                mock.patch.object(report, "site_info", lambda: {}), \
+                mock.patch.object(report, "keep", refused), mock.patch.object(report, "append", refused), \
+                mock.patch.object(report, "pin_only", refused), mock.patch.object(report, "Slack", NoSlack), \
+                mock.patch.object(urllib.request, "urlopen", no_network), \
+                mock.patch.object(report, "run", slurm_answer), \
+                mock.patch.object(report.time, "time", lambda: now), \
+                mock.patch("sys.stderr", err), mock.patch("sys.stdout", io.StringIO()) as out:  # fmt: skip
+            code = report.main()
+        return code, sorted(gone), err.getvalue(), out.getvalue()
+
+    def test_an_idle_job_is_cancelled_at_the_threshold_with_no_notice(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, gone, journal, _ = self.run_hourly(d, [test_report.idle_job("7", "alice")], cancel_after_hours=2)
+            self.assertEqual((code, gone), (0, ["7"]), journal)
+            self.assertIn("cancelled 7 of alice (gpu-idle): its GPUs idle 2시간", journal)
+            state = json.loads(Path(f"{d}/state.json").read_text())
+            self.assertEqual((state["idle"]["7"]["notified"], state["told"]), (None, {}), "nobody told")
+
+    def test_before_its_time_nothing_happens(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, gone, _, _ = self.run_hourly(d, [test_report.idle_job("7", "alice")], cancel_after_hours=3)
+            self.assertEqual((code, gone), (0, []))
+            code, gone, _, _ = self.run_hourly(d, [test_report.idle_job("7", "alice")], now=NOW + 3600,
+                                               cancel_after_hours=3)  # fmt: skip
+            self.assertEqual((code, gone), (0, ["7"]), "an hour later: idle three hours")
+
+    def test_with_the_cancel_off_the_run_does_nothing_at_all(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self.run_hourly(d, [test_report.idle_job("7", "alice")])[:2], (0, []))
+
+    def test_a_dry_run_says_what_would_go_and_cancels_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, gone, _, out = self.run_hourly(d, [test_report.idle_job("7", "alice")], argv=["--dry-run"],
+                                                 cancel_after_hours=2)  # fmt: skip
+            self.assertEqual((code, gone, out), (0, [], "would cancel 7 of alice (gpu-idle)\n"))
+
+    def test_the_runs_that_only_tell_refuse(self):
+        for argv in (["--weekly"], ["--disk"], ["--ssh"], ["--alerts"], ["--to", "#x"]):
+            with self.subTest(argv=argv), tempfile.TemporaryDirectory() as d, \
+                    self.assertRaises(SystemExit) as stop:  # fmt: skip
+                self.run_hourly(d, [], argv=argv)
+            self.assertEqual(stop.exception.code, 2)
+
+
+class IoNone(unittest.TestCase):
+    """The I/O rule where nobody is told: alice's largest jobs on /home are cancelled once
+    she has held it io_cancel_after_hours, added up, with no DM before or after; the
+    warning hours are not read."""
+
+    CFG = dict(test_io.IoCancel.CFG, notify_medium="none")
+    CANCELS = test_io.IoCancel.CANCELS
+    run_io = test_io.IoCancel.run_io
+    held = test_io.IoCancel.held
+    steps = test_io.IoCancel.steps
+
+    def test_cancelled_at_the_threshold_with_no_dm(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(urllib.request, "urlopen", no_network), \
+                mock.patch("sys.stderr", io.StringIO()) as err:  # fmt: skip
+            posted, calls, _ = self.steps(d, 55)
+            self.assertEqual((posted, calls), ([], []), "no DM and no cancel before its time")
+            posted, calls, saved = self.run_io(self.held(60), d, NOW + 3600)
+        self.assertEqual((posted, calls), ([], self.CANCELS), "cancelled, nobody told")
+        self.assertEqual(sorted(saved["cancelled"]), ["101", "102", "103"])
+        self.assertEqual(saved["told"], {}, "no notice recorded")
+        self.assertIn("cancelled job 101 of alice (io-heavy)", err.getvalue())
+        self.assertEqual(saved["holders"], {}, "her clock starts afresh")
+
+    def test_first_seen_past_its_time_it_goes_at_once(self):
+        """On slack the warning comes first and the cancel its lead after; with nobody to
+        warn, the run that finds the time held past cancels."""
+        with tempfile.TemporaryDirectory() as d, mock.patch("sys.stderr", io.StringIO()):
+            posted, calls, _ = self.run_io(self.held(90), d, NOW)
+        self.assertEqual((posted, calls), ([], self.CANCELS))
+
+
+if __name__ == "__main__":
+    unittest.main()

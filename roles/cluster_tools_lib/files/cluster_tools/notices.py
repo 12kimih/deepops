@@ -27,11 +27,26 @@ delivered or not (owner 2026-12-07): someone not linked to Slack, or Slack away,
 rule. Each mark is (times, key, missed), dictionaries of the caller's state: the first
 attempt's time is times[key], which a retry never moves, and missed[key] says why nobody
 got it, until a retry does. The caller saves both before a later run may act, so a run
-that never tried, or whose record was lost, is no notice. Python 3.9 or newer, standard
-library only.
+that never tried, or whose record was lost, is no notice.
+
+    medium = channel(cfg["notify_medium"], "notify_medium", path)   at load: checked
+    tells(medium)                                                    whether anyone is told
+
+Whether a person is told at all is the cluster's one switch (cluster_notify_medium,
+roles/deploy_defaults), each tool's notify_medium setting: slack, a DM; or none, nobody is
+told: no notice, warning or repeat is tried, and a measure needs none before it
+(cluster_tools.ladder takes the channel, so its rules gate every cancel alike). Who is
+told is all it says: where the administrators see an alert or a report is theirs
+(roles/slack_defaults), the same under none. Python 3.9 or newer, standard library only.
 """
 
+from .config import ConfigError
 from .slack import NotDelivered
+
+# How the cluster tells a person of a rule (cluster_notify_medium): a Slack DM, or nobody
+# is told (the published policy page is the notice).
+SLACK, NONE = "slack", "none"
+CHANNELS = (SLACK, NONE)
 
 # The tiers with a repeat, in hours by default (the site's notice_repeat_hours).
 DEFAULT_HOURS = {"resource": 1, "limit": 24, "warning": 168}
@@ -61,6 +76,20 @@ KINDS = {
     "maintenance-cancel": EVENT,
     "maintenance-move": EVENT,  # jobs working under a directory a window moves, with the new path
 }
+
+
+def channel(value, name="notify_medium", where=""):
+    """VALUE as a channel (CHANNELS), checked: anything else is a ConfigError naming
+    WHERE and NAME."""
+    if value not in CHANNELS:
+        prefix = f"{where}: " if where else ""
+        raise ConfigError(f"{prefix}{name} is one of {', '.join(CHANNELS)}, not {value!r}")
+    return value
+
+
+def tells(value):
+    """Whether a cluster on channel VALUE tells a person anything."""
+    return value != NONE
 
 
 def attempt(marks, now, send, token=True):

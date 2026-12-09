@@ -44,6 +44,17 @@ while the alert fires.
 
 Every DM repeats by its kind's tier (cluster_tools.notices.KINDS), the hours of each in
 notice_repeat_hours (owner 2026-12-03).
+
+Whom it tells is the cluster's one switch (notify_medium: cluster_notify_medium, cluster_tools.
+notices CHANNELS). On none, nobody is told: only the two runs that act stay, the
+hourly one and --io; no person gets a DM, nothing goes to the status channel, no
+notice, warning or repeat is tried, and each cancel comes once its condition has held
+its time (cluster_tools.ladder: cancel_after_hours of idle GPUs, io_cancel_after_hours
+of the disk held). Each cancel is said in the run's journal and marked in the job's
+AdminComment, as on every cluster. Where the administrators see things is not the
+person's channel: the I/O rule's day list still goes to admin_channel where one is set
+(with a bot token). The runs that only tell (--weekly, --disk, --ssh, --alerts) and
+--to refuse to run there.
 Standard library only.
 """
 
@@ -742,12 +753,14 @@ CONFIG_KEYS = {
 # No notice_repeat_hours: each tier's default (cluster_tools.notices.DEFAULT_HOURS).
 # No io_cancel_after_hours: no job is cancelled for its I/O.
 # No io_login_host: this node's logins are not named by process, and none is ended.
-CONFIG_DEFAULTS = {"io_mounts": [], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9,
+# No notify_medium: people are told by Slack DM, as before the channel was a setting
+# (cluster_tools.notices CHANNELS: slack, none).
+CONFIG_DEFAULTS = {"notify_medium": notices.SLACK, "io_mounts": [], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9,
                    "io_cancel_after_hours": 0, "io_cancel_warn_hours": 1, "io_cancel_window_hours": 3,
                    "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False, "purge_told_textfile": "",
                    "notice_repeat_hours": {}, "io_login_host": "",
                    "io_cancel_jobs": "enforce", "io_end_processes": "enforce"}  # fmt: skip
-CONFIG_OPTIONAL = {"io_mounts": (list, dict), "io_share": (int, float), "io_minutes": int, "io_busy": (int, float),
+CONFIG_OPTIONAL = {"notify_medium": str, "io_mounts": (list, dict), "io_share": (int, float), "io_minutes": int, "io_busy": (int, float),
                    "io_cancel_after_hours": (int, float), "io_cancel_warn_hours": (int, float),
                    "io_cancel_window_hours": (int, float),
                    "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool, "purge_told_textfile": str,
@@ -792,7 +805,13 @@ def load_config(path):
     if cfg["io_minutes"] < 5 or not 0 < cfg["io_busy"] <= 1:
         raise ConfigError(f"{path}: io_minutes must be 5 or more (the rates are 5-minute rates) "
                           "and io_busy a fraction above 0, at most 1")  # fmt: skip
-    if cfg["io_cancel_after_hours"] < 0 or (
+    cfg["notify_medium"] = notices.channel(cfg["notify_medium"], "notify_medium", path)
+    if not notices.tells(cfg["notify_medium"]):
+        # Nobody is told: no warning comes before a cancel, so its hours are not read.
+        if cfg["io_cancel_after_hours"] < 0 or (cfg["io_cancel_after_hours"] > cfg["io_cancel_window_hours"]):
+            raise ConfigError(f"{path}: io_cancel_after_hours is 0 (never) or more, "
+                              "and at most io_cancel_window_hours")  # fmt: skip
+    elif cfg["io_cancel_after_hours"] < 0 or (
         cfg["io_cancel_after_hours"] > 0
         and not 0
         < cfg["io_cancel_warn_hours"]
@@ -809,7 +828,12 @@ def load_config(path):
     cfg["io_mounts"] = sorted(cfg["io_mounts"])
     if not all(isinstance(m, str) and m.startswith("/") for m in cfg["io_mounts"]):
         raise ConfigError(f"{path}: io_mounts are the measured mounts' paths")
-    if cfg["cancel_after_hours"] > 0:
+    if cfg["cancel_after_hours"] > 0 and not notices.tells(cfg["notify_medium"]):
+        # Nobody is told: the cancel comes once the job is judged idle (idle_hours) or
+        # later, with no warning before it (cancel_warn_hours is not read).
+        if cfg["cancel_after_hours"] < cfg["idle_hours"]:
+            raise ConfigError(f"{path}: cancel_after_hours must be idle_hours or more")
+    elif cfg["cancel_after_hours"] > 0:
         # A job is cancelled only after its owner's notice was tried in an earlier run, so the
         # policy needs room between turning idle and being cancelled.
         if cfg["cancel_after_hours"] <= cfg["idle_hours"]:
@@ -892,6 +916,10 @@ def report_once():
     if args.at is not None and not args.disk:
         ap.error("--at goes with --disk")
     cfg = load_config(args.config)
+    tells = notices.tells(cfg["notify_medium"])
+    if not tells and (args.weekly or args.disk or args.ssh or args.alerts or args.to):
+        ap.error("this cluster tells no one (notify_medium none): only the hourly run and --io act, "
+                 "and --weekly, --disk, --ssh, --alerts and --to only tell")  # fmt: skip
     if args.weekly:
         weekly(cfg, args)
         return
@@ -921,19 +949,23 @@ def report_once():
         total_gpus=sum(report["nodes"].values()),
         idle=analyze(report["jobs"], gpu, window, cfg["idle_util_threshold"]),
     )
-    # Today's GPU-hours so far, for the day message (a preview's too).
-    report["hours"] = day_hours(cfg, dates.day(now), now)
+    # Today's GPU-hours so far, for the day message (a preview's too); none without one.
+    report["hours"] = day_hours(cfg, dates.day(now), now) if tells else None
     track_idle(report["idle"], state["idle"], now, window)
-    # Whom this run tells: a preview tells no one, and records nothing.
+    # Whom this run tells: a preview tells no one, and records nothing; nor does a
+    # cluster that tells no one.
     report["due"] = (
         []
-        if preview
+        if preview or not tells
         else notices.due(
             sorted(by_owner(report["idle"])), state["told"], now,
             notices.repeat_seconds("gpu-idle", cfg["notice_repeat_hours"]), leeway=RUN_LEEWAY,
         )
     )  # fmt: skip
     report["told"] = state["told"]
+    if not tells:
+        acted(report, cfg, slack, state, now, preview)
+        return
     hot = io_recent(cfg, now - 3600)
     if preview:  # a preview notifies, cancels and records nothing
         channel = preview_channel(slack, args.to) or cfg["channel"]
@@ -954,6 +986,24 @@ def report_once():
         raise RuntimeError("; ".join(failures))
     if slack.counts is not None:  # the hourly run came through: SlackDmSenderStale reads it
         slack.counts.ran(now)
+
+
+def acted(report, cfg, slack, state, now, preview):
+    """The hourly run of a cluster that tells no one (notify_medium none): the cancels alone
+    (act), with no status message and no DM; a preview (--dry-run) prints what would be
+    cancelled and does nothing. The state is saved whatever fails."""
+    if preview:
+        for j in report["idle"]:
+            if idle_cancel_due(j, cfg, now):
+                print(f"would cancel {j['label']} of {j['user']} (gpu-idle)")
+        return
+    failures = []
+    try:
+        act(report, cfg, slack, state["users"], now, failures)
+    finally:
+        write_atomic(cfg["state_file"], json.dumps(state), mode=0o600)
+    if failures:
+        raise RuntimeError("; ".join(failures))
 
 
 def remember_week(weeks, rows, now):
@@ -1280,10 +1330,11 @@ def io(cfg, args):
         raise RuntimeError(f"the I/O rule's share is {cfg['io_share']:g} here and {theirs}: "
                            "deploy the monitoring and the usage report together")  # fmt: skip
     report = io_report.collect(prom, cfg["io_mounts"], cfg["io_minutes"], window)
+    notify = notify_of(cfg)
     people = io_report.heavy(
         report,
         io_report.notice_seconds(
-            cfg["io_minutes"], cfg["io_cancel_after_hours"], cfg["io_cancel_warn_hours"]
+            cfg["io_minutes"], cfg["io_cancel_after_hours"], cfg["io_cancel_warn_hours"], notify
         ),
     )
     slack = client(cfg, args)
@@ -1341,10 +1392,12 @@ def io(cfg, args):
             # under the warning's step again: the next one is new
             record["warned"], record["missed"] = None, {}
     # A warning not yet given goes now, whatever the repeat says of the notice before it.
-    warnings = {k for k, r in records.items() if jobs[k] and ladder.warn_due(r, now, after, warn)}
+    warnings = {k for k, r in records.items() if jobs[k] and ladder.warn_due(r, now, after, warn, notify)}
     keys = set(notices.due([io_report.user_key(p) for p in people], told, now,
                            notices.repeat_seconds("io-heavy", cfg["notice_repeat_hours"]), leeway=RUN_LEEWAY))  # fmt: skip
     keys |= warnings & {io_report.user_key(p) for p in people}
+    if not notices.tells(notify):
+        keys = set()  # nobody is told: no notice, no warning, nothing to repeat
 
     def slow(item):
         return report["mounts"][item["mount"]]["slow"]
@@ -1378,18 +1431,20 @@ def io(cfg, args):
         return
     # The cancels first: a person whose jobs go this run gets that DM, not the notice again.
     going = set() if preview else {k for k, r in records.items()
-                                   if jobs[k] and ladder.cancel_due(r, now, after, warn, lead=warn)}  # fmt: skip
+                                   if jobs[k] and ladder.cancel_due(r, now, after, warn, lead=warn, channel=notify)}  # fmt: skip
     would = state.get("would") if isinstance(state.get("would"), dict) else {}
     for key in sorted(going):
         item = now_held[key]
         # On report only: worked out, recorded once for the administrators' day list,
         # and nothing done; the person's DM said so with the sources.
         for j in jobs[key]:
-            if not enforced(j):
-                would.setdefault(io_report.source_id(j), {
+            if not enforced(j) and io_report.source_id(j) not in would:
+                would[io_report.source_id(j)] = {
                     "t": int(now), "user": item["user"], "mount": item["mount"], "share": round(j["share"], 4),
                     "what": f"job {j['job']}" if "job" in j else f"process {j['comm']} (PID {j['pid']}) on {j['hosts'][0]}",
-                })  # fmt: skip
+                }  # fmt: skip
+                journal(f"would have cancelled {would[io_report.source_id(j)]['what']} of {item['user']} "
+                        f"(io-heavy, on report only): {io_report.percent(j['share'])} of {item['mount']}")  # fmt: skip
         gone = [j for j in jobs[key] if enforced(j) and io_cancel(j, item, failures, mode_of(j))]
         if not gone:
             continue
@@ -1398,6 +1453,11 @@ def io(cfg, args):
         for j in gone:
             label = j["job"] if "job" in j else f"프로세스 {j['comm']}"
             cancelled[io_report.source_id(j)] = {"t": int(now), "user": item["user"], "label": label}
+            what = f"job {j['job']}" if "job" in j else f"process {j['comm']} (PID {j['pid']})"
+            journal(f"cancelled {what} of {item['user']} (io-heavy): {io_report.percent(j['share'])} of "
+                    f"{item['mount']}, held {span(item['held'])}")  # fmt: skip
+        if not notices.tells(notify):
+            continue  # nobody is told: the journal and the job's mark are the record
         try:
             member = slack_id(item["user"], cfg, slack, cache)
             said = io_report.cancelled_text(item, gone, cfg["io_share"], slow(item), window, after)
@@ -1433,12 +1493,14 @@ def io(cfg, args):
         recent[f"busy {disk['mount']}"] = {"t": int(now), "mount": disk["mount"],
                                            "said": f"디스크 사용률 {io_report.percent(disk['busy'])}"}  # fmt: skip
     # The day's list of what a cancel on report only would have done, to the
-    # administrators once a day: the day before's, at the first run of a new day.
+    # administrators once a day: the day before's, at the first run of a new day. Theirs
+    # whoever people are told by: on a cluster that tells no one too, where a bot token
+    # and the channel are set (each was said in the journal as it was recorded).
     today = dates.day(now)
     said_day = (state.get("would_day") or {}).get("day") or today  # a dict: side_state keeps only those
     if not preview and said_day != today:
         text = io_would_text(would, said_day)
-        if text and cfg["admin_channel"]:
+        if text and cfg["admin_channel"] and (notices.tells(notify) or slack.token):
             try:
                 slack.post(cfg["admin_channel"], text, cls="report")
             except (RuntimeError, OSError) as e:
@@ -1728,6 +1790,27 @@ def untold(record):
     return bool(tried) and tried <= set(record.get("missed") or {})
 
 
+def idle_cancel_due(j, cfg, now):
+    """J, a job leaving its GPUs idle, is cancelled this run (cluster_tools.ladder, on the
+    cluster's channel): where people are told, once its owner's notice and its warning
+    were tried in an earlier run (notices.attempt); where nobody is, once it has been
+    idle cancel_after_hours."""
+    return ladder.cancel_due(j["state"], now, cfg["cancel_after_hours"] * 3600, cfg["cancel_warn_hours"] * 3600,
+                             channel=notify_of(cfg), first="notified")  # fmt: skip
+
+
+def notify_of(cfg):
+    """How CFG's cluster tells a person (notify_medium, cluster_tools.notices CHANNELS): a config
+    loaded has it; one built by hand without it is slack, as load_config's default."""
+    return cfg.get("notify_medium", notices.SLACK)
+
+
+def journal(line):
+    """LINE in the run's journal (stderr, which systemd keeps): what a rule did, for the
+    administrators to audit on every cluster, whoever was told."""
+    print(f"usage-report: {line}", file=sys.stderr)
+
+
 def act(report, cfg, slack, cache, now, failures):
     """Tell the people due a notice (report["due"]) about all their jobs leaving their GPUs
     idle at once, by DM, and cancel those idle too long, warning each person once ahead for all their jobs
@@ -1738,18 +1821,11 @@ def act(report, cfg, slack, cache, now, failures):
     cancelled."""
     owners = by_owner(report["idle"])
     limit, warn = cfg["cancel_after_hours"] * 3600, cfg["cancel_warn_hours"] * 3600
-
-    def going(j):
-        """J is cancelled this run: its owner's notice, and its warning, were tried in an
-        earlier one (cluster_tools.ladder, notices.attempt)."""
-        told = j["state"]["notified"]
-        return told is not None and told < now and ladder.cancel_due(j["state"], now, limit, warn)
-
-    ends = {id(j) for j in report["idle"] if going(j)}
+    ends = {id(j) for j in report["idle"] if idle_cancel_due(j, cfg, now)}
 
     def to_warn(j):
         """J is due its last word before a cancel this run (the warning below)."""
-        return id(j) not in ends and ladder.warn_due(j["state"], now, limit, warn)
+        return id(j) not in ends and ladder.warn_due(j["state"], now, limit, warn, notify_of(cfg))
 
     def tell(user, kind, jobs, dm_kind, key):
         """One DM of KIND (idle_text) for JOBS, tried and recorded in each under KEY; why
@@ -1787,6 +1863,10 @@ def act(report, cfg, slack, cache, now, failures):
             continue
         if ladder.cancel(j["id"], "gpu-idle", failures, run, label=j["label"]):
             cancelled.append(j)
+            journal(f"cancelled {j['label']} of {j['user']} (gpu-idle): its GPUs idle "
+                    f"{span(max(now - j['state']['since'], 0))}")  # fmt: skip
+    if not notices.tells(notify_of(cfg)):
+        return cancelled
     for user, jobs in by_owner(cancelled).items():
         try:
             member = slack_id(user, cfg, slack, cache)
