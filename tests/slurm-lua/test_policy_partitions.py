@@ -1,0 +1,63 @@
+"""slurm_job_submit_policy against slurm.conf's partitions (roles/slurm job_submit.yml):
+a policy naming a partition slurm.conf lacks routed jobs to it and slurmctld refused
+each; a default GPU type with no partitions routed nowhere; a partition under two types
+mapped back to one of them. Each is refused before the script is written; Ansible runs
+the role's own check."""
+
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import role_tasks  # noqa: E402
+
+PARTITIONS = [{"PartitionName": n} for n in ("cpu", "a100", "h100", "h100-long")]
+POLICY = {
+    "cpu_partitions": "cpu",
+    "gpu_partitions": {"a100": "a100", "h100": ["h100", "h100-long"]},
+    "default_gpu_type": "a100",
+}
+
+
+def check(**policy):
+    return role_tasks.run(
+        "roles/slurm/tasks/job_submit.yml",
+        ["Check the submit policy against the partitions"],
+        {
+            "slurm_job_submit_policy": {**POLICY, **policy},
+            "slurm_partitions": PARTITIONS,
+            "slurm_job_submit_template": "etc/slurm/job_submit.lua.j2",
+        },
+    )
+
+
+class PolicyPartitions(unittest.TestCase):
+    def test_a_matching_policy_passes(self):
+        code, out = check()
+        self.assertEqual(code, 0, out)
+        code, out = check(cpu_partitions="", gpu_partitions={}, default_gpu_type="")
+        self.assertEqual(code, 0, "the default policy names nothing: " + out)
+
+    def test_a_partition_slurm_conf_lacks_is_refused(self):
+        code, out = check(cpu_partitions="cpu, cpu-long")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("does not have", out)
+        self.assertIn("cpu-long", out)
+        code, out = check(gpu_partitions={"a100": "a100", "h100": ["h100", "h200"]})
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("h200", out)
+
+    def test_a_default_type_without_partitions_is_refused(self):
+        code, out = check(default_gpu_type="l40s")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("default_gpu_type l40s is no key of gpu_partitions", out)
+
+    def test_a_partition_under_two_types_is_refused(self):
+        code, out = check(gpu_partitions={"a100": ["a100", "h100"], "h100": ["h100", "h100-long"]})
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("listed under two GPU types: h100", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4,11 +4,54 @@
 # slurm_job_submit_policy (only its [1] block is Jinja; the Lua is raw), or a site's own
 # file installed as it is. Only slurmctld reads it, anew at the next submission once the
 # file is newer (src/lua/slurm_lua.c slurm_lua_loadscript), so nothing is restarted; a
-# script it cannot load it logs, and goes on with the one before.
+# script it cannot load it logs, and goes on with the one before. So a script is
+# compiled (luac -p, which loads nothing and runs nothing) before it replaces the one in
+# place, and refused there when Lua cannot parse it: one in place stays.
 # https://slurm.schedmd.com/job_submit_plugins.html
 - name: Configure the submit policy
   when: "'lua' in slurm_job_submit_plugins"
   block:
+    # The policy names partitions slurm.conf must have (slurm_partitions): a misspelt one
+    # routes jobs to a partition slurmctld does not know, and every such job is refused
+    # at submission. A partition held by two GPU types maps back to only one of them
+    # (PARTITION_TO_GPU_TYPE), and a default type with no partitions routes nowhere.
+    - name: Check the submit policy against the partitions
+      vars:
+        _policy: "{{ slurm_job_submit_policy }}"
+        _defined: "{{ slurm_partitions | map(attribute='PartitionName') | list }}"
+        _cpu: "{{ (_policy.cpu_partitions | default('') | string).split(',') | map('trim') | select | list }}"
+        _gpu: >-
+          {%- set out = [] -%}
+          {%- for gtype, parts in (_policy.gpu_partitions | default({})).items() -%}
+          {%- for part in ([parts] if parts is string else parts) -%}{%- set _ = out.append(part) -%}{%- endfor -%}
+          {%- endfor -%}
+          {{ out }}
+        _unknown: "{{ (_cpu + _gpu) | reject('in', _defined) | unique | list }}"
+        _twice: >-
+          {%- set seen, twice = [], [] -%}
+          {%- for part in _gpu -%}
+          {%- set _ = (twice if part in seen else seen).append(part) -%}
+          {%- endfor -%}
+          {{ twice | unique | list }}
+        _default: "{{ _policy.default_gpu_type | default('') }}"
+      ansible.builtin.assert:
+        that:
+          - _unknown | length == 0
+          - _default | length == 0 or _default in (_policy.gpu_partitions | default({}))
+          - _twice | length == 0
+        fail_msg: >-
+          slurm_job_submit_policy does not match the partitions:
+          {{ ('it names partitions slurm.conf does not have (slurm_partitions: ' ~ _defined | join(', ') ~ '): ' ~ _unknown | join(', ') ~ '. ') if _unknown else '' }}
+          {{- ('default_gpu_type ' ~ _default ~ ' is no key of gpu_partitions. ') if _default and _default not in (_policy.gpu_partitions | default({})) else '' }}
+          {{- ('a partition is listed under two GPU types: ' ~ _twice | join(', ') ~ '.') if _twice else '' }}
+        quiet: true
+      when: slurm_job_submit_template is match('.*[.]j2$')
+
+    - name: Install the Lua compiler that checks the script
+      repo_package:
+        name: "{{ _slurm_lua_package }}"
+        state: present
+
     - name: Note where slurmctld's log ends
       ansible.builtin.stat:
         path: "{{ slurm_log_files.slurmctld }}"
@@ -23,6 +66,7 @@
         src: "{{ slurm_job_submit_template }}"
         dest: "{{ slurm_config_dir }}/job_submit.lua"
         mode: "0644"
+        validate: "{{ _slurm_luac }} -p %s"
       vars:
         job_submit_holds_file: "{{ slurm_submit_holds_file if deepops_components.submit_holds == 'present' else '' }}"
         job_submit_holds_max_age: "{{ submit_holds_max_age }}"
@@ -34,6 +78,7 @@
         src: "{{ slurm_job_submit_template }}"
         dest: "{{ slurm_config_dir }}/job_submit.lua"
         mode: "0644"
+        validate: "{{ _slurm_luac }} -p %s"
       register: slurm_job_submit_copied
       when: slurm_job_submit_template is not match('.*[.]j2$')
 
@@ -46,15 +91,32 @@
       block:
         # A test-only submission goes through the script and starts nothing; whether it
         # is accepted (no node in service, slurmctld down) says nothing about the script.
+        # (The script is newer than slurmctld's last load only once it changed.)
         - name: Make slurmctld read it
           ansible.builtin.command:
             argv: ["{{ slurm_install_prefix }}/bin/sbatch", --test-only, --time=1, --wrap=true]
           changed_when: false
           failed_when: false
 
+        # The log noted before may have been rotated since (logrotate renames it to .1,
+        # roles/slurm templates/etc/logrotate.d/slurm, and slurmctld opens a new one): its
+        # inode says which file it is now. Then the rest of the old one and all of the new.
         - name: Read what slurmctld logged since
           ansible.builtin.command:
-            argv: [tail, -c, "+{{ slurm_job_submit_log.stat.size + 1 }}", "{{ slurm_job_submit_log.stat.path }}"]
+            argv:
+              - sh
+              - -c
+              - >-
+                log=$1 ino=$2 off=$3;
+                if [ "$(stat -c %i "$log" 2>/dev/null)" = "$ino" ]; then
+                [ "$(stat -c %s "$log")" -ge "$off" ] || off=0; tail -c "+$((off + 1))" "$log";
+                else
+                [ "$(stat -c %i "$log.1" 2>/dev/null)" = "$ino" ] && tail -c "+$((off + 1))" "$log.1";
+                cat "$log" 2>/dev/null; fi; true
+              - sh
+              - "{{ slurm_job_submit_log.stat.path }}"
+              - "{{ slurm_job_submit_log.stat.inode }}"
+              - "{{ slurm_job_submit_log.stat.size }}"
           register: slurm_job_submit_logged
           changed_when: false
           check_mode: false  # read-only; --check needs the result
