@@ -167,10 +167,12 @@
         - container_manager != "docker"
         - ansible_facts.distribution == "Ubuntu"
 
+    # install is dpkg's selection for a package neither held nor to go: purge would mark
+    # it for removal, which the next apt run carries out.
     - name: Un-hold container runtime packages on Ubuntu
       ansible.builtin.dpkg_selections:
         name: "{{ item }}"
-        selection: purge
+        selection: install
       with_items:
         - docker-ce
         - docker-ce-cli
@@ -193,8 +195,13 @@
 - hosts: all
   become: true
   tasks:
+    # A swap entry: an uncommented line whose type (the third field) is swap. A comment,
+    # or a mount whose path or options merely contain "swap", stays.
     - name: Remove swap from fstab
-      ansible.builtin.lineinfile: path=/etc/fstab regexp='swap' state=absent
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        regexp: '^\s*[^#\s]\S*\s+\S+\s+swap(\s|$)'
+        state: absent
     - name: Read the active swap
       ansible.builtin.command:
         argv: [swapon, --noheadings, --show=NAME]
