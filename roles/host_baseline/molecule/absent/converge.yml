@@ -1,0 +1,48 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  tasks:
+    # A role that names only packages not installed (docker's conflicting packages on
+    # every host): nothing runs past the query.
+    - name: Remove only packages that are not installed
+      ansible.builtin.include_role:
+        name: host_baseline
+        tasks_from: absent
+      vars:
+        host_baseline_absent_packages: [deepops-no-such-package, "telnetd*"]
+
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+
+    - name: Refuse a removal that frees a protected pattern's package
+      when: absent_test.tool in ansible_facts.packages
+      block:
+        - name: Remove the tool, its libraries protected by a pattern
+          ansible.builtin.include_role:
+            name: host_baseline
+            tasks_from: absent
+          vars:
+            host_baseline_absent_packages: ["{{ absent_test.tool }}"]
+            host_baseline_protected_packages: ["{{ absent_test.pattern }}"]
+
+        - name: Fail, the removal was not refused
+          ansible.builtin.fail:
+            msg: the removal of {{ absent_test.tool }} was not refused
+          register: absent_test_not_refused
+      rescue:
+        - name: Check the refusal named the library
+          ansible.builtin.assert:
+            that:
+              - absent_test_not_refused is not defined
+              - ansible_failed_result.msg is search('would also remove')
+              - ansible_failed_result.msg is search(absent_test.needed)
+            fail_msg: "{{ ansible_failed_result.msg | default(ansible_failed_result) }}"
+
+    - name: Remove the tool, the library it shares with the host kept
+      ansible.builtin.include_role:
+        name: host_baseline
+        tasks_from: absent
+      vars:
+        host_baseline_absent_packages: ["{{ absent_test.tool }}"]
+        host_baseline_protected_packages: ["{{ absent_test.needed }}"]
