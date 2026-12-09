@@ -20,8 +20,8 @@ the COMMITs, and prints the totals every 30 seconds. Node_exporter textfile seri
 
 client_host is the inventory's name of the client address (CONFIG clients: {address:
 host}), the address itself where it is not there (counted by nfsd_usage_unknown_clients);
-user the uid's login (the uid where none); mountpoint the measured mount (CONFIG mounts)
-whose filesystem the file is on, "" for any other and for a request that touched no
+user the uid's login (the uid while none is found, looked up again at every print);
+mountpoint the measured mount (CONFIG mounts) whose filesystem the file is on, "" for any other and for a request that touched no
 file. A uid is the one the client sent (AUTH_SYS), before any squashing. The totals start
 from 0 whenever the program starts (a counter reset to Prometheus).
 
@@ -98,11 +98,14 @@ def devices(mounts, mountinfo="/proc/self/mountinfo"):
 
 
 def user_of(uid, cache):
+    """UID's login, kept in CACHE once found; the uid as text while none is found, asked
+    again at the next print: a failed lookup is no answer to keep (sssd not up yet at
+    boot left every directory user a bare number until the program restarted)."""
     if uid not in cache:
         try:
             cache[uid] = pwd.getpwuid(uid).pw_name
         except KeyError:
-            cache[uid] = str(uid)
+            return str(uid)
     return cache[uid]
 
 
