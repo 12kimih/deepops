@@ -34,7 +34,7 @@ class NoRemountUnderUsers(unittest.TestCase):
             sorted(
                 [
                     (TASKS, "Mount {{ maintenance_mount.path }}"),
-                    (TASKS, "Remount {{ maintenance_mount.path }} with its changed entry"),
+                    (TASKS, "Remount with its changed entry: {{ maintenance_mount.path }}"),
                     ("roles/host_baseline/tasks/mount_options.yml", "Remount the changed filesystems"),
                 ]
             ),
@@ -49,7 +49,7 @@ class NoRemountUnderUsers(unittest.TestCase):
         )
 
     def test_a_live_mount_is_remounted_only_when_the_caller_asks(self):
-        when = named("Remount {{ maintenance_mount.path }} with its changed entry")["when"]
+        when = named("Remount with its changed entry: {{ maintenance_mount.path }}")["when"]
         live = {
             "maintenance_mount_live": {"rc": 0},
             "maintenance_mount_entry": {"changed": True},
@@ -59,7 +59,7 @@ class NoRemountUnderUsers(unittest.TestCase):
         self.assertTrue(condition(when, {**live, "maintenance_mount_remount": True}))
 
     def test_a_changed_live_entry_waits_for_a_reboot(self):
-        note = named("Note whether {{ maintenance_mount.path }} waits for its changed entry")["set_fact"]
+        note = named("Note whether its changed entry waits: {{ maintenance_mount.path }}")["set_fact"]
         live = {
             "maintenance_mount": {"path": "/home"},
             "maintenance_mount_live": {"rc": 0},
@@ -83,9 +83,9 @@ class NoRemountUnderUsers(unittest.TestCase):
         unprivileged run could not, and would fail on)."""
         names = [
             "Write the fstab entry for {{ maintenance_mount.path }}",
-            "Read whether {{ maintenance_mount.path }} is mounted",
+            "Read whether it is mounted: {{ maintenance_mount.path }}",
             "Mount {{ maintenance_mount.path }}",
-            "Remount {{ maintenance_mount.path }} with its changed entry",
+            "Remount with its changed entry: {{ maintenance_mount.path }}",
         ]
         with tempfile.TemporaryDirectory() as tmp:
             fstab = Path(tmp) / "fstab"

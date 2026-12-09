@@ -261,6 +261,9 @@
       {{ slurm_namespace_node.rc | default(1) == 0
          and slurm_namespace_node.stdout | default('') is search('State=')
          and slurm_namespace_node.stdout | default('') is not search('State=[^ ]*(ALLOCATED|MIXED|COMPLETING)') }}
+  when: slurm_namespace_pending | bool
+  tags:
+    - config
   block:
     - name: Restart slurmd for a changed namespace.yaml
       ansible.builtin.debug:
@@ -284,9 +287,6 @@
           Drain the node and run this again; until then its jobs get the old private
           directories.
       when: not _free | bool
-  when: slurm_namespace_pending | bool
-  tags:
-    - config
 
 # state: started (not restarted) keeps re-runs idempotent; the "Restart slurmd"
 # handlers (configuration, binaries, unit files) restart it only when something
