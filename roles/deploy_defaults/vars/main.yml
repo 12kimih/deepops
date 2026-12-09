@@ -55,8 +55,11 @@ deepops_component_registry:
     rules:
       - {switch: "{{ slurm_enable_rsyslog_server }}", group: slurm-master, first: true}
       - {switch: "{{ kube_enable_rsyslog_server }}", group: kube_control_plane, first: true}
+  # Never on the log server itself (not_with): there it forwarded its own lines to
+  # itself (the Kubernetes deploy's server is a control plane host, in k8s_cluster).
   rsyslog_client:
     user: false
+    not_with: [rsyslog_server]
     rules:
       - {switch: "{{ slurm_enable_rsyslog_client }}", group: slurm-node}
       - {switch: "{{ kube_enable_rsyslog_client }}", group: k8s_cluster}

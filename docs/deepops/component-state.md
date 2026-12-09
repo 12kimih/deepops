@@ -196,7 +196,9 @@ A component that names the hardware it serves (`hardware: gpus` on the DCGM expo
 (`roles/facts`, kept between runs for `-l`) show that hardware. The host's play and
 Prometheus's scrape targets (`component_hosts` with `hostvars`) read the same facts, so
 an exporter is scraped exactly where it runs. `component_expected.py`, which reads no
-facts, leaves such a component's state out.
+facts, leaves such a component's state out. A component with `not_with` is absent where
+a component it names is present: the log client never runs on the log server
+(`not_with: [rsyslog_server]`), which would forward its own lines to itself.
 
 A component the site manages itself (`managed: false` in its entry, such as Docker with
 `docker_install: false` on DGX OS) is `unmanaged`: every phase passes `kept` to its role.

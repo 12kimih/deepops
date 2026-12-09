@@ -11,3 +11,8 @@ rsyslog_client_items:
 _rsyslog_client_legacy_shapes:
   - 'action\(type="omfwd" Target="[^"]+" Port="\d+" Protocol="(tcp|udp)"\)\n?'
 rsyslog_client_legacy: "{{ dict([[_rsyslog_client_file, _rsyslog_client_legacy_shapes]]) }}"
+# How the forward check finds its line on the log server ($1 the tree, $2 the line):
+# today's and yesterday's file of every host, read as fixed text; 0 once found.
+rsyslog_client_probe_find: >-
+  for day in "$(date +%F)" "$(date -d yesterday +%F)"; do
+  grep -qsF -- "$2" "$1"/*/"$day"/syslog.log && exit 0; done; exit 1

@@ -3,7 +3,8 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: rsyslog_client}
-  - role: rsyslog_defaults  # rsyslog_validate
+  - role: rsyslog_defaults  # rsyslog_validate, rsyslog_log_file_path
+  - role: deploy_defaults  # the component map: where the log server runs
   - role: slurm_paths
 
 galaxy_info:
