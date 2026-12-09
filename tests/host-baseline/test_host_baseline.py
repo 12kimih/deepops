@@ -314,7 +314,9 @@ class NeededPackagesStay(unittest.TestCase):
                       "host_baseline_userinstalled": {"stdout_lines": ["munge", "bash"]}})  # fmt: skip
         self.assertEqual(got, ["apr"])
         mark = self.TASKS["Mark them installed by request (RHEL family)"]["change_command"]["argv"]
-        self.assertEqual(render(mark, {"host_baseline_unmarked": ["apr"]}), ["dnf", "-q", "mark", "install", "apr"])
+        self.assertEqual(
+            render(mark, {"host_baseline_unmarked": ["apr"]}), ["dnf", "-q", "mark", "install", "apr"]
+        )
 
     def test_rpm_names_are_matched_by_the_absent_patterns(self):
         installed = ["httpd", "httpd-tools", "telnet", "bash", "mariadb-server"]

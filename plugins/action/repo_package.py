@@ -466,7 +466,9 @@ class ActionModule(ActionBase):
         if self._task.check_mode:
             result.update(previewed, repo_package_installs=installs_in(use, previewed))
         else:
-            result.update(self._execute_module(module_name=MODULES[use], module_args=args, task_vars=task_vars))
+            result.update(
+                self._execute_module(module_name=MODULES[use], module_args=args, task_vars=task_vars)
+            )
         if not result.get("failed") and not self._task.delegate_to:
             self._note(result, {"name": names}, use, task_vars)
         return result
