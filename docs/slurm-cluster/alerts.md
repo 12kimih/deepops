@@ -1198,6 +1198,24 @@ Why: A person's files past their roster ends + people_leave_keep_days, still on 
 
 Evidence: Due, Their files, Shared data they asked for.
 
+## pin-watch.yml
+
+### PinnedDownloadMoved
+
+The published {name} is no longer the version the cluster pins (severity `info`, after `1h`)
+
+What its URL serves now differs from the pinned SHA-256, so every host keeps the older version. Read the published file, put its SHA-256 in the pin (for the agent rules ai_agent_rules_sha256) and deploy its playbook.
+
+Evidence: Digests.
+
+### PinnedDownloadUnreadable
+
+The URL of the pinned {name} does not answer (severity `warning`, after `1d`)
+
+pin-watch on {host} could not fetch it in its daily run (`journalctl -u pin-watch` says why), so a newer published version would go unseen. Check the URL and the host's way out.
+
+Evidence: Last run.
+
 ## power-policy.yml
 
 ### PowerPolicyRefused

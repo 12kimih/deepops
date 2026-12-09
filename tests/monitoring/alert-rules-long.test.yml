@@ -1362,3 +1362,21 @@ tests:
               dashboard: "d/node-exporter-hosts?var-nodename=m&"
               summary: "/var/log/deepops-hosts on m keeps entries past its tmpfiles.d age"
               description: "Its rule (`grep -rn /var/log/deepops-hosts /etc/tmpfiles.d` there) removes nothing older: `systemctl list-timers systemd-tmpfiles-clean.timer`, `journalctl -u systemd-tmpfiles-clean`, and the rule's age-by: one that counts access keeps whatever someone reads."
+
+  - name: a pinned download's URL that stays silent a day warns
+    interval: 1h
+    input_series:
+      - series: 'pinned_download_readable{host="ctl", instance="ctl:9100", name="ai_agent_rules"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 12h
+        alertname: PinnedDownloadUnreadable
+        exp_alerts: []
+      - eval_time: 25h
+        alertname: PinnedDownloadUnreadable
+        exp_alerts:
+          - exp_labels: {severity: warning, name: ai_agent_rules, host: ctl, instance: "ctl:9100"}
+            exp_annotations:
+              evidence: "Last run: ctl 0."
+              summary: "The URL of the pinned ai_agent_rules does not answer"
+              description: "pin-watch on ctl could not fetch it in its daily run (`journalctl -u pin-watch` says why), so a newer published version would go unseen. Check the URL and the host's way out."

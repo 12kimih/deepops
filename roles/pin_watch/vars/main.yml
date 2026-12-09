@@ -1,0 +1,11 @@
+---
+_pin_watch_command: /usr/local/libexec/pin-watch
+_pin_watch_name: pin-watch  # the units, the textfile <name>.prom and its kept copy (roles/textfile_keep)
+# Shared by every declaring role, claimed (roles/component_record) and never removed:
+# with no declaration left the textfile is empty.
+_pin_watch_files: >-
+  {{ ['file:' ~ _pin_watch_command, 'dir:' ~ pin_watch_dir,
+      'file:' ~ node_exporter_prom_dir ~ '/' ~ _pin_watch_name ~ '.prom',
+      'file:' ~ node_exporter_prom_keep_dir ~ '/' ~ _pin_watch_name ~ '.prom',
+      'file:/etc/tmpfiles.d/deepops-textfile-' ~ _pin_watch_name ~ '.conf']
+     + ['service', 'timer'] | map('regex_replace', '^', 'file:/etc/systemd/system/pin-watch.') | list }}
