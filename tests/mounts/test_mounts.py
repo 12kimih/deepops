@@ -7,8 +7,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests" / "lib"))
 import in_tree  # noqa: E402
 
-# One file loaded as a module: plugins/filter on sys.path would shadow the standard
-# library with its secrets.py (tests/python-rules/test_filter_path).
+# One file loaded as a module: plugins/filter on sys.path would shadow other
+# modules of the same name, such as accounts.py (tests/python-rules/test_filter_path).
 _mounts = in_tree.load("plugins/filter/mounts.py")
 fstab_entries, mount_point = _mounts.fstab_entries, _mounts.mount_point
 

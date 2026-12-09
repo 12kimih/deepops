@@ -625,8 +625,8 @@ class RulesActive(unittest.TestCase):
             )
 
     def test_loading_a_filter_leaves_sys_path_as_it_was(self):
-        """people.py puts plugins/filter on sys.path for days; left there, its secrets.py
-        shadows the standard library's for whatever imports it next (ansible, 2026-11-27)."""
+        """Loading a filter leaves sys.path as it was: plugins/filter left there shadows
+        other modules of the same name for whatever imports them next (2026-11-27)."""
         import sys
 
         before = list(sys.path)

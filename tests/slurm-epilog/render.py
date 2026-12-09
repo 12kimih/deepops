@@ -20,7 +20,7 @@ import in_tree  # noqa: E402
 import yaml_load  # noqa: E402
 
 # The repository's filters the templates use, loaded from their file: plugins/filter on
-# sys.path would shadow the standard library with its secrets.py.
+# sys.path would shadow other modules of the same name (tests/python-rules).
 FilterModule = in_tree.load("plugins/filter/slurm_node.py").FilterModule
 
 

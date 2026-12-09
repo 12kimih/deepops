@@ -56,32 +56,39 @@ commit time by scripts/deepops/people.py. roster_add() and roster_leave() are th
 way a roster file is edited (scripts/deepops/people.py, the cluster bot's requests).
 """
 
+import importlib.util
 import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import days  # noqa: E402  (plugins/filter/days.py: the one reading of a day)
-import logins  # noqa: E402  (plugins/filter/logins.py: the one rule of a login name)
+
+def _sibling(name, tree_dir=None):
+    """The module NAME.py, loaded from its file, never through sys.path: beside this one
+    where the cluster bot ships them together (roles/cluster_tools_lib
+    _cluster_tools_lib_roster), else in TREE_DIR of the tree (relative to plugins/).
+    This directory on sys.path would shadow other modules for the whole process
+    (tests/python-rules/test_filter_path), so siblings are loaded by path."""
+    key = f"deepops_people_{name}"
+    if key not in sys.modules:
+        here = Path(__file__).resolve().parent
+        path = here / f"{name}.py"
+        if not path.is_file() and tree_dir:
+            path = here.parent / tree_dir / f"{name}.py"
+        spec = importlib.util.spec_from_file_location(key, path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[key] = module
+        spec.loader.exec_module(module)
+    return sys.modules[key]
+
+
+days = _sibling("days")  # plugins/filter/days.py: the one reading of a day
+logins = _sibling("logins")  # plugins/filter/logins.py: the one rule of a login name
 
 
 def _accounting_spec():
     """plugins/module_utils/slurm_accounting_spec.py, the one table of a Slurm
-    association's settings, loaded from its file: beside this one where the cluster bot
-    ships both (roles/cluster_tools_lib _cluster_tools_lib_roster), else in the tree."""
-    import importlib.util
-
-    name = "deepops_people_slurm_accounting_spec"
-    if name not in sys.modules:
-        here = Path(__file__).resolve().parent
-        path = here / "slurm_accounting_spec.py"
-        if not path.is_file():
-            path = here.parent / "module_utils" / "slurm_accounting_spec.py"
-        spec = importlib.util.spec_from_file_location(name, path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        sys.modules[name] = module
-    return sys.modules[name]
+    association's settings."""
+    return _sibling("slurm_accounting_spec", "module_utils")
 
 
 STATUSES = ("active", "left")

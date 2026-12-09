@@ -1,4 +1,4 @@
-"""required_secret refuses empty and placeholder secrets (plugins/filter/secrets.py)."""
+"""required_secret refuses empty and placeholder secrets (plugins/filter/required_secret.py)."""
 
 import importlib.util
 import sys
@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-spec = importlib.util.spec_from_file_location("secrets_filter", ROOT / "plugins" / "filter" / "secrets.py")
+spec = importlib.util.spec_from_file_location("secrets_filter", ROOT / "plugins" / "filter" / "required_secret.py")
 secrets = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(secrets)
 
