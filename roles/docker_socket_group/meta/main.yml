@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: docker_socket_group}
   - role: directory_defaults  # docker_socket_group, docker_socket_group_gid, docker_socket_group_create_local
   - role: docker_restart  # the handlers: Restart the docker socket unit, Restart dockerd
 
@@ -10,8 +12,3 @@ galaxy_info:
   description: The group that may use the Docker socket, in daemon.json and docker.socket
   license: BSD-3-Clause
   min_ansible_version: "2.17"
-  platforms:
-    - name: Ubuntu
-      versions: [jammy, noble]
-    - name: EL
-      versions: ["8", "9"]

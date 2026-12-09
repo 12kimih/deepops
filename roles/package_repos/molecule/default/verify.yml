@@ -2,7 +2,6 @@
 - name: Verify
   hosts: all
   become: true
-  gather_facts: false
   tasks:
     - name: Look for every file the repository had
       ansible.builtin.stat:
@@ -12,6 +11,9 @@
         - /etc/apt/sources.list.d/nodesource.list
         - /etc/apt/keyrings/nodesource.asc
         - /etc/apt/preferences.d/nodesource.pref
+        - /etc/yum.repos.d/nodesource.repo
+        - /etc/yum.repos.d/nodesource-nodejs.repo
+        - /etc/pki/rpm-gpg/RPM-GPG-KEY-nodesource
         - /var/cache/deepops/package-repos/nodesource.key
       register: repos_files
 

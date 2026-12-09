@@ -1,0 +1,7 @@
+---
+galaxy_info:
+  namespace: deepops
+  role_name: default_target
+dependencies:
+  - role: platforms
+    vars: {platforms_role: default_target}
