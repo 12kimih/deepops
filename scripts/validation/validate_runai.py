@@ -52,9 +52,9 @@ KAI_NAMESPACE = "kai-scheduler"
 # The operator names the scheduler Deployment "<schedulerName>-<shard>" (kai-scheduler-default).
 REQUIRED_DEPLOYMENTS = ("kai-operator", "binder", "queue-controller", "admission")
 SCHEDULER_PREFIX = "kai-scheduler-"
-LEFTOVER_NAMESPACES = re.compile(r"^(kai-scheduler|kai-resource-reservation|runai.*)$")
-NAME_RE = re.compile(r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
-FQDN_RE = re.compile(r"^[A-Za-z0-9]([-A-Za-z0-9.]*[A-Za-z0-9])?$")
+LEFTOVER_NAMESPACES = re.compile(r"kai-scheduler|kai-resource-reservation|runai.*")  # whole: fullmatch
+NAME_RE = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?")
+FQDN_RE = re.compile(r"[A-Za-z0-9]([-A-Za-z0-9.]*[A-Za-z0-9])?")
 
 # Allocates past a GPU-memory share using only the CUDA driver library, so a plain
 # Python image is enough. Prints a stable marker the validator can match.
@@ -125,7 +125,7 @@ def leftovers(namespaces_json, releases_json):
     found = []
     for item in namespaces_json.get("items", []):
         name = item.get("metadata", {}).get("name", "")
-        if LEFTOVER_NAMESPACES.match(name):
+        if LEFTOVER_NAMESPACES.fullmatch(name):
             found.append("namespace/" + name)
     for rel in releases_json or []:
         chart = rel.get("chart", "")
@@ -1290,16 +1290,16 @@ def parse_args(argv):
     p.add_argument("--cluster-name", default="deepops", help="Run:ai cluster name to look up")
     args = p.parse_args(argv)
     for label, value in (("namespace", args.namespace), ("kai-namespace", args.kai_namespace)):
-        if not NAME_RE.match(value):
+        if not NAME_RE.fullmatch(value):
             p.error("--%s must be a valid Kubernetes name" % label)
     if args.mode == "platform" and not args.verify_uninstalled:
-        if not args.platform_domain or not FQDN_RE.match(args.platform_domain):
+        if not args.platform_domain or not FQDN_RE.fullmatch(args.platform_domain):
             p.error("--platform-domain is required in platform mode")
     if args.exposure and args.mode != "platform":
         p.error("--exposure needs --mode platform")
-    if not NAME_RE.match(args.ingress_namespace):
+    if not NAME_RE.fullmatch(args.ingress_namespace):
         p.error("--ingress-namespace must be a valid Kubernetes name")
-    if args.create_project and (args.mode != "platform" or not NAME_RE.match(args.create_project)):
+    if args.create_project and (args.mode != "platform" or not NAME_RE.fullmatch(args.create_project)):
         p.error("--create-project needs --mode platform and a valid Kubernetes name")
     if args.skip_fractions and not args.create_project:
         p.error("--skip-fractions needs --create-project (platform mode)")

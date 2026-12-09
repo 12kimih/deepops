@@ -105,8 +105,9 @@ class TestInstallString(unittest.TestCase):
         )
 
     def test_bad_key_rejected(self):
-        with self.assertRaises(api.ApiError):
-            api.nest({"a b": "x"})
+        for key in ("a b", "a\n"):  # $ took a trailing newline into the key
+            with self.subTest(key=key), self.assertRaises(api.ApiError):
+                api.nest({key: "x"})
 
     def test_conflicting_keys_rejected(self):
         for pairs in ({"a": "1", "a.b": "2"}, {"a.b": "1", "a[0]": "2"}, {"a[0]": "1", "a[0].b": "2"}):
