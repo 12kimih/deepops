@@ -339,7 +339,9 @@ class DnfTransaction(unittest.TestCase):
     def test_names_come_from_nevra(self):
         self.assertEqual(rp.dnf_transaction.nevra_name("python3-dnf-plugin-versionlock-4.3.0-24.el9.noarch"),
                          "python3-dnf-plugin-versionlock")  # fmt: skip
-        self.assertEqual(rp.dnf_transaction.nevra_name("mariadb-server-3:10.11.10-1.el9.x86_64"), "mariadb-server")
+        self.assertEqual(
+            rp.dnf_transaction.nevra_name("mariadb-server-3:10.11.10-1.el9.x86_64"), "mariadb-server"
+        )
         self.assertEqual(rp.dnf_transaction.nevra_name("bare"), "bare")
 
     def test_a_held_package_counts_when_its_installed_version_goes(self):
