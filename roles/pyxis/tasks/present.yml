@@ -30,14 +30,21 @@
   when: is_compute
 
 # An image pyxis imports to a squashfs file (resize_run_partition, defaults) must fit
-# in /run, where runtime_path is.
+# in /run, where runtime_path is. The entry is written and the live /run resized in
+# place (a tmpfs remount with another size keeps its files); one the kernel refuses
+# (smaller than what /run holds) waits for the next reboot (roles/maintenance
+# fstab_mount).
 - name: Resize /run partition
-  ansible.posix.mount:
-    name: /run
-    src: tmpfs
-    opts: size={{ pyxis_run_tmpfs_size }}
-    fstype: tmpfs
-    state: mounted
+  ansible.builtin.include_role:
+    name: maintenance
+    tasks_from: fstab_mount
+  vars:
+    maintenance_mount:
+      path: /run
+      src: tmpfs
+      fstype: tmpfs
+      opts: size={{ pyxis_run_tmpfs_size }}
+    maintenance_mount_remount: true
   when: resize_run_partition
 
 - name: Record the component as present

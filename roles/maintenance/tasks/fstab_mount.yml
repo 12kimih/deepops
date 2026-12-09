@@ -1,0 +1,78 @@
+---
+# One /etc/fstab entry, mounted when it is not, never remounted under its users.
+# ansible.posix.mount state: mounted remounts a live mount whenever its entry changes:
+# an NFS home or a job scratch filesystem then went away and came back under running
+# jobs. Here the entry is written (state: present), a mount that is not there is made,
+# and a changed entry of a live mount waits: for the next drained reboot (a reboot
+# request, roles/maintenance reboot_request, which os_updates reports and a
+# maintenance run acts on), or for a remount the caller says is harmless.
+#   maintenance_mount           {path, src, fstype, opts, dump (0), passno (0)}
+#   maintenance_mount_now       mount it now when it is not mounted (default true)
+#   maintenance_mount_remount   remount a live mount whose entry changed (default false):
+#                               only where a remount keeps every file and user (a tmpfs
+#                               resized); a remount that fails waits for the reboot
+- name: Write the fstab entry for {{ maintenance_mount.path }}
+  ansible.posix.mount:
+    path: "{{ maintenance_mount.path }}"
+    src: "{{ maintenance_mount.src }}"
+    fstype: "{{ maintenance_mount.fstype }}"
+    opts: "{{ maintenance_mount.opts | default('defaults') }}"
+    dump: "{{ maintenance_mount.dump | default(0) }}"
+    passno: "{{ maintenance_mount.passno | default(0) }}"
+    state: present
+  register: maintenance_mount_entry
+
+- name: Read whether {{ maintenance_mount.path }} is mounted
+  ansible.builtin.command:
+    argv: [findmnt, --noheadings, --output, TARGET, --mountpoint, "{{ maintenance_mount.path }}"]
+  register: maintenance_mount_live
+  changed_when: false
+  failed_when: maintenance_mount_live.rc not in [0, 1]
+  check_mode: false  # read-only; --check needs the result
+
+# Not mounted: nothing of it is in use, so it is mounted from the entry as it is now.
+- name: Mount {{ maintenance_mount.path }}
+  ansible.posix.mount:
+    path: "{{ maintenance_mount.path }}"
+    src: "{{ maintenance_mount.src }}"
+    fstype: "{{ maintenance_mount.fstype }}"
+    opts: "{{ maintenance_mount.opts | default('defaults') }}"
+    dump: "{{ maintenance_mount.dump | default(0) }}"
+    passno: "{{ maintenance_mount.passno | default(0) }}"
+    state: mounted
+  when:
+    - maintenance_mount_live.rc != 0
+    - maintenance_mount_now | default(true) | bool
+
+- name: Remount {{ maintenance_mount.path }} with its changed entry
+  ansible.posix.mount:
+    path: "{{ maintenance_mount.path }}"
+    state: remounted
+  register: maintenance_mount_remounted
+  failed_when: false
+  when:
+    - maintenance_mount_live.rc == 0
+    - maintenance_mount_entry is changed
+    - maintenance_mount_remount | default(false) | bool
+    - not ansible_check_mode
+
+# maintenance_mount_changed: the paths whose entry changed, for a caller that loops
+# (it starts the list empty).
+- name: Note whether {{ maintenance_mount.path }} waits for its changed entry
+  ansible.builtin.set_fact:
+    maintenance_mount_pending: >-
+      {{ maintenance_mount_live.rc == 0 and maintenance_mount_entry is changed
+         and (maintenance_mount_remounted is skipped or maintenance_mount_remounted is failed) }}
+    maintenance_mount_changed: >-
+      {{ maintenance_mount_changed | default([])
+         + ([maintenance_mount.path] if maintenance_mount_entry is changed else []) }}
+
+- name: Ask for a reboot for the changed entry of {{ maintenance_mount.path }}
+  ansible.builtin.include_tasks: reboot_request.yml
+  vars:
+    maintenance_reason: >-
+      mount {{ maintenance_mount.path }} as /etc/fstab now says (it stays mounted as it
+      was meanwhile; its users keep it)
+  when:
+    - maintenance_mount_pending | bool
+    - not ansible_check_mode

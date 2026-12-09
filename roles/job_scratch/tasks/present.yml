@@ -141,13 +141,19 @@
       - "{{ slurm_job_private_base }}"
   when: 0 < _job_scratch.current | int < _job_scratch.wanted | int
 
+# Mounted when it is not; a changed entry (options, image) of the live mount, which
+# running jobs' directories are in, waits for the next drained reboot (roles/maintenance
+# fstab_mount) instead of a remount under them.
 - name: Mount it at the job directories
-  ansible.posix.mount:
-    path: "{{ slurm_job_private_base }}"
-    src: "{{ job_scratch_file }}"
-    fstype: xfs
-    opts: "{{ _job_scratch_opts }}"
-    state: mounted
+  ansible.builtin.include_role:
+    name: maintenance
+    tasks_from: fstab_mount
+  vars:
+    maintenance_mount:
+      path: "{{ slurm_job_private_base }}"
+      src: "{{ job_scratch_file }}"
+      fstype: xfs
+      opts: "{{ _job_scratch_opts }}"
   when: not deepops_containerized | bool
 
 - name: Make slurmd wait for it
