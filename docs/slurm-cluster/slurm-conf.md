@@ -91,6 +91,15 @@ fields in `slurm_node_conf` (`CPUs`, `SocketsPerBoard`, `CoresPerSocket`,
 depends on the facts. The portal's overview and a site's docs read the cluster from the
 same settings (`slurm_cluster`), and show the CPUs and memory that are declared.
 
+## Accounting retention
+
+`slurm_db_keep_months` keeps every kind of accounting record (jobs, their steps, node
+events, reservations, suspensions, changes, usage) that many months: slurmdbd purges
+what is older at the start of each month, archiving it first into `slurm_db_archive_dir`
+(SlurmUser's, 0700, created by the role and never removed by it). `sacctmgr archive load
+file=<archive>` reads a file back. 0, the default, keeps everything, as Slurm does; a
+key in `slurm_dbd_conf` (`PurgeStepAfter: 6months`) wins over the figure for its kind.
+
 ## Partitions
 
 `slurm_partitions` is the list of partitions, each with its `PartitionName`, every one

@@ -212,6 +212,13 @@ slurm_db_username: slurm
 # set in the running server where MariaDB allows it, so no deploy restarts it; one it
 # allows only at a start waits for the next reboot, asked for as any role asks for one.
 # slurm_db_server_settings replaces or adds variables by name (null drops one).
+# How long the accounting database keeps its records, in months, every kind alike (jobs,
+# their steps, node events, reservations, suspensions, changes, usage): slurmdbd purges
+# what is older each month, archiving it first into slurm_db_archive_dir, which `sacctmgr
+# archive load` reads back (slurmdbd.conf(5) Purge*After, Archive*). 0 keeps everything,
+# Slurm's default.
+slurm_db_keep_months: 0
+slurm_db_archive_dir: /var/spool/slurmdbd-archive
 slurm_db_buffer_pool_percent: 5
 slurm_db_buffer_pool_max_mb: 16384
 slurm_db_server_settings: {}

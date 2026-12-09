@@ -613,6 +613,38 @@ def slurm_partition_values(conf, key):
     return out
 
 
+# Each kind of record the accounting database keeps, as slurmdbd.conf(5) names its purge
+# and its archive.
+DB_RECORDS = (
+    ("PurgeEventAfter", "ArchiveEvents"),
+    ("PurgeJobAfter", "ArchiveJobs"),
+    ("PurgeResvAfter", "ArchiveResvs"),
+    ("PurgeStepAfter", "ArchiveSteps"),
+    ("PurgeSuspendAfter", "ArchiveSuspend"),
+    ("PurgeTXNAfter", "ArchiveTXN"),
+    ("PurgeUsageAfter", "ArchiveUsage"),
+)
+
+
+def slurm_dbd_retention(months, archive_dir):
+    """slurmdbd.conf settings that keep every kind of record MONTHS months, each archived
+    to ARCHIVE_DIR before it is purged (slurmdbd.conf(5): a purge runs at the start of
+    each month, an archive file `sacctmgr archive load` reads back); {} for 0, Slurm's
+    default of keeping everything."""
+    months = int(months or 0)
+    if months < 0:
+        raise Error(f"slurm_db_keep_months: {months} is not a number of months")
+    if not months:
+        return {}
+    if not str(archive_dir or "").startswith("/"):
+        raise Error(f"slurm_db_archive_dir: {archive_dir!r} is not an absolute path")
+    out = {"ArchiveDir": str(archive_dir)}
+    for purge, archive in DB_RECORDS:
+        out[purge] = f"{months}months"
+        out[archive] = True
+    return out
+
+
 def slurm_kill_wait(conf):
     """KillWait of slurm.conf text CONF in seconds, Slurm's default where unset."""
     return _int(slurm_conf_values(conf), "KillWait", _default_int("KillWait"))
@@ -691,6 +723,7 @@ class FilterModule:
             "slurm_kill_wait": slurm_kill_wait,
             "slurm_unless_default": slurm_unless_default,
             "slurm_threads_per_core": slurm_threads_per_core,
+            "slurm_dbd_retention": slurm_dbd_retention,
             "slurm_time_seconds": slurm_time_seconds,
             "slurm_partition_values": slurm_partition_values,
         }
