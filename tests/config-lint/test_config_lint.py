@@ -171,6 +171,18 @@ class IdleVars(Configs):
             },
         )
 
+    def test_the_files_are_those_ansible_reads_for_their_host_or_group(self):
+        """A host named with dots kept only its first part (gpu1.example), so its vars
+        read as a stranger's; a note or a backup in a group's directory is no one's vars."""
+        (self.site / "inventory").write_text("[all]\ngpu1.example.org\n")
+        for rel in ("host_vars/gpu1.example.org", "host_vars/gpu1.example.org.yml~",
+                    "group_vars/kube_node/README.md", "group_vars/kube_node/x.yml~"):  # fmt: skip
+            (self.site / rel).parent.mkdir(exist_ok=True)
+            (self.site / rel).write_text("a_setting: 1\n")
+        self.write(site="a_setting: 1\n")
+        tree = [t for label, t, _ in cl.configs() if label == "config"][0]
+        self.assertEqual(cl.idle_vars(tree), {})
+
     def test_another_config_is_no_reader(self):
         self.assertEqual(cl.config_of("config.example/group_vars/all.yml"), "config.example")
         self.assertEqual(cl.config_of(f"{cl.EXAMPLE}/inventory"), "config.example")

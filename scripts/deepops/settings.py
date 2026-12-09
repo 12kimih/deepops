@@ -370,33 +370,65 @@ class Source:
     entries: list
 
 
+# ansible-core's YAML_FILENAME_EXTENSIONS: the extensions a vars file may have.
+VAR_EXTENSIONS = (".yml", ".yaml", ".json")
+VAR_DIRS = {"group_vars": "group", "host_vars": "host"}
+
+
+def var_entity(name):
+    """The host or group a name directly under group_vars or host_vars is for: the name
+    without one of VAR_EXTENSIONS, else the whole name (a host gpu1.example.org)."""
+    return next((name[: -len(e)] for e in VAR_EXTENSIONS if name.endswith(e)), name)
+
+
+def var_files(rels):
+    """{rel: (kind, entity)} of RELS (paths in a config directory) that Ansible's
+    host_group_vars reads, kind "group" or "host", in RELS' order: the one rule every
+    reader of group_vars and host_vars here applies.
+
+    ansible-core's DataLoader: under group_vars/ or host_vars/, an entity's vars are the
+    first of NAME, NAME.yml, NAME.yaml, NAME.json that exists (find_vars_files: the
+    others are never read); of a directory, every file below it whose name is not hidden
+    (.name) or a backup (name~) and has no extension or one of VAR_EXTENSIONS, in
+    subdirectories that have no extension (_get_dir_vars_files). A README.md or a
+    people.yml~ there is no one's vars."""
+    tops = {}  # (sub, entity) -> the names directly under SUB that are its candidates
+    picked = []
+    for rel in rels:
+        parts = PurePosixPath(rel).parts
+        if len(parts) < 2 or parts[0] not in VAR_DIRS:
+            continue
+        top, below = parts[1], parts[2:]
+        entity = var_entity(top)
+        tops.setdefault((parts[0], entity), set()).add(top)  # it exists, read or not
+        if any(p.startswith(".") or p.endswith("~") for p in parts[1:]):
+            continue
+        if below and (
+            any(os.path.splitext(p)[1] for p in below[:-1])
+            or os.path.splitext(below[-1])[1] not in ("", *VAR_EXTENSIONS)
+        ):
+            continue
+        picked.append((rel, parts[0], top, entity))
+    first = {
+        key: next(entity + e for e in ("", *VAR_EXTENSIONS) if entity + e in names)
+        for key, names in tops.items()
+        for entity in [key[1]]
+    }
+    return {rel: (VAR_DIRS[sub], entity) for rel, sub, top, entity in picked if first[(sub, entity)] == top}
+
+
 class Config:
     """A config directory (config/ or config.example/): its inventory, and the
-    group_vars and host_vars files, read from TREE (a working tree or a revision)."""
-
-    SUFFIXES = ("", ".yml", ".yaml", ".json")
+    group_vars and host_vars files Ansible reads (var_files), from TREE (a working tree
+    or a revision)."""
 
     def __init__(self, tree, inventory="inventory"):
         self.tree = tree
         self.sources = []
-        for kind, sub in (("group", "group_vars"), ("host", "host_vars")):
-            for rel in tree.files(sub):
-                parts = PurePosixPath(rel).parts
-                if len(parts) < 2 or not rel.endswith(self.SUFFIXES):
-                    continue
-                entity = parts[1] if len(parts) > 2 else self._stem(parts[1])
-                if entity is None:
-                    continue
-                text = tree.text(rel) or ""
-                self.sources.append(Source(rel, kind, entity, entries(text)))
+        for rel, (kind, entity) in var_files(tree.files("group_vars") + tree.files("host_vars")).items():
+            text = tree.text(rel) or ""
+            self.sources.append(Source(rel, kind, entity, entries(text)))
         self._load_inventory(tree.text(inventory))
-
-    @classmethod
-    def _stem(cls, name):
-        for suffix in cls.SUFFIXES[1:]:
-            if name.endswith(suffix):
-                return name[: -len(suffix)]
-        return name
 
     def _load_inventory(self, text):
         """Hosts, each host's groups in Ansible's order, and the inventory file's own vars."""

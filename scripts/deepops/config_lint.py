@@ -410,14 +410,10 @@ def idle_vars(tree):
     _, hosts, _ = inventory_groups(inventory)
     everyone = set().union(*hosts.values())
     idle = {}
-    for rel in tree.files():
-        parts = Path(rel).parts
-        if len(parts) < 2 or parts[0] not in ("group_vars", "host_vars"):
-            continue
-        name = Path(parts[1]).stem if len(parts) == 2 else parts[1]
-        if parts[0] == "group_vars" and name != "all" and not group_hosts(inventory, name):
+    for rel, (kind, name) in settings.var_files(tree.files()).items():  # Ansible's own rule
+        if kind == "group" and name != "all" and not group_hosts(inventory, name):
             idle[rel] = f"group {name} has no hosts in the inventory"
-        elif parts[0] == "host_vars" and name not in everyone:
+        elif kind == "host" and name not in everyone:
             idle[rel] = f"host {name} is not in the inventory"
     return idle
 
@@ -542,9 +538,6 @@ def check_doc_paths():
                 if path not in known and not not_ours(path) and not module(path):
                     problems.append(found("doc-paths", shown, number, f"{path} does not exist", None))
     return problems
-
-
-VAR_SUFFIXES = ("", ".yml", ".yaml", ".json")
 
 
 def example_groups():
@@ -813,12 +806,9 @@ def check_shadow():
             listing = tree.entries(kind)
             entries = {}
             for name, is_dir in sorted(listing.items()):
-                stem = (
-                    name
-                    if is_dir
-                    else next((name[: -len(s)] for s in VAR_SUFFIXES[1:] if name.endswith(s)), name)
-                )
-                entries.setdefault(stem, []).append(name + ("/" if is_dir else ""))
+                if name.startswith(".") or name.endswith("~"):
+                    continue  # no one's vars (settings.var_files)
+                entries.setdefault(settings.var_entity(name), []).append(name + ("/" if is_dir else ""))
             for stem, found in entries.items():
                 if len(found) > 1:
                     where = f"{label}/{kind}"
@@ -832,9 +822,7 @@ def check_shadow():
 def check_duplicates():
     problems = []
     for label, tree, private in configs():
-        for rel in tree.files():
-            if rel.split("/", 1)[0] not in ("group_vars", "host_vars"):
-                continue
+        for rel in settings.var_files(tree.files()):
             for number, key in settings.duplicate_keys(tree.text(rel)):
                 problems.append(
                     found(
@@ -944,11 +932,10 @@ def mapping_keys(trees):
             if isinstance(value, dict):
                 keys.setdefault(name, set()).update(value)
     for tree in trees:
-        for rel in tree.files():
-            if rel.split("/", 1)[0] in ("group_vars", "host_vars"):
-                for name, value in (settings.load(tree.text(rel) or "") or {}).items():
-                    if isinstance(value, dict) and name in keys:
-                        keys[name].update(value)
+        for rel in settings.var_files(tree.files()):
+            for name, value in (settings.load(tree.text(rel) or "") or {}).items():
+                if isinstance(value, dict) and name in keys:
+                    keys[name].update(value)
     return keys
 
 
