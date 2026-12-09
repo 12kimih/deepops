@@ -402,6 +402,15 @@ ID in `slack_admin_group_id` (`roles/slack_defaults`; the `S...` ID, which the w
 client shows, not the `@handle`, which is `slack_admin_group`). Without it they
 mention no one.
 
+Every notice's title opens with the cluster's system ID in brackets (`[<cluster>]`), so
+the notices of several clusters in one workspace read apart
+([multi-cluster.md](../deepops/multi-cluster.md#slack-alerts-from-several-clusters)).
+Prometheus puts it on every alert it sends as the `cluster` label (`external_labels`,
+from `cluster_info.name`, `roles/cluster_info_defaults`); with no name set there is no
+label and the title has no prefix. An external label is added only to what leaves
+Prometheus (alerts, federation, remote write): queries, recording rules and the
+dashboards never see it, so none of them changes.
+
 With `alertmanager_slack_bot: true` alerts go through the cluster's Slack bot
 (`slack_bot_token`, scope `chat:write`, invited to the channel) instead of the webhook:
 a group's one message is edited as it changes, so a resolved alert turns it green

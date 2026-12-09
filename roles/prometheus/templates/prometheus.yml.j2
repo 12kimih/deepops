@@ -2,6 +2,16 @@
 global:
   scrape_interval: {{ prometheus_cfg_scrape_interval }}
   evaluation_interval: {{ prometheus_cfg_evaluation_interval }}
+{% if cluster_info.name | default('') %}
+  # The cluster's system ID (cluster_info.name) on every alert this server sends, so the
+  # notices of two clusters in one Slack workspace tell which is which (roles/alertmanager
+  # slack.tmpl). Prometheus adds external labels only to what leaves the server (alerts,
+  # federation, remote write): its own queries, recording rules and dashboards never see
+  # them, and an alert's own label of that name wins. A $ is written $$: Prometheus
+  # reads $var there as an environment variable.
+  external_labels:
+    cluster: {{ cluster_info.name | replace('$', '$$') | to_json }}
+{% endif %}
 
 alerting:
   alertmanagers:

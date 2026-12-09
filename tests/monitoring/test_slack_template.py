@@ -9,6 +9,8 @@ import sys
 import unittest
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from ansible_yaml import render, role_variables  # noqa: E402
@@ -94,6 +96,41 @@ class SlackTemplate(unittest.TestCase):
             '{{ . | reReplaceAll "&" "&amp;" | reReplaceAll "<" "&lt;" | reReplaceAll ">" "&gt;" }}',
             "& first, or the entities of < and > would be escaped again",
         )
+
+
+class Cluster(unittest.TestCase):
+    """Two clusters post into one Slack workspace, each into its own channel: every title
+    names its cluster, the label roles/prometheus puts on every alert it sends
+    (external_labels, from cluster_info.name). tests/monitoring-smoke renders it with
+    amtool."""
+
+    def test_the_title_opens_with_the_cluster(self):
+        title = re.search(r'{{ define "slack.title" -}}\n(.*?)\n{{- end }}', SLACK.read_text(), re.S).group(1)
+        self.assertTrue(
+            title.startswith('{{ with .CommonLabels.cluster }}[{{ template "slack.escape" . }}] {{ end -}}'),
+            title,
+        )
+
+    def test_prometheus_sends_the_cluster_with_every_alert(self):
+        template = (ROOT / "roles/prometheus/templates/prometheus.yml.j2").read_text()
+        values = {**role_variables("prometheus_paths"), **role_variables("prometheus"), "ansible_managed": "",
+                  "inventory_hostname": "m", "prometheus_slurmctld_targets": []}  # fmt: skip
+        cfg = yaml.safe_load(render(template, {**values, "cluster_info": {"name": "c1: east $HOME"}}))
+        self.assertEqual(
+            cfg["global"]["external_labels"],
+            {"cluster": "c1: east $$HOME"},
+            "a $ kept, not read as a variable",
+        )
+        for unnamed in ({"name": ""}, {"title": "A cluster"}):
+            with self.subTest(cluster_info=unnamed):
+                cfg = yaml.safe_load(render(template, {**values, "cluster_info": unnamed}))
+                self.assertNotIn("external_labels", cfg["global"], "no empty label")
+
+    def test_the_cluster_is_the_system_id(self):
+        """One name for the cluster: the system ID the deploy locks also take
+        (cluster_info.name), a meta dependency of the role, never a second setting."""
+        meta = yaml.safe_load((ROOT / "roles/prometheus/meta/main.yml").read_text())
+        self.assertIn("cluster_info_defaults", [d["role"] for d in meta["dependencies"]])
 
 
 if __name__ == "__main__":
