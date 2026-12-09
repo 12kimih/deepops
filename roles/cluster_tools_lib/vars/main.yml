@@ -11,6 +11,9 @@ _cluster_tools_lib_shared_modules:
   # or a reboot (roles/host_baseline units_before.yml) and for the package's own
   # units_kept (the rolling update's reboot) and host_evidence (a unit that was stopped).
   - "{{ role_path }}/../../plugins/module_utils/unit_guard.py"
+  # fstypes: the one list of network and shared filesystem types (cleanup's remote ones;
+  # plugins/filter/mounts.py network_fstype for the roles).
+  - "{{ role_path }}/../../plugins/module_utils/fstypes.py"
   # logins: the one rule of a login name, the roster's (plugins/filter/people.py), for a
   # tool that takes a login from a request (shared_data's requester).
   - "{{ role_path }}/../../plugins/filter/logins.py"

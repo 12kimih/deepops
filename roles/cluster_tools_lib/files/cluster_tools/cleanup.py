@@ -153,7 +153,7 @@ def walk(host, top, dev, skip, budget, dirs=None):
 ACCESS, MODIFICATION = "access", "modification"
 CLOCKS = (ACCESS, MODIFICATION)
 # Filesystems whose access times live on another host: not knowable from here.
-REMOTE_TYPES = ("nfs", "nfs4", "cifs", "smb3", "ceph", "glusterfs", "lustre", "9p")
+from .fstypes import NETWORK_FSTYPES as REMOTE_TYPES  # noqa: E402  (the one list, plugins/module_utils)
 MOUNTINFO = "/proc/self/mountinfo"
 
 

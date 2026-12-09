@@ -1,7 +1,8 @@
 ---
 # The directories of people_purge_paths ({login} filled in) that are this host's own:
 # on a local filesystem (findmnt reads the mount table, so a dead NFS server cannot hang
-# this, and an NFS path is its server's), a directory, owned by the person, and not
+# this; a path on a network or shared filesystem, network_fstype, is its server's: on
+# GPFS, Lustre or BeeGFS every client would purge the same home), a directory, owned by the person, and not
 # itself a mount point. people_purge_dated: everyone with an `ends` (the alert's
 # metric), else only those due now (playbooks/utilities/people-purge.yml). Sets
 # people_purge_local: [{login, uid, ends, due, path}].
@@ -24,7 +25,7 @@
   loop: "{{ people_purge_fstype.results }}"
   loop_control:
     label: "{{ item.item.path }}"
-  when: item.rc == 0 and not item.stdout is match('nfs') and (item.stdout.split() | last | default('')) != item.item.path
+  when: item.rc == 0 and not (item.stdout.split() | first | default('') | network_fstype) and (item.stdout.split() | last | default('')) != item.item.path
   register: people_purge_stat
 
 - name: Keep the person's own directories

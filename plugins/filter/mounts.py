@@ -7,12 +7,20 @@ declared | mount_options_pending(ansible_facts.mounts) -> mount points still wit
     an option the kernel takes only when it mounts (an XFS quota)
 entries | mount_atime(policy, declared) -> {mount point: options} with only the
     access-time option of each entry's options set to the policy's
+fstype | network_fstype -> whether another host serves it, or many share it
+    (plugins/module_utils/fstypes.py, the one list, which cluster_tools ships too)
 
 The deepest mount at or above the path, by whole path components: /var/tmpfoo is
 not under /var/tmp. The path need not exist yet. Tools that check a filesystem by
 its mount point (NHC's check_fs_free, df's mount column) need this one: given any
 other directory, NHC's check matches nothing and passes.
 """
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
+from fstypes import NETWORK_FSTYPES, network_fstype  # noqa: E402,F401  (NETWORK_FSTYPES: for callers)
 
 
 def _parts(path):
@@ -43,10 +51,6 @@ def project_filesystems(projects, mounts):
     }
 
 
-# Filesystems another host serves: their options are the mounting role's (nfs_client).
-NETWORK_FSTYPES = ("nfs", "nfs4", "cifs", "smb3", "fuse.sshfs", "glusterfs", "ceph", "lustre")
-
-
 def fstab_entries(text):
     """The entries of fstab(5) TEXT in order, comments and blank lines skipped; dump and
     passno default to 0 as mount(8) reads them. Octal escapes (\\040 for a space) are
@@ -72,7 +76,8 @@ def fstab_entries(text):
                 "opts": opts,
                 "dump": dump,
                 "passno": passno,
-                "network": fstype in NETWORK_FSTYPES,
+                # Another host serves it: its options are the mounting role's (nfs_client).
+                "network": network_fstype(fstype),
             }  # fmt: skip
         )
     return entries
@@ -138,4 +143,5 @@ class FilterModule:
             "project_filesystems": project_filesystems,
             "mount_options_pending": mount_options_pending,
             "mount_atime": mount_atime,
+            "network_fstype": network_fstype,
         }

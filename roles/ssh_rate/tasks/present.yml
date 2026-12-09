@@ -32,7 +32,7 @@
 
 - name: Check they are all on local disk
   ansible.builtin.assert:
-    that: item.stdout | trim is not match('^(nfs|nfs4|cifs|smb3|fuse\\.|9p|lustre|gpfs|ceph)')
+    that: not (item.stdout | trim | network_fstype)
     fail_msg: "{{ item.item }} is on {{ item.stdout | trim }}: a stall there would hang every new SSH login (pam_exec has no timeout)."
     quiet: true
   loop: "{{ ssh_rate_fstypes.results }}"

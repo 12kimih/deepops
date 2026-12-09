@@ -68,7 +68,7 @@
 
     - name: Refuse a homes' directory on a network filesystem
       ansible.builtin.assert:
-        that: break_glass_home_fs.stdout | trim is not match('^(nfs4?|cifs|smb3|ceph|glusterfs|lustre|beegfs|gpfs|9p|afs|autofs|fuse[.].*)$')
+        that: not (break_glass_home_fs.stdout | trim | network_fstype)
         fail_msg: >-
           break_glass_home_root {{ break_glass_home_root }} is on {{ break_glass_home_fs.stdout | trim }}:
           a local filesystem is the point.
