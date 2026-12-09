@@ -70,6 +70,7 @@ _slurm_dbd_conf_computed:
   LogFile: "{{ slurm_log_files.slurmdbd }}"
   SlurmUser: "{{ slurm_username }}"
   StorageUser: "{{ slurm_db_username }}"
+  StorageLoc: "{{ slurm_accounting_database }}"
   StoragePass: "{{ slurm_db_password | required_secret('slurm_db_password') }}"
 # Whether slurmdbd keeps a user name's case (slurmdbd.conf Parameters PreserveCaseUser,
 # slurm_dbd_conf_defaults): without it a login with an upper case letter is lowered into

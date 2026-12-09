@@ -12,6 +12,7 @@ retired_settings:
   slurm_usage_report_ssh_repeat_hours: the tier of the DM's kind in slurm_usage_report_notice_repeat_hours, roles/slurm_usage_report_defaults (owner 2026-12-03), one table every DM repeats by, resource 1 hour, limit 1 day, warning 1 week
   node_user_policy_people_uid_min: people_uid_min in roles/people_defaults, the one range of a person's UIDs (node_user_policy, egress_policy and move-home-dirs read it)
   node_user_policy_people_uid_max: people_uid_max in roles/people_defaults, the one range of a person's UIDs (node_user_policy, egress_policy and move-home-dirs read it)
+  slurm_backup_database: slurm_accounting_database in roles/slurm_paths, the one name of the accounting database (StorageLoc, its grant, the backup)
   deploy_lock_group: deepops_admin_group in roles/deepops_paths, the administrators' local group (sudo, wheel on the RHEL family) the deploy locks, the local accounts a move to LDAP keeps and cluster_sudoers_local_groups all name
   cluster_sudoers_local_group: cluster_sudoers_local_groups, a list (owner 2026-12-02, adm too, which reads every log), with cluster_sudoers_local_people naming the roster's logins it may take out; members outside the roster stay
   maintenance_window_notify: nothing; the user docs' notice of kind maintenance (owner 2026-12-01, the one way a notice reaches the announce channel); the cluster bot posts it led by slack_announce_mention and keeps it pinned until the window ends, and roles/maintenance_window sets only the reservation

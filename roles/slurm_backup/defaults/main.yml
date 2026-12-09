@@ -35,8 +35,8 @@ slurm_backup_state: present
 #   prepare_host   host that creates the directory (the NFS server), if not this one.
 slurm_backup_destinations: []
 
-# The restore test fetches the newest set of the first destination listed.
-slurm_backup_database: slurm_acct_db
+# The restore test fetches the newest set of the first destination listed. The database
+# dumped is slurm_accounting_database (roles/slurm_paths).
 slurm_backup_munge_key: /etc/munge/munge.key
 
 # systemd OnCalendar expressions.

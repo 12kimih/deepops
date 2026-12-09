@@ -4,7 +4,8 @@ dependencies:
     vars: {platforms_role: slurm_backup}
   - role: cluster_tools_lib
   - role: prometheus_paths  # node_exporter_prom_dir, node_exporter_prom_keep_dir
-  - role: slurm_paths  # slurm_state_save_location
+  - role: slurm_paths  # slurm_state_save_location, slurm_accounting_database
+  - role: retired_settings  # slurm_backup_database
 
 galaxy_info:
   namespace: deepops
