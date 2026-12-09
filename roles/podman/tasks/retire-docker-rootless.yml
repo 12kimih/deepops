@@ -49,4 +49,4 @@
     state: absent
   when:
     - podman_docker_rootless_tree.stat.exists
-    - podman_docker_rootless_fstype.stdout | trim is not match('nfs|cifs|smb|fuse|lustre|gpfs|beegfs')
+    - not (podman_docker_rootless_fstype.stdout | trim | network_fstype)
