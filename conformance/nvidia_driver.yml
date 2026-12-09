@@ -211,8 +211,8 @@ upstreams:
     assumptions:
       - id: ubuntu-persistenced-unit
         kind: service
-        text: Ubuntu's nvidia-persistenced.service runs --no-persistence-mode with StopWhenUnneeded=true and no [Install]; udev (71-nvidia.rules, SYSTEMD_WANTS) starts it. The role owns its own unit instead.
-        source: "observed: unpacked nvidia-compute-utils-580-server 580.196.07-0ubuntu0.24.04.1, Ubuntu 24.04"
+        text: Ubuntu's nvidia-persistenced.service runs --no-persistence-mode with StopWhenUnneeded=true and no [Install]; udev (71-nvidia.rules, SYSTEMD_WANTS) starts it on the driver's add event, whose RUN /sbin/ub-device-create (nvidia-kernel-common) makes the /dev/nvidia* files. The role owns its own unit instead, started from multi-user.target, so it runs nvidia-smi first; started before the files, the daemon registered 3 of 7 GPUs as "failed to open" and never retried them (gpu4, 2026-12-09, its journal).
+        source: "observed: unpacked nvidia-compute-utils-580-server and nvidia-kernel-common-580-server 580.196.07-0ubuntu0.24.04.1, Ubuntu 24.04"
         code: ["roles/nvidia_driver/tasks/present.yml#Own the persistence daemon's unit, persistence mode on"]
       - id: modules-provide-dkms
         kind: other
