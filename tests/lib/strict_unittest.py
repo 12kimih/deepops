@@ -6,6 +6,12 @@ under test left open) but passes, and the check shows a passing suite's output t
 one: 24 of them sat in the validation tests (2026-11). This runs unittest as
 `python -m unittest` would, with the same arguments, and exits non-zero when any was
 raised, naming each, and when no test ran at all.
+
+It also fails when a test module leaves plugins/filter on sys.path, however the path
+was spelled: there the filter files (people.py, accounts.py) shadow other modules of
+those names for everything imported after (tests/python-rules/test_filter_path, whose
+text rule missed a path built in a loop). sys.path is looked at after each test module
+is loaded and after the run.
 """
 
 import gc
@@ -13,8 +19,36 @@ import os
 import sys
 import unittest
 import warnings
+from pathlib import Path
 
 import host_guard
+
+FILTERS = (Path(__file__).resolve().parents[2] / "plugins" / "filter").resolve()
+on_path = []  # (after what, the sys.path entry) for each time plugins/filter was on it
+
+
+def _check_path(after):
+    for entry in sys.path:
+        try:
+            here = Path(entry or os.getcwd()).resolve()
+        except (OSError, RuntimeError):
+            continue
+        if here == FILTERS and (after, entry) not in on_path:
+            on_path.append((after, entry))
+
+
+class Loader(unittest.TestLoader):
+    """unittest's loader, looking at sys.path once each test module is imported."""
+
+    def loadTestsFromModule(self, module, *args, **kwargs):
+        _check_path(f"loading {module.__name__}")
+        return super().loadTestsFromModule(module, *args, **kwargs)
+
+    def loadTestsFromName(self, name, module=None):
+        tests = super().loadTestsFromName(name, module)
+        _check_path(f"loading {name}")
+        return tests
+
 
 os.environ.update(host_guard.environment())  # no test acts on this host, run by check.sh or alone
 seen = []
@@ -29,8 +63,17 @@ def _record(message, category, filename, lineno, file=None, line=None):
 
 warnings.showwarning = _record
 sys.path[0] = os.getcwd()  # as `python -m unittest` has it, not this file's directory
-program = unittest.main(module=None, argv=["python -m unittest", *sys.argv[1:]], exit=False)
+program = unittest.main(
+    module=None, argv=["python -m unittest", *sys.argv[1:]], exit=False, testLoader=Loader()
+)
 gc.collect()  # what nothing references any longer warns now, not after the check
+_check_path("the run")
+if on_path:
+    print(f"\nplugins/filter ({FILTERS}) was put on sys.path: load a filter with", file=sys.stderr)
+    print('tests/lib/in_tree.load("plugins/filter/<name>.py") instead', file=sys.stderr)
+    for after, entry in on_path:
+        print(f"  {entry!r}, after {after}", file=sys.stderr)
+    sys.exit(1)
 if seen:
     print(f"\n{len(seen)} ResourceWarning(s): close what is opened (with, or .close()):", file=sys.stderr)
     for where in seen:
