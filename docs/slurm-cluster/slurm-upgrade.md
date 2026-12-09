@@ -13,6 +13,8 @@ how to rename a cluster.
   - [Upgrading Slurm](#upgrading-slurm)
     - [What the playbook does](#what-the-playbook-does)
     - [Going back](#going-back)
+    - [Proving nothing was lost](#proving-nothing-was-lost)
+    - [Drafting deepops config from an export](#drafting-deepops-config-from-an-export)
   - [Moving from the source build](#moving-from-the-source-build)
   - [Renaming the cluster](#renaming-the-cluster)
 
@@ -168,6 +170,74 @@ Slurm cannot go back once a new daemon has started: restore the backup taken in 
 repository, reinstalled by hand, and deploy the commit the upgrade started from for
 /etc/slurm (rendered from the repository and the site config, so not in the backup).
 Nothing is lost between the backup and the stop: the daemons were already stopped.
+
+### Proving nothing was lost
+
+The playbook checks that Slurm runs; whether the accounting database still holds
+everything it held is a comparison of two exports, one before the upgrade and one
+after (`scripts/deepops/slurm_snapshot.py`). An export reads only what any user may
+read (with `PrivateData` unset), as whoever runs it, so it needs no privilege and
+changes nothing:
+
+```bash
+nice -n 19 uv run scripts/deepops/slurm_snapshot.py export <before>    # a new directory
+# ... the upgrade ...
+nice -n 19 uv run scripts/deepops/slurm_snapshot.py export <after>
+uv run scripts/deepops/slurm_snapshot.py compare <before> <after>      # --json for the report
+```
+
+An export holds the versions and `scontrol show config`, the partitions, nodes and
+reservations, every `sacctmgr` entity (each with its header, so the files say what
+their columns are), `sshare`, the Slurm config files the host can read, and every job
+and step with every field `sacct -e` lists, asked one month at a time. Its directory
+is mode 0700, its files 0600, with `SHA256SUMS`; `PRIVILEGED` lists what was refused
+for want of privilege (`sacctmgr dump`, problems, wckeys). It fails, and `STATUS` says
+why, when an entity every cluster has (cluster, account, user, association, QoS,
+TRES) has no rows, or a job `sacct -X` knows is in no month's file (`COVERAGE`).
+
+`compare` exits 0 when every association, user, account, QoS (with its limits), TRES
+and job record of the first export is in the second with the same values, 1 on a loss
+(it lists each), 2 when an export is incomplete or does not match its checksums. What
+legitimately changes is not a loss: the cluster's registered controller, protocol
+version and resources; a job field only one release's `sacct` lists; a job that was
+still pending or running at the first export (only its user and cluster must stay);
+a user or group name resolved differently for the same UID and GID; `sshare` usage,
+which decays (reported, never a failure). A job field a release changes on every
+record shows as one field on many jobs; check the release notes, then accept it with
+`--ignore-field <field>`, which the report names.
+
+### Drafting deepops config from an export
+
+A cluster deepops did not build keeps its accounting, its people and its Slurm
+settings across the move when the config states them. `config` drafts them from an
+export and the cluster's passwd file, into a new directory (mode 0700):
+
+```bash
+uv run scripts/deepops/slurm_snapshot.py config <export> --passwd /etc/passwd --out <draft>
+```
+
+- `files/slurm/accounting.yml`: the QoS and the account tree in the schema of
+  `slurm_accounting_file` (`roles/slurm/library/slurm_accounting.py`), read with that
+  module's own parsing.
+- `people.yml`: one entry per login of UID 1000 or more that has an association or an
+  existing home, its UID from passwd, its accounts with a member's own QoS or default
+  QoS where they differ from the account's, and `default_account` where it has several.
+  It passes `people.py check`; add the site's roles and attributes. A Slurm user without
+  a passwd entry has no UID to keep, so it is not added (the module reports its
+  associations as unmanaged).
+- `group_vars/slurm-cluster.yml` and `host_vars/<node>.yml`: what the old `slurm.conf`,
+  `cgroup.conf` and `gres.conf` set that deepops' defaults would not
+  ([slurm-conf.md](slurm-conf.md)): `slurm_conf`, the nodes' policy and own lines, the
+  partitions, each node's gres.conf lines, and the settings the role works out
+  (`slurm_cluster_name`, the ports, `StateSaveLocation`).
+
+Each draft ends with what deepops has no setting for (a QoS or association limit its
+accounting file has no key for, a key the role works out from the inventory, a key
+Slurm retired), and `NOT-EXPRESSED.txt` lists all of it, with the settings deepops
+adds that the old file left to Slurm, and the `sacctmgr` commands the accounting module
+would still run against the exported database (none, for a draft that reproduces it,
+besides declaring a QoS a member already inherits). Nothing is dropped in silence; what
+is listed there is carried by hand or becomes a deepops setting.
 
 ## Moving from the source build
 
