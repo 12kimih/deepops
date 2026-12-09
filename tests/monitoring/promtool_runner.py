@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 import containers  # noqa: E402
+import local_scratch  # noqa: E402
 
 RENDERED = ROOT / "roles/prometheus/templates/rules"
 
@@ -54,7 +55,20 @@ def run(args, cwd, mounts=()):
     if not containers.available():
         raise unittest.SkipTest("promtool not found: set PROMTOOL or install docker")
     dirs = sorted({str(Path(d).resolve()) for d in (cwd, *mounts)})
-    binds = [arg for d in dirs for arg in ("--mount", f"type=bind,src={d},dst={d},readonly")]
+    # Copies: the daemon does not see a login's own /tmp and /var/tmp, where a test's
+    # files and the checkout may be (local_scratch).
+    seen = local_scratch.directory("promtool", docker=True)
+    try:
+        binds = []
+        for n, d in enumerate(dirs):
+            shutil.copytree(d, seen / str(n))
+            binds += ["--mount", f"type=bind,src={seen / str(n)},dst={d},readonly"]
+        return _in_image(args, cwd, binds)
+    finally:
+        local_scratch.remove(seen)
+
+
+def _in_image(args, cwd, binds):
     return containers.docker(
         "run",
         "--rm",
