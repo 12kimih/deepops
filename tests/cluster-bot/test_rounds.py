@@ -247,7 +247,8 @@ class Units(unittest.TestCase):
             "_cluster_bot_rounds"
         ]
         self.assertEqual(sorted(r["name"] for r in rounds_), sorted(rounds.ROUNDS))
-        items = self.VARS["cluster_bot_items"]
+        items = render("{{ _cluster_bot_round_items }}", self.VARS)
+        self.assertIn("_cluster_bot_round_items", self.VARS["cluster_bot_record_items"])
         bot = self.unit(self.rendered("cluster-bot.service.j2"))
         for r in rounds_:
             with self.subTest(r["name"]):
