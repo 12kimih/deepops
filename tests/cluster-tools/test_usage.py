@@ -29,6 +29,17 @@ class Usage(unittest.TestCase):
         self.assertEqual((doc["schema"], doc["status"]), (1, 3))
         self.assertEqual({r["rule"]: r["state"] for r in doc["rules"]}["queued-jobs"], "?")
 
+    def test_someone_else_is_shown_only_by_a_name_that_resolves(self):
+        """usage -u NAME showed the caller's own figures under NAME when NAME did not
+        resolve: the caller's uid stood in for it."""
+        done = self.run_with({"prometheus_url": ""}, "-u", "no-such-login-x9", "--json")
+        self.assertEqual((done.returncode, done.stdout), (2, ""), done.stderr)
+        self.assertIn("no account no-such-login-x9", done.stderr)
+        # The caller under their own name keeps the stand-in (a directory that does not
+        # answer): the same as without -u, here a host without Slurm.
+        done = self.run_with({"prometheus_url": ""}, "-u", "user1", "--json", path=False)
+        self.assertEqual(done.returncode, 3, done.stderr)
+
     def test_the_help_lists_the_subcommands_and_the_json_keys(self):
         text = run_tool("usage", "--help").stdout
         for sub in usage.GROUP.subs:
