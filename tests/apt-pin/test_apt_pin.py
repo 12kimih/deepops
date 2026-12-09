@@ -100,5 +100,22 @@ class VersionsHeld(unittest.TestCase):
         self.assertTrue({"docker", "nvidia_container_toolkit", "open_ondemand", "slurm"} <= held)
 
 
+class OnlyMetapackages(unittest.TestCase):
+    """2026-12-09: the full driver's nodes kept the headless metapackage, and the purge
+    guard asked a drain for removing it, which takes no file a job runs from: the
+    persistence fix could reach none of the four. Exactly the named packages, each
+    shipping only its documentation, needs no drain; anything more does."""
+
+    META = "/.\n/usr\n/usr/share\n/usr/share/doc\n/usr/share/doc/m\n/usr/share/doc/m/copyright\n"
+
+    def test_a_metapackage_alone_takes_nothing_running(self):
+        self.assertTrue(apt.takes_only_metapackages("Purg m [1]\n", self.META, ["m:amd64"]))
+
+    def test_a_cascade_a_file_or_nothing_named_is_not(self):
+        self.assertFalse(apt.takes_only_metapackages("Purg m [1]\nPurg lib [1]\n", self.META, ["m"]))
+        self.assertFalse(apt.takes_only_metapackages("Purg m [1]\n", self.META + "/usr/bin/m\n", ["m"]))
+        self.assertFalse(apt.takes_only_metapackages("", "", []))
+
+
 if __name__ == "__main__":
     unittest.main()
