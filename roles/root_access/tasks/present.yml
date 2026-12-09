@@ -70,6 +70,60 @@
       root-access.yml again once one of them is up.
     quiet: true
 
+# A run that logs in as root may come in by a key in this very file: rewritten whole, it
+# must keep that key, from the address the run comes from, or the run (and every later
+# one) is cut off. The evidence is the session's own (SSH_CONNECTION, read without
+# become, as roles/ingress_policy reads it) and sshd's record of how it let that session
+# in: the key's fingerprint. A login as another user (become) or by password is not
+# affected; a key login that cannot be found or kept is refused.
+- name: Read this run's own login
+  ansible.builtin.shell:
+    cmd: printf '%s %s\n' "$(id -un)" "${SSH_CONNECTION:-}"
+  become: false
+  register: root_access_session
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Judge this run's own root login
+  vars:
+    _session: "{{ root_access_session.stdout.split() }}"
+    _root_ssh: "{{ _session[:1] == ['root'] and _session | length == 5 }}"
+  when: _root_ssh | bool
+  block:
+    - name: Read how sshd let this run's root login in
+      ansible.builtin.shell:
+        cmd: >-
+          journalctl --no-pager -o cat _COMM=sshd _COMM=sshd-session 2>/dev/null
+          | grep -F " for root from {{ _session[1] }} port {{ _session[2] }} "
+          | grep '^Accepted ' | tail -n 1
+      register: root_access_accepted
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+
+    - name: Fingerprint the keys rendered for this run's address
+      ansible.builtin.command:
+        argv: [ssh-keygen, -l, -E, sha256, -f, /dev/stdin]
+        stdin: "{{ root_access_lines | join('\n') | authorized_keys_from([_session[1]]) | join('\n') }}"
+      register: root_access_fingerprints
+      changed_when: false
+      failed_when: false  # no line for the address: nothing to fingerprint, refused below
+      check_mode: false  # read-only; --check needs the result
+
+    - name: Refuse to cut off this run's own root login
+      ansible.builtin.assert:
+        that: >-
+          root_access_accepted.stdout is search('^Accepted (password|keyboard-interactive)')
+          or (_key | length > 0 and _key in root_access_fingerprints.stdout | regex_findall('SHA256:[A-Za-z0-9+/]+'))
+        fail_msg: >-
+          This run logs in to {{ inventory_hostname }} as root from {{ _session[1] }}
+          ({{ root_access_accepted.stdout | trim or 'sshd recorded no login for its port' }}),
+          and the authorized_keys about to be written keeps no line with that key from that
+          address: the run would cut itself off. Run as a user with sudo (-K), or make the
+          key a break-glass host's root key and its root_access_source this address.
+        quiet: true
+      vars:
+        _key: "{{ root_access_accepted.stdout | regex_search('^Accepted publickey .* (SHA256:[A-Za-z0-9+/]+)', '\\1') | default([''], true) | first }}"
+
 # Not every install has one (cloud-init makes it; a plain install does not). 0700 and
 # 0600 below, as sshd's StrictModes requires.
 - name: Create root's SSH directory
