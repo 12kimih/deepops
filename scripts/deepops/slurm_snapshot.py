@@ -50,6 +50,7 @@ from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
+import plugin_modules  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -79,14 +80,9 @@ LEGACY_DELIMITER = "|"
 
 def _spec_fields():
     """The accounting table (plugins/module_utils/slurm_accounting_spec.py FIELDS)."""
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location(
-        "slurm_snapshot_accounting_spec", ROOT / "plugins" / "module_utils" / "slurm_accounting_spec.py"
+    return plugin_modules.load(
+        "plugins/module_utils/slurm_accounting_spec.py", "slurm_snapshot_accounting_spec"
     )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 # Every QoS and association setting deepops' accounting file can state (its one table),
@@ -847,29 +843,13 @@ def print_compare(report):
 # --- config drafts -----------------------------------------------------------------------
 
 
-def _load(rel, name):
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location(name, ROOT / rel)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+_load = plugin_modules.load
 
 
 def accounting_module():
     """roles/slurm's slurm_accounting module, its module_utils importable as Ansible
     ships them (ansible.module_utils.<name>), so its own parsing and planning are used."""
-    import importlib.util
-
-    new = []  # every module first, then each run: one may import another
-    for path in sorted((ROOT / "plugins" / "module_utils").glob("*.py")):
-        name = f"ansible.module_utils.{path.stem}"
-        if name not in sys.modules:
-            spec = importlib.util.spec_from_file_location(name, path)
-            sys.modules[name] = importlib.util.module_from_spec(spec)
-            new.append((name, spec))
-    for name, spec in new:
-        spec.loader.exec_module(sys.modules[name])
+    plugin_modules.register_module_utils()
     return _load("roles/slurm/library/slurm_accounting.py", "slurm_accounting")
 
 
