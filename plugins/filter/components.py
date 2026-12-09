@@ -13,6 +13,7 @@
         user: [enroot_import, ...]       # the user-path steps proving it, or false
                                          # (scripts/validation/user_paths_coverage.py)
         hardware: gpus                   # optional: present only on a host that has it
+        not_with: [rsyslog_server]       # optional: never where one of these is present
 
 A component whose managed is false is the site's own (Docker on DGX OS, say): the map
 says unmanaged everywhere, whatever wants it, and every phase passes kept to its role.
@@ -31,6 +32,9 @@ hardware: an exporter of GPUs or of a BMC has nothing to export elsewhere, and a
 role skipped while Prometheus still scraped it was an exporter down forever. The facts are
 the host's (FACTS, its ansible_local; component_hosts reads each host's from HOSTVARS), so
 every reader of the map (the role's state, Prometheus's targets) agrees on one answer.
+
+A component with not_with: is absent on a host where any component it names is present
+(the log client on the log server itself, which would forward its lines to itself).
 
 A component with removal: explicit (the driver, authentication, Slurm, MUNGE, the NFS
 server: removing them reboots nodes, locks users out or hangs every NFS client) is
@@ -101,6 +105,9 @@ def check(registry, roles=None):
         retired_needs = [n for n in (c or {}).get("needs") or [] if "retired" in (registry.get(n) or {})]
         if retired_needs and "retired" not in (c or {}):
             problems.append(f"{name}.needs: {', '.join(retired_needs)} is retired")
+        for other in (c or {}).get("not_with") or []:
+            if other not in registry:
+                problems.append(f"{name}.not_with: unknown component {other}")
         if "hardware" in (c or {}) and (c or {})["hardware"] not in HARDWARE:
             problems.append(f"{name}.hardware: one of {', '.join(HARDWARE)}")
         if roles and not (Path(roles) / component_role(registry, name)).is_dir():
@@ -145,6 +152,7 @@ def components_desired(registry, groups, host, removals=(), facts=None):
             for n in present
             if "hardware" not in (registry[n] or {}) or has_hardware(facts, registry[n]["hardware"])
         }
+    present = {n for n in present if not set((registry[n] or {}).get("not_with") or []) & present}
     todo = list(present)
     while todo:
         for need in (registry[todo.pop()] or {}).get("needs") or []:

@@ -18,7 +18,7 @@ rsyslog_allowed_senders: "{{ cluster_trusted_sources }}"
 # imjournal itself: loading it here as well logged every line twice, and without a
 # state file re-read the whole journal at each restart.
 rsyslog_enable_journal: false
-rsyslog_log_file_path: "/var/log/deepops-hosts"
+# rsyslog_log_file_path, the tree the lines are filed under: roles/rsyslog_defaults.
 # Each line under the host it came from: the connection's peer (fromhost, its address
 # resolved to a name, cut to the name's first label; the address itself when it has no
 # name), never the host name the message claims (HOSTNAME), which any sender writes: a

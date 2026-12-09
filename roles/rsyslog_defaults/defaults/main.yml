@@ -16,3 +16,7 @@ rsyslog_validate: >-
   cp "$1" "$d/$(basename "$2")";
   sed "s#/etc/rsyslog.d/#$d/#g" /etc/rsyslog.conf > "$d/.rsyslog.conf";
   rsyslogd -N1 -f "$d/.rsyslog.conf"' sh %s
+
+# Where the log server files each host's lines (roles/rsyslog_server's per-host tree),
+# which a client reads too, to see its own line arrive (roles/rsyslog_client).
+rsyslog_log_file_path: "/var/log/deepops-hosts"
