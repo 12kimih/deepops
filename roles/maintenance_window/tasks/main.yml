@@ -22,6 +22,16 @@
       no window set maintenance_window_state absent.
     quiet: true
 
+# Its lines go to a channel the site declared (slack_channels), or nowhere: a name
+# nobody declared fails only at the window's start, in the host's log.
+- name: Check the window's channel
+  ansible.builtin.assert:
+    that: maintenance_window_channel in [''] + (slack_channels.values() | list)
+    fail_msg: >-
+      maintenance_window_channel is {{ maintenance_window_channel }}, not one of
+      slack_channels ({{ slack_channels.values() | select | join(', ') }}) nor "" (no lines).
+    quiet: true
+
 # A work's settings are its own role's to give (roles/login_private_dirs, tasks_from window).
 - name: Read the settings of the private directories work
   ansible.builtin.include_role:

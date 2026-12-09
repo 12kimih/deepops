@@ -32,9 +32,13 @@ route:
     # Who can act on an alert decides where it goes (owner 2026-12-03), by its class
     # label (roles/prometheus/files/rules): a person's own state (a disk past its warn
     # level, their SSH rate) is told to them by DM and on the status cards
-    # (cluster_tools.notices), so its alert stays on the dashboards only.
+    # (cluster_tools.notices), so its alert stays on the dashboards only. Where the
+    # cluster tells nobody (cluster_person_notices false, roles/deploy_defaults) no DM
+    # goes, so the alert goes on to the administrators' routes below instead of to no one.
+{% if cluster_person_notices | bool %}
     - matchers: ['class="user"']
       receiver: none
+{% endif %}
     # A deadline is said once per stage (rules/deadlines.yml: 30d, 14d, 7d, 1d; each
     # stage is new labels, so a new notice), never as a reminder: the interval outlasts
     # the longest stage. Past the deadline it is an outage, reminded daily below.

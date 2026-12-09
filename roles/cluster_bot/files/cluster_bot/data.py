@@ -36,7 +36,7 @@ import re
 import sys
 
 from cluster_tools import enforcement
-from cluster_tools.notices import attempt
+from cluster_tools.notices import OFF, attempt
 from cluster_tools.render import size
 
 from .requests import Failed, Feature, Refused
@@ -133,7 +133,7 @@ def _telling(say, event, key, entry, **more):
         raise RuntimeError(f"{type(e).__name__}: {e}") from e
 
 
-def watch(feature, seen, now, stale_days, grace_days, say, log=None):
+def watch(feature, seen, now, stale_days, grace_days, say, log=None, tells=True):
     """One round: SAY(event, key, entry, **more) for each download that ended since the
     last round ("done", "failed"), each entry newly due for a notice ("notice", with
     removal: when it goes, and enforced: whether it will), each removed after its notice
@@ -150,7 +150,10 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None):
     notice of a removal stands only while every round since judged on enforce: a round
     on report, off or with the clock unknown ends it, so a removal always follows a
     notice that said it (a notice on report likewise only while the rounds judge on
-    report). The round's failures: a line for each removal due that failed."""
+    report). Where the cluster tells nobody (TELLS false: cluster_person_notices) no
+    notice is sent: each counts as tried and missed (OFF) when its entry is first due, so
+    the removal comes grace_days later all the same, said to the administrators as
+    untold. The round's failures: a line for each removal due that failed."""
     log = log or (lambda line: print(f"cluster-bot: shared data: {line}", file=sys.stderr))
 
     def told_ok(event, key, entry, **more):
@@ -206,9 +209,12 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None):
                 kept.pop(key, None)  # used again: the notice is over
         elif key not in marks or (key in missed and now - marks[key] < grace_days * DAY):
             removal = marks.get(key, now) + grace_days * DAY
+            if key in marks and missed.get(key) == OFF:
+                continue  # nobody is told: nothing to try again
             error = attempt([(marks, key, missed)], now,
-                            lambda: _telling(say, "notice", key, entry, removal=removal, enforced=enforced))  # fmt: skip
-            if error is not None:
+                            lambda: _telling(say, "notice", key, entry, removal=removal, enforced=enforced),
+                            token=tells)  # fmt: skip
+            if error is not None and getattr(error, "code", None) != OFF:
                 log(f"notice {key} not delivered: {error}")
         elif not enforced:
             if now - marks[key] >= grace_days * DAY and key not in would:

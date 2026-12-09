@@ -22,7 +22,10 @@ TEMPLATE = (ROOT / "roles/alertmanager/templates/alertmanager.yml.j2").read_text
 
 
 def config(**overrides):
-    values = {**role_variables("alertmanager"), "ansible_managed": "", "grafana_root_url": "", **overrides}
+    """The rendered configuration; the cluster tells people (cluster_person_notices,
+    roles/deploy_defaults vars) unless OVERRIDES say otherwise."""
+    values = {**role_variables("alertmanager"), "ansible_managed": "", "grafana_root_url": "",
+              "cluster_person_notices": True, **overrides}  # fmt: skip
     return yaml.safe_load(render(TEMPLATE, values))
 
 
@@ -94,6 +97,16 @@ class WhoCanAct(unittest.TestCase):
         self.assertLess(
             names.index(route["matchers"]), names.index(['severity="critical"']), "before the pager"
         )
+
+    def test_where_nobody_is_told_a_persons_own_state_reaches_the_administrators(self):
+        """No DM goes where the cluster tells nobody: the alert falls through to the
+        administrators' routes rather than to no one."""
+        for told in (False, "False"):
+            cfg = config(
+                alertmanager_slack_bot=True, slack_bot_token="xoxb-example", cluster_person_notices=told
+            )
+            self.assertFalse([r for r in cfg["route"]["routes"] if 'class="user"' in r.get("matchers", [])])
+            self.assertTrue(cfg["route"]["receiver"].startswith("slack"), cfg["route"]["receiver"])
 
     def test_a_deadline_is_said_once_per_stage_and_daily_once_past(self):
         cfg = config()

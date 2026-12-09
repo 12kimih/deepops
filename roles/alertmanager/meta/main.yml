@@ -7,6 +7,7 @@ dependencies:
   - role: retired_settings  # alertmanager_slack_critical_mention, alertmanager_*repeat_interval
   - role: prometheus_paths
   - role: slack_defaults
+  - role: deploy_defaults  # cluster_person_notices (the class user route)
   - role: cluster_tools_lib  # cluster_tools.alert_acknowledged
 
 galaxy_info:

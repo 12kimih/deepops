@@ -20,7 +20,9 @@ person by DM are logged for the administrators, cluster_tools.slack.DmLog; no ch
 logs none), notices {url, channel, mention, seen, pinned} (the announcement channel kept like
 the user docs' notices: each posted on its date, edited when reworded, deleted when
 dropped, the newest pinned, cluster_bot.notices; no url posts none), guides {url, channels {role: name}, state} (each channel's purpose, topic,
-canvas and bookmarks, cluster_bot.channels; no url keeps none).
+canvas and bookmarks, cluster_bot.channels; no url keeps none), notify_medium (whom it
+tells of its own accord, the cluster's cluster_person_notices: none sends no welcome,
+reminder, project or shared data DM; slack by default).
 
 Every DM goes through cluster_tools.slack.Slack.dm (the bot's own client posts only to
 channels): a notice (a decision on a request, a reminder, the account notice, a
@@ -40,6 +42,8 @@ from datetime import date
 from pathlib import Path
 
 from cluster_tools import config, dates, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools.notices import SLACK
+from cluster_tools.notices import channel as notice_channel
 from cluster_tools.slack import Error as SlackError
 from cluster_tools.slack import escape, mentioning  # the library
 
@@ -73,7 +77,7 @@ from .remote import Remote
 from . import remove
 from .requests import Engine
 from .rounds import succeeded
-from .sender import messenger
+from .sender import messenger, tells
 
 REMIND_EVERY = 3600
 # How often the teams the join form offers are read from GitHub (JoinFeature.read_teams).
@@ -107,6 +111,7 @@ def load(path):
     for key, kind in CONFIG_KEYS.items():
         if not isinstance(cfg.get(key), kind):
             raise config.ConfigError(f"{path}: {key} is missing or not a {kind.__name__}")
+    notice_channel(cfg.get("notify_medium", SLACK), "notify_medium", path)  # checked here, read by tells()
     for name in ("bot", "app"):
         try:
             cfg[f"{name}_token"] = Path(cfg[f"{name}_token_file"]).read_text().strip()
@@ -693,7 +698,13 @@ def main(argv=None):
     metrics = (cfg.get("rounds") or {}).get("metrics")
     done = (lambda name: succeeded(metrics, name)) if metrics else None
 
+    # Nobody is told (tells): the rounds that only tell a person do nothing and still
+    # succeed, so their last success says the bot runs (cluster_bot.rounds METRIC).
+    told = tells(cfg)
+
     def remind_round():
+        if not told:
+            return
         with state.locked(cfg["reminders"], {}) as sent:
             reminders.remind(sources, dms, slack_of, sent, time.time())
 
@@ -702,6 +713,8 @@ def main(argv=None):
     if join is not None:  # the account notice: once the roster's account exists here
 
         def welcome_round():
+            if not told:
+                return
             onboarding.welcome_round(cfg["members"], cfg["welcomed"], _account_exists, dms,
                                      cfg.get("connect") or {}, cfg["command"])  # fmt: skip
 
@@ -711,6 +724,8 @@ def main(argv=None):
     if project is not None:  # a deploy restarts the bot: whose role changed, told once
 
         def project_round():
+            if not told:
+                return
             p = cfg["projects"]
             notify_deployed(p["deployed"], p["seen"], p["root"], slack_of, dms, projects_blocks.notice)
 

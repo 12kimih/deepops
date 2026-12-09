@@ -101,6 +101,9 @@ CONFIG_OPTIONAL = {
     "admin_channel": str,
     "admin_group_id": str,
     "members": dict,  # {login: Slack member ID or email}, for the notices to job owners
+    # Whether a person is told (cluster_tools.notices CHANNELS): none sends the job owners
+    # no DM; the cancels at the start are the same either way. Default slack.
+    "notify_medium": str,
     "email_domain": str,
     "command": list,  # this tool with its config, as an administrator runs it
     "sshd_ports": list,
@@ -127,6 +130,7 @@ DEFAULTS = {
     "hold_hours": 24,
     "notify_day_hours": 24,
     "mode": enforcement.ENFORCE,
+    "notify_medium": notices.SLACK,
 }
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
 TIME_FORMAT = "%Y-%m-%dT%H:%M"
@@ -237,6 +241,7 @@ def load_config(path):
         raise config.ConfigError(f"{path}: a window has a start and an end, or neither")
     if cfg["start"] and when(cfg["end"]) <= when(cfg["start"]):
         raise config.ConfigError(f"{path}: the window ends ({cfg['end']}) after it starts ({cfg['start']})")
+    notices.channel(cfg["notify_medium"], "notify_medium", path)
     for work in cfg["works"]:
         if not isinstance(work, dict) or work.get("kind") not in WORKS:
             raise config.ConfigError(f"{path}: a work is one of {', '.join(WORKS)}, not {work!r}")
@@ -1215,7 +1220,11 @@ class Run:
 
     def notify(self):
         """Before the start: each person whose job the window cancels, and what each work
-        has to tell (tells()), once when the window is first seen and once a day before."""
+        has to tell (tells()), once when the window is first seen and once a day before;
+        nobody where the cluster tells no one (notify_medium none). Only a notice: the
+        start cancels what it cancels whether or not anyone was told."""
+        if not notices.tells(self.cfg.get("notify_medium", notices.SLACK)):
+            return
         if not (self.slack() and self.start and self.host.now() < self.start):
             return
         # Slurm is asked for every job only this often: the two points are days apart.

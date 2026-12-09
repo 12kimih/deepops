@@ -102,6 +102,30 @@ class Watch(unittest.TestCase):
         out, self.said = self.said, []
         return out
 
+    def test_where_nobody_is_told_the_entry_goes_its_grace_after_with_no_notice(self):
+        """cluster_person_notices false: no notice is sent, none retried, and the removal
+        comes grace_days after the entry was first due, said as untold."""
+        said, logged = [], []
+
+        def run(now):
+            data.watch(self.feature, self.seen, now, 60, 14,
+                       lambda event, key, entry, **more: said.append((event, key, more)),
+                       log=logged.append, tells=False)  # fmt: skip
+
+        run(0)
+        self.service.entries["datasets/coco"].update(state="done", ended=DAY, used=DAY)
+        run(DAY)
+        said.clear()
+        run(61 * DAY)
+        self.assertEqual(said, [], "no notice")
+        self.assertEqual((self.seen["notices"], self.seen["missed"]),
+                         ({"datasets/coco": 61 * DAY}, {"datasets/coco": "off"}))  # fmt: skip
+        run(62 * DAY)
+        self.assertEqual((said, logged), ([], []), "nothing tried again, nothing logged")
+        run(75 * DAY)
+        self.assertEqual(said, [("removed", "datasets/coco", {"untold": True})])
+        self.assertNotIn("datasets/coco", self.service.entries)
+
     def test_an_ended_download_is_told_once_and_the_first_round_only_learns(self):
         done = {
             "kind": "datasets",
