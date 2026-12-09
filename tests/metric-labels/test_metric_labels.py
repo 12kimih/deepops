@@ -80,6 +80,7 @@ PLAIN = {
     "read": "a RAID read policy word",
     "result": "a fixed result word",
     "rhost": "the remote address of a login",
+    "round": "a fixed cluster bot round name",
     "scope": "a Slack API scope",
     "scratch_host": "an inventory host",
     "sender": "a fixed sender word",
