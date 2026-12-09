@@ -12,19 +12,40 @@
 # An automount entry is written to fstab but deliberately not mounted here: mounting it
 # now would both defeat the deferred mount and fail against a server that is not up yet,
 # which is a state this role has to stay able to configure. systemd owns it from the
-# fstab entry on. Every other entry keeps the eager mount.
+# fstab entry on. Every other entry is mounted when it is not. A changed entry of a
+# live mount is never remounted under its users (ansible.posix.mount state: mounted
+# did, homes and jobs with it): it waits for the next drained reboot, which the role
+# asks for (roles/maintenance fstab_mount).
+- name: Start the list of changed fstab entries
+  ansible.builtin.set_fact:
+    maintenance_mount_changed: []
+  tags:
+    - nfs
+
 - name: Configure /etc/fstab on clients
+  ansible.builtin.include_role:
+    name: maintenance
+    tasks_from: fstab_mount
+    apply:
+      tags: [nfs]
   vars:
     nfs_client_opts: "{{ item.options | default(nfs_mount_options) }}"
-  ansible.posix.mount:
-    name: "{{ item.mountpoint }}"
-    src: "{{ item.server }}:{{ item.path }}"
-    opts: "{{ nfs_client_opts }}"
-    fstype: nfs
-    state: "{{ 'present' if 'x-systemd.automount' in nfs_client_opts else 'mounted' }}"
-  with_items: "{{ nfs_mounts }}"
+    maintenance_mount:
+      path: "{{ item.mountpoint }}"
+      src: "{{ item.server }}:{{ item.path }}"
+      opts: "{{ nfs_client_opts }}"
+      fstype: nfs
+    maintenance_mount_now: "{{ 'x-systemd.automount' not in nfs_client_opts }}"
+  loop: "{{ nfs_mounts }}"
+  loop_control:
+    label: "{{ item.mountpoint }}"
   when: nfs_mounts | length > 0
-  register: nfs_client_fstab
+  tags:
+    - nfs
+
+- name: Note whether an fstab entry changed
+  ansible.builtin.set_fact:
+    nfs_client_fstab_changed: "{{ maintenance_mount_changed | length > 0 }}"
   tags:
     - nfs
 
@@ -33,7 +54,7 @@
 - name: Regenerate the mount units from /etc/fstab
   systemd_unit:
     daemon_reload: true
-  when: nfs_client_fstab is changed
+  when: nfs_client_fstab_changed | bool
   tags:
     - nfs
 
@@ -45,7 +66,7 @@
 - name: Activate the generated mount units
   change_command:
     argv: [systemctl, start, remote-fs.target]
-  when: nfs_mounts | length > 0 and nfs_client_fstab is changed
+  when: nfs_mounts | length > 0 and nfs_client_fstab_changed | bool
   tags:
     - nfs
 
