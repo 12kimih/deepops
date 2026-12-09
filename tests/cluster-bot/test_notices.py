@@ -168,18 +168,18 @@ class Round(Base):
         self.run_round("2026-01-01")
         self.run_round("2026-02-01")
         self.run_round("2026-03-01")
-        newest = self.record()[notice("later", "2026-03-01")["id"]]["ts"]
+        newest = self.record()[notices.key(notice("later", "2026-03-01")["id"])]["ts"]
         self.assertEqual(self.slack.pins, {newest}, "the earlier pin was taken off")
 
     def test_a_pin_whose_record_was_lost_is_taken_off(self):
         """A lost pinned record left the earlier notice pinned beside the newest."""
         self.run_round("2026-01-01")
         self.run_round("2026-02-01")
-        first = self.record()[notice("today", "2026-02-01")["id"]]["ts"]
+        first = self.record()[notices.key(notice("today", "2026-02-01")["id"])]["ts"]
         self.assertEqual(self.slack.pins, {first})
         os.unlink(self.pinned)
         self.run_round("2026-03-01")
-        newest = self.record()[notice("later", "2026-03-01")["id"]]["ts"]
+        newest = self.record()[notices.key(notice("later", "2026-03-01")["id"])]["ts"]
         self.assertEqual(self.slack.pins, {newest}, f"{first} unpinned, one pinned notice")
 
     def test_a_pin_slack_has_whose_record_was_lost_is_recorded(self):
@@ -187,7 +187,7 @@ class Round(Base):
         in Slack while the pinned record did not name it."""
         self.run_round("2026-01-01")
         self.run_round("2026-02-01")
-        first = self.record()[notice("today", "2026-02-01")["id"]]["ts"]
+        first = self.record()[notices.key(notice("today", "2026-02-01")["id"])]["ts"]
         os.unlink(self.pinned)
         self.run_round("2026-02-01")
         self.assertEqual(self.slack.pins, {first})
@@ -232,8 +232,8 @@ class Reconcile(Base):
         self.run_round("2026-01-01")
         self.run_round()
         self.assertEqual([m["metadata"] for m in self.slack.messages],
-                         [notices.metadata(notice("today", "")["id"]),
-                          notices.metadata(notice("later", "")["id"])])  # fmt: skip
+                         [notices.metadata(notices.key(notice("today", "")["id"])),
+                          notices.metadata(notices.key(notice("later", "")["id"]))])  # fmt: skip
 
     def test_a_reworded_notice_edits_its_post_once(self):
         self.run_round("2026-01-01")
@@ -293,7 +293,7 @@ class Reconcile(Base):
     def test_a_dropped_notice_loses_its_post_and_the_bots_replies(self):
         self.run_round("2026-01-01")
         self.run_round()
-        ts = self.record()[notice("today", "")["id"]]["ts"]
+        ts = self.record()[notices.key(notice("today", "")["id"])]["ts"]
         m = next(m for m in self.slack.messages if m["ts"] == ts)
         m["reply_count"] = 2
         self.slack.replies[ts] = [{"ts": "1.5", "bot_id": "B1"}, {"ts": "1.6", "user": "U7"}]
@@ -301,11 +301,41 @@ class Reconcile(Base):
         self.run_round()
         self.assertEqual(self.slack.did("chat.delete"), [("chat.delete", "1.5"), ("chat.delete", ts)])
         self.assertEqual(self.slack.posts(), ["later"])
-        self.assertNotIn(notice("today", "")["id"], self.record())
+        self.assertNotIn(notices.key(notice("today", "")["id"]), self.record())
         self.assertIn("1 replies of others left", self.said[-1])
         [entry] = self.deletes.entries  # logged whole first, the bot's reply with it
         self.assertIn(f"{notices.ROUND} deleted a bot message in <#", entry[0][0])
         self.assertIn("with 1 of its replies", entry[0][0])
+
+    def test_a_site_that_moves_edits_each_post_and_posts_none_again(self):
+        """A docs site's repository was renamed (2026-12-10): its address, every notice's
+        id until then, changed, so the bot would have deleted every notice post and posted
+        every notice again, each with the channel's mention."""
+        self.run_round("2026-01-01")
+        self.run_round()
+        posted = self.slack.posts()
+        for n in self.doc["notices"]:
+            moved = n["id"].replace("https://docs.example.org/", "https://moved.example.org/docs/")
+            n["id"] = moved
+            n["blocks"][-1]["elements"][0]["url"] = moved
+        self.run_round()
+        self.assertEqual(self.slack.did("chat.delete"), [])
+        self.assertEqual(self.slack.posts(), posted, "nothing posted again")
+        self.assertEqual(
+            sorted(a for _, a in self.slack.did("update")), sorted(posted), "each post's link edited"
+        )
+
+    def test_a_record_kept_under_the_pages_address_is_read_by_its_key(self):
+        """The record written before the key was the page's path names each notice by its
+        address: moved to the key, no notice is posted again."""
+        self.run_round("2026-01-01")
+        self.run_round()
+        record = {f"https://docs.example.org/{k}": v for k, v in self.record().items()}
+        Path(self.seen).write_text(json.dumps(record))
+        before = self.slack.did("post")
+        self.run_round()
+        self.assertEqual(self.slack.did("post"), before)
+        self.assertEqual(set(self.record()), {notices.key(n["id"]) for n in self.doc["notices"]})
 
     def test_a_post_is_found_by_its_metadata_when_the_record_is_lost(self):
         self.run_round("2026-01-01")
@@ -386,7 +416,9 @@ class OldPosts(Base):
         self.assertEqual(self.slack.posts(), ["chat", "old", "today"])
         ids = {m["metadata"]["event_payload"]["id"] for m in self.slack.messages if "metadata" in m}
         self.assertEqual(
-            ids, {notice("old", "")["id"], notice("today", "")["id"]}, "found exactly from now on"
+            ids,
+            {notices.key(notice("old", "")["id"]), notices.key(notice("today", "")["id"])},
+            "found exactly from now on",
         )
         self.assertEqual(self.slack.pins, {"2.0"})
         self.slack.log.clear()
@@ -404,10 +436,10 @@ class OldPosts(Base):
         self.assertEqual(
             self.slack.did("update"), [("update", "today")], "a recorded post: brought up to date"
         )
-        self.assertEqual(self.record()[notice("old", "")["id"]], {"date": "2026-01-01"})
+        self.assertEqual(self.record()[notices.key(notice("old", "")["id"])], {"date": "2026-01-01"})
 
 
-# The docs end every notice with where to ask (cluster-docs scripts/notices.py).
+# The docs end every notice with where to ask (scripts/docs/site/notices.py INVITE).
 ASK = "**팀 QoS**로 제출해 주세요.\n\n궁금한 점은 #infra-help 채널에 편하게 남겨 주세요."
 
 
