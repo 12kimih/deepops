@@ -3,4 +3,4 @@ dependencies:
   - role: platforms
     vars: {platforms_role: nvidia-gpu-operator}
   - role: deepops_paths  # deepops_dir, sm_* module paths
-  - role: deploy_defaults  # gpu_operator_preinstalled_nvidia_software
+  - role: deploy_defaults  # deepops_component_registry (the host driver's and toolkit's rules)

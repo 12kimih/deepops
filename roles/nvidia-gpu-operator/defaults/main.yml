@@ -21,9 +21,13 @@ gpu_operator_chart_version: "v26.7.3"
 
 k8s_gpu_mig_strategy: "mixed"
 
-# Enable/Disable specific components of GPU Operator
-gpu_operator_enable_driver: true
-gpu_operator_enable_toolkit: true
+# Enable/Disable specific components of GPU Operator. The driver and the container
+# toolkit are the Operator's exactly where the hosts have none: the deploy's rule that
+# installs each on the hosts (deepops_component_registry, its k8s_cluster rule for
+# nvidia_driver and nvidia_container_toolkit, roles/deploy_defaults) decides both, so the
+# Operator never deploys its own toolkit beside the host's, nor leaves a node without.
+gpu_operator_enable_driver: "{{ not (deepops_component_registry.nvidia_driver.rules | selectattr('group', 'equalto', 'k8s_cluster') | map(attribute='switch') | first | bool) }}"
+gpu_operator_enable_toolkit: "{{ not (deepops_component_registry.nvidia_container_toolkit.rules | selectattr('group', 'equalto', 'k8s_cluster') | map(attribute='switch') | first | bool) }}"
 gpu_operator_enable_dcgm: false
 gpu_operator_enable_migmanager: true
 
