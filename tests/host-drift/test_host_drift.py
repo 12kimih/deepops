@@ -158,6 +158,20 @@ class FirstSeen(unittest.TestCase):
         gone = hd.first_seen({"unowned_config": ["/etc/a"]}, {"first": first}, 9000)
         self.assertEqual(gone, {"unowned_config": {"/etc/a": 0}}, "an item that left is forgotten")
 
+    def test_a_kind_added_since_the_last_run_has_no_new_item(self):
+        """A release that adds a kind found its standing list at once: every item read as
+        new, and each host alerted on all of them for new_hours."""
+        before = {"first": {"unowned_config": {"/etc/a": 0}}}
+        found = {"unowned_config": ["/etc/a", "/etc/b"], "apt_insecure": ["sources.list: trusted=yes"]}
+        first = hd.first_seen(found, before, 5000)
+        self.assertEqual(first["apt_insecure"], {"sources.list: trusted=yes": 0})
+        self.assertEqual(first["unowned_config"], {"/etc/a": 0, "/etc/b": 5000})
+        self.assertEqual(hd.new_items(found, first, 5000, 24), {"unowned_config": {"/etc/b": 5000}})
+        later = hd.first_seen(
+            {**found, "apt_insecure": [*found["apt_insecure"], "x"]}, {"first": first}, 6000
+        )
+        self.assertEqual(later["apt_insecure"]["x"], 6000, "the next run's new item is new")
+
 
 class Run(unittest.TestCase):
     def setUp(self):

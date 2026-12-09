@@ -181,8 +181,9 @@ def collect(cfg, now, before):
 def first_seen(found, before, now):
     """{kind: {item: when first seen}} of FOUND: kept from BEFORE's for an item seen then,
     NOW for one new since; 0 for every item when BEFORE kept no times (the standing list
-    at a first run, never new), and for one a component record claimed then (only its
-    claim went)."""
+    at a first run, never new), for every item of a kind BEFORE did not look for (a kind
+    added since: the list it finds was standing, not new), and for one a component record
+    claimed then (only its claim went)."""
     known = before.get("first")
     if not isinstance(known, dict):
         return {kind: {item: 0 for item in items} for kind, items in found.items()}
@@ -194,7 +195,9 @@ def first_seen(found, before, now):
         return 0 if claimed else now
 
     return {
-        kind: {item: known[kind][item] if item in known.get(kind, {}) else since(item) for item in items}
+        kind: {item: known[kind].get(item, since(item)) for item in items}
+        if isinstance(known.get(kind), dict)
+        else {item: 0 for item in items}
         for kind, items in found.items()
     }
 
