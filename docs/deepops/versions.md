@@ -43,7 +43,7 @@ pin). Each component's update steps are in [update-deepops.md](update-deepops.md
 | nvidia-dgx-firmware | `firmware_update_tag` | `21.11.2` |  |
 | nvidia-dgx-firmware | `firmware_update_container` | `nvfw-dgxa100_21.11.2_211102.tar.gz` |  |
 | nvidia-gpu-operator | `gpu_operator_chart_version` | `v26.7.3` |  |
-| nvidia-gpu-operator | `gpu_operator_driver_version` | `580.196.07` |  |
+| nvidia-gpu-operator | `gpu_operator_driver_version` | `620.70.10` |  |
 | nvidia-k8s-gpu-device-plugin | `k8s_gpu_plugin_chart_version` | `0.20.2` |  |
 | nvidia-k8s-gpu-feature-discovery | `k8s_gpu_feature_discovery_chart_version` | `0.20.2` |  |
 | nvidia-mig-manager | `mig_manager_version` | `0.15.2` |  |
@@ -52,7 +52,9 @@ pin). Each component's update steps are in [update-deepops.md](update-deepops.md
 | nvidia_container_toolkit | `nvidia_container_toolkit_version` | `1.20.2-1` |  |
 | nvidia_hpc_sdk | `hpcsdk_major_version` | `26` |  |
 | nvidia_hpc_sdk | `hpcsdk_minor_version` | `9` |  |
-| nvidia_versions | `nvidia_driver_branch` | `580` |  |
+| nvidia_versions | `nvidia_driver_branch` | `620` |  |
+| nvidia_versions | `nvidia_driver_last_pre_turing_branch` | `580` |  |
+| nvidia_versions | `nvidia_driver_open_only_branch` | `615` |  |
 | open_ondemand | `open_ondemand_version` | `4.2.6` |  |
 | open_ondemand | `open_ondemand_dex_version` | `2.45.1.2` |  |
 | open_ondemand | `open_ondemand_nodejs_version` | `22.24.0-1nodesource1` |  |

@@ -4,7 +4,7 @@
 cuda_state: present
 
 # The toolkit of the CUDA release the driver branch ships with (nvidia_driver_cuda_release,
-# roles/nvidia_versions), e.g. cuda-toolkit-13-0 for R580. cuda-toolkit-<major> and
+# roles/nvidia_versions), e.g. cuda-toolkit-13-5 for R620. cuda-toolkit-<major> and
 # cuda-toolkit follow NVIDIA's newest release past it, whose nvcc output carries PTX the
 # older driver cannot compile ("Applications that compile device code to PTX will not
 # work on older drivers", https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html).

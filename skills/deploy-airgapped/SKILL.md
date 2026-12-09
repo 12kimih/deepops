@@ -281,7 +281,7 @@ reference host; distribution repositories remain a separate prerequisite.
    helm template nvidia-gpu-operator \
      /tmp/charts/gpu-operator-v26.7.3.tgz \
      --namespace gpu-operator \
-     --set driver.version=580.196.07 \
+     --set driver.version=620.70.10 \
      --set mig.strategy=mixed \
      --set driver.enabled=false \
      --set toolkit.enabled=true \

@@ -413,7 +413,7 @@
 # NVIDIA GPU configuration
 # Playbook: nvidia-cuda
 # cuda_version picks the package: by default the toolkit of the CUDA release the driver
-# branch ships with (cuda-toolkit-13-0 for R580); a specific version looks like
+# branch ships with (cuda-toolkit-13-5 for R620); a specific version looks like
 # cuda-toolkit-13-2
 #cuda_version: "cuda-toolkit-{{ nvidia_driver_cuda_release | replace('.', '-') }}"
 # The system-wide toolkit's switch is slurm_install_cuda (roles/deploy_defaults).
@@ -432,18 +432,20 @@
 
 # Debugging var: force install NVIDIA driver even if GPU not detected
 #nvidia_driver_force_install: false
-# NVIDIA driver branch: R580 is a long-term support branch (to mid-2028); the CUDA
-# toolkits, DCGM and their modules follow its CUDA major (roles/nvidia_versions).
+# NVIDIA driver branch: R620 is the newest long-term support branch (to September
+# 2029), for Turing and newer GPUs; hosts with older GPUs (Maxwell, Pascal, Volta)
+# need "580" (to June 2028) with proprietary modules, in their host or group vars.
+# The CUDA toolkits, DCGM and their modules follow its CUDA major (roles/nvidia_versions).
 # Change it with playbooks/utilities/nvidia-driver-switch.yml (one drained node at a time).
-#nvidia_driver_branch: "580"
-# Kernel module flavor: "open" (NVIDIA default since the 560 series, recommended
-# for Turing and newer GPUs) or "proprietary" (Maxwell/Pascal/Volta).
+#nvidia_driver_branch: "620"
+# Kernel module flavor: "open" (Turing and newer GPUs; the only one NVIDIA ships for
+# R620) or "proprietary" (Maxwell/Pascal/Volta, on branch 580).
 #nvidia_driver_kernel_modules: "open"
 # Ubuntu only: use the data-center "Enterprise Ready" (-server) branch. Set false
 # for the desktop/latest branch (no -server suffix).
 #nvidia_driver_server_branch: true
 # Full override of the driver package name. Leave empty ("") to build it from the
-# toggles above (e.g. "nvidia-driver-580-server-open"). Set explicitly for any
+# toggles above (e.g. "nvidia-driver-620-server-open"). Set explicitly for any
 # other combination, e.g. "nvidia-driver-580" or "nvidia-driver-570-open".
 #nvidia_driver_package: ""
 # RHEL/Rocky package/stream overrides (empty = build from toggles):
