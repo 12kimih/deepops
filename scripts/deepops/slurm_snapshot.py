@@ -46,6 +46,7 @@ import sys
 import time
 from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli  # noqa: E402
@@ -877,6 +878,17 @@ def psv(rows, columns):
     return "\n".join("|".join((r.get(c) or "") if c else "" for c in columns) for r in rows)
 
 
+class Database(NamedTuple):
+    """The accounting database of one cluster as a snapshot holds it (Draft.current)."""
+
+    qos_rows: list  # sacctmgr's QoS rows, {column header: value}
+    assoc_rows: list  # the cluster's association rows without a partition
+    qos: dict  # as the module reads them: current_qos
+    accounts: dict  # current_assocs' accounts
+    users: dict  # current_assocs' users, {user: {account: association}}
+    defaults: dict  # {user: their default account}
+
+
 class Draft:
     """The drafts of one snapshot, and what none of them expresses."""
 
@@ -905,8 +917,8 @@ class Draft:
     # (a) the accounting file -------------------------------------------------------
 
     def current(self):
-        """The database as the accounting module reads it, from the snapshot's files:
-        (qos, accounts, users, default accounts, assoc rows of other clusters or partitions)."""
+        """The database as the accounting module reads it, from the snapshot's files: a
+        Database."""
         _, qos = table(self.snap / "sacctmgr-qos.txt")
         _, own = table(self.snap / "sacctmgr-assoc-own.txt")
         if not own:
@@ -935,28 +947,28 @@ class Draft:
             for r in users
             if r.get("Cluster", self.cluster) in (self.cluster, "")
         }
-        return qos, here, cur_qos, cur_accounts, cur_users, defaults
+        return Database(qos, here, cur_qos, cur_accounts, cur_users, defaults)
 
     def accounting(self):
-        qos_rows, assoc_rows, cur_qos, cur_accounts, cur_users, defaults = self.current()
+        db = self.current()
         a, s = self.acct, self.spec
         spec = {"qos": {}, "accounts": {}}
         expressed_qos = {"Name", "ID"} | {f.header for f in s.fields(s.QOS)}
-        for r in qos_rows:
+        for r in db.qos_rows:
             name = r["Name"]
-            spec["qos"][name] = s.draft(s.fields(s.QOS), cur_qos[name])
+            spec["qos"][name] = s.draft(s.fields(s.QOS), db.qos[name])
             for col, value in r.items():
                 if col not in expressed_qos and value:
                     self.miss("accounting", f"qos {name}: {col}={value}")
         # Root exists in every cluster and is declared only to hold members (below).
         expressed_assoc = {"Cluster", "Account", "User", "Partition", "ParentName", "ID"}
         expressed_assoc |= {f.header for f in s.fields(s.ASSOC)}
-        for r in assoc_rows:
+        for r in db.assoc_rows:
             for col, value in r.items():
                 if col not in expressed_assoc and value:
                     who = f"{r['User']}@{r['Account']}" if r.get("User") else f"account {r['Account']}"
                     self.miss("accounting", f"{who}: {col}={value}")
-        for name, acc in sorted(cur_accounts.items()):
+        for name, acc in sorted(db.accounts.items()):
             if name == a.ROOT:
                 continue
             entry = {}
@@ -964,12 +976,12 @@ class Draft:
                 entry["parent"] = acc["parent"]
             entry.update(s.draft(s.fields(s.ASSOC) + s.fields(s.ACCOUNT), acc))
             spec["accounts"][name] = entry
-        return spec, (cur_qos, cur_accounts, cur_users, defaults)
+        return spec, db
 
     # (b) the roster ------------------------------------------------------------------
 
-    def roster(self, spec, state):
-        cur_qos, cur_accounts, cur_users, defaults = state
+    def roster(self, spec, db):
+        cur_users, defaults = db.users, db.defaults
         a = self.acct
         _, effective_rows = table(self.snap / "sacctmgr-assoc.txt")
         effective = {}
@@ -1064,24 +1076,17 @@ class Draft:
 
     # checks with the repository's own rules ---------------------------------------------
 
-    def verify(self, spec, roster, state):
-        cur_qos, cur_accounts, cur_users, defaults = state
+    def verify(self, spec, roster, db):
         problems = self.people.check(roster)
         full = {**spec, "users": self.people.people_accounting(roster["people"])}
         tracked = [t for t in self.config.get("accountingstoragetres", "").split(",") if t]
         errors = self.acct.check_tres_limits(full, tracked or None, False)
-        cmds, unmanaged = self.acct.plan(full, cur_qos, cur_accounts, cur_users, self.cluster or "cluster")
-        commands = []
-        for cmd in cmds:
-            if isinstance(cmd, tuple):
-                _, user, account = cmd
-                if defaults.get(user) != account:
-                    commands.append(self.acct.default_account(user, account, self.cluster))
-            else:
-                commands.append(cmd)
+        cluster = self.cluster or "cluster"  # one name for every command, as the module's
+        planned, unmanaged = self.acct.plan(full, db.qos, db.accounts, db.users, cluster)
+        commands = self.acct.commands(planned, db.defaults, cluster)
         explicit, real = [], []
         for cmd in commands:
-            (explicit if self.only_explicit(cmd, cur_users) else real).append(" ".join(cmd))
+            (explicit if self.only_explicit(cmd, db.users) else real).append(" ".join(cmd))
         return problems, errors, real, explicit, unmanaged
 
     def only_explicit(self, cmd, cur_users):
@@ -1382,10 +1387,10 @@ def config(snapshot, passwd_text, out, homes_exist=None):
     if out.exists() and any(out.iterdir()):
         raise SystemExit(f"{out}: exists and is not empty; the drafts go into a new directory")
     d = Draft(snapshot, passwd_text, homes_exist)
-    spec, state = d.accounting()
-    roster = d.roster(spec, state)
+    spec, db = d.accounting()
+    roster = d.roster(spec, db)
     group, hosts, source = d.slurm()
-    problems, errors, real, explicit, unmanaged = d.verify(spec, roster, state)
+    problems, errors, real, explicit, unmanaged = d.verify(spec, roster, db)
     name = Path(snapshot).name
     old = os.umask(0o077)
     try:

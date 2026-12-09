@@ -4,7 +4,10 @@ The module is tested through its pure functions: parse sacctmgr -nP output,
 compare it with a spec, and plan commands. Data here is synthetic.
 """
 
+import json
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -92,7 +95,7 @@ def plan(spec, prune=False, revoke=(), preempted_grace_time=None):
     cmds, unmanaged = acct.plan(
         spec, *current(), CLUSTER, prune=prune, revoke=revoke, preempted_grace_time=preempted_grace_time
     )
-    return [c for c in cmds if not isinstance(c, tuple)], unmanaged
+    return [c for c in cmds if not isinstance(c, acct.DefaultAccount)], unmanaged
 
 
 def copy(data):
@@ -223,7 +226,7 @@ class Plan(unittest.TestCase):
             plan(s)
         s["users"] = {"alice": {"default_account": "a"}}
         cmds, _ = acct.plan(s, *current(), CLUSTER)
-        self.assertIn(("default", "alice", "a"), cmds)
+        self.assertIn(acct.DefaultAccount(user="alice", account="a"), cmds)
 
     def test_members_given_per_user_plan_the_same(self):
         s = copy(SPEC)
@@ -483,7 +486,7 @@ class EveryField(unittest.TestCase):
         cur_qos = acct.current_qos(qos or qos_text())
         cur_accounts, cur_users = acct.current_assocs(assoc or assoc_text(), accounts)
         cmds, _ = acct.plan(spec, cur_qos, cur_accounts, cur_users, CLUSTER)
-        return [c for c in cmds if not isinstance(c, tuple)]
+        return [c for c in cmds if not isinstance(c, acct.DefaultAccount)]
 
     def test_every_kind_has_samples(self):
         self.assertEqual({f.kind.name for f in spec_utils.FIELDS}, set(SAMPLES))
@@ -636,6 +639,76 @@ class DefaultAccount(unittest.TestCase):
         them, the cluster's old name, refused, and the run ended there."""
         self.assertEqual(acct.default_account("eve", "ops", "c1"),
                          ["modify", "user", "where", "name=eve", "cluster=c1", "set", "defaultaccount=ops"])  # fmt: skip
+
+    def test_a_default_is_set_where_it_differs_in_the_cluster_planned(self):
+        planned = [["add", "user", "eve", "account=ops", "cluster=c1"], acct.DefaultAccount("eve", "ops"),
+                   acct.DefaultAccount("bob", "a")]  # fmt: skip
+        self.assertEqual(acct.commands(planned, {"bob": "a"}, "c1"), [
+            ["add", "user", "eve", "account=ops", "cluster=c1"],
+            ["modify", "user", "where", "name=eve", "cluster=c1", "set", "defaultaccount=ops"],
+        ])  # fmt: skip
+
+
+class EntityNames(unittest.TestCase):
+    """An account's or a QoS's name reaches sacctmgr as an argument: lowered, split at a
+    comma, a keyword when bare (conformance/slurm.yml sacctmgr-entity-names)."""
+
+    def test_a_name_sacctmgr_would_not_keep_is_refused_where_it_is_written(self):
+        for spec, where in (
+            ({"accounts": {"a,b": {}}}, "accounts: 'a,b'"),
+            ({"accounts": {"a b": {}}}, "accounts: 'a b'"),
+            ({"accounts": {"where": {}}}, "accounts: 'where'"),
+            ({"accounts": {"Lab": {}}}, "accounts: 'Lab'"),
+            ({"accounts": {"lab\n": {}}}, r"accounts: 'lab\\n'"),
+            ({"qos": {False: {}}}, "qos: False .*YAML read it as bool"),
+            ({"qos": {"low": {}, "high": {"preempt": ["low", "-x"]}}}, "qos.high.preempt: '-x'"),
+            ({"qos": {"set": {}}}, "qos: 'set'"),
+            ({"accounts": {"a": {"default_qos": "a=b"}}}, "accounts.a.default_qos: 'a=b'"),
+            ({"accounts": {"a": {"qos": ["low,high"]}}}, "accounts.a.qos: 'low,high'"),
+            ({"accounts": {"a": {"parent": "[x]"}}}, "accounts.a.parent: '\\[x\\]'"),
+            ({"accounts": {"a": {"members": [{"user": "u", "default_qos": "Hi"}]}}},
+             "accounts.a.members.default_qos: 'Hi'"),
+            ({"accounts": {"a": {}}, "users": {"u": {"accounts": {"a": {}, "b c": {}}}}}, "users.u.accounts: 'b c'"),
+            ({"accounts": {"a": {}}, "users": {"u": {"accounts": {"a": {}}, "default_account": True}}},
+             "users.u.default_account: True"),
+        ):  # fmt: skip
+            with self.subTest(where=where), self.assertRaisesRegex(ValueError, where):
+                spec_utils.check_top(spec)
+
+    def test_the_names_a_site_uses_pass(self):
+        spec = {"qos": {"normal": {}, "high_a": {"preempt": ["low"]}, "low": {}},
+                "accounts": {"lab-1": {"qos": ["low"], "default_qos": "low"}, "a.b": {"parent": "lab-1"}},
+                "users": {"u": {"accounts": {"a.b": {}}}}}  # fmt: skip
+        spec_utils.check_top(spec)
+        self.assertEqual(spec_utils.name_problem("root"), "")
+
+
+class Module(unittest.TestCase):
+    """The module run as Ansible runs it (tests/lib/in_tree.py)."""
+
+    def run_module(self, **args):
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
+            json.dump({"ANSIBLE_MODULE_ARGS": args}, f)
+            f.flush()
+            done = subprocess.run(
+                [sys.executable, str(ROOT / "tests/lib/in_tree.py"),
+                 str(ROOT / "roles/slurm/library/slurm_accounting.py"), f.name],
+                capture_output=True, text=True,
+            )  # fmt: skip
+        return json.loads(done.stdout or "{}"), done
+
+    def test_any_error_is_a_failure_with_its_message(self):
+        """members: 5 raised a TypeError past main(): a traceback, no message."""
+        got, done = self.run_module(
+            spec={"accounts": {"a": {"members": 5}}}, cluster="c1", sacctmgr="/bin/false"
+        )
+        self.assertTrue(got.get("failed"), done.stderr)
+        self.assertRegex(got["msg"], "^TypeError: ")
+
+    def test_a_bad_name_fails_before_sacctmgr_runs(self):
+        got, done = self.run_module(spec={"accounts": {"a,b": {}}}, cluster="c1", sacctmgr="/bin/false")
+        self.assertTrue(got.get("failed"), done.stderr)
+        self.assertIn("accounts: 'a,b' is not an account or QoS name", got["msg"])
 
 
 class UserNames(unittest.TestCase):

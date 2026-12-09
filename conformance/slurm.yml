@@ -386,6 +386,11 @@ upstreams:
         text: "sacctmgr takes an option (set) and a format field by case-insensitive prefix, the first of its parser's list that matches: MinPrioThreshold, the man page's name, is too long for the QoS set parser's MinPrioThresh, so the table uses MinPrioThresh, which both parsers resolve; the header -P prints differs from the name for some (GrpSubmit, MaxSubmit, MaxSubmitPA, MaxSubmitPU, MinPrioThres, UsageThres, Share, Def QOS, Descr, Org)."
         source: https://download.schedmd.com/slurm/slurm-26.11.0.tar.bz2#src/sacctmgr/qos_functions.c
         code: [plugins/module_utils/slurm_accounting_spec.py#MinPrioThresh, scripts/deepops/slurm_snapshot.py#_SPEC.fields]
+      - id: sacctmgr-entity-names
+        kind: other
+        text: "sacctmgr(1) gives no rule for an account's or a QoS's name; its parser makes one. A name list goes through slurm_addto_char_list, which lowers each name (lower_case_normalization), splits at a comma, turns a quote into a backtick and expands brackets as a host list; parse_option_end reads a word holding '=' as an option, and the add and modify parsers take a bare Where or Set as their keyword (account_functions.c, qos_functions.c); str_2_slurmdb_qos reads a leading + or - of a QoS list entry as adding or removing it. So a name kept as written is lowercase letters, digits, '.', '_' and '-', from a letter or digit, and neither keyword; the module refuses any other before sacctmgr runs."
+        source: https://download.schedmd.com/slurm/slurm-26.11.0.tar.bz2#src/common/slurm_protocol_defs.c
+        code: [plugins/module_utils/slurm_accounting_spec.py#ENTITY_NAME, plugins/module_utils/slurm_accounting_spec.py#check_top]
     commands:
       - {command: "sinfo; squeue --me", needs: [munge-auth]}
       - {command: "sbatch --qos=QOS --gres=gpu:TYPE:N job.sbatch", needs: [munge-auth, apt-together, cgroup-v2, gres-cores]}

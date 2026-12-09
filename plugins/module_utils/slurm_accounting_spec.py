@@ -446,9 +446,77 @@ DOC = "docs/slurm-cluster/accounting.md"
 TOP_KEYS = {"qos", "accounts", "defaults", "users", "require_qos_tiers", "require_gres_totals"}
 USER_KEYS = {"accounts", "default_account"}
 
+# The name of an account or a QoS, as sacctmgr keeps it as written (conformance/slurm.yml
+# sacctmgr-entity-names): it lowers every name it is given (slurm_addto_char_list), splits
+# one at a comma, turns a quote into a backtick, expands brackets as a host list, reads a
+# word with "=" as an option and a bare Where or Set as its keyword; a QoS list entry
+# with a leading + or - adds or removes. A name outside this is refused, never changed.
+ENTITY_NAME = re.compile(r"[a-z0-9][a-z0-9._-]*")
+ENTITY_KEYWORDS = ("where", "set")
+
+
+def name_problem(name):
+    """Why NAME cannot be an account's or a QoS's name, or "" when it can."""
+    if not isinstance(name, str):
+        return f"YAML read it as {type(name).__name__} ({name!r}), not a name: write it in quotes"
+    if not ENTITY_NAME.fullmatch(name):
+        return (
+            "lowercase letters, digits, '.', '_' and '-', from a letter or digit (sacctmgr lowers a"
+            " name, splits it at a comma and reads '=' as an option)"
+        )
+    if name in ENTITY_KEYWORDS:
+        return f"sacctmgr reads {name} as its keyword"
+    return ""
+
+
+def _references(spec):
+    """(where, name) of every account and QoS name SPEC states: the QoS and accounts it
+    declares, and each name it refers to (preempt, an association's qos and default_qos,
+    parent, a user's accounts and default_account)."""
+    qos, accounts = spec.get("qos") or {}, spec.get("accounts") or {}
+    users = spec.get("users") or {}
+    for kind, declared in (("qos", qos), ("accounts", accounts)):
+        if not isinstance(declared, dict):
+            raise ValueError(f"{kind}: a mapping of name -> its settings ({DOC})")
+        for name in declared:
+            yield kind, name
+
+    def listed(where, value):
+        if isinstance(value, (list, tuple)):
+            for item in value:
+                yield where, item
+        elif value is not None:
+            yield where, value
+
+    def association(where, options):
+        if isinstance(options, dict):
+            yield from listed(f"{where}.qos", options.get("qos"))
+            yield from listed(f"{where}.default_qos", options.get("default_qos"))
+
+    for name, q in qos.items():
+        if isinstance(q, dict):
+            yield from listed(f"qos.{name}.preempt", q.get("preempt"))
+    for name, a in accounts.items():
+        if isinstance(a, dict):
+            yield from association(f"accounts.{name}", a)
+            yield from listed(f"accounts.{name}.parent", a.get("parent"))
+            for m in a.get("members") or [] if isinstance(a.get("members"), list) else []:
+                yield from association(f"accounts.{name}.members", m)
+    for user, u in users.items() if isinstance(users, dict) else ():
+        if isinstance(u, dict):
+            yield from listed(f"users.{user}.default_account", u.get("default_account"))
+            for account, options in (
+                (u.get("accounts") or {}).items() if isinstance(u.get("accounts"), dict) else ()
+            ):
+                yield f"users.{user}.accounts", account
+                yield from association(f"users.{user}.accounts.{account}", options)
+
 
 def check_top(spec):
-    """A ValueError for a key the spec's top level, defaults or users do not take."""
+    """A ValueError for a key the spec's top level, defaults or users do not take, and
+    for an account or QoS name sacctmgr would not keep as written (name_problem)."""
+    if not isinstance(spec, dict):
+        raise ValueError(f"the spec: a mapping of qos, accounts, users and defaults ({DOC})")
     for where, given, allowed in (
         ("the spec", spec, TOP_KEYS),
         ("defaults", spec.get("defaults") or {}, set(DEFAULTABLE)),
@@ -457,6 +525,10 @@ def check_top(spec):
         unknown = sorted(set(given) - allowed, key=str)
         if unknown:
             raise ValueError(f"{where}: unknown key {', '.join(map(str, unknown))} (the keys: {DOC})")
+    for where, name in _references(spec):
+        why = name_problem(name)
+        if why:
+            raise ValueError(f"{where}: {name!r} is not an account or QoS name: {why}")
 
 
 def _default(f):
