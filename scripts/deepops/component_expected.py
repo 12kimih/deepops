@@ -212,16 +212,19 @@ def desired(tree, config, owner_map, hosts=None):
     """{host: {component: present, absent, kept or unmanaged}}: the state a deploy gives
     each component on each host, by the registry's own filter (components_desired, as
     deepops_components in roles/deploy_defaults computes it) over the registry of TREE
-    with its switches and the site's removals resolved for the host. A component whose
-    switch or managed needs what only the host knows is left out (no state known)."""
-    registry = (component_source._load(tree.text(component_source.MANAGED_FILE)) or {}).get(
-        component_source.REGISTRY
-    ) or {}
+    with its switches and the site's removals resolved for the host. The file's other
+    variables (cluster_person_notices, which a switch may read) beat the site's, as role
+    vars do in Ansible. A component whose switch or managed needs what only the host knows
+    is left out (no state known)."""
+    managed = component_source._load(tree.text(component_source.MANAGED_FILE)) or {}
+    registry = managed.get(component_source.REGISTRY) or {}
+    derived = {k: v for k, v in managed.items() if isinstance(v, str)}
     components = _components_filter()
     groups = {**config.group_hosts, "all": sorted(config.hosts)}
     out = {}
     for host in sorted(hosts if hosts is not None else config.hosts):
         values = {name: v for name, (v, _) in config.resolve(host, owner_map).items()}
+        values.update(derived)
         values.update(groups=groups, inventory_hostname=host, group_names=config.hosts.get(host, []))
         resolved, unknown = {}, set()
         for name, entry in registry.items():
