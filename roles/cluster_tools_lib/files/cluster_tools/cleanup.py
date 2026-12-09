@@ -30,10 +30,14 @@ which `usage storage` lists (cluster_tools.disk_usage). The scanners: cluster_to
 cluster_tools.scratch_space (its daily purge walk, no second one).
 
 When a file was last used is a clock (CLOCKS), each cleanup's setting:
-  access         the later of its access and modification times (a directory: its
-                 modification time; its access time moves with anyone's listing)
+  access         the latest of its access, modification and status change times (a
+                 directory: its modification and change times; its access time moves
+                 with anyone's listing)
   modification   the later of its modification and status change times (a directory's
                  too): writes, creation, renames and copies in; reads never count
+Both count the status change time: a move from another filesystem (mv, rsync -a, cp -a)
+keeps the access and modification times the data had there, often months old, and only
+the change time says it arrived; without it data moved in today would be due at once.
 The access clock is only as good as the filesystem's record of reads, which
 clock_known() reads from the mount table (/proc/self/mountinfo) before anything is
 judged: noatime records none, so there it is unknown and a cleanup removes nothing; an
@@ -154,20 +158,19 @@ MOUNTINFO = "/proc/self/mountinfo"
 
 
 def last_use(st, clock=ACCESS):
-    """When a file was last used by CLOCK: read (its access time) or written; or, by the
-    modification clock, written or its inode changed (created, renamed, copied in)."""
+    """When a file was last used by CLOCK: written or its inode changed (created, renamed,
+    moved in from another filesystem with its old times kept), and by the access clock
+    read too."""
     if clock == MODIFICATION:
         return max(st.st_mtime, st.st_ctime)
-    return max(st.st_atime, st.st_mtime)
+    return max(st.st_atime, st.st_mtime, st.st_ctime)
 
 
 def dir_use(st, clock=ACCESS):
-    """When a directory was last used by CLOCK: an entry made, removed or renamed in it
-    (its modification time), and by the modification clock its inode changed too. Never
-    its access time: anyone's listing of it moves that."""
-    if clock == MODIFICATION:
-        return max(st.st_mtime, st.st_ctime)
-    return st.st_mtime
+    """When a directory was last used, by either CLOCK: an entry made, removed or renamed
+    in it (its modification time) or its inode changed (moved in, its owner or mode set).
+    Never its access time: anyone's listing of it moves that."""
+    return max(st.st_mtime, st.st_ctime)
 
 
 def _unescape_mount(field):

@@ -101,8 +101,8 @@ used for `shared_space_data_stale_days` (`cluster_user_stale_days`, 60) gets a n
 a DM to its requester; used again within `shared_space_data_grace_days`
 (`cluster_user_grace_days`, 3) the notice is over, otherwise the bot removes the entry
 and tells the requester and the administrators. Use is read from the entry's files, the
-later of their access and modification time (`cluster_tools.cleanup`), so nobody records
-anything. That needs the filesystem to record reads: `/home` mounted `relatime` (with
+latest of their access, modification and change time (`cluster_tools.cleanup`), so
+nobody records anything. That needs the filesystem to record reads: `/home` mounted `relatime` (with
 `lazytime`, so the access times cost the disks next to nothing), never `noatime`
 (`host_baseline_mount_options`). The service reads the mount table each time it lists
 (`cluster_tools.cleanup` `clock_known`); where reads are not recorded the listing says so

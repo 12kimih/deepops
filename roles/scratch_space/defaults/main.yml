@@ -36,8 +36,8 @@ scratch_space_mode: "{{ people_home_mode }}"
 # cluster's one stale period and one grace period (scratch_space_stale_days and
 # scratch_space_grace_days, roles/scratch_space_defaults).
 scratch_space_purge: enforce
-# When a file was last used (cluster_tools.cleanup CLOCKS): access (the later of access
-# and modification times: needs a filesystem that records reads, never noatime, and
+# When a file was last used (cluster_tools.cleanup CLOCKS): access (the latest of access,
+# modification and change times: needs a filesystem that records reads, never noatime, and
 # misses reads NFS clients serve from their cache) or modification (writes, creation,
 # renames, copies in; reads never count). The run checks the mount first and removes
 # nothing where the clock is not recorded.

@@ -11,6 +11,7 @@ import os
 import socket
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -18,6 +19,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
 from cluster_tools import bot_serve, prom, shared_data  # noqa: E402
 
+DAY = 86400
 PUBLIC = "93.184.215.14"  # a global address (any would do: the resolver is faked)
 
 
@@ -154,13 +156,16 @@ class SharedData(unittest.TestCase):
     def test_the_listing_reads_each_entrys_last_use_from_its_files_and_a_removal_takes_them(self):
         self.fetch("ok")
         page = lambda req, timeout: Page(b"y", "https://data.example/set.tar")  # noqa: E731
-        shared_data.download(self.cfg, "datasets", "ok", now=lambda: 2000, opener=page, resolve=self.resolve)
+        # Times past the file's change time (now, as the test writes it), which counts too.
+        later = int(time.time()) + 1000 * DAY
+        shared_data.download(self.cfg, "datasets", "ok", now=lambda: later + 2000, opener=page,
+                             resolve=self.resolve)  # fmt: skip
         target = os.path.join(self.root, "datasets/ok/set.tar")
-        os.utime(target, (1000, 1000))  # older than its arrival: the arrival counts
-        self.assertEqual(shared_data.listing(self.cfg)["entries"]["datasets/ok"]["used"], 2000)
-        os.utime(target, (9000, 1000))  # someone read it
+        os.utime(target, (later + 1000, later + 1000))  # older than its arrival: the arrival counts
+        self.assertEqual(shared_data.listing(self.cfg)["entries"]["datasets/ok"]["used"], later + 2000)
+        os.utime(target, (later + 9000, later + 1000))  # someone read it
         entries = shared_data.listing(self.cfg)["entries"]
-        self.assertEqual(entries["datasets/ok"]["used"], 9000)
+        self.assertEqual(entries["datasets/ok"]["used"], later + 9000)
         with shared_data.ledger(self.cfg) as doc:  # a button's record from before
             doc["datasets/ok"]["uses"] = {"bob": 3000}
         self.assertNotIn("uses", shared_data.listing(self.cfg)["entries"]["datasets/ok"])

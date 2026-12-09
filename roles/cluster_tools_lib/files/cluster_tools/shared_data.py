@@ -37,7 +37,7 @@ everyone), its sha256 checked when one was given, and it may not grow past MAX_B
 The ledger records each entry: who asked, from where, its size and checksum, and when it
 came. Every change of it is one locked step. The listing adds when each entry was last
 used, read from its files the way every cleanup on the cluster reads it
-(cluster_tools.cleanup last_use: the later of access and modification time), which
+(cluster_tools.cleanup last_use: the latest of access, modification and change time), which
 cluster_bot.data's cleanup goes by, and the cleanup's mode ("cleanup", enforce, report
 or off: cluster_tools.enforcement; remove refuses but on enforce) with whether the
 filesystem records reads at all ("clock_known", "clock": cluster_tools.cleanup

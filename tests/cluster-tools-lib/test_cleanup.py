@@ -167,10 +167,20 @@ class Clocks(unittest.TestCase):
 
     def test_the_clocks(self):
         st = type("St", (), {"st_atime": 30, "st_mtime": 10, "st_ctime": 20})()
-        self.assertEqual(cleanup.last_use(st), 30, "access: the later of reading and writing")
+        self.assertEqual(cleanup.last_use(st), 30, "access: the latest of reading, writing and arriving")
         self.assertEqual(cleanup.last_use(st, "modification"), 20, "modification: never a read")
-        self.assertEqual(cleanup.dir_use(st), 10, "a directory's access time moves with every listing")
         self.assertEqual(cleanup.dir_use(st, "modification"), 20)
+        listed = type("St", (), {"st_atime": 30, "st_mtime": 10, "st_ctime": 5})()
+        self.assertEqual(cleanup.dir_use(listed), 10, "a directory's access time moves with every listing")
+
+    def test_data_moved_in_from_another_filesystem_is_in_use_by_either_clock(self):
+        """mv across filesystems (rsync -a, cp -a) keeps the access and modification times
+        the data had there; only the change time says it arrived."""
+        moved = type("St", (), {"st_atime": 10, "st_mtime": 10, "st_ctime": 500})()
+        for clock in cleanup.CLOCKS:
+            with self.subTest(clock=clock):
+                self.assertEqual(cleanup.last_use(moved, clock), 500)
+                self.assertEqual(cleanup.dir_use(moved, clock), 500)
 
     def test_the_mount_table_says_whether_reads_are_recorded(self):
         def known(path, clock="access"):
