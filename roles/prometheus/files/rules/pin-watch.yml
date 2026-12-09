@@ -1,0 +1,34 @@
+---
+# The downloads the roles pin by their SHA-256 (roles/pin_watch textfile metrics,
+# cluster_tools.pin_watch, run daily): the published file moved past the pin, and a URL
+# that no longer answers. The installed file stays the pinned one until an admin reads
+# the new version and moves the pin (roles/ai_agent_rules: ai_agent_rules_sha256).
+groups:
+  - name: pin-watch
+    rules:
+      - alert: PinnedDownloadMoved
+        expr: pinned_download_published_matches == 0
+        for: 1h
+        keep_firing_for: 15m
+        labels: {severity: info}
+        annotations:
+          summary: "The published {{ $labels.name }} is no longer the version the cluster pins"
+          description: >-
+            What its URL serves now differs from the pinned SHA-256, so every host keeps
+            the older version. Read the published file, put its SHA-256 in the pin (for
+            the agent rules ai_agent_rules_sha256) and deploy its playbook.
+          # evidence: rows('Digests', 'pinned_download_info{name=%q}', 'pinned {pinned}, published {published}', by='name')
+          evidence: "Digests: {{ with printf `pinned_download_info{name=%q}` $labels.name | query }}{{ range $i, $s := sortByLabel \"pinned\" (sortByLabel \"published\" .) }}{{ if $i }}, {{ end }}pinned {{ $s.Labels.pinned }}, published {{ $s.Labels.published }}{{ end }}{{ else }}no data{{ end }}."
+      - alert: PinnedDownloadUnreadable
+        expr: pinned_download_readable == 0
+        for: 1d
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The URL of the pinned {{ $labels.name }} does not answer"
+          description: >-
+            pin-watch on {{ $labels.host }} could not fetch it in its daily run
+            (`journalctl -u pin-watch` says why), so a newer published version would go
+            unseen. Check the URL and the host's way out.
+          # evidence: rows('Last run', 'pinned_download_readable{name=%q}', '{host} {value}', by='name')
+          evidence: "Last run: {{ with printf `pinned_download_readable{name=%q}` $labels.name | query }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."

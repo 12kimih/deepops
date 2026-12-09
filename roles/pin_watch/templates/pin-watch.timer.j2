@@ -1,0 +1,12 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Compare the declared pinned downloads with what their URLs publish, daily
+
+[Timer]
+OnCalendar=daily
+OnBootSec=5min
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

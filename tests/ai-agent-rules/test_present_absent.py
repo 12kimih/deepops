@@ -50,6 +50,7 @@ class PresentAbsent(unittest.TestCase):
                 "component_record_path": str(self.record),
                 "component_record_become": False,
                 "maintenance_reboot_requests_dir": str(self.base / "reboot-requests"),
+                "ai_agent_rules_watch_host": "",  # no watch here (roles/pin_watch installs units)
             },
             "roles": ["ai_agent_rules"],
         }]))  # fmt: skip
