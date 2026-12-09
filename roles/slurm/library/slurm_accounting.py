@@ -94,6 +94,8 @@ options:
 
 import re
 import shlex
+import traceback
+from typing import NamedTuple
 
 from ansible.module_utils import deepops_command, deepops_diff
 from ansible.module_utils import slurm_accounting_spec as acct_spec
@@ -187,10 +189,20 @@ def ordered_accounts(accounts):
     return order
 
 
+class DefaultAccount(NamedTuple):
+    """A step of plan(): USER's default account is to be ACCOUNT. Which command it takes,
+    if any, depends on the default the user has now (commands)."""
+
+    user: str
+    account: str
+
+
 def plan(spec, cur_qos, cur_accounts, cur_users, cluster, prune=False, revoke=(), preempted_grace_time=None):
     """The sacctmgr argument lists that make the database match spec, and what is unmanaged.
     The associations of the users in REVOKE that spec does not want are deleted even
-    without PRUNE: people who left (people_former), whose access ends on the day."""
+    without PRUNE: people who left (people_former), whose access ends on the day. A
+    default account is a DefaultAccount, resolved by commands() once the users' current
+    defaults are read."""
     where_cluster = [f"cluster={cluster}"]
     cmds = []
     want_qos = desired_qos(spec, preempted_grace_time)
@@ -261,7 +273,7 @@ def plan(spec, cur_qos, cur_accounts, cur_users, cluster, prune=False, revoke=()
     # Resolved against the users' current default accounts in main(), once they are read.
     for name in sorted(want_users):
         if want_users[name]["default_account"]:
-            cmds.append(("default", name, want_users[name]["default_account"]))
+            cmds.append(DefaultAccount(name, want_users[name]["default_account"]))
 
     unmanaged = {
         "qos": sorted(set(cur_qos) - set(want_qos) - BUILTIN_QOS),
@@ -405,6 +417,20 @@ def default_account(user, account, cluster):
     ]
 
 
+def commands(planned, default_accounts, cluster):
+    """PLANNED (plan's steps) as sacctmgr argument lists: a DefaultAccount only where the
+    user's current default (DEFAULT_ACCOUNTS, {user: account}) differs, in CLUSTER, the
+    one plan was given."""
+    out = []
+    for step in planned:
+        if isinstance(step, DefaultAccount):
+            if default_accounts.get(step.user) != step.account:
+                out.append(default_account(step.user, step.account, cluster))
+        else:
+            out.append(step)
+    return out
+
+
 def main():
     module = AnsibleModule(
         argument_spec={
@@ -421,6 +447,13 @@ def main():
         },
         supports_check_mode=True,
     )
+    try:
+        converge(module)
+    except Exception as exc:  # a module failure with its message, never a bare traceback
+        module.fail_json(msg=f"{type(exc).__name__}: {exc}", exception=traceback.format_exc())
+
+
+def converge(module):
     spec = module.params["spec"]
     try:
         acct_spec.check_top(spec)
@@ -486,14 +519,7 @@ def main():
     except ValueError as exc:
         module.fail_json(msg=str(exc))
 
-    cmds = []
-    for cmd in planned:
-        if isinstance(cmd, tuple):  # ("default", user, account): only when it differs
-            _, user, account = cmd
-            if default_accounts.get(user) != account:
-                cmds.append(default_account(user, account, cluster))
-        else:
-            cmds.append(cmd)
+    cmds = commands(planned, default_accounts, cluster)
 
     lines = [shlex.join(["sacctmgr", "-i", *c]) for c in cmds]
     result = {"changed": bool(cmds), "commands": lines, "unmanaged": unmanaged}
