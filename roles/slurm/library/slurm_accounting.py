@@ -290,7 +290,7 @@ def priority_layout(spec, weights, flags):
     tiers = [p * w["qos"] if "NO_NORMAL_QOS" in flags else p / top_qos * w["qos"] for p in qos]
     accounts = desired_accounts(spec)
     assoc = [a["priority"] or 0 for a in accounts.values()]
-    assoc += [opts.get("priority") or 0 for _, _, opts, _ in members(spec)]
+    assoc += [m.options.get("priority") or 0 for m in members(spec)]
     top_assoc = max(assoc, default=0)
     assoc_max = top_assoc * w["assoc"] if "NO_NORMAL_ASSOC" in flags else (w["assoc"] if top_assoc else 0)
     return tiers, assoc_max + w["fairshare"] + w["age"]
