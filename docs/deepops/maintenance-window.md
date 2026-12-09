@@ -86,8 +86,9 @@ the roster, whose destination exists, or whose owner's home or folder there is a
 another's (`move_to_owners`: the move runs as root where its owner writes); one of
 root's or a system account's, or whose name the instance already holds (`private_dirs`);
 one that cannot be read or renamed (a mount point, a dead FUSE mount). The rest move. A
-move cut short leaves the work not done, whatever the settings file says: the
-administrators are called and `maintenance-window <config> works` carries it again.
+move cut short leaves the work not done, and takes the settings back (no login opens
+on an instance its entries never reached): the administrators are called and
+`maintenance-window <config> works` carries it again.
 
 ## What happens at the start
 
@@ -97,10 +98,16 @@ and once a day before. At the start the run:
 
 1. says the start in the status channel (`maintenance_window_channel`);
 2. cancels the jobs the works need gone;
-3. carries each work in order. A work ends the login sessions it needs ended at the step
-   its own order asks (never the session that carries the run, never a system
-   account's). A work that finds anything unexpected is skipped: nothing is repaired,
-   and the works after it are not carried;
+3. carries each work in order, each only once what it needs stopped is seen stopped.
+   Before a work, Slurm is read again: a work is skipped when Slurm does not answer or
+   still lists one of its jobs running (the cancel refused, or a job still there after
+   five minutes). A work ends the login sessions it needs ended at the step its
+   own order asks (never the session that carries the run, never a system account's),
+   and goes on only when every one ended: loginctl silent or refused, or processes that
+   outlive the kill, skip it with its settings taken back and nothing moved. A work
+   that finds anything unexpected is skipped: nothing is repaired, and the works after
+   it are not carried. A skipped work is `MaintenanceWindowWorkNotDone` once the window
+   is over;
 4. finishes: proves that logins work (an SSH server answers on each of its ports, and
    each of `maintenance_window_login_users` can read their key file), removes the
    reservation, and says the end. The cluster is open as soon as the work ends.
@@ -146,7 +153,7 @@ them. Run the rehearsal, then `maintenance-window.yml` again.
 |---|---|
 | `maintenance-window <config> check` | what would refuse each work now; changes nothing |
 | `maintenance-window <config> needs` | what the works need stopped, as JSON |
-| `maintenance-window <config> works` | the works now, then the finish |
+| `maintenance-window <config> works` | the works now, then the finish; on a window whose start never ran (`MaintenanceWindowNotRun`), the start's line and cancel first |
 | `maintenance-window <config> tick` | what the timer runs |
 
 `<config>` is `/etc/cluster-tools/maintenance-window.json`.
