@@ -45,6 +45,11 @@ upstreams:
         source: https://prometheus.io/docs/prometheus/3.16/configuration/configuration/
         code: [roles/prometheus/templates/prometheus.yml.j2#rules/*.yml, roles/prometheus/tasks/present.yml#Install alert rules, roles/prometheus/tasks/present.yml#Install config file]
         verdict: conforms
+      - id: external-labels
+        text: 'global.external_labels: "The labels to add to any time series or alerts when communicating with external systems (federation, remote storage, Alertmanager)." The cluster label is one: queries, recording rules and the dashboards on this server never see it.'
+        source: https://prometheus.io/docs/prometheus/3.16/configuration/configuration/
+        code: [roles/prometheus/templates/prometheus.yml.j2#external_labels]
+        verdict: conforms
       - id: slurm-scrape-interval
         text: '"Querying metrics requires acquiring various locks within slurmctld"; the guide recommends scrape intervals of about 60 to 120 seconds. The slurmctld jobs inherit the global 15s interval, with no reason written (observed cost small).'
         source: https://slurm.schedmd.com/metrics.html

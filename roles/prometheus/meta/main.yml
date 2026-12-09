@@ -7,6 +7,7 @@ dependencies:
   - role: prometheus_paths
   - role: slurm_paths  # slurm_slurmctld_port
   - role: deploy_defaults
+  - role: cluster_info_defaults  # cluster_info.name: the alerts' cluster label
   - role: io_defaults  # io_fairness_models, io_sequential_bytes: the disks' cost model
   - role: slurm_usage_report_defaults  # slurm_usage_report_io_share: the I/O rule's share
 

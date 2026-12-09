@@ -55,6 +55,8 @@ SITE = {
     "alertmanager_slack_api_url": "https://hooks.slack.example/services/T/B/X",
     "alertmanager_heartbeat_url": "https://hc.example/ping/x",
     "alertmanager_runbook_url": "https://git.example/deepops/docs/alerts.md",
+    # The cluster label on every alert (roles/prometheus external_labels).
+    "cluster_info": {"name": "smoke-cluster"},
 }
 
 
@@ -337,10 +339,20 @@ class MonitoringImages(unittest.TestCase):
                             ":red_circle: Critical: HostDown on &lt;!channel&gt; || *`&lt;http://a.b|x&gt;` &amp; "
                             f"&lt;!here&gt; listen* (since {since})\n> Last answered: 5m ago (&lt;!channel&gt;).\n"
                             f"No scrape for 5 minutes.{reference}")  # fmt: skip
+        # The cluster the alerts came from (roles/prometheus's external label, every alert
+        # of one server alike) leads the title, so two clusters' channels read apart.
+        clustered = alert("n1", "firing")
+        clustered["labels"]["cluster"] = "<c1>"
+        cases["cluster"] = ("firing", [clustered],
+                            f"[&lt;c1&gt;] :red_circle: Critical: HostDown on n1 || *n1 is down* (since {since})"
+                            f"{board.format(host='n1', **now)}\n> Last answered: 5m ago (n1).\n"
+                            f"No scrape for 5 minutes.{reference}")  # fmt: skip
         for name, (status, alerts, expected) in cases.items():
+            common = {"alertname": "HostDown", "severity": "critical"}
+            common.update({"cluster": a["labels"]["cluster"] for a in alerts if "cluster" in a["labels"]})
             (data / f"{name}.json").write_text(json.dumps({
                 "receiver": "slack", "status": status, "alerts": alerts, "groupLabels": {"alertname": "HostDown"},
-                "commonLabels": {"alertname": "HostDown", "severity": "critical"},
+                "commonLabels": common,
                 "commonAnnotations": {"description": "No scrape for 5 minutes."}, "externalURL": "http://am",
             }))  # fmt: skip
             with self.subTest(case=name):

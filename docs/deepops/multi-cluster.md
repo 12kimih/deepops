@@ -60,3 +60,13 @@ from the export, and lists what deepops has no setting for. Whatever the old set
 its settings, or becomes a setting deepops lacks, added with a default that keeps every
 other cluster as it is. The site's own plan and its findings live in its config
 repository, never here.
+
+## Slack alerts from several clusters
+
+Clusters may share one Slack workspace, each posting its administrators' alerts into a
+channel of its own (`slack_alert_channel`, `roles/slack_defaults`).
+
+- **Name each cluster.** `cluster_info.name` (`roles/cluster_info_defaults`, the system
+  ID the deploy locks also take) is the `cluster` label Prometheus puts on every alert it
+  sends, and each notice's title opens with it (`[<cluster>] :red_circle: Critical:
+  ...`). Without it the titles carry no cluster.
