@@ -436,8 +436,9 @@ class OneTablePerRole(unittest.TestCase):
                 "file:/etc/egress-policy.nft",
             ],
         )
-        with self.assertRaises(ValueError):
-            nft_table.nft_table_paths("../x")
+        for name in ("../x", "egress_policy\n"):  # $ took a trailing newline into a unit's name
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                nft_table.nft_table_paths(name)
 
     def test_each_ruleset_replaces_only_its_own_table(self):
         for role, template, table in (

@@ -21,8 +21,8 @@ chosen by GRUB_DEFAULT or GRUB_TOP_LEVEL).
 
 import re
 
-RELEASE = re.compile(r"^\d+\.\d+\.\d+-\d+-(?P<flavour>[a-z][a-z0-9.-]*)$")
-META = re.compile(r"^linux-image-(?P<name>[a-z][a-z0-9.-]*)$")
+RELEASE = re.compile(r"\d+\.\d+\.\d+-\d+-(?P<flavour>[a-z][a-z0-9.-]*)")  # whole: fullmatch
+META = re.compile(r"linux-image-(?P<name>[a-z][a-z0-9.-]*)")
 
 
 def _version(version):
@@ -30,13 +30,13 @@ def _version(version):
 
 
 def kernel_flavour(packages, kernel):
-    match = RELEASE.match(str(kernel))
+    match = RELEASE.fullmatch(str(kernel))
     if not match:
         raise ValueError(f"{kernel!r} is not an Ubuntu kernel release (<x.y.z>-<abi>-<flavour>)")
     running = match.group("flavour")
     metas = {}
     for name, installed in (packages or {}).items():
-        meta = META.match(name)
+        meta = META.fullmatch(name)
         if meta and meta.group("name") != "unsigned" and not meta.group("name").startswith("unsigned-"):
             flavour = meta.group("name")
             if flavour == running or flavour.startswith(running + "-"):

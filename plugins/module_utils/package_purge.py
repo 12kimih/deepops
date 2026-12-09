@@ -62,7 +62,7 @@ import re
 # is not weighed: a successor that replaces only older versions still took the role over.
 _RELATION = re.compile(r"^\s*([a-z0-9][a-z0-9+.-]*)", re.I)
 UNIT_TYPES = ("service", "socket", "timer", "path", "mount", "automount", "target")
-_UNIT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:_.@\\-]*$")
+_UNIT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9:_.@\\-]*")  # whole: fullmatch
 # Sections debhelper generates from its own templates whose commands touch only the
 # package's own files: dh_python3 (py3clean -p PACKAGE, or rm of the byte code of the .py
 # files `dpkg -L PACKAGE` lists) and dh_apparmor (the files named after the package's
@@ -89,7 +89,7 @@ _HARMLESS = set(
 )
 _DEBCONF = "db_"  # debconf's protocol (confmodule): db_get, db_purge, ...
 _SOURCED = ("/usr/share/debconf/confmodule", "/lib/lsb/init-functions", "/usr/lib/lsb/init-functions")
-_KERNEL_HOOKS = re.compile(r"^/etc/kernel/(?:postrm|prerm|postinst|preinst)\.d/?$")
+_KERNEL_HOOKS = re.compile(r"/etc/kernel/(?:postrm|prerm|postinst|preinst)\.d/?")
 _DPKG_READ = {
     "--compare-versions",
     "-s",
@@ -335,7 +335,7 @@ def substitutions(word):
 
 
 _VARIABLE = re.compile(r"\$(?:\{([^}]*)\}|([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-]))")
-_PARAMETER = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])(?:(:?[-=+?])(.*))?$", re.S)
+_PARAMETER = re.compile(r"([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])(?:(:?[-=+?])(.*))?", re.S)
 _LIMIT = 64  # values one word may take before it counts as unreadable
 _POSITIONAL = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "@", "*", "#")
 _UNSET = object()
@@ -415,7 +415,7 @@ def fields(raws, env):
 
 
 def _parameter(spec, env):
-    found = _PARAMETER.match(spec)
+    found = _PARAMETER.fullmatch(spec)
     if not found:
         return None
     name, op, word = found.groups()
@@ -847,17 +847,17 @@ def classify(expanded, raw, redirs, reader):
     if program == "systemctl":
         if not plain or plain[0] in _SYSTEMCTL_READ:
             return found
-        if not plain[1:] or not all(_UNIT_NAME.match(n) for n in plain[1:]):
+        if not plain[1:] or not all(_UNIT_NAME.fullmatch(n) for n in plain[1:]):
             return unknown("a unit name cannot be read")
         return acts("unit", _unit_names(plain[1:]))
     if program in ("deb-systemd-helper", "deb-systemd-invoke"):
         if not plain or plain[0] in _HELPER_READ or not plain[1:]:
             return found
-        if not all(_UNIT_NAME.match(n) for n in plain[1:]):
+        if not all(_UNIT_NAME.fullmatch(n) for n in plain[1:]):
             return unknown("a unit name cannot be read")
         return acts("unit", _unit_names(plain[1:]))
     if program in ("invoke-rc.d", "update-rc.d", "service"):
-        if not plain or not _UNIT_NAME.match(plain[0]):
+        if not plain or not _UNIT_NAME.fullmatch(plain[0]):
             return unknown("a service name cannot be read")
         return acts("unit", _unit_names(plain[:1]))
     if program in ("rm", "unlink", "chmod", "chown", "chgrp", "mv", "cp", "ln", "touch"):
@@ -914,7 +914,9 @@ def classify(expanded, raw, redirs, reader):
         return unknown("acts on a process")
     if program == "run-parts":
         dirs = [w for w in plain if w.startswith("/")]
-        return found if dirs and all(_KERNEL_HOOKS.match(d) for d in dirs) else unknown("runs other scripts")
+        return (
+            found if dirs and all(_KERNEL_HOOKS.fullmatch(d) for d in dirs) else unknown("runs other scripts")
+        )
     if program in ("eval", "sh", "bash", "dash"):
         body = (
             " ".join(words)

@@ -13,11 +13,11 @@ so a role's absent path finds what its present path wrote.
 
 import re
 
-NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+NAME = re.compile(r"[a-z][a-z0-9_]*")  # whole: fullmatch, as $ takes a newline
 
 
 def nft_table_paths(name):
-    if not NAME.match(str(name)):
+    if not NAME.fullmatch(str(name)):
         raise ValueError(f"an nftables table of deepops' is named like a variable, not {name!r}")
     stem = str(name).replace("_", "-")
     return {"ruleset": f"/etc/{stem}.nft", "unit": f"{stem}.service", "loaded": f"/run/{stem}.loaded"}

@@ -18,7 +18,7 @@ line for has none and is not in the result. Both spellings libcap has used are r
 import re
 
 # One clause of cap_to_text(3): names, an operator, flags (e, i, p).
-_CLAUSE = re.compile(r"^([a-z0-9_,]+)([=+-])([eip]*)$")
+_CLAUSE = re.compile(r"([a-z0-9_,]+)([=+-])([eip]*)")  # whole: fullmatch
 
 
 def file_capabilities(text):
@@ -30,7 +30,7 @@ def file_capabilities(text):
         path, clauses = words[0], [w for w in words[1:] if w != "="]
         held = set()
         for clause in clauses:
-            match = _CLAUSE.match(clause)
+            match = _CLAUSE.fullmatch(clause)
             if not match:
                 raise ValueError(f"not a getcap line: {line!r}")
             names, operator, flags = match.groups()

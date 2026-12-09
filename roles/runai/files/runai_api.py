@@ -19,7 +19,7 @@ import time
 import urllib.parse
 
 SET_RE = re.compile(r"--set(?:-string)?[ =]+([A-Za-z0-9_.\[\]-]+)=(\"[^\"]*\"|'[^']*'|[^\s\\]+)")
-KEY_RE = re.compile(r"^([A-Za-z0-9_-]+)(?:\[(\d+)\])?$")
+KEY_RE = re.compile(r"([A-Za-z0-9_-]+)(?:\[(\d+)\])?")  # whole: fullmatch
 
 
 class ApiError(Exception):
@@ -50,7 +50,7 @@ def nest(pairs):
         node = out
         parts = dotted.split(".")
         for i, part in enumerate(parts):
-            m = KEY_RE.match(part)
+            m = KEY_RE.fullmatch(part)
             if not m:
                 raise ApiError("unsupported Helm key in installation string")
             key, index = m.group(1), m.group(2)

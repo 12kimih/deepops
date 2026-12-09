@@ -166,7 +166,7 @@ def host_networks(facts):
     return [str(net) for net in sorted(found, key=lambda net: (net.version, net))]
 
 
-MAC = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
+MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")  # whole: fullmatch
 
 
 def _fact_mac(facts, address):
@@ -193,7 +193,7 @@ def cluster_mac_problems(hostvars, hosts, networks, facts):
         mac = str(host_vars.get("cluster_mac") or "").strip().lower()
         if not address:
             problems.append(f"{host}: no inventory address inside the cluster's networks")
-        elif not MAC.match(mac):
+        elif not MAC.fullmatch(mac):
             problems.append(f"{host}: cluster_mac {mac!r} is not a MAC like aa:bb:cc:dd:ee:ff")
         elif host in facts:
             seen = _fact_mac(facts[host] or {}, address)
