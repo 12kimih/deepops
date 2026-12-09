@@ -133,7 +133,9 @@ class Molecule(unittest.TestCase):
         self.assertEqual(sorted(scenarios | set(TOOL.EXCLUDED)), on_disk, "every scenario listed or excluded")
         self.assertFalse(scenarios & set(TOOL.EXCLUDED))
         roles = {s.split("/")[0] for s in on_disk}
-        ported = [k for k, e in TOOL.platforms().items() if e["pending"] != "all" and roles - set(e["pending"])]
+        ported = [
+            k for k, e in TOOL.platforms().items() if e["pending"] != "all" and roles - set(e["pending"])
+        ]
         self.assertEqual(sorted({run.partition("@")[2] for run in listed}), sorted(ported))
         for name, reason in TOOL.EXCLUDED.items():
             self.assertTrue(str(reason).strip(), f"{name} is excluded without a reason")
