@@ -56,9 +56,8 @@ class FilterPath(unittest.TestCase):
                 self.assertEqual(run.returncode, 1, run.stderr)
                 self.assertIn("plugins/filter", run.stderr)
                 self.assertIn("after loading test_m", run.stderr)
-        in_a_test = self.OK.replace(
-            "pass", f"import sys; sys.path.append({str(ROOT / 'plugins/filter/.')!r})"
-        )
+        spelled_otherwise = str(ROOT / "plugins" / "filter" / ".")
+        in_a_test = self.OK.replace("pass", f"import sys; sys.path.append({spelled_otherwise!r})")
         run = self.run_in(in_a_test, "test_m")
         self.assertEqual(run.returncode, 1, run.stderr)
         self.assertIn("after the run", run.stderr)
