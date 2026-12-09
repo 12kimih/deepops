@@ -80,7 +80,9 @@ ldap_server_backup_script: /usr/local/sbin/slapd-backup
 # root_squash written as owner, its directory made on prepare_host), a dated set of both
 # dumps each day at ldap_server_backup_schedule, a monthly restore test of the first
 # destination's newest set (slapadd into a scratch directory, never the live database)
-# and the metrics (ldap_backup_*, as slurm_backup_*). The sets hold every password hash:
+# and the metrics (ldap_backup_*, as slurm_backup_*). The sets are kept under
+# <path>/ldap (<path>/ldap/daily/<date>), the Slurm backups' under <path>/slurm: a path
+# both list keeps both. The sets hold every password hash:
 # only a destination few can read. Empty: the local dumps alone, and emptying it later
 # removes the timers, units and metrics (the sets stay).
 ldap_server_backup_destinations: []

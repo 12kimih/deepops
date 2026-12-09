@@ -184,9 +184,11 @@ the tree holds password hashes). That copy dies with the server's disk, and with
 every password (the roster rebuilds everything else). `ldap_server_backup_destinations`
 keeps sets elsewhere the way the Slurm controller's backups are kept
 (`slurm_backup_destinations`, the same code: `cluster_tools.ldap_backup`): a dated
-directory of both dumps and their checksums each day, an NFS export with root_squash
-written as its `owner`, a monthly restore test that loads the newest set into a scratch
-directory with `slapadd`, and the same metrics as the Slurm backups' under the prefix
+directory of both dumps and their checksums each day, under `<path>/ldap/daily/` and
+`<path>/ldap/weekly/` (the Slurm backups' under `<path>/slurm/`, so a destination may
+take both; sets from before the folders move in at the next run), an NFS export with
+root_squash written as its `owner`, a monthly restore test that loads the newest set
+into a scratch directory with `slapadd`, and the same metrics as the Slurm backups' under the prefix
 `ldap_backup_` (last run, success, size and status per destination; the restore test's).
 A destination holds every password hash: choose one only administrators can read.
 
@@ -315,8 +317,8 @@ login and not the browser's Slack login: "Sign in" then asks for nothing.
 - **Restore** into an empty server:
   1. Stop slapd.
   2. `slapadd -n 0 -F /etc/ldap/slapd.d` from the newest `slapd-0-*.ldif.gz`, or
-     `slapd-0.ldif.gz` of the newest `daily/<date>/` set at a destination (check it
-     with `sha256sum -c SHA256SUMS` there first).
+     `slapd-0.ldif.gz` of the newest `ldap/daily/<date>/` set at a destination (check
+     it with `sha256sum -c SHA256SUMS` there first).
   3. `slapadd -n 1` from `slapd-1-*.ldif.gz` (or the set's `slapd-1.ldif.gz`).
   4. `chown -R openldap:openldap /etc/ldap/slapd.d /var/lib/ldap`.
   5. Start slapd and rerun the playbook.
