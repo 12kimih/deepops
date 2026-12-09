@@ -1,6 +1,7 @@
 """config_lint.py: each check, and --fix."""
 
 import importlib.util
+import io
 import os
 import re
 import subprocess
@@ -86,6 +87,25 @@ class Broadcast(Configs):
     def test_the_administrators_group_passes(self):
         self.write("x: '<!subteam^S1>'\n", "x: 1\n")
         self.assertEqual(cl.check_broadcast(), [])
+
+
+class ChannelIds(Configs):
+    """slack_alert_channel by #name stops working the day the channel is renamed: a
+    warning, never a failure, so a site moves to the ID when it can."""
+
+    def test_a_name_is_warned_of_and_an_id_or_a_comment_is_not(self):
+        self.write("#slack_alert_channel: '#alerts'\n", 'slack_alert_channel: "#ops-alerts"\n')
+        found = cl.check_channel_ids()
+        self.assertEqual(found, ["channel-ids: config/group_vars/all.yml:1"], "the site's only by where")
+        self.write("x: 1\n", "slack_alert_channel: C0123ABCD\n")
+        self.assertEqual(cl.check_channel_ids(), [])
+
+    def test_a_warning_never_fails_the_run(self):
+        self.write("x: 1\n", "slack_alert_channel: '#ops-alerts'\n")
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.assertEqual(cl.run(["channel-ids"], None), 0)
+        self.assertIn("warning: channel-ids: config/group_vars/all.yml:1", err.getvalue())
+        self.assertIn("channel-ids", cl.ADVISORY)
 
 
 class Retired(Configs):

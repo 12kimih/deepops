@@ -195,8 +195,10 @@ def document(data, root=None):
 
 def help_table(data, root=None):
     """The help page's table: each listed channel's name and line, in ROLES order."""
-    guides, names = sources(root), data["chat"]["channels"]
+    guides = sources(root)
     rows = [
-        (f"`{names[r]}`", fill(guides[r]["table"], data)) for r in ROLES if r in guides and guides[r]["table"]
+        (f"`{blocks.channel_name(data, r)}`", fill(guides[r]["table"], data))
+        for r in ROLES
+        if r in guides and guides[r]["table"]
     ]
     return _table(("Slack 채널", "용도"), rows) + "\n"

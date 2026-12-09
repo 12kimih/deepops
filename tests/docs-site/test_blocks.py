@@ -59,6 +59,16 @@ class Blocks(unittest.TestCase):
         self.assertIn("one person \\| theirs", out)
         self.assertNotIn("old", out)
 
+    def test_a_channel_is_shown_by_name_never_by_id(self):
+        """A reader finds a channel by its #name; an ID (C...) is refused, not printed
+        (scripts/docs/site_facts.py refuses it in slack_channels first)."""
+        page = "<!-- BEGIN GENERATED: chat:help -->\n<!-- END GENERATED: chat:help -->\n"
+        named = dict(DATA, chat={"channels": {"help": "#help"}, "admin_group": ""})
+        self.assertIn("`#help`", blocks.fill(page, named))
+        with self.assertRaises(SystemExit) as e:
+            blocks.fill(page, dict(DATA, chat={"channels": {"help": "C0123ABCD"}, "admin_group": ""}))
+        self.assertIn("not a #name", str(e.exception))
+
     @staticmethod
     def ruled(rule_id, active=True, action=None, **values):
         """DATA with the rule RULE_ID changed: its values, whether it runs, its action."""

@@ -687,6 +687,21 @@ def schedule(config):
         raise SystemExit(f"schedule.yml: {e}") from None
 
 
+def chat_channels(settings_):
+    """slack_channels for the docs, each a #name as people find it in Slack (the docs print
+    them: scripts/docs/site/blocks.py channel_name). A channel ID (C...) names nothing to a
+    reader; the one a tool should take by ID, so a rename breaks nothing, is the alert
+    channel's (slack_alert_channel, roles/slack_defaults), which the docs never print."""
+    channels = settings_.get("slack_channels")
+    ids = sorted(role for role, name in (channels or {}).items() if not str(name).startswith("#"))
+    if ids:
+        raise SystemExit(
+            f"slack_channels: {', '.join(ids)} not a #name; the user docs show it to people. Keep the "
+            "names there, and give the alert channel's ID in slack_alert_channel"
+        )
+    return channels
+
+
 def events(settings_):
     """{event: the role of the channel it is said in}: a maintenance window's lines go
     where maintenance_window_channel says, by default the status channel."""
@@ -919,7 +934,7 @@ def facts(config):
         "environment": environment(config),
         "threads": {"variables": threads(s.get("user_environment_cpu_knobs") or [])},
         "cluster": cluster(config),
-        "chat": {"channels": s.get("slack_channels"), "admin_group": s.get("slack_admin_group")},
+        "chat": {"channels": chat_channels(s), "admin_group": s.get("slack_admin_group")},
         "bot": bot(s),
         "login": login_limits(config, s),
         "services": services(config, s),

@@ -5,7 +5,7 @@
     config_lint.py [--fix] CHECK ...    run some: commented, redundant, dead, doc-paths,
                                         doc-vars, doc-limits, doc-anchors, doc-repeats, doc-gpu,
                                         duplicates, shadow, broadcast,
-                                        copies
+                                        copies, channel-ids
 
 A role's defaults own each setting's default and a config states only what differs
 (scripts/deepops/settings.py models both):
@@ -56,6 +56,10 @@ copies     no site file equals config.example's: but for the inventory and its v
            file is what the tools read while the site has none (scripts/common.sh
            deepops_config_file), so a copy says nothing and hides the next update.
            --fix deletes it.
+channel-ids a warning, never a failure: slack_alert_channel set to a #name rather than the
+           channel's ID (C...). Alertmanager, the first notices' keeper and the bot's
+           tidy all take an ID, which a rename never breaks; a name is looked up and
+           stops working the day the channel is renamed (roles/slack_defaults).
 
 Only paths and line numbers are printed for config/, which is private.
 DEEPOPS_CONFIG_DIR selects the site config (default config/). Under the commit hook
@@ -896,6 +900,34 @@ def check_broadcast():
     return problems
 
 
+# A setting a tool takes a Slack channel by: its ID is the recommended form (a rename then
+# breaks nothing), and a #name is only warned of (ADVISORY).
+CHANNEL_SETTINGS = ("slack_alert_channel",)
+CHANNEL_NAME = re.compile(r"^\s*(%s):\s*['\"]?#" % "|".join(CHANNEL_SETTINGS))
+
+
+def check_channel_ids():
+    problems = []
+    for label, tree, private in configs():
+        for rel in tree.files():
+            if rel.split("/", 1)[0] not in ("group_vars", "host_vars"):
+                continue
+            for number, line in enumerate((tree.text(rel) or "").splitlines(), 1):
+                found_ = CHANNEL_NAME.match(line)
+                if found_:
+                    problems.append(
+                        found(
+                            "channel-ids",
+                            f"{label}/{rel}",
+                            number,
+                            f"{found_.group(1)} names a channel by #name; give its ID (C..., in the "
+                            "channel's details in Slack), which a rename never breaks",
+                            private,
+                        )
+                    )
+    return problems
+
+
 # A config value naming a key of a mapping setting (`{{ cluster_info.dashboard_url }}`)
 # the setting does not have: Ansible fails the task that renders it, on the hosts, at
 # deploy time (a login banner that named a key moved elsewhere failed every node).
@@ -968,6 +1000,8 @@ def check_copies(fix=None):
 
 # A check that can fix takes a Fixes to collect its edits in.
 FIXABLE = {"commented", "redundant", "copies"}
+# A check whose findings are warnings: printed, never a failure (a recommended form).
+ADVISORY = {"channel-ids"}
 CHECKS = {
     "commented": check_commented,
     "redundant": check_redundant,
@@ -984,6 +1018,7 @@ CHECKS = {
     "mapping-keys": check_mapping_keys,
     "shadow": check_shadow,
     "copies": check_copies,
+    "channel-ids": check_channel_ids,
     "retired": check_retired,
     "retired-paths": check_retired_paths,
     "removals": check_removals,
@@ -1007,11 +1042,15 @@ def main(argv):
 
 def run(wanted, fix):
     """Run the WANTED checks; with FIX, apply what they can fix and run them again."""
-    problems = [p for c in wanted for p in (CHECKS[c](fix) if c in FIXABLE else CHECKS[c]())]
+    problems = [
+        p for c in wanted if c not in ADVISORY for p in (CHECKS[c](fix) if c in FIXABLE else CHECKS[c]())
+    ]
     if fix is not None:
         for path in fix.apply():
             print(f"fixed {path}", file=sys.stderr)
         return run(wanted, None)
+    for p in (p for c in wanted if c in ADVISORY for p in CHECKS[c]()):
+        print(f"warning: {p}", file=sys.stderr)
     for p in problems:
         print(p, file=sys.stderr)
     return 1 if problems else 0

@@ -230,6 +230,24 @@ class Transport(unittest.TestCase):
                     warned,
                 )
 
+    def test_a_deploy_says_when_the_alert_channel_is_a_name(self):
+        """By ID a renamed channel breaks nothing (roles/slack_defaults); a #name, the
+        default one derived from slack_channels.admin too, is warned of."""
+        warn = task("Warn that the alert channel is given by name")
+        for channel, bot, url, warned in (
+            ("#alerts", True, "", True),
+            ("#alerts", False, "https://hooks.example/x", True),
+            ("#alerts", False, "", False),  # nowhere to post: the other warning says so
+            ("C0123ABCD", True, "", False),
+        ):
+            values = {
+                "slack_alert_channel": channel,
+                "alertmanager_slack_bot": bot,
+                "alertmanager_slack_api_url": url,
+            }
+            with self.subTest(**values):
+                self.assertEqual(condition(warn["when"], values), warned)
+
     def test_a_deploy_says_when_no_heartbeat_watches(self):
         """The heartbeat is all that tells of a dead monitoring host or a Slack that
         refuses the notices (the Watchdog rule): a deploy without one warns."""
