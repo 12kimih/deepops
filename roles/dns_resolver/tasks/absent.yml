@@ -1,8 +1,8 @@
 ---
 # Ubuntu's own setup comes back: resolved's stub, and resolv.conf naming it. Only on a
-# host this resolver was set up on (its drop-in, or resolv.conf naming resolved's
-# upstream file as present links it): the switch is off by default, so absent runs on
-# every host, and a resolv.conf the site set up otherwise stays as it is.
+# host this resolver was set up on (its configuration or its drop-in): the switch is off
+# by default, so absent runs on every host, and a resolv.conf the site set up otherwise
+# stays as it is, one naming resolved's upstream file too.
 - name: Look for this resolver's configuration
   ansible.builtin.stat:
     path: "{{ _dns_resolver_conf }}"
@@ -26,16 +26,26 @@
     state: restarted
   when: dns_resolver_dropin is changed
 
-# The stub is what present links too; a host set up before 2026-12-02 linked unbound.
+# Whether this resolver was set up here: its configuration or its drop-in. Nothing else
+# below acts without it.
+- name: Note whether this resolver was set up here
+  ansible.builtin.set_fact:
+    dns_resolver_evidence: "{{ dns_resolver_conf_found.stat.exists or dns_resolver_dropin is changed }}"
+
+# The stub is what present links too; a host set up before 2026-12-02 linked unbound's
+# side, resolved's upstream file. A site's own resolv.conf naming that file (a host this
+# resolver never touched) stays as the site set it.
 - name: Name the systemd-resolved stub in /etc/resolv.conf
   ansible.builtin.file:
     path: /etc/resolv.conf
     src: /run/systemd/resolve/stub-resolv.conf
     state: link
     force: true
-  when: >-
-    dns_resolver_dropin is changed
-    or (dns_resolver_resolv_conf.stat.lnk_source | default('')) == '/run/systemd/resolve/resolv.conf'
+  when:
+    - dns_resolver_evidence | bool
+    - >-
+      dns_resolver_dropin is changed
+      or (dns_resolver_resolv_conf.stat.lnk_source | default('')) == '/run/systemd/resolve/resolv.conf'
 
 # Then unbound goes with what else it installed, once nothing points at it. Without a
 # record, unbound is this component's only where its configuration or drop-in is: a
@@ -44,7 +54,7 @@
   ansible.builtin.include_role:
     name: component_record
   vars:
-    _evidence: "{{ dns_resolver_conf_found.stat.exists or dns_resolver_dropin is changed }}"
+    _evidence: "{{ dns_resolver_evidence | bool }}"
     component_record_name: dns_resolver
     component_record_action: absent
     component_record_items: "{{ dns_resolver_items if _evidence else [] }}"
