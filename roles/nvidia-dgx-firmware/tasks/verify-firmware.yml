@@ -1,27 +1,33 @@
 ---
-- name: "Parse FW Update output"
-  ansible.builtin.command: "python3 {{ fw_dir }}/parse_manifest.py parse_update_json {{ fw_dir }}/fw-update.json"
-  register: result
-  when: firmware_needs_upgrade | default(false)
-
-- name: To json
-  ansible.builtin.set_fact:
-    fw_update_json: "{{ result.stdout }}"
+# Run from update-firmware.yml after an update that needs no reboot: fw_update_json is
+# what parse_manifest.py read from the update's output (State Done, Failed, Canceled, or
+# Unknown when the output held no state).
+- name: Fail when the firmware update did not finish
+  ansible.builtin.fail:
+    msg: >-
+      The firmware update ended {{ fw_update_json.State | default('Unknown') }}:
+      {{ fw_update_json.Message | default('no message; see ' ~ fw_dir ~ '/fw-update.json') }}
+  when: fw_update_json.State | default('Unknown') != 'Done'
 
 - name: "FW Update Check"
   ansible.builtin.debug:
     msg: "FW Update Success"
-  when: fw_update_json.State != "Success"
 
+# A forced update (a downgrade) or one component leaves others out of date by design.
 - name: Ensure firmware was updated and everything is up-to-date. Skip if force update was used.
+  when:
+    - target_fw == 'all'
+    - not force_update | bool
   block:
     - ansible.builtin.include_tasks: check-firmware.yml
-    - name: "Ensure all fw versions are up-to-date after the update - skip if force update was used or specific target fw was updated"
+    - name: "Ensure all fw versions are up-to-date after the update"
       ansible.builtin.debug:
         msg: ""
       failed_when: firmware_needs_upgrade | default(true)
-      when: target_fw == 'all' and force_parameter | default('')  == '' and fw_update_json.State == "Success" # If we forced it or didn't upgrade everything this check would always fail # TODO: parse from json
   rescue:
     - name: Show debug information for firmware update mismatch
       ansible.builtin.debug:
         var: firmware_versions_response.stdout
+    - name: Fail on firmware still out of date after the update
+      ansible.builtin.fail:
+        msg: "Components are still out of date after the update: see the versions above and {{ fw_dir }}/fw-versions.log."

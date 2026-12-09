@@ -8,11 +8,13 @@
   become: true
   when: nvsm_dump_health
 
+# The host engine listens only on its socket (roles/nvidia_dcgm): dcgmi without --host
+# asks TCP 127.0.0.1:5555, where nothing answers.
 - name: Run quick DCGM diagnostic
-  ansible.builtin.shell: "dcgmi diag -r 1 > {{ fw_dir }}/dcgm_diag_1.log"
+  ansible.builtin.shell: "dcgmi diag --host unix://{{ dcgm_hostengine_socket }} -r 1 > {{ fw_dir }}/dcgm_diag_1.log"
   become: true
 
 - name: Run full DCGM diagnostic
-  ansible.builtin.shell: "dcgmi diag -r 3 > {{ fw_dir }}/dcgm_diag_3.log"
+  ansible.builtin.shell: "dcgmi diag --host unix://{{ dcgm_hostengine_socket }} -r 3 > {{ fw_dir }}/dcgm_diag_3.log"
   become: true
   when: dcgm_stress

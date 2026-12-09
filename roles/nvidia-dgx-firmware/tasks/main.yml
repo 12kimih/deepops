@@ -18,6 +18,19 @@
     force: true
 
 - block:
+  # The update stops the services that hold the GPUs and unloads the driver: a job on the
+  # node loses its GPUs. A Slurm compute node that takes or runs jobs is refused first.
+  - name: Require the node drained before the firmware update
+    ansible.builtin.include_role:
+      name: maintenance
+      tasks_from: require_drained
+    vars:
+      maintenance_change: the firmware update (it stops the GPU services and unloads the driver)
+      maintenance_drain_hint: >-
+        Drain it (scontrol update nodename={{ inventory_hostname }} state=drain reason="firmware")
+        and wait for its jobs to end, then run this again; resume it once it is checked.
+    when: update_firmware
+
   # Run some pre-flight diagnostics pre-firmware update in case things go wrong
   - ansible.builtin.include_tasks: run-diagnostics.yml
     vars:

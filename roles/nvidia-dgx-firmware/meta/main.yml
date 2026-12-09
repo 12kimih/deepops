@@ -5,3 +5,4 @@ galaxy_info:
 dependencies:
   - role: platforms
     vars: {platforms_role: nvidia-dgx-firmware}
+  - role: deepops_paths  # dcgm_hostengine_socket

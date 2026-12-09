@@ -18,7 +18,8 @@ While documentation exists to [run system health checks](https://docs.nvidia.com
 
 Before running either the diagnostic or the firmware upgrade playbooks, please ensure the following conditions are true on each node where you plan to run:
 
-- No user workloads should be running on the node
+- No user workloads should be running on the node. The firmware update refuses a Slurm compute node that takes or
+  runs jobs (roles/maintenance `require_drained`): drain it and wait for its jobs first
 - The firmware update container has been downloaded
 - DeepOps is correctly configured as outlined in the [Setup section](#setup)
 - DGX OS is installed to the minimum revision listed in the release notes of the firmware update container to be used
@@ -77,7 +78,8 @@ Diagnostics include the following and can easily be expanded by adding tasks to 
 
 - Running `nvsm show health`
 - Running `nvsm dump health` and gathering logs
-- Running `dcgmi diag -r 1` or `dcgmi diag -r 3` if `dcgm_stress: true`
+- Running `dcgmi diag -r 1` or `dcgmi diag -r 3` if `dcgm_stress: true`, against the host engine's socket
+  (`--host unix://<dcgm_hostengine_socket>`, where roles/nvidia_dcgm puts it)
 - Collecting `syslog`, `dmesg`, and various other logs
 - Collecting InfiniBand configuration
 - DGX firmware versions
@@ -126,14 +128,15 @@ grep Unhealthy config/logs/*/*nvsm-show-health.log
 # Check for failed DCGMI health checks
 cat config/logs/*/*dcgm_diag_*.log
 
-# Search for out-of-date DGX firmware versions
-grep no config/logs/*/*fw-versions-post-check.log
+# Search for out-of-date DGX firmware versions (the Up-To-Date column, each line's last word)
+grep -E '(^|\s)no\s*$' config/logs/*/*fw-versions-post-check.log
 ```
 
 ## Considerations For Updating Large Clusters
 
-Avoid running firmware updates on DGX nodes which are actively running user workloads.
-When updating the firmware in DGX clusters, first make sure that the nodes being updated have been drained in your job scheduling system.
+Never run firmware updates on DGX nodes which are running user workloads.
+When updating the firmware in DGX clusters, first drain the nodes being updated in your job scheduling system and wait for their jobs to end.
+On a Slurm compute node the playbook checks this itself and refuses a node that still takes or runs jobs.
 
 - If using Kubernetes, [safely drain each node](https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/) to be updated using `kubectl drain <node-name>`
 - If using Slurm, drain the nodes to be updated using `scontrol update node=<node-list> state=drain reason="firmware upgrade"`
@@ -150,11 +153,14 @@ The [nvidia-dgx-fw-update.yml](../../playbooks/nvidia-dgx/nvidia-dgx-fw-update.y
 
 This will do the following:
 
+- Refuse a Slurm compute node that is not drained and empty
 - Copy and load the firmware container to all hosts
 - Run a pre-update diagnostic (this can be disabled by setting `run_diagnostics` to `false`)
-- Determine which nodes are running out-of-date firmware
+- Determine which nodes are running out-of-date firmware: a component whose Up-To-Date column reads `no`
+- Stop the services that hold the GPUs (`nv_services`) and unload the driver; they are started again at the end, whatever the update did
 - Update the firmware on all nodes
-- Reboot nodes as required
+- Fail a node whose update did not end `Done`; where no reboot is needed, check the versions again and fail a node with a component still out of date (unless `force_update` or a single `target_fw`)
+- Ask for a reboot where the update needs one (the reboot is left pending, as for a driver change)
 - Run a post-update diagnostic
 - Transfer all logs to the provisioning node
 - List nodes that require a manual power cycle.
@@ -177,7 +183,7 @@ ansible-playbook -l slurm-node --connection=paramiko_ssh --forks 40 playbooks/nv
 ansible slurm-node --forks 40 -ba "ipmitool mc reset cold"
 ```
 
-Updating firmware might require rebooting the systems, depending on what portion of the firmware is being updated. This is done automatically by the playbooks. However, certain components require a system power cycle. This can be disruptive and must be done manually. Follow the guidance in playbook output to safely shutdown these nodes and power cycle them through the BMC. If the Playbook output does not end with a message indicating a power cycle is needed, this step may be skipped.
+Updating firmware might require rebooting the systems, depending on what portion of the firmware is being updated. The playbook does not reboot: it asks for the reboot (roles/maintenance `reboot_request`), and `playbooks/utilities/apt-upgrade.yml -e hostlist=<nodes>` reboots each node drained and checks it before it takes jobs again. The new firmware is verified on the next run after that reboot, when nothing is left to update. However, certain components require a system power cycle. This can be disruptive and must be done manually. Follow the guidance in playbook output to safely shutdown these nodes and power cycle them through the BMC. If the Playbook output does not end with a message indicating a power cycle is needed, this step may be skipped.
 
 > Note, power cycling an entire datacenter's worth of DGX nodes may trigger a datacenter power alarm or trip a breaker. It is recommended to power cycle systems in batches with a several minute delay in-between or to alert the operations team when performing these actions.
 
