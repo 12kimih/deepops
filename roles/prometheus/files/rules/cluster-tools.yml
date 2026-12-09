@@ -91,3 +91,23 @@ groups:
           #   rows('Units', 'node_systemd_unit_state{host=%q, name=~"%s.*[.]service"} == 1', '{name} {state}', by=('host', 'sender'));
           #   booted()
           evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"%s.*[.]service\"} == 1` $labels.host $labels.sender | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
+      # The usage report's runs (roles/slurm_usage_report) enforce rules whoever is told:
+      # the hourly one cancels jobs leaving their GPUs idle, the I/O one the jobs holding a
+      # slow disk. One every few minutes (io, ssh, alerts) fails and passes too quickly
+      # for its unit's failed state to last until HostSystemdUnitFailed reads it, so each
+      # run says its own last success (cluster_tools.usage_report succeeded), written only
+      # when nothing failed: a dozen runs in a row of the frequent ones, three of the
+      # hourly one.
+      - alert: SlurmUsageReportRunStale
+        expr: >-
+          time() - slurm_usage_report_last_success_timestamp_seconds{run=~"io|ssh|alerts"} > 3600
+          or time() - slurm_usage_report_last_success_timestamp_seconds{run="hourly"} > 3 * 3600
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The usage report's {{ $labels.run }} run on {{ $labels.host }} has not come through for a while"
+          description: >-
+            Its rule goes unenforced (the idle GPU or the I/O cancels) or its notices unsent:
+            `journalctl -u 'slurm-usage-report*'` on the host names the failure.
+          # evidence: stale('slurm-usage-report.*')
+          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(slurm-usage-report.*)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."

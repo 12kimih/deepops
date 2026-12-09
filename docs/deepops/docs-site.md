@@ -68,7 +68,10 @@ uv run scripts/docs/site_facts.py --config <the cluster's config> --public <site
 checkout. Generated blocks (a `BEGIN GENERATED: name` and `END GENERATED: name` comment pair; the names are at the top of
 `scripts/docs/site/blocks.py`) carry every value the data holds; the checks refuse a value
 typed by hand. How a person is told of a rule follows the config's
-`cluster_notify_medium` (`services.notify`: a Slack DM or an email).
+`cluster_notify_medium` where the cluster tells people at all (`cluster_person_notices`,
+`roles/deploy_defaults` vars: slack with a bot token), as every role reads it
+(`services.notify`: a Slack DM, or none: the pages promise no DM, say each measure comes
+without a notice, and the policy page is the notice; job notices follow it too).
 
 ## The notices
 

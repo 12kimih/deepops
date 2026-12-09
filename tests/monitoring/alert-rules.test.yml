@@ -3190,6 +3190,44 @@ tests:
               summary: "slurm-usage-report on ctl has not run for 3 hours"
               description: "Its notices go unsent. `systemctl list-timers 'slurm-usage-report*'` and `journalctl -u slurm-usage-report` on the host."
 
+  - name: a usage report run that stopped coming through warns, the frequent ones within the hour
+    interval: 10m
+    input_series:
+      - series: 'slurm_usage_report_last_success_timestamp_seconds{host="ctl", instance="ctl:9100", run="io"}'
+        values: '0x30'
+      - series: 'slurm_usage_report_last_success_timestamp_seconds{host="ctl", instance="ctl:9100", run="hourly"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: SlurmUsageReportRunStale
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: SlurmUsageReportRunStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100", run: io}
+            exp_annotations:
+              evidence: "Last success 1h 10m 0s ago. Units: no data. Host up for: no data."
+              summary: "The usage report's io run on ctl has not come through for a while"
+              description: "Its rule goes unenforced (the idle GPU or the I/O cancels) or its notices unsent: `journalctl -u 'slurm-usage-report*'` on the host names the failure."
+
+  - name: a scratch cleanup that cannot read whom it told warns
+    interval: 1m
+    input_series:
+      - series: 'scratch_space_purge_notice_known{host="u", instance="u:9100"}'
+        values: '0x10'
+      - series: 'scratch_space_purge_notice_known{host="k", instance="k:9100"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ScratchSpaceCleanupNoticeRecordUnknown
+        exp_alerts:
+          - exp_labels: {severity: warning, host: u, instance: "u:9100"}
+            exp_annotations:
+              evidence: "Units listed: no data."
+              dashboard: "d/storage-io?"
+              summary: "The scratch space cleanup on u cannot read whom it told"
+              description: "It removes a file only after its owner's notice was tried and could not read that record from Prometheus, so it removes nothing: `journalctl -u scratch-space-purge` on the host names the reason."
+
   - name: a journal losing entries below its target warns; one filling or past the target does not
     interval: 1m
     input_series:
