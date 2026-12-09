@@ -2,3 +2,5 @@
 # Move the home directories to move_home_dirs_new_root (playbooks/generic/authentication.yml).
 move_home_dirs_enable: false
 move_home_dirs_new_root: /local
+# The record that a host's homes moved: a later deploy moves nothing (a one-shot).
+move_home_dirs_done_file: "{{ deepops_state_dir }}/move-home-dirs.done"

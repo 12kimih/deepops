@@ -1,24 +1,98 @@
 ---
-- name: Find non-system users who need moving
-  ansible.builtin.shell: set -o pipefail && awk '-F:' '($1!="nobody")&&($1!="{{ tmp_user }}")&&($3>=1000){print $6,$1}' /etc/passwd | grep -v "^{{
-    move_home_dirs_new_root }}" | awk '{print $2}'
-  args:
-    executable: /bin/bash
-  changed_when: false
-  check_mode: false  # read-only; --check needs the result
-  register: user_list
+# A one-shot migration: each host's local homes move under move_home_dirs_new_root once,
+# and the host records it (move_home_dirs_done_file); later deploys leave it, so a person
+# added afterwards never has their processes killed for a move. Remove the record to
+# move again.
+- name: Read whether this host's homes were moved already
+  ansible.builtin.stat:
+    path: "{{ move_home_dirs_done_file }}"
+    get_checksum: false
+  register: move_home_dirs_done
 
-# The moves log in as a temporary user the run creates, with a key it makes: a preview
-# has neither, so it names the homes that would move and stops there.
-- name: Name the homes a run would move
+- name: Say the homes were moved already
   ansible.builtin.debug:
-    msg: "Would move to {{ move_home_dirs_new_root }}: {{ user_list.stdout_lines | join(', ') }}"
-  when:
-    - ansible_check_mode
-    - user_list.stdout | length > 0
+    msg: >-
+      {{ inventory_hostname }}'s homes were moved already ({{ move_home_dirs_done_file }});
+      nothing is moved again. Remove that file to move the homes added since.
+  when: move_home_dirs_done.stat.exists
 
-- name: Skip if no work to do
-  ansible.builtin.include_tasks: move_users.yml
-  when:
-    - not ansible_check_mode
-    - user_list.stdout | length > 0
+- name: Move the homes once
+  when: not move_home_dirs_done.stat.exists
+  block:
+    # A person's account: a UID in the roster's range (people_uid_min to people_uid_max,
+    # roles/people_defaults), not root, the system accounts, nobody or this role's own.
+    - name: Find non-system users who need moving
+      ansible.builtin.shell: >-
+        set -o pipefail && awk -F: -v min={{ people_uid_min | int }} -v max={{ people_uid_max | int }}
+        -v tmp={{ tmp_user | quote }} -v root={{ (move_home_dirs_new_root ~ '/') | quote }}
+        '$1 != tmp && $3 >= min && $3 <= max && index($6, root) != 1 {print $1 ":" $6}' /etc/passwd
+      args:
+        executable: /bin/bash
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+      register: user_list
+
+    # Each home's filesystem and the new root's, from the mount table (findmnt: a dead
+    # server cannot hang it). A home on a network or shared filesystem is the same tree
+    # on every host that mounts it: every host would move it at once, in parallel, and
+    # each kill its owner's processes. Such homes are their server's to move, never this
+    # role's; the new root must be local too.
+    - name: Read the filesystems of the homes and of the new root
+      ansible.builtin.command:
+        argv: "{{ ['sh', '-c', _script, 'sh', move_home_dirs_new_root] + user_list.stdout_lines | map('split', ':') | map('last') | list }}"
+      vars:
+        # The nearest existing directory of each (the new root may not exist yet).
+        _script: 'for p; do while [ ! -e "$p" ]; do p=$(dirname "$p"); done; findmnt --noheadings --output FSTYPE --target "$p"; done'
+      register: move_home_dirs_fstypes
+      changed_when: false
+      check_mode: false  # read-only
+
+    - name: Refuse homes on a network filesystem
+      vars:
+        _paths: "{{ [move_home_dirs_new_root] + user_list.stdout_lines | map('split', ':') | map('last') | list }}"
+        _shared: >-
+          {%- set out = [] -%}
+          {%- for path, fstype in _paths | zip(move_home_dirs_fstypes.stdout_lines) if fstype | network_fstype -%}
+          {%- set _ = out.append(path ~ ' is on ' ~ fstype | trim) -%}
+          {%- endfor -%}
+          {{ out }}
+      ansible.builtin.assert:
+        that: _shared | length == 0
+        fail_msg: >-
+          {{ inventory_hostname }}: {{ _shared | join(', ') }}. A home on a network or shared
+          filesystem is the same on every host that mounts it, so every host would move it at
+          once; move it on its server, and keep move_home_dirs_new_root local. Nothing was moved.
+        quiet: true
+
+    # The moves log in as a temporary user the run creates, with a key it makes: a preview
+    # has neither, so it names the homes that would move and stops there.
+    - name: Name the homes a run would move
+      ansible.builtin.debug:
+        msg: "Would move to {{ move_home_dirs_new_root }}: {{ user_list.stdout_lines | map('split', ':') | map('first') | join(', ') }}"
+      when:
+        - ansible_check_mode
+        - user_list.stdout | length > 0
+
+    - name: Skip if no work to do
+      ansible.builtin.include_tasks: move_users.yml
+      vars:
+        move_home_dirs_users: "{{ user_list.stdout_lines | map('split', ':') | map('first') | list }}"
+      when:
+        - not ansible_check_mode
+        - user_list.stdout | length > 0
+
+    - name: Create the directory of the record
+      ansible.builtin.file:
+        path: "{{ move_home_dirs_done_file | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Record that this host's homes were moved
+      ansible.builtin.copy:
+        dest: "{{ move_home_dirs_done_file }}"
+        content: "{{ move_home_dirs_new_root }}\n"
+        owner: root
+        group: root
+        mode: "0644"
