@@ -61,6 +61,11 @@ def variables(**overrides):
     return {**DEFAULTS, "ansible_facts": {"architecture": "x86_64", "processor_nproc": 4}, **overrides}
 
 
+# The CUDA release NVML is built from: the driver branch's (roles/nvidia_versions), so
+# a new driver pin moves it and nothing here names a release.
+CUDA = render("{{ slurm_nvml_cuda_version }}", variables())
+
+
 def replace(text, task_name, **overrides):
     """What ansible.builtin.replace does: re.sub of regexp with replace, multiline."""
     task = find(BUILD, task_name)
@@ -102,7 +107,7 @@ class PackageBuild(unittest.TestCase):
         # ("continued value line not in field"), as the first live build did.
         self.assertEqual(len(paragraphs(control)), 1, control)
         names = field(paragraphs(control)[0], "Build-Depends")
-        self.assertEqual(names[0], "cuda-nvml-dev-13-0")
+        self.assertEqual(names[0], "cuda-nvml-dev-" + CUDA.replace(".", "-"))
         for dep in DEFAULTS["slurm_deb_build_extra_deps"]:
             self.assertIn(dep, names)
         self.assertIn("libpmix-dev", names)  # the shipped ones stay
@@ -110,12 +115,13 @@ class PackageBuild(unittest.TestCase):
     def test_nvml_from_its_package_never_usr_local_cuda(self):
         rules = replace(RULES, "Configure with NVML from its package")
         self.assertIn(
-            "dh_auto_configure -- --with-nvml=/usr/local/cuda-13.0/targets/x86_64-linux --sysconfdir", rules
+            f"dh_auto_configure -- --with-nvml=/usr/local/cuda-{CUDA}/targets/x86_64-linux --sysconfdir",
+            rules,
         )
         rules = replace(
             RULES, "Configure with NVML from its package", ansible_facts={"architecture": "aarch64"}
         )
-        self.assertIn("--with-nvml=/usr/local/cuda-13.0/targets/sbsa-linux", rules)
+        self.assertIn(f"--with-nvml=/usr/local/cuda-{CUDA}/targets/sbsa-linux", rules)
 
     def test_dpkg_starts_no_daemon(self):
         rules = replace(RULES, "Leave the daemons to the role")
