@@ -5,6 +5,7 @@ prometheus command-line page of that tag) from its defaults, and refuses a value
 not start with. Run in Ansible on localhost: the role's own check and command line."""
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -15,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import unrecorded  # noqa: E402
-from ansible_yaml import load, role_defaults  # noqa: E402
+from ansible_yaml import condition, load, role_defaults  # noqa: E402
 
 PLAY = """
 - hosts: localhost
@@ -85,6 +86,20 @@ class QueryLimits(unittest.TestCase):
                 self.assertNotEqual(code, 0)
                 self.assertIsNone(args)
                 self.assertIn("prometheus_query_timeout is a Prometheus duration above 0", out)
+
+    def test_the_nfs_operations_the_rules_read_are_kept(self):
+        # Trimmed to fewer operations, the scrape dropped READ or WRITE and NfsClientStalled
+        # went silent with no error anywhere.
+        [check] = [t for t in load("roles/prometheus/tasks/check.yml") if "NFS operations" in t["name"]]
+        that = check["assert"]["that"]
+        default = role_defaults("prometheus")["prometheus_nfs_client_operations"]
+        self.assertTrue(condition(that, {"prometheus_nfs_client_operations": default}))
+        for trimmed in (["READ", "WRITE"], ["WRITE", "COMMIT", "GETATTR"], []):
+            with self.subTest(trimmed=trimmed):
+                self.assertFalse(condition(that, {"prometheus_nfs_client_operations": trimmed}))
+        rules = (ROOT / "roles/prometheus/files/rules/io-usage.yml").read_text()
+        read = set(re.findall(r'operation=~?"([A-Z|]+)"', rules))
+        self.assertEqual({op for ops in read for op in ops.split("|")}, {"READ", "WRITE", "COMMIT"})
 
     def test_the_container_takes_the_role_s_command_line(self):
         task = next(

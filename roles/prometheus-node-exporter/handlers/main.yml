@@ -1,5 +1,7 @@
 ---
+# Only while the exporter is meant to run: a restart would start one set to stopped.
 - name: Restart node-exporter
   systemd_unit:
     name: "{{ node_exporter_svc_name }}"
     state: restarted
+  when: node_exporter_service_state == 'started'

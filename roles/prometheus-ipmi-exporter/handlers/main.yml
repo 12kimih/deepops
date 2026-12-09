@@ -1,5 +1,7 @@
 ---
+# Only while the exporter is meant to run: a restart would start one set to stopped.
 - name: Restart ipmi-exporter
   systemd_unit:
     name: "{{ ipmi_exporter_svc_name }}"
     state: restarted
+  when: ipmi_exporter_service_state == 'started'

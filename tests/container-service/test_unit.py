@@ -25,6 +25,40 @@ def install_section():
     return TEMPLATE.split("[Install]", 1)[1]
 
 
+class Handlers(unittest.TestCase):
+    """A role's restart handler restarted its unit whatever its state: a configuration
+    change on a host where the service is set to stopped started it again (Alertmanager,
+    Grafana). Every restart of a container_service unit runs only while it is meant to."""
+
+    def test_a_restart_never_starts_a_service_set_to_stopped(self):
+        from ansible_yaml import load
+
+        registry = load("roles/deploy_defaults/vars/main.yml")["deepops_component_registry"]
+        # A retired component's present path never runs (absent everywhere).
+        retired = {(c or {}).get("role") or name for name, c in registry.items() if "retired" in (c or {})}
+        checked = []
+        for path in tracked("roles/*/tasks/*.yml"):
+            role = path.relative_to(ROOT).parts[1]
+            if role in retired:
+                continue
+            for task in load(path.relative_to(ROOT).as_posix()) or []:
+                spec = (task.get("vars") or {}).get("container_service")
+                if (task.get("include_role") or {}).get("name") != "container_service" or not spec:
+                    continue
+                state = re.fullmatch(r"\{\{ (\w+) \}\}", str(spec.get("state", "")))
+                handlers = ROOT / "roles" / role / "handlers/main.yml"
+                if not state or not handlers.exists():
+                    continue
+                for handler in load(handlers.relative_to(ROOT).as_posix()) or []:
+                    unit = handler.get("systemd_unit") or {}
+                    if unit.get("state") == "restarted" and unit.get("name") == spec["unit"]:
+                        checked.append(role)
+                        when = handler.get("when") or []
+                        when = [when] if isinstance(when, str) else when
+                        self.assertIn(f"{state.group(1)} == 'started'", when, f"{role}: {handler['name']}")
+        self.assertLessEqual({"alertmanager", "grafana", "prometheus"}, set(checked))
+
+
 class Unit(unittest.TestCase):
     def test_docker_starting_starts_what_its_stop_stopped(self):
         self.assertIn("PartOf=docker.service", TEMPLATE)
