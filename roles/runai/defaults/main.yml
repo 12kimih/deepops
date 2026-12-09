@@ -23,7 +23,7 @@ runai_work_dir: "{{ deepops_dir }}/runai"
 # Pinned chart (v0.18 is a long-term-support line). No "latest".
 runai_kai_chart: "oci://ghcr.io/kai-scheduler/kai-scheduler/kai-scheduler"
 # upstream: oci ghcr.io/kai-scheduler/kai-scheduler/kai-scheduler v(0)\.(18)\.(\d+)
-runai_kai_chart_version: "v0.18.8"
+runai_kai_chart_version: "v0.18.9"
 runai_kai_release_name: "kai-scheduler"
 runai_kai_namespace: "kai-scheduler"
 
@@ -44,7 +44,7 @@ runai_cp_chart: "control-plane"
 runai_cluster_chart: "runai-cluster"
 runai_chart_repo: "https://helm.ngc.nvidia.com/nvidia/runai-oss"
 # upstream: helm https://helm.ngc.nvidia.com/nvidia/runai-oss control-plane
-runai_chart_version: "3.0.26"
+runai_chart_version: "3.0.28"
 runai_cp_release_name: "runai-backend"
 runai_cp_namespace: "runai-backend"
 runai_cluster_release_name: "runai-cluster"
@@ -68,7 +68,7 @@ runai_platform_ingress_class: "haproxy"
 runai_platform_ingress_chart: "kubernetes-ingress"
 runai_platform_ingress_repo: "https://haproxytech.github.io/helm-charts"
 # upstream: helm https://haproxytech.github.io/helm-charts kubernetes-ingress
-runai_platform_ingress_chart_version: "1.57.1"
+runai_platform_ingress_chart_version: "1.58.2"
 runai_platform_ingress_release_name: "haproxy-kubernetes-ingress"
 runai_platform_ingress_namespace: "haproxy-controller"
 # 26.11 live-tested NodePort and LoadBalancer (MetalLB, single node, ingress and Gateway API).

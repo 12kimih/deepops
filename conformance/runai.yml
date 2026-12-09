@@ -3,21 +3,21 @@ upstreams:
   - name: "KAI Scheduler chart"
     pin: "roles/runai/defaults/main.yml#runai_kai_chart_version"
     scheme: semver
-    version: "v0.18.8"
+    version: "v0.18.9"
     release_notes: https://github.com/kai-scheduler/KAI-Scheduler/releases
     audit: pending
     reason: "Not deployed by the Slurm path; no conformance audit written yet."
   - name: "Run:ai control plane chart"
     pin: "roles/runai/defaults/main.yml#runai_chart_version"
     scheme: semver
-    version: "3.0.26"
+    version: "3.0.28"
     release_notes: https://run-ai-docs.nvidia.com/
     audit: pending
     reason: "Not deployed by the Slurm path; no conformance audit written yet."
   - name: "HAProxy kubernetes-ingress chart"
     pin: "roles/runai/defaults/main.yml#runai_platform_ingress_chart_version"
     scheme: semver
-    version: "1.57.1"
+    version: "1.58.2"
     release_notes: https://github.com/haproxytech/helm-charts/releases
     audit: pending
     reason: "Not deployed by the Slurm path; no conformance audit written yet."
