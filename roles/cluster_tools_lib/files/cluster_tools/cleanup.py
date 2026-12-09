@@ -154,6 +154,7 @@ ACCESS, MODIFICATION = "access", "modification"
 CLOCKS = (ACCESS, MODIFICATION)
 # Filesystems whose access times live on another host: not knowable from here.
 from .fstypes import NETWORK_FSTYPES as REMOTE_TYPES  # noqa: E402  (the one list, plugins/module_utils)
+
 MOUNTINFO = "/proc/self/mountinfo"
 
 
