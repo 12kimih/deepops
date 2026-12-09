@@ -20,7 +20,7 @@ def write_atomic(path, text, mode=0o644):
     except OSError as e:  # name the file asked for, not the temporary one
         raise OSError(e.errno, e.strerror, path) from None
     try:
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:  # whatever the locale
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
