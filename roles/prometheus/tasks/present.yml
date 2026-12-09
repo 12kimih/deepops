@@ -292,18 +292,22 @@
       health_timeout: 900
 
 # SIGHUP (the reload handler) succeeds whether or not Prometheus took the new
-# configuration: a file it rejects leaves the old one running. Its own gauge says which.
+# configuration: a file it rejects leaves the old one running. Its own gauges, live on
+# /metrics, say which (its TSDB would answer with the scrape from before the reload).
 - name: Check Prometheus took the configuration
-  ansible.builtin.uri:
-    url: "http://localhost:{{ prometheus_port }}/api/v1/query?query=prometheus_config_last_reload_successful"
-    return_content: true
-  register: prometheus_reload_state
-  until: >-
-    prometheus_reload_state.json is defined
-    and (prometheus_reload_state.json.data.result | map(attribute='value') | map('last') | list) == ['1']
-  retries: 6
-  delay: 5
+  ansible.builtin.include_role:
+    name: container_service
+    tasks_from: reloaded
+  vars:
+    container_service_reload:
+      name: Prometheus
+      unit: "{{ prometheus_svc_name }}"
+      url: "http://localhost:{{ prometheus_port }}/metrics"
+      auth: {}
+      prefix: prometheus
+      before: "{{ prometheus_reload_asked }}"
   when:
+    - prometheus_reload_asked is defined
     - prometheus_service_state == 'started'
     - not ansible_check_mode
 
