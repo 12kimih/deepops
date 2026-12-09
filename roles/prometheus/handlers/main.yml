@@ -1,6 +1,24 @@
 ---
 # Both only while Prometheus is meant to run: a restart would start one set to stopped,
 # and a reload would fail against it after its retries.
+
+# The last good load before the ask (Prometheus's own gauge, its clock; 0 while it is
+# not running): tasks/present.yml waits for a later one.
+- name: Read prometheus's last load before asking for another
+  ansible.builtin.uri:
+    url: "http://localhost:{{ prometheus_port }}/metrics"
+    return_content: true
+  register: prometheus_gauges_before
+  failed_when: false
+  listen: [Restart prometheus, Reload prometheus]
+  when: prometheus_service_state == 'started'
+
+- name: Note prometheus's last load before the ask
+  ansible.builtin.set_fact:
+    prometheus_reload_asked: "{{ prometheus_gauges_before.content | default('') | config_last_load('prometheus') }}"
+  listen: [Restart prometheus, Reload prometheus]
+  when: prometheus_service_state == 'started'
+
 - name: Restart prometheus
   systemd_unit:
     name: "{{ prometheus_svc_name }}"

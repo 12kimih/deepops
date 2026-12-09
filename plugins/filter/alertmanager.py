@@ -1,16 +1,10 @@
-"""Alertmanager: what roles/alertmanager checks of its configuration and of a reload.
+"""Alertmanager: what roles/alertmanager checks of its configuration (whether a reload
+was taken: plugins/filter/config_reload.py, shared with Prometheus).
 
     config_text | alertmanager_repeat_seconds   -> [seconds], every route's repeat_interval
-    metrics_text | alertmanager_reload_state(before) -> "taken", "refused" or "not yet"
-    metrics_text | alertmanager_last_load            -> the last good load's time, 0 for none
 
 A route without repeat_interval takes its parent's; the root's default is 4h
-(configuration.md, <route>). The reload state reads Alertmanager's own gauges
-(config/coordinator.go): alertmanager_config_last_reload_successful (0 after a refused
-load, which leaves the previous configuration running) and
-alertmanager_config_last_reload_success_timestamp_seconds (the last load that worked):
-"taken" once a load later than BEFORE (alertmanager_last_load read before the ask)
-worked. Both read Alertmanager's clock, never the controller's.
+(configuration.md, <route>).
 """
 
 import re
@@ -47,28 +41,8 @@ def alertmanager_repeat_seconds(text):
     return out
 
 
-def _gauge(text, name):
-    match = re.search(rf"^{name} (\S+)$", str(text), re.M)
-    return float(match.group(1)) if match else None
-
-
-def alertmanager_last_load(text):
-    return _gauge(text, "alertmanager_config_last_reload_success_timestamp_seconds") or 0
-
-
-def alertmanager_reload_state(text, before):
-    ok = _gauge(text, "alertmanager_config_last_reload_successful")
-    if ok == 0:
-        return "refused"
-    if ok == 1 and alertmanager_last_load(text) > float(before):
-        return "taken"
-    return "not yet"
-
-
 class FilterModule:
     def filters(self):
         return {
             "alertmanager_repeat_seconds": alertmanager_repeat_seconds,
-            "alertmanager_reload_state": alertmanager_reload_state,
-            "alertmanager_last_load": alertmanager_last_load,
         }

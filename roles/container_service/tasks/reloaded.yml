@@ -1,0 +1,42 @@
+---
+# A configuration reload (SIGHUP) succeeds whether or not the service takes the file: one
+# it refuses leaves the previous configuration running. The service's own gauges say which
+# (plugins/filter/config_reload.py), read from its live /metrics: a query of a TSDB
+# answers with the last scrape, from before the reload. The caller's handler reads the
+# last good load before it asks (config_last_load); a load that worked after it is the one
+# that counts; a refusal is waited out too, since one from an earlier run reads the same
+# until the service handles this ask. container_service_reload:
+#   name     what the service is called in the message (Prometheus)
+#   unit     its unit, whose journal says why
+#   url      its /metrics
+#   auth     {user, password} for basic auth, {} for none
+#   prefix   its gauges' prefix (prometheus, alertmanager)
+#   before   the last good load's time before the ask (0 for none)
+- name: Read the configuration gauges of {{ container_service_reload.name }}
+  ansible.builtin.uri:
+    url: "{{ container_service_reload.url }}"
+    url_username: "{{ container_service_reload.auth.user | default(omit) }}"
+    url_password: "{{ container_service_reload.auth.password | default(omit) }}"
+    force_basic_auth: "{{ container_service_reload.auth | length > 0 }}"
+    return_content: true
+  register: container_service_gauges
+  until: >-
+    container_service_gauges.content is defined
+    and (container_service_gauges.content
+         | config_reload_state(container_service_reload.before, container_service_reload.prefix)) == 'taken'
+  retries: 10
+  delay: 3
+  failed_when: false
+
+- name: Check {{ container_service_reload.name }} took the configuration
+  ansible.builtin.assert:
+    that: _state == 'taken'
+    fail_msg: >-
+      {{ container_service_reload.name }} did not load the configuration this run wrote
+      ({{ _state }}): it keeps the previous one. `journalctl -u {{ container_service_reload.unit }}`
+      says why.
+    quiet: true
+  vars:
+    _state: >-
+      {{ container_service_gauges.content | default('')
+         | config_reload_state(container_service_reload.before, container_service_reload.prefix) }}

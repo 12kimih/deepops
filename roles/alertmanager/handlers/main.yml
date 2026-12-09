@@ -23,7 +23,7 @@
 
 - name: Note alertmanager's last load before the ask
   ansible.builtin.set_fact:
-    alertmanager_reload_asked: "{{ alertmanager_gauges_before.content | default('') | alertmanager_last_load }}"
+    alertmanager_reload_asked: "{{ alertmanager_gauges_before.content | default('') | config_last_load('alertmanager') }}"
   listen: [Restart alertmanager, Reload alertmanager]
 
 - name: Restart alertmanager

@@ -1,29 +1,16 @@
 ---
-# Alertmanager's own gauges (config/coordinator.go): whether the last load worked, and
-# when one last did. SIGHUP succeeds whether or not the configuration was taken; a good
-# load later than the last one before the ask (alertmanager_reload_asked, read by the
-# handlers) is the one that counts.
-- name: Read Alertmanager's configuration gauges
-  ansible.builtin.uri:
-    url: "http://localhost:{{ alertmanager_port }}/metrics"
-    url_username: "{{ _alertmanager_auth.user | default(omit) }}"
-    url_password: "{{ _alertmanager_auth.password | default(omit) }}"
-    force_basic_auth: "{{ _alertmanager_auth | length > 0 }}"
-    return_content: true
-  register: alertmanager_gauges
-  until: >-
-    alertmanager_gauges.content is defined
-    and (alertmanager_gauges.content | alertmanager_reload_state(alertmanager_reload_asked)) == 'taken'
-  retries: 10
-  delay: 3
-  failed_when: false
-
+# Alertmanager's own gauges (config/coordinator.go), read as roles/container_service
+# reads them for every service a SIGHUP reloads: a good load later than the last one
+# before the ask (alertmanager_reload_asked, read by the handlers) is the one that counts.
 - name: Check Alertmanager took the configuration
-  ansible.builtin.assert:
-    that: (alertmanager_gauges.content | default('') | alertmanager_reload_state(alertmanager_reload_asked)) == 'taken'
-    fail_msg: >-
-      Alertmanager did not load the configuration this run wrote ({{ alertmanager_gauges.content
-      | default('') | alertmanager_reload_state(alertmanager_reload_asked) }}): it keeps the
-      previous one.
-      `journalctl -u {{ alertmanager_svc_name }}` says why.
-    quiet: true
+  ansible.builtin.include_role:
+    name: container_service
+    tasks_from: reloaded
+  vars:
+    container_service_reload:
+      name: Alertmanager
+      unit: "{{ alertmanager_svc_name }}"
+      url: "http://localhost:{{ alertmanager_port }}/metrics"
+      auth: "{{ _alertmanager_auth }}"
+      prefix: alertmanager
+      before: "{{ alertmanager_reload_asked }}"

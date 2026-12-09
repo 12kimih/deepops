@@ -397,15 +397,6 @@ class Retention(unittest.TestCase):
         text = "route: {receiver: a, routes: [{receiver: b}, {receiver: c, repeat_interval: 2h, routes: [{receiver: d}]}]}"
         self.assertEqual(self.filters.alertmanager_repeat_seconds(text), [14400, 14400, 7200, 7200])
 
-    def test_a_reload_counts_once_a_later_load_worked(self):
-        state = self.filters.alertmanager_reload_state
-        gauges = "alertmanager_config_last_reload_successful {}\nalertmanager_config_last_reload_success_timestamp_seconds {}\n"
-        self.assertEqual(state(gauges.format(1, "1.7965e+09"), 1796400000), "taken")
-        self.assertEqual(state(gauges.format(1, "1.7964e+09"), 1796400000), "not yet")
-        self.assertEqual(state(gauges.format(0, "1.7964e+09"), 1796400000), "refused")
-        self.assertEqual(state("", 0), "not yet")
-        self.assertEqual(self.filters.alertmanager_last_load(""), 0)
-
 
 if __name__ == "__main__":
     unittest.main()
