@@ -217,6 +217,17 @@ def _measured(host):
     return bool((local.get("topology") or {}).get("cpu_topology")) and bool(local.get("memory"))
 
 
+def slurm_threads_per_core(hostvars, nodes):
+    """The most threads per core any of NODES has (their records as slurm_node_settings
+    gives them: measured, under slurm_node_policy and slurm_node_conf), 1 where none says."""
+    most = 1
+    for name in nodes:
+        host = hostvars[name]
+        record = slurm_node_settings(host, name, complete=False)
+        most = max(most, int(record.get("ThreadsPerCore", 1)))
+    return most
+
+
 def slurm_node_settings(host, name, manage_gpus=True, tmp_disk=None, complete=True):
     """NAME's slurm.conf record as settings, the one place its layers meet: what the
     role measures on it (slurm_node_hardware; where the role's facts were not read, only
@@ -332,10 +343,12 @@ def slurm_conf_diff(old, new, conf):
         x, y = a["global"].get(key), b["global"].get(key)
         if x != y:
             hidden = key in SECRETS
+            same = _normal(conf, key, _show(x)) == _normal(conf, key, _show(y))
             out.append({
                 "conf": conf, "where": conf, "key": _spelt(conf, "global", key),
                 "old": "(secret)" if hidden and x is not None else _show(x),
-                "new": "(another secret)" if hidden and y is not None else _show(y),
+                "new": ("(the same)" if same else "(another secret)") if hidden and y is not None else _show(y),
+                **({"same": True} if same else {}),
             })  # fmt: skip
     for name in sorted(set(a["records"]) | set(b["records"]), key=str):
         x, y = a["records"].get(name, {}), b["records"].get(name, {})
@@ -369,9 +382,11 @@ def _spelt(conf, part, key):
 
 
 def slurm_conf_difference_line(d):
-    """One slurm_conf_diff entry as a line: where, key, then each side or (unset)."""
+    """One slurm_conf_diff entry as a line: where, key, then each side or (unset), and
+    whether Slurm reads both sides the same (a default written out or left out)."""
     unset = "(unset)"
-    return f"{d['where']}: {d['key']}: {d['old'] if d['old'] is not None else unset} -> {d['new'] if d['new'] is not None else unset}"
+    line = f"{d['where']}: {d['key']}: {d['old'] if d['old'] is not None else unset} -> {d['new'] if d['new'] is not None else unset}"
+    return line + ", the same to Slurm" if d.get("same") else line
 
 
 # Values never shown: slurmdbd.conf's database password, the job completion
@@ -439,7 +454,12 @@ GRES_WHY = "changing a node's GRES records without draining it aborts the runnin
 
 
 def _normal(conf, key, value):
-    """VALUE as Slurm reads it, for the keys it reads in more than one spelling."""
+    """VALUE as Slurm reads it: a plugin of none and a key left out are Slurm's default
+    (DEFAULTS, NONE_IS_UNSET), and a key read in more than one spelling is in its own."""
+    if value is not None and key in NONE_IS_UNSET.get(conf, ()) and "none" in value.lower():
+        value = None
+    if value is None:
+        value = slurm_default(conf, key)
     if value is not None and conf == "slurm.conf" and key == "taskplugin":
         # read_config.c _sort_task_plugin: the "task/" prefix is optional, the order Slurm's own
         return ",".join(sorted((x[5:] if x.startswith("task/") else x) for x in value.split(",") if x))
@@ -460,9 +480,8 @@ def slurm_conf_risky(differences, accepted=None):
         conf, key = d.get("conf", ""), d["key"].lower()
         kind, _, name = d["where"].partition(" ")
         if d["where"] == conf:
-            why = RISKY.get(conf, {}).get(key)
-            if why and _normal(conf, key, d["old"]) == _normal(conf, key, d["new"]):
-                why = None
+            same = d.get("same") or _normal(conf, key, d["old"]) == _normal(conf, key, d["new"])
+            why = None if same else RISKY.get(conf, {}).get(key)
         elif conf == "gres.conf":  # its first name is the node (a host list, expanded), when it has one
             of = set(name.split(" ", 1)[0].split(","))
             why = None if d.get("added") and of <= new_nodes else GRES_WHY
@@ -478,10 +497,63 @@ def slurm_conf_risky(differences, accepted=None):
     return out
 
 
-MESSAGE_TIMEOUT = 10  # slurm.conf(5) defaults
-KILL_WAIT = 30
-HEALTH_CHECK_TIMEOUT = 60
-BATCH_START_TIMEOUT = 10
+# What Slurm assumes for a key a file leaves out (Slurm 26.05: each file's man page and
+# src/common/read_config.h DEFAULT_*), for every key the plays reason about or deepops
+# once wrote at Slurm's own value: a key written at its default and one left out read the
+# same, so dropping such a line is no change. {file: {key (lower-case): value}}.
+DEFAULTS = {
+    "slurm.conf": {
+        "accountingstoragepass": "/var/run/munge/munge.socket.2",  # MUNGE's default socket
+        "accountingstorageport": "6819",
+        "authtype": "auth/munge",
+        "batchstarttimeout": "10",
+        "healthchecktimeout": "60",
+        "inactivelimit": "0",
+        "killwait": "30",
+        "messagetimeout": "10",
+        "minjobage": "300",
+        "prioritytype": "priority/multifactor",
+        "proctracktype": "proctrack/cgroup",
+        "schedulertype": "sched/backfill",
+        "selecttype": "select/cons_tres",
+        "slurmctlddebug": "info",
+        "slurmctldport": "6817",
+        "slurmctldtimeout": "120",
+        "slurmddebug": "info",
+        "slurmdport": "6818",
+        "slurmdspooldir": "/var/spool/slurmd",
+        "slurmdtimeout": "300",
+        "waittime": "0",
+    },
+    "slurmdbd.conf": {
+        "authtype": "auth/munge",
+        "dbdport": "6819",
+        "debuglevel": "info",
+        "storagehost": "localhost",
+        "storageloc": "slurm_acct_db",
+        "storageport": "3306",
+    },
+    "cgroup.conf": {"allowedramspace": "100", "allowedswapspace": "0"},
+}
+# Plugin keys whose "<kind>/none" is no plugin at all: read_config.c sets any value holding
+# "none" to unset, the default.
+NONE_IS_UNSET = {"slurm.conf": {"switchtype", "jobcomptype"}}
+
+
+def slurm_default(conf, key):
+    """Slurm's value for KEY of the file CONF when the file leaves it out (DEFAULTS), or
+    None where DEFAULTS does not hold it."""
+    return DEFAULTS.get(conf, {}).get(str(key).lower())
+
+
+def slurm_unless_default(value, conf, key):
+    """VALUE, or "" (the key left out) where it is Slurm's own default for KEY of CONF: a
+    value the role works out is written only where it differs."""
+    return "" if str(value) == slurm_default(conf, key) else value
+
+
+def _default_int(key):
+    return int(DEFAULTS["slurm.conf"][key.lower()])
 
 
 def slurm_conf_values(conf, name="slurm.conf"):
@@ -543,7 +615,7 @@ def slurm_partition_values(conf, key):
 
 def slurm_kill_wait(conf):
     """KillWait of slurm.conf text CONF in seconds, Slurm's default where unset."""
-    return _int(slurm_conf_values(conf), "KillWait", KILL_WAIT)
+    return _int(slurm_conf_values(conf), "KillWait", _default_int("KillWait"))
 
 
 def _int(values, key, default):
@@ -554,7 +626,7 @@ def _int(values, key, default):
 def slurm_timer_problems(conf):
     v = slurm_conf_values(conf)
     problems = []
-    message = _int(v, "MessageTimeout", MESSAGE_TIMEOUT)
+    message = _int(v, "MessageTimeout", _default_int("MessageTimeout"))
     unkillable = _int(v, "UnkillableStepTimeout", max(60, 5 * message))
     if unkillable < 5 * message:
         problems.append(
@@ -562,15 +634,15 @@ def slurm_timer_problems(conf):
             "nodes drain while a step is still being killed"
         )
     interval = _int(v, "HealthCheckInterval", 0)
-    check = _int(v, "HealthCheckTimeout", HEALTH_CHECK_TIMEOUT)
+    check = _int(v, "HealthCheckTimeout", _default_int("HealthCheckTimeout"))
     if interval > 0 and check >= interval:
         problems.append(f"HealthCheckTimeout={check} is not below HealthCheckInterval={interval}")
-    kill_wait = _int(v, "KillWait", KILL_WAIT)
+    kill_wait = _int(v, "KillWait", _default_int("KillWait"))
     complete = _int(v, "CompleteWait", 0)
     if complete and complete < kill_wait + 2:
         problems.append(f"CompleteWait={complete} is neither 0 nor at least KillWait + 2 ({kill_wait + 2})")
     prolog = _int(v, "PrologTimeout", _int(v, "PrologEpilogTimeout", 0))
-    batch = _int(v, "BatchStartTimeout", BATCH_START_TIMEOUT)
+    batch = _int(v, "BatchStartTimeout", _default_int("BatchStartTimeout"))
     if prolog and batch < prolog:
         problems.append(
             f"BatchStartTimeout={batch} is below the prolog's limit ({prolog}): a prolog that "
@@ -617,6 +689,8 @@ class FilterModule:
             "slurm_conf_values": slurm_conf_values,
             "slurm_conf_node_values": slurm_conf_node_values,
             "slurm_kill_wait": slurm_kill_wait,
+            "slurm_unless_default": slurm_unless_default,
+            "slurm_threads_per_core": slurm_threads_per_core,
             "slurm_time_seconds": slurm_time_seconds,
             "slurm_partition_values": slurm_partition_values,
         }

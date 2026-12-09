@@ -88,9 +88,9 @@ upstreams:
         code: [roles/slurm/templates/etc/slurm/shared/lib/epilog-job-scope.sh]
         verdict: conforms
       - id: adopt-config
-        text: pam_slurm_adopt needs PrologFlags=contain, task/cgroup and proctrack/cgroup ("Slurm Configuration").
+        text: pam_slurm_adopt needs PrologFlags=contain, task/cgroup and proctrack/cgroup ("Slurm Configuration"); proctrack/cgroup is Slurm's default, left out.
         source: https://slurm.schedmd.com/pam_slurm_adopt.html
-        code: [roles/slurm/vars/main.yml#PrologFlags, roles/slurm/defaults/main.yml#ProctrackType, roles/slurm/defaults/main.yml#TaskPlugin, roles/slurm/defaults/main.yml#slurm_contain_ssh]
+        code: [roles/slurm/vars/main.yml#PrologFlags, plugins/filter/slurm_conf.py#DEFAULTS, roles/slurm/defaults/main.yml#TaskPlugin, roles/slurm/defaults/main.yml#slurm_contain_ssh]
         expect: {slurm_contain_ssh: true}
         verdict: conforms
       - id: adopt-last
@@ -208,7 +208,7 @@ upstreams:
       - id: upgrade-timeouts
         text: '"Increase configured SlurmdTimeout and SlurmctldTimeout values" for the upgrade, and restore them after.'
         source: https://slurm.schedmd.com/upgrades.html
-        code: [playbooks/slurm-cluster/slurm-upgrade.yml, roles/slurm/defaults/main.yml#SlurmdTimeout]
+        code: [playbooks/slurm-cluster/slurm-upgrade.yml, plugins/filter/slurm_conf.py#DEFAULTS]
         verdict: deviates
         reason: The upgrade drains each compute node before its slurmd is touched, so no running job can be killed by a node marked DOWN; the risk the guide names is limited to the controller's downtime, during which slurmctld marks no node.
       - id: dbd-first-start
@@ -246,9 +246,9 @@ upstreams:
       - id: authinfo-format
         text: slurmdbd.conf documents AuthInfo as socket=<path>; a bare socket path (and AccountingStoragePass naming the socket) is the old format.
         source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man5/slurmdbd.conf.5
-        code: [roles/slurm/defaults/main.yml#AccountingStoragePass]
-        verdict: deviates
-        reason: src/interfaces/auth.c still reads a value without socket= and without = as the old format, and the path named is MUNGE's default socket, so the line changes nothing and can simply go.
+        code: [plugins/filter/slurm_conf.py#DEFAULTS]
+        verdict: conforms
+        reason: the role writes no AccountingStoragePass; slurm_conf reads one left out as MUNGE's default socket, so a site file that still names it is no change.
       - id: metrics-interval
         text: 'Querying metrics takes slurmctld locks; "Configure appropriate scrape intervals in monitoring systems (e.g., 60-120 seconds)". The slurmctld sets are scraped at the global 15 s interval.'
         source: https://slurm.schedmd.com/metrics.html
@@ -331,7 +331,7 @@ upstreams:
         kind: config-path
         text: AuthInfo without socket= and without = is read as the old format, a socket path; MUNGE's default socket is /var/run/munge/munge.socket.2.
         source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/interfaces/auth.c
-        code: [roles/slurm/defaults/main.yml#AccountingStoragePass]
+        code: [plugins/filter/slurm_conf.py#DEFAULTS]
       - id: lua-reload
         kind: other
         text: slurmctld reloads job_submit.lua only when its mtime is newer, so the script's state is kept between calls.

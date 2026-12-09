@@ -667,7 +667,7 @@ def slurm_values(config):
 
     out = {field: seconds(key) for field, key in SLURM_SECONDS.items() if seconds(key) is not None}
     kill_wait = seconds("KillWait")
-    kill_wait = _slurm_conf.KILL_WAIT if kill_wait is None else kill_wait
+    kill_wait = int(_slurm_conf.slurm_default("slurm.conf", "KillWait")) if kill_wait is None else kill_wait
     spec = accounting_spec(config)
     qos = accounting.desired_qos(spec, kill_wait) if spec else {}
     graces = {qos[n]["grace_time"] for q in qos.values() for n in q["preempt"] if n in qos}

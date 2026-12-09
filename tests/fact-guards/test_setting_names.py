@@ -102,6 +102,20 @@ class Check(unittest.TestCase):
             found, ["'file:{{ deepops_cache_dir }}/k' is a template in a string, never rendered"]
         )
 
+    def test_a_brace_in_a_yaml_comment_opens_nothing(self):
+        """2026-12-10: a comment's "{{" (roles/slurm/defaults) opened an expression that
+        ran into the strings below it and was refused as a template in a string."""
+        found = self.scan({
+            "roles/demo/defaults/main.yml": """
+            # a site's own Lua, whose table literals hold "{{").
+            demo_a: ""
+            # Sets: X={{ demo_a }}
+            demo_b: ""
+            demo_c: "{{ 'x' ~ demo_a }}"
+            """,
+        })  # fmt: skip
+        self.assertEqual(found, [])
+
 
 if __name__ == "__main__":
     unittest.main()

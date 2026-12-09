@@ -25,8 +25,8 @@ _slurm_conf_computed:
   SlurmctldHost: "{{ groups['slurm-master'] if slurm_enable_ha else groups['slurm-master'][:1] }}"
   StateSaveLocation: "{{ slurm_state_save_location }}"
   SlurmUser: "{{ slurm_username }}"
-  SlurmctldPort: "{{ slurm_slurmctld_port }}"
-  SlurmdPort: "{{ slurm_slurmd_port }}"
+  SlurmctldPort: "{{ slurm_slurmctld_port | slurm_unless_default('slurm.conf', 'SlurmctldPort') }}"
+  SlurmdPort: "{{ slurm_slurmd_port | slurm_unless_default('slurm.conf', 'SlurmdPort') }}"
   SlurmctldLogFile: "{{ slurm_log_files.slurmctld }}"
   SlurmdLogFile: "{{ slurm_log_files.slurmd }}"
   ReturnToService: "{{ slurm_return_to_service }}"
@@ -55,7 +55,7 @@ _slurm_conf_computed:
   # Job notices (--mail-type) go to Slack, not mail (roles/job_notice).
   MailProg: "{{ job_notice_command if deepops_components.job_notice | default('absent') == 'present' else '' }}"
   AccountingStorageHost: "{{ groups['slurm-master'][0] }}"
-  AccountingStoragePort: "{{ slurm_slurmdbd_port }}"
+  AccountingStoragePort: "{{ slurm_slurmdbd_port | slurm_unless_default('slurm.conf', 'AccountingStoragePort') }}"
   GresTypes: "{{ 'gpu' if slurm_manage_gpus else '' }}"
   # GPUs in all, and each type the nodes' gres.conf lines name (slurm_gres).
   AccountingStorageTRES: >-
@@ -66,7 +66,7 @@ _slurm_cgroup_conf_computed: {}
 _slurm_gres_conf_computed: {}
 _slurm_dbd_conf_computed:
   DbdHost: "{{ groups['slurm-master'][0] }}"
-  DbdPort: "{{ slurm_slurmdbd_port }}"
+  DbdPort: "{{ slurm_slurmdbd_port | slurm_unless_default('slurmdbd.conf', 'DbdPort') }}"
   LogFile: "{{ slurm_log_files.slurmdbd }}"
   SlurmUser: "{{ slurm_username }}"
   StorageUser: "{{ slurm_db_username }}"
