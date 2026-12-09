@@ -69,6 +69,16 @@ class OneJob(unittest.TestCase):
         self.refused(array(), 100, "it is 100_3 now, not 100_2", label="100_2")
         self.refused(Controller(record(100, "PENDING", array=100, tasks="1-9")), 100, "not one job")
 
+    def test_refused_when_another_person_owns_it(self):
+        """An id from a measure (the I/O rule's Prometheus labels) may name another job
+        once Slurm's ids start again: the rule names the person it judged."""
+        ctld = Controller(record(7, "RUNNING", user_name="bob"))
+        self.failures = []
+        self.assertFalse(ladder.cancel("7", "io-heavy", self.failures, ctld, user="alice"))
+        self.assertEqual((ctld.cancelled(), ctld.marked()), ([], []))
+        self.assertEqual(self.failures, ["7 is not cancelled: it is bob's, not alice's"])
+        self.assertTrue(ladder.cancel("7", "io-heavy", self.failures, ctld, user="bob"))
+
     def test_one_that_no_longer_runs_is_left_alone(self):
         for state in (("COMPLETED",), ("COMPLETED", "COMPLETING"), ("PENDING",)):
             ctld = Controller(record(7, *state))

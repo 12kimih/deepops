@@ -27,10 +27,11 @@ def reply(jobs):
     return json.dumps(dict(json.loads(FIXTURE.read_text()), jobs=jobs))
 
 
-def job_reply(job_id, *state):
-    """The reply naming JOB_ID in STATE (job_state flags, e.g. "CANCELLED", "COMPLETING");
-    no state at all: a reply without its record."""
-    return reply([record(job_id, *state)] if state else [])
+def job_reply(job_id, *state, user=None):
+    """The reply naming JOB_ID in STATE (job_state flags, e.g. "CANCELLED", "COMPLETING"),
+    USER's when given (the fixture's own user otherwise); no state at all: a reply without
+    its record."""
+    return reply([record(job_id, *state, **({"user_name": user} if user else {}))] if state else [])
 
 
 class Controller:

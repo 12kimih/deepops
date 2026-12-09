@@ -81,6 +81,7 @@ PLAIN = {
     "result": "a fixed result word",
     "rhost": "the remote address of a login",
     "round": "a fixed cluster bot round name",
+    "run": "a fixed usage report run name (hourly, weekly, disk, io, ssh, alerts)",
     "scope": "a Slack API scope",
     "scratch_host": "an inventory host",
     "sender": "a fixed sender word",

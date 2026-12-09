@@ -667,6 +667,28 @@ class RunTests(unittest.TestCase):
                 posted, _, _ = self.run_disk(prom, state=d, now=NOW + 30 * disk_report.DAY)
                 self.assertFalse([p for p in posted if p[0] == "UALICE" and "삭제 예정" in p[1]])
 
+    def test_the_cleanups_notices_go_when_no_disk_usage_is_counted(self):
+        """The scratch cleanup waits on its notice record: a cluster that counts no disk
+        usage (no disk card to post) still tries and records each notice."""
+        prom = site()
+        prom.now.update({
+            "scratch_space_purge_due_files": [row(3, host="gpu8", user="alice")],
+            "scratch_space_purge_due_bytes": [row(2 * G, host="gpu8", user="alice")],
+            "scratch_space_purge_next_timestamp_seconds": [row(NOW + 14 * disk_report.DAY, host="gpu8", user="alice")],
+            "scratch_space_purge_stale_days": [row(60, host="gpu8")],
+        })  # fmt: skip
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(report.disk_report, "collect", return_value=None), \
+                mock.patch("sys.stdout"):  # fmt: skip
+            told = os.path.join(d, "told.prom")
+            with mock.patch.dict(self.CFG, {"purge_told_textfile": told}):
+                posted, error, saved = self.run_disk(prom, state=d)
+            self.assertIsNone(error)
+            self.assertEqual([p[0] for p in posted], ["UALICE"], "the notice alone, no disk card")
+            self.assertIn(
+                f'{disk_report.PURGE_TOLD}{{scratch_host="gpu8",user="alice"}} {NOW}', Path(told).read_text()
+            )
+            self.assertTrue(saved["purge_told"])
+
     def test_a_cleanup_on_report_says_nothing_is_removed_and_is_no_record(self):
         """cluster_tools.enforcement: on report the person is told what is listed, in
         words that say nothing is removed, and that notice is never the record a removal

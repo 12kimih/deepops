@@ -3,16 +3,18 @@ leaving their GPUs idle, people holding the shared disk while others wait).
 
     track(ids, state, now, forget, stale, back=0, held=None)  each record: since, seen, warned
     warn_due(record, now, after, warn, channel=SLACK)         its warning goes this run
-    cancel_due(record, now, after, warn, lead=0, channel=SLACK, first=None)
-                                                              it is cancelled this run
-    cancel(job_id, rule_id, failures, run, label=None)        find it, mark it, cancel it, read it back
+    cancel_due(record, now, after, warn, lead=0, channel=SLACK)  it is cancelled this run
+    cancel(job_id, rule_id, failures, run, label=None, user=None)
+                                                              find it, check whose it is, mark it,
+                                                              cancel it, read it back
 
 CHANNEL is how the cluster tells a person (cluster_tools.notices CHANNELS, the site's
 cluster_notify_medium), the one input that decides whether a step needs a notice:
 on slack the steps below; on none nobody is told, so there is no warning and no
 notice to wait for, and a record is cancelled as soon as AFTER has passed (WARN and
-LEAD, and FIRST, are not read). Every rule that cancels passes its channel here, so
-the gate is written once.
+LEAD are not read). Every rule that cancels passes its channel here, so the gate is
+written once. A cancel waits on nothing else: a rule's other notices (a reminder that
+repeats by its own tier) never hold it back.
 
 A record (a job, or a person on a disk) enters a rule's ladder when its condition first
 holds (since), is warned WARN seconds before AFTER, and is cancelled once AFTER has
@@ -74,18 +76,15 @@ def warn_due(record, now, after, warn, channel=SLACK):
     return bool(after > 0 and warn and now - record["since"] >= after - warn and waits)
 
 
-def cancel_due(record, now, after, warn, lead=0, channel=SLACK, first=None):
+def cancel_due(record, now, after, warn, lead=0, channel=SLACK):
     """The job of RECORD is cancelled this run: AFTER has passed since its condition
-    began, and, on a CHANNEL that tells people, its notice FIRST (a key of RECORD, when
-    the rule tells of it before its warning) was first tried in an earlier run, and its
-    warning (when WARN is set) too, LEAD seconds ago or more. On one that tells no one,
-    AFTER alone."""
+    began, and, on a CHANNEL that tells people, its warning (when WARN is set) was first
+    tried in an earlier run, LEAD seconds ago or more. On one that tells no one, AFTER
+    alone."""
     if after <= 0 or now - record["since"] < after:
         return False
     if not tells(channel):
         return True
-    if first is not None and not _earlier(record.get(first), now):
-        return False
     warned = record.get("warned")
     return not warn or (_earlier(warned, now) and now - warned >= lead)
 
@@ -106,12 +105,14 @@ def at(record, after):
     return record["since"] + after
 
 
-def cancel(job_id, rule_id, failures, run, label=None):
+def cancel(job_id, rule_id, failures, run, label=None, user=None):
     """Mark the job whose own id is JOB_ID as cancelled under RULE_ID, then cancel it,
     through RUN (cluster_tools.slurm.run, the caller's). It is named to Slurm by its record
     (slurm.address), read here just before: nothing is done, and FAILURES says so, when
     Slurm does not answer, has no record of it, names it other than LABEL (slurm.job_label,
-    when the caller knows it) or would end other jobs with it. One that no longer runs is
+    when the caller knows it), says it is not USER's (the person the rule judged: a job id
+    taken from a measure may be another job's after Slurm's ids start again) or would end
+    other jobs with it. One that no longer runs is
     left alone. A mark that fails is said and the cancel goes on: the rule acts either way.
     Whether this cancel ended it: Slurm's record of it says CANCELLED afterwards. One that
     had ended by itself is not; one still holding its allocation, or whose record cannot
@@ -122,6 +123,8 @@ def cancel(job_id, rule_id, failures, run, label=None):
             raise slurm.NotOneJob("Slurm has no record of it")
         if label is not None and slurm.job_label(job) != label:
             raise slurm.NotOneJob(f"it is {slurm.job_label(job)} now, not {label}")
+        if user is not None and job.get("user_name") != user:
+            raise slurm.NotOneJob(f"it is {job.get('user_name') or 'nobody'}'s, not {user}'s")
         slurm.address(job)  # refuses the record of tasks not started
         if not {"RUNNING", "SUSPENDED"} & set(job["job_state"]):
             return False

@@ -63,6 +63,37 @@ class NoticeTests(unittest.TestCase):
         self.assertIn("warn", told, "the warn level gone, kept for its own week")
 
 
+class AttemptTests(unittest.TestCase):
+    """notices.attempt is the one place a notice counts as tried: a measure that follows
+    it never waits on one that could not go."""
+
+    def test_no_token_is_tried_and_missed_off(self):
+        told, missed = {}, {}
+        error = notices.attempt([(told, "k", missed)], 100, self.fail, token="")
+        self.assertEqual((error.code, told, missed), ("off", {"k": 100}, {"k": "off"}))
+
+    def test_any_failure_is_missed_never_raised_and_the_first_time_stays(self):
+        told, missed = {"k": 50}, {}
+        for error in (ValueError("bad answer"), KeyError("member"), RuntimeError("Slack away")):
+            with self.subTest(error=error):
+
+                def send(error=error):
+                    raise error
+
+                self.assertIs(notices.attempt([(told, "k", missed)], 100, send), error)
+                self.assertEqual((told, missed), ({"k": 50}, {"k": str(error)}))
+        self.assertIsNone(notices.attempt([(told, "k", missed)], 200, lambda: None))
+        self.assertEqual((told, missed), ({"k": 50}, {}), "delivered: no longer missed")
+
+    def test_a_dry_run_records_nothing(self):
+        def send():
+            raise notices.NotDelivered("printed", code="dry_run")
+
+        told, missed = {}, {}
+        self.assertEqual(notices.attempt([(told, "k", missed)], 100, send).code, "dry_run")
+        self.assertEqual((told, missed), ({}, {}))
+
+
 class TierTests(unittest.TestCase):
     """Owner 2026-12-03: every DM repeats by one of four tiers, each kind in one."""
 

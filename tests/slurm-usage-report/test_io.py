@@ -497,7 +497,7 @@ class IoCancel(unittest.TestCase):
                 calls.append(argv)
                 # Slurm's record of a job, before and after its scancel (ladder.cancel reads both).
                 state = ("CANCELLED", "COMPLETING") if ("scancel", argv[-1]) in calls else ("RUNNING",)
-                return job_reply(argv[-1], *state) if argv[:2] == ("scontrol", "--json") else ""
+                return job_reply(argv[-1], *state, user="alice") if argv[:2] == ("scontrol", "--json") else ""
             if prom.running is None:
                 raise report.Error("squeue: slurmctld does not answer")
             return "\n".join(prom.running) + "\n"
