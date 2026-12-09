@@ -210,15 +210,81 @@
     - always
 
 # A changed namespace.yaml takes effect only at a slurmd restart (namespace.yaml(5)); the
-# controller refused it unless every node was drained and idle (controller.yml).
-- name: Restart slurmd for a changed namespace.yaml
-  ansible.builtin.debug:
-    msg: >-
-      namespace.yaml changed on the controller: slurmd restarts to apply it. The node stays
-      drained; resume it once checked (scontrol update nodename={{ inventory_hostname }} state=resume).
-  changed_when: true
-  notify: Restart slurmd
-  when: hostvars[groups['slurm-master'][0]].slurm_namespace_changed | default(false) | bool
+# controller refused the change unless every node was drained and idle (controller.yml).
+# Each node records the namespace.yaml its slurmd started with (its digest,
+# slurm_namespace_applied_file) and restarts slurmd whenever that differs from the one
+# this deploy configures: a node left out of the run that changed it (-l) restarts at
+# its own next run, not never. Only a node that runs no job (idle or drained) restarts;
+# one still running jobs keeps it pending and says so.
+- name: Note the namespace.yaml slurmd applies
+  ansible.builtin.set_fact:
+    slurm_namespace_wanted: >-
+      {{ (lookup('ansible.builtin.template', 'etc/slurm/namespace.yaml') if slurm_job_private_dirs | length > 0 else '')
+         | hash('sha256') }}
+  tags:
+    - config
+
+- name: Read the namespace.yaml slurmd last started with
+  ansible.builtin.command:
+    argv: [cat, "{{ slurm_namespace_applied_file }}"]
+  register: slurm_namespace_applied
+  changed_when: false
+  failed_when: slurm_namespace_applied.rc not in [0, 1]
+  check_mode: false  # read-only
+  tags:
+    - config
+
+- name: Work out whether slurmd has yet to apply namespace.yaml
+  ansible.builtin.set_fact:
+    # No record: unknown, so a node with private directories applies them once; one
+    # without has nothing to apply.
+    slurm_namespace_pending: >-
+      {{ (slurm_namespace_applied.stdout | trim) != slurm_namespace_wanted
+         if slurm_namespace_applied.rc == 0 else slurm_job_private_dirs | length > 0 }}
+  tags:
+    - config
+
+- name: Read whether the node runs a job
+  ansible.builtin.command:
+    argv: ["{{ slurm_install_prefix }}/bin/scontrol", -o, show, node, "{{ inventory_hostname }}"]
+  register: slurm_namespace_node
+  changed_when: false
+  failed_when: false
+  check_mode: false  # read-only
+  when: slurm_namespace_pending | bool
+  tags:
+    - config
+
+- name: Apply a changed namespace.yaml
+  vars:
+    _free: >-
+      {{ slurm_namespace_node.rc | default(1) == 0
+         and slurm_namespace_node.stdout | default('') is search('State=')
+         and slurm_namespace_node.stdout | default('') is not search('State=[^ ]*(ALLOCATED|MIXED|COMPLETING)') }}
+  block:
+    - name: Restart slurmd for a changed namespace.yaml
+      ansible.builtin.debug:
+        msg: >-
+          namespace.yaml differs from the one slurmd started with: slurmd restarts to apply
+          it (the node runs no job). A drained node stays drained; resume it once checked
+          (scontrol update nodename={{ inventory_hostname }} state=resume).
+      changed_when: true
+      notify: Restart slurmd
+      when: _free | bool
+
+    - name: Note the restart that applies it
+      ansible.builtin.set_fact:
+        slurm_namespace_restarting: "{{ _free | bool }}"
+
+    - name: Say the node keeps the namespace.yaml it has
+      ansible.builtin.debug:
+        msg: >-
+          namespace.yaml differs from the one slurmd on {{ inventory_hostname }} started with,
+          and the node runs jobs (or slurmctld did not say): slurmd is not restarted under them.
+          Drain the node and run this again; until then its jobs get the old private
+          directories.
+      when: not _free | bool
+  when: slurm_namespace_pending | bool
   tags:
     - config
 
@@ -234,6 +300,30 @@
     state: started
     enabled: true
     daemon_reload: true
+
+# After the restart that applied it, or where there is nothing to apply.
+- name: Record the namespace.yaml slurmd started with
+  when: >-
+    slurm_namespace_restarting | default(false) | bool
+    or (not slurm_namespace_pending | bool and slurm_namespace_applied.rc != 0)
+  tags:
+    - config
+  block:
+    - name: Create the directory of the record
+      ansible.builtin.file:
+        path: "{{ slurm_namespace_applied_file | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Write the record
+      ansible.builtin.copy:
+        dest: "{{ slurm_namespace_applied_file }}"
+        content: "{{ slurm_namespace_wanted }}\n"
+        owner: root
+        group: root
+        mode: "0644"
 
 # slurmd fetches slurm.conf, gres.conf, cgroup.conf, namespace.yaml and plugstack.conf
 # from slurmctld (--conf-server, above) and caches them in /run/slurm/conf, where the
