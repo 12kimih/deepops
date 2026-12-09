@@ -67,6 +67,7 @@ import yaml  # noqa: E402
 import cli  # noqa: E402
 import component_playbooks  # noqa: E402
 import image_pins  # noqa: E402
+import plugin_modules  # noqa: E402
 import upstream  # noqa: E402
 import yaml_load  # noqa: E402
 from repo_files import tracked  # noqa: E402
@@ -76,7 +77,10 @@ RECORDS = "conformance"
 # The due date of each class of open requirement (not a record).
 DEADLINES = f"{RECORDS}/deadlines.yml"
 CLASSES = ("user", "risk", "other")
-TRUE = ("true", "yes", "1")  # a switch rendered on
+# The one reading of a day (plugins/filter/days.py) and of a switch (deepops_bool, as
+# Ansible's bool filter reads it).
+days = plugin_modules.load("plugins/filter/days.py", "conformance_days")
+bools = plugin_modules.load("plugins/module_utils/deepops_bool.py", "conformance_bool")
 # The pin of a package a distribution ships: the platforms its roles are ported to.
 PLATFORMS = "roles/platforms/vars/main.yml#deepops_platforms"
 SCHEMES = ("semver", "calendar", "paired", "branch", "distro")
@@ -402,9 +406,15 @@ def capability_defaults(tree, role):
 
 
 def as_date(value):
-    if isinstance(value, datetime.date):
-        return value
-    return datetime.date.fromisoformat(str(value))
+    """VALUE (a date or a timestamp YAML read, or "YYYY-MM-DD") as a datetime.date, by
+    days.parse; ValueError for anything else, none included."""
+    try:
+        day = days.parse(value)
+    except TypeError as e:
+        raise ValueError(str(e)) from None
+    if day is None:
+        raise ValueError("no date")
+    return day
 
 
 def check_record(tree, comp, r, today, problems, notes, dates=None, overdue=None):
@@ -657,7 +667,7 @@ def switched_on(root, comp, switches, dirs):
             values = {n: v for n, (v, _) in config.resolve(host, owner_map).items()}
             for switch in switches:
                 got = component_expected.value(switch, values)
-                if isinstance(got, component_expected.Unchecked) or str(got).strip().lower() in TRUE:
+                if isinstance(got, component_expected.Unchecked) or bools.to_bool(str(got).strip()):
                     found.append((d.name, host, switch))
     return found
 
