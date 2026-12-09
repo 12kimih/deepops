@@ -4,10 +4,16 @@ _host_baseline_masked_record: "{{ deepops_state_dir }}/masked-units/{{ host_base
 # The packages a host needs: host_baseline_protected_packages (shell-style patterns) and
 # every package a component records for a component that stays here (deepops_components
 # not absent; none known: all stay). A removal never takes one (tasks_from: absent). The
-# record as it is when they decide (roles/component_record, tasks_from: read).
+# record as it is when they decide (roles/component_record, tasks_from: read). .get:
+# on a host with no record yet ({}), ['items'] is the dict's items method, which no
+# default replaces, and the removal failed (a fresh host, 2026-12-10).
 _host_baseline_recorded: >-
-  {{ (component_record_read['items'] | default({}))
+  {{ (component_record_read | default({})).get('items', {})
      | packages_recorded(deepops_components | default({})) }}
+# Of them, the names given whole: what a removal marks installed by name first (a
+# pattern also matches what must stay automatic, such as old kernels).
+_host_baseline_needed: >-
+  {{ (host_baseline_protected_packages + _host_baseline_recorded) | reject('search', '[*?\[]') | unique | list }}
 # apt's simulation of the host with $1's packages marked installed by name: against a copy
 # of apt's extended_states without their paragraphs (absent means manual), so a preview,
 # which marked nothing, plans what the run will do. "<name>+" instead asked apt to
@@ -21,6 +27,14 @@ _host_baseline_without_awk: "{{ lookup('ansible.builtin.file', role_path ~ '/../
 _host_baseline_simulation: >-
   {{ ['sh', '-c', _host_baseline_simulate, 'simulate', host_baseline_unmarked | default([]) | join(' '),
       _host_baseline_without_awk] }}
+# dnf's persistent data (its marks among it) copied to $1/persist, dnf.conf as
+# $1/dnf.conf with persistdir pointed there, and the packages after $1 marked installed
+# by user in the copy alone (tasks/absent.yml, RHEL family).
+_host_baseline_dnf_copy: >-
+  cp -a /var/lib/dnf "$1/persist" &&
+  sed -e '/^persistdir[[:space:]]*=/d' -e "/^\[main\]/a persistdir=$1/persist" /etc/dnf/dnf.conf > "$1/dnf.conf" &&
+  conf="$1/dnf.conf" && shift &&
+  { [ $# -eq 0 ] || dnf -q -c "$conf" --disablerepo='*' mark install "$@"; }
 # What claims a package installed by name (tasks_from manual_packages): the site's keep
 # list, the packages the site declares installed (software_extra_packages,
 # playbooks/generic/software.yml: one list, never restated in the keep list), what a

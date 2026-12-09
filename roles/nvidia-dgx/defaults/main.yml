@@ -10,21 +10,6 @@ cachefilesd_cache_tag: dgx1cache
 cachefilesd_cache_brun: 25%
 cachefilesd_cache_bcull: 10%
 
-# --- DGX OS 6 (Ubuntu 22.04) ---------------------------------------------------
-dgx_os6_repo_files_url: https://repo.download.nvidia.com/baseos/ubuntu/jammy/dgx-repo-files.tgz
-
-dgx_os6_install_driver: true
-dgx_os6_install_container_runtime: true
-dgx_os6_install_nvsm: true
-dgx_os6_install_admin_packages: true
-dgx_os6_install_development_packages: true
-dgx_os6_disable_unattended_upgrades: true
-dgx_os6_install_ipmisol: true
-dgx_os6_install_logrotate: true
-
-# upstream: hold DGX OS 6 ships its own branch; follow the DGX OS 6 release notes
-dgx_os6_driver_branch: "550"
-
 # --- DGX OS 7 (Ubuntu 24.04) ---------------------------------------------------
 # The repository files (the trust anchors of the DGX repositories) per URL
 # (roles/download). NVIDIA keeps one unversioned file per release and updates it in
@@ -38,12 +23,12 @@ dgx_os7_repo_files_url: "https://repo.download.nvidia.com/baseos/ubuntu/noble/{{
 dgx_os7_install_driver: true
 dgx_os7_disable_unattended_upgrades: true
 
-# --- Red Hat family (EL8, EL9) -------------------------------------------------
+# --- Red Hat family (EL9) --------------------------------------------------------
 dgx_redhat_manage_subscription_repos: true
 dgx_redhat_install_driver: true
 dgx_redhat_install_container_runtime: true
-dgx_redhat_install_docker_ce: "{{ ansible_facts.distribution_major_version == '8' }}"
+dgx_redhat_install_docker_ce: false
 dgx_redhat_install_cachefilesd: false
-dgx_redhat_driver_branch: "{{ '580' if ansible_facts.distribution_major_version == '9' else ('535-dkms' if dgx_redhat_platform.configuration_group == 'DGX H100 Configurations' else '525-dkms') }}"
+dgx_redhat_driver_branch: "580"
 dgx_redhat_driver_package_branch: "{{ dgx_redhat_driver_branch | regex_replace('-dkms$', '') }}"
-dgx_redhat_use_open_kernel_modules: "{{ ansible_facts.distribution_major_version == '9' and dgx_redhat_platform.nvswitch | default(false) }}"
+dgx_redhat_use_open_kernel_modules: "{{ dgx_redhat_platform.nvswitch | default(false) }}"

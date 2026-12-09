@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: host_baseline}
   - role: deepops_paths  # deepops_containerized
 
 galaxy_info:

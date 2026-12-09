@@ -1,0 +1,7 @@
+---
+galaxy_info:
+  namespace: deepops
+  role_name: move-home-dirs
+dependencies:
+  - role: platforms
+    vars: {platforms_role: move-home-dirs}

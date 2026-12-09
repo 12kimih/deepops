@@ -5,11 +5,9 @@
 # observed: sources.
 upstreams:
   - name: OpenSSH server
-    pin: roles/sshd/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [Ubuntu noble]
-    unaudited: [Ubuntu jammy, EL 8, EL 9]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [sshd]
     release_notes: https://www.openssh.org/releasenotes.html
     documents:

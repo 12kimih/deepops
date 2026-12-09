@@ -6,14 +6,9 @@ galaxy_info:
   description: Keep unattended OS upgrades to security fixes and away from the GPU, scheduler and storage stack
   license: BSD-3-Clause
   min_ansible_version: "2.17"
-  platforms:
-    - name: Ubuntu
-      versions: [jammy, noble]
-    - name: Debian
-      versions: [bookworm]
-    - name: EL
-      versions: ["8", "9"]
 dependencies:
+  - role: platforms
+    vars: {platforms_role: os_updates}
   - role: os_updates_defaults  # os_updates_policy, os_updates_metrics
   - role: prometheus_paths  # node_exporter_prom_dir
   - role: deepops_paths  # deepops_component_record
