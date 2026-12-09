@@ -1,8 +1,8 @@
 """How many CPUs this process may use, for sizing its parallelism.
 
 nproc, os.cpu_count() and a container's default runtime size see the CPUs a process may
-run on, never a CPU quota: on a login node every person's slice has CPUQuota (8 CPUs of
-48), and a program starting 48 workers there is throttled with everything else in the
+run on, never a CPU quota: on a login node every person's slice has a CPUQuota (a few
+of the host's CPUs), and a program starting one worker per CPU there is throttled with everything else in the
 slice, the person's own shell included. usable() is the CPUs this process may run on
 (its affinity: a Slurm job's or a container's cpuset), capped by every cgroup v2 CPU
 quota (cpu.max) from its own cgroup up to the root, and at least 1. A positive integer

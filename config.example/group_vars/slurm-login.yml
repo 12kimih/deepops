@@ -28,7 +28,7 @@
 #host_baseline_mount_options: {"/": "defaults,noatime,errors=remount-ro,usrjquota=aquota.user,jqfmt=vfsv1"}  # example
 #disk_quota_filesystems: {"/": {}}
 #disk_quota_filesystems:  # example
-#  /: {block_hard: 20G, inode_hard: 500k, report: false, roles: {admin: {block_hard: 100G}}}
+#  /: {block_hard: 20G, inode_hard: 500k, report: false, roles: {admin: {block_hard: 100G, inode_hard: 1000k}}}
 #  /home: {block_hard: 10T, from: 2026-12-09}
 #disk_quota_projects: {}
 # The folders worth cleaning for the daily disk report, weighed weekly: base globs per

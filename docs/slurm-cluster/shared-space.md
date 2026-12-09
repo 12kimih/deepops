@@ -99,7 +99,7 @@ person, `DiskQuotaProjectOverWarnLevel` is the administrators'.
 **Cleanup.** The cluster's one rule for unused files, as on `/scratch`: an entry nobody
 used for `shared_space_data_stale_days` (`cluster_user_stale_days`, 60) gets a notice,
 a DM to its requester; used again within `shared_space_data_grace_days`
-(`cluster_user_grace_days`, 14) the notice is over, otherwise the bot removes the entry
+(`cluster_user_grace_days`, 3) the notice is over, otherwise the bot removes the entry
 and tells the requester and the administrators. Use is read from the entry's files, the
 later of their access and modification time (`cluster_tools.cleanup`), so nobody records
 anything. That needs the filesystem to record reads: `/home` mounted `relatime` (with

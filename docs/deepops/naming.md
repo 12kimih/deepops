@@ -17,7 +17,7 @@ with what it is to become, and the list only shrinks.
 | Its state | `/var/lib/<key-kebab>/` (systemd StateDirectory=) | `/var/lib/slurm-usage-report/` |
 | Its textfile metrics | `<key-kebab>.prom`, every metric `<key>_...` | `disk_quota_used_bytes` |
 | When it last worked | `<key>_last_success_timestamp_seconds` | `disk_quota_last_success_timestamp_seconds` |
-| Its alert rules | `roles/prometheus/files/rules/<key-kebab>.yml`, alerts `<Key>...` in CamelCase | `DiskQuotaStale` |
+| Its alert rules | `roles/prometheus/files/rules/<key-kebab>.yml`, alerts `<Key>...` in CamelCase | `DiskQuotaMetricsStale` |
 | A service account | its name; its home `/var/lib/<name>`, or `/home/<name>` when the home is a shared space people use | `cluster-bot`... `shared` (`/home/shared`) |
 
 Where a command goes: run by a timer, `/usr/local/libexec`; run by people,
