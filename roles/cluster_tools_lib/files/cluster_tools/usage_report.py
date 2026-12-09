@@ -393,9 +393,9 @@ def analyze(jobs, gpu, window, threshold):
 
 def track_idle(idle, state, now, window):
     """Remember when each job turned idle, on the cancel ladder's clock (ladder.track):
-    each idle job gets its record as j["state"]: since (a window back: it was judged over
-    one), notified (its owner told of it), warned, and seen (the last run that found it
-    idle). A job not idle in a run keeps its record a window after it was last seen, so
+    each job leaving its GPUs idle gets its record as j["state"]: since (a window back: it
+    was judged over one), notified (its owner told of it), warned, and seen (the last run
+    that found it idle). A job not idle in a run keeps its record a window after it was last seen, so
     one missed scrape does not reset its clock; it cannot be idle again sooner than a
     window after a busy moment anyway (analyze). A record no run has seen for a whole
     window is started afresh: runs that failed in between (Slurm or Prometheus down)

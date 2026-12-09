@@ -101,8 +101,9 @@ class Config(unittest.TestCase):
 
 
 class Hourly(unittest.TestCase):
-    """The hourly run: an idle job cancelled the run that first finds it idle for its
-    cancel_after_hours (here the idle hours themselves), no status message, no DM."""
+    """The hourly run: a job leaving its GPUs idle cancelled the run that first finds it
+    idle for its cancel_after_hours (here the idle hours themselves), no status message,
+    no DM."""
 
     def run_hourly(self, d, idle, argv=(), now=NOW, **cfg):
         config = dict(test_report.CONFIG, **NONE, state_file=f"{d}/state.json", **cfg)
