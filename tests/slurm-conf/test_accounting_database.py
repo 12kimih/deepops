@@ -10,10 +10,11 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins" / "filter"))
+import in_tree  # noqa: E402
 from ansible_yaml import load, render, role_defaults, role_variables, same_name  # noqa: E402
 from repo_scan import tracked  # noqa: E402
-from slurm_conf import slurm_settings  # noqa: E402
+
+slurm_settings = in_tree.load("plugins/filter/slurm_conf.py").slurm_settings
 
 ROOT = Path(__file__).resolve().parents[2]
 
