@@ -47,22 +47,6 @@ groups:
           # evidence: never('shared-data-metrics')
           evidence: "Units: {{ with printf `node_systemd_unit_state{host=%q, name=~\"(shared-data-metrics)[.]service\"} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"state\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}. Host up for: {{ with printf `time() - node_boot_time_seconds{host=%q}` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
-      # The bot reads the ledger every 10 minutes; exported only while its service is
-      # offered, so a cluster without the bot never fires.
-      - alert: SharedDataCleanupStale
-        expr: time() - shared_data_bot_last_success_timestamp_seconds > 3 * 3600
-        keep_firing_for: 15m
-        labels: {severity: warning}
-        annotations:
-          summary: "The cluster bot has not checked the shared data on {{ $labels.host }} for 3 hours"
-          description: >-
-            Downloads are not told and unused entries get no notice nor removal: `systemctl
-            status cluster-bot` and `journalctl -u cluster-bot` on the bot's host (its SSH
-            to the home server's shared-data service).
-          # evidence: fact('Last success {value:duration} ago');
-          #   units('cluster-bot', host=None)
-          evidence: "Last success {{ $value | humanizeDuration }} ago. Units: {{ with query `node_systemd_unit_state{name=~\"(cluster-bot)[.]service\"} == 1` }}{{ range $i, $s := sortByLabel \"name\" (sortByLabel \"host\" (sortByLabel \"state\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.name }} on {{ $s.Labels.host }} {{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
-          dashboard: "d/storage-io?"
       # Each part of the data is its requester's (the ledger) or the site's (declared). A
       # name no entry records was put there by hand: nobody answers for it, the cleanup
       # never sees it, and it counts against everyone's budget.

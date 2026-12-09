@@ -1,0 +1,34 @@
+{{ ansible_managed | comment }}
+# roles/cluster_bot: cluster_bot.rounds {{ _cluster_bot_round.name }}, one of the bot's
+# rounds that act on other hosts, over the bot's key, as the bot's user, with the bot's
+# config. Not the Socket Mode bot (cluster-bot.service): it acts whether or not Slack
+# answers; its notices are best effort. Run by its timer; a run that failed leaves no
+# last success (ClusterBotRoundStale).
+[Unit]
+Description={{ _cluster_bot_round.what }}
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# A oneshot has no start timeout by default; one hang would stop its timer for good.
+# Each host answers within cluster_bot.remote TIMEOUT, Slack within its own.
+TimeoutStartSec=30min
+User={{ cluster_bot_user }}
+Group={{ cluster_bot_user }}
+Environment=PYTHONPATH={{ _cluster_bot_pythonpath }}
+ExecStart={{ _cluster_bot_python }} -m cluster_bot.rounds {{ _cluster_bot_config }} {{ _cluster_bot_round.name }}
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths={{ _cluster_bot_home }} {{ node_exporter_unprivileged_dir }}
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+# Every few minutes: systemd's start and finish lines stay out of the journal, and
+# whatever the program prints is kept, so the journal holds what failed, not that it ran.
+SyslogLevel=notice
+LogLevelMax=notice

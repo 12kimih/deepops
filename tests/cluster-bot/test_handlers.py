@@ -52,7 +52,7 @@ sys.modules.setdefault(
     "slack_sdk.errors", types.SimpleNamespace(SlackApiError=type("SlackApiError", (Exception,), {}))
 )
 from cluster_tools import rich  # noqa: E402
-from cluster_bot import app  # noqa: E402
+from cluster_bot import app, rounds  # noqa: E402
 from cluster_tools import job_notice  # noqa: E402
 from cluster_tools.slack import CLASSES, MEMBER, mentions  # noqa: E402
 
@@ -252,8 +252,8 @@ class Handlers(unittest.TestCase):
             def record(self, slack, entry):
                 logged.append((self.channel, entry[0][0]))
 
-        with mock.patch.object(app, "data_watch", watch), mock.patch.object(app, "DailyLog", Log):
-            app.data_rounds(self.dms, shared, cfg, {"alice": "UALICE"}.get)()
+        with mock.patch.object(rounds, "data_watch", watch), mock.patch.object(rounds, "DailyLog", Log):
+            rounds.data_rounds(self.dms, shared, cfg, {"alice": "UALICE"}.get)()
         self.assertEqual([(k, who, log) for *_, k, who, log in self.dms.to("UALICE")],
                          [("data-unused", "alice", True), ("data-removed", "alice", True), ("data-done", "alice", True)])  # fmt: skip
         # Use is read from the files: the notice has nothing to press, and no channel post;

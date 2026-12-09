@@ -31,7 +31,7 @@ import test_disk  # noqa: E402
 import test_disk_quota  # noqa: E402
 import test_io  # noqa: E402
 import test_report  # noqa: E402
-from cluster_bot import accounts_blocks, app, reminders  # noqa: E402
+from cluster_bot import accounts_blocks, app, reminders, rounds  # noqa: E402
 from cluster_tools import container_gc, disk_quota, prom, scratch_space, shared_data, submit_holds  # noqa: E402
 from cluster_tools import usage_report as report  # noqa: E402
 from fake_slack import FakeDM  # noqa: E402
@@ -274,15 +274,17 @@ class SharedData(Timeline):
 
         settings = {"stale_days": STALE, "grace_days": GRACE, "seen": f"{self.d}/seen.json"}
         cfg = {"data": settings, "channels": {"admin": "#a"}, "admin_mention": ""}
-        round_ = app.data_rounds(Chat(), Feature(), cfg, {"alice": "UALICE"}.get)
-        # Every round near the two moments, twice a day between them.
-        step, near = app.DATA_WATCH_EVERY, (STALE * DAY, (STALE + GRACE) * DAY)
+        round_ = rounds.data_rounds(Chat(), Feature(), cfg, {"alice": "UALICE"}.get)
+        # Every round near the two moments (its timer's interval), twice a day between them.
+        timers = yaml.safe_load((ROOT / "roles/cluster_bot/vars/main.yml").read_text())["_cluster_bot_rounds"]
+        step = next(int(r["every"]) for r in timers if r["name"] == "shared-data")
+        near = (STALE * DAY, (STALE + GRACE) * DAY)
         moments = sorted({s for n in near for s in range(n - 2 * HOUR, n + 2 * HOUR, step)}
                          | set(range(0, (STALE + GRACE + 20) * DAY, DAY // 2)))  # fmt: skip
         gone = []
         known = lambda *a: (True, "")  # noqa: E731
         with (
-            mock.patch.object(app, "DailyLog"),
+            mock.patch.object(rounds, "DailyLog"),
             mock.patch.object(shared_data.listing, "__defaults__", (known,)),
         ):
             for after in moments:

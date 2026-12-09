@@ -1,0 +1,194 @@
+"""rounds: the bot's rounds that act on the cluster, each run by a timer of its own
+(roles/cluster_bot: cluster-bot-bans, cluster-bot-shared-data), never inside the Socket
+Mode bot (cluster_bot.app): a token Slack refuses, Slack unreachable at its start or its
+libraries missing stop the bot, never a ban passed on or an unused entry removed.
+
+    python -m cluster_bot.rounds CONFIG ROUND
+
+ROUND is one of
+
+  bans          every banning host's bans passed on to the others, then the
+                administrators' ban list (cluster_bot.bans.round_)
+  shared-data   the shared data's round: whose download ended, the cleanup's notices
+                and removals (cluster_bot.data.watch)
+
+CONFIG is the bot's (roles/cluster_bot); a round with no host to act on (no bans hosts,
+no data host) does nothing and succeeds. Neither needs Socket Mode, nor asks Slack
+anything first: the bot token, read when it can be, sends the notices (a requester's
+DM, the administrators' channel), each best effort. One not delivered is logged and
+counted (cluster_tools.slack.DmCounts: slack_dm_messages_total{result="failed"}), and
+the action goes ahead: a removal follows a notice tried (cluster_bot.data).
+
+The config's rounds {metrics} (a textfile in node_exporter_unprivileged_dir) gets
+
+  cluster_bot_round_last_success_timestamp_seconds{round}
+
+written only when the round did all it had to: every host read, each ban passed on,
+each removal due done. The bot's own rounds (cluster_bot.app every: reminders, notices)
+write theirs there too, each that raised nothing. Its staleness alert (roles/prometheus
+rules cluster-bot.yml) is what says a round stopped. Exit 0 then, 1 when the round
+failed (each failure a line), 2 for a config it cannot use.
+"""
+
+import sys
+import time
+
+from cluster_tools import config, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
+from cluster_tools.files import count_in_textfile
+from cluster_tools.prom import key
+from cluster_tools.slack import DailyLog, mentioning, pages
+
+from . import bans, data_blocks, state
+from .bans import SERVICE as BANS
+from .bans import UnbanFeature
+from .data import SERVICE as SHARED_DATA
+from .data import DataFeature
+from .data import watch as data_watch
+from .remote import Remote
+from .requests import Failed
+from .sender import messenger
+
+METRIC = "cluster_bot_round_last_success_timestamp_seconds"
+# A removal that failed for one reason is told to the administrators once a week
+# (cluster_tools.slack.Slack.post, cls "action").
+DATA_FAILED_REPEAT = 7 * 86400
+# The keys the rounds read, with their types (cluster_tools.config's way); the bot's own
+# (cluster_bot.app CONFIG_KEYS) are more, none of them needed here.
+CONFIG_KEYS = {
+    "bot_token_file": str, "channels": dict, "command": str, "members": dict, "admin_mention": str,
+    "dm_log": dict, "ssh": dict, "bans": dict, "rounds": dict,
+}  # fmt: skip
+USAGE = "usage: python -m cluster_bot.rounds CONFIG bans|shared-data"
+
+
+def load(path):
+    """The bot's config for a round, with its bot token, or "" when the token cannot be
+    read (said): the round still acts, and tells nobody. ConfigError when it cannot be
+    used."""
+    cfg = config.read(path)
+    for name, kind in CONFIG_KEYS.items():
+        if not isinstance(cfg.get(name), kind):
+            raise config.ConfigError(f"{path}: {name} is missing or not a {kind.__name__}")
+    try:
+        with open(cfg["bot_token_file"]) as f:
+            cfg["bot_token"] = f.read().strip()
+    except OSError as e:
+        print(
+            f"cluster-bot rounds: the bot token cannot be read ({e.strerror}): no notice goes",
+            file=sys.stderr,
+        )
+        cfg["bot_token"] = ""
+    return cfg
+
+
+def remote(cfg, host, service):
+    ssh = cfg["ssh"]
+    return Remote(host, ssh["key"], ssh["user"], ssh["known_hosts"], service)
+
+
+def bans_round(cfg, dms):
+    """The ban watch's round; its failures, one line each."""
+    hosts = cfg["bans"]["hosts"]
+    if not hosts:
+        return []
+    feature = UnbanFeature({name: remote(cfg, address, BANS) for name, address in hosts.items()})
+    feature.command = cfg["command"]  # the ban list names how to ask for an unban
+    errors = bans.round_(feature, dms, cfg["channels"]["admin"], cfg["bans"]["seen"])
+    return [f"{host}: {e}" for host, e in sorted(errors.items())]
+
+
+def data_rounds(dms, data, cfg, slack_of):
+    """The shared data's round (cluster_bot.data.watch) as a function: its channel
+    messages and its DMs, logged, through DMS (cluster_tools.slack.Slack); it returns the
+    round's failures. Its record (cfg data seen) keeps what was done even when the round
+    fails after it (state.locked partial)."""
+    settings, channels = cfg["data"], cfg["channels"]
+    stale, grace = settings["stale_days"], settings["grace_days"]
+
+    def say(event, key, entry, removal=0, error="", enforced=True, untold=False):
+        login = entry.get("requester")
+        path, who = f"{data.root}/{key}", slack_of(login)
+        if event in ("done", "failed") and who:
+            dms.dm(who, data_blocks.ended(event, path, entry), kind=f"data-{event}", login=login)
+        elif event == "notice":
+            # A requester not linked to Slack raises NotDelivered (Slack.dm): the notice
+            # is recorded as tried and as missed (data.watch).
+            text, blocks = data_blocks.notice_dm(path, stale, removal, enforced)
+            dms.dm(who or "", text, blocks, kind="data-unused", login=login)
+        elif event == "would_remove":
+            line = data_blocks.would_remove_admin(path, stale, grace)
+            DailyLog(channels["admin"], data_blocks.WOULD_LOG, data_blocks.WOULD_LOGGED).record(
+                dms, pages(line, rich.blocks(line))
+            )
+        elif event == "removed":  # done: the requester's DM and the log, neither stops the other
+            failed = None
+            if who:
+                try:
+                    dms.dm(who, data_blocks.removed(path, stale, grace), kind="data-removed", login=login)
+                except Exception as e:  # noqa: BLE001 - raised after the log line is written
+                    failed = e
+            line = data_blocks.removed_admin(path, stale, grace, untold)
+            DailyLog(channels["admin"], data_blocks.LOG, data_blocks.LOGGED).record(
+                dms, pages(line, rich.blocks(line))
+            )
+            if failed is not None:
+                raise failed
+        elif event == "failed_removal":
+            text, blocks = mentioning(cfg["admin_mention"], data_blocks.failed_removal_admin(path, error), [])
+            dms.post(channels["admin"], text, blocks, cls="action", key=f"data not removed {key} {error}",
+                     repeat=DATA_FAILED_REPEAT)  # fmt: skip
+
+    def round_():
+        with state.locked(settings["seen"], {}, partial=True) as seen:
+            return data_watch(data, seen, time.time(), stale, grace, say)
+
+    return round_
+
+
+def data_round(cfg, dms):
+    """The shared data's round; its failures, one line each."""
+    settings = cfg.get("data") or {}
+    if not settings.get("host"):
+        return []
+    data = DataFeature(remote(cfg, settings["host"], SHARED_DATA), settings["kinds"], settings["root"])
+    try:
+        return data_rounds(dms, data, cfg, {u: s for s, u in cfg["members"].items()}.get)()
+    except Failed as e:  # the service could not be read: nothing judged
+        return [f"the shared data could not be listed: {e}"]
+
+
+ROUNDS = {"bans": bans_round, "shared-data": data_round}
+
+
+def succeeded(textfile, name, now=None):
+    """Round NAME's last success, now, in TEXTFILE (the other rounds' kept)."""
+    count_in_textfile(textfile, put={key(METRIC, round=name): int(time.time() if now is None else now)})
+
+
+def run(name, cfg, dms, now=None):
+    """Round NAME once; its last success (cfg rounds metrics) when it did all it had to.
+    The exit status."""
+    problems = ROUNDS[name](cfg, dms)
+    for line in problems:
+        print(f"cluster-bot {name}: {line}", file=sys.stderr)
+    if problems:
+        return 1
+    succeeded(cfg["rounds"]["metrics"], name, now)
+    return 0
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if len(argv) != 2 or argv[1] not in ROUNDS:
+        print(USAGE, file=sys.stderr)
+        return 2
+    try:
+        cfg = load(argv[0])
+    except config.ConfigError as e:
+        print(f"cluster-bot {argv[1]}: {e}", file=sys.stderr)
+        return 2
+    return run(argv[1], cfg, messenger(cfg))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

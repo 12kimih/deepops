@@ -703,15 +703,13 @@ tests:
               summary: "The shared data on h holds 2GiB that no request recorded"
               description: "The cluster bot's requests record whose each entry is (/cluster data); these were written another way. Ask for the data through the bot and remove the copy, or, where a role of the site writes it, declare it (shared_space_data_declared)."
 
-  - name: the shared data's usage export and the bot's cleanup rounds warn when they stop
+  - name: the shared data's usage export warns when it stops
     interval: 1h
     input_series:
       - series: 'shared_data_last_success_timestamp_seconds{host="h", instance="h:9100"}'
         values: '0x10'
       - series: 'node_systemd_unit_state{host="g", instance="g:9100", name="shared-data-metrics.service", state="inactive"}'
         values: '1x10'
-      - series: 'shared_data_bot_last_success_timestamp_seconds{host="h", instance="h:9100"}'
-        values: '0x10'
       - series: 'shared_data_clock_known{host="k", instance="k:9100"}'
         values: '0x10'
       - series: 'shared_data_entries{host="k", instance="k:9100"}'
@@ -747,18 +745,6 @@ tests:
               dashboard: "d/storage-io?"
               summary: "The shared data's usage on g has never been exported"
               description: "`journalctl -u shared-data-metrics` and `systemctl list-timers shared-data-metrics.timer` on the host."
-      - eval_time: 2h
-        alertname: SharedDataCleanupStale
-        exp_alerts: []
-      - eval_time: 4h
-        alertname: SharedDataCleanupStale
-        exp_alerts:
-          - exp_labels: {severity: warning, host: h, instance: "h:9100"}
-            exp_annotations:
-              evidence: "Last success 4h 0m 0s ago. Units: no data."
-              dashboard: "d/storage-io?"
-              summary: "The cluster bot has not checked the shared data on h for 3 hours"
-              description: "Downloads are not told and unused entries get no notice nor removal: `systemctl status cluster-bot` and `journalctl -u cluster-bot` on the bot's host (its SSH to the home server's shared-data service)."
 
   - name: a periodic job installed on a host that never reports warns after its window
     interval: 1h
@@ -895,6 +881,28 @@ tests:
               evidence: "Last success: 9d 23h 59m 59s ago. Units: no data. Host up for: no data."
               summary: "The weekly DCGM diagnostics have not run for 8 days on m1"
               description: "`systemctl list-timers gpu-diag-idle*` and `journalctl -u gpu-diag-idle` on m1."
+
+  - name: a round of the bot that has not succeeded for three hours warns, each by its name
+    interval: 1h
+    input_series:
+      - series: 'cluster_bot_round_last_success_timestamp_seconds{host="ctl", instance="ctl:9100", round="bans"}'
+        values: '0x10'
+      - series: 'cluster_bot_round_last_success_timestamp_seconds{host="ctl", instance="ctl:9100", round="shared-data"}'
+        values: '0+3600x10'
+      - series: 'node_systemd_unit_state{host="ctl", instance="ctl:9100", name="cluster-bot-bans.service", state="failed"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: ClusterBotRoundStale
+        exp_alerts: []
+      - eval_time: 4h
+        alertname: ClusterBotRoundStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: ctl, instance: "ctl:9100", round: bans}
+            exp_annotations:
+              evidence: "Last success 4h 0m 0s ago. Units: cluster-bot-bans.service failed. Host up for: no data."
+              summary: "The cluster bot's bans round on ctl has not succeeded for 3 hours"
+              description: "What it does is not done: for bans, a ban made on one host is not made on the others; for shared-data, no unused entry is removed and no ended download is told. `journalctl -u cluster-bot-bans` (bans, shared-data) or `journalctl -u cluster-bot` (the bot's own rounds) on the host says why: a host that cannot be reached or refuses (the bot's key), a removal the home server refused."
 
   - name: the bot's scopes unread for two days warn
     interval: 1h

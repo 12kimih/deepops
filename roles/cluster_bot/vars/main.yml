@@ -34,6 +34,21 @@ _cluster_bot_ready: "{{ slack_bot_token | length > 0 and slack_app_token | lengt
 # administrators.
 _cluster_bot_scopes_unit: cluster-bot-scopes
 _cluster_bot_scopes_state: "{{ deepops_state_dir }}/cluster-bot-scopes.json"
+# The rounds that act on other hosts (cluster_bot.rounds), each a oneshot of its own,
+# cluster-bot-<name>, on a timer every EVERY seconds, run as the bot's user with the
+# bot's config and key, never in the Socket Mode bot: they act whether or not Slack
+# answers, or the bot has its tokens. On while a host offers the service they use.
+_cluster_bot_rounds:
+  - name: bans
+    what: Pass fail2ban's bans to every banning host and keep the ban list
+    every: 300
+    on: "{{ _cluster_bot_ban_hosts | length > 0 }}"
+  - name: shared-data
+    what: Tell ended shared data downloads and clean up the unused entries
+    every: 600
+    on: "{{ _cluster_bot_data_hosts | length > 0 }}"
+# Each round's last success, the bot's own rounds' too (cluster_bot.rounds METRIC).
+_cluster_bot_rounds_metrics: "{{ node_exporter_unprivileged_dir }}/cluster-bot-rounds.prom"
 # The hosts the bot acts on, by the component that offers it a service there
 # (roles/cluster_bot_access), and their cluster addresses (the from= of its key).
 _cluster_bot_ban_hosts: "{{ deepops_component_registry | component_hosts(groups, 'fail2ban', deepops_component_removals) }}"
@@ -76,6 +91,8 @@ _cluster_bot_cfg:
   alerts: {channel: "{{ slack_alert_channel }}", repeat: "{{ slack_alert_repeat_hours | int * 3600 }}"}
   # The notices the bot DMs a person, logged for the administrators (cluster_tools.slack).
   dm_log: {channel: "{{ slack_dm_log_channel }}", metrics: "{{ _cluster_bot_dm_metrics }}"}
+  # Where each round records its last success (cluster_bot.rounds).
+  rounds: {metrics: "{{ _cluster_bot_rounds_metrics }}"}
   # The user docs' notices, posted in the announcement channel on their date
   # (cluster_bot.notices): the docs site publishes them as notices.json.
   notices:
@@ -164,6 +181,17 @@ cluster_bot_items:
   - "file:/etc/systemd/system/{{ _cluster_bot_scopes_unit }}.timer"
   - "file:{{ _cluster_bot_scopes_state }}"
   - "file:{{ node_exporter_prom_dir }}/cluster-bot-scopes.prom"
+  - "file:{{ _cluster_bot_rounds_metrics }}"
+  - "file:{{ _cluster_bot_rounds_metrics }}.lock"
+  # The rounds' units (_cluster_bot_rounds).
+  - unit:cluster-bot-bans.timer
+  - unit:cluster-bot-bans.service
+  - file:/etc/systemd/system/cluster-bot-bans.service
+  - file:/etc/systemd/system/cluster-bot-bans.timer
+  - unit:cluster-bot-shared-data.timer
+  - unit:cluster-bot-shared-data.service
+  - file:/etc/systemd/system/cluster-bot-shared-data.service
+  - file:/etc/systemd/system/cluster-bot-shared-data.timer
   - "dir:{{ _cluster_bot_etc }}"
   - "dir:{{ _cluster_bot_prefix }}"
 # With the OS packages its venv needs (roles/python_venv).

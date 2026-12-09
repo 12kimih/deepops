@@ -73,9 +73,9 @@ with a warn and a hard level):
   shared_data_entries, shared_data_last_success_timestamp_seconds
   shared_data_clock_known       0 when the filesystem records no reads (noatime)
 
-and, while the bot's service is offered (bot_service exists), when the bot last read the
-ledger (every cleanup round does): shared_data_bot_last_success_timestamp_seconds. The cleanup
-runs in the bot, so this is what says it stopped (roles/prometheus rules shared-space.yml).
+The cleanup runs in the bot's round (cluster_bot.rounds shared-data, on the bot's host),
+which records its own last success there, only when it did all it had to: a listing it
+read is no round that removed what was due (roles/prometheus rules cluster-bot.yml).
 
 Python 3.9 or newer, standard library only.
 """
@@ -137,13 +137,14 @@ CONFIG_KEYS = {
     "textfile": str,
     "textfile_kept": str,
 }
-# bot_service: "" (no bot) when an older config lacks it. people: the roster's active
-# logins (absent or [], no roster: whoever asked is taken as active). declared: the "kind/name" another
-# role of the site writes.
+# people: the roster's active logins (absent or [], no roster: whoever asked is taken as
+# active). declared: the "kind/name" another role of the site writes.
 # cleanup: the cleanup's mode (cluster_tools.enforcement SETTINGS), enforce when absent.
-CONFIG_OPTIONAL = {"bot_service": str, "people": list, "declared": list, "cleanup": str}
+CONFIG_OPTIONAL = {"people": list, "declared": list, "cleanup": str}
 # owners: a list written by hand; the ledger says whose each entry is (2026-12-04).
-CONFIG_RETIRED = {"owners": "2026-12-04"}
+# bot_service: whether the listing's stamp was exported; the bot's round records its own
+# success now (2026-12-10).
+CONFIG_RETIRED = {"owners": "2026-12-04", "bot_service": "2026-12-10"}
 # The people who answer for the budget hold this fraction of what people hold, the
 # largest first: a level passed is theirs to bring down, not a small entry's requester's.
 ANSWERING = 0.5
@@ -160,7 +161,6 @@ class Unanswered(NoAnswer, Error):
 def load_config(path):
     """The config roles/shared_space writes (cluster_tools.config)."""
     cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, CONFIG_RETIRED)
-    cfg.setdefault("bot_service", "")
     cfg.setdefault("people", None)
     cfg.setdefault("declared", [])
     cfg["cleanup"] = enforcement.mode(
@@ -639,19 +639,12 @@ def mount_of(path):
     return path
 
 
-def round_file(cfg):
-    return os.path.join(os.path.dirname(cfg["ledger"]), "bot-round")
-
-
 def metrics(cfg, now, clock_known=cleanup.clock_known):
     values = {
         key("shared_data_entries"): len(read_ledger(cfg)),
         key("shared_data_clock_known"): int(clock_known(cfg["root"], cleanup.ACCESS)[0]),
         key("shared_data_last_success_timestamp_seconds"): int(now),
     }
-    if cfg["bot_service"] and os.path.exists(cfg["bot_service"]) and os.path.exists(round_file(cfg)):
-        with open(round_file(cfg)) as f:
-            values[key("shared_data_bot_last_success_timestamp_seconds")] = int(f.read().strip() or 0)
     labels = {"filesystem": mount_of(cfg["root"]), "project": cfg["project"]}
     found = sizes(cfg)
     write_atomic(measured_file(cfg), json.dumps({"at": int(now), "kinds": usage(cfg, found)}) + "\n")
@@ -672,8 +665,7 @@ def metrics(cfg, now, clock_known=cleanup.clock_known):
 def serve(cfg, original, now):
     words = bot_serve.request(original, ARITY)
     op, args = words[0], words[1:]
-    if op == "list":  # the bot's rounds and its requests: stamped for the staleness alert
-        write_atomic(round_file(cfg), f"{int(now)}\n")
+    if op == "list":  # the bot's rounds and its requests
         with one_listing(cfg):
             settle(cfg, now)
             return listing(cfg)
