@@ -45,9 +45,9 @@ disk_quota_state: present
 # ({after: the window}, plugins/filter/schedule.py).
 disk_quota_filesystems: {"/": {}}
 
-# Files allowed per TiB of a block_hard where no inode_hard is set, so the file count
-# follows the space (3000000: a full quota's files average a third of a MiB); 0 limits
-# no file count.
+# Files allowed per TiB of a block_hard where no inode_hard is set, to two significant
+# figures, so the file count follows the space (3000000: a full quota's files average a
+# third of a MiB); 0 limits no file count.
 disk_quota_inodes_per_tib: 0
 
 # Directories whose whole tree has a limit (project quota), path: {id, block_hard, owners},

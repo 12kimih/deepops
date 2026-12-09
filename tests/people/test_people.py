@@ -169,6 +169,23 @@ class Derive(unittest.TestCase):
         self.assertEqual(people.people_disk_unreported(fs), ["/"])
         self.assertEqual(people.people_disk_unreported({"/home": {}, "/": {"report": True}}), [])
 
+    def test_a_larger_space_never_keeps_the_file_count_of_a_smaller_one(self):
+        """An inode_hard given with a block_hard goes with that space: a role or a person
+        setting a larger block_hard sets its own inode_hard too (2026-12-09)."""
+        from ansible.errors import AnsibleFilterError
+
+        p = copy.deepcopy(self.p)
+        p["dave"]["roles"] = ["admin"]
+        p = {"dave": p["dave"], "bob": p["bob"]}
+        paired = {"block_hard": "50G", "inode_hard": "250k"}
+        with self.assertRaisesRegex(AnsibleFilterError, "dave's block_hard is set over"):
+            people.people_disk_quotas(p, {"/": {**paired, "roles": {"admin": {"block_hard": "100G"}}}})
+        got = people.people_disk_quotas(
+            p, {"/": {**paired, "roles": {"admin": {"block_hard": "100G", "inode_hard": "500k"}}}}
+        )["/"]
+        self.assertEqual(got["dave"], {"block_hard": "100G", "inode_hard": "500k"})
+        self.assertEqual(got["bob"], paired)
+
     def test_a_filesystems_entry_takes_its_own_keys_alone(self):
         from ansible.errors import AnsibleFilterError
 

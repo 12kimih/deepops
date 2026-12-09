@@ -288,6 +288,19 @@ def size(nbytes):
     return f"{text if 'e' not in text else f'{n:.0f}'}{unit}"  # 999.6 is 1000, never 1e+03
 
 
+def count(n, unit="개"):
+    """N of UNIT as Korean writes a count, as the user docs write it too (their count): a
+    round figure in 만, spaced from its unit (5,000만 개, 25만 개), any other with commas
+    (244,140개)."""
+    n = int(round(n))
+    return f"{n // 10000:,}만 {unit}" if n >= 10000 and n % 10000 == 0 else f"{n:,}{unit}"
+
+
+def files(n):
+    """N files as every message says them: 파일 5,000만 개, 파일 1,234개."""
+    return f"파일 {count(n)}"
+
+
 def pad(text, cols, align="l"):
     gap = " " * max(0, cols - width(text))
     return gap + text if align == "r" else text + gap

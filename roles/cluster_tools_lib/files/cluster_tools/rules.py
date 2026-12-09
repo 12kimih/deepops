@@ -35,7 +35,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
 
-from . import dates, emoji, slurm
+from . import dates, emoji, render, slurm
 from .config import require
 from .exits import AT_RISK, OK, UNKNOWN
 from .vocab import IO_OVER, IO_SHARE
@@ -324,7 +324,7 @@ def _disk_part(rule, key, entry):
     found = (*key, entry, levels)
     _, used, state, at_hard = disk_report.describe(found)
     _, what, _, _, _, hard = disk_report.amounts(found)
-    figure = disk_report.size(hard) if what == "space" else f"파일 {hard:,.0f}개"
+    figure = disk_report.size(hard) if what == "space" else render.files(hard)
     over = disk_report.margins(found)[0]
     stands = f"{used} ({over} 초과)" if over else used
     held = bool(rule.get("holds_on"))
@@ -394,7 +394,7 @@ def scratch(user, cfg, prom, now):
         listed = sum(series(prom, "scratch_space_purge_listed_files" + who, ()).values())
         total = sum(series(prom, "scratch_space_purge_listed_bytes" + who, ()).values())
         have = (
-            f"정리 예정 파일 없음 (미사용 파일 {int(listed):,}개 {size(total)})"
+            f"정리 예정 파일 없음 (미사용 {render.files(listed)} {size(total)})"
             if listed
             else "정리 예정 파일 없음"
         )
@@ -406,10 +406,10 @@ def scratch(user, cfg, prom, now):
     if not all(series(prom, "scratch_space_purge_enforced", ()).values() or [1]):
         from .enforcement import REPORT_ONLY
 
-        return row("scratch-purge", f"파일 {int(files):,}개 {size(total)}", f"{limit}, {REPORT_ONLY}", "warn",
+        return row("scratch-purge", f"{render.files(files)} {size(total)}", f"{limit}, {REPORT_ONLY}", "warn",
                    f"삭제 없음 ({REPORT_ONLY})")  # fmt: skip
     return row(
-        "scratch-purge", f"파일 {int(files):,}개 {size(total)}", limit, "act", f"{day}부터 정리", first=day
+        "scratch-purge", f"{render.files(files)} {size(total)}", limit, "act", f"{day}부터 정리", first=day
     )
 
 
@@ -563,7 +563,7 @@ def login_limits(limits):
         if key == "CPUQuota" and text.endswith("%"):
             text = f"{float(text[:-1]) / 100:g}개"
         elif key == "TasksMax" and text.isdigit():
-            text = f"{int(text):,}개"
+            text = render.count(int(text))
         out.append(f"{name} {text}")
     return ", ".join(out)
 

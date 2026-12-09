@@ -53,7 +53,8 @@ miss (a file written and removed during the walk) are its only other sources; th
 (roles/prometheus rules disk-quota.yml, DiskQuotaAccountingDrift) allows for them.
 
 A limit is its hard limits: block_hard, and inode_hard, or else block_hard's TiB times
-inodes_per_tib (0: none), so the file count follows the space. The hard limit is the
+inodes_per_tib (0: none) to two significant figures, so the file count follows the space
+as a figure people can read (50G at 5000000 a TiB: 240000, not 244140). The hard limit is the
 only one the kernel enforces: a write past it fails (EDQUOT) on the filesystem itself;
 an NFS client caches writes and learns of the failure when it writes them back, at a
 later write, at fsync or at close (nfs(5): flushing at close "gives the NFS client an
@@ -140,6 +141,11 @@ def inodes(count):
     return int(m.group(1)) * _INODE_UNITS[m.group(2)]
 
 
+def figure(n, digits=2):
+    """N to DIGITS significant figures, the nearest: a derived limit as people are told it."""
+    return round(n, digits - len(str(n))) if n else 0
+
+
 LIMIT_KEYS = ("block_hard", "inode_hard")
 # Not a level: the time the kernel enforces a limit from (none: at once).
 FROM = "from"
@@ -148,7 +154,8 @@ TIB_KIB = 1024**3
 
 def levels(name, lim, cfg):
     """(block_warn, block_hard, inode_warn, inode_hard) of LIM in KiB and inodes: the
-    hard limits, the inodes from the blocks where LIM names none (cfg's inodes_per_tib),
+    hard limits, the inodes from the blocks where LIM names none (cfg's inodes_per_tib, to
+    two significant figures),
     each warn level cfg's warn_fraction of its hard limit."""
     unknown = sorted(set(lim) - set(LIMIT_KEYS) - {FROM})
     if unknown:
@@ -158,7 +165,9 @@ def levels(name, lim, cfg):
         )
     block = kib(lim.get("block_hard", 0))
     count = (
-        inodes(lim["inode_hard"]) if "inode_hard" in lim else block * int(cfg["inodes_per_tib"]) // TIB_KIB
+        inodes(lim["inode_hard"])
+        if "inode_hard" in lim
+        else figure(block * int(cfg["inodes_per_tib"]) // TIB_KIB)
     )
     fraction = float(cfg["warn_fraction"])
     return int(block * fraction), block, int(count * fraction), count

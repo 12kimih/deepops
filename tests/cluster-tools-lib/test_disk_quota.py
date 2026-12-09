@@ -133,6 +133,13 @@ class Sizes(unittest.TestCase):
         self.assertEqual(dq.levels("a", ALICE, ratio)[3], 500000, "an inode_hard of its own wins")
         self.assertEqual(dq.levels("a", {"block_hard": "10T"}, LEVELS)[3], 0, "0 per TiB: no file limit")
 
+    def test_a_derived_file_count_is_a_figure_people_can_read(self):
+        """2026-12-09: 50G at 5000000 a TiB was announced as 244,140 files."""
+        ratio = {**LEVELS, "inodes_per_tib": 5000000}
+        self.assertEqual(dq.levels("a", {"block_hard": "50G"}, ratio)[2:], (216000, 240000))
+        self.assertEqual(dq.levels("a", {"block_hard": "100G"}, ratio)[3], 490000)
+        self.assertEqual([dq.figure(n) for n in (0, 7, 99, 995, 1234)], [0, 7, 99, 1000, 1200])
+
     def test_the_kernel_gets_the_hard_limits_only(self):
         self.assertEqual(dq.kernel(dq.levels("a", ALICE, LEVELS)), (0, 20 * GB, 0, 500000))
 
