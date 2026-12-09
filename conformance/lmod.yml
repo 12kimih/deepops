@@ -1,20 +1,21 @@
 ---
 # Lmod built from TACC's release source (roles/lmod). From the upstream conformance audit
 # of 2026-12-06 (user environment group, section 1; E3 from section 2). The docs were read
-# from the pinned tag's release archive, which is the source of lmod.readthedocs.io.
+# from the pinned tag's release archive, which is the source of lmod.readthedocs.io; read
+# again for 9.5.1 on 2026-12-10 (the install docs, init files and configure.ac are unchanged
+# from 9.4.5).
 upstreams:
   - name: "Lmod"
     pin: "roles/lmod/defaults/main.yml#lmod_version"
     scheme: semver
-    version: "9.4.5"
+    version: "9.5.1"
     roles: [lmod]
     release_notes: https://github.com/TACC/Lmod/releases
     documents:
-      - {url: https://lmod.readthedocs.io/en/latest/030_installing.html, title: Installing Lmod (9.4.5 docs/source/030_installing.rst), read: 2026-12-06}
-      - {url: https://lmod.readthedocs.io/en/latest/130_spider_cache.html, title: System spider cache (first 80 lines), read: 2026-12-06}
-      - {url: https://github.com/TACC/Lmod/blob/9.4.5/README.new, title: "README.new (9.0 to 9.4.5)", read: 2026-12-06}
-      - {url: https://raw.githubusercontent.com/TACC/Lmod/9.5.1/README.new, title: README.new at 9.5.1 (newer releases), read: 2026-12-06}
-      - {url: https://github.com/TACC/Lmod/archive/refs/tags/9.4.5.tar.gz, title: "Release archive 9.4.5 (init/profile.in, cshrc.in, profile.fish.in, configure.ac, INSTALL, README.old, docs/source/025_new.rst)", read: 2026-12-06}
+      - {url: https://lmod.readthedocs.io/en/latest/030_installing.html, title: Installing Lmod (9.5.1 docs/source/030_installing.rst), read: 2026-12-10}
+      - {url: https://lmod.readthedocs.io/en/latest/130_spider_cache.html, title: System spider cache (9.5.1 docs/source/130_spider_cache.rst), read: 2026-12-10}
+      - {url: https://github.com/TACC/Lmod/blob/9.5.1/README.new, title: "README.new (9.0 to 9.5.1; the release notes, the GitHub releases of 9.5 and 9.5.1 have none)", read: 2026-12-10}
+      - {url: https://github.com/TACC/Lmod/archive/refs/tags/9.5.1.tar.gz, title: "Release archive 9.5.1 (init/profile.in, cshrc.in, profile.fish.in, configure.ac, INSTALL, README.old, docs/source/025_new.rst)", read: 2026-12-10}
     requirements:
       - id: install-prefix
         text: '"./configure --prefix=/opt/apps; make install" creates <prefix>/lmod/X.Y and the link <prefix>/lmod/lmod ("Installing Lmod").'
@@ -22,7 +23,7 @@ upstreams:
         code: [roles/lmod/tasks/present.yml#Build and install Lmod, roles/lmod/defaults/main.yml#lmod_install_prefix]
         verdict: conforms
       - id: ubuntu-packages
-        text: Ubuntu packages lua5.3, lua-bit32, lua-posix, lua-posix-dev, liblua5.3-0, liblua5.3-dev, tcl, tcl-dev, tcl8.6, tcl8.6-dev, libtcl8.6; configure.ac also checks lfs 1.9 or newer and needs bc.
+        text: 'Ubuntu packages lua5.3, lua-bit32, lua-posix, lua-posix-dev, liblua5.3-0, liblua5.3-dev, tcl, tcl-dev, tcl8.6, tcl8.6-dev, libtcl8.6; configure.ac also checks lfs 1.9 or newer, needs bc, and checks posix.unistd ("Your luaposix is too old, please use luaposix version 33 or newer"). 9.5 "Update Lmod to use new luaposix interface" (posix.unistd, posix.stdlib, posix.sys.stat, posix.sys.time), all in luaposix 33; Ubuntu 24.04''s lua-posix is 36.2.1.'
         source: https://lmod.readthedocs.io/en/latest/030_installing.html
         code: [roles/lmod/vars/debian.yml#lmod_build_deps, roles/lmod/tasks/present.yml#Install Lmod's prerequisites (Debian)]
         verdict: conforms
@@ -73,7 +74,7 @@ upstreams:
         reason: No system spider cache is configured (choice 1).
       - id: root-no-module
         text: Root does not get module (init/profile.in returns for uid 0 unless LMOD_ALLOW_ROOT_USE=yes); EasyBuild loads modules as its build account and the shell check runs as nobody.
-        source: https://github.com/TACC/Lmod/archive/refs/tags/9.4.5.tar.gz#init/profile.in
+        source: https://github.com/TACC/Lmod/archive/refs/tags/9.5.1.tar.gz#init/profile.in
         code: [roles/lmod/files/lmod-shell-check.py]
         verdict: conforms
       - id: one-version
@@ -95,7 +96,7 @@ upstreams:
       - id: cve-fix
         kind: other
         text: '9.4 fixed CVE-2026-85013: "Security fix for Bash completion command injection."'
-        source: https://github.com/TACC/Lmod/blob/9.4.5/README.new
+        source: https://github.com/TACC/Lmod/blob/9.5.1/README.new
         code: [roles/lmod/defaults/main.yml#lmod_version]
       - id: distro-lmod
         kind: other
@@ -110,7 +111,7 @@ upstreams:
       - id: missing-tree-skipped
         kind: path
         text: A directory listed in the module path file that does not exist is skipped (if [ -d $dir ]).
-        source: https://github.com/TACC/Lmod/archive/refs/tags/9.4.5.tar.gz#init/profile.in
+        source: https://github.com/TACC/Lmod/archive/refs/tags/9.5.1.tar.gz#init/profile.in
         code: [roles/lmod/defaults/main.yml#lmod_module_paths]
       - id: zshenv
         kind: config-path
