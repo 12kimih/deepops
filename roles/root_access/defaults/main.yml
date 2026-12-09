@@ -7,7 +7,9 @@
 # /root/.ssh/authorized_keys on the targets is rendered whole: a key added by hand
 # disappears on the next run. Each key carries from="<that host's address>", so the
 # private key is useless anywhere but on its own host, which is reached only through
-# its own account login.
+# its own account login. A run that logs in as root itself by a key is refused unless
+# the rendered file keeps that key from the address it comes from (tasks/present.yml):
+# rewriting the file whole would otherwise cut that run and every later one off.
 #
 # Opt-in: with an empty list the role changes nothing (it cannot know whether keys in
 # the file were someone's only way in, so turning it off does not empty the file).

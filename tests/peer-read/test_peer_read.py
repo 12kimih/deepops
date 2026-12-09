@@ -329,6 +329,52 @@ class RootAccess(Run):
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("None of the break-glass hosts (bg3) could be read", " ".join(refused.stdout.split()))
 
+    def login(self, user, client, key):
+        """Run the role as if this run had logged in as USER from CLIENT with KEY (a
+        .pub path): id and journalctl stand in for the host's, SSH_CONNECTION is the
+        session's."""
+        fake = self.base / "bin"
+        fake.mkdir(exist_ok=True)
+        fp = subprocess.run(["ssh-keygen", "-l", "-E", "sha256", "-f", str(key)], capture_output=True,
+                            text=True, check=True).stdout.split()[1]  # fmt: skip
+        for name, text in (("id", f"echo {user}"),
+                           ("journalctl", f"echo 'Accepted publickey for {user} from {client} port 50000 ssh2: ED25519 {fp}'")):  # fmt: skip
+            (fake / name).write_text(f"#!/bin/sh\n{text}\n")
+            (fake / name).chmod(0o755)
+        play = ROOT_PLAY.replace("  tasks:", f"  environment: {{PATH: '{fake}:{{{{ lookup(\"env\", \"PATH\") }}}}'}}\n  tasks:")  # fmt: skip
+        (self.base / "play.yml").write_text(play)
+        # One platform every host matches, the role ported to it: the suite may run on a
+        # platform the role is not ported to, and under --check nothing changes the host.
+        extra = {"root_access_from_hosts": ["bg1"], "_root_access_dir": str(self.dir),
+                 "deepops_platforms": {"any": {"name": "any", "facts": {}, "pending": []}}}  # fmt: skip
+        argv = ["ansible-playbook", "-i", str(self.base / "inventory"), str(self.base / "play.yml"), "-l", "h1",
+                "--check", "--diff", "-e", json.dumps(extra)]  # fmt: skip
+        return subprocess.run(
+            argv, cwd=ROOT, capture_output=True, text=True, timeout=unrecorded.TIMEOUT,
+            env={**unrecorded.env(ANSIBLE_ROLES_PATH=str(ROOT / "roles"), ANSIBLE_CACHE_PLUGIN="memory"),
+                 "SSH_CONNECTION": f"{client} 50000 127.0.0.9 22"},
+        )  # fmt: skip
+
+    def test_a_run_that_logs_in_as_root_keeps_its_own_key_or_is_refused(self):
+        """root's authorized_keys was rewritten whole with no look at the key the run
+        itself came in by: a run as root by another key, or from another address,
+        cut itself and every later run off."""
+        keys = self.base / "keys"
+        keys.mkdir()
+        for name in ("bg1", "other"):
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", str(keys / name)],
+                           check=True)  # fmt: skip
+        (self.dir / "id_ed25519.pub").write_text((keys / "bg1.pub").read_text())
+        kept = self.login("root", "127.0.0.1", keys / "bg1.pub")  # bg1's key from bg1's address
+        self.assertEqual(kept.returncode, 0, kept.stdout[-3000:] + kept.stderr[-3000:])
+        for client, key in (("127.0.0.1", "other"), ("192.0.2.50", "bg1")):
+            with self.subTest(client=client, key=key):
+                refused = self.login("root", client, keys / f"{key}.pub")
+                self.assertNotEqual(refused.returncode, 0, refused.stdout[-3000:])
+                self.assertIn("the run would cut itself off", " ".join(refused.stdout.split()))
+        # A login as another user comes in by its own keys.
+        self.assertEqual(self.login("op", "192.0.2.50", keys / "other.pub").returncode, 0)
+
     def test_refuses_when_no_key_is_read_or_kept(self):
         (self.dir / "authorized_keys").write_text('from="10.9.9.9" ssh-ed25519 AAAAgone root@gone\n')
         done = self.run_role()
