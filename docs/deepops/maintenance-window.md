@@ -119,6 +119,15 @@ the tool, logins not proven) holds: the window's end moves `maintenance_window_h
 out, the administrators' group is mentioned in their channel, and `maintenance-window
 <config> works` finishes and opens once someone has seen to it.
 
+`maintenance_window_mode` is every enforcer's switch (`cluster_tools.enforcement`):
+`enforce` (the default) does all of the above. `report` runs the same steps and takes
+nothing: no reservation is made, no job is cancelled, no session ended and no work
+carried. The jobs it would cancel, the sessions it would end and what would refuse each
+work are listed for the administrators, and every line and DM people read carries the
+words that say nothing is taken yet (`enforcement.REPORT_ONLY`). The works end not done, so `MaintenanceWindowWorkNotDone` fires
+once the window is over, as it should: what was announced did not happen. No window at
+all is `maintenance_window_state: absent`.
+
 One process carries a window at a time (a lock beside the state file): while an
 administrator's `works` runs, the timer does nothing, and `works` refuses while a run of
 the timer is under way, naming it.

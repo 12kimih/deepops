@@ -14,8 +14,9 @@ what it would. One switch for every such rule, one meaning:
 
 The rules that use it: the I/O rule's cancel of jobs and its end of login processes
 (cluster_tools.usage_report: io_cancel_jobs, io_end_processes), the scratch space's
-cleanup (cluster_tools.scratch_space) and the shared data's cleanup
-(cluster_tools.shared_data, the cluster bot's round). A setting written as a YAML
+cleanup (cluster_tools.scratch_space), the shared data's cleanup
+(cluster_tools.shared_data, the cluster bot's round) and the maintenance window's cancel
+of jobs, end of sessions and works (cluster_tools.maintenance_window: mode). A setting written as a YAML
 boolean means what it meant before the modes: true enforce, false off (the Ansible
 filter enforcement_mode, plugins/filter/enforcement.py, normalises it with mode()).
 The function that takes calls require() itself, so no caller can make a report run

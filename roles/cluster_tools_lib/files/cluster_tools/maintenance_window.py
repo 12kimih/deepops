@@ -44,6 +44,11 @@ The run, on the server at the start:
 Nothing here touches sshd, its settings or the PAM stack, and no login is refused: the
 window cannot lock anyone out. This run's own session is never ended.
 
+The config's mode is every enforcer's (cluster_tools.enforcement): enforce does the above;
+report runs the same steps, lists what it would cancel, end and change, says it in words
+that say nothing is taken yet, and cancels, ends and carries nothing (the works end not
+done). Each function that takes calls enforcement.require() itself.
+
 Everything this runs from is on the local disk: the package, the config, the state.
 Python 3.9 or newer, standard library only.
 """
@@ -59,7 +64,19 @@ import sys
 import time
 from contextlib import contextmanager
 
-from . import cards, config, dates, job_cgroup, move_to_owners, notices, private_dirs, proc, rich, slurm
+from . import (
+    cards,
+    config,
+    dates,
+    enforcement,
+    job_cgroup,
+    move_to_owners,
+    notices,
+    private_dirs,
+    proc,
+    rich,
+    slurm,
+)
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun
 from .files import held, write_atomic, write_textfile
@@ -92,11 +109,16 @@ CONFIG_OPTIONAL = {
     "extend_minutes": int,
     "hold_hours": int,
     "notify_day_hours": int,
-    "dry_run": bool,
+    # enforce, or report: the window is worked out, listed and told as it would run, in
+    # words that say nothing is taken, and no job is cancelled, no session ended and no
+    # work carried (cluster_tools.enforcement, every rule that takes something's switch).
+    "mode": str,
     # A rehearsal: the works on directories made for it. Slurm, Slack, people's sessions
     # and the start of a window are never touched (roles/maintenance_window, rehearse.yml).
     "rehearsal": bool,
 }
+# dry_run silenced Slack alone and no role set it: mode (report) is the switch now.
+CONFIG_RETIRED = {"dry_run": "2026-12-10"}
 PHASES = ("idle", "running", "waiting", "done", "skipped", "held")
 DEFAULTS = {
     "title": "점검",
@@ -104,6 +126,7 @@ DEFAULTS = {
     "extend_minutes": 60,
     "hold_hours": 24,
     "notify_day_hours": 24,
+    "mode": enforcement.ENFORCE,
 }
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
 TIME_FORMAT = "%Y-%m-%dT%H:%M"
@@ -205,7 +228,8 @@ def move_text(start, end, moves, fates):
 
 
 def load_config(path):
-    cfg = {**DEFAULTS, **config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)}
+    cfg = {**DEFAULTS, **config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL, retired=CONFIG_RETIRED)}
+    cfg["mode"] = enforcement.mode(cfg["mode"], "mode", path)
     for name in ("start", "end"):
         if cfg[name] and not TIME.fullmatch(cfg[name]):
             raise config.ConfigError(f"{path}: {name} is YYYY-MM-DDTHH:MM or empty, not {cfg[name]!r}")
@@ -519,6 +543,7 @@ class MoveToOwners:
         ]
 
     def carry(self, run):
+        enforcement.require(run.mode, f"move the entries of {self.cfg['source']}")
         try:
             done = move_to_owners.apply(self.cfg)
         except (OSError, CannotRun) as e:
@@ -630,6 +655,7 @@ class PrivateDirs:
         return out
 
     def carry(self, run):
+        enforcement.require(run.mode, "switch the private directories on")
         refused = self.refusals(run)
         if refused:
             raise Skip("; ".join(refused))
@@ -706,6 +732,10 @@ class Run:
         # A rehearsal has no reservation, no jobs and no sessions of its own: every call
         # to Slurm and logind is left out, so it can never reach the real window's.
         self.rehearsal = bool(cfg.get("rehearsal"))
+        # On report the run takes nothing (cluster_tools.enforcement): each function that
+        # takes calls require() itself.
+        self.mode = cfg.get("mode", enforcement.ENFORCE)
+        self.acts = enforcement.acts(self.mode)
         self.state = self.load()
         self.notes = []
         self._slack = slack
@@ -796,13 +826,16 @@ class Run:
                 except OSError:
                     token = ""
             places = {self.cfg.get("channel", ""): "status", self.cfg.get("admin_channel", ""): "admin"}
-            self._slack = (
-                Slack(token, dry_run=self.cfg.get("dry_run", False), places=places) if token else False
-            )
+            self._slack = Slack(token, places=places) if token else False
         return self._slack
+
+    def worded(self, text):
+        """TEXT as people read it: on report, with the words that say nothing is taken yet."""
+        return text if self.acts else f"{text}\n{enforcement.REPORT_ONLY}"
 
     def say(self, text):
         """One line in the status channel, as the notice promised."""
+        text = self.worded(text)
         self.host.log(f"says: {text}")
         if self.slack() and self.cfg.get("channel"):
             try:
@@ -848,7 +881,14 @@ class Run:
         ids = sorted({j for ids in affected(jobs, need, float("-inf")).values() for j in ids}, key=int)
         if not ids:
             return
-        self.step(f"cancel {len(ids)} jobs" + ("" if need == ALL else f" working under {', '.join(need)}"))
+        where = "" if need == ALL else f" working under {', '.join(need)}"
+        if not self.acts:
+            self.note(
+                f"on {self.mode}: {len(ids)} jobs{where} would be cancelled ({', '.join(ids)}); none was"
+            )
+            return
+        self.step(f"cancel {len(ids)} jobs{where}")
+        enforcement.require(self.mode, f"cancel {len(ids)} jobs{where}")
         # A component 0 of a heterogeneous job takes the whole job: it cannot go alone.
         rc, _, err = slurm.cancel([j for j in jobs if str(j["job_id"]) in ids], self.host.slurm)
         if rc != 0:
@@ -941,15 +981,13 @@ class Run:
         is logged in, an end was refused, or processes outlived the kill (each noted)."""
         if self.rehearsal:
             return True
-        mine, first = self.host.own_user(), self.host.first_uid()
         users = self.host.logged_in()
         if users is None:
             self.note("loginctl did not list who is logged in: no login session was ended")
             return False
         ended, failed, groups = [], [], {}
-        for uid, login in users:
-            if uid < first or login in keep or uid == mine:
-                continue
+        for uid, login in self.to_end(users, keep):
+            enforcement.require(self.mode, f"end the login sessions of {login}")
             groups[login] = self.host.session_groups(uid)
             rc, _, err = self.host.outcome(["loginctl", "terminate-user", str(uid)], timeout=TIMEOUT)
             (ended if rc == 0 else failed).append(login)
@@ -977,6 +1015,12 @@ class Run:
                 self.clear_managers(users, [u for u in ended if u not in left])
                 return False
             self.host.sleep(1)
+
+    def to_end(self, users, keep):
+        """[(uid, login)] of USERS (loginctl's) whose sessions end_sessions ends: not the
+        logins KEEP, the system's accounts, or whoever carries this run."""
+        mine, first = self.host.own_user(), self.host.first_uid()
+        return [(uid, login) for uid, login in users if uid >= first and login not in keep and uid != mine]
 
     def clear_managers(self, users, logins):
         """The failed systemd managers of LOGINS (of USERS, [(uid, login)]), which this run
@@ -1023,7 +1067,10 @@ class Run:
         is carried only once Slurm, read again, lists none of the jobs it needs gone
         running: the cancel at the start may have failed, been refused, or left jobs
         still ending, and a work that went on regardless would move a directory under a
-        running job. Between works the window's end is looked at (tick)."""
+        running job. Between works the window's end is looked at (tick). On report no
+        work is carried: each is listed with what would stop it now (reported)."""
+        if not self.acts:
+            return self.reported()
         for work in self.works:
             if work.done(self):
                 self.host.log(f"{work.label}: done already")
@@ -1040,6 +1087,37 @@ class Run:
                 # what one work could not have, a later one may rely on: stop here
                 return [(work.label, str(e))]
         return []
+
+    def reported(self):
+        """[(label, why)] of each work not done, none carried: the run on report. What
+        each would meet now is said: the jobs still running that it needs gone, the
+        sessions it would end, what would refuse it."""
+        out = []
+        for work in self.works:
+            if work.done(self):
+                continue
+            seen = []
+            running = self.unstopped(work.needs()["jobs"])
+            if running:
+                seen.append(running)
+            keep = work.needs()["sessions"]
+            if keep is not None and not self.rehearsal:
+                users = self.host.logged_in()
+                if users is None:
+                    seen.append("loginctl did not list who is logged in")
+                else:
+                    logins = sorted(login for _, login in self.to_end(users, keep))
+                    if logins:
+                        seen.append(f"the login sessions of {', '.join(logins)} would end")
+            try:
+                seen += work.refusals(self)
+            except Skip as e:
+                seen.append(str(e))
+            self.step(f"work {work.label}: on {self.mode}, not carried")
+            out.append(
+                (work.label, f"on {self.mode}, not carried" + (f" ({'; '.join(seen)})" if seen else ""))
+            )
+        return out
 
     def finish(self, skipped=()):
         """Everything back as its real state takes it, then the cluster opened. Hold
@@ -1152,13 +1230,17 @@ class Run:
         messages, spoken = [], set()
         for work in self.works:
             for kind, user, title, text, ids in work.tells(self, jobs):
-                messages.append((kind, user, title, text))
+                messages.append((kind, user, title, self.worded(text)))
                 spoken |= {(user, j) for j in ids}
         for user, ids in sorted(affected(jobs, need, self.start).items()):
             left = sorted((j for j in ids if (user, j) not in spoken), key=int)
             if left:
-                messages.append((NOTICE_KIND, user, NOTICE_TITLE, notice_text(self.start, end, left)))
+                messages.append(
+                    (NOTICE_KIND, user, NOTICE_TITLE, self.worded(notice_text(self.start, end, left)))
+                )
         point = "day" if self.host.now() >= self.start - self.cfg["notify_day_hours"] * 3600 else "set"
+        # A notice on report said nothing would be taken: once on enforce, it is told again.
+        point += "" if self.acts else f"-{self.mode}"
         by_key = {
             f"{self.cfg['start']}|{point}|{kind}|{user}": (kind, user, title, text)
             for kind, user, title, text in messages
@@ -1187,7 +1269,8 @@ class Run:
         label = {"window": self.cfg["name"]}
         values = {key("maintenance_window_last_success_timestamp_seconds", **label): self.host.now()}
         if self.start:
-            needed = self.needs()["jobs"] == ALL
+            # On report nothing is closed: the role makes no reservation.
+            needed = self.needs()["jobs"] == ALL and self.acts
             res = self.reservation() if needed else {}
             reserved = (
                 bool(res)

@@ -13,6 +13,15 @@
       no window, whatever the times).
     quiet: true
 
+# off is no window (maintenance_window_state absent); a window enforces or reports.
+- name: Check the window's mode
+  ansible.builtin.assert:
+    that: maintenance_window_mode | enforcement_mode('maintenance_window_mode') in ['enforce', 'report']
+    fail_msg: >-
+      maintenance_window_mode is enforce or report, not {{ maintenance_window_mode }}; for
+      no window set maintenance_window_state absent.
+    quiet: true
+
 # A work's settings are its own role's to give (roles/login_private_dirs, tasks_from window).
 - name: Read the settings of the private directories work
   ansible.builtin.include_role:
@@ -109,7 +118,9 @@
     nodes: "{{ maintenance_window_nodes }}"
     scontrol: "{{ slurm_install_prefix }}/bin/scontrol"
   vars:
-    _reserve: "{{ _maintenance_window_start | length > 0 and (maintenance_window_needs.stdout | from_json).jobs == 'all' }}"
+    _reserve: >-
+      {{ _maintenance_window_start | length > 0 and (maintenance_window_needs.stdout | from_json).jobs == 'all'
+         and _maintenance_window_cfg.mode == 'enforce' }}
   when: not ansible_check_mode or maintenance_window_needs is not skipped
 
 - name: Install the window's service and timer
