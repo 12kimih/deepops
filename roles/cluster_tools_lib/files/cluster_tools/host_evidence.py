@@ -58,6 +58,12 @@ read them. Node_exporter textfile series, every minute:
       "checkpoint", "the disk" (the journal's own blocks or a flush), "other". An idle
       or running journal has no series. Every write on the filesystem waits behind a
       waiting journal, on an NFS server each client's too.
+  host_evidence_journal_holder_ratio{user,process}
+      Who held a journal at "open handles": a commit waits until every open transaction
+      ends, so one task asleep inside its own holds all writes. Each task in
+      uninterruptible sleep whose kernel stack is inside a transaction (HOLDS) and not
+      waiting for the journal itself, as the share of this run's looks; a stack does
+      not say on which filesystem.
   host_evidence_nfsd_blocked{waits_on}
       The NFS server threads in uninterruptible sleep, by what their kernel stack
       waits on: "the journal", "the dirty limit", "data writeback", "a lock", "the
@@ -78,8 +84,8 @@ read them. Node_exporter textfile series, every minute:
   host_evidence_last_success_timestamp_seconds
       When this was measured.
 
-A waiting journal's stack is also written to stderr (the journal of this unit), so the
-frames are there to read after the stall.
+A waiting journal's stack and each holder's are also written to stderr (the journal of
+this unit), so the frames are there to read after the stall.
 
 A source that is not there is left out and never fails the run: a host without NVIDIA
 GPUs has no nvidia-smi, cgroup v1 has no memory.stat of this layout. One that is there
@@ -144,6 +150,11 @@ JOURNAL_WAITS = (
     ("checkpoint", ("jbd2_log_do_checkpoint", "jbd2_cleanup_journal_tail")),
     ("the disk", ("submit_bio_wait", "wait_on_buffer", "blkdev_issue_flush", "io_schedule", "bit_wait_io")),
 )  # fmt: skip
+# Functions of ext4 and jbd2 that run inside an open transaction (Linux 6.8).
+HOLDS = ("ext4_mb_new_blocks", "ext4_free_blocks", "ext4_ext_remove_space", "ext4_ext_truncate",
+         "ext4_ext_insert_extent", "ext4_new_inode", "ext4_free_inode", "ext4_add_entry", "ext4_delete_entry",
+         "ext4_orphan_add", "ext4_orphan_del", "ext4_reserve_inode_write", "ext4_mark_inode_dirty",
+         "jbd2_journal_get_write_access", "jbd2_journal_get_create_access")  # fmt: skip
 NFSD_WAITS = (
     ("the journal", ("wait_transaction_locked", "jbd2_log_wait_commit", "jbd2_log_wait_for_space",
                      "jbd2_complete_transaction")),
@@ -540,25 +551,63 @@ def mount_of(proc_root, device):
     return ""
 
 
+def blocked(base):
+    """Whether the task of BASE (/proc/<pid> or a task directory) is in uninterruptible sleep."""
+    return (read(os.path.join(base, "stat")) or "").rpartition(")")[2].split()[:1] == ["D"]
+
+
+def holders(proc_root):
+    """{(user, command): frames} of the tasks, every thread, asleep inside an open
+    transaction (see the module's text)."""
+    out = {}
+    for pid in os.listdir(proc_root):
+        tasks = os.path.join(proc_root, pid, "task")
+        try:
+            tids = os.listdir(tasks) if pid.isdigit() else []
+        except OSError:  # gone meanwhile
+            continue
+        for base in (os.path.join(tasks, tid) for tid in tids):
+            stack = frames(read(os.path.join(base, "stack"))) if blocked(base) else []
+            if (
+                waits_on(stack, NFSD_WAITS[:1]) == "the journal"
+                or waits_on(stack, (("held", HOLDS),)) != "held"
+            ):
+                continue
+            uid = uid_of(read(os.path.join(base, "status")))
+            # a kernel worker's name carries its number: kworker/u96:3+flush-8:16
+            command = (read(os.path.join(proc_root, pid, "comm")) or "").strip().partition("/")[0]
+            if uid is not None and command:
+                out.setdefault((name_of(uid), command), stack)
+    return out
+
+
 def journal_waits(proc_root, names, looks=LOOKS, sleep=time.sleep):
-    """{(device, mountpoint, waits on): share of LOOKS} of the ext4 journal threads among
-    NAMES ({pid: comm}) found waiting. A thread asleep in kjournald2 itself has nothing
+    """({(device, mountpoint, waits on): share of LOOKS} of the ext4 journal threads among
+    NAMES ({pid: comm}) found waiting, {(user, command): share} of who held one open). A thread asleep in kjournald2 itself has nothing
     to commit; one whose stack cannot be read (not root, or it runs) is not waiting."""
     journals = {pid: m.group(1) for pid, comm in names.items() if (m := JOURNAL.match(comm))}
-    seen, said = Counter(), set()
+    seen, held_by, said = Counter(), Counter(), set()
     for look in range(looks if journals else 0):
         if look:
             sleep(GAP)
+        open_handles = False
         for pid, device in journals.items():
             stack = frames(read(os.path.join(proc_root, pid, "stack")))
             if not stack or stack[0] == "kjournald2":
                 continue
             label = waits_on(stack, JOURNAL_WAITS)
             seen[(device, label)] += 1
+            open_handles |= label == "open handles"
             if (device, label) not in said:
                 said.add((device, label))
                 print(f"jbd2/{device} waits on {label}: {'; '.join(stack[:12])}", file=sys.stderr)
-    return {(device, mount_of(proc_root, device), label): n / looks for (device, label), n in seen.items()}
+        for who, stack in holders(proc_root).items() if open_handles else ():
+            held_by[who] += 1
+            if who not in said:
+                said.add(who)
+                print(f"{who[0]} {who[1]} in an open transaction: {'; '.join(stack[:16])}", file=sys.stderr)
+    waits = {(device, mount_of(proc_root, device), label): n / looks for (device, label), n in seen.items()}
+    return waits, {who: n / looks for who, n in held_by.items()}
 
 
 def nfsd_blocked(proc_root, names):
@@ -567,8 +616,7 @@ def nfsd_blocked(proc_root, names):
     for pid, comm in names.items():
         if comm != "nfsd":
             continue
-        stat = read(os.path.join(proc_root, pid, "stat")) or ""
-        if stat.rpartition(")")[2].split()[:1] == ["D"]:
+        if blocked(os.path.join(proc_root, pid)):
             out[waits_on(frames(read(os.path.join(proc_root, pid, "stack"))), NFSD_WAITS)] += 1
     return dict(out)
 
@@ -578,7 +626,10 @@ def collect(cfg, now=None, looks=LOOKS, sleep=time.sleep, uptime=None):
     values = {}
     PARTS.clear()
     names = threads(cfg["proc_root"])
-    for (device, mount, label), share in journal_waits(cfg["proc_root"], names, looks, sleep).items():
+    waits, held_by = journal_waits(cfg["proc_root"], names, looks, sleep)
+    for (user, command), share in held_by.items():
+        values[prom.key("host_evidence_journal_holder_ratio", user=user, process=command)] = round(share, 3)
+    for (device, mount, label), share in waits.items():
         labels = {"device": device, "mountpoint": mount, "waits_on": label}
         values[prom.key("host_evidence_journal_wait_ratio", **labels)] = round(share, 3)
     for label, count in nfsd_blocked(cfg["proc_root"], names).items():

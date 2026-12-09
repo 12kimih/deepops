@@ -1217,7 +1217,7 @@ tests:
         exp_alerts: &stalled
           - exp_labels: {severity: critical, mountpoint: /home}
             exp_annotations:
-              evidence: "No share of the disk time behind /home is recorded. System services on it: none. Its server's journal waited on: nothing found. NFS server threads blocked: none found."
+              evidence: "No share of the disk time behind /home is recorded. System services on it: none. Its server's journal waited on: nothing found. Held open by: none found. NFS server threads blocked: none found."
               dashboard: "d/storage-io?"
               summary: "NFS on /home stalls on 2 nodes"
               description: "Their mean READ or WRITE response is past prometheus_nfs_client_stall_ms, so the jobs on them wait on their files. The server or its disk is the cause: the dashboard Storage / NFS and disks shows the disk's load and whose it is, `usage io --user NAME` one person's."

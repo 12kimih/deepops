@@ -276,8 +276,9 @@ ended by itself and was started again by systemd
 and what each ext4 journal thread and the NFS server
 threads waited on, by their kernel stacks
 (`host_evidence_journal_wait_ratio{device,mountpoint,waits_on}`,
-`host_evidence_nfsd_blocked{waits_on}`, for `NfsClientStalled` and `NfsClientSlow`; a
-waiting journal's stack also goes to the unit's journal, `journalctl -u host-evidence`).
+`host_evidence_nfsd_blocked{waits_on}`, and who held the journal open,
+`host_evidence_journal_holder_ratio{user,process}`, for `NfsClientStalled` and `NfsClientSlow`;
+a waiting journal's stack and its holders' also go to the unit's journal, `journalctl -u host-evidence`).
 `HostEvidenceStale` and `HostEvidenceNeverReported` warn when it stops.
 
 Slurm's accounting has its own two (`rules/slurm.yml`, group `slurm-accounting`): `SlurmAccountingQueued`

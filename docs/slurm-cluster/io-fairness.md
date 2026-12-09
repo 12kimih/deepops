@@ -319,7 +319,8 @@ nothing; so background units state none (`tests/background-priority`).
 
 While a filesystem's journal waits, the evidence collector records on what
 (`host_evidence_journal_wait_ratio{mountpoint, waits_on}`, and the NFS server threads
-blocked with it, `host_evidence_nfsd_blocked{waits_on}`; roles/host_evidence), and the
+blocked with it, `host_evidence_nfsd_blocked{waits_on}`, and whose open transaction it
+waited for, `host_evidence_journal_holder_ratio{user, process}`; roles/host_evidence), and the
 NFS alerts say it in their evidence: a journal waiting on data writeback with the disk
 not busy is a writeback something holds. `scripts/deepops/nfs_stalls.py` counts the
 stalls under each condition and replays the I/O rule over any period, from Prometheus
