@@ -282,7 +282,7 @@ class Unmentioning(unittest.TestCase):
 class AlertRepeats(unittest.TestCase):
     """Owner 2026-12-02: an unresolved alert is said again once a day, not every hour; the
     copies an alert thread holds that only repeated the one before, sooner than the
-    reminder interval, go (cluster_bot.alerts.repeats), logged whole first; a change, the
+    reminder interval, go (cluster_tools.alert_notices.repeats), logged whole first; a change, the
     first notice's record and today's daily reminder stay."""
 
     def say(self, n, text, **extra):

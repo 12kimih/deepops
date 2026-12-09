@@ -99,8 +99,8 @@ receivers:
         send_resolved: true
 {% if alertmanager_slack_bot | bool %}
         # The group's message edited as it changes (green once resolved), each later
-        # notice in its thread; the first, which the edit replaces, the cluster bot keeps
-        # there (cluster_bot.alerts).
+        # notice in its thread; the first, which the edit replaces, this role keeps there
+        # (tasks/notices.yml, cluster_tools.alert_notices).
         update_message: true
         post_updates_to_thread: true
 {% endif %}

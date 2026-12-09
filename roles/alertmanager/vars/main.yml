@@ -10,6 +10,11 @@ alertmanager_items:
   - "file:{{ _alert_acknowledged_config }}"
   - "file:{{ _alert_acknowledged_textfile }}"
   - "file:{{ cluster_tools_lib_config_records }}/alertmanager.json"
+  - "unit:{{ _alert_notices_unit }}"
+  - "file:/etc/systemd/system/{{ _alert_notices_unit }}"
+  - "file:{{ _alert_notices_command }}"
+  - "file:{{ _alert_notices_config }}"
+  - "file:{{ _alert_notices_token }}"
   - "unit:{{ alertmanager_svc_name }}"
   - "container:{{ alertmanager_svc_name }}"
   - "file:/etc/systemd/system/{{ alertmanager_svc_name }}"
@@ -71,3 +76,14 @@ _alert_acknowledged_cfg:
 # a file only root reads (its configuration is world-readable).
 _alertmanager_auth: "{{ {'user': monitoring_web_user, 'password': alertmanager_web_password} if alertmanager_web_password | length > 0 else {} }}"
 _alertmanager_auth_file: "{{ cluster_tools_lib_config_dir }}/alertmanager-auth"
+
+# Each alert group's first notice kept in its thread while Alertmanager edits its notices
+# (alertmanager_slack_bot): cluster_tools.alert_notices, a service beside Alertmanager with
+# the bot token in a file only root reads (its configuration is world-readable).
+_alert_notices_command: /usr/local/libexec/alert-notices
+_alert_notices_config: "{{ cluster_tools_lib_config_dir }}/alert-notices.json"
+_alert_notices_token: "{{ cluster_tools_lib_config_dir }}/alert-notices.token"
+_alert_notices_unit: alert-notices.service
+_alert_notices_cfg:
+  channel: "{{ slack_alert_channel }}"
+  token_file: "{{ _alert_notices_token }}"

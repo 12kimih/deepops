@@ -16,7 +16,7 @@ dated report is a message of its own, only the pin moving to today's. What the o
 ordered cleared is CLEARANCES, a table with the last day each covers and the owner's
 word: nothing of a later day goes, and what goes is in the delete log, whole. In the
 alert channel's threads, a notice that only repeated the one before it sooner than the
-reminder interval goes too (REPEATED, cluster_bot.alerts.repeats).
+reminder interval goes too (REPEATED, cluster_tools.alert_notices.repeats).
 
 What happens to a matched message is decided before anything is tried, in the dry run
 as in the real one, by Slack's rule: chat.delete acts on the token's bot's own messages
@@ -58,7 +58,9 @@ from cluster_tools.slack import (  # the cluster's library (PYTHONPATH, roles/cl
     unmentioning,
 )
 
-from . import alerts, notices, remove, state
+from cluster_tools import alert_notices as alerts  # the cluster's library (PYTHONPATH)
+
+from . import notices, remove, state
 
 DELETE, BY_HAND, LEFT = "delete", "by hand", "left"
 

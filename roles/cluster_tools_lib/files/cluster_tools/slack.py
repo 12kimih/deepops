@@ -424,7 +424,7 @@ class Slack:
         """The message's ts. METADATA ({"event_type", "event_payload"}, Slack's message
         metadata) marks what the message is, so the bot finds it again exactly.
         ATTACHMENTS (Slack's legacy attachments) go as they are: only a copy of a message
-        another sender posted with them (cluster_bot.alerts) carries any. A top-level
+        another sender posted with them (cluster_tools.alert_notices) carries any. A top-level
         post says what it is (CLS, one of CLASSES) and past POST_BUDGET in the channel this
         hour goes in the fold's thread; a reply (THREAD_TS) needs no class. No post mentions
         a person; only an action (cls "action", with its KEY and REPEAT in seconds) and an

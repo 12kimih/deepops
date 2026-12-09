@@ -267,6 +267,9 @@
     state: "{{ 'restarted' if alert_acknowledged_units is changed else 'started' }}"
     daemon_reload: true
 
+- name: Keep each alert group's first notice
+  ansible.builtin.include_tasks: notices.yml
+
 - name: Record the component as present
   ansible.builtin.include_role:
     name: component_record

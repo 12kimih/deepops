@@ -59,20 +59,23 @@ class Records(unittest.TestCase):
 
     def test_the_first_alert_notice_is_kept_before_alertmanager_edits_it(self):
         """Alertmanager edits an alert group's first notice into the next (update_message:
-        the message turns green once resolved) and posts the first nowhere else: the
-        cluster bot copies it into the thread first (cluster_bot.alerts), knowing the
-        notices by the footer the receiver gives them, in the channel they go to (its
-        rounds against the routes' group_interval: tests/monitoring)."""
+        the message turns green once resolved) and posts the first nowhere else: the role
+        that turns the edits on copies it into the thread first (cluster_tools.alert_notices,
+        roles/alertmanager tasks/notices.yml), knowing the notices by the footer the
+        receiver gives them, in the channel they go to (its rounds against the routes'
+        group_interval: tests/monitoring); `cluster-bot tidy` reads the same channel."""
         import sys
 
-        sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "roles/cluster_bot/files")]
-        from cluster_bot import alerts
+        sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files")]
+        from cluster_tools import alert_notices as alerts
 
         template = (ROOT / "roles/alertmanager/templates/alertmanager.yml.j2").read_text()
         self.assertIn("update_message: true", template)
         self.assertIn("post_updates_to_thread: true", template)
         self.assertIn(f"footer: '{alerts.FOOTER}'", template)
         self.assertIn("channel: '{{ slack_alert_channel }}'", template)
+        notices = (ROOT / "roles/alertmanager/vars/main.yml").read_text()
+        self.assertIn('  channel: "{{ slack_alert_channel }}"', notices)
         bot = (ROOT / "roles/cluster_bot/vars/main.yml").read_text()
         self.assertIn('alerts: {channel: "{{ slack_alert_channel }}", repeat: ', bot)
 

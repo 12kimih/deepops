@@ -53,3 +53,11 @@
   ansible.builtin.set_fact:
     alertmanager_restart_done: false
   listen: [Restart alertmanager, Reload alertmanager]
+
+# The first notices' keeper (tasks/notices.yml), only while it runs.
+- name: Restart the alert notices
+  systemd_unit:
+    name: "{{ _alert_notices_unit }}"
+    state: restarted
+    daemon_reload: true
+  when: alertmanager_slack_bot | bool

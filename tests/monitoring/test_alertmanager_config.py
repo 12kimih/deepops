@@ -178,7 +178,7 @@ class Transport(unittest.TestCase):
 
     def test_the_bot_edits_its_message_and_threads_the_rest(self):
         """The message turns green once resolved (owner 2026-11-29); the first notice the
-        edit replaces, the cluster bot keeps in the thread (cluster_bot.alerts)."""
+        edit replaces, this role keeps in the thread (cluster_tools.alert_notices)."""
         cfg = config(alertmanager_slack_bot=True, slack_bot_token="xoxb-example",
                      alertmanager_slack_api_url="https://hooks.slack.example/x")  # fmt: skip
         self.assertEqual(cfg["global"]["slack_app_token"], "xoxb-example")
@@ -192,11 +192,10 @@ class Transport(unittest.TestCase):
 
     def test_the_bot_keeps_each_first_notice_before_the_first_edit(self):
         """Alertmanager edits a group's message no sooner than its route's group_interval;
-        the cluster bot copies the first notice into the thread before (cluster_bot.alerts,
-        every ALERTS_EVERY seconds): two of its rounds fit in every route that posts to
-        Slack."""
-        sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "roles/cluster_bot/files")]
-        from cluster_bot import app
+        the role copies the first notice into the thread before (cluster_tools.alert_notices,
+        every EVERY seconds): two of its rounds fit in every route that posts to Slack."""
+        sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files")]
+        from cluster_tools import alert_notices
 
         cfg = config(alertmanager_slack_bot=True, slack_bot_token="xoxb-example")
         root, receivers = cfg["route"], set(slack(cfg))
@@ -210,7 +209,7 @@ class Transport(unittest.TestCase):
         self.assertEqual(
             len(intervals), 4, "the default, the deadlines', the backlog's and the critical route"
         )
-        self.assertLessEqual(2 * app.ALERTS_EVERY, min(intervals))
+        self.assertLessEqual(2 * alert_notices.EVERY, min(intervals))
 
     def test_neither_leaves_slack_out_and_a_deploy_says_so(self):
         """Without a transport the receivers carry no Slack and every alert goes nowhere,
@@ -254,6 +253,55 @@ class Transport(unittest.TestCase):
         self.assertTrue(
             condition(check["assert"]["that"], {"alertmanager_slack_bot": False, "slack_bot_token": ""})
         )
+
+
+class FirstNotices(unittest.TestCase):
+    """The first notice of each group, which Alertmanager edits away through the bot, is
+    kept by this role beside Alertmanager (tasks/notices.yml), with the bot token alone:
+    run only inside the cluster bot, a cluster without the bot lost every first notice
+    (the review of 2026-12-10)."""
+
+    NOTICES = "roles/alertmanager/tasks/notices.yml"
+
+    def test_it_runs_exactly_while_the_alerts_go_through_the_bot(self):
+        run = task("Keep the first notices while the alerts go through the bot, else stop", self.NOTICES)
+        for bot in (True, False):
+            with self.subTest(bot=bot):
+                values = {"alertmanager_slack_bot": bot}
+                self.assertEqual(render(run["systemd_unit"]["enabled"], values), bot)
+                self.assertEqual(
+                    render(run["systemd_unit"]["state"], values), "started" if bot else "stopped"
+                )
+        self.assertIn(
+            {"name": "Keep each alert group's first notice", "include_tasks": "notices.yml"},
+            load("roles/alertmanager/tasks/present.yml"),
+        )
+
+    def test_the_token_is_roots_alone_and_the_config_its_tools(self):
+        token = task("Write the bot token for the alert notices", self.NOTICES)
+        self.assertEqual((token["copy"]["owner"], token["copy"]["mode"]), ("root", "0600"))
+        self.assertTrue(token["no_log"])
+        sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files")]
+        from cluster_tools import alert_notices
+
+        written = yaml.safe_load((ROOT / "roles/alertmanager/vars/main.yml").read_text())[
+            "_alert_notices_cfg"
+        ]
+        self.assertEqual(set(written), set(alert_notices.CONFIG_KEYS))
+        cfg = task("Write the alert notices configuration", self.NOTICES)["copy"]
+        self.assertIn("cluster_tools.alert_notices %s", cfg["validate"])
+
+    def test_a_new_package_restarts_it(self):
+        unit = (ROOT / "roles/alertmanager/templates/alert-notices.service.j2").read_text()
+        self.assertIn("X-Imports-Cluster-Tools=yes", unit)
+        self.assertIn("RestartPreventExitStatus=2", unit, "a config it cannot use is not retried")
+
+    def test_the_cluster_bot_no_longer_copies_them(self):
+        """One keeper: two would race to copy the same notice."""
+        app = (ROOT / "roles/cluster_bot/files/cluster_bot/app.py").read_text()
+        self.assertNotIn("alert notices", app, "no round of its own")
+        self.assertNotIn("alert_notices", app)
+        self.assertFalse((ROOT / "roles/cluster_bot/files/cluster_bot/alerts.py").exists())
 
 
 class Retention(unittest.TestCase):
