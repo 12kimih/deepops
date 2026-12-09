@@ -35,7 +35,7 @@ from datetime import datetime
 
 from . import cards, dates, rules
 from .enforcement import REPORT_ONLY
-from .render import size
+from .render import count, files, size
 from .site import host_key
 from .slack import bar, escape, pages, table
 
@@ -413,7 +413,7 @@ def describe(row):
     state as level_text writes it. The state is only where the person stands: when a
     limit starts is said once, by the card's note and the DM."""
     place, what, used, level, kind, hard = amounts(row)
-    figure = size if what == "space" else (lambda n: f"파일 {n:,.0f}개")
+    figure = size if what == "space" else files
     return place, figure(used), level_text(kind, level, hard, figure, enforced(row[3])), kind == "hard"
 
 
@@ -562,7 +562,7 @@ def margins(row):
     it names the person is, and, past a warn level only, how much is left to the hard
     limit. The figures a notice states beside the usage and the level (owner 2026-12-05)."""
     _, what, used, level, kind, hard = amounts(row)
-    figure = size if what == "space" else (lambda n: f"파일 {n:,.0f}개")
+    figure = size if what == "space" else files
     over = figure(used - level) if used > level else ""
     left = figure(hard - used) if kind == "warn" and hard > used else ""
     return over, left
@@ -685,13 +685,13 @@ def purge_told_metrics(told, missed=()):
 
 def purge_dm_text(k, entry):
     when = dates.day(entry["next"])
-    unused = f"{entry['stale_days']}일 넘게 쓰지 않은 파일 {entry['files']:,}개 ({size(entry['bytes'])})"
+    unused = f"{entry['stale_days']}일 넘게 쓰지 않은 {files(entry['files'])} ({size(entry['bytes'])})"
     if entry.get("enforced", True):
         lines = [f"삭제 예정: {unused}, {when}부터"]
     else:
         lines = [f"삭제 대상 {REPORT_ONLY}: {unused}, 삭제 없음"]
     if entry.get("deferred"):
         lines.append(
-            f"그중 연기: {entry['deferred']:,}개 (실행 중인 잡이 쓰는 파일, {entry['stale_days']}일 연기)"
+            f"그중 연기: {count(entry['deferred'])} (실행 중인 잡이 쓰는 파일, {entry['stale_days']}일 연기)"
         )
     return "\n".join(lines)

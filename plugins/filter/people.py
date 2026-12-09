@@ -736,12 +736,41 @@ def _disk_limits(people, filesystems):
         site, by_role = _site_limits(mount, entry)
         out[mount] = {}
         for name, p in sorted(_active(people).items()):
-            limits = {**site, **_role_limits(f"disk_quota_filesystems[{mount}].roles", name, p.get("roles") or [],
-                                             by_role, "give that person their own disk_quota"),
-                      **((p.get("disk_quota") or {}).get(mount) or {})}  # fmt: skip
-            if any(limits.get(k) not in (None, "", 0, "0") for k in QUOTA_KEYS):
+            held = sorted(set(p.get("roles") or []) & set(by_role))
+            layers = (site, _role_limits(f"disk_quota_filesystems[{mount}].roles", name, held,
+                                         by_role, "give that person their own disk_quota"),
+                      (p.get("disk_quota") or {}).get(mount) or {})  # fmt: skip
+            paired = (_paired(site), any(_paired(by_role[r]) for r in held), _paired(layers[2]))
+            _counts_follow_space(mount, name, layers, paired)
+            limits = {k: v for layer in layers for k, v in layer.items()}
+            if any(_set(limits, k) for k in QUOTA_KEYS):
                 out[mount][name] = limits
     return out
+
+
+def _set(limits, key):
+    return limits.get(key) not in (None, "", 0, "0")
+
+
+def _paired(limits):
+    """Whether LIMITS give an inode_hard with a block_hard: a file count for that space."""
+    return _set(limits, "inode_hard") and _set(limits, "block_hard")
+
+
+def _counts_follow_space(mount, name, layers, paired):
+    """Refuse a block_hard set over a layer (LAYERS: the site's, the roles', the person's
+    own) whose inode_hard went with a block_hard of its own (PAIRED): that file count was
+    for the smaller space. An inode_hard given alone (a role's own count) stays."""
+
+    def top(key):
+        return max((i for i, layer in enumerate(layers) if _set(layer, key)), default=-1)
+
+    inode, block = top("inode_hard"), top("block_hard")
+    if 0 <= inode < block and paired[inode]:
+        _filter_error(
+            f"disk_quota_filesystems[{mount}]: {name}'s block_hard is set over one given with an"
+            " inode_hard; set inode_hard beside it"
+        )
 
 
 def people_disk_unreported(filesystems):

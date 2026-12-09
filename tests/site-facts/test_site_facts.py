@@ -207,14 +207,29 @@ class Quota(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             config = site(tmp, "disk_quota_inodes_per_tib: 1000\n",
                           {"h1": 'disk_quota_filesystems: {"/": {}, "/data": {block_hard: 2T}}\n',
-                           "h2": 'disk_quota_filesystems: {"/fast": {block_hard: 512G, inode_hard: 7}}\n'})  # fmt: skip
+                           "h2": 'disk_quota_filesystems: {"/fast": {block_hard: 512G, inode_hard: 7},'
+                                 ' "/half": {block_hard: 500G}, "/k": {block_hard: 50G, inode_hard: 250k}}\n'})  # fmt: skip
             got = sf.facts(config)["quota"]
+            ratio = sf.public(sf.facts(config))["policy"]["inodes_per_tib"]
+        self.assertEqual(ratio, 1000, "the docs state the ratio, never read it back from a limit")
         self.assertEqual(
             got["/data"],
-            {"block_hard_tib": 2.0, "block_warn_tib": 1.8, "inode_hard": 2000, "inode_warn": 1800},
+            {
+                "block_hard_bytes": 2 * 2**40,
+                "block_warn_bytes": int(2 * 2**30 * 0.9) * 1024,
+                "inode_hard": 2000,
+                "inode_warn": 1800,
+            },
         )
         self.assertEqual(got["/fast"]["inode_hard"], 7, "an inode_hard of its own wins")
+        self.assertEqual(got["/half"]["inode_hard"], 490, "derived as the role sets it: two figures")
+        self.assertEqual(got["/k"]["inode_hard"], 250000, "with its unit, as the role reads it")
         self.assertNotIn("/", got, "a filesystem that only counts has no limits to show")
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp, "", {"h1": 'disk_quota_filesystems: {"/data": {block_hard: 2T}}\n',
+                                    "h2": 'disk_quota_filesystems: {"/data": {block_hard: 3T}}\n'})  # fmt: skip
+            with self.assertRaisesRegex(SystemExit, "/data has other limits on h2"):
+                sf.facts(config)
         self.assertEqual(sf.public({"quota": {"/data": dict(got["/data"], extra=1)}})["quota"]["/data"].keys(),
                          sf.QUOTA_FIELDS)  # fmt: skip
 

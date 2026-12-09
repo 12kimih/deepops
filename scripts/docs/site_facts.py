@@ -52,8 +52,10 @@ Facts:
             (roles/slurm accounting), and the most until SIGKILL (GraceTime + KillWait);
             ResumeTimeout and HealthCheckInterval (private: the admin docs' timings)
   quota     each counted filesystem with limits (the hosts' disk_quota_filesystems):
-            block_hard and its warn level in TiB, inode_hard (its own, or block_hard's TiB
-            times disk_quota_inodes_per_tib) and its warn level (cluster_user_warn_fraction)
+            block_hard and its warn level in bytes, inode_hard and its warn level
+            (cluster_user_warn_fraction), as roles/disk_quota sets them (its own, or
+            block_hard's TiB times disk_quota_inodes_per_tib to two figures, policy's
+            inodes_per_tib)
   dates     the site's announced dates (config schedule.yml), so a page states each
             once: every name's day, YYYY-MM-DD; only date values pass
   times     the names of the schedule that carry an hour, YYYY-MM-DDTHH:MM (a day and
@@ -118,7 +120,7 @@ sys.path.insert(0, str(ROOT / "plugins/module_utils"))
 import cli  # noqa: E402
 from deepops_bool import to_bool  # noqa: E402
 import terms  # noqa: E402
-from cluster_tools import cards, ssh_rate, submit_holds  # noqa: E402
+from cluster_tools import cards, disk_quota, ssh_rate, submit_holds  # noqa: E402
 from repo_files import tracked  # noqa: E402
 import yaml_load  # noqa: E402
 
@@ -153,6 +155,7 @@ PUBLIC = {
         "stale_days",
         "grace_days",
         "warn_fraction",
+        "inodes_per_tib",
         "idle_hours",
         "cancel_after_hours",
         "cancel_warn_hours",
@@ -235,12 +238,12 @@ DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
 # The channels' roles (slack_channels' keys): what an event's channel may be.
 CHANNEL_ROLES = ("status", "admin", "help", "announce")
-QUOTA_FIELDS = {"block_hard_tib", "block_warn_tib", "inode_hard", "inode_warn"}
-_TIB = {"K": 1 / 1024**3, "M": 1 / 1024**2, "G": 1 / 1024, "T": 1}
+QUOTA_FIELDS = {"block_hard_bytes", "block_warn_bytes", "inode_hard", "inode_warn"}
 POLICY = {
     "stale_days": "cluster_user_stale_days",
     "grace_days": "cluster_user_grace_days",
     "warn_fraction": "cluster_user_warn_fraction",
+    "inodes_per_tib": "disk_quota_inodes_per_tib",  # the files a TiB of a limit allows
     # The rules on jobs leaving their GPUs idle (roles/slurm_usage_report): after idle_hours, a job cancelled
     # after cancel_after_hours (0: never, the docs say not active), warned cancel_warn_hours
     # before.
@@ -689,26 +692,32 @@ def events(settings_):
 
 
 def quota_limits(config, settings_):
-    """{mount: {block_hard_tib, block_warn_tib, inode_hard, inode_warn}} for every counted
+    """{mount: {block_hard_bytes, block_warn_bytes, inode_hard, inode_warn}} for every counted
     filesystem whose site limits (disk_quota_filesystems in the hosts' host_vars) set a
-    block_hard; derived as roles/disk_quota derives them."""
-    ratio = int(settings_.get("disk_quota_inodes_per_tib") or 0)
-    fraction = float(settings_.get("cluster_user_warn_fraction") or 0)
+    block_hard: the levels roles/disk_quota sets (cluster_tools.disk_quota.levels), in
+    bytes and files. Two hosts limiting one mount differently are refused: the docs state one."""
+    cfg = {
+        "inodes_per_tib": int(settings_.get("disk_quota_inodes_per_tib") or 0),
+        "warn_fraction": float(settings_.get("cluster_user_warn_fraction") or 0),
+    }
     out = {}
-    for host in host_quotas(config).values():
-        for mount, lim in (host["filesystems"] or {}).items():
-            hard = str((lim or {}).get("block_hard", ""))
-            m = re.fullmatch(r"(\d+(?:\.\d+)?)([KMGT])", hard)
-            if not m:
+    for host, quotas in host_quotas(config).items():
+        for mount, lim in (quotas["filesystems"] or {}).items():
+            lim = {k: v for k, v in (lim or {}).items() if k in disk_quota.LIMIT_KEYS}
+            if not lim.get("block_hard"):
                 continue
-            tib = float(m.group(1)) * _TIB[m.group(2)]
-            inodes = int(lim["inode_hard"]) if "inode_hard" in lim else int(tib * ratio)
-            out[mount] = {
-                "block_hard_tib": round(tib, 3),
-                "block_warn_tib": round(tib * fraction, 3),
-                "inode_hard": inodes,
-                "inode_warn": int(inodes * fraction),
+            block_warn, block, inode_warn, inode = disk_quota.levels(f"{host} {mount}", lim, cfg)
+            got = {
+                "block_hard_bytes": block * 1024,
+                "block_warn_bytes": block_warn * 1024,
+                "inode_hard": inode,
+                "inode_warn": inode_warn,
             }
+            if out.get(mount, got) != got:
+                raise SystemExit(
+                    f"site_facts: {mount} has other limits on {host}: one per mount, or the docs say two"
+                )
+            out[mount] = got
     return out
 
 
