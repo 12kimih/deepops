@@ -1,0 +1,218 @@
+---
+# The Debian packages (packages-build.yml), SchedMD's procedure (quickstart_admin.html,
+# "Building Debian Packages"): unpack the release, install debian/control's build
+# dependencies with mk-build-deps, build binary packages; pyxis from NVIDIA's own
+# debian/ directory ("make deb"). Run with the build container (_in_container) up, the
+# trees on the host.
+- name: Prepare the Slurm tree
+  when: slurm_build_slurm
+  block:
+    # The shipped debian/ directory, adjusted where this cluster needs more than it
+    # declares: Lua 5.4 for 5.3, NVML and the other extra build dependencies, NVML from
+    # its package path (never /usr/local/cuda), no dpkg dependency on the driver's
+    # libnvidia-ml (gpu_nvml.so loads it from the driver on GPU nodes only), and no
+    # daemon started or restarted by dpkg: the role restarts them in Slurm's order.
+    - name: Version the packages {{ slurm_deb_version }}
+      ansible.builtin.replace:
+        path: "{{ _tree }}/debian/changelog"
+        regexp: '\Aslurm-smd \([^)]*\)'
+        replace: "slurm-smd ({{ slurm_deb_version }})"
+      register: slurm_deb_patch_version
+
+    - name: Build against Lua {{ slurm_deb_lua_dev }}
+      ansible.builtin.replace:
+        path: "{{ _tree }}/debian/control"
+        regexp: '^ liblua5\.\d-dev,$'
+        replace: " {{ slurm_deb_lua_dev }},"
+      register: slurm_deb_patch_lua
+
+    - name: Add the build dependencies debian/control lacks
+      ansible.builtin.replace:
+        path: "{{ _tree }}/debian/control"
+        regexp: "^Build-Depends:$"
+        # Put first in the field's value, leaving no line blank: an empty line ends the
+        # paragraph, and dpkg reads the rest as one without a field.
+        replace: "Build-Depends:{% for dep in _deps %}\n {{ dep }},{% endfor %}"
+      vars:
+        _deps: "{{ [_slurm_pkg.nvml_package] + slurm_deb_build_extra_deps }}"
+      register: slurm_deb_patch_deps
+
+    - name: Configure with NVML from its package
+      ansible.builtin.replace:
+        path: "{{ _tree }}/debian/rules"
+        regexp: "dh_auto_configure -- "
+        replace: "dh_auto_configure -- --with-nvml={{ _nvml }} "
+      register: slurm_deb_patch_nvml
+
+    - name: Leave the daemons to the role
+      ansible.builtin.replace:
+        path: "{{ _tree }}/debian/rules"
+        regexp: "dh_installsystemd -p"
+        replace: "dh_installsystemd --no-start --no-stop-on-upgrade -p"
+      register: slurm_deb_patch_start
+
+    - name: Keep the driver's libnvidia-ml out of the package dependencies
+      ansible.builtin.blockinfile:
+        path: "{{ _tree }}/debian/rules"
+        # A make recipe line must start with a tab.
+        block: "override_dh_shlibdeps:\n\tdh_shlibdeps -Xgpu_nvml.so"  # noqa: no-tabs
+      register: slurm_deb_patch_shlibs
+
+    # The contribs SchedMD's RPMs ship (slurm-contribs, and sgather in slurm) and its
+    # debian/ leaves out: without them the move from the source build lost seff, which
+    # the user guide teaches.
+    - name: Install the contribs debian/rules leaves out
+      ansible.builtin.blockinfile:
+        path: "{{ _tree }}/debian/rules"
+        marker: "# {mark} slurm-smd-contribs"
+        # A make recipe line must start with a tab.
+        block: "execute_after_dh_auto_install:\n{% for dir in slurm_contribs.dirs %}\t$(MAKE) -C obj-$(DEB_BUILD_GNU_TYPE)/contribs/{{ dir }} install DESTDIR=$(CURDIR)/debian/tmp\n{% endfor %}\tinstall -D -m755 contribs/sjstat debian/tmp/usr/bin/sjstat"  # noqa: no-tabs yaml[line-length]
+      register: slurm_deb_patch_contribs_rules
+
+    - name: Package the contribs
+      ansible.builtin.copy:
+        dest: "{{ _tree }}/debian/{{ item.name }}"
+        content: "{{ item.lines | join('\n') }}\n"
+        owner: "{{ slurm_build_user }}"
+        mode: "0644"
+      loop:
+        - {name: slurm-smd-contribs.install, lines: "{{ slurm_contribs.commands | map('regex_replace', '^', 'usr/bin/') }}"}
+        - {name: slurm-smd-contribs.manpages, lines: "{{ slurm_contribs.manpages | map('regex_replace', '^', 'debian/tmp/usr/share/man/') }}"}
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Declare the contribs package
+      ansible.builtin.blockinfile:
+        path: "{{ _tree }}/debian/control"
+        marker: "# {mark} slurm-smd-contribs"
+        # The empty line ends the paragraph before; a comment line does not.
+        block: |-
+
+          Package: slurm-smd-contribs
+          Architecture: all
+          Depends:
+           slurm-smd-client (>= ${source:Version}),
+           slurm-smd-libslurm-perl (>= ${source:Version}),
+           ${perl:Depends},
+           ${misc:Depends}
+          Description: Contributed Slurm tools
+            {{ slurm_contribs.commands | join(', ') }}: what SchedMD's RPMs ship as
+            slurm-contribs (and sgather in slurm).
+      register: slurm_deb_patch_contribs_control
+
+    - name: Check every packaging change applied
+      ansible.builtin.assert:
+        that: >-
+          [slurm_deb_patch_version, slurm_deb_patch_lua, slurm_deb_patch_deps, slurm_deb_patch_nvml,
+           slurm_deb_patch_start, slurm_deb_patch_shlibs, slurm_deb_patch_contribs_rules,
+           slurm_deb_patch_contribs_control] | select('changed') | list | length == 8
+        fail_msg: >-
+          The debian/ directory of Slurm {{ slurm_version }} no longer has what the build
+          adjusts (its changelog's first entry, liblua5.x-dev, Build-Depends:,
+          dh_auto_configure, dh_installsystemd) or already has what it adds
+          (slurm-smd-contribs); update roles/slurm/tasks/packages-build.yml for it.
+        quiet: true
+      when: not ansible_check_mode
+
+- name: Prepare the pyxis tree
+  when: slurm_build_pyxis
+  block:
+    # NVIDIA's debian/ directory (https://github.com/NVIDIA/pyxis, "make deb"), with
+    # a version naming the Slurm it is built for, and a dependency on exactly that
+    # slurm-smd in place of enroot's: deepops installs enroot from NVIDIA's releases
+    # (roles/enroot), which no apt repository has, and a SPANK plugin loads only in
+    # the Slurm it was built against.
+    - name: Version pyxis for this Slurm
+      ansible.builtin.replace:
+        path: "{{ _pyxis_tree }}/debian/changelog"
+        regexp: '\A{{ slurm_pyxis_package }} \([^)]*\)'
+        replace: "{{ slurm_pyxis_package }} ({{ slurm_pyxis_deb_version }})"
+      register: slurm_pyxis_patch_version
+
+    - name: Make pyxis depend on this Slurm
+      ansible.builtin.replace:
+        path: "{{ _pyxis_tree }}/debian/control"
+        regexp: '^Depends: (\$\{shlibs:Depends\}, \$\{misc:Depends\}),.*$'
+        replace: 'Depends: \1, slurm-smd (= {{ slurm_deb_version }})'
+      register: slurm_pyxis_patch_depends
+
+    - name: Check every pyxis packaging change applied
+      ansible.builtin.assert:
+        that: "[slurm_pyxis_patch_version, slurm_pyxis_patch_depends] | select('changed') | list | length == 2"
+        fail_msg: >-
+          The debian/ directory of pyxis {{ slurm_pyxis_version }} no longer has what the
+          build adjusts (its changelog's first entry, Depends:); update
+          roles/slurm/tasks/packages-build.yml for it.
+        quiet: true
+      when: not ansible_check_mode
+
+- name: Build in the container
+  vars:
+    # pyxis builds against the slurm-smd-dev of this version: just built, or published.
+    _slurm_debs: >-
+      {{ [_slurm_build_account.home if slurm_build_slurm else slurm_repo_dir]
+         | product(['slurm-smd', 'slurm-smd-dev']) | map('join', '/')
+         | map('regex_replace', '$', '_' ~ slurm_deb_version ~ '_' ~ (ansible_facts.architecture | deb_architecture) ~ '.deb') | list }}
+  block:
+    # A bare image has no CA certificates, so the HTTPS repositories (CUDA) are read
+    # only after the first install.
+    - name: Install the packaging tools in the container
+      community.docker.docker_container_exec:
+        container: "{{ _in_container.container }}"
+        env: "{{ _in_container.env }}"
+        argv:
+          - bash
+          - -ec
+          - |
+            apt-get update -q
+            apt-get install -y -q --no-install-recommends ca-certificates
+            apt-get update -q -o APT::Update::Error-Mode=any
+            apt-get install -y -q --no-install-recommends build-essential fakeroot devscripts equivs
+      changed_when: true
+
+    - name: Install the build dependencies in the container
+      community.docker.docker_container_exec:
+        container: "{{ _in_container.container }}"
+        env: "{{ _in_container.env }}"
+        argv: [mk-build-deps, --install, --remove, --tool, apt-get -y -q --no-install-recommends, "{{ _tree }}/debian/control"]
+        chdir: "{{ _slurm_build_account.home }}"
+      changed_when: true
+      when: slurm_build_slurm
+
+    - name: Build the packages
+      community.docker.docker_container_exec:
+        container: "{{ _in_container.container }}"
+        user: "{{ _build_ids }}"
+        env:
+          HOME: "{{ _slurm_build_account.home }}"
+          DEB_BUILD_OPTIONS: "parallel={{ cluster_tools_lib_usable_cpus }}"
+        argv: [dpkg-buildpackage, -b, -uc, -us]
+        chdir: "{{ _tree }}"
+      changed_when: true
+      when: slurm_build_slurm
+
+    - name: Install this Slurm and pyxis's build dependencies in the container
+      community.docker.docker_container_exec:
+        container: "{{ _in_container.container }}"
+        env: "{{ _in_container.env }}"
+        argv:
+          - bash
+          - -ec
+          - |
+            apt-get install -y -q --no-install-recommends {{ _slurm_debs | map('quote') | join(' ') }}
+            mk-build-deps --install --remove --tool 'apt-get -y -q --no-install-recommends' {{ (_pyxis_tree ~ '/debian/control') | quote }}
+        chdir: "{{ _slurm_build_account.home }}"
+      changed_when: true
+      when: slurm_build_pyxis
+
+    - name: Build the pyxis package
+      community.docker.docker_container_exec:
+        container: "{{ _in_container.container }}"
+        user: "{{ _build_ids }}"
+        env:
+          HOME: "{{ _slurm_build_account.home }}"
+          DEB_BUILD_OPTIONS: "parallel={{ cluster_tools_lib_usable_cpus }}"
+        argv: [dpkg-buildpackage, -b, -uc, -us]
+        chdir: "{{ _pyxis_tree }}"
+      changed_when: true
+      when: slurm_build_pyxis
