@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: nis_client}
   - role: directory_defaults  # nis_domain, nis_server, directory_remove_caches
   - role: retired_settings  # nis_client_nsswitch, nis_client_remove_caches
 

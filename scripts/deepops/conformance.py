@@ -47,8 +47,10 @@ Version schemes (what counts as a patch release, needing only its release notes 
   calendar  YY.MM[.PATCH] (Slurm, NGC containers): the first two numbers unchanged
   paired    two versions joined by '-' (dcgm-exporter's DCGM-exporter): both semver patches
   branch    one number or name (a driver branch): every change is a feature release
-  distro    the platforms in a role's meta (Ubuntu noble), or the keys of a mapping of
-            releases (slurm_deb_build_images: 24.04): every new one is a feature release
+  distro    the platforms the record's roles are ported to (its pin
+            roles/platforms/vars/main.yml#deepops_platforms: ubuntu-24.04), or the keys of
+            a mapping of releases (slurm_deb_build_images: 24.04): every new one is a
+            feature release, its documents read for that platform
 """
 
 import datetime
@@ -75,6 +77,8 @@ RECORDS = "conformance"
 DEADLINES = f"{RECORDS}/deadlines.yml"
 CLASSES = ("user", "risk", "other")
 TRUE = ("true", "yes", "1")  # a switch rendered on
+# The pin of a package a distribution ships: the platforms its roles are ported to.
+PLATFORMS = "roles/platforms/vars/main.yml#deepops_platforms"
 SCHEMES = ("semver", "calendar", "paired", "branch", "distro")
 VERDICTS = ("conforms", "deviates", "not-applicable", "open")
 CAPABILITY_NAME = re.compile(r"_(packages?|plugins?|modules?|features?|caps|capabilities)$")
@@ -216,20 +220,29 @@ def resolve(tree, anchor):
     return None if name in tree.text(path) else f"{path}: no text {name!r}"
 
 
+def ported(platforms, roles):
+    """The platforms (deepops_platforms) none of ROLES is pending on, sorted."""
+    return sorted(
+        key
+        for key, entry in platforms.items()
+        if entry.get("pending") != "all" and not set(roles) & set(entry.get("pending") or [])
+    )
+
+
 def pin_value(tree, record):
     """The version the record's pin says now (a list of platforms for scheme distro)."""
     path, _, key = record["pin"].partition("#")
     if path not in tree.files:
         raise ValueError(f"pin {record['pin']}: no such tracked file")
+    if record.get("scheme") == "distro" and record["pin"] == PLATFORMS:
+        return ported(tree.top(path).get(key) or {}, record.get("roles") or [])
     if record.get("scheme") == "distro":
         value = tree.top(path)
         for part in key.split("."):
             value = (value or {}).get(part) if isinstance(value, dict) else None
         if isinstance(value, dict):  # releases as keys: slurm_deb_build_images
             return sorted(str(k) for k in value)
-        if not isinstance(value, list):
-            raise ValueError(f"pin {record['pin']}: not a platforms list or a mapping of releases")
-        return sorted(f"{p['name']} {v}" for p in value for v in p.get("versions") or [])
+        raise ValueError(f"pin {record['pin']}: not {PLATFORMS} or a mapping of releases")
     if path.endswith((".yml", ".yaml")):
         block = tree.block(path, key)
         if block is None:

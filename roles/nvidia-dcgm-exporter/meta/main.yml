@@ -1,6 +1,8 @@
 ---
 # prometheus_config_dir and prometheus_cfg_endpoint_dir come from roles/prometheus_paths.
 dependencies:
+  - role: platforms
+    vars: {platforms_role: nvidia-dcgm-exporter}
   - role: prometheus_paths
   - role: deploy_defaults  # the component map: where Prometheus runs
 

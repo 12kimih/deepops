@@ -1,6 +1,8 @@
 ---
 # prometheus_config_dir and prometheus_cfg_endpoint_dir come from roles/prometheus_paths.
 dependencies:
+  - role: platforms
+    vars: {platforms_role: prometheus-ipmi-exporter}
   - role: prometheus_paths
   - role: deploy_defaults  # the component map: where Prometheus runs
   - role: cluster_tools_lib  # the BMC reachability program

@@ -91,13 +91,13 @@ def tags(ref):
 
 def pins(root=ROOT):
     """[(image:tag, digest, file:line)] for every pin in the roles' defaults, vars and
-    Dockerfiles (a build stage's base image), and the molecule scenarios' platform."""
+    Dockerfiles (a build stage's base image): the molecule scenarios' images are in
+    roles/platforms/vars."""
     found = []
     for path in tracked(
         "roles/*/defaults/*",
         "roles/*/vars/*",
         "roles/**/Dockerfile",
-        ".config/molecule/config.yml",
         root=root,
     ):
         rel = path.relative_to(root).as_posix()

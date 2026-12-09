@@ -35,13 +35,15 @@ Facts:
             it publishes (open_ondemand_proxied_services, as Grafana), dashboard
             (slurm_enable_monitoring), bot (slurm_enable_cluster_bot: the /cluster command),
             job_notices (slurm_enable_job_notices: --mail-type is a Slack DM to the job's
-            owner), the portal's own menu groups in order (portal_groups:
+            owner), notify (cluster_notify_medium: how a person is told of a rule, slack
+            or email), the portal's own menu groups in order (portal_groups:
             open_ondemand_nav_groups, OOD's names), the folders its file browser opens
             (portal_files: open_ondemand_allowlist_paths) and the dashboards Grafana
             shows (dashboards: [{uid, title}] of every set in grafana_dashboard_sets, read
             from each src/dashboards file); never an address
-  paths     the shared trees people use: scratch (scratch_space_root), software
-            (sm_prefix), shared (shared_space_root) and its data folders (shared_space_data)
+  paths     the shared trees people use, each only while its feature is on: scratch
+            (scratch_space_root), software (sm_prefix, slurm_install_lmod), shared
+            (shared_space_root) and its data folders (shared_space_data)
   login     each person's limits on a login node (cluster_tools_user_slice_limits, the
             slurm-login group's over the others): cpus (CPUQuota), memory_gib
             (MemoryMax), tasks (TasksMax); a limit not set is left out; and private_dirs,
@@ -182,6 +184,7 @@ PUBLIC = {
         "dashboard",
         "bot",
         "job_notices",
+        "notify",
         "portal_groups",
         "portal_files",
         "dashboards",
@@ -224,12 +227,10 @@ PUBLIC = {
         "admins_after_seconds",
         "admins_alerts",
     },  # cluster_tools.rules, each
-    # {old: new} of the retired commands (cluster_tools_retired_builtin), for the docs' and
-    # the site config's checks that refuse an old name (scripts/deepops/retired_names.py)
+    # {old: new} of the retired commands (cluster_tools_retired_builtin), for the docs'
+    # check that refuses an old name (scripts/docs/site/checks.py, by
+    # scripts/deepops/retired_names.py's rule)
     "commands_retired": None,
-    # retired_names.pattern() as text, so a check outside deepops (cluster-docs CI)
-    # compiles exactly that rule and maps each match through commands_retired
-    "commands_retired_pattern": None,
 }
 STORAGE_FIELDS = {
     "read_bps": "rbps",
@@ -415,17 +416,6 @@ def environment(config):
 
 def _path_or_url(value):
     return value == "" or value.startswith(("/", "~/")) or "://" in value
-
-
-def _retired_pattern(retired):
-    """The regex text of a retired command as a word (scripts/deepops/retired_names.py),
-    or "" with none retired."""
-    if not retired:
-        return ""
-    sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
-    import retired_names
-
-    return retired_names.pattern(retired).pattern
 
 
 def rules_active(config):
@@ -822,6 +812,7 @@ def services(config, settings_):
         "dashboard": bool(settings_.get("slurm_enable_monitoring")),
         "bot": bool(settings_.get("slurm_enable_cluster_bot")),
         "job_notices": bool(settings_.get("slurm_enable_job_notices")),
+        "notify": settings_.get("cluster_notify_medium"),
         "portal_groups": list(settings_.get("open_ondemand_nav_groups") or []) if portal else [],
         "portal_files": list(settings_.get("open_ondemand_allowlist_paths") or []) if portal else [],
         "dashboards": dashboards(settings_) if settings_.get("slurm_enable_monitoring") else [],
@@ -829,11 +820,15 @@ def services(config, settings_):
 
 
 def paths(settings_):
+    """The shared trees as the cluster has them: each only while what makes it is on, so
+    no page tells people of a path their cluster does not have."""
+    on = settings_.get
+
     return {
-        "scratch": settings_.get("scratch_space_root"),
-        "software": settings_.get("sm_prefix"),
-        "shared": settings_.get("shared_space_root"),
-        "shared_data": settings_.get("shared_space_data"),
+        "scratch": on("scratch_space_root") if on("slurm_enable_scratch_space") else None,
+        "software": on("sm_prefix") if on("slurm_install_lmod") else None,
+        "shared": on("shared_space_root") if on("slurm_enable_shared_space") else None,
+        "shared_data": on("shared_space_data") if on("slurm_enable_shared_space") else None,
     }
 
 
@@ -950,7 +945,6 @@ def facts(config):
         "commands": commands(s.get("cluster_tools_builtin") or []),
         "rules": rules_table(s, config),
         "commands_retired": dict(s.get("cluster_tools_retired_builtin") or {}),
-        "commands_retired_pattern": _retired_pattern(s.get("cluster_tools_retired_builtin") or {}),
         "policy": {
             **{field: s.get(key) for field, key in POLICY.items()},
             **submit_policy(s.get("slurm_job_submit_policy") or {}),
@@ -1007,8 +1001,6 @@ def public(every):
             out[key] = {
                 m: {f: v for f, v in d.items() if f in QUOTA_FIELDS} for m, d in (value or {}).items()
             }
-        elif key == "commands_retired_pattern":
-            out[key] = value if isinstance(value, str) else ""
         elif key == "commands_retired":
             out[key] = {old: new for old, new in (value or {}).items() if isinstance(new, str)}
         elif key == "times":
