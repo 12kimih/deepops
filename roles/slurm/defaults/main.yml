@@ -457,6 +457,11 @@ slurm_job_records_dir: /run/slurm-jobs
 # removes them instead (epilog.d/43-lastuserjob-ipc).
 slurm_fix_shm: true
 
+# Lets a run replace a host's MUNGE key with a different slurm_munge_key_file, for a
+# deliberate key change (docs/slurm-cluster/munge-key.md); otherwise a host holding
+# another key is refused before anything is written. For one run (-e), never in config.
+slurm_munge_key_rotate: false
+
 # Configure pam_slurm_adopt to adopt processes from user SSH into a job cgroup
 slurm_enable_pam_slurm_adopt: true
 # Restrict user SSH access to only allow users with a running job

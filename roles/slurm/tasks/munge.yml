@@ -1,11 +1,4 @@
 ---
-- name: Install munge
-  repo_package:
-    name: munge
-    state: present
-  notify:
-    - Restart munge
-
 - name: Require the site's MUNGE key
   ansible.builtin.assert:
     that: slurm_munge_key_file is file
@@ -15,6 +8,53 @@
     quiet: true
   run_once: true
   delegate_to: localhost
+
+# Debian's munge package makes a key of its own when it installs (postinst): that one,
+# made by this very task, is replaced without asking.
+- name: Install munge
+  repo_package:
+    name: munge
+    state: present
+  register: slurm_munge_package
+  notify:
+    - Restart munge
+
+# A host that holds another key is refused before anything is written: installing the
+# site's key and restarting munged there would cut it off from every host still on the
+# old key, jobs included, and the decode check below would say so only afterwards.
+# Rotating the key is its own step (slurm_munge_key_rotate, docs/slurm-cluster/munge-key.md).
+# The comparison names no mode or owner, so only the content can differ.
+- name: Read whether the host holds a MUNGE key
+  ansible.builtin.stat:
+    path: /etc/munge/munge.key
+    get_checksum: false
+  register: slurm_munge_installed
+
+- name: Compare the installed MUNGE key with slurm_munge_key_file
+  diff: false  # the file holds a secret; --diff would print it
+  ansible.builtin.copy:
+    src: "{{ slurm_munge_key_file }}"
+    dest: /etc/munge/munge.key
+  check_mode: true
+  register: slurm_munge_compared
+  when:
+    - slurm_munge_installed.stat.exists
+    - slurm_munge_package is not changed
+
+- name: Refuse to replace a different MUNGE key
+  ansible.builtin.assert:
+    that: slurm_munge_compared is not changed or slurm_munge_key_rotate | bool
+    fail_msg: >-
+      {{ inventory_hostname }} holds a MUNGE key other than slurm_munge_key_file's; nothing
+      was written. Installing it would cut this host off from every host on the old key,
+      and its jobs with it. If slurm_munge_key_file is the key the cluster should keep, and
+      no job runs, rotate it on every host in one run: -e slurm_munge_key_rotate=true
+      (docs/slurm-cluster/munge-key.md, "Changing the key"). Otherwise put the cluster's
+      key back into slurm_munge_key_file. A key the munge package made on a host that never
+      ran Slurm (a run stopped right after installing it) is replaced the same way, for
+      that host alone: -l {{ inventory_hostname }} -e slurm_munge_key_rotate=true.
+    quiet: true
+  when: slurm_munge_compared is not skipped
 
 # 0400: MUNGE's installation guide says 0600; munged only reads the key, so read-only
 # for its owner is the stricter form of the same.
