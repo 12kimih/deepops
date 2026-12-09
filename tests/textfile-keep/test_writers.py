@@ -128,7 +128,7 @@ class Writers(unittest.TestCase):
             for role, (defaults, found, _) in writers().items()
             if any(not early(t, defaults, EVERY_KEYS) for t in found)
         }
-        self.assertTrue({"os_updates", "open_ondemand"} <= rare)
+        self.assertTrue({"os_updates", "tls_expiry"} <= rare)
         self.assertEqual(sorted(r for r in rare - set(NOT_AT_DEPLOY) if not refreshes(r)), [],
                          "run it at deploy: roles/textfile_keep, tasks_from: refresh")  # fmt: skip
         self.assertEqual(
