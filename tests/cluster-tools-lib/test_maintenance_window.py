@@ -6,7 +6,9 @@ stand-ins that keep what was asked of them, in order. What must hold: the window
 only what its works need stopped, the way in (sshd, the PAM stack) is never touched, a
 work is never carried twice, and a window that cannot end well stays closed and says so."""
 
+import contextlib
 import errno
+import io
 import json
 import os
 import pwd
@@ -799,6 +801,23 @@ class Works(Base):
         self.assertTrue((holder / f"user-{UID}").is_dir())
         self.assertFalse((inst / ME).exists(), "the emptied instance goes")
         self.assertEqual((back()["moved"], private_dirs.plan(having)), ([], {"logins": []}))
+
+    def test_private_dirs_the_command_gives_back_from_its_config(self):
+        """As the role calls it; the first run on a host failed reading its config."""
+        tmp, inst = self.w.dir / "tmp", self.w.dir / "tmp-inst"
+        private_dirs.migrate([str(tmp)], ["root"], first_uid=0, owned=(UID, 0o755))
+        cfg = self.w.dir / "give-back.json"
+        cfg.write_text(json.dumps({"paths": [str(tmp)], "logins": [ME]}))
+        said = []
+        with mock.patch.object(private_dirs, "check_parents"):  # root's, mode 0000
+            for command in ("plan", "apply", "plan"):
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(private_dirs.main([command, str(cfg)]), 0)
+                said.append(json.loads(out.getvalue()))
+        moved = [[str(inst / ME / "mine.txt"), str(tmp / "mine.txt")]]
+        self.assertEqual(
+            said, [{"logins": [ME]}, {"moved": moved, "failed": [], "uncovered": 0}, {"logins": []}]
+        )
 
     def test_private_dirs_refuse_a_nested_directory_outside_the_shared_ones(self):
         tmp = self.w.dir / "tmp"
