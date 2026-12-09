@@ -47,9 +47,10 @@ Facts:
             (MemoryMax), tasks (TasksMax); a limit not set is left out; and private_dirs,
             the directories each login has its own of (login_private_dirs_paths), only
             while slurm_enable_login_private_dirs is on
-  slurm     KillWait from the slurm.conf template the site renders, and what preemption
-            gives a job: GraceTime, which every preempted QoS has equal to KillWait
-            (roles/slurm accounting), and the most until SIGKILL (GraceTime + KillWait);
+  slurm     KillWait from the slurm.conf template the site renders (Slurm's 30 where
+            unset), and what preemption gives a job: the longest GraceTime of a preempted
+            QoS as roles/slurm accounting sets it (KillWait where the QoS sets none), and
+            the most until SIGKILL (that GraceTime + KillWait);
             ResumeTimeout and HealthCheckInterval (private: the admin docs' timings)
   quota     each counted filesystem with limits (the hosts' disk_quota_filesystems):
             block_hard and its warn level in bytes, inode_hard and its warn level
@@ -123,6 +124,7 @@ import terms  # noqa: E402
 from cluster_tools import cards, disk_quota, ssh_rate, submit_holds  # noqa: E402
 from repo_files import tracked  # noqa: E402
 import yaml_load  # noqa: E402
+import slurm_accounting_spec as accounting  # noqa: E402  (plugins/module_utils)
 
 
 def _filter(name):
@@ -259,7 +261,6 @@ POLICY = {
     "submit_holds_disk": "submit_holds_disk",  # a person at a disk hard limit cannot submit
     "ports_closed": "slurm_enable_ingress_policy",  # no port a person opens is reached from outside
 }
-_SIZE_GIB = {"K": 1 / 1024**2, "M": 1 / 1024, "G": 1, "T": 1024}
 
 
 def _yaml(path):
@@ -457,12 +458,19 @@ def rules_active(config):
     return out
 
 
-_SPAN = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+# Prometheus' duration units (its configuration docs, <duration>): ms, s, m, h, d, w, y.
+_SPAN = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800, "y": 31536000}
+_DURATION = re.compile(r"(\d+)(ms|[smhdwy])")
 
 
 def _seconds(span):
-    """A rule file's duration ("15m", "1d", "1h30m"; none: 0) in seconds."""
-    return sum(int(n) * _SPAN[unit] for n, unit in re.findall(r"(\d+)([smhdw])", str(span or "")))
+    """A rule file's duration ("15m", "1d", "1h30m", "500ms"; none: 0) in seconds, as
+    Prometheus reads it; anything else is refused."""
+    text = str(span or "")
+    if text and _DURATION.sub("", text):
+        raise SystemExit(f"site_facts: {text!r} is not a Prometheus duration")
+    total = sum(int(n) * _SPAN[unit] for n, unit in _DURATION.findall(text))
+    return int(total) if float(total).is_integer() else total
 
 
 def alert_rules():
@@ -638,22 +646,28 @@ def slurm_values(config):
     SLURM_SECONDS: from the site's own slurm.conf template while it has one
     (config/files/slurm/slurm.conf), else the settings roles/slurm renders."""
     path = _slurm_conf_path(config)
-    text = path.read_text()
     # A site's own template says it all (a key it leaves out is Slurm's default, not the
-    # role's); the role's template is Jinja, read through the settings it renders.
-    rendered = {} if path != ROLE_SLURM_CONF else slurm_conf_settings(config)
+    # role's), read as the plays read it; the role's template is Jinja, read through the
+    # settings it renders.
+    if path == ROLE_SLURM_CONF:
+        values = slurm_conf_settings(config)
+    else:
+        values = _slurm_conf.slurm_conf_values(path.read_text())
 
     def seconds(key):
-        m = re.search(rf"(?m)^\s*{key}\s*=\s*(\d+)\s*$", text)
-        found = m.group(1) if m else rendered.get(key.lower())
-        return int(found) if found not in (None, "") else None
+        found = values.get(key.lower())
+        return int(found) if str(found or "").isdigit() else None
 
     out = {field: seconds(key) for field, key in SLURM_SECONDS.items() if seconds(key) is not None}
     kill_wait = seconds("KillWait")
-    if kill_wait is not None:
-        out.update(
-            kill_wait_seconds=kill_wait, preempt_grace_seconds=kill_wait, sigkill_after_seconds=2 * kill_wait
-        )
+    kill_wait = _slurm_conf.KILL_WAIT if kill_wait is None else kill_wait
+    spec = accounting_spec(config)
+    qos = accounting.desired_qos(spec, kill_wait) if spec else {}
+    graces = {qos[n]["grace_time"] for q in qos.values() for n in q["preempt"] if n in qos}
+    grace = max(graces, default=kill_wait)
+    out.update(
+        kill_wait_seconds=kill_wait, preempt_grace_seconds=grace, sigkill_after_seconds=grace + kill_wait
+    )
     return out
 
 
@@ -804,16 +818,18 @@ def login_limits(config, settings_):
 
 
 def _slice_limits(limits):
-    """[Slice] directives as people read them: CPUs, GiB, processes; another is left out."""
+    """[Slice] directives as people read them (cluster_tools.rules.slice_limits, the one
+    reading): CPUs, GiB, processes; another is left out."""
+    import cluster_tools.rules as registry
+
+    read = registry.slice_limits(limits)
     out = {}
-    cpu = str(limits.get("CPUQuota", "")).strip()
-    if cpu.endswith("%"):
-        out["cpus"] = _whole(float(cpu[:-1]) / 100)
-    memory = re.fullmatch(r"(\d+(?:\.\d+)?)([KMGT])", str(limits.get("MemoryMax", "")).strip())
-    if memory:
-        out["memory_gib"] = _whole(float(memory.group(1)) * _SIZE_GIB[memory.group(2)])
-    if str(limits.get("TasksMax", "")).isdigit():
-        out["tasks"] = int(limits["TasksMax"])
+    if "cpus" in read:
+        out["cpus"] = _whole(read["cpus"])
+    if "memory_bytes" in read:
+        out["memory_gib"] = _whole(read["memory_bytes"] / 1024**3)
+    if "tasks" in read:
+        out["tasks"] = read["tasks"]
     return out
 
 
@@ -847,37 +863,25 @@ def submit_policy(p):
     }
 
 
-def max_submit_jobs(config):
-    """The cap on each person's queued and running jobs (max_submit_jobs) of the site's
-    accounting file, as Slurm applies it: an account's own or the nearest parent's, a
-    member's own over its account's. One number when every account under root and every
-    member gets the same; None when they differ or one gets none. The file's setting
-    names it under inventory_dir, the config itself."""
+def accounting_spec(config):
+    """The site's accounting file (slurm_accounting_file, named under inventory_dir, the
+    config itself), as roles/slurm reads it; None when it names none."""
     raw = {}
     for name in ("all.yml", "slurm-cluster.yml") if config else ():
         raw.update(_yaml(Path(config) / "group_vars" / name))
     path = re.sub(r"\{\{\s*inventory_dir\s*\}\}", str(config), str(raw.get("slurm_accounting_file") or ""))
-    if not path or "{{" in path:
-        return None
-    accounts = {n: a or {} for n, a in (_yaml(path).get("accounts") or {}).items()}
+    return _yaml(path) if path and "{{" not in path else None
 
-    def cap(name, seen=()):
-        a = accounts.get(name) or {}
-        if "max_submit_jobs" in a or not a.get("parent") or name in seen:
-            return a.get("max_submit_jobs")
-        return cap(a["parent"], (*seen, name))
 
-    values = set()
-    for name, a in accounts.items():
-        if not a.get("parent"):
-            continue  # root: Slurm's own, never a person's account
-        values.add(cap(name))
-        values |= {
-            m["max_submit_jobs"]
-            for m in a.get("members") or []
-            if isinstance(m, dict) and "max_submit_jobs" in m
-        }
-    return values.pop() if len(values) == 1 else None
+def max_submit_jobs(config):
+    """The cap on each person's queued and running jobs as Slurm applies it to the
+    associations of the site's accounting file (slurm_accounting_spec.submit_caps, the
+    module's own reading), root's own left out (Slurm's, never a person's): one number
+    when every association gets the same; None when they differ or one gets none."""
+    spec = accounting_spec(config)
+    caps = accounting.submit_caps(spec) if spec else {}
+    caps = {cap for (account, _), cap in caps.items() if account != accounting.ROOT}
+    return caps.pop() if len(caps) == 1 else None
 
 
 def storage(settings_):

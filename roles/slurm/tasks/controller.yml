@@ -131,26 +131,28 @@
 - name: Check the slurm.conf template
   vars:
     _conf: "{{ lookup('ansible.builtin.template', slurm_conf_template) }}"
-    _params: "{{ (_conf | regex_findall('(?m)^ *SlurmctldParameters *= *(.+)') | last | default('') | trim).split(',') }}"
-    _prolog_flags: "{{ (_conf | regex_findall('(?m)^ *PrologFlags *= *(.+)') | last | default('') | trim).split(',') }}"
+    _v: "{{ _conf | slurm_conf_values }}"
+    _params: "{{ (_v.slurmctldparameters | default('')).split(',') }}"
+    _prolog_flags: "{{ (_v.prologflags | default('')).split(',') }}"
     _namespace: "{{ ['namespace/linux'] if slurm_job_private_dirs | length > 0 else [] }}"
     _notices: "{{ deepops_components.job_notice | default('absent') == 'present' }}"
-    _health_timeout: "{{ _conf | regex_findall('(?m)^ *HealthCheckTimeout *= *([0-9]+)') | last | default(60) | int }}"
-    _tmp_disk_set: "{{ _conf | regex_findall('(?m)^ *NodeName=(\\S+) .*\\bTmpDisk=([0-9]+)') | map('join', '=') | sort }}"
+    _health_timeout: "{{ _v.healthchecktimeout | default(60) | int }}"
+    _tmp_disk_found: "{{ _conf | slurm_conf_node_values('TmpDisk') }}"
+    _tmp_disk_set: "{{ _tmp_disk_found | dict2items | map(attribute='key') | zip(_tmp_disk_found | dict2items | map(attribute='value')) | map('join', '=') | sort }}"
     _tmp_disk_wanted: "{{ slurm_tmp_disk | dict2items | map(attribute='key') | zip(slurm_tmp_disk | dict2items | map(attribute='value') | map('string')) | map('join', '=') | sort }}"
-    _reboot_program: "{{ _conf | regex_findall('(?m)^ *RebootProgram *= *(.+)') | map('trim') | map('replace', '\"', '') | last | default('') }}"
-    _resume_timeout: "{{ _conf | regex_findall('(?m)^ *ResumeTimeout *= *([0-9]+)') | last | default(60) | int }}"
+    _reboot_program: "{{ _v.rebootprogram | default('') }}"
+    _resume_timeout: "{{ _v.resumetimeout | default(60) | int }}"
   ansible.builtin.assert:
     that:
-      - _conf | regex_findall('(?m)^ *ClusterName *= *(.+)') | map('trim') | list == [slurm_cluster_name]
+      - _v.clustername | default('') == slurm_cluster_name
       - "'enable_configless' in _params"
-      - _conf | regex_findall('(?m)^ *PluginDir *= *(.+)') | map('trim') | reject('eq', slurm_plugin_dir) | list | length == 0
-      - _conf | regex_findall('(?m)^ *NamespaceType *= *(.+)') | map('trim') | list == _namespace
-      - _conf | regex_findall('(?m)^ *JobContainerType *=') | length == 0
+      - _v.plugindir | default(slurm_plugin_dir) == slurm_plugin_dir
+      - ([_v.namespacetype] if 'namespacetype' in _v else []) == _namespace
+      - "'jobcontainertype' not in _v"
       - _namespace | length == 0 or 'Contain' in _prolog_flags
-      - not _notices or _conf | regex_findall('(?m)^ *MailProg *= *(.+)') | map('trim') | list == [job_notice_command]
+      - not _notices or _v.mailprog | default('') == job_notice_command
       - slurm_health_check_program != nhc_program or nhc_timeout | int < _health_timeout | int
-      - _namespace | length == 0 or _conf | regex_findall('(?m)^ *TmpFS *= *(.+)') | map('trim') | list == [slurm_job_private_base]
+      - _namespace | length == 0 or _v.tmpfs | default('') == slurm_job_private_base
       - _tmp_disk_set == _tmp_disk_wanted
       - not slurm_enable_rolling_updates | bool or _reboot_program == os_updates_reboot_program
       - not slurm_enable_rolling_updates | bool or _resume_timeout | int >= os_updates_reboot_seconds | int
@@ -184,7 +186,7 @@
   vars:
     _conf: "{{ lookup('ansible.builtin.template', slurm_dbd_conf_template) }}"
   ansible.builtin.assert:
-    that: _conf | regex_findall('(?m)^ *PluginDir *= *(.+)') | map('trim') | reject('eq', slurm_plugin_dir) | list | length == 0
+    that: (_conf | slurm_conf_values('slurmdbd.conf')).plugindir | default(slurm_plugin_dir) == slurm_plugin_dir
     fail_msg: >-
       {{ slurm_dbd_conf_template }} sets a PluginDir other than the packages'
       {{ slurm_plugin_dir }}; leave PluginDir out.
@@ -514,7 +516,7 @@
     - people
   vars:
     _slurm_conf_rendered: "{{ lookup('ansible.builtin.template', slurm_conf_template) }}"
-    _slurm_priority: "{{ _slurm_conf_rendered | regex_findall('(?m)^(Priority\\w+)=(\\S+)') | community.general.dict }}"
+    _slurm_conf_values: "{{ _slurm_conf_rendered | slurm_conf_values }}"
     _slurm_spec: "{{ lookup('ansible.builtin.file', slurm_accounting_file) | from_yaml }}"
   slurm_accounting:
     spec: "{{ _slurm_spec | combine({'users': (_slurm_spec.users | default({})) | combine(slurm_accounting_users, recursive=true)}) }}"
@@ -522,14 +524,14 @@
     cluster: "{{ slurm_cluster_name }}"
     prune: "{{ slurm_accounting_prune }}"
     revoke: "{{ slurm_accounting_revoke }}"
-    priority_flags: "{{ (_slurm_priority.PriorityFlags | default('')).split(',') | select | list }}"
+    priority_flags: "{{ (_slurm_conf_values.priorityflags | default('')).split(',') | select | list }}"
     # What slurmctld counts, so a QoS limit on anything else fails the run.
-    accounting_storage_tres: "{{ (_slurm_conf_rendered | regex_findall('(?m)^AccountingStorageTRES=(\\S*)') | first | default('')).split(',') | select | list }}"
+    accounting_storage_tres: "{{ (_slurm_conf_values.accountingstoragetres | default('')).split(',') | select | list }}"
     # A preempted job gets as long to stop as one at its time limit: slurm.conf's
     # KillWait (Slurm's default 30 s when unset), one value for both.
-    preempted_grace_time: "{{ (_slurm_conf_rendered | regex_findall('(?m)^KillWait=(\\d+)') | first | default(30)) | int }}"
+    preempted_grace_time: "{{ _slurm_conf_rendered | slurm_kill_wait }}"
     priority_weights:
-      qos: "{{ _slurm_priority.PriorityWeightQOS | default(0) }}"
-      assoc: "{{ _slurm_priority.PriorityWeightAssoc | default(0) }}"
-      fairshare: "{{ _slurm_priority.PriorityWeightFairshare | default(0) }}"
-      age: "{{ _slurm_priority.PriorityWeightAge | default(0) }}"
+      qos: "{{ _slurm_conf_values.priorityweightqos | default(0) }}"
+      assoc: "{{ _slurm_conf_values.priorityweightassoc | default(0) }}"
+      fairshare: "{{ _slurm_conf_values.priorityweightfairshare | default(0) }}"
+      age: "{{ _slurm_conf_values.priorityweightage | default(0) }}"

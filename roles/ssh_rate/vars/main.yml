@@ -11,7 +11,7 @@ _ssh_rate_profile_file: /usr/share/pam-configs/{{ _ssh_rate_profile }}
 _ssh_rate_cfg:
   mode: "{{ ssh_rate_mode }}"
   window_minutes: "{{ ssh_rate_window_minutes | int }}"
-  warn_sessions: "{{ [1, (ssh_rate_refuse_sessions | int * cluster_user_warn_fraction | float) | round(0, 'ceil') | int] | max }}"
+  warn_fraction: "{{ cluster_user_warn_fraction | float }}"  # the warn level: cluster_tools.ssh_rate.warn_sessions
   refuse_sessions: "{{ ssh_rate_refuse_sessions | int }}"
   block_minutes: "{{ ssh_rate_block_minutes | int }}"
   block_max_minutes: "{{ ssh_rate_block_max_minutes | int }}"

@@ -31,6 +31,7 @@ Python 3.9 or newer, standard library only.
 
 import json
 import os
+import re
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
@@ -168,7 +169,17 @@ def figures(rule_id, settings):
     (io_kept_processes, login_procs.NEVER), and the folders in a person's home whose
     editor server it never ends (io_kept_editor_dirs, login_procs.EDITOR_DIRS). The
     tunnel rule's: the programs it forbids (tunnel_programs) and those of the list the
-    site lets people run (tunnel_programs_allowed)."""
+    site lets people run (tunnel_programs_allowed). The SSH rule's: the sessions at which
+    a person is warned (ssh_rate_warn_sessions, ssh_rate.warn_sessions)."""
+    if rule_id == "ssh-rate":
+        from .ssh_rate import warn_sessions
+
+        refuse, fraction = (
+            settings.get("ssh_rate_refuse_sessions"),
+            settings.get("cluster_user_warn_fraction"),
+        )
+        numbers = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (refuse, fraction))
+        return {"ssh_rate_warn_sessions": warn_sessions(refuse, fraction)} if numbers else {}
     if rule_id == "tunnel":
         programs = settings.get("egress_policy_tunnel_programs") or []
         allowed = settings.get("egress_policy_tunnel_programs_allowed") or []
@@ -552,20 +563,43 @@ def login_of(user, cfg):
     return (cfg.get("login_people") or {}).get(user) or cfg["login"]
 
 
+# A memory size of systemd.resource-control(5): bytes, or K, M, G, T with the base 1024.
+_SLICE_UNITS = {"": 1, "K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
+
+
+def slice_limits(limits):
+    """The [Slice] directives of LIMITS as systemd reads them (systemd.resource-control(5)):
+    {cpus (CPUQuota), memory_bytes (MemoryMax), memory_high_bytes (MemoryHigh), tasks
+    (TasksMax)}, each one set to a number; the one reading, for `usage` and the docs."""
+    out = {}
+    cpu = str(limits.get("CPUQuota", "")).strip()
+    if re.fullmatch(r"\d+(\.\d+)?%", cpu):
+        out["cpus"] = float(cpu[:-1]) / 100
+    for key, name in (("MemoryMax", "memory_bytes"), ("MemoryHigh", "memory_high_bytes")):
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)([KMGT]?)", str(limits.get(key, "")).strip())
+        if m:
+            out[name] = int(float(m.group(1)) * _SLICE_UNITS[m.group(2)])
+    if str(limits.get("TasksMax", "")).strip().isdigit():
+        out["tasks"] = int(limits["TasksMax"])
+    return out
+
+
 def login_limits(limits):
-    """LIMITS (cluster_tools_user_slice_limits) as text: "메모리 64G, CPU 8개, 프로세스 4,096개".
-    A switch that only turns counting on (IOAccounting, ...) limits nothing: left out."""
-    out = []
-    for key, value in limits.items():
-        if key.endswith("Accounting"):
-            continue
-        name, text = LOGIN_LIMITS.get(key, key), str(value)
-        if key == "CPUQuota" and text.endswith("%"):
-            text = f"{float(text[:-1]) / 100:g}개"
-        elif key == "TasksMax" and text.isdigit():
-            text = render.count(int(text))
-        out.append(f"{name} {text}")
-    return ", ".join(out)
+    """LIMITS (cluster_tools_user_slice_limits) as text: "메모리 64G, CPU 8개, 프로세스 4,096개",
+    each as slice_limits reads it, another as written. A switch that only turns counting
+    on (IOAccounting, ...) limits nothing: left out."""
+    read = slice_limits(limits)
+    said = {
+        "CPUQuota": "cpus" in read and f"{read['cpus']:g}개",
+        "MemoryMax": "memory_bytes" in read and render.size(read.get("memory_bytes")),
+        "MemoryHigh": "memory_high_bytes" in read and render.size(read.get("memory_high_bytes")),
+        "TasksMax": "tasks" in read and render.count(read.get("tasks")),
+    }
+    return ", ".join(
+        f"{LOGIN_LIMITS.get(key, key)} {said.get(key) or value}"
+        for key, value in limits.items()
+        if not key.endswith("Accounting")
+    )
 
 
 def elsewhere(rule_id, limit, where):
