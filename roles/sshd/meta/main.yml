@@ -11,4 +11,4 @@ dependencies:
     vars: {platforms_role: sshd}
   - role: system_accounts  # sshd_hostbased_exclude_users
   - role: network_defaults  # cluster_networks, for sshd_hostbased_group; sshd_door_port
-  - role: people_defaults  # people, for the door's accounts and keys
+  - role: people_defaults  # people, people_break_glass: the door's accounts and keys

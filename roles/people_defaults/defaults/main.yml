@@ -49,3 +49,9 @@ people_purge_paths: ["{{ people_home_root }}/{login}"]
 # bmc.yml) to hand it over.
 # "": each host keeps the passwords it has.
 break_glass_password: ""
+
+# The last-resort accounts: the roster's logins with role break_glass. Written once for
+# the roles that act on them: roles/break_glass (the accounts), roles/sshd (the door),
+# roles/root_access (the way in proven before root's keys go) and roles/ldap_server (the
+# directory holds no password for them).
+people_break_glass: "{{ people | default({}) | people_with_role('break_glass') }}"

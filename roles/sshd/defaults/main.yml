@@ -18,7 +18,7 @@ sshd_backup_dir: /var/backups/sshd
 # and the block go. Door or not, on every port these accounts' keys are these, from a
 # root-owned file per account in sshd_door_keys_dir (the host's own disk, not the home):
 # one list for every host. A key gone from the roster goes at the next run.
-sshd_door_users: "{{ people | default({}) | people_with_role('break_glass') }}"
+sshd_door_users: "{{ people_break_glass }}"
 sshd_door_keys: "{{ people | default({}) | people_ssh_keys('admin') }}"
 
 # Host-based authentication inside the cluster: a user logged in on one host of this

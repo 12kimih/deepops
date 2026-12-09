@@ -119,8 +119,31 @@ class Role(unittest.TestCase):
         self.assertIn("|| exit 0", line)
 
     def test_the_accounts_come_from_the_roster_role(self):
+        shared = load("roles/people_defaults/defaults/main.yml")
+        self.assertIn("people_with_role('break_glass')", shared["people_break_glass"])
         defaults = load("roles/break_glass/defaults/main.yml")
-        self.assertIn("people_with_role('break_glass')", defaults["break_glass_users"])
+        self.assertEqual(defaults["break_glass_users"], "{{ people_break_glass }}")
+
+    def test_the_last_resort_accounts_are_written_once(self):
+        """roles/break_glass, roles/sshd, roles/root_access and roles/ldap_server each wrote
+        the roster's role break_glass: one of them changed alone would let one role act on
+        accounts the others do not know."""
+        readers = {
+            "roles/break_glass/defaults/main.yml": "break_glass",
+            "roles/sshd/defaults/main.yml": "sshd",
+            "roles/root_access/tasks/absent.yml": "root_access",
+            "roles/ldap_server/tasks/directory.yml": "ldap_server",
+        }
+        for path, role in readers.items():
+            self.assertIn("people_break_glass", (ROOT / path).read_text(), path)
+            meta = (ROOT / "roles" / role / "meta/main.yml").read_text()
+            self.assertIn("role: people_defaults", meta, role)
+        written = [
+            str(path.relative_to(ROOT))
+            for path in sorted((ROOT / "roles").rglob("*"))
+            if path.suffix in (".yml", ".j2") and "people_with_role('break_glass')" in path.read_text()
+        ]
+        self.assertEqual(written, ["roles/people_defaults/defaults/main.yml"])
 
 
 if __name__ == "__main__":
