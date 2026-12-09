@@ -11,10 +11,11 @@
 # netplan_allow_connection_change says so); the current configuration is kept and a timer
 # armed that puts it back and applies it; only then is the change written, and a failure
 # while writing puts the kept files back and disarms the timer. The change is applied in
-# the background and Ansible waits to reach the host; only then is the timer stopped. A
-# change that cuts the host off is undone by the host itself after
-# netplan_rollback_seconds, and the next run refuses until an operator has read what the
-# rollback left (its result is in netplan_rollback_dir/rolled-back).
+# the background; Ansible waits for it to finish and succeed, then reaches the host over
+# a new connection; only then is the timer stopped. A change that cuts the host off is
+# undone by the host itself after netplan_rollback_seconds, and the next run refuses
+# until an operator has read what the rollback left (its result is in
+# netplan_rollback_dir/rolled-back).
 #
 # `netplan try` (netplan-try(8)) rolls back too and is confirmed by SIGUSR1, but it is a
 # process of the session: it keeps a copy of the files already in /etc/netplan (so a
@@ -53,6 +54,9 @@
       ( {{ _netplan_restore }} ) || { echo "could not restore $2"; exit 1; };
       netplan apply --state "$1/tried"; rc=$?; echo "netplan apply exited $rc"; exit $rc
     way_back_undo: 'set -- "$1" {{ netplan_dir | quote }}; {{ _netplan_restore }}'
+    # netplan apply runs in the background and reads the kept root (--state): confirm
+    # waits for it to finish and succeed before it reaches the host and disarms.
+    way_back_job: "{{ netplan_apply_job.ansible_job_id | default('') }}"
 
 # The configuration as it is and as changed, each in a private root netplan reads: the
 # change is checked and compared there. Under --check too: nothing netplan uses is
@@ -175,12 +179,14 @@
           The previous configuration is back in place and the way back disarmed.
 
 # In the background: the connection may drop while the links are reconfigured. --state:
-# a virtual device the change drops is removed (netplan-apply(8), KNOWN ISSUES).
+# a virtual device the change drops is removed (netplan-apply(8), KNOWN ISSUES). The
+# way back is disarmed only once this job has finished and succeeded (way_back_job).
 - name: Apply the change
   change_command:
     argv: [netplan, apply, --state, "{{ netplan_rollback_dir }}"]
   async: 120
   poll: 0
+  register: netplan_apply_job
   when: not ansible_check_mode
 
 - name: Preview applying the change

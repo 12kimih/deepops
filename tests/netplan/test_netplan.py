@@ -187,6 +187,23 @@ class ConnectionChanges(unittest.TestCase):
         self.assertEqual(changes(self.BASE, after, "up0"), ["ethernets.new0 added"])
 
 
+class Background(unittest.TestCase):
+    def test_the_way_back_is_disarmed_only_after_the_apply_job(self):
+        """netplan apply runs in the background (poll: 0) with the kept root as --state;
+        confirm was given no job, so it disarmed and deleted that root while apply could
+        still run. way_back's own test runs confirm with a job."""
+        import yaml
+
+        tasks = yaml.safe_load((ROOT / "roles/netplan/tasks/apply.yml").read_text())
+        apply = next(t for t in tasks if t.get("name") == "Apply the change")
+        self.assertEqual((apply["poll"], apply["register"]), (0, "netplan_apply_job"))
+        confirm = next(t for t in tasks if t.get("name") == "Reach the host again and disarm the way back")
+        self.assertEqual(confirm["ansible.builtin.include_role"]["tasks_from"], "confirm")
+        self.assertEqual(
+            confirm["vars"]["way_back_job"], "{{ netplan_apply_job.ansible_job_id | default('') }}"
+        )
+
+
 class WayBack(unittest.TestCase):
     """The rollback the timer runs and the undo the rescue runs (roles/way_back with
     netplan's scripts, as apply.yml gives them), on scratch directories with a stand-in

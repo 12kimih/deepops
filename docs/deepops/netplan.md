@@ -88,9 +88,10 @@ back if netplan refuses: a rejected configuration never survives to a boot.
 A configuration that is valid but wrong (an address that cannot be reached) is caught
 too: before `netplan apply` the host arms a timer (`deepops-netplan-rollback`,
 `netplan_rollback_seconds`, 300 by default) that puts the previous files back and applies
-them; the change is applied in the background, and only when Ansible reaches the host
-again is the timer stopped. A change that cuts the host off is undone by the host itself
-within five minutes. Other roles change `/etc/netplan` through the same steps
+them; the change is applied in the background, and only once `netplan apply` has
+finished and succeeded and Ansible reaches the host again over a new connection is the
+timer stopped; an apply that fails leaves it armed. A change that cuts the host off is
+undone by the host itself within five minutes. Other roles change `/etc/netplan` through the same steps
 (`include_role: netplan, tasks_from: apply`).
 
 Out-of-band access remains the last resort: see [out-of-band management](bmc.md) for the

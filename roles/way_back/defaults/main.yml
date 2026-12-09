@@ -9,8 +9,10 @@
 #                        runs way_back_restore after way_back_seconds and records what it
 #                        did in <way_back_dir>/rolled-back
 #   (the caller makes the change)
-#   tasks_from: confirm  reach the host again over a new connection, then disarm the
-#                        timer and drop the kept state
+#   tasks_from: confirm  reach the host again over a new connection; a change made in
+#                        the background (way_back_job) must have finished and succeeded
+#                        and the host be reached again after it; then disarm the timer
+#                        and drop the kept state
 #   tasks_from: abort    the change could not be made: put the kept state back at once
 #                        (way_back_undo), disarm, drop the kept state
 #
@@ -38,3 +40,9 @@ way_back_restore: ""
 way_back_undo: ""
 # What the refusal tells the operator to compare against the kept state.
 way_back_what: the host
+# The async job id (ansible_job_id) of a change the caller makes in the background
+# (async, poll: 0) because the connection may drop while it takes effect. confirm waits
+# for the job to finish and succeed, then reaches the host again: before that a
+# connection proves only the state before the change, and the job may still read the
+# kept state. A job that fails or does not finish leaves the way back armed.
+way_back_job: ""
