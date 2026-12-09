@@ -73,7 +73,7 @@ from . import config, slurm, vocab
 from .cli import run_main
 from .disk_report import host_of
 from .exits import CANNOT_RUN
-from .files import write_textfile
+from .files import held, write_textfile
 from .prom import series
 from .prometheus import Error as PrometheusError
 from .prometheus import Prometheus
@@ -430,11 +430,19 @@ def main(argv=None, cluster=None, now=None, facts=None):
 
     def body():
         cfg = load_config(argv[1])
+        if argv[2] == "status":
+            print(json.dumps(load(cfg["state"]), indent=1, sort_keys=True))
+            return 0
+        # The start and the step timers both read, change and write the state: each holds
+        # it from its load to its save (cluster_tools.files.held), or a step saving what it
+        # read before a start would lose the month's round, and a start saving what it read
+        # before a step would drop the node just asked to reboot, so two drain at once.
+        with held(cfg["state"], argv[2]):
+            return act(cfg)
+
+    def act(cfg):
         at = time.time() if now is None else now
         state = load(cfg["state"])
-        if argv[2] == "status":
-            print(json.dumps(state, indent=1, sort_keys=True))
-            return 0
         cluster_ = cluster or Slurm()
         refused = []
         if argv[2] in ("check", "start"):

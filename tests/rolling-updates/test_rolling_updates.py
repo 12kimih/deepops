@@ -8,6 +8,7 @@ import json
 import math
 import sys
 import tempfile
+import threading
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -557,6 +558,40 @@ class Main(unittest.TestCase):
                 0,
             )
             self.assertEqual(json.loads(Path(d, "state.json").read_text())["up_to_date"], ["g1", "g2"])
+
+    def test_a_start_waits_for_a_step_under_way_and_the_round_is_kept(self):
+        """2026-12-10: the start and the step timers each loaded, acted on and saved the
+        state with nothing between them. A step that read last month's finished round
+        before a start ran whole saved that copy after it: this month's round was lost
+        (or, the other way round, the node just asked to reboot dropped, and two drained).
+        Each holds the state from its load to its save."""
+        with tempfile.TemporaryDirectory() as d:
+            cfg = self.config(d)
+            ru.save(f"{d}/state.json", {"round": "2026-11", "started": 1, "pending": [], "passed_over": {},
+                                        "done": ["g1", "g2"], "up_to_date": [], "skipped": [],
+                                        "current": None, "failed": None})  # fmt: skip
+            reading, go_on = threading.Event(), threading.Event()
+
+            class Slow(FakeSlurm):
+                def nodes(self):  # the step has read the state and asks Slurm
+                    reading.set()
+                    go_on.wait(10)
+                    return super().nodes()
+
+            table = {"g1": {"state": ["IDLE"]}, "g2": {"state": ["IDLE"]}}
+            stepping = threading.Thread(target=ru.main, args=(["x", cfg, "step"], Slow(table), NOW))
+            starting = threading.Thread(target=ru.main, args=(["x", cfg, "start"], FakeSlurm(table), NOW))
+            with redirect_stdout(io.StringIO()):
+                stepping.start()
+                self.assertTrue(reading.wait(10))
+                starting.start()
+                starting.join(0.5)
+                self.assertTrue(starting.is_alive(), "the start waits for the step's save")
+                go_on.set()
+                stepping.join(10)
+                starting.join(10)
+            state = ru.load(f"{d}/state.json")
+            self.assertEqual((state["round"], state["pending"]), (ru.round_of(NOW), ["g1", "g2"]))
 
     def test_the_config_takes_the_prometheus_url_and_the_retired_scontrol(self):
         with tempfile.TemporaryDirectory() as d:

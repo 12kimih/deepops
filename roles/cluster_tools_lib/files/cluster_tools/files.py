@@ -5,8 +5,10 @@ Python 3.9 or newer, standard library only.
 import fcntl
 import os
 import tempfile
+import time
+from contextlib import contextmanager
 
-from . import prom
+from . import dates, prom
 
 
 def write_atomic(path, text, mode=0o644):
@@ -69,6 +71,38 @@ def count_in_textfile(path, add=None, put=None):
             values[k] = _number(values.get(k, 0)) + n
         values.update(put or {})
         write_atomic(path, prom.render(values))
+
+
+@contextmanager
+def held(path, who, wait=None):
+    """PATH (a state file) held by this process alone while the block runs: an exclusive
+    flock on PATH.lock, made beside it (mode 0600, with its directory). Yields "" once
+    held, or the holder's own words when another process still has it after WAIT
+    seconds (None: as long as it takes). The holder's words (WHO, the PID, since when) are
+    written into the lock file. The lock goes with the process, however it ends. A
+    state read, changed and written back under it never loses another process's
+    change: every writer of a state file takes it around its load, act and save."""
+    lock_path = path + ".lock"
+    os.makedirs(os.path.dirname(os.path.abspath(lock_path)), exist_ok=True)
+    with open(os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600), "r+") as lock:
+        if wait is None:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        else:
+            deadline = time.monotonic() + wait
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        yield lock.read().strip() or "another process"
+                        return
+                    time.sleep(0.2)
+        lock.truncate(0)
+        since = dates.minute(time.time())
+        lock.write(f"`{who}`, PID {os.getpid()}, since {since}")
+        lock.flush()
+        yield ""
 
 
 def _number(value):
