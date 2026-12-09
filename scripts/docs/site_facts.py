@@ -191,6 +191,7 @@ PUBLIC = {
         "kill_wait_seconds",
         "preempt_grace_seconds",
         "sigkill_after_seconds",
+        "preempt_user_signal",
         "default_time_seconds",
         "max_time_seconds",
     },
@@ -676,6 +677,11 @@ def slurm_values(config):
         kill_wait_seconds=kill_wait, preempt_grace_seconds=grace, sigkill_after_seconds=grace + kill_wait
     )
     out.update(partition_times(config, path))
+    # Whether a preempted job gets its --signal at once rather than SIGTERM (slurm.conf(5)
+    # PreemptParameters=send_user_signal): what the pages tell people to trap.
+    preempt = values.get("preemptparameters") or ""
+    preempt = preempt if isinstance(preempt, (list, tuple)) else str(preempt).split(",")
+    out["preempt_user_signal"] = "send_user_signal" in [str(p).strip() for p in preempt]
     return out
 
 
