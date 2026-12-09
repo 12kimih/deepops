@@ -328,7 +328,6 @@ slurm_dbd_conf_defaults:
   AuthType: auth/munge
   DebugLevel: info
   PidFile: /run/slurmdbd/slurmdbd.pid
-  StorageLoc: slurm_acct_db
   StorageType: accounting_storage/mysql
   # A user name as the login is: slurmdbd otherwise lowers it (sacctmgr(1) "user"), and
   # a login with an upper case letter, lowered, is no login (docs/deepops/accounts.md,
