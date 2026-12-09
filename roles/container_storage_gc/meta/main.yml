@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: container_storage_gc}
   - role: deploy_defaults  # cluster_user_cache_days
   - role: cluster_tools_lib  # cluster_tools.container_gc
   - role: prometheus_paths  # node_exporter_prom_dir

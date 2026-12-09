@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: slurm_usage_report}
   - role: retired_settings  # slurm_usage_report_admin_mention
   - role: deploy_defaults  # slurm_enable_submit_holds, submit_holds_disk (the disk report says them)
   - role: slack_defaults  # slack_bot_token, slack_channels

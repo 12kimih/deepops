@@ -1,46 +1,54 @@
 ---
-# Rocky, Alma and CentOS ship epel-release in their own signed extras repository.
-# RHEL has none: the release package comes from the EPEL site, where the file changes
-# in place (no fixed checksum), so it is checked against the EPEL signing key instead.
-# dnf does not check the signature of a package named by path or URL.
+# EPEL as its getting started page says for EL 9 and 10 (docs.fedoraproject.org/en-US/
+# epel/getting-started: "Other RHEL 9 compatible distributions", "CentOS Stream 10"):
+# first the distribution's CodeReady Builder repository, which EPEL's packages depend on,
+# then the epel-release package from the EPEL permalink, which the EPEL project recommends
+# over a distribution's copy of it. dnf does not check the signature of a package named
+# by path (dnf.conf(5) localpkg_gpgcheck, default False), so the package is checked
+# against the EPEL key first, and the key against the fingerprint Fedora publishes.
 - name: Add EPEL (RHEL family)
   when: ansible_facts.os_family == 'RedHat'
   block:
+    - name: Enable the CodeReady Builder repository EPEL depends on
+      ansible.builtin.include_tasks: crb.yml
+
     - name: Trust the EPEL signing key
       ansible.builtin.rpm_key:
         key: "{{ package_repos_epel_key }}"
+        fingerprint: "{{ package_repos_epel_key_fingerprints[ansible_facts.distribution_major_version] }}"
         state: present
       environment: "{{ proxy_env }}"
+      register: package_repos_epel_key_import
 
-    - name: Install epel-release from the distribution
+    - name: Create the cache directory
+      ansible.builtin.file:
+        path: "{{ deepops_cache_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Fetch the EPEL release package
+      ansible.builtin.get_url:  # no fixed checksum: verified by signature below
+        url: "{{ package_repos_epel_release }}"
+        dest: "{{ deepops_cache_dir }}/epel-release.rpm"
+        mode: "0644"
+        force: true
+      environment: "{{ proxy_env }}"
+      check_mode: false  # a download into the cache; --check needs it to verify
+
+    # Under --check a key not imported yet cannot check it: the preview installs unchecked.
+    - name: Check the package is signed by the EPEL key
+      ansible.builtin.command:
+        argv: [rpm, --checksig, "{{ deepops_cache_dir }}/epel-release.rpm"]
+      register: package_repos_epel_sig
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+      failed_when: package_repos_epel_sig.rc != 0 or package_repos_epel_sig.stdout is not search('digests signatures OK')
+      when: not (ansible_check_mode and package_repos_epel_key_import is changed)
+
+    - name: Install the verified EPEL release package
       repo_package:
         use: dnf
-        name: epel-release
+        name: "{{ deepops_cache_dir }}/epel-release.rpm"
         state: present
-      when: ansible_facts.distribution != 'RedHat'
-
-    - name: Install epel-release from the EPEL site (RHEL)
-      when: ansible_facts.distribution == 'RedHat'
-      block:
-        - name: Fetch the EPEL release package
-          ansible.builtin.get_url:  # no fixed checksum: verified by signature below
-            url: "{{ package_repos_epel_release }}"
-            dest: "{{ deepops_cache_dir }}/epel-release.rpm"
-            mode: "0644"
-            force: true
-          environment: "{{ proxy_env }}"
-          check_mode: false  # a download into the cache; --check needs it to verify
-
-        - name: Check the package is signed by the EPEL key
-          ansible.builtin.command:
-            argv: [rpm, --checksig, "{{ deepops_cache_dir }}/epel-release.rpm"]
-          register: package_repos_epel_sig
-          changed_when: false
-          check_mode: false  # read-only; --check needs the result
-          failed_when: package_repos_epel_sig.rc != 0 or package_repos_epel_sig.stdout is not search('digests signatures OK')
-
-        - name: Install the verified EPEL release package
-          repo_package:
-            use: dnf
-            name: "{{ deepops_cache_dir }}/epel-release.rpm"
-            state: present

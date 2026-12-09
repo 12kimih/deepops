@@ -1,21 +1,14 @@
 ---
 # The DGX software stack on a stock OS (roles/nvidia-dgx). From the upstream conformance
 # audit of 2026-12-06 (NVIDIA group, section 12), judged against the documents only: the
-# audited site has no DGX. Only the DGX OS 7 guide (Ubuntu 24.04) was read; the DGX OS 6
-# and DGX Red Hat guides and the firmware container's release notes
-# (roles/nvidia-dgx-firmware) were not.
+# audited site has no DGX. Only the DGX OS 7 guide (Ubuntu 24.04) was read; the DGX Red
+# Hat guide and the firmware container's release notes (roles/nvidia-dgx-firmware) were
+# not.
 # Parked (docs/deepops/conformance.md, Parked components): its open requirements have
 # no date while no config switches it on.
 parked:
   reason: "no DGX hosts by default: playbooks/nvidia-dgx/nvidia-dgx.yml is run by hand, no cluster playbook imports it"
 upstreams:
-  - name: "DGX OS 6 driver branch"
-    pin: "roles/nvidia-dgx/defaults/main.yml#dgx_os6_driver_branch"
-    scheme: branch
-    version: "550"
-    release_notes: https://docs.nvidia.com/dgx/dgx-os-6-user-guide/release_notes.html
-    audit: pending
-    reason: "The audit read no upstream document for it: only the DGX OS 7 guide was read, not the DGX OS 6 guides or release notes."
   - name: "DGX OS 7 driver branch (in the driver package name)"
     pin: roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_driver_packages
     version_from: 'nvidia-driver-(\d+)-open'
@@ -84,11 +77,11 @@ upstreams:
         finding: nvidia 12.2 (persistenced as root)
         until: 2027-01-05
       - id: other-platforms
-        text: The DGX OS 6 and Red Hat paths install and configure by these switches; their guides were not read.
-        source: "observed: roles/nvidia-dgx/defaults/main.yml; the DGX OS 6 and DGX Red Hat user guides were not read"
-        code: [roles/nvidia-dgx/defaults/main.yml#dgx_os6_install_driver, roles/nvidia-dgx/defaults/main.yml#dgx_os6_install_container_runtime, roles/nvidia-dgx/defaults/main.yml#dgx_os6_install_nvsm, roles/nvidia-dgx/defaults/main.yml#dgx_os6_install_admin_packages, roles/nvidia-dgx/defaults/main.yml#dgx_os6_install_development_packages, roles/nvidia-dgx/defaults/main.yml#dgx_os6_disable_unattended_upgrades, roles/nvidia-dgx/defaults/main.yml#dgx_os6_install_ipmisol, roles/nvidia-dgx/defaults/main.yml#dgx_os6_install_logrotate, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_manage_subscription_repos, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_install_driver, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_install_container_runtime, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_install_docker_ce, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_install_cachefilesd, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_use_open_kernel_modules]
+        text: The Red Hat path installs and configures by these switches; its guide was not read.
+        source: "observed: roles/nvidia-dgx/defaults/main.yml; the DGX Red Hat user guide was not read"
+        code: [roles/nvidia-dgx/defaults/main.yml#dgx_redhat_manage_subscription_repos, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_install_driver, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_install_container_runtime, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_install_docker_ce, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_install_cachefilesd, roles/nvidia-dgx/defaults/main.yml#dgx_redhat_use_open_kernel_modules]
         verdict: open
-        finding: "cannot verify: the DGX OS 6 and DGX Red Hat user guides were not read (nvidia section 12.1)"
+        finding: "cannot verify: the DGX Red Hat user guide was not read (nvidia section 12.1)"
         until: 2027-01-05
     own_settings:
       dgx_configure_raid_array: deepops' own step that builds a RAID array on the DGX data disks and points cachefilesd at it.

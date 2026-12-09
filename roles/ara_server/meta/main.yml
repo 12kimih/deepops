@@ -2,3 +2,6 @@
 galaxy_info:
   namespace: deepops
   role_name: ara_server
+dependencies:
+  - role: platforms
+    vars: {platforms_role: ara_server}

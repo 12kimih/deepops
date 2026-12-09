@@ -5,11 +5,9 @@
 # group, "OS updates"). No changelog was read: release_notes names the Ubuntu Server page.
 upstreams:
   - name: unattended-upgrades
-    pin: roles/os_updates/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [Ubuntu noble]
-    unaudited: [Ubuntu jammy, Debian bookworm, EL 8, EL 9]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [os_updates, os_updates_defaults]
     release_notes: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
     documents:
@@ -109,11 +107,9 @@ upstreams:
       os_updates_metrics: deepops' own pending-update metrics (node_exporter textfile), no capability of unattended-upgrades.
 
   - name: needrestart
-    pin: roles/os_updates/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [Ubuntu noble]
-    unaudited: [Ubuntu jammy, Debian bookworm, EL 8, EL 9]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [os_updates]
     release_notes: https://ubuntu.com/server/docs/how-to/software/automatic-updates/
     documents:
@@ -145,11 +141,14 @@ upstreams:
         code: ["roles/os_updates/tasks/debian.yml#Create the needrestart drop-in directory"]
 
   - name: Ubuntu archive sources (apt)
-    pin: roles/slurm/defaults/main.yml#slurm_deb_build_images
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: ["24.04"]
-    unaudited: ["22.04"]
-    unaudited_reason: the sources were read on Ubuntu 24.04 only
+    version: [ubuntu-24.04]
+    unaudited: [rocky-10, rocky-9]
+    unaudited_reason: >-
+      Ubuntu's archive only: tasks_from ubuntu acts on Ubuntu, and on Rocky Linux the
+      distribution's own repository files stay as the OS has them (rhel-family below);
+      package_repos' dnf path is conformance/package_repos.yml.
     roles: [package_repos]
     release_notes: https://manpages.ubuntu.com/manpages/noble/man5/sources.list.5.html
     documents:
