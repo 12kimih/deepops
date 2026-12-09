@@ -85,6 +85,8 @@ from . import (
 )
 from .config import ConfigError
 from .files import write_atomic, write_textfile
+from .prom import key as prom_key
+from .prom import render as prom_render
 from .prometheus import Prometheus
 from .render import span
 from .site import host_key
@@ -145,6 +147,10 @@ PIN_LOOKBACK = 31 * 86400
 # An hourly run starts a few seconds later some hours: a notice due every N hours may
 # go this much early, so it never slips to the next run.
 RUN_LEEWAY = 300
+# The most a run spends on Slack, in seconds (cluster_tools.slack budget): half its unit's
+# TimeoutStartSec (roles/slurm_usage_report, 20 minutes), so a Slack that hangs leaves the
+# run time to write its state, which a unit stopped at its timeout never writes.
+SLACK_BUDGET = 600
 WEEK_DAYS = 7
 WEEK_TITLE = cards.status_title("weekly")  # the weekly summary's (cards.status_title)
 # Every GPU status message's top people, in one measure and look (owner 2026-12-03): the
@@ -386,21 +392,19 @@ def analyze(jobs, gpu, window, threshold):
 
 
 def track_idle(idle, state, now, window):
-    """Remember when each job turned idle (a job no longer idle is forgotten); each idle
-    job gets its record as j["state"]: since, notified (its owner told of it), warned, and
-    seen (the last run that found it idle). A record no run has seen for a whole window
-    is started afresh: runs that failed in between (Slurm or Prometheus down) cannot tell
-    whether the job was busy meanwhile, and its old since and warning would cancel a job
-    idle again only now, without a fresh warning."""
-    ids = {j["id"] for j in idle}
-    for jid in [k for k in state if k not in ids]:
-        del state[jid]
+    """Remember when each job turned idle, on the cancel ladder's clock (ladder.track):
+    each idle job gets its record as j["state"]: since (a window back: it was judged over
+    one), notified (its owner told of it), warned, and seen (the last run that found it
+    idle). A job not idle in a run keeps its record a window after it was last seen, so
+    one missed scrape does not reset its clock; it cannot be idle again sooner than a
+    window after a busy moment anyway (analyze). A record no run has seen for a whole
+    window is started afresh: runs that failed in between (Slurm or Prometheus down)
+    cannot tell whether the job was busy meanwhile, and its old since and warning would
+    cancel a job idle again only now, without a fresh warning."""
+    records = ladder.track({j["id"] for j in idle}, state, now, forget=window, stale=window, back=window)
     for j in idle:
-        record = state.get(j["id"])
-        if record is None or now - record.get("seen", float("-inf")) > window:
-            record = state[j["id"]] = {"since": now - window, "notified": None}
-        record["seen"] = now
-        j["state"] = record
+        j["state"] = records[j["id"]]
+        j["state"].setdefault("notified", None)
 
 
 def by_owner(jobs):
@@ -713,7 +717,8 @@ def client(cfg, args):
     counts = DmCounts(cfg["dm_metrics"], SENDER) if cfg.get("dm_metrics") else None
     places = {c: role for c, role in ((cfg.get("channel"), "status"), (cfg.get("admin_channel"), "admin"),
                                       (cfg.get("dm_log_channel"), "admin")) if c}  # fmt: skip
-    return Slack(cfg["slack_token"], args.dry_run, dm_log=dm_log, counts=counts, places=places)
+    return Slack(cfg["slack_token"], args.dry_run, dm_log=dm_log, counts=counts, places=places,
+                 budget=SLACK_BUDGET)  # fmt: skip
 
 
 def preview_channel(slack, to):
@@ -755,12 +760,13 @@ CONFIG_KEYS = {
 # No io_login_host: this node's logins are not named by process, and none is ended.
 # No notify_medium: people are told by Slack DM, as before the channel was a setting
 # (cluster_tools.notices CHANNELS: slack, none).
-CONFIG_DEFAULTS = {"notify_medium": notices.SLACK, "io_mounts": [], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9,
+# No success_textfile: no run says it came through (succeeded).
+CONFIG_DEFAULTS = {"notify_medium": notices.SLACK, "success_textfile": "", "io_mounts": [], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9,
                    "io_cancel_after_hours": 0, "io_cancel_warn_hours": 1, "io_cancel_window_hours": 3,
                    "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False, "purge_told_textfile": "",
                    "notice_repeat_hours": {}, "io_login_host": "",
                    "io_cancel_jobs": "enforce", "io_end_processes": "enforce"}  # fmt: skip
-CONFIG_OPTIONAL = {"notify_medium": str, "io_mounts": (list, dict), "io_share": (int, float), "io_minutes": int, "io_busy": (int, float),
+CONFIG_OPTIONAL = {"notify_medium": str, "success_textfile": str, "io_mounts": (list, dict), "io_share": (int, float), "io_minutes": int, "io_busy": (int, float),
                    "io_cancel_after_hours": (int, float), "io_cancel_warn_hours": (int, float),
                    "io_cancel_window_hours": (int, float),
                    "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool, "purge_told_textfile": str,
@@ -920,21 +926,11 @@ def report_once():
     if not tells and (args.weekly or args.disk or args.ssh or args.alerts or args.to):
         ap.error("this cluster tells no one (notify_medium none): only the hourly run and --io act, "
                  "and --weekly, --disk, --ssh, --alerts and --to only tell")  # fmt: skip
-    if args.weekly:
-        weekly(cfg, args)
-        return
-    if args.disk:
-        disk(cfg, args)
-        return
-    if args.io:
-        io(cfg, args)
-        return
-    if args.ssh:
-        ssh(cfg, args)
-        return
-    if args.alerts:
-        alerts(cfg, args)
-        return
+    for name, run_ in (("weekly", weekly), ("disk", disk), ("io", io), ("ssh", ssh), ("alerts", alerts)):
+        if getattr(args, name):
+            run_(cfg, args)
+            succeeded(cfg, args, name)
+            return
     preview = args.dry_run or bool(args.to)
     state = load_state(cfg["state_file"])
 
@@ -965,6 +961,7 @@ def report_once():
     report["told"] = state["told"]
     if not tells:
         acted(report, cfg, slack, state, now, preview)
+        succeeded(cfg, args, "hourly")
         return
     hot = io_recent(cfg, now - 3600)
     if preview:  # a preview notifies, cancels and records nothing
@@ -986,6 +983,21 @@ def report_once():
         raise RuntimeError("; ".join(failures))
     if slack.counts is not None:  # the hourly run came through: SlackDmSenderStale reads it
         slack.counts.ran(now)
+    succeeded(cfg, args, "hourly")
+
+
+def succeeded(cfg, args, run_name):
+    """Say that the run RUN_NAME (hourly, weekly, disk, io, ssh, alerts) came through:
+    slurm_usage_report_last_success_timestamp_seconds{run} in its own textfile
+    (success_textfile, its {run} filled), written only here, at a run's end with nothing
+    failed (a failure raises before it). A run every few minutes fails and passes too
+    quickly for its unit's failed state to last until an alert reads it; its stale
+    timestamp lasts (roles/prometheus rules/cluster-tools.yml). A preview, or a day
+    drawn again (--at), says nothing."""
+    if not cfg.get("success_textfile") or args.dry_run or args.to or getattr(args, "at", None) is not None:
+        return
+    values = {prom_key("slurm_usage_report_last_success_timestamp_seconds", run=run_name): int(time.time())}
+    write_textfile(cfg["success_textfile"].format(run=run_name), prom_render(values))
 
 
 def acted(report, cfg, slack, state, now, preview):
@@ -1146,14 +1158,23 @@ def disk(cfg, args):
     again = getattr(args, "at", None) is not None
     now = args.at if again else time.time()
     data = disk_report.collect(Prometheus(cfg["prometheus_url"]), now)
-    if data is None:
-        print("slurm-usage-report: no disk usage is counted anywhere (roles/disk_quota); nothing to post")
-        return
     slack = client(cfg, args)
     path, state = side_state(cfg, "disk.json")
     cache, told = state.get("users", {}), state.get("told", {})
     preview = args.dry_run or bool(args.to)
     quiet = preview or again  # nothing told or recorded
+    failures = []
+    # The scratch cleanup's notices first, whatever the disk card has: the cleanup waits
+    # on their record, which no quota counted (or a card that fails) may hold back.
+    if not again:  # the scratch cleanup's notices are of now, not of that day
+        failures += purge_notices(cfg, slack, cache, state, now, preview)
+    if data is None:
+        print("slurm-usage-report: no disk usage is counted anywhere (roles/disk_quota); nothing to post")
+        if not quiet:
+            write_disk_state(path, cache, told, state)
+        if failures:
+            raise RuntimeError("; ".join(failures))
+        return
     rows = disk_report.over_warn(data)
     # A project past a level, once per owner (disk_quota_project_owner): told as a
     # person past their own is, by the same tiers.
@@ -1171,7 +1192,6 @@ def disk(cfg, args):
     )  # fmt: skip
     card, thread = disk_report.render(data, people=set(cfg["people"]), stale_days=cfg["stale_days"])
     stamp = dates.day(now)
-    failures = []
     if preview:
         post_thread(slack, preview_channel(slack, args.to) or cfg["channel"], card, thread)
     else:
@@ -1212,23 +1232,18 @@ def disk(cfg, args):
                 pass  # not linked: counted for SlackDmUnlinked, not told, due again
             except (RuntimeError, OSError) as e:
                 failures.append(f"notifying {row[5]} of {row[2]}: {e}")
-    if not again:  # the scratch cleanup's notices are of now, not of that day
-        failures += purge_notices(cfg, slack, cache, state, now, preview)
     if not quiet:
-        write_atomic(
-            path,
-            json.dumps(
-                {
-                    "users": cache,
-                    "told": told,
-                    "purge_told": state.get("purge_told", {}),
-                    "purge_missed": state.get("purge_missed", {}),
-                }
-            ),
-            mode=0o600,
-        )
+        write_disk_state(path, cache, told, state)
     if failures:
         raise RuntimeError("; ".join(failures))
+
+
+def write_disk_state(path, cache, told, state):
+    """The disk run's state: the member IDs looked up, the disk notices told and the
+    scratch cleanup's notice record (purge_notices)."""
+    record = {"users": cache, "told": told, "purge_told": state.get("purge_told", {}),
+              "purge_missed": state.get("purge_missed", {})}  # fmt: skip
+    write_atomic(path, json.dumps(record), mode=0o600)
 
 
 def name_logins(people, host, kept):
@@ -1275,7 +1290,7 @@ def io_cancel(source, item, failures, mode):
     MODE, the site's for SOURCE's kind, is enforce (cluster_tools.enforcement)."""
     enforcement.require(mode, f"cancel {io_report.source_id(source)}")
     if "job" in source:
-        return ladder.cancel(source["job"], "io-heavy", failures, run)
+        return ladder.cancel(source["job"], "io-heavy", failures, run, user=item["user"])
     what = f"{item['user']}'s process {source['pid']} ({source['comm']})"
     try:
         if login_procs.end(source["proc"], item["uid"]):
@@ -1456,7 +1471,7 @@ def io(cfg, args):
             what = f"job {j['job']}" if "job" in j else f"process {j['comm']} (PID {j['pid']})"
             journal(f"cancelled {what} of {item['user']} (io-heavy): {io_report.percent(j['share'])} of "
                     f"{item['mount']}, held {span(item['held'])}")  # fmt: skip
-        if not notices.tells(notify):
+        if not notices.tells(notify) or not slack.token:
             continue  # nobody is told: the journal and the job's mark are the record
         try:
             member = slack_id(item["user"], cfg, slack, cache)
@@ -1701,7 +1716,7 @@ def purge_notices(cfg, slack, cache, state, now, preview):
     for key in sorted(keys):
         if preview:
             continue
-        if key in again and slack.token:
+        if key in again:
             told.pop(key, None)  # a notice of its own, of the entries listed since
 
         def send(key=key):
@@ -1792,11 +1807,12 @@ def untold(record):
 
 def idle_cancel_due(j, cfg, now):
     """J, a job leaving its GPUs idle, is cancelled this run (cluster_tools.ladder, on the
-    cluster's channel): where people are told, once its owner's notice and its warning
-    were tried in an earlier run (notices.attempt); where nobody is, once it has been
-    idle cancel_after_hours."""
+    cluster's channel): where people are told, once its warning was tried in an earlier
+    run (notices.attempt), whatever became of the reminders, which repeat by their own
+    tier (notice_repeat_hours) and never hold a cancel back; where nobody is, once it has
+    been idle cancel_after_hours."""
     return ladder.cancel_due(j["state"], now, cfg["cancel_after_hours"] * 3600, cfg["cancel_warn_hours"] * 3600,
-                             channel=notify_of(cfg), first="notified")  # fmt: skip
+                             channel=notify_of(cfg))  # fmt: skip
 
 
 def notify_of(cfg):
@@ -1812,16 +1828,26 @@ def journal(line):
 
 
 def act(report, cfg, slack, cache, now, failures):
-    """Tell the people due a notice (report["due"]) about all their jobs leaving their GPUs
-    idle at once, by DM, and cancel those idle too long, warning each person once ahead for all their jobs
-    about to go and telling them once they went, by DM. One failed notice or cancellation
-    does not stop the rest (FAILURES collects them). A job whose warning goes out this run
-    is not in the same run's reminder: the warning says it is idle and when it goes, and
-    one fact is told once (owner 2026-12-01: no notice twice through two paths). The jobs
-    cancelled."""
+    """Cancel the jobs idle too long, then tell the people due a notice (report["due"])
+    about all their jobs leaving their GPUs idle at once, by DM, warning each person once
+    ahead for all their jobs about to go and telling them once they went, by DM. The
+    cancels come first: no notice holds one back, and a Slack that hangs (bounded by the
+    client's budget, SLACK_BUDGET) cannot keep a run that ends at its unit's time from
+    them. One failed notice or cancellation does not stop the rest (FAILURES collects
+    them). A job whose warning goes out this run is not in the same run's reminder: the
+    warning says it is idle and when it goes, and one fact is told once (owner
+    2026-12-01: no notice twice through two paths). The jobs cancelled."""
     owners = by_owner(report["idle"])
     limit, warn = cfg["cancel_after_hours"] * 3600, cfg["cancel_warn_hours"] * 3600
     ends = {id(j) for j in report["idle"] if idle_cancel_due(j, cfg, now)}
+    cancelled = []
+    for j in report["idle"]:
+        if id(j) in ends and ladder.cancel(
+            j["id"], "gpu-idle", failures, run, label=j["label"], user=j["user"]
+        ):
+            cancelled.append(j)
+            journal(f"cancelled {j['label']} of {j['user']} (gpu-idle): its GPUs idle "
+                    f"{span(max(now - j['state']['since'], 0))}")  # fmt: skip
 
     def to_warn(j):
         """J is due its last word before a cancel this run (the warning below)."""
@@ -1849,7 +1875,6 @@ def act(report, cfg, slack, cache, now, failures):
         if tell(user, "notice", jobs, "idle", "notified") is None:
             report["told"][user] = now  # else due again at the next run
 
-    cancelled = []
     if cfg["cancel_after_hours"] <= 0:
         return cancelled
     # The last word before a cancel: one DM per person, cancel_warn_hours ahead, for all
@@ -1858,14 +1883,7 @@ def act(report, cfg, slack, cache, now, failures):
         ahead = [j for j in jobs if to_warn(j)]
         if ahead:
             tell(user, "warning", ahead, "idle-cancel-warning", "warned")
-    for j in report["idle"]:
-        if id(j) not in ends:
-            continue
-        if ladder.cancel(j["id"], "gpu-idle", failures, run, label=j["label"]):
-            cancelled.append(j)
-            journal(f"cancelled {j['label']} of {j['user']} (gpu-idle): its GPUs idle "
-                    f"{span(max(now - j['state']['since'], 0))}")  # fmt: skip
-    if not notices.tells(notify_of(cfg)):
+    if not notices.tells(notify_of(cfg)) or not slack.token:
         return cancelled
     for user, jobs in by_owner(cancelled).items():
         try:
@@ -1875,7 +1893,7 @@ def act(report, cfg, slack, cache, now, failures):
                      untold=any(untold(j["state"]) for j in jobs))  # fmt: skip
         except NotDelivered:
             pass  # not linked: counted for SlackDmUnlinked
-        except (RuntimeError, OSError) as e:
+        except Exception as e:  # noqa: BLE001 - a notice that failed is said, never a stopped run
             failures.append(f"telling {user} of the cancel: {e}")
     return cancelled
 

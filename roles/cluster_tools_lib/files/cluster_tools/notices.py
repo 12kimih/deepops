@@ -23,8 +23,8 @@ at the level every few runs).
     error = attempt(marks, now, send, token)   a notice an automatic measure follows
 
 A measure (a cancel, a removal) comes its lead time after its notice was first tried,
-delivered or not (owner 2026-12-07): someone not linked to Slack, or Slack away, stops no
-rule. Each mark is (times, key, missed), dictionaries of the caller's state: the first
+delivered or not (owner 2026-12-07): someone not linked to Slack, Slack away, or no token
+at all stops no rule. Each mark is (times, key, missed), dictionaries of the caller's state: the first
 attempt's time is times[key], which a retry never moves, and missed[key] says why nobody
 got it, until a retry does. The caller saves both before a later run may act, so a run
 that never tried, or whose record was lost, is no notice.
@@ -92,25 +92,34 @@ def tells(value):
     return value != NONE
 
 
+# Why nobody got a notice where there is nothing to send it with (no token): missed[key].
+OFF = "off"
+
+
 def attempt(marks, now, send, token=True):
     """Try a notice with SEND() and record it in MARKS; None once it was delivered, else the
-    error. Without a TOKEN, or in a dry run, nothing was tried and nothing is recorded."""
+    error. The one place a notice counts as tried: every attempt is recorded, its time
+    first, whatever came of it, so a measure that follows its notice never waits on one.
+    Without a TOKEN nothing is sent and the notice is recorded as tried and missed (OFF);
+    any failure of SEND is recorded as missed, never raised. Only a dry run records
+    nothing: it tried nothing."""
     if not token:
-        return NotDelivered("no Slack token: nobody is told", code="off")
-    error = None
-    try:
-        send()
-    except (RuntimeError, OSError) as e:  # slack.Error is a RuntimeError
-        if getattr(e, "code", None) == "dry_run":
-            return e
-        error = e
+        error = NotDelivered("no Slack token: nobody is told", code=OFF)
+    else:
+        error = None
+        try:
+            send()
+        except Exception as e:  # noqa: BLE001 - a notice that failed is missed, never a stopped measure
+            if getattr(e, "code", None) == "dry_run":
+                return e
+            error = e
     for times, key, missed in marks:
         if told_at(times, key) is None:
             times[key] = now
         if error is None:
             missed.pop(key, None)
         else:
-            missed[key] = str(error)
+            missed[key] = OFF if getattr(error, "code", None) == OFF else str(error)
     return error
 
 

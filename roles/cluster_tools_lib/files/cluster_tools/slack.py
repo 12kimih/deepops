@@ -78,7 +78,10 @@ one day message and one count.
 
 Every failure is an Error naming the method and Slack's reason; Error is a RuntimeError.
 Each call is bounded by TIMEOUT seconds. A call Slack rate-limits (HTTP 429) is sent
-again once, after the Retry-After it names (at most RETRY_MAX seconds). Interactive features (buttons, forms, Socket
+again once, after the Retry-After it names (at most RETRY_MAX seconds). A run with a
+time of its own to keep gives the client a BUDGET (seconds, from the client's making):
+once spent, every further call fails at once (code "over_budget"), and no wait or
+timeout runs past it, so a Slack that hangs cannot hold a run past its unit's time. Interactive features (buttons, forms, Socket
 Mode) are the cluster bot's (roles/cluster_bot); this module only sends and reads.
 Python 3.9 or newer, standard library only.
 """
@@ -334,10 +337,24 @@ class DmCounts:
 
 
 class Slack:
-    def __init__(self, token, dry_run=False, timeout=TIMEOUT, dm_log=None, counts=None, places=None):
+    def __init__(
+        self, token, dry_run=False, timeout=TIMEOUT, dm_log=None, counts=None, places=None, budget=None
+    ):
         self.token, self.dry_run, self.timeout, self.dm_log = token, dry_run, timeout, dm_log
         self.counts = counts  # DmCounts, or None
         self.places = dict(places or {})  # {channel name or ID: role (slack_channels' key)}
+        # The monotonic time past which no call is made (BUDGET seconds from now), or None.
+        self.deadline = None if budget is None else time.monotonic() + budget
+
+    def _left(self, method):
+        """Seconds a call may still take: TIMEOUT, or less once the budget runs short;
+        Error when it is spent."""
+        if self.deadline is None:
+            return self.timeout
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            raise Error(f"Slack {method} not sent: this run's time for Slack is spent", code="over_budget")
+        return min(self.timeout, left)
 
     def call(self, method, **params):
         if self.dry_run and method != "users.lookupByEmail":
@@ -350,7 +367,7 @@ class Slack:
                 API + method, data=data, headers={"Authorization": f"Bearer {self.token}"}
             )
             try:
-                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                with urllib.request.urlopen(req, timeout=self._left(method)) as resp:
                     body = json.load(resp)
                 break
             except urllib.error.HTTPError as e:
@@ -359,7 +376,7 @@ class Slack:
                     failed = e
                 if wait is not None:
                     limited = True
-                    time.sleep(wait)
+                    time.sleep(min(wait, self._left(method)))
                     continue
                 if e.code < 500:
                     raise Error(f"Slack {method} failed: {failed}") from None
@@ -368,7 +385,7 @@ class Slack:
             tries += 1
             if not repeatable or tries >= TRANSIENT_TRIES:
                 raise Error(f"Slack {method} failed: {failed or type(failed).__name__}") from failed
-            time.sleep(TRANSIENT_WAIT * 2 ** (tries - 1))
+            time.sleep(min(TRANSIENT_WAIT * 2 ** (tries - 1), self._left(method)))
         if not isinstance(body, dict):
             raise Error(f"Slack {method} failed: the answer is not a JSON object")
         if not body.get("ok") and body.get("error") != "users_not_found":

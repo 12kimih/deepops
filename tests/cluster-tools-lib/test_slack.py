@@ -166,6 +166,25 @@ class SlackTests(unittest.TestCase):
                 ):
                     slack.Slack("xoxb-test").post("#c", "x", thread_ts="1.0")
 
+    def test_a_budget_spent_sends_nothing_more_and_bounds_each_wait(self):
+        """A run with a time to keep (the usage report's SLACK_BUDGET): no call is made once
+        the budget is spent, and a timeout or a wait never runs past it."""
+        ok = io.BytesIO(json.dumps({"ok": True, "ts": "1.2"}).encode())
+        clock = iter([100.0, 100.0, 105.0, 110.0, 200.0])
+        with (
+            mock.patch("time.monotonic", lambda: next(clock)),
+            mock.patch("urllib.request.urlopen", side_effect=[self.http_error(429, "30"), ok]) as urlopen,
+            mock.patch("time.sleep") as sleep,
+        ):
+            client = slack.Slack("xoxb-test", budget=60)  # until 160
+            self.assertEqual(client.post("#c", "x", thread_ts="1.0"), "1.2")
+            self.assertEqual(urlopen.call_args_list[0].kwargs["timeout"], slack.TIMEOUT)
+            self.assertEqual(sleep.call_args.args[0], 30, "the wait as asked: within the budget")
+            self.assertEqual(urlopen.call_args_list[1].kwargs["timeout"], slack.TIMEOUT)
+            with self.assertRaises(slack.Error) as spent:
+                client.post("#c", "y", thread_ts="1.0")
+        self.assertEqual((spent.exception.code, urlopen.call_count), ("over_budget", 2))
+
     def test_a_read_cut_short_is_sent_again_a_post_never(self):
         """2026-11-30: conversations.list's answer was cut short (IncompleteRead) and the
         restyle stopped with a traceback. A read, or a write whose second sending changes

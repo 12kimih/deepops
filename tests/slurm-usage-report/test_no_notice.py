@@ -48,19 +48,21 @@ class Ladder(unittest.TestCase):
 
     def test_nobody_told_cancels_at_the_threshold_with_no_notice_tried(self):
         record = {"since": NOW - 7200, "notified": None, "warned": None}
-        self.assertTrue(ladder.cancel_due(record, NOW, 7200, 3600, lead=3600, channel="none", first="notified"))
-        self.assertFalse(ladder.cancel_due(record, NOW - 1, 7200, 3600, channel="none"), "not before its time")
+        self.assertTrue(ladder.cancel_due(record, NOW, 7200, 3600, lead=3600, channel="none"))
+        self.assertFalse(
+            ladder.cancel_due(record, NOW - 1, 7200, 3600, channel="none"), "not before its time"
+        )
         self.assertFalse(ladder.cancel_due(record, NOW, 0, 0, channel="none"), "0 is never")
         self.assertFalse(ladder.warn_due(record, NOW, 7200, 3600, channel="none"), "no warning")
 
-    def test_on_slack_the_notice_and_the_warning_still_come_first(self):
+    def test_on_slack_the_warning_still_comes_first(self):
         record = {"since": NOW - 7200, "notified": None, "warned": None}
-        self.assertFalse(ladder.cancel_due(record, NOW, 7200, 3600, channel="slack", first="notified"))
+        self.assertFalse(ladder.cancel_due(record, NOW, 7200, 3600, channel="slack"))
         self.assertTrue(ladder.warn_due(record, NOW, 7200, 3600, channel="slack"))
-        told = dict(record, notified=NOW - 3600, warned=NOW - 3600)
-        self.assertTrue(ladder.cancel_due(told, NOW, 7200, 3600, channel="slack", first="notified"))
-        self.assertFalse(ladder.cancel_due(dict(told, notified=NOW), NOW, 7200, 3600, first="notified"),
-                         "a notice of this run is none yet")  # fmt: skip
+        self.assertTrue(ladder.cancel_due(dict(record, warned=NOW - 3600), NOW, 7200, 3600, channel="slack"),
+                        "the reminder (notified) holds nothing back")  # fmt: skip
+        self.assertFalse(ladder.cancel_due(dict(record, warned=NOW), NOW, 7200, 3600),
+                         "a warning of this run is none yet")  # fmt: skip
 
     def test_the_channel_is_one_of_the_known(self):
         self.assertEqual(notices.CHANNELS, ("slack", "none"))
@@ -112,7 +114,8 @@ class Hourly(unittest.TestCase):
                 gone.update(cmd[1:])
             if cmd[:4] != ("scontrol", "--json", "show", "jobs"):
                 return ""
-            return job_reply(cmd[-1], *(("CANCELLED", "COMPLETING") if cmd[-1] in gone else ("RUNNING",)))
+            return job_reply(cmd[-1], *(("CANCELLED", "COMPLETING") if cmd[-1] in gone else ("RUNNING",)),
+                             user="alice")  # fmt: skip
 
         def refused(*_, **__):
             raise AssertionError("no status message where nobody is told")
@@ -134,7 +137,9 @@ class Hourly(unittest.TestCase):
 
     def test_an_idle_job_is_cancelled_at_the_threshold_with_no_notice(self):
         with tempfile.TemporaryDirectory() as d:
-            code, gone, journal, _ = self.run_hourly(d, [test_report.idle_job("7", "alice")], cancel_after_hours=2)
+            code, gone, journal, _ = self.run_hourly(
+                d, [test_report.idle_job("7", "alice")], cancel_after_hours=2
+            )
             self.assertEqual((code, gone), (0, ["7"]), journal)
             self.assertIn("cancelled 7 of alice (gpu-idle): its GPUs idle 2시간", journal)
             state = json.loads(Path(f"{d}/state.json").read_text())
@@ -157,6 +162,18 @@ class Hourly(unittest.TestCase):
             code, gone, _, out = self.run_hourly(d, [test_report.idle_job("7", "alice")], argv=["--dry-run"],
                                                  cancel_after_hours=2)  # fmt: skip
             self.assertEqual((code, gone, out), (0, [], "would cancel 7 of alice (gpu-idle)\n"))
+
+    def test_a_run_that_came_through_says_so_in_its_own_textfile(self):
+        """A run every few minutes fails and passes too quickly for its unit's failed
+        state to reach an alert: its last success does (SlurmUsageReportRunStale)."""
+        with tempfile.TemporaryDirectory() as d:
+            ok = f"{d}/ok-{{run}}.prom"
+            self.run_hourly(d, [test_report.idle_job("7", "alice")], argv=["--dry-run"], success_textfile=ok)
+            self.assertFalse(Path(ok.format(run="hourly")).exists(), "a dry run says nothing")
+            code, _, _, _ = self.run_hourly(d, [test_report.idle_job("7", "alice")], success_textfile=ok)
+            self.assertEqual(code, 0)
+            self.assertEqual(Path(ok.format(run="hourly")).read_text(),
+                             f'slurm_usage_report_last_success_timestamp_seconds{{run="hourly"}} {NOW}\n')  # fmt: skip
 
     def test_the_runs_that_only_tell_refuse(self):
         for argv in (["--weekly"], ["--disk"], ["--ssh"], ["--alerts"], ["--to", "#x"]):
