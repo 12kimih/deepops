@@ -71,11 +71,11 @@ class RosterFeature(Feature):
 
 
 def branch(kind, login):
-    """The pull request's branch for LOGIN: KIND/LOGIN, or with what a Git ref may not
-    hold (a dot: a.., a trailing ., x.lock; git-check-ref-format(1)) made "-" and a token
-    so a.b and a-b never meet."""
+    """The pull request's branch for LOGIN: KIND/LOGIN-TOKEN, what a Git ref may not hold
+    (a dot: a.., a trailing ., x.lock; git-check-ref-format(1)) made "-"; the token makes
+    each proposal's branch its own, so a branch an earlier one left never refuses it."""
     safe = re.sub(r"[^A-Za-z0-9_-]", "-", login)
-    return f"{kind}/{login}" if safe == login else f"{kind}/{safe}-{secrets.token_hex(2)}"
+    return f"{kind}/{safe}-{secrets.token_hex(3)}"
 
 
 class JoinFeature(RosterFeature):
