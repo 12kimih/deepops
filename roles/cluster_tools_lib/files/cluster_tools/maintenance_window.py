@@ -51,6 +51,7 @@ import os
 import pwd
 import re
 import shlex
+import signal
 import socket
 import sys
 import time
@@ -107,6 +108,7 @@ TIME_FORMAT = "%Y-%m-%dT%H:%M"
 TIMEOUT = 120
 POLL = 5
 SESSION_WAIT = 30  # seconds for the processes of ended login sessions to be gone
+KILL_WAIT = 5  # and for those killed after it (one stuck in the kernel stays longer)
 LOCK_WAIT = 30  # seconds an administrator's command waits for a look of the timer to end
 NOTIFY_EVERY = 1800  # seconds between two looks for jobs whose owners are told
 ALL = "all"  # a work's need: every job stops
@@ -293,6 +295,25 @@ class Host:
             return os.stat(group).st_ino == inode and "populated 1" in self.read(f"{group}/cgroup.events")
         except OSError:  # gone
             return False
+
+    def end_group(self, group, inode, force=False):
+        """SIGTERM to every process of the cgroup GROUP, still the one INODE names; with
+        FORCE the kernel kills them all at once (cgroup.kill), one just forked included."""
+        try:
+            if os.stat(group).st_ino != inode:
+                return
+            if force:
+                with open(f"{group}/cgroup.kill", "w") as f:
+                    f.write("1")
+                return
+            for base, _, _ in os.walk(group):
+                for pid in self.read(f"{base}/cgroup.procs").split():
+                    try:
+                        os.kill(int(pid), signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+        except OSError:  # gone; what still stands is seen by populated()
+            pass
 
     def outside_sessions(self, keep):
         """{login: count} of the processes of people (by UID, but the logins KEEP) that
@@ -861,10 +882,13 @@ class Run:
     def end_sessions(self, keep):
         """Every login session (and own systemd manager) of a person ended, but of the
         logins KEEP, of the system's accounts, and of whoever carries this run. A work
-        calls it at the step its order asks; a rehearsal ends no one's. loginctl does not
-        wait for the processes, which still write and remove files as they end: they are
-        waited for, SESSION_WAIT seconds at most (someone who logs in again meanwhile
-        finds an empty /tmp, so not until the last one is gone)."""
+        calls it at the step its order asks; a rehearsal ends no one's. logind leaves
+        alone a session it already counts as closing, which is what a detached tmux or
+        screen lives in (2026-12-09: 20 people's outlived a window), so each group of
+        processes seen before is told to end too. They still write and remove files as
+        they end: they are waited for, SESSION_WAIT seconds at most (someone who logs in
+        again meanwhile finds an empty /tmp), and what is left then is killed. A session
+        opened meanwhile is another group and goes on."""
         if self.rehearsal:
             return
         mine, first = self.host.own_user(), self.host.first_uid()
@@ -879,15 +903,24 @@ class Run:
             groups[login] = self.host.session_groups(uid)
             rc, _, err = self.host.outcome(["loginctl", "terminate-user", str(uid)], timeout=TIMEOUT)
             (ended if rc == 0 else failed).append(login)
+            if rc == 0:
+                for group, inode in groups[login].items():
+                    self.host.end_group(group, inode)
         if ended:
             self.step(f"ended the login sessions of {len(ended)} people")
         if failed:
             self.note(f"loginctl terminate-user failed for {', '.join(failed)}: their sessions may still run")
-        deadline = self.host.now() + SESSION_WAIT
+        deadline, killed = self.host.now() + SESSION_WAIT, False
         while True:
             left = [u for u in ended if any(self.host.populated(g, i) for g, i in groups[u].items())]
             if not left:
                 return
+            if self.host.now() >= deadline and not killed:
+                for login in left:
+                    for group, inode in groups[login].items():
+                        self.host.end_group(group, inode, force=True)
+                deadline, killed = self.host.now() + KILL_WAIT, True
+                continue
             if self.host.now() >= deadline:
                 self.note(f"processes of ended login sessions were still running: {', '.join(left)}")
                 return

@@ -1,0 +1,17 @@
+---
+# The accounts of login_private_dirs_excluded this host has (login_private_dirs_kept):
+# pam_namespace logs each name it does not know at every login.
+- name: Look up the accounts that keep the shared directories
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ item }}"
+    fail_key: false
+  loop: "{{ login_private_dirs_excluded | unique }}"
+  register: login_private_dirs_accounts
+
+- name: Note the ones this host has
+  ansible.builtin.set_fact:
+    login_private_dirs_kept: >-
+      {{ login_private_dirs_accounts.results
+         | selectattr('ansible_facts.getent_passwd', 'defined') | rejectattr('msg', 'defined')
+         | map(attribute='item') | list }}

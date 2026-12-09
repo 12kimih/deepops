@@ -15,7 +15,7 @@ component's own:
 | File | What it says |
 |---|---|
 | `/usr/share/pam-configs/deepops-login-private-dirs` | The pam-auth-update profile: `optional pam_namespace.so` in the interactive session stack (`common-session`) alone. `roles/pam_profile` turns it on, the one writer of `/etc/pam.d/common-*`. |
-| `/etc/security/namespace.d/deepops-login-private-dirs.conf` | Each directory, its instances under `<dir>-inst/<login>`, and the accounts that keep the shared one (`login_private_dirs_excluded`: root and the service accounts of `system_accounts`). |
+| `/etc/security/namespace.d/deepops-login-private-dirs.conf` | Each directory, its instances under `<dir>-inst/<login>`, and the accounts that keep the shared one (`login_private_dirs_excluded`: root, the service accounts of `system_accounts` and the administrators, `login_private_dirs_admins`). |
 | `/etc/tmpfiles.d/deepops-login-private-dirs.conf` | The instance parents `/tmp-inst` and `/var/tmp-inst`, root's with mode 0000 as pam_namespace requires, cleaned as the host's own rule cleans the directory they stand in for (Ubuntu: `/tmp` emptied at boot and its files gone after 30 days unused; `/var/tmp` never). A person's instance is made at their first login after it is gone, with the directory's owner and mode (pam_namespace copies them: root, 1777), and only their logins reach it. |
 
 ## What sees which
@@ -25,7 +25,20 @@ component's own:
 | An SSH or console login | The person's own; all their logins share it, so `tmux attach` and `screen -r` work across logins |
 | `sudo`, `sudo -i` in a login | The caller's (sudo runs the non-interactive stack; root is excluded) |
 | cron, systemd services, the Docker daemon, the person's own systemd manager (`systemd-run --user`) | The shared `/tmp` |
-| root and the service accounts' logins | The shared `/tmp` |
+| root, the service accounts' and the administrators' logins | The shared `/tmp` |
+
+A login with its own directories has mounts of its own: what `sudo mount`, `umount` or a
+remount changes there never reaches the host, and the services' `/tmp` is out of sight.
+So name everyone who administers the host or deploys to it in `login_private_dirs_admins`.
+A deploy whose login has mounts of its own is refused (`roles/component_record`,
+`tasks/host_view.yml`). Who is added to the list gets back what is in their instance,
+under the same paths, and their open logins see the shared directories from then on
+(`/usr/local/libexec/login-private-dirs`); log in again before a mount by hand. The first
+time, from a login that still has its own:
+
+```bash
+ansible-playbook -K -e component_record_host_view=true playbooks/slurm-cluster/cluster-tools.yml playbooks/generic/login-private-dirs.yml
+```
 
 So `docker run -v /tmp/x:/x` from a login mounts the daemon's `/tmp/x`, not the
 person's: give Docker a path under the home. Files are counted to their owner's quota on

@@ -325,6 +325,9 @@ slurm_ha_state_save_location: "/sw/slurm"
 # deploy: on from this role's run; window: a maintenance window's private_dirs work turns
 # it on, after the login sessions ended, and moves each person's entries into theirs
 #login_private_dirs_activation: deploy
+# Who administers the login nodes: they keep the shared /tmp, so their mounts and deploys
+# act on the host
+#login_private_dirs_admins: "{{ cluster_admins }}"  # example
 # A maintenance window carried out at its start with nobody there
 # (docs/deepops/maintenance-window.md): its times from the site's schedule, its works,
 # what its Slack lines call it. Empty times: no window.

@@ -14,6 +14,17 @@
   failed_when: open_ondemand_installed.rc > 1
   check_mode: false  # read-only; --check needs the result
 
+# The package's one directory outside its own trees, the per-user servers' temporary
+# files: a cleanup may take it, which breaks no install.
+- name: Put back the package's temporary directory
+  ansible.builtin.file:
+    path: /var/tmp/ondemand-nginx
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: "'ondemand' in open_ondemand_installed.stdout_lines | dpkg_packages('installed')"
+
 - name: Check the existing install's files
   ansible.builtin.command:
     argv: [dpkg, -V, ondemand]
