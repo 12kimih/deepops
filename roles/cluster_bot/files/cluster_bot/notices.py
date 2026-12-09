@@ -166,16 +166,24 @@ def posted(notice, mention=""):
     return {"text": mentioning(mention, msg["text"])[0], "blocks": mentioning_closing(mention, msg["blocks"])}
 
 
+def key(nid):
+    """A notice's identity: its page's path in the site (news/YYYY/MM/DD/slug/), not the
+    address the site is published at, so a site that moves (a renamed repository, a new
+    domain) edits each post to the new links instead of deleting them all and posting
+    every notice again; an id without /news/ is itself."""
+    return "news/" + nid.split("/news/", 1)[1] if "/news/" in nid else nid
+
+
 def notices_of(document, mention=""):
-    """{id: notice as the bot posts it (posted(), led by MENTION)} of DOCUMENT: {"id",
-    "date", "text", "blocks", "digest", "pin_until" (a day, or None)}; one missing what it
-    needs is left out."""
+    """{key: notice as the bot posts it (posted(), led by MENTION)} of DOCUMENT: {"id" (its
+    key), "date", "text", "blocks", "digest", "pin_until" (a day, or None)}; one missing
+    what it needs is left out."""
     out = {}
     for n in (document or {}).get("notices", []):
         if isinstance(n, dict) and _complete(n):
-            msg = posted(n, mention)
-            out[n["id"]] = {"id": n["id"], "date": n["date"], **msg, "digest": digest(n["id"], msg),
-                            "pin_until": _day(n.get("pin_until"))}  # fmt: skip
+            msg, nid = posted(n, mention), key(n["id"])
+            out[nid] = {"id": nid, "date": n["date"], **msg, "digest": digest(nid, msg),
+                        "pin_until": _day(n.get("pin_until"))}  # fmt: skip
     return out
 
 
@@ -218,18 +226,18 @@ def _button(blocks):
     return next((u for u in urls if u), "")
 
 
-def identify(message, notes, recorded, sites):
-    """(notice id, how) of MESSAGE, or (None, None) when it is no notice post: its metadata
-    (exact), the ts SEEN recorded for a notice (exact), its button to a notice page under
-    one of SITES (the id is the page: a notice since dropped is found too), or a header that
-    is a notice's title. The last two find the posts from before metadata was set."""
+def identify(message, notes, recorded):
+    """(notice key, how) of MESSAGE, or (None, None) when it is no notice post: its metadata
+    (exact), the ts SEEN recorded for a notice (exact), its button to a notice page (the
+    key is the page: a notice since dropped is found too), or a header that is a notice's
+    title. The last two find the posts from before metadata was set."""
     payload = (message.get("metadata") or {}).get("event_payload") or {}
     if (message.get("metadata") or {}).get("event_type") == EVENT and payload.get("id"):
-        return payload["id"], "metadata"
+        return key(payload["id"]), "metadata"
     if message.get("ts") in recorded:
         return recorded[message["ts"]], "record"
-    url = _button(message.get("blocks"))
-    if url and (url in notes or any(url.startswith(s) for s in sites)):
+    url = key(_button(message.get("blocks")))
+    if url and (url in notes or url.startswith("news/")):
         return url, "link"
     title = _header(message.get("blocks"))
     nid = next((i for i, n in notes.items() if title and _header(n["blocks"]) == title), None)
@@ -259,12 +267,11 @@ def plan(messages, notes, seen, mine, today, adopt, most=0, pinned=()):
       unpin    another post of the bot's that stands pinned (in the history, or recorded)
     """
     recorded = {e["ts"]: nid for nid, e in seen.items() if isinstance(e, dict) and e.get("ts")}
-    sites = {nid[: nid.index("/news/") + len("/news/")] for nid in notes if "/news/" in nid}
     found, out = {}, []
     for m in messages:
         if m.get("thread_ts", m.get("ts")) != m.get("ts"):
             continue  # a reply, not a post
-        nid, how = identify(m, notes, recorded, sites)
+        nid, how = identify(m, notes, recorded)
         if nid is None:
             continue
         own = is_own(m, mine)
@@ -416,11 +423,11 @@ def round_(fetch, slack, channel, seen_path, pinned_path, today, log, deletes, d
         seed = {n["id"]: {"date": n["date"]} for n in notes.values() if n["date"] <= today} if first else {}
         if dry_run:
             seen = seed or state.read(seen_path, {})
-            _entries(seen, pinned_path)
+            entries(seen, pinned_path)
         else:
             with state.locked(seen_path, {}) as recorded:
                 recorded.update(seed)
-                _entries(recorded, pinned_path)
+                entries(recorded, pinned_path)
                 seen = dict(recorded)
         try:
             messages = history(slack, channel)
@@ -454,16 +461,29 @@ def _one_round(seen_path, dry_run):
         yield
 
 
-def _entries(seen, pinned_path):
-    """SEEN with every entry a dict; an entry from before the ts was kept is {"date"}, and the
-    newest of them takes the pinned notice's ts (the bot pinned each notice it posted), with
-    no digest, so the round brings that post up to date once."""
+def entries(seen, pinned_path=None):
+    """SEEN, changed in place and returned, with every entry a dict under its notice's key
+    (an entry recorded under the page's address before is moved there, the newer post kept):
+    every reader of the record (this round, the channel tidy) reads it through here. An
+    entry from before the ts was kept is {"date"}, and with PINNED_PATH the newest of them
+    takes the pinned notice's ts (the bot pinned each notice it posted), with no digest, so
+    the round brings that post up to date once."""
+    for nid in [n for n in seen if key(n) != n]:
+        entry, old = seen.pop(nid), seen.get(key(nid))
+        newer = (
+            isinstance(entry, dict) and float(entry.get("ts") or 0) > float((old or {}).get("ts") or 0)
+            if isinstance(old, dict)
+            else old is None
+        )
+        if newer:
+            seen[key(nid)] = entry
     old = sorted((day, nid) for nid, day in seen.items() if isinstance(day, str))
     for day, nid in old:
         seen[nid] = {"date": day}
     ts = _old_pin(state.read(pinned_path, {})) if pinned_path and old else None
     if ts:
         seen[old[-1][1]]["ts"] = ts
+    return seen
 
 
 def _old_pin(record):

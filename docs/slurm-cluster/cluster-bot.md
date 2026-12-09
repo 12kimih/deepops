@@ -170,7 +170,11 @@ post deleted, with the bot's own replies under it (a person's reply stays, under
 "deleted" mark), and so does a second post of one notice; each is logged whole first in
 the delete log below. The newest post is the one pinned. Each post carries Slack
 message metadata (`event_type` `cluster_notice`, the notice's id), so the bot finds its
-posts exactly. Its first look posts nothing: every notice already due counts as
+posts exactly. A notice is known by its page's path in the site (`news/YYYY/MM/DD/slug/`,
+`cluster_bot.notices.key`), not by the address the site is published at: when the site
+moves (a renamed repository, a new `docs_url`), each post is edited to the new links,
+never deleted and posted again, and a record kept under full addresses is read under the
+paths. Its first look posts nothing: every notice already due counts as
 announced, so a new deploy never repeats one. A notice dated later still goes out on its
 date, and one whose post someone deleted is not posted again. An export with no notice
 changes nothing. A post of another app or a person is never touched.
