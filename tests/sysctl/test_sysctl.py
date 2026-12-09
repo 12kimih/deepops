@@ -10,7 +10,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
-from ansible_yaml import render  # noqa: E402
+from ansible_yaml import load, render  # noqa: E402
 from repo_scan import ansible_files  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("sysctl", ROOT / "plugins" / "filter" / "sysctl.py")
@@ -173,6 +173,38 @@ def role_vars(role):
         if path.is_file():
             out.update(yaml.safe_load(path.read_text()) or {})
     return out
+
+
+class CoredumpAbsent(unittest.TestCase):
+    """roles/coredump absent gives the core pattern back as boot sets it without the
+    role's file: `core` was written everywhere, and on RHEL, whose systemd ships the
+    handler and its pipe, it lost every core until the next boot set the pipe again."""
+
+    PIPE = "|/usr/lib/systemd/systemd-coredump %P %u %g %s %t %c %h"
+    MINE = "/etc/sysctl.d/zz-deepops-coredump.conf"
+
+    def without(self, boot):
+        from ansible_yaml import role_variables
+
+        variables = {**role_variables("coredump"), "deepops_sysctl_prefix": "/etc/sysctl.d/zz-deepops-",
+                     "coredump_sysctl_boot": {"stdout": boot}}  # fmt: skip
+        return render("{{ coredump_core_pattern_without }}", variables)
+
+    def test_rhel_gets_systemds_pipe_back(self):
+        boot = (f"# /usr/lib/sysctl.d/50-coredump.conf\nkernel.core_pattern={self.PIPE}\n"
+                f"# {self.MINE}\nkernel.core_pattern = |/usr/lib/systemd/systemd-coredump %P %c\n")  # fmt: skip
+        self.assertEqual(self.without(boot), self.PIPE)
+
+    def test_without_a_distribution_pattern_the_kernels_own(self):
+        self.assertEqual(self.without(f"# {self.MINE}\nkernel.core_pattern = |/x %P\n"), "core")
+        self.assertEqual(self.without(""), "core")
+
+    def test_the_role_reads_boot_before_it_puts_the_pattern_back(self):
+        names = [t["name"] for t in load("roles/coredump/tasks/absent.yml")]
+        self.assertLess(names.index("Read the kernel settings boot applies"),
+                        names.index("Give the core pattern back as boot sets it"))  # fmt: skip
+        self.assertLess(names.index("Remove what this component installed"),
+                        names.index("Read the kernel settings boot applies"))  # fmt: skip
 
 
 class RoleFiles(unittest.TestCase):
