@@ -2,8 +2,9 @@
 # present, absent or kept (docs/deepops/component-state.md): Slurm's MailProg as Slack
 # DMs (cluster_tools.job_notice) on the controllers, which run it. A deploy sets it from
 # deepops_components (slurm_enable_job_notices, on slurm-master). Only jobs that ask
-# (--mail-type, or SBATCH_MAIL_TYPE in a person's shell) get a notice; without
-# slack_bot_token it is installed and sends nothing.
+# (--mail-type, or SBATCH_MAIL_TYPE in a person's shell) get a notice. Its switch is off
+# by default where the cluster tells nobody (cluster_person_notices: no bot token, or
+# cluster_notify_medium none), and present there is refused.
 job_notice_state: present
 
 # A person's notices within this many seconds of the first become one message.

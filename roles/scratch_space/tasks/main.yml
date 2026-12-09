@@ -9,6 +9,20 @@
       scratch_space_root an absolute path ({{ scratch_space_root }}).
     quiet: true
 
+# The notice the cleanup waits for is the usage report's DM: a cluster that tells nobody
+# sends none, so a cleanup that waited for one would never remove anything.
+- name: Check the cleanup waits for no notice where nobody is told
+  ansible.builtin.assert:
+    that: cluster_person_notices | bool or not scratch_space_purge_requires_notice | bool
+    fail_msg: >-
+      The cluster tells nobody (cluster_person_notices: cluster_notify_medium is
+      {{ cluster_notify_medium }}, a bot token {{ 'set' if slack_bot_token | default('', true) else 'unset' }})
+      and scratch_space_purge_requires_notice is true: the cleanup would wait for a notice
+      no one sends and remove nothing. Leave scratch_space_purge_requires_notice unset
+      (its default follows cluster_person_notices) or false.
+    quiet: true
+  when: scratch_space_state == 'present'
+
 - name: "Make the scratch space {{ scratch_space_state }}"
   ansible.builtin.include_tasks: "{{ scratch_space_state }}.yml"
   when: scratch_space_state != 'kept'

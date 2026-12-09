@@ -262,6 +262,18 @@
 # NFS server are kept then; name one here to remove it where nothing wants it.
 #deepops_component_removals: []
 
+# How the cluster tells a person of a rule (a notice, a warning, a cancel): slack (a DM;
+# a cancel or a removal follows its notice and warning, tried, delivered or not), none
+# (nobody is told: each rule acts once its condition has held its time, with no notice,
+# warning or repeat; the published policy page is the notice), or email (no role sends
+# it yet). Every sender of a person's notice reads one answer that follows from it,
+# cluster_person_notices (slack with slack_bot_token set): false turns off what only
+# tells a person (the usage report's status channel, DMs and notice runs, job notices,
+# the maintenance window's DMs, the cluster bot's own DMs, the scratch cleanup's wait
+# for a notice), never a measure, nor the administrators' alerts and reports
+# (slack_alert_channel, slack_channels.admin), which keep the bot token where it is set
+# and also get the alerts of a person's own state.
+#cluster_notify_medium: slack
 # How long before it removes a person's files (unused on /scratch, unused shared data,
 # ...) the cluster tells them: one value for all of them.
 #cluster_user_grace_days: 3
@@ -299,7 +311,9 @@
 #scratch_space_purge_keep_marker: ""
 # A listed file goes only once a notice of it reached its owner (a DM Slack took,
 # recorded by the usage report), the grace period ago or more; no record, no removal.
-#scratch_space_purge_requires_notice: true
+# Off where nobody is told (cluster_person_notices false), which refuses it on: a listed
+# file goes the grace period after its listing.
+#scratch_space_purge_requires_notice: "{{ cluster_person_notices }}"
 # Listed files get a removal date only while /scratch is fuller than above_fill (0.8: 80%),
 # the ones unused longest first, as many as bring it down to down_to_fill; null: all at once.
 #scratch_space_purge_above_fill: null

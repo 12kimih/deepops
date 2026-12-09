@@ -1,4 +1,16 @@
 ---
+# Whether a person is told of anything here: the one answer every sender of a person's
+# notice reads (the usage report's DMs, job notices, the scratch cleanup's wait, the
+# maintenance window's DMs, the cluster bot's own DMs, Alertmanager's class user route,
+# the user docs' facts), derived from cluster_notify_medium (roles/deploy_defaults
+# defaults) and the bot token (roles/slack_defaults), never set: slack with a token.
+# email has no sender yet and none tells nobody. False never stops a measure: the
+# cancels, removals and refusals run all the same, with no notice before them. Here and
+# not in slack_defaults so the switches (slurm_enable_job_notices) and the roles that
+# load no Slack setting (scratch_space, cluster_tools) read it too; the token is read
+# with a default for those.
+cluster_person_notices: "{{ cluster_notify_medium == 'slack' and (slack_bot_token | default('', true)) | length > 0 }}"
+
 # The components a deploy converges, each with the switches and groups that make it
 # present (docs/deepops/component-state.md, plugins/filter/components.py). Structure,
 # not settings: sites turn the switches in roles/deploy_defaults/defaults/main.yml.

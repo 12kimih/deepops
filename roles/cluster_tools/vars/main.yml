@@ -54,13 +54,20 @@ _cluster_tools_ends: "{{ people | people_leaving(people_leave_grace_days) }}"
 # io_login_host: where it runs, roles/deploy_defaults), so `usage io` says a cancel ahead
 # for a login there as for a job.
 _cluster_tools_io_login_hosts: "{{ groups['slurm-metric'] | default([]) | sort }}"
+# The hosts each cancelling or removing rule's enforcer is installed on (the components'
+# map, plugins/filter/components.py): a rule no installed unit enforces says off, never a
+# cancel or a removal that does not come. The usage report enforces the idle GPU and the
+# I/O rules (installed whoever is told), the scratch space's cleanup the scratch rule.
+_cluster_tools_enforcers:
+  usage_report: "{{ deepops_component_registry | component_hosts(groups, 'slurm_usage_report', deepops_component_removals) }}"
+  scratch: "{{ deepops_component_registry | component_hosts(groups, 'scratch_space', deepops_component_removals) }}"
 _cluster_tools_usage_active:
-  gpu-idle: "{{ slurm_enable_monitoring | bool }}"
+  gpu-idle: "{{ _cluster_tools_enforcers.usage_report | length > 0 }}"
   disk: >-
     {{ slurm_enable_disk_quota | bool and people | people_disk_limited(groups['all'] | map('extract', hostvars)
        | map(attribute='disk_quota_filesystems', default={'/': {}}) | list) }}
-  scratch-purge: "{{ slurm_enable_scratch_space | bool }}"
-  io-heavy: "{{ slurm_enable_monitoring | bool and io_fairness_models | length > 0 }}"
+  scratch-purge: "{{ _cluster_tools_enforcers.scratch | length > 0 }}"
+  io-heavy: "{{ _cluster_tools_enforcers.usage_report | length > 0 and io_fairness_models | length > 0 }}"
   login-limits: "{{ cluster_tools_user_slice_limits | length > 0 }}"
   ssh-rate: "{{ slurm_enable_ssh_rate | bool }}"
   # The rules an alert enforces by naming the person (cluster_tools.person_alerts): run
@@ -114,3 +121,6 @@ _cluster_tools_usage_cfg:
     {{ ['container-outside-slurm', 'tunnel', 'gpu-outside-job', 'outbound-ssh', 'gpu-per-node'] | select('in', _cluster_tools_usage_active | dict2items | selectattr('value') | map(attribute='key'))
        | list }}
   warn_fraction: "{{ cluster_user_warn_fraction | float }}"
+  # Whether a person is told of a rule (roles/deploy_defaults): where nobody is (none),
+  # no row promises a DM or a notice.
+  notify_medium: "{{ cluster_notify_medium if cluster_person_notices | bool else 'none' }}"

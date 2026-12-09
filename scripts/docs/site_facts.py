@@ -34,9 +34,11 @@ Facts:
             (open_ondemand_overview_title, "" without one), the menu titles of the services
             it publishes (open_ondemand_proxied_services, as Grafana), dashboard
             (slurm_enable_monitoring), bot (slurm_enable_cluster_bot: the /cluster command),
-            job_notices (slurm_enable_job_notices: --mail-type is a Slack DM to the job's
-            owner), notify (cluster_notify_medium: how a person is told of a rule, slack
-            or email), the portal's own menu groups in order (portal_groups:
+            job_notices (slurm_enable_job_notices where a person is told: --mail-type is a
+            Slack DM to the job's owner), notify (how a person is told of a rule:
+            cluster_notify_medium where cluster_person_notices holds, roles/deploy_defaults
+            vars, else none: nobody is told, the published policy page is the notice), the
+            portal's own menu groups in order (portal_groups:
             open_ondemand_nav_groups, OOD's names), the folders its file browser opens
             (portal_files: open_ondemand_allowlist_paths) and the dashboards Grafana
             shows (dashboards: [{uid, title}] of every set in grafana_dashboard_sets, read
@@ -289,6 +291,14 @@ def _literal(value):
 GROUPS = ("all.yml", "slurm-cluster.yml")
 
 
+# The settings derived for every role (roles/deploy_defaults/vars/main.yml) that the
+# docs read: cluster_person_notices, whom the cluster tells (slurm_enable_job_notices,
+# scratch_space_purge_requires_notice and the notify fact follow it).
+DERIVED = ("cluster_person_notices",)
+# A vaulted secret's stand-in: set, its value never read.
+VAULTED = "(vaulted)"
+
+
 def settings(config, group=None):
     """Every setting the role defaults and the site's group_vars/all.yml and
     group_vars/slurm-cluster.yml give (and GROUP's file, a narrower group's, last), the
@@ -302,7 +312,14 @@ def settings(config, group=None):
         for name in GROUPS + ((group,) if group else ()):
             out.update(_yaml(Path(config) / "group_vars" / name))
     known = {k: v for k, v in out.items() if _literal(v) is not None}
+    # The bot token says only whether it is set, and a vaulted one is.
+    if out.get("slack_bot_token", "") is None:
+        known["slack_bot_token"] = VAULTED
     pending = {k: v for k, v in out.items() if k not in known and isinstance(v, str)}
+    # What follows from the settings and every role reads (roles/deploy_defaults vars):
+    # whether a person is told of anything, which the switches' defaults follow.
+    derived = _yaml(ROOT / "roles/deploy_defaults/vars/main.yml")
+    pending.update({k: derived[k] for k in DERIVED})
     while pending:
         done = {k: r for k, r in ((k, _render(v, known)) for k, v in pending.items()) if r is not None}
         if not done:
@@ -416,15 +433,28 @@ def rules_active(config):
     """{rule id: bool}: whether this cluster runs each rule on some of its hosts, the
     role's own gates (roles/cluster_tools/vars/main.yml _cluster_tools_usage_active) over
     the settings of the cluster and of each narrower group (the login nodes' limits are
-    theirs): what empties a rule's part of the rules file, so usage says off there."""
-    gates = _yaml(ROOT / "roles/cluster_tools/vars/main.yml").get("_cluster_tools_usage_active", {})
+    theirs): what empties a rule's part of the rules file, so usage says off there. A
+    rule's enforcer counts as installed (_cluster_tools_enforcers) where a rule of its
+    component's switches is on (deepops_component_registry), the inventory's groups
+    being the site's alone."""
+    role = _yaml(ROOT / "roles/cluster_tools/vars/main.yml")
+    gates = role.get("_cluster_tools_usage_active", {})
+    registry = _yaml(ROOT / "roles/deploy_defaults/vars/main.yml").get("deepops_component_registry", {})
     env = jinja2.nativetypes.NativeEnvironment(undefined=jinja2.StrictUndefined, autoescape=False)  # noqa: S701
     # What the gates use of Ansible: bool (a native value or a word), extract, and the
     # roster's filter, over the site's roster and its hosts' own vars (host_vars; one
-    # host more without any, as every host without a file has the role defaults).
+    # host more without any, as every host without a file has the role defaults); the
+    # components' map as far as the settings go (one host, "", wherever a switch is on).
     env.filters["bool"] = to_bool
     env.filters["extract"] = lambda item, container: container[item]
     env.filters["people_disk_limited"] = _filter("people").people_disk_limited
+
+    def component_hosts(_registry, _groups, component, removals=()):
+        switches = [rule.get("switch", True) for rule in registry[component].get("rules") or []]
+        on = any(to_bool(env.from_string(str(s)).render(current)) for s in switches)
+        return [""] if on and component not in (removals or ()) else []
+
+    env.filters["component_hosts"] = component_hosts
     hosts = {p.name: _yaml(p) for p in sorted((Path(config) / "host_vars").glob("*"))} if config else {}
     hosts[""] = {}
     inventory = {
@@ -436,7 +466,9 @@ def rules_active(config):
     others = sorted(p.name for p in groups.glob("*.yml") if p.name not in GROUPS) if groups else []
     out = dict.fromkeys(gates, False)
     for group in [None, *others]:
-        s = {**settings(config, group), **inventory}
+        s = current = {**settings(config, group), **inventory, "deepops_component_registry": registry}
+        s["_cluster_tools_enforcers"] = {name: env.from_string(value).render(s)
+                                         for name, value in role.get("_cluster_tools_enforcers", {}).items()}  # fmt: skip
         for rule, gate in gates.items():
             try:
                 value = gate if isinstance(gate, bool) else env.from_string(gate).render(s)
@@ -536,7 +568,10 @@ def rules_table(settings_, config=None):
     for one told once), and one an alert enforces its alert, the time after which the
     person is told, the time after which the administrators are told of it and the
     administrators' own alerts of the same matter (person_alerts), each with what it is
-    about and what reaches the person alone (cluster_tools.person_alerts ADMINS)."""
+    about and what reaches the person alone (cluster_tools.person_alerts ADMINS). Where
+    nobody is told (cluster_person_notices false: cluster_notify_medium none, or no bot
+    token) no action is a notice and nothing repeats (registry.action): the published
+    page is the notice."""
     import cluster_tools.notices as notices
     import cluster_tools.person_alerts as told
     import cluster_tools.rules as registry
@@ -547,15 +582,20 @@ def rules_table(settings_, config=None):
         found["admins_alerts"] = [{**a, **told.admins_words(a["alert"])} for a in found["admins_alerts"]]
     table = settings_.get("slurm_usage_report_notice_repeat_hours")
     table = table if isinstance(table, dict) else {}
+    medium = (
+        (settings_.get("cluster_notify_medium") or notices.SLACK)
+        if settings_.get("cluster_person_notices")
+        else notices.NONE
+    )
 
     def repeats(rule_id):
-        if rule_id not in notices.KINDS:
+        if rule_id not in notices.KINDS or not notices.tells(medium):
             return {}
         seconds = notices.repeat_seconds(rule_id, table)
         return {"repeat_hours": None if seconds is None else seconds / 3600}
 
     return [
-        {"id": r.id, "title": r.title, "action": r.action, "check": r.check, "anchor": r.anchor,
+        {"id": r.id, "title": r.title, "action": registry.action(r, medium), "check": r.check, "anchor": r.anchor,
          "active": active[r.id], **repeats(r.id), **alerts.get(r.id, {}),
          "values": {**{n: settings_[n] for n in r.settings
                        if isinstance(settings_.get(n), (int, float, str, bool)) and settings_.get(n) != ""},
@@ -777,8 +817,12 @@ def services(config, settings_):
         "menu": [svc["title"] for svc in services_ if svc.get("title")],
         "dashboard": bool(settings_.get("slurm_enable_monitoring")),
         "bot": bool(settings_.get("slurm_enable_cluster_bot")),
-        "job_notices": bool(settings_.get("slurm_enable_job_notices")),
-        "notify": settings_.get("cluster_notify_medium"),
+        "job_notices": bool(settings_.get("cluster_person_notices"))
+        and to_bool(settings_.get("slurm_enable_job_notices", False)),
+        # Whom a rule's notice reaches: the medium where a person is told, else none.
+        "notify": settings_.get("cluster_notify_medium")
+        if settings_.get("cluster_person_notices")
+        else "none",
         "portal_groups": list(settings_.get("open_ondemand_nav_groups") or []) if portal else [],
         "portal_files": list(settings_.get("open_ondemand_allowlist_paths") or []) if portal else [],
         "dashboards": dashboards(settings_) if settings_.get("slurm_enable_monitoring") else [],

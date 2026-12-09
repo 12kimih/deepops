@@ -7,14 +7,26 @@
 
 - name: Check how people are told
   ansible.builtin.assert:
-    that: cluster_notify_medium == 'slack'
+    that: cluster_notify_medium in ['slack', 'none']
     fail_msg: >-
-      cluster_notify_medium is {{ cluster_notify_medium }}: the usage report tells people only
-      by Slack DM, and no role sends email yet (docs/deepops/multi-cluster.md).
+      cluster_notify_medium is {{ cluster_notify_medium }}: the usage report tells people
+      by Slack DM (slack) or tells nobody (none), and no role sends email yet
+      (docs/deepops/multi-cluster.md).
     quiet: true
   when: slurm_usage_report_state == 'present'
 
-# Without a bot token the report has nothing to post with: nothing of it stays installed.
-- name: "Make slurm_usage_report {{ slurm_usage_report_state if slurm_usage_report_token | length > 0 else 'absent (no token)' }}"
-  ansible.builtin.include_tasks: "{{ slurm_usage_report_state if slurm_usage_report_token | length > 0 else 'absent' }}.yml"
+- name: Check a token the report tells people with
+  ansible.builtin.assert:
+    that: not _slurm_usage_report_tells | bool or slurm_usage_report_token | length > 0
+    fail_msg: >-
+      slurm_usage_report_token is empty while the cluster tells people by Slack
+      (cluster_person_notices): set it, or leave it to slack_bot_token.
+    quiet: true
+  when: slurm_usage_report_state == 'present'
+
+# The idle GPU and I/O cancels run here whoever is told: without a bot token, or where
+# the cluster tells nobody, the report is the rules' enforcer alone
+# (_slurm_usage_report_tells false), never absent.
+- name: "Make slurm_usage_report {{ slurm_usage_report_state }}"
+  ansible.builtin.include_tasks: "{{ slurm_usage_report_state }}.yml"
   when: slurm_usage_report_state != 'kept'
