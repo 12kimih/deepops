@@ -7,6 +7,7 @@ separator is a dot, dots and slashes are interchanged", so net/ipv4/conf/eth0.10
 and net.ipv4.conf.eth0/100.rp_filter are one key. A glob is compared as written.
 
 text | sysctl_boot_values                    -> {key: {"value": v, "file": path}}
+text | sysctl_boot_values(without=[path])    -> the same, as if the files WITHOUT were gone
 text | sysctl_boot_mismatches({key: value})  -> one line per key boot sets otherwise
 text | sysctl_file_settings(path)            -> {key: value} the file PATH sets
 text | sysctl_superseded(path, by)           -> whether PATH sets something and every
@@ -51,8 +52,9 @@ def _settings(text):
         yield path, _key(key), _value(value)
 
 
-def sysctl_boot_values(text):
-    return {key: {"value": value, "file": path} for path, key, value in _settings(text)}
+def sysctl_boot_values(text, without=()):
+    gone = set([without] if isinstance(without, str) else without or ())
+    return {key: {"value": value, "file": path} for path, key, value in _settings(text) if path not in gone}
 
 
 def sysctl_file_settings(text, path):

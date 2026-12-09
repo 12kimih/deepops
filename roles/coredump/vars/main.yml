@@ -14,6 +14,12 @@ coredump_sysctl_file: "{{ deepops_sysctl_prefix }}coredump.conf"
 # number there is: systemd-coredump stores a core only up to that limit, so the user's
 # ulimit -c decides again, as core(5) has it.
 coredump_core_pattern: "|/usr/lib/systemd/systemd-coredump %P %u %g %s %t %c %h %d"
+# The core pattern boot applies without this component's file (tasks/absent.yml), read
+# from `systemd-analyze cat-config sysctl.d`: the distribution's own where it ships one
+# (RHEL's systemd: its pipe to systemd-coredump), else the kernel's, `core`.
+coredump_core_pattern_without: >-
+  {{ ((coredump_sysctl_boot.stdout | default('') | sysctl_boot_values(without=[coredump_sysctl_file]))['kernel.core_pattern']
+      | default({'value': 'core'})).value }}
 
 # apport's own drop-in (its package's, under /usr/lib) chains apport-coredump-hook@ to every
 # systemd-coredump run (OnSuccess=), which writes an apport report to /var/crash: a
