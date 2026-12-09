@@ -27,13 +27,19 @@ with nothing of it forked into deepops:
    database (a logical dump and a physical copy), `StateSaveLocation`, the whole of
    `/etc`, the job completion log, the provisioning server's database and images, and
    a read-only export of what Slurm shows any user (`sacct`, `sacctmgr`, `sshare`)
-   to compare with afterwards. From then on `roles/slurm_backup` runs every day.
+   to compare with afterwards (`scripts/deepops/slurm_snapshot.py export`: any user,
+   month by month, failing when a job or an entity is missing). From then on
+   `roles/slurm_backup` runs every day. Check the cluster's own purge and archive
+   settings first: a slurmdbd that purges without archiving loses records every day the
+   move waits.
 2. **Keep the accounting cluster's name** (`slurm_cluster_name`, the old `ClusterName`
    in lower case): the associations, usage and job history live under it.
 3. **Slurm moves onto deepops' SchedMD build** (`.deb` or `.rpm` per platform) through
    the upgrade playbook, inside SchedMD's compatibility window
    (`slurm_upgrade_max_majors`; from 24.11 a release takes the three before it), one
-   step at a time when the installed release is older than that.
+   step at a time when the installed release is older than that. After each step
+   `slurm_snapshot.py compare` proves every association, QoS and job is still there
+   ([slurm-upgrade.md](../slurm-cluster/slurm-upgrade.md#proving-nothing-was-lost)).
 4. **Accounts move into the directory** ([accounts.md](accounts.md)): with
    `ldap_server_password_source: shadow` people keep their passwords.
 5. **Nodes boot images deepops builds.** The provisioning server (`roles/warewulf`) is
@@ -47,7 +53,8 @@ with nothing of it forked into deepops:
    filesystem client, for one) may hold a cluster to an older platform: its support
    matrix, not deepops, sets that.
 
-Whatever the old setup did by hand (timers, scripts, cron jobs) maps to a role and
+`slurm_snapshot.py config` drafts the accounting file, the roster and the Slurm settings
+from the export, and lists what deepops has no setting for. Whatever the old setup did by hand (timers, scripts, cron jobs) maps to a role and
 its settings, or becomes a setting deepops lacks, added with a default that keeps every
 other cluster as it is. The site's own plan and its findings live in its config
 repository, never here.
