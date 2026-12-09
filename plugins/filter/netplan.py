@@ -10,6 +10,13 @@ or whose match.name pattern takes it, and what it is built on: a VLAN's link, a 
 bridge's member interfaces, recursively. Nameservers do not carry the link and are left
 out of the comparison. A change the play itself runs over can cut the run off; apply.yml
 refuses it unless the operator names it (netplan_allow_connection_change).
+
+network | netplan_renderer_services
+    -> the systemd services that render NETWORK (the mapping under `network:` of
+       `netplan get all`), sorted: the global renderer (networkd when none is named) and
+       each device's own, systemd-networkd for networkd and NetworkManager for
+       NetworkManager; nm-devices are NetworkManager's whatever is named. roles/netplan
+       refuses to mask one of them (netplan_conflicting_manager).
 """
 
 import fnmatch
@@ -65,6 +72,24 @@ def netplan_connection_changes(before, after, ifname):
     return changes
 
 
+# netplan(5) renderer names and the services that do the rendering.
+RENDERER_SERVICES = {"networkd": "systemd-networkd", "NetworkManager": "NetworkManager"}
+
+
+def netplan_renderer_services(network):
+    network = network or {}
+    default = network.get("renderer") or "networkd"
+    names = {default}
+    for section in SECTIONS:
+        for definition in (network.get(section) or {}).values():
+            renderer = (definition or {}).get("renderer") or default
+            names.add("NetworkManager" if section == "nm-devices" else renderer)
+    return sorted(RENDERER_SERVICES.get(name, name) for name in names)
+
+
 class FilterModule:
     def filters(self):
-        return {"netplan_connection_changes": netplan_connection_changes}
+        return {
+            "netplan_connection_changes": netplan_connection_changes,
+            "netplan_renderer_services": netplan_renderer_services,
+        }
