@@ -165,7 +165,8 @@
 # socket docker.socket handed it with that file gone: every client then finds no
 # daemon (2026-11-22: retiring a kubespray-era unit). So on every run, after any
 # restart, the API is asked, and where it does not answer docker.socket recreates the
-# file (dockerd stops first, live-restore keeps the containers).
+# file (dockerd stops first, live-restore keeps the containers). That stop is a restart:
+# with docker_daemon_restart false the run stops instead and says so.
 - name: Apply a pending dockerd restart now
   ansible.builtin.meta: flush_handlers
 
@@ -190,6 +191,16 @@
     - not docker_preview_installs | bool
     - docker_api_probe.rc | default(0) != 0
   block:
+    - name: Refuse to restart dockerd for its API while restarts are off
+      ansible.builtin.assert:
+        that: docker_daemon_restart | bool
+        fail_msg: >-
+          The Docker API ({{ docker_api_socket }}) does not answer on {{ inventory_hostname }}:
+          {{ docker_api_probe.stderr | default('') }}. Recreating its socket stops and starts
+          dockerd, and docker_daemon_restart is false. Run this with it true in a maintenance
+          window, or see systemctl status docker.socket docker.service.
+        quiet: true
+
     - name: Stop dockerd so docker.socket can listen again
       systemd_unit:
         name: docker.service
