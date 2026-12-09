@@ -1,0 +1,45 @@
+---
+# Who keeps the shared directories now and had their own before gets the files back, and
+# their open logins see the shared directories again (cluster_tools.private_dirs). Run by
+# PID 1: the login this runs in may be one of them.
+- name: Install the command that gives files back
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ login_private_dirs_command }}"
+      module: cluster_tools.private_dirs
+
+- name: Give the files back
+  vars:
+    _run: [systemd-run, --wait, --pipe, --collect, --quiet, --, "{{ login_private_dirs_command }}"]
+    _what: "{{ {'paths': login_private_dirs_paths, 'logins': login_private_dirs_kept} }}"
+  block:
+    - name: Find who still has an instance
+      ansible.builtin.command:
+        argv: "{{ _run + ['plan', '-'] }}"
+        stdin: "{{ _what | to_json }}"
+      register: login_private_dirs_plan
+      changed_when: false
+      check_mode: false  # read-only
+      when: login_private_dirs_command_stat.stat.exists or not ansible_check_mode  # a preview installs no command
+
+    - name: Move what is in it back
+      change_command:
+        argv: "{{ _run + ['apply', '-'] }}"
+        stdin: "{{ _what | to_json }}"
+      register: login_private_dirs_given
+      when: (login_private_dirs_plan.stdout | default('{}', true) | from_json).logins | default([]) | length > 0
+
+    - name: Say what stays in an instance
+      ansible.builtin.debug:
+        msg: "{{ (login_private_dirs_given.stdout | from_json).failed | map('join', ': ') | list }}"
+      when:
+        - login_private_dirs_given.stdout is defined
+        - (login_private_dirs_given.stdout | default('{}', true) | from_json).failed | default([]) | length > 0
+
+# A connection opened before keeps the login's own view of the mounts; the next task
+# opens a new one.
+- name: Open a new connection
+  ansible.builtin.meta: reset_connection

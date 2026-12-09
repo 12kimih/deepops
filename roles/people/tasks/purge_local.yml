@@ -13,6 +13,7 @@
     label: "{{ item.path }}"
   register: people_purge_fstype
   changed_when: false
+  failed_when: people_purge_fstype.rc > 1  # 1: no such path, nothing here
   check_mode: false
 
 - name: Look at each local directory
@@ -23,7 +24,7 @@
   loop: "{{ people_purge_fstype.results }}"
   loop_control:
     label: "{{ item.item.path }}"
-  when: not item.stdout is match('nfs') and (item.stdout.split() | last | default('')) != item.item.path
+  when: item.rc == 0 and not item.stdout is match('nfs') and (item.stdout.split() | last | default('')) != item.item.path
   register: people_purge_stat
 
 - name: Keep the person's own directories

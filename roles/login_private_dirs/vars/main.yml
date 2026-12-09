@@ -4,6 +4,7 @@ login_private_dirs_profile: deepops-login-private-dirs
 login_private_dirs_profile_file: /usr/share/pam-configs/{{ login_private_dirs_profile }}
 login_private_dirs_namespace_file: /etc/security/namespace.d/deepops-login-private-dirs.conf
 login_private_dirs_tmpfiles_file: /etc/tmpfiles.d/deepops-login-private-dirs.conf
+login_private_dirs_command: /usr/local/libexec/login-private-dirs
 # Each directory's instances, one per person, under <dir>-inst.
 login_private_dirs_parents: "{{ login_private_dirs_paths | map('regex_replace', '$', '-inst') | list }}"
 

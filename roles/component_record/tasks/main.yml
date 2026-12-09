@@ -7,6 +7,10 @@
     fail_msg: component_record needs a name and an action (begin, present or absent).
     quiet: true
 
+- name: Check the run acts on the host itself
+  ansible.builtin.include_tasks: host_view.yml
+  when: not component_record_host_view | default(false) | bool
+
 # The record and its orphans, worked out without writing: the record is written after
 # the orphans are gone (the last task), so a removal that fails midway leaves it as it
 # was and the next run finds the same orphans again.

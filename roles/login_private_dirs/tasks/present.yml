@@ -72,6 +72,9 @@
     path: "{{ login_private_dirs_namespace_file }}"
   register: login_private_dirs_named
 
+- name: Find the accounts that keep the shared directories
+  ansible.builtin.include_tasks: accounts.yml
+
 # With activation window, naming the directories is the maintenance window's work
 # (cluster_tools.private_dirs): written here only once it has been, to keep it as set.
 - name: Configure which directories each login gets its own of
@@ -108,6 +111,14 @@
   changed_when: false
   failed_when: login_private_dirs_noninteractive.rc != 1
   check_mode: false
+
+- name: Look for the command that gives files back
+  ansible.builtin.stat:
+    path: "{{ login_private_dirs_command }}"
+  register: login_private_dirs_command_stat
+
+- name: Give the files of who keeps the shared directories back
+  ansible.builtin.include_tasks: give_back.yml
 
 - name: Record the component as present
   ansible.builtin.include_role:

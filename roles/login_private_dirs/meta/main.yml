@@ -1,5 +1,6 @@
 ---
 dependencies:
+  - role: cluster_tools_lib  # cluster_tools.private_dirs
   - role: system_accounts  # login_private_dirs_excluded
   - role: enroot_defaults  # enroot_user_dirs (login_private_dirs_nested)
 

@@ -73,6 +73,7 @@ class World(mw.Host):
         self.namespace_works, self.proved, self.at_end = True, [], []
         self.stray = {}
         self.dying = {}  # uid: seconds its processes outlive loginctl terminate-user
+        self.told, self.stuck = [], set()  # uids told to end; those even a kill leaves
 
     def now(self):
         return self.t
@@ -86,6 +87,11 @@ class World(mw.Host):
 
     def populated(self, group, inode):
         return self.dying.get(inode, 0) > 0
+
+    def end_group(self, group, inode, force=False):
+        self.told.append((inode, force))
+        if force and inode not in self.stuck:
+            self.dying[inode] = 0
 
     def log(self, text):
         self.logged.append(text)
@@ -757,6 +763,43 @@ class Works(Base):
         self.assertEqual(list(elsewhere.iterdir()), [])
         self.assertTrue((holder / f"user-{UID}").is_dir())
 
+    def test_private_dirs_give_back_what_an_administrator_had(self):
+        """Who keeps the shared directories from now on finds every path as it was, in the
+        logins still open too: the instance is taken off, and what they wrote until then
+        follows."""
+        tmp, inst = self.w.dir / "tmp", self.w.dir / "tmp-inst"
+        holder = tmp / "enroot-data"
+        holder.mkdir()
+        (holder / f"user-{UID}").mkdir()
+        nested, seen = [str(holder)], []
+        private_dirs.migrate([str(tmp)], ["root"], first_uid=0, owned=(UID, 0o755), nested=nested)
+
+        def take_off(pid, path):
+            seen.append((pid, path))
+            (inst / ME / "late").write_text("l")
+            return ""
+
+        def back():
+            return private_dirs.give_back(
+                [str(tmp)], [ME, "nobody-here"], (UID, 0o755), lambda theirs, path: ["7"], take_off
+            )
+
+        having = {"paths": [str(tmp)], "logins": [ME, "nobody-here"]}
+        self.assertEqual(private_dirs.plan(having), {"logins": [ME]})
+        # what both have by now: a directory of theirs (an agent's) and a file
+        for base, text in ((tmp, "shared"), (inst / ME, "own")):
+            (base / "agent").mkdir()
+            (base / "agent" / text).write_text(text)
+            (base / "agent" / "both").write_text(text)
+        out = back()
+        self.assertEqual((out["failed"], out["uncovered"], seen), ([], 1, [("7", str(tmp))]))
+        self.assertEqual(sorted(os.listdir(tmp)), ["agent", "enroot-data", "late", "mine.txt"])
+        self.assertEqual(sorted(os.listdir(tmp / "agent")), ["both", "both.private", "own", "shared"])
+        self.assertEqual((tmp / "agent" / "both").read_text(), "shared", "nothing is written over")
+        self.assertTrue((holder / f"user-{UID}").is_dir())
+        self.assertFalse((inst / ME).exists(), "the emptied instance goes")
+        self.assertEqual((back()["moved"], private_dirs.plan(having)), ([], {"logins": []}))
+
     def test_private_dirs_refuse_a_nested_directory_outside_the_shared_ones(self):
         tmp = self.w.dir / "tmp"
         for bad in (str(self.w.dir / "elsewhere"), str(tmp / "a" / "b"), "enroot-data"):
@@ -835,8 +878,16 @@ class Works(Base):
         )
 
     def test_private_dirs_move_once_the_ended_sessions_processes_are_gone(self):
-        for seconds, said in ((3, False), (500, True)):
-            with self.subTest(seconds=seconds):
+        """2026-12-09: 20 people's detached tmux outlived the window: logind ends no
+        session it already counts as closing."""
+        wait = mw.SESSION_WAIT
+        for seconds, stuck, took, said in (
+            (3, False, 3, False),
+            (500, False, wait, False),
+            (500, True, wait + mw.KILL_WAIT, True),
+        ):
+            with self.subTest(seconds=seconds, stuck=stuck):
+                self.w.told, self.w.stuck = [], {2001} if stuck else set()
                 self.w.sessions, self.w.dying = (
                     [(2001, "alice"), (2003, "admin1")],
                     {2001: seconds, 2003: 999},
@@ -844,7 +895,8 @@ class Works(Base):
                 run, _ = self.started([self.private()])
                 began = self.w.t
                 run.end_sessions(["admin1"])
-                self.assertEqual(self.w.t - began, min(seconds, mw.SESSION_WAIT))
+                self.assertEqual(self.w.t - began, took)
+                self.assertEqual(self.w.told, [(2001, False)] + [(2001, True)] * (seconds > wait))
                 self.assertEqual(
                     run.notes, ["processes of ended login sessions were still running: alice"] if said else []
                 )

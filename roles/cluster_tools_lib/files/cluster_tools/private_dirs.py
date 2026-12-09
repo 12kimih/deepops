@@ -8,6 +8,8 @@ window's private_dirs work, cluster_tools.maintenance_window).
     migrate(paths, excluded, nested) each person's own top-level entries of the shared
                                      directories moved into their instance, and their
                                      entries of each directory of NESTED
+    give_back(paths, logins)         the way back, for logins that keep the shared
+                                     directories from now on
 
 The PAM profile (pam_namespace in the interactive session stack) is on from the deploy
 and does nothing while no directory is named in namespace.d, so the window writes one
@@ -33,15 +35,32 @@ whole, whoever owns it; each entry in it moves into the same name in its owner's
 instance (/tmp-inst/<login>/enroot-data/user-<uid>), the directory there made as the
 shared one is (its owner and mode). The rename is done through the two directories
 opened without following links, and the instance's one must be that owner's, so an
-entry can only land where it was meant to. Python 3.9 or newer, standard library only.
+entry can only land where it was meant to.
+
+give_back() moves what is in a login's instance into the shared directories. Each open
+login that looks at the instance then has it taken off the directory, so it sees the
+shared one, with the same files under the same paths, and goes on; what it wrote
+meanwhile follows, and the emptied instance goes. A directory both have of one owner is
+merged; any other name the shared directory has already keeps it, the instance's goes
+beside it as NAME.private. As a command, run by PID 1 (systemd-run): in a login the
+shared directories are covered. CONFIG ("-": standard input) is {"paths": [...],
+"logins": [...]}; both print JSON, plan the logins that have an instance.
+
+    login-private-dirs plan|apply CONFIG
+
+Python 3.9 or newer, standard library only.
 """
 
+import json
 import os
 import pwd
 import stat
+import sys
 from functools import partial
 
-from .exits import CannotRun
+from . import config, proc
+from .cli import run_main
+from .exits import CANNOT_RUN, CannotRun
 from .files import write_atomic
 from .ssh_rate import uid_max, uid_min
 
@@ -271,3 +290,131 @@ def migrate(paths, excluded, first_uid=None, owned=PARENT, last_uid=None, nested
         for holder in sorted(h for h in holders if os.path.dirname(h) == path.rstrip("/")):
             _migrate_nested(holder, path, shared, who, out)
     return out
+
+
+_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def _lstat(name, fd):
+    """The lstat of NAME in the directory FD, None when there is none."""
+    try:
+        return os.lstat(name, dir_fd=fd)
+    except FileNotFoundError:
+        return None
+
+
+def _merge(source, target, src, dst, out, skip=()):
+    """Each entry of the directory SOURCE into TARGET (open directories, SRC and DST their
+    paths), but the names of SKIP. A directory both have of one owner is merged; another
+    name TARGET has already keeps it, and ours goes beside it as NAME.private."""
+
+    def move(name, entry, st):
+        there, to = _lstat(name, target), name
+        if there and stat.S_ISDIR(st.st_mode) and stat.S_ISDIR(there.st_mode) and st.st_uid == there.st_uid:
+            inner = os.open(name, _DIR, dir_fd=source)
+            try:
+                into = os.open(name, _DIR, dir_fd=target)
+                try:
+                    _merge(inner, into, entry, os.path.join(dst, name), out)
+                finally:
+                    os.close(into)
+            finally:
+                os.close(inner)
+            os.rmdir(name, dir_fd=source)
+            return
+        n = 1
+        while _lstat(to, target):
+            to = f"{name}.private" + (f".{n}" if n > 1 else "")
+            n += 1
+        os.rename(name, to, src_dir_fd=source, dst_dir_fd=target)
+        out["moved"].append([entry, os.path.join(dst, to)])
+
+    for name in sorted(set(os.listdir(source)) - set(skip)):
+        entry = os.path.join(src, name)
+        _each(entry, out, partial(os.lstat, name, dir_fd=source), partial(move, name, entry))
+
+
+def lookers(theirs, path):
+    """One process of each mount namespace in which the instance THEIRS covers PATH."""
+    out = {}
+    for pid in (p for p in os.listdir("/proc") if p.isdigit()):
+        try:
+            space = os.readlink(f"/proc/{pid}/ns/mnt")
+            if space in out:
+                continue
+            with open(f"/proc/{pid}/mountinfo") as f:
+                # proc(5): field 4 is the mounted directory within its filesystem, 5 where
+                if any(line.split()[3:5] == [theirs, path] for line in f):
+                    out[space] = pid
+        except OSError:  # gone meanwhile
+            continue
+    return sorted(out.values(), key=int)
+
+
+def uncover(pid, path):
+    """Take the instance off PATH in the mount namespace of PID; why not, or ""."""
+    rc, _, err = proc.outcome(
+        ["nsenter", f"--mount=/proc/{pid}/ns/mnt", "umount", "--lazy", path], timeout=60
+    )
+    return "" if rc == 0 else err.strip() or f"exit {rc}"
+
+
+def give_back(paths, logins, owned=PARENT, looking=lookers, take_off=uncover):
+    """What LOGINS have in their instances of PATHS back in the shared directories:
+    {"moved": [[from, to]], "failed": [[what, why]], "uncovered": how many open logins see
+    the shared directory again}."""
+    check_parents(paths, owned)
+    out = {"moved": [], "failed": [], "uncovered": 0}
+    for path in (p.rstrip("/") for p in paths):
+        for login in logins:
+            theirs = instance(path, login)
+            if not os.path.isdir(theirs) or os.path.islink(theirs):
+                continue
+            source, target = os.open(theirs, _DIR), os.open(path, _DIR)
+            try:
+                _merge(source, target, theirs, path, {"moved": out["moved"], "failed": []})
+                for pid in looking(theirs, path):
+                    why = take_off(pid, path)
+                    if why:
+                        out["failed"].append([f"{path} of process {pid}", why])
+                    else:
+                        out["uncovered"] += 1
+                # what an open login wrote until then; what cannot move is named here
+                _merge(source, target, theirs, path, out)
+            finally:
+                os.close(source)
+                os.close(target)
+            try:
+                os.rmdir(theirs)
+            except OSError:  # what stays is listed
+                pass
+    return out
+
+
+def plan(cfg):
+    """The logins that have an instance to give back."""
+    return {"logins": [u for u in cfg["logins"] if any(os.path.isdir(instance(p, u)) for p in cfg["paths"])]}
+
+
+def apply(cfg):
+    return give_back(cfg["paths"], cfg["logins"])
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    commands = {"plan": plan, "apply": apply}
+    if len(argv) != 2 or argv[0] not in commands:
+        print("usage: login-private-dirs plan|apply CONFIG", file=sys.stderr)
+        return CANNOT_RUN
+
+    def run():
+        print(
+            json.dumps(
+                commands[argv[0]](config.require(argv[1], {"paths", "logins"})),
+                indent=1,
+                sort_keys=True,
+            )
+        )
+        return 0
+
+    return run_main("login-private-dirs", run)

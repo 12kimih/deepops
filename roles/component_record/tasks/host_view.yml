@@ -1,0 +1,26 @@
+---
+# Once a play and host: a login can have mounts of its own (pam_namespace, a Slurm job's
+# /tmp). From there the services' /tmp is out of sight and a mount never reaches the
+# host: a portal whose /var/tmp directory was "missing" was about to be reinstalled
+# (2026-12-09). component_record_host_view: true leaves the check out.
+- name: Compare this run's mounts with the host's
+  ansible.builtin.command:
+    argv: [test, "!", -r, /proc/1/ns/mnt, -o, /proc/self/ns/mnt, -ef, /proc/1/ns/mnt]  # only root can tell
+  register: component_record_mounts_view
+  changed_when: false
+  failed_when: component_record_mounts_view.rc > 1
+  check_mode: false  # read-only
+
+- name: Refuse a login with mounts of its own
+  ansible.builtin.assert:
+    that: component_record_mounts_view.rc == 0
+    fail_msg: >-
+      This run's login on {{ inventory_hostname }}
+      has mounts of its own, so this run would not act on the host. Name the account in
+      login_private_dirs_admins and run playbooks/generic/login-private-dirs.yml with
+      -e component_record_host_view=true.
+    quiet: true
+
+- name: Note that it does
+  ansible.builtin.set_fact:
+    component_record_host_view: true

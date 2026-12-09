@@ -7,7 +7,7 @@
 #
 # Only logins: SSH and the console, through PAM's interactive session stack
 # (common-session). sudo and cron run the non-interactive one and keep the caller's
-# view, so an administrator's sudo sees their own /tmp, and services (systemd units, the
+# view; services (systemd units, the
 # Docker daemon, the user's own systemd manager) see the shared one. Each person's
 # sessions share one instance, so tmux and screen attach across logins. A login whose
 # private /tmp cannot be set up proceeds with the shared one: the module is optional,
@@ -22,9 +22,14 @@ login_private_dirs_state: present
 # removes a person's shared memory when their last session ends (RemoveIPC).
 login_private_dirs_paths: [/tmp, /var/tmp]
 
-# Accounts whose logins keep the shared directories: root (sudo -i keeps the caller's)
-# and the service accounts, whose logins are keys with forced commands.
-login_private_dirs_excluded: "{{ ['root'] + system_accounts | list }}"
+# The people who administer the host, deploys included. In a login with its own
+# directories a mount, an unmount or a remount, sudo's too, stays in that login and never
+# reaches the host, and the services' /tmp is out of sight.
+login_private_dirs_admins: []
+# Accounts whose logins keep the shared directories, the ones the host has: root (sudo -i
+# keeps the caller's), the service accounts, whose logins are keys with forced commands,
+# and the administrators. Who joins them gets back what is in their instance.
+login_private_dirs_excluded: "{{ ['root'] + system_accounts | list + login_private_dirs_admins }}"
 
 # The directories of login_private_dirs_paths that hold one directory per person, made
 # by the system so nobody takes another's name (roles/enroot's per-user directories,
