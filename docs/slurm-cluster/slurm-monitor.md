@@ -300,11 +300,19 @@ deploy's repository on its git host). The reference is generated from the rule f
 evidence lists and the comment above the rule), so it cannot fall behind them. Either
 link is left out while its address is empty.
 
-The always-firing `Watchdog` alert proves the whole path works. Point
+The `Watchdog` alert proves the whole path works. Point
 `alertmanager_heartbeat_url` at an external check (for example a healthchecks.io ping
 URL with a 2 minute period and 5 minutes of grace): Alertmanager pings it about every minute,
-and the external service alerts when the pings stop, which covers a dead monitoring host. Without the URL, Watchdog
-is dropped.
+and the external service alerts when the pings stop, which covers a dead monitoring host.
+Watchdog also stops for 15 minutes after Slack refused a notice (an expired token or
+webhook, the bot taken out of the channel; Alertmanager's
+`alertmanager_notifications_failed_total{integration="slack"}`): Slack cannot carry the
+news of its own failure, as `AlertmanagerNotificationsFailing` goes through the receiver
+that fails, so the external check says it. `validate_monitoring.py` names the reasons
+Alertmanager counted (`slack_refused`). Without the URL Watchdog still fires but its
+receiver sends nothing, and a deploy warns of it, as it does when neither
+`alertmanager_slack_api_url` nor `alertmanager_slack_bot` is set (every alert then goes
+nowhere).
 
 Alertmanager groups alerts by `alertname` (one message per kind of alert, naming the
 hosts it fires on; a firing message lists only what still fires), says any change of a group at once

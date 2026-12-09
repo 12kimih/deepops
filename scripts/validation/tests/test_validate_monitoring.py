@@ -139,6 +139,19 @@ class Checks(unittest.TestCase):
         self.assertFalse(result["rules"]["ok"])
         self.assertFalse(result["alerting"]["ok"])
 
+    def test_a_watchdog_stopped_by_slack_says_why(self):
+        # The Watchdog rule stops while Slack refused a notice (rules/monitoring.yml):
+        # the validator fails alerting and names what Alertmanager counted.
+        refused = [{"metric": {"integration": "slack", "reason": "clientError"}}]
+        result = vm.check(FakePrometheus({"up"}, {vm.SLACK_FAILED: refused}))
+        self.assertFalse(result["alerting"]["ok"])
+        self.assertEqual(result["alerting"]["detail"]["slack_refused"], ["clientError"])
+        healthy = vm.check(FakePrometheus({"up"}, {WATCHDOG: [{}]}))["alerting"]
+        self.assertTrue(healthy["ok"])
+        self.assertEqual(healthy["detail"]["slack_refused"], [])
+        rule = next(r for _, r in vm.repo_rules() if r.get("alert") == "Watchdog")
+        self.assertIn(vm.SLACK_FAILED, rule["expr"], "the validator reads the rule's own window")
+
     def test_a_firing_staleness_alert_fails_freshness(self):
         # The rules hold each writer's window; the validator only asks which fire.
         alerts = vm.freshness_alerts()

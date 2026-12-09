@@ -944,7 +944,7 @@ Why: The tool looks every few minutes; when it stops, a window's start goes unse
 
 Heartbeat of the alerting pipeline; not a problem (severity `none`)
 
-Why: Always firing. Alertmanager sends it to an external heartbeat check, which alerts when it stops arriving: the whole monitoring path is down.
+Why: Firing while alerts can reach Slack. Alertmanager sends it to an external heartbeat check (alertmanager_heartbeat_url), which alerts when it stops arriving: the monitoring path is down, or Slack refused a notice within 15 minutes (an expired token, the bot out of the channel). A Slack failure cannot be told through Slack itself: AlertmanagerNotificationsFailing goes through the receiver that fails, so the heartbeat, which does not, stops instead.
 
 ### PrometheusRuleEvaluationFailing
 

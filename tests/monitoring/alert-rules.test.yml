@@ -932,6 +932,36 @@ tests:
             exp_annotations:
               summary: "Heartbeat of the alerting pipeline; not a problem"
 
+  # A notice Slack refused stops the heartbeat for 15 minutes, so the external check says
+  # what Slack itself cannot; another integration's failure (the heartbeat's own webhook)
+  # does not.
+  - name: a slack delivery failure stops the watchdog
+    interval: 1m
+    input_series:
+      - series: 'alertmanager_notifications_failed_total{host="m", instance="m:9093", integration="slack", reason="other"}'
+        values: '0x5 1x40'
+      - series: 'alertmanager_notifications_failed_total{host="m", instance="m:9093", integration="webhook", reason="other"}'
+        values: '0x5 1+1x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: Watchdog
+        exp_alerts:
+          - exp_labels: {severity: none}
+            exp_annotations:
+              summary: "Heartbeat of the alerting pipeline; not a problem"
+      - eval_time: 7m
+        alertname: Watchdog
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: Watchdog
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: Watchdog
+        exp_alerts:
+          - exp_labels: {severity: none}
+            exp_annotations:
+              summary: "Heartbeat of the alerting pipeline; not a problem"
+
   # NVML order and device minor numbers swapped: NVML GPU 0 is /dev/nvidia1, the one
   # Slurm's IDX 1 holds. The busy GPU no job holds is NVML 1, Slurm's nvidia0.
   - name: a busy GPU no Slurm job holds fires; a held one does not

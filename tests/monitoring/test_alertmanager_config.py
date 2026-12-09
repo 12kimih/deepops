@@ -26,6 +26,11 @@ def config(**overrides):
     return yaml.safe_load(render(TEMPLATE, values))
 
 
+def task(name, path="roles/alertmanager/tasks/present.yml"):
+    """The task NAME of the role's PATH."""
+    return next(t for t in load(path) if same_name(t.get("name"), name))
+
+
 def slack(cfg):
     return {r["name"]: r.get("slack_configs") for r in cfg["receivers"] if r["name"].startswith("slack")}
 
@@ -207,8 +212,33 @@ class Transport(unittest.TestCase):
         )
         self.assertLessEqual(2 * app.ALERTS_EVERY, min(intervals))
 
-    def test_neither_leaves_slack_out(self):
+    def test_neither_leaves_slack_out_and_a_deploy_says_so(self):
+        """Without a transport the receivers carry no Slack and every alert goes nowhere,
+        which a deploy warns of every time, never silently (the review of 2026-12-10)."""
         self.assertEqual(set(slack(config()).values()), {None})
+        warn = task("Warn that alerts go nowhere")
+        self.assertIn("msg", warn["warn"])
+        for bot, url, warned in (
+            (False, "", True),
+            (True, "", False),
+            (False, "https://hooks.example/x", False),
+        ):
+            with self.subTest(bot=bot, url=url):
+                self.assertEqual(
+                    condition(
+                        warn["when"], {"alertmanager_slack_bot": bot, "alertmanager_slack_api_url": url}
+                    ),
+                    warned,
+                )
+
+    def test_a_deploy_says_when_no_heartbeat_watches(self):
+        """The heartbeat is all that tells of a dead monitoring host or a Slack that
+        refuses the notices (the Watchdog rule): a deploy without one warns."""
+        warn = task("Warn that nothing outside watches the alerts")
+        self.assertTrue(condition(warn["when"], {"alertmanager_heartbeat_url": ""}))
+        self.assertFalse(condition(warn["when"], {"alertmanager_heartbeat_url": "https://hc.example/ping/x"}))
+        (heartbeat,) = [r for r in config()["receivers"] if r["name"] == "heartbeat"]
+        self.assertEqual(set(heartbeat), {"name"}, "routed, and sent nowhere")
 
     def test_the_bot_needs_its_token(self):
         check = next(

@@ -2,10 +2,14 @@
 groups:
   - name: monitoring
     rules:
-      # Always firing. Alertmanager sends it to an external heartbeat check, which
-      # alerts when it stops arriving: the whole monitoring path is down.
+      # Firing while alerts can reach Slack. Alertmanager sends it to an external
+      # heartbeat check (alertmanager_heartbeat_url), which alerts when it stops
+      # arriving: the monitoring path is down, or Slack refused a notice within 15
+      # minutes (an expired token, the bot out of the channel). A Slack failure cannot
+      # be told through Slack itself: AlertmanagerNotificationsFailing goes through the
+      # receiver that fails, so the heartbeat, which does not, stops instead.
       - alert: Watchdog
-        expr: vector(1)
+        expr: vector(1) unless on () (increase(alertmanager_notifications_failed_total{integration="slack"}[15m]) > 0)
         labels: {severity: none}
         annotations:
           summary: "Heartbeat of the alerting pipeline; not a problem"

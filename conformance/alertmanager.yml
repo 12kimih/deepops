@@ -16,6 +16,7 @@ upstreams:
       - {url: https://github.com/prometheus/alertmanager/blob/v0.35.0/cli/check_config.go, title: amtool check-config source, read: 2026-12-06}
       - {url: https://prometheus.io/docs/operating/security/, title: Prometheus security model (Alertmanager), read: 2026-12-06}
       - {url: https://github.com/prometheus/alertmanager/releases/tag/v0.35.1, title: "Release notes v0.35.1 (read through the GitHub releases API)", read: 2026-12-06}
+      - {url: https://github.com/prometheus/alertmanager/blob/v0.35.0/notify/metrics.go, title: "notify/metrics.go (the notification counters and their labels)", read: 2026-12-10}
     requirements:
       - id: idle-timeout-fix
         text: 'v0.35.1: "Raise the HTTP server idle timeout from 90s to 6m so it outlasts the 5m client idle timeout used by Prometheus, avoiding failed alert POSTs on connections closed by the server." Not observed yet (no notification errors in 7 days).'
@@ -56,6 +57,11 @@ upstreams:
         text: The Slack receiver fields slack_app_token, slack_app_url, update_message and post_updates_to_thread exist in v0.35.0.
         source: https://github.com/prometheus/alertmanager/blob/v0.35.0/docs/configuration.md
         code: [roles/alertmanager/templates/alertmanager.yml.j2#update_message]
+        verdict: conforms
+      - id: failed-notifications-metric
+        text: 'alertmanager_notifications_failed_total, "The total number of failed notifications.", has the labels integration and reason (receiver_name only under the receiver-names-in-metrics feature flag, off here); InitializeFor makes every (integration, reason) series of the integrations it knows, slack among them, at 0 when it starts, so increase() sees the first failure. The Watchdog rule stops on it, so a refused Slack notice silences the external heartbeat.'
+        source: https://github.com/prometheus/alertmanager/blob/v0.35.0/notify/metrics.go
+        code: [roles/alertmanager/defaults/main.yml#alertmanager_heartbeat_url, scripts/validation/validate_monitoring.py#SLACK_FAILED]
         verdict: conforms
       - id: routing
         text: Routing, grouping and inhibition are valid (amtool-checked); a repeat_interval that is not a multiple of group_interval is "rounded up to the next multiple of the group_interval", which the backlog route relies on.

@@ -71,8 +71,9 @@ slurm_ha_state_save_location: "/sw/slurm"
 # Alertmanager incoming webhook; it posts to the channel chosen when it was created.
 #alertmanager_slack_api_url: "https://hooks.slack.com/services/T000/B000/XXXX"  # example
 # Dead man's switch: ping URL of an external check (e.g. healthchecks.io) that alerts
-# when the always-firing Watchdog alert stops arriving. Alertmanager pings about every
-# minute; give the check a 2 minute period (headroom for jitter) and 5 minutes of grace.
+# when the Watchdog alert stops arriving: the monitoring host is down, or Slack refused a
+# notice within 15 minutes. Alertmanager pings about every minute; give the check a 2
+# minute period (headroom for jitter) and 5 minutes of grace. Empty: a deploy warns.
 #alertmanager_heartbeat_url: ""
 # Alerts acknowledged until a day, each kept as a silence by deepops (roles/alertmanager):
 # a known issue waiting for its fix stops repeating and is listed; never a silence by hand.

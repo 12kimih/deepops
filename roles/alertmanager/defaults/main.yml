@@ -19,7 +19,11 @@ alertmanager_slack_api_url: ""
 # invite it, then turn this on. The channel: slack_alert_channel (roles/slack_defaults).
 alertmanager_slack_bot: false
 # External dead man's switch (e.g. a healthchecks.io ping URL) fed by the Watchdog
-# alert. Empty drops Watchdog.
+# alert, which fires while alerts can reach Slack (roles/prometheus rules/monitoring.yml):
+# the pings stop when the monitoring host, Prometheus or Alertmanager is down, and for 15
+# minutes after Slack refused a notice. Empty: Watchdog still fires and is routed to the
+# heartbeat receiver, which then sends nothing, so nothing outside notices either; a
+# deploy says so.
 alertmanager_heartbeat_url: ""
 # Grafana's address: linked from each Slack alert title, and before each alert's own
 # dashboard (its `dashboard` annotation, over the alert's time); empty drops both links.

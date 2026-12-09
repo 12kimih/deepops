@@ -22,9 +22,11 @@ MAX_STEPS = 1500
 # stalled, 2026-12-02 14:45-15:00) made the alerts on that host's series resolve and
 # fire again, each time a new Slack message. Rule files are installed as written and
 # read as written by promtool, the smoke test and the dashboards' checks, so the value
-# is in each alert; this is the one it must be. Watchdog never resolves.
+# is in each alert; this is the one it must be. Watchdog is the heartbeat.
 KEEP_FIRING_FOR = "15m"
-KEEP_FIRING_EXEMPT = {"Watchdog": "always firing: the heartbeat, its absence is the alert"}
+KEEP_FIRING_EXEMPT = {
+    "Watchdog": "the heartbeat, its absence is the alert: held, it would hide a Slack failure"
+}
 # A symptom of one lasting cause fires and resolves once an episode, hours apart, and
 # Alertmanager has no quiet time after a resolve: each episode was a new message. Such
 # an alert keeps firing longer, so a run of episodes is one message; its resolved
@@ -230,6 +232,32 @@ class AlertRuleTests(unittest.TestCase):
                     key = (frozenset(metrics), tuple(sorted(numbers)), severity)
                     seen.setdefault(key, []).append(f"{path.name}:{rule['alert']}")
         self.assertEqual([names for names in seen.values() if len(names) > 1], [])
+
+
+class Watchdog(unittest.TestCase):
+    """The heartbeat stops while Slack refuses the notices (the review of 2026-12-10):
+    AlertmanagerNotificationsFailing goes through the receiver that fails, so only the
+    external check can say it. The metric and its labels are Alertmanager 0.35's
+    (notify/metrics.go: notifications_failed_total, labels integration and reason, made
+    at 0 for each integration it knows); promtool runs the case in alert-rules.test.yml."""
+
+    def test_the_heartbeat_stops_on_a_slack_failure(self):
+        (rule,) = [r for g in all_groups() for r in g["rules"] if r.get("alert") == "Watchdog"]
+        self.assertEqual(
+            rule["expr"],
+            'vector(1) unless on () (increase(alertmanager_notifications_failed_total{integration="slack"}[15m]) > 0)',
+        )
+        self.assertNotIn("keep_firing_for", rule, "held, the heartbeat would ping on through a failure")
+        self.assertNotIn("for", rule)
+
+    def test_the_failing_alert_reads_the_same_counter(self):
+        (rule,) = [
+            r
+            for g in all_groups()
+            for r in g["rules"]
+            if r.get("alert") == "AlertmanagerNotificationsFailing"
+        ]
+        self.assertIn("alertmanager_notifications_failed_total", rule["expr"])
 
 
 if __name__ == "__main__":

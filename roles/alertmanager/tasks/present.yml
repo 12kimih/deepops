@@ -59,6 +59,25 @@
       the webhook (alertmanager_slack_api_url).
     quiet: true
 
+# What leaves the alerts unheard, said at every deploy while it lasts: neither transport
+# leaves the Slack receivers empty (every alert goes nowhere), and without a heartbeat
+# nothing outside notices a dead monitoring host or a Slack that refuses the notices
+# (the Watchdog rule, roles/prometheus rules/monitoring.yml).
+- name: Warn that alerts go nowhere
+  warn:
+    msg: >-
+      Neither alertmanager_slack_bot nor alertmanager_slack_api_url is set: Alertmanager
+      sends every alert nowhere. Set one (docs/slurm-cluster/slurm-monitor.md, Alertmanager).
+  when: not alertmanager_slack_bot | bool and alertmanager_slack_api_url | length == 0
+
+- name: Warn that nothing outside watches the alerts
+  warn:
+    msg: >-
+      alertmanager_heartbeat_url is empty: nobody hears of a dead monitoring host or of
+      Slack refusing the alerts. Point it at an external check (e.g. a healthchecks.io
+      ping URL; docs/slurm-cluster/slurm-monitor.md).
+  when: alertmanager_heartbeat_url | length == 0
+
 # Every reminder interval a route sets stays below the notification log's retention, or
 # the notice repeats when its log entry expires instead (alertmanager_data_retention_hours).
 - name: Check the notification log outlasts every reminder interval

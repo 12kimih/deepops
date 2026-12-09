@@ -12,7 +12,9 @@ Checks:
   rules        every rule the repository ships is loaded and every rule group evaluates
                without error (one missing is a rollout gap: deploy prometheus.yml).
   alerting     an Alertmanager is attached and the Watchdog alert reaches it (the
-               always-firing alert that proves the alert path end to end).
+               alert that proves the alert path end to end). Watchdog stops for 15
+               minutes after Slack refused a notice; slack_refused names the reasons
+               Alertmanager counted then (an expired token, the bot not in the channel).
   metrics      every metric the repository's alert rules and dashboards read exists,
                except those that may be absent (ABSENT_OK, by why). A metric missing while
                others from its exporter exist is a rollout gap: a newer rule or
@@ -36,6 +38,8 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+# The notices Slack refused within the Watchdog rule's window (rules/monitoring.yml).
+SLACK_FAILED = 'increase(alertmanager_notifications_failed_total{integration="slack"}[15m]) > 0'
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "scripts/deepops"))
 from cluster_tools import metrics as slurm_metrics  # noqa: E402
@@ -280,10 +284,17 @@ def check(prom):
 
     managers = prom.get("/api/v1/alertmanagers")["data"]["activeAlertmanagers"]
     watchdog = prom.query('ALERTS{alertname="Watchdog", alertstate="firing"}')
+    # The Watchdog rule stops while Slack refused a notice within its window: say so, so a
+    # silent Watchdog is told apart from a broken alert path.
+    refused = prom.query(SLACK_FAILED)
     record(
         "alerting",
         bool(managers) and bool(watchdog),
-        {"alertmanagers": len(managers), "watchdog_firing": bool(watchdog)},
+        {
+            "alertmanagers": len(managers),
+            "watchdog_firing": bool(watchdog),
+            "slack_refused": sorted(r["metric"].get("reason", "") for r in refused),
+        },
     )
 
     # Names with samples now: without a start the API lists every name in the retained
