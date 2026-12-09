@@ -35,7 +35,7 @@ alertmanager_runbook_url: ""
 # name), matchers ({label: value}, optional; equality only), until (a day, YYYY-MM-DD;
 # the silence ends at its end, and the alert comes back if it still fires) and reason.
 # A silence made by hand is never touched, but counted and alerted on (AlertSilencedByHand).
-#   - {alert: RaidCacheUnprotected, matchers: {host: node1}, until: 2026-01-31, reason: "CacheVault on order"}
+#   - {alert: RaidCacheUnprotected, matchers: {host: node1}, until: <YYYY-MM-DD>, reason: "CacheVault on order"}
 alertmanager_acknowledged: []
 # How far ahead an until may be, in days: an acknowledgement lasts as long as its reason,
 # and is renewed if the reason lasts longer.

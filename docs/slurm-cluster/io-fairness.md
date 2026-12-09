@@ -73,9 +73,9 @@ that record.
 
 A person holds a measured disk (`user_mount:disk_share:heavy`) while their share over
 the last 15 minutes is `slurm_usage_report_io_share` (0.4; the Prometheus host
-publishes it as `deepops_io_heavy_share`) or more and a client of that export was slow
-in those minutes (`host_mount_operation:nfs_response_seconds:slow`, the judgement
-`NfsClientSlow` fires on). The symptom, not the disk's own figures, decides: a disk
+publishes it as `deepops_io_heavy_share`) or more and `slurm_usage_report_io_slow_nodes` clients of that export (1 by default)
+were slow at once in those minutes (`host_mount_operation:nfs_response_seconds:slow`,
+the judgement `NfsClientSlow` fires on). The symptom, not the disk's own figures, decides: a disk
 that keeps up (its write cache on) holds nobody however much one person writes. That
 state has one name in every text, "I/O 과다 점유" (`vocab.IO_OVER`, the glossary's;
 owner 2026-12-05), and every text says it in figures, from one place
@@ -198,7 +198,8 @@ told the users of a hot node's top three jobs however little theirs was.
 
 To choose the levels, replay them over what Prometheus kept: count, per person, the
 5-minute samples where the 15-minute mean of `user_mount:disk_share:ratio5m` is at the
-level while `mount:nfs_slow_hosts:count` was above 0, within each 3 hours. A level is
+level while `mount:nfs_slow_hosts:count` was at `slurm_usage_report_io_slow_nodes` or more,
+within each 3 hours (`scripts/deepops/nfs_stalls.py` replays exactly this). A level is
 right when it names the people an operator would have called, and nobody on a day
 without one.
 

@@ -382,7 +382,7 @@ is acknowledged in the config, not with a silence made by hand nor a longer inte
 
 ```yaml
 alertmanager_acknowledged:
-  - {alert: HostDown, matchers: {host: <host>}, until: 2026-01-31, reason: "<why>"}
+  - {alert: HostDown, matchers: {host: <host>}, until: <YYYY-MM-DD>, reason: "<why>"}
 ```
 
 `playbooks/slurm-cluster/alertmanager.yml` makes each a silence deepops owns

@@ -45,7 +45,7 @@ slurm_usage_report_prometheus_url: "http://localhost:{{ prometheus_port }}"
 # roles/slurm_usage_report_defaults, which `usage` reads too (cluster_tools.rules).
 # The owners of such jobs get a DM, once per person for all of them, when a job of
 # theirs first turns idle, then by the resource tier while any stays idle
-# (slurm_usage_report_notice_repeat_hours): the cancel below bounds how long that goes
+# (slurm_usage_report_notice_repeat_hours): the cancel (cancel_after_hours) bounds how long that goes
 # on. The day message's hourly line names them as text.
 # Each DM of the rule states its criterion, what was measured of each job and when a
 # cancel follows (cluster_tools.usage_report.idle_text): the words are the tool's, as

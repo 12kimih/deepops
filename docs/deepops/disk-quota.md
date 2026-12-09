@@ -33,8 +33,8 @@ period that turns into a refusal days later.
 
 The file count follows the space: where a limit names no `inode_hard`, it is
 `block_hard`'s TiB times `disk_quota_inodes_per_tib` (0 by default: none), to two
-significant figures, so people are told a figure they can read (50G at 5000000 per TiB:
-240000, not 244140). An `inode_hard` given beside a `block_hard` goes with that space: a
+significant figures, so people are told a figure they can read (50G at 3000000 per TiB:
+150000, not 146484). An `inode_hard` given beside a `block_hard` goes with that space: a
 role or a person setting a larger `block_hard` over it sets its own `inode_hard` too,
 or the roster is refused. Millions of
 small files slow the file server's metadata for everyone, and every scan and backup of
