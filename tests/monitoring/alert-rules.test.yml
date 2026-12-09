@@ -980,6 +980,8 @@ tests:
       # Any file name: the rules read the timestamp the writer puts in the file.
       - series: 'slurm_metrics_updated_timestamp_seconds{host="m", instance="m:9100"}'
         values: '0+60x30'
+      - series: 'slurm_metrics_max_age_seconds{host="m", instance="m:9100"}'
+        values: '300x30'
       # Whose process it is (roles/host_evidence: nvidia-smi's processes in no job, by
       # Slurm's device): a person's is told to them, root's (a diagnostic) to no one.
       - series: 'host_evidence_gpu_process_bytes{host="n1", instance="n1:9100", device="nvidia0", user="kim", process="python"}'
@@ -1148,6 +1150,8 @@ tests:
         values: '1x30'
       - series: 'slurm_metrics_updated_timestamp_seconds{host="m", instance="m:9100"}'
         values: '0+60x30'
+      - series: 'slurm_metrics_max_age_seconds{host="m", instance="m:9100"}'
+        values: '300x30'
     alert_rule_test:
       - eval_time: 5m
         alertname: GpuStuck
@@ -1193,6 +1197,8 @@ tests:
         values: '1x30'
       - series: 'slurm_metrics_updated_timestamp_seconds{host="m", instance="m:9100"}'
         values: '0+60x30'
+      - series: 'slurm_metrics_max_age_seconds{host="m", instance="m:9100"}'
+        values: '300x30'
     alert_rule_test:
       - eval_time: 20m
         alertname: GpuStuck
@@ -1338,6 +1344,8 @@ tests:
         values: '0x30'
       - series: 'slurm_metrics_updated_timestamp_seconds{host="m", instance="m:9100"}'
         values: '0x30'
+      - series: 'slurm_metrics_max_age_seconds{host="m", instance="m:9100"}'
+        values: '300x30'
       - series: 'node_textfile_scrape_error{host="m", instance="m:9100"}'
         values: '0x30'
     alert_rule_test:
@@ -1354,7 +1362,9 @@ tests:
               summary: "Slurm GPU allocation data on m is stale or unreadable"
               description: >-
                 `systemctl status slurm-gpu-metrics` and `journalctl -u slurm-gpu-metrics`
-                on the host say why; GpuBusyWithoutJob is off meanwhile.
+                on the host say why; GpuBusyWithoutJob is off meanwhile. A writer that
+                publishes no slurm_metrics_max_age_seconds predates it: rerun the
+                slurm_metrics play there.
 
   - name: a GPU node whose DCGM lacks the minor number warns; one with it does not
     interval: 1m
@@ -1448,11 +1458,69 @@ tests:
               summary: "The container store cleanup on n1 cannot tell when enroot stores were last read"
               description: "The filesystem of the enroot stores is mounted noatime, so no store is removed as unused: mount it relatime (host_baseline_mount_options). `journalctl -u container-storage-gc` names the mount."
 
+  - name: a longer allocation interval keeps the data fresh by the age its writer publishes
+    interval: 1m
+    input_series:
+      # Written every 10 minutes, stale past 50 (roles/slurm_metrics): a fixed 300 s read
+      # it as stale for half of every interval and kept GpuBusyWithoutJob from firing.
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{host="n1", instance="n1:9400", gpu="0", device="nvidia0"}'
+        values: '1x40'
+      - series: 'DCGM_FI_DEV_GPU_MINOR_NUMBER{host="n1", instance="n1:9400", gpu="0", device="nvidia0"}'
+        values: '0x40'
+      - series: 'slurm_metrics_updated_timestamp_seconds{host="m", instance="m:9100"}'
+        values: '0x9 600x9 1200x9 1800x9 2400'
+      - series: 'slurm_metrics_max_age_seconds{host="m", instance="m:9100"}'
+        values: '3000x40'
+      - series: 'node_textfile_scrape_error{host="m", instance="m:9100"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 38m
+        alertname: SlurmGpuMetricsStale
+        exp_alerts: []
+      - eval_time: 38m
+        alertname: GpuBusyWithoutJob
+        exp_alerts:
+          - exp_labels: {severity: warning, host: n1, gpu: "0", device: nvidia0}
+            exp_annotations:
+              person_alert: GpuProcessOutsideJob
+              evidence: "Busy: 100%. Processes in no job: none. Memory in use: no data. Power: no data. Last held by: no job in 6h. Slurm state: no data."
+              dashboard: "d/gpu-nodes?var-hostname=n1&"
+              summary: "GPU nvidia0 on n1 is 100% busy with no Slurm job holding it"
+              description: >-
+                A process outside Slurm, or one left behind by a finished job: the evidence
+                names it where one holds memory on the card (its owner is told by DM,
+                GpuProcessOutsideJob). With none listed, as root on the host
+                `fuser -v /dev/nvidia*` finds it; a GPU reset or reboot clears a hung one.
+
+  - name: a writer that publishes no max age is said, never trusted
+    interval: 1m
+    input_series:
+      - series: 'slurm_metrics_updated_timestamp_seconds{host="m", instance="m:9100"}'
+        values: '0x15'
+      - series: 'node_textfile_scrape_error{host="m", instance="m:9100"}'
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: SlurmGpuMetricsStale
+        exp_alerts:
+          - exp_labels: {severity: warning, host: m, instance: m:9100}
+            exp_annotations:
+              evidence: "Last written: 12m 0s ago. Textfile errors: 0. Units: no data. Host up for: no data."
+              dashboard: "d/slurm-gpu-allocation?"
+              summary: "Slurm GPU allocation data on m is stale or unreadable"
+              description: >-
+                `systemctl status slurm-gpu-metrics` and `journalctl -u slurm-gpu-metrics`
+                on the host say why; GpuBusyWithoutJob is off meanwhile. A writer that
+                publishes no slurm_metrics_max_age_seconds predates it: rerun the
+                slurm_metrics play there.
+
   - name: a textfile error elsewhere does not call the Slurm allocation data stale
     interval: 1m
     input_series:
       - series: 'slurm_metrics_updated_timestamp_seconds{host="ctl", instance="ctl:9100"}'
         values: '0+60x15'
+      - series: 'slurm_metrics_max_age_seconds{host="ctl", instance="ctl:9100"}'
+        values: '300x15'
       - series: 'node_textfile_scrape_error{host="ctl", instance="ctl:9100"}'
         values: '0x15'
       - series: 'node_textfile_scrape_error{host="n1", instance="n1:9100"}'
@@ -1646,6 +1714,8 @@ tests:
         values: '1x30'
       - series: 'slurm_metrics_updated_timestamp_seconds{host="m", instance="m:9100"}'
         values: '0+60x30'
+      - series: 'slurm_metrics_max_age_seconds{host="m", instance="m:9100"}'
+        values: '300x30'
     alert_rule_test:
       - eval_time: 20m
         alertname: GpuBusyWithoutJob
@@ -1660,6 +1730,8 @@ tests:
         values: '1x30'
       - series: 'slurm_metrics_updated_timestamp_seconds{host="n2", instance="n2:9100"}'
         values: '0+60x30'
+      - series: 'slurm_metrics_max_age_seconds{host="n2", instance="n2:9100"}'
+        values: '300x30'
       - series: 'node_systemd_unit_state{host="n1", instance="n1:9100", name="egress-policy-metrics.service", state="inactive"}'
         values: '1x30'
       - series: 'node_systemd_unit_state{host="n2", instance="n2:9100", name="egress-policy-metrics.service", state="inactive"}'

@@ -2,9 +2,12 @@
 
 import json
 import re
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+import yaml
 
 from common import HERE, load, run_tool
 from cluster_tools import metrics, slurm_backup
@@ -132,6 +135,30 @@ class WriteTests(unittest.TestCase):
             self.assertEqual(r.returncode, 3)
             self.assertEqual(path.read_text(), "previous\n")
             self.assertEqual(run_tool("metrics").returncode, 2)
+
+    def test_the_file_says_how_old_it_may_grow(self):
+        # The alerts compared the data's age with a fixed 300 s: a 5-minute timer turned
+        # GpuBusyWithoutJob off between runs, a 10-minute one kept the data stale forever.
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "slurm_gpu.prom"
+            self.assertEqual(run_tool("metrics", "--max-age", "1500", str(path)).returncode, 0)
+            self.assertIn("\nslurm_metrics_max_age_seconds{} 1500\n", path.read_text())
+            self.assertEqual(run_tool("metrics", str(path)).returncode, 0)
+            self.assertIn("\nslurm_metrics_max_age_seconds{} 300\n", path.read_text())
+            for bad in (["--max-age"], ["--max-age", "0", str(path)], ["--max-age", "5m", str(path)]):
+                self.assertEqual(run_tool("metrics", *bad).returncode, 2, bad)
+
+    def test_the_role_publishes_its_intervals_age(self):
+        sys.path.insert(0, str(HERE.parent / "lib"))
+        from ansible_yaml import render
+
+        role = HERE.parents[1] / "roles/slurm_metrics"
+        unit = (role / "templates/slurm-gpu-metrics.service.j2").read_text()
+        self.assertIn("--max-age {{ _slurm_metrics_max_age }}", unit)
+        vars_ = yaml.safe_load((role / "vars/main.yml").read_text())
+        for interval, age in (("60s", 300), ("10", 300), ("2min", 600), ("5 min", 1500), ("10m", 3000)):
+            values = {**vars_, "slurm_metrics_interval": interval}
+            self.assertEqual(int(render(vars_["_slurm_metrics_max_age"], values)), age, interval)
 
     def test_a_file_error_is_not_blamed_on_slurm(self):
         with tempfile.TemporaryDirectory() as d:

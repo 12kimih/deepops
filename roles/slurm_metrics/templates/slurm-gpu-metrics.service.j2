@@ -8,7 +8,9 @@ Type=oneshot
 TimeoutStartSec=50
 # The directory may sit on /run, which is empty after a boot.
 ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
-ExecStart={{ slurm_metrics_command }} {{ node_exporter_prom_dir }}/{{ slurm_metrics_textfile }}
+# The age past which the alerts read the data as stale, published beside it, so the
+# alerts hold for any interval (roles/slurm_metrics/vars).
+ExecStart={{ slurm_metrics_command }} --max-age {{ _slurm_metrics_max_age }} {{ node_exporter_prom_dir }}/{{ slurm_metrics_textfile }}
 ProtectSystem=full
 PrivateTmp=true
 NoNewPrivileges=true

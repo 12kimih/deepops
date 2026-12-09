@@ -15,3 +15,11 @@ slurm_metrics_service_items:
   - "file:/etc/systemd/system/{{ slurm_metrics_svc_name }}.service"
   - "file:{{ slurm_metrics_command }}"
   - "file:{{ node_exporter_prom_dir }}/{{ slurm_metrics_textfile }}"
+# The interval in seconds (it is a systemd span of seconds or minutes, tasks/present.yml
+# checks), and the age past which the allocation data is stale: five missed runs, never
+# under five minutes (a scrape and a run apart from each other). Published with the data
+# (slurm_metrics_max_age_seconds), which the alerts compare with (rules/slurm.yml).
+_slurm_metrics_interval_seconds: >-
+  {{ (slurm_metrics_interval | string | regex_search('[0-9]+') | int)
+     * (60 if slurm_metrics_interval | string is search('m') else 1) }}
+_slurm_metrics_max_age: "{{ [300, 5 * (_slurm_metrics_interval_seconds | int)] | max }}"
