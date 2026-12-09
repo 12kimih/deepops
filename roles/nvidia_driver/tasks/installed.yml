@@ -1,0 +1,20 @@
+---
+# The driver's packages on the host (nvidia_driver_found), by the patterns it owns
+# (vars/main.yml): the package manager resolves them; on Debian one not installed ("?n")
+# drops out and one removed but not purged ("rc") counts.
+- name: Find the driver's packages on the host
+  ansible.builtin.command:
+    argv: >-
+      {{ (['dpkg-query', '-W', '-f', '${db:Status-Abbrev} ${binary:Package}\n']
+          if ansible_facts.os_family == 'Debian' else ['rpm', '-qa', '--qf', '%{NAME}\n'])
+         + nvidia_driver_packages_owned }}
+  register: nvidia_driver_query
+  changed_when: false
+  failed_when: nvidia_driver_query.rc > 1
+  check_mode: false  # read-only; --check needs the result
+
+- name: Note the driver's packages on the host
+  ansible.builtin.set_fact:
+    nvidia_driver_found: >-
+      {{ nvidia_driver_query.stdout_lines | dpkg_packages('known')
+         if ansible_facts.os_family == 'Debian' else nvidia_driver_query.stdout_lines | unique }}

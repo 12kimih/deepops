@@ -11,7 +11,7 @@
   ansible.builtin.include_tasks: ubuntu.yml
   when: ansible_facts.distribution == 'Ubuntu'
 
-- name: Install the NVIDIA driver (RHEL/Rocky)
+- name: Install the NVIDIA driver (RHEL family)
   ansible.builtin.include_tasks: redhat.yml
   when: ansible_facts.os_family == 'RedHat'
 
@@ -136,9 +136,11 @@
     - nvidia_driver_reboot_pending.stat.exists | default(false)
 
 # NVIDIA recommends the persistence daemon (not the legacy `nvidia-smi -pm 1`) with
-# persistence mode on. The distribution units do not give that: Ubuntu's runs
-# --no-persistence-mode, stops when unneeded and cannot be enabled (no [Install]). The
-# role owns the unit (/etc/systemd/system takes precedence), after NVIDIA's template.
+# persistence mode on. Ubuntu's unit does not give that: it runs --no-persistence-mode,
+# stops when unneeded and cannot be enabled (no [Install]). NVIDIA's RPM unit (Rocky)
+# runs it with persistence mode on, as its own user, enabled by a preset, but like
+# Ubuntu's starts without waiting for the GPUs' device files. The role owns one unit for
+# every platform (/etc/systemd/system takes precedence), after NVIDIA's template.
 # https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/post-installation-actions.html
 # https://github.com/NVIDIA/nvidia-persistenced/blob/main/init/systemd/nvidia-persistenced.service.template
 - name: Own the persistence daemon's unit, persistence mode on

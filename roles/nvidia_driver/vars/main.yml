@@ -46,6 +46,11 @@ _nvidia_driver_packages:
     - libnvidia-nscq*
     - nvidia-imex*
     - libnvsdm*
+    - libnvidia-cfg*
+    - libnvidia-fbc*
+    - libnvidia-gpucomp*
+    - libnvidia-ml*
+    - nvlink5*
 # The branch as the Canonical archive names its packages (580-server, or 580).
 nvidia_driver_ubuntu_branch: "{{ nvidia_driver_branch ~ ('-server' if nvidia_driver_server_branch | bool else '') }}"
 # Whether the installed driver renders: every driver but the Ubuntu archive's headless set.
@@ -69,3 +74,66 @@ nvidia_driver_module_on_disk: >-
 # The archive-only pin (tasks/ubuntu.yml), named to be read after every other pin
 # (apt reads preferences.d in name order and a version takes the first record matching it).
 nvidia_driver_archive_pin: /etc/apt/preferences.d/zz-deepops-nvidia-driver
+
+# A driver install never brings a kernel: a new kernel comes on every node at once, in the
+# maintenance upgrade, which brings the driver's modules for it (repo_package refuse, by
+# the family's kernel image packages).
+_nvidia_driver_kernel_images:
+  Debian: ["linux-image-"]
+  RedHat: ['kernel(-\w+)?-core$']
+nvidia_driver_kernel_images: "{{ _nvidia_driver_kernel_images[ansible_facts.os_family] }}"
+nvidia_driver_kernel_refusal: >-
+  a new kernel comes on every node at once, in the maintenance upgrade
+  (playbooks/utilities/apt-upgrade.yml), which brings the driver's modules for it; run
+  that, then this playbook
+
+# Rocky Linux (tasks/redhat.yml), as the Driver Installation Guide's Rocky Linux section
+# gives it (conformance/nvidia_driver.yml). The branch is a DNF module stream where NVIDIA's
+# repository has them ("DNF module enablement ... only for the following distributions:
+# Rocky Linux 8, Rocky Linux 9") and a version lock where it is flat (Rocky Linux 10;
+# kernel-modules.html, table 5).
+nvidia_driver_rhel_module_streams: "{{ ansible_facts.distribution_major_version | int < 10 }}"
+# "<branch>-open" for the open modules, "<branch>-dkms" for the proprietary ones (the
+# guide's "Example DKMS streams"), or nvidia_driver_rhel_module_stream as given.
+nvidia_driver_rhel_stream: >-
+  {{ nvidia_driver_rhel_module_stream
+     or 'nvidia-driver:' ~ nvidia_driver_branch ~ ('-open' if nvidia_driver_kernel_modules == 'open' else '-dkms') }}
+# The full driver's metapackage: nvidia-open (open modules) or cuda-drivers (proprietary).
+nvidia_driver_rhel_target: >-
+  {{ nvidia_driver_rhel_package or ('nvidia-open' if nvidia_driver_kernel_modules == 'open' else 'cuda-drivers') }}
+# DKMS builds the modules on the node, from the running kernel's headers and EPEL's dkms:
+# on every stream but a precompiled one ("<branch>" or "latest", modules prebuilt for the
+# RHEL kernels, which "do not require kernel headers or DKMS"), and always on Rocky 10,
+# whose precompiled modules are Red Hat's (a RHEL subscription's Extensions repository).
+nvidia_driver_rhel_dkms: >-
+  {{ not nvidia_driver_rhel_module_streams | bool or nvidia_driver_rhel_stream is search('-(open|dkms)$') }}
+# The running kernel's headers and development packages, by the metapackage the guide
+# names (kernel-devel-matched, kernel-64k-devel-matched for the 64k kernel on aarch64), at
+# the running kernel's version: unversioned it is the newest, which brings a newer kernel
+# when the node runs an older one.
+nvidia_driver_rhel_kernel_devel: >-
+  {{ ('kernel-64k-devel-matched-' if ansible_facts.kernel is search('\+64k$') else 'kernel-devel-matched-')
+     ~ (ansible_facts.kernel | regex_replace('\+64k$', '')) }}
+# Fabric Manager, NSCQ, NVSDM and IMEX, as the guide's NVSwitch section lists them: on a
+# stream, through 615 its fm profile, from 620 the packages NVIDIA releases apart from the
+# driver (libnvsdm on x86_64 only); on Rocky 10 the four by name, held to the branch by
+# the lock.
+nvidia_driver_rhel_fabricmanager_packages: >-
+  {{ (['@' ~ nvidia_driver_rhel_stream ~ '/fm'] if nvidia_driver_branch | int <= 615
+      else ['nvidia-fabricmanager-direct', 'libnvidia-nscq', 'nvidia-imex-direct']
+           + (['libnvsdm'] if ansible_facts.architecture == 'x86_64' else []))
+     if nvidia_driver_rhel_module_streams | bool
+     else ['nvidia-fabricmanager', 'libnvidia-nscq', 'libnvsdm', 'nvidia-imex'] }}
+# Rocky 10: what the lock holds to the branch, as dnf package specs. "Make sure every
+# package that you want to lock onto a specific branch has the appropriate line": the
+# ones NVIDIA's own lock command selects (dnf versionlock *nvidia*<branch>*) and each the
+# role names (cuda-drivers and libnvsdm carry no "nvidia").
+nvidia_driver_rhel_lock_selectors: >-
+  {{ ['*nvidia*' ~ nvidia_driver_branch ~ '*']
+     + ([nvidia_driver_rhel_target] + nvidia_driver_rhel_fabricmanager_packages)
+       | map('regex_replace', '$', '-' ~ nvidia_driver_branch ~ '.*') | list }}
+# The file dnf's versionlock plugin reads (its versionlock.conf locklist), where the
+# guide's DNF 4 section writes the lock, and the marks around the role's lines in it (the
+# plugin skips a line that starts with "#").
+nvidia_driver_rhel_locklist: /etc/dnf/plugins/versionlock.list
+nvidia_driver_rhel_lock_marker: "# {mark} roles/nvidia_driver: the driver branch (nvidia_driver_branch)"

@@ -12,12 +12,15 @@
     # documentation (the other userspace's metapackage, whose dependencies the target
     # keeps), takes no file a job runs from: it needs no drain (2026-12-09: the
     # headless metapackage beside the full driver held four nodes from every fix to it).
+    # Told from apt's simulation and dpkg's file lists; a dnf switch (another branch or
+    # flavour) always takes the running driver.
     - name: Find what removing them takes
       ansible.builtin.command:
         argv: "{{ ['apt-get', '-s', 'purge'] + nvidia_driver_purge_packages }}"
       register: nvidia_driver_purge_plan
       changed_when: false
       check_mode: false
+      when: ansible_facts.os_family == 'Debian'
 
     - name: Read the files they ship
       ansible.builtin.command:
@@ -25,6 +28,7 @@
       register: nvidia_driver_purge_files
       changed_when: false
       check_mode: false
+      when: ansible_facts.os_family == 'Debian'
 
     - name: Require the node drained
       ansible.builtin.include_role:
@@ -36,8 +40,9 @@
           playbooks/utilities/nvidia-driver-switch.yml -e hostlist={{ inventory_hostname }}
           drains it, switches the driver, reboots it, checks it and returns it.
       when: >-
-        not (nvidia_driver_purge_plan.stdout
-             | apt_takes_only_metapackages(nvidia_driver_purge_files.stdout, nvidia_driver_purge_packages))
+        ansible_facts.os_family != 'Debian'
+        or not (nvidia_driver_purge_plan.stdout
+                | apt_takes_only_metapackages(nvidia_driver_purge_files.stdout, nvidia_driver_purge_packages))
 
     - name: Purge the other driver's packages
       ansible.builtin.include_role:

@@ -3,26 +3,10 @@
 # brings its own driver, say): removing the running driver breaks every GPU job until
 # the reboot, so a Slurm node that takes or runs jobs is refused first, and the module
 # leaves the kernel only at the reboot this asks for. The packages, the persistence
-# unit and the archive pin go through the record.
+# unit and the archive pin go through the record; Rocky's stream and lock after them.
 
-# The package manager resolves the patterns; packages not installed ("?n") drop out, one
-# removed but not purged ("rc") counts.
 - name: Find the driver's packages on the host
-  ansible.builtin.command:
-    argv: >-
-      {{ (['dpkg-query', '-W', '-f', '${db:Status-Abbrev} ${binary:Package}\n']
-          if ansible_facts.os_family == 'Debian' else ['rpm', '-qa', '--qf', '%{NAME}\n'])
-         + nvidia_driver_packages_owned }}
-  register: nvidia_driver_query
-  changed_when: false
-  failed_when: nvidia_driver_query.rc > 1
-  check_mode: false  # read-only; --check needs the result
-
-- name: Note the driver's packages on the host
-  ansible.builtin.set_fact:
-    nvidia_driver_found: >-
-      {{ nvidia_driver_query.stdout_lines | dpkg_packages('known')
-         if ansible_facts.os_family == 'Debian' else nvidia_driver_query.stdout_lines }}
+  ansible.builtin.include_tasks: installed.yml
 
 - name: Read the component record
   ansible.builtin.include_role:
@@ -54,6 +38,36 @@
         component_record_action: absent
         component_record_items: "{{ nvidia_driver_items }}"
         component_record_exclusive_packages: "{{ nvidia_driver_packages_owned }}"
+
+    # Rocky 9 as the guide's "Removing the Driver" ends: "dnf module reset nvidia-driver",
+    # so no stream is left enabled for a later install.
+    - name: Read the enabled NVIDIA driver module stream (Rocky 9)
+      ansible.builtin.command:
+        argv: [dnf, -q, module, list, --enabled, nvidia-driver]
+      register: nvidia_driver_rhel_module
+      changed_when: false
+      failed_when: false  # none enabled: dnf says so and exits non-zero
+      check_mode: false  # read-only; --check needs the result
+      when:
+        - ansible_facts.os_family == 'RedHat'
+        - nvidia_driver_rhel_module_streams | bool
+
+    - name: Reset the NVIDIA driver dnf module (Rocky 9)
+      change_command:
+        argv: [dnf, -y, module, reset, nvidia-driver]
+      when:
+        - nvidia_driver_rhel_module is not skipped
+        - nvidia_driver_rhel_module.rc | default(1) == 0
+
+    # Rocky 10: "Delete the entries ... to remove the lock".
+    - name: Remove the driver branch's lock (Rocky 10)
+      ansible.builtin.blockinfile:
+        path: "{{ nvidia_driver_rhel_locklist }}"
+        marker: "{{ nvidia_driver_rhel_lock_marker }}"
+        state: absent
+      when:
+        - ansible_facts.os_family == 'RedHat'
+        - not nvidia_driver_rhel_module_streams | bool
 
     # No role waits for this reboot: there is nothing of the driver's to check after it.
     - name: Ask for a reboot to unload the NVIDIA kernel module
