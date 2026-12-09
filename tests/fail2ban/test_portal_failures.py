@@ -162,17 +162,17 @@ class Jail(unittest.TestCase):
 class RemoteipGuard(unittest.TestCase):
     """The role's own guard tasks, run on localhost with the module's path moved."""
 
-    def run_guard(self, log, remoteip_present):
+    def run_guard(self, log, remoteip_present, login="ldap"):
         tasks = yaml_load.load((ROLE / "tasks/present.yml").read_text(encoding="utf-8"))
         block = next(t for t in tasks if t.get("name") == "Prepare the portal jail")
-        guard = {"name": block["name"], "when": block["when"], "block": block["block"][:2]}
+        guard = {"name": block["name"], "when": block["when"], "block": block["block"][:3]}
         with tempfile.TemporaryDirectory() as d:
             remoteip = Path(d) / "remoteip.load"
             if remoteip_present:
                 remoteip.write_text("LoadModule remoteip_module /usr/lib/apache2/modules/mod_remoteip.so\n")
-            play = [{"hosts": "localhost", "gather_facts": False,
-                     "vars": {"fail2ban_portal_log": log, "fail2ban_apache_remoteip": str(remoteip)},
-                     "tasks": [guard]}]  # fmt: skip
+            given = {"fail2ban_portal_log": log, "fail2ban_apache_remoteip": str(remoteip),
+                     "open_ondemand_login": login}  # fmt: skip
+            play = [{"hosts": "localhost", "gather_facts": False, "vars": given, "tasks": [guard]}]
             (Path(d) / "play.yml").write_text(json.dumps(play))
             env = unrecorded.env(ANSIBLE_STDOUT_CALLBACK="default", ANSIBLE_LOCALHOST_WARNING="false",
                                  ANSIBLE_INVENTORY_UNPARSED_WARNING="false")  # fmt: skip
@@ -184,7 +184,15 @@ class RemoteipGuard(unittest.TestCase):
     def test_apache_without_remoteip_passes(self):
         rc, out = self.run_guard("/var/log/apache2/portal_access_ssl.log", False)
         self.assertEqual(rc, 0, out)
-        self.assertIn("ok=2", out)
+        self.assertIn("ok=3", out)
+        self.assertEqual(self.run_guard("/var/log/apache2/portal_access_ssl.log", False, "ldap")[0], 0)
+
+    def test_a_portal_without_a_password_is_refused(self):
+        """2026-12-09: the portal moved to Slack's sign-in and the jail stayed, counting
+        nothing, its texts still promising a ban for wrong portal passwords."""
+        rc, out = self.run_guard("/var/log/apache2/portal_access_ssl.log", False, "slack")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("signs in with slack", out)
 
     def test_apache_with_remoteip_is_refused(self):
         rc, out = self.run_guard("/var/log/apache2/portal_access_ssl.log", True)
@@ -194,7 +202,7 @@ class RemoteipGuard(unittest.TestCase):
     def test_without_the_portal_jail_nothing_is_checked(self):
         rc, out = self.run_guard("", True)
         self.assertEqual(rc, 0, out)
-        self.assertIn("skipped=2", out)
+        self.assertIn("skipped=3", out)
 
 
 if __name__ == "__main__":

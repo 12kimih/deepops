@@ -95,7 +95,7 @@ class DropIn(unittest.TestCase):
                          "/etc/systemd/system/ondemand-dex.service.d/deepops-telemetry.conf")  # fmt: skip
         self.assertIn("Restart ondemand-dex", task["notify"])
         items = render(v["open_ondemand_items"], {**v, "deepops_cache_dir": "/c", "open_ondemand_tls_dir": "/t",
-                                                   "open_ondemand_session_dir": "/s", "open_ondemand_cluster_name": "c", "node_exporter_prom_dir": "/p",
+                                                   "open_ondemand_session_dir": "/s", "open_ondemand_login": "ldap", "open_ondemand_cluster_name": "c", "node_exporter_prom_dir": "/p",
                                                    "open_ondemand_tls_metrics": False})  # fmt: skip
         self.assertIn("file:/etc/systemd/system/ondemand-dex.service.d/deepops-telemetry.conf", items)
         self.assertIn("dir:/etc/systemd/system/ondemand-dex.service.d", items)

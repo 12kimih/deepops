@@ -24,3 +24,13 @@ open_ondemand_access_log: "/var/log/apache2/{{ open_ondemand_servername }}_acces
 # directory its package keeps for Apache alone: a login outlives an Apache restart, and
 # playbooks/utilities/portal-sign-out.yml ends every one by removing them.
 open_ondemand_session_dir: /var/cache/apache2/mod_auth_openidc/sessions
+
+# How people sign in to the portal, through Dex (bundled with OOD); roles/fail2ban reads
+# it too (a portal jail needs a password login):
+#   ldap   the cluster's own LDAP once the site has one (ldap_suffix):
+#          open_ondemand_dex_ldap_connector, which binds as the dex reader whose password
+#          roles/site_secrets makes (roles/directory_defaults).
+#   slack  Sign in with Slack (open_ondemand_dex_slack_connector), no password here:
+#          Slack says who it is, the roster says which account that is (slack_members),
+#          and anyone not on it is refused. Setting it up: docs/deepops/accounts.md.
+open_ondemand_login: ldap

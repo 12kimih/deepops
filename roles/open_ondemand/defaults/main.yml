@@ -40,14 +40,8 @@ open_ondemand_tls_cert_src: ""
 open_ondemand_tls_key_src: ""
 open_ondemand_tls_dir: /etc/ssl/open-ondemand
 
-# Login through Dex (bundled with OOD), as open_ondemand_login says:
-#   ldap   the cluster's own LDAP once the site has one (ldap_suffix):
-#          open_ondemand_dex_ldap_connector, which binds as the dex reader whose password
-#          roles/site_secrets makes (roles/directory_defaults).
-#   slack  Sign in with Slack (open_ondemand_dex_slack_connector), no password here:
-#          Slack says who it is, the roster says which account that is (slack_members),
-#          and anyone not on it is refused. Setting it up: docs/deepops/accounts.md.
-open_ondemand_login: ldap
+# Login through Dex: open_ondemand_login (roles/open_ondemand_defaults, read by the
+# portal jail too).
 # Or one or more Dex connectors of your own, as in the OOD docs (type, id, name, config).
 # Required: without a connector Dex falls back to a static ood@localhost user, which the
 # role refuses.
