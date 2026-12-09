@@ -144,9 +144,12 @@ deepops_component_registry:
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-cluster}
     needs: [docker]
+  # The two below only where the host has what they export (hardware:, roles/facts):
+  # Prometheus scrapes exactly the hosts the map makes them present on.
   ipmi_exporter:
     user: false
     role: prometheus-ipmi-exporter
+    hardware: bmc
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-cluster}
     needs: [docker]
@@ -156,6 +159,7 @@ deepops_component_registry:
   dcgm_exporter:
     user: false
     role: nvidia-dcgm-exporter
+    hardware: gpus
     rules:
       - {switch: "{{ slurm_enable_monitoring }}", group: slurm-node}
     needs: [docker, nvidia_container_toolkit]
@@ -616,6 +620,8 @@ deepops_managed_roles:
     user: [job_ssh_adopt, job_ssh_refused]
   stale_files: {kind: permanent, playbook: playbooks/utilities/stale-files.yml, user: false}
 
-# This host's desired state of each component: present or absent.
+# This host's desired state of each component: present or absent. Its own facts say what
+# hardware it has (a component's hardware:, roles/facts).
 deepops_components: >-
-  {{ deepops_component_registry | components_desired(groups, inventory_hostname, deepops_component_removals) }}
+  {{ deepops_component_registry | components_desired(groups, inventory_hostname, deepops_component_removals,
+                                                     ansible_facts.ansible_local | default({})) }}

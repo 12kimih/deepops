@@ -4,6 +4,7 @@
 # this role and a deploy stops on it; scripts/deepops/config_lint.py reports a document
 # or config that still names one. Add a name here when a setting is renamed or removed.
 retired_settings:
+  has_gpus: nothing; the component map reads each host's GPUs from its own facts (hardware gpus on dcgm_exporter in roles/deploy_defaults/vars/main.yml, roles/facts gpus.fact), so the exporter runs, and Prometheus scrapes it, only where they are
   rsyslog_server_udp_port: nothing; the log server listens on TCP only (rsyslog_server_tcp_port), which every client forwards over, and rsyslog cannot tell a spoofed UDP sender
   raid_metrics_storcli: raid_storcli in roles/raid_defaults, the one storcli path roles/raid_metrics and roles/raid_policy share
   slurm_usage_report_notify_repeat_hours: the tier of the DM's kind in slurm_usage_report_notice_repeat_hours, roles/slurm_usage_report_defaults (owner 2026-12-03), one table every DM repeats by, resource 1 hour, limit 1 day, warning 1 week

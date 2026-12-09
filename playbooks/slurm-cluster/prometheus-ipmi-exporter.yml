@@ -10,6 +10,10 @@
 # switch and the target group, roles/deploy_defaults/vars/main.yml), removed elsewhere.
 - hosts: "{{ hostlist | default('slurm-cluster') }}"
   become: true
+  pre_tasks:
+    - name: Install custom facts module  # bmc.fact: whether the map makes it present here
+      ansible.builtin.include_role:
+        name: facts
   roles:
     - role: deploy_defaults
     - role: prometheus-ipmi-exporter
@@ -20,3 +24,5 @@
       ansible.builtin.include_role:
         name: component_record
         tasks_from: sources
+      vars:
+        component_record_sources_also: [facts]
