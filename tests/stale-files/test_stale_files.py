@@ -3,6 +3,7 @@
 import sys
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -385,6 +386,46 @@ class Evidence(unittest.TestCase):
                 self.assertTrue(any(p.startswith("/usr/local/bin/") for p in r["interpreter"]), r["name"])
         with self.assertRaisesRegex(ValueError, "empty interpreter"):
             mod.match_rule({**rule, "interpreter": []})
+
+    def test_a_package_database_that_does_not_answer_owns_nothing_never(self):
+        # rpm with a damaged database exits 1 (or 0) with nothing on standard output: read
+        # as "nothing is owned", every kernel's module tree but the running one went.
+        cases = {
+            "exit 1": subprocess.CompletedProcess([], 1, "", "error: cannot open Packages database\n"),
+            "exit 0, error": subprocess.CompletedProcess([], 0, "", "error: rpmdb: BDB0113 failed\n"),
+            "exit 0, nothing": subprocess.CompletedProcess([], 0, "", ""),
+        }
+        for case, done in cases.items():
+            with (
+                self.subTest(case),
+                mock.patch.object(pf.os.path, "isdir", return_value=False),
+                mock.patch.object(pf.subprocess, "run", return_value=done),
+            ):
+                with self.assertRaisesRegex(pf.Unread, "rpm"):
+                    pf.owned_paths()
+        answered = subprocess.CompletedProcess([], 0, "/usr/bin/x\n(contains no files)\n", "")
+        with (
+            mock.patch.object(pf.os.path, "isdir", return_value=False),
+            mock.patch.object(pf.subprocess, "run", return_value=answered),
+        ):
+            self.assertEqual(pf.owned_paths(), {"/usr/bin/x"})
+        with (
+            mock.patch.object(pf.os.path, "isdir", return_value=False),
+            mock.patch.object(pf.subprocess, "run", side_effect=FileNotFoundError(2, "No such file")),
+        ):
+            self.assertEqual(pf.owned_paths(), set(), "neither dpkg nor rpm: nothing is owned")
+        # dpkg's: a database whose lists are gone owns nothing either.
+        info = self.tmp / "info"
+        info.mkdir()
+        real_isdir = os.path.isdir
+        with (
+            mock.patch.object(
+                pf.os.path, "isdir", lambda p: True if p == "/var/lib/dpkg/info" else real_isdir(p)
+            ),
+            mock.patch.object(pf.os, "listdir", lambda p: []),
+        ):
+            with self.assertRaisesRegex(pf.Unread, "dpkg"):
+                pf.owned_paths()
 
     def test_merged_usr_names_one_path(self):
         """dpkg lists a newer kernel under /usr/lib/modules; its tree under /lib is owned."""

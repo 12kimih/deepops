@@ -428,7 +428,10 @@ def main():
         },
         supports_check_mode=True,
     )
-    owned = {canonical(p) for p in owned_paths() | staged_paths(module.params["manifests"])}
+    try:
+        owned = {canonical(p) for p in owned_paths() | staged_paths(module.params["manifests"])}
+    except OSError as err:  # package_files.Unread: nothing is known to stay, so nothing goes
+        module.fail_json(msg=f"what the packages own could not be read, nothing was removed: {err}")
     claimed_files, claimed_dirs = (
         record_claims(module.params["records"]) if module.params["records"] else (set(), ())
     )

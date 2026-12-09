@@ -37,7 +37,6 @@ import json
 import os
 import re
 import stat
-import subprocess
 
 # Imported as modules (not their names), so the tests and Ansible's module packer can
 # register the module_utils by path in any order; inside the cluster_tools package the
@@ -71,22 +70,10 @@ PROMPT_COPY_SKIP = ("/etc/xml/",)
 DEEPOPS = " (deepops)"
 
 
-class Unread(OSError):
-    """A package database query that did not answer: never read as "none found"."""
-
-
-def run_lines(argv):
-    """ARGV's output lines; Unread when it cannot start or outlasts QUERY_TIMEOUT. Its
-    exit status is not read: dpkg --verify and rpm -Va exit non-zero when they find
-    what is asked for."""
-    try:
-        return subprocess.run(
-            argv, capture_output=True, check=False, timeout=package_files.QUERY_TIMEOUT, **package_files.FS
-        ).stdout.splitlines()
-    except subprocess.TimeoutExpired:
-        raise Unread(f"{argv[0]} did not answer within {package_files.QUERY_TIMEOUT} s") from None
-    except OSError as e:
-        raise Unread(f"{argv[0]} could not run: {e}") from None
+def run_lines(argv, codes=(0,)):
+    """ARGV's output lines (package_files.query: package_files.Unread when it does not
+    answer, exits with a code not in CODES or says error:)."""
+    return package_files.query(argv, codes).splitlines()
 
 
 # What a component record item claims as deepops' own (roles/component_record): the files
@@ -312,11 +299,14 @@ def copy_diffs(paths, skip=(), limit=DIFF_LINES):
 
 def changed_conffiles():
     if os.path.isdir("/var/lib/dpkg/info"):
-        # dpkg --verify: "??5?????? c /etc/x" for a conffile whose checksum differs.
-        return sorted(
-            {ln.split()[-1] for ln in run_lines(["dpkg", "--verify"]) if ln[2:3] == "5" and " c " in ln}
-        )
-    return sorted({ln.split()[-1] for ln in run_lines(["rpm", "-Va", "--configfiles"]) if ln[2:3] == "5"})
+        # dpkg --verify: "??5?????? c /etc/x" for a conffile whose checksum differs; it
+        # exits 1 when one does, 2 when it could not check.
+        lines = run_lines(["dpkg", "--verify"], codes=(0, 1))
+        return sorted({ln.split()[-1] for ln in lines if ln[2:3] == "5" and " c " in ln})
+    # rpm -V exits with the number of packages that differ: only its error: tells a
+    # database that did not answer.
+    lines = run_lines(["rpm", "-Va", "--configfiles"], codes=None)
+    return sorted({ln.split()[-1] for ln in lines if ln[2:3] == "5"})
 
 
 def still_changed(paths):
@@ -326,7 +316,7 @@ def still_changed(paths):
     if not paths:
         return []
     if not os.path.isdir("/var/lib/dpkg/info"):
-        lines = run_lines(["rpm", "-Vf", "--", *paths])
+        lines = run_lines(["rpm", "-Vf", "--", *paths], codes=None)
         return sorted({ln.split()[-1] for ln in lines if ln[2:3] == "5"} & set(paths))
     shipped, left = package_files.shipped_checksums(), []
     for path in paths:
