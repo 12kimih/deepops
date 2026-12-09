@@ -31,14 +31,18 @@
   register: firmware_versions_response_parsed
   failed_when: false
 
+# show_version ends each component's line with its Up-To-Date column, yes or no: a
+# component is out of date when its line's last word is "no". A substring test for "no"
+# matched any line holding it ("Unknown", "None", a model name), so every node read as
+# out of date.
 - name: Register firmware as needing upgrade - skipping inactive
   ansible.builtin.set_fact:
-    firmware_needs_upgrade: "{{ true if 'no' in firmware_versions_response_parsed.stdout or force_update else false }}" # TODO: Parse this from Json?
+    firmware_needs_upgrade: "{{ force_update | bool or firmware_versions_response_parsed.stdout is search(firmware_out_of_date_line) }}"
   changed_when: firmware_needs_upgrade
-  when: inactive_update is false
+  when: not inactive_update | bool
 
 - name: Register firmware as needing upgrade - including inactive
   ansible.builtin.set_fact:
-    firmware_needs_upgrade: "{{ true if 'no' in firmware_versions_response.stdout or force_update else false }}" # TODO: Parse this from Json?
+    firmware_needs_upgrade: "{{ force_update | bool or firmware_versions_response.stdout is search(firmware_out_of_date_line) }}"
   changed_when: firmware_needs_upgrade
-  when: inactive_update
+  when: inactive_update | bool

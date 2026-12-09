@@ -1,0 +1,4 @@
+---
+# A line of show_version for a component that is out of date: its last word, the
+# Up-To-Date column, is "no".
+firmware_out_of_date_line: '(?m)(^|\s)no\s*$'
