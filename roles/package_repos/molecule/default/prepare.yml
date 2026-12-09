@@ -4,8 +4,25 @@
   hosts: all
   become: true
   tasks:
-    - name: Leave an old .list entry behind
+    - name: Leave an old .list entry behind (Debian)
       ansible.builtin.copy:
         dest: /etc/apt/sources.list.d/nodesource.list
         content: "deb [signed-by=/usr/share/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main\n"
         mode: "0644"
+      when: ansible_facts.os_family == 'Debian'
+
+    # As NodeSource's setup script writes it.
+    - name: Leave an old .repo file behind (RHEL family)
+      ansible.builtin.copy:
+        dest: /etc/yum.repos.d/nodesource-nodejs.repo
+        content: |
+          [nodesource-nodejs]
+          name=Node.js Packages for Linux RPM based distros - x86_64
+          baseurl=https://rpm.nodesource.com/pub_22.x/nodistro/nodejs/x86_64
+          priority=9
+          enabled=1
+          gpgcheck=1
+          gpgkey=https://rpm.nodesource.com/gpgkey/ns-operations-public.key
+          module_hotfixes=1
+        mode: "0644"
+      when: ansible_facts.os_family == 'RedHat'

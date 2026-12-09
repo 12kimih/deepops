@@ -1,0 +1,17 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Install a tool with the libraries it pulls in, and zip
+      ansible.builtin.package:
+        name: ["{{ absent_test.tool }}", zip]
+        state: present
+        update_cache: true
+
+    # zip, installed by name, becomes a leaf nothing needs: the package manager would
+    # remove it already, so a later removal of something else must leave it.
+    - name: Mark zip as installed only as a dependency
+      ansible.builtin.command:
+        argv: "{{ ['apt-mark', 'auto', 'zip'] if ansible_facts.os_family == 'Debian' else ['dnf', '-q', 'mark', 'remove', 'zip'] }}"
+      changed_when: true

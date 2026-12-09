@@ -21,22 +21,22 @@ is not the run: apt resolves it as a whole and refused what the run's removal, t
 install, does (an i386 library holding its amd64 twin, 2026-11). apt's answer is the
 preview, a change when it would succeed, the failure (with apt's reason) when not.
 
-An apt preview names what it would install (repo_package_installs, as apt's simulation
-lists them), so a task after it can tell what the install brings (a kernel module, say)
-rather than only that it changes something.
+A preview names what it would install (repo_package_installs: apt's simulation lists
+them, the dnf module its transaction's install set), so a task after it can tell what the
+install brings (a kernel module, say) rather than only that it changes something.
 
-`refuse` (apt only: regular expressions on package names, with `refuse_reason`) keeps an
-install from bringing what it must not, as the apt module resolves it: a run first asks
-the module itself under check mode (its own semantics: a package already present stays
-as it is), a preview reads its own answer, and an install that would bring a refused
-package fails naming it and the reason. A separate apt-get simulation named every
-package, upgrading the ones present, and refused installs the module never makes. A driver install that pulled a new
-kernel onto some nodes only (the archive's prebuilt NVIDIA modules for the newer
-kernel, 2026-11) is refused that way: kernels change on every node at once, in a
-maintenance upgrade.
+`refuse` (regular expressions on package names, with `refuse_reason`) keeps an install
+from bringing what it must not, as the package manager's module resolves it: a run first
+asks the module itself under check mode (its own semantics: a package already present
+stays as it is), a preview reads its own answer, and an install that would bring a
+refused package fails naming it and the reason. A separate apt-get simulation named every
+package, upgrading the ones present, and refused installs the module never makes. A
+driver install that pulled a new kernel onto some nodes only (the archive's prebuilt
+NVIDIA modules for the newer kernel, 2026-11) is refused that way: kernels change on
+every node at once, in a maintenance upgrade.
 
 The packages unattended upgrades hold back (os_updates_held_back: one list, the site's
-if it sets one, else roles/os_updates' default) bind an apt install too: one that would
+if it sets one, else roles/os_updates' default) bind an install too: one that would
 upgrade or remove a held package (a new mariadb plugin pinned to a newer server, a
 library needing a newer libc6) restarts what the hold keeps running, so it is refused,
 naming the packages, before anything is installed (a run asks the module under check mode
@@ -44,19 +44,25 @@ first, as for `refuse`; a preview reads its own answer). A role owns the held st
 list's globs) of the packages it installs by name: the task's own names, and what the
 host's component record (or this run's note) has under the task's role; it upgrades its
 own stack (the driver role, libnvidia-* with nvidia-driver-*). A held package installed
-new changes nothing that runs and is not refused. dnf's installs are not read (excludepkgs binds dnf-automatic only).
+new changes nothing that runs and is not refused. apt's answer is its simulation
+(module_utils/apt_simulation.py), dnf's the transaction its module lists
+(module_utils/dnf_transaction.py: a held package in the remove set is upgraded,
+downgraded or removed).
 
-`files` (apt only, in place of `name`) is a list of package files on the host installed in
-one apt transaction, as `apt install ./a.deb ./b.deb` does: an upgrade, a downgrade, or a
-package that replaces one it conflicts with. The apt module's `deb` checks each file alone
-against what is installed, so packages that depend on each other at one version could be
-upgraded only by removing them first, the host without them meanwhile. apt's simulation
-decides what there is to do, and the hold above binds it.
+`files` (in place of `name`) is a list of package files on the host installed in one
+transaction, as `apt install ./a.deb ./b.deb` and `dnf install ./a.rpm ./b.rpm` do: an
+upgrade, a downgrade, or a package that replaces one it conflicts with. The apt module's
+`deb` checks each file alone against what is installed, so packages that depend on each
+other at one version could be upgraded only by removing them first, the host without
+them meanwhile. On apt, apt's simulation decides what there is to do; on dnf, the module
+takes the files in one transaction (allow_downgrade: dnf(8) install "will install the
+desired version, no matter which version of the package is already installed"). The hold
+above binds both.
 
 Every install names its packages for the host's record (roles/component_record,
 tasks_from sources): what a role installs by name is what the host is meant to have, so
 no role restates its packages in a list for the record to read. The names (versions,
-architectures and files left off; a .deb's own name, read from the file) are kept in a
+architectures and files left off; a package file's own name, read from the file) are kept in a
 host fact, deepops_packages_named, under this run (module_utils/deepops_run.py: the fact
 cache would hand the last run's to the next) and under the roles that asked: the task's
 role and every role that included it or depends on it, of which the ones the play
@@ -64,7 +70,8 @@ applies itself and the outermost count (a helper such as python_venv installs fo
 caller); a play's own task counts under its file. The play's end writes them to the
 record. Under --check the names are noted and nothing is written. A task that removes
 (state absent), and names apt and dnf read as more than one package (a glob, a group),
-name nothing, and neither does a delegated install (the fact is the play host's).
+name nothing, and neither does a delegated install (the fact is the play host's). A
+package file's own name is read from it (dpkg-deb -f, rpm -qp).
 
 The module is `use` (apt or dnf; default: the host's package manager, as
 ansible.builtin.package finds it), which takes every other argument as given.
@@ -84,6 +91,7 @@ from ansible.errors import AnsibleActionFail
 from ansible.plugins.action import ActionBase
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
+import dnf_transaction  # noqa: E402
 from apt_simulation import held_changes  # noqa: E402
 from deepops_run import run_id  # noqa: E402
 
@@ -203,6 +211,22 @@ def installs_of(simulation):
     return re.findall(r"(?m)^Inst (\S+)", simulation or "")
 
 
+def installs_in(use, result):
+    """The packages an install's RESULT says it brings, by name: apt's simulation (the apt
+    module's stdout, or apt-get -s), or the dnf module's transaction (its results)."""
+    if use == "apt":
+        return installs_of(result.get("stdout"))
+    return dnf_transaction.installs(result.get("results"))
+
+
+def held_in(use, result, held):
+    """The installed packages of HELD (shell globs) the install's RESULT upgrades,
+    downgrades or removes."""
+    if use == "apt":
+        return held_changes(result.get("stdout"), held)
+    return dnf_transaction.held_changes(result.get("results"), held)
+
+
 def apt_reason(*texts):
     """Why apt refuses, from its output: the unmet dependencies it lists and its E: lines.
     Over a pty (become with a password) apt's stderr arrives on stdout and the connection's
@@ -266,9 +290,9 @@ def refusal(refused, reason):
     }
 
 
-def preview_verdict(previewed, refuse, reason, held, owned):
-    """What stops a real run before it installs, from the apt module's own preview of the
-    install (PREVIEWED), or None. A preview that failed says nothing of what the install
+def preview_verdict(previewed, use, refuse, reason, held, owned):
+    """What stops a real run before it installs, from the module's own preview of the
+    install (PREVIEWED, USE's), or None. A preview that failed says nothing of what the install
     brings: the run stops on it rather than install unjudged, which would bring a refused
     package (the kernel an NVIDIA install pulled, why refuse exists) or upgrade a hold."""
     if previewed.get("failed"):
@@ -276,14 +300,14 @@ def preview_verdict(previewed, refuse, reason, held, owned):
             **previewed,
             "changed": False,
             "msg": (
-                f"apt's preview of this install failed, so what it would bring is unknown and "
+                f"{use}'s preview of this install failed, so what it would bring is unknown and "
                 f"nothing was installed: {str(previewed.get('msg', '')).strip()}"
             ),
         }
-    refused = refused_in(installs_of(previewed.get("stdout")), refuse)
+    refused = refused_in(installs_in(use, previewed), refuse)
     if refused:
         return refusal(refused, reason)
-    changed = held_unowned(held_changes(previewed.get("stdout"), held), held, owned)
+    changed = held_unowned(held_in(use, previewed, held), held, owned)
     if changed:
         return held_refusal(changed)
     return None
@@ -335,17 +359,17 @@ class ActionModule(ActionBase):
         if use not in MODULES:
             raise AnsibleActionFail(f"repo_package: use must be one of {', '.join(MODULES)}, not {use!r}")
         refuse, reason = list(args.pop("refuse", None) or []), args.pop("refuse_reason", "")
-        if refuse and (use != "apt" or not reason):
-            raise AnsibleActionFail("repo_package: refuse is for apt, and needs a refuse_reason")
+        if refuse and not reason:
+            raise AnsibleActionFail("repo_package: refuse needs a refuse_reason")
         pending = list(task_vars.get("package_repos_unrefreshed") or [])
         removals = list(task_vars.get("host_baseline_unremoved") or [])
         if "files" in args:
             return self._install_files(result, args, use, task_vars)
         installs = str(args.get("state", "present")) not in ("absent", "removed")
-        held = self._held(task_vars) if use == "apt" and installs else []
+        held = self._held(task_vars) if installs else []
         owned = self._owned(args, task_vars) if held else set()
         if (refuse or held) and not self._task.check_mode:
-            # Before anything is installed: apt's own answer to what the install brings,
+            # Before anything is installed: the module's own answer to what the install brings,
             # from the package lists the install would read (refreshed first, if asked).
             if args.get("update_cache"):
                 cache = {k: args.pop(k) for k in ("update_cache", "cache_valid_time") if k in args}
@@ -362,7 +386,7 @@ class ActionModule(ActionBase):
                 )
             finally:
                 self._previewing = False
-            stop = preview_verdict(previewed, refuse, reason, held, owned)
+            stop = preview_verdict(previewed, use, refuse, reason, held, owned)
             if stop:
                 result.update(stop)
                 return result
@@ -371,12 +395,10 @@ class ActionModule(ActionBase):
             done = preview(done, pending, args.get("name", []))
         elif self._task.check_mode and done.get("failed") and removals and use == "apt":
             done = with_removals(done, removals, self._simulate(args, removals))
-        elif self._task.check_mode and not done.get("failed") and use == "apt":
-            done["repo_package_installs"] = installs_of(done.get("stdout"))
+        elif self._task.check_mode and not done.get("failed"):
+            done["repo_package_installs"] = installs_in(use, done)
         refused = refused_in(done.get("repo_package_installs") or [], refuse)
-        changed = (
-            held_unowned(held_changes(done.get("stdout"), held), held, owned) if self._task.check_mode else []
-        )
+        changed = held_unowned(held_in(use, done, held), held, owned) if self._task.check_mode else []
         if refused:  # the preview of a run that refuses before installing
             done = {**refusal(refused, reason), "repo_package_installs": done["repo_package_installs"]}
         elif changed:
@@ -388,12 +410,16 @@ class ActionModule(ActionBase):
         return result
 
     def _install_files(self, result, args, use, task_vars):
-        """`files`: the package files in one apt transaction."""
+        """`files`: the package files in one transaction."""
         files = [str(f) for f in args.pop("files") or []]
-        if use != "apt" or args or not files or not all(f.startswith("/") for f in files):
-            raise AnsibleActionFail("repo_package: files is for apt, alone, a list of absolute paths")
+        if args or not files or not all(f.startswith("/") for f in files):
+            raise AnsibleActionFail("repo_package: files is alone, a list of absolute paths")
+        names = self._file_names(use, files)
+        held = self._held(task_vars)
+        owned = self._owned({"name": names}, task_vars)
+        if use != "apt":
+            return self._install_files_dnf(result, files, use, names, held, owned, task_vars)
         mark = str(self._templar.template(task_vars.get("deepops_apt_mark") or "DeepOps::Run"))
-        names = self._deb_names(files)
         simulated = self._low_level_execute_command(
             shlex.join(["env", "LC_ALL=C", *files_argv(files, mark, simulate=True)]), sudoable=True
         )
@@ -404,8 +430,7 @@ class ActionModule(ActionBase):
                 failed=True, changed=False, stdout=out, msg=f"apt refuses {', '.join(files)}: {reason}"
             )
             return result
-        held = self._held(task_vars)
-        stop = held_unowned(held_changes(out, held), held, self._owned({"name": names}, task_vars))
+        stop = held_unowned(held_changes(out, held), held, owned)
         if stop:
             result.update(held_refusal(stop))
             return result
@@ -426,13 +451,38 @@ class ActionModule(ActionBase):
             self._note(result, {"name": names}, use, task_vars)
         return result
 
-    def _deb_names(self, files):
-        """The packages the .deb FILES on the host are, read from each."""
+    def _install_files_dnf(self, result, files, use, names, held, owned, task_vars):
+        """`files` on dnf: the module's one transaction, previewed first for the hold."""
+        args = {"name": files, "state": "present", "allow_downgrade": True}
+        self._previewing = True
+        try:
+            previewed = self._execute_module(module_name=MODULES[use], module_args=args, task_vars=task_vars)
+        finally:
+            self._previewing = False
+        stop = preview_verdict(previewed, use, [], "", held, owned)
+        if stop:
+            result.update(stop)
+            return result
+        if self._task.check_mode:
+            result.update(previewed, repo_package_installs=installs_in(use, previewed))
+        else:
+            result.update(
+                self._execute_module(module_name=MODULES[use], module_args=args, task_vars=task_vars)
+            )
+        if not result.get("failed") and not self._task.delegate_to:
+            self._note(result, {"name": names}, use, task_vars)
+        return result
+
+    def _file_names(self, use, files):
+        """The packages the package FILES on the host are, read from each (dpkg-deb, rpm)."""
         names = []
         for path in files:
-            read = self._low_level_execute_command(
-                shlex.join(["dpkg-deb", "-f", path, "Package"]), sudoable=True
+            argv = (
+                ["dpkg-deb", "-f", path, "Package"]
+                if use == "apt"
+                else ["rpm", "-qp", "--nosignature", "--qf", "%{NAME}\n", path]
             )
+            read = self._low_level_execute_command(shlex.join(argv), sudoable=True)
             if read.get("rc") == 0:
                 names += named(read.get("stdout", "").strip())
         return names
@@ -441,7 +491,10 @@ class ActionModule(ActionBase):
         """The packages this install named, into the host's note of this run."""
         names = named(args.get("name") or args.get("pkg"))
         if use == "apt" and args.get("deb") and "://" not in str(args["deb"]) and not self._task.check_mode:
-            names += self._deb_names([str(args["deb"])])
+            names += self._file_names(use, [str(args["deb"])])
+        if use != "apt" and not self._task.check_mode:
+            local = [str(n) for n in names_of(args.get("name") or args.get("pkg")) if str(n).startswith("/")]
+            names += self._file_names(use, [n for n in local if n.endswith(".rpm")])
         if not names:
             return
         root = Path(__file__).resolve().parents[2]

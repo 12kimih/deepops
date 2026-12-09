@@ -19,7 +19,7 @@ import retired_names  # noqa: E402
 SELF = {
     "tests/cluster-tools/test_retired_names.py",
     "scripts/deepops/retired_names.py",
-    "tests/site-facts/test_site_facts.py",
+    "tests/docs-site/test_checks.py",  # the docs site check that applies it
 }
 # (file, a pattern of the line) -> why it is not the command.
 ALLOWED = {

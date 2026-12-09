@@ -1,0 +1,9 @@
+---
+argument_specs:
+  main:
+    short_description: Stop the play where the role is not ported to the host's platform
+    options:
+      platforms_role:
+        type: str
+        required: true
+        description: The managed role this check runs for, the dependent role's own name.
