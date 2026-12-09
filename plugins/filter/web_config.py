@@ -8,7 +8,8 @@ salt is drawn from the password and the user name (HMAC-SHA256), so the same pas
 renders the same file and a run changes nothing; the password itself is a random site
 secret (roles/site_secrets), so a salt that repeats with it gives nothing away. Cost 10:
 "a cost of 10 will take about ~70ms", once per process, the toolkit caching the result.
-bcrypt itself, not passlib: passlib 1.7.4's self-test fails on bcrypt 5.
+bcrypt itself, not passlib: passlib 1.7.4's self-test failed on bcrypt 5 (1.9.3 mended its
+bcrypt detection), and the filter needs nothing of passlib's beyond bcrypt.
 """
 
 import base64
