@@ -23,6 +23,18 @@ class Values(unittest.TestCase):
         self.assertEqual(conf.slurm_kill_wait("KillWait = 120 # note\n"), 120)
         self.assertEqual(conf.slurm_kill_wait(""), 30, "Slurm's default")
 
+    def test_a_time_limit_in_each_of_slurms_forms(self):
+        cases = {"60": 3600, "30:00": 1800, "04:00:00": 14400, "2-12": 216000, "1-00:30": 88200,
+                 "7-00:00:00": 604800, "UNLIMITED": None, "": None}  # fmt: skip
+        self.assertEqual({t: conf.slurm_time_seconds(t) for t in cases}, cases)
+        for bad in ("1d", "a-b", "1:2:3:4"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                conf.slurm_time_seconds(bad)
+
+    def test_a_partitions_value_and_the_default_lines(self):
+        text = "PartitionName=DEFAULT MaxTime=7-0\nPartitionName=a Nodes=n1\nPartitionName=b Nodes=n2 MaxTime=60\n"
+        self.assertEqual(conf.slurm_partition_values(text, "MaxTime"), {"a": "7-0", "b": "60"})
+
     def test_each_node_of_a_line_gets_its_value(self):
         text = "NodeName=n[1-2] CPUs=4 TmpDisk=100\nNodeName=n3 CPUs=4\n"
         self.assertEqual(conf.slurm_conf_node_values(text, "TmpDisk"), {"n1": "100", "n2": "100"})

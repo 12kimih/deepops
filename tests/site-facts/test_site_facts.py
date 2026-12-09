@@ -166,6 +166,27 @@ class Slurm(unittest.TestCase):
             (120, 300, 420),
         )
 
+    def test_the_partitions_time_limits_where_every_one_agrees(self):
+        """Owner 2026-12-10: a job without --time gets one day. The pages said "the QoS's
+        longest" by hand; the limits are read where Slurm reads them, and stated only where
+        every partition has the same."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp)
+            (config / "files/slurm").mkdir(parents=True)
+            conf = config / "files/slurm/slurm.conf"
+            conf.write_text("ClusterName=c\nPartitionName=DEFAULT MaxTime=7-00:00:00\n"
+                            "PartitionName=a Nodes=n1 DefaultTime=1-00:00:00\n"
+                            "PartitionName=b Nodes=n2 DefaultTime=24:00:00\n")  # fmt: skip
+            got = sf.slurm_values(config)
+            self.assertEqual((got["default_time_seconds"], got["max_time_seconds"]), (86400, 604800))
+            conf.write_text(
+                "ClusterName=c\nPartitionName=a Nodes=n1 DefaultTime=60\nPartitionName=b Nodes=n2\n"
+            )
+            got = sf.slurm_values(config)
+            self.assertNotIn("default_time_seconds", got, "the partitions differ: nothing to state")
+            self.assertNotIn("max_time_seconds", got, "none sets one")
+        self.assertIn("default_time_seconds", sf.PUBLIC["slurm"])
+
     def test_without_a_site_template_the_roles(self):
         self.assertIn("kill_wait_seconds", sf.slurm_values(None))
 

@@ -502,6 +502,45 @@ def slurm_conf_node_values(conf, key):
     return out
 
 
+def slurm_time_seconds(value):
+    """A Slurm time limit (slurm.conf DefaultTime, MaxTime; sbatch --time) in seconds:
+    "minutes", "minutes:seconds", "hours:minutes:seconds", "days-hours",
+    "days-hours:minutes", "days-hours:minutes:seconds"; None for UNLIMITED or INFINITE
+    or nothing. Any other text is refused (ValueError), never guessed at."""
+    text = str(value if value is not None else "").strip()
+    if not text or text.upper() in ("UNLIMITED", "INFINITE"):
+        return None
+    days, _, rest = text.rpartition("-") if "-" in text else ("", "", text)
+    parts = rest.split(":")
+    if not all(p.isdigit() for p in parts) or (days and not days.isdigit()) or len(parts) > 3:
+        raise ValueError(f"{value!r} is not a Slurm time")
+    n = [int(p) for p in parts]
+    if days:  # days-hours[:minutes[:seconds]]
+        h, m, s = (n + [0, 0])[:3]
+        return int(days) * 86400 + h * 3600 + m * 60 + s
+    if len(n) == 1:  # minutes
+        return n[0] * 60
+    if len(n) == 2:  # minutes:seconds
+        return n[0] * 60 + n[1]
+    return n[0] * 3600 + n[1] * 60 + n[2]
+
+
+def slurm_partition_values(conf, key):
+    """{partition: its KEY} of every PartitionName line of slurm.conf text CONF that sets
+    KEY (a DEFAULT line's value given to the partitions after it that do not set it)."""
+    out, default = {}, None
+    for (part, name), fields in slurm_conf_parse(conf, "slurm.conf")["records"].items():
+        if part != "partition":
+            continue
+        if name.upper() == "DEFAULT":
+            default = fields.get(key.lower(), default)
+            continue
+        value = fields.get(key.lower(), default)
+        if value is not None:
+            out[name] = value
+    return out
+
+
 def slurm_kill_wait(conf):
     """KillWait of slurm.conf text CONF in seconds, Slurm's default where unset."""
     return _int(slurm_conf_values(conf), "KillWait", KILL_WAIT)
@@ -578,4 +617,6 @@ class FilterModule:
             "slurm_conf_values": slurm_conf_values,
             "slurm_conf_node_values": slurm_conf_node_values,
             "slurm_kill_wait": slurm_kill_wait,
+            "slurm_time_seconds": slurm_time_seconds,
+            "slurm_partition_values": slurm_partition_values,
         }
