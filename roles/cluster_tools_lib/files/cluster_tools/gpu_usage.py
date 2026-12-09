@@ -99,7 +99,9 @@ COMMAND = Command(
             brief=True,
             help="auto (default: Slurm's figures where the job has them, else Prometheus'), slurm or prometheus",
         ),
-        opt_json("one object, schema 1 (below): jobs, one report each"),
+        opt_json(
+            "one object, schema 1 (below): jobs, one report each; skipped, jobs not in the accounting yet"
+        ),
     ],
     usage="usage gpu [OPTIONS] [JOB]",
     machine="--json",
@@ -294,6 +296,23 @@ def mine(user, now):
     return [j["label"] for j in running if j["user"] == user and j["gpus"]]
 
 
+def accounting(ids):
+    """(records, ids none answers for) of the jobs IDS, in one sacct call (-j takes a
+    list): one call per job was one database query each. What sacct gives for one id is
+    all that job's; among several, a record answers for an id by its label (ARRAY_TASK),
+    its own id or its array's."""
+    if not ids:
+        return [], []
+    jobs = slurm.load("accounting", ",".join(ids))["jobs"]
+    if len(ids) == 1:
+        return jobs, [] if jobs else list(ids)
+    found = set()
+    for j in jobs:
+        array = slurm.num((j.get("array") or {}).get("job_id"))
+        found |= {slurm.accounting_label(j), str(j["job_id"]), str(array or "")}
+    return jobs, [i for i in ids if i not in found]
+
+
 def main(argv=None):
     from .usage import context, emit, table
 
@@ -303,13 +322,14 @@ def main(argv=None):
         user, _, cfg, api = context(args.user)
         now = time.time()
         ids = [args.job] if args.job else mine(user, now)
-        held = []
-        for job in ids:
-            jobs = slurm.load("accounting", job)["jobs"]
-            if not jobs:
-                print(f"usage gpu: no job {job} in Slurm's accounting", file=sys.stderr)
-                return CANNOT_RUN
-            held += [j for j in jobs if holds_gpus(j)]
+        jobs, missing = accounting(ids)
+        if args.job and missing:
+            print(f"usage gpu: no job {args.job} in Slurm's accounting", file=sys.stderr)
+            return CANNOT_RUN
+        # A job of yours running now that the accounting has not recorded yet (slurmdbd
+        # behind) is said and skipped: the others are still shown.
+        skipped = [f"job {job} is not in Slurm's accounting yet; skipped" for job in missing]
+        held = [j for j in jobs if holds_gpus(j)]
         if args.job and not held:
             print(f"usage gpu: job {args.job} holds no GPUs", file=sys.stderr)
             return CANNOT_RUN
@@ -318,7 +338,8 @@ def main(argv=None):
         detail = slurm.load("jobs_detail") if cfg.get("gpu_idle") and api else None
         row = rules.gpu_idle(user, cfg, detail, api, now)
         text = table([row], theme, f"idle GPUs of {user}") + (render(reports, theme) if reports else "")
-        return emit("usage gpu", user, [row], args, theme, text, jobs=reports)
+        text += "".join(f"  {theme.paint('muted', note)}\n" for note in skipped)
+        return emit("usage gpu", user, [row], args, theme, text, jobs=reports, skipped=missing)
 
     return run_main("usage gpu", body)
 

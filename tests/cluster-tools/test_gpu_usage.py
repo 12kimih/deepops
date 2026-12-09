@@ -1,7 +1,10 @@
 """Tests for usage gpu (cluster_tools.gpu_usage) against Slurm 26.05 accounting fixtures."""
 
+import contextlib
 import copy
+import io
 import json
+import os
 import re
 import tempfile
 import unittest
@@ -231,6 +234,32 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(
             (done.returncode, done.stderr.strip()), (2, "usage gpu: no job 123 in Slurm's accounting")
         )
+
+    def test_your_jobs_are_read_in_one_call_and_one_missing_is_skipped(self):
+        """usage gpu without a job read the accounting once per job, and stopped (2) on
+        a running job slurmdbd had not recorded yet."""
+        job = with_slurm_gpu_figures(gpu_job())
+        label = slurm.accounting_label(job)
+        asked = []
+
+        def load(kind, *names):
+            asked.append((kind, names))
+            return {"jobs": [job]}
+
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as d:
+            rules = Path(d) / "usage.json"
+            rules.write_text(json.dumps({"prometheus_url": ""}))
+            with mock.patch.dict(os.environ, {"CLUSTER_TOOLS_USAGE_CONFIG": str(rules), "USER": "user1"}), \
+                    mock.patch.object(gpu_usage, "mine", return_value=[label, "999999"]), \
+                    mock.patch.object(gpu_usage.slurm, "load", load), \
+                    mock.patch("cluster_tools.usage.site_info", dict), contextlib.redirect_stdout(out):  # fmt: skip
+                status = gpu_usage.main(["--json"])
+        self.assertEqual(status, 0)
+        self.assertEqual(asked, [("accounting", (f"{label},999999",))])
+        doc = json.loads(out.getvalue())
+        self.assertEqual([r["job"] for r in doc["jobs"]], [label])
+        self.assertEqual(doc["skipped"], ["999999"])
 
     def test_help_and_completion_come_from_the_definition(self):
         done = run_tool("gpu_usage", "--help")

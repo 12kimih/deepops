@@ -26,6 +26,7 @@ import time
 
 from . import rules
 from .cli import Command, Group, me, opt_json, opt_user, run_main
+from .exits import CannotRun
 from .prometheus import Prometheus
 from .render import Grid
 from .site import info as site_info
@@ -87,11 +88,16 @@ STYLE = {"ok": "text", "warn": "warn", "act": "crit", "off": "muted", "elsewhere
 
 
 def context(user=None):
-    """(user, uid, rules config, Prometheus or None) for a usage subcommand."""
-    user = user or me()
+    """(user, uid, rules config, Prometheus or None) for a usage subcommand. Someone
+    else's (USER, -u) only when the name resolves: the caller's own uid stands in only for
+    the caller (a directory that does not answer), never under another name, where it
+    showed the caller's own figures as theirs."""
+    asked, user = user, user or me()
     try:
         uid = pwd.getpwnam(user).pw_uid
     except KeyError:
+        if asked and asked != me():
+            raise CannotRun(f"no account {asked}: -u takes a login that resolves on this host") from None
         uid = os.getuid()
     cfg = rules.load_config(os.environ.get("CLUSTER_TOOLS_USAGE_CONFIG", rules.PATH))
     url = cfg.get("prometheus_url") or site_info().get("prometheus_url")
