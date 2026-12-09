@@ -14,7 +14,9 @@ the times of their new sessions within the window and, while blocked, of their r
 attempts. Past refuse sessions within window_minutes, a new login is refused for
 block_minutes (mode refuse; mode warn counts and refuses nothing); a client that keeps trying while refused (refuse more attempts within the
 window) extends the block by block_minutes, up to block_max_minutes from its start, so a
-person who stops is free when the block ends and only a loop stays out. Only a new SSH
+person who stops is free when the block ends and only a loop stays out: the sessions
+before a block's start never count toward the next one (with block_minutes below
+window_minutes they are still in the window when it ends). Only a new SSH
 connection passes PAM: the channels of a ControlMaster connection and open sessions are
 never counted or refused. root, the system's accounts (below UID_MIN of
 /etc/login.defs: services) and exempt_users (the roster's administrators) are never
@@ -122,14 +124,29 @@ class State:
         self.data = {}
 
     def __enter__(self):
-        self.fd = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        fcntl.flock(self.fd, fcntl.LOCK_EX)
+        while True:
+            self.fd = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            fcntl.flock(self.fd, fcntl.LOCK_EX)
+            # The metrics run removes an empty file under this lock: one opened before
+            # that and locked after is no longer the file at the path, and what was
+            # written to it would be lost. Open the one there now.
+            if self._at_path():
+                break
+            os.close(self.fd)
         text = os.read(self.fd, 1 << 20).decode() or "{}"
         try:
             self.data = json.loads(text)
         except ValueError:
             self.data = {}
         return self
+
+    def _at_path(self):
+        try:
+            there = os.stat(self.path, follow_symlinks=False)
+        except FileNotFoundError:
+            return False
+        held = os.fstat(self.fd)
+        return (there.st_dev, there.st_ino) == (held.st_dev, held.st_ino)
 
     def save(self):
         os.lseek(self.fd, 0, os.SEEK_SET)
@@ -160,7 +177,8 @@ def decide(data, cfg, now):
             data["blocked_until"] = min(data["blocked_until"] + cfg["block_minutes"] * MINUTE, cap)
             data["refused"] = []
         return False, data
-    if len(data["sessions"]) >= refuse:
+    # Only the sessions since the last block started: those before it were answered by it.
+    if len([t for t in data["sessions"] if t >= data["block_start"]]) >= refuse:
         data.update(blocked_until=now + cfg["block_minutes"] * MINUTE, block_start=now, refused=[now])
         return False, data
     data["refused"] = []
