@@ -46,6 +46,7 @@ TABLES = {
 # The key a record line starts with, which its table leaves to the file's own table.
 NAMING = {("slurm.conf", "node"): "NodeName", ("slurm.conf", "partition"): "PartitionName",
           ("gres.conf", "line"): "NodeName"}  # fmt: skip
+END = re.compile(r"\{\s*NULL\s*\}")
 ENTRY = re.compile(
     r'\{\s*(?:\.key\s*=\s*)?"(\w+)"\s*,\s*(?:\.type\s*=\s*)?(S_P_\w+)\s*(?:,\s*(?:\.handler\s*=\s*)?(\w+))?'
 )
@@ -55,7 +56,7 @@ def table(text, opening):
     """The entries of the first s_p_options_t table at or after OPENING."""
     start = text.index(opening)
     start = text.index("{", text.index("s_p_options_t", start)) + 1
-    end = text.index("{NULL}", start)
+    end = END.search(text, start).start()  # {NULL}, or { NULL } from 26.11 on
     out = {}
     for key, kind, handler in ENTRY.findall(text[start:end]):
         out[key] = {"type": kind.removeprefix("S_P_").lower(), "defunct": handler == "_defunct_option"}
@@ -64,7 +65,7 @@ def table(text, opening):
 
 def version(source):
     m = (
-        re.search(r"^Version:\s*(\S+)", (source / "META").read_text(), re.M)
+        re.search(r"^\s*Version:\s*(\S+)", (source / "META").read_text(), re.M)
         if (source / "META").exists()
         else None
     )

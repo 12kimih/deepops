@@ -143,6 +143,7 @@ class FakeSlurm:
         self.sshare_usage = {"alice": "1000", "bob": "500"}
         self.cluster_row = {"Cluster": CLUSTER, "ControlHost": "10.0.0.1", "RPC": "9984"}
         self.calls = []
+        self.release = "23.11.0"
 
     def table(self, fmt, rows):
         names = [HEADER.get(f, f) for f in fmt.split(",")]
@@ -214,7 +215,7 @@ class FakeSlurm:
         self.calls.append(argv)
         cmd, args = argv[0], argv[1:]
         if args == ["--version"]:
-            return 0, "slurm 23.11.0\n", ""
+            return 0, f"slurm {self.release}\n", ""
         if cmd == "scontrol":
             return 0, CONFIG if args == ["show", "config"] else "", ""
         if cmd == "sacctmgr":
@@ -268,6 +269,19 @@ class Export(unittest.TestCase):
         for c in months:
             self.assertIn("--noconvert", c)
             self.assertEqual(c[c.index("-o") + 1], ",".join(FIELDS))
+
+    def test_sacctmgr_is_asked_only_for_fields_its_release_has(self):
+        """sacctmgr stops at a format field it does not know ("Unknown field"), and an
+        export reads the cluster before its upgrade: TresDecayHalfLife is 26.11's."""
+        for release, asked in (("23.11.0", False), ("26.11.0", True)):
+            with self.subTest(release=release):
+                fake = FakeSlurm()
+                fake.release = release
+                ok, summary = export(Path(self.tmp.name) / release, fake)
+                self.assertTrue(ok, summary["problems"])
+                formats = [a for c in fake.calls if c[0] == "sacctmgr" for a in c if a.startswith("format=")]
+                qos = next(f for f in formats if f.startswith("format=Name,ID,"))
+                self.assertEqual("TresDecayHalfLife" in qos, asked)
 
     def test_an_entity_without_rows_fails_whatever_the_exit_code(self):
         fake = FakeSlurm()

@@ -1,5 +1,5 @@
 ---
-# After an upgrade, a job through the whole cluster: upgrades.html (26.05) asks to
+# After an upgrade, a job through the whole cluster: upgrades.html (26.11) asks to
 # "validate proper operation, such as communication with nodes and a job's ability to
 # successfully start and finish" after slurmctld and after the slurmd. The repository's
 # validator (scripts/validation/validate_slurm.py) runs one single-GPU job with srun and

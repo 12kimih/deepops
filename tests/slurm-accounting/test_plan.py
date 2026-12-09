@@ -422,6 +422,7 @@ SAMPLES = {
     "name": ("low", "low"),
     "text": ("x", "x"),
     "shares": (5, "5"),
+    "TRES map (seconds)": ({"cpu": 0, "gres/gpu": "30-0"}, "cpu=0,gres/gpu=2592000"),
 }
 # What a limit left out of the spec is set to: sacctmgr(1) "set a new value of -1", a TRES
 # one TRES at a time; Preempt and QosLevel to ''.
@@ -434,6 +435,7 @@ CLEARED = {
     "number": "-1",
     "flags": "-1",
     "names": "",
+    "TRES map (seconds)": "cpu=-1,gres/gpu=-1",
 }
 # A setting Slurm gives a value when it is unset goes back to that value.
 DEFAULTED = {
@@ -573,6 +575,47 @@ class EveryField(unittest.TestCase):
         spec = {"qos": {"low": {}, "q": {}}, "accounts": {"a": {"qos": []}}}
         self.assertEqual(self.plan(spec, assoc=assoc_text()), [])
         self.assertEqual(self.plan(spec, assoc=assoc_text(QOS="low"))[0][-1], "qos=")
+
+    def test_a_half_life_is_seconds_and_0_never_decays(self):
+        """sacctmgr(1) 26.11 TresDecayHalfLife: "A bare number is seconds", unlike
+        GrpTRESMins; the time forms are converted to seconds; 0 never decays."""
+        for stated in (3600, "3600", "60:00", "01:00:00"):
+            with self.subTest(stated=stated):
+                spec = {"qos": {"low": {}, "q": {"tres_decay_half_life": {"cpu": stated}}}}
+                self.assertEqual(self.plan(spec, qos_text(TresDecayHalfLife="cpu=3600")), [])
+        spec = {"qos": {"low": {}, "q": {"tres_decay_half_life": {"cpu": 0}}}}
+        self.assertEqual(self.plan(spec, qos_text(TresDecayHalfLife="cpu=3600")),
+                         [["modify", "qos", "where", "name=q", "set", "tresdecayhalflife=cpu=0"]])  # fmt: skip
+        for bad in (-1, "INFINITE", "soon"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "is not a half-life"):
+                self.plan({"qos": {"q": {"tres_decay_half_life": {"cpu": bad}}}})
+
+    def test_a_field_is_read_only_from_the_release_that_has_it(self):
+        decay = [f for f in spec_utils.FIELDS if f.key == "tres_decay_half_life"]
+        self.assertEqual({f.on for f in decay}, {spec_utils.QOS, spec_utils.ASSOC})
+        for f in decay:
+            self.assertFalse(spec_utils.takes("26.05.6", f))
+            self.assertTrue(spec_utils.takes("26.11.0", f))
+            self.assertTrue(spec_utils.takes("27.05.1", f))
+        self.assertNotIn("TresDecayHalfLife", [f.name for f in spec_utils.fields(spec_utils.QOS, "23.11.10")])
+
+    def test_an_older_sacctmgr_is_read_with_its_own_fields(self):
+        """sacctmgr stops at a format field it does not know ("Unknown field"): a 26.05
+        controller (a run tagged people before the upgrade) is read without 26.11's."""
+        qos, assoc, account = acct.formats("26.05.6")
+        self.assertNotIn("TresDecayHalfLife", qos + assoc + account)
+        self.assertIn("TresDecayHalfLife", acct.formats("26.11.0")[0])
+        self.assertEqual(acct.formats(), (acct.QOS_FIELDS, acct.ASSOC_FIELDS, acct.ACCOUNT_FIELDS))
+        names = qos.split(",")
+        row = "|".join({"name": "q", "Priority": "7"}.get(n, "") for n in names)
+        cur = acct.current_qos(row + "\n", qos)
+        self.assertEqual((cur["q"]["priority"], cur["q"]["tres_decay_half_life"]), (7, None))
+
+    def test_a_spec_setting_a_newer_field_names_it(self):
+        spec = {"qos": {"q": {"tres_decay_half_life": {"cpu": 0}}, "r": {"priority": 1}},
+                "accounts": {"a": {"tres_decay_half_life": None}}}  # fmt: skip
+        self.assertEqual(spec_utils.too_new(spec, "26.05.6"), ["qos.q.tres_decay_half_life (Slurm 26.11 on)"])
+        self.assertEqual(spec_utils.too_new(spec, "26.11.0"), [])
 
     def test_a_minimum_needs_no_total(self):
         spec = {"qos": {"q": {"min_tres_per_job": {"gres/gpu:x": 1}}}}

@@ -14,7 +14,7 @@ upstreams:
     release_notes: https://github.com/open-mpi/ompi/blob/v5.0.x/NEWS
     documents:
       - {url: https://docs.open-mpi.org/en/v5.0.x/launching-apps/slurm.html, title: Launching with Slurm (v5.0.x), read: 2026-12-06}
-      - {url: https://slurm.schedmd.com/mpi_guide.html, title: Slurm MPI Users Guide (26.05), read: 2026-12-06}
+      - {url: https://slurm.schedmd.com/mpi_guide.html, title: Slurm MPI Users Guide (26.11), read: 2026-12-10}
     requirements:
       - id: external-pmix
         text: '"Any application compiled against PMIx should use the same PMIx or at least a PMIx with the same security domain than the one Slurm is using ... if building OpenMPI using an external PMIx installation, both OpenMPI and PMIx need to be built against the same libevent/hwloc installations." The role default builds Open MPI''s internal PMIx; config.example''s override (--with-pmix=external --with-hwloc=external --with-libevent=external) is the documented way. The default''s reason, that the bundled PMIx is "wire-compatible with no cross-version risk", is unverified (PMIx compatibility docs not read).'
