@@ -519,7 +519,7 @@ def _sections(m):
             out += rich.blocks(new) if new != rich.markdown(block) else [block]
         else:
             out.append(block)
-    return {**m, "blocks": out}
+    return {**m, "blocks": rich.dividers(out)}
 
 
 def _part_name(block):
@@ -1029,6 +1029,12 @@ def _day_log(m):
     return m
 
 
+def _dividers(m):
+    """A divider only between two parts (cluster_tools.rich.dividers), as every message
+    is posted since 2026-12-09: none under the title, first, last or twice."""
+    return {**m, "blocks": rich.dividers(m["blocks"])}
+
+
 # What a later look changed, oldest first: (name, since, apply(message) -> message), a
 # message {"text", "blocks", "attachments", "metadata"} (the metadata only read).
 RULES = (
@@ -1052,6 +1058,8 @@ RULES = (
     Rule("top users from the thread", "2026-12-02", _disk_tops, contextual=True),
     Rule("GPU-hours from Prometheus", "2026-12-03", _gpu_hours, contextual=True),
     Rule("shared places by their path", "2026-12-03", _shared_by_path, contextual=True),
+    # Last: whatever the rules above added or took, a divider only between two parts.
+    Rule("dividers only between parts", "2026-12-09", _dividers),
 )
 
 

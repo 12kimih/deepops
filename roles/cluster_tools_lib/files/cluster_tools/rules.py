@@ -418,7 +418,7 @@ def scratch(user, cfg, prom, now):
         from .enforcement import REPORT_ONLY
 
         return row("scratch-purge", f"{render.files(files)} {size(total)}", f"{limit}, {REPORT_ONLY}", "warn",
-                   f"삭제 없음 ({REPORT_ONLY})")  # fmt: skip
+                   "삭제 없음")  # fmt: skip
     return row(
         "scratch-purge", f"{render.files(files)} {size(total)}", limit, "act", f"{day}부터 정리", first=day
     )
@@ -547,14 +547,15 @@ def login(user, cfg, uid, cgroup_root="/sys/fs/cgroup", sample=1.0, sleep=time.s
     return row("login-limits", ", ".join(parts) or "한도 없음", limit, state, when)
 
 
-# The user slice's settings (cluster_tools_user_slice_limits, systemd.resource-control)
-# as a person reads them; another setting shows as systemd names it.
-LOGIN_LIMITS = {
-    "MemoryMax": "메모리",
-    "MemoryHigh": "메모리 (속도 저하)",
-    "TasksMax": "프로세스",
-    "CPUQuota": "CPU",
-}
+# The user slice's limits a person is told, as slice_limits reads them, in the order
+# `usage` shows their own figures (login): no other setting is told (the /home I/O caps
+# stay unannounced, owner 2026-12-02).
+LOGIN_LIMITS = (
+    ("memory_bytes", "메모리"),
+    ("memory_high_bytes", "메모리 (속도 저하)"),
+    ("tasks", "프로세스"),
+    ("cpus", "CPU"),
+)
 
 
 def login_of(user, cfg):
@@ -585,21 +586,17 @@ def slice_limits(limits):
 
 
 def login_limits(limits):
-    """LIMITS (cluster_tools_user_slice_limits) as text: "메모리 64G, CPU 8개, 프로세스 4,096개",
-    each as slice_limits reads it, another as written. A switch that only turns counting
-    on (IOAccounting, ...) limits nothing: left out."""
+    """LIMITS (cluster_tools_user_slice_limits) as people are told them: "메모리 64G,
+    프로세스 4,096개, CPU 8개", each as slice_limits reads it, the rest (I/O caps, switches
+    such as IOAccounting) left out."""
     read = slice_limits(limits)
     said = {
-        "CPUQuota": "cpus" in read and f"{read['cpus']:g}개",
-        "MemoryMax": "memory_bytes" in read and render.size(read.get("memory_bytes")),
-        "MemoryHigh": "memory_high_bytes" in read and render.size(read.get("memory_high_bytes")),
-        "TasksMax": "tasks" in read and render.count(read.get("tasks")),
+        "memory_bytes": render.size,
+        "memory_high_bytes": render.size,
+        "tasks": render.count,
+        "cpus": lambda n: f"{n:g}개",
     }
-    return ", ".join(
-        f"{LOGIN_LIMITS.get(key, key)} {said.get(key) or value}"
-        for key, value in limits.items()
-        if not key.endswith("Accounting")
-    )
+    return ", ".join(f"{name} {said[key](read[key])}" for key, name in LOGIN_LIMITS if key in read)
 
 
 def elsewhere(rule_id, limit, where):

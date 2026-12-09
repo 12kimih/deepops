@@ -185,7 +185,8 @@ def day_log(key, day, count):
 
 
 def part(label, *pieces):
-    """One part of a message: a divider above it, LABEL in bold, then PIECES (Markdown:
+    """One part of a message: a divider above it (cluster_tools.rich.dividers keeps it only
+    between two parts, so none right under the title), LABEL in bold, then PIECES (Markdown:
     plain text, or a sub()), a blank line between each, so a reader sees where a part
     begins and where each group within it does (owner 2026-11-30: one section ran into the
     next). A label is a section's name and carries no mark; a state shows on the rows and

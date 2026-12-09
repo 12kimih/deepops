@@ -531,6 +531,13 @@ FROM = {
 TODAY = {"hour-line": todays_hour_line, "details": todays_details}
 
 
+def posted(case, pkg):
+    """CASE's messages as today's code posts them: its renderer's (TODAY's, else CASES'),
+    laid out as every post is (rich.message: the dividers only between parts)."""
+    out = (TODAY.get(case) or CASES[case])(pkg)
+    return [{**m, "blocks": pkg.rich.dividers(m["blocks"])} for m in out]
+
+
 def case_of(path):
     """The case a fixture (PATH, <case>-<date>-<sha>.json) is of."""
     return path.name.rsplit("-", 4)[0]

@@ -123,5 +123,16 @@ class NoHandWrittenMrkdwn(unittest.TestCase):
         self.assertEqual([c for c in calls if re.search(r"\btext=", c)], [], "**rich.message(text, blocks)")
 
 
+class Dividers(unittest.TestCase):
+    """Owner 2026-12-09: the disk status had a rule under its title, the GPU status none;
+    every message lays out its dividers in one place (rich.message)."""
+
+    def test_a_divider_only_between_two_parts(self):
+        d, h, a, b = {"type": "divider"}, rich.header("t"), *rich.blocks("a"), *rich.blocks("b")
+        self.assertEqual(rich.dividers([h, d, a, d, d, b, d]), [h, a, d, b])
+        self.assertEqual(rich.dividers([d, a]), [a])
+        self.assertEqual(rich.message("x", [h, d, a])["blocks"], [h, a])
+
+
 if __name__ == "__main__":
     unittest.main()
