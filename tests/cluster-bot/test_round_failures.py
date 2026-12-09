@@ -410,5 +410,6 @@ def restart_delays(service, total):
         n += 1
     return delays
 
+
 if __name__ == "__main__":
     unittest.main()
