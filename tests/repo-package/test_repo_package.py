@@ -181,18 +181,37 @@ class PreviewVerdict(unittest.TestCase):
     def test_a_failed_preview_stops_the_run(self):
         # It said nothing of what the install brings; installing then brought the refused.
         got = rp.preview_verdict(
-            {"failed": True, "msg": "E: held broken packages"}, ["linux-image-"], "r", [], set()
+            {"failed": True, "msg": "E: held broken packages"}, "apt", ["linux-image-"], "r", [], set()
         )
         self.assertTrue(got["failed"])
+        self.assertIn("apt's preview", got["msg"])
         self.assertIn("nothing was installed: E: held broken packages", got["msg"])
 
     def test_refused_and_held_stop_and_a_clean_preview_goes_on(self):
         sim = {"stdout": "Inst linux-image-9 (9 archive)\nInst mariadb-server [1] (2 archive)\n"}
-        self.assertEqual(rp.preview_verdict(sim, ["linux-image-"], "r", [], set())["repo_package_refused"],
+        self.assertEqual(rp.preview_verdict(sim, "apt", ["linux-image-"], "r", [], set())["repo_package_refused"],
                          ["linux-image-9"])  # fmt: skip
-        self.assertEqual(rp.preview_verdict(sim, [], "", ["mariadb-*"], set())["repo_package_held"],
+        self.assertEqual(rp.preview_verdict(sim, "apt", [], "", ["mariadb-*"], set())["repo_package_held"],
                          ["mariadb-server"])  # fmt: skip
-        self.assertIsNone(rp.preview_verdict(sim, ["nvidia-"], "r", ["mariadb-*"], {"mariadb-server"}))
+        self.assertIsNone(rp.preview_verdict(sim, "apt", ["nvidia-"], "r", ["mariadb-*"], {"mariadb-server"}))
+
+    def test_dnf_is_judged_by_its_modules_transaction(self):
+        # ansible.builtin.dnf lists dnf's install set and remove set: an upgrade is the new
+        # version installed and the old one removed (module_utils/dnf_transaction.py).
+        dnf = {"results": [
+            "Installed: kernel-core-5.14.0-611.el9.x86_64",
+            "Installed: mariadb-server-3:10.11.11-1.el9.x86_64",
+            "Removed: mariadb-server-3:10.11.10-1.el9.x86_64",
+            "Installed /var/cache/deepops/x.rpm",
+        ]}  # fmt: skip
+        self.assertEqual(rp.installs_in("dnf", dnf), ["kernel-core", "mariadb-server"])
+        self.assertEqual(rp.preview_verdict(dnf, "dnf", ["kernel-"], "r", [], set())["repo_package_refused"],
+                         ["kernel-core"])  # fmt: skip
+        self.assertEqual(rp.preview_verdict(dnf, "dnf", [], "", ["mariadb-*"], set())["repo_package_held"],
+                         ["mariadb-server"])  # fmt: skip
+        self.assertIsNone(rp.preview_verdict(dnf, "dnf", ["nvidia-"], "r", ["mariadb-*"], {"mariadb-server"}))
+        failed = rp.preview_verdict({"failed": True, "msg": "No match"}, "dnf", [], "", ["x"], set())
+        self.assertIn("dnf's preview", failed["msg"])
 
 
 class Simulation(unittest.TestCase):
@@ -312,6 +331,22 @@ class Simulation(unittest.TestCase):
         out = "Remv old [1]\nInst a (2 archive [amd64])\nInst b:i386 [1] (2 archive [i386])\nConf a (2)\n"
         self.assertEqual(rp.installs_of(out), ["a", "b:i386"])
         self.assertEqual(rp.installs_of(None), [])
+
+
+class DnfTransaction(unittest.TestCase):
+    """The dnf module's results, read one way (module_utils/dnf_transaction.py)."""
+
+    def test_names_come_from_nevra(self):
+        self.assertEqual(rp.dnf_transaction.nevra_name("python3-dnf-plugin-versionlock-4.3.0-24.el9.noarch"),
+                         "python3-dnf-plugin-versionlock")  # fmt: skip
+        self.assertEqual(rp.dnf_transaction.nevra_name("mariadb-server-3:10.11.10-1.el9.x86_64"), "mariadb-server")
+        self.assertEqual(rp.dnf_transaction.nevra_name("bare"), "bare")
+
+    def test_a_held_package_counts_when_its_installed_version_goes(self):
+        results = ["Installed: glibc-2.34-200.el9.x86_64", "Removed: glibc-2.34-100.el9.x86_64",
+                   "Installed: glibc-devel-2.34-200.el9.x86_64", "Removed: slurm-24.11-1.el9.x86_64"]  # fmt: skip
+        self.assertEqual(rp.dnf_transaction.held_changes(results, ["glibc*", "slurm*"]), ["glibc", "slurm"])
+        self.assertEqual(rp.dnf_transaction.removals(None), [])
 
 
 class HeldBack(unittest.TestCase):
