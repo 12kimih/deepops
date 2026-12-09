@@ -360,6 +360,15 @@ class Cleanup(Base):
         self.run_at(NOW + 15 * DAY)
         self.assertFalse(os.path.lexists(old))
 
+    def test_a_folder_name_that_is_not_utf8_never_stops_the_metrics(self):
+        """Its label holds the bytes as \\xNN (cluster_tools.prom): written as they came,
+        anyone's folder named so stopped the textfile, and the run, every day."""
+        self.file(os.fsdecode(b"alice/run\xff/out.bin"), 200, b"x" * 100)
+        self.run_at(NOW)
+        with open(self.cfg["textfile"], encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn(f'path="{self.root}/alice/run\\\\xff"', text)
+
     def test_the_list_file_and_the_persons_directory_stay(self):
         self.file("alice/a", 70)
         self.run_at(NOW)

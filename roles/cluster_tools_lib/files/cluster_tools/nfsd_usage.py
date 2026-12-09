@@ -44,6 +44,7 @@ from collections import defaultdict
 
 from . import config, proc
 from .files import write_textfile
+from .prom import label_value as label
 
 CONFIG_KEYS = {"bpftrace": str, "program": str, "textfile": str, "clients": dict, "mounts": list}
 CONFIG_OPTIONAL = {"stall_seconds": int, "mountinfo": str}
@@ -135,10 +136,6 @@ def series(maps, clients, devs, users=None):
                 host = ip or "unknown"
             out[name][(host, user_of(uid, users), devs.get(kernel_device(dev), ""))] += value
     return out, unknown
-
-
-def label(value):
-    return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
 
 def textfile(rows, unknown, now):

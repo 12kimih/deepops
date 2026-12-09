@@ -5,8 +5,11 @@
     render({key: value})                     -> the lines, sorted, newline-terminated
     parse(text)                              -> {key: value}, the inverse of render
 
-Label values are escaped (backslash, quote, newline) as the format requires. Python
-3.9 or newer, standard library only.
+Label values are escaped (backslash, quote, newline) as the format requires, and made
+UTF-8 first: a name that is not (a file name's bytes as surrogates, os's
+surrogateescape) keeps those bytes as \\xNN, so no file name anyone makes stops a
+textfile being written. label_value is that escape, for a writer that writes its own
+lines. Python 3.9 or newer, standard library only.
 """
 
 import re
@@ -16,8 +19,19 @@ _PAIR = re.compile(r'([a-zA-Z_][a-zA-Z0-9_]*)="((?:[^"\\]|\\.)*)"')
 _UNESCAPE = {"\\\\": "\\", '\\"': '"', "\\n": "\n"}
 
 
-def _escape(value):
-    return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+def _utf8(text):
+    """TEXT as text UTF-8 can carry: each byte that is no UTF-8 (a surrogate os made of
+    it) as \\xNN, any other lone surrogate as \\uNNNN."""
+    try:
+        return text.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
+    except UnicodeEncodeError:
+        return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def label_value(value):
+    """VALUE as a label value of the text format: UTF-8, then backslash, quote and newline
+    escaped."""
+    return _utf8(str(value)).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
 
 def key(name, /, **labels):
@@ -26,7 +40,7 @@ def key(name, /, **labels):
 
 
 def series(name, labels, value):
-    inner = ",".join(f'{k}="{_escape(v)}"' for k, v in labels.items())
+    inner = ",".join(f'{k}="{label_value(v)}"' for k, v in labels.items())
     return f"{name}{{{inner}}} {value}"
 
 

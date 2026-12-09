@@ -78,6 +78,7 @@ from collections import Counter
 from . import config, job_cgroup, proc
 from .blockdev import device_name, whole_disk_of
 from .files import write_atomic, write_textfile
+from .prom import label_value as label
 
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "sys_root": str, "slices": list, "textfile": str,
                "state_file": str}  # fmt: skip
@@ -343,10 +344,6 @@ LOGIN_FAMILIES = (
         1e-6,
     ),
 )
-
-
-def label(value):
-    return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
 
 def textfile(job_rows, login_rows, pressure_rows, now, ids=None, mount_rows=(), local=None, service_rows=()):

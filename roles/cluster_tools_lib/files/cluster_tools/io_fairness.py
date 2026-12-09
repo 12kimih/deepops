@@ -29,6 +29,7 @@ import sys
 from . import config
 from .blockdev import Unusable, device_name, disk_of
 from .files import write_textfile
+from .prom import label_value
 
 CONFIG_KEYS = {"cgroup_root": str, "sys_root": str, "textfile": str, "devices": list}
 MODEL = ("rbps", "rseqiops", "rrandiops", "wbps", "wseqiops", "wrandiops")
@@ -87,7 +88,9 @@ def textfile(rows):
     lines = ["# HELP io_fairness_enabled Whether iocost shares the disk under the mount by cgroup weight.",
              "# TYPE io_fairness_enabled gauge"]  # fmt: skip
     for mount, device, on in rows:
-        lines.append(f'io_fairness_enabled{{mount="{mount}",device="{device}"}} {int(on)}')
+        lines.append(
+            f'io_fairness_enabled{{mount="{label_value(mount)}",device="{label_value(device)}"}} {int(on)}'
+        )
     return "\n".join(lines) + "\n"
 
 
