@@ -1192,11 +1192,13 @@ Why: A day, as the drift: a new component or host is deployed the same day.
 
 ### OsKernelsDiffer
 
-The hosts run {value} different kernels (severity `warning`, after `26h`)
+{value} different {flavour} kernels run on the {id} {version_id} hosts (severity `warning`, after `26h`)
 
 A node left out of the last maintenance reboot runs the old one. `ansible-playbook -K playbooks/utilities/apt-upgrade.yml` reboots each into the installed kernel.
 
 Evidence: Kernels, Reboot asked.
+
+Why: Compared within one OS release and kernel flavour (the release's last word: generic, nvidia, nvidia-64k, +rt; "standard" for a release that ends in its version, as RHEL's do): hosts of another release or flavour run another kernel by design, and counted fleet-wide the alert never ended on a mixed fleet.
 
 ## people.yml
 

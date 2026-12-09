@@ -309,19 +309,36 @@ groups:
             `uv run scripts/deepops/deploy.py` runs every playbook that is behind.
           # evidence: rows('Components', 'count by (component) (deepops:component_behind:info{reason="never", playbook=%q, role=%q})', '{component}', by=('playbook', 'role'))
           evidence: "Components: {{ with printf `count by (component) (deepops:component_behind:info{reason=\"never\", playbook=%q, role=%q})` $labels.playbook $labels.role | query }}{{ range $i, $s := sortByLabel \"component\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.component }}{{ end }}{{ else }}no data{{ end }}."
+      # Compared within one OS release and kernel flavour (the release's last word:
+      # generic, nvidia, nvidia-64k, +rt; "standard" for a release that ends in its
+      # version, as RHEL's do): hosts of another release or flavour run another kernel by
+      # design, and counted fleet-wide the alert never ended on a mixed fleet.
       - alert: OsKernelsDiffer
-        expr: count(count by (release) (max by (host, release) (node_uname_info))) > 1
+        expr: |
+          count by (id, version_id, flavour) (
+            count by (id, version_id, flavour, release) (
+              label_replace(
+                label_replace(
+                  max by (host, release) (node_uname_info)
+                  * on (host) group_left (id, version_id)
+                  topk by (host) (1, max by (host, id, version_id) (node_os_info)),
+                  "flavour", "$1", "release", ".*[-+]([a-z][a-z0-9-]*)"
+                ),
+                "flavour", "standard", "flavour", ""
+              )
+            )
+          ) > 1
         for: 26h
         keep_firing_for: 15m
         labels: {severity: warning}
         annotations:
-          summary: "The hosts run {{ $value }} different kernels"
+          summary: "{{ $value }} different {{ $labels.flavour }} kernels run on the {{ $labels.id }} {{ $labels.version_id }} hosts"
           description: >-
             A node left out of the last maintenance reboot runs the old one.
             `ansible-playbook -K playbooks/utilities/apt-upgrade.yml` reboots each into the installed kernel.
-          # evidence: rows('Kernels', 'max by (host, release) (node_uname_info)', '{host} {release}');
+          # evidence: rows('Kernels', 'max by (host, release) (node_uname_info * on (host) group_left () max by (host) (node_os_info{id=%q, version_id=%q}))', '{host} {release}', by=('id', 'version_id'));
           #   rows('Reboot asked', 'os_updates_reboot_required == 1', '{host}', none='nowhere')
-          evidence: "Kernels: {{ with query `max by (host, release) (node_uname_info)` }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"release\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.release }}{{ end }}{{ else }}no data{{ end }}. Reboot asked: {{ with query `os_updates_reboot_required == 1` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}nowhere{{ end }}."
+          evidence: "Kernels: {{ with printf `max by (host, release) (node_uname_info * on (host) group_left () max by (host) (node_os_info{id=%q, version_id=%q}))` $labels.id $labels.version_id | query }}{{ range $i, $s := sortByLabel \"host\" (sortByLabel \"release\" .) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.release }}{{ end }}{{ else }}no data{{ end }}. Reboot asked: {{ with query `os_updates_reboot_required == 1` }}{{ range $i, $s := sortByLabel \"host\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.host }}{{ end }}{{ else }}nowhere{{ end }}."
   # What each host should have, as the checkouts are now: the textfile
   # scripts/deepops/component_expected.py writes on the Prometheus host (for_host names
   # the host it is about; the scrape's own host label is the Prometheus host's).
