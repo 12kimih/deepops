@@ -22,7 +22,7 @@
     state: present
   register: maintenance_mount_entry
 
-- name: Read whether {{ maintenance_mount.path }} is mounted
+- name: "Read whether it is mounted: {{ maintenance_mount.path }}"
   ansible.builtin.command:
     argv: [findmnt, --noheadings, --output, TARGET, --mountpoint, "{{ maintenance_mount.path }}"]
   register: maintenance_mount_live
@@ -44,7 +44,7 @@
     - maintenance_mount_live.rc != 0
     - maintenance_mount_now | default(true) | bool
 
-- name: Remount {{ maintenance_mount.path }} with its changed entry
+- name: "Remount with its changed entry: {{ maintenance_mount.path }}"
   ansible.posix.mount:
     path: "{{ maintenance_mount.path }}"
     state: remounted
@@ -58,7 +58,7 @@
 
 # maintenance_mount_changed: the paths whose entry changed, for a caller that loops
 # (it starts the list empty).
-- name: Note whether {{ maintenance_mount.path }} waits for its changed entry
+- name: "Note whether its changed entry waits: {{ maintenance_mount.path }}"
   ansible.builtin.set_fact:
     maintenance_mount_pending: >-
       {{ maintenance_mount_live.rc == 0 and maintenance_mount_entry is changed
