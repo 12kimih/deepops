@@ -12,7 +12,10 @@ storcli's JSON output (`J`), and writes:
   raid_controller_optimal{controller}                    1 when its status is Optimal
   raid_controller_temperature_celsius{controller}        the ROC's temperature
   raid_controller_cache_bytes{controller}                its write cache
-  raid_cache_protected{controller}                       1 with a CacheVault or BBU present
+  raid_cache_protected{controller}                       1 with a CacheVault or BBU present,
+                                                         0 when storcli answered both absent;
+                                                         left out while one it did not
+                                                         answer (a timeout) could be there
   raid_cachevault_present{controller}, raid_bbu_present{controller}
   raid_cache_protection_declared{controller}             what the site declares of it (below)
   raid_patrol_read_active{controller}                    1 while a patrol read runs
@@ -355,10 +358,15 @@ def collect(storcli, now=None, declared=None, seen=None):
         pd_metrics(values, cid, data, details)
         present = {}
         for what, args in (("cachevault", "cv"), ("bbu", "bbu")):
-            answers = optional(storcli, f"/c{cid}/{args}", "show", "all")
+            try:
+                answers = ask(storcli, f"/c{cid}/{args}", "show", "all")
+            except NoAnswer as e:  # silent past the timeout, or no JSON: not known
+                print(f"raid-metrics: {e}: raid_{what}_present left out", file=sys.stderr)
+                continue
             present[what] = int(any(d is not None for _, d, _ in answers))
             values[prom.key(f"raid_{what}_present", controller=str(cid))] = present[what]
-        values[prom.key("raid_cache_protected", controller=str(cid))] = int(any(present.values()))
+        if any(present.values()) or len(present) == 2:
+            values[prom.key("raid_cache_protected", controller=str(cid))] = int(any(present.values()))
         values[prom.key("raid_cache_protection_declared", controller=str(cid))] = int(
             declared.get("cache_protection", True)
         )
