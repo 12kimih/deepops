@@ -131,8 +131,8 @@ import slurm_accounting_spec as accounting  # noqa: E402  (plugins/module_utils)
 
 def _filter(name):
     """A filter plugin's module, loaded from its file: plugins/filter on sys.path would
-    shadow the standard library with its secrets.py, so a module that puts it there for
-    its own imports (people.py, for days) has sys.path back as it was afterwards."""
+    shadow other modules of the same name (tests/python-rules/test_filter_path), and
+    sys.path is put back as it was in case a filter changed it."""
     spec = importlib.util.spec_from_file_location(name, ROOT / "plugins/filter" / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     path = list(sys.path)

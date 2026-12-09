@@ -27,7 +27,7 @@ import importlib.util
 from pathlib import Path
 
 # plugins/filter/logins.py, the one rule of a login name, loaded from its file: this
-# directory on sys.path would shadow the standard library with its secrets.py.
+# directory on sys.path would shadow other modules of the same name (tests/python-rules).
 _spec = importlib.util.spec_from_file_location("logins", Path(__file__).resolve().parent / "logins.py")
 logins = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(logins)

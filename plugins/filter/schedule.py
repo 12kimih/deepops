@@ -26,7 +26,7 @@ import importlib.util
 from pathlib import Path
 
 # plugins/filter/days.py, the one reading of a day and of an hour, loaded from its file:
-# this directory on sys.path would shadow the standard library with its secrets.py.
+# this directory on sys.path would shadow other modules of the same name (tests/python-rules).
 _spec = importlib.util.spec_from_file_location("days", Path(__file__).resolve().parent / "days.py")
 days = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(days)
