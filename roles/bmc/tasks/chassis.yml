@@ -36,8 +36,9 @@
     maintenance_change: chassis power {{ bmc_power_action }}
     maintenance_undrained_ok: "{{ bmc_power_undrained }}"
     maintenance_drain_hint: >-
-      Drain it and wait for its jobs (playbooks/utilities/reboot.yml does both), or pass
-      -e bmc_power_undrained=true to act anyway, losing its jobs.
+      Drain it (scontrol update nodename={{ inventory_hostname }} state=drain
+      reason=...) and wait for its jobs to end, or pass -e bmc_power_undrained=true to
+      act anyway, losing its jobs.
   when: bmc_power_action not in ["status", "on"]
 
 # ipmitool -E reads IPMI_PASSWORD; the shell sets it from stdin (a last line without a
