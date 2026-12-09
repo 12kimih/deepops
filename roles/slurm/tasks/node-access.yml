@@ -159,6 +159,74 @@
   tags:
     - config
 
+# Turned off, pam_slurm_adopt goes as it came: its block (the same marker), and
+# pam_systemd back on through the same profile or line. A block left behind would keep
+# refusing logins on a node whose slurmd is gone, so the run stops unless the file then
+# names pam_slurm_adopt nowhere.
+- name: Remove pam_slurm_adopt from /etc/pam.d/sshd
+  ansible.builtin.blockinfile:
+    path: /etc/pam.d/sshd
+    marker: "# {mark} ANSIBLE MANAGED BLOCK (ansible-role-slurm)"
+    state: absent
+  tags:
+    - config
+  when: not slurm_enable_pam_slurm_adopt
+
+- name: Read /etc/pam.d/sshd after the removal
+  ansible.builtin.slurp:
+    src: /etc/pam.d/sshd
+  register: slurm_pam_sshd_after
+  tags:
+    - config
+  when:
+    - not slurm_enable_pam_slurm_adopt
+    - not ansible_check_mode
+
+- name: Refuse a /etc/pam.d/sshd that still runs pam_slurm_adopt
+  vars:
+    _left: >-
+      {{ (slurm_pam_sshd_after.content | b64decode).splitlines()
+         | reject('match', '^\s*(#|$)') | select('search', 'pam_slurm_adopt') | list }}
+  ansible.builtin.assert:
+    that: _left | length == 0
+    fail_msg: >-
+      slurm_enable_pam_slurm_adopt is off, but /etc/pam.d/sshd on {{ inventory_hostname }}
+      still runs pam_slurm_adopt outside this role's block: {{ _left | join(' | ') }}.
+      Remove those lines by hand (they refuse logins once slurmd is gone), then run again.
+    quiet: true
+  tags:
+    - config
+  when:
+    - not slurm_enable_pam_slurm_adopt
+    - not ansible_check_mode
+
+- name: Turn pam_systemd back on without pam_slurm_adopt (Debian)
+  ansible.builtin.include_role:
+    name: pam_profile
+    apply:
+      tags: [config]
+  vars:
+    pam_profile_name: systemd
+    pam_profile_enabled: true
+    pam_profile_module: pam_systemd.so
+    pam_profile_file: /etc/pam.d/common-session
+  when:
+    - ansible_facts.os_family == "Debian"
+    - not slurm_enable_pam_slurm_adopt
+  tags:
+    - config
+
+- name: Restore pam_systemd.so in RHEL without pam_slurm_adopt
+  ansible.builtin.replace:
+    path: /etc/pam.d/password-auth
+    regexp: "^# (.*pam_systemd.so.*) # ANSIBLE MANAGED \\(ansible-role-slurm\\)$"
+    replace: "\\1"
+  when:
+    - ansible_facts.os_family == "RedHat"
+    - not slurm_enable_pam_slurm_adopt
+  tags:
+    - config
+
 - name: Record what node access writes
   ansible.builtin.include_role:
     name: component_record
