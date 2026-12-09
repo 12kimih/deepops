@@ -315,7 +315,7 @@ class ServicesAndPaths(unittest.TestCase):
             config = site(tmp)
             first = sf.facts(config)["services"]
             boards = first.pop("dashboards")
-            self.assertEqual(first, {"portal": False, "overview": "", "menu": [], "dashboard": True, "bot": False,
+            self.assertEqual(first, {"portal": False, "portal_login": "", "overview": "", "menu": [], "dashboard": True, "bot": False,
                               "job_notices": True, "portal_groups": [], "portal_files": []},
                              "the defaults: no portal, monitoring and job notices on")  # fmt: skip
             # Every dashboard the roles ship, each by the uid and title its file holds.
@@ -328,6 +328,7 @@ class ServicesAndPaths(unittest.TestCase):
                 "open_ondemand_servername: portal.example.org\n"
                 "open_ondemand_overview: \"{{ lookup('file', 'x') }}\"\n"
                 "open_ondemand_overview_title: Overview\n"
+                "open_ondemand_login: slack\n"
                 "open_ondemand_proxied_services:\n"
                 '  - {path: "{{ p }}", title: Grafana}\n'
                 "  - {path: /hidden/}\n"
@@ -339,6 +340,7 @@ class ServicesAndPaths(unittest.TestCase):
             every["services"],
             {
                 "portal": True,
+                "portal_login": "slack",
                 "overview": "Overview",
                 "menu": ["Grafana"],
                 "dashboard": False,
