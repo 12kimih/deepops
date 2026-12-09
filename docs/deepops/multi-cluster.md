@@ -17,28 +17,37 @@ clusters keeps two checkouts; a tool run outside a checkout reads `DEEPOPS_CONFI
 Everything that differs between clusters is a setting; a difference no setting expresses
 is a change to deepops that adds one, with its default keeping every other cluster as it is.
 
-## What a cluster on OpenHPC needs of deepops
+## Moving a cluster provisioned by hand onto deepops
 
-The roles were written for Ubuntu hosts that deepops installs Slurm on. A cluster
-provisioned by OpenHPC with Warewulf (EL9 hosts, stateless compute images, Slurm from the
-OpenHPC packages, configless `slurmd`) needs, in this order:
+A cluster another tool set up (often OpenHPC with Warewulf: EL hosts, stateless node
+images, Slurm from OpenHPC packages) moves onto deepops the same way as one it built,
+with nothing of it forked into deepops:
 
-1. **Preflight on EL9.** `scripts/validation/deepops_doctor.py` and
-   `scripts/setup.sh` on an EL9 provisioning host (dnf, the system Python left alone: uv
-   provides the one deepops runs).
-2. **Slurm installed by someone else.** A switch under which `roles/slurm` renders and
-   manages the configuration files (slurm.conf, the job_submit policy, cgroup.conf,
-   accounting) and never installs, builds or removes a Slurm package; the role's
-   `os_family == 'Debian'` assertion becomes a per-task requirement of the install path.
-3. **A node image as the target.** On stateless nodes a change to a compute host lasts
-   until its next boot. The compute-side roles run against the image (Warewulf's
-   container, `wwctl container exec`/`shell`), then the image is rebuilt and the nodes
-   rebooted in a maintenance window; the head and login nodes stay ordinary hosts.
-4. **EL9 package paths, role by role,** for the roles the cluster runs, each verified
-   with its validator on the cluster.
-5. **Email as a way to tell people** (`cluster_notify_medium: email`). Every notice to a
-   person is a Slack DM today; `roles/slurm_usage_report` refuses `email` until a role
-   sends it, so a cluster without Slack deploys no rule that only tells.
+1. **Back up everything first, and prove the backup restores.** The accounting
+   database (a logical dump and a physical copy), `StateSaveLocation`, the whole of
+   `/etc`, the job completion log, the provisioning server's database and images, and
+   a read-only export of what Slurm shows any user (`sacct`, `sacctmgr`, `sshare`)
+   to compare with afterwards. From then on `roles/slurm_backup` runs every day.
+2. **Keep the accounting cluster's name** (`slurm_cluster_name`, the old `ClusterName`
+   in lower case): the associations, usage and job history live under it.
+3. **Slurm moves onto deepops' SchedMD build** (`.deb` or `.rpm` per platform) through
+   the upgrade playbook, inside SchedMD's compatibility window
+   (`slurm_upgrade_max_majors`; from 24.11 a release takes the three before it), one
+   step at a time when the installed release is older than that.
+4. **Accounts move into the directory** ([accounts.md](accounts.md)): with
+   `ldap_server_password_source: shadow` people keep their passwords.
+5. **Nodes boot images deepops builds.** The provisioning server (`roles/warewulf`) is
+   one more role on the head node; a node image is built from the same roles as a
+   stateful host, kept by digest, and a node goes back to the previous image by
+   booting it. A canary node or two boot the new image while the old provisioning
+   server still answers for the rest; the validators, not the playbook's exit, say
+   when the rest follow.
+6. **The platform decides what can run** ([platforms.md](platforms.md)): a role runs
+   on a platform only once ported there. Vendor software outside deepops (a parallel
+   filesystem client, for one) may hold a cluster to an older platform: its support
+   matrix, not deepops, sets that.
 
-Until each lands, a cluster's config states the intent and its docs say what runs; the
-validators, not the playbook's exit, say whether a component works.
+Whatever the old setup did by hand (timers, scripts, cron jobs) maps to a role and
+its settings, or becomes a setting deepops lacks, added with a default that keeps every
+other cluster as it is. The site's own plan and its findings live in its config
+repository, never here.
