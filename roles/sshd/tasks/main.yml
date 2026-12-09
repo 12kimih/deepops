@@ -157,6 +157,19 @@
               register: sshd_main
               when: ansible_facts.os_family == "Debian"
 
+            # The settings with the drop-ins still in place, the site's drop-in read first:
+            # what setting them aside changes is the difference to sshd_after.
+            - name: Read the settings with the drop-ins to set aside
+              ansible.builtin.command:
+                argv: "{{ sshd_effective_argv }}"
+              register: sshd_with_foreign
+              changed_when: false
+              failed_when: false
+              check_mode: false  # read-only
+              when:
+                - not ansible_check_mode
+                - sshd_foreign.matched > 0
+
             - name: Make the directory for the drop-ins set aside
               ansible.builtin.file:
                 path: "{{ sshd_aside_dir }}"
@@ -189,6 +202,26 @@
               changed_when: false
               check_mode: false  # read-only; --check needs the result
               when: not ansible_check_mode
+
+            # A drop-in another party wrote may carry the way in: RHEL's 50-redhat.conf
+            # turns PAM on and includes the system crypto policy, an Ubuntu cloud image's
+            # 60-cloudimg-settings.conf turns passwords off. Set aside, the host would
+            # lose them: refused (the rescue puts every file back) unless the site's
+            # drop-in, read first, sets the same (sshd_settings).
+            - name: Refuse to set aside a drop-in the way in rests on
+              ansible.builtin.assert:
+                that: _lost | length == 0
+                fail_msg: >-
+                  Setting aside {{ sshd_foreign.files | map(attribute='path') | sort | join(', ') }}
+                  would change how sshd lets people in: {{ _lost | join('; ') }}. Set what
+                  they set in sshd_settings, then run again.
+                quiet: true
+              vars:
+                _lost: "{{ sshd_with_foreign.stdout_lines | sshd_auth_lost(sshd_after.stdout_lines) }}"
+              when:
+                - not ansible_check_mode
+                - sshd_foreign.matched > 0
+                - sshd_with_foreign.rc == 0
           rescue:
             - name: Put the previous configuration back
               ansible.builtin.include_tasks: restore.yml
