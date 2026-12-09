@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
@@ -70,6 +71,24 @@ class Parse(unittest.TestCase):
         self.assertEqual(rows["written_bytes"][("n2", "root", "/home")], 100)
         self.assertEqual(rows["requests"][("10.9.0.9", NAME, "/home")], 1, "an unknown client by its address")
         self.assertEqual(unknown, {"10.9.0.9"})
+
+    def test_a_failed_lookup_is_asked_again_never_kept(self):
+        """An sssd not up yet at boot: the uid stands for its login only until a lookup
+        answers, never until the program restarts."""
+        answers = [KeyError(UID), NAME]
+
+        def getpwuid(uid):
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return mock.Mock(pw_name=answer)
+
+        cache = {}
+        with mock.patch.object(nfsd_usage.pwd, "getpwuid", getpwuid):
+            self.assertEqual(nfsd_usage.user_of(UID, cache), str(UID))
+            self.assertEqual(nfsd_usage.user_of(UID, cache), NAME, "asked again")
+            self.assertEqual(nfsd_usage.user_of(UID, cache), NAME, "kept once found")
+        self.assertEqual(answers, [])
 
     def test_the_kernels_device_numbers(self):
         self.assertEqual(nfsd_usage.kernel_device(HOME), "8:17")

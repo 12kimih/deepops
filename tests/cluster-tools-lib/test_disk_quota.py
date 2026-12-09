@@ -47,7 +47,13 @@ class FakeHost:
     names = {1035: "dana"}
 
     def owner(self, uid):
-        return self.names.get(uid, str(uid))
+        return self.names.get(uid, str(uid)) if self.directory else str(uid)
+
+    # Whether the account database answers (sssd up): Host.has_login.
+    directory = True
+
+    def has_login(self, login):
+        return self.directory
 
     def read(self, path):
         return self.files[path]
@@ -370,6 +376,24 @@ class Metrics(unittest.TestCase):
         values = prom.parse(dq.metrics(FakeHost(csv=csv), CFG, 1700000000))
         users = {dict(labels)["user"] for name, labels in values if name == "disk_quota_used_bytes"}
         self.assertEqual(users, {"dana", "4242"})
+
+    def test_an_account_database_that_does_not_answer_exports_no_one_under_a_number(self):
+        """sssd down (at boot): every directory uid unresolved. Exported under its number,
+        the person's levels vanished and a uid stood with the kernel's limits; and the
+        limits were judged against a report missing them. The run fails instead (the
+        textfile keeps the last good one; the next run tries again)."""
+        csv = "#1035,ok,ok,4096,0,0,,7,0,0,\n"
+        host = FakeHost(csv=csv, on=True)
+        host.directory = False
+        with self.assertRaises(dq.DirectoryDown) as e:
+            dq.metrics(host, CFG, 1700000000)
+        self.assertIn("1035", str(e.exception))
+        with self.assertRaises(dq.DirectoryDown):
+            dq.limit_steps(host, "/", CFG, 1700000000)
+        host.directory = True
+        values = prom.parse(dq.metrics(host, CFG, 1700000000))
+        users = {dict(labels)["user"] for name, labels in values if name == "disk_quota_used_bytes"}
+        self.assertEqual(users, {"dana"}, "named once it answers")
 
     def test_usage_hard_from_the_kernel_warn_from_the_configuration(self):
         csv = f"root,ok,ok,1000,0,0,,10,0,0,\nalice,ok,ok,2048,0,{20 * GB},,5,0,500000,\n"

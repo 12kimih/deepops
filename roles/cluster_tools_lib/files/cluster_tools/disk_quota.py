@@ -126,6 +126,10 @@ class Error(CannotRun):
     """A configuration or a host the tool refuses, said plainly."""
 
 
+class DirectoryDown(Error):
+    """The account database does not answer (sssd not up): no uid can be named."""
+
+
 def kib(size):
     """SIZE ("20G", "512M", 1048576) in KiB, as setquota and repquota count blocks."""
     m = re.fullmatch(r"\s*(\d+)\s*([KMGT]?)\s*", str(size))
@@ -247,16 +251,37 @@ def report(text):
     return out
 
 
-def user_report(host, mount):
+def known_logins(cfg):
+    """The logins CFG limits anywhere or names as a project's owner: people with an
+    account, so a lookup of one tells whether the account database answers at all."""
+    limited = {login for limits in (cfg.get("filesystems") or {}).values() for login in limits}
+    return limited | {o for proj in (cfg.get("projects") or {}).values() for o in proj.get("owners") or []}
+
+
+def user_report(host, mount, known=()):
     """report() of MOUNT's user quotas, keyed by login. repquota asked for numbers (-n)
     and each uid named here (Host.owner, one getpwuid each): repquota's own naming
     enumerates the passwd database in one pass (its default --cache), which a
     directory served by SSSD (enumerate off, the default) answers with the local
     accounts only, so every directory user came out as a bare number, unmatched by the
     roster and by the limits (2026-11-24, after the LDAP cutover). A uid no account
-    has keeps its number."""
+    has keeps its number, but only while the database answers for the people KNOWN
+    (known_logins): when none of them is found either, it is down (sssd not up yet at
+    boot), and DirectoryDown is raised rather than every directory user reported under
+    a number, which dropped their levels from the metrics and judged their limits
+    against a report missing them. A login is never all digits
+    (plugins/filter/logins.py), so a number is a uid not named."""
     rows = report(host.run(["repquota", "-u", "-v", "-n", "-O", "csv", mount]))
-    return {host.owner(int(uid)) if uid.isdigit() else uid: row for uid, row in rows.items()}
+    out = {host.owner(int(uid)) if uid.isdigit() else uid: row for uid, row in rows.items()}
+    unnamed = sorted((name for name in out if name.isdigit()), key=int)
+    if unnamed and known and not any(host.has_login(login) for login in sorted(known)):
+        more = " ..." if len(unnamed) > 5 else ""
+        raise DirectoryDown(
+            f"{mount}: no account found for uid {', '.join(unnamed[:5])}{more} nor for"
+            f" {', '.join(sorted(known)[:3])}: the account database does not answer (sssd?);"
+            " nothing reported under a number, the next run tries again"
+        )
+    return out
 
 
 class Host:
@@ -295,6 +320,13 @@ class Host:
             return pwd.getpwuid(uid).pw_name
         except KeyError:
             return str(uid)
+
+    def has_login(self, login):
+        try:
+            pwd.getpwnam(login)
+        except KeyError:
+            return False
+        return True
 
 
 def _limits_of(entry):
@@ -356,7 +388,7 @@ def limit_steps(host, mount, cfg, now, fresh=False):
     """[(description, action)] that set every user's hard limits due at NOW on MOUNT
     (soft 0); an announced one not yet due is none in the kernel."""
     want = wanted(due(cfg["filesystems"][mount], now), cfg)
-    have = {} if fresh else user_report(host, mount)
+    have = {} if fresh else user_report(host, mount, known_logins(cfg))
     steps = []
     for user, values in sorted(want.items()):
         if user not in have or _limits_of(have[user]) != kernel(values):
@@ -502,14 +534,14 @@ def remove_steps(host, mount, cfg):
     _, fstype, _ = _mounted(host, mount)
     if fstype == "xfs":
         # Its quotas go with the mount option; the limits are lifted here.
-        have = user_report(host, mount)
+        have = user_report(host, mount, known_logins(cfg))
         for user in sorted(set(cfg["filesystems"][mount]) | set(cfg.get("release") or [])):
             if user in have and any(_limits_of(have[user])):
                 argv = ["setquota", "-u", user, "0", "0", "0", "0", mount]
                 steps.append((" ".join(argv), lambda a=argv: host.run(a)))
         return steps
     if re.search(r"\bis on\b", host.run(["quotaon", "-pu", mount], check=False)):
-        have = user_report(host, mount)
+        have = user_report(host, mount, known_logins(cfg))
         for user in sorted(set(cfg["filesystems"][mount]) | set(cfg.get("release") or [])):
             if user in have and any(_limits_of(have[user])):
                 argv = ["setquota", "-u", user, "0", "0", "0", "0", mount]
@@ -548,7 +580,7 @@ def metrics(host, cfg, now):
     values = {}
     for mount, limits in (cfg.get("filesystems") or {}).items():
         want = wanted(limits, cfg)
-        for user, (bu, _, kbh, iu, _, kih) in user_report(host, mount).items():
+        for user, (bu, _, kbh, iu, _, kih) in user_report(host, mount, known_logins(cfg)).items():
             labels = {"filesystem": mount, "user": user}
             values[key("disk_quota_used_bytes", **labels)] = bu * 1024
             values[key("disk_quota_used_inodes", **labels)] = iu
@@ -650,9 +682,12 @@ def scan(host, cfg, now):
         before = None
         if limited:
             try:
-                before = user_report(host, filesystem)
+                before = user_report(host, filesystem, known_logins(cfg))
             except (proc.CalledProcessError, proc.TimeoutExpired, OSError):
                 limited = None  # its quotas are not on: nothing to compare with
+            except DirectoryDown as e:  # the kernel's counts cannot be named now
+                print(f"disk-quota: {e}", file=sys.stderr)
+                limited = None
         tally = Tally()
         for base in bases:
             # A base inside another (a collaboration folder in the shared account's
@@ -671,9 +706,12 @@ def scan(host, cfg, now):
         values[key("disk_quota_scan_complete", filesystem=filesystem)] = int(complete)
         if limited and before is not None and complete:
             try:
-                after = user_report(host, filesystem)
+                after = user_report(host, filesystem, known_logins(cfg))
             except (proc.CalledProcessError, proc.TimeoutExpired, OSError):
                 continue  # turned off during the walk: nothing to compare with
+            except DirectoryDown as e:
+                print(f"disk-quota: {e}", file=sys.stderr)
+                continue
             values.update(accounting(filesystem, tally, owner, limited, before, after))
     return values
 
