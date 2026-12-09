@@ -22,6 +22,11 @@ upstreams:
         source: "man:sshd_config(5)"
         code: [roles/sshd/tasks/main.yml#Write the site's settings, roles/sshd/tasks/main.yml#Set aside the drop-ins this role did not write]
         verdict: conforms
+      - id: set-aside-keeps-the-way-in
+        text: 'The first obtained value wins, so a drop-in another party wrote decides every setting the site''s drop-in leaves out. It is set aside only when sshd -T with it and without it (the site''s drop-in read first) shows no change to how sshd lets people in: UsePAM; password, keyboard-interactive, empty-password and root logins towards yes; the keys and who may log in; the algorithms a crypto policy sets. Otherwise every file is put back and the run fails until sshd_settings sets the same. Porting prerequisite: on RHEL 50-redhat.conf (UsePAM yes and the crypto-policy Include, which sshd_settings may not name) is refused so, as is an Ubuntu cloud image''s 60-cloudimg-settings.conf (PasswordAuthentication no) unless the site sets it.'
+        source: "man:sshd_config(5)"
+        code: ["roles/sshd/tasks/main.yml#Refuse to set aside a drop-in the way in rests on", plugins/filter/sshd.py#sshd_auth_lost]
+        verdict: conforms
       - id: test-first
         text: Test a configuration with sshd -t before applying it.
         source: https://ubuntu.com/server/docs/how-to/security/openssh-server/
