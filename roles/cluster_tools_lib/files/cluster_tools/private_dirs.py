@@ -391,6 +391,9 @@ def give_back(paths, logins, owned=PARENT, looking=lookers, take_off=uncover):
     return out
 
 
+CONFIG_KEYS = {"paths": list, "logins": list}
+
+
 def plan(cfg):
     """The logins that have an instance to give back."""
     return {"logins": [u for u in cfg["logins"] if any(os.path.isdir(instance(p, u)) for p in cfg["paths"])]}
@@ -410,7 +413,7 @@ def main(argv=None):
     def run():
         print(
             json.dumps(
-                commands[argv[0]](config.require(argv[1], {"paths", "logins"})),
+                commands[argv[0]](config.require(argv[1], CONFIG_KEYS)),
                 indent=1,
                 sort_keys=True,
             )
