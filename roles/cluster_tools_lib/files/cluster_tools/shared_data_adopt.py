@@ -33,7 +33,7 @@ import stat
 import time
 
 from .exits import CannotRun
-from .files import write_atomic
+from .files import rename_seen, write_atomic
 
 CHUNK = 4 << 20
 # Bytes a second verify reads: a fraction of what the shared disks give, as people work on them.
@@ -154,9 +154,7 @@ def take(source, staged, path, want, uid, dev, writer, link):
         why = judge(st, want, uid, dev)
         if why:
             raise Error(f"{path}: {why}")
-        os.rename(name, name, src_dir_fd=up, dst_dir_fd=to)
-        if os.stat(name, dir_fd=to, follow_symlinks=False).st_ino != st.st_ino:
-            os.rename(name, name, src_dir_fd=to, dst_dir_fd=up)
+        if not rename_seen(name, name, st, src_dir_fd=up, dst_dir_fd=to):
             raise Error(f"{path}: changed while it was moved")
         os.fchown(fd, *writer)
         os.fchmod(fd, 0o644)
