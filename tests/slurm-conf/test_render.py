@@ -253,6 +253,38 @@ class Equivalence(unittest.TestCase):
         self.assertEqual(sc.slurm_conf_difference_line(secret[0]),
                          "slurm.conf: AccountingStoragePass: (secret) -> (unset), the same to Slurm")  # fmt: skip
 
+    def test_a_spelling_or_default_the_system_reads_alike_is_the_same(self):
+        """The hand-kept files' spellings against the role's: /var/run is /run, a bare
+        AuthInfo is a socket, a bare JobAcctGatherFrequency is the task interval, DbdAddr
+        left out is DbdHost, and a partition's State=UP and OverSubscribe=NO are Slurm's."""
+        cases = [
+            (
+                "slurm.conf",
+                "SlurmctldPidFile=/var/run/slurmctld/x.pid\n",
+                "SlurmctldPidFile=/run/slurmctld/x.pid\n",
+            ),
+            ("slurm.conf", "JobAcctGatherFrequency=30\nPriorityCalcPeriod=5\nPriorityMaxAge=7-0\n", ""),
+            (
+                "slurmdbd.conf",
+                "AuthInfo=/var/run/munge/munge.socket.2\nDbdHost=m\nDbdAddr=m\n",
+                "DbdHost=m\n",
+            ),
+            (
+                "slurm.conf",
+                "PartitionName=p Nodes=n1 State=UP OverSubscribe=NO\n",
+                "PartitionName=p Nodes=n1\n",
+            ),
+        ]
+        for conf, old, new in cases:
+            with self.subTest(conf=conf, old=old):
+                diff = sc.slurm_conf_diff(old, new, conf)
+                self.assertTrue(
+                    all(d.get("same") for d in diff), [sc.slurm_conf_difference_line(d) for d in diff]
+                )
+                self.assertEqual(sc.slurm_conf_risky(diff), [])
+        moved = sc.slurm_conf_diff("DbdHost=m\nDbdAddr=other\n", "DbdHost=m\n", "slurmdbd.conf")
+        self.assertFalse(moved[0].get("same"), "an address other than DbdHost is a change")
+
     def test_a_port_at_slurms_default_is_left_out(self):
         self.assertEqual(sc.slurm_unless_default(6817, "slurm.conf", "SlurmctldPort"), "")
         self.assertEqual(sc.slurm_unless_default(7817, "slurm.conf", "SlurmctldPort"), 7817)
