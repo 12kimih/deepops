@@ -7,8 +7,8 @@ description: Deploy a Slurm GPU cluster with DeepOps and prove it works. Use whe
 
 ## Preconditions
 
-- Hosts on an Ubuntu release the Slurm packages are built for (the keys of
-  `slurm_deb_build_images`, roles/slurm/defaults/main.yml) that you may fully manage
+- Hosts on a platform the Slurm packages are built for (the keys of
+  `slurm_build_images`, roles/slurm/defaults/main.yml), all on the build host's, that you may fully manage
   (driver installs may reboot them; no active users or workloads).
 - SSH access from the provisioning machine to every host as a sudo-capable
   user.

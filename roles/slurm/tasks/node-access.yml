@@ -48,7 +48,7 @@
     - people
 
 # A wrong -account line in /etc/pam.d/sshd locks operators out, so confirm the module
-# (slurm-smd-libpam-slurm-adopt) is where slurm_pam_lib_dir says before writing either
+# (slurm-smd-libpam-slurm-adopt, slurm-pam_slurm) is where slurm_pam_lib_dir says before writing either
 # block. The operators (/etc/localusers) are let in before pam_slurm_adopt runs:
 # pam_slurm_adopt initialises Slurm for every user but root and fatal()s the sshd
 # process when it cannot (no slurm.conf, no slurmd cache, no slurmctld), so behind it
@@ -67,7 +67,7 @@
   ansible.builtin.fail:
     msg: >-
       {{ slurm_pam_lib_dir }}/pam_slurm_adopt.so is not a regular file, so
-      /etc/pam.d/sshd will not be pointed at it. The slurm-smd-libpam-slurm-adopt
+      /etc/pam.d/sshd will not be pointed at it. The slurm-smd-libpam-slurm-adopt (slurm-pam_slurm)
       package installs it there: reinstall it, or set slurm_pam_lib_dir to the directory the
       installed module lives in.
   tags:
@@ -148,11 +148,18 @@
   tags:
     - config
 
-- name: Comment out pam_systemd.so in RHEL as it conflicts with pam_slurm_adopt.so, see https://slurm.schedmd.com/pam_slurm_adopt.html
+# On the RHEL family the page names the two lines of the password-auth sshd includes to
+# comment out: pam_systemd, and pam_localuser, sufficient, which would end the account
+# stack before pam_slurm_adopt for every local user. The file is authselect's: an
+# authselect run writes it anew, and the next run of this role edits it again.
+- name: Comment out the password-auth lines pam_slurm_adopt conflicts with (RHEL family)
   ansible.builtin.replace:
     path: /etc/pam.d/password-auth
-    regexp: "^([^#].*pam_systemd.so.*)"
+    regexp: "{{ item }}"
     replace: "# \\1 # ANSIBLE MANAGED (ansible-role-slurm)"
+  loop:
+    - "^([^#].*pam_systemd[.]so.*)"
+    - "^(account\\s+sufficient\\s+pam_localuser[.]so.*)"
   when:
     - ansible_facts.os_family == "RedHat"
     - slurm_enable_pam_slurm_adopt

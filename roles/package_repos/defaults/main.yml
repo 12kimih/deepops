@@ -61,6 +61,12 @@ package_repos_cuda_keyring: cuda-keyring_1.1-1_all.deb
 # what a clean build container mounts to reach the repository, roles/slurm).
 package_repos_cuda_keyring_file: /usr/share/keyrings/cuda-archive-keyring.gpg
 package_repos_cuda_source_file: "/etc/apt/sources.list.d/cuda-{{ package_repos_cuda_dir | replace('/', '-') }}.list"
+# The files that define the repository on the host, per OS family: what a clean build
+# container of the host's release mounts to reach it (roles/slurm). The RHEL family's
+# .repo file names its key by URL (tasks/cuda.yml).
+package_repos_cuda_files:
+  Debian: ["{{ package_repos_cuda_keyring_file }}", "{{ package_repos_cuda_source_file }}"]
+  RedHat: [/etc/yum.repos.d/cuda.repo]
 # The keyring is the trust anchor for every NVIDIA package, and each directory has
 # its own build of it: sha256 per directory (developer.download.nvidia.com, 2026-11).
 package_repos_cuda_keyring_checksums:

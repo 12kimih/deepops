@@ -1,7 +1,92 @@
 ---
 # Derived, not settings: the service accounts as roles/system_accounts declares them.
 _slurm_user_account: "{{ system_accounts[slurm_username] }}"
-_slurm_build_account: "{{ system_accounts[slurm_deb_build_user] }}"
+_slurm_build_account: "{{ system_accounts[slurm_build_user] }}"
+
+# What differs between the package formats the role builds, publishes and installs, by
+# the host's OS family (the build host's is the repository's):
+#   format              which build (packages-build-<format>.yml) and which repository
+#                       index and signature (templates/slurm-repo-<format>-*.sh.j2)
+#   version, pyxis_version  appended to a package name to ask for this build
+#                       (apt name=version, dnf name-version-release)
+#   main                the package every host has, whose version is the installed Slurm
+#   installed           the command printing the installed version of main
+#   named               the command printing "name version" per installed package of
+#                       the shell patterns appended to it
+#   main_file, contribs_file, pyxis_file  package files of this build: the first in
+#                       the repository, the build is published
+#   files, pyxis_files  the shell patterns of this build's package files
+#   contents            the command listing a package file's paths, path_field the field
+#                       of its lines that holds the path, path_root how the path starts
+#                       (dpkg-deb lists ./usr/bin/seff, rpm /usr/bin/seff)
+#   requires            the command printing a package file's dependencies (the file
+#                       goes before requires_after)
+#   lua                 how a dependency on the Lua 5.4 library reads there
+#   pyxis_requires      a regular expression of pyxis's dependency on this Slurm
+#   addons              the add-on packages (the PBS and LSF wrappers), by file name
+#   repo_tools          what the build host indexes and signs the repository with
+#   nvml_package        NVIDIA's NVML header and link stub, of slurm_nvml_cuda_version
+_slurm_pkg_formats:
+  Debian:
+    format: deb
+    version: "={{ slurm_deb_version }}"
+    pyxis_version: "={{ slurm_pyxis_deb_version }}"
+    main: slurm-smd
+    installed: [dpkg-query, -W, "-f=${db:Status-Abbrev} ${binary:Package} ${Version}\n", slurm-smd]
+    named: [dpkg-query, -W, "-f=${Package} ${Version}\n"]
+    main_file: "slurm-smd_{{ slurm_deb_version }}_{{ ansible_facts.architecture | deb_architecture }}.deb"
+    contribs_file: "slurm-smd-contribs_{{ slurm_deb_version }}_all.deb"
+    pyxis_file: "{{ slurm_pyxis_package }}_{{ slurm_pyxis_deb_version }}_{{ ansible_facts.architecture | deb_architecture }}.deb"
+    files: "*_{{ slurm_deb_version }}_*.deb"
+    pyxis_files: "{{ slurm_pyxis_package }}_{{ slurm_pyxis_deb_version }}_*.deb"
+    contents: [dpkg-deb, --contents]
+    path_field: 5
+    path_root: "."
+    requires: [dpkg-deb, --field]
+    requires_after: [Depends]
+    lua: "{{ slurm_deb_lua_dev | regex_replace('-dev$', '') }}"
+    pyxis_requires: "slurm-smd \\(= {{ slurm_deb_version | regex_escape }}\\)"
+    addons: "/slurm-smd-(torque|openlava)_"
+    repo_tools: [apt-utils, gpg]
+    nvml_package: "cuda-nvml-dev-{{ slurm_nvml_cuda_version | replace('.', '-') }}"
+  RedHat:
+    format: rpm
+    version: "-{{ slurm_version }}-{{ slurm_rpm_release }}{{ slurm_rpm_dist }}"
+    pyxis_version: "-{{ slurm_pyxis_version }}-{{ slurm_pyxis_rpm_release }}{{ slurm_rpm_dist }}"
+    main: slurm
+    installed: [rpm, -q, --queryformat, "%{VERSION}-%{RELEASE}\n", slurm]
+    named: [rpm, -qa, --queryformat, "%{NAME} %{VERSION}-%{RELEASE}\n"]
+    main_file: "slurm{{ _slurm_rpm_file_tail }}"
+    contribs_file: "slurm-contribs{{ _slurm_rpm_file_tail }}"
+    pyxis_file: "{{ slurm_pyxis_package }}-{{ slurm_pyxis_version }}-{{ slurm_pyxis_rpm_release }}{{ slurm_rpm_dist }}.{{ ansible_facts.architecture | rpm_architecture }}.rpm"
+    files: "*{{ _slurm_rpm_file_tail }}"
+    pyxis_files: "{{ slurm_pyxis_package }}-{{ slurm_pyxis_version }}-{{ slurm_pyxis_rpm_release }}{{ slurm_rpm_dist }}.{{ ansible_facts.architecture | rpm_architecture }}.rpm"
+    contents: [rpm, -qlp]
+    path_field: 0
+    path_root: ""
+    requires: [rpm, -qp, --requires]
+    requires_after: []
+    lua: liblua-5.4.so
+    # %{?_isa}: slurm(x86-64), slurm(aarch-64).
+    pyxis_requires: "(?m)^slurm(\\([^)]*\\))? = {{ (slurm_version ~ '-' ~ slurm_rpm_release ~ slurm_rpm_dist) | regex_escape }}$"
+    addons: "/slurm-(torque|openlava)-"
+    repo_tools: [createrepo_c, rpm-sign, gnupg2]
+    nvml_package: "cuda-nvml-devel-{{ slurm_nvml_cuda_version | replace('.', '-') }}"
+_slurm_rpm_file_tail: "-{{ slurm_version }}-{{ slurm_rpm_release }}{{ slurm_rpm_dist }}.{{ ansible_facts.architecture | rpm_architecture }}.rpm"
+_slurm_pkg: "{{ _slurm_pkg_formats[ansible_facts.os_family] }}"
+
+# The controller's accounting database (MariaDB), the Python library Ansible's
+# community.mysql modules manage it with, and on the RHEL family the SELinux tools
+# (semanage) community.general.sefcontext runs.
+_slurm_controller_packages:
+  Debian: [mariadb-server, python3-pymysql]
+  RedHat: [mariadb-server, python3-PyMySQL, policycoreutils-python-utils]
+
+# Where the PAM module is: slurm-smd-libpam-slurm-adopt's build passes
+# --with-pam_dir=/usr/lib/<multiarch>/security, and slurm.spec leaves configure its
+# default, /lib64/security where that exists (auxdir/x_ac_pam.m4), which on the RHEL
+# family's merged /usr is %{_libdir}/security.
+slurm_pam_lib_dir: "{{ ansible_facts | lib_dir }}/security"
 
 # The shell the task prolog and its parts run with (their #! line): a static busybox,
 # whose applets need nothing else (its sh runs them without PATH), so the prolog runs
@@ -75,14 +160,22 @@ _slurm_dbd_conf_computed:
 _slurm_logind_dropin: /etc/systemd/logind.conf.d/zz-deepops-slurm.conf
 # The Slurm repository (tasks/packages.yml, roles/package_repos tasks_from: repo): the
 # flat repository on the shared filesystem, trusted through its own key only.
+# On the RHEL family dnf checks both signatures, the packages' and the repomd.xml's
+# (dnf.conf(5) gpgcheck, repo_gpgcheck), and sees only this build's packages there
+# (includepkgs): what the apt pin is, so no dnf upgrade moves Slurm before the upgrade
+# playbook does, whatever other versions the repository holds.
 _slurm_repo:
   name: deepops-slurm
-  uris: "file:{{ slurm_repo_dir }}"
+  uris: "{{ 'file:' if ansible_facts.os_family == 'Debian' else 'file://' }}{{ slurm_repo_dir }}"
   suites: [./]
   key_src: "{{ slurm_repo_signing_pubkey_file }}"
   pin:
     - {packages: slurm-smd slurm-smd-*, pin: "version {{ slurm_deb_version }}", priority: 990}
     - {packages: "{{ slurm_pyxis_package }}", pin: "version {{ slurm_pyxis_deb_version }}", priority: 990}
+  signed: [packages, metadata]
+  includepkgs:
+    - "*{{ _slurm_pkg_formats.RedHat.version }}"
+    - "{{ slurm_pyxis_package }}{{ _slurm_pkg_formats.RedHat.pyxis_version }}"
   # The one-line source and the extensionless hold this role wrote before.
   legacy_files: [/etc/apt/sources.list.d/deepops-slurm.list, /etc/apt/preferences.d/deepops-slurm]
 # What this role writes into the system's directories, for its claim (roles/
