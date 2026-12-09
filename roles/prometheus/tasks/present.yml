@@ -113,10 +113,16 @@
 
 # What a byte and an I/O cost the disk behind each measured mount (io_fairness_models,
 # roles/io_defaults), the one model the rules estimate disk time with (io-usage.yml).
-- name: Check the I/O rule's basis
+- name: Check the I/O rule's basis and share
   ansible.builtin.assert:
-    that: slurm_usage_report_io_basis in ['estimate', 'measured']
-    fail_msg: "slurm_usage_report_io_basis is estimate or measured, not {{ slurm_usage_report_io_basis }}."
+    that:
+      - slurm_usage_report_io_basis in ['estimate', 'measured']
+      # The one share of the rule: Prometheus judges by it, the usage report cancels by
+      # what Prometheus publishes (deepops_io_heavy_share).
+      - 0 < slurm_usage_report_io_share | float <= 1
+    fail_msg: >-
+      slurm_usage_report_io_basis is estimate or measured ({{ slurm_usage_report_io_basis }}), and
+      slurm_usage_report_io_share a fraction above 0, at most 1 ({{ slurm_usage_report_io_share }}).
     quiet: true
 
 - name: Name the disks' cost model

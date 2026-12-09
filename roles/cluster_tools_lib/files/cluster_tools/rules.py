@@ -467,7 +467,11 @@ def io(user, cfg, prom):
         return row("io-heavy", "", "", "off")
     if prom is None:
         return unknown("io-heavy", NO_PROMETHEUS)
-    share, minutes = float(rule["share"]), int(rule["minutes"])
+    # The share and the slow nodes the rule judges by: Prometheus' (io_report.judged).
+    judged = io_report.judged(prom)
+    if judged is None:
+        return unknown("io-heavy", "Prometheus의 I/O 규칙 없음")
+    share, minutes = judged["share"], int(rule["minutes"])
     cancel, window = float(rule.get("cancel_after_hours") or 0), float(rule.get("cancel_window_hours") or 3)
     notice = io_report.notice_seconds(minutes, cancel, float(rule.get("cancel_warn_hours") or 0))
     report = io_report.collect(prom, rule["mounts"], minutes, window * 3600, user=user)
@@ -475,7 +479,7 @@ def io(user, cfg, prom):
 
     def part(mount):
         limit = io_limit(share, notice, cancel, window, report["mounts"].get(mount, {}).get("slow_at"),
-                         io_report_only(rule), int(rule.get("slow_nodes") or 1))  # fmt: skip
+                         io_report_only(rule), judged["slow_nodes"])  # fmt: skip
         p = mine.get(mount)
         if p is None:
             return Part(mount, f"{IO_SHARE} {io_report.percent(0.0)}", limit, "ok", "")

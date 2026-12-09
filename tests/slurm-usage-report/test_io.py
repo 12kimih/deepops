@@ -369,8 +369,9 @@ class Run(unittest.TestCase):
                 return "ts"
 
         cfg = dict(self.CFG, state_file=f"{state}/state.json", **cfg)
+        share = cfg.pop("io_share")  # the share Prometheus publishes, the rule's one
         if prom.judged is None:
-            prom.judged = cfg["io_share"]
+            prom.judged = share
         args = mock.Mock(dry_run=False, to=to)
         with (
             mock.patch.object(report, "Prometheus", lambda url: prom),
@@ -489,8 +490,9 @@ class IoCancel(unittest.TestCase):
         cfg = dict(self.CFG, state_file=f"{d}/state.json", **cfg)
         if not member:
             cfg["user_map"] = {}
+        share = cfg.pop("io_share")  # the share Prometheus publishes, the rule's one
         if prom.judged is None:
-            prom.judged = cfg["io_share"]
+            prom.judged = share
 
         def slurm(*argv):
             if argv[0] != "squeue":
@@ -511,8 +513,8 @@ class IoCancel(unittest.TestCase):
             try:
                 report.io(cfg, mock.Mock(dry_run=False, to=None))
             except RuntimeError:
-                self.assertTrue(fail or prom.running is None or prom.judged != cfg["io_share"] or not prom.proven,
-                                "only a failed DM, a silent Slurm or a rule that disagrees or is older fails the run")  # fmt: skip
+                self.assertTrue(fail or prom.running is None or prom.judged is False or not prom.proven,
+                                "only a failed DM, a silent Slurm or Prometheus' rules older than the tool fail the run")  # fmt: skip
         return posted, calls, json.loads(Path(f"{d}/io.json").read_text())
 
     def held(self, minutes, **kw):
@@ -712,16 +714,25 @@ class IoCancel(unittest.TestCase):
             _, calls, _ = self.run_io(self.held(60, proven=False), d, NOW + 1800)
             self.assertEqual(calls, [])
 
-    def test_a_rule_prometheus_judges_by_another_share_tells_and_cancels_nobody(self):
+    def test_rules_prometheus_does_not_have_tell_and_cancel_nobody(self):
         """2026-12-06: the tools package reached the server by another playbook while
         Prometheus kept its older rules, which record nobody as holding a disk: the rule
-        was silently off. The share is one setting deployed by two playbooks; where they
-        disagree the run fails saying so, before anyone is told by half a rule."""
-        for judged in (False, 0.25):
-            with self.subTest(judged=judged), tempfile.TemporaryDirectory() as d:
-                Path(f"{d}/io.json").write_text("{}")
-                posted, calls, _ = self.run_io(self.held(60, judged=judged), d, NOW)
-                self.assertEqual((posted, calls), ([], []))
+        was silently off. Without the share Prometheus judges by, the run fails saying so,
+        before anyone is told by half a rule."""
+        with tempfile.TemporaryDirectory() as d:
+            Path(f"{d}/io.json").write_text("{}")
+            posted, calls, _ = self.run_io(self.held(60, judged=False), d, NOW)
+            self.assertEqual((posted, calls), ([], []))
+
+    def test_the_share_is_the_one_prometheus_judges_by(self):
+        """2026-12-09: a copy of the share in this tool's config, deployed minutes after
+        Prometheus' (30 % there, 33 % here), failed every run between the two playbooks.
+        The tool reads the share Prometheus publishes: the DM says it, whatever the config
+        held."""
+        with tempfile.TemporaryDirectory() as d:
+            Path(f"{d}/io.json").write_text("{}")
+            posted, _, _ = self.run_io(self.held(60, judged=0.3), d, NOW, io_share=0.2)
+            self.assertTrue(posted and all("30%" in t for _, t in posted), posted)
 
     def test_falling_under_the_warning_step_makes_the_next_warning_new(self):
         with tempfile.TemporaryDirectory() as d:

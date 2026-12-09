@@ -28,8 +28,8 @@ text; the people past a level get a DM when due; and the folders worth cleaning 
 past stale_days, cluster_tools.cleanup).
 
 With --io it tells each person who held a measured export (their share of the disk
-time behind it, their jobs on every node and their logins summed, at io_share or more
-while that export's clients were slow: cluster_tools.io_report) long enough, in one DM,
+time behind it, their jobs on every node and their logins summed, at the rule's share
+(Prometheus', io_report.judged_share) or more while that export's clients were slow: cluster_tools.io_report) long enough, in one DM,
 again at its tier's repeat while it lasts, records them for the hour's line, and, with
 the I/O cancel on, cancels their largest jobs there once that DM warned them.
 
@@ -742,12 +742,12 @@ CONFIG_KEYS = {
 # No notice_repeat_hours: each tier's default (cluster_tools.notices.DEFAULT_HOURS).
 # No io_cancel_after_hours: no job is cancelled for its I/O.
 # No io_login_host: this node's logins are not named by process, and none is ended.
-CONFIG_DEFAULTS = {"io_mounts": [], "io_share": 0.4, "io_minutes": 15, "io_busy": 0.9,
+CONFIG_DEFAULTS = {"io_mounts": [], "io_minutes": 15, "io_busy": 0.9,
                    "io_cancel_after_hours": 0, "io_cancel_warn_hours": 1, "io_cancel_window_hours": 3,
                    "dm_log_channel": "", "dm_metrics": "", "ssh_rate": False, "purge_told_textfile": "",
                    "notice_repeat_hours": {}, "io_login_host": "",
                    "io_cancel_jobs": "enforce", "io_end_processes": "enforce"}  # fmt: skip
-CONFIG_OPTIONAL = {"io_mounts": (list, dict), "io_share": (int, float), "io_minutes": int, "io_busy": (int, float),
+CONFIG_OPTIONAL = {"io_mounts": (list, dict), "io_minutes": int, "io_busy": (int, float),
                    "io_cancel_after_hours": (int, float), "io_cancel_warn_hours": (int, float),
                    "io_cancel_window_hours": (int, float),
                    "dm_log_channel": str, "dm_metrics": str, "ssh_rate": bool, "purge_told_textfile": str,
@@ -767,14 +767,15 @@ CONFIG_OPTIONAL = {"io_mounts": (list, dict), "io_share": (int, float), "io_minu
 # repeats by its kind's tier, notice_repeat_hours (owner 2026-12-03). dm_text,
 # cancel_warn_text: the DMs about jobs leaving their GPUs idle are written by idle_text, as every other rule's
 # are by its module (owner 2026-12-05: each states its criterion and what was measured,
-# which a template of three fields could not).
+# which a template of three fields could not). io_share: the share is the one Prometheus
+# judges by (io_report.judged_share), never a second copy here (2026-12-09).
 CONFIG_RETIRED = {"disk_top": "2026-11-26", "holds_from": "2026-11-28", "notify": "2026-11-28",
                   "disk_notify": "2026-11-28", "disk_fill_mentions": "2026-11-28", "io_advice": "2026-11-29",
                   "disk_fill": "2026-12-01", "disk_fill_top": "2026-12-01",
                   "io_top_jobs": "2026-12-01", "notify_repeat_hours": "2026-12-03",
                   "disk_repeat_days": "2026-12-03", "io_repeat_hours": "2026-12-03",
                   "ssh_repeat_hours": "2026-12-03", "dm_text": "2026-12-05",
-                  "cancel_warn_text": "2026-12-05"}  # fmt: skip
+                  "cancel_warn_text": "2026-12-05", "io_share": "2026-12-09"}  # fmt: skip
 
 
 def load_config(path):
@@ -787,8 +788,6 @@ def load_config(path):
         raise ConfigError(f"{path}: notice_repeat_hours: {problem}")
     if cfg["idle_hours"] <= 0:
         raise ConfigError(f"{path}: idle_hours must be above 0")
-    if not 0 < cfg["io_share"] <= 1:
-        raise ConfigError(f"{path}: io_share is a fraction above 0, at most 1")
     if cfg["io_minutes"] < 5 or not 0 < cfg["io_busy"] <= 1:
         raise ConfigError(f"{path}: io_minutes must be 5 or more (the rates are 5-minute rates) "
                           "and io_busy a fraction above 0, at most 1")  # fmt: skip
@@ -1240,7 +1239,7 @@ def io(cfg, args):
     """The I/O rule: its DM and its cancel (owner 2026-12-03, by person and added-up time
     and one DM 2026-12-04). Each person who holds a measured export now
     (cluster_tools.io_report: their jobs on every node and their logins together at
-    io_share or more of the disk while its clients are slow) and held it long enough
+    the share Prometheus judges by or more of the disk while its clients are slow) and held it long enough
     within the last io_cancel_window_hours (io_report.notice_seconds: io_minutes, or
     with the cancel on its warning's step, io_cancel_warn_hours ahead of
     io_cancel_after_hours) is sent one DM when due (cluster_tools.notices: at once, then
@@ -1266,19 +1265,15 @@ def io(cfg, args):
     window = cfg["io_cancel_window_hours"] * 3600
     after, warn = cfg["io_cancel_after_hours"] * 3600, cfg["io_cancel_warn_hours"] * 3600
     prom = Prometheus(cfg["prometheus_url"])
-    # The rule's judgement is Prometheus' (who holds a mount) and the cancel's is this
-    # tool's (which sources, under which share): one setting, deployed by two playbooks.
-    # Where they differ, or Prometheus' rules are older and judge nothing, nobody is
-    # told or cancelled by half a rule, and the run says so.
-    judged = io_report.judged_share(prom)
-    if judged is None or abs(judged - cfg["io_share"]) > 1e-9:
-        theirs = (
-            "unknown to Prometheus (its rules are older than this tool)"
-            if judged is None
-            else f"{judged:g} in Prometheus"
-        )
-        raise RuntimeError(f"the I/O rule's share is {cfg['io_share']:g} here and {theirs}: "
-                           "deploy the monitoring and the usage report together")  # fmt: skip
+    # Who holds a mount is Prometheus' judgement, by the share it publishes; the cancel
+    # (which sources, until under which share) reads that same share, so the two are one
+    # rule by construction, whichever playbook ran last (2026-12-09: a copy here, deployed
+    # minutes after Prometheus', failed every run between them). Prometheus' rules older
+    # than this tool judge nobody: then nobody is told or cancelled, and the run says so.
+    share = io_report.judged_share(prom)
+    if share is None:
+        raise RuntimeError("the I/O rule's share is unknown to Prometheus (its rules are older than this tool): "
+                           "deploy the monitoring")  # fmt: skip
     report = io_report.collect(prom, cfg["io_mounts"], cfg["io_minutes"], window)
     people = io_report.heavy(
         report,
@@ -1319,7 +1314,7 @@ def io(cfg, args):
         failures.append("Prometheus records no proven part of any job (job_mount:disk_seconds_proven:rate5m), "
                         "its rules are older than this tool, so no job was cancelled: deploy the monitoring")  # fmt: skip
     unmeasured, unproven = {k: [] for k in now_held}, {k: [] for k in now_held}
-    jobs = {k: io_report.targets(p, cfg["io_share"], set(cancelled) | ended, unmeasured=unmeasured[k],
+    jobs = {k: io_report.targets(p, share, set(cancelled) | ended, unmeasured=unmeasured[k],
                                  unproven=unproven[k]) if cancels else []
             for k, p in now_held.items()}  # fmt: skip
     # The jobs the estimate alone would take are neither warned of nor cancelled; the
@@ -1370,7 +1365,7 @@ def io(cfg, args):
             )
         if only_said:
             cancel += io_report.report_lines(only_said, after)
-        return io_report.dm_text(item, cfg["io_share"], slow(item), window, cancel)
+        return io_report.dm_text(item, share, slow(item), window, cancel)
 
     if args.to:
         for item in people:
@@ -1400,7 +1395,7 @@ def io(cfg, args):
             cancelled[io_report.source_id(j)] = {"t": int(now), "user": item["user"], "label": label}
         try:
             member = slack_id(item["user"], cfg, slack, cache)
-            said = io_report.cancelled_text(item, gone, cfg["io_share"], slow(item), window, after)
+            said = io_report.cancelled_text(item, gone, share, slow(item), window, after)
             slack.dm(member, *cards.notice("io-heavy", said), kind="io-cancelled", login=item["user"],
                      untold=missed)  # fmt: skip
         except NotDelivered:

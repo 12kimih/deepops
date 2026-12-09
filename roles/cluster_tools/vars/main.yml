@@ -84,7 +84,7 @@ _cluster_tools_usage_cfg:
         'cancel_after_hours': slurm_usage_report_cancel_after_hours | float,
         'cancel_warn_hours': slurm_usage_report_cancel_warn_hours | float} if _cluster_tools_usage_active['gpu-idle'] else {} }}
   io: >-
-    {{ {'share': slurm_usage_report_io_share | float, 'slow_nodes': slurm_usage_report_io_slow_nodes | int, 'minutes': slurm_usage_report_io_minutes | int,
+    {{ {'minutes': slurm_usage_report_io_minutes | int,
         'cancel_after_hours': slurm_usage_report_io_cancel_after_hours | float,
         'cancel_warn_hours': slurm_usage_report_io_cancel_warn_hours | float,
         'cancel_window_hours': slurm_usage_report_io_cancel_window_hours | float,
