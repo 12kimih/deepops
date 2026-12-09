@@ -1,8 +1,10 @@
-"""cluster_tools.slurm_backup: retention, metrics, and full runs against stub tools."""
+"""cluster_tools.slurm_backup: retention, metrics, and full runs against stub tools; with
+cluster_tools.ldap_backup, which delivers through it, at one destination."""
 
 import gzip
 import json
 import os
+import shutil
 import stat
 import sys
 import tempfile
@@ -18,6 +20,7 @@ TOOLS = ("sh", "bash", "gzip", "cat", "ls", "rm", "mkdir", "mv", "sha256sum", "t
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles" / "cluster_tools_lib" / "files"))
+from cluster_tools import ldap_backup as lb  # noqa: E402
 from cluster_tools import prom  # noqa: E402
 from cluster_tools import slurm_backup as sb  # noqa: E402
 
@@ -70,7 +73,9 @@ class Pure(unittest.TestCase):
         self.assertEqual(prom.parse(text), {k: str(v) for k, v in values.items()})
 
 
-class Backup(unittest.TestCase):
+class Controller(unittest.TestCase):
+    """A controller with stub tools and two destinations; no tests of its own."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -112,10 +117,12 @@ class Backup(unittest.TestCase):
         with mock.patch.object(sb.dt, "datetime", fake):
             return sb.backup(self.cfg)
 
+
+class Backup(Controller):
     def test_a_run_writes_both_destinations_with_checksums(self):
         self.assertEqual(self.run_on("2026-11-21", 6), 0)
-        primary = self.base / "primary" / "daily" / "2026-11-21"
-        secondary = self.base / "secondary" / "daily" / "2026-11-21"
+        primary = self.base / "primary" / "slurm" / "daily" / "2026-11-21"
+        secondary = self.base / "secondary" / "slurm" / "daily" / "2026-11-21"
         self.assertEqual(
             sorted(os.listdir(primary)), sorted([sb.DB_FILE, sb.STATE_FILE, sb.MUNGE_FILE, sb.SUMS_FILE])
         )
@@ -138,13 +145,17 @@ class Backup(unittest.TestCase):
     def test_weekly_copy_and_retention(self):
         for day in ("2026-11-20", "2026-11-21", "2026-11-22"):  # 22nd is a Sunday
             self.run_on(day, 0)
-        self.assertEqual(sorted(os.listdir(self.base / "primary" / "daily")), ["2026-11-21", "2026-11-22"])
-        self.assertEqual(os.listdir(self.base / "primary" / "weekly"), ["2026-11-22"])
-        self.assertEqual(len(os.listdir(self.base / "secondary" / "daily")), 3)
+        self.assertEqual(
+            sorted(os.listdir(self.base / "primary" / "slurm" / "daily")), ["2026-11-21", "2026-11-22"]
+        )
+        self.assertEqual(os.listdir(self.base / "primary" / "slurm" / "weekly"), ["2026-11-22"])
+        self.assertEqual(len(os.listdir(self.base / "secondary" / "slurm" / "daily")), 3)
         for day in ("2026-11-28", "2026-12-01", "2026-12-02"):  # down on Sunday the 29th
             self.run_on(day, 0)
-        self.assertIn("2026-12-01", os.listdir(self.base / "secondary" / "weekly"))
-        self.assertNotIn("2026-12-02", os.listdir(self.base / "secondary" / "weekly"), "once a week")
+        self.assertIn("2026-12-01", os.listdir(self.base / "secondary" / "slurm" / "weekly"))
+        self.assertNotIn(
+            "2026-12-02", os.listdir(self.base / "secondary" / "slurm" / "weekly"), "once a week"
+        )
 
     def prom(self):
         return (self.base / "prom" / "slurm-backup.prom").read_text()
@@ -154,7 +165,7 @@ class Backup(unittest.TestCase):
         self.assertEqual(self.run_on("2026-11-21", 6), 1)
         for dest in ("primary", "secondary"):
             self.assertIn(f'slurm_backup_last_status{{destination="{self.base / dest}"}} 0', self.prom())
-            self.assertFalse((self.base / dest / "daily").exists())
+            self.assertFalse((self.base / dest / "slurm" / "daily").exists())
         self.assertIn("slurm_backup_last_run_timestamp_seconds", self.prom())
 
     def test_a_state_file_replaced_during_the_archive_is_skipped(self):
@@ -168,7 +179,7 @@ class Backup(unittest.TestCase):
             self.assertEqual(self.run_on("2026-11-21", 6), 0)
 
     def test_a_set_appears_only_when_complete(self):
-        stale = self.base / "primary" / "daily" / ".2026-11-20.partial"
+        stale = self.base / "primary" / "slurm" / "daily" / ".2026-11-20.partial"
         stale.mkdir(parents=True)
         real = sb.run_as
 
@@ -179,9 +190,9 @@ class Backup(unittest.TestCase):
 
         with mock.patch.object(sb, "run_as", run_as):
             self.assertEqual(self.run_on("2026-11-21", 6), 1)
-        self.assertNotIn("2026-11-21", os.listdir(self.base / "primary" / "daily"))
+        self.assertNotIn("2026-11-21", os.listdir(self.base / "primary" / "slurm" / "daily"))
         self.assertEqual(self.run_on("2026-11-21", 6), 0)
-        self.assertEqual(os.listdir(self.base / "primary" / "daily"), ["2026-11-21"])
+        self.assertEqual(os.listdir(self.base / "primary" / "slurm" / "daily"), ["2026-11-21"])
 
     def test_a_removed_destination_loses_its_series(self):
         self.run_on("2026-11-21", 6)
@@ -196,7 +207,7 @@ class Backup(unittest.TestCase):
 
     def test_restore_test_of_a_set_without_checksums_is_reported(self):
         self.run_on("2026-11-21", 6)
-        (self.base / "primary" / "daily" / "2026-11-21" / sb.SUMS_FILE).unlink()
+        (self.base / "primary" / "slurm" / "daily" / "2026-11-21" / sb.SUMS_FILE).unlink()
         self.assertEqual(sb.restore_test(self.cfg), 1)
         self.assertIn("slurm_backup_restore_test_status{} 0", self.prom())
 
@@ -204,19 +215,19 @@ class Backup(unittest.TestCase):
         self.run_on("2026-11-21", 6)
         into = self.base / "fetched"
         into.mkdir()
-        newest, problems = sb.fetch_newest(self.cfg["destinations"][0], into, 60)
+        newest, problems = sb.fetch_newest(self.cfg["destinations"][0], into, 60, sb.PRODUCER)
         self.assertEqual((newest.name, problems), ("2026-11-21", []))
-        sums = self.base / "primary" / "daily" / "2026-11-21" / sb.SUMS_FILE
+        sums = self.base / "primary" / "slurm" / "daily" / "2026-11-21" / sb.SUMS_FILE
         sums.write_text(sums.read_text() + "0" * 64 + "  ../outside\n")
-        _, problems = sb.fetch_newest(self.cfg["destinations"][0], into, 60)
+        _, problems = sb.fetch_newest(self.cfg["destinations"][0], into, 60, sb.PRODUCER)
         self.assertIn("unexpected entry", " ".join(problems))
         self.assertFalse((self.base / "outside").exists())
 
     def test_a_malformed_checksum_line_is_a_problem_not_a_crash(self):
         self.run_on("2026-11-21", 6)
-        sums = self.base / "primary" / "daily" / "2026-11-21" / sb.SUMS_FILE
+        sums = self.base / "primary" / "slurm" / "daily" / "2026-11-21" / sb.SUMS_FILE
         sums.write_text(sums.read_text() + "garbage\n")
-        _, problems = sb.fetch_newest(self.cfg["destinations"][0], self.base, 60)
+        _, problems = sb.fetch_newest(self.cfg["destinations"][0], self.base, 60, sb.PRODUCER)
         self.assertIn("malformed line", " ".join(problems))
         self.assertEqual(sb.restore_test(self.cfg), 1)
         self.assertIn("slurm_backup_restore_test_status{} 0", self.prom())
@@ -264,6 +275,84 @@ class Backup(unittest.TestCase):
                 self.assertEqual(later[k], v)
         third = sb.series("destination_configured_timestamp_seconds", destination=str(self.base / "third"))
         self.assertEqual(int(later[third]), int(sb.dt.datetime(2026, 11, 22).timestamp()))
+
+
+class Producers(Controller):
+    """The Slurm controller's and the directory's backups (cluster_tools.ldap_backup, on
+    this code) given one destination keep both: each producer has its own folder there.
+    Before, the later run replaced the earlier one's set of that day (rm -rf
+    <path>/daily/<day>, then mv) and each pruned the other's."""
+
+    def setUp(self):
+        super().setUp()
+        slapcat = self.base / "bin" / "slapcat"
+        slapcat.write_text('#!/bin/sh\necho "dn: n$2"\n')
+        slapcat.chmod(slapcat.stat().st_mode | stat.S_IEXEC)
+        self.ldap = {"weekly_day": 7, "textfile_dir": str(self.base / "prom"), "textfile": "ldap-backup.prom",
+                     "work_dir": str(self.base / "ldap-state"),
+                     "metrics_file": str(self.base / "ldap-state" / "ldap-backup.prom"), "step_timeout": 60,
+                     "suffix": "dc=example", "destinations": [{"path": str(self.base / "primary"), "daily": 2}]}  # fmt: skip
+
+    def ldap_on(self, day):
+        fake = mock.MagicMock(wraps=lb.dt.datetime)
+        fake.now.return_value = lb.dt.datetime.strptime(day, "%Y-%m-%d")
+        with mock.patch.object(lb.dt, "datetime", fake):
+            return lb.backup(self.ldap)
+
+    def sets(self, producer, kind="daily"):
+        return sorted(os.listdir(self.base / "primary" / producer / kind))
+
+    def test_both_producers_keep_their_sets_at_one_destination(self):
+        for day in ("2026-11-20", "2026-11-21", "2026-11-22"):
+            self.assertEqual(self.ldap_on(day), 0)
+            self.assertEqual(self.run_on(day, 0), 0)
+        self.assertEqual(self.sets("ldap"), ["2026-11-21", "2026-11-22"])
+        self.assertEqual(self.sets("slurm"), ["2026-11-21", "2026-11-22"])
+        newest = self.base / "primary" / "ldap" / "daily" / "2026-11-22"
+        self.assertEqual(sorted(os.listdir(newest)), sorted([*lb.DUMPS, sb.SUMS_FILE]))
+        self.assertEqual(self.sets("ldap", "weekly"), ["2026-11-22"])
+        into = self.base / "fetched"
+        for producer, required, allowed in (
+            (lb.PRODUCER, lb.DUMPS, lb.DUMPS),
+            (sb.PRODUCER, (sb.DB_FILE,), sb.FILES),
+        ):
+            with self.subTest(producer=producer):
+                shutil.rmtree(into, ignore_errors=True)
+                into.mkdir()
+                found, problems = sb.fetch_newest(
+                    self.ldap["destinations"][0], into, 60, producer, required, allowed
+                )
+                self.assertEqual(
+                    (found.parent.parent.name, found.name, problems), (producer, "2026-11-22", [])
+                )
+
+    def earlier(self, kind, name, files):
+        """A set where every producer wrote before each had its own folder."""
+        where = self.base / "primary" / kind / name
+        where.mkdir(parents=True)
+        for f in files:
+            (where / f).write_text(f)
+        (where / sb.SUMS_FILE).write_text("".join(f"{sb.sha256(where / f)}  {f}\n" for f in files))
+        return where
+
+    def test_sets_from_before_the_folders_move_into_their_producers(self):
+        self.earlier("daily", "2026-11-19", [sb.DB_FILE, sb.STATE_FILE])
+        self.earlier("daily", "2026-11-18", lb.DUMPS)
+        self.earlier("weekly", "2026-11-15", [sb.DB_FILE, sb.STATE_FILE, sb.MUNGE_FILE])
+        self.earlier("daily", ".2026-11-17.partial", [sb.DB_FILE])
+        into = self.base / "fetched"
+        into.mkdir()
+        # The restore test before the first backup since finds the sets made before.
+        found, problems = sb.fetch_newest(self.cfg["destinations"][0], into, 60, sb.PRODUCER)
+        self.assertEqual((found, problems), (self.base / "primary" / "slurm" / "daily" / "2026-11-19", []))
+        self.assertEqual(os.listdir(self.base / "primary" / "daily"), ["2026-11-18"], "the directory's stay")
+        self.assertFalse((self.base / "primary" / "weekly").exists(), "emptied, gone")
+        self.assertEqual(self.sets("slurm", "weekly"), ["2026-11-15"])
+        self.assertEqual(self.run_on("2026-11-21", 6), 0)
+        self.assertEqual(self.sets("slurm"), ["2026-11-19", "2026-11-21"], "pruned with the moved ones")
+        self.assertEqual(self.ldap_on("2026-11-21"), 0)
+        self.assertFalse((self.base / "primary" / "daily").exists())
+        self.assertEqual(self.sets("ldap"), ["2026-11-18", "2026-11-21"])
 
 
 class Main(unittest.TestCase):

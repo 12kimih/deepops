@@ -12,7 +12,8 @@ every password hash: each set is root's, or the destination owner's, mode 0700. 
 destinations, their dated daily and weekly sets, the owner a root_squash export is
 written as, the step timeouts, the lock and the metrics are cluster_tools.slurm_backup's
 own code (its deliver, fetch_newest and publish), with the series named ldap_backup_*
-instead of slurm_backup_*.
+instead of slurm_backup_* and the sets under <path>/ldap (<path>/ldap/daily/<date>), so a
+destination the Slurm backups use too keeps both.
 
 The restore test fetches the newest daily set of the first destination, checks its
 checksums, and loads both dumps with slapadd into a configuration and a database under
@@ -34,6 +35,9 @@ from . import slurm_backup as sets
 
 DUMPS = ("slapd-0.ldif.gz", "slapd-1.ldif.gz")
 PREFIX = "ldap_backup_"
+# Its folder in a destination, beside the Slurm controller's (cluster_tools.slurm_backup
+# PRODUCER): one path may take both, neither replacing nor pruning the other's sets.
+PRODUCER = "ldap"
 CONFIG_KEYS = {"weekly_day": int, "textfile_dir": str, "textfile": str, "work_dir": str, "metrics_file": str,
                "step_timeout": int, "destinations": list, "suffix": str}  # fmt: skip
 DB_DIRECTORY = re.compile(rb"^olcDbDirectory: .*$", re.M)
@@ -91,7 +95,7 @@ def backup(cfg):
             try:
                 if files is None:
                     raise RuntimeError("nothing to copy: building the backup failed")
-                size = sets.deliver(dest, staging, files, day, since, timeout)
+                size = sets.deliver(dest, staging, files, day, since, timeout, PRODUCER, DUMPS)
                 values[series("last_success_timestamp_seconds", **where)] = stamp
                 values[series("last_size_bytes", **where)] = size
                 values[series("last_status", **where)] = 1
@@ -143,7 +147,9 @@ def restore_test(cfg):
         fetched.mkdir()
         scratch.mkdir()
         try:
-            newest, problems = sets.fetch_newest(cfg["destinations"][0], fetched, timeout, DUMPS, DUMPS)
+            newest, problems = sets.fetch_newest(
+                cfg["destinations"][0], fetched, timeout, PRODUCER, DUMPS, DUMPS
+            )
             if not problems:
                 problems = restore(cfg, fetched, scratch, timeout)
         except (*sets.FAILURES, gzip.BadGzipFile, EOFError) as exc:

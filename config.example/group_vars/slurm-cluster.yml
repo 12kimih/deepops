@@ -211,10 +211,12 @@ slurm_ha_state_save_location: "/sw/slurm"
 
 # --- Backups of the controller (roles/slurm_backup) --------------------------
 # Daily: accounting database dump, StateSaveLocation and (where munge_key) the MUNGE
-# key, with SHA256SUMS, kept 14 daily / 8 weekly per destination; a monthly restore
-# test loads the dump into a scratch database. Use two disks: a local one (root only,
-# holds the MUNGE key) and an NFS export, written as `owner` because root_squash maps
-# this host's root to nobody there (its directory is made on prepare_host, the server).
+# key, with SHA256SUMS, under <path>/slurm/daily and <path>/slurm/weekly (the LDAP
+# backups' under <path>/ldap: a path may serve both), kept 14 daily / 8 weekly per
+# destination; a monthly restore test loads the dump into a scratch database. Use two
+# disks: a local one (root only, holds the MUNGE key) and an NFS export, written as
+# `owner` because root_squash maps this host's root to nobody there (its directory is
+# made on prepare_host, the server).
 # Off, or no destinations: the units, configuration and metrics go; the sets stay.
 #slurm_enable_backup: true
 #slurm_backup_destinations:  # example

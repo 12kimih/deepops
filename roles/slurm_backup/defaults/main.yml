@@ -4,8 +4,11 @@
 #
 # Backed up: the accounting database (one consistent mariadb-dump snapshot), the
 # StateSaveLocation tree, and the MUNGE key for destinations that ask for it. Each run
-# writes <dest>/daily/<date>/ with a SHA256SUMS file and, on the weekly day, the same
-# set under weekly/<date>/; older sets beyond the counts are deleted.
+# writes <dest>/slurm/daily/<date>/ with a SHA256SUMS file and, on the weekly day, the
+# same set under <dest>/slurm/weekly/<date>/; older sets beyond the counts are deleted.
+# The directory's backups (ldap_server_backup_destinations) keep theirs under
+# <dest>/ldap, so one destination may take both. Sets an earlier version wrote at
+# <dest>/daily and <dest>/weekly move into <dest>/slurm at the next backup or restore test.
 #
 # The restore test fetches the newest daily set of the first destination, checks the
 # archive and checksums, loads the dump into a scratch database and checks every live

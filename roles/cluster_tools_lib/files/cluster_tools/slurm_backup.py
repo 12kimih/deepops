@@ -9,10 +9,16 @@ What is backed up: the accounting database (mariadb-dump, one consistent snapsho
 with --single-transaction, compressed as it streams), the StateSaveLocation tree
 (queued jobs, reservations) and, where a destination asks for it, the MUNGE key. A
 SHA256SUMS file covers the set. Each destination keeps <daily> dated directories and
-<weekly> more taken on the weekly day; a set is written under a hidden .partial name
-and renamed when complete, so every dated directory is a whole set. A destination
-owned by another user (an NFS export with root_squash) is written, listed, pruned and
-read back as that user.
+<weekly> more taken on the weekly day, under the producer's own folder
+(<path>/slurm/daily/<date>, <path>/slurm/weekly/<date>; cluster_tools.ldap_backup's
+under <path>/ldap): two producers given one path never replace or prune each other's
+sets. A set is written under a hidden .partial name and renamed when complete, so every
+dated directory is a whole set. A destination owned by another user (an NFS export with
+root_squash) is written, listed, pruned and read back as that user.
+
+Sets written before the producer folders, at <path>/daily and <path>/weekly, are moved
+into the producer's folder by its next backup or restore test (adopt_earlier): only those
+whose files are all the producer's own, so the other producer's stay for it to move.
 
 Every external step is bounded by step_timeout (seconds): a hung NFS destination fails
 that destination, recorded as status 0, instead of blocking the run. Any failure,
@@ -50,6 +56,9 @@ FILES = (DB_FILE, STATE_FILE, MUNGE_FILE)
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 PARTIAL = re.compile(r"^\.\d{4}-\d{2}-\d{2}\.partial$")
 PREFIX = "slurm_backup_"
+# The folder of a destination this program's sets are kept in (cluster_tools.ldap_backup
+# has its own): the dated names alone cannot tell whose a set is.
+PRODUCER = "slurm"
 STEP_TIMEOUT = 3600
 KEEP = {"daily": 14, "weekly": 8}
 # Failures one step can raise; each is reported, none ends the run without metrics.
@@ -221,24 +230,66 @@ def weekly_since(now, weekday):
     return (now - dt.timedelta(days=(now.isoweekday() - weekday) % 7)).strftime("%Y-%m-%d")
 
 
-def deliver(dest, staging, files, day, since, timeout):
-    """Write DAY's set to DEST: the daily one, and the weekly one when DAY is the day it is
-    due from (SINCE, weekly_since) or the newest is older than that: a host down on that
-    day makes it on its next run."""
+def listing(owner, path, timeout):
+    """The names in the directory PATH, read as OWNER; none where it does not exist."""
+    return run_as(owner, ["sh", "-c", 'if [ -d "$1" ]; then ls -1A "$1"; fi', "sh", str(path)],
+                  timeout, capture_output=True, text=True).stdout.split()  # fmt: skip
+
+
+def adopt_earlier(dest, producer, allowed, timeout):
+    """Move PRODUCER's sets from where every producer wrote them before each had its own
+    folder (DEST's daily and weekly) into its folder: a dated set where that folder has
+    none of its date, else removed (a newer one of that day is there), and a partial one
+    removed. A set is PRODUCER's when every file in it but its SHA256SUMS is one of
+    ALLOWED, the names it writes (the producers' names differ); any other is left for its
+    own producer. A folder left empty goes. The sets moved, by kind."""
+    owner = dest.get("owner", "root")
+    root = Path(dest["path"])
+    moved = {}
+    for kind in KEEP:
+        old, new = root / kind, root / producer / kind
+        mine = []
+        for name in listing(owner, old, timeout):
+            if DATE.match(name) or PARTIAL.match(name):
+                inside = set(listing(owner, old / name, timeout)) - {SUMS_FILE}
+                if inside and inside <= set(allowed):
+                    mine.append(name)
+        if not mine:
+            continue
+        run_as(owner, ["mkdir", "-p", "-m", "0700", str(root / producer), str(new)], timeout)
+        there = set(listing(owner, new, timeout))
+        for name in mine:
+            if DATE.match(name) and name not in there:
+                run_as(owner, ["mv", "-T", "--", str(old / name), str(new / name)], timeout)
+                moved.setdefault(kind, []).append(name)
+            else:
+                run_as(owner, ["rm", "-rf", "--", str(old / name)], timeout)
+        # Empty now unless another producer's sets are still in it.
+        run_as(owner, ["sh", "-c", 'rm -d -- "$1" 2>/dev/null || :', "sh", str(old)], timeout)
+    return moved
+
+
+def deliver(dest, staging, files, day, since, timeout, producer, allowed):
+    """Write DAY's set to DEST, under PRODUCER's folder: the daily one, and the weekly one
+    when DAY is the day it is due from (SINCE, weekly_since) or the newest is older than
+    that: a host down on that day makes it on its next run. PRODUCER's sets from before
+    its folder (ALLOWED, the names it writes) are moved into it first. Every caller names
+    both: a default would put a second producer's sets in the first one's folder."""
     owner = dest.get("owner", "root")
     wanted = [f for f in files if f != MUNGE_FILE or dest.get("munge_key")]
     sums = "".join(
         line + "\n" for line in (staging / SUMS_FILE).read_text().splitlines() if line.split()[-1] in wanted
     )
     write = ["sh", "-c", 'umask 077 && cat > "$1"', "sh"]
-    have = run_as(owner, ["sh", "-c", 'if [ -d "$1" ]; then ls -1A "$1"; fi', "sh", str(Path(dest["path"]) / "weekly")],
-                  timeout, capture_output=True, text=True).stdout.split()  # fmt: skip
+    adopt_earlier(dest, producer, allowed, timeout)
+    root = Path(dest["path"]) / producer
+    have = listing(owner, root / "weekly", timeout)
     weekly = day == since or (max((n for n in have if DATE.match(n)), default=since) < since)
     for kind in ["daily"] + (["weekly"] if weekly else []):
-        base = Path(dest["path"]) / kind
+        base = root / kind
         partial, final = base / f".{day}.partial", base / day
         run_as(owner, ["rm", "-rf", "--", str(partial)], timeout)
-        run_as(owner, ["mkdir", "-p", "-m", "0700", str(base), str(partial)], timeout)
+        run_as(owner, ["mkdir", "-p", "-m", "0700", str(root), str(base), str(partial)], timeout)
         for f in wanted:
             with open(staging / f, "rb") as src:
                 run_as(owner, [*write, str(partial / f)], timeout, stdin=src)
@@ -275,7 +326,7 @@ def backup(cfg):
             try:
                 if files is None:
                     raise RuntimeError("nothing to copy: building the backup failed")
-                size = deliver(dest, staging, files, day, since, timeout)
+                size = deliver(dest, staging, files, day, since, timeout, PRODUCER, FILES)
                 values[series("last_success_timestamp_seconds", **where)] = stamp
                 values[series("last_size_bytes", **where)] = size
                 values[series("last_status", **where)] = 1
@@ -308,12 +359,15 @@ def counts(database, timeout):
     return out
 
 
-def fetch_newest(dest, into, timeout, required=(DB_FILE, STATE_FILE), allowed=FILES):
-    """Copy the first destination's newest daily set into `into`, read as its owner (a
-    root_squash export included); return its path there and what is wrong with it.
-    REQUIRED are the files a set must list, ALLOWED every name it may."""
+def fetch_newest(dest, into, timeout, producer, required=(DB_FILE, STATE_FILE), allowed=FILES):
+    """Copy the first destination's newest daily set of PRODUCER into `into`, read as its
+    owner (a root_squash export included); return its path there and what is wrong with
+    it. REQUIRED are the files a set must list, ALLOWED every name it may. Its sets from
+    before its folder are moved into it first, so a test before the next backup finds
+    them."""
     owner = dest.get("owner", "root")
-    daily = Path(dest["path"]) / "daily"
+    adopt_earlier(dest, producer, allowed, timeout)
+    daily = Path(dest["path"]) / producer / "daily"
     names = run_as(owner, ["ls", "-1A", str(daily)], timeout, capture_output=True, text=True).stdout.split()
     dated = sorted(n for n in names if DATE.match(n))
     if not dated:
@@ -375,7 +429,7 @@ def restore_test(cfg):
     newest, problems = cfg["destinations"][0]["path"], []
     with locked(cfg) as work, tempfile.TemporaryDirectory(prefix="restore-", dir=work) as tmp:
         try:
-            newest, problems = fetch_newest(cfg["destinations"][0], Path(tmp), timeout)
+            newest, problems = fetch_newest(cfg["destinations"][0], Path(tmp), timeout, PRODUCER)
             if not problems:
                 problems = restore(cfg, Path(tmp), timeout)
         except FAILURES as exc:
