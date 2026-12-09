@@ -26,7 +26,9 @@ processes keep the shared directory), of the excluded accounts, of a UID no acco
 and one whose name the instance holds already (listed). Within one filesystem, so each
 move is a rename. Each entry stands for itself: one gone by its turn (a process that
 ended took its socket along) is nothing to move, and one that cannot be read or renamed
-(a dead FUSE mount, a mount point) stays and is listed while the rest move.
+(a dead FUSE mount, a mount point) stays and is listed while the rest move. Each move
+is checked once made (files.rename_seen): an entry whose name another took in the
+meantime is put back and listed as failed.
 
 NESTED names directories directly in a shared directory that hold one entry per person,
 made by the system so nobody can take another's name first (roles/enroot's
@@ -62,10 +64,13 @@ from . import config, proc
 from .cleanup import unescape_mount
 from .cli import run_main
 from .exits import CANNOT_RUN, CannotRun
-from .files import write_atomic
+from .files import rename_seen, write_atomic
 from .ssh_rate import uid_max, uid_min
 
 INSTANCE_SUFFIX = "-inst"
+# Why an entry stays that another took the name of between the look and the move
+# (files.rename_seen): it is put back, never moved into the wrong person's instance.
+CHANGED = "it changed hands while it was moved"
 # The interactive session stack a login passes (Debian's pam-auth-update writes it).
 SESSION_STACK = "/etc/pam.d/common-session"
 
@@ -242,7 +247,9 @@ def _migrate_nested(holder, path, shared, who, out):
                 return
             except FileNotFoundError:
                 pass
-            os.rename(name, name, src_dir_fd=src, dst_dir_fd=dst)
+            if not rename_seen(name, name, st, src_dir_fd=src, dst_dir_fd=dst):
+                out["failed"].append([entry, CHANGED])
+                return
             out["moved"].append([entry, os.path.join(there, name)])
         finally:
             os.close(dst)
@@ -278,7 +285,9 @@ def migrate(paths, excluded, first_uid=None, owned=PARENT, last_uid=None, nested
         if os.path.lexists(to):
             out["blocked"].append(entry)
             return
-        os.rename(entry, to)
+        if not rename_seen(entry, to, st):
+            out["failed"].append([entry, CHANGED])
+            return
         out["moved"].append([entry, to])
 
     for path in paths:

@@ -2,13 +2,17 @@
 move that never takes another's entry (the rest: test_maintenance_window, Works)."""
 
 import os
+import pwd
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles/cluster_tools_lib/files"))
-from cluster_tools import private_dirs  # noqa: E402
+from cluster_tools import files, move_to_owners, private_dirs  # noqa: E402
+
+ME = os.getuid()
 
 # A login's namespace as proc(5) shows it: /var on a filesystem of its own, the
 # instance bind-mounted on /var/tmp (its root there /tmp-inst/alice), and /tmp's from /.
@@ -64,6 +68,78 @@ class Lookers(unittest.TestCase):
         self.assertTrue(
             private_dirs.covers(spaced, "/var/tmp-inst/a b", "/var/tmp"), "escaped as mountinfo does"
         )
+
+
+def swap(path, text="another's"):
+    """PATH removed and a new file made in its name: what its owner's rm and another
+    person's program can do between root's look at it and root's rename of it."""
+    os.unlink(path)
+    Path(path).write_text(text)
+
+
+class Moves(unittest.TestCase):
+    """A move out of a directory everyone writes in (sticky /tmp) takes only the entry it
+    looked at: its name may change hands between the look and the rename."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_a_rename_keeps_only_the_entry_looked_at(self):
+        a, b = self.dir / "a", self.dir / "b"
+        a.write_text("mine")
+        seen = os.lstat(a)
+        self.assertTrue(files.rename_seen(str(a), str(b), seen))
+        self.assertEqual((a.exists(), b.read_text()), (False, "mine"))
+        b.rename(a)
+        swap(a)
+        self.assertFalse(files.rename_seen(str(a), str(b), seen))
+        self.assertEqual((a.read_text(), b.exists()), ("another's", False), "put back where it was")
+
+    def test_private_dirs_never_move_an_entry_that_changed_hands(self):
+        tmp, inst = self.dir / "tmp", self.dir / "tmp-inst"
+        tmp.mkdir()
+        inst.mkdir(mode=0o755)
+        os.chmod(inst, 0o755)
+        (tmp / "x").write_text("mine")
+        real = private_dirs._instance_of
+
+        def late(path, login, shared):  # runs between the look at x and its rename
+            if (tmp / "x").exists():
+                swap(tmp / "x")
+            return real(path, login, shared)
+
+        with mock.patch.object(private_dirs, "_instance_of", late):
+            out = private_dirs.migrate([str(tmp)], [], first_uid=0, owned=(ME, 0o755))
+        self.assertEqual(out["moved"], [])
+        self.assertEqual(out["failed"], [[str(tmp / "x"), private_dirs.CHANGED]])
+        self.assertEqual((tmp / "x").read_text(), "another's", "put back in the shared directory")
+        self.assertEqual(os.listdir(private_dirs.instance(str(tmp), pwd.getpwuid(ME).pw_name)), [])
+
+    def test_move_to_owners_never_moves_an_entry_that_changed_hands(self):
+        data, home = self.dir / "data", self.dir / "home"
+        (data).mkdir()
+        (home / "alice").mkdir(parents=True)
+        (data / "set.tar").write_text("mine")
+        cfg = {"source": str(data), "home_root": str(home), "subdir": "from-data",
+               "logins": {str(ME): "alice"}, "home_mode": "0755"}  # fmt: skip
+        real, looks = os.stat, []
+
+        def racing(name, *args, **kwargs):  # its second look is at the destination
+            if name == "set.tar" and kwargs.get("dir_fd") is not None:
+                looks.append(name)
+                if len(looks) == 2:
+                    swap(data / "set.tar")
+            return real(name, *args, **kwargs)
+
+        with mock.patch.object(move_to_owners.os, "stat", racing):
+            done = move_to_owners.apply(cfg)
+        self.assertEqual((done["moved"], done["blocked"]), ([], [str(data / "set.tar")]))
+        self.assertEqual((data / "set.tar").read_text(), "another's", "put back where it was")
+        self.assertFalse((home / "alice/from-data/set.tar").exists())
 
 
 if __name__ == "__main__":

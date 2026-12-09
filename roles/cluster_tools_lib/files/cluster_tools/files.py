@@ -1,5 +1,6 @@
-"""files: writing a file so a reader sees the old one or the new one, never half of it.
-Python 3.9 or newer, standard library only.
+"""files: writing a file so a reader sees the old one or the new one, never half of it;
+and moving an entry out of a directory others write in only if it is the one looked at
+(rename_seen). Python 3.9 or newer, standard library only.
 """
 
 import fcntl
@@ -34,6 +35,25 @@ def write_atomic(path, text, mode=0o644):
         os.fsync(dfd)
     finally:
         os.close(dfd)
+
+
+def rename_seen(src, dst, seen, src_dir_fd=None, dst_dir_fd=None):
+    """Rename SRC to DST (each relative to its directory descriptor, when given) and keep
+    the move only if what arrived is the entry SEEN, an lstat or fstat taken before: the
+    same device, inode and owner. Whether it moved.
+
+    Root that looks at an entry of a directory everyone writes in (sticky /tmp) and then
+    renames it by name moves whatever has the name by then: its owner can remove it and
+    another person's program make a new one of that name in between. Nothing renames by
+    descriptor, so what arrived is looked at after the rename, and one that is not SEEN
+    is renamed back at once (the way back is a rename by name too: only an entry made at
+    SRC in that instant would be replaced by it)."""
+    os.rename(src, dst, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+    st = os.stat(dst, dir_fd=dst_dir_fd, follow_symlinks=False)
+    if (st.st_dev, st.st_ino, st.st_uid) == (seen.st_dev, seen.st_ino, seen.st_uid):
+        return True
+    os.rename(dst, src, src_dir_fd=dst_dir_fd, dst_dir_fd=src_dir_fd)
+    return False
 
 
 def write_textfile(path, text, kept=""):

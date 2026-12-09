@@ -29,6 +29,7 @@ import sys
 from . import config, logins
 from .cli import run_main
 from .exits import CANNOT_RUN, CannotRun
+from .files import rename_seen
 
 CONFIG_KEYS = {"source": str, "home_root": str, "subdir": str, "logins": dict, "home_mode": str}
 CONFIG_OPTIONAL = {"remove_source": bool}
@@ -152,17 +153,18 @@ def _move(source_fd, name, move, cfg):
         elif os.fstat(sub).st_uid != uid:
             return False
         try:
-            if os.stat(name, dir_fd=source_fd, follow_symlinks=False).st_uid != uid:
-                return False  # another's by now
+            seen = os.stat(name, dir_fd=source_fd, follow_symlinks=False)
         except FileNotFoundError:
             return False
+        if seen.st_uid != uid:
+            return False  # another's by now
         try:
             os.stat(name, dir_fd=sub, follow_symlinks=False)
             return False  # the destination has the name by now
         except FileNotFoundError:
             pass
-        os.rename(name, name, src_dir_fd=source_fd, dst_dir_fd=sub)
-        return True
+        # Only the entry looked at: another may have taken its name since (files.rename_seen).
+        return rename_seen(name, name, seen, src_dir_fd=source_fd, dst_dir_fd=sub)
     finally:
         for fd in fds:
             os.close(fd)
