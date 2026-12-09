@@ -252,6 +252,17 @@ class Digest(unittest.TestCase):
                 self.assertEqual({h for h, c in self.moved(before, self.digests()) if c == "app"}, hosts)
                 self.edit(rel, new, old, root=self.config)
 
+    def test_a_comment_in_a_yaml_config_file_moves_nothing(self):
+        """2026-12-09: a comment fixed in people.yml put every component of every host
+        behind; a YAML config file counts by what it says, another file by its bytes."""
+        before = self.digests()
+        self.edit(
+            "people.yml", "people: {kim: {}}\n", "# who is here\npeople:\n  kim: {}\n", root=self.config
+        )
+        self.assertEqual(self.moved(before, self.digests()), set())
+        self.edit("people.yml", "  kim: {}\n", "  kim: {disk_quota: {/: 1G}}\n", root=self.config)
+        self.assertEqual({c for _, c in self.moved(before, self.digests())}, {"app"})
+
     def test_an_unrelated_commit_moves_nothing(self):
         before = self.digests("HEAD")
         (self.repo / "README.md").write_text("words\n")
