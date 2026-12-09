@@ -506,8 +506,18 @@ def inherited(account, key, accounts, current_accounts):
     return None
 
 
+class Member(NamedTuple):
+    """One association a spec declares: its user, account, options (the member defaults
+    merged under its own) and where in the spec it is written (for messages)."""
+
+    user: object  # a str, unless YAML read an unquoted name as something else
+    account: str
+    options: dict
+    where: str
+
+
 def members(spec):
-    """(user, account, options, where) for every association the spec declares.
+    """A Member for every association the spec declares.
 
     From an account's members (a name or a dict) and from users.<name>.accounts.
     """
@@ -516,13 +526,13 @@ def members(spec):
         for m in (a or {}).get("members") or []:
             opts = dict(m) if isinstance(m, dict) else {"user": m}
             user = opts.pop("user")
-            yield user, account, {**base, **opts}, f"accounts.{account}.members.{user}"
+            yield Member(user, account, {**base, **opts}, f"accounts.{account}.members.{user}")
     declared = spec.get("accounts") or {}
     for user, u in (spec.get("users") or {}).items():
         for account, opts in ((u or {}).get("accounts") or {}).items():
             if account not in declared:
                 raise ValueError(f"users.{user}.accounts: account {account} is not declared")
-            yield user, account, {**base, **(opts or {})}, f"users.{user}.accounts.{account}"
+            yield Member(user, account, {**base, **(opts or {})}, f"users.{user}.accounts.{account}")
 
 
 def desired_users(spec, accounts, current_accounts):
@@ -583,7 +593,7 @@ def user_name_problems(spec, preserve_case):
     gets no UID and its person's jobs are refused. Two names equal but for case are one
     user there either way."""
     problems, seen = [], {}
-    for user, _account, _opts in members(spec):
+    for user in (m.user for m in members(spec)):
         if not isinstance(user, str):  # an unquoted no or 1e3 in the file: YAML's, not a name
             problems.append(f"{user!r} is not a user name: YAML read it as {type(user).__name__}; quote it")
             continue
