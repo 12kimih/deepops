@@ -127,7 +127,10 @@ its own (the data removal preview; what is removed goes in the data removal log)
 entry it would have removed, and removes nothing (the service refuses a
 removal on anything but `enforce`); `off` sends no notice and removes nothing. A notice
 sent on `report` is no notice of a removal: on `enforce` the entry gets one first and
-goes `shared_space_data_grace_days` after it.
+goes `shared_space_data_grace_days` after it. The same holds after a pause: a notice of
+a removal stands only while every round since judged on `enforce`, so once the cleanup
+was `off` or `report`, or the clock unknown, for a round, the entry gets a fresh notice
+before it goes. A notice that fails, in Slack or before it, never holds a removal back.
 
 **Alerts** (`roles/prometheus` rules `shared-space.yml`): `SharedDataUsageStale` and
 `SharedDataUsageNeverReported` when the hourly export stops (the report's figures go

@@ -24,7 +24,9 @@ setting shared_space_data_cleanup) and whether the clock it reads is recorded th
 removed, and at its date the entry is told to the administrators once as one the cleanup
 would have removed ("would_remove"), never removed (the service refuses too); a notice
 sent on report is no notice of a removal, so on enforce the entry gets one first. On
-off, or while the clock is unknown, no notice goes and nothing is removed.
+off, or while the clock is unknown, no notice goes and nothing is removed, and every
+notice before is over: a cleanup that was paused and turns back on tells first, never
+removes on a notice from before the pause.
 """
 
 import re
@@ -116,6 +118,18 @@ def last_use(entry):
     return entry.get("used") or entry.get("ended") or entry.get("asked") or 0
 
 
+def _telling(say, event, key, entry, **more):
+    """SAY(EVENT, ...), any failure raised as a RuntimeError: a notice that failed in any
+    way (a message that cannot be built, not only Slack refusing it) is a notice tried
+    and missed (cluster_tools.notices.attempt), never the end of the round's removals."""
+    try:
+        say(event, key, entry, **more)
+    except (RuntimeError, OSError):
+        raise
+    except Exception as e:  # noqa: BLE001 - any failure of a message is that message's
+        raise RuntimeError(f"{type(e).__name__}: {e}") from e
+
+
 def watch(feature, seen, now, stale_days, grace_days, say, log=None):
     """One round: SAY(event, key, entry, **more) for each download that ended since the
     last round ("done", "failed"), each entry newly due for a notice ("notice", with
@@ -129,7 +143,11 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None):
     counts from when it was first tried, delivered or not (cluster_tools.notices.attempt;
     owner 2026-12-07): one nobody got is tried again each round, its removal date the
     first one's. A removal
-    is done whatever its telling comes to (the next round cannot remove it again)."""
+    is done whatever its telling comes to (the next round cannot remove it again). A
+    notice of a removal stands only while every round since judged on enforce: a round
+    on report, off or with the clock unknown ends it, so a removal always follows a
+    notice that said it (a notice on report likewise only while the rounds judge on
+    report)."""
     log = log or (lambda line: print(f"cluster-bot: shared data: {line}", file=sys.stderr))
 
     def told_ok(event, key, entry, **more):
@@ -169,15 +187,23 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None):
                 told[key] = entry.get("ended")
             else:
                 mark(told, key, entry.get("ended"), state, entry)
-        if state != "done" or not judged:
+        if state != "done":
             continue
+        if not judged:  # paused: every mark is over (its date, and any use the clock missed)
+            for kept in (notices, reported, would, failed, missed):
+                kept.pop(key, None)
+            continue
+        # The other mode's marks are over: a notice of a removal stands only while every
+        # round since judged on enforce, a notice on report only while every one on report.
+        if [kept.pop(key) for kept in ((reported, would) if enforced else (notices, failed)) if key in kept]:
+            missed.pop(key, None)
         if now - last_use(entry) < stale_days * DAY:
             for kept in (notices, reported, would, failed, missed):
                 kept.pop(key, None)  # used again: the notice is over
         elif key not in marks or (key in missed and now - marks[key] < grace_days * DAY):
             removal = marks.get(key, now) + grace_days * DAY
             error = attempt([(marks, key, missed)], now,
-                            lambda: say("notice", key, entry, removal=removal, enforced=enforced))  # fmt: skip
+                            lambda: _telling(say, "notice", key, entry, removal=removal, enforced=enforced))  # fmt: skip
             if error is not None:
                 log(f"notice {key} not delivered: {error}")
         elif not enforced:
