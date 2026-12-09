@@ -63,9 +63,9 @@ the portal host.
 |---|---|---|
 | `open_ondemand_state` | `present` | present or absent (docs/deepops/component-state.md); a deploy sets it from deepops_components. |
 | `open_ondemand_series` | `'4.2'` | Pinned versions. A bump changes the series, the repo path and these together; read that series' release notes first (config keys and dependencies change per minor). |
-| `open_ondemand_version` | `4.2.5` | Their upstream is the series' APT repository they install from (noble's index; a git tag can come before its package: v4.2.6 was tagged and not in the index on 2026-12-06), so a pin is never ahead of what apt can install. |
+| `open_ondemand_version` | `4.2.6` | Their upstream is the series' APT repository they install from (noble's index; a git tag can come before its package: v4.2.6 was tagged and not in the index on 2026-12-06), so a pin is never ahead of what apt can install. |
 | `open_ondemand_dex_version` | `2.45.1.2` |  |
-| `open_ondemand_nodejs_version` | `22.23.5-1nodesource1` | OOD 4.2 depends on nodejs >= 22, << 23, which the distribution does not ship. |
+| `open_ondemand_nodejs_version` | `22.24.0-1nodesource1` | OOD 4.2 depends on nodejs >= 22, << 23, which the distribution does not ship. |
 | `open_ondemand_repo_url` | `https://apt.osc.edu/ondemand/{{ open_ondemand_series }}/web/apt` | Package repositories. Each key file is fetched with a fixed checksum, then its fingerprint is checked against the publisher's, so a changed key stops the run. |
 | `open_ondemand_repo_key_url` | `https://apt.osc.edu/ondemand/DEB-GPG-KEY-ondemand-SHA512` |  |
 | `open_ondemand_repo_key_checksum` | `sha256:91b512eee95299ebdcb50153fd3d13a367381712c7f555af1ec518171cb63e17` |  |

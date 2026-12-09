@@ -198,8 +198,8 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | bmc | systemd-shutdown (cold reboot hook) | `ubuntu-24.04` | 3 requirements | `parallel-mdadm` (cannot verify: whether a cold-reboot host has an external-metadata RAID array (the node was unreachable), 2027-01-05 other) |
 | bubblewrap | bubblewrap (Ubuntu package) | `ubuntu-24.04` | 4 requirements |  |
 | chrony | chrony | `ubuntu-24.04` | 8 requirements | `dhcp-sourcedir` (os-base T3, 2027-01-05 other)<br>`orphan-peers` (os-base T1, 2027-01-05 other)<br>`one-time-daemon` (cannot verify: the package metadata (chrony and systemd-timesyncd both provide time-daemon) was not read; the report's row judged it CONFORMS on the role's comment (T-C4), 2027-01-05 other) |
-| cluster_bot | slack-bolt | `1.30.0` | pending |  |
-| cluster_bot | slack-sdk | `3.48.0` | pending |  |
+| cluster_bot | slack-bolt | `1.31.1` | pending |  |
+| cluster_bot | slack-sdk | `3.50.0` | pending |  |
 | cluster_bot | ruamel.yaml | `0.19.1` | pending |  |
 | cluster_sudoers | sudo | `ubuntu-24.04` | 5 requirements |  |
 | coredump | systemd-coredump | `ubuntu-24.04` | 6 requirements | `stored-cores-age` (monitoring coredump CONTRADICTS-DOCS (cores stay two weeks), 2027-01-05 other)<br>`job-core-limit` (monitoring coredump unverified claim (job core size limit), 2026-12-31 user)<br>`user-path` (monitoring coredump NO-SMOKE-TEST (user path), 2026-12-31 user) |
@@ -207,11 +207,11 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | cuda_toolkit | CUDA Toolkit (runfiles) | `13.5.0` | 8 requirements |  |
 | dcgm | DCGM (major in the package name) | `4` | 8 requirements | `enable-verify` (nvidia F22, 2027-01-05 other)<br>`gpu-less-host` (nvidia F19, 2027-01-05 other)<br>`upgrade-together` (nvidia F20, 2027-01-05 other)<br>`claim-3x-cuda12` (nvidia F21 unverified claim (G-C1), 2027-01-05 other)<br>`claim-service-name` (nvidia F21 (G-C3 partly wrong), 2027-01-05 other) |
 | dcgm_exporter | dcgm-exporter | `4.7.0-4.9.0-distroless` | 6 requirements | `host-engine` (nvidia F17, 2027-01-05 other)<br>`profiling-conflict` (nvidia F16, 2026-12-31 user)<br>`claim-counters-file` (nvidia F21 unverified claim (G-C5), 2027-01-05 other)<br>`claim-host-label` (cannot verify: the series carry instance, no Hostname label was present to check (nvidia G-C4), 2027-01-05 other) |
-| deploy_defaults | NGC CUDA container (validation) | `13.5.0-base-ubuntu24.04` | pending |  |
+| deploy_defaults | NGC CUDA container (validation) | `13.5.1-base-ubuntu24.04` | pending |  |
 | deploy_defaults | NGC PyTorch container (validation) | `26.11-py3` | pending |  |
 | deploy_defaults | NGC TensorFlow container (validation) | `25.02-tf2-py3` | pending |  |
 | deploy_defaults | Python container (validation) | `3.15-slim` | pending |  |
-| deploy_defaults | Alpine container (user-path suite) | `3.20` | pending |  |
+| deploy_defaults | Alpine container (user-path suite) | `3.25` | pending |  |
 | disk_quota | quota tools (quota) | `ubuntu-24.04` | 12 requirements | `quotacheck-live` (storage D1, 2027-01-05 other)<br>`nfs-write-errors` (storage D2, 2026-12-31 user)<br>`io-class` (storage D3 unverified claim, 2027-01-05 other) |
 | dns_resolver | unbound | `ubuntu-24.04` | 6 requirements | `reload-keep-cache` (os-base D-F1, 2027-01-05 other)<br>`upgrade-restart` (os-base D-F2, 2027-01-05 other) |
 | dns_resolver | systemd-resolved | `ubuntu-24.04` | 5 requirements | `empty-dns-reset` (os-base D-F4 unverified claim, 2027-01-05 other)<br>`docker-resolv-conf` (os-base D-F5 unverified claim, 2027-01-05 other) |
@@ -223,7 +223,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | fail2ban | fail2ban | `ubuntu-24.04` | 6 requirements | `shared-address-ban` (identity F2B-1, 2027-01-05 other) |
 | gpu_operator | GPU Operator chart | `v26.7.3` | pending |  |
 | gpu_operator | GPU Operator driver | `580.196.07` | pending |  |
-| grafana | Grafana | `13.3.1` | 8 requirements | `security-fixes` (monitoring Grafana STALE-VERSION (13.3.2 security fixes), 2027-01-05 other)<br>`auth-proxy` (monitoring Grafana RISK (auth proxy header spoofable by local users), 2026-12-31 user)<br>`database-backup` (monitoring Grafana DEVIATION (no database backup before an upgrade), 2027-01-05 other)<br>`log-filter-claim` (monitoring Grafana unverified claim (search-manifest-watcher), 2027-01-05 other)<br>`provisioning-folders-claim` (monitoring Grafana unverified claim (provisioning and folders), 2027-01-05 other)<br>`user-path` (monitoring Grafana NO-SMOKE-TEST (portal user path), 2026-12-31 user) |
+| grafana | Grafana | `13.4.0` | 8 requirements | `auth-proxy` (monitoring Grafana RISK (auth proxy header spoofable by local users), 2026-12-31 user)<br>`provisioning-folders-claim` (monitoring Grafana unverified claim (provisioning and folders), 2027-01-05 other)<br>`user-path` (monitoring Grafana NO-SMOKE-TEST (portal user path), 2026-12-31 user) |
 | host_baseline | apt (absent pins and package removal) | `ubuntu-24.04` | 9 requirements | `rc-purge-unguarded` (os-base HB-1, 2027-01-05 other)<br>`postrm-blind-spots` (os-base HB-2, 2027-01-05 other)<br>`guard-scope` (os-base HB-3, 2027-01-05 other)<br>`ufw-prerm` (os-base HB unverified claim (ufw prerm), 2027-01-05 other)<br>`xfs-remount` (os-base HB unverified claim (XFS remount), 2027-01-05 other) |
 | host_baseline | systemd-sysctl and procps sysctl (sysctl.d) | `ubuntu-24.04` | 5 requirements | `key-syntax` (os-base sysctl key normalisation, 2027-01-05 other)<br>`coredump-postinst` (os-base sysctl core_pattern reset by systemd-coredump upgrade, 2027-01-05 other) |
 | hpcsdk | NVIDIA HPC SDK | `26` | 4 requirements |  |
@@ -236,12 +236,12 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | k8s_nfs_client | nfs-subdir-external-provisioner chart | `4.0.18` | pending |  |
 | kerberos_client | MIT Kerberos client (krb5-user) | `` | 5 requirements | `role-state` (identity KRB-1, parked other)<br>`pam-profile` (cannot verify: the profile's Default: was not read, the package is not installed (identity KRB-2 b), parked user)<br>`selinux-package` (identity KRB-2 c, parked other)<br>`boolean-syntax` (cannot verify: the krb5.conf page does not say whether True is read as true (identity KRB-2 d), parked user) |
 | ldap_server | OpenLDAP slapd | `ubuntu-24.04` | 14 requirements | `off-host-backup` (identity LDAP-4, 2027-01-05 other)<br>`server-side-expiry` (identity LDAP-3, 2027-01-05 other)<br>`hash-scheme` (identity LDAP-5, 2027-01-05 other)<br>`stop-before-purge` (identity LDAP-7 unverified claim, 2027-01-05 other) |
-| lmod | Lmod | `9.4.5` | 14 requirements | `rhel-packages` (cannot verify: no RHEL host to run it on; the deviation from TACC's list is unwritten, 2027-01-05 other) |
+| lmod | Lmod | `9.5.1` | 14 requirements | `rhel-packages` (cannot verify: no RHEL host to run it on; the deviation from TACC's list is unwritten, 2027-01-05 other) |
 | login_private_dirs | pam_namespace (libpam-modules) | `ubuntu-24.04` | 6 requirements | `last-in-session` (storage L1, 2026-12-31 user)<br>`outside-session` (cannot verify: not checked against Open OnDemand's nginx_stage (storage L2), 2027-01-05 other) |
 | mofed | NVIDIA DOCA (MOFED) | `3.2.3` | 3 requirements | `driver-after-ofed` (nvidia M3, parked other)<br>`install-guide` (nvidia 10.4 unverified claim (DOCA-Host installation guide not read), parked other) |
 | mofed | nvidia_peermem (ships with the driver branch) | `580` | 3 requirements | `load-peermem` (nvidia M1, parked other)<br>`claim-r470` (nvidia 10.4 unverified claim (R470.42.01), parked other) |
-| netapp-trident | Trident | `26.10.1` | pending |  |
-| netapp-trident | Trident operator chart | `100.2610.1` | pending |  |
+| netapp-trident | Trident | `26.10.2` | pending |  |
+| netapp-trident | Trident operator chart | `100.2610.2` | pending |  |
 | netplan | netplan.io | `ubuntu-24.04` | 10 requirements | `try-rollback` (os-base N1, 2027-01-05 other)<br>`state-virtual-devices` (os-base N4, 2027-01-05 other)<br>`verify-revert` (os-base N5, 2027-01-05 other)<br>`arm-first-collect` (os-base N2, 2027-01-05 other)<br>`one-host-at-a-time` (os-base N3, 2027-01-05 other)<br>`reconfigure-blip` (cannot verify: networkctl(1) does not say whether reconfigure drops a link's addresses for a moment, 2027-01-05 other) |
 | nfs | NFS server (nfs-kernel-server) | `ubuntu-24.04` | 16 requirements | `thread-signal` (storage N2 unverified claim, 2027-01-05 other)<br>`thread-memory` (storage N3 unverified claim, 2027-01-05 other)<br>`dirty-removal` (storage N5, 2027-01-05 other)<br>`oneshot-restart` (storage N1, 2027-01-05 other)<br>`network-tuning` (storage N4 unverified claim, 2027-01-05 other) |
 | nfs_client | NFS client (nfs-common) | `ubuntu-24.04` | 5 requirements | `no-automount-home` (storage N8 unverified claim, 2027-01-05 other) |
@@ -257,7 +257,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | nvidia_driver | NVIDIA GPU driver | `580` | 28 requirements | `repo-headers` (nvidia F7, 2027-01-05 other)<br>`rhel-streams` (nvidia F6, 2027-01-05 other)<br>`rhel-epel` (nvidia F7, 2027-01-05 other)<br>`lts-branch` (nvidia F1, 2027-01-05 other)<br>`archive-pin-reach` (nvidia F4, 2027-01-05 other)<br>`removal-list` (nvidia F5, 2027-01-05 other)<br>`profiling-counters` (nvidia F16, 2026-12-31 user)<br>`claim-open-default` (nvidia F9 unverified claim (C2), 2027-01-05 other)<br>`claim-vendor-persistenced` (nvidia F9 unverified claim (C4), 2027-01-05 other)<br>`claim-rhel-fm-profile` (nvidia F9 unverified claim (C10), 2027-01-05 other)<br>`claim-module-license` (nvidia F9 unverified claim (C11), 2027-01-05 other) |
 | open_ondemand | Open OnDemand | `4.2.5` | 24 requirements | `export-none` (user-env O3, 2026-12-31 user)<br>`allowlist-scope` (user-env O6 (C6), 2026-12-31 user)<br>`upgrade` (user-env O5, 2027-01-05 other)<br>`rebuild-branch` (user-env O1, 2027-01-05 other)<br>`restart-puns-claim` (user-env C11 unverified claim, 2027-01-05 other)<br>`apt-delay-claim` (user-env C12 unverified claim, 2027-01-05 other)<br>`sudoers-claim` (user-env C13 unverified claim, 2027-01-05 other)<br>`a2dismod-claim` (user-env C14 unverified claim, 2027-01-05 other)<br>`nav-bar-claim` (user-env C15 unverified claim, 2027-01-05 other) |
 | open_ondemand | ondemand-dex | `2.45.1.2` | 10 requirements | `remote-user-claim` (user-env O6 (C3), 2027-01-05 other)<br>`telemetry-all-interfaces` (user-env O4, 2027-01-05 other) |
-| open_ondemand | Node.js (NodeSource) | `22.23.5-1nodesource1` | 1 requirements |  |
+| open_ondemand | Node.js (NodeSource) | `22.24.0-1nodesource1` | 1 requirements |  |
 | openmpi | Open MPI | `5.0.11` | 3 requirements | `external-pmix` (scheduler 8 deviation (internal PMIx), its reason an unverified claim, parked other)<br>`v5-configure-claim` (scheduler 8 unverified claim (v5 configure options), parked other) |
 | os_updates | unattended-upgrades | `ubuntu-24.04` | 11 requirements | `held-services` (os-base OSU-1, 2027-01-05 other)<br>`reboot-program-timeout` (os-base OSU-2, 2027-01-05 other)<br>`reexec-hang` (os-base OSU unverified claim (daemon-reexec hang), 2027-01-05 other) |
 | os_updates | needrestart | `ubuntu-24.04` | 2 requirements | `outdated-services-seen` (os-base OSU-3, 2027-01-05 other) |
@@ -268,9 +268,9 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | raid_metrics | Broadcom StorCLI | `ubuntu-24.04` | 9 requirements | `paused-check-later` (cannot verify: neither 2022 guide says; raid-one-check acts on the state it finds every 5 minutes, 2027-01-05 other)<br>`last-run-date` (cannot verify: the 2013 manual does not settle what show patrolread and show cc print on current firmware (storage R4), 2027-01-05 other)<br>`current-manual` (cannot verify: the 2022 guides were read for the background checks only, and the latest storcli and its release notes not at all, 2027-01-05 other) |
 | rsyslog_client | rsyslog (client) | `ubuntu-24.04` | 3 requirements | `forward-queue` (monitoring rsyslog CONTRADICTS-DOCS (forwarding without a queue), 2027-01-05 other) |
 | rsyslog_server | rsyslog (server) | `ubuntu-24.04` | 5 requirements | `retention` (monitoring rsyslog RISK (client log retention not taking effect), 2026-12-31 risk)<br>`udp-listener` (monitoring rsyslog DEVIATION (unused UDP listener), 2027-01-05 other)<br>`allowed-sender-legacy` (cannot verify: whether the imtcp and imudp AllowedSender parameters exist in 8.2312 (only the current docs were read), 2027-01-05 other) |
-| runai | KAI Scheduler chart | `v0.18.8` | pending |  |
-| runai | Run:ai control plane chart | `3.0.26` | pending |  |
-| runai | HAProxy kubernetes-ingress chart | `1.57.1` | pending |  |
+| runai | KAI Scheduler chart | `v0.18.9` | pending |  |
+| runai | Run:ai control plane chart | `3.0.28` | pending |  |
+| runai | HAProxy kubernetes-ingress chart | `1.58.2` | pending |  |
 | runai | Gateway API CRDs | `v1.4.0` | pending |  |
 | runai | kgateway | `v2.2.9` | pending |  |
 | serial_console | GRUB serial terminal and kernel console | `ubuntu-24.04` | 7 requirements | `mkconfig-new` (os-base serial console unverified claim (grub.cfg.new), 2027-01-05 other) |
@@ -282,5 +282,5 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | slurm_exporter | Go build image (Slurm exporter) | `1.27` | pending |  |
 | sshd | OpenSSH server | `ubuntu-24.04` | 11 requirements | `socket-rollback` (identity SSH-1, 2026-12-31 user)<br>`hosts-equiv` (identity SSH-2, 2027-01-05 other)<br>`accept-env` (identity SSH-3 unverified claim, 2027-01-05 other) |
 | sssd_client | SSSD | `ubuntu-24.04` | 12 requirements | `server-side-access` (identity LDAP-3, 2027-01-05 other)<br>`no-nscd` (identity SSSD-2 unverified claim, 2027-01-05 other)<br>`nss-databases` (identity section 5 (nsswitch) unverified claim, 2027-01-05 other) |
-| standalone_container_registry | CNCF Distribution (registry image) | `3.1.2` | 8 requirements |  |
+| standalone_container_registry | CNCF Distribution (registry image) | `3.1.4` | 8 requirements |  |
 <!-- END GENERATED: conformance -->
