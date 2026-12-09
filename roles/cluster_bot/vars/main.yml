@@ -85,6 +85,9 @@ _cluster_bot_cfg:
   pending: "{{ _cluster_bot_home }}/requests-pending.json"
   reminders: "{{ _cluster_bot_home }}/reminders-sent.json"
   welcomed: "{{ _cluster_bot_home }}/accounts-welcomed.json"
+  # Whether the bot tells a person anything of its own accord (cluster_person_notices,
+  # roles/deploy_defaults): none sends no welcome, reminder, project or shared data DM.
+  notify_medium: "{{ 'slack' if cluster_person_notices | bool else 'none' }}"
   # Alertmanager's notices in the alert channel (each group's first one copied into its
   # thread by roles/alertmanager, cluster_tools.alert_notices) and their reminder interval
   # in seconds, by which `cluster-bot tidy` tells an earlier copy that only repeated.

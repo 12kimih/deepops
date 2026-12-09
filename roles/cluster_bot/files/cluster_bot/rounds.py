@@ -15,7 +15,8 @@ ROUND is one of
 CONFIG is the bot's (roles/cluster_bot); a round with no host to act on (no bans hosts,
 no data host) does nothing and succeeds. Neither needs Socket Mode, nor asks Slack
 anything first: the bot token, read when it can be, sends the notices (a requester's
-DM, the administrators' channel), each best effort. One not delivered is logged and
+DM, the administrators' channel), each best effort; where the cluster tells nobody
+(notify_medium none, cluster_bot.sender.tells) no requester's DM is sent at all. One not delivered is logged and
 counted (cluster_tools.slack.DmCounts: slack_dm_messages_total{result="failed"}), and
 the action goes ahead: a removal follows a notice tried (cluster_bot.data).
 
@@ -35,6 +36,8 @@ import time
 
 from cluster_tools import config, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.files import count_in_textfile
+from cluster_tools.notices import SLACK
+from cluster_tools.notices import channel as notice_channel
 from cluster_tools.prom import key
 from cluster_tools.slack import DailyLog, mentioning, pages
 
@@ -46,7 +49,7 @@ from .data import DataFeature
 from .data import watch as data_watch
 from .remote import Remote
 from .requests import Failed
-from .sender import messenger
+from .sender import messenger, tells
 
 METRIC = "cluster_bot_round_last_success_timestamp_seconds"
 # A removal that failed for one reason is told to the administrators once a week
@@ -69,6 +72,7 @@ def load(path):
     for name, kind in CONFIG_KEYS.items():
         if not isinstance(cfg.get(name), kind):
             raise config.ConfigError(f"{path}: {name} is missing or not a {kind.__name__}")
+    notice_channel(cfg.get("notify_medium", SLACK), "notify_medium", path)  # read by tells()
     try:
         with open(cfg["bot_token_file"]) as f:
             cfg["bot_token"] = f.read().strip()
@@ -104,10 +108,12 @@ def data_rounds(dms, data, cfg, slack_of):
     fails after it (state.locked partial)."""
     settings, channels = cfg["data"], cfg["channels"]
     stale, grace = settings["stale_days"], settings["grace_days"]
+    told = tells(cfg)
 
     def say(event, key, entry, removal=0, error="", enforced=True, untold=False):
         login = entry.get("requester")
-        path, who = f"{data.root}/{key}", slack_of(login)
+        # Nobody is told (tells): the requester's DMs go unsent, the administrators' lines not.
+        path, who = f"{data.root}/{key}", slack_of(login) if told else None
         if event in ("done", "failed") and who:
             dms.dm(who, data_blocks.ended(event, path, entry), kind=f"data-{event}", login=login)
         elif event == "notice":
@@ -140,7 +146,7 @@ def data_rounds(dms, data, cfg, slack_of):
 
     def round_():
         with state.locked(settings["seen"], {}, partial=True) as seen:
-            return data_watch(data, seen, time.time(), stale, grace, say)
+            return data_watch(data, seen, time.time(), stale, grace, say, tells=told)
 
     return round_
 

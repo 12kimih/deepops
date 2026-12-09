@@ -1,7 +1,19 @@
 """The bot's one sender of every DM and channel post, for the Socket Mode bot
-(cluster_bot.app) and the rounds that run beside it (cluster_bot.rounds) alike."""
+(cluster_bot.app) and the rounds that run beside it (cluster_bot.rounds) alike, and
+whether it tells a person anything of its own accord (tells)."""
 
+from cluster_tools.notices import SLACK
+from cluster_tools.notices import channel as notice_channel
+from cluster_tools.notices import tells as notices_tell
 from cluster_tools.slack import DmCounts, DmLog, Slack  # the cluster's library (PYTHONPATH)
+
+
+def tells(cfg):
+    """Whether the bot tells a person anything of its own accord (notify_medium, the
+    cluster's cluster_person_notices; slack by default): none sends no welcome, reminder,
+    project or shared data DM, and every measure (a removal) comes all the same. What a
+    person asks for in Slack is still answered."""
+    return notices_tell(notice_channel(cfg.get("notify_medium", SLACK)))
 
 
 def messenger(cfg):

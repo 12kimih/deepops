@@ -543,6 +543,18 @@ class TheRun(Base):
             "nothing is stopped before the start",
         )
 
+    def test_where_nobody_is_told_no_dm_goes_and_slurm_is_not_asked(self):
+        """notify_medium none (cluster_person_notices false): the window's notices are a
+        person's, so none goes; the start's cancels are the same either way."""
+        self.w.t = mw.when("2026-12-06T12:00")
+        self.w.queue = [job(96423, "user1", "2026-12-12T09:00")]
+        run, chat = self.started([{"kind": "stop"}], notify_medium="none")
+        run.tick_now()
+        self.assertEqual(getattr(chat, "dms", []), [])
+        self.assertNotIn("looked", run.state, "no job asked for")
+        with self.assertRaisesRegex(mw.config.ConfigError, "notify_medium is one of slack, none"):
+            self.config([{"kind": "stop"}], notify_medium="email")
+
     def test_people_whose_jobs_work_under_a_moved_directory_are_told_the_new_path(self):
         data = str(self.w.dir / "data")
         home = str(self.w.dir / "home")

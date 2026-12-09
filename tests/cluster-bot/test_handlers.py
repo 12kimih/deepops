@@ -52,7 +52,7 @@ sys.modules.setdefault(
     "slack_sdk.errors", types.SimpleNamespace(SlackApiError=type("SlackApiError", (Exception,), {}))
 )
 from cluster_tools import rich  # noqa: E402
-from cluster_bot import app, rounds  # noqa: E402
+from cluster_bot import app, rounds, sender  # noqa: E402
 from cluster_tools import job_notice  # noqa: E402
 from cluster_tools.slack import CLASSES, MEMBER, mentions  # noqa: E402
 
@@ -235,7 +235,7 @@ class Handlers(unittest.TestCase):
             },
         }
 
-        def watch(data, seen, now, stale, grace, say):
+        def watch(data, seen, now, stale, grace, say, tells=True):
             say("notice", "datasets/coco", {"requester": "alice"}, removal=now)
             say("removed", "datasets/coco", {"requester": "alice"})
             say("done", "datasets/coco", {"requester": "alice"})
@@ -261,6 +261,35 @@ class Handlers(unittest.TestCase):
         self.assertEqual(self.dms.posts, [])
         self.assertEqual(logged, [(CFG["channels"]["admin"], "Removed /home/shared/datasets/coco: no file read in "
                                    "60 days, nor within 14 days of the notice")])  # fmt: skip
+
+    def test_where_nobody_is_told_the_shared_datas_cleanup_dms_no_one(self):
+        """notify_medium none (cluster_person_notices false): the round is told so, the
+        requester gets no DM, and the removal is still the administrators' record."""
+        cfg = {**CFG, "notify_medium": "none", "data": {
+            "stale_days": 60, "grace_days": 14, "seen": os.path.join(os.path.dirname(self.prefs), "seen.json")}}  # fmt: skip
+        asked = []
+
+        def watch(data, seen, now, stale, grace, say, tells=True):
+            asked.append(tells)
+            say("removed", "datasets/coco", {"requester": "alice"}, untold=True)
+            say("done", "datasets/coco", {"requester": "alice"})
+
+        logged = []
+
+        class Log:
+            def __init__(self, channel, key, kind):
+                self.channel = channel
+
+            def record(self, slack, entry):
+                logged.append(self.channel)
+
+        with mock.patch.object(rounds, "data_watch", watch), mock.patch.object(rounds, "DailyLog", Log):
+            rounds.data_rounds(self.dms, mock.Mock(root="/home/shared"), cfg, {"alice": "UALICE"}.get)()
+        self.assertEqual(
+            (asked, list(self.dms.to("UALICE")), logged), ([False], [], [CFG["channels"]["admin"]])
+        )
+        self.assertFalse(sender.tells(cfg))
+        self.assertTrue(sender.tells(CFG))
 
     def test_data_opens_its_form_and_checks_it_before_a_request(self):
         shared = mock.Mock(kinds=["datasets", "models"], root="/home/shared")
