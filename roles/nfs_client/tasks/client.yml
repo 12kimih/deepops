@@ -29,16 +29,17 @@
     apply:
       tags: [nfs]
   vars:
-    nfs_client_opts: "{{ item.options | default(nfs_mount_options) }}"
+    nfs_client_opts: "{{ nfs_client_mount.options | default(nfs_mount_options) }}"
     maintenance_mount:
-      path: "{{ item.mountpoint }}"
-      src: "{{ item.server }}:{{ item.path }}"
+      path: "{{ nfs_client_mount.mountpoint }}"
+      src: "{{ nfs_client_mount.server }}:{{ nfs_client_mount.path }}"
       opts: "{{ nfs_client_opts }}"
       fstype: nfs
     maintenance_mount_now: "{{ 'x-systemd.automount' not in nfs_client_opts }}"
   loop: "{{ nfs_mounts }}"
   loop_control:
-    label: "{{ item.mountpoint }}"
+    loop_var: nfs_client_mount
+    label: "{{ nfs_client_mount.mountpoint }}"
   when: nfs_mounts | length > 0
   tags:
     - nfs

@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ROLE = ROOT / "roles" / "break_glass"
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from ansible_yaml import load  # noqa: E402
+from repo_scan import tracked  # noqa: E402
 
 
 def render(name, **values):
@@ -140,8 +141,8 @@ class Role(unittest.TestCase):
             self.assertIn("role: people_defaults", meta, role)
         written = [
             str(path.relative_to(ROOT))
-            for path in sorted((ROOT / "roles").rglob("*"))
-            if path.suffix in (".yml", ".j2") and "people_with_role('break_glass')" in path.read_text()
+            for path in tracked("roles/*.yml", "roles/*.j2")
+            if "people_with_role('break_glass')" in path.read_text()
         ]
         self.assertEqual(written, ["roles/people_defaults/defaults/main.yml"])
 
