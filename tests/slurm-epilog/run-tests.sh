@@ -163,6 +163,10 @@ setup_runparts() {
     mkdir -p "$dir/proc" "$dir/lib"
     render "shared/lib/epilog-job-scope.sh" "$dir/lib/epilog-job-scope.sh" || return 1
     render "shared/lib/job-records.sh" "$dir/lib/job-records.sh" || return 1
+    render "shared/lib/localusers.sh" "$dir/lib/localusers.sh" || return 1
+    printf 'opsadmin\n' > "$dir/localusers.backup"
+    sed -i "s#^localusers_backup=.*#localusers_backup='$dir/localusers.backup'#" "$dir/lib/localusers.sh"
+    sed -i "s#^localusers_lib=.*#localusers_lib='$dir/lib/localusers.sh'#" "$dir/run-parts.sh"
     sed -i "s#^epilog_proc_root=.*#epilog_proc_root='$dir/proc'#" "$dir/run-parts.sh"
     sed -i "s#^job_scope_lib=.*#job_scope_lib='$dir/lib/epilog-job-scope.sh'#" "$dir/run-parts.sh"
     sed -i "s#^job_records_dir=.*#job_records_dir='$dir/records'#" "$dir/run-parts.sh"
@@ -170,7 +174,9 @@ setup_runparts() {
     if ! grep -qF "epilog_proc_root='$dir/proc'" "$dir/run-parts.sh" \
        || ! grep -qF "job_scope_lib='$dir/lib/epilog-job-scope.sh'" "$dir/run-parts.sh" \
        || ! grep -qF "job_records_dir='$dir/records'" "$dir/run-parts.sh" \
-       || ! grep -qF "job_records_lib='$dir/lib/job-records.sh'" "$dir/run-parts.sh"; then
+       || ! grep -qF "job_records_lib='$dir/lib/job-records.sh'" "$dir/run-parts.sh" \
+       || ! grep -qF "localusers_lib='$dir/lib/localusers.sh'" "$dir/run-parts.sh" \
+       || ! grep -qF "localusers_backup='$dir/localusers.backup'" "$dir/lib/localusers.sh"; then
         printf '  FAIL harness: the dispatcher /proc root or records were not redirected into the fixture\n' >&2
         return 1
     fi
@@ -207,8 +213,9 @@ STUB
 
 runparts_case() {
     # $1 = label, $2 = expected ran|skipped, $3 = job records as "id:uid" lines (the
-    # prolog's, shared/lib/job-records.sh), $4 = unused (was squeue's status)
-    local label="$1" expect="$2" records="${3-}"
+    # prolog's, shared/lib/job-records.sh), $4 = unused (was squeue's status), $6 and $7
+    # the job's user and uid (alice, 1001)
+    local label="$1" expect="$2" records="${3-}" user="${6:-alice}" uid_of_job="${7:-1001}"
     local dir id uid
     dir="$(setup_runparts)" || { no "$label" "harness setup failed"; return; }
     while IFS=: read -r id uid; do
@@ -222,7 +229,7 @@ runparts_case() {
     local out
     out=$(
         PATH="$dir/bin:$PATH" \
-        SLURM_JOB_USER=alice SLURM_JOB_UID=1001 SLURM_JOB_ID=1000 SLURMD_NODENAME=node1 \
+        SLURM_JOB_USER="$user" SLURM_JOB_UID="$uid_of_job" SLURM_JOB_ID=1000 SLURMD_NODENAME=node1 \
         HOSTNAME=node1 SLURM_JOBID=1000 \
         "$dir/run-parts.sh" "$dir/parts" 2>&1
     )
@@ -252,6 +259,11 @@ runparts_case "an unreadable job record blocks the cleanup"           skipped "1
 runparts_case "the job's own record does not block its cleanup"       ran     "1000:1001"
 runparts_case "own record plus a sibling job's still blocks"          skipped "1000:1001
 1004:1001"
+# root's jobs and the operators' run no last-user-job part, whichever part it is (the
+# runtime-directory and enroot parts carry no guard of their own).
+runparts_case "root's job runs no last-user-job part"                 skipped "" "" "" root 0
+runparts_case "an operator's job runs no last-user-job part"          skipped "" "" "" opsadmin 1002
+runparts_case "a uid-0 account under another name runs none"          skipped "" "" "" toor 0
 
 # ---------------------------------------------------------------------------
 # 42-lastuserjob-cleanup: whose files may be deleted

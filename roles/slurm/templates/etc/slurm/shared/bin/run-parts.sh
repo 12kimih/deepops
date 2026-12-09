@@ -27,6 +27,7 @@ epilog_proc_root=/proc
 job_scope_lib='{{ slurm_config_dir }}/shared/lib/epilog-job-scope.sh'
 job_records_dir='{{ slurm_job_records_dir }}'
 job_records_lib='{{ slurm_config_dir }}/shared/lib/job-records.sh'
+localusers_lib='{{ slurm_config_dir }}/shared/lib/localusers.sh'
 
 # Does the job have the node to itself? Only then may the *-exclusive-* parts run: they
 # act on the whole node (the page cache). slurmd says so in SLURM_JOB_EXCLUSIVE, from
@@ -65,13 +66,26 @@ fi
 # cgroup file, a process of the user in Slurm's hierarchy but in no job) the answer is
 # the safe one: another job may be here. The cleanup is deferred to the next job's
 # epilog; it is never guessed at.
+#
+# root's jobs and the operators' (localusers.backup, shared/lib/localusers.sh) run none
+# of these parts, whichever part a site adds: the guard is here, once, not in each part
+# (the runtime-directory and enroot parts had none, and removed an operator's while
+# their login session used it).
 last_user_job=0
 if compgen -G "$parts_dir/*-lastuserjob-*" >/dev/null; then
     # `.` on a missing file must not take the whole epilog down under set -e.
-    if ! { [ -r "$job_scope_lib" ] && . "$job_scope_lib" && [ -r "$job_records_lib" ] && . "$job_records_lib"; }; then
+    if ! { [ -r "$localusers_lib" ] && . "$localusers_lib"; }; then
+        log "[WARN] cannot load ${localusers_lib}; not running the last-user-job scripts for ${SLURM_JOB_USER-}."
+    elif [ "${SLURM_JOB_UID-}" = 0 ] || [ "${SLURM_JOB_USER-}" = root ]; then
+        log "Job ${SLURM_JOB_ID-} is root's; not running the last-user-job scripts."
+    elif localusers_spared "${SLURM_JOB_USER-}"; then
+        log "${SLURM_JOB_USER-} is an operator (localusers.backup); not running the last-user-job scripts."
+    elif ! { [ -r "$job_scope_lib" ] && . "$job_scope_lib" && [ -r "$job_records_lib" ] && . "$job_records_lib"; }; then
         log "[WARN] cannot load ${job_scope_lib} or ${job_records_lib}; assuming another job of ${SLURM_JOB_USER} may be here."
     elif ! epilog_resolve_uid; then
         log "[WARN] no numeric uid for ${SLURM_JOB_USER}; assuming another job may be here."
+    elif [ "$epilog_uid" = 0 ]; then
+        log "${SLURM_JOB_USER} is uid 0; not running the last-user-job scripts."
     else
         record_rc=0
         job_record_other "$epilog_uid" "${SLURM_JOB_ID-}" || record_rc=$?
