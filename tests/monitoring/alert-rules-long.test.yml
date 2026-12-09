@@ -230,6 +230,20 @@ tests:
         values: '1x40'
       - series: 'node_uname_info{host="n2", instance="n2:9100", release="6.8.0-147-generic"}'
         values: '1x40'
+      - series: 'node_os_info{host="n1", instance="n1:9100", id="ubuntu", version_id="24.04", name="Ubuntu"}'
+        values: '1x40'
+      - series: 'node_os_info{host="n2", instance="n2:9100", id="ubuntu", version_id="24.04", name="Ubuntu"}'
+        values: '1x40'
+      # Another release, and another flavour of the same release, run other kernels by
+      # design: compared fleet-wide they kept the alert firing for ever.
+      - series: 'node_uname_info{host="r1", instance="r1:9100", release="5.14.0-427.24.1.el9_4.x86_64"}'
+        values: '1x40'
+      - series: 'node_os_info{host="r1", instance="r1:9100", id="rocky", version_id="9.4", name="Rocky Linux"}'
+        values: '1x40'
+      - series: 'node_uname_info{host="g1", instance="g1:9100", release="6.8.0-1015-nvidia"}'
+        values: '1x40'
+      - series: 'node_os_info{host="g1", instance="g1:9100", id="ubuntu", version_id="24.04", name="Ubuntu"}'
+        values: '1x40'
     alert_rule_test:
       - eval_time: 20h
         alertname: OsPackageVersionsDiffer
@@ -250,10 +264,10 @@ tests:
       - eval_time: 30h
         alertname: OsKernelsDiffer
         exp_alerts:
-          - exp_labels: {severity: warning}
+          - exp_labels: {severity: warning, id: ubuntu, version_id: "24.04", flavour: generic}
             exp_annotations:
-              evidence: "Kernels: n1 6.8.0-149-generic, n2 6.8.0-147-generic. Reboot asked: nowhere."
-              summary: "The hosts run 2 different kernels"
+              evidence: "Kernels: g1 6.8.0-1015-nvidia, n1 6.8.0-149-generic, n2 6.8.0-147-generic. Reboot asked: nowhere."
+              summary: "2 different generic kernels run on the ubuntu 24.04 hosts"
               description: "A node left out of the last maintenance reboot runs the old one. `ansible-playbook -K playbooks/utilities/apt-upgrade.yml` reboots each into the installed kernel."
 
   - name: a local package names the component that installs it; a component's own drift is its alert alone
