@@ -3,12 +3,12 @@
 # vars/ holds only the platform and package tables from NVIDIA's DGX guides.
 # Upgrading every package is not this role's job: use playbooks/utilities/apt-upgrade.yml.
 
+# Build the md array on the data disks with NVIDIA's configure_raid_array.py, once:
+# only where nothing is mounted at dgx_raid_mount_path and fstab names nothing there,
+# and only on a node out of service (it formats the disks). DGX OS's cachefilesd
+# configuration (nvidia-conf-cachefilesd) keeps its cache there.
 dgx_configure_raid_array: false
 dgx_raid_mount_path: /raid
-cachefilesd_cache_dir: /raid
-cachefilesd_cache_tag: dgx1cache
-cachefilesd_cache_brun: 25%
-cachefilesd_cache_bcull: 10%
 
 # --- DGX OS 7 (Ubuntu 24.04) ---------------------------------------------------
 # The repository files (the trust anchors of the DGX repositories) per URL

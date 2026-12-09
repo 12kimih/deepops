@@ -1,20 +1,93 @@
 ---
+# NVIDIA's configure_raid_array.py -c -f builds the md array on the data disks and
+# formats it: every file on /raid goes. It runs once, where nothing is mounted at the
+# mount point and fstab names nothing there (a node never set up), and only on a node
+# out of service: a rerun finds the array mounted and leaves it.
 - name: Create RAID array mount point
   ansible.builtin.file:
     path: "{{ dgx_raid_mount_path }}"
     state: directory
 
-- name: Stop cachefilesd when reconfiguring RAID array
-  ansible.builtin.service:
-    name: cachefilesd
-    state: stopped
+- name: Read what is mounted at the RAID mount point
+  ansible.builtin.command:
+    argv: [findmnt, --noheadings, --output, SOURCE, --mountpoint, "{{ dgx_raid_mount_path }}"]
+  register: dgx_raid_mounted
+  changed_when: false
+  failed_when: dgx_raid_mounted.rc not in [0, 1]  # 1: nothing mounted there
+  check_mode: false  # read-only
 
-- name: Configure RAID array
-  ansible.builtin.command: /usr/bin/configure_raid_array.py -c -f
+- name: Read what fstab mounts at the RAID mount point
+  ansible.builtin.command:
+    argv: [findmnt, --fstab, --noheadings, --output, SOURCE, --mountpoint, "{{ dgx_raid_mount_path }}"]
+  register: dgx_raid_fstab
+  changed_when: false
+  failed_when: dgx_raid_fstab.rc not in [0, 1]
+  check_mode: false  # read-only
 
-- name: Restore SELinux label on RAID array
-  ansible.builtin.command: restorecon {{ dgx_raid_mount_path }}
-  when:
-    - ansible_facts.os_family == 'RedHat'
-    - (ansible_facts.selinux is defined) and (ansible_facts.selinux.status != "disabled")
-  notify: Restart cachefilesd
+# One decision, shown and tested: create (a node never set up), done (the md array is
+# there) or refuse (something else is, or fstab names an array that did not come up:
+# re-creating would wipe what it holds).
+- name: Decide whether the RAID array is to be created
+  ansible.builtin.set_fact:
+    dgx_raid_action: >-
+      {{ ('done' if _source is match('/dev/md') else 'refuse') if _source
+         else ('refuse' if _fstab else 'create') }}
+  vars:
+    _source: "{{ dgx_raid_mounted.stdout | trim }}"
+    _fstab: "{{ dgx_raid_fstab.stdout | trim }}"
+
+- name: Refuse to re-create the RAID array over what is there
+  ansible.builtin.fail:
+    msg: >-
+      {{ dgx_raid_mount_path }} {{ ('is mounted from ' ~ dgx_raid_mounted.stdout | trim ~ ', not an md array')
+      if dgx_raid_mounted.stdout | trim else ('is not mounted, though fstab names '
+      ~ dgx_raid_fstab.stdout | trim ~ ' for it') }}; configure_raid_array.py -c -f would wipe it.
+      Mount the array that belongs there (mdadm --assemble --scan; mount {{ dgx_raid_mount_path }}),
+      or set dgx_configure_raid_array false for this host.
+  when: dgx_raid_action == 'refuse'
+
+- name: Create the RAID array on a node out of service
+  when: dgx_raid_action == 'create'
+  block:
+    - name: Require the node drained before the RAID array is created
+      ansible.builtin.include_role:
+        name: maintenance
+        tasks_from: require_drained
+      vars:
+        maintenance_change: the creation of the RAID array on {{ dgx_raid_mount_path }}
+        maintenance_drain_hint: >-
+          Drain it and wait for its jobs (scontrol update nodename={{ inventory_hostname }}
+          state=drain reason="raid"), then run this again.
+
+    - name: Read which services run
+      ansible.builtin.service_facts:
+
+    - name: Note whether cachefilesd runs
+      ansible.builtin.set_fact:
+        dgx_raid_cachefilesd: "{{ (ansible_facts.services['cachefilesd.service'] | default({})).state | default('') == 'running' }}"
+
+    # cachefilesd keeps its cache on /raid (DGX OS's nvidia-conf-cachefilesd).
+    - name: Stop cachefilesd while the RAID array is created
+      ansible.builtin.service:
+        name: cachefilesd
+        state: stopped
+      when: dgx_raid_cachefilesd | bool
+
+    - name: Configure RAID array
+      ansible.builtin.command: /usr/bin/configure_raid_array.py -c -f
+      changed_when: true
+
+    - name: Restore SELinux label on RAID array
+      ansible.builtin.command: restorecon {{ dgx_raid_mount_path }}
+      changed_when: true
+      when:
+        - ansible_facts.os_family == 'RedHat'
+        - (ansible_facts.selinux is defined) and (ansible_facts.selinux.status != "disabled")
+
+  # Whatever the script did, on every OS: a stopped cache is not left behind.
+  always:
+    - name: Start cachefilesd again
+      ansible.builtin.service:
+        name: cachefilesd
+        state: started
+      when: dgx_raid_cachefilesd | default(false) | bool

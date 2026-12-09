@@ -84,4 +84,4 @@ upstreams:
         finding: "cannot verify: the DGX Red Hat user guide was not read (nvidia section 12.1)"
         until: 2027-01-05
     own_settings:
-      dgx_configure_raid_array: deepops' own step that builds a RAID array on the DGX data disks and points cachefilesd at it.
+      dgx_configure_raid_array: deepops' own step that builds a RAID array on the DGX data disks once, on a drained node where nothing is mounted at the mount point yet (NVIDIA's configure_raid_array.py formats them).
