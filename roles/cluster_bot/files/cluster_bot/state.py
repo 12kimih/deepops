@@ -7,9 +7,9 @@ one, never half of it.
     with locked(path, default, mode) as doc:   change DOC (a dict) in place; written at
                                  the end, under one lock for the whole read, change, write
                                  (a damaged file is set aside first, never written over)
-    with locked(path, default, partial=True) as doc:   also written when the caller raises,
-                                 then the error raised: a round whose changes record what it
-                                 already did on other hosts
+    with locked(path, default, partial=True) as doc:   also written when the caller raises
+                                 or is stopped, then that raised: a round whose changes record
+                                 what it already did on other hosts
 
 The bot's handlers run on threads (slack_bolt), and a second process may run beside it:
 two read-change-write cycles that interleave lose one (a request approved twice is
@@ -61,7 +61,8 @@ def locked(path, default, mode=0o600, *, partial=False):
     while the caller changes it in place, then written atomically. When the caller
     raises, nothing is written, unless PARTIAL: then what it changed so far is written
     and its error raised after, for a caller whose every change records an action already
-    taken (a ban passed to a host), which a failure later in the round must not undo."""
+    taken (a ban passed to a host), which a failure later in the round must not undo, nor
+    a stop (any BaseException: cluster_bot.rounds Stopped, KeyboardInterrupt)."""
     key = os.path.abspath(path)
     with _GUARD:
         lock = _LOCKS.setdefault(key, threading.RLock())
@@ -72,7 +73,7 @@ def locked(path, default, mode=0o600, *, partial=False):
             doc = _current(path, default)
             try:
                 yield doc
-            except Exception:
+            except BaseException:
                 if partial:
                     write(path, doc, mode)
                 raise
