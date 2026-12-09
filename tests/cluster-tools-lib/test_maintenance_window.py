@@ -76,6 +76,7 @@ class World(mw.Host):
         self.stray = {}
         self.dying = {}  # uid: seconds its processes outlive loginctl terminate-user
         self.told, self.stuck = [], set()  # uids told to end; those even a kill leaves
+        self.managers_failed = set()  # uids whose manager terminate-user leaves failed
 
     def now(self):
         return self.t
@@ -86,6 +87,9 @@ class World(mw.Host):
 
     def session_groups(self, uid):
         return {f"user-{uid}.slice/session-1.scope": uid}
+
+    def manager_failed(self, uid):
+        return uid in self.managers_failed
 
     def populated(self, group, inode):
         return self.dying.get(inode, 0) > 0
@@ -374,7 +378,9 @@ class TheRun(Base):
         run, _ = self.started([self.move(), self.private(), {"kind": "stop"}])
         run.tick_now()
         for call in self.words():
-            self.assertNotRegex(call, r"\bsshd?\b|pam|nologin|usermod|passwd|systemctl", call)
+            self.assertNotRegex(
+                call, r"\bsshd?\b|pam|nologin|usermod|passwd|systemctl (?!reset-failed user@)", call
+            )
 
     def test_the_run_never_ends_the_session_that_carries_it(self):
         self.w.mine = 2002
@@ -919,6 +925,23 @@ class Works(Base):
                 self.assertEqual(
                     run.notes, ["processes of ended login sessions were still running: alice"] if said else []
                 )
+
+    def test_a_manager_left_failed_by_the_ending_is_cleared_once_its_processes_are_gone(self):
+        """2026-12-09: Ubuntu gives a user manager 5 s to stop; two people's took longer,
+        failed, and HostUserManagersFailed rang for 4 h over what the window itself did."""
+        self.w.sessions = [(2001, "alice"), (2002, "bob"), (2003, "admin1")]
+        self.w.dying, self.w.stuck, self.w.managers_failed = {2001: 999, 2002: 3}, {2001}, {2001, 2002, 2003}
+        run, _ = self.started([self.private()])
+        run.end_sessions(["admin1"])
+        self.assertEqual(
+            [c for c in self.words() if c.startswith("systemctl")], ["systemctl reset-failed user@2002.service"],
+            "a manager whose processes still run, or one this run did not stop, stays as it is",
+        )  # fmt: skip
+        self.assertEqual(
+            run.notes,
+            ["processes of ended login sessions were still running: alice",
+             "the systemd managers of bob failed to stop in time; cleared"],
+        )  # fmt: skip
 
     def test_private_dirs_are_seen_to_work_before_anything_of_anyones_moves(self):
         run, _ = self.started([self.private()])
