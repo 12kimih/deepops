@@ -89,19 +89,58 @@ class ModelCacheTests(unittest.TestCase):
 
     def test_a_check_that_does_not_finish_fails_with_the_reason(self):
         sys.path.insert(0, str(SCRIPT.parent))
-        import argparse
         from unittest import mock
 
         import validate_model_cache
 
         real = subprocess.Popen
         hang = [sys.executable, "-c", "import time; time.sleep(30)"]
-        args = argparse.Namespace(cache_dir=str(self.cache), repo_id="example/model", revision=REVISION,
-                                  require_file=["config.json"])  # fmt: skip
         with mock.patch.object(validate_model_cache.subprocess, "Popen", lambda cmd, **kw: real(hang, **kw)):
-            result = validate_model_cache.validate_bounded(args, 1)
+            result = validate_model_cache.validate(
+                str(self.cache), "example/model", REVISION, ["config.json"], 1
+            )
         self.assertFalse(result["ok"])
         self.assertIn("did not finish", result["errors"][0])
+
+    def test_every_validator_reads_the_cache_bounded(self):
+        """validate_vllm, validate_finetune and validate_user_paths called the check in
+        their own process, where a hung mount hung them for good."""
+        import ast
+        from unittest import mock
+
+        sys.path.insert(0, str(SCRIPT.parent))
+        import validate_model_cache
+
+        for name in ("validate_vllm.py", "validate_finetune.py", "validate_user_paths.py"):
+            tree = ast.parse((SCRIPT.parent / name).read_text())
+            used = {
+                (a.name if isinstance(n, ast.ImportFrom) else f"{n.value.id}.{n.attr}")
+                for n in ast.walk(tree)
+                if isinstance(n, ast.ImportFrom) and n.module == "validate_model_cache"
+                for a in n.names
+            } | {
+                f"{n.value.id}.{n.attr}"
+                for n in ast.walk(tree)
+                if isinstance(n, ast.Attribute)
+                and isinstance(n.value, ast.Name)
+                and n.value.id == "validate_model_cache"
+            }
+            with self.subTest(name):
+                self.assertTrue(used, "it reads the cache")
+                self.assertLessEqual(used, {"validate", "validate_model_cache.validate"})
+        args = []
+        real = subprocess.Popen
+
+        def spy(cmd, **kw):
+            args.append(cmd)
+            return real(cmd, **kw)
+
+        with mock.patch.object(validate_model_cache.subprocess, "Popen", spy):
+            result = validate_model_cache.validate(
+                str(self.cache), "example/model", REVISION, ["config.json"]
+            )
+        self.assertTrue(result["ok"], result)
+        self.assertIn("--_worker", args[0], "the check runs in a child")
 
     def test_direct_files_supported(self):
         (self.snapshot / "weights.safetensors").write_bytes(b"weights")
