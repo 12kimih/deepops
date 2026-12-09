@@ -5,7 +5,7 @@ provisioner:
       all:
         # NodeSource's node_22.x repository, as roles/open_ondemand uses it, in each
         # family's form: the deb822 source of NodeSource's Debian instructions, and the
-        # repository its RPM setup script (nodesource/distributions, scripts/rpm/setup_22.x)
+        # repository its RPM setup script (setup_22.x of the nodesource/distributions repository)
         # writes as /etc/yum.repos.d/nodesource-nodejs.repo (what an earlier setup left).
         repos_test_repos:
           Debian:
