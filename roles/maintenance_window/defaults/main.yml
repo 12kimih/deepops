@@ -40,6 +40,13 @@ maintenance_window_works: []
 # rehearsed on this host (playbooks/utilities/maintenance-rehearsal.yml); unarmed, the
 # run stops what the works need stopped and calls the administrators to run them.
 maintenance_window_armed: true
+# Whether the window takes anything (cluster_tools.enforcement): enforce cancels the jobs,
+# ends the sessions and carries the works; report works the window out as it would run,
+# lists what it would cancel, end and change, tells people in words that say nothing is
+# taken yet, and takes nothing (no reservation is made, no job cancelled, no session
+# ended, no work carried: the works end not done). No window at all is
+# maintenance_window_state absent.
+maintenance_window_mode: enforce
 # Where the start, an extension and the end are said (a slack_channels role).
 maintenance_window_channel: "{{ slack_channels.status }}"
 # Logins whose key file must be readable again before the end is said: a proof that

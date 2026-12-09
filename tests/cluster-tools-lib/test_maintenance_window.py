@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from cluster_tools import maintenance_window as mw  # noqa: E402
-from cluster_tools import move_to_owners, notices, private_dirs, rich, slack  # noqa: E402
+from cluster_tools import enforcement, move_to_owners, notices, private_dirs, rich, slack  # noqa: E402
 from fake_slack import FakeDM  # noqa: E402
 from slurm_reply import value  # noqa: E402
 
@@ -638,6 +638,61 @@ class TheRun(Base):
         self.assertTrue([t for c, _, t in chat.posts
                          if c == "#admin" and "terminate-user failed for alice, bob" in t])  # fmt: skip
 
+    def test_on_report_everything_is_worked_out_and_said_and_nothing_taken(self):
+        """2026-12-10: dry_run silenced Slack and nothing else: the jobs were cancelled,
+        the sessions ended and the directories moved, unseen. The window's mode is every
+        enforcer's (cluster_tools.enforcement): on report it is worked out, listed and
+        told as it would run, in words that say nothing is taken yet, and takes nothing."""
+        data = str(self.w.dir / "data")
+        self.w.t = mw.when("2026-12-06T12:00")
+        self.w.queue = [job(2, "user2", "2026-12-12T00:00", cwd=f"{data}/alice/exp")]
+        self.w.reserved = False
+        run, chat = self.started([self.move(), self.private()], mode="report")
+        run.tick_now()
+        self.assertTrue(
+            chat.posts and all(t.endswith(f"\n{enforcement.REPORT_ONLY}") for _, _, t in chat.posts)
+        )
+        self.w.t += mw.NOTIFY_EVERY
+        enforced, told_again = self.started([self.move(), self.private()])
+        enforced.tick_now()
+        self.assertEqual(len(told_again.dms), len(chat.dms), "told again once it will be taken")
+        self.assertFalse([t for _, _, t in told_again.posts if enforcement.REPORT_ONLY in t])
+        self.w.t, chat.posts = mw.when(START), []
+        run, chat = self.started([self.move(), self.private()], mode="report")
+        self.assertEqual(run.tick_now(), 0)
+        self.assertEqual([c for c in self.words() if c.startswith(("scancel", "loginctl", "prove"))], [])
+        self.assertEqual(self.w.queue[0]["job_id"], 2, "the job runs on")
+        self.assertTrue((self.w.dir / "data" / "alice" / "set.tar").exists(), "nothing moved")
+        self.assertFalse((self.w.dir / "namespace.conf").exists(), "nothing switched")
+        self.assertTrue((self.w.dir / "tmp" / "mine.txt").exists())
+        status = [t for c, _, t in chat.posts if c == "#status"]
+        self.assertEqual(
+            status[0],
+            f"{mw.line_start('`/home` 점검', mw.when(START), mw.when(END))}\n{enforcement.REPORT_ONLY}",
+        )
+        [said] = [t for c, _, t in chat.posts if c == "#admin"]
+        self.assertIn("1 jobs working under", said)
+        self.assertIn("would be cancelled (2); none was", said)
+        self.assertIn("on report, not carried (the login sessions of alice, bob would end)", said)
+        self.assertEqual(run.state["phase"], "skipped", "the works were not done")
+        # the functions that take refuse on report, whoever calls them
+        for work in run.works:
+            with self.assertRaises(enforcement.NotEnforced):
+                work.carry(run)
+        with self.assertRaises(enforcement.NotEnforced):
+            run.end_sessions([])
+        # nothing is closed on report: no reservation is needed
+        all_jobs, _ = self.started([{"kind": "stop"}], mode="report")
+        all_jobs.metrics()
+        self.assertIn(
+            'maintenance_window_reservation_needed{window="maintenance"} 0',
+            Path(run.cfg["textfile"]).read_text(),
+        )
+        with self.assertRaises(mw.config.ConfigError):  # off is no window, not a mode of one
+            self.config([self.move()], mode="off")
+        # retired, as a key leaves a tool: accepted from a config written before, never read
+        self.assertEqual(self.config([self.move()], dry_run=True)["mode"], enforcement.ENFORCE)
+
     def test_slurm_silent_cancels_nothing_and_says_so(self):
         self.w.queue = None
         run, chat = self.started([self.move()])
@@ -1118,7 +1173,9 @@ class Works(Base):
         self.assertFalse((self.w.dir / "namespace.conf").exists(), "never written")
         self.assertTrue((self.w.dir / "tmp" / "mine.txt").exists(), "nothing moved")
         with self.assertRaises(mw.Skip):  # the one login named keeps the shared directories
-            mw.PrivateDirs(self.private()).carry(types.SimpleNamespace(cfg={"login_users": ["admin1"]}))
+            mw.PrivateDirs(self.private()).carry(
+                types.SimpleNamespace(cfg={"login_users": ["admin1"]}, mode=enforcement.ENFORCE)
+            )
         self.assertFalse((self.w.dir / "namespace.conf").exists())
 
     def test_private_dirs_refuse_what_pam_namespace_would(self):

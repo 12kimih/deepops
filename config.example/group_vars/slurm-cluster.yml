@@ -342,6 +342,9 @@ slurm_ha_state_save_location: "/sw/slurm"
 #maintenance_window_works: []
 #maintenance_window_works: [{kind: move_to_owners, source: /home/data}, {kind: private_dirs}]  # example
 #maintenance_window_login_users: []
+# enforce cancels, ends and carries the works; report lists and tells what it would and
+# takes nothing (no reservation, no cancel, no work).
+#maintenance_window_mode: enforce
 # Someone at a disk hard limit cannot submit Slurm jobs until they free space, once the
 # limit is enforced (its from day in disk_quota_filesystems: the grace for those past it)
 #slurm_enable_submit_holds: false

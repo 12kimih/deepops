@@ -21,6 +21,7 @@ _maintenance_window_cfg:
   end: "{{ _maintenance_window_end }}"
   works: "{{ _maintenance_window_resolved_works }}"
   armed: "{{ _maintenance_window_is_armed | default(false) | bool }}"
+  mode: "{{ maintenance_window_mode | enforcement_mode('maintenance_window_mode') }}"
   state_file: "{{ _maintenance_window_state_dir }}/state.json"
   textfile: "{{ _maintenance_window_textfile }}"
   title: "{{ maintenance_window_title }}"
