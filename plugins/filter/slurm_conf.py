@@ -295,8 +295,15 @@ def _tokens(line):
 
 
 def _canonical_value(conf, part, key, value):
+    """VALUE in one spelling of the several Slurm or the system reads alike."""
     if key in HOSTLISTS:
         return ",".join(sorted(hostnames(value)))
+    if key.endswith("pidfile") and value.startswith("/var/run/"):
+        return "/run/" + value[len("/var/run/") :]  # /var/run is /run (FHS 3.0)
+    if key == "authinfo" and value and "=" not in value:
+        return "socket=" + value  # the old form, a bare socket (src/interfaces/auth.c)
+    if key == "jobacctgatherfrequency" and value.isdigit():
+        return "task=" + value  # a bare number is the task interval (slurm.conf(5))
     kind = {k.lower(): v["type"] for k, v in _table(conf, part).items()}.get(key)
     if kind == "boolean" and value.lower() in _TRUE | _FALSE:
         return "yes" if value.lower() in _TRUE else "no"
@@ -343,7 +350,9 @@ def slurm_conf_diff(old, new, conf):
         x, y = a["global"].get(key), b["global"].get(key)
         if x != y:
             hidden = key in SECRETS
-            same = _normal(conf, key, _show(x)) == _normal(conf, key, _show(y))
+            same = _normal(conf, key, _show(x), values=a["global"]) == _normal(
+                conf, key, _show(y), values=b["global"]
+            )
             out.append({
                 "conf": conf, "where": conf, "key": _spelt(conf, "global", key),
                 "old": "(secret)" if hidden and x is not None else _show(x),
@@ -362,9 +371,12 @@ def slurm_conf_diff(old, new, conf):
         )
         for key in sorted(set(x) | set(y)):
             if x.get(key) != y.get(key):
+                same = not whole and _normal(conf, key, x.get(key), name[0]) == _normal(
+                    conf, key, y.get(key), name[0]
+                )
                 out.append({
                     "conf": conf, "where": where, "key": _spelt(conf, name[0], key),
-                    "old": x.get(key), "new": y.get(key), **whole,
+                    "old": x.get(key), "new": y.get(key), **whole, **({"same": True} if same else {}),
                 })  # fmt: skip
     return out
 
@@ -453,13 +465,20 @@ NODE_WHY = (
 GRES_WHY = "changing a node's GRES records without draining it aborts the running jobs that use them"
 
 
-def _normal(conf, key, value):
+def _normal(conf, key, value, part="global", values=None):
     """VALUE as Slurm reads it: a plugin of none and a key left out are Slurm's default
-    (DEFAULTS, NONE_IS_UNSET), and a key read in more than one spelling is in its own."""
+    (DEFAULTS, RECORD_DEFAULTS, NONE_IS_UNSET; slurmdbd's DbdAddr is its DbdHost, from
+    VALUES, the rest of that side), and a key read in more than one spelling is in its own."""
     if value is not None and key in NONE_IS_UNSET.get(conf, ()) and "none" in value.lower():
         value = None
+    if value is None and conf == "slurmdbd.conf" and key == "dbdaddr":
+        value = _show((values or {}).get("dbdhost"))
     if value is None:
-        value = slurm_default(conf, key)
+        value = (
+            slurm_default(conf, key)
+            if part == "global"
+            else RECORD_DEFAULTS.get(conf, {}).get(part, {}).get(key)
+        )
     if value is not None and conf == "slurm.conf" and key == "taskplugin":
         # read_config.c _sort_task_plugin: the "task/" prefix is optional, the order Slurm's own
         return ",".join(sorted((x[5:] if x.startswith("task/") else x) for x in value.split(",") if x))
@@ -482,6 +501,8 @@ def slurm_conf_risky(differences, accepted=None):
         if d["where"] == conf:
             same = d.get("same") or _normal(conf, key, d["old"]) == _normal(conf, key, d["new"])
             why = None if same else RISKY.get(conf, {}).get(key)
+        elif d.get("same"):
+            why = None
         elif conf == "gres.conf":  # its first name is the node (a host list, expanded), when it has one
             of = set(name.split(" ", 1)[0].split(","))
             why = None if d.get("added") and of <= new_nodes else GRES_WHY
@@ -511,7 +532,10 @@ DEFAULTS = {
         "inactivelimit": "0",
         "killwait": "30",
         "messagetimeout": "10",
+        "jobacctgatherfrequency": "task=30",
         "minjobage": "300",
+        "prioritycalcperiod": "5",
+        "prioritymaxage": "7-0",
         "prioritytype": "priority/multifactor",
         "proctracktype": "proctrack/cgroup",
         "schedulertype": "sched/backfill",
@@ -526,6 +550,7 @@ DEFAULTS = {
         "waittime": "0",
     },
     "slurmdbd.conf": {
+        "authinfo": "socket=/var/run/munge/munge.socket.2",  # MUNGE's default socket
         "authtype": "auth/munge",
         "dbdport": "6819",
         "debuglevel": "info",
@@ -535,6 +560,8 @@ DEFAULTS = {
     },
     "cgroup.conf": {"allowedramspace": "100", "allowedswapspace": "0"},
 }
+# The same for a record's keys: {file: {part: {key (lower-case): value}}}.
+RECORD_DEFAULTS = {"slurm.conf": {"partition": {"oversubscribe": "NO", "state": "UP"}}}
 # Plugin keys whose "<kind>/none" is no plugin at all: read_config.c sets any value holding
 # "none" to unset, the default.
 NONE_IS_UNSET = {"slurm.conf": {"switchtype", "jobcomptype"}}
