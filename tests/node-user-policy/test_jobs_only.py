@@ -21,7 +21,11 @@ import unrecorded  # noqa: E402
 from cluster_tools import host_evidence  # noqa: E402
 
 TASKS = yaml.safe_load((ROLE / "tasks/main.yml").read_text())
-DEFAULTS = yaml.safe_load((ROLE / "defaults/main.yml").read_text())
+# The role's defaults with the range of a person's UIDs it reads (roles/people_defaults).
+DEFAULTS = {
+    **yaml.safe_load((ROOT / "roles/people_defaults/defaults/main.yml").read_text()),
+    **yaml.safe_load((ROLE / "defaults/main.yml").read_text()),
+}
 
 
 def task(name, tasks=TASKS):
@@ -70,7 +74,7 @@ class Rule(unittest.TestCase):
         check = [task("Check the jobs-only settings")]
         self.assertEqual(play(check, {"node_user_policy_jobs_only_users": ["alice"]})[0], 0)
         for bad in ({"node_user_policy_jobs_only_users": "alice"},
-                    {"node_user_policy_people_uid_min": 70000}):  # fmt: skip
+                    {"people_uid_min": 70000}):  # fmt: skip
             rc, text = play(check, bad)
             self.assertNotEqual(rc, 0, bad)
             self.assertIn("node_user_policy_jobs_only_users is a list", text)

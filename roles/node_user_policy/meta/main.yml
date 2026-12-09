@@ -4,6 +4,8 @@ dependencies:
     vars: {platforms_role: node_user_policy}
   - role: prometheus_paths  # node_exporter_prom_dir, node_exporter_prom_keep_dir (node_user_policy_items)
   - role: deepops_paths  # deepops_jobs_only_file
+  - role: people_defaults  # people_uid_min, people_uid_max
+  - role: retired_settings  # node_user_policy_people_uid_min, node_user_policy_people_uid_max
 
 galaxy_info:
   namespace: deepops

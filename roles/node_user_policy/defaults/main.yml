@@ -28,7 +28,7 @@ node_user_policy_linger_users: []
 # and the crontabs installed before go aside. The fact itself is watched whatever
 # started a process: roles/host_evidence reads deepops_jobs_only_file (the rule) and
 # reports each person's processes in no job (alert ProcessOutsideJob). A person is an
-# account from node_user_policy_people_uid_min to _uid_max, and the subordinate IDs
+# account from people_uid_min to people_uid_max, and the subordinate IDs
 # /etc/subuid gives them (their rootless containers' processes). Opt-in.
 node_user_policy_jobs_only: false
 # Who may run outside a job there (the operators who log in without one).
@@ -56,7 +56,7 @@ node_user_policy_cron_aside_dir: /var/backups/deepops-crontabs
 
 # Who may have a user manager on this host (user@UID.service): null (the default),
 # everyone; a list, only these users, root and the system accounts (UID below
-# node_user_policy_people_uid_min). For anyone else user@.service's ExecCondition skips
+# people_uid_min). For anyone else user@.service's ExecCondition skips
 # it: the login goes on (its session, slice and limits are logind's), without
 # `systemctl --user` or the services in ~/.config/systemd/user, and their managers
 # running now are stopped. The login node keeps everyone's: a manager stops at logout
@@ -65,10 +65,7 @@ node_user_policy_cron_aside_dir: /var/backups/deepops-crontabs
 # session without one anyway. Compute nodes start none (pam_systemd is off under
 # pam_slurm_adopt, roles/slurm), so a list there only guards a path around that.
 node_user_policy_user_manager_users: "{{ node_user_policy_jobs_only_users if node_user_policy_jobs_only | bool else none }}"
-# The first UID of a person's account (login.defs UID_MIN): below it, system accounts.
-node_user_policy_people_uid_min: 1000
-# The last (login.defs UID_MAX): above it nobody (65534) and the subordinate IDs.
-node_user_policy_people_uid_max: 60000
+# A person's account is a UID from people_uid_min to people_uid_max (roles/people_defaults).
 # Where a running user manager is reported (alert UserManagerNotAllowed) unless its user
 # lingers: the Slurm compute nodes, where none should start (2026-12-03: pam_systemd
 # came back and ordinary users' managers ran outside their jobs unseen), when lingering

@@ -9,6 +9,14 @@ people: {}
 # Shell for a person who does not set one.
 people_default_shell: /bin/bash
 
+# The UIDs a person's account has (login.defs UID_MIN and UID_MAX): below them root and
+# the system accounts; above them systemd's DynamicUser range, nobody (65534) and the
+# subordinate IDs. The one range: roles/node_user_policy (who is a person on a jobs-only
+# host, whose user manager is checked), roles/egress_policy (whose traffic is limited)
+# and roles/move-home-dirs (whose home moves) read it.
+people_uid_min: 1000
+people_uid_max: 60000
+
 # Where home directories live; a new account's home is created from /etc/skel.
 people_home_root: /home
 

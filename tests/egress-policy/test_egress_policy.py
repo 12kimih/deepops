@@ -46,6 +46,7 @@ def load(role):
     """The role's defaults and vars over the shared network defaults it depends on."""
     return {
         **yaml.safe_load((NETWORK / "defaults" / "main.yml").read_text()),
+        **yaml.safe_load((NETWORK.parent / "people_defaults" / "defaults" / "main.yml").read_text()),
         **yaml.safe_load((role / "defaults" / "main.yml").read_text()),
         **yaml.safe_load((role / "vars" / "main.yml").read_text()),
     }
@@ -76,6 +77,8 @@ def render(role, name, host="n1", groups=None, **overrides):
     for key, value in values.items():
         if isinstance(value, str) and "{{" in value:
             values[key] = native.from_string(value).render(**values)
+        elif isinstance(value, list):
+            values[key] = [env.from_string(v).render(**values) if isinstance(v, str) else v for v in value]
     return env.get_template(name).render(**values)
 
 
