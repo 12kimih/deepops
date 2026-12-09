@@ -124,120 +124,159 @@ local function sorted_keys(t)
     return table.concat(keys, ", ")
 end
 
--- [2] Detect a GPU request. GPUs can be asked for five ways, each landing in a
--- different job_desc field (job_submit plugin API):
---   --gres            -> gres            (per node,  "gpu[:type]:count")
---   --gpus / -G       -> tres_per_job    (job total, "gres/gpu[:type]=count")
---   --gpus-per-node   -> tres_per_node   (per node)
---   --gpus-per-task   -> tres_per_task   (per task)   [also --tres-per-task=gres/gpu...]
---   --gpus-per-socket -> tres_per_socket (per socket)
--- We scan all five so a GPU job is never mistaken for a CPU job, and so no field is
--- left untyped. "multi" flags a request naming two different GPU types (e.g.
--- --gpus-per-node=a100:1,h100:1), which no single partition can satisfy when each
--- partition holds one GPU type.
-local GPU_REQUEST_FIELDS = { "gres", "tres_per_node", "tres_per_job",
+-- [2] Read a GPU request the way slurmctld reads it, in this one place. Slurm takes GPUs
+-- from four job_desc fields (job_submit_lua.c; "gres" is no field of its own: it reads
+-- tres_per_node and writes it with "gres/" before each token):
+--   --gres, --gpus-per-node      -> tres_per_node   (per node)
+--   --gpus / -G                  -> tres_per_job    (job total)
+--   --gpus-per-task, --tres-per-task -> tres_per_task (per task)
+--   --gpus-per-socket            -> tres_per_socket (per socket)
+-- and from --ntasks-per-gpu without any of them, for which slurmctld adds an untyped
+-- job total of tasks / N (gres_job_state_validate, src/interfaces/gres.c). A GPU token
+-- is "gres/gpu[:type][(:|=)count]" (slurm_get_next_tres, src/common/slurm_protocol_defs.c):
+-- the count follows the last "=", else the last ":", no count is one, a count of 0 asks
+-- for nothing. Refused rather than guessed at: GPUs named twice in one field, of which
+-- Slurm keeps only the last count (gres_per_node = cnt for each token), and a token
+-- holding "gres" or "gpu" in any other shape or a count with a unit suffix.
+local GPU_REQUEST_FIELDS = { "tres_per_node", "tres_per_job",
                              "tres_per_task", "tres_per_socket" }
-
--- GPU type names come from gres.conf Type= -- NVIDIA autodetect emits things like
--- "a100_80gb", and hand-written configs use hyphens and dots too.
-local GPU_TYPE_CHARS = "[%w_%-%.]"
 
 local function is_nonempty(s)
     return s ~= nil and s ~= ""
 end
 
--- Match "gpu" only as a whole gres name (gpu:, gres/gpu=, or bare gpu), never as a
--- substring of some other name like a "mygpu" license/gres.
-local function is_gpu_token(token)
-    return string.find(token, "%f[%a]gpu%f[%A]") ~= nil
+-- The unit suffixes Slurm takes on a count (suffix_mult, slurm_protocol_defs.c):
+-- "gpu:1k" is 1024 GPUs to Slurm, so a type that looks so cannot be told apart.
+local COUNT_SUFFIXES = {}
+for _, u in ipairs({ "k", "m", "g", "t", "p" }) do
+    COUNT_SUFFIXES[u], COUNT_SUFFIXES[u .. "b"], COUNT_SUFFIXES[u .. "ib"] = true, true, true
 end
 
--- A GPU token in the one shape this file reads, "[gres/]gpu[:<type>][(:|=)<count>]"
--- (slurm_get_next_tres, src/common/slurm_protocol_defs.c: no count is one): its type
--- (nil when untyped) and count. In "gpu:X:N" X is the type even when all digits (a
--- "4090"), while a lone "gpu:4" is a count. Any other GPU token (a count with a unit
--- suffix, a type holding ':') returns false: refused, never guessed at.
+-- One comma-separated token: "gpu", its type (nil when untyped) and count; "other" for
+-- a token that asks for no GPU; or nil and why this parser cannot vouch for it.
 local function parse_gpu_token(token)
-    local s = string.match(token, "^gres/(.*)$") or token
-    if s == "gpu" then return nil, 1 end
-    local n = string.match(s, "^gpu[:=](%d+)$")
-    if n ~= nil then return nil, tonumber(n) end
-    local t, c = string.match(s, "^gpu:(" .. GPU_TYPE_CHARS .. "+)[:=](%d+)$")
-    if t ~= nil then return t, tonumber(c) end
-    t = string.match(s, "^gpu:(" .. GPU_TYPE_CHARS .. "+)$")
-    if t ~= nil and not string.match(t, "^%d+$") then return t, 1 end
-    return false
+    if string.sub(token, 1, 5) ~= "gres/" then
+        local lower = string.lower(token)
+        if string.find(lower, "gres", 1, true) or string.match(lower, "^gpu$")
+           or string.match(lower, "^gpu[:=/]") then
+            return nil, "it is not gres/gpu[:<type>][:<count>]"
+        end
+        return "other"
+    end
+    local name, gtype, count = string.sub(token, 6), nil, 1
+    local cut = string.match(name, "^.*()=") or string.match(name, "^.*():")
+    if cut ~= nil then
+        local sep, tail = string.sub(name, cut, cut), string.sub(name, cut + 1)
+        name = string.sub(name, 1, cut - 1)
+        local digits, suffix = string.match(tail, "^(%d+)(.*)$")
+        if digits ~= nil and suffix == "" and #digits <= 9 then
+            count = tonumber(digits)
+        elseif sep == ":" and tail ~= "" and not (digits ~= nil and
+               (suffix == "" or COUNT_SUFFIXES[string.lower(suffix)])) then
+            gtype = tail
+        else
+            return nil, "its count is not a plain number"
+        end
+    end
+    local colon = string.find(name, ":", 1, true)
+    if colon ~= nil then
+        if gtype ~= nil then return nil, "its count is not a plain number" end
+        gtype = string.sub(name, colon + 1)
+        name = string.sub(name, 1, colon - 1)
+    end
+    if string.lower(name) ~= "gpu" then return "other" end
+    if name ~= "gpu" or gtype == "" then
+        return nil, "it is not gres/gpu[:<type>][:<count>]"
+    end
+    return "gpu", gtype, count
 end
 
--- The GPU request: want, type (nil when untyped), largest count, multi (two types), and
--- problem, the reason this file cannot read the request as slurmctld does: a GPU token
--- of another shape, or GPUs named twice in one field, of which Slurm keeps only the last
--- count (gres_job_state_validate, src/interfaces/gres.c, sets the count per token).
-local function detect_gpu(job_desc)
-    local want, gtype, count, multi = false, nil, 0, false
+-- The GPU request of a job_desc or a job_rec, from every field at once:
+--   want     it asks for at least one GPU
+--   named    some field holds a GPU token, even one asking for 0
+--   gtype    the one type it names; nil when untyped
+--   per      field -> the GPUs Slurm reads from that field (absent when none)
+--   fields   field -> true for each field holding a GPU token
+--   multi    two different types are named
+--   mixed    a type is named and an untyped GPU asked for beside it: the untyped ones
+--            get the type (stamp_gpu_type), as Slurm would keep the two apart and
+--            refuse the job (_merge_generic_data, gres.c)
+--   implicit --ntasks-per-gpu with no GPU asked for: Slurm adds untyped GPUs
+--   problem  a token this parser cannot vouch for, with why
+local function gpu_request(job)
+    local req = { want = false, named = false, per = {}, fields = {},
+                  multi = false, mixed = false, implicit = false }
+    local typed, untyped = {}, false
     for _, key in ipairs(GPU_REQUEST_FIELDS) do
-        local s = job_desc[key]
+        local s = job[key]
         if is_nonempty(s) then
-            local seen = 0
             for token in string.gmatch(s, "[^,]+") do
-                if is_gpu_token(token) then
-                    local t, c = parse_gpu_token(token)
-                    if t == false then
-                        return true, nil, 0, false, string.format(
-                            "'%s' is not a GPU request this cluster reads " ..
-                            "(gpu[:<type>][:<count>])", token)
+                local kind, gtype, count = parse_gpu_token(token)
+                if kind == nil then
+                    req.problem = string.format("'%s' is not a GPU request this cluster " ..
+                                                "reads: %s", token, gtype)
+                    return req
+                end
+                if kind == "gpu" then
+                    if req.fields[key] then
+                        req.problem = string.format("'%s' names GPUs more than once; Slurm " ..
+                                                    "would keep only the last count", s)
+                        return req
                     end
-                    seen = seen + 1
-                    if seen > 1 then
-                        return true, nil, 0, false, string.format(
-                            "'%s' names GPUs more than once; Slurm would keep only " ..
-                            "the last count", s)
-                    end
-                    want = true
-                    if c > count then count = c end
-                    if t ~= nil then
-                        if gtype ~= nil and gtype ~= t then multi = true end
-                        gtype = t
+                    req.named, req.fields[key] = true, true
+                    if count > 0 then
+                        req.want, req.per[key] = true, count
+                        if gtype == nil then untyped = true else typed[gtype] = true end
                     end
                 end
             end
         end
     end
-    return want, gtype, count, multi, nil
+    for gtype in pairs(typed) do
+        if req.gtype ~= nil and req.gtype ~= gtype then req.multi = true end
+        if req.gtype == nil or gtype < req.gtype then req.gtype = gtype end
+    end
+    req.mixed = req.gtype ~= nil and untyped
+    local per_gpu = job.ntasks_per_tres
+    req.implicit = not req.want and per_gpu ~= nil and per_gpu ~= 0
+        and per_gpu ~= slurm.NO_VAL16
+    return req
 end
 
--- [2b] Stamp <gtype> onto every untyped GPU token, in every request field, also beside
--- a token that names the type (--gres=gpu:a100:4 --gpus-per-task=1). Each token keeps
--- its OWN count -- one job can carry --gres=gpu:4 and --gpus-per-task=1 at once, and
--- collapsing both to a single number would silently change what was asked for.
--- Two spellings exist and both must be handled:
---   gres        "gpu:4"      -> "gpu:<type>:4"       (bare gres name; "gres/gpu" is invalid here)
---   tres_per_*  "gres/gpu=4" -> "gres/gpu:<type>=4"  (TRES-billing name)
--- Tokens that already name a type, and non-GPU tokens, pass through untouched.
-local function stamp_gpu_type(job_desc, gtype)
-    for _, key in ipairs(GPU_REQUEST_FIELDS) do
-        local s = job_desc[key]
-        if s ~= nil and s ~= "" then
-            local rebuilt, changed = {}, false
-            for token in string.gmatch(s, "[^,]+") do
-                local t, c = false, nil
-                if is_gpu_token(token) then t, c = parse_gpu_token(token) end
-                if t == nil then
-                    local n = tostring(c)
-                    if string.find(token, "gres/gpu") then
-                        rebuilt[#rebuilt + 1] = "gres/gpu:" .. gtype .. "=" .. n
-                    else
-                        rebuilt[#rebuilt + 1] = "gpu:" .. gtype .. ":" .. n
-                    end
-                    changed = true
-                else
-                    rebuilt[#rebuilt + 1] = token
-                end
+-- The largest GPU count of a request, for messages.
+local function largest_count(req)
+    local n = 0
+    for _, c in pairs(req.per) do if c > n then n = c end end
+    return n
+end
+
+local function gpu_token(gtype, count)
+    return string.format("gres/gpu:%s%d", gtype ~= nil and (gtype .. ":") or "", count)
+end
+
+-- Replace the GPU tokens of one field with TOKEN (none when nil), other tokens kept.
+local function rewrite_gpu_field(job_desc, key, token)
+    local kept, placed = {}, false
+    for t in string.gmatch(job_desc[key] or "", "[^,]+") do
+        if parse_gpu_token(t) == "gpu" then
+            if token ~= nil and not placed then
+                kept[#kept + 1], placed = token, true
             end
-            if changed then
-                job_desc[key] = table.concat(rebuilt, ",")
-            end
+        else
+            kept[#kept + 1] = t
         end
+    end
+    if token ~= nil and not placed then kept[#kept + 1] = token end
+    job_desc[key] = table.concat(kept, ",")
+end
+
+-- [2b] Stamp <gtype> onto an untyped request: each field's GPU tokens become one
+-- "gres/gpu:<gtype>:<count>" with the count Slurm would have read there. Each field
+-- keeps its OWN count: --gres=gpu:4 with --gpus-per-task=1 stays 4 per node and 1 per
+-- task. Other tokens stay as they are.
+local function stamp_gpu_type(job_desc, req, gtype)
+    for key, count in pairs(req.per) do
+        rewrite_gpu_field(job_desc, key, gpu_token(gtype, count))
     end
 end
 
@@ -285,11 +324,23 @@ local function reject_multi_type()
     return slurm.ERROR
 end
 
--- A request detect_gpu cannot read as slurmctld does: refused, for root too.
-local function reject_unreadable(problem)
-    slurm.log_user("GPU request %s. Ask once per option, e.g. --gres=gpu:<type>:N or " ..
-                   "--gpus=<type>:N (types: %s).", problem, sorted_keys(GPU_TYPE_TO_PARTITION))
+-- Requests refused as gpu_request reads them (see [2]).
+local function reject_request(req)
+    if req.problem ~= nil then
+        slurm.log_user("GPU request %s. Ask with --gres=gpu:<type>:N, --gpus=<type>:N, " ..
+                       "--gpus-per-node, --gpus-per-task or --gpus-per-socket.", req.problem)
+    elseif req.multi then
+        return reject_multi_type()
+    else
+        slurm.log_user("--ntasks-per-gpu without GPUs asks Slurm for GPUs of no type; " ..
+                       "request them too, e.g. --gpus=<type>:N (types: %s).",
+                       sorted_keys(GPU_TYPE_TO_PARTITION))
+    end
     return slurm.ERROR
+end
+
+local function refused(req)
+    return req.problem ~= nil or req.multi or req.implicit
 end
 
 -- [2c] Default-only sizing of GPU jobs (GPU_JOBS_USE_DEFAULTS). Slurm applies
@@ -309,16 +360,6 @@ local JOB_CPUS_SET = 32768
 
 local function is_set(v, unset)
     return v ~= nil and v ~= unset
-end
-
--- GPU count in one request field, or nil when that field asks for no GPU. detect_gpu
--- has refused a field with more than one GPU token or one it cannot read.
-local function gpu_count_in(s)
-    if not is_nonempty(s) then return nil end
-    for token in string.gmatch(s, "[^,]+") do
-        if is_gpu_token(token) then return select(2, parse_gpu_token(token)) end
-    end
-    return nil
 end
 
 -- on_update: the request is an scontrol update, not a submission.
@@ -366,7 +407,7 @@ local function gpu_nodes(job_desc)
     return 1, false
 end
 
-local function check_gpu_shape(job_desc)
+local function check_gpu_shape(job_desc, req)
     if #GPUS_PER_NODE == 0 then return slurm.SUCCESS end
     local function refuse(fmt, ...)
         slurm.log_user("%s A job takes %s GPUs per node, so a node's GPUs split without " ..
@@ -374,8 +415,8 @@ local function check_gpu_shape(job_desc)
                        table.concat(GPUS_PER_NODE, ", "))
         return slurm.ERROR
     end
-    local per_node = gpu_count_in(job_desc.gres) or gpu_count_in(job_desc.tres_per_node)
-    local per_socket = gpu_count_in(job_desc.tres_per_socket)
+    local per_node = req.per.tres_per_node
+    local per_socket = req.per.tres_per_socket
     if per_node == nil and per_socket ~= nil then
         if not is_set(job_desc.sockets_per_node, slurm.NO_VAL16) then
             return refuse("--gpus-per-socket without --sockets-per-node leaves the GPUs " ..
@@ -385,14 +426,14 @@ local function check_gpu_shape(job_desc)
         per_node = per_socket * job_desc.sockets_per_node
     end
     if per_node ~= nil then
-        if per_node ~= 0 and not GPUS_PER_NODE_OK[per_node] then
+        if not GPUS_PER_NODE_OK[per_node] then
             return refuse("%d GPUs per node is not allowed.", per_node)
         end
         return slurm.SUCCESS
     end
     local nodes, nodes_given = gpu_nodes(job_desc)
-    local total = gpu_count_in(job_desc.tres_per_job)
-    local per_task = gpu_count_in(job_desc.tres_per_task)
+    local total = req.per.tres_per_job
+    local per_task = req.per.tres_per_task
     if total == nil and per_task ~= nil then
         if is_set(job_desc.ntasks_per_node, slurm.NO_VAL16) then
             total = job_desc.ntasks_per_node * per_task * nodes
@@ -418,31 +459,17 @@ end
 -- A job total is only a number until Slurm places it, and Slurm may split it unevenly
 -- (8 GPUs as 7+1). So once check_gpu_shape accepted it, the job is held to the node
 -- count it was checked for (max_nodes), and a --gpus total becomes the per-node
--- request it stands for.
-local function pin_gpu_shape(job_desc)
+-- request it stands for, beside whatever else the job asks per node.
+local function pin_gpu_shape(job_desc, req)
     if #GPUS_PER_NODE == 0 then return end
-    if gpu_count_in(job_desc.gres) or gpu_count_in(job_desc.tres_per_node)
-       or gpu_count_in(job_desc.tres_per_socket) then
-        return
-    end
-    local total = gpu_count_in(job_desc.tres_per_job)
-    if total == nil and gpu_count_in(job_desc.tres_per_task) == nil then return end
+    if req.per.tres_per_node or req.per.tres_per_socket then return end
+    local total = req.per.tres_per_job
+    if total == nil and req.per.tres_per_task == nil then return end
     local nodes = gpu_nodes(job_desc)
     job_desc.max_nodes = nodes
-    if total == nil or total == 0 then return end
-    local per_node, job_rest = {}, {}
-    for token in string.gmatch(job_desc.tres_per_job, "[^,]+") do
-        if is_gpu_token(token) then
-            -- Rebuilt from its parts: a count-less "gres/gpu:a100" has no count to replace.
-            local gtype = parse_gpu_token(token)
-            per_node[#per_node + 1] = string.format("gres/gpu%s=%d",
-                gtype and (":" .. gtype) or "", total // nodes)
-        else
-            job_rest[#job_rest + 1] = token
-        end
-    end
-    job_desc.tres_per_node = table.concat(per_node, ",")
-    job_desc.tres_per_job = table.concat(job_rest, ",")
+    if total == nil then return end
+    rewrite_gpu_field(job_desc, "tres_per_job", nil)
+    rewrite_gpu_field(job_desc, "tres_per_node", gpu_token(req.gtype, total // nodes))
 end
 
 -- A CPU-only job may not take a GPU node to itself (GPU_NODES_SHARED): --exclusive in
@@ -472,14 +499,14 @@ end
 
 -- Tasks may not outnumber GPUs, per job and per node. Unset node count means one
 -- node, the same assumption Slurm makes when it estimates CPUs at submit.
-local function check_tasks(job_desc)
+local function check_tasks(job_desc, req)
     local nodes = 1
     if is_set(job_desc.min_nodes, slurm.NO_VAL) and job_desc.min_nodes > 1 then
         nodes = job_desc.min_nodes
     end
-    local per_node = gpu_count_in(job_desc.gres) or gpu_count_in(job_desc.tres_per_node)
-    local per_job = gpu_count_in(job_desc.tres_per_job)
-    local per_socket = gpu_count_in(job_desc.tres_per_socket)
+    local per_node = req.per.tres_per_node
+    local per_job = req.per.tres_per_job
+    local per_socket = req.per.tres_per_socket
     local total = per_job or (per_node and per_node * nodes)
 
     if is_set(job_desc.ntasks_per_tres, slurm.NO_VAL16) and job_desc.ntasks_per_tres > 1 then
@@ -495,7 +522,7 @@ local function check_tasks(job_desc)
         end
     end
     -- --gpus-per-task fixes the GPU count at tasks x N, so tasks cannot outnumber it.
-    if gpu_count_in(job_desc.tres_per_task) ~= nil then
+    if req.per.tres_per_task ~= nil then
         return slurm.SUCCESS
     end
     local per_node_cap = per_node or total
@@ -641,35 +668,23 @@ local function job_submit(job_desc, part_list, submit_uid)
     end
 
     local has_partition = is_nonempty(job_desc.partition)
-    local want_gpu, gpu_type, gpu_count, gpu_multi, problem = detect_gpu(job_desc)
-    if problem ~= nil then
-        return reject_unreadable(problem)
-    end
+    local req = gpu_request(job_desc)
 
-    -- --ntasks-per-gpu with no GPU asked for makes slurmctld add GPUs of no type, tasks
-    -- divided by it (gres_job_state_validate, src/interfaces/gres.c: "derive GPUs
-    -- according to how many tasks there are ... only generate type-less GPUs"): a GPU
-    -- job this hook would take for a CPU one. Refused, root's too.
-    if not want_gpu and is_set(job_desc.ntasks_per_tres, slurm.NO_VAL16) and job_desc.ntasks_per_tres > 0 then
-        slurm.log_user("--ntasks-per-gpu without a GPU request asks Slurm for GPUs of no type; " ..
-                       "request them too, e.g. --gpus=<type>:N (types: %s).",
-                       sorted_keys(GPU_TYPE_TO_PARTITION))
-        return slurm.ERROR
+    -- A request read otherwise than Slurm reads it, two GPU types (each partition here
+    -- holds one, so the job would pend forever), or --ntasks-per-gpu alone: refused,
+    -- for root too.
+    if refused(req) then
+        return reject_request(req)
     end
 
     -- CPU-only work has no type to carry; it only needs a partition if it named none.
-    if not want_gpu then
+    if not req.want then
         if not has_partition and CPU_PARTITIONS ~= "" then
             job_desc.partition = CPU_PARTITIONS
         end
         return check_cpu_on_gpu_nodes(job_desc, job_desc.partition)
     end
-
-    -- Two or more distinct GPU types in one job: if each partition holds a single
-    -- type, none can satisfy it. Reject rather than let the job pend forever.
-    if gpu_multi then
-        return reject_multi_type()
-    end
+    local gpu_type = req.gtype
 
     -- root's jobs are exempt from the rules that share the GPUs between users (this one
     -- and the per-node count below), as in job_modify: an administrator's job, such as
@@ -698,9 +713,10 @@ local function job_submit(job_desc, part_list, submit_uid)
     end
 
     -- Untyped request: take the type from the partition it named, else from the site
-    -- default. Every path out of this block carries a type or has been rejected -- an
-    -- untyped request is invisible to the typed GrpTRES limits (see the header), so
-    -- letting one through is exactly the bug this structure exists to prevent.
+    -- default. Every path out of this block carries a type, has been rejected, or (only
+    -- without STRICT_GPU_TYPE) goes on untyped -- an untyped request is invisible to the
+    -- typed GrpTRES limits (see the header), so letting one through is exactly the bug
+    -- this structure exists to prevent.
     if gpu_type == nil then
         if has_partition then
             gpu_type = gpu_type_of_partition(job_desc.partition)
@@ -712,34 +728,44 @@ local function job_submit(job_desc, part_list, submit_uid)
                            "Use --gres=gpu:<type>:N to be explicit.", gpu_type)
         end
         if gpu_type == nil then
-            return handle_untypeable(job_desc.partition, gpu_count)
+            local rc = handle_untypeable(job_desc.partition, largest_count(req))
+            if rc ~= slurm.SUCCESS then return rc end
+        else
+            stamp_gpu_type(job_desc, req, gpu_type)
+            req = gpu_request(job_desc)
         end
     end
 
     -- A named type must be one we know. Reject an unknown one instead of silently
     -- downgrading it to the default -- that surprises --gres jobs (silent swap) and
     -- makes --gpus jobs pend forever against a partition lacking that type.
-    if GPU_TYPE_PARTITION[gpu_type] == nil then
+    if gpu_type ~= nil and GPU_TYPE_PARTITION[gpu_type] == nil then
         return reject_unknown_type(gpu_type)
     end
-    -- Every GPU token leaves typed, an untyped one beside a typed one included.
-    stamp_gpu_type(job_desc, gpu_type)
+    -- An untyped GPU beside a typed one leaves typed too.
+    if req.mixed then
+        stamp_gpu_type(job_desc, req, gpu_type)
+        req = gpu_request(job_desc)
+    end
 
     -- Validate before rewriting anything, so a rejected job is reported as submitted.
+    -- An untyped request (allowed only without STRICT_GPU_TYPE) is held to the same.
     if not admin then
-        local shape_rc = check_gpu_shape(job_desc)
+        local shape_rc = check_gpu_shape(job_desc, req)
         if shape_rc ~= slurm.SUCCESS then return shape_rc end
     end
     if GPU_JOBS_USE_DEFAULTS then
         if wants_memory(job_desc) then
             return reject_memory()
         end
-        local rc = check_tasks(job_desc)
+        local rc = check_tasks(job_desc, req)
         if rc ~= slurm.SUCCESS then return rc end
         drop_cpu_sizing(job_desc, false)
     end
-    route_gpu_job(job_desc, gpu_type)
-    pin_gpu_shape(job_desc)
+    if gpu_type ~= nil then
+        route_gpu_job(job_desc, gpu_type)
+    end
+    pin_gpu_shape(job_desc, req)
     return slurm.SUCCESS
 end
 
@@ -751,19 +777,20 @@ end
 -- root (sudo scontrol) is exempt from the sizing and partition rules, so an admin can
 -- still move or resize a job by hand; the type stamping applies to everyone.
 local function job_modify(job_desc, job_rec, part_list, modify_uid)
-    local want_gpu, gpu_type, gpu_count, gpu_multi, problem = detect_gpu(job_desc)
-    if problem ~= nil then
-        return reject_unreadable(problem)
+    local req = gpu_request(job_desc)
+    local rec = job_rec ~= nil and gpu_request(job_rec) or gpu_request({})
+    -- --ntasks-per-gpu on a job without GPUs adds untyped ones (see [2]); on a GPU job
+    -- it is a change of the task layout, judged below.
+    if req.problem ~= nil or req.multi or (req.implicit and not rec.want) then
+        return reject_request(req)
     end
+    local want_gpu, gpu_type = req.want, req.gtype
     if want_gpu then
-        if gpu_multi then
-            return reject_multi_type()
-        end
         if gpu_type ~= nil then
             if GPU_TYPE_PARTITION[gpu_type] == nil then
                 return reject_unknown_type(gpu_type)
             end
-            stamp_gpu_type(job_desc, gpu_type)
+            if req.mixed then stamp_gpu_type(job_desc, req, gpu_type) end
         else
             -- Fall back to the job's current partition when the update does not
             -- change it. No default-type fallback here: the submit hook already gave
@@ -777,29 +804,19 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
                 gpu_type = gpu_type_of_partition(partition)
             end
             if gpu_type == nil then
-                return handle_untypeable(partition, gpu_count)
+                return handle_untypeable(partition, largest_count(req))
             end
-            stamp_gpu_type(job_desc, gpu_type)
+            stamp_gpu_type(job_desc, req, gpu_type)
         end
     end
 
     if modify_uid == 0 then
         return slurm.SUCCESS
     end
-    -- A record this file cannot read (an admin's update) counts as a GPU job, the
-    -- stricter side.
-    local rec_gpu, rec_type, rec_problem = false, nil, nil
-    if job_rec ~= nil then
-        local _c, _m
-        rec_gpu, rec_type, _c, _m, rec_problem = detect_gpu(job_rec)
-        if rec_problem ~= nil then rec_gpu, rec_type = true, nil end
-    end
-    if not want_gpu and not rec_gpu then
-        -- --ntasks-per-gpu would add GPUs of no type to a CPU job (see job_submit).
-        if is_set(job_desc.ntasks_per_tres, slurm.NO_VAL16) and job_desc.ntasks_per_tres > 0 then
-            slurm.log_user("GPUs cannot be added to a CPU job; submit a new GPU job instead.")
-            return slurm.ERROR
-        end
+    -- A job record Slurm accepted but this parser cannot read is taken for a GPU job,
+    -- the stricter side.
+    local rec_gpu, rec_type = rec.want or rec.problem ~= nil, rec.gtype
+    if not req.named and not rec_gpu then
         local partition = job_desc.partition
         if not is_nonempty(partition) then
             partition = job_rec ~= nil and job_rec.partition or nil
@@ -810,7 +827,13 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
     -- The checks at submit saw the job whole. slurmctld hands this hook only part of a
     -- job (its record carries no task counts), so a change of GPUs or nodes cannot be
     -- judged again here; like the task layout, it is made by submitting again.
-    if want_gpu or is_set(job_desc.min_nodes, slurm.NO_VAL) or is_set(job_desc.max_nodes, slurm.NO_VAL) then
+    -- A field given here replaces the job's whole value, so setting one that holds the
+    -- job's GPUs changes them too, even to none.
+    local gpus_changed = req.named
+    for key in pairs(rec.fields) do
+        if job_desc[key] ~= nil then gpus_changed = true end
+    end
+    if gpus_changed or is_set(job_desc.min_nodes, slurm.NO_VAL) or is_set(job_desc.max_nodes, slurm.NO_VAL) then
         slurm.log_user("The GPUs or the node count of a GPU job cannot be changed; submit " ..
                        "it again instead.")
         return slurm.ERROR
