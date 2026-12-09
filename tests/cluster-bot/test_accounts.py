@@ -74,7 +74,8 @@ class Accounts(unittest.TestCase):
         done = self.engine.approve(held.key, "<@UADMIN>")
         self.assertEqual(done.status, "done", done.text)
         base, branch, files, title, body = self.repo.proposed[0]
-        self.assertEqual((base, branch, title), ("main", "join/carl", "people: add carl"))
+        self.assertEqual((base, title), ("main", "people: add carl"))
+        self.assertRegex(branch, r"^join/carl-[0-9a-f]{6}$")
         text, sha = files["people.yml"]
         self.assertEqual(sha, "sha-people.yml")
         self.assertEqual(people.check(accounts.load(text)), [])
@@ -94,9 +95,16 @@ class Accounts(unittest.TestCase):
             self.assertEqual(held.status, "held", (login, held.text))
             self.assertEqual(self.engine.approve(held.key, "<@UADMIN>").status, "done", login)
         branches = [p[1] for p in self.repo.proposed]
-        self.assertRegex(branches[0], r"^join/c-arl-[0-9a-f]{4}$")
-        self.assertEqual(branches[1:], ["join/Carl", "join/1carl"])
+        self.assertRegex(branches[0], r"^join/c-arl-[0-9a-f]{6}$")
+        self.assertRegex(branches[1], r"^join/Carl-[0-9a-f]{6}$")
+        self.assertRegex(branches[2], r"^join/1carl-[0-9a-f]{6}$")
         self.assertIn("Carl", accounts.load(self.repo.proposed[1][2]["people.yml"][0])["people"])
+
+    def test_each_proposal_has_a_branch_of_its_own(self):
+        """A fixed join/LOGIN branch, left by a failed proposal, refused every later
+        approval for that login (422): each proposal's branch is its own now."""
+        self.assertNotEqual(accounts.branch("join", "carl"), accounts.branch("join", "carl"))
+        self.assertNotEqual(accounts.branch("leave", "a.b"), accounts.branch("leave", "a-b"))
 
     def test_leave_sets_the_last_day_and_keeps_the_account(self):
         held = self.engine.submit(

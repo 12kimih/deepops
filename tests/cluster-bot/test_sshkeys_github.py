@@ -94,6 +94,44 @@ class GitHub(unittest.TestCase):
         self.assertEqual(calls[2][2]["branch"], "join/x")
         self.assertEqual(calls[3][2], {"title": "T", "head": "join/x", "base": "main", "body": "B"})
 
+    def fake_github(self, fail=None):
+        """call() over a repository whose main moved from c1 (where people.yml was read)
+        to c2; FAIL: the (method, path suffix) GitHub refuses."""
+        calls = []
+
+        def fake(method, path, bearer, payload=None):
+            calls.append((method, path, payload and {k: v for k, v in payload.items() if k != "content"}))
+            if fail and method == fail[0] and path.endswith(fail[1]):
+                raise github.Error(f"GitHub {method} {path}: 422 refused")
+            if path.endswith("/git/ref/heads/main"):
+                return {"object": {"sha": "c1" if len(calls) == 1 else "c2"}}
+            if "/contents/" in path and method == "GET":
+                return {"content": base64.b64encode(b"people: {}\n").decode(), "sha": "blob1"}
+            return {"html_url": "U"} if path.endswith("/pulls") else {}
+
+        return calls, fake
+
+    def test_a_change_branches_from_the_commit_it_was_read_at(self):
+        app = mock.Mock(token=mock.Mock(return_value="t"))
+        calls, fake = self.fake_github()
+        with mock.patch.object(github, "call", fake):
+            repo = github.Repo(app, "org/cfg")
+            text, sha = repo.read("people.yml", "main")
+            self.assertEqual(calls[1][1], "/repos/org/cfg/contents/people.yml?ref=c1", "read at a commit")
+            self.assertEqual(
+                repo.propose("main", "join/x-1", {"people.yml": (text + "x", sha)}, "T", "B"), "U"
+            )
+        created = next(c for c in calls if c[1].endswith("/git/refs"))
+        self.assertEqual(created[2], {"ref": "refs/heads/join/x-1", "sha": "c1"}, "not main's head, c2")
+
+    def test_a_failed_proposal_deletes_its_branch(self):
+        app = mock.Mock(token=mock.Mock(return_value="t"))
+        for refused in (("PUT", "/contents/people.yml"), ("POST", "/pulls")):
+            calls, fake = self.fake_github(fail=refused)
+            with mock.patch.object(github, "call", fake), self.assertRaises(github.Error):
+                github.Repo(app, "org/cfg").propose("main", "join/x-1", {"people.yml": ("t", "s1")}, "T", "B")
+            self.assertEqual(calls[-1][:2], ("DELETE", "/repos/org/cfg/git/refs/heads/join/x-1"), refused)
+
     def test_an_answer_that_is_not_json_is_a_github_error(self):
         page = mock.MagicMock()
         page.__enter__.return_value.read.return_value = b"<html>bad gateway</html>"
