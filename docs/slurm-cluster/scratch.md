@@ -115,8 +115,10 @@ what is listed and what goes.)
    the list and the notice (a folder whose group cannot be read counts as busy). On that
    date it goes even if jobs still run. When Slurm cannot be read, nothing is removed
    that day.
-5. And only after a notice (`scratch_space_purge_requires_notice`, on by
-   default): the notice is the usage report's DM (`roles/slurm_usage_report`), which
+5. And only after a notice (`scratch_space_purge_requires_notice`, on by default
+   where the cluster tells people, `cluster_person_notices`; off, and refused on, where
+   it tells nobody: there a unit goes `cluster_user_grace_days` after its listing, with
+   no DM): the notice is the usage report's DM (`roles/slurm_usage_report`), which
    records when each was first tried and exports it
    (`slurm_usage_report_purge_told_timestamp_seconds{scratch_host, user}`); the cleanup
    reads that record from Prometheus. A unit goes when a notice was first tried since it
@@ -131,7 +133,9 @@ what is listed and what goes.)
    record showed since the unit got its date: that one starts its grace period, and a
    later notice of what was listed since never restarts it. While
    the record cannot be read (`scratch_space_purge_notice_known` 0: no Prometheus, the
-   usage report not deployed) nothing is removed.
+   usage report not deployed) nothing is removed (`ScratchSpaceCleanupNoticeRecordUnknown`);
+   units kept a day for want of a tried notice raise `ScratchSpaceCleanupKeptUntold`. The
+   usage report's disk run tries each notice whether or not any disk usage is counted.
 6. With a fill level, a run that finds the filesystem at the level or under (`statvfs`,
    in use as `df` counts it) takes every date back: people made the room themselves, and a
    unit dated again later gets a new date and a new DM. Over it, the units whose date has

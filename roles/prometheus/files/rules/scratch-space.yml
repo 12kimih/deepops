@@ -66,3 +66,37 @@ groups:
           #   rows('Units listed', 'sum(scratch_space_purge_due_files{host=%q})', '{value:si}', by='host')
           evidence: "Clock not recorded: {{ with printf `scratch_space_purge_clock_known{host=%q} == 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"clock\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.clock }}{{ end }}{{ else }}no data{{ end }}. Units listed: {{ with printf `sum(scratch_space_purge_due_files{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/storage-io?"
+      # The cleanup removes a file only once its owner's notice was tried (notice_required,
+      # cluster_person_notices: where people are told); it could not read that record
+      # (Prometheus away, no prometheus_url), so nothing goes until it can.
+      - alert: ScratchSpaceCleanupNoticeRecordUnknown
+        expr: scratch_space_purge_notice_known == 0
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The scratch space cleanup on {{ $labels.host }} cannot read whom it told"
+          description: >-
+            It removes a file only after its owner's notice was tried and could not read
+            that record from Prometheus, so it removes nothing: `journalctl -u
+            scratch-space-purge` on the host names the reason.
+          # evidence: rows('Units listed', 'sum(scratch_space_purge_due_files{host=%q})', '{value:si}', by='host')
+          evidence: "Units listed: {{ with printf `sum(scratch_space_purge_due_files{host=%q})` $labels.host | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanize }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"
+      # Files past their date kept a day or more for want of a tried notice: the usage
+      # report's disk run (slurm-usage-report-disk), which tries each, is not running or
+      # not recording, and the cleanup waits on it.
+      - alert: ScratchSpaceCleanupKeptUntold
+        expr: sum by (instance, host) (scratch_space_purge_untold_files) > 0
+        for: 1d
+        keep_firing_for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The scratch space cleanup on {{ $labels.host }} has kept files for want of a notice for a day"
+          description: >-
+            Their date has come and no notice to their owners was tried: the usage report's
+            disk run tries each, so `systemctl list-timers 'slurm-usage-report-disk*'` and
+            `journalctl -u slurm-usage-report-disk` on its host. Where nobody is told,
+            scratch_space_purge_requires_notice is false and nothing waits.
+          # evidence: rows('Kept', 'scratch_space_purge_untold_files{host=%q} > 0', '{user} {value:count}', by='host')
+          evidence: "Kept: {{ with printf `scratch_space_purge_untold_files{host=%q} > 0` $labels.host | query }}{{ range $i, $s := sortByLabel \"user\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.user }} {{ printf \"%.0f\" $s.Value }}{{ end }}{{ else }}no data{{ end }}."
+          dashboard: "d/storage-io?"

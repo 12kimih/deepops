@@ -113,8 +113,16 @@ which a job is never cancelled. The rule's steps count how long that held within
   attempt and is tried again at each run until the cancel. They
   are told once the jobs went (`io_report.cancelled_text`: what went and the share they
   are left with), in place of the notice's repeat; each job is marked first like the idle cancel
-  (`vocab.RULE_CANCEL_MARK`, so no end mail of its own), and the hour's record names
-  it with the other cancellations.
+  (`vocab.RULE_CANCEL_MARK`, so no end mail of its own) and checked to be still the
+  person's (an id Slurm reused names another job), and the hour's record names it with
+  the other cancellations. The run cancels before it sends any DM, and each cancel is a
+  line in its journal.
+
+  Where the cluster tells nobody (`cluster_person_notices` false: `cluster_notify_medium`
+  none, or no bot token) no DM goes, before or after: the jobs go once the person has
+  held the disk `slurm_usage_report_io_cancel_after_hours`, added up within the window
+  (at most `slurm_usage_report_io_cancel_window_hours`), and the warning hours are not
+  read. The published policy page is the notice.
 
   A job is cancelled on its proven part only (`io_report.targets`, by
   `job_mount:disk_seconds_proven:rate5m`). A node's NFS time is measured, its split

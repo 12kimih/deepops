@@ -676,6 +676,27 @@ tests:
               summary: "The scratch space cleanup on u cannot read its access clock"
               description: "The scratch filesystem does not record what the cleanup judges by (mounted noatime under the access clock), so it lists and removes nothing: mount it relatime (host_baseline_mount_options) or set scratch_space_purge_clock. `journalctl -u scratch-space-purge` names the mount."
 
+  - name: a scratch cleanup that kept files for want of a notice for a day warns
+    interval: 1h
+    input_series:
+      - series: 'scratch_space_purge_untold_files{host="s", instance="s:9100", user="alice"}'
+        values: '3x30'
+      - series: 'scratch_space_purge_untold_files{host="s", instance="s:9100", user="bob"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 23h
+        alertname: ScratchSpaceCleanupKeptUntold
+        exp_alerts: []
+      - eval_time: 25h
+        alertname: ScratchSpaceCleanupKeptUntold
+        exp_alerts:
+          - exp_labels: {severity: warning, host: s, instance: "s:9100"}
+            exp_annotations:
+              evidence: "Kept: alice 3."
+              dashboard: "d/storage-io?"
+              summary: "The scratch space cleanup on s has kept files for want of a notice for a day"
+              description: "Their date has come and no notice to their owners was tried: the usage report's disk run tries each, so `systemctl list-timers 'slurm-usage-report-disk*'` and `journalctl -u slurm-usage-report-disk` on its host. Where nobody is told, scratch_space_purge_requires_notice is false and nothing waits."
+
   - name: shared data nobody asked for is the administrators' after a day, named with what leavers hold
     # Owner 2026-12-04: each entry is its requester's (the ledger); a name no entry
     # records was put there by hand.

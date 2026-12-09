@@ -329,7 +329,7 @@ An alert reaches only whoever can act on it, by its `class` label:
 |---|---|---|
 | (none): a fault | `HostDown`, `RaidCacheUnprotected` | Slack, reminded daily until fixed (a known fault awaiting a part: acknowledge it with an expiry, below) |
 | `backlog`: work waiting for a run | `ComponentNotDeployed`, `ComponentNeverDeployed`, `ComponentVersionNotPinned`, `HostHandChanges` | Slack when it begins, then at most twice a day with whatever joined or left since (its route's `group_interval` is half the reminder's interval), reminded daily like a fault: its members change as commits land and playbooks run, and each change said at once was a notice a commit. One alert a playbook (a component, a kind of hand change), the hosts in its command or its evidence |
-| `user`: a person's own state | `DiskQuotaOverWarnLevel`, `SshLoginRefused`, and `DiskQuotaProjectOverWarnLevel` with an owner | nowhere: the person is told by DM and on the status cards (`cluster_tools.notices`); dashboards keep the alert |
+| `user`: a person's own state | `DiskQuotaOverWarnLevel`, `SshLoginRefused`, and `DiskQuotaProjectOverWarnLevel` with an owner | nowhere where people are told: the person is told by DM and on the status cards (`cluster_tools.notices`); dashboards keep the alert. Where nobody is (`cluster_person_notices` false) no DM goes, so the alert takes the administrators' routes |
 | `deadline`: a date coming | `TlsCertificateExpiring`, `PeopleFilesDueSoon` | once per stage, 30d info, 14d warning, 7d and 1d critical (`rules/deadlines.yml`, the one place the stages are set); past it, an outage reminded daily. A deadline that is a task, not an outage (a leaver's files), is one notice a week ahead at its alert's own severity |
 
 An alert about what one person runs carries `user_rule`, the rule of
@@ -563,12 +563,25 @@ names them either way.
 `slurm_usage_report_cancel_after_hours` cancels any job, batch or interactive, whose GPUs
 sat idle that long (0 = never), tells the owner by DM and names it in the hour's line;
 it marks the job's AdminComment first (`vocab.RULE_CANCEL_MARK`, set as root, a Slurm
-administrator), so the job's own end notice (`job-notice`) is not sent as well. A
-job is cancelled only after a DM of it to its owner was tried in an earlier report
-(delivered or not) and a warning `slurm_usage_report_cancel_warn_hours` ahead (one DM for all their jobs about to
-go; a job warned in a run is not in that run's reminder too: one fact, one DM), so the
-setting must exceed `slurm_usage_report_idle_hours`; the deploy checks the
-config and stops on a mistake. The three DMs (the notice, the warning, the cancel done)
+administrator), so the job's own end notice (`job-notice`) is not sent as well, and
+checks the job is still its owner's (an id Slurm reused names another job). A job is
+cancelled only after its warning `slurm_usage_report_cancel_warn_hours` ahead was tried
+in an earlier report (delivered or not; one DM for all their jobs about to go; a job
+warned in a run is not in that run's reminder too: one fact, one DM), so the setting
+must exceed `slurm_usage_report_idle_hours`; the deploy checks the config and stops on a
+mistake. The reminder never holds a cancel back, whatever its repeat. A run makes its
+cancels first and then its DMs, its Slack calls bounded (`SLACK_BUDGET`, half the unit's
+20 minutes), so a Slack that hangs cannot stop a cancel; each cancel is a line in the
+unit's journal on every cluster. Each run writes its last success
+(`slurm_usage_report_last_success_timestamp_seconds{run}`, `SlurmUsageReportRunStale`).
+
+Where the cluster tells nobody (`cluster_person_notices` false: `cluster_notify_medium`
+none, or no bot token; the published policy page is the notice) the report is the rules' enforcer alone, installed all the
+same: no status message, no DM and no repeat; a job is cancelled the run that finds its
+GPUs idle `slurm_usage_report_cancel_after_hours` (`slurm_usage_report_idle_hours` or
+more), with no warning, and the I/O rule's cancel comes at its added-up time; only these
+two runs are installed, and the administrators' channel still gets what it gets where a
+token is set. The three DMs (the notice, the warning, the cancel done)
 share one frame (`usage_report.idle_text`): how many jobs; each with how long its GPUs
 have been idle by the rule's own clock, the highest utilisation any of them reached in
 the rule's window and, while the cancel is on, the time it goes if that lasts; then the
