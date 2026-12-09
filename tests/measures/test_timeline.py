@@ -412,7 +412,7 @@ class ContainerStore(Timeline):
         start = time.time()
         for p in (image / "layer", image, image.parent):
             os.utime(p, (start, start))
-        cfg = {"unused_days": GRACE, "max_used_percent": 100, "active_uids": None, "uid_min": 0,
+        cfg = {"unused_days": GRACE, "max_used_percent": 100, "uid_min": 0,
                "stores": [{"name": "podman", "kind": "podman", "config": str(conf), "busy": ["podman"]}]}  # fmt: skip
         removed = []
         for day in range(2 * GRACE):

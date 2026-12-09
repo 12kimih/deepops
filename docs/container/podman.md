@@ -194,8 +194,10 @@ with the distribution packages (podman 4.9 on Ubuntu 24.04), each named in
   (`podman_cdi_spec_newest`).
 - **Cleanup.** `roles/container_storage_gc` (`slurm_enable_container_storage_gc`) runs
   `container-storage-gc` daily on every Slurm host. It reads the per-user store paths
-  from storage.conf and enroot.conf, and removes a user's whole store when they left
-  `container_storage_gc_people`, after `container_storage_gc_unused_days` without a
+  from storage.conf and enroot.conf, and removes a user's whole store when
+  `container_storage_gc_people` (the roster) records them as left (`status: left`; a
+  UID it does not have, such as a local administrator's or a service's, never counts as
+  left), after `container_storage_gc_unused_days` without a
   read or a write, or least recently used first while the filesystem is above
   `container_storage_gc_max_used_percent`, never while that user runs the tool. Reads
   count only where the filesystem records them: on a noatime mount no store goes as
@@ -203,10 +205,11 @@ with the distribution packages (podman 4.9 on Ubuntu 24.04), each named in
   the user's directory stays, since they cannot make it again under a root-only parent
   and Pyxis needs enroot's at every job end (only a user who left loses it, once
   nothing of theirs runs there). `container_storage_gc_mode: report` removes nothing and
-  logs what it would remove (the switch every cleanup shares). Its metrics feed the
+  logs what it would remove (the switch every cleanup shares), the full disk's
+  removals counted as enforce would make them. Its metrics feed the
   `ContainerStorageCleanupStale` alert; the disk itself is covered by the existing
   filesystem alerts. `container-storage-gc /etc/cluster-tools/container-storage-gc.json
-  --dry-run` lists what it would remove for leaving or being unused.
+  --dry-run` lists what it would remove for leaving, being unused or a full disk.
 - **Runtime.** containers.conf names the OCI runtime (`podman_runtime: crun`). Unset,
   podman took the first it found, which without crun was runc from Docker's
   containerd.io (`/usr/bin/runc`): another role's package, with no AppArmor profile.

@@ -32,9 +32,9 @@ _container_storage_gc_cfg:
   textfile_kept: "{{ _container_storage_gc_kept }}"
   unused_days: "{{ container_storage_gc_unused_days | int }}"
   max_used_percent: "{{ container_storage_gc_max_used_percent | int }}"
-  active_uids: >-
-    {{ (container_storage_gc_people | people_active | dict2items | map(attribute='value.uid') | map('int') | list)
-       if container_storage_gc_people | length > 0 else none }}
+  left_uids: >-
+    {{ container_storage_gc_people | people_left | map('extract', container_storage_gc_people)
+       | map(attribute='uid') | map('int') | list }}
   stores: "{{ _container_storage_gc_stores }}"
   # Counted only, never removed (roles/docker's prune removes what Docker keeps unused).
   docker: {socket: "{{ docker_api_socket }}", label: "{{ deepops_container_label }}"}
