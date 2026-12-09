@@ -406,6 +406,7 @@ upstreams:
       slurm_accounting_prune: Whether deepops' accounting convergence deletes QoS, accounts and associations its file does not list; no Slurm capability.
       slurm_enable_prolog_epilog: Installs deepops' own prolog, epilog and task prolog scripts; Slurm runs none by default.
       slurm_clear_old_prolog_epilog: Deletes files earlier deepops versions left in the prolog and epilog directories.
+      slurm_munge_key_rotate: Lets deepops replace a host's MUNGE key that differs from the site's (a planned rotation); no Slurm capability.
   - name: "Ubuntu build images (Slurm packages)"
     pin: "roles/slurm/defaults/main.yml#slurm_deb_build_images"
     version_from: "\"(\\d+\\.\\d+)\": \"ubuntu:"
