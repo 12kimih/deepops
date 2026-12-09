@@ -7,10 +7,11 @@ A pass takes the GPU nodes that are exactly IDLE in Slurm and in no reservation,
 last diagnosis is older than period_days, oldest first, one at a time, until the next
 one would not fit in budget_seconds. For each node it:
 
-  1. holds it: a MAINT reservation for root (without IGNORE_JOBS, so Slurm refuses it
-     when a job has landed since the look, and the node is skipped: no user job ever
-     shares a node with the diagnostics), lasting two runs and a margin, which also
-     frees the node should this program die;
+  1. reads it again (the pass's list is minutes old: one drained or reserved since is
+     skipped untouched) and holds it: a MAINT reservation for root (without IGNORE_JOBS,
+     so Slurm refuses it when a job has landed since the look, and the node is skipped:
+     no user job ever shares a node with the diagnostics), lasting two runs and a
+     margin, which also frees the node should this program die;
   2. runs `dcgmi diag -r LEVEL -j` as a Slurm job inside it, holding every GPU of the
      node, so accounting and sq show them used and the job's cgroup gives the devices;
   3. reads the verdict: a test result of Fail is the GPUs' verdict; anything else that
@@ -18,12 +19,14 @@ one would not fit in budget_seconds. For each node it:
      a non-zero exit without a failed test) is the tool's, never the node's;
   4. a failure is run once more in the same reservation: failed twice, the node is
      drained (drain_on_failure) with the reason "gpu-diag: <tests>", which neither NHC
-     nor the maintenance resume lifts; failed then passed, it stays in service and is
-     reported as flaky;
+     nor the maintenance resume lifts, unless it has another reason by then (read
+     again: a reason not gpu-diag's is never written over); failed then passed, it stays
+     in service and is reported as flaky;
   5. deletes the reservation.
 
 The result of each node goes to node_exporter textfile metrics (gpu_diag_idle_*), which the
-alerts read, and to a state file; the last raw output of each node is kept beside it.
+alerts read, and to a state file, written as soon as the node is done (a pass cut short
+loses no node's record); the last raw output of each node is kept beside it.
 Python 3.9 or newer, standard library only.
 """
 
@@ -59,6 +62,9 @@ CONFIG_OPTIONAL = {"hostengine": str}
 # the period); error and skipped are not.
 RESULTS = ("pass", "fail", "flaky", "error", "skipped")
 DIAGNOSED = ("pass", "fail", "flaky")
+# The drain reason of a confirmed failure, the failed tests after it: neither NHC nor the
+# maintenance resume lifts it, and it is the only reason this tool writes over.
+REASON = "gpu-diag: "
 DAY = 86400
 
 
@@ -221,10 +227,23 @@ def reservation_args(name, node, minutes):
     ]  # fmt: skip
 
 
+def look(name):
+    """NODE's Slurm record now (scontrol show node), or None when Slurm no longer knows it."""
+    found = [n for n in slurm.load("nodes", name)["nodes"] if n["name"] == name]
+    return found[0] if found else None
+
+
+def own_reason(reason):
+    """Whether REASON is one this tool set (or none at all): the only reason it writes over."""
+    return not reason or reason.startswith(REASON)
+
+
 def diagnose(node, cfg, dry_run=False, log=print):
     """The record of one node: hold it, run (and confirm a failure), free it, drain it
     on a confirmed failure. Every Slurm call that fails is the tool's error, never the
-    node's."""
+    node's. The node is read again just before it is held (the pass's list is minutes
+    old: a node drained or reserved meanwhile is skipped untouched) and before it is
+    drained (a reason someone else set since is never written over)."""
     name, gres, timeout = f"{cfg['reservation_prefix']}-{node['name']}", node_gres(node), timeout_of(cfg)
     hold = reservation_args(name, node["name"], math.ceil((2 * timeout + 300) / 60))
     record = {"result": "error", "failed": [], "why": "", "drained": False, "raw": ""}
@@ -235,6 +254,14 @@ def diagnose(node, cfg, dry_run=False, log=print):
             + " ".join(diag_args(node["name"], name, gres, cfg["level"], timeout, cfg.get("hostengine", "")))
         )
         return {**record, "result": "skipped", "why": "dry run"}
+    try:
+        fresh = look(node["name"])
+    except slurm.Error as e:
+        return {**record, "result": "skipped", "why": f"not read again before its hold: {e}"}
+    if fresh is None or not idle(fresh):
+        state = "unknown to Slurm" if fresh is None else vocab.node_state(fresh["state"])
+        why = (fresh or {}).get("reason") or (fresh or {}).get("reservation") or ""
+        return {**record, "result": "skipped", "why": f"no longer idle ({state}{': ' + why if why else ''})"}
     try:
         slurm.run("scontrol", *hold)
     except slurm.Error as e:  # a job landed, or an overlapping reservation: not ours to take
@@ -254,10 +281,19 @@ def diagnose(node, cfg, dry_run=False, log=print):
         except slurm.Error as e:  # it ends by itself at its Duration
             log(f"gpu-diag-idle: {name} stays until it ends: {e}", file=sys.stderr)
     if record["result"] == "fail" and cfg["drain_on_failure"]:
-        reason = "gpu-diag: " + ",".join(record["failed"])
+        reason = REASON + ",".join(record["failed"])
         try:
-            slurm.run("scontrol", "update", f"nodename={node['name']}", "state=drain", f"reason={reason}")
-            record["drained"] = True
+            fresh = look(node["name"])
+            theirs = (fresh or {}).get("reason") or ""
+            if fresh is None:
+                record["why"] = "not drained: Slurm no longer knows the node"
+            elif not own_reason(theirs):
+                # A drain over it would write its reason over theirs: the node is out
+                # of service already, and its owner of that reason decides.
+                record["why"] = f"not drained: it has another reason now ({theirs})"
+            else:
+                slurm.run("scontrol", "update", f"nodename={node['name']}", "state=drain", f"reason={reason}")
+                record["drained"] = True
         except slurm.Error as e:
             record["why"] = f"not drained: {e}"
     return record
@@ -356,14 +392,23 @@ def run_pass(cfg, dry_run=False, now=None, log=print):
             "attempted": int(time.time()),
             "diagnosed": int(time.time()) if rec["result"] in DIAGNOSED else previous.get("diagnosed", 0),
         }  # fmt: skip
+        # Each node's record is kept as soon as it is known: a pass that ends early (an
+        # error, a stop) loses none, a drain done in Slurm least of all. The pass itself
+        # (its start, how many it found) is recorded only once it ends.
+        keep(cfg, kept)
     if dry_run:
         return 0
     kept["pass_started"], kept["found"] = int(started), len(nodes)
     kept["first_pass"] = kept["first_pass"] or int(started)
+    keep(cfg, kept)
+    return 0
+
+
+def keep(cfg, kept):
+    """KEPT written as the state and its metrics published."""
     os.makedirs(os.path.dirname(cfg["state_file"]), exist_ok=True)
     write_atomic(cfg["state_file"], json.dumps(kept, indent=1, sort_keys=True))
     publish(cfg, kept)
-    return 0
 
 
 def main(argv=None):

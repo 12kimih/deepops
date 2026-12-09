@@ -91,8 +91,9 @@ class Verdict(unittest.TestCase):
 class Node(unittest.TestCase):
     """diagnose(): the Slurm calls each outcome makes."""
 
-    def run_node(self, outputs, hold_fails=False, cfg=CFG):
-        calls, runs = [], iter(outputs)
+    def run_node(self, outputs, hold_fails=False, cfg=CFG, looks=None):
+        """LOOKS: what each read of the node again gives, in order (as listed when none)."""
+        calls, runs, seen = [], iter(outputs), iter(looks or [])
 
         def fake_slurm(*cmd):
             calls.append(cmd[:3])
@@ -105,9 +106,39 @@ class Node(unittest.TestCase):
             rc, out = next(runs)
             return rc, out, ""
 
-        with mock.patch.object(gd.slurm, "run", fake_slurm), mock.patch.object(gd.slurm, "step", fake_step):
+        def fake_load(kind, *names):
+            calls.append(("look", *names))
+            return {"nodes": [next(seen, node("n1"))]}
+
+        with (
+            mock.patch.object(gd.slurm, "run", fake_slurm),
+            mock.patch.object(gd.slurm, "step", fake_step),
+            mock.patch.object(gd.slurm, "load", fake_load),
+        ):
             rec = gd.diagnose(node("n1"), cfg, log=lambda *a, **k: None)
         return rec, calls
+
+    def test_a_node_drained_or_reserved_since_the_look_is_skipped_untouched(self):
+        """The pass reads the nodes once and takes them one at a time, an hour or more
+        each: a node an administrator drained meanwhile got the hold and the job, and
+        on a failure its drain reason was overwritten."""
+        for now in ({**node("n1", ("IDLE", "DRAIN")), "reason": "fan"}, node("n1", reservation="maint")):
+            with self.subTest(now=now):
+                rec, calls = self.run_node([], looks=[now])
+                self.assertEqual(rec["result"], "skipped")
+                self.assertIn("no longer idle", rec["why"])
+                self.assertEqual(calls, [("look", "n1")], "nothing held, run or drained")
+
+    def test_a_reason_set_by_someone_else_meanwhile_is_never_written_over(self):
+        drained = {**node("n1", ("IDLE", "DRAIN")), "reason": "RMA 1234"}
+        rec, calls = self.run_node([(226, docs_shape("Fail"))] * 2, looks=[node("n1"), drained])
+        self.assertEqual((rec["result"], rec["drained"]), ("fail", False))
+        self.assertIn("another reason now (RMA 1234)", rec["why"])
+        self.assertNotIn(("scontrol", "update", "nodename=n1"), calls)
+        # its own reason, of an earlier pass, is the tool's to write again
+        ours = {**node("n1", ("IDLE", "DRAIN")), "reason": "gpu-diag: pcie"}
+        rec, calls = self.run_node([(226, docs_shape("Fail"))] * 2, looks=[node("n1"), ours])
+        self.assertEqual(calls[-1], ("scontrol", "update", "nodename=n1"))
 
     def test_failed_twice_drains_with_its_own_reason(self):
         rec, calls = self.run_node([(226, docs_shape("Fail"))] * 2)
@@ -178,7 +209,7 @@ class Pass(unittest.TestCase):
                 return rc, out, ""
 
             with (
-                mock.patch.object(gd.slurm, "load", lambda kind: nodes),
+                mock.patch.object(gd.slurm, "load", lambda kind, *names: nodes),
                 mock.patch.object(gd.slurm, "run", lambda *c: ""),
                 mock.patch.object(gd.slurm, "step", fake_step),
             ):
@@ -196,6 +227,36 @@ class Pass(unittest.TestCase):
             self.assertGreater(state["nodes"]["good"]["diagnosed"], 0)
             self.assertTrue(os.path.exists(f"{d}/raw/bad.json"), "the raw output is kept")
 
+    def test_each_nodes_record_is_kept_as_soon_as_it_is_known(self):
+        """The state was written once, at the end of a pass of many hours: a pass cut
+        short lost every record, a drain already done in Slurm among them."""
+        with tempfile.TemporaryDirectory() as d:
+            cfg = {**CFG, "textfile_dir": f"{d}/prom", "textfile": "gpu-diag.prom", "metrics_file": f"{d}/keep/gpu-diag.prom",
+                   "state_file": f"{d}/state.json", "raw_dir": f"{d}/raw"}  # fmt: skip
+            listed = [node("bad"), node("next")]
+
+            def fake_step(*cmd, timeout):
+                if cmd[2] == "--nodelist=next":
+                    raise RuntimeError("stopped")
+                return 226, docs_shape("Fail"), ""
+
+            def fake_load(kind, *names):
+                return {"nodes": [n for n in listed if not names or n["name"] in names]}
+
+            with (
+                mock.patch.object(gd.slurm, "load", fake_load),
+                mock.patch.object(gd.slurm, "run", lambda *c: ""),
+                mock.patch.object(gd.slurm, "step", fake_step),
+                self.assertRaises(RuntimeError),
+            ):
+                gd.run_pass(cfg, now=NOW, log=lambda *a, **k: None)
+            state = json.loads(Path(cfg["state_file"]).read_text())
+            self.assertEqual(
+                (state["nodes"]["bad"]["result"], state["nodes"]["bad"]["drained"]), ("fail", True)
+            )
+            self.assertEqual(state["pass_started"], 0, "the pass itself is recorded only once it ends")
+            self.assertIn('node="bad",result="fail"', Path(f"{d}/prom/gpu-diag.prom").read_text())
+
     def test_a_pass_that_finds_every_node_busy_says_so(self):
         """Every node busy at each weekly pass: it ended in a second as a success, and no
         node was ever diagnosed."""
@@ -207,7 +268,9 @@ class Pass(unittest.TestCase):
                 "gpu_diag_idle_found_nodes", Path(f"{d}/prom/gpu-diag.prom").read_text(), "no pass yet"
             )
             said = []
-            with mock.patch.object(gd.slurm, "load", lambda kind: {"nodes": [node("busy", ("MIXED",))]}):
+            with mock.patch.object(
+                gd.slurm, "load", lambda kind, *names: {"nodes": [node("busy", ("MIXED",))]}
+            ):
                 gd.run_pass(cfg, now=NOW, log=lambda text, **k: said.append(text))
             self.assertEqual(said, ["gpu-diag-idle: no GPU node is idle and due; nothing was diagnosed"])
             self.assertIn("gpu_diag_idle_found_nodes{} 0\n", Path(f"{d}/prom/gpu-diag.prom").read_text())
