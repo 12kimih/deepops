@@ -505,23 +505,19 @@ def gen_group(group, page=None):
     return ", ".join(code(h) for h in sorted(site.config.group_hosts[group])) + "\n"
 
 
-def gpus(gres):
-    """{type: count} of a node's Gres (gpu:TYPE:N, comma-separated)."""
-    out = {}
-    for item in filter(None, gres.split(",")):
-        parts = item.split("(")[0].split(":")
-        if parts[0] == "gpu" and len(parts) == 3 and parts[2].isdigit():
-            out[parts[1]] = out.get(parts[1], 0) + int(parts[2])
-    return out
+def gpu_kinds(counts):
+    """{type: count} (cluster_tools.slurm node_gpus, "" for GPUs of no type) as the table
+    shows them: `type` N, sorted, untyped GPUs as `gpu`."""
+    return ", ".join(f"{code(k or 'gpu')} {c}" for k, c in sorted(counts.items()))
 
 
 def gen_partitions(_arg, page=None):
     site = _site(page, "partitions")
     cluster = site.facts["cluster"]  # site_facts puts cluster_tools on the path
-    from cluster_tools.slurm import hostnames
+    from cluster_tools.slurm import hostnames, node_gpus  # a node's GPUs: the tools' own reading
 
     ko = page.lang == "ko"
-    nodes = {n["name"]: gpus(n["gres"]) for n in cluster["nodes"]}
+    nodes = {n["name"]: node_gpus(n["gres"]) for n in cluster["nodes"]}
     rows = [
         "| 파티션 | 노드 (노드당 GPU) | GPU | 최대 시간 |"
         if ko
@@ -541,13 +537,13 @@ def gen_partitions(_arg, page=None):
         for n in names:
             for kind, c in nodes.get(n, {}).items():
                 total[kind] = total.get(kind, 0) + c
-        types = ", ".join(f"{code(k)} {c}" for k, c in sorted(total.items())) or "-"
+        types = gpu_kinds(total) or "-"
         rows.append(f"| {code(part['name'])} | {shown} | {types} | {part['max_time'] or '-'} |")
     every_gpu = {}
     for kinds in nodes.values():
         for kind, c in kinds.items():
             every_gpu[kind] = every_gpu.get(kind, 0) + c
-    summary = ", ".join(f"{code(k)} {c}" for k, c in sorted(every_gpu.items()))
+    summary = gpu_kinds(every_gpu)
     return "\n".join(rows) + f"\n\n{'GPU 합계' if ko else 'GPUs in all'}: {summary}\n"
 
 
