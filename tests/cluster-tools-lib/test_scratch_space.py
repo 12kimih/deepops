@@ -46,9 +46,10 @@ class Told:
 class Host(ss.Host):
     """The real filesystem, with paths that seem to be another filesystem."""
 
-    def __init__(self, other=(), busy=frozenset(), members=None, told=EVERYONE, missed=()):
+    def __init__(self, other=(), busy=frozenset(), members=None, told=EVERYONE, missed=(), uids=None):
         self.other, self.busy, self.members = set(other), busy, members or {}
         self.told_at, self.missed = told, set(missed)
+        self.uids = uids or {}  # {path: the UID it seems to have}
 
     def told(self, cfg):
         """{login: when their notice was tried}; EVERYONE: each as their files were
@@ -67,7 +68,15 @@ class Host(ss.Host):
         st = os.lstat(path)
         if any(path == o or path.startswith(o + os.sep) for o in self.other):
             return os.stat_result((st.st_mode, st.st_ino, st.st_dev + 1, *st[3:]))
+        if path in self.uids:
+            return owned(st, self.uids[path])
         return st
+
+
+def owned(st, uid):
+    """The lstat ST as if UID owned it."""
+    times = {name: getattr(st, name) for name in ("st_atime", "st_mtime", "st_ctime")}
+    return os.stat_result((*st[:4], uid, *st[5:10]), times)
 
 
 class Base(unittest.TestCase):
@@ -571,6 +580,26 @@ class Units(Base):
             NOW,
         )
         self.assertEqual(judge(os.lstat(self.path("alice/old/a")), False), "another person's")
+
+    def test_root_and_system_accounts_files_in_a_persons_directory_are_never_theirs(self):
+        """A file of a UID the roster does not have counted, in a person's own directory, as
+        that person's: root's and a service's too, which then went with their units."""
+        mine = self.file("alice/run1/out.bin", 70)
+        roots = self.file("alice/run1/root.log", 70)
+        loose = self.file("alice/system-cache", 70)
+        stranger = self.file("alice/from-a-tarball", 70)
+        host = Host(uids={roots: 0, loose: 999, stranger: 4242})
+        with mock.patch.object(ss, "uid_min", return_value=1000):
+            units, *_ = ss.scan(host, self.cfg, NOW)
+            self.assertEqual(
+                sorted(units), sorted([mine, stranger]), "a person's UID not in the roster is still theirs"
+            )
+            due = ss.plan(self.cfg, units, {"due": {}}, set(), NOW)
+            unit = self.path("alice/run1")
+            judge = ss.judge_for(self.cfg, {**due[mine], "user": "alice", "path": unit}, NOW)
+            for uid in (0, 999):
+                self.assertEqual(judge(owned(os.lstat(roots), uid), False), "root's or a system account's")
+            self.assertIsNone(judge(owned(os.lstat(roots), 4242), False))
 
     def test_the_keep_marker_keeps_a_folder_whole_when_the_site_offers_it(self):
         self.file("alice/data/a", 90)
