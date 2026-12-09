@@ -72,7 +72,8 @@ The role follows the DGX OS 7 guide:
    NVLSM/NVSDM, or IMEX packages for the DGX platform that requires them.
 6. DCGM (`datacenter-gpu-manager-4-cuda13` and the `nvidia-dcgm` service) comes from
    roles/nvidia_dcgm, which `playbooks/nvidia-dgx/nvidia-dgx.yml` runs after the DGX
-   role (`install_dcgm: false` leaves it as it is).
+   role through `playbooks/nvidia-software/nvidia-dcgm.yml`, on every host it runs on
+   whatever the cluster map says (`install_dcgm: false` leaves DCGM out).
 
 ## Upgrading DGX systems
 

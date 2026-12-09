@@ -72,8 +72,11 @@ class DcgmOnDgx(unittest.TestCase):
         os7 = yaml.safe_load((ROOT / "roles/nvidia-dgx/vars/ubuntu-24.04.yml").read_text())
         self.assertFalse([p for p in os7["dgx_os7_driver_packages"] if "datacenter-gpu-manager" in p])
         self.assertNotIn("nvidia-dcgm.service", os7["dgx_os7_base_services"])
-        plays = load("playbooks/nvidia-dgx/nvidia-dgx.yml")
-        self.assertIn("nvidia_dcgm", [r.get("role") for p in plays for r in p.get("roles") or []])
+        (dcgm,) = [p for p in load("playbooks/nvidia-dgx/nvidia-dgx.yml") if "import_playbook" in p]
+        self.assertEqual(dcgm["import_playbook"], "../nvidia-software/nvidia-dcgm.yml")
+        self.assertEqual(dcgm["vars"]["deepops_phase"], "require", "a DGX whatever the cluster map says")
+        imported = load("playbooks/nvidia-software/nvidia-dcgm.yml")
+        self.assertIn("nvidia_dcgm", [r.get("role") for p in imported for r in p.get("roles") or []])
 
 
 class DriverBranch(unittest.TestCase):
