@@ -59,6 +59,8 @@ QUOTING = {
     # The noun-phrase check's own examples of what it refuses, and the title rule's.
     "tests/slack-text/test_noun_phrases.py",
     "tests/cluster-tools-lib/test_cards.py",
+    # The docs site check that applies the glossary to a site, and its cases.
+    "tests/docs-site/test_checks.py",
 }
 # The directories whose every file quotes them: what the code posted at earlier commits,
 # as it posted it (the restyle's fixtures, and the tidy's of the looks it clears, 2026-12-01).

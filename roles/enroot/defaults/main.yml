@@ -52,12 +52,11 @@ enroot_packages: "{{ [_enroot_base_pkg] + ([_enroot_caps_pkg] if (enroot_install
 # Per-package URLs are built in the OS task files from these values.
 enroot_release_base_url: "https://github.com/NVIDIA/enroot/releases/download/v{{ enroot_version }}"
 _enroot_deb_arch: "{{ ansible_facts.architecture | deb_architecture }}"
-_enroot_rpm_el: "{{ '8' if (ansible_facts.distribution_major_version | int >= 8) else ansible_facts.distribution_major_version }}"
 # The release files of each package on this host's OS family and architecture.
 _enroot_files: >-
   {{ enroot_packages | map('regex_replace', '$', '_' ~ enroot_version_string ~ '_' ~ _enroot_deb_arch ~ '.deb') | list
   if ansible_facts.os_family == 'Debian' else
-  enroot_packages | map('regex_replace', '$', '-' ~ enroot_version_string ~ '.el' ~ _enroot_rpm_el ~ '.' ~ ansible_facts.architecture ~ '.rpm') | list }}
+  enroot_packages | map('regex_replace', '$', '-' ~ enroot_version_string ~ '.el8.' ~ ansible_facts.architecture ~ '.rpm') | list }}
 # Per release file, as GitHub publishes for the release assets (roles/download); add
 # the new files when changing enroot_version.
 enroot_checksums:

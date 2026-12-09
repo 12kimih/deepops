@@ -4,11 +4,9 @@
 # Man pages are the installed ones of the audited package.
 upstreams:
   - name: sudo
-    pin: roles/cluster_sudoers/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [Ubuntu noble]
-    unaudited: [Ubuntu jammy, EL 8, EL 9]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [cluster_sudoers]
     release_notes: https://www.sudo.ws/releases/stable/
     documents:
