@@ -145,20 +145,53 @@ class Audit(unittest.TestCase):
         verify = ["??5??????   /usr/bin/x", "??5?????? c /etc/bash.bashrc", "missing   c /etc/gone"]
         status = ["ii  bash", "rc  linux-image-6.8.0-1-generic", "rc  mariadb-server-10.6"]
         with mock.patch.object(
-            ha, "run_lines", side_effect=lambda argv: verify if argv[0] == "dpkg" else status
+            ha, "run_lines", side_effect=lambda argv, **kw: verify if argv[0] == "dpkg" else status
         ):
             with mock.patch.object(ha.os.path, "isdir", return_value=True):
                 self.assertEqual(ha.changed_conffiles(), ["/etc/bash.bashrc"])
-            self.assertEqual(ha.removed_packages(), ["linux-image-6.8.0-1-generic", "mariadb-server-10.6"])
+                self.assertEqual(
+                    ha.removed_packages(), ["linux-image-6.8.0-1-generic", "mariadb-server-10.6"]
+                )
 
     def test_a_query_that_does_not_answer_is_never_none_found(self):
         # A timeout read as [] reported "no changed conffiles" when dpkg had not answered.
         timeout = subprocess.TimeoutExpired(["dpkg"], 1)
         for raised in (timeout, FileNotFoundError(2, "No such file")):
-            with self.subTest(raised=raised), mock.patch.object(ha.subprocess, "run", side_effect=raised):
+            with (
+                self.subTest(raised=raised),
+                mock.patch.object(ha.package_files.subprocess, "run", side_effect=raised),
+            ):
                 with mock.patch.object(ha.os.path, "isdir", return_value=True):
                     with self.assertRaisesRegex(OSError, "dpkg"):
                         ha.changed_conffiles()
+        # One that answers it could not check: dpkg exits 2; rpm says error: whatever it
+        # exits with (the number of packages that differ, or 0 with nothing read).
+        done = subprocess.CompletedProcess
+        for dpkg, answer in (
+            (True, done([], 2, "", "dpkg: error: cannot access archive\n")),
+            (False, done([], 0, "", "error: cannot open Packages database in /var/lib/rpm\n")),
+            (False, done([], 1, "", "error: rpmdb: BDB0113 failed\n")),
+        ):
+            with (
+                self.subTest(answer=answer),
+                mock.patch.object(ha.package_files.subprocess, "run", return_value=answer),
+                mock.patch.object(ha.os.path, "isdir", return_value=dpkg),
+            ):
+                with self.assertRaisesRegex(OSError, "exited"):
+                    ha.changed_conffiles()
+                if not dpkg:
+                    with self.assertRaisesRegex(OSError, "exited"):
+                        ha.still_changed(["/etc/a"])
+        # What it found, not a failure: dpkg exits 1 and rpm with the count that differ.
+        for dpkg, answer in (
+            (True, done([], 1, "??5?????? c /etc/a\n", "")),
+            (False, done([], 3, "S.5....T.  c /etc/a\n", "")),
+        ):
+            with (
+                mock.patch.object(ha.package_files.subprocess, "run", return_value=answer),
+                mock.patch.object(ha.os.path, "isdir", return_value=dpkg),
+            ):
+                self.assertEqual(ha.changed_conffiles(), ["/etc/a"])
         with mock.patch.object(ha.os.path, "isdir", return_value=False):
             self.assertEqual(ha.removed_packages(), [], "no dpkg: nothing removed but not purged")
 
@@ -213,7 +246,7 @@ class StillChanged(unittest.TestCase):
             mock.patch.object(
                 ha,
                 "run_lines",
-                side_effect=lambda argv: self.assertEqual(argv[:3], ["rpm", "-Vf", "--"]) or said,
+                side_effect=lambda argv, **kw: self.assertEqual(argv[:3], ["rpm", "-Vf", "--"]) or said,
             ),
         ):
             self.assertEqual(ha.still_changed(["/etc/a", "/etc/b"]), ["/etc/a"])

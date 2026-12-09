@@ -24,10 +24,38 @@ QUERY_TIMEOUT = 900
 FS = {"encoding": sys.getfilesystemencoding(), "errors": sys.getfilesystemencodeerrors()}
 
 
+class Unread(OSError):
+    """A package database query that did not answer: never read as "none found"."""
+
+
+def query(argv, codes=(0,)):
+    """ARGV's standard output, the one way a package database is asked. Unread when it
+    cannot start, outlasts QUERY_TIMEOUT, exits with a code not in CODES (None: any; the
+    verify commands exit non-zero when they find what is asked for), or says `error:`
+    on standard error (rpm with a damaged or locked database does, and may still exit 0
+    with nothing on standard output)."""
+    try:
+        done = subprocess.run(argv, capture_output=True, check=False, timeout=QUERY_TIMEOUT, **FS)
+    except subprocess.TimeoutExpired:
+        raise Unread(f"{argv[0]} did not answer within {QUERY_TIMEOUT} s") from None
+    except OSError as e:
+        raise Unread(f"{argv[0]} could not run: {e}") from e
+    stderr = (done.stderr or "").strip().splitlines()
+    errors = [ln for ln in stderr if ln.startswith("error:")]
+    if errors or (codes is not None and done.returncode not in codes):
+        said = "; ".join(errors or stderr[:3]) or "nothing on standard error"
+        raise Unread(f"{' '.join(argv[:2])} exited {done.returncode}: {said}")
+    return done.stdout
+
+
 def owned_paths():
     """Every path a package owns (dpkg, else rpm). On Debian that includes the
     configuration files a package's scripts keep through ucf (/etc/ssh/sshd_config,
-    /etc/default/grub): dpkg does not list them, ucf's registry does."""
+    /etc/default/grub): dpkg does not list them, ucf's registry does. Unread when the
+    database does not answer, or answers that no package owns anything: every caller
+    reads the set as "what must stay", so an empty one from a damaged database would
+    let stale_files remove every kernel's modules but the running one's. Empty only
+    where neither dpkg nor rpm is."""
     paths = set()
     info = "/var/lib/dpkg/info"
     if os.path.isdir(info):
@@ -35,17 +63,21 @@ def owned_paths():
             if name.endswith(".list"):
                 with open(os.path.join(info, name), **FS) as listing:
                     paths.update(line.rstrip("\n") for line in listing if line.strip())
+        if not paths:
+            raise Unread(f"{info} lists no package's files: the dpkg database is damaged")
         if os.path.isfile(UCF_REGISTRY):
             with open(UCF_REGISTRY, **FS) as registry:
                 paths.update(line.split()[-1] for line in registry if len(line.split()) > 1)
         return paths
     try:
-        out = subprocess.run(
-            ["rpm", "-qal"], capture_output=True, check=False, timeout=QUERY_TIMEOUT, **FS
-        ).stdout
-    except OSError:  # no rpm either: nothing is owned
-        return paths
+        out = query(["rpm", "-qal"])
+    except Unread as e:
+        if isinstance(e.__cause__, FileNotFoundError):
+            return paths  # no rpm either: nothing is owned
+        raise
     paths.update(line for line in out.splitlines() if line.startswith("/"))
+    if not paths:
+        raise Unread("rpm -qal named no file: the rpm database is damaged")
     return paths
 
 
