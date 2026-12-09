@@ -41,6 +41,7 @@ NOT_AT_DEPLOY = {
     "scratch_space": "its run purges old files",
     "shared_space": "its run walks the shared data (up to hours), hourly already",
     "slurm_backup": "its run is the backup; its metrics report backups",
+    "slurm_usage_report": "its runs cancel jobs leaving their GPUs idle and tell people; its metrics report runs",
 }
 UNITS = {"": 1, "s": 1, "sec": 1, "m": 60, "min": 60, "h": 3600, "hr": 3600, "d": 86400}
 EARLY_KEYS = ("OnBootSec", "OnUnitActiveSec", "OnUnitInactiveSec")
