@@ -447,7 +447,9 @@ node exporters' filesystem collector also leaves network filesystems out (`node_
 while its server stalls, which is what timed the scrapes out. Each notice lists every alert it
 carries, firing ones with when they started and resolved ones with when they fired and
 ended (Slack date tokens, in each reader's time zone). The channel is
-`slack_alert_channel` (`roles/slack_defaults`), read by both.
+`slack_alert_channel` (`roles/slack_defaults`), read by all of them. Give it as the
+channel's ID (`C...`, in its details in Slack), which a rename never breaks; a `#name`
+is looked up by name, and `config_lint.py` and a deploy warn of one.
 
 The config is checked with `amtool` before it is written. Visit
 http://\<slurm-metric ip\>:9093 to view alerts and silences.

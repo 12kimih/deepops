@@ -272,6 +272,17 @@ class Dates(unittest.TestCase):
             sf.public({"times": {"a": "soon"}, "windows": {"w": {"start": "x", "end": "y"}}})["times"], {}
         )
 
+    def test_the_docs_show_channels_by_name_never_an_id(self):
+        """A channel ID (C...) names nothing to a reader; the alert channel's, which a tool
+        takes by ID, lives in slack_alert_channel, which the docs never read."""
+        names = {"status": "#s", "help": "#h"}
+        self.assertEqual(sf.chat_channels({"slack_channels": names}), names)
+        self.assertIsNone(sf.chat_channels({}))
+        with self.assertRaises(SystemExit) as e:
+            sf.chat_channels({"slack_channels": {"status": "#s", "admin": "C0123ABCD"}})
+        self.assertIn("admin", str(e.exception))
+        self.assertNotIn("C0123ABCD", str(e.exception), "the value is the site's")
+
     def test_a_windows_lines_name_their_channels_role(self):
         self.assertEqual(
             sf.events({"slack_channels": {"status": "#s", "help": "#h"}}), {"maintenance": "status"}

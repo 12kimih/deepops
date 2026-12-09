@@ -762,6 +762,18 @@ def table(header, rows):
     )
 
 
+def channel_name(data, role):
+    """The channel of ROLE as people find it in Slack, its #name (slack_channels). An ID
+    (C...) names nothing to a reader, so it is never printed: a tool that wants a channel
+    by ID takes it from its own setting (slack_alert_channel), which the docs never show."""
+    name = str(data["chat"]["channels"][role])
+    if not name.startswith("#"):
+        raise SystemExit(
+            f"chat channel {role}: {name!r} is not a #name; the docs show channels as people find them in Slack"
+        )
+    return name
+
+
 def bot_subcommands(data):
     """The cluster bot's subcommands as a table, each with its Korean help (site.json bot)."""
     bot = data["bot"]
@@ -1020,7 +1032,7 @@ def body(data, name):
     if name == "paths:shared_data":
         return shared_data(data)
     if kind == "chat" and arg in data["chat"]["channels"]:
-        return f"`{data['chat']['channels'][arg]}`\n"
+        return f"`{channel_name(data, arg)}`\n"
     if name == "rule:sessions":
         return sessions_rule(data)
     if kind == "rule":

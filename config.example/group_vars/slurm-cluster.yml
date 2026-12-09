@@ -96,6 +96,11 @@ slurm_ha_state_save_location: "/sw/slurm"
 #  admin: "#alerts"
 #  help: "#help"
 #  announce: "#announcements"
+# Where the alerts go (Alertmanager, the first notices' keeper, the bot's tidy): by
+# default the admin channel's name. Give its ID (C..., in the channel's details in
+# Slack), which a rename never breaks; config_lint and a deploy warn of a #name here.
+#slack_alert_channel: "{{ slack_channels.admin }}"
+#slack_alert_channel: "C0123456789"  # example
 # How the cluster tells a person of a rule: slack (a DM) or email (no role sends it yet;
 # docs/deepops/multi-cluster.md).
 #cluster_notify_medium: slack

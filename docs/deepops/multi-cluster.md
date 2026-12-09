@@ -70,3 +70,9 @@ channel of its own (`slack_alert_channel`, `roles/slack_defaults`).
   ID the deploy locks also take) is the `cluster` label Prometheus puts on every alert it
   sends, and each notice's title opens with it (`[<cluster>] :red_circle: Critical:
   ...`). Without it the titles carry no cluster.
+- **Give each alert channel by its ID** (`C...`, in the channel's details in Slack):
+  Alertmanager, the first notices' keeper (`alert-notices.service`) and the cluster
+  bot's tidy all take an ID, which a rename never breaks; a `#name` is looked up and
+  stops working the day the channel is renamed. `config_lint.py` and a deploy warn of a
+  name there. `slack_channels` keeps the names: the user docs print them to people, and
+  refuse an ID there.
