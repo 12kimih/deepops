@@ -197,24 +197,36 @@
       become: false
       when: result.stdout is defined  # --check runs no test
 
-    - name: Extract "Out of bounds values" and "Avg bus bandwidth".
-      ansible.builtin.shell:
-        cmd: |
-          echo "{{ result.stdout }}" | \
-            grep "Out of bounds values\|Avg bus bandwidth"
-      register: result_vals
-      changed_when: false
-      check_mode: false  # read-only; --check needs the result
+    # nccl-tests' summary lines ("# Out of bounds values : 0 OK", "# Avg bus bandwidth :
+    # ..."), read from the output itself: echoed through a shell, its quotes and $ would
+    # be the shell's.
+    - name: Extract "Out of bounds values" and "Avg bus bandwidth"
+      ansible.builtin.set_fact:
+        nccl_summary: "{{ result.stdout_lines | select('search', 'Out of bounds values|Avg bus bandwidth') | list }}"
+        nccl_out_of_bounds: >-
+          {{ result.stdout_lines | select('search', 'Out of bounds values') | map('regex_findall', '[0-9]+')
+             | select | map('first') | map('int') | list }}
       when: result.stdout | default('') != ""
 
-    - name: Print and analyze results
+    - name: Print the results
       ansible.builtin.debug:
         msg:
-          - "{{ result_vals.stdout }}"
-          - Out of bounds values should be 0 otherwise FAIL.
+          - "{{ nccl_summary }}"
           - Bandwidth will vary based on GPU topology and network interconnect types.
           - Refer to /tmp/nccl_tests.out for detailed NCCL allreduce output.
-      when: result_vals.stdout is defined
+      when: nccl_summary is defined
+
+    - name: Require no out-of-bounds values
+      ansible.builtin.assert:
+        that:
+          - nccl_out_of_bounds | length > 0
+          - nccl_out_of_bounds | sum == 0
+        fail_msg: >-
+          NCCL allreduce {{ 'printed no "Out of bounds values" line' if nccl_out_of_bounds | length == 0
+          else 'returned ' ~ (nccl_out_of_bounds | sum) ~ ' out-of-bounds values' }}: the result is wrong,
+          not slow. See /tmp/nccl_tests.out.
+        quiet: true
+      when: nccl_out_of_bounds is defined
 
     - name: Cleanup NCCL container.
       ansible.builtin.file:
