@@ -6,7 +6,9 @@ production"; owner 2026-12-06). An operator kept out of the nodes is the failure
 matters most here: a lockout closed every node once."""
 
 import os
+import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -15,6 +17,7 @@ import yaml
 
 ROOT = Path(os.environ.get("DEEPOPS_TEST_ROOT", Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import role_tasks  # noqa: E402
 from ansible_yaml import load, same_name  # noqa: E402
 
 VARS = yaml.safe_load((ROOT / "roles/slurm/vars/main.yml").read_text())
@@ -78,7 +81,7 @@ class Stack(unittest.TestCase):
 
     def test_both_variants_write_the_one_block(self):
         tasks = load("roles/slurm/tasks/node-access.yml")
-        writes = [t for t in tasks if "blockinfile" in t]
+        writes = [t for t in tasks if "blockinfile" in t and t["blockinfile"].get("state") != "absent"]
         self.assertEqual(len(writes), 2)
         for task in writes:
             self.assertEqual(task["blockinfile"]["block"], "{{ slurm_pam_account_block }}")
@@ -103,6 +106,65 @@ class Stack(unittest.TestCase):
         env = jinja2.Environment()
         text = env.from_string((ROOT / "roles/slurm/templates/etc/localusers").read_text())
         self.assertEqual(text.render(slurm_allow_ssh_user=["op1", "op2"]).split(), ["root", "op1", "op2"])
+
+
+class TurnedOff(unittest.TestCase):
+    """slurm_enable_pam_slurm_adopt off takes the block out again; the run stops when
+    pam_slurm_adopt is still named in sshd's stack afterwards."""
+
+    NAMES = [
+        "Remove pam_slurm_adopt from /etc/pam.d/sshd",
+        "Read /etc/pam.d/sshd after the removal",
+        "Refuse a /etc/pam.d/sshd that still runs pam_slurm_adopt",
+    ]
+
+    def run_on(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            sshd = Path(tmp) / "sshd"
+            sshd.write_text(text)
+            code, out = role_tasks.run(
+                "roles/slurm/tasks/node-access.yml",
+                self.NAMES,
+                {"slurm_enable_pam_slurm_adopt": False},
+                replace={"/etc/pam.d/sshd": str(sshd)},
+            )
+            return code, out, sshd.read_text()
+
+    def test_the_block_goes_and_the_stack_is_as_before(self):
+        marker = "# {mark} ANSIBLE MANAGED BLOCK (ansible-role-slurm)"
+        text = (
+            STOCK + marker.format(mark="BEGIN") + "\n" + block(True) + "\n" + marker.format(mark="END") + "\n"
+        )
+        code, out, after = self.run_on(text)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(after, STOCK)
+
+    def test_a_line_outside_the_block_stops_the_run(self):
+        code, out, _after = self.run_on(STOCK + f"account required {LIB}/pam_slurm_adopt.so\n")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("still runs pam_slurm_adopt", out)
+
+    def test_pam_systemd_comes_back_on_both_families(self):
+        tasks = load("roles/slurm/tasks/node-access.yml")
+        on = next(
+            t
+            for t in tasks
+            if same_name(t.get("name"), "Turn pam_systemd back on without pam_slurm_adopt (Debian)")
+        )
+        self.assertIs(on["vars"]["pam_profile_enabled"], True)
+        off = next(t for t in tasks if "RHEL as it conflicts" in str(t.get("name")))
+        back = next(
+            t
+            for t in tasks
+            if same_name(t.get("name"), "Restore pam_systemd.so in RHEL without pam_slurm_adopt")
+        )
+        line = "session optional pam_systemd.so"
+        commented = re.sub(off["replace"]["regexp"], off["replace"]["replace"].replace("\\1", "\\g<1>"), line)
+        self.assertNotEqual(commented, line)
+        restored = re.sub(
+            back["replace"]["regexp"], back["replace"]["replace"].replace("\\1", "\\g<1>"), commented
+        )
+        self.assertEqual(restored, line)
 
 
 if __name__ == "__main__":
