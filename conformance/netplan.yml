@@ -48,7 +48,7 @@ upstreams:
       - id: one-manager
         text: Do not run two network managers on the links netplan renders; netplan apply restarts NetworkManager when its files change.
         source: "observed: netplan.io 1.1.2 cli/commands/apply.py"
-        code: [roles/netplan/defaults/main.yml#netplan_conflicting_manager, "roles/netplan/tasks/main.yml#Keep the other network manager out of the way"]
+        code: [roles/netplan/defaults/main.yml#netplan_conflicting_manager, "roles/netplan/tasks/main.yml#Keep the other network manager out of the way", "roles/netplan/tasks/main.yml#Refuse to mask a manager that renders the network"]
         verdict: conforms
       - id: wait-online
         text: Boot waits for the configured links (systemd-networkd-wait-online enabled where netplan renders to networkd).

@@ -53,7 +53,9 @@ netplan renders to `systemd-networkd` or to NetworkManager. Both installed and r
 a race: whichever claims the interface first wins, and the loser reports it as unmanaged.
 Set `netplan_conflicting_manager` to the one that should stay out of the way -- normally
 `NetworkManager` -- and the role masks it. Masking is used rather than removal because it
-is reversible and needs no package name, which differs by distribution.
+is reversible and needs no package name, which differs by distribution. It is masked only
+on a host `netplan_config` manages, and never when the merged configuration
+(`netplan get all`, every file) has it render the network or one device: the role refuses.
 
 ## Applying it
 

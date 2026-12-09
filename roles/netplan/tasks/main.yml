@@ -55,7 +55,10 @@
         - netplan_wait_online | bool
         - netplan_config.renderer | default('networkd') == 'networkd'
 
+# Only where netplan_config manages the network: masking stops the manager now, and on a
+# host this role leaves alone that may be the manager carrying the network.
 - name: Keep the other network manager out of the way
+  when: netplan_config | length > 0
   tags:
     - netplan
   block:
@@ -81,6 +84,37 @@
       failed_when: false
       check_mode: false  # read-only; --check needs the result
       when: netplan_conflicting_manager | length > 0
+
+    # The configuration netplan renders now, every file merged (a file another role
+    # wrote, roles/bmc, may name its own renderer): the staged one when this run changed
+    # it, as --check applies nothing.
+    - name: Read the merged configuration
+      ansible.builtin.command:
+        argv: [netplan, get, --root-dir, "{{ netplan_dir | regex_replace('/etc/netplan/?$', '') or '/' }}", all]
+      register: netplan_live
+      changed_when: false
+      check_mode: false  # read-only; --check needs the result
+      when:
+        - netplan_conflicting_manager | length > 0
+        - netplan_other_manager.rc == 0
+        - netplan_merged.results is not defined
+
+    - name: Refuse to mask a manager that renders the network
+      ansible.builtin.assert:
+        that: (netplan_conflicting_manager | regex_replace('[.]service$', '')) not in _renderers
+        fail_msg: >-
+          netplan_conflicting_manager is {{ netplan_conflicting_manager }}, but netplan renders
+          {{ _renderers | join(' and ') }} on {{ inventory_hostname }} (netplan get all, the
+          renderer of the whole configuration or of a device): masking it would stop the
+          network. Name the other manager, or none.
+        quiet: true
+      vars:
+        _merged: >-
+          {{ netplan_merged.results[1].stdout if netplan_merged.results is defined else netplan_live.stdout }}
+        _renderers: "{{ ((_merged | from_yaml) or {}).network | default({}) | netplan_renderer_services }}"
+      when:
+        - netplan_conflicting_manager | length > 0
+        - netplan_other_manager.rc == 0
 
     - name: Mask it
       systemd_unit:

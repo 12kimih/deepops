@@ -204,6 +204,66 @@ class Background(unittest.TestCase):
         )
 
 
+# The role's tasks without its platform gate (the suite may run on a platform the role is
+# not ported to): with netplan_config empty nothing in them reaches the host.
+MANAGER_PLAY = f"""
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files: [{ROOT}/roles/netplan/defaults/main.yml, {ROOT}/roles/netplan/vars/main.yml]
+  tasks:
+    - ansible.builtin.include_tasks: {ROOT}/roles/netplan/tasks/main.yml
+    - ansible.builtin.debug:
+        msg: "LOOKED={{{{ netplan_other_manager is not skipped }}}}"
+"""
+
+
+class Manager(unittest.TestCase):
+    def test_the_renderers_of_a_merged_configuration(self):
+        services = in_tree.load("plugins/filter/netplan.py").netplan_renderer_services
+        self.assertEqual(services({}), ["systemd-networkd"])
+        self.assertEqual(services({"renderer": "NetworkManager", "ethernets": {"e": {}}}), ["NetworkManager"])
+        # A file of another role names its own renderer for its device.
+        both = {"renderer": "networkd", "ethernets": {"e": {}, "bmc": {"renderer": "NetworkManager"}}}
+        self.assertEqual(services(both), ["NetworkManager", "systemd-networkd"])
+        self.assertEqual(services({"nm-devices": {"x": {}}}), ["NetworkManager", "systemd-networkd"])
+
+    def test_a_host_without_netplan_config_masks_nothing(self):
+        """The manager was stopped and masked even where netplan_config was empty: on a
+        host the role leaves alone it may be the one carrying the network."""
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "play.yml").write_text(MANAGER_PLAY)
+            extra = {"netplan_config": {}, "netplan_conflicting_manager": "NetworkManager",
+                     "deepops_state_dir": tmp, "netplan_dir": f"{tmp}/etc/netplan"}  # fmt: skip
+            done = subprocess.run(
+                ["ansible-playbook", "-i", "localhost,", "--check", str(Path(tmp, "play.yml")), "-e", json.dumps(extra)],
+                cwd=ROOT, capture_output=True, text=True, timeout=unrecorded.TIMEOUT,
+                env=unrecorded.env(ANSIBLE_ROLES_PATH=str(ROOT / "roles")),
+            )  # fmt: skip
+        self.assertEqual(done.returncode, 0, done.stdout[-3000:])
+        self.assertIn("LOOKED=False", done.stdout)
+
+    def refuse(self, manager, merged):
+        import role_tasks
+
+        return role_tasks.run(
+            "roles/netplan/tasks/main.yml", ["Refuse to mask a manager that renders the network"],
+            {"netplan_conflicting_manager": manager, "netplan_other_manager": {"rc": 0},
+             "netplan_merged": {"results": [{"stdout": ""}, {"stdout": merged}]}},
+        )  # fmt: skip
+
+    def test_the_manager_that_renders_is_never_masked(self):
+        merged = "network:\n  version: 2\n  renderer: NetworkManager\n  ethernets:\n    e: {dhcp4: true}\n"
+        code, out = self.refuse("NetworkManager", merged)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("masking it would stop the network", " ".join(out.split()))
+        self.assertNotEqual(self.refuse("NetworkManager.service", merged)[0], 0)
+        self.assertEqual(self.refuse("systemd-networkd", merged)[0], 0)
+        # No renderer named: networkd renders, so its own service is refused.
+        self.assertNotEqual(self.refuse("systemd-networkd", "network:\n  version: 2\n")[0], 0)
+        self.assertEqual(self.refuse("NetworkManager", "network:\n  version: 2\n")[0], 0)
+
+
 class WayBack(unittest.TestCase):
     """The rollback the timer runs and the undo the rescue runs (roles/way_back with
     netplan's scripts, as apply.yml gives them), on scratch directories with a stand-in
