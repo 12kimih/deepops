@@ -180,22 +180,24 @@ class Tidy(unittest.TestCase):
     def test_an_integrations_notice_is_recorded_once_and_never_posted_again(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d, "notices-seen.json")
-            seen = {f"{SITE}a/": {"date": "2026-11-19", "ts": "1.0"}}  # b was never recorded
+            # b was never recorded; a's record is under its URL, as kept before the key
+            seen = {f"{SITE}a/": {"date": "2026-11-19", "ts": "1.0"}}
+            a_id, b_id = notices.key(f"{SITE}a/"), notices.key(f"{SITE}b/")
             path.write_text(json.dumps(seen))
             _, lines, _ = run(self.slack, dry_run=True, seen=seen, seen_path=str(path))
             self.assertEqual(json.loads(path.read_text()), seen, "the dry run records nothing")
-            self.assertIn(f"  would record {SITE}b/ as announced: an integration's copy stands ({self.retired_b})",
+            self.assertIn(f"  would record {b_id} as announced: an integration's copy stands ({self.retired_b})",
                           lines)  # fmt: skip
             run(self.slack, dry_run=False, seen=seen, seen_path=str(path))
             recorded = json.loads(path.read_text())
-            self.assertEqual(set(recorded), {f"{SITE}a/", f"{SITE}b/"})
-            self.assertNotIn("ts", recorded[f"{SITE}b/"])
-            self.assertEqual(recorded[f"{SITE}b/"]["digest"], notes("a", "b")[f"{SITE}b/"]["digest"])
+            self.assertEqual(set(recorded), {a_id, b_id})
+            self.assertNotIn("ts", recorded[b_id])
+            self.assertEqual(recorded[b_id]["digest"], notes("a", "b")[b_id]["digest"])
             for still in (True, False):  # the copy still there, then deleted by hand
                 left = [m for m in self.slack.posts("CNEWS") if still or m["ts"] != self.retired_b]
                 plan = notices.plan(left, notes("a", "b"), recorded, FakeChannel.BOT, "2026-11-27",
                                     adopt=True, most=3)  # fmt: skip
-                about_b = [a["do"] for a in plan if a.get("id") == f"{SITE}b/"]
+                about_b = [a["do"] for a in plan if a.get("id") == b_id]
                 self.assertNotIn("post", about_b)
                 self.assertNotIn("pin", about_b, "a notice without a post is never pinned")
                 if not still:
@@ -203,9 +205,7 @@ class Tidy(unittest.TestCase):
             plan = notices.plan(
                 [], notes("a", "b"), recorded, FakeChannel.BOT, "2026-11-27", adopt=True, most=3
             )
-            self.assertNotIn(
-                ("pin", f"{SITE}b/"), [(a["do"], a.get("id")) for a in plan], "nor by the record"
-            )
+            self.assertNotIn(("pin", b_id), [(a["do"], a.get("id")) for a in plan], "nor by the record")
 
     def test_every_line_names_its_message(self):
         actions, lines, _ = run(self.slack, dry_run=True)

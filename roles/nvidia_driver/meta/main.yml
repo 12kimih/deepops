@@ -6,20 +6,12 @@ galaxy_info:
   description: Install the NVIDIA data-center GPU driver (open kernel modules by default)
   license: BSD-3-Clause
   min_ansible_version: "2.15"
-  platforms:
-    - name: Ubuntu
-      versions:
-        - jammy
-        - noble
-    - name: EL
-      versions:
-        - "8"
-        - "9"
-        - "10"
   galaxy_tags:
     - nvidia
     - gpu
     - driver
 dependencies:
+  - role: platforms
+    vars: {platforms_role: nvidia_driver}
   - role: nvidia_versions  # nvidia_driver_branch
   - role: retired_settings  # nvidia_driver_ubuntu_use_open_kernel_modules

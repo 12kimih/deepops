@@ -5,11 +5,9 @@
 # packages (man: URIs); package files read on a host are observed: sources.
 upstreams:
   - name: NFS server (nfs-kernel-server)
-    pin: roles/nfs/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [Ubuntu noble]
-    unaudited: [Ubuntu jammy, EL 8, EL 9]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [nfs, nfs_common]
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:

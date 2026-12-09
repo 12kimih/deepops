@@ -5,11 +5,9 @@
 # pages are the same text.
 upstreams:
   - name: chrony
-    pin: roles/deepops_chrony/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [Ubuntu noble]
-    unaudited: [Ubuntu jammy, EL 8, EL 9]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [deepops_chrony]
     release_notes: https://chrony-project.org/news.html
     documents:

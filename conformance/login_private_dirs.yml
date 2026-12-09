@@ -5,11 +5,9 @@
 # package.
 upstreams:
   - name: pam_namespace (libpam-modules)
-    pin: roles/login_private_dirs/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [Ubuntu noble]
-    unaudited: [Ubuntu jammy]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [login_private_dirs]
     release_notes: https://documentation.ubuntu.com/release-notes/
     documents:

@@ -1,4 +1,4 @@
-"""The molecule scenarios share one platform and one CI list.
+"""The molecule scenarios share one base platform, run on each ported platform, and one CI list.
 
 .config/molecule/config.yml holds what every scenario shares (platform, driver, the
 repository's Ansible paths), and scripts/deepops/molecule.py is the one list of
@@ -38,10 +38,31 @@ def load(path):
 
 
 class Molecule(unittest.TestCase):
-    def test_the_base_platform_is_pinned(self):
+    def test_each_platform_s_image_is_pinned_and_the_run_s(self):
+        """The image is the run's platform's (roles/platforms/vars/main.yml), never one
+        written in the base config, so a scenario runs on every platform alike."""
+        for key, entry in TOOL.platforms().items():
+            with self.subTest(platform=key):
+                self.assertRegex(entry["image"], r"@sha256:[0-9a-f]{64}$")
         (platform,) = load(BASE)["platforms"]
-        self.assertRegex(platform["image"], r"@sha256:[0-9a-f]{64}$")
+        self.assertEqual(platform["image"], "x", "the image is ${DEEPOPS_MOLECULE_IMAGE}")
+        self.assertIn("${DEEPOPS_MOLECULE_IMAGE}", BASE.read_text())
         self.assertIn("DEEPOPS_MOLECULE_INSTANCE", BASE.read_text(), "a role's containers carry its name")
+
+    def test_a_scenario_runs_on_each_platform_its_role_is_ported_to(self):
+        every = {
+            "a": {"pending": []},
+            "b": {"pending": ["r1"]},
+            "c": {"pending": "all"},
+        }
+        with (
+            mock.patch.object(TOOL, "platforms", return_value=every),
+            mock.patch.object(TOOL, "scenarios", return_value=["r1/default", "r2/default"]),
+        ):
+            self.assertEqual(TOOL.listed(), ["r1/default@a", "r2/default@a", "r2/default@b"])
+            self.assertEqual(TOOL.select(["r2@b"]), (["r2/default@b"], None))
+            self.assertEqual(TOOL.select(["r2"])[0], ["r2/default@a", "r2/default@b"])
+        self.assertEqual(TOOL.instance("nvidia_driver", "ubuntu-24.04"), "molecule-nvidia-driver-ubuntu-2404")
 
     def test_the_platform_cannot_reach_the_host(self):
         """A privileged container, or one given host devices, lets a role configure the
@@ -108,8 +129,12 @@ class Molecule(unittest.TestCase):
         untested, and `molecule test --all` stops at a role's first failing scenario."""
         listed = json.loads(list_output())
         on_disk = sorted("/".join(p.parts[-4:-1:2]) for p in tracked("roles/*/molecule/*/molecule.yml"))
-        self.assertEqual(sorted(listed + list(TOOL.EXCLUDED)), on_disk, "every scenario listed or excluded")
-        self.assertFalse(set(listed) & set(TOOL.EXCLUDED))
+        scenarios = {run.partition("@")[0] for run in listed}
+        self.assertEqual(sorted(scenarios | set(TOOL.EXCLUDED)), on_disk, "every scenario listed or excluded")
+        self.assertFalse(scenarios & set(TOOL.EXCLUDED))
+        roles = {s.split("/")[0] for s in on_disk}
+        ported = [k for k, e in TOOL.platforms().items() if e["pending"] != "all" and roles - set(e["pending"])]
+        self.assertEqual(sorted({run.partition("@")[2] for run in listed}), sorted(ported))
         for name, reason in TOOL.EXCLUDED.items():
             self.assertTrue(str(reason).strip(), f"{name} is excluded without a reason")
         workflow = yaml.safe_load((ROOT / ".github/workflows/molecule.yml").read_text())
@@ -124,12 +149,15 @@ class Molecule(unittest.TestCase):
 
     def test_the_listing_includes_excludes_and_holds_still(self):
         on_disk = ["a/default", "b/absent", "b/default"]
-        with mock.patch.object(TOOL, "scenarios", return_value=on_disk):
+        with (
+            mock.patch.object(TOOL, "scenarios", return_value=on_disk),
+            mock.patch.object(TOOL, "platforms", return_value={"p": {"pending": []}}),
+        ):
             with mock.patch.object(TOOL, "EXCLUDED", {}):
-                self.assertEqual(TOOL.listed(), on_disk)
-                self.assertEqual(TOOL.listed(), on_disk, "nothing changed, the same list")
+                self.assertEqual(TOOL.listed(), [f"{s}@p" for s in on_disk])
+                self.assertEqual(TOOL.listed(), [f"{s}@p" for s in on_disk], "nothing changed, the same list")
             with mock.patch.object(TOOL, "EXCLUDED", {"b/absent": "needs a kernel module"}):
-                self.assertEqual(TOOL.listed(), ["a/default", "b/default"])
+                self.assertEqual(TOOL.listed(), ["a/default@p", "b/default@p"])
         self.assertEqual(list_output(), list_output())
 
     def test_test_runs_each_chosen_scenario_alone(self):
@@ -138,9 +166,9 @@ class Molecule(unittest.TestCase):
         self.assertEqual(
             [(c["cmd"], c["cwd"].name, c["instance"]) for c in calls[1]],
             [
-                (["molecule", "test", "-s", "absent"], "b", "molecule-b"),
-                (["molecule", "test", "-s", "default"], "b", "molecule-b"),
-                (["molecule", "test", "-s", "default"], "a", "molecule-a"),
+                (["molecule", "test", "-s", "absent"], "b", "molecule-b-p"),
+                (["molecule", "test", "-s", "default"], "b", "molecule-b-p"),
+                (["molecule", "test", "-s", "default"], "a", "molecule-a-p"),
             ],
         )
         self.assertEqual(run_tool([], records=[])[1][-1]["cmd"][-1], "default", "default: every scenario")
@@ -202,12 +230,14 @@ def run_tool(names, records):
 
     def fake_run(cmd, cwd, env):
         calls.append({"cmd": cmd, "cwd": cwd, "instance": env["DEEPOPS_MOLECULE_INSTANCE"]})
+        assert env["DEEPOPS_MOLECULE_IMAGE"] == "i"
         return subprocess.CompletedProcess(cmd, 0)
 
     err = io.StringIO()
     with (
         mock.patch.object(TOOL, "scenarios", return_value=["a/default", "b/absent", "b/default"]),
         mock.patch.object(TOOL, "host_records", return_value=records),
+        mock.patch.object(TOOL, "platforms", return_value={"p": {"pending": [], "image": "i"}}),
         mock.patch.object(TOOL.subprocess, "run", fake_run),
         mock.patch.object(TOOL.unrecorded, "env", lambda **kw: kw),
         mock.patch("sys.stderr", err),

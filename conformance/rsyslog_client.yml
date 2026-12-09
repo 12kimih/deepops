@@ -5,11 +5,9 @@
 # cluster is built for.
 upstreams:
   - name: rsyslog (client)
-    pin: roles/slurm/defaults/main.yml#slurm_deb_build_images
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: ["24.04"]
-    unaudited: ["22.04"]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [rsyslog_client]
     release_notes: https://github.com/rsyslog/rsyslog/releases
     documents:
