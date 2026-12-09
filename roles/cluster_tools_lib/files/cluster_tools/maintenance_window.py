@@ -45,7 +45,6 @@ Everything this runs from is on the local disk: the package, the config, the sta
 Python 3.9 or newer, standard library only.
 """
 
-import fcntl
 import json
 import os
 import pwd
@@ -60,7 +59,7 @@ from contextlib import contextmanager
 from . import cards, config, dates, job_cgroup, move_to_owners, notices, private_dirs, proc, rich, slurm
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun
-from .files import write_atomic, write_textfile
+from .files import held, write_atomic, write_textfile
 from .prom import key, render
 from .slack import Error as SlackError
 from .slack import Slack, member
@@ -1187,24 +1186,9 @@ def only_run(cfg, who, wait=0):
     block runs. Yields "" then, or the holder's own words when another process still has
     it after WAIT seconds. The lock goes with the process, however it ends, so a phase
     "running" read under it is a run that was interrupted, never one an administrator or
-    the timer is carrying."""
-    path = cfg["state_file"] + ".lock"
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(os.open(path, os.O_RDWR | os.O_CREAT, 0o600), "r+") as lock:
-        deadline = time.monotonic() + wait
-        while True:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if time.monotonic() >= deadline:
-                    yield lock.read().strip() or "another process"
-                    return
-                time.sleep(0.2)
-        lock.truncate(0)
-        lock.write(f"`{who}`, PID {os.getpid()}, since {stamp(time.time())}")
-        lock.flush()
-        yield ""
+    the timer is carrying. The lock is cluster_tools.files.held, every state file's."""
+    with held(cfg["state_file"], who, wait) as holder:
+        yield holder
 
 
 def check(cfg, host=None):
