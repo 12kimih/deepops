@@ -19,6 +19,8 @@
 - name: Installation
   ansible.builtin.include_tasks: "{{ ansible_facts.os_family | lower }}.yml"
 
+# chronyd reads the candidate before it is installed (chronyd(8), -p: "verify the syntax
+# of the configuration", its confdir included): one it refuses is never restarted on.
 - name: Copy the chrony.conf template file
   ansible.builtin.template:
     src: chrony.conf.j2
@@ -26,6 +28,7 @@
     mode: "0644"
     owner: root
     group: root
+    validate: chronyd -p -f %s
   notify:
     - Restart chrony
 
