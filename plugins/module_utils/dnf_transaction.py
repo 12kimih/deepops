@@ -1,5 +1,5 @@
 """The dnf module's account of a transaction, read one way (plugins/action/repo_package.py
-for its previews and refusals, plugins/filter/rpm.py for roles/host_baseline's removal
+for its previews and refusals, plugins/filter/packages.py for roles/host_baseline's removal
 plan), as apt_simulation.py reads apt-get's simulation. Standard library only.
 
 ansible.builtin.dnf resolves the transaction with dnf's own Base, in check mode as in a
