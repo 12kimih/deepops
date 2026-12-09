@@ -84,6 +84,15 @@ class Filter(unittest.TestCase):
             "x.pending: nope is no managed role", "x.pending: sorted, each role once", "y: the same facts as x",
         ])  # fmt: skip
 
+    def test_a_fact_is_text(self):
+        """distribution_version: 22.10 unquoted reads as 22.1, which no host reports."""
+        table = yaml.safe_load(
+            "u: {name: U, facts: {distribution: Ubuntu, distribution_version: 22.10}, image: i, pending: []}"
+        )
+        self.assertEqual(platforms.check(table, []), [
+            "u.facts.distribution_version: 22.1 is not text: quote it (YAML read it as float)",
+        ])  # fmt: skip
+
 
 class Table(unittest.TestCase):
     def test_the_table_is_valid(self):

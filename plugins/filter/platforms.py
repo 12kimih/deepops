@@ -28,7 +28,9 @@ def platform(facts, platforms):
 
 
 def platform_pending(platforms, key, roles):
-    """The roles of ROLES not yet ported to platform KEY, sorted."""
+    """The roles of ROLES not yet ported to platform KEY, sorted: the one reading of
+    `pending`, for the plays (platform_refusal), the molecule runs and the conformance
+    records (scripts/deepops/platforms.py ported)."""
     pending = platforms[key].get("pending") or []
     return sorted(set(roles)) if pending == "all" else sorted(set(roles) & set(pending))
 
@@ -62,6 +64,13 @@ def check(platforms, roles):
                 problems.append(f"{key}: needs {field}")
         if not isinstance(entry.get("facts"), dict) or not entry.get("facts"):
             problems.append(f"{key}.facts: the ansible_facts that name it, with their values")
+        else:
+            # A fact is text; YAML reads an unquoted 22.10 as the number 22.1, which no host has.
+            problems += [
+                f"{key}.facts.{name}: {value!r} is not text: quote it (YAML read it as {type(value).__name__})"
+                for name, value in entry["facts"].items()
+                if not isinstance(value, str)
+            ]
         pending = entry.get("pending")
         if pending != "all":
             if not isinstance(pending, list):
