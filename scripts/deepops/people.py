@@ -45,14 +45,15 @@ def system_ids():
 
 
 def edit(path, change):
-    """Write CHANGE(text) to PATH; a refusal is printed and nothing is written."""
+    """Write CHANGE(text) to PATH, the roster's new text or a result holding it as its
+    text (people.Added); a refusal is printed and nothing is written."""
     try:
         result = change(path.read_text())
     except people.EditError as e:
         for line in str(e).splitlines():
             print(f"{path}: {line}", file=sys.stderr)
         return None
-    text = result[0] if isinstance(result, tuple) else result
+    text = result if isinstance(result, str) else result.text
     path.write_text(text)
     return result
 
@@ -81,7 +82,7 @@ def add(path, login, account, name=None, slack=None):
     done = edit(path, lambda t: people.roster_add(t, login, account, name, slack, system_ids(), declared))
     if done is None:
         return 1
-    print(f"added {login} (uid {done[1]}, account {account})")
+    print(f"added {login} (uid {done.uid}, account {account})")
     return 0
 
 

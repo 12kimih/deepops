@@ -60,6 +60,7 @@ import importlib.util
 import re
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 
 def _sibling(name, tree_dir=None):
@@ -130,7 +131,7 @@ PROJECT_KEYS = {"gid", "read_gid", "purpose", "place", *PROJECT_ROLES}
 PROJECT_PLACES = ("home", "scratch")
 # The viewers' group is <name>-read; a group name is at most 32 characters.
 READ_SUFFIX = "-read"
-PROJECT_NAME = re.compile(r"^[a-z][a-z0-9-]{1,26}$")
+PROJECT_NAME = re.compile(r"[a-z][a-z0-9-]{1,26}")  # whole: fullmatch, as $ takes a newline
 
 
 def _date(value):
@@ -364,31 +365,58 @@ def people_subids(people, base=100000, count=65536, uid_min=UID_MIN):
     return out
 
 
+def _strings(value):
+    """Whether VALUE is a list of strings, as every list of names in a roster is (roles,
+    keys, logins): an unquoted no or 1e3 in one is YAML's boolean or number."""
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+
+def _names(roster, key, what, problems, absent=()):
+    """The roster's KEY, a list of names (WHAT, for the message), or ABSENT when it is
+    not given; anything but a list of strings is a problem and reads as ABSENT."""
+    value = roster.get(key)
+    if value is None:
+        return absent
+    if not _strings(value):
+        problems.append(f"{key}: must be a list of {what}")
+        return absent
+    return value
+
+
+def _sorted_keys(keys):
+    """KEYS sorted as text: YAML may read a key as a number or a boolean beside strings."""
+    return sorted(keys, key=str)
+
+
 def check(roster, uid_min=UID_MIN):
-    """Problems in a roster document, as a list of messages; empty means valid."""
+    """Problems in a roster document, as a list of messages; empty means valid. Any
+    shape of document is reported, never raised on."""
     if not isinstance(roster, dict) or not isinstance(roster.get("people"), dict):
         return ["the roster must be a mapping with a `people` mapping"]
-    problems = [f"{key}: unknown top-level key" for key in sorted(set(roster) - TOP_KEYS)]
+    problems = [f"{key}: unknown top-level key" for key in _sorted_keys(set(roster) - TOP_KEYS)]
     roles = roster.get("roles") or {}
     if not isinstance(roles, dict):
         return problems + ["roles: must be a mapping of role -> {description, requires}"]
+    requires = {}  # role -> the role it requires, of the roles written as a mapping
     for role, r in roles.items():
+        if r is not None and not isinstance(r, dict):
+            problems.append(f"roles.{role}: must be a mapping of description, requires")
+            continue
         req = (r or {}).get("requires")
-        if req is not None and req not in roles:
+        if req is not None and (not isinstance(req, str) or req not in roles):
             problems.append(f"roles.{role}.requires: unknown role {req}")
-    attributes = set(roster.get("attributes") or [])
-    member_keys = roster.get("member_keys") or []
+        elif req is not None:
+            requires[role] = req
+    attributes = set(_names(roster, "attributes", "person keys", problems))
+    member_keys = _names(roster, "member_keys", "person keys", problems)
     for key in member_keys:
         if key not in KEYS | attributes:
             problems.append(f"member_keys: {key} is neither a person key nor in attributes")
-    several = roster.get("several_accounts")
+    several = _names(roster, "several_accounts", "roles", problems, absent=None)
     for role in several or []:
         if role not in roles:
             problems.append(f"several_accounts: unknown role {role}")
-    reserved = roster.get("reserved_logins") or []
-    if not isinstance(reserved, list) or not all(isinstance(r, str) for r in reserved):
-        problems.append("reserved_logins: must be a list of names")
-        reserved = []
+    reserved = _names(roster, "reserved_logins", "names", problems, absent=[])
     uids = {}
     reserved_folded = {logins.fold(r): r for r in reserved}
     for first, other in logins.same_but_case(roster["people"]):
@@ -412,7 +440,7 @@ def check(roster, uid_min=UID_MIN):
         if not isinstance(p, dict):
             problems.append(f"{where}: must be a mapping")
             continue
-        for key in sorted(set(p) - KEYS - attributes):
+        for key in _sorted_keys(set(p) - KEYS - attributes):
             problems.append(f"{where}.{key}: unknown key")
         uid = p.get("uid")
         if not isinstance(uid, int) or isinstance(uid, bool) or uid < uid_min:
@@ -429,14 +457,14 @@ def check(roster, uid_min=UID_MIN):
         if status not in STATUSES:
             problems.append(f"{where}.status: must be one of {', '.join(STATUSES)}")
         held = p.get("roles") or []
-        if not isinstance(held, list):
-            problems.append(f"{where}.roles: must be a list")
+        if not _strings(held):
+            problems.append(f"{where}.roles: must be a list of roles")
             held = []
         for role in held:
             if role not in roles:
                 problems.append(f"{where}.roles: unknown role {role}")
                 continue
-            req = (roles[role] or {}).get("requires")
+            req = requires.get(role)
             if req and req not in held:
                 problems.append(f"{where}.roles: {role} requires {req}")
         keys = p.get("ssh_keys")
@@ -464,7 +492,7 @@ def check(roster, uid_min=UID_MIN):
         for account, options in accounts.items():
             problems += _accounting_spec().member_problems(options, f"{where}.accounts.{account}")
         default = p.get("default_account")
-        if default is not None and default not in accounts:
+        if default is not None and (not isinstance(default, str) or default not in accounts):
             problems.append(f"{where}.default_account: {default} is not one of its accounts")
         if default is None and len(accounts) > 1:
             problems.append(f"{where}.default_account: required with several accounts")
@@ -497,23 +525,25 @@ def project_problems(roster, uid_min=UID_MIN):
     projects = roster.get("projects") or {}
     if not isinstance(projects, dict):
         return ["projects: must be a mapping of name -> {gid, read_gid, owners, members, viewers, purpose}"]
-    people = roster.get("people") or {}
-    active = {n for n, p in people.items() if (p or {}).get("status", "active") != "left"}
+    people = {n: p or {} for n, p in (roster.get("people") or {}).items()}
+    people = {n: p for n, p in people.items() if isinstance(p, dict)}  # the others: check()'s
+    active = {n for n, p in people.items() if p.get("status", "active") != "left"}
     # A group's name is compared without case where a login's is (the directory's cn):
     # project vision and the own group of a login Vision would be one group there.
-    taken_names = {logins.fold(str(n)) for n in [*people, *(roster.get("reserved_logins") or [])]}
-    uids = {(p or {}).get("uid") for p in people.values()}
+    reserved = roster.get("reserved_logins")
+    taken_names = {logins.fold(str(n)) for n in [*people, *(reserved if _strings(reserved) else [])]}
+    uids = {uid for uid in (p.get("uid") for p in people.values()) if isinstance(uid, int)}
     problems, gids = [], {}
     for name, proj in projects.items():
         where = f"projects.{name}"
-        if not isinstance(name, str) or not PROJECT_NAME.match(name):
+        if not isinstance(name, str) or not PROJECT_NAME.fullmatch(name):
             problems.append(f"{where}: a name of lowercase letters, digits and dashes (2 to 27)")
         elif {name, f"{name}{READ_SUFFIX}"} & taken_names:  # PROJECT_NAME is lower case
             problems.append(f"{where}: its groups ({name}, {name}{READ_SUFFIX}) need names no login has")
         if not isinstance(proj, dict):
             problems.append(f"{where}: must be a mapping")
             continue
-        for key in sorted(set(proj) - PROJECT_KEYS):
+        for key in _sorted_keys(set(proj) - PROJECT_KEYS):
             problems.append(f"{where}.{key}: unknown key")
         for key in ("gid", "read_gid"):
             gid = proj.get(key)
@@ -534,7 +564,8 @@ def project_problems(roster, uid_min=UID_MIN):
             for login in names:
                 if not isinstance(login, str):  # unquoted no, on, 1e3: YAML's, not a name
                     problems.append(f"{where}.{role}: {logins.problem(login)}")
-                elif login not in active:
+                    continue
+                if login not in active:
                     problems.append(f"{where}.{role}: {login} is not an active person of the roster")
                 if login in seen:
                     problems.append(f"{where}: {login} is listed as {seen[login]} and {role}; one role each")
@@ -634,11 +665,38 @@ def _dump_checked(rt, doc, uid_min):
     return out.getvalue()
 
 
+def taken_ids(doc, reserved=()):
+    """Every ID a new person's UID or a new project's GID must not take in DOC (a roster
+    document): the people's UIDs (each also its person's own group), every project's gid
+    and read_gid, and RESERVED (the site's system accounts and other cluster groups).
+    The one set both editors read, so a UID never lands on a project's group."""
+    people = [p for p in (doc.get("people") or {}).values() if isinstance(p, dict)]
+    projects = [p for p in (doc.get("projects") or {}).values() if isinstance(p, dict)]
+    found = {p.get("uid") for p in people} | {p.get(k) for p in projects for k in ("gid", "read_gid")}
+    return {i for i in found if isinstance(i, int) and not isinstance(i, bool)} | set(reserved)
+
+
+class Added(NamedTuple):
+    """roster_add's result: the roster's new text and the UID it gave."""
+
+    text: str
+    uid: int
+
+
+class NewProject(NamedTuple):
+    """roster_project_new's result: the roster's new text and the project's two GIDs."""
+
+    text: str
+    gid: int
+    read_gid: int
+
+
 def roster_add(text, login, account, name=None, slack=None, reserved=(), accounts=None, uid_min=UID_MIN):
     """TEXT (a roster file) with LOGIN added in ACCOUNT, and the UID given: the next after
-    the roster's, never one in RESERVED (system account IDs); ACCOUNTS, when given, the
-    declared Slurm accounts. The person goes beside their neighbours and every other
-    line and comment stays. EditError unless the result passes check()."""
+    the roster's, never one taken_ids holds (a UID, a project's GID, one in RESERVED:
+    system account IDs); ACCOUNTS, when given, the declared Slurm accounts. The person
+    goes beside their neighbours and every other line and comment stays. An Added;
+    EditError unless the result passes check()."""
     from ruamel.yaml.comments import CommentedMap
 
     if accounts is not None and account not in accounts:
@@ -647,9 +705,10 @@ def roster_add(text, login, account, name=None, slack=None, reserved=(), account
     roster = doc["people"]
     if login in roster:
         raise EditError(f"{login} is already in the roster")
-    uids = {p["uid"] for p in roster.values() if p and "uid" in p}
+    uids = {p["uid"] for p in roster.values() if p and isinstance(p.get("uid"), int)}
+    taken = taken_ids(doc, reserved)
     uid = max(uids | {uid_min - 1}) + 1
-    while uid in uids or uid in set(reserved):
+    while uid in taken:
         uid += 1
     entry = CommentedMap(uid=uid)
     if name:
@@ -659,7 +718,7 @@ def roster_add(text, login, account, name=None, slack=None, reserved=(), account
     entry["accounts"] = CommentedMap({account: CommentedMap()})
     entry["accounts"][account].fa.set_flow_style()
     roster.insert(sum(1 for other in roster if str(other) < login), _text(login), entry)
-    return _dump_checked(rt, doc, uid_min), uid
+    return Added(_dump_checked(rt, doc, uid_min), uid)
 
 
 def roster_leave(text, login, ends=None, uid_min=UID_MIN):
@@ -719,9 +778,9 @@ def roster_project_new(text, name, owners, purpose="", members=(), viewers=(), r
                        uid_min=UID_MIN, place="home"):  # fmt: skip
     """TEXT with project NAME added: OWNERS (one or more), MEMBERS and VIEWERS, and its two
     GIDs (gid, read_gid) given: the lowest free from GID_MIN (shared_projects_gid_min in
-    roles/shared_space_defaults), never a person's UID,
-    another project's or one in RESERVED (the site's other cluster groups). Returns
-    (text, gid, read_gid); EditError unless check() passes."""
+    roles/shared_space_defaults), never one taken_ids holds (a person's UID, another
+    project's GID, one in RESERVED: the site's other cluster groups). A NewProject;
+    EditError unless check() passes."""
     from ruamel.yaml.comments import CommentedMap
 
     rt, doc = _round_trip(text)
@@ -730,8 +789,7 @@ def roster_project_new(text, name, owners, purpose="", members=(), viewers=(), r
     projects = doc["projects"]
     if name in projects:
         raise EditError(f"project {name} is already in the roster")
-    taken = {p.get(k) for p in projects.values() for k in ("gid", "read_gid")}
-    taken |= {p.get("uid") for p in doc["people"].values() if p} | set(reserved)
+    taken = taken_ids(doc, reserved)
     free = []
     gid = gid_min
     while len(free) < 2:
@@ -748,7 +806,7 @@ def roster_project_new(text, name, owners, purpose="", members=(), viewers=(), r
     if place != "home":  # home is the default, not written
         entry["place"] = place
     projects.insert(sum(1 for other in projects if str(other) < name), name, entry)
-    return _dump_checked(rt, doc, uid_min), free[0], free[1]
+    return NewProject(_dump_checked(rt, doc, uid_min), free[0], free[1])
 
 
 def roster_project_set(text, name, login, role, uid_min=UID_MIN):
