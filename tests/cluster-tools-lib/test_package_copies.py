@@ -18,6 +18,12 @@ class PackageCopies(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
+        # Everyone may enter the test's tree, read from its top (host_audit.hidden): a
+        # temporary directory and what is above it are not everyone's.
+        self.tmp.chmod(0o755)
+        top = mock.patch.object(package_copies.host_audit, "TOP", str(self.tmp))
+        top.start()
+        self.addCleanup(top.stop)
 
     def put(self, name, text, mode=0o644):
         path = self.tmp / name
