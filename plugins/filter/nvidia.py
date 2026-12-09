@@ -27,7 +27,16 @@ by a desktop driver holds its amd64 twin to its own version). "after" goes once 
 target is installed: the other userspace's metapackage of the same branch (headless or
 full). Removed earlier, its dependencies, the running driver among them, would go and
 come back. Everything else (the branch's shared packages, branchless ones such as
-libnvidia-egl-wayland1) stays.
+libnvidia-egl-wayland1) stays. Fabric Manager and NSCQ (nvidia-fabricmanager-620,
+libnvidia-nscq-620) carry the bare branch and belong to its -server driver ("they are
+really meant to match the -server drivers in the Ubuntu archive"): of the target's
+branch, they stay.
+
+The GPUs older than Turing (Maxwell, Pascal, Volta) among PCI device IDs (roles/facts
+gpus.fact, known before any driver loads):
+    {{ ["0x1db4", "0x2330"] | nvidia_pre_turing }}   -> ["0x1db4"]
+Every Turing and newer GPU has an ID from 0x1E00 up (the first in NVIDIA's open kernel
+module support list is 0x1E02), every older one below.
 
 The packages among apt names that put an NVIDIA kernel module on disk (a preview's
 installs: a reboot follows only those):
@@ -109,6 +118,15 @@ _FLAVOURED = (
     "nvidia-driver-",
 )
 _BRANCH = re.compile(r"-(\d{3,}(?:-server)?)(?=-|$)")
+# Named with the bare branch, for the archive's -server driver of that branch.
+_SERVER_COMPANIONS = ("nvidia-fabricmanager-", "libnvidia-nscq-")
+# The first PCI device ID of a Turing GPU.
+_TURING_FIRST_ID = 0x1E00
+
+
+def nvidia_pre_turing(device_ids):
+    """The DEVICE_IDS ("0x1db4", hexadecimal) of GPUs older than Turing."""
+    return [d for d in device_ids or [] if int(str(d), 16) < _TURING_FIRST_ID]
 
 
 def nvidia_driver_leftovers(installed, branch, kernel_modules, headless, arch):
@@ -121,9 +139,12 @@ def nvidia_driver_leftovers(installed, branch, kernel_modules, headless, arch):
         if not name:
             continue
         found = _BRANCH.search(name)
+        companion = (
+            bool(found) and name.startswith(_SERVER_COMPANIONS) and f"{found.group(1)}-server" == branch
+        )
         if package_arch and package_arch not in (arch, "all"):
             out["before"].append(package)
-        elif found and found.group(1) != branch:
+        elif found and found.group(1) != branch and not companion:
             out["before"].append(package)
         elif found and name.startswith(_FLAVOURED) and name[found.end() :].startswith("-open") != target_open:
             out["before"].append(package)
@@ -141,4 +162,5 @@ class FilterModule:
             "nvidia_module_on_disk": nvidia_module_on_disk,
             "nvidia_driver_leftovers": nvidia_driver_leftovers,
             "nvidia_module_packages": nvidia_module_packages,
+            "nvidia_pre_turing": nvidia_pre_turing,
         }

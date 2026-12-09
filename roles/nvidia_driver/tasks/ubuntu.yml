@@ -186,6 +186,8 @@
     update_cache: true
   vars:
     # NVIDIA's repo drops the branch from these names from the 580 series on (the pin
-    # selects the branch); the Canonical archive keeps it (nvidia-fabricmanager-580).
+    # selects the branch; from 620 nvidia-fabricmanager is a transitional package for
+    # nvidia-fabricmanager-direct); the Canonical archive keeps it
+    # (nvidia-fabricmanager-620, at its -server driver's exact version).
     _suffix: "{{ '' if nvidia_driver_install_method == 'nvidia_repo' and nvidia_driver_branch | int >= 580 else '-' ~ nvidia_driver_branch }}"
   when: nvidia_driver_fabricmanager | bool

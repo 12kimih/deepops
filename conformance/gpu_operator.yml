@@ -10,7 +10,7 @@ upstreams:
   - name: "GPU Operator driver"
     pin: "roles/nvidia-gpu-operator/defaults/main.yml#gpu_operator_driver_version"
     scheme: semver
-    version: "580.196.07"
+    version: "620.70.10"
     release_notes: https://docs.nvidia.com/datacenter/tesla/drivers/index.html
     audit: pending
     reason: "Not deployed by the Slurm path; no conformance audit written yet."

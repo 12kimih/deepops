@@ -33,12 +33,16 @@ gpu_operator_grid_config_dir: "{{ deepops_dir }}/gpu_operator"
 
 # Defaults from https://github.com/NVIDIA/gpu-operator/blob/master/deployments/gpu-operator/values.yaml
 gpu_operator_driver_registry: "nvcr.io/nvidia"
-# Deliberately retain the R580 LTS branch rather than the chart's newer default:
-# a chart refresh must not also introduce an unvalidated driver-branch upgrade.
-# Used only when Operator-managed drivers are enabled; preinstalled drivers
-# are not changed. Validate the target GPU/OS before overriding this version.
+# The newest release of nvidia_driver_branch (the R620 long-term support branch), the
+# Operator's recommended driver in its component matrix for the pinned chart, rather
+# than the chart's own default (595.91.07, a production branch): a chart refresh must
+# not also introduce an unvalidated driver-branch change. R620 runs Turing and newer
+# GPUs only. Used only when Operator-managed drivers are enabled; preinstalled drivers
+# are not changed. A new version upgrades the driver pods on every GPU node by the
+# chart's driver upgrade policy. Validate the target GPU/OS before overriding this version.
+# https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/platform-support.html
 # upstream: manual https://docs.nvidia.com/datacenter/tesla/drivers/ (the newest release of nvidia_driver_branch)
-gpu_operator_driver_version: "580.196.07"
+gpu_operator_driver_version: "620.70.10"
 
 # This enables/disables NVAIE
 gpu_operator_nvaie_enable: false

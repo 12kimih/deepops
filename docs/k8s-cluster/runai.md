@@ -118,9 +118,9 @@ DeepOps defaults do not use:
   or newer (check `gpu_operator_chart_version` in `roles/nvidia-gpu-operator/defaults/main.yml`
   for the DeepOps default), and
 - an NVIDIA driver of major **`runai_gpu_fractioning_min_driver_major`** or newer on every
-  GPU node. The GPU Operator does not choose that branch by default; set
-  `gpu_operator_driver_version` to a release of it and
-  `gpu_operator_preinstalled_nvidia_software: false` (or install such a host driver yourself).
+  GPU node. The DeepOps driver defaults meet it (R620: `nvidia_driver_branch` for the
+  host driver, `gpu_operator_driver_version` for the GPU Operator's); a node kept on an
+  older branch, such as R580 for GPUs older than Turing, does not.
 
 The role checks both and stops with an explanation if either is missing. It never
 changes your driver or GPU Operator. Then verify the limits actually hold:

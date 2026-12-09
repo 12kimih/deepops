@@ -23,6 +23,15 @@ class CudaDriver(unittest.TestCase):
         self.assertEqual(nv.cuda_release_for_driver(TABLE, "580"), "13.0")
         self.assertEqual(nv.cuda_release_for_driver(TABLE, 595), "13.2")
         self.assertEqual(nv.cuda_release_for_driver(TABLE, "585"), "13.0")
+        self.assertEqual(nv.cuda_release_for_driver(TABLE, "620"), "13.5")
+
+    def test_the_default_branch_is_in_the_table(self):
+        # Raising the default past the table's newest release would refuse every host.
+        defaults = yaml.safe_load((ROOT / "roles/nvidia_versions/defaults/main.yml").read_text())
+        nv.cuda_release_for_driver(TABLE, defaults["nvidia_driver_branch"])
+        self.assertGreater(
+            int(defaults["nvidia_driver_branch"]), defaults["nvidia_driver_last_pre_turing_branch"]
+        )
 
     def test_ordering_is_numeric(self):
         self.assertEqual(nv.cuda_release_for_driver({"12.9": 575, "12.10": 576}, 576), "12.10")
@@ -115,6 +124,27 @@ class DriverLeftovers(unittest.TestCase):
         self.assertEqual(
             self.leftovers(["nvidia-kernel-source-580-server"])["before"], ["nvidia-kernel-source-580-server"]
         )
+
+    def test_fabric_manager_of_the_branch_stays(self):
+        # The archive names them with the bare branch, for its -server driver.
+        fm = ["nvidia-fabricmanager-620", "libnvidia-nscq-620"]
+        self.assertEqual(self.leftovers(fm, branch="620-server")["before"], [])
+        self.assertEqual(self.leftovers(fm, branch="620")["before"], [])
+        old = ["nvidia-fabricmanager-580", "libnvidia-nscq-580"]
+        self.assertEqual(self.leftovers(old, branch="620-server")["before"], old)
+        # Only Fabric Manager and NSCQ: the bare branch's driver is the desktop one.
+        self.assertEqual(
+            self.leftovers(["nvidia-utils-620"], branch="620-server")["before"], ["nvidia-utils-620"]
+        )
+
+
+class PreTuring(unittest.TestCase):
+    def test_older_gpus_by_device_id(self):
+        # V100 (0x1db4), P100 (0x15f8), T4 (0x1eb8), H100 (0x2330).
+        self.assertEqual(nv.nvidia_pre_turing(["0x1db4", "0x15f8", "0x1eb8", "0x2330"]), ["0x1db4", "0x15f8"])
+        self.assertEqual(nv.nvidia_pre_turing(["0x1e00", "0x1dff"]), ["0x1dff"])
+        self.assertEqual(nv.nvidia_pre_turing([]), [])
+        self.assertEqual(nv.nvidia_pre_turing(None), [])
 
 
 class ModulePackages(unittest.TestCase):

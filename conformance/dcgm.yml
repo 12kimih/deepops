@@ -17,6 +17,7 @@ upstreams:
       - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/feature-overview.html, title: DCGM User Guide (Feature overview; the tail not read), read: 2026-12-06}
       - {url: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/dcgm-diagnostics.html, title: DCGM User Guide (Diagnostics), read: 2026-12-06}
       - {url: https://docs.nvidia.com/datacenter/dcgm/latest/release-notes/changelog.html, title: DCGM changelog (4.8.0 back to about 4.6.0), read: 2026-12-06}
+      - {url: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-620-70-10/index.html, title: Driver release notes 620.70.10 (the DCGM it needs), read: 2026-12-10}
     requirements:
       - id: purge-3x
         text: Purge datacenter-gpu-manager and datacenter-gpu-manager-config first.
@@ -27,6 +28,11 @@ upstreams:
         text: apt-get install --install-recommends datacenter-gpu-manager-4-cuda${CUDA_VERSION}, CUDA_VERSION the major of the CUDA user-mode driver.
         source: https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/getting-started.html
         code: [roles/nvidia_dcgm/defaults/main.yml#dcgm_pkg_name, roles/nvidia_dcgm/tasks/install-ubuntu.yml#Ubuntu | install package]
+        verdict: conforms
+      - id: driver-minimum
+        text: '"This GPU Driver release is compatible only with Data Center GPU Manager (DCGM) versions 4.3.x or newer. Earlier versions of DCGM are not compatible" (R620). The role installs the build for the driver''s CUDA major, datacenter-gpu-manager-4-cuda13 on R620, whose first release in NVIDIA''s repository is 4.4.0 (4.8.0 the newest); no older DCGM 4 can be that package.'
+        source: https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-620-70-10/index.html
+        code: [roles/nvidia_dcgm/defaults/main.yml#dcgm_pkg_name, roles/nvidia_dcgm/defaults/main.yml#dcgm_other_pkgs]
         verdict: conforms
       - id: old-gpus-cuda12
         text: '"Maxwell, Volta, and Pascal ... on driver 580 should install the CUDA 12 package".'

@@ -1,4 +1,35 @@
 ---
+# The branch's own limits (roles/nvidia_versions), before anything is installed or
+# removed: from 615 NVIDIA ships the open kernel modules only, and no branch after 580
+# supports a GPU older than Turing (the open modules do not run it either). A host with
+# such a GPU keeps 580 (host or group nvidia_driver_branch, with proprietary modules).
+- name: Refuse the proprietary kernel modules on a branch without them
+  ansible.builtin.assert:
+    that: >-
+      nvidia_driver_kernel_modules == 'open'
+      or nvidia_driver_branch | int < nvidia_driver_open_only_branch | int
+    fail_msg: >-
+      nvidia_driver_kernel_modules is {{ nvidia_driver_kernel_modules }}, but NVIDIA ships driver branch
+      {{ nvidia_driver_branch }} with the open kernel modules only (from {{ nvidia_driver_open_only_branch }} on).
+      Set nvidia_driver_kernel_modules: open for Turing and newer GPUs; GPUs older than Turing need
+      nvidia_driver_branch: "{{ nvidia_driver_last_pre_turing_branch }}" for this host.
+    quiet: true
+
+- name: Refuse GPUs the driver branch does not support
+  ansible.builtin.assert:
+    that: >-
+      nvidia_driver_branch | int <= nvidia_driver_last_pre_turing_branch | int
+      or _nvidia_driver_old_gpus | length == 0
+    fail_msg: >-
+      {{ inventory_hostname }} has GPUs older than Turing (Maxwell, Pascal or Volta; PCI device IDs
+      {{ _nvidia_driver_old_gpus | join(', ') }}), which driver branch {{ nvidia_driver_branch }} does not
+      support: the last branch for them is {{ nvidia_driver_last_pre_turing_branch }}. Set
+      nvidia_driver_branch: "{{ nvidia_driver_last_pre_turing_branch }}" and nvidia_driver_kernel_modules: proprietary
+      for this host (host_vars, or a group of such hosts).
+    quiet: true
+  vars:
+    _nvidia_driver_old_gpus: "{{ ansible_facts.ansible_local.gpus.device_ids | default([]) | nvidia_pre_turing }}"
+
 - name: Record what this component installs
   ansible.builtin.include_role:
     name: component_record

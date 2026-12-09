@@ -37,9 +37,11 @@ classic symptom of the wrong module flavor for the GPU generation:
 
 - Turing and newer (T4, A100, H100, RTX PRO Blackwell): open kernel modules
   supported; the DeepOps default `nvidia_driver_kernel_modules: open` is correct.
-- Pascal and older (P100, GTX 10xx): open modules are **not** supported —
-  set `nvidia_driver_kernel_modules: proprietary` in
-  `config/group_vars/all.yml` and rerun the driver play.
+- Volta and older (V100, P100, GTX 10xx): open modules are **not** supported,
+  and no branch after 580 supports these GPUs at all (the default R620 ships
+  open modules only; the role refuses it on such a host). Set
+  `nvidia_driver_branch: "580"` and `nvidia_driver_kernel_modules: proprietary`
+  in the host's or its group's variables under `config/` and rerun the driver play.
 
 Check what is loaded: `modinfo nvidia | grep -i license` (open modules say
 MIT/GPL, proprietary says NVIDIA).

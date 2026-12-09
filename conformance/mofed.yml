@@ -48,11 +48,13 @@ upstreams:
   - name: "nvidia_peermem (ships with the driver branch)"
     pin: roles/nvidia_versions/defaults/main.yml#nvidia_driver_branch
     scheme: branch
-    version: "580"
+    version: "620"
     roles: [nvidia-peer-memory]
     release_notes: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html
     documents:
-      - {url: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html, title: GPUDirect RDMA (v13.5), read: 2026-12-06}
+      - {url: https://docs.nvidia.com/cuda/gpudirect-rdma/index.html, title: GPUDirect RDMA (v13.5; names no driver branch; re-read for 620), read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/kernel-modules.html, title: Driver Installation Guide 620 (Kernel modules; nvidia-peermem.ko among the driver's modules), read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/optional-components.html, title: Driver Installation Guide 620 (Optional components; Using nvidia-peermem), read: 2026-12-10}
     requirements:
       - id: load-peermem
         text: nvidia-peermem ships with the driver; "there is no service to automatically load nvidia-peermem", load it with modprobe nvidia-peermem. The role loads it only where /etc/dgx-release exists, with no reason written.

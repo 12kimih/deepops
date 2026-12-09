@@ -7,7 +7,7 @@
   tasks:
     - name: Install the driver's userspace and tools from the Ubuntu archive
       ansible.builtin.apt:
-        name: [nvidia-headless-no-dkms-580-server-open, nvidia-utils-580-server]
+        name: [nvidia-headless-no-dkms-620-server-open, nvidia-utils-620-server]
         install_recommends: false
         update_cache: true
 

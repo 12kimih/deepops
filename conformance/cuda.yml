@@ -1,23 +1,25 @@
 ---
 # The CUDA apt repository (roles/package_repos, tasks/cuda.yml, shared with the driver's
 # nvidia_repo path and DCGM) and the system-wide CUDA toolkit (roles/nvidia_cuda). From
-# the upstream conformance audit of 2026-12-06 (NVIDIA group, section 2). The toolkit
-# package is cuda-toolkit-<nvidia_driver_cuda_major>: it moves with the driver branch,
-# so the record is pinned to the branch (a new branch can mean a new CUDA major).
+# the upstream conformance audit of 2026-12-06 (NVIDIA group, section 2); refreshed for
+# R620 on 2026-12-10. The toolkit package is the driver branch's CUDA release
+# (cuda-toolkit-13-5 for R620): it moves with the driver branch, so the record is pinned
+# to the branch (a new branch can mean a new CUDA release or major).
 upstreams:
   - name: "CUDA toolkit (system, the driver branch's CUDA major)"
     pin: roles/nvidia_versions/defaults/main.yml#nvidia_driver_branch
     scheme: branch
-    version: "580"
+    version: "620"
     roles: [nvidia_cuda]
     release_notes: https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html
     documents:
-      - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html, title: CUDA Installation Guide for Linux (v13.5; the FAQ and appendix tail not read), read: 2026-12-06}
-      - {url: https://docs.nvidia.com/cuda/archive/12.3.2/cuda-installation-guide-linux/index.html, title: CUDA 12.3.2 Installation Guide (system requirements and compilers), read: 2026-12-06}
-      - {url: https://docs.nvidia.com/deploy/cuda-compatibility/index.html, title: CUDA Compatibility, read: 2026-12-06}
-      - {url: https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html, title: CUDA minor version compatibility, read: 2026-12-06}
-      - {url: https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/cuda-platform.html, title: CUDA Programming Guide (the CUDA platform), read: 2026-12-06}
-      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/version-locking.html, title: Driver Installation Guide (Version locking; the repository's driver packages), read: 2026-12-06}
+      - {url: https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html, title: CUDA Toolkit release notes (13.5; CUDA Toolkit and Corresponding Driver Branch; 13.5 R620), read: 2026-12-10}
+      - {url: https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html, title: CUDA Installation Guide for Linux (v13.5; the FAQ and appendix tail not read), read: 2026-12-10}
+      - {url: https://docs.nvidia.com/cuda/archive/12.3.2/cuda-installation-guide-linux/index.html, title: CUDA 12.3.2 Installation Guide (system requirements and compilers; an archived edition not tied to the branch), read: 2026-12-06}
+      - {url: https://docs.nvidia.com/deploy/cuda-compatibility/index.html, title: CUDA Compatibility, read: 2026-12-10}
+      - {url: https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html, title: CUDA minor version compatibility, read: 2026-12-10}
+      - {url: https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/cuda-platform.html, title: CUDA Programming Guide (the CUDA platform), read: 2026-12-10}
+      - {url: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/version-locking.html, title: Driver Installation Guide 620 (Version locking; the repository's driver packages), read: 2026-12-10}
     requirements:
       - id: network-repo
         text: 'Network repository on Ubuntu: install cuda-keyring, apt update, install the packages.'
@@ -38,12 +40,10 @@ upstreams:
         finding: nvidia F12
         until: 2027-01-05
       - id: driver-bound
-        text: 'cuda-toolkit-<major> is a moving metapackage (13.5 now) and follows past the driver''s CUDA release (13.0 for R580): "Applications that compile device code to PTX will not work on older drivers".'
+        text: '"Applications that compile device code to PTX will not work on older drivers": cuda-toolkit-<major> is a moving metapackage that follows past the driver''s CUDA release, so the role installs the release the driver branch ships with (cuda-toolkit-13-5 for R620, in the repository at 13.5.1), not the metapackage (nvidia F11, closed by cuda_version).'
         source: https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html
         code: [roles/nvidia_cuda/defaults/main.yml#cuda_version, roles/nvidia_versions/defaults/main.yml#nvidia_driver_cuda_release]
-        verdict: open
-        finding: nvidia F11
-        until: 2027-01-05
+        verdict: conforms
     assumptions:
       - id: keyring-source
         kind: config-path
@@ -52,6 +52,6 @@ upstreams:
         code: [roles/package_repos/defaults/main.yml#package_repos_cuda_keyring_file, roles/package_repos/defaults/main.yml#package_repos_cuda_source_file]
       - id: toolkit-metapackage
         kind: other
-        text: cuda-toolkit-13 depends on the newest cuda-toolkit-13-<minor> (13.5.0-1 now).
-        source: "observed: apt-cache policy cuda-toolkit-13, Ubuntu 24.04"
+        text: cuda-toolkit-13 depends on the newest cuda-toolkit-13-<minor> (13.5.1-1 now); cuda-toolkit-13-5, R620's release, is in the repository for Ubuntu 24.04 and RHEL 9.
+        source: "observed: the CUDA repository indexes (ubuntu2404 Packages, rhel9 primary), 2026-12-10"
         code: [roles/nvidia_cuda/defaults/main.yml#cuda_version]

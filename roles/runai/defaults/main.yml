@@ -28,10 +28,10 @@ runai_kai_release_name: "kai-scheduler"
 runai_kai_namespace: "kai-scheduler"
 
 # Hard per-pod GPU-memory limits via the gpu-fractioning operator (bundled in the
-# KAI chart). Opt in only. It needs GPU Operator >= v26.7.1 with an r615+ driver
-# container, which the GPU Operator does not pick by default, so the role refuses
-# to run until you have set those yourself (see docs). The default driver is
-# never changed by this role.
+# KAI chart). Opt in only. It needs GPU Operator >= v26.7.1 and an r615+ driver on
+# every GPU node (the DeepOps driver defaults, R620, are; a node kept on an older
+# branch is not), so the role refuses to run until both hold (see docs). The driver
+# is never changed by this role.
 runai_kai_gpu_fractioning: false
 runai_gpu_operator_min_version: "v26.7.1"
 runai_gpu_fractioning_min_driver_major: 615

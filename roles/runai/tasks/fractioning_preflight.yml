@@ -35,7 +35,7 @@
       - runai_driver_majors | min >= runai_gpu_fractioning_min_driver_major
     fail_msg: >-
       GPU memory fractioning needs driver r{{ runai_gpu_fractioning_min_driver_major }} or newer on every
-      GPU node (found majors: {{ runai_driver_majors }}). The GPU Operator does not pick it by default: set
-      gpu_operator_driver_version to an r{{ runai_gpu_fractioning_min_driver_major }} release (with
-      gpu_operator_preinstalled_nvidia_software: false) or install such a host driver, then rerun. See docs/k8s-cluster/runai.md.
+      GPU node (found majors: {{ runai_driver_majors }}). Move the older nodes to such a branch
+      (nvidia_driver_branch for a host driver, gpu_operator_driver_version for the GPU Operator's;
+      the DeepOps defaults are R620), then rerun. See docs/k8s-cluster/runai.md.
     quiet: true

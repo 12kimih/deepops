@@ -174,7 +174,9 @@ at the minimums in `roles/runai` (`runai_gpu_operator_min_version`, `runai_gpu_f
   was replaced or reinstalled, include it in the run or add `--flush-cache`.
 - **Open vs proprietary NVIDIA kernel modules matter per GPU generation.**
   Turing and newer support the open kernel modules; older GPUs (e.g. Pascal)
-  need `nvidia_driver_kernel_modules: proprietary`. A wrong choice
+  need `nvidia_driver_kernel_modules: proprietary` on `nvidia_driver_branch: "580"`,
+  the last branch for them (the default R620 ships open modules only, and the
+  role refuses it on such a host). A wrong choice
   produces `nvidia-smi: No devices were found` after a clean-looking install.
   See `skills/diagnose-driver-install/`.
 - **Kubernetes playbooks fail on syntax/imports if `submodules/kubespray` is
