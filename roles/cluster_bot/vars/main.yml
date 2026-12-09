@@ -22,6 +22,8 @@ _cluster_bot_config: "{{ _cluster_bot_etc }}/config.json"
 _cluster_bot_tokens: {bot: "{{ _cluster_bot_etc }}/bot.token", app: "{{ _cluster_bot_etc }}/app.token"}
 _cluster_bot_home: "{{ system_accounts[cluster_bot_user].home }}"
 _cluster_bot_unit: cluster-bot.service
+# The host's systemd (Ansible's systemd fact; 0 unknown): what its units may say.
+_cluster_bot_systemd_version: "{{ ansible_facts.systemd.version | default(0) | int }}"
 _cluster_bot_github_key: "{{ _cluster_bot_etc }}/github-app.pem"
 _cluster_bot_known_hosts: "{{ _cluster_bot_etc }}/known_hosts"
 # The Slack app manifest, generated at deploy from the subcommand table

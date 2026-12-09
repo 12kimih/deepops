@@ -437,12 +437,14 @@ not answered for two days (the check failing or not running).
    lacks a setting says which, by name; without both tokens the bot is installed but
    stopped. Invite the app to every channel `slack_channels` names: it posts and pins in them and keeps their guides.
 
-A bot that cannot start fails visibly instead of looping. A config it cannot use or a
-token Slack refuses exits at once with status 78 and is not restarted. Any other failure
-is restarted with a growing delay (30 s up to 5 min), at most 6 starts an hour. After that
-the unit stays failed and `HostSystemdUnitFailed` names it. `journalctl -u cluster-bot`
-says why; once that is fixed, `systemctl reset-failed cluster-bot` and a deploy (or
-`systemctl start cluster-bot`) start it again.
+A config the bot cannot use or a token Slack refuses exits at once with status 78 and
+is not restarted: the unit stays failed and `HostSystemdUnitFailed` names it;
+`journalctl -u cluster-bot` says why, and once that is fixed a deploy (or `systemctl
+start cluster-bot`) starts it again. Any other failure (Slack unreachable at its start)
+is restarted for as long as it lasts, with no start limit, so it recovers by itself: with
+a growing delay (30 s up to 5 min) on systemd 254 and newer, once a minute on an older
+one (Rocky 9's 252 has no `RestartSteps`). One that keeps coming back shows as
+`HostServiceRestarted`.
 
 Who the bot knows comes from the people roster: `cluster_bot_members` (each person's
 `slack` attribute) and `cluster_bot_admins` (people with the `admin` role).

@@ -3,12 +3,14 @@
 failed one again next round; a held request no approver heard of is withdrawn; a request
 whose apply fails in any way is told as failed; a damaged state file is set aside, never
 written over; a start that cannot succeed exits EX_CONFIG, which the unit does not
-restart, and any other failure is restarted within systemd's start limit."""
+restart, and any other failure is restarted until it passes, with the settings the
+host's systemd knows."""
 
 import configparser
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -16,13 +18,14 @@ from pathlib import Path
 from unittest import mock
 
 import test_handlers  # noqa: F401 - the slack_bolt stand-in, before cluster_bot.app
-from test_admin_command import rendered
+from test_admin_command import SITE
 from test_handlers import CFG, DMs
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
+from ansible_yaml import load, render  # noqa: E402
 from cluster_bot import app, data, onboarding, projects, projects_blocks, state  # noqa: E402
 from cluster_bot.requests import Engine, Feature, Failed  # noqa: E402
 from cluster_tools import slack  # noqa: E402
@@ -343,27 +346,69 @@ class Start(unittest.TestCase):
             with self.assertRaises(slack.Error):
                 self.main(path, slack.Error("Slack auth.test failed: timed out"))
 
-    def test_the_unit_restarts_within_its_start_limit_and_not_on_ex_config(self):
-        unit = configparser.ConfigParser(strict=False, interpolation=None)
-        unit.optionxform = str
-        unit.read_string(rendered("cluster-bot.service.j2"))
-        self.assertEqual(unit["Service"]["Restart"], "on-failure")
-        self.assertEqual(unit["Service"]["RestartPreventExitStatus"].split(), [str(app.EX_CONFIG)])
-        # Start limits are [Unit] settings (systemd.unit(5)); in [Service] systemd ignores them.
-        self.assertNotIn("StartLimitBurst", unit["Service"])
-        burst, interval = int(unit["Unit"]["StartLimitBurst"]), unit["Unit"]["StartLimitIntervalSec"]
-        seconds = {"h": 3600, "min": 60, "s": 1}
-        number = int("".join(c for c in interval if c.isdigit()))
-        within = number * seconds["".join(c for c in interval if c.isalpha()) or "s"]
-        steps = int(unit["Service"]["RestartSteps"])
-        first = int(unit["Service"]["RestartSec"])
-        longest = int(unit["Service"]["RestartMaxDelaySec"].rstrip("min")) * 60
-        # systemd's delays grow from RestartSec to RestartMaxDelaySec over RestartSteps
-        # (exponentially); a failure that persists runs out of starts within the interval.
-        delays = [first * (longest / first) ** (min(n, steps) / steps) for n in range(burst - 1)]
-        self.assertLess(sum(delays), within, "a failure that stays is left failed, never retried for good")
-        self.assertGreater(sum(delays), 5 * 60, "an outage of a few minutes is waited out")
+    def test_the_bot_names_only_what_the_hosts_systemd_knows_and_never_stays_failed(self):
+        """Rocky 9's systemd 252 has no RestartSteps (254): with a start limit of 6 an hour
+        and its flat 30 s, a Slack outage of three minutes at a start left the bot failed
+        until reset-failed."""
+        for version in (252, 254, 257):
+            with self.subTest(version=version):
+                unit = parsed(
+                    unit_text("cluster-bot.service.j2", ansible_facts={"systemd": {"version": version}})
+                )
+                service = unit["Service"]
+                newer = {"RestartSteps", "RestartMaxDelaySec"} & set(service)
+                self.assertEqual(bool(newer), version >= 254, newer)
+                self.assertEqual(service["Restart"], "on-failure")
+                self.assertEqual(service["RestartPreventExitStatus"].split(), [str(app.EX_CONFIG)])
+                self.assertNotIn("StartLimitBurst", service, "start limits are [Unit] settings")
+                # Restarts over a day of failing starts: no window of the start limit holds
+                # its burst of them, so the unit is never left failed.
+                interval = unit["Unit"].get("StartLimitIntervalSec", "10s")
+                burst = int(unit["Unit"].get("StartLimitBurst", "5"))
+                within = seconds(interval)
+                delays = restart_delays(service, 24 * 3600)
+                starts = [sum(delays[:n]) for n in range(len(delays) + 1)]
+                tripped = within and any(starts[i + burst - 1] - starts[i] <= within
+                                         for i in range(len(starts) - burst + 1))  # fmt: skip
+                self.assertFalse(tripped, "a failure that passes is recovered by itself")
+                self.assertGreaterEqual(min(delays), 30, "never a tight loop")
+        unknown = parsed(unit_text("cluster-bot.service.j2"))
+        self.assertNotIn("RestartSteps", unknown["Service"], "no fact: the oldest systemd's settings")
 
+
+VARS = load("roles/cluster_bot/vars/main.yml")
+
+
+def unit_text(name, **more):
+    """A template of the role rendered with its vars, a site's and MORE."""
+    text = (ROOT / "roles/cluster_bot/templates" / name).read_text()
+    return render(text, {**VARS, **SITE, "ansible_facts": {}, **more})
+
+
+def parsed(text):
+    unit = configparser.ConfigParser(strict=False, interpolation=None)
+    unit.optionxform = str
+    unit.read_string(text)
+    return unit
+
+
+def seconds(text):
+    """systemd's time span (one unit) in seconds."""
+    m = re.fullmatch(r"(\d+)\s*(min|s|h)?", text.strip())
+    return int(m[1]) * {"min": 60, "s": 1, "h": 3600, None: 1}[m[2]]
+
+
+def restart_delays(service, total):
+    """The delays before each restart over TOTAL seconds of failing starts: from RestartSec
+    to RestartMaxDelaySec over RestartSteps, exponentially (systemd.service(5)), else flat."""
+    first = seconds(service["RestartSec"])
+    steps = int(service.get("RestartSteps", 0))
+    longest = seconds(service.get("RestartMaxDelaySec", service["RestartSec"]))
+    delays, n = [], 0
+    while sum(delays) < total:
+        delays.append(first * (longest / first) ** (min(n, steps) / steps) if steps else first)
+        n += 1
+    return delays
 
 if __name__ == "__main__":
     unittest.main()
