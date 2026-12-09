@@ -67,12 +67,7 @@ open_ondemand_items: >-
       'edit:/etc/ood/config/nginx_stage.yml', 'edit:/etc/ood/config/ood_portal.sha256sum',
       'edit:/etc/apache2/sites-available/ood-portal.conf', 'edit:/etc/ood/dex/config.yaml']
      + (['file:' ~ open_ondemand_login_map, 'file:' ~ open_ondemand_login_hook] if open_ondemand_login == 'slack' else [])
-     + (['unit:open-ondemand-tls-metrics.timer', 'unit:open-ondemand-tls-metrics.service',
-         'file:/etc/systemd/system/open-ondemand-tls-metrics.timer',
-         'file:/etc/systemd/system/open-ondemand-tls-metrics.service',
-         'file:/usr/local/sbin/open-ondemand-tls-metrics',
-         'file:' ~ node_exporter_prom_dir ~ '/open_ondemand_tls.prom']
-        if open_ondemand_tls_metrics | bool else []) }}
+     + (['file:' ~ tls_expiry_dir ~ '/open_ondemand.json'] if open_ondemand_tls_metrics | bool else []) }}
 # Installed by OOD releases before this role (the jammy build's release package): adopted
 # and removed when the component goes on a host deployed before the record existed.
 open_ondemand_legacy_items:

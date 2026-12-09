@@ -176,10 +176,6 @@ UNRECORDED_WRITES = {
     ): "takes a hand-appended block out of kmod's file, back to what kmod ships: claimed, it would hide the "
     "next hand edit",
     (
-        "open_ondemand",
-        "/etc/systemd/system/open-ondemand-tls-metrics.{{ item.key }}",
-    ): "mapped from the same unit names into open_ondemand_items",
-    (
         "os_updates",
         "/etc/systemd/system/os-updates-metrics.{{ item.key }}",
     ): "mapped from the same unit names into os_updates_items",

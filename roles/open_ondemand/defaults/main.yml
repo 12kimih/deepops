@@ -131,8 +131,8 @@ open_ondemand_data_paths:
   - "{{ open_ondemand_backup_dir }}"
 
 # The certificate's expiry as a node_exporter textfile metric
-# (open_ondemand_tls_cert_not_after_seconds), refreshed daily, so an alert can fire
-# before it lapses.
+# (open_ondemand_tls_cert_not_after_seconds, through roles/tls_expiry), refreshed daily,
+# so an alert can fire before it lapses.
 open_ondemand_tls_metrics: true
 
 # Files OOD's packages own that the role writes itself; dpkg -V may report these as

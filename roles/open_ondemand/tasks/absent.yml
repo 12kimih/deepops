@@ -54,6 +54,12 @@
       {{ ['ondemand', 'ondemand-dex', 'ondemand-nginx', 'ondemand-passenger']
          + open_ondemand_legacy_items | map('regex_replace', '^package:', '') | list }}
 
+# The certificate's expiry goes from the metrics with its declaration.
+- name: Publish the certificate expiry without the portal's
+  ansible.builtin.include_role:
+    name: tls_expiry
+    tasks_from: refresh
+
 # apache2 stays (a dependency other sites may use); undo what present changed in it:
 # Debian's stock ports.conf and default site.
 # On evidence, not on this run's removal: a run that failed after removing the packages
