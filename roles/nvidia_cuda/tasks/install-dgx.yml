@@ -1,18 +1,8 @@
 ---
-- name: DGX | Install CUDA on DGX-1
+# One toolkit for every DGX model: the DGX driver branch's CUDA release (cuda_dgx_version).
+# It used to be chosen by model, and a model it did not name (every DGX OS 7 system)
+# installed nothing yet was recorded present.
+- name: DGX | install the toolkit of the DGX driver's CUDA release
   repo_package:
-    name: "{{ cuda_dgx_override_version | default(cuda_dgx_1_version, true) }}"
+    name: "{{ cuda_dgx_version }}"
     state: present
-  when: ansible_facts.product_name is search("DGX-1")
-
-- name: DGX | Install CUDA on DGX-2
-  repo_package:
-    name: "{{ cuda_dgx_override_version | default(cuda_dgx_2_version, true) }}"
-    state: present
-  when: ansible_facts.product_name is search("DGX-2")
-
-- name: DGX | Install CUDA on DGX A100
-  repo_package:
-    name: "{{ cuda_dgx_override_version | default(cuda_dgx_a100_version, true) }}"
-    state: present
-  when: ansible_facts.product_name is search("DGXA100")

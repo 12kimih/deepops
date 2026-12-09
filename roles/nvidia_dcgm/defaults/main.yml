@@ -5,9 +5,10 @@
 dcgm_state: present
 
 # DCGM 4, built per CUDA major: the one matching the driver branch (NVIDIA's DCGM
-# install guide picks it from the driver's CUDA version; nvidia_driver_cuda_major is
-# that, known before the driver loads). The recommended packages it pulls in carry
-# the diagnostics. The 3.x package supports CUDA 12 at most: on a CUDA 13 driver
+# install guide picks it from the driver's CUDA version; dcgm_driver_cuda_major is
+# that, known before the driver loads: on a DGX the DGX driver branch's, as DGX OS 7
+# ships datacenter-gpu-manager-4-cuda13 with its R580). The recommended packages it
+# pulls in carry the diagnostics. The 3.x package supports CUDA 12 at most: on a CUDA 13 driver
 # `dcgmi diag` stops with "Detected unsupported Cuda version". A driver branch can name
 # the oldest DCGM it works with: R620 "is compatible only with Data Center GPU Manager
 # (DCGM) versions 4.3.x or newer"; the CUDA 13 build starts at 4.4.0 in NVIDIA's
@@ -17,7 +18,7 @@ dcgm_state: present
 # capability below 7.5) on a CUDA 13 driver gets the CUDA 12 build (tasks/main.yml reads
 # the GPUs into _dcgm_cuda_major).
 # https://docs.nvidia.com/datacenter/dcgm/latest/user-guide/getting-started.html
-_dcgm_cuda_major: "{{ nvidia_driver_cuda_major }}"
+_dcgm_cuda_major: "{{ dcgm_driver_cuda_major }}"
 dcgm_pkg_name: "datacenter-gpu-manager-4-cuda{{ _dcgm_cuda_major }}"
 # Removed first: the 3.x series and every DCGM 4 package built for another CUDA major
 # (-cuda12, -cuda12-cublas, -multinode-cuda12, ...; globs, resolved by host_baseline).
@@ -25,11 +26,5 @@ dcgm_other_pkgs: >-
   {{ ['datacenter-gpu-manager', 'datacenter-gpu-manager-config']
      + nvidia_cuda_min_driver_branch | list | map('string') | reject('equalto', _dcgm_cuda_major | string)
        | map('regex_replace', '^', 'datacenter-gpu-manager-4-*cuda') | map('regex_replace', '$', '*') | list }}
-
-# DGX OS ships its own DCGM and the package name differs per release.
-# install-dgx.yml converges on this package and removes the other series.
-dcgm_dgx_pkg_map:
-  "24.04": "datacenter-gpu-manager-4-cuda13"  # DGX OS 7
-dcgm_dgx_pkg_name: "{{ dcgm_dgx_pkg_map[ansible_facts.distribution_version] | default('') }}"
 
 # The CUDA repository that carries DCGM: roles/package_repos (tasks_from: cuda).

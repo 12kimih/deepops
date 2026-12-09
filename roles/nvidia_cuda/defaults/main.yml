@@ -10,15 +10,11 @@ cuda_state: present
 # work on older drivers", https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html).
 cuda_version: "cuda-toolkit-{{ nvidia_driver_cuda_release | replace('.', '-') }}"
 
-# DGX-specific vars may be used to target specific models,
-# because available versions for DGX may differ from the generic repo
-cuda_dgx_1_version: "{{ cuda_version }}"
-cuda_dgx_2_version: "{{ cuda_version }}"
-cuda_dgx_a100_version: "{{ cuda_version }}"
-
-# A specific CUDA package for every DGX model (empty: each model's own above). DGX OS
-# may release at a different cadence than the toolkit repository.
-cuda_dgx_override_version: ""
+# On a DGX (every model alike): the toolkit of the CUDA release the DGX driver branch
+# ships with (nvidia_dgx_cuda_release, roles/nvidia_versions), e.g. cuda-toolkit-13-0
+# for R580. A DGX runs that branch, not nvidia_driver_branch, and the newer toolkit's
+# PTX would not compile on it.
+cuda_dgx_version: "cuda-toolkit-{{ nvidia_dgx_cuda_release | replace('.', '-') }}"
 
 # Should we install the /etc/profile.d/cuda-vars.sh script that will put
 # the CUDA toolkit binaries and libraries in the default environment?

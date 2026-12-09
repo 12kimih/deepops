@@ -253,3 +253,9 @@ retired_settings:
   cachefilesd_cache_tag: nothing (roles/nvidia-dgx never wrote its cachefilesd.conf template); DGX OS's nvidia-conf-cachefilesd package configures cachefilesd on /raid
   cachefilesd_cache_brun: nothing (roles/nvidia-dgx never wrote its cachefilesd.conf template); DGX OS's nvidia-conf-cachefilesd package configures cachefilesd on /raid
   cachefilesd_cache_bcull: nothing (roles/nvidia-dgx never wrote its cachefilesd.conf template); DGX OS's nvidia-conf-cachefilesd package configures cachefilesd on /raid
+  dcgm_dgx_pkg_map: nothing; on a DGX dcgm_pkg_name (roles/nvidia_dcgm) follows the DGX driver branch, nvidia_dgx_driver_branch in roles/nvidia_versions
+  dcgm_dgx_pkg_name: nothing; on a DGX dcgm_pkg_name (roles/nvidia_dcgm) follows the DGX driver branch, nvidia_dgx_driver_branch in roles/nvidia_versions
+  cuda_dgx_1_version: cuda_dgx_version in roles/nvidia_cuda (one toolkit for every DGX model, the DGX driver branch's CUDA release by default)
+  cuda_dgx_2_version: cuda_dgx_version in roles/nvidia_cuda (one toolkit for every DGX model, the DGX driver branch's CUDA release by default)
+  cuda_dgx_a100_version: cuda_dgx_version in roles/nvidia_cuda (one toolkit for every DGX model, the DGX driver branch's CUDA release by default)
+  cuda_dgx_override_version: cuda_dgx_version in roles/nvidia_cuda (one toolkit for every DGX model, the DGX driver branch's CUDA release by default)

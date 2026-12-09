@@ -68,11 +68,13 @@ dgx_os7_system_packages:
 
 dgx_os7_station_package: nvidia-system-station
 
+# The guide's datacenter-gpu-manager-4-cuda13 is roles/nvidia_dcgm's (dcgm_pkg_name, for
+# the DGX driver's CUDA major), which playbooks/nvidia-dgx/nvidia-dgx.yml runs after this
+# role, with the nvidia-dcgm service.
 dgx_os7_driver_packages:
-  - nvidia-driver-580-open
+  - "nvidia-driver-{{ nvidia_dgx_driver_branch }}-open"
   - libnvidia-nscq
   - nvidia-modprobe
-  - datacenter-gpu-manager-4-cuda13
   - nv-persistence-mode
 
 dgx_os7_fabricmanager_packages:
@@ -87,7 +89,6 @@ dgx_os7_imex_packages:
 
 dgx_os7_base_services:
   - nvidia-persistenced.service
-  - nvidia-dcgm.service
 
 dgx_os7_fabricmanager_services:
   - nvidia-fabricmanager.service

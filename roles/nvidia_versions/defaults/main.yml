@@ -82,3 +82,12 @@ nvidia_driver_cuda_release: "{{ nvidia_cuda_release_driver_branch | cuda_release
 # The CUDA major the driver branch serves; packages built per CUDA major
 # (DCGM 4) and the CUDA toolkits follow it.
 nvidia_driver_cuda_major: "{{ nvidia_driver_cuda_release.split('.')[0] | int }}"
+
+# The driver branch NVIDIA's DGX software stacks install, written once: DGX OS 7's
+# nvidia-driver-<branch>-open and the DGX Red Hat guide's nvidia-driver:<branch> module
+# stream (roles/nvidia-dgx). A DGX runs it, not nvidia_driver_branch, so DCGM and the
+# CUDA toolkit there (roles/nvidia_dcgm, roles/nvidia_cuda) follow its CUDA release.
+# upstream: manual https://docs.nvidia.com/dgx/dgx-os-7-user-guide/installing_on_ubuntu.html (the branch in the driver package name)
+nvidia_dgx_driver_branch: "580"
+nvidia_dgx_cuda_release: "{{ nvidia_cuda_release_driver_branch | cuda_release_for_driver(nvidia_dgx_driver_branch) }}"
+nvidia_dgx_cuda_major: "{{ nvidia_dgx_cuda_release.split('.')[0] | int }}"

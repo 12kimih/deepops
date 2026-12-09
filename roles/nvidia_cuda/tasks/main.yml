@@ -1,6 +1,6 @@
 ---
 # One system-wide CUDA toolkit from NVIDIA's repository (present.yml). DGX systems keep
-# DGX OS's own: there it is installed by model, never removed.
+# DGX OS's own: there it is the DGX driver branch's release, never removed.
 - name: Check the component state
   ansible.builtin.assert:
     that: cuda_state in ['present', 'absent', 'kept']
