@@ -1,0 +1,7 @@
+---
+# What adding a repository needs on each family (tasks/repo.yml): gpg to read the signing
+# key's fingerprint; on Debian also python3-debian (ansible.builtin.deb822_repository's
+# library) and ca-certificates (apt's https sources).
+_package_repos_prerequisites:
+  Debian: [ca-certificates, gpg, python3-debian]
+  RedHat: [gnupg2]

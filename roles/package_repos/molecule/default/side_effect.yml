@@ -1,14 +1,18 @@
 ---
-# An earlier run wrote the source and then its `apt update` failed: the source is in
-# place, its index is not. The rerun refreshes on that evidence.
+# Debian: an earlier run wrote the source and then its `apt update` failed: the source is
+# in place, its index is not. The rerun refreshes on that evidence.
+# RHEL family: dnf fetches a repository's metadata when it needs it (dnf.conf(5)
+# metadata_expire, check_config_file_age), so lost metadata is no change of the
+# repository: the rerun changes nothing, and dnf reads the repository again.
 - name: Recover from a failed index refresh
   hosts: all
   become: true
   tasks:
     - name: Find the repository's index files
       ansible.builtin.find:
-        paths: /var/lib/apt/lists
-        patterns: ["deb.nodesource.com_*"]
+        paths: "{{ '/var/lib/apt/lists' if ansible_facts.os_family == 'Debian' else '/var/cache/dnf' }}"
+        patterns: "{{ ['deb.nodesource.com_*'] if ansible_facts.os_family == 'Debian' else ['nodesource-*'] }}"
+        file_type: any
       register: repos_lists
 
     - name: Lose them, as a failed update leaves them
@@ -26,19 +30,41 @@
       vars:
         package_repos_repo: "{{ repos_test_repo }}"
 
-    - name: Check apt knows the repository again
-      ansible.builtin.command:
-        argv: [apt-cache, policy, nodejs]
-      register: repos_policy_again
-      changed_when: false
+    - name: Check apt knows the repository again (Debian)
+      when: ansible_facts.os_family == 'Debian'
+      block:
+        - name: Ask apt where nodejs comes from
+          ansible.builtin.command:
+            argv: [apt-cache, policy, nodejs]
+          register: repos_policy_again
+          changed_when: false
 
-    - name: Check the index came back
-      ansible.builtin.assert:
-        that:
-          - repos_lists.matched > 0
-          - package_repos_changed | bool
-          - repos_policy_again.stdout is search('https://deb.nodesource.com/node_22.x nodistro/main')
-        fail_msg: "{{ repos_policy_again.stdout }}"
+        - name: Check the index came back
+          ansible.builtin.assert:
+            that:
+              - repos_lists.matched > 0
+              - package_repos_changed | bool
+              - repos_policy_again.stdout is search('https://deb.nodesource.com/node_22.x nodistro/main')
+            fail_msg: "{{ repos_policy_again.stdout }}"
+
+    - name: Check dnf reads the repository again (RHEL family)
+      when: ansible_facts.os_family == 'RedHat'
+      block:
+        - name: Ask dnf what installing nodejs takes
+          ansible.builtin.dnf:
+            name: nodejs
+            state: present
+          check_mode: true
+          register: repos_dnf_again
+          changed_when: false  # a question, never a change
+
+        - name: Check the repository is unchanged and read again
+          ansible.builtin.assert:
+            that:
+              - repos_lists.matched > 0
+              - not package_repos_changed | bool
+              - repos_dnf_again.results | select('search', '1nodesource') | list | length == 1
+            fail_msg: "{{ repos_dnf_again.results | default([]) }}"
 
 - name: Remove the repository
   hosts: all
@@ -46,10 +72,11 @@
   tasks:
     # A host that never added a repository has no python3-debian (deb822_repository's
     # library): a removal (nvidia_cuda's of the old graphics-drivers PPA) must not need it.
-    - name: Take away what only adding a repository needs
+    - name: Take away what only adding a repository needs (Debian)
       ansible.builtin.apt:
         name: python3-debian
         state: absent
+      when: ansible_facts.os_family == 'Debian'
 
     - name: Remove it
       ansible.builtin.include_role:
