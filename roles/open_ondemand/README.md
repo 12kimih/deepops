@@ -37,7 +37,8 @@ What it sets up:
   missing (`dpkg -V`), it archives `/etc/ood` and `/var/www/ood` to
   `open_ondemand_backup_dir`, purges the packages and reinstalls them.
 - **Certificate expiry metric.** `open_ondemand_tls_cert_not_after_seconds` is
-  published through node_exporter's textfile directory, daily and on each run.
+  published through node_exporter's textfile directory, daily and on each run, by
+  the collector every role's certificates share (roles/tls_expiry).
 
 **Off means removed** (`open_ondemand_state`, set by a deploy from
 `slurm_install_open_ondemand`; [component state](../../docs/deepops/component-state.md)):
@@ -100,6 +101,6 @@ the portal host.
 | `open_ondemand_overview_title` | `Cluster` |  |
 | `open_ondemand_backup_dir` | `/var/backups/open-ondemand` | Where the role keeps a copy of /etc/ood (and /var/www/ood when it rebuilds a broken install) before changing them. |
 | `open_ondemand_data_paths` | `['{{ open_ondemand_backup_dir }}']` | Data the component never removes, present or absent. |
-| `open_ondemand_tls_metrics` | `true` | The certificate's expiry as a node_exporter textfile metric (open_ondemand_tls_cert_not_after_seconds), refreshed daily, so an alert can fire before it lapses. |
+| `open_ondemand_tls_metrics` | `true` | The certificate's expiry as a node_exporter textfile metric (open_ondemand_tls_cert_not_after_seconds, through roles/tls_expiry), refreshed daily, so an alert can fire before it lapses. |
 | `open_ondemand_managed_conffiles` | `[/etc/ood/config/ood_portal.yml, /etc/ood/config/nginx_stage.yml, /etc/ood/config/ood_portal.sha256sum, /etc/apache2/sites-available/ood-portal.conf, /etc/ood/dex/config.yaml, /etc/ood/dex/dex.db]` | Files OOD's packages own that the role writes itself; dpkg -V may report these as changed. Any other difference in an OOD package fails the run. |
 <!-- END GENERATED: role-variables:open_ondemand -->

@@ -1,62 +1,13 @@
 ---
-- name: Publish the certificate expiry as a metric
+# The portal certificate's expiry as open_ondemand_tls_cert_not_after_seconds and
+# open_ondemand_tls_cert_readable, through the one collector every role's certificates
+# share (roles/tls_expiry). Its declaration is an item of the component, so it goes with
+# the portal or with open_ondemand_tls_metrics. The role's own script and units before it
+# leave as items no longer listed.
+- name: Publish the certificate expiry
+  ansible.builtin.include_role:
+    name: tls_expiry
+  vars:
+    tls_expiry_service: open_ondemand
+    tls_expiry_cert: "{{ open_ondemand_tls_dir }}/fullchain.pem"
   when: open_ondemand_tls_metrics | bool
-  block:
-    - name: Install the certificate metrics command
-      ansible.builtin.copy:
-        src: open-ondemand-tls-metrics
-        dest: /usr/local/sbin/open-ondemand-tls-metrics
-        owner: root
-        group: root
-        mode: "0755"
-
-    - name: Install the certificate metrics units
-      ansible.builtin.copy:
-        dest: "/etc/systemd/system/open-ondemand-tls-metrics.{{ item.key }}"
-        owner: root
-        group: root
-        mode: "0644"
-        content: "{{ item.value }}"
-      loop: "{{ units | dict2items }}"
-      loop_control:
-        label: "{{ item.key }}"
-      vars:
-        units:
-          service: |
-            # Managed by roles/open_ondemand.
-            [Unit]
-            Description=Publish the Open OnDemand certificate expiry as a node_exporter metric
-
-            [Service]
-            Type=oneshot
-            TimeoutStartSec=1min
-            ExecStartPre=/usr/bin/install -d -m 0755 {{ node_exporter_prom_dir }}
-            ExecStart=/usr/local/sbin/open-ondemand-tls-metrics {{ open_ondemand_tls_dir }}/fullchain.pem {{ node_exporter_prom_dir }}
-          timer: |
-            # Managed by roles/open_ondemand.
-            [Unit]
-            Description=Publish the Open OnDemand certificate expiry daily
-
-            [Timer]
-            OnCalendar=daily
-            OnBootSec=5min
-            Persistent=true
-
-            [Install]
-            WantedBy=timers.target
-      register: open_ondemand_tls_units
-
-    - name: Enable the certificate metrics timer
-      systemd_unit:
-        name: open-ondemand-tls-metrics.timer
-        enabled: true
-        state: started
-        daemon_reload: "{{ open_ondemand_tls_units is changed }}"
-
-    # Right away, so a new certificate shows up without waiting a day.
-    - name: Publish the certificate expiry now
-      ansible.builtin.include_role:
-        name: textfile_keep
-        tasks_from: refresh
-      vars:
-        textfile_keep_producers: [{name: open-ondemand-tls-metrics.service, textfile: open_ondemand_tls.prom}]

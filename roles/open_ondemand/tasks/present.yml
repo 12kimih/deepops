@@ -104,3 +104,10 @@
     component_record_action: present
     component_record_version: "{{ open_ondemand_version }}"
     component_record_items: "{{ open_ondemand_items }}"
+
+# open_ondemand_tls_metrics turned off: the declaration went with the record above.
+- name: Publish the certificate expiry without the portal's
+  ansible.builtin.include_role:
+    name: tls_expiry
+    tasks_from: refresh
+  when: not open_ondemand_tls_metrics | bool
