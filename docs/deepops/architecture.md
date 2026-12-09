@@ -223,6 +223,7 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── peer_read
 │   ├── people
 │   ├── people_defaults
+│   ├── platforms
 │   ├── podman
 │   ├── power_policy
 │   ├── prometheus-ipmi-exporter

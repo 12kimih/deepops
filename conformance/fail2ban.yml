@@ -5,11 +5,9 @@
 # jail.d/defaults-debian.conf, its Python source), which are observed: sources.
 upstreams:
   - name: fail2ban
-    pin: roles/fail2ban/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [Ubuntu noble]
-    unaudited: [Ubuntu jammy]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [fail2ban]
     release_notes: https://github.com/fail2ban/fail2ban/releases
     documents:
