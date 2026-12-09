@@ -28,11 +28,14 @@ The run, on the server at the start:
 
   1. says the start in Slack;
   2. cancels the jobs the works need gone;
-  3. carries each work in order (WORKS); a work ends the login sessions it needs ended
-     at the step its own order asks (end_sessions). A work that finds anything
-     unexpected is skipped: nothing is repaired and what it left is put back (Skip). A
-     state nobody can vouch for holds the cluster closed and calls the administrators
-     (Hold);
+  3. carries each work in order (WORKS), each only once what it needs stopped is seen
+     stopped: Slurm is read again and lists none of its jobs running (unstopped), and
+     a work ends the login sessions it needs ended at the step its own order asks
+     (end_sessions), going on only when every one ended. A stop that failed (Slurm
+     silent, scancel refused, a job or a session that outlived its wait) skips the
+     work, as does anything else unexpected: nothing is repaired and what it left is
+     put back (Skip). A state nobody can vouch for holds the cluster closed and calls
+     the administrators (Hold);
   4. finishes: each work's own finish (it follows what is there, not what the run meant
      to do, so it is the same after a work done, a work skipped and a run a reboot
      interrupted), a proof that logins work, then the reservation removed (the cluster
@@ -549,9 +552,12 @@ class PrivateDirs:
          is skipped with nothing ended and nothing moved;
       3. every session still open is ended (but of the accounts that keep the shared
          directories): the ones from before step 1 hold the shared view for as long as
-         they live, so none may outlive the switch;
+         they live, so none may outlive the switch. When one does (loginctl silent or
+         refused, processes that outlive the kill), the settings are taken back and the
+         work is skipped with nothing moved;
       4. each person's own entries are renamed into their instance; a session opened
-         meanwhile sees them appear.
+         meanwhile sees them appear. A work cut short before every entry was gone
+         through (an error, a fault) takes the settings back too.
 
     A whole tree under a top-level entry moves by that one rename (a workspace of
     thousands of files, its virtual environments and git worktrees): in the person's
@@ -631,17 +637,26 @@ class PrivateDirs:
         # switch that did not take would leave every person's entries out of their sight.
         if not [u for u in run.cfg.get("login_users") or [] if u not in self.work["excluded"]]:
             raise Skip("no login to prove it with (the window's login_users, none of them excluded)")
+        # The settings stay only with every entry gone through: a work cut short (a
+        # session that did not end, an error, a fault) takes them back, so no login
+        # opens on an instance its entries never reached.
+        activated = through = False
         try:
             private_dirs.check_parents(self.work["paths"], self.parent)
             run.began(self.label)
             wrote = private_dirs.activate(self.work["conf_file"], self.work["conf_text"])
+            activated = True
             wrong = self.unproven(run)
             if wrong:
                 if wrote:
-                    private_dirs.deactivate(self.work["conf_file"])
                     run.ended(self.label)
                 raise Skip("; ".join(wrong))
-            run.end_sessions(self.work["excluded"])
+            # A session left open keeps the shared view while its entries would move out
+            # of it: nothing moves unless every one ended.
+            if not run.end_sessions(self.work["excluded"]):
+                raise Skip(
+                    "not every login session ended (the notes say whose): nothing moved, the settings taken back"
+                )
             moved = private_dirs.migrate(
                 self.work["paths"],
                 self.work["excluded"],
@@ -650,6 +665,7 @@ class PrivateDirs:
             )
             run.host.log(f"{self.label}: {len(moved['moved'])} entries moved into their owners' instances")
             run.ended(self.label)
+            through = True
             for path in moved["blocked"]:
                 run.note(f"{self.label}: {path} stays in the shared directory (the instance has the name)")
             for path, why in moved["failed"]:
@@ -665,6 +681,9 @@ class PrivateDirs:
                 )
         except (OSError, CannotRun) as e:
             raise Skip(str(e)) from None
+        finally:
+            if activated and not through:
+                private_dirs.deactivate(self.work["conf_file"])
 
     def finish(self, run):
         pass
@@ -846,6 +865,21 @@ class Run:
             self.host.sleep(POLL)
         self.note("jobs were still ending when the works began")
 
+    def unstopped(self, need):
+        """Why the jobs NEED covers (ALL, or paths) are not known to be gone, "" when they
+        are: Slurm read now and listing none of them running. A rehearsal has no jobs."""
+        if not need or self.rehearsal:
+            return ""
+        jobs = self.jobs()
+        if jobs is None:
+            return "Slurm did not answer: whether its jobs still run is not known"
+        ids = sorted({j for ids in affected(jobs, need, float("-inf")).values() for j in ids}, key=int)
+        if not ids:
+            return ""
+        where = "" if need == ALL else f" under {', '.join(need)}"
+        listed = ", ".join(ids[:10]) + (f" and {len(ids) - 10} more" if len(ids) > 10 else "")
+        return f"{len(ids)} jobs still run{where} ({listed})"
+
     def reservation(self):
         if self.rehearsal:
             return {}
@@ -895,14 +929,17 @@ class Run:
         opened meanwhile is another group and goes on. A person's systemd manager given
         less time to stop than its processes took (Ubuntu's user@.service: 5 s) is left
         failed by this ending of it (2026-12-09: two people's, HostUserManagersFailed
-        for 4 h): once their processes are gone, that failure is cleared, and said."""
+        for 4 h): once their processes are gone, that failure is cleared, and said.
+
+        Whether every session it was to end ended: False when loginctl did not list who
+        is logged in, an end was refused, or processes outlived the kill (each noted)."""
         if self.rehearsal:
-            return
+            return True
         mine, first = self.host.own_user(), self.host.first_uid()
         users = self.host.logged_in()
         if users is None:
             self.note("loginctl did not list who is logged in: no login session was ended")
-            return
+            return False
         ended, failed, groups = [], [], {}
         for uid, login in users:
             if uid < first or login in keep or uid == mine:
@@ -922,7 +959,7 @@ class Run:
             left = [u for u in ended if any(self.host.populated(g, i) for g, i in groups[u].items())]
             if not left:
                 self.clear_managers(users, ended)
-                return
+                return not failed
             if self.host.now() >= deadline and not killed:
                 for login in left:
                     for group, inode in groups[login].items():
@@ -932,7 +969,7 @@ class Run:
             if self.host.now() >= deadline:
                 self.note(f"processes of ended login sessions were still running: {', '.join(left)}")
                 self.clear_managers(users, [u for u in ended if u not in left])
-                return
+                return False
             self.host.sleep(1)
 
     def clear_managers(self, users, logins):
@@ -976,13 +1013,20 @@ class Run:
         self.save()
 
     def carry(self):
-        """Each work in order; [(label, why)] of the one skipped. Hold passes up."""
+        """Each work in order; [(label, why)] of the one skipped. Hold passes up. A work
+        is carried only once Slurm, read again, lists none of the jobs it needs gone
+        running: the cancel at the start may have failed, been refused, or left jobs
+        still ending, and a work that went on regardless would move a directory under a
+        running job."""
         for work in self.works:
             if work.done(self):
                 self.host.log(f"{work.label}: done already")
                 continue
             self.step(f"work {work.label}")
             try:
+                running = self.unstopped(work.needs()["jobs"])
+                if running:
+                    raise Skip(f"not carried: {running}")
                 work.carry(self)
             except Skip as e:
                 self.host.log(f"{work.label}: skipped: {e}")
@@ -1033,13 +1077,19 @@ class Run:
 
     def works_now(self, finish_only=False):
         """The works and the finish: the armed run's second half, or an administrator's
-        command. Never carries a work twice: a run interrupted after the works began
-        only finishes, as does one asked to (FINISH_ONLY)."""
+        command (the start's cancel first, when it never ran). Never carries a work
+        twice: a run interrupted after the works began only finishes, as does one asked
+        to (FINISH_ONLY)."""
         resumed = finish_only or (self.state["phase"] in ("running", "held") and self.state.get("carried"))
         self.phase("running")
         try:
             skipped = []
             if not resumed:
+                # An administrator's `works` on a window whose start never ran (the host
+                # was down, the timer off: MaintenanceWindowNotRun) stops first what the
+                # works need stopped, as the start would have.
+                if not self.state.get("prepared") and not self.rehearsal:
+                    self.prepare()
                 self.state["carried"] = True
                 self.save()
                 skipped = self.carry()

@@ -68,6 +68,7 @@ class World(mw.Host):
         self.calls, self.logged = [], []
         self.reserved = True
         self.queue = []
+        self.lingering = False  # scancel answers 0 and the jobs run on
         self.sessions = [(999, "svc"), (2001, "alice"), (2002, "bob"), (2003, "admin1")]
         self.mine = None
         self.banners, self.unreadable = True, set()
@@ -148,7 +149,7 @@ class World(mw.Host):
         self.calls.append(argv)
         if argv[0] in self.fail:
             return self.fail[argv[0]], "", "refused"
-        if argv[0] == "scancel":
+        if argv[0] == "scancel" and not self.lingering:
             self.queue = [j for j in self.queue if mw.slurm.address(j) not in argv[1:]]
         elif argv[:2] == ["loginctl", "terminate-user"]:
             self.sessions = [s for s in self.sessions if str(s[0]) != argv[2]]
@@ -621,6 +622,58 @@ class TheRun(Base):
         self.assertFalse([c for c in self.words() if c.startswith("scancel")])
         self.assertTrue([t for c, _, t in chat.posts if c == "#admin" and "Slurm did not answer" in t])
 
+    def test_a_work_is_never_carried_while_its_jobs_may_still_run(self):
+        """2026-12-10: a stop that failed was only noted, and the work went on: a
+        directory renamed away under a running job, and the window recorded done. Before
+        each work Slurm is read again; a work whose jobs it does not list as gone is
+        skipped, and the skip is what the alert reads, not only a line in Slack."""
+        data = str(self.w.dir / "data")
+        for how in ("slurm silent", "scancel refused", "jobs outlive the wait"):
+            with self.subTest(how=how):
+                Path(self.w.dir / "state" / "state.json").unlink(missing_ok=True)
+                self.w.t, self.w.calls, self.w.reserved = mw.when(START), [], False
+                self.w.queue = [job(2, "user2", "2026-12-12T00:00", cwd=f"{data}/alice/exp")]
+                self.w.fail = {"scancel": 1} if how == "scancel refused" else {}
+                self.w.lingering = how == "jobs outlive the wait"
+                if how == "slurm silent":
+                    self.w.queue = None
+                run, chat = self.started([self.move()])
+                run.tick_now()
+                self.assertTrue((self.w.dir / "data" / "alice" / "set.tar").exists(), "nothing moved")
+                self.assertEqual(run.state["phase"], "skipped")
+                self.assertIn("not carried", run.state["why"])
+                self.assertTrue(
+                    [t for c, _, t in chat.posts if c == "#admin" and "Not done: move_to_owners" in t]
+                )
+                prom = Path(run.cfg["textfile"]).read_text()
+                for line in (
+                    'maintenance_window_phase{phase="skipped",window="maintenance"} 1',
+                    f'maintenance_window_work_done{{window="maintenance",work="move_to_owners {data}"}} 0',
+                ):
+                    self.assertIn(line, prom, "what MaintenanceWindowWorkNotDone reads")
+
+    def test_an_administrators_works_after_a_start_that_never_ran_cancels_first(self):
+        """MaintenanceWindowNotRun tells the administrators to run `works`; it went
+        straight to the works, with no job cancelled, and moved a directory under one."""
+        data = str(self.w.dir / "data")
+        self.w.queue = [job(2, "user2", "2026-12-12T00:00", cwd=f"{data}/alice/exp")]
+        self.w.reserved = False
+        run, chat = self.started([self.move()])
+        self.w.t = mw.when(END) + 3600  # the host was down at the start
+        self.assertEqual((run.tick_now(), run.state["phase"]), (0, "idle"))
+        again, _ = self.started([self.move()])
+        self.assertEqual(again.works_now(), 0)
+        self.assertEqual([c for c in self.words() if c.startswith("scancel")], ["scancel 2"])
+        self.assertEqual((again.state["phase"], self.w.queue), ("done", []))
+        self.assertTrue((self.w.dir / "home" / "alice" / "from-data" / "alice" / "set.tar").exists())
+        # a rehearsal never cancels, whatever its state says
+        calls = len(self.w.calls)
+        rehearsal, _ = self.started(
+            [self.move()], rehearsal=True, start="2026-12-16T02:00", end="2026-12-16T10:00"
+        )
+        rehearsal.works_now()
+        self.assertEqual([c for c in self.w.calls[calls:] if c[0] != "prove"], [])
+
 
 class Works(Base):
     def test_move_to_owners_is_the_one_module_the_playbook_runs_too(self):
@@ -888,7 +941,10 @@ class Works(Base):
         run, chat = self.started([self.private()])
         with mock.patch.object(private_dirs, "migrate", side_effect=OSError(5, "Input/output error")):
             run.tick_now()
-        self.assertTrue((self.w.dir / "namespace.conf").exists(), "the settings are on")
+        # 2026-12-10: the settings stayed on, and every login opened on an instance its
+        # entries had not reached. Cut short, the work takes them back.
+        self.assertFalse((self.w.dir / "namespace.conf").exists(), "the settings are taken back")
+        self.assertTrue((self.w.dir / "tmp" / "mine.txt").exists(), "the shared view is whole again")
         self.assertEqual(run.state["phase"], "skipped")
         self.assertTrue([t for c, _, t in chat.posts if c == "#admin" and "Not done: private_dirs" in t])
         self.assertIn('maintenance_window_work_done{window="maintenance",work="private_dirs"} 0',
@@ -930,6 +986,29 @@ class Works(Base):
                 self.assertEqual(self.w.told, [(2001, False)] + [(2001, True)] * (seconds > wait))
                 self.assertEqual(
                     run.notes, ["processes of ended login sessions were still running: alice"] if said else []
+                )
+
+    def test_private_dirs_move_nothing_unless_every_session_ended(self):
+        """2026-12-10: loginctl silent or refused, or processes that outlived the kill,
+        were only noted: the entries moved out from under the sessions still open, and
+        the work was recorded done. Each takes the settings back and moves nothing."""
+        for how in ("loginctl silent", "terminate refused", "processes outlive the kill"):
+            with self.subTest(how=how):
+                Path(self.w.dir / "state" / "state.json").unlink(missing_ok=True)
+                self.w.sessions = None if how == "loginctl silent" else [(2001, "alice"), (2003, "admin1")]
+                self.w.fail = {"loginctl": 1} if how == "terminate refused" else {}
+                self.w.dying, self.w.stuck = (
+                    ({2001: 999}, {2001}) if how == "processes outlive the kill" else ({}, set())
+                )
+                run, chat = self.started([self.private()])
+                run.tick_now()
+                self.assertTrue((self.w.dir / "tmp" / "mine.txt").exists(), "nothing moved")
+                self.assertFalse((self.w.dir / "namespace.conf").exists(), "the settings taken back")
+                self.assertEqual(run.state["phase"], "skipped")
+                self.assertIn("not every login session ended", run.state["why"])
+                self.assertIn(
+                    'maintenance_window_work_done{window="maintenance",work="private_dirs"} 0',
+                    Path(run.cfg["textfile"]).read_text(),
                 )
 
     def test_a_manager_left_failed_by_the_ending_is_cleared_once_its_processes_are_gone(self):
