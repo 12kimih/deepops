@@ -542,12 +542,20 @@ def threads(proc_root):
 
 
 def mount_of(proc_root, device):
-    """Where DEVICE (sdb1) is mounted, by /proc/self/mountinfo, or ""."""
+    """Where DEVICE (the kernel's name: sdb1, dm-0) is mounted, by /proc/self/mountinfo,
+    or "". Matched by its device number (/proc/partitions), as a mount's source names
+    an LVM volume or a crypt device by its /dev/mapper name, never dm-N; by the
+    source's name where the number is not listed."""
+    number = ""
+    for line in lines(read(os.path.join(proc_root, "partitions"))):
+        fields = line.split()
+        if len(fields) == 4 and fields[3] == device and fields[0].isdigit():
+            number = f"{fields[0]}:{fields[1]}"
     for line in lines(read(os.path.join(proc_root, "self", "mountinfo"))):
         before, _, after = line.partition(" - ")
-        source = after.split()[1:2]
-        if source and os.path.basename(source[0]) == device:
-            return before.split()[4]
+        fields, source = before.split(), after.split()[1:2]
+        if len(fields) > 4 and (fields[2] == number or source and os.path.basename(source[0]) == device):
+            return fields[4]
     return ""
 
 
