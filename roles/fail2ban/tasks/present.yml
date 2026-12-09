@@ -48,6 +48,16 @@
 - name: Prepare the portal jail
   when: fail2ban_portal_log | length > 0
   block:
+    # The jail counts Dex's refused passwords; a portal that signs in with another
+    # provider (open_ondemand_login slack) has none, and the jail would watch nothing.
+    - name: Refuse a portal jail where the portal takes no password
+      ansible.builtin.assert:
+        that: open_ondemand_login == 'ldap'
+        fail_msg: >-
+          The portal signs in with {{ open_ondemand_login }}, not a password: the portal jail
+          would count nothing. Set fail2ban_portal false.
+        quiet: true
+
     - name: Look for mod_remoteip
       ansible.builtin.stat:
         path: "{{ fail2ban_apache_remoteip }}"
