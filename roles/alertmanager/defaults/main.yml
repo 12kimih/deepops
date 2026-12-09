@@ -16,7 +16,8 @@ alertmanager_slack_api_url: ""
 # before that (alert-notices.service beside Alertmanager, cluster_tools.alert_notices;
 # no cluster bot needed), so every notice stays (owner 2026-11-29). The token's scopes:
 # chat:write, channels:history, groups:history and users:read (and channels:read,
-# groups:read for a channel given by #name). A group that fires again after it resolved
+# groups:read for a channel given by #name): `python3 -m cluster_bot.commands manifest
+# --alerts-only` prints an app of those alone. A group that fires again after it resolved
 # starts a new message. The bot must be a member of the channel, or Slack refuses its
 # posts: invite it, then turn this on. The channel: slack_alert_channel
 # (roles/slack_defaults).

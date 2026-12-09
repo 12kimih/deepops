@@ -398,7 +398,9 @@ need (`cluster_bot.commands.SCOPES`, each with why; a test fails when the code c
 Slack method whose scope is missing). The same file without a deploy:
 `cd roles/cluster_bot/files && python3 -m cluster_bot.commands manifest /cluster cluster-bot [EXTRA SCOPE ...]`
 (`cluster_bot_extra_scopes`: scopes the app keeps for other tools, incoming-webhook when
-Alertmanager posts through the app's webhook).
+Alertmanager posts through the app's webhook). A cluster that only posts alerts runs no
+bot and takes `manifest --alerts-only` instead
+([slurm-monitor.md](slurm-monitor.md#alertmanager)).
 
 The manifest changes the app only when it is imported, so the bot checks what Slack
 granted: `cluster-bot-scopes.service` (`cluster_bot.scopes`, as root, daily, after each

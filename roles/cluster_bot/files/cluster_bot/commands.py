@@ -9,8 +9,10 @@
                                    the bot host's cluster_tools_commands), each with what
                                    its own definition says (COMMAND.summary_ko)
     manifest(command, name)        -> the Slack app manifest (python -m cluster_bot.commands)
+    alerts_manifest(name)          -> the manifest of an app that only posts alerts
     SCOPES, API_SCOPES             the bot token's scopes, each with why, from the Web API
                                    methods the repository calls (a test scans for them)
+    ALERT_SCOPES                   the scopes of an alert-only app (alerts_manifest)
     doc_lines(command)             -> one Markdown line per subcommand, for the docs
 
 Slack slash commands are not namespaced: the most recently installed app's wins, and
@@ -112,6 +114,22 @@ SCOPES = {
     "users:read": "users.lookupByEmail needs it beside users:read.email; the bot's own app (bots.info)",
     "users:read.email": "find a person's Slack member by <login>@<domain> when the roster has no ID",
     "usergroups:read": "find the administrators' user group's ID by its handle (roles/slack_defaults)",
+}
+
+
+# An app that only posts the administrators' alerts (a cluster that runs no cluster bot):
+# Alertmanager through the bot token (alertmanager_slack_bot) and the first notices'
+# keeper beside it (cluster_tools.alert_notices, roles/alertmanager), nothing else. Each
+# scope is one of SCOPES, for the methods those two call (a test runs a round and maps
+# them through API_SCOPES). The read scopes cover a public or a private channel, given by
+# ID or by #name; with an ID, channels:read and groups:read go unused.
+ALERT_SCOPES = {
+    "chat:write": "post the alerts and edit each group's message (Alertmanager); keep each first notice",
+    "channels:history": "read the alert channel's notices and their threads, to keep each first one",
+    "groups:history": "the same for a private channel",
+    "users:read": "the bot's own app (bots.info): which notices are the token's",
+    "channels:read": "find the alert channel's ID by its #name (unused with an ID)",
+    "groups:read": "the same for a private channel",
 }
 
 
@@ -228,22 +246,45 @@ def manifest(command, name="cluster-bot", extra_scopes=()):
     }
 
 
+def alerts_manifest(name="cluster-alerts"):
+    """The manifest of an app that only posts alerts (ALERT_SCOPES): a bot user and its
+    scopes, no slash command, shortcut, events, interactivity or Socket Mode (nothing
+    listens); every other setting as Slack creates an app, stated, so an import changes
+    none. One app per cluster: the notices' records and the tidy's keys name no cluster."""
+    return {
+        "display_information": {"name": name},
+        "features": {"bot_user": {"display_name": name, "always_online": False}},
+        "oauth_config": {"scopes": {"bot": sorted(ALERT_SCOPES)}, "pkce_enabled": False},
+        "settings": {
+            "org_deploy_enabled": False,
+            "socket_mode_enabled": False,
+            "is_mcp_enabled": False,
+            "token_rotation_enabled": False,
+        },
+    }
+
+
 def doc_lines(command):
     """One Markdown line per subcommand, for the user docs."""
     return [f"- `{command} {s.name}`: {s.en}" for s in SUBCOMMANDS]
 
 
+USAGE = (
+    "usage: python -m cluster_bot.commands manifest /COMMAND [APP NAME [EXTRA SCOPE ...]]"
+    " | manifest --alerts-only [APP NAME] | docs /COMMAND"
+)
+
+
 def main(argv=None):
     """python -m cluster_bot.commands manifest /COMMAND [APP NAME [EXTRA SCOPE ...]] |
-    docs /COMMAND: the manifest (JSON, which Slack's manifest editor takes) or the doc
-    lines."""
+    manifest --alerts-only [APP NAME] | docs /COMMAND: the manifest (JSON, which Slack's
+    manifest editor takes), the alert-only app's (alerts_manifest), or the doc lines."""
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:2] == ["manifest", "--alerts-only"] and len(argv) <= 3:
+        print(json.dumps(alerts_manifest(*argv[2:]), indent=2))
+        return 0
     if len(argv) < 2 or argv[0] not in ("manifest", "docs") or not argv[1].startswith("/"):
-        print(
-            "usage: python -m cluster_bot.commands manifest /COMMAND [APP NAME [EXTRA SCOPE ...]]"
-            " | docs /COMMAND",
-            file=sys.stderr,
-        )
+        print(USAGE, file=sys.stderr)
         return 2
     if argv[0] == "manifest":
         name = argv[2] if len(argv) > 2 else "cluster-bot"

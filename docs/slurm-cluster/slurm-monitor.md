@@ -385,6 +385,10 @@ Slack, create an incoming webhook and set (vaulted) in `config/`:
 alertmanager_slack_api_url: "https://hooks.slack.com/services/..."
 ```
 
+An app's incoming webhook posts to the channel chosen when it was created, whatever
+channel Alertmanager names: create it on `slack_alert_channel`, the channel the cluster
+bot's tidy and the docs take for the alerts.
+
 A known long issue (a node waiting for a part, a fix waiting for a maintenance window)
 is acknowledged in the config, not with a silence made by hand nor a longer interval:
 
@@ -420,7 +424,7 @@ Prometheus (alerts, federation, remote write): queries, recording rules and the
 dashboards never see it, so none of them changes.
 
 With `alertmanager_slack_bot: true` alerts go through the cluster's Slack bot
-(`slack_bot_token`, scope `chat:write`, invited to the channel) instead of the webhook:
+(`slack_bot_token`, invited to the channel) instead of the webhook:
 a group's one message is edited as it changes, so a resolved alert turns it green
 instead of posting a second message, and every later notice goes into its thread as sent.
 The first notice, which the edit replaces and Alertmanager posts nowhere else, is copied
@@ -430,7 +434,24 @@ role runs beside Alertmanager while `alertmanager_slack_bot` is on
 token in a file only root reads), so the thread holds every notice. It needs nothing of
 the cluster bot: a cluster whose Slack app only posts alerts keeps every first notice
 too. One edited before the service reached it (the service down meanwhile) is said in
-its journal (`journalctl -u alert-notices`). A group that
+its journal (`journalctl -u alert-notices`).
+
+The token needs `chat:write` (Alertmanager posts and edits; the service keeps the first
+notice), `channels:history` and `groups:history` (the channel's notices and threads, public
+or private), `users:read` (`bots.info`: which notices are the token's own) and, for a
+channel given by `#name`, `channels:read` and `groups:read` (`cluster_bot.commands`
+`ALERT_SCOPES`). The cluster bot's manifest holds them all. For a cluster whose Slack app
+only posts alerts, the manifest of exactly those, with no slash command, events or Socket
+Mode (nothing listens, so no app-level token):
+
+```bash
+cd roles/cluster_bot/files
+PYTHONPATH=../../cluster_tools_lib/files python3 -m cluster_bot.commands manifest --alerts-only <cluster>-alerts
+```
+
+Create the app from it (or import it into the existing one), install it, set its bot
+token as `slack_bot_token` (vaulted) and invite it to the channel. Use one Slack app per
+cluster ([multi-cluster.md](../deepops/multi-cluster.md#slack-alerts-from-several-clusters)). A group that
 fires again after it resolved starts a new message, so an alert must not resolve on a
 missed scrape: every alert but `Watchdog` has `keep_firing_for`, `15m` but where said
 below (Prometheus keeps it firing that long after its condition last held;
