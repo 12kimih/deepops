@@ -142,3 +142,6 @@ slurm_node_access_items: >-
 # packages are built against (slurm_deb_lua_dev, liblua5.4-dev: lua5.4 and its luac5.4).
 _slurm_lua_package: "{{ slurm_deb_lua_dev | regex_replace('^lib(lua[0-9.]+)-dev$', '\\1') if ansible_facts.os_family == 'Debian' else 'lua' }}"
 _slurm_luac: "{{ slurm_deb_lua_dev | regex_replace('^liblua([0-9.]+)-dev$', 'luac\\1') if ansible_facts.os_family == 'Debian' else 'luac' }}"
+# The digest of the namespace.yaml slurmd last started with on a compute node
+# (tasks/compute.yml): a node whose record differs restarts slurmd when it runs no job.
+slurm_namespace_applied_file: "{{ deepops_state_dir }}/slurmd-namespace.sha256"
