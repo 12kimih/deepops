@@ -249,3 +249,7 @@ retired_settings:
   cachefilesd_enabled: nothing (the cachefilesd role is retired, 2026-12, unused and never verified); FS-Cache for NFS needs the fsc mount option and a cachefilesd the site configures
   dns_config_servers: dns_resolver_upstreams in roles/dns_resolver (the dns-config role is retired, 2026-12, for it stopped systemd-resolved under running containers, whose copied resolv.conf points at its stub)
   dns_config_search: nothing (the dns-config role is retired, 2026-12); search domains come from the host's network configuration (netplan nameservers.search), which systemd-resolved reads
+  cachefilesd_cache_dir: nothing (roles/nvidia-dgx never wrote its cachefilesd.conf template); DGX OS's nvidia-conf-cachefilesd package configures cachefilesd on /raid
+  cachefilesd_cache_tag: nothing (roles/nvidia-dgx never wrote its cachefilesd.conf template); DGX OS's nvidia-conf-cachefilesd package configures cachefilesd on /raid
+  cachefilesd_cache_brun: nothing (roles/nvidia-dgx never wrote its cachefilesd.conf template); DGX OS's nvidia-conf-cachefilesd package configures cachefilesd on /raid
+  cachefilesd_cache_bcull: nothing (roles/nvidia-dgx never wrote its cachefilesd.conf template); DGX OS's nvidia-conf-cachefilesd package configures cachefilesd on /raid

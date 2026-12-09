@@ -3,8 +3,3 @@
   ansible.builtin.apt:
     update_cache: true
   when: ansible_facts.distribution == 'Ubuntu'
-
-- name: Restart cachefilesd
-  ansible.builtin.service:
-    name: cachefilesd
-    state: restarted
