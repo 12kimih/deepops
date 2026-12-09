@@ -494,6 +494,25 @@ class Journal(unittest.TestCase):
             1.0,
         )
 
+    def test_a_logical_volume_has_its_mount(self):
+        """jbd2 names the kernel's device (dm-0); mountinfo names an LVM volume by its
+        /dev/mapper name: the mountpoint was always empty there."""
+        h = self.host(IDLE)
+        mountinfo = h.d / "proc" / "self" / "mountinfo"
+        mountinfo.write_text(MOUNTINFO + "120 29 253:0 / /scratch rw,relatime shared:60 - ext4 "
+                             "/dev/mapper/vg0-scratch rw\n")  # fmt: skip
+        (h.d / "proc" / "partitions").write_text(
+            "major minor  #blocks  name\n\n   8       16  1000000 sdb\n   8       17   999000 sdb1\n"
+            " 253        0  5000000 dm-0\n"
+        )
+        h.thread(901, "jbd2/dm-0-8", "D", LOG)
+        found, _ = self.values(h)
+        key = prom.key(
+            "host_evidence_journal_wait_ratio", device="dm-0", mountpoint="/scratch", waits_on="the disk"
+        )
+        self.assertEqual(found[key], 1.0)
+        self.assertEqual(he.mount_of(str(h.d / "proc"), "sdb1"), "/home", "a partition still by its name")
+
 
 def outside(values):
     return {(dict(labels)["user"], dict(labels)["process"]): v
