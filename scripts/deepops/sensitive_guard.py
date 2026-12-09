@@ -96,10 +96,15 @@ def blob(sha: str) -> bytes:
 
 
 def mapping_keys(path: Path, variable: str) -> list[str]:
-    """Direct keys of a top-level block mapping `variable:`; nested mappings are skipped."""
+    """Direct keys of a top-level block mapping `variable:`; nested mappings are skipped.
+    `variable: {}` is an empty mapping (a roster before its first person): no keys. A
+    variable the file lacks, or a block with no keys, is an error: a misspelt name would
+    otherwise guard nothing in silence."""
     keys, inside, indent = [], False, None
     for line in path.read_text().splitlines():
         if not inside:
+            if re.fullmatch(rf"{re.escape(variable)}:\s*\{{\s*\}}\s*(#.*)?", line):
+                return []
             inside = re.fullmatch(rf"{re.escape(variable)}:\s*", line) is not None
             continue
         if line.strip() == "" or line.lstrip().startswith("#"):
