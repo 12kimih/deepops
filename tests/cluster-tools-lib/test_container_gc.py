@@ -80,6 +80,9 @@ class Paths(unittest.TestCase):
 class Collect(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        # A month on: a file's change time (when the test made it) counts as a use too
+        # (cluster_tools.cleanup), so the stores are aged from then.
+        self.now = time.time() + 30 * DAY
         self.root = Path(self.tmp.name)
         self.stores = self.root / "stores"
         self.stores.mkdir()
@@ -103,7 +106,7 @@ class Collect(unittest.TestCase):
         path = self.stores / str(ME)
         (path / "overlay").mkdir(parents=True)
         (path / "storage.lock").write_text("")
-        old = time.time() - age_days * DAY
+        old = self.now - age_days * DAY
         for p in (path / "overlay", path / "storage.lock", path):
             os.utime(p, (old, old))
         return path
@@ -120,7 +123,7 @@ class Collect(unittest.TestCase):
 
     def test_a_recent_store_stays(self):
         path = self.store(2)
-        lines, ok = gc.run(self.cfg, proc_root=self.proc)
+        lines, ok = gc.run(self.cfg, now=self.now, proc_root=self.proc)
         self.assertTrue(ok and path.exists() and (path / "storage.lock").exists())
         self.assertEqual(
             self.metrics(lines)[prom.key("container_storage_gc_removed", store="podman", reason="unused")],
@@ -135,7 +138,7 @@ class Collect(unittest.TestCase):
         path = self.store(20)
         path.chmod(0o700)
         before = path.stat()
-        lines, ok = gc.run(self.cfg, proc_root=self.proc)
+        lines, ok = gc.run(self.cfg, now=self.now, proc_root=self.proc)
         self.assertTrue(ok)
         self.assertEqual(list(path.iterdir()), [])
         after = path.stat()
@@ -151,7 +154,7 @@ class Collect(unittest.TestCase):
         path.mkdir()
         os.utime(path, (1, 1))
         self.cfg["max_used_percent"] = 0
-        lines, ok = gc.run(self.cfg, proc_root=self.proc)
+        lines, ok = gc.run(self.cfg, now=self.now, proc_root=self.proc)
         self.assertTrue(ok and path.exists())
         got = self.metrics(lines)
         for reason in ("unused", "full"):
@@ -174,8 +177,8 @@ class Collect(unittest.TestCase):
     def test_a_store_only_read_is_in_use(self):
         # enroot imports again from its cached layers without writing them.
         path = self.store(20)
-        os.utime(path / "storage.lock", (time.time(), time.time() - 20 * DAY))
-        gc.run(self.cfg, proc_root=self.proc)
+        os.utime(path / "storage.lock", (self.now, self.now - 20 * DAY))
+        gc.run(self.cfg, now=self.now, proc_root=self.proc)
         self.assertTrue((path / "storage.lock").exists())
 
     def test_where_reads_are_not_recorded_no_store_goes_as_unused_and_the_run_says_so(self):
@@ -185,16 +188,16 @@ class Collect(unittest.TestCase):
         unused and the metric says so (its alert reads it). A user who left still loses it."""
         path = self.store(20)
         noatime = lambda path, clock: (False, f"{path} is mounted noatime: reads are not recorded")  # noqa: E731
-        lines, ok = gc.run(self.cfg, proc_root=self.proc, clock_known=noatime)
+        lines, ok = gc.run(self.cfg, now=self.now, proc_root=self.proc, clock_known=noatime)
         self.assertTrue(ok, "the rest of the run went: the clock has its own alert, not staleness")
         self.assertTrue((path / "storage.lock").exists())
         got = self.metrics(lines)
         self.assertEqual(got[prom.key("container_storage_gc_removed", store="podman", reason="unused")], "0")
         self.assertEqual(got[prom.key("container_storage_gc_clock_known", store="podman")], "0")
         self.cfg["active_uids"] = [ME + 1]
-        gc.run(self.cfg, proc_root=self.proc, clock_known=noatime)
+        gc.run(self.cfg, now=self.now, proc_root=self.proc, clock_known=noatime)
         self.assertFalse(path.exists(), "a user who left: no clock needed")
-        lines, _ = gc.run(dict(self.cfg, active_uids=None), proc_root=self.proc,
+        lines, _ = gc.run(dict(self.cfg, active_uids=None), now=self.now, proc_root=self.proc,
                           clock_known=lambda path, clock: (True, "relatime"))  # fmt: skip
         self.assertEqual(
             self.metrics(lines)[prom.key("container_storage_gc_clock_known", store="podman")], "1"
@@ -204,7 +207,7 @@ class Collect(unittest.TestCase):
         """The one switch of every rule that takes something (cluster_tools.enforcement):
         report removes nothing, says what it would remove, and remove() itself refuses."""
         path = self.store(20)
-        lines, ok = gc.run(dict(self.cfg, mode="report"), proc_root=self.proc)
+        lines, ok = gc.run(dict(self.cfg, mode="report"), now=self.now, proc_root=self.proc)
         self.assertTrue(ok and (path / "storage.lock").exists())
         got = self.metrics(lines)
         self.assertEqual(got[prom.key("container_storage_gc_due", store="podman", reason="unused")], "1")
@@ -213,7 +216,7 @@ class Collect(unittest.TestCase):
         with self.assertRaises(gc.enforcement.NotEnforced):
             gc.remove(str(path), ME, False, False, "report")
         self.assertTrue((path / "storage.lock").exists())
-        lines, _ = gc.run(self.cfg, proc_root=self.proc)
+        lines, _ = gc.run(self.cfg, now=self.now, proc_root=self.proc)
         self.assertEqual(self.metrics(lines)[prom.key("container_storage_gc_enforced")], "1")
         self.assertEqual(list(path.iterdir()), [], "enforce, the default: removed")
 
@@ -224,7 +227,7 @@ class Collect(unittest.TestCase):
         theirs = self.stores / ".gc-mine"
         theirs.mkdir(mode=0o755)
         (theirs / "keep").write_text("")
-        lines, ok = gc.run(self.cfg, proc_root=self.proc)
+        lines, ok = gc.run(self.cfg, now=self.now, proc_root=self.proc)
         self.assertTrue(ok)
         self.assertEqual(list(path.iterdir()), [])
         self.assertTrue((theirs / "keep").exists())
@@ -233,7 +236,7 @@ class Collect(unittest.TestCase):
     def test_one_store_that_cannot_move_does_not_stop_the_run(self):
         path = self.store(20)
         with mock.patch.object(gc.os, "rename", side_effect=PermissionError("EPERM")):
-            lines, ok = gc.run(self.cfg, proc_root=self.proc)
+            lines, ok = gc.run(self.cfg, now=self.now, proc_root=self.proc)
         self.assertFalse(ok)
         self.assertTrue((path / "storage.lock").exists())
         self.assertEqual(
@@ -244,7 +247,7 @@ class Collect(unittest.TestCase):
     def test_a_store_in_use_is_never_removed(self):
         path = self.store(20)
         self.running("conmon")
-        lines, _ = gc.run(self.cfg, proc_root=self.proc)
+        lines, _ = gc.run(self.cfg, now=self.now, proc_root=self.proc)
         self.assertTrue((path / "storage.lock").exists())
         self.assertEqual(self.metrics(lines)[prom.key("container_storage_gc_busy", store="podman")], "1")
 
@@ -255,7 +258,7 @@ class Collect(unittest.TestCase):
         self.cfg["stores"][0]["busy"] = ["enroot"]
         path = self.store(20)
         self.running("bash", ["bash", "/usr/bin/enroot", "import", "docker://ubuntu"])
-        lines, _ = gc.run(self.cfg, proc_root=self.proc)
+        lines, _ = gc.run(self.cfg, now=self.now, proc_root=self.proc)
         self.assertTrue((path / "storage.lock").exists())
         self.assertEqual(self.metrics(lines)[prom.key("container_storage_gc_busy", store="podman")], "1")
 
@@ -265,7 +268,7 @@ class Collect(unittest.TestCase):
         self.running("bash", ["-bash"])
         self.running("bash", ["bash", "-c", "make"], pid="4243")
         self.running("vim", ["vim", "notes.txt"], pid="4244")
-        gc.run(self.cfg, proc_root=self.proc)
+        gc.run(self.cfg, now=self.now, proc_root=self.proc)
         self.assertFalse((path / "storage.lock").exists())
 
     def test_program_names(self):
@@ -276,7 +279,7 @@ class Collect(unittest.TestCase):
     def test_a_user_who_left_loses_the_store_for_good(self):
         path = self.store(1)
         self.cfg["active_uids"] = [ME + 1]
-        lines, _ = gc.run(self.cfg, proc_root=self.proc)
+        lines, _ = gc.run(self.cfg, now=self.now, proc_root=self.proc)
         self.assertFalse(path.exists())
         self.assertEqual(
             self.metrics(lines)[prom.key("container_storage_gc_removed", store="podman", reason="left")], "1"
@@ -286,7 +289,7 @@ class Collect(unittest.TestCase):
         path = self.store(20)
         self.cfg["active_uids"] = [ME + 1]
         self.running("python", ["python", "train.py"])
-        lines, _ = gc.run(self.cfg, proc_root=self.proc)
+        lines, _ = gc.run(self.cfg, now=self.now, proc_root=self.proc)
         self.assertTrue((path / "storage.lock").exists())
         self.assertEqual(self.metrics(lines)[prom.key("container_storage_gc_busy", store="podman")], "1")
 
@@ -294,7 +297,7 @@ class Collect(unittest.TestCase):
         path = self.store(1)
         self.cfg["max_used_percent"] = 50
         with mock.patch.object(gc, "used_ratio", side_effect=[0.9, 0.4]):
-            lines, _ = gc.run(self.cfg, proc_root=self.proc)
+            lines, _ = gc.run(self.cfg, now=self.now, proc_root=self.proc)
         self.assertEqual(list(path.iterdir()), [])
         self.assertEqual(
             self.metrics(lines)[prom.key("container_storage_gc_removed", store="podman", reason="full")], "1"
@@ -305,12 +308,12 @@ class Collect(unittest.TestCase):
         other.mkdir()
         (other / "keep").write_text("")
         os.symlink(other, self.stores / str(ME))
-        gc.run(self.cfg, proc_root=self.proc)
+        gc.run(self.cfg, now=self.now, proc_root=self.proc)
         self.assertTrue((other / "keep").exists())
 
     def test_dry_run_changes_nothing(self):
         path = self.store(20)
-        gc.run(self.cfg, dry_run=True, proc_root=self.proc)
+        gc.run(self.cfg, now=self.now, dry_run=True, proc_root=self.proc)
         self.assertTrue((path / "storage.lock").exists())
 
     def test_main_writes_the_textfile(self):

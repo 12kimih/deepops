@@ -5,8 +5,8 @@
     show(...)       what of a person's is due to go, and when (usage storage)
 
 The scratch space is for data in use. What nobody has used for stale_days (by the
-cleanup's clock, cluster_tools.cleanup: by default the later of access and modification
-times) is listed in its owner's list file. A listed unit gets a removal date, grace_days
+cleanup's clock, cluster_tools.cleanup: by default the latest of access, modification and
+change times) is listed in its owner's list file. A listed unit gets a removal date, grace_days
 ahead, and its owner a notice of it; it goes on that date unless it is used before then.
 Without a fill level every listed unit gets its date at once. With one (above_fill, owner
 2026-12-06) dates are given only while the filesystem is fuller than that: to the units

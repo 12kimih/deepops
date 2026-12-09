@@ -152,8 +152,8 @@ removed".
 
 The clock is `scratch_space_purge_clock`:
 
-- `access` (the default): the later of a file's access and modification times. It
-  needs a filesystem that records reads: `relatime` (mount(8); the kernel's
+- `access` (the default): the latest of a file's access, modification and status
+  change times. It needs a filesystem that records reads: `relatime` (mount(8); the kernel's
   `relatime_need_update`) records a read when the access time is not later than the
   modification or change time, or is a day old or more, so a file read every day keeps
   a fresh access time; `strictatime` records every read; `noatime` none. Each run reads
@@ -164,6 +164,11 @@ The clock is `scratch_space_purge_clock`:
 - `modification`: the later of modification and status change times (writes, creation,
   renames, a copy in). Reads never count: data only read goes after the stale period
   however often it is read. It needs no access times.
+
+Both clocks count the status change time, and a directory's last use is its
+modification or change time by either: a move from another filesystem (`mv ~/dataset
+/scratch/...`, `rsync -a`, `cp -a`) keeps the access and modification times the data
+had there, so only the change time says it arrived today.
 
 Over NFS the access clock misses reads: nfs(5), "File timestamp maintenance": "NFS
 clients maintain good performance by caching data, but that means that application
