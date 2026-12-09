@@ -1,2 +1,4 @@
 ---
-dependencies: []
+dependencies:
+  - role: platforms
+    vars: {platforms_role: nvidia-k8s-gpu-feature-discovery}

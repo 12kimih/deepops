@@ -5,11 +5,9 @@
 # sysctl"). The sysctl man pages were read installed; their noble pages are the same text.
 upstreams:
   - name: apt (absent pins and package removal)
-    pin: roles/slurm/defaults/main.yml#slurm_deb_build_images
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: ["24.04"]
-    unaudited: ["22.04"]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [host_baseline]
     release_notes: https://manpages.ubuntu.com/manpages/noble/man5/apt_preferences.5.html
     documents:
@@ -103,11 +101,9 @@ upstreams:
       host_baseline_purge_removed: deepops' own cleanup switch for packages left in dpkg state rc; the purge itself is judged in purge-postrm.
 
   - name: systemd-sysctl and procps sysctl (sysctl.d)
-    pin: roles/slurm/defaults/main.yml#slurm_deb_build_images
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: ["24.04"]
-    unaudited: ["22.04"]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [host_baseline]
     release_notes: https://manpages.ubuntu.com/manpages/noble/man5/sysctl.d.5.html
     documents:

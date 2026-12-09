@@ -2,3 +2,6 @@
 galaxy_info:
   namespace: deepops
   role_name: ai_agent_rules
+dependencies:
+  - role: platforms
+    vars: {platforms_role: ai_agent_rules}

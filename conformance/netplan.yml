@@ -4,11 +4,9 @@
 # "netplan"). The man pages were read installed; their noble pages are the same text.
 upstreams:
   - name: netplan.io
-    pin: roles/netplan/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [Ubuntu noble]
-    unaudited: [Ubuntu jammy]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [netplan]
     release_notes: https://manpages.ubuntu.com/manpages/noble/man8/netplan-apply.8.html
     documents:

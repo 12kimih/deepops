@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: submit_holds}
   - role: deploy_defaults  # submit_holds_disk
   - role: people_defaults  # people_leave_grace_days
   - role: cluster_tools_lib  # cluster_tools.submit_holds
@@ -13,8 +15,3 @@ galaxy_info:
   description: Who may not submit Slurm jobs for now (an end, a disk hard limit), for job_submit.lua
   license: BSD-3-Clause
   min_ansible_version: "2.17"
-  platforms:
-    - name: Ubuntu
-      versions: [jammy, noble]
-    - name: EL
-      versions: ["8", "9"]

@@ -25,8 +25,6 @@ KUBESPRAY_PYTHON="${KUBESPRAY_PYTHON:-3.13}"    # Newest Python the pinned Kubes
 . /etc/os-release
 DEPS_DEB=(git curl sshpass wget)
 DEPS_EL=(git curl python3-libselinux sshpass wget)
-EPEL_VERSION="${VERSION_ID%%.*}"
-EPEL_URL="https://dl.fedoraproject.org/pub/epel/epel-release-latest-${EPEL_VERSION}.noarch.rpm"
 PROXY_FILE="${SCRIPT_DIR}/deepops/proxy.sh"
 
 # Disable interactive prompts from Apt
@@ -57,12 +55,18 @@ as_user() {
 }
 
 # Install software dependencies
+# The provisioning machine runs one of the platforms deepops deploys to
+# (docs/deepops/platforms.md) or anything else with these installed by hand.
 case "$ID" in
-    rhel*|centos*)
-        as_sudo yum -y -q install "${EPEL_URL}"     # EPEL, for sshpass
-        as_sudo yum -y -q install "${DEPS_EL[@]}"
+    rocky)
+        # sshpass is in EPEL, which on Rocky Linux comes from its own extras repository
+        # with CodeReady Builder enabled first (docs.fedoraproject.org/en-US/epel/).
+        as_sudo dnf -y -q install dnf-plugins-core
+        as_sudo dnf config-manager --set-enabled crb
+        as_sudo dnf -y -q install epel-release
+        as_sudo dnf -y -q install "${DEPS_EL[@]}"
         ;;
-    ubuntu*)
+    ubuntu)
         as_sudo apt-get -q update
         as_sudo apt-get -yq install "${DEPS_DEB[@]}"
         ;;
@@ -70,7 +74,7 @@ case "$ID" in
         # Not an error: this branch is an escape hatch. Everything after this
         # case is distro-agnostic, so the run continues and the hard gate on
         # uv bootstrap below reports a genuine missing dependency. Keeping it
-        # non-fatal is what lets Rocky, AlmaLinux, Debian and friends work.
+        # non-fatal is what lets AlmaLinux, Debian and friends work.
         echo "WARNING: no automatic dependency install for OS '${ID}' (ID_LIKE='${ID_LIKE:-none}')" >&2
         echo "If setup fails below, install these manually and re-run:" >&2
         echo "  RPM-based: ${DEPS_EL[*]}" >&2
