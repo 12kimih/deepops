@@ -369,6 +369,22 @@ t = {partition = "cpu", shared = 0, min_mem_per_node = 0}
 check("M11 a CPU-only partition may be taken whole", submit(t), slurm.SUCCESS)
 t = {shared = 0}
 check("M11 modify cannot make a CPU job take a GPU node", modify(t, {partition = "a10-1"}), slurm.ERROR)
+-- Moved by scontrol update into a GPU partition: the job as it will be, as submit sees it.
+check("M12 a --mem=0 CPU job may not move into a GPU partition",
+      modify({partition = "a10-1"}, {partition = "cpu", min_mem_per_node = 0}), slurm.ERROR)
+check("M12 nor one asking --exclusive in the update",
+      modify({partition = "a10-1", shared = 0}, {partition = "cpu"}), slurm.ERROR)
+check("M12 the record does not show --exclusive: the update must say it shares",
+      modify({partition = "a10-1"}, {partition = "cpu", min_mem_per_node = 8000}), slurm.ERROR)
+check("M12 the user reads how", logged("OverSubscribe=yes"), true)
+check("M12 with OverSubscribe=yes it moves",
+      modify({partition = "a10-1", shared = 1}, {partition = "cpu", min_mem_per_node = 8000}), slurm.SUCCESS)
+check("M12 --mem=0 is refused even then",
+      modify({partition = "a10-1", shared = 1}, {partition = "cpu", min_mem_per_node = 0}), slurm.ERROR)
+check("M12 a move into a CPU partition is free",
+      modify({partition = "cpu"}, {partition = "a10-1", min_mem_per_node = 0}), slurm.SUCCESS)
+check("M12 root moves anything",
+      modify({partition = "a10-1"}, {partition = "cpu", min_mem_per_node = 0}, 0), slurm.SUCCESS)
 
 print("== N. tasks may not outnumber GPUs ==")
 t = {gres = "gpu:a10:4", num_tasks = 4}
@@ -507,6 +523,24 @@ t = {gres = "gpu:7"}
 LOG = {}
 check("Q12 root's untyped request gets the type", slurm_job_submit(t, {}, 0), slurm.SUCCESS)
 check("Q12 the type is stamped", t.gres:find("a10", 1, true) ~= nil or (t.tres_per_node or ""):find("a10", 1, true) ~= nil, true)
+-- root's totals are not checked, so they are not pinned either: a split it never
+-- accepted would be cut (9 over 2 nodes as 4 each) and its node count fixed.
+t = {tres_per_job = "gres/gpu:a10=9", min_nodes = 2}
+LOG = {}
+check("Q13 root's uneven total is accepted", slurm_job_submit(t, {}, 0), slurm.SUCCESS)
+check("Q13 its total is kept", t.tres_per_job, "gres/gpu:a10=9")
+check("Q13 no per-node count made up", t.tres_per_node, nil)
+check("Q13 its node count is not pinned", t.max_nodes, nil)
+-- A count of 0 asks for no GPU: a CPU job, no type, not routed to a GPU partition.
+t = {gres = "gpu:0", partition = "cpu"}
+check("Q14 gpu:0 is a CPU job", submit(t), slurm.SUCCESS)
+check("Q14 it keeps its partition", t.partition, "cpu")
+check("Q14 no type stamped", t.gres, "gpu:0")
+t = {tres_per_job = "gres/gpu:a10=0", partition = "cpu"}
+check("Q14 --gpus=a10:0 is a CPU job", submit(t), slurm.SUCCESS)
+check("Q14 not routed to the type's partition", t.partition, "cpu")
+t = {gres = "gpu:a10:0,gpu:h100:0", partition = "cpu"}
+check("Q14 two zero tokens are still read", submit(t), slurm.ERROR)
 
 print("== P. a Lua runtime error rejects instead of failing open ==")
 local broken = setmetatable({}, {__index = function() error("boom") end})

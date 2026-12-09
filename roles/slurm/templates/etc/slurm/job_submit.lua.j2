@@ -173,6 +173,8 @@ end
 -- problem, the reason this file cannot read the request as slurmctld does: a GPU token
 -- of another shape, or GPUs named twice in one field, of which Slurm keeps only the last
 -- count (gres_job_state_validate, src/interfaces/gres.c, sets the count per token).
+-- A token with a count of 0 ("gpu:0", "gres/gpu:a100=0") asks for no GPU: it makes no
+-- GPU job and gives no type.
 local function detect_gpu(job_desc)
     local want, gtype, count, multi = false, nil, 0, false
     for _, key in ipairs(GPU_REQUEST_FIELDS) do
@@ -193,11 +195,13 @@ local function detect_gpu(job_desc)
                             "'%s' names GPUs more than once; Slurm would keep only " ..
                             "the last count", s)
                     end
-                    want = true
-                    if c > count then count = c end
-                    if t ~= nil then
-                        if gtype ~= nil and gtype ~= t then multi = true end
-                        gtype = t
+                    if c > 0 then
+                        want = true
+                        if c > count then count = c end
+                        if t ~= nil then
+                            if gtype ~= nil and gtype ~= t then multi = true end
+                            gtype = t
+                        end
                     end
                 end
             end
@@ -418,7 +422,9 @@ end
 -- A job total is only a number until Slurm places it, and Slurm may split it unevenly
 -- (8 GPUs as 7+1). So once check_gpu_shape accepted it, the job is held to the node
 -- count it was checked for (max_nodes), and a --gpus total becomes the per-node
--- request it stands for.
+-- request it stands for. Not for root, whose jobs check_gpu_shape does not check: a
+-- total it never accepted would be cut to a per-node count (9 GPUs as 9 // 2 = 4 on
+-- each of two nodes) and its node count pinned.
 local function pin_gpu_shape(job_desc)
     if #GPUS_PER_NODE == 0 then return end
     if gpu_count_in(job_desc.gres) or gpu_count_in(job_desc.tres_per_node)
@@ -445,15 +451,21 @@ local function pin_gpu_shape(job_desc)
     job_desc.tres_per_job = table.concat(job_rest, ",")
 end
 
+-- The first partition of a comma-separated list that holds GPUs, or nil.
+local function gpu_partition_in(partition)
+    if not is_nonempty(partition) then return nil end
+    for name in string.gmatch(partition, "[^,]+") do
+        if PARTITION_TO_GPU_TYPE[name] ~= nil then return name end
+    end
+    return nil
+end
+
 -- A CPU-only job may not take a GPU node to itself (GPU_NODES_SHARED): --exclusive in
 -- any form (shared other than 1, OVERSUBSCRIBE=OK) or --mem=0 on any partition that
 -- holds GPUs. PARTITION is where the job will run.
 local function check_cpu_on_gpu_nodes(job_desc, partition)
-    if not GPU_NODES_SHARED or not is_nonempty(partition) then return slurm.SUCCESS end
-    local gpu_partition = nil
-    for name in string.gmatch(partition, "[^,]+") do
-        if PARTITION_TO_GPU_TYPE[name] ~= nil then gpu_partition = name break end
-    end
+    if not GPU_NODES_SHARED then return slurm.SUCCESS end
+    local gpu_partition = gpu_partition_in(partition)
     if gpu_partition == nil then return slurm.SUCCESS end
     if is_set(job_desc.shared, slurm.NO_VAL16) and job_desc.shared ~= 1 then
         slurm.log_user("A CPU-only job may not take a GPU node to itself (--exclusive " ..
@@ -739,7 +751,7 @@ local function job_submit(job_desc, part_list, submit_uid)
         drop_cpu_sizing(job_desc, false)
     end
     route_gpu_job(job_desc, gpu_type)
-    pin_gpu_shape(job_desc)
+    if not admin then pin_gpu_shape(job_desc) end
     return slurm.SUCCESS
 end
 
@@ -803,8 +815,26 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
         local partition = job_desc.partition
         if not is_nonempty(partition) then
             partition = job_rec ~= nil and job_rec.partition or nil
+            return check_cpu_on_gpu_nodes(job_desc, partition)
         end
-        return check_cpu_on_gpu_nodes(job_desc, partition)
+        -- Moved into another partition: the job as it will be is this update's values
+        -- over the record's, as submit saw them whole. The record holds --mem=0
+        -- (min_mem_per_node) but not --exclusive (slurm_lua_job_record_field has no
+        -- sharing field), so a move into a GPU partition says its sharing in the same
+        -- update; a job submitted --exclusive would otherwise take a GPU node whole.
+        local mem = job_desc.min_mem_per_node
+        if mem == nil and job_rec ~= nil then mem = job_rec.min_mem_per_node end
+        local rc = check_cpu_on_gpu_nodes({shared = job_desc.shared, min_mem_per_node = mem}, partition)
+        if rc ~= slurm.SUCCESS then return rc end
+        local gpu_partition = gpu_partition_in(partition)
+        if GPU_NODES_SHARED and gpu_partition ~= nil and not is_set(job_desc.shared, slurm.NO_VAL16) then
+            slurm.log_user("A CPU-only job moves into GPU partition '%s' only with " ..
+                           "OverSubscribe=yes in the same update: its record does not show " ..
+                           "whether it was submitted --exclusive, which would take a GPU " ..
+                           "node to itself.", gpu_partition)
+            return slurm.ERROR
+        end
+        return slurm.SUCCESS
     end
 
     -- The checks at submit saw the job whole. slurmctld hands this hook only part of a
