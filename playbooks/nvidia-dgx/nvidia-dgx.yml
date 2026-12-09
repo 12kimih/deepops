@@ -19,16 +19,11 @@
 # DCGM, which the DGX OS 7 guide installs with the driver, is roles/nvidia_dcgm's on
 # every host: on a DGX the package for the DGX driver branch's CUDA major
 # (nvidia_dgx_driver_branch, roles/nvidia_versions), with its service on the host
-# engine's socket. install_dcgm false leaves DCGM as it is.
-- hosts: all
-  become: true
-  roles:
-    - role: deploy_defaults
-    - role: facts
-    - role: nvidia_dcgm
-      dcgm_state: "{{ 'present' if install_dcgm | bool else 'kept' }}"
-  post_tasks:
-    - name: Record what this play deployed
-      ansible.builtin.include_role:
-        name: component_record
-        tasks_from: sources
+# engine's socket. A DGX needs it whatever the cluster map says (as ngc-ready-server.yml
+# does); install_dcgm false leaves DCGM out.
+- name: Install NVIDIA DCGM
+  import_playbook: ../nvidia-software/nvidia-dcgm.yml
+  when: install_dcgm
+  vars:
+    hostlist: all
+    deepops_phase: require  # this server's GPUs, whatever the cluster map says
