@@ -164,10 +164,13 @@ Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
    major releases (two; Slurm itself allows three since 24.11, see
    [How far one upgrade may go](#how-far-one-upgrade-may-go)).
 2. `slurm-master[0]`: builds and publishes the packages.
-3. Controllers: stops `slurmctld` and `slurmdbd`, then a backup
-   (`slurm-backup@backup.service`: the accounting database, StateSaveLocation and the
-   MUNGE key; `slurm_backup_destinations` must be set), taken with both stopped as
-   upgrades.html prefers (a failed backup starts them again and stops the run), installs, starts `slurmdbd` (the first start of a new
+3. Controllers: stops every `slurmctld` (with HA, both at once: a backup controller
+   left running would take over and keep writing the shared StateSaveLocation), then
+   `slurmdbd`, then a backup on the DbdHost (`slurm-backup@backup.service`: the
+   accounting database, StateSaveLocation and the MUNGE key; `slurm_backup_destinations`
+   must be set), taken with all of them stopped as upgrades.html prefers (a failed
+   backup starts them again and stops the run). Then, one controller at a time, it
+   installs, starts `slurmdbd` on the DbdHost (the first start of a new
    major release converts the database first; the role waits up to
    `slurm_dbd_wait_timeout`) and then `slurmctld`; checks `scontrol version` and
    `ping`, `sinfo`, `sacct`, the accounting cluster and, with the Lua plugin, a

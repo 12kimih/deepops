@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""One accounting database per cluster: slurmdbd and its MariaDB run on the DbdHost
+(roles/slurm_paths slurm_dbd_host, the first slurm-master) and nowhere else. A second
+controller (slurm_enable_ha) runs slurmctld only: with every slurm-master running its
+own MariaDB and slurmdbd, the second one held a database nothing pointed at, and the
+maintenance check demanded both on it.
+
+Each guard is evaluated as a task would, for the first and the second controller of an
+HA pair; the upgrade playbook stops every controller before the backup (one slurmctld
+left running kept writing the shared StateSaveLocation while it was copied)."""
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from ansible_yaml import condition, load, render, role_variables, same_name  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+GROUPS = {"slurm-master": ["ctl01", "ctl02"], "slurm-node": ["node01"], "slurm-nfs": []}
+
+
+def values(role, host, **extra):
+    return {**role_variables(role), "groups": GROUPS, "inventory_hostname": host, **extra}
+
+
+def walk(items, whens=()):
+    """Every task of a task list with the conditions of the blocks around it."""
+    for task in items or []:
+        own = task.get("when")
+        here = (*whens, *([own] if isinstance(own, str) else (own or [])))
+        if "block" in task:
+            yield task, here
+            for part in ("block", "rescue", "always"):
+                yield from walk(task.get(part), here)
+        else:
+            yield task, here
+
+
+def named(path, name):
+    found = [(t, w) for t, w in walk(load(path)) if same_name(t.get("name"), name)]
+    if not found:
+        raise LookupError(f"{path} has no task named {name}")
+    return found[0]
+
+
+class DbdHost(unittest.TestCase):
+    def test_only_the_first_controller_is_the_dbd_host(self):
+        self.assertTrue(render("{{ is_dbd_host | bool }}", values("slurm", "ctl01")))
+        self.assertFalse(render("{{ is_dbd_host | bool }}", values("slurm", "ctl02")))
+        self.assertFalse(render("{{ is_dbd_host | bool }}", values("slurm", "node01")))
+
+    def test_the_conf_files_name_the_dbd_host(self):
+        for host in ("ctl01", "ctl02"):
+            v = values("slurm", host)
+            self.assertEqual(render(v["_slurm_dbd_conf_computed"]["DbdHost"], v), "ctl01")
+            self.assertEqual(render(v["_slurm_conf_computed"]["AccountingStorageHost"], v), "ctl01")
+
+    def test_the_database_tasks_run_on_the_dbd_host_alone(self):
+        tasks = {
+            "roles/slurm/tasks/controller.yml": [
+                "Install dependencies (Debian)", "Start mariadb", "Configure the accounting database",
+                "Setup slurm db user", "Configure slurmdbd.conf", "Start slurmdbd", "Wait for slurmdbd to be available",
+                "Create cluster", "Create account", "Create users", "Converge Slurm accounting",
+            ],
+            "roles/slurm/tasks/service-files.yml": ["Let slurmdbd finish a database conversion"],
+            "roles/slurm/handlers/main.yml": ["Restart slurmdbd"],
+        }  # fmt: skip
+        site = {"ansible_facts": {"os_family": "Debian"}, "slurm_accounting_file": ""}
+        for path, names in tasks.items():
+            for name in names:
+                task, whens = named(path, name)
+                self.assertNotIn("run_once", task, name)
+                for host, runs in (("ctl01", True), ("ctl02", False)):
+                    v = values("slurm", host, **site)
+                    held = condition(list(whens), v) if name != "Converge Slurm accounting" else (
+                        condition(list(whens), {**v, "slurm_accounting_file": "accounting.yml"}))  # fmt: skip
+                    self.assertEqual(held, runs, f"{name} on {host}")
+
+    def test_the_other_controller_retires_slurmdbd(self):
+        for name in (
+            "Stop slurmdbd where it is not the DbdHost",
+            "Remove slurmdbd.conf where it is not the DbdHost",
+        ):
+            _task, whens = named("roles/slurm/tasks/controller.yml", name)
+            self.assertFalse(condition(list(whens), values("slurm", "ctl01")), name)
+            self.assertTrue(condition(list(whens), values("slurm", "ctl02")), name)
+
+    def test_redhat_installs_mariadb_on_the_dbd_host_alone(self):
+        task, _ = named("roles/slurm/tasks/controller.yml", "Install dependencies (RedHat)")
+        first = render(task["with_items"], values("slurm", "ctl01"))
+        second = render(task["with_items"], values("slurm", "ctl02"))
+        self.assertIn("mariadb-server", first)
+        self.assertNotIn("mariadb-server", second)
+
+    def test_the_slurmdbd_files_are_claimed_on_the_dbd_host_alone(self):
+        site = {"is_compute": False, "slurm_fix_shm": False, "ansible_facts": {"os_family": "Debian"}}
+        for host, claimed in (("ctl01", True), ("ctl02", False)):
+            v = values("slurm", host, **site)
+            items = render(v["slurm_items"], v)
+            self.assertEqual(any("slurmdbd" in i for i in items), claimed, host)
+
+    def test_the_maintenance_check_wants_the_database_on_the_dbd_host_alone(self):
+        def units(host):
+            v = values("maintenance", host)
+            return set(render(v["maintenance_verify_units"], v))
+
+        self.assertEqual(units("ctl01"), {"mariadb", "munge", "slurmdbd", "slurmctld"})
+        self.assertEqual(units("ctl02"), {"munge", "slurmctld"})
+
+    def test_the_backup_is_installed_on_the_dbd_host_alone(self):
+        task = load("roles/slurm_backup/tasks/main.yml")[1]
+        base = {"slurm_backup_destinations": [{"path": "/backup"}], "slurm_backup_state": "present"}
+        for host, wanted in (("ctl01", "present.yml"), ("ctl02", "absent.yml")):
+            v = {**values("slurm_backup", host), **base, **task["vars"]}
+            self.assertEqual(render(task["include_tasks"], v), wanted, host)
+
+    def test_a_backup_now_refuses_another_host(self):
+        task, _ = named("roles/slurm_backup/tasks/now.yml", "Require the DbdHost")
+        self.assertEqual(task["assert"]["that"], "is_dbd_host | bool")
+
+
+class UpgradeBackup(unittest.TestCase):
+    def plays(self):
+        return load("playbooks/slurm-cluster/slurm-upgrade.yml")
+
+    def test_every_controller_stops_before_the_serial_upgrade(self):
+        plays = self.plays()
+        backup = next(i for i, p in enumerate(plays) if any(
+            same_name(t.get("name"), "Back up the controller now") for t in p.get("tasks") or []))  # fmt: skip
+        upgrade = next(i for i, p in enumerate(plays) if any(
+            same_name(t.get("name"), "Upgrade the controller") for t in p.get("tasks") or []))  # fmt: skip
+        self.assertLess(backup, upgrade)
+        self.assertNotIn("serial", plays[backup])
+        self.assertEqual(plays[backup]["hosts"], "slurm-master")
+        self.assertTrue(plays[backup]["any_errors_fatal"])
+        names = [t.get("name") for t in plays[backup]["tasks"]]
+        order = [names.index(n) for n in (
+            "Stop every slurmctld for the upgrade", "Stop slurmdbd for the upgrade",
+            "Refuse to back up while a Slurm daemon runs", "Back up the controller now")]  # fmt: skip
+        self.assertEqual(order, sorted(order))
+        stop = plays[backup]["tasks"][names.index("Stop every slurmctld for the upgrade")]
+        self.assertEqual(stop["systemd_unit"]["name"], "slurmctld")
+        self.assertNotIn("loop", stop)
+
+    def test_a_failed_backup_starts_every_controller_again(self):
+        plays = self.plays()
+        play = next(p for p in plays if any(
+            same_name(t.get("name"), "Back up the controller now") for t in p.get("tasks") or []))  # fmt: skip
+        block = next(t for t in play["tasks"] if same_name(t.get("name"), "Back up the controller now"))
+        start = next(
+            t
+            for t in block["rescue"]
+            if same_name(t.get("name"), "Start every slurmctld again after the failed backup")
+        )
+        self.assertEqual(start["loop"], "{{ groups['slurm-master'] }}")
+        self.assertEqual(start["delegate_to"], "{{ item }}")
+
+
+if __name__ == "__main__":
+    unittest.main()

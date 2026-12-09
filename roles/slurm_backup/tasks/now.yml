@@ -10,6 +10,15 @@
       (roles/slurm_backup) first.
     quiet: true
 
+# The dump reads the accounting database, which only the DbdHost has.
+- name: Require the DbdHost
+  ansible.builtin.assert:
+    that: is_dbd_host | bool
+    fail_msg: >-
+      The backup runs on the DbdHost ({{ slurm_dbd_host }}), where the accounting
+      database is, not on {{ inventory_hostname }}.
+    quiet: true
+
 - name: Install the backups
   ansible.builtin.include_tasks: present.yml
 
