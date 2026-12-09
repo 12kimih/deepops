@@ -3,7 +3,8 @@
 # run (library/site_secret.py). An existing file is never read or rewritten, so a
 # running cluster keeps its keys; under --check nothing is written. A declaration with
 # adopt takes the copy the play's hosts already hold instead, when they agree, and is
-# generated only when no host holds one.
+# generated only when no host holds one and none that might was left out
+# (site_secrets_adopt_hosts, unless site_secrets_adopt_from answered).
 - name: Look for the secret files in the site config
   ansible.builtin.stat:
     path: "{{ item.path }}"
@@ -38,6 +39,22 @@
     site_secrets_plan: "{{ site_secrets_site.results | site_secrets_plan(_installed, site_secrets_adopt_from) }}"
   vars:
     _installed: "{{ dict(ansible_play_hosts | zip(ansible_play_hosts | map('extract', hostvars, 'site_secrets_installed'))) }}"
+  run_once: true
+
+# A host the run did not ask (--limit, unreachable) may hold the running cluster's key:
+# a new one made without it would cut that host off at its next deploy.
+- name: Refuse to make a new key while a host that may hold one was not asked
+  ansible.builtin.assert:
+    that: item.unasked | length == 0
+    fail_msg: >-
+      {{ item.decl.path }} is missing and no host of this run holds {{ item.decl.adopt }}, but
+      {{ item.unasked | join(', ') }} did not answer (left out by --limit, or unreachable) and
+      may hold the cluster's copy, so none is generated. Run without --limit, or include
+      {{ site_secrets_adopt_from or 'those hosts' }}: docs/slurm-cluster/munge-key.md.
+    quiet: true
+  loop: "{{ site_secrets_plan }}"
+  loop_control:
+    label: "{{ item.decl.path }}"
   run_once: true
 
 - name: Refuse installed copies that disagree
