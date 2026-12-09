@@ -134,9 +134,11 @@ before it goes. A notice that fails, in Slack or before it, never holds a remova
 
 **Alerts** (`roles/prometheus` rules `shared-space.yml`): `SharedDataUsageStale` and
 `SharedDataUsageNeverReported` when the hourly export stops (the report's figures go
-old); `SharedDataCleanupStale` when the bot has not read the ledger for 3 hours (its
-rounds stopped: no download is told, no notice or removal happens). The service stamps
-each read, exported only while the bot's service is offered.
+old). The cleanup is the bot's `shared-data` round (`cluster-bot-shared-data.timer` on
+the bot's host, `docs/slurm-cluster/cluster-bot.md`), which runs whether or not Slack
+answers; `ClusterBotRoundStale` (`roles/prometheus` rules `cluster-bot.yml`) fires when it
+has not done all it had to for 3 hours: the ledger could not be read, or a removal due
+failed.
 
 ## Collaboration folders
 

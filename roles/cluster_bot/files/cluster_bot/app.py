@@ -10,7 +10,7 @@ admin}, members {Slack member ID: cluster user}, admins [member IDs], pending (t
 requests of every feature, cluster_bot.requests), reminders (what went out,
 cluster_bot.reminders), ssh {key, user, known_hosts} (cluster_bot.remote, to the hosts
 it acts on), bans
-{hosts {name: address}, seen} (no hosts leaves unban requests and the ban watch off),
+{hosts {name: address}, seen} (no hosts leaves unban requests off),
 leave {remind_days, leaving (people_leaving), grace_days, keep_days}, command (the one slash command, its
 subcommands cluster_bot.commands'), data {host, kinds, root, stale_days, grace_days,
 seen} (shared data requests, cluster_bot.data; no host leaves them off), connect
@@ -26,6 +26,10 @@ Every DM goes through cluster_tools.slack.Slack.dm (the bot's own client posts o
 channels): a notice (a decision on a request, a reminder, the account notice, a
 project's change, the shared data's cleanup, a request held for its approver) is
 logged; the answer to what a person just did is not.
+
+The rounds that act on other hosts (the ban watch's sharing, the shared data's cleanup)
+are not the bot's: each runs in a timer of its own (cluster_bot.rounds), so a token
+Slack refuses or Slack unreachable stops the bot alone, never them.
 """
 
 import re
@@ -37,7 +41,7 @@ from pathlib import Path
 
 from cluster_tools import config, dates, rich  # the cluster's library (PYTHONPATH, roles/cluster_bot)
 from cluster_tools.slack import Error as SlackError
-from cluster_tools.slack import DailyLog, DmCounts, DmLog, Slack, escape, mentioning, pages  # the library
+from cluster_tools.slack import escape, mentioning  # the library
 
 from . import (
     accounts_blocks,
@@ -59,29 +63,27 @@ from . import (
 )
 from .accounts import JoinFeature, LeaveFeature, leaving_deadlines
 from .bans import SERVICE as BANS
-from .bans import UnbanFeature, address, watch
+from .bans import UnbanFeature, address
 from .data import SERVICE as SHARED_DATA
 from .data import DataFeature, size_of
 from .data import check as data_check
-from .data import watch as data_watch
 from .prefs import Prefs
 from .projects import ProjectFeature, notify_deployed
 from .remote import Remote
 from . import remove
 from .requests import Engine
+from .rounds import succeeded
+from .sender import messenger
 
 REMIND_EVERY = 3600
 # How often the teams the join form offers are read from GitHub (JoinFeature.read_teams).
 TEAMS_EVERY = 600
-BAN_WATCH_EVERY = 300
-DATA_WATCH_EVERY = 600
 NOTICES_EVERY = 900
 GUIDES_EVERY = 900
 # How long an administrators' action stands before the same one may be posted again
 # (cluster_tools.slack.Slack.post, cls "action"): a held request until it is decided (its
-# key is the request's own), a removal that failed for one reason once a week.
+# key is the request's own).
 HELD_REPEAT = 30 * 86400
-DATA_FAILED_REPEAT = 7 * 86400
 # The answer to a command from a Slack member the roster lacks: an administrator adds them.
 NOT_IN_ROSTER = "명부에 이 Slack 계정이 없습니다."
 
@@ -134,20 +136,6 @@ def refused_token(dms):
             raise
         return str(e)
     return ""
-
-
-def messenger(cfg):
-    """The bot's sender of every DM and channel post: cluster_tools.slack.Slack with the
-    administrators' DM log, the counts (cfg dm_log {channel, metrics}) and each channel's
-    role (channels, guides), so every post is declared, counted and folded alike."""
-    log = cfg["dm_log"]
-    places = {name: role for role, name in ((cfg.get("guides") or {}).get("channels") or {}).items() if name}
-    places.update({name: role for role, name in cfg["channels"].items() if name})
-    if (cfg.get("notices") or {}).get("channel"):  # the announcements' channel, kept by docs notices
-        places[cfg["notices"]["channel"]] = "announce"
-    return Slack(cfg["bot_token"], dm_log=DmLog(log["channel"]) if log["channel"] else None,
-                 counts=DmCounts(log["metrics"], "cluster-bot") if log.get("metrics") else None,
-                 places=places)  # fmt: skip
 
 
 def build(cfg, engine, join=None, unban=None, project=None, data=None, *, dms):
@@ -618,9 +606,12 @@ def reminder_sources(cfg):
     return sources
 
 
-def every(seconds, name, round_):
+def every(seconds, name, round_, done=None):
     """ROUND_() now and then every SECONDS, on a thread of its own; a failed round is
-    printed and the next one runs."""
+    printed and the next one runs. DONE(NAME) after each round that raised nothing: its
+    last success (cluster_bot.rounds succeeded), whose staleness alert says a round that
+    keeps failing, which the journal alone kept to itself."""
+    label = name.replace(" ", "-")
 
     def loop():
         while True:
@@ -628,55 +619,15 @@ def every(seconds, name, round_):
                 round_()
             except Exception as e:  # noqa: BLE001 - one failed round must not stop the next
                 print(f"cluster-bot: {name}: {e}", file=sys.stderr)
+            else:
+                if done is not None:
+                    try:
+                        done(label)
+                    except OSError as e:
+                        print(f"cluster-bot: {name}: its success not recorded: {e}", file=sys.stderr)
             time.sleep(seconds)
 
     threading.Thread(target=loop, name=name, daemon=True).start()
-
-
-def data_rounds(dms, data, cfg, slack_of):
-    """The shared data's round (cluster_bot.data.watch), its channel messages and its DMs,
-    logged, through DMS (cluster_tools.slack.Slack)."""
-    settings, channels = cfg["data"], cfg["channels"]
-    stale, grace = settings["stale_days"], settings["grace_days"]
-
-    def say(event, key, entry, removal=0, error="", enforced=True, untold=False):
-        login = entry.get("requester")
-        path, who = f"{data.root}/{key}", slack_of(login)
-        if event in ("done", "failed") and who:
-            dms.dm(who, data_blocks.ended(event, path, entry), kind=f"data-{event}", login=login)
-        elif event == "notice":
-            # A requester not linked to Slack raises NotDelivered (Slack.dm): the notice
-            # is recorded as tried and as missed (data.watch).
-            text, blocks = data_blocks.notice_dm(path, stale, removal, enforced)
-            dms.dm(who or "", text, blocks, kind="data-unused", login=login)
-        elif event == "would_remove":
-            line = data_blocks.would_remove_admin(path, stale, grace)
-            DailyLog(channels["admin"], data_blocks.WOULD_LOG, data_blocks.WOULD_LOGGED).record(
-                dms, pages(line, rich.blocks(line))
-            )
-        elif event == "removed":  # done: the requester's DM and the log, neither stops the other
-            failed = None
-            if who:
-                try:
-                    dms.dm(who, data_blocks.removed(path, stale, grace), kind="data-removed", login=login)
-                except Exception as e:  # noqa: BLE001 - raised after the log line is written
-                    failed = e
-            line = data_blocks.removed_admin(path, stale, grace, untold)
-            DailyLog(channels["admin"], data_blocks.LOG, data_blocks.LOGGED).record(
-                dms, pages(line, rich.blocks(line))
-            )
-            if failed is not None:
-                raise failed
-        elif event == "failed_removal":
-            text, blocks = mentioning(cfg["admin_mention"], data_blocks.failed_removal_admin(path, error), [])
-            dms.post(channels["admin"], text, blocks, cls="action", key=f"data not removed {key} {error}",
-                     repeat=DATA_FAILED_REPEAT)  # fmt: skip
-
-    def round_():
-        with state.locked(settings["seen"], {}) as seen:
-            data_watch(data, seen, time.time(), stale, grace, say)
-
-    return round_
 
 
 def _account_exists(login):
@@ -737,12 +688,16 @@ def main(argv=None):
     app = build(cfg, engine, join, unban, project, data, dms=dms)
 
     sources, slack_of = reminder_sources(cfg), {u: s for s, u in cfg["members"].items()}.get
+    # Each round's last success, beside the rounds' units' (cluster_bot.rounds); none in a
+    # config from before them.
+    metrics = (cfg.get("rounds") or {}).get("metrics")
+    done = (lambda name: succeeded(metrics, name)) if metrics else None
 
     def remind_round():
         with state.locked(cfg["reminders"], {}) as sent:
             reminders.remind(sources, dms, slack_of, sent, time.time())
 
-    every(REMIND_EVERY, "reminders", remind_round)
+    every(REMIND_EVERY, "reminders", remind_round, done)
 
     if join is not None:  # the account notice: once the roster's account exists here
 
@@ -750,26 +705,16 @@ def main(argv=None):
             onboarding.welcome_round(cfg["members"], cfg["welcomed"], _account_exists, dms,
                                      cfg.get("connect") or {}, cfg["command"])  # fmt: skip
 
-        every(REMIND_EVERY, "account notices", welcome_round)
+        every(REMIND_EVERY, "account notices", welcome_round, done)
         # The teams the join form offers, read ahead of any /cluster join.
-        every(TEAMS_EVERY, "join teams", join.read_teams)
+        every(TEAMS_EVERY, "join teams", join.read_teams, done)
     if project is not None:  # a deploy restarts the bot: whose role changed, told once
 
         def project_round():
             p = cfg["projects"]
             notify_deployed(p["deployed"], p["seen"], p["root"], slack_of, dms, projects_blocks.notice)
 
-        every(REMIND_EVERY, "project notices", project_round)
-    if unban is not None:
-
-        def watch_round():
-            with state.locked(cfg["bans"]["seen"], {}) as seen:
-                watch(unban, dms, channels["admin"], seen)
-
-        every(BAN_WATCH_EVERY, "ban watch", watch_round)
-    if data is not None:
-        data_round = data_rounds(dms, data, cfg, slack_of)
-        every(DATA_WATCH_EVERY, "shared data", data_round)
+        every(REMIND_EVERY, "project notices", project_round, done)
     docs = cfg.get("notices") or {}
     if docs.get("url") and docs.get("channel"):
 
@@ -786,7 +731,7 @@ def main(argv=None):
                 mention=docs.get("mention", ""),
             )
 
-        every(NOTICES_EVERY, "docs notices", notices_round)
+        every(NOTICES_EVERY, "docs notices", notices_round, done)
     kept = cfg.get("guides") or {}
     if kept.get("url"):
 
@@ -801,7 +746,7 @@ def main(argv=None):
                 guides.service_urls(cfg.get("connect") or {}),
             )
 
-        every(GUIDES_EVERY, "channel guides", guides_round)
+        every(GUIDES_EVERY, "channel guides", guides_round, done)
     SocketModeHandler(app, cfg["app_token"]).start()
 
 

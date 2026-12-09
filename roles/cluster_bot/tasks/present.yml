@@ -231,6 +231,33 @@
     state: "{{ 'started' if _cluster_bot_ready else 'stopped' }}"
     daemon_reload: true
 
+# The rounds that act on other hosts (cluster_bot.rounds: the bans shared, the shared
+# data's cleanup), each a timer of its own, so that a token Slack refuses or Slack
+# unreachable stops the Socket Mode bot alone. On while a host offers the service a round
+# uses, tokens or none: its notices are best effort.
+- name: Install the rounds' units
+  ansible.builtin.template:
+    src: "cluster-bot-round.{{ item.1 }}.j2"
+    dest: "/etc/systemd/system/cluster-bot-{{ item.0.name }}.{{ item.1 }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ _cluster_bot_rounds | product(['service', 'timer']) | list }}"
+  loop_control:
+    label: "cluster-bot-{{ item.0.name }}.{{ item.1 }}"
+  vars:
+    _cluster_bot_round: "{{ item.0 }}"
+
+- name: Run each round on its timer while a host offers what it uses
+  systemd_unit:
+    name: "cluster-bot-{{ item.name }}.timer"
+    enabled: "{{ item.on | bool }}"
+    state: "{{ 'started' if item.on | bool else 'stopped' }}"
+    daemon_reload: true
+  loop: "{{ _cluster_bot_rounds }}"
+  loop_control:
+    label: "cluster-bot-{{ item.name }}.timer"
+
 # Whether Slack granted the token every scope the bot needs (cluster_bot.scopes): daily,
 # and now, so a scope a new feature needs and the app lacks shows with this deploy.
 - name: Install the scopes check's units

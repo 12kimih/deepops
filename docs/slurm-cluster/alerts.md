@@ -82,6 +82,16 @@ Evidence: Units, Host up for.
 
 Why: Slack not answering, or the daily check not running: the alert above is blind.
 
+### ClusterBotRoundStale
+
+The cluster bot's {round} round on {host} has not succeeded for 3 hours (severity `warning`)
+
+What it does is not done: for bans, a ban made on one host is not made on the others; for shared-data, no unused entry is removed and no ended download is told. `journalctl -u cluster-bot-{round}` (bans, shared-data) or `journalctl -u cluster-bot` (the bot's own rounds) on the host says why: a host that cannot be reached or refuses (the bot's key), a removal the home server refused.
+
+Evidence: Units, Host up for.
+
+Why: Each of the bot's rounds records its last success only when it did all it had to (cluster_bot.rounds): the bans passed to every banning host, the shared data's removals due, and the Socket Mode bot's own rounds (reminders, notices). A round that keeps failing said so only in the journal before; one whose bot or timer stopped too.
+
 ## cluster-tools.yml
 
 ### SlackDmFailing
@@ -1529,16 +1539,6 @@ The shared data's usage on {host} has never been exported (severity `warning`, a
 Evidence: Units, Host up for.
 
 Why: No timestamp at all on a host with the unit installed: the alert above has nothing to compare, so the unit's presence stands in.
-
-### SharedDataCleanupStale
-
-The cluster bot has not checked the shared data on {host} for 3 hours (severity `warning`)
-
-Downloads are not told and unused entries get no notice nor removal: `systemctl status cluster-bot` and `journalctl -u cluster-bot` on the bot's host (its SSH to the home server's shared-data service).
-
-Evidence: Units.
-
-Why: The bot reads the ledger every 10 minutes; exported only while its service is offered, so a cluster without the bot never fires.
 
 ### SharedDataUnlisted
 

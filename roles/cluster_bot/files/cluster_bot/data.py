@@ -2,7 +2,10 @@
 the shared data's round: whose download ended, and the cleanup.
 
     feature = DataFeature(Remote(home server, ..., SERVICE), kinds, root)
-    watch(feature, seen, now, stale_days, grace_days, say)   one round
+    watch(feature, seen, now, stale_days, grace_days, say)   one round: its failures
+
+The round runs in a timer of its own (cluster_bot.rounds, cluster-bot-shared-data.service),
+never inside the Socket Mode bot: it removes whether or not Slack answers.
 
 Someone asks (/cluster data: what, its public https URL, its size, why); an administrator
 approves (the space is one budget for everyone); the home server's service
@@ -147,7 +150,7 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None):
     notice of a removal stands only while every round since judged on enforce: a round
     on report, off or with the clock unknown ends it, so a removal always follows a
     notice that said it (a notice on report likewise only while the rounds judge on
-    report)."""
+    report). The round's failures: a line for each removal due that failed."""
     log = log or (lambda line: print(f"cluster-bot: shared data: {line}", file=sys.stderr))
 
     def told_ok(event, key, entry, **more):
@@ -180,6 +183,7 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None):
     reported, would = seen.setdefault("reported", {}), seen.setdefault("would", {})
     failed, missed = seen.setdefault("failed", {}), seen.setdefault("missed", {})
     marks = notices if enforced else reported
+    problems = []
     for key, entry in sorted(entries.items()):
         state = entry.get("state")
         if state in ("done", "failed") and told.get(key) != entry.get("ended"):
@@ -213,6 +217,7 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None):
             try:
                 feature.run("remove", entry["kind"], entry["name"])
             except Failed as e:
+                problems.append(f"{key} not removed: {e}")
                 if failed.get(key) != str(e):  # told once per reason, the next rounds retry
                     mark(failed, key, str(e), "failed_removal", entry, error=str(e))
                 continue
@@ -222,3 +227,4 @@ def watch(feature, seen, now, stale_days, grace_days, say, log=None):
     for kept in (told, notices, reported, would, failed, missed):
         for gone in set(kept) - set(entries):
             kept.pop(gone)
+    return problems

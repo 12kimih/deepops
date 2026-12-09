@@ -116,8 +116,9 @@ lifted on every such host (`fail2ban-client unban`, which also drops it from fai
 database, in every jail: the sshd jail and, with `fail2ban_portal`, the portal's
 login). The form refuses what is not an IP address before anything is asked.
 
-The administrators see the bans in their channel without asking: every five minutes the
-bot reads each such host's list and keeps one pinned message of the bans now: the count,
+Every five minutes the bot's ban round reads each such host's list and bans on every
+host what any of them bans (below). The administrators see the bans in their channel
+without asking: the round keeps one pinned message of the bans now: the count,
 each host's count and the newest ban, with every ban, newest first, in its thread, as many
 replies as Slack's limits need, edited in place. The bans made and the bans lifted since
 its last look are appended to the same thread as records, never edited (mentioning no
@@ -304,6 +305,32 @@ the GPU usage report links). A line or bookmark whose address the bot has not is
 
 ### How the bot acts on other hosts
 
+What the bot does on other hosts by itself is not the Socket Mode bot's
+(`cluster-bot.service`) but a round's, each a oneshot on a timer of its own
+(`cluster_bot.rounds`, as the bot's user, with its config and key):
+
+| Unit | Every | What it does |
+|---|---|---|
+| `cluster-bot-bans` | 5 min | bans on every banning host what any of them bans, then keeps the ban list |
+| `cluster-bot-shared-data` | 10 min | tells whose download ended; the shared data's cleanup notices and removals |
+
+A round acts whether or not Slack answers: a token Slack refuses, Slack unreachable or
+the Slack libraries missing stop the Socket Mode bot alone, and a round needs neither
+Socket Mode nor the token checked first. Its notices (the requester's DM, the
+administrators' channel) are best effort: one not delivered is logged and counted
+(`slack_dm_messages_total{result="failed"}`), and what was due is done (a removal follows
+the notice tried). What a ban round passed to each host is recorded before its list is
+posted, so nothing the list does can lose it. A round's timer is on while a host offers
+the service it uses, with the bot's tokens or without.
+
+Each round records its last success
+(`cluster_bot_round_last_success_timestamp_seconds{round}` in
+`node_exporter_unprivileged_dir`/`cluster-bot-rounds.prom`) only when it did all it had
+to: every host read, each ban passed on, each removal due done. The Socket Mode bot's own
+rounds (reminders, the alert notices, the docs notices, the channel guides) record theirs
+there after each that raised nothing. `ClusterBotRoundStale` fires when one has not
+succeeded for 3 hours; `journalctl -u cluster-bot-<round>` (or `-u cluster-bot`) says why.
+
 A role that lets the bot do something on its hosts offers a service through
 `roles/cluster_bot_access`: a file `/etc/cluster-bot-access/<service>.json` naming the
 command, which runs as root with the rest of the request and takes only what the bot may
@@ -459,5 +486,6 @@ Who the bot knows comes from the people roster: `cluster_bot_members` (each pers
 | `/etc/cluster-bot/github-app.pem` | The GitHub App's private key, read by the bot alone |
 | `/etc/cluster-bot/known_hosts` | The host keys of the hosts it reaches, read from each host |
 | `/var/lib/cluster-bot/` | Its SSH key and state: held requests, reminders sent, bans seen, shared data notices, docs notices posted and pinned, the channel guides' canvases and bookmarks (kept on removal) |
+| `/etc/systemd/system/cluster-bot-bans.*`, `cluster-bot-shared-data.*` | The rounds that act on other hosts, each a oneshot and its timer (`cluster_bot.rounds`) |
 | `/etc/cluster-bot-access/<service>.json` | On a host it acts on: a service offered to it |
 | `/var/lib/cluster-bot/.ssh/authorized_keys` | On a host it acts on: its key, for the dispatcher only |

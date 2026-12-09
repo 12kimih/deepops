@@ -4,11 +4,14 @@ person always looks), and the ban is lifted on every host that holds it.
 
     feature = UnbanFeature({host: Remote(..., SERVICE)})
     feature.where(ip) -> {host: [ban, ...]} where IP is banned now
-    watch(feature, slack, channel, seen)   one round of the administrators' ban watch
+    round_(feature, slack, channel, path)   one round of the ban watch, its record at PATH
+    watch(feature, slack, channel, seen)    the same with the record in memory
 
-Each round also passes every host's bans on to the others (share): an address that
-failed on one host is out everywhere, however many hosts there are, and each keeps the
-bans it has while this one is down.
+Each round passes every host's bans on to the others (share): an address that failed on
+one host is out everywhere, however many hosts there are, and each keeps the bans it has
+while this one is down. Then it keeps the administrators' ban list (show), a notice:
+the bans are shared whether or not Slack answers. The rounds run in a timer of their
+own (cluster_bot.rounds, cluster-bot-bans.service), not in the Socket Mode bot.
 
 Each host runs cluster_tools.bans for SERVICE: list, unban IP, ban IP...
 req: user, ip (as address() writes it), reason.
@@ -20,7 +23,7 @@ import time
 
 from cluster_tools.slack import Error, append, keep  # the cluster's library (PYTHONPATH)
 
-from . import bans_blocks
+from . import bans_blocks, state
 from .requests import Failed, Feature, Refused
 
 # Each banning host's service for the bot (roles/fail2ban offers it by this name).
@@ -115,16 +118,20 @@ def share(feature, found, seen, log):
     itself or was passed, so one lifted there by hand, or over by its ban time, stays
     lifted there; SEEN["shared"] what it was passed. An address no host bans any more is
     forgotten: banned anew, it is passed on anew. A host that does not take them is asked
-    again in the next round."""
+    again in the next round. SEEN is updated after each request a host took, so a failure
+    raised after it never loses what that host was given. The hosts that did not take
+    their bans: {host: Failed}."""
     union = {b["ip"] for bans in found.values() for b in bans}
     # Of a host not read this time the bans are not known: nothing is forgotten then.
     whole = len(found) == len(feature.hosts)
     known, shared = seen.setdefault("known", {}), seen.setdefault("shared", {})
+    refused = {}
     for host, bans in sorted(found.items()):
         had = set(known.get(host, ())) | {b["ip"] for b in bans}
         copies = set(shared.get(host, ()))
         if whole:
             had, copies = had & union, copies & union
+        known[host], shared[host] = sorted(had), sorted(copies)
         missing = sorted(union - had)
         for i in range(0, len(missing), MOST):
             part = missing[i : i + MOST]
@@ -132,9 +139,11 @@ def share(feature, found, seen, log):
                 feature.hosts[host]("ban", *part)
             except Failed as e:
                 log(f"{host} did not take {len(part)} bans: {e}")
+                refused[host] = e
                 break
             had, copies = had | set(part), copies | set(part)
-        known[host], shared[host] = sorted(had), sorted(copies)
+            known[host], shared[host] = sorted(had), sorted(copies)
+    return refused
 
 
 def origins(bans, shared):
@@ -144,8 +153,42 @@ def origins(bans, shared):
     return {k: b for k, b in bans.items() if b["ip"] not in own or b["ip"] not in shared.get(b["host"], ())}
 
 
+def _log(line):
+    print(f"cluster-bot: ban watch: {line}", file=sys.stderr)
+
+
+def round_(feature, slack, channel, path, log=None):
+    """One round of the ban watch with its record at PATH (cluster_bot.state): the bans
+    shared (share), written by themselves, then the list (show), best effort. What each
+    host was given is written even when the round fails after it (state.locked partial,
+    raised then), never lost to the list: lost, a ban lifted by hand on one host was made
+    there again. The list failing in any way is logged and its changes told again next
+    round. The round's failures: {host: Failed} of the hosts not read or that did not take
+    their bans."""
+    log = log or _log
+    with state.locked(path, {}, partial=True) as seen:
+        found, errors = feature.survey()
+        refused = share(feature, found, seen, log)
+    try:
+        with state.locked(path, {}) as seen:
+            show(feature, found, errors, slack, channel, seen, log)
+    except Exception as e:  # noqa: BLE001 - the list is a notice: it never fails the round's bans
+        log(f"the list was not kept: {type(e).__name__}: {e}")
+    return {**errors, **refused}
+
+
 def watch(feature, slack, channel, seen, log=None):
-    """One round of the ban watch in CHANNEL through SLACK (cluster_tools.slack.Slack).
+    """round_ with SEEN in memory: share, then show; the round's failures."""
+    log = log or _log
+    found, errors = feature.survey()
+    refused = share(feature, found, seen, log)
+    show(feature, found, errors, slack, channel, seen, log)
+    return {**errors, **refused}
+
+
+def show(feature, found, errors, slack, channel, seen, log):
+    """The ban list in CHANNEL through SLACK (cluster_tools.slack.Slack), from the bans
+    FOUND ({host: [ban, ...]}) and the hosts not read (ERRORS, {host: Failed}).
     The bans now are one message kept up to date (cluster_tools.slack.keep: found in the
     channel, never posted twice, pinned): a summary, every ban in its thread; and the bans
     new since the last round, and those gone since, are appended to that thread as records
@@ -158,15 +201,12 @@ def watch(feature, slack, channel, seen, log=None):
     watch's first round or the first since the host could be reached (a round that read no
     host learned nothing, so the next one told every ban as new). A host that cannot be
     read keeps the bans it had, on the list as last seen, and the list names it."""
-    log = log or (lambda line: print(f"cluster-bot: ban watch: {line}", file=sys.stderr))
-    found, errors = feature.survey()
     before = seen.get("bans", {})
     # A record from before "read": the hosts it holds bans of were read.
     read = set(seen.get("read", {b["host"] for b in before.values()}))
     now = {f"{h} {b['jail']} {b['ip']}": {**b, "host": h} for h, bans in found.items() for b in bans}
     now.update({k: b for k, b in before.items() if b["host"] in errors})
     now = origins(now, seen.get("shared", {}))
-    share(feature, found, seen, log)
     new = sorted((k for k in set(now) - set(before) if now[k]["host"] in read), key=lambda k: now[k]["since"])
     # A host that cannot be read keeps its bans in NOW: what is gone was read gone.
     lifted = sorted(set(before) - set(now), key=lambda k: before[k]["since"])

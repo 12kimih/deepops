@@ -7,6 +7,9 @@ one, never half of it.
     with locked(path, default, mode) as doc:   change DOC (a dict) in place; written at
                                  the end, under one lock for the whole read, change, write
                                  (a damaged file is set aside first, never written over)
+    with locked(path, default, partial=True) as doc:   also written when the caller raises,
+                                 then the error raised: a round whose changes record what it
+                                 already did on other hosts
 
 The bot's handlers run on threads (slack_bolt), and a second process may run beside it:
 two read-change-write cycles that interleave lose one (a request approved twice is
@@ -53,10 +56,12 @@ def write(path, data, mode=0o600):
 
 
 @contextmanager
-def locked(path, default, mode=0o600):
+def locked(path, default, mode=0o600, *, partial=False):
     """The document at PATH (DEFAULT, a dict, when absent), held under the file's lock
-    while the caller changes it in place, then written atomically; nothing is written
-    when the caller raises."""
+    while the caller changes it in place, then written atomically. When the caller
+    raises, nothing is written, unless PARTIAL: then what it changed so far is written
+    and its error raised after, for a caller whose every change records an action already
+    taken (a ban passed to a host), which a failure later in the round must not undo."""
     key = os.path.abspath(path)
     with _GUARD:
         lock = _LOCKS.setdefault(key, threading.RLock())
@@ -65,7 +70,12 @@ def locked(path, default, mode=0o600):
         with open(f"{key}.lock", "a") as handle:
             fcntl.flock(handle, fcntl.LOCK_EX)
             doc = _current(path, default)
-            yield doc
+            try:
+                yield doc
+            except Exception:
+                if partial:
+                    write(path, doc, mode)
+                raise
             write(path, doc, mode)
 
 

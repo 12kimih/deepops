@@ -47,7 +47,7 @@ class SharedData(unittest.TestCase):
         self.cfg = {"root": self.root, "kinds": ["datasets", "models"], "writer": "shared",
                     "budget": 10 << 20, "warn_fraction": 0.9, "ledger": os.path.join(tmp.name, "ledger.json"),
                     "hosts": [], "command": "/usr/local/sbin/cluster-shared-data", "config": "/etc/c.json",
-                    "project": "shared-data", "usage_metrics": True, "bot_service": "",
+                    "project": "shared-data", "usage_metrics": True,
                     "textfile": os.path.join(tmp.name, "prom", "shared-data.prom"), "textfile_kept": ""}  # fmt: skip
         self.started = []
         self.resolve = resolver({"intra.example": ["10.1.2.3"], "dual.example": [PUBLIC, "127.0.0.1"]})
@@ -334,17 +334,17 @@ class SharedData(unittest.TestCase):
             shared_data.opener_for([], self.resolve, Context())("https://intra.example/x", timeout=5)  # fmt: skip
         self.assertEqual(len(connected), 1)
 
-    def test_the_bots_rounds_are_exported_while_its_service_is_offered(self):
+    def test_a_listing_is_no_success_of_the_bots_round(self):
+        """The bot's round records its own success, only when it did all it had to
+        (cluster_bot.rounds): a stamp of each listing said a round that failed after it
+        was healthy. A config from before still loads (bot_service retired)."""
         shared_data.serve(self.cfg, "list", 4000)
         shared_data.metrics(self.cfg, 5000)
-        self.assertNotIn("shared_data_bot", Path(self.cfg["textfile"]).read_text(), "no bot service")
-        service = Path(self.cfg["ledger"]).with_name("shared-data.json")
-        service.write_text("{}")
-        self.cfg["bot_service"] = str(service)
-        shared_data.metrics(self.cfg, 5000)
-        self.assertIn(
-            "shared_data_bot_last_success_timestamp_seconds{} 4000", Path(self.cfg["textfile"]).read_text()
+        self.assertNotIn("shared_data_bot", Path(self.cfg["textfile"]).read_text())
+        self.assertEqual(
+            sorted(p.name for p in Path(self.cfg["ledger"]).parent.iterdir() if "round" in p.name), []
         )
+        self.assertIn("bot_service", shared_data.CONFIG_RETIRED)
 
     def test_the_config_the_role_writes_is_checked(self):
         path = Path(self.cfg["ledger"]).with_name("c.json")

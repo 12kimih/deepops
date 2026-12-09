@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
 from ansible_yaml import load, render  # noqa: E402
-from cluster_bot import app, data, onboarding, projects, projects_blocks, state  # noqa: E402
+from cluster_bot import app, data, onboarding, projects, projects_blocks, rounds, state  # noqa: E402
 from cluster_bot.requests import Engine, Feature, Failed  # noqa: E402
 from cluster_tools import slack  # noqa: E402
 
@@ -86,7 +86,7 @@ class ProjectNotices(unittest.TestCase):
         """A failure at start no longer stops the bot before Socket Mode (a restart loop that
         re-sent every DM): the notices are a round of their own."""
         source = Path(app.__file__).read_text()
-        self.assertIn('every(REMIND_EVERY, "project notices", project_round)', source)
+        self.assertIn('every(REMIND_EVERY, "project notices", project_round, done)', source)
 
 
 class AccountNotices(unittest.TestCase):
@@ -169,14 +169,14 @@ class SharedData(unittest.TestCase):
                 dms = Flaky(broken)
                 entry = {"kind": "datasets", "name": "a", "requester": "x", "state": "done", "ended": 1}
                 self.entries["datasets/a"] = entry
-                with mock.patch.object(app, "DailyLog") as log, mock.patch("sys.stderr", io.StringIO()):
+                with mock.patch.object(rounds, "DailyLog") as log, mock.patch("sys.stderr", io.StringIO()):
                     for day in (0, 61, 62, 74):
                         # A round of its own each time: the attempt is in the file, not the process.
-                        with mock.patch.object(app.time, "time", lambda day=day: day * DAY):
-                            app.data_rounds(dms, self.feature, cfg, linked.get)()
+                        with mock.patch.object(rounds.time, "time", lambda day=day: day * DAY):
+                            rounds.data_rounds(dms, self.feature, cfg, linked.get)()
                         self.assertIn("datasets/a", self.entries, day)
-                    with mock.patch.object(app.time, "time", lambda: 75 * DAY):
-                        app.data_rounds(dms, self.feature, cfg, linked.get)()
+                    with mock.patch.object(rounds.time, "time", lambda: 75 * DAY):
+                        rounds.data_rounds(dms, self.feature, cfg, linked.get)()
                 self.assertNotIn("datasets/a", self.entries)
                 self.assertEqual(len([s for s in dms.sent if s[3] == "data-unused"]), sent)
                 line = log.return_value.record.call_args.args[1][0][0]

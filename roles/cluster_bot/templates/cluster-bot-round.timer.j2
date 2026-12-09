@@ -1,0 +1,11 @@
+{{ ansible_managed | comment }}
+# roles/cluster_bot: cluster_bot.rounds {{ _cluster_bot_round.name }}, every {{ _cluster_bot_round.every }} s.
+[Unit]
+Description={{ _cluster_bot_round.what }} every {{ _cluster_bot_round.every }} s
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec={{ _cluster_bot_round.every }}s
+
+[Install]
+WantedBy=timers.target
