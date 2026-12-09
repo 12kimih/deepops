@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: nvidia_cuda}
   - role: nvidia_versions  # nvidia_driver_cuda_release
   - role: retired_settings  # slurm_cluster_install_cuda, nvidia_cuda_install
   - role: user_environment_defaults  # user_environment_files (the profile script's name)

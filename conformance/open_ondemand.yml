@@ -33,7 +33,7 @@ upstreams:
       - id: supported-os
         text: Ubuntu 24.04 x86_64 is supported; 4.2 drops 22.04.
         source: https://osc.github.io/ood-documentation/latest/requirements.html
-        code: [roles/open_ondemand/meta/main.yml#platforms, roles/open_ondemand/tasks/present.yml#Check the portal settings]
+        code: [roles/platforms/vars/main.yml#deepops_platforms, roles/open_ondemand/tasks/present.yml#Check the portal settings]
         verdict: conforms
       - id: release-package
         text: Step 2 "Add repository" installs ondemand-release-web_4.2.0-noble_all.deb, which writes the ondemand-web and NodeSource (node_22.x nodistro main) sources.
@@ -176,7 +176,7 @@ upstreams:
         kind: other
         text: '"Open OnDemand version 4.2 drops support for Ubuntu 22.04."'
         source: https://osc.github.io/ood-documentation/latest/release-notes/v4.2-release-notes.html
-        code: [roles/open_ondemand/meta/main.yml#platforms]
+        code: [roles/platforms/vars/main.yml#deepops_platforms]
       - id: generator-checksum
         kind: other
         text: The generator keeps the checksum of what it last wrote and, without --force, refuses a file that differs (exit 4) and writes <file>.new.
