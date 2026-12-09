@@ -29,6 +29,16 @@
   vars:
     _problems: "{{ hostvars | cluster_mac_problems(cluster_hosts, cluster_networks, peer_read_output) }}"
 
+# Binding takes only the addresses on this host's own links (vars/main.yml): without its
+# interfaces in the facts it would bind none and say nothing.
+- name: Refuse MAC binding without this host's own links
+  ansible.builtin.assert:
+    that: _ingress_policy_on_link | length > 0
+    fail_msg: >-
+      ingress_policy_mac_binding binds the addresses on {{ inventory_hostname }}'s own
+      links, and its facts show no interface with an address: gather its network facts.
+    quiet: true
+
 - name: Say which bindings were not checked
   warn:
     msg: >-

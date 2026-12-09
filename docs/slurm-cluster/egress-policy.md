@@ -137,12 +137,15 @@ host of the inventory can reach:
   of the interface holding its cluster address): a packet from a host's address with
   another source MAC is dropped before any accept, and an ARP message claiming that
   address for another MAC never reaches the neighbour table (a table in the arp family,
-  `arp ingress_policy`). The role refuses unless every host declares a MAC and shows the
+  `arp ingress_policy`). Each host binds only the hosts on its own links (inside a prefix
+  of its own interfaces): a host behind a router arrives with the router's MAC and is
+  trusted by its address alone. The role refuses unless every host declares a MAC and shows the
   same one now: every inventory host's network facts are read in the run
   (`roles/peer_read`), never from the fact cache. A host that cannot be read (down) does
   not stop the run: it keeps its declared binding, unchecked, and the run warns of it
   (unbinding it would let any machine take its address). An operator's session from a
-  bound address with another MAC is refused too.
+  bound address with another MAC, or one the neighbour table does not know, is refused
+  too.
 - `ingress_policy_arp_strict: true`: `arp_ignore=1`, `arp_announce=2`,
   `send_redirects=0` (the kernel's ip-sysctl document), so a host stops answering ARP on
   one network for an address of another (a BMC leg's address on the public port).
@@ -354,7 +357,7 @@ at the next deploy; `-e egress_policy_state=absent` does so at once on the hosts
 | `ingress_policy_udp_ports` | `[]` |  |
 | `ingress_policy_trusted_interfaces` | `[]` | Interfaces whose traffic is let in like the cluster's networks (a VPN such as tailscale0). |
 | `ingress_policy_internal_sources` | `'{{ cluster_trusted_sources }}'` | The sources let in on every port: the cluster's trusted sources (roles/network_defaults cluster_trusted_sources: cluster_networks, or only the inventory's host addresses). |
-| `ingress_policy_mac_binding` | `false` | Bind each trusted host address to its declared MAC (cluster_mac per host, roles/network_defaults): a packet from that address with another source MAC is dropped, and so is an ARP message claiming that address for another MAC (a table in the arp family), so a machine on the same segment cannot take a cluster host's address while that host's MAC is not its own. Refused unless every trusted host declares its MAC and the declared MACs match the hosts' own (facts); a replaced network card needs its new MAC in the inventory and this role run on every host first. |
+| `ingress_policy_mac_binding` | `false` | Bind each trusted host address to its declared MAC (cluster_mac per host, roles/network_defaults): a packet from that address with another source MAC is dropped, and so is an ARP message claiming that address for another MAC (a table in the arp family), so a machine on the same segment cannot take a cluster host's address while that host's MAC is not its own. Only the hosts on this host's own links are bound (inside a prefix of its interfaces): one behind a router arrives with the router's MAC and is trusted by address alone. Refused unless every trusted host declares its MAC and the declared MACs match the hosts' own (facts); a replaced network card needs its new MAC in the inventory and this role run on every host first. |
 | `ingress_policy_arp_strict` | `false` | Answer ARP only for an address of the interface asked on, announce from the address of the target's interface, and send no ICMP redirects (net.ipv4.conf arp_ignore=1, arp_announce=2, send_redirects=0, the kernel's ip-sysctl document): a host stops answering on one network for the addresses of another (a management leg's address on the public port) and never offers itself as a router. No host on its own network is affected: each asks for an address on the interface that holds it. |
 | `ingress_policy_forward_protected_interfaces` | `[]` | Interfaces into which nothing may be forwarded from another interface, unless it is a reply or comes from a trusted interface (a management or BMC network on a host that forwards, as Docker makes every host do): a forward chain of this table drops it whatever any other table accepts. A host's own traffic to them (the output path) and containers' traffic elsewhere are untouched. |
 | `ingress_policy_neighbour_metrics` | `false` | Neighbour metrics (node_exporter textfile, cluster_tools.neighbour_metrics): neighbours inside cluster_networks that are not the inventory's hosts, a host's address seen with another MAC than its declared one, and neighbours learned on an interface other than the one holding their network (the host answering ARP across interfaces). |

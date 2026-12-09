@@ -9,6 +9,15 @@ _ingress_policy_textfile: neighbours.prom
 # listens on (sshd_door_port, roles/network_defaults: one setting for both roles).
 _ingress_policy_tcp_open: "{{ ingress_policy_tcp_ports + ([sshd_door_port | int] if sshd_door_port | int > 0 else []) }}"
 
+# The prefixes of this host's own interfaces, from its facts read in this run (MAC
+# binding reads every host's, tasks/mac_check.yml; else those the run gathered): MAC
+# binding binds only the cluster addresses inside them. A host behind a router arrives
+# with the router's MAC, so binding its address would drop it (plugins/filter/networks.py).
+_ingress_policy_on_link: >-
+  {{ (peer_read_output | default({}))[inventory_hostname] | default(ansible_facts | default({})) | host_networks }}
+# The address-MAC pairs this host binds (ingress_policy_mac_binding).
+_ingress_policy_bound: "{{ hostvars | inventory_cluster_macs(cluster_hosts, cluster_networks, _ingress_policy_on_link) }}"
+
 # ingress_policy_arp_strict, as the kernel's ip-sysctl document states each key:
 # arp_ignore and arp_announce take the larger of conf/all and the interface's, so all
 # is enough; send_redirects is on while all OR the interface's is on, so every
