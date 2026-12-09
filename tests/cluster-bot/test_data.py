@@ -174,6 +174,47 @@ class Watch(unittest.TestCase):
         self.assertEqual(self.round(200 * DAY), [])
         self.assertIn("datasets/coco", self.service.entries)
 
+    def test_a_cleanup_paused_tells_again_before_it_removes(self):
+        """A notice stands only while every round since judged on enforce: off, report
+        or the clock unknown in between, the cleanup turned back on sends a fresh notice
+        and removes only its grace after that one."""
+        for pause in ({"cleanup": "off"}, {"cleanup": "report"}, {"clock_known": False}):
+            with self.subTest(pause=pause):
+                self.setUp()
+                self.round(0)
+                self.service.entries["datasets/coco"].update(state="done", ended=DAY, used=DAY)
+                self.round(DAY)
+                self.assertEqual(self.round(61 * DAY), [("notice", "datasets/coco")])
+                self.service.more = {"cleanup": "enforce", "clock_known": True, **pause}
+                for day in range(62, 120):
+                    self.round(day * DAY)
+                self.service.more = {}
+                self.assertEqual(self.round(120 * DAY), [("notice", "datasets/coco")], "told again first")
+                self.assertEqual(self.round(133 * DAY), [], "its grace counts from the new notice")
+                self.assertIn("datasets/coco", self.service.entries)
+                self.assertEqual(self.round(134 * DAY), [("removed", "datasets/coco")])
+
+    def test_a_notice_that_fails_in_any_way_never_stops_a_removal(self):
+        """A message that cannot even be built is a notice tried and missed, like one Slack
+        refused: the round goes on to the removals that are due."""
+        self.service.entries.update({
+            name: {"kind": "datasets", "name": name[9:], "requester": "x", "state": "done", "ended": 1, "used": 1}
+            for name in ("datasets/a", "datasets/b")
+        })  # fmt: skip
+        self.seen = {"told": {"datasets/a": 1, "datasets/b": 1}, "notices": {"datasets/b": 61 * DAY}}
+
+        def say(event, key, entry, **more):
+            if event == "notice":
+                raise KeyError("blocks")
+            self.said.append((event, key))
+
+        logged = []
+        data.watch(self.feature, self.seen, 75 * DAY, 60, 14, say, log=logged.append)
+        self.assertEqual(self.said, [("removed", "datasets/b")])
+        self.assertNotIn("datasets/b", self.service.entries)
+        self.assertIn("datasets/a", self.seen["missed"], "a's notice tried, to be tried again")
+        self.assertEqual(len(logged), 1)
+
     def test_an_unreadable_service_changes_nothing(self):
         self.service.broken.add("list")
         with self.assertRaises(Failed):
