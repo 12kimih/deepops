@@ -137,7 +137,8 @@ or a run from another operator's machine.
   config values of the settings its code reads (another role's too, and through hostvars
   every host's), of the settings those values name, and the config files they name.
   Files count by git blob id, so an unrelated commit changes nothing and a working tree
-  with uncommitted changes counts as it is. component_record itself is left out of every
+  with uncommitted changes counts as it is; a config file in YAML (the roster) counts by
+  what it says, so a comment changes nothing. component_record itself is left out of every
   closure and has its own digest (`record_source`). So is a shared role's whole run (kind
   `shared`, next section, the cluster_tools package): a fix to the package is one
   playbook for the package, not one for every tool that pulls it in, while the parts a

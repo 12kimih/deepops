@@ -24,7 +24,9 @@ left out of the roles that pull it in, and only its parts they include with task
 (a tool's config, a command) count for them. So a package fix is one playbook, not every
 tool's.
 Files are compared by git blob id, so an unrelated commit moves no digest, and a working
-tree with uncommitted changes hashes what is on disk.
+tree with uncommitted changes hashes what is on disk; a config file in YAML by what it
+says, so a comment or the layout moves none (2026-12-09: one comment in people.yml put
+every component of every host behind).
 
   component_source.py [--config DIR] digest [--hosts H1,H2] [--roles R1,R2]
       {host: {component: digest}} as JSON, for the hosts named (default: all), and
@@ -584,6 +586,14 @@ def config_files(texts):
     return out
 
 
+YAML_FILES = (".yml", ".yaml")
+
+
+def _said(value):
+    """A YAML value json cannot write: a vaulted one by its ciphertext, a date as written."""
+    return {"vault": value.ciphertext} if isinstance(value, settings.Vault) else str(value)
+
+
 def _value(value):
     if isinstance(value, settings.Vault):
         return {"vault": value.ciphertext}
@@ -640,8 +650,17 @@ class Sources:
         return self._resolved[host]
 
     def config_blobs(self, rel):
+        """(path, id) of each config file under REL: a YAML file's id is its data's
+        (settings.load: a vaulted value by its ciphertext), any other file's its blob's."""
         if rel not in self._config_blobs:
-            self._config_blobs[rel] = sorted(self.config.tree.blob_ids(rel).items())
+            found = []
+            for path, blob in sorted(self.config.tree.blob_ids(rel).items()):
+                data = settings.load(self.config.tree.text(path)) if path.endswith(YAML_FILES) else None
+                if data is not None:
+                    said = json.dumps(data, sort_keys=True, default=_said)
+                    blob = "yaml:" + hashlib.sha256(said.encode()).hexdigest()
+                found.append((path, blob))
+            self._config_blobs[rel] = found
         return self._config_blobs[rel]
 
     def _site_value(self, name, resolved):
