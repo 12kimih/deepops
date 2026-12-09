@@ -68,7 +68,7 @@ pin). Each component's update steps are in [update-deepops.md](update-deepops.md
 | runai | `runai_gateway_api_version` | `v1.4.0` |  |
 | runai | `runai_gateway_controller_version` | `v2.2.9` |  |
 | runai | `runai_platform_prometheus_min_version` | `88.6.5` |  |
-| slurm | `slurm_version` | `26.05.6` |  |
+| slurm | `slurm_version` | `26.11.0` |  |
 | slurm | `slurm_pyxis_version` | `0.24.0` |  |
 | standalone-container-registry | `standalone_container_registry_image` | `registry:3.1.3@sha256:29172d09b5bc` |  |
 | examples/model-cache | `huggingface_hub` | `2.1.1` | |

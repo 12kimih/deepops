@@ -92,6 +92,7 @@ options:
     default: sacctmgr
 """
 
+import re
 import shlex
 
 from ansible.module_utils import deepops_command, deepops_diff
@@ -110,11 +111,22 @@ from ansible.module_utils.slurm_accounting_spec import (
 )
 from ansible.module_utils.basic import AnsibleModule
 
+
 # What is read, in the order sacctmgr -nP prints it: every field of the table
-# (slurm_accounting_spec.FIELDS), by the name `set` takes too.
-QOS_FIELDS = ",".join(["name"] + [f.name for f in fields(QOS)])
-ASSOC_FIELDS = ",".join(["account", "user", "parentname"] + [f.name for f in fields(ASSOC)])
-ACCOUNT_FIELDS = ",".join(["account"] + [f.name for f in fields(ACCOUNT)])
+# (slurm_accounting_spec.FIELDS) that sacctmgr of RELEASE takes, by the name `set` takes
+# too. An older sacctmgr stops at a format field it does not know ("Unknown field"),
+# and a run tagged people may reach a controller not yet upgraded; a column not read is
+# Slurm's default.
+def formats(release=None):
+    """(qos, assoc, account) format lists for sacctmgr of RELEASE; every field without."""
+    return (
+        ",".join(["name"] + [f.name for f in fields(QOS, release)]),
+        ",".join(["account", "user", "parentname"] + [f.name for f in fields(ASSOC, release)]),
+        ",".join(["account"] + [f.name for f in fields(ACCOUNT, release)]),
+    )
+
+
+QOS_FIELDS, ASSOC_FIELDS, ACCOUNT_FIELDS = formats()
 BUILTIN_QOS = {"normal"}
 
 
@@ -126,14 +138,14 @@ def rows(text, columns):
     return [dict(zip(names, line.split("|"))) for line in text.splitlines() if line.strip()]
 
 
-def current_qos(text):
-    return {r["name"]: acct_spec.read(fields(QOS), r) for r in rows(text, QOS_FIELDS)}
+def current_qos(text, columns=QOS_FIELDS):
+    return {r["name"]: acct_spec.read(fields(QOS), r) for r in rows(text, columns)}
 
 
-def current_assocs(assoc_text, account_text):
-    info = {r["account"]: r for r in rows(account_text, ACCOUNT_FIELDS)}
+def current_assocs(assoc_text, account_text, assoc_columns=ASSOC_FIELDS, account_columns=ACCOUNT_FIELDS):
+    info = {r["account"]: r for r in rows(account_text, account_columns)}
     accounts, users = {}, {}
-    for r in rows(assoc_text, ASSOC_FIELDS):
+    for r in rows(assoc_text, assoc_columns):
         entry = acct_spec.read(fields(ASSOC), r)
         if r["user"]:
             users.setdefault(r["user"], {})[r["account"]] = entry
@@ -438,12 +450,20 @@ def main():
         return out
 
     where = [f"cluster={cluster}"]
-    cur_qos = current_qos(read("show", "qos", f"format={QOS_FIELDS}"))
+    version = read("--version").strip()  # "slurm 26.11.0"
+    release = (re.findall(r"\d+\.\d+(?:\.\d+)?", version) or [None])[0]
+    late = acct_spec.too_new(spec, release) if release else []
+    if late:
+        module.fail_json(msg=f"{version} lacks what the spec sets: {', '.join(late)}; upgrade Slurm first")
+    qos_columns, assoc_columns, account_columns = formats(release)
+    cur_qos = current_qos(read("show", "qos", f"format={qos_columns}"), qos_columns)
     cur_accounts, cur_users = current_assocs(
         # wopl: limits only where they are set, not propagated from parents; otherwise an
         # inherited max_submit_jobs or priority reads as the child's own and gets cleared.
-        read("show", "assoc", *where, "wopl", f"format={ASSOC_FIELDS}"),
-        read("show", "account", f"format={ACCOUNT_FIELDS}"),
+        read("show", "assoc", *where, "wopl", f"format={assoc_columns}"),
+        read("show", "account", f"format={account_columns}"),
+        assoc_columns,
+        account_columns,
     )
     default_accounts = {
         r["user"]: r["defaultaccount"]

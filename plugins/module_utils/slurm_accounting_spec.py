@@ -236,9 +236,49 @@ def _tres_draft(value):
     return {k: _size_text(v) if memory_tres(k) and isinstance(v, int) else v for k, v in value.items()}
 
 
+def _half_life(value):
+    """A half-life -> seconds: a bare number is seconds here (sacctmgr(1) 26.11,
+    TresDecayHalfLife: "A bare number is seconds"), else a Slurm time; 0 never decays."""
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    text = str(value).strip()
+    if isinstance(value, bool) or text.startswith("-") or text.upper() in ("INFINITE", "UNLIMITED"):
+        raise ValueError(f"{value!r} is not a half-life (seconds, or a Slurm time; 0 never decays)")
+    if text.isdigit():
+        return int(text)
+    try:
+        return seconds(text)
+    except (TypeError, ValueError):
+        raise ValueError(f"{value!r} is not a half-life (seconds, or a Slurm time; 0 never decays)") from None
+
+
+def half_lives(text):
+    """'cpu=0,gres/gpu=2592000' (sacctmgr prints the seconds raw) -> {'cpu': 0, ...}."""
+    out = {}
+    for item in filter(None, (text or "").split(",")):
+        key, _, value = item.partition("=")
+        out[key] = int(value) if value.isdigit() else value
+    return out
+
+
+def _half_lives_want(value):
+    if not isinstance(value, dict):
+        raise ValueError("a mapping of TRES -> half-life in seconds ({cpu: 0, gres/gpu: 30-0})")
+    out = {}
+    for key, life in value.items():
+        try:
+            out[str(key)] = _half_life(life)
+        except ValueError as e:
+            raise ValueError(f"{key}: {e}") from None
+    return out
+
+
 COUNT = Kind("count", int, _whole, _or_clear())
 TRES = Kind("TRES map", tres, _tres_want, fmt_tres, _tres_draft, tres="max")
 MIN_TRES = Kind("TRES map (minimum)", tres, _tres_want, fmt_tres, _tres_draft, tres="min")
+# Per TRES, how fast GrpTRESMins usage decays, overriding PriorityDecayHalfLife: seconds,
+# 0 never; a TRES is cleared with -1, one at a time, as a limit is (sacctmgr(1) 26.11).
+HALF_LIVES = Kind("TRES map (seconds)", half_lives, _half_lives_want, fmt_tres, dict, tres="decay")
 MINUTES = Kind("time (minutes)", minutes, _time(minutes), _or_clear(fmt_minutes), fmt_minutes)
 TIME = Kind("time (seconds)", seconds, _time(seconds), _or_clear(fmt_seconds), fmt_seconds)
 SECONDS = Kind("seconds", lambda t: seconds(t) or 0, _whole, _or_clear())
@@ -274,6 +314,7 @@ class Field(NamedTuple):
     on: str  # QOS, ASSOC (an account's and a member's association) or ACCOUNT (its record)
     default: object = None  # what Slurm holds when it is not set (None: no limit)
     keep: bool = False  # left out of the spec: Slurm's value is left alone, not cleared
+    since: str = ""  # the first release whose sacctmgr takes it (an older one refuses the format)
 
 
 QOS, ASSOC, ACCOUNT = "qos", "association", "account"
@@ -321,6 +362,7 @@ FIELDS = (
     Field("min_prio_threshold", "MinPrioThresh", "MinPrioThres", COUNT, QOS),
     Field("min_tres_per_job", "MinTRES", "MinTRES", MIN_TRES, QOS),
     Field("usage_threshold", "UsageThreshold", "UsageThres", NUMBER, QOS),
+    Field("tres_decay_half_life", "TresDecayHalfLife", "TresDecayHalfLife", HALF_LIVES, QOS, since="26.11"),
     Field("description", "Description", "Descr", TEXT, QOS, keep=True),
     Field("fairshare", "Fairshare", "Share", SHARES, ASSOC, 1),
     Field("priority", "Priority", "Priority", COUNT, ASSOC),
@@ -339,14 +381,48 @@ FIELDS = (
     Field("max_tres_mins_per_job", "MaxTRESMins", "MaxTRESMins", TRES, ASSOC),
     Field("max_tres_per_node", "MaxTRESPerNode", "MaxTRESPerNode", TRES, ASSOC),
     Field("max_wall", "MaxWall", "MaxWall", MINUTES, ASSOC),
+    Field("tres_decay_half_life", "TresDecayHalfLife", "TresDecayHalfLife", HALF_LIVES, ASSOC, since="26.11"),
     Field("default_qos", "DefaultQOS", "Def QOS", NAME, ASSOC, keep=True),
     Field("description", "Description", "Descr", TEXT, ACCOUNT, keep=True),
     Field("organization", "Organization", "Org", TEXT, ACCOUNT, keep=True),
 )
 
 
-def fields(on):
-    return tuple(f for f in FIELDS if f.on == on)
+def fields(on, release=None):
+    """The fields of entity ON; with RELEASE ("23.11.10"), only those its sacctmgr takes."""
+    return tuple(f for f in FIELDS if f.on == on and (release is None or takes(release, f)))
+
+
+def takes(release, field):
+    """Whether sacctmgr of RELEASE knows FIELD (an unknown format field ends it: "Unknown field")."""
+    if not field.since:
+        return True
+    have = tuple(int(n) for n in re.findall(r"\d+", str(release))[:2])
+    return have >= tuple(int(n) for n in field.since.split("."))
+
+
+def too_new(spec, release):
+    """Where SPEC sets a field sacctmgr of RELEASE lacks: ['qos.q.tres_decay_half_life
+    (Slurm 26.11 on)', ...]. Such a value would end the run at sacctmgr ("Unknown
+    option"); the cluster is upgraded first."""
+    late = {f.key: f.since for f in FIELDS if not takes(release, f)}
+    found = []
+
+    def walk(value, where):
+        if isinstance(value, dict):
+            for k, v in value.items():
+                path = f"{where}.{k}" if where else str(k)
+                if k in late and v is not None:
+                    found.append(f"{path} (Slurm {late[k]} on)")
+                else:
+                    walk(v, path)
+        elif isinstance(value, list):
+            for i, v in enumerate(value):
+                walk(v, f"{where}[{i}]")
+
+    if late:
+        walk(spec, "")
+    return found
 
 
 def keys(*on):

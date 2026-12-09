@@ -47,7 +47,7 @@
   repo_package:
     use: apt
     name: >-
-      {{ _packages | map('regex_replace', '$', '=' ~ slurm_deb_version) | list + [slurm_pmix_runtime_package]
+      {{ _packages | map('regex_replace', '$', '=' ~ slurm_deb_version) | list
          + ([slurm_pyxis_package ~ '=' ~ slurm_pyxis_deb_version] if slurm_pyxis_wanted | bool else []) }}
     state: present
     update_cache: true

@@ -2,7 +2,7 @@
 """Inert package build and version regressions; run with Ansible's Python.
 
 The build's edits to the shipped debian/ directory are applied to excerpts of the
-26.05 control and rules files as Ansible's replace and blockinfile would apply them,
+26.11 control and rules files as Ansible's replace and blockinfile would apply them,
 and the version checks are evaluated for upgrades Slurm does and does not support.
 """
 
@@ -23,7 +23,7 @@ DEFAULTS = role_defaults("slurm")
 BUILD = load("roles/slurm/tasks/packages-build.yml")
 VERSION = load("roles/slurm/tasks/version.yml")
 
-# From slurm-26.05.6/debian (the lines the build edits, and their neighbours).
+# From slurm-26.11.0/debian (the lines the build edits, and their neighbours).
 CONTROL = """Source: slurm-smd
 Build-Depends:
  bash-completion,
@@ -32,9 +32,9 @@ Build-Depends:
  liblua5.3-dev,
  libpmix-dev,
  python3,
-Homepage: http://slurm.schedmd.com
+Homepage: https://slurm.schedmd.com
 """
-CHANGELOG = """slurm-smd (26.05.6-1) UNRELEASED; urgency=medium
+CHANGELOG = """slurm-smd (26.11.0-1) UNRELEASED; urgency=medium
 
   * Initial release.
 """
@@ -128,9 +128,9 @@ class PackageBuild(unittest.TestCase):
         self.assertEqual(block, "override_dh_shlibdeps:\n\tdh_shlibdeps -Xgpu_nvml.so")
 
     def test_the_version_carries_the_packaging_revision(self):
-        self.assertEqual(render(DEFAULTS["slurm_deb_version"], variables()), "26.05.6-1+deepops2")
+        self.assertEqual(render(DEFAULTS["slurm_deb_version"], variables()), "26.11.0-1+deepops2")
         out = replace(CHANGELOG, "Version the packages {{ slurm_deb_version }}")
-        self.assertTrue(out.startswith("slurm-smd (26.05.6-1+deepops2) UNRELEASED;"), out)
+        self.assertTrue(out.startswith("slurm-smd (26.11.0-1+deepops2) UNRELEASED;"), out)
 
     def test_the_contribs_are_installed_and_packaged(self):
         """SchedMD's debian/ packages no contribs; seff is in the user guide."""
@@ -169,8 +169,8 @@ class VersionCheck(unittest.TestCase):
     SUPPORTED = find(VERSION, "Refuse a Slurm version change Slurm does not support")
     PLAYBOOK = find(VERSION, "Refuse a version change outside the upgrade playbook")
 
-    def supported(self, installed, wanted):
-        values = variables(slurm_installed_version=installed, slurm_version=wanted)
+    def supported(self, installed, wanted, **more):
+        values = variables(slurm_installed_version=installed, slurm_version=wanted, **more)
         values.update(self.SUPPORTED["vars"])
         return condition(self.SUPPORTED["assert"]["that"], values)
 
@@ -184,36 +184,43 @@ class VersionCheck(unittest.TestCase):
         return condition(self.PLAYBOOK["assert"]["that"], values)
 
     def test_one_or_two_majors_up(self):
-        self.assertTrue(self.supported("25.11.6", "26.05.6"))
-        self.assertTrue(self.supported("25.05.3", "26.05.6"))
-        self.assertTrue(self.supported("26.05.5", "26.05.6"))
+        self.assertTrue(self.supported("26.05.6", "26.11.0"))
+        self.assertTrue(self.supported("25.11.6", "26.11.0"))
+        self.assertTrue(self.supported("26.11.0", "26.11.1"))
 
     def test_three_majors_up_is_refused(self):
-        self.assertFalse(self.supported("24.11.7", "26.05.6"))
+        # Slurm 26.11 takes 25.05 (upgrades.html), three majors: deepops' default two refuses.
+        self.assertFalse(self.supported("25.05.3", "26.11.0"))
+        self.assertFalse(self.supported("24.11.7", "26.11.0"))
+
+    def test_three_majors_up_when_the_run_allows_three(self):
+        self.assertTrue(self.supported("25.05.3", "26.11.0", slurm_upgrade_max_majors=3))
+        self.assertTrue(self.supported("23.11.10", "25.05.3", slurm_upgrade_max_majors=3))
+        self.assertFalse(self.supported("24.11.7", "26.11.0", slurm_upgrade_max_majors=3))
 
     def test_down_is_refused(self):
-        self.assertFalse(self.supported("26.05.6", "25.11.6"))
-        self.assertFalse(self.supported("26.05.7", "26.05.6"))
+        self.assertFalse(self.supported("26.11.0", "26.05.6"))
+        self.assertFalse(self.supported("26.11.1", "26.11.0"))
 
     def test_a_packaging_revision_is_no_version_change(self):
         note = find(VERSION, "Note the installed Slurm")
         # dpkg-query's ${db:Status-Abbrev} is three characters: two spaces after "ii".
-        for status, version in (("ii ", "26.05.6"), ("hi ", "26.05.6"), ("rc ", ""), ("un ", "")):
-            line = f"{status} slurm-smd {'26.05.6-1' if version else ''}"
+        for status, version in (("ii ", "26.11.0"), ("hi ", "26.11.0"), ("rc ", ""), ("un ", "")):
+            line = f"{status} slurm-smd {'26.11.0-1' if version else ''}"
             values = variables(slurm_installed_deb={"rc": 0, "stdout_lines": [line]})
             values["_deb"] = render(note["vars"]["_deb"], values)
             self.assertEqual(render(note["vars"]["_deb_version"], values), version, line)
-        self.assertTrue(self.allowed("26.05.6", "26.05.6", upgrade=False))
+        self.assertTrue(self.allowed("26.11.0", "26.11.0", upgrade=False))
 
     def test_a_change_needs_the_upgrade_playbook(self):
-        self.assertFalse(self.allowed("25.11.6", "26.05.6", upgrade=False))
-        self.assertTrue(self.allowed("25.11.6", "26.05.6", upgrade=True))
-        self.assertTrue(self.allowed("26.05.6", "26.05.6", upgrade=False))
-        self.assertTrue(self.allowed("", "26.05.6", upgrade=False))
+        self.assertFalse(self.allowed("26.05.6", "26.11.0", upgrade=False))
+        self.assertTrue(self.allowed("26.05.6", "26.11.0", upgrade=True))
+        self.assertTrue(self.allowed("26.11.0", "26.11.0", upgrade=False))
+        self.assertTrue(self.allowed("", "26.11.0", upgrade=False))
 
     def test_the_source_build_needs_the_upgrade_playbook_even_at_the_same_version(self):
-        self.assertFalse(self.allowed("26.05.6", "26.05.6", upgrade=False, source=True))
-        self.assertTrue(self.allowed("26.05.6", "26.05.6", upgrade=True, source=True))
+        self.assertFalse(self.allowed("26.11.0", "26.11.0", upgrade=False, source=True))
+        self.assertTrue(self.allowed("26.11.0", "26.11.0", upgrade=True, source=True))
 
 
 def walk(tasks):
@@ -304,7 +311,7 @@ class PyxisPackage(unittest.TestCase):
         return render(render(DEFAULTS["slurm_pyxis_deb_version"], variables()), variables())
 
     def test_the_version_names_this_slurm(self):
-        self.assertEqual(self.deb_version(), "0.24.0-1+slurm26.05.6.1+deepops2")
+        self.assertEqual(self.deb_version(), "0.24.0-1+slurm26.11.0.1+deepops2")
 
     def test_only_the_first_changelog_entry_is_renamed(self):
         values = variables()
@@ -313,12 +320,12 @@ class PyxisPackage(unittest.TestCase):
         out = re.sub(
             render(task["regexp"], values), render(task["replace"], values), PYXIS_CHANGELOG, flags=re.M
         )
-        self.assertTrue(out.startswith("nvslurm-plugin-pyxis (0.24.0-1+slurm26.05.6.1+deepops2) UNRELEASED;"))
+        self.assertTrue(out.startswith("nvslurm-plugin-pyxis (0.24.0-1+slurm26.11.0.1+deepops2) UNRELEASED;"))
         self.assertIn("nvslurm-plugin-pyxis (0.23.0-1) UNRELEASED;", out)
 
     def test_it_depends_on_exactly_this_slurm_not_on_enroot(self):
         out = replace(PYXIS_CONTROL, "Make pyxis depend on this Slurm")
-        self.assertIn("Depends: ${shlibs:Depends}, ${misc:Depends}, slurm-smd (= 26.05.6-1+deepops2)\n", out)
+        self.assertIn("Depends: ${shlibs:Depends}, ${misc:Depends}, slurm-smd (= 26.11.0-1+deepops2)\n", out)
         self.assertNotIn("enroot", out)
         self.assertIn("Build-Depends: debhelper (>= 10), slurm-smd-dev | libslurm-dev", out)
 

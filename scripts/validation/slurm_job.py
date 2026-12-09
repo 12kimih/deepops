@@ -10,7 +10,8 @@ so nothing polls the queue. It carries --job-name=NAME. RUN is the caller's boun
 runner (cluster_tools.proc.outcome or a test's fake): (rc, stdout, stderr), 124 for a
 timeout. Killing srun or sbatch at the bound or on an interrupt leaves the job queued, to
 take its resources later with nobody waiting for it, so the job is then cancelled by its
-name (scancel --name, the caller's own jobs only).
+name (scancel --name, the caller's own jobs only: deprecated from 26.11 for -J/--job-name,
+which older releases lack, and still accepted by 26.11's scancel).
 
 will_run() asks Slurm the same request with --test-only (no job is submitted): when it
 would start and which running jobs it would preempt, as sbatch prints them ("Job N to
