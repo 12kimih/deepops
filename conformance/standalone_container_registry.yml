@@ -2,35 +2,36 @@
 # The cluster's registry (roles/standalone-container-registry): the CNCF Distribution
 # image, here a pull-through cache. From the upstream conformance audit of 2026-12-06
 # (containers group, section 6) and distribution's configuration.md at the pinned tag.
+# Read again for 3.1.4 (2026-12-10): the four distribution documents diffed against
+# 3.1.2 change only the proxy section (token services, redirects, rangepassthrough) and
+# mirror.md's trustedrealms example; Docker Hub's mirror page still asks for delete.
 upstreams:
   - name: CNCF Distribution (registry image)
     pin: roles/standalone-container-registry/defaults/main.yml#standalone_container_registry_image
     scheme: semver
-    version: "3.1.2"
+    version: "3.1.4"
     roles: [standalone-container-registry]
-    release_notes: https://github.com/distribution/distribution/releases/tag/v3.1.2
-    patches:
-      - {version: "3.1.3", notes: https://github.com/distribution/distribution/releases/tag/v3.1.3, read: 2026-12-06, note: "proxy Bearer auth needs the upstream HTTPS origin (Docker Hub still supported); proxy.rangepassthrough is new and opt-in; no config path, port or storage change"}
+    release_notes: https://github.com/distribution/distribution/releases/tag/v3.1.4
     documents:
-      - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/about/configuration.md, title: Configuration, read: 2026-12-06}
-      - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/about/deploying.md, title: Deploying a registry server, read: 2026-12-06}
-      - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/about/insecure.md, title: Test an insecure registry, read: 2026-12-06}
-      - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/recipes/mirror.md, title: Registry as a pull through cache, read: 2026-12-06}
-      - {url: https://docs.docker.com/docker-hub/image-library/mirror/, title: Docker Hub mirror, read: 2026-12-06}
+      - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/configuration.md, title: Configuration, read: 2026-12-10}
+      - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/deploying.md, title: Deploying a registry server, read: 2026-12-10}
+      - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/insecure.md, title: Test an insecure registry, read: 2026-12-10}
+      - {url: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/recipes/mirror.md, title: Registry as a pull through cache, read: 2026-12-10}
+      - {url: https://docs.docker.com/docker-hub/image-library/mirror/, title: Docker Hub mirror, read: 2026-12-10}
     requirements:
       - id: config-path
         text: 'The image reads its configuration from /etc/distribution/config.yml ("Overriding the entire configuration file": -v config.yml:/etc/distribution/config.yml).'
-        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/about/configuration.md
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/configuration.md
         code: [roles/standalone-container-registry/tasks/present.yml#Run the registry]
         verdict: conforms
       - id: storage-host-dir
         text: Storage under /var/lib/registry, on a host directory.
-        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/about/deploying.md
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/deploying.md
         code: [roles/standalone-container-registry/defaults/main.yml#standalone_container_registry_data_dir, roles/standalone-container-registry/templates/config.yml#rootdirectory]
         verdict: conforms
       - id: proxy-remoteurl
         text: proxy.remoteurl makes the registry a pull-through cache; credentials there expose private content, so secure the mirror.
-        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/recipes/mirror.md
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/recipes/mirror.md
         code: [roles/standalone-container-registry/templates/config.yml#remoteurl]
         verdict: conforms
       - id: delete-enabled
@@ -40,41 +41,51 @@ upstreams:
         verdict: conforms
       - id: no-push-to-cache
         text: Pushing to a pull-through cache is not supported.
-        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/recipes/mirror.md
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/recipes/mirror.md
         code: [docs/deepops/choosing-roles-and-playbooks.md]
         verdict: conforms
       - id: push-access
         text: '"Except for registries running on secure local networks, registries should always implement access restrictions"; the auth section is optional, and basic authentication needs TLS first ("You must configure TLS first for authentication to work").'
-        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/about/deploying.md
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/deploying.md
         code: [roles/standalone-container-registry/tasks/main.yml#Refuse a registry anyone can push to, roles/standalone-container-registry/defaults/main.yml#standalone_container_registry_allow_unauthenticated_push]
         expect: {standalone_container_registry_allow_unauthenticated_push: false}
         verdict: conforms
       - id: tls
         text: A registry reachable from other hosts serves TLS; plain HTTP is for testing (insecure registries).
-        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/about/insecure.md
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/insecure.md
         code: [roles/standalone-container-registry/templates/config.yml#addr]
         verdict: deviates
         reason: Plain HTTP on the cluster network only; the ingress policy (roles/ingress_policy) keeps it from other networks (containers R3).
       - id: tracing-off
         text: The registry exports traces to localhost:4318 unless OTEL_TRACES_EXPORTER says otherwise.
-        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/about/configuration.md
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/configuration.md
         code: [roles/standalone-container-registry/tasks/present.yml#Run the registry]
         verdict: conforms
     assumptions:
       - id: config-file
         kind: config-path
         text: The 3.x image reads /etc/distribution/config.yml; the 2.x image read /etc/docker/registry/config.yml. A file mounted at the old path is ignored without an error.
-        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/about/configuration.md
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/configuration.md
         code: [roles/standalone-container-registry/tasks/present.yml#Run the registry]
       - id: port
         kind: port
         text: The registry listens on http.addr (5000 by convention); the debug server on its own address.
-        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/about/configuration.md
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/configuration.md
         code: [roles/standalone-container-registry/defaults/main.yml#standalone_container_registry_port, roles/standalone-container-registry/templates/config.yml#debug]
       - id: cache-mode
         kind: other
         text: With proxy.remoteurl set the registry is a read-only mirror of that upstream.
-        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.2/docs/content/recipes/mirror.md
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/recipes/mirror.md
         code: [roles/standalone-container-registry/defaults/main.yml#standalone_container_registry_cache_enable]
+      - id: token-origin
+        kind: other
+        text: 'A Bearer upstream needs an HTTPS remoteurl, and its token service "must use the same hostname and effective port as the upstream" unless listed in proxy.trustedrealms; Docker Hub''s registry-1.docker.io also trusts auth.docker.io.'
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/configuration.md
+        code: [roles/standalone-container-registry/defaults/main.yml#standalone_container_registry_cache_upstream]
+      - id: redirect-public-only
+        kind: other
+        text: 'A redirect to another scheme, host or port is resolved locally and followed only to public IP addresses, also through a forward proxy, which "must allow CONNECT to the numeric destination IP and port".'
+        source: https://raw.githubusercontent.com/distribution/distribution/v3.1.4/docs/content/about/configuration.md
+        code: [roles/standalone-container-registry/tasks/present.yml#Run the registry, roles/standalone-container-registry/defaults/main.yml#standalone_container_registry_cache_upstream]
     commands:
       - {command: "docker pull IMAGE (through registry-mirrors)", needs: [config-path, proxy-remoteurl]}
