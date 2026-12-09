@@ -43,6 +43,10 @@
     state: present
 
 # Holds the read-only account's password: root's alone, and never shown in a diff.
+# sssctl reads the candidate (owner and mode set first) with the snippets sssd merges
+# into it and runs sssd's own option rules before it is installed; it exits non-zero
+# on any issue, a missing snippet directory included (sssctl config-check -c, -s): a
+# configuration it refuses is never restarted on. sssd-tools is installed above.
 - name: Configure SSSD
   ansible.builtin.template:
     src: sssd.conf.j2
@@ -50,6 +54,7 @@
     owner: root
     group: root
     mode: "0600"
+    validate: sssctl config-check -c %s -s /etc/sssd/conf.d
   diff: false
   register: sssd_client_conf
 
