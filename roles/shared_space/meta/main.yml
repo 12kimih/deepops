@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: shared_space}
   - role: shared_space_defaults  # the layout, shared_projects
   - role: system_accounts  # the writer's account
   - role: deploy_defaults  # cluster_user_warn_fraction (the budget's warn level)
@@ -15,8 +17,3 @@ galaxy_info:
   description: The shared space on the home server, shared data and collaboration folders
   license: BSD-3-Clause
   min_ansible_version: "2.17"
-  platforms:
-    - name: Ubuntu
-      versions: [jammy, noble]
-    - name: EL
-      versions: ["8", "9"]

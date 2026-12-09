@@ -1,3 +1,5 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: k8s-internal-container-registry}
   - role: deploy_defaults  # container_registry_hostname
