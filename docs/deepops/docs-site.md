@@ -42,8 +42,9 @@ No site keeps a copy of a script.
 - `docs-site` (every commit, and CI): writes every generated block from `data/site.json`
   and the CI workflow, then runs every check of `scripts/docs/site/checks.py`; a file it
   wrote fails the run, as a formatter's does, so the commit carries it. With `DOCS_BASE`
-  (CI sets it to the change's base) a change of the rules pages or `snippets/` needs a
-  notice, or a `No-Notice: <why>` line in a commit message.
+  (CI sets it to the change's base) a change of the rules pages or `snippets/` (a page
+  removed too) needs a notice, or a `No-Notice: <why>` line in each commit that makes
+  it: one commit's line waives only its own change.
 - `docs-site-build` (manual; CI runs it after `zensical build --strict`): checks every
   link and anchor of the built site, then writes `agents/AGENTS.md`, `llms.txt`,
   `llms-full.txt`, and with Slack channels `notices.json` and `channels.json` into it.
