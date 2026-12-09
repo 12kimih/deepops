@@ -189,5 +189,37 @@ class Prune(Base):
         self.assertTrue(new.is_dir())
 
 
+class Remove(Base):
+    """2026-12-09: each finished worktree was checked and removed by hand, and Python's
+    compiled files of every removed one stayed under PYTHONPYCACHEPREFIX (86,000 files,
+    near the person's file limit on the disk)."""
+
+    def test_a_worktree_main_holds_goes_with_its_branch_and_its_compiled_python(self):
+        tree = self.add("wt-a")
+        prefix = self.tmp / "pycache"
+        mirror = prefix / tree.relative_to(tree.anchor) / "x"
+        mirror.mkdir(parents=True)
+        self.env["PYTHONPYCACHEPREFIX"] = str(prefix)
+        self.tool("remove", str(tree))
+        self.assertFalse(tree.exists())
+        self.assertEqual(self.git(self.clone, "branch", "--list", "wt-a"), "")
+        self.assertFalse((prefix / tree.relative_to(tree.anchor)).exists())
+        self.assertTrue(prefix.is_dir(), "only the removed tree's part goes")
+
+    def test_work_main_does_not_hold_or_no_commit_holds_stays(self):
+        tree = self.add("wt-a")
+        (tree / "new.txt").write_text("x\n")
+        done = self.tool("remove", str(tree), check=False)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("changes no commit holds", done.stderr)
+        self.git(tree, "add", "new.txt")
+        self.git(tree, "commit", "-q", "-m", "local")
+        done = self.tool("remove", str(tree), check=False)
+        self.assertIn("does not hold", done.stderr)
+        self.assertTrue(tree.is_dir())
+        done = self.tool("remove", str(self.clone), check=False)
+        self.assertIn("own checkout", done.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
