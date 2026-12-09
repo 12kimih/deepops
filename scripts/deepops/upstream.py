@@ -28,7 +28,7 @@ is compared with the newest tag of the same shape in its registry (v3.15.0 with 
 4.6.1-4.8.4-distroless with N.N.N-N.N.N-distroless). A line above an image pin narrows
 it (`# upstream: registry REGEX`, e.g. Ubuntu's LTS releases only) or holds it
 (`# upstream: hold REASON`). Python's pins are pyproject.toml's.
-Standard library only.
+The standard library, PyYAML and packaging (the locked .venv).
 """
 
 import gzip
@@ -86,7 +86,12 @@ def newest_git(url, pattern):
 def newest_tag(names, pattern):
     """The newest of NAMES matching PATTERN whole; its groups are the version's numbers."""
     tag = re.compile(pattern)
-    found = [".".join(m.groups()) if m.groups() else m.group(0) for m in map(tag.fullmatch, names) if m]
+    # An optional group that took nothing (v(\d+)\.(\d+)(?:\.(\d+))?) is no number of it.
+    found = [
+        ".".join(g for g in m.groups() if g is not None) if m.groups() else m.group(0)
+        for m in map(tag.fullmatch, names)
+        if m
+    ]
     return max(found, key=numbers) if found else None
 
 
@@ -205,12 +210,25 @@ def annotation_above(where):
     return (m.group(1), m.group(2).strip()) if m else None
 
 
-def python_pins():
-    text = (ROOT / "pyproject.toml").read_text()
-    return [
-        (name, version, "pypi", name, "pyproject.toml")
-        for name, version in re.findall(r'"([\w.-]+)==([\w.]+)"', text)
-    ]
+def python_pins(text=None):
+    """(name, version, "pypi", name, "pyproject.toml") of each requirement pinned with ==
+    in pyproject.toml's dependencies and dependency groups, read as pip reads one
+    (packaging.requirements): ara[server]==1.8.0 is ara at 1.8.0."""
+    import tomllib
+
+    from packaging.requirements import Requirement
+
+    data = tomllib.loads(text if text is not None else (ROOT / "pyproject.toml").read_text())
+    lines = list(data.get("project", {}).get("dependencies") or [])
+    for group in (data.get("dependency-groups") or {}).values():
+        lines += [line for line in group if isinstance(line, str)]  # {include-group = ...} names no pin
+    pins = []
+    for line in lines:
+        req = Requirement(line)
+        exact = [s.version for s in req.specifier if s.operator == "=="]
+        if len(exact) == 1:
+            pins.append((req.name, exact[0], "pypi", req.name, "pyproject.toml"))
+    return pins
 
 
 def image_shape(tag):
