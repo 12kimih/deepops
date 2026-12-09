@@ -173,7 +173,7 @@ def dir_use(st, clock=ACCESS):
     return max(st.st_mtime, st.st_ctime)
 
 
-def _unescape_mount(field):
+def unescape_mount(field):
     """A mountinfo path field: spaces, tabs, newlines and backslashes are octal escapes."""
     out, i = [], 0
     while i < len(field):
@@ -200,7 +200,7 @@ def mount_of(path, text=None):
         fields, rest = head.split(), tail.split()
         if not sep or len(fields) < 6 or len(rest) < 3:
             continue
-        point = _unescape_mount(fields[4])
+        point = unescape_mount(fields[4])
         if not (path == point or path.startswith(point.rstrip("/") + "/")):
             continue
         if best is None or len(point) >= len(best[0]):

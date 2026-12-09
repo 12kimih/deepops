@@ -59,6 +59,7 @@ import sys
 from functools import partial
 
 from . import config, proc
+from .cleanup import unescape_mount
 from .cli import run_main
 from .exits import CANNOT_RUN, CannotRun
 from .files import write_atomic
@@ -334,17 +335,28 @@ def _merge(source, target, src, dst, out, skip=()):
         _each(entry, out, partial(os.lstat, name, dir_fd=source), partial(move, name, entry))
 
 
-def lookers(theirs, path):
+def covers(line, theirs, path):
+    """Whether the mountinfo LINE is the instance THEIRS mounted on PATH. proc(5): field 5
+    is the mount point, field 4 the mounted directory within its own filesystem, so where
+    the instances' parent is on a filesystem of its own (a separate /var) the instance
+    /var/tmp-inst/alice is /tmp-inst/alice there: the end of THEIRS, never all of it."""
+    fields = line.split()
+    if len(fields) < 5 or unescape_mount(fields[4]) != path:
+        return False
+    root = unescape_mount(fields[3])
+    return root != "/" and (theirs == root or theirs.endswith(root))
+
+
+def lookers(theirs, path, proc_root="/proc"):
     """One process of each mount namespace in which the instance THEIRS covers PATH."""
     out = {}
-    for pid in (p for p in os.listdir("/proc") if p.isdigit()):
+    for pid in (p for p in os.listdir(proc_root) if p.isdigit()):
         try:
-            space = os.readlink(f"/proc/{pid}/ns/mnt")
+            space = os.readlink(f"{proc_root}/{pid}/ns/mnt")
             if space in out:
                 continue
-            with open(f"/proc/{pid}/mountinfo") as f:
-                # proc(5): field 4 is the mounted directory within its filesystem, 5 where
-                if any(line.split()[3:5] == [theirs, path] for line in f):
+            with open(f"{proc_root}/{pid}/mountinfo", encoding="utf-8", errors="surrogateescape") as f:
+                if any(covers(line, theirs, path) for line in f):
                     out[space] = pid
         except OSError:  # gone meanwhile
             continue
