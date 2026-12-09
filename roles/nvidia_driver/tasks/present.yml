@@ -155,6 +155,12 @@
 
       [Service]
       Type=forking
+      # Every GPU initialized and its device file there first: udev makes the files
+      # (Ubuntu's 71-nvidia.rules) while this unit starts from multi-user.target, and the
+      # daemon never retries a GPU it could not open (3 of 7 left out after a reboot,
+      # 2026-12-09). nvidia-smi, as root, creates a missing one; failing, the daemon
+      # still starts for the GPUs there are.
+      ExecStartPre=-/usr/bin/nvidia-smi --query-gpu=index --format=csv,noheader
       ExecStart=/usr/bin/nvidia-persistenced --user nvidia-persistenced --persistence-mode --verbose
       ExecStopPost=/bin/rm -rf /var/run/nvidia-persistenced
       # Without it a crashed daemon leaves the GPUs out of persistence mode until a reboot.
