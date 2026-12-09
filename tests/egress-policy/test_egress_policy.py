@@ -46,7 +46,13 @@ def load(role):
     """The role's defaults and vars over the shared network defaults it depends on."""
     return {
         **yaml.safe_load((NETWORK / "defaults" / "main.yml").read_text()),
-        **yaml.safe_load((NETWORK.parent / "people_defaults" / "defaults" / "main.yml").read_text()),
+        **{  # the range of a person's UIDs, which egress_policy_restricted_uids reads
+            key: value
+            for key, value in yaml.safe_load(
+                (NETWORK.parent / "people_defaults" / "defaults" / "main.yml").read_text()
+            ).items()
+            if key in ("people_uid_min", "people_uid_max")
+        },
         **yaml.safe_load((role / "defaults" / "main.yml").read_text()),
         **yaml.safe_load((role / "vars" / "main.yml").read_text()),
     }
