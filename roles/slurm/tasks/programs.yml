@@ -8,12 +8,10 @@
     _conf: "{{ lookup('ansible.builtin.template', slurm_conf_template) }}"
   ansible.builtin.set_fact:
     _slurm_programs: >-
+      {%- set values = _conf | slurm_conf_values -%}
       {%- set ns = namespace(out={}) -%}
-      {%- for key in slurm_programs_keys -%}
-      {%- set found = _conf | regex_findall('(?m)^ *' ~ key ~ ' *= *(.+)') -%}
-      {%- if found -%}
-      {%- set ns.out = ns.out | combine({key: (found | last | trim | replace('"', '')).split() | first}) -%}
-      {%- endif -%}
+      {%- for key in slurm_programs_keys if values[key | lower] | default('') | trim -%}
+      {%- set ns.out = ns.out | combine({key: values[key | lower].split() | first}) -%}
       {%- endfor -%}
       {{ ns.out }}
 

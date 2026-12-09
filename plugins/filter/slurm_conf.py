@@ -484,8 +484,27 @@ HEALTH_CHECK_TIMEOUT = 60
 BATCH_START_TIMEOUT = 10
 
 
-def _values(conf):
-    return {k: v[-1] for k, v in slurm_conf_parse(conf, "slurm.conf")["global"].items()}
+def slurm_conf_values(conf, name="slurm.conf"):
+    """{key (lower-case): its value} of the global settings of CONF, the text of the
+    Slurm file NAME, the last one where a key repeats, as Slurm reads them (blanks around
+    "=", any case, quotes, comments): the one reading of a setting, for the plays and the
+    docs alike."""
+    return {k: v[-1] for k, v in slurm_conf_parse(conf, name)["global"].items()}
+
+
+def slurm_conf_node_values(conf, key):
+    """{node: its KEY} of every NodeName line of slurm.conf text CONF that sets KEY, a
+    line's host list given to each of its nodes."""
+    out = {}
+    for (part, name), fields in slurm_conf_parse(conf, "slurm.conf")["records"].items():
+        if part == "node" and key.lower() in fields:
+            out.update(dict.fromkeys(hostnames(name), fields[key.lower()]))
+    return out
+
+
+def slurm_kill_wait(conf):
+    """KillWait of slurm.conf text CONF in seconds, Slurm's default where unset."""
+    return _int(slurm_conf_values(conf), "KillWait", KILL_WAIT)
 
 
 def _int(values, key, default):
@@ -494,7 +513,7 @@ def _int(values, key, default):
 
 
 def slurm_timer_problems(conf):
-    v = _values(conf)
+    v = slurm_conf_values(conf)
     problems = []
     message = _int(v, "MessageTimeout", MESSAGE_TIMEOUT)
     unkillable = _int(v, "UnkillableStepTimeout", max(60, 5 * message))
@@ -556,4 +575,7 @@ class FilterModule:
             "slurm_conf_difference_line": slurm_conf_difference_line,
             "slurm_timer_problems": slurm_timer_problems,
             "slurm_conf_cluster": slurm_conf_cluster,
+            "slurm_conf_values": slurm_conf_values,
+            "slurm_conf_node_values": slurm_conf_node_values,
+            "slurm_kill_wait": slurm_kill_wait,
         }

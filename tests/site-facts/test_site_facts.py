@@ -150,6 +150,22 @@ class Slurm(unittest.TestCase):
         )  # fmt: skip
         self.assertNotIn("resume_timeout_seconds", sf.PUBLIC["slurm"], "an admin timing")
 
+    def test_killwait_as_slurm_reads_it_and_a_qos_grace_of_its_own(self):
+        """2026-12-09: "KillWait = 120" or a trailing comment lost the times, and a
+        preempted QoS's own grace_time went unsaid."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp, 'slurm_accounting_file: "{{ inventory_dir }}/files/accounting.yml"\n')
+            (config / "files/slurm").mkdir(parents=True)
+            (config / "files/slurm/slurm.conf").write_text("ClusterName=c\nKillWait = 120  # s\n")
+            (config / "files/accounting.yml").write_text(
+                "qos:\n  low: {grace_time: 300}\n  high: {preempt: [low]}\n  mid: {preempt: [scav]}\n  scav: {}\n"
+            )
+            got = sf.slurm_values(config)
+        self.assertEqual(
+            (got["kill_wait_seconds"], got["preempt_grace_seconds"], got["sigkill_after_seconds"]),
+            (120, 300, 420),
+        )
+
     def test_without_a_site_template_the_roles(self):
         self.assertIn("kill_wait_seconds", sf.slurm_values(None))
 
@@ -400,6 +416,24 @@ class SubmitLimits(unittest.TestCase):
         self.assertEqual(self.cap(500), 500, "team inherits lab's")
         self.assertEqual(self.cap(500, "{user: bob, max_submit_jobs: 500}"), 500)
 
+    def test_the_caps_the_defaults_give(self):
+        """2026-12-09: the docs' own copy of the inheritance skipped defaults and users."""
+
+        def cap(text):
+            with tempfile.TemporaryDirectory() as tmp:
+                config = site(tmp, 'slurm_accounting_file: "{{ inventory_dir }}/files/accounting.yml"\n')
+                (config / "files").mkdir()
+                (config / "files" / "accounting.yml").write_text(text)
+                return sf.public(sf.facts(config))["policy"]["max_submit_jobs"]
+
+        lab = "accounts:\n  root: {members: [root]}\n  lab: {max_submit_jobs: 500, members: [alice]}\n"
+        self.assertEqual(cap(lab + "defaults: {member: {max_submit_jobs: 200}}\n"), 200, "a member's default")
+        self.assertEqual(cap("accounts:\n  lab: {members: [alice]}\ndefaults: {account: {max_submit_jobs: 500}}\n"),
+                         500, "an account's default, its parent root by default")  # fmt: skip
+        self.assertIsNone(
+            cap(lab + "users:\n  bob: {accounts: {lab: {max_submit_jobs: 50}}}\n"), "a user's own"
+        )
+
     def test_no_one_number_when_they_differ_or_none_is_set(self):
         self.assertIsNone(self.cap(500, "{user: bob, max_submit_jobs: 50}"))
         self.assertIsNone(self.cap("null"))
@@ -413,6 +447,16 @@ class SubmitLimits(unittest.TestCase):
                         .startswith(out["messages"]["hold_ended"]))  # fmt: skip
         self.assertEqual(out["messages"]["hold_disk"], "Your disk use on")
         self.assertIs(out["policy"]["submit_holds"], False, "the role default")
+
+
+class Durations(unittest.TestCase):
+    def test_a_rule_files_duration_as_prometheus_reads_it(self):
+        """2026-12-09: "500ms" read as 500 minutes, "1y" as nothing."""
+        self.assertEqual(
+            [sf._seconds(x) for x in ("15m", "1h30m", "500ms", "1y", None)], [900, 5400, 0.5, 31536000, 0]
+        )
+        with self.assertRaises(SystemExit):
+            sf._seconds("15 minutes")
 
 
 class Storage(unittest.TestCase):

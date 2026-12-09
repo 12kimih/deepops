@@ -24,6 +24,7 @@ Python 3.9 or newer, standard library only.
 
 import fcntl
 import json
+import math
 import os
 import pwd
 import sys
@@ -37,7 +38,6 @@ from .prom import key, render
 CONFIG_KEYS = {
     "mode": str,
     "window_minutes": int,
-    "warn_sessions": int,
     "refuse_sessions": int,
     "block_minutes": int,
     "block_max_minutes": int,
@@ -46,6 +46,9 @@ CONFIG_KEYS = {
     "textfile": str,
     "docs_url": str,
 }
+# The warn level: warn_fraction of refuse_sessions (warn_sessions), or, in a config
+# written before it, warn_sessions as given.
+CONFIG_OPTIONAL = {"warn_fraction": (int, float), "warn_sessions": int}
 REFUSE = 77  # the gate's one refusal; any other exit allows
 # refuse: past the level a new login is refused; warn: counted, shown and told, never
 # refused (a first deploy that measures before it acts).
@@ -55,8 +58,19 @@ MINUTE = 60
 REFUSED = "새 SSH 접속 차단"
 
 
+def warn_sessions(refuse, fraction):
+    """The sessions in the window at which a person is warned: FRACTION of REFUSE, up to a
+    whole session (never past it by a float's last digit), at least one. The one reading,
+    for the gate and the docs (rules.figures)."""
+    return max(1, math.ceil(round(refuse * fraction, 9)))
+
+
 def load_config(path):
-    cfg = require(path, CONFIG_KEYS)
+    cfg = require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
+    if "warn_fraction" in cfg:
+        cfg["warn_sessions"] = warn_sessions(cfg["refuse_sessions"], cfg["warn_fraction"])
+    elif "warn_sessions" not in cfg:
+        raise ValueError(f"{path}: warn_fraction is missing")
     if cfg["mode"] not in MODES:
         raise ValueError(f"{path}: mode is one of {', '.join(MODES)}")
     if not 0 < cfg["warn_sessions"] <= cfg["refuse_sessions"]:

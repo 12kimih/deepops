@@ -32,6 +32,7 @@ import sys
 
 from cluster_tools import enforcement
 from cluster_tools.notices import attempt
+from cluster_tools.render import size
 
 from .requests import Failed, Feature, Refused
 
@@ -49,13 +50,6 @@ def size_of(text):
     """'120G', '1.5T', '800M' (powers of 1024) as bytes, or None."""
     m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([KMGT]?)(?:I?B)?\s*", (text or "").upper())
     return int(float(m.group(1)) * _UNITS[m.group(2)]) if m else None
-
-
-def human(n):
-    for unit in "TGM":
-        if n >= _UNITS[unit]:
-            return f"{n / _UNITS[unit]:.3g}{unit}"
-    return f"{n}B"
 
 
 def check(req, kinds):
@@ -94,11 +88,11 @@ class DataFeature(Feature):
         free = now["budget"] - now["used"] - coming
         if int(req["size"] * SLACK) > free:
             raise Refused(
-                f"공유 데이터 예산이 모자랍니다 (남은 공간 {human(max(free, 0))}, 요청 {human(req['size'])})"
+                f"공유 데이터 예산이 모자랍니다 (남은 공간 {size(max(free, 0))}, 요청 {size(req['size'])})"
             )
         return (
             "admin",
-            f"예산 {human(now['budget'])} 중 {human(now['used'])} 사용",
+            f"예산 {size(now['budget'])} 중 {size(now['used'])} 사용",
         )
 
     def apply(self, req):
@@ -108,11 +102,11 @@ class DataFeature(Feature):
                 {"path": self.path(req)})  # fmt: skip
 
     def describe(self, req):
-        return (f"공유 데이터 {req['category']}/{req['name']} ({human(req['size'])}, {req['url']}): "
+        return (f"공유 데이터 {req['category']}/{req['name']} ({size(req['size'])}, {req['url']}): "
                 f"{req.get('purpose') or '목적 없음'}")  # fmt: skip
 
     def describe_en(self, req):
-        return (f"shared data {req['category']}/{req['name']} ({human(req['size'])}, {req['url']}): "
+        return (f"shared data {req['category']}/{req['name']} ({size(req['size'])}, {req['url']}): "
                 f"{req.get('purpose') or 'no purpose given'}")  # fmt: skip
 
 

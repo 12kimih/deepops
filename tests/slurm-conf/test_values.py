@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""slurm_conf_values, slurm_kill_wait, slurm_conf_node_values: the one reading of a
+setting, as Slurm reads the file, for the plays and the docs alike (2026-12-09: the
+plays read KillWait with ^KillWait=, the docs with their own pattern)."""
+
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import in_tree  # noqa: E402
+
+conf = in_tree.load("plugins/filter/slurm_conf.py")
+
+
+class Values(unittest.TestCase):
+    def test_a_setting_as_slurm_reads_it(self):
+        text = 'killwait = 120  # seconds\nRebootProgram="/bin/systemctl reboot"\nKillWait=90\n'
+        v = conf.slurm_conf_values(text)
+        self.assertEqual(v["killwait"], "90", "the last one wins")
+        self.assertEqual(v["rebootprogram"], "/bin/systemctl reboot", "quotes off")
+        self.assertEqual(conf.slurm_kill_wait("KillWait = 120 # note\n"), 120)
+        self.assertEqual(conf.slurm_kill_wait(""), 30, "Slurm's default")
+
+    def test_each_node_of_a_line_gets_its_value(self):
+        text = "NodeName=n[1-2] CPUs=4 TmpDisk=100\nNodeName=n3 CPUs=4\n"
+        self.assertEqual(conf.slurm_conf_node_values(text, "TmpDisk"), {"n1": "100", "n2": "100"})
+
+    def test_another_file_reads_by_its_own_parameters(self):
+        self.assertEqual(conf.slurm_conf_values("PluginDir = /usr/lib/slurm\n", "slurmdbd.conf"),
+                         {"plugindir": "/usr/lib/slurm"})  # fmt: skip
+
+
+if __name__ == "__main__":
+    unittest.main()

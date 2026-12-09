@@ -129,5 +129,26 @@ class Pam(unittest.TestCase):
         self.assertEqual(os.listdir(self.cfg["state_dir"]), [], "nothing left: the file goes")
 
 
+class WarnLevel(unittest.TestCase):
+    def test_the_warn_level_is_the_fraction_up_to_a_whole_session(self):
+        """2026-12-09: the role took ceil, the docs round half to even (25 at 0.9: 23, 22)."""
+        got = [
+            ssh_rate.warn_sessions(r, f) for r, f in ((100, 0.9), (25, 0.9), (5, 0.9), (1, 0.4), (10, 0.7))
+        ]
+        self.assertEqual(got, [90, 23, 5, 1, 7], "10 x 0.7 is 7.000000000000001, still 7")
+
+    def test_a_config_gives_the_fraction_or_an_older_one_the_sessions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "c.json"
+            base = {k: v for k, v in CFG.items() if k != "warn_sessions"}
+            path.write_text(__import__("json").dumps({**base, "warn_fraction": 0.5}))
+            self.assertEqual(ssh_rate.load_config(path)["warn_sessions"], 3)
+            path.write_text(__import__("json").dumps(CFG))
+            self.assertEqual(ssh_rate.load_config(path)["warn_sessions"], CFG["warn_sessions"])
+            path.write_text(__import__("json").dumps(base))
+            with self.assertRaisesRegex(ValueError, "warn_fraction is missing"):
+                ssh_rate.load_config(path)
+
+
 if __name__ == "__main__":
     unittest.main()
