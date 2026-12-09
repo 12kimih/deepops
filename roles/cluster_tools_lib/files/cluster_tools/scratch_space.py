@@ -40,7 +40,11 @@ A unit goes only after a notice: the DM that it is listed is sent elsewhere
 it (TOLD, read from Prometheus). A unit is removed when that record shows a notice tried
 while it was on the list and grace_days or more ago, delivered or not (owner 2026-12-07:
 every measure runs even when its notice could not be delivered; the run says whose did
-not arrive, MISSED). Files with no such notice yet stay and are counted
+not arrive, MISSED). The record holds each person's latest notice only, and a person
+whose list grows is told again a week apart (usage_report purge_again), so each unit
+keeps in the state file the first notice the record showed since it got its date
+("told", first_told): its grace period runs from that one, never restarted by a later
+notice of what was listed since. Files with no such notice yet stay and are counted
 (scratch_space_purge_untold_files), and when the record cannot be read nothing is
 removed that run (notice_required false is for a site that sends none).
 A run that finds the filesystem at above_fill or under takes every date back (people
@@ -682,6 +686,8 @@ def plan(cfg, units, state, unseen, now, restart=False):
         same = isinstance(old, dict) and all(old.get(k) == u[k] for k in ("dir", "files", "bytes"))
         u["due"], u["dated"] = (old.get("due"), old.get("dated")) if same else (None, None)
         u["since"] = old.get("since", now) if same else now
+        if same and old.get("told") is not None:
+            u["told"] = old["told"]  # the first notice since its date (first_told)
         if same and old.get("deferred"):
             u["deferred"] = old["deferred"]  # once only: the date it was moved
         due[path] = u  # used: when it was last used, for the fill's order (oldest first)
@@ -758,6 +764,23 @@ def judge_for(cfg, entry, now):
     return judge
 
 
+def first_told(due, told):
+    """Record in each dated unit of DUE (plan) the first notice TOLD (Host.told) shows at
+    or after its date, as "told": its grace period runs from that one. TOLD holds each
+    person's latest notice only, and a person is told again while their list grows, so
+    a unit judged by the latest notice never went while its owner's list kept growing."""
+    for entry in due.values():
+        dated = entry.get("dated")
+        if dated is None:
+            entry.pop("told", None)  # its date taken back: a new one gets a new notice
+            continue
+        if entry.get("told") is not None and entry["told"] >= dated:
+            continue
+        at, _ = told.get(entry["user"], (None, False))
+        if at is not None and at >= dated:
+            entry["told"] = at
+
+
 def entry_path_top(cfg, entry):
     """The top (a person's directory or a collaboration folder) ENTRY's path is under."""
     path = entry["path"]
@@ -814,12 +837,13 @@ def remove(host, cfg, due, now, check, say, fill=None):
         holders = sorted(members[folder] & busy)
         return f"{holders[0]} (a member of {rel[0]})" if holders else None
 
+    first_told(due, told)
     for path in ready:
         entry, missed = due[path], False
         if not entry.get("ident"):
             continue  # kept from a cut-short walk: removed only once a walk has seen it again
         if cfg["notice_required"] and acts:
-            at, missed = told.get(entry["user"], (None, False))
+            at, missed = entry.get("told"), told.get(entry["user"], (None, False))[1]
             if at is None or at < entry["dated"] or at + grace > now:
                 untold[entry["user"]] += entry.get("files", 1)
                 continue
