@@ -22,8 +22,9 @@
 cluster_sudoers_netgroup: ""
 
 # The local groups the administrators are in: the group the stock `%sudo` rule grants
-# (sudo; wheel on the RHEL family), the path that still works when the directory is
-# down and nothing is cached (a directory-only account may not log in then), and adm,
+# (deepops_admin_group, roles/deepops_paths: sudo, wheel on the RHEL family; list it as
+# "{{ deepops_admin_group }}", never by name), the path that still works when the
+# directory is down and nothing is cached (a directory-only account may not log in then), and adm,
 # which reads every log (auth.log, the journal; owner 2026-12-02). Each run puts in
 # every administrator with a LOCAL account on this node (cluster_sudoers_local_members,
 # usually the netgroup's members) and takes out everyone else the roster names

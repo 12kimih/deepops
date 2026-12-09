@@ -1,0 +1,83 @@
+"""The administrators' local group has one name, deepops_admin_group (roles/
+deepops_paths), per OS family: sudo on Debian and Ubuntu, wheel on the RHEL family.
+
+The move to LDAP (playbooks/utilities/retire-local-accounts.yml) kept the members of
+a group it named sudo: on the RHEL family no such group exists, so it kept nobody and
+deleted the administrators' local accounts, their way in while the directory is down.
+"""
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from ansible_yaml import condition, load, render, role_defaults, same_name  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+PLAYBOOK = "playbooks/utilities/retire-local-accounts.yml"
+# getent group as the getent module returns it: name -> [password, gid, members].
+ROCKY_GROUPS = {"wheel": ["x", "10", "admin1,admin2"], "people": ["x", "2000", ""]}
+
+
+def group(family):
+    values = {**role_defaults("deepops_paths"), "ansible_facts": {"os_family": family}}
+    return render("{{ deepops_admin_group }}", values)
+
+
+def task(name):
+    play = load(PLAYBOOK)[0]
+    return next(t for t in play["tasks"] if same_name(t.get("name"), name))
+
+
+class AdminGroup(unittest.TestCase):
+    def test_one_name_per_os_family(self):
+        self.assertEqual(group("RedHat"), "wheel")
+        self.assertEqual(group("Debian"), "sudo")
+
+    def test_the_move_to_ldap_keeps_the_administrators_on_the_rhel_family(self):
+        work = task("Work out what to retire")
+        values = {
+            **role_defaults("deepops_paths"),
+            "ansible_facts": {"os_family": "RedHat"},
+            "retire_local_files": {"results": [{}, {"ansible_facts": {"getent_group": ROCKY_GROUPS}}]},
+        }
+        kept = render(work["vars"]["retire_local_accounts_keep"], values)
+        self.assertEqual(kept, ["admin1", "admin2"])
+
+    def test_a_group_the_host_lacks_or_an_empty_name_is_refused(self):
+        refuse = task("Refuse an administrators' group this host does not have")
+        files = {"results": [{}, {"ansible_facts": {"getent_group": ROCKY_GROUPS}}]}
+        base = {**role_defaults("deepops_paths"), "retire_local_files": files}
+        self.assertTrue(
+            condition(refuse["assert"]["that"], {**base, "ansible_facts": {"os_family": "RedHat"}})
+        )
+        self.assertFalse(
+            condition(refuse["assert"]["that"], {**base, "ansible_facts": {"os_family": "Debian"}})
+        )
+        self.assertFalse(condition(refuse["assert"]["that"], {**base, "deepops_admin_group": ""}))
+
+    def test_a_group_without_members_is_refused(self):
+        refuse = task("Refuse a host whose administrators' group is empty")
+        self.assertFalse(condition(refuse["assert"]["that"], {"retire_local_kept": []}))
+        self.assertTrue(condition(refuse["assert"]["that"], {"retire_local_kept": ["admin1"]}))
+
+    def test_the_refusals_come_before_anything_is_removed(self):
+        names = [t.get("name") for t in load(PLAYBOOK)[0]["tasks"]]
+        first_change = names.index("Keep a copy of the account files")
+        for refusal in (
+            "Refuse an administrators' group this host does not have",
+            "Refuse a host whose administrators' group is empty",
+        ):
+            self.assertLess(names.index(refusal), first_change, refusal)
+
+    def test_no_role_or_playbook_names_the_group_itself(self):
+        for path in (PLAYBOOK, "roles/deploy_lock/defaults/main.yml", "roles/deploy_lock/tasks/main.yml"):
+            text = (ROOT / path).read_text()
+            self.assertNotRegex(text, r"(?m)^[^#]*\b(keep_group|deploy_lock_group)\b", path)
+            self.assertNotRegex(text, r"(?m)^[^#]*['\"]?\b(sudo|wheel)\b['\"]?\s*$", path)
+        self.assertIn("deepops_admin_group", (ROOT / "roles/deploy_lock/tasks/main.yml").read_text())
+        self.assertIn("deepops_paths", (ROOT / "roles/deploy_lock/meta/main.yml").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()

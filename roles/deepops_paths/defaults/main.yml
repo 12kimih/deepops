@@ -7,6 +7,13 @@ deepops_dir: /opt/deepops
 # builds, which a run may recreate). Every role names them through these.
 deepops_state_dir: /var/lib/deepops
 deepops_cache_dir: /var/cache/deepops
+# The local group the administrators are in: the one the distribution's stock sudoers
+# rule grants (%sudo on Debian and Ubuntu, %wheel on the RHEL family), their way in when
+# the directory is down. The one name for it: roles/deploy_lock (who may take the deploy
+# locks), playbooks/utilities/retire-local-accounts.yml (whose members keep their local
+# accounts) and cluster_sudoers_local_groups (config.example) read it. Each refuses it
+# empty: an empty name would keep no administrator.
+deepops_admin_group: "{{ 'wheel' if ansible_facts.os_family == 'RedHat' else 'sudo' }}"
 # The record of every component a deploy installed and what it installed (a local fact,
 # roles/component_record), read by roles that must leave another component's files be.
 deepops_component_record: /etc/ansible/facts.d/deepops_components.fact
