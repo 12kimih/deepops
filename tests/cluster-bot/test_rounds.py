@@ -10,6 +10,7 @@ import io
 import json
 import os
 import shlex
+import signal
 import sys
 import tempfile
 import unittest
@@ -126,6 +127,36 @@ class Rounds(unittest.TestCase):
                 rounds.run("bans", self.cfg, FakeChannel(), now=1000)
         seen = json.loads(Path(self.cfg["bans"]["seen"]).read_text())
         self.assertEqual(seen["known"]["node1"], [BAN["ip"]], "node1 took it before node2 failed: recorded")
+        self.assertIsNone(self.last_success("bans"))
+
+    def test_a_stop_while_sharing_keeps_what_was_given_and_ends_by_the_signal(self):
+        """systemctl stop (or the unit's time limit) mid-round: Python's own end on a
+        SIGTERM wrote no record, and a ban lifted by hand where it had been passed was made
+        there again. The round ends as Stopped, its record written, no success, and the
+        program by the SIGTERM again (the unit's SuccessExitStatus=SIGTERM)."""
+        self.hosts["node2"] = Host()
+        self.cfg["bans"]["hosts"]["node2"] = "192.0.2.4"
+
+        def node2(*words):
+            if words[0] == "ban":
+                signal.raise_signal(signal.SIGTERM)
+            return []
+
+        cfg = {**self.cfg, "bot_token_file": f"{self.d}/missing.token"}
+        cfg.pop("bot_token")
+        Path(self.d, "config.json").write_text(json.dumps(cfg))
+        before = signal.getsignal(signal.SIGTERM)
+        with mock.patch.object(rounds, "remote", lambda cfg, host, service: {
+                "192.0.2.1": self.hosts["login"], "192.0.2.2": self.hosts["node1"], "192.0.2.4": node2}[host]), \
+                mock.patch.object(rounds, "messenger", return_value=FakeChannel()), \
+                mock.patch.object(rounds.os, "kill") as kill, mock.patch("sys.stderr", io.StringIO()) as err:  # fmt: skip
+            code = rounds.main([f"{self.d}/config.json", "bans"])
+        kill.assert_called_once_with(os.getpid(), signal.SIGTERM)
+        self.assertEqual(code, 128 + signal.SIGTERM)
+        self.assertIn("stopped", err.getvalue())
+        self.assertEqual(signal.getsignal(signal.SIGTERM), before, "the handler is the caller's again")
+        seen = json.loads(Path(self.cfg["bans"]["seen"]).read_text())
+        self.assertEqual(seen["known"]["node1"], [BAN["ip"]], "node1 took it before the stop: recorded")
         self.assertIsNone(self.last_success("bans"))
 
     def test_a_host_unread_or_refusing_is_a_failed_round(self):

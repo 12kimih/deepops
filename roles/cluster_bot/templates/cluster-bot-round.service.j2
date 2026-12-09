@@ -14,6 +14,9 @@ Type=oneshot
 # A oneshot has no start timeout by default; one hang would stop its timer for good.
 # Each host answers within cluster_bot.remote TIMEOUT, Slack within its own.
 TimeoutStartSec=30min
+# `systemctl stop` is a clean end, a run past the time limit still fails; either way the
+# round records what it did first (cluster_bot.rounds Stopped).
+SuccessExitStatus=SIGTERM
 User={{ cluster_bot_user }}
 Group={{ cluster_bot_user }}
 Environment=PYTHONPATH={{ _cluster_bot_pythonpath }}

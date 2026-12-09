@@ -29,8 +29,16 @@ each removal due done. The bot's own rounds (cluster_bot.app every: reminders, n
 write theirs there too, each that raised nothing. Its staleness alert (roles/prometheus
 rules cluster-bot.yml) is what says a round stopped. Exit 0 then, 1 when the round
 failed (each failure a line), 2 for a config it cannot use.
+
+A SIGTERM (systemctl stop, or the unit's TimeoutStartSec) ends the round as Stopped: the
+records already record what was done (state.locked partial), no success is written, and
+the program then ends by the SIGTERM itself, which the unit counts as a clean end
+(SuccessExitStatus=SIGTERM). Python's own end on a SIGTERM wrote no record at all: a ban
+passed to a host was forgotten, and made there again after it was lifted by hand.
 """
 
+import os
+import signal
 import sys
 import time
 
@@ -62,6 +70,16 @@ CONFIG_KEYS = {
     "dm_log": dict, "ssh": dict, "bans": dict, "rounds": dict,
 }  # fmt: skip
 USAGE = "usage: python -m cluster_bot.rounds CONFIG bans|shared-data"
+
+
+class Stopped(BaseException):
+    """A SIGTERM during a round. Not an Exception: the rounds' handlers of one message's
+    or one host's failure never take a stop for one and carry on."""
+
+
+def _stop(signum, frame):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)  # a second one cannot cut the record short
+    raise Stopped
 
 
 def load(path):
@@ -193,7 +211,16 @@ def main(argv=None):
     except config.ConfigError as e:
         print(f"cluster-bot {argv[1]}: {e}", file=sys.stderr)
         return 2
-    return run(argv[1], cfg, messenger(cfg))
+    previous = signal.signal(signal.SIGTERM, _stop)
+    try:
+        return run(argv[1], cfg, messenger(cfg))
+    except Stopped:
+        print(f"cluster-bot {argv[1]}: stopped; what it did is recorded", file=sys.stderr)
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGTERM)  # ends here, by the signal systemd sent
+        return 128 + signal.SIGTERM
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 if __name__ == "__main__":
