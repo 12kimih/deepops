@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "tests" / "lib"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 import in_tree  # noqa: E402
 from ansible_yaml import condition, load, same_name  # noqa: E402
+from repo_scan import tracked  # noqa: E402
 from cluster_tools import cleanup  # noqa: E402
 
 mounts = in_tree.load("plugins/filter/mounts.py")
@@ -69,7 +70,7 @@ class OneList(unittest.TestCase):
         own = re.compile(r"\b(nfs4\?|nfs\|nfs4|lustre\|gpfs|gpfs\|beegfs|match\('nfs'\))")
         found = []
         for path in ("roles/people", "roles/break_glass", "roles/ssh_rate", "roles/podman"):
-            for file in sorted((ROOT / path / "tasks").glob("*.yml")):
+            for file in tracked(f"{path}/tasks/*.yml"):
                 found += [f"{file.relative_to(ROOT)}:{n}" for n, line in enumerate(file.read_text().splitlines(), 1)
                           if own.search(line)]  # fmt: skip
         self.assertEqual(found, [])
