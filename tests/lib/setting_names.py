@@ -86,15 +86,36 @@ def writes(path):
 
 
 def literal_templates(path):
-    """(line, text) of each quoted string inside an expression that holds a template."""
-    text = undefined_names._RAW.sub("", Path(path).read_text(errors="replace"))
+    """(line, text) of each quoted string inside an expression that holds a template. A
+    YAML file is read as YAML, its values only (undefined_names.reads_of reads it so):
+    a comment is never rendered, and a "{{" written in one opens nothing."""
+    path = Path(path)
     found = []
-    for kind, expression, offset in fact_guards.tags(text):
-        if kind != "{{":
-            continue
-        for quoted in fact_guards._STRING.findall(expression):
-            if _INNER.search(quoted[1:-1]):
-                found.append((text.count("\n", 0, offset) + 1, quoted))
+
+    def look(text, line=None):
+        for kind, expression, offset in fact_guards.tags(text):
+            if kind != "{{":
+                continue
+            for quoted in fact_guards._STRING.findall(expression):
+                if _INNER.search(quoted[1:-1]):
+                    found.append((line or text.count("\n", 0, offset) + 1, quoted))
+
+    if path.suffix not in (".yml", ".yaml") or "/templates/" in path.as_posix():
+        look(undefined_names._RAW.sub("", path.read_text(errors="replace")))
+        return found
+
+    def walk(value, line=0):
+        line = getattr(value, "line", line)
+        if isinstance(value, dict):
+            for v in value.values():
+                walk(v, line)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item, line)
+        elif isinstance(value, str):
+            look(undefined_names._RAW.sub("", value), line)
+
+    walk(load(path))
     return found
 
 

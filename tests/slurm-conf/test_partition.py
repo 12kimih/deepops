@@ -50,11 +50,14 @@ class Partition(unittest.TestCase):
         self.assertEqual(len(lines), 1, rendered)
         return dict(field.split("=", 1) for field in lines[0].split())
 
-    def test_oversubscribe_default_follows_gpu_management(self):
-        for manage_gpus, expected in ((True, "NO"), (False, "EXCLUSIVE")):
+    def test_whole_nodes_without_gpus_and_slurms_defaults_left_out(self):
+        """Slurm 26.05 has Exclusive=NODE in place of OverSubscribe=EXCLUSIVE; State=UP,
+        OverSubscribe=NO and MaxTime=UNLIMITED are Slurm's own (owner 2026-12-10)."""
+        for manage_gpus, expected in ((True, None), (False, "NODE")):
             with self.subTest(slurm_manage_gpus=manage_gpus):
                 partition = self.partition(slurm_manage_gpus=manage_gpus)
-                self.assertEqual(partition["OverSubscribe"], expected)
+                self.assertEqual(partition.get("Exclusive"), expected)
+                self.assertFalse({"OverSubscribe", "State", "MaxTime"} & set(partition))
 
     def test_oversubscribe_setting_is_used(self):
         for manage_gpus in (True, False):

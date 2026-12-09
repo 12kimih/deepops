@@ -13,12 +13,14 @@ keys, as the man pages spell them.
 
 The site's mapping is laid over deepops' defaults (`roles/slurm/defaults/main.yml`): a key
 it sets wins, and a key set to `null` is left out, so Slurm's own default applies. A
-config states only what differs from the defaults.
+config states only what differs from the defaults, and deepops' defaults state only what
+differs from Slurm's: a value the role works out (a port) is written only where it is not
+Slurm's own.
 
 ```yaml
 # config/group_vars/slurm-cluster.yml
 slurm_conf:
-  PriorityType: priority/multifactor
+  PriorityDecayHalfLife: 3-0
   PriorityWeightFairshare: 1000
   SlurmctldParameters: [enable_configless, rl_enable]
   PropagateResourceLimitsExcept: null     # Slurm's default: propagate all
@@ -93,7 +95,8 @@ same settings (`slurm_cluster`), and show the CPUs and memory that are declared.
 
 `slurm_partitions` is the list of partitions, each with its `PartitionName`, every one
 laid over `slurm_partition_defaults`. The default is one partition, `batch`, of every node
-(`slurm_oversubscribe`, `slurm_max_job_timelimit`, `slurm_default_job_timelimit`).
+(`slurm_max_job_timelimit`, `slurm_default_job_timelimit`; without GPUs each job takes
+whole nodes, `Exclusive=NODE`; `slurm_oversubscribe` sets `OverSubscribe`).
 
 ```yaml
 slurm_partition_defaults: {State: UP, OverSubscribe: "NO", MaxTime: 7-00:00:00}
@@ -139,7 +142,10 @@ controller is therefore held to what the change says, in this order:
    in service, a node that goes or whose registered fields change (`CPUs`, the socket
    and core counts, `RealMemory`, `Gres`, `CoreSpecCount`, `MemSpecLimit`, its
    address), and a partition that goes. Another spelling of the same value
-   (`TaskPlugin=affinity,cgroup`) is no change. Where the change is meant (the nodes
+   (`TaskPlugin=affinity,cgroup`) is no change, nor is a key written at Slurm's default
+   and then left out (`AuthType=auth/munge`, `SwitchType=switch/none`; the table of
+   defaults is `plugins/filter/slurm_conf.py` `DEFAULTS`): the comparison lists it, "the
+   same to Slurm". Where the change is meant (the nodes
    drained, no job to lose), the refusal prints the line to pass for that run; a line
    accepts one value:
 

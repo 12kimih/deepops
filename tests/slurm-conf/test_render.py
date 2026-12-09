@@ -191,7 +191,9 @@ class Equivalence(unittest.TestCase):
         for conf in FILES:
             with self.subTest(conf=conf):
                 diff = sc.slurm_conf_diff((FIXTURES / conf).read_text(), rendered(conf, values), conf)
-                self.assertEqual([sc.slurm_conf_difference_line(d) for d in diff], [])
+                # A site file that writes Slurm's default out says the same as a rendering
+                # that leaves it out (the role restates none).
+                self.assertEqual([sc.slurm_conf_difference_line(d) for d in diff if not d.get("same")], [])
 
     def test_a_setting_left_out_is_a_difference(self):
         own = {k: v for k, v in self.settings["group_vars"]["slurm_conf"].items() if k != "MinJobAge"}
@@ -200,10 +202,52 @@ class Equivalence(unittest.TestCase):
         diff = sc.slurm_conf_diff(
             (FIXTURES / "slurm.conf").read_text(), rendered("slurm.conf", values), "slurm.conf"
         )
-        self.assertEqual([(d["key"], d["old"], d["new"]) for d in diff], [("MinJobAge", "120", "300")])
+        self.assertEqual(
+            [(d["key"], d["old"], d["new"]) for d in diff if not d.get("same")], [("MinJobAge", "120", None)]
+        )
+
+    def test_a_default_written_out_or_left_out_is_the_same_to_slurm(self):
+        """Owner 2026-12-10: the role restates no Slurm default. Dropping such a line
+        (a plugin of none included) is listed, the same to Slurm, and refused nowhere."""
+        old = "AuthType=auth/munge\nSwitchType=switch/none\nSlurmctldPort=6817\nMinJobAge=120\n"
+        diff = sc.slurm_conf_diff(old, "MinJobAge=120\n", "slurm.conf")
+        self.assertEqual(
+            [sc.slurm_conf_difference_line(d) for d in diff],
+            ["slurm.conf: AuthType: auth/munge -> (unset), the same to Slurm",
+             "slurm.conf: SlurmctldPort: 6817 -> (unset), the same to Slurm",
+             "slurm.conf: SwitchType: switch/none -> (unset), the same to Slurm"],
+        )  # fmt: skip
+        self.assertEqual(sc.slurm_conf_risky(diff), [])
+        changed = sc.slurm_conf_diff("AuthType=auth/munge\n", "AuthType=auth/slurm\n", "slurm.conf")
+        self.assertEqual(len(sc.slurm_conf_risky(changed)), 1, "a real change of a risky key stays refused")
+        secret = sc.slurm_conf_diff("AccountingStoragePass=/var/run/munge/munge.socket.2\n", "", "slurm.conf")
+        self.assertEqual(sc.slurm_conf_difference_line(secret[0]),
+                         "slurm.conf: AccountingStoragePass: (secret) -> (unset), the same to Slurm")  # fmt: skip
+
+    def test_a_port_at_slurms_default_is_left_out(self):
+        self.assertEqual(sc.slurm_unless_default(6817, "slurm.conf", "SlurmctldPort"), "")
+        self.assertEqual(sc.slurm_unless_default(7817, "slurm.conf", "SlurmctldPort"), 7817)
 
 
 class Role(unittest.TestCase):
+    def test_no_default_restates_slurms_own(self):
+        """Owner 2026-12-10: deepops' defaults state only what differs from Slurm's
+        (plugins/filter/slurm_conf.py DEFAULTS, NONE_IS_UNSET): 15 such keys had to be
+        nulled one by one by a site that wanted Slurm's defaults."""
+        v = role_variables("slurm")
+        for conf, defaults in (
+            ("slurm.conf", "slurm_conf_defaults"),
+            ("cgroup.conf", "slurm_cgroup_conf_defaults"),
+            ("slurmdbd.conf", "slurm_dbd_conf_defaults"),
+        ):
+            for key, value in (v[defaults] or {}).items():
+                with self.subTest(conf=conf, key=key):
+                    self.assertNotEqual(str(value), sc.slurm_default(conf, key), "Slurm's default already")
+                    self.assertFalse(
+                        key.lower() in sc.NONE_IS_UNSET.get(conf, ()) and "none" in str(value).lower(),
+                        "a plugin of none is no plugin",
+                    )
+
     def test_every_default_is_a_slurm_key_and_none_is_the_roles(self):
         v = role_variables("slurm")
         for conf, defaults, computed in (
@@ -224,7 +268,7 @@ class Role(unittest.TestCase):
             conf,
         )
         self.assertIn(
-            "PartitionName=batch Default=YES DefMemPerCPU=0 MaxTime=INFINITE Nodes=ALL OverSubscribe=NO State=UP",
+            "PartitionName=batch Default=YES DefMemPerCPU=0 Nodes=ALL",
             conf,
         )
 
