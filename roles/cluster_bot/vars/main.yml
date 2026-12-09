@@ -186,16 +186,14 @@ cluster_bot_items:
   - "file:{{ node_exporter_prom_dir }}/cluster-bot-scopes.prom"
   - "file:{{ _cluster_bot_rounds_metrics }}"
   - "file:{{ _cluster_bot_rounds_metrics }}.lock"
-  # The rounds' units (_cluster_bot_rounds).
-  - unit:cluster-bot-bans.timer
-  - unit:cluster-bot-bans.service
-  - file:/etc/systemd/system/cluster-bot-bans.service
-  - file:/etc/systemd/system/cluster-bot-bans.timer
-  - unit:cluster-bot-shared-data.timer
-  - unit:cluster-bot-shared-data.service
-  - file:/etc/systemd/system/cluster-bot-shared-data.service
-  - file:/etc/systemd/system/cluster-bot-shared-data.timer
   - "dir:{{ _cluster_bot_etc }}"
   - "dir:{{ _cluster_bot_prefix }}"
+# The rounds' units and their files, from the same names tasks/present.yml installs, so
+# a round added to _cluster_bot_rounds is in the record with it.
+_cluster_bot_round_items: >-
+  {{ ['unit:cluster-bot-', 'file:/etc/systemd/system/cluster-bot-']
+     | product(_cluster_bot_rounds | map(attribute='name') | product(['.service', '.timer']) | map('join'))
+     | map('join') | list }}
 # With the OS packages its venv needs (roles/python_venv).
-cluster_bot_record_items: "{{ cluster_bot_items + ('python3' | python_venv_items(ansible_facts.os_family)) }}"
+cluster_bot_record_items: >-
+  {{ cluster_bot_items + _cluster_bot_round_items + ('python3' | python_venv_items(ansible_facts.os_family)) }}
