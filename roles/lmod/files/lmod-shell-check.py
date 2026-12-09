@@ -4,7 +4,7 @@ an unprivileged account (nobody) with a clean environment. A shell not installed
 skipped. Prints each case that fails and exits 1; roles/lmod runs it after installing.
 A shell started without a login gets `module` from roles/login_shells' hook.
 
-  lmod-shell-check.py --version 9.4.5 --shells bash,zsh --ssh-reads-system-rc true
+  lmod-shell-check.py --version 9.5.1 --shells bash,zsh --ssh-reads-system-rc true
 """
 
 import argparse

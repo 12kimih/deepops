@@ -7,11 +7,11 @@ lmod_state: present
 # describes. Distribution packages lag far behind (Ubuntu 24.04 ships 8.6.19 from 2022,
 # without the 9.4 security fix for CVE-2026-85013), so the role builds the release.
 # upstream: git https://github.com/TACC/Lmod (\d+)\.(\d+)\.(\d+)
-lmod_version: "9.4.5"
+lmod_version: "9.5.1"
 lmod_src_url: "https://github.com/TACC/Lmod/archive/refs/tags/{{ lmod_version }}.tar.gz"
 # The tag's source archive per version (roles/download); add one when changing lmod_version.
 lmod_checksums:
-  "9.4.5": "sha256:05292b7a1d9285a869129726f1429f86393fe274bf12d311828e16df27cdaaf3"
+  "9.5.1": "sha256:cbbadec6ac27c2de37550297c7532027f22f6ebcf4692766b8a26239ecaa5a72"
 # The docs' prefix: Lmod installs into <prefix>/lmod/<version> and links <prefix>/lmod/lmod.
 lmod_install_prefix: /opt/apps
 # Rebuild Lmod even when the installed build matches its record.
