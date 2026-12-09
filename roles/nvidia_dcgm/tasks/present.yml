@@ -34,11 +34,12 @@
     - dcgm_driver_cuda_major | int >= 13
     - (_old_by_capability if dcgm_compute_caps.rc == 0 else _old_by_id) | length > 0
 
-# Resolved here: host_baseline evaluates its arguments in its own scope, where
-# nvidia_versions (this role's dependency) supplies nothing.
-- name: Note the DCGM packages of another series
+# Resolved here: host_baseline and component_record evaluate their arguments in their
+# own scope, where nvidia_versions (this role's dependency) supplies nothing.
+- name: Note the DCGM packages of another series and the one this host gets
   ansible.builtin.set_fact:
     _dcgm_other_packages: "{{ dcgm_other_pkgs }}"
+    _dcgm_record_version: "{{ dcgm_pkg_name }}"
 
 - name: DGX tasks
   ansible.builtin.include_tasks: install-dgx.yml
@@ -107,4 +108,4 @@
     component_record_name: dcgm
     component_record_action: present
     component_record_items: "{{ dcgm_items }}"
-    component_record_version: "{{ dcgm_pkg_name }}"
+    component_record_version: "{{ _dcgm_record_version }}"
