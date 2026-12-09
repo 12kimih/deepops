@@ -26,15 +26,18 @@
     alertmanager_reload_asked: "{{ alertmanager_gauges_before.content | default('') | config_last_load('alertmanager') }}"
   listen: [Restart alertmanager, Reload alertmanager]
 
+# Only while Alertmanager is meant to run: a restart would start one set to stopped.
 - name: Restart alertmanager
   systemd_unit:
     name: "{{ alertmanager_svc_name }}"
     state: restarted
+  when: alertmanager_service_state == 'started'
 
 - name: Note that alertmanager restarted
   ansible.builtin.set_fact:
     alertmanager_restart_done: true
   listen: Restart alertmanager
+  when: alertmanager_service_state == 'started'
 
 # Retries cover a restart still starting up (the container is named after the unit).
 - name: Reload alertmanager

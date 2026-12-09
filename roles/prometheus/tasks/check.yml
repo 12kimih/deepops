@@ -15,3 +15,15 @@
       above 0, not {{ prometheus_query_timeout }}, {{ prometheus_query_max_concurrency }}
       and {{ prometheus_query_max_samples }}.
     quiet: true
+
+# The rules read three operations (rules/io-usage.yml): NfsClientSlow, NfsServerSlow and
+# NfsClientStalled the mean READ and WRITE response, and each node's disk time READ,
+# WRITE and COMMIT. The scrape keeps only the operations listed, so a list without them
+# would turn those off without a word.
+- name: Keep the NFS operations the rules read
+  ansible.builtin.assert:
+    that: "['READ', 'WRITE', 'COMMIT'] | difference(prometheus_nfs_client_operations) == []"
+    fail_msg: >-
+      prometheus_nfs_client_operations must keep READ, WRITE and COMMIT, which the NFS
+      latency alerts and the disk-time records read, not {{ prometheus_nfs_client_operations }}.
+    quiet: true

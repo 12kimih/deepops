@@ -1,5 +1,7 @@
 ---
+# Only while Grafana is meant to run: a restart would start one set to stopped.
 - name: Restart grafana
   systemd_unit:
     name: "{{ grafana_svc_name }}"
     state: restarted
+  when: grafana_service_state == 'started'

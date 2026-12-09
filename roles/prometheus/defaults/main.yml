@@ -48,7 +48,8 @@ prometheus_slurmctld_targets: "{{ (groups['slurm-master'] | default([]))[:1] | m
 # requests, response time, queue time and major timeouts the scrape keeps, by mount; the
 # other operations and every transport and event family are dropped. Each operation
 # costs 4 series per mount per host: a cluster of 9 hosts with 3 NFS mounts keeps
-# 9 x 3 x 6 x 4 = about 650 series with these six (rules io-usage.yml).
+# 9 x 3 x 6 x 4 = about 650 series with these six (rules io-usage.yml). READ, WRITE and
+# COMMIT stay (tasks/check.yml): the NFS latency alerts and the disk time read them.
 prometheus_nfs_client_operations: [READ, WRITE, GETATTR, LOOKUP, ACCESS, COMMIT]
 # When a node's NFS mount is slow (NfsClientSlow): its mean READ or WRITE response
 # over 5 minutes, in milliseconds, past this for 15 minutes, by mountpoint. Exported on
