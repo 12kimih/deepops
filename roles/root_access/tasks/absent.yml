@@ -1,7 +1,7 @@
 ---
 - name: Prove the last-resort login and its sudo on this host
   ansible.builtin.command:
-    argv: "{{ [_root_access_check] + people | default({}) | people_with_role('break_glass') }}"
+    argv: "{{ [_root_access_check] + people_break_glass }}"
   register: root_access_proof
   changed_when: false
   failed_when: false
