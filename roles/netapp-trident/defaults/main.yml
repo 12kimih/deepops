@@ -3,10 +3,10 @@
 
 # Version of the Trident installer package to download when tridentctl is needed
 # upstream: git https://github.com/NetApp/trident v(\d+)\.(\d+)\.(\d+)
-trident_version: "26.10.1"
+trident_version: "26.10.2"
 # Per version, as GitHub publishes for the release asset (roles/download).
 trident_checksums:
-  "26.10.1": "sha256:fafb41ec08b7cd0d57f76bb1204cf79424e6b2c1762403796b0f5358ad63ad52"
+  "26.10.2": "sha256:185aa28ad3bb84947ce08e190dc2149870a9fe61ca81a358ca15281aebbd5966"
 trident_installer_url: "https://github.com/NetApp/trident/releases/download/v{{ trident_version }}/trident-installer-{{ trident_version }}.tar.gz"
 
 # Official Trident Helm chart settings (roles/helm_release installs it)
@@ -14,7 +14,7 @@ trident_helm_repo_url: https://netapp.github.io/trident-helm-chart
 trident_helm_release_name: trident-operator
 trident_helm_chart: trident-operator
 # upstream: helm https://netapp.github.io/trident-helm-chart trident-operator
-trident_helm_chart_version: "100.2610.1"
+trident_helm_chart_version: "100.2610.2"
 
 # Namespace to install Trident in
 trident_namespace: trident

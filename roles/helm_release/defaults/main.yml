@@ -9,7 +9,7 @@
 #         release: trident-operator          # release name
 #         namespace: trident
 #         chart: netapp-trident/trident-operator   # repo/chart, or a chart name with repo:
-#         version: "100.2610.1"
+#         version: "100.2610.2"
 #         repo: https://netapp.github.io/trident-helm-chart   # optional (helm --repo)
 #         repo_username: "$oauthtoken"       # optional, a repository that needs credentials;
 #         repo_password: "{{ vault_... }}"   # never on a command line

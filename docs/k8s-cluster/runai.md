@@ -132,7 +132,7 @@ python3 scripts/validation/validate_runai.py --json --memory-enforcement
 This also proves a pod inside its share completes and a pod that allocates past
 its share is refused. In this mode pods ask for memory with the
 `nvidia.com/container.<name>.gpu-memory.request` and `.limit` annotations; see the
-[KAI GPU sharing guide](https://github.com/kai-scheduler/KAI-Scheduler/tree/v0.18.8/docs/gpu-sharing).
+[KAI GPU sharing guide](https://github.com/kai-scheduler/KAI-Scheduler/tree/v0.18.9/docs/gpu-sharing).
 
 ## Install the platform (experimental)
 
