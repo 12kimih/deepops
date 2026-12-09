@@ -128,7 +128,8 @@ maintenance_stateful_unbacked_ok: false
 # and whether to require GPUs and NHC.
 maintenance_verify_units: >-
   {{ (['slurmd'] if inventory_hostname in groups['slurm-node'] | default([]) else [])
-     + (['mariadb', 'munge', 'slurmdbd', 'slurmctld'] if inventory_hostname in groups['slurm-master'] | default([]) else [])
+     + (['munge', 'slurmctld'] if inventory_hostname in groups['slurm-master'] | default([]) else [])
+     + (['mariadb', 'slurmdbd'] if is_dbd_host | bool else [])
      + (['nfs-server'] if inventory_hostname in groups['slurm-nfs'] | default([]) else []) }}
 # A compute node without GPUs (maintenance_gpus_baseline: the gpus fact when the run started)
 # is checked without them.

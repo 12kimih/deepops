@@ -13,7 +13,7 @@
     content: |
       [Service]
       TimeoutStartSec=infinity
-  when: is_controller
+  when: is_dbd_host
 
 # The packaged commands are in /usr/bin, on systemd's own PATH: the drop-in that put a
 # custom prefix on slurmd's PATH is no longer needed.

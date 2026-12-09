@@ -5,7 +5,14 @@
     fail_msg: "slurm_backup_state must be present, absent or kept, not {{ slurm_backup_state }}."
     quiet: true
 
-# Without a destination there is nothing to back up to: nothing of it stays installed.
-- name: "Make slurm_backup {{ slurm_backup_state if slurm_backup_destinations | length > 0 else 'absent (no destinations)' }}"
-  ansible.builtin.include_tasks: "{{ slurm_backup_state if slurm_backup_destinations | length > 0 else 'absent' }}.yml"
+# Without a destination there is nothing to back up to, and the accounting database
+# lives on the DbdHost alone (is_dbd_host, roles/slurm_paths): nothing of it stays
+# installed elsewhere.
+- name: "Make slurm_backup {{ _slurm_backup_effective }}"
+  vars:
+    _slurm_backup_effective: >-
+      {{ 'absent (no destinations)' if slurm_backup_destinations | length == 0
+         else 'absent (not the DbdHost)' if not is_dbd_host | bool
+         else slurm_backup_state }}
+  ansible.builtin.include_tasks: "{{ _slurm_backup_effective.split() | first }}.yml"
   when: slurm_backup_state != 'kept'

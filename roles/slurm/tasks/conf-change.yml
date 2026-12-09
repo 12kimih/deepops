@@ -33,7 +33,10 @@
     - {conf: slurmdbd.conf, template: "{{ slurm_dbd_conf_template }}"}
   loop_control:
     label: "{{ item.conf }}"
-  when: _before.content is defined
+  # slurmdbd.conf only where slurmdbd runs (is_dbd_host).
+  when:
+    - _before.content is defined
+    - item.conf != 'slurmdbd.conf' or is_dbd_host
 
 - name: Show what this run changes in the Slurm config files
   ansible.builtin.debug:

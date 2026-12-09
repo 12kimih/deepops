@@ -54,7 +54,7 @@ _slurm_conf_computed:
   HealthCheckNodeState: "{{ 'ANY,CYCLE' if slurm_health_check_program else '' }}"
   # Job notices (--mail-type) go to Slack, not mail (roles/job_notice).
   MailProg: "{{ job_notice_command if deepops_components.job_notice | default('absent') == 'present' else '' }}"
-  AccountingStorageHost: "{{ groups['slurm-master'][0] }}"
+  AccountingStorageHost: "{{ slurm_dbd_host }}"
   AccountingStoragePort: "{{ slurm_slurmdbd_port }}"
   GresTypes: "{{ 'gpu' if slurm_manage_gpus else '' }}"
   # GPUs in all, and each type the nodes' gres.conf lines name (slurm_gres).
@@ -65,7 +65,7 @@ _slurm_conf_computed:
 _slurm_cgroup_conf_computed: {}
 _slurm_gres_conf_computed: {}
 _slurm_dbd_conf_computed:
-  DbdHost: "{{ groups['slurm-master'][0] }}"
+  DbdHost: "{{ slurm_dbd_host }}"
   DbdPort: "{{ slurm_slurmdbd_port }}"
   LogFile: "{{ slurm_log_files.slurmdbd }}"
   SlurmUser: "{{ slurm_username }}"
@@ -100,7 +100,7 @@ _slurm_repo:
 slurm_items: >-
   {{ ['file:/etc/logrotate.d/slurm']
      + (['file:' ~ _slurm_logind_dropin] if is_compute and slurm_fix_shm | bool else [])
-     + (['file:/etc/systemd/system/slurmdbd.service.d/10-start-timeout.conf', 'file:' ~ _slurm_db_dropin] if is_controller else []) }}
+     + (['file:/etc/systemd/system/slurmdbd.service.d/10-start-timeout.conf', 'file:' ~ _slurm_db_dropin] if is_dbd_host else []) }}
 # The accounting database's server settings (defaults/main.yml slurm_db_buffer_pool_percent):
 # sizes in bytes, the form the server lists them in, so a value is compared as it is.
 _slurm_db_memory_mb: "{{ ansible_facts.memtotal_mb | int }}"

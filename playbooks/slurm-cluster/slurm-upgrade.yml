@@ -6,9 +6,9 @@
 #   0. the controller: create the site's missing secret files (site-secrets.yml)
 #   1. every host: refuse a downgrade or a jump of more than slurm_upgrade_max_majors
 #   2. build and publish the packages (slurm-master[0])
-#   3. controllers: stop slurmctld and slurmdbd, a backup now (roles/slurm_backup),
-#      install, start slurmdbd (it converts the database first) then slurmctld; check
-#      scontrol, sacct and job_submit
+#   3. controllers: stop every slurmctld, then slurmdbd, together; a backup now on the
+#      DbdHost (roles/slurm_backup); then one at a time: install, start slurmdbd (it
+#      converts the database first) then slurmctld; check scontrol, sacct and job_submit
 #   4. compute nodes, maintenance_serial at a time: drain and wait for their jobs,
 #      install (pyxis comes with Slurm) and restart slurmd, check the node, resume it
 #   5. the other hosts (login): install, sackd
@@ -85,23 +85,52 @@
 # The backup is taken with both daemons stopped (upgrades.html: "It is preferred to
 # create a backup of the database after shutting down the slurmdbd daemon", and the
 # StateSaveLocation after slurmctld is down), so nothing is accounted between the
-# backup and the stop and lost on a way back. A failed backup starts them again and
-# stops the run. /etc/slurm, also on the docs' list, is not in it: every file there is
-# rendered from this repository and the site config, whose commits are its backup.
+# backup and the stop and lost on a way back. Every controller stops first, together:
+# with HA (slurm_enable_ha) the other slurmctld would otherwise take over and keep
+# writing the shared StateSaveLocation while it is copied, and the controllers are then
+# upgraded one at a time below, each slurmctld starting only on its new version. The
+# backup runs on the DbdHost (is_dbd_host), where the database is. A failed backup
+# starts them again and stops the run. /etc/slurm, also on the docs' list, is not in
+# it: every file there is rendered from this repository and the site config, whose
+# commits are its backup.
 - hosts: slurm-master
   become: true
-  serial: 1
   any_errors_fatal: true
+  roles:
+    - role: slurm_paths
   tasks:
-    - name: Stop slurmctld and slurmdbd for the upgrade
+    - name: Stop every slurmctld for the upgrade
       systemd_unit:
-        name: "{{ item }}"
+        name: slurmctld
         state: stopped
-      loop: [slurmctld, slurmdbd]
+      failed_when: false  # a host without the unit yet; the check below decides
+
+    - name: Stop slurmdbd for the upgrade
+      systemd_unit:
+        name: slurmdbd
+        state: stopped
       failed_when: false
 
+    - name: Read whether a Slurm daemon still runs
+      ansible.builtin.command:
+        argv: [systemctl, is-active, slurmctld, slurmdbd]
+      register: slurm_upgrade_daemons
+      changed_when: false
+      failed_when: false  # is-active exits non-zero for a stopped unit
+      check_mode: false  # read-only
+
+    - name: Refuse to back up while a Slurm daemon runs
+      ansible.builtin.assert:
+        that: slurm_upgrade_daemons.stdout_lines | intersect(['active', 'activating', 'deactivating', 'reloading']) | length == 0
+        fail_msg: >-
+          slurmctld or slurmdbd still runs on {{ inventory_hostname }}
+          ({{ slurm_upgrade_daemons.stdout_lines | join(', ') }}), so the backup would not be
+          of a stopped controller. Read `systemctl status slurmctld slurmdbd` there.
+        quiet: true
+      when: not ansible_check_mode
+
     - name: Back up the controller now
-      when: inventory_hostname == groups['slurm-master'][0]
+      when: is_dbd_host | bool
       block:
         - name: Back up the controller with its daemons stopped
           ansible.builtin.include_role:
@@ -109,11 +138,17 @@
             public: true
             tasks_from: now
       rescue:
-        - name: Start slurmdbd and slurmctld again after the failed backup
+        - name: Start slurmdbd again after the failed backup
           systemd_unit:
-            name: "{{ item }}"
+            name: slurmdbd
             state: started
-          loop: [slurmdbd, slurmctld]
+
+        - name: Start every slurmctld again after the failed backup
+          systemd_unit:
+            name: slurmctld
+            state: started
+          delegate_to: "{{ item }}"
+          loop: "{{ groups['slurm-master'] }}"
 
         - name: Stop the upgrade without its backup
           ansible.builtin.fail:
@@ -121,6 +156,11 @@
               The backup before the upgrade failed ({{ ansible_failed_result.msg | default('') }}):
               nothing was upgraded, slurmdbd and slurmctld run again. journalctl -u slurm-backup@backup.
 
+- hosts: slurm-master
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  tasks:
     - name: Upgrade the controller
       ansible.builtin.include_role:
         name: slurm

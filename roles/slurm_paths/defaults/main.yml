@@ -92,6 +92,13 @@ slurm_cluster_name: deepops
 # slurmctld and slurmdbd on slurm-master, slurmd on slurm-node, client-only elsewhere.
 is_controller: "{{ inventory_hostname in (groups['slurm-master'] | default([])) }}"
 is_compute: "{{ inventory_hostname in (groups['slurm-node'] | default([])) }}"
+# The one host that runs slurmdbd and its MariaDB database: slurmdbd.conf DbdHost and
+# slurm.conf AccountingStorageHost, the first slurm-master. A cluster has one accounting
+# database; a second controller (slurm_enable_ha) runs slurmctld only. Everything that
+# belongs to the database (MariaDB, slurmdbd, sacctmgr, its backup, the units the
+# maintenance check expects) follows is_dbd_host, never is_controller.
+slurm_dbd_host: "{{ groups['slurm-master'] | default([]) | first | default('') }}"
+is_dbd_host: "{{ inventory_hostname == slurm_dbd_host }}"
 
 slurm_enable_ha: false
 # HA StateSaveLocation. Must be on storage shared by all controllers when HA is on;

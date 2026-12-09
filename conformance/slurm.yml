@@ -208,12 +208,11 @@ upstreams:
         code: [playbooks/slurm-cluster/slurm-upgrade.yml, roles/slurm/tasks/version.yml#Refuse a Slurm version change Slurm does not support, roles/slurm/defaults/main.yml#slurm_upgrade_max_majors]
         verdict: conforms
       - id: upgrade-backup
-        text: 'Back up StateSaveLocation, the "Entire slurm configuration directory" and the database before upgrading, the database "preferably" after shutting down slurmdbd; the upgrade playbook backs up while the daemons run, and the backup has no /etc/slurm.'
+        text: 'Back up StateSaveLocation, the "Entire slurm configuration directory" and the database before upgrading, the database "preferably" after shutting down slurmdbd. The upgrade playbook stops every slurmctld (with HA, the backup controller too, which would otherwise keep writing the shared StateSaveLocation), then slurmdbd, and backs up on the DbdHost with all of them stopped; the backup has no /etc/slurm.'
         source: https://slurm.schedmd.com/upgrades.html
-        code: [playbooks/slurm-cluster/slurm-upgrade.yml, roles/slurm_backup/defaults/main.yml]
-        verdict: open
-        finding: scheduler S8
-        until: 2027-01-05
+        code: [playbooks/slurm-cluster/slurm-upgrade.yml#Stop every slurmctld for the upgrade, playbooks/slurm-cluster/slurm-upgrade.yml#Refuse to back up while a Slurm daemon runs, roles/slurm_backup/defaults/main.yml]
+        verdict: deviates
+        reason: /etc/slurm is not in the backup. Every file there is rendered from this repository and the site configuration, whose commits are its backup.
       - id: upgrade-timeouts
         text: '"Increase configured SlurmdTimeout and SlurmctldTimeout values" for the upgrade, and restore them after.'
         source: https://slurm.schedmd.com/upgrades.html

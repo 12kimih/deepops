@@ -1,4 +1,7 @@
 ---
+# The accounting database (MariaDB, slurmdbd, sacctmgr) runs on the DbdHost alone
+# (is_dbd_host, roles/slurm_paths): a second controller (slurm_enable_ha) points at it
+# and keeps no database of its own.
 - name: Install dependencies (Debian)
   repo_package:
     use: apt
@@ -9,17 +12,17 @@
   with_items:
     - mariadb-server
     - python3-pymysql
-  when: ansible_facts.os_family == "Debian"
+  when:
+    - ansible_facts.os_family == "Debian"
+    - is_dbd_host
 
 - name: Install dependencies (RedHat)
   repo_package:
     use: dnf
     name: "{{ item }}"
     state: present
-  with_items:
-    - mariadb-server
-    - python3-PyMySQL
-    - policycoreutils-python-utils
+  # policycoreutils-python-utils on every controller: the retirement below needs it.
+  with_items: "{{ (['mariadb-server', 'python3-PyMySQL'] if is_dbd_host else []) + ['policycoreutils-python-utils'] }}"
   when: ansible_facts.os_family == "RedHat"
 
 # Earlier versions labelled all of /lib64 mysqld_db_t "so mysql reads libaio": every
@@ -50,10 +53,12 @@
     state: started
     enabled: true
     daemon_reload: true
+  when: is_dbd_host
 
 # The settings Slurm's accounting guide asks of the database, applied without a restart.
 - name: Configure the accounting database
   ansible.builtin.include_tasks: database.yml
+  when: is_dbd_host
 
 # The database is MariaDB, whose modules are ansible.mariadb's (ansible.mysql warns
 # that it drops MariaDB in 6.0.0). The password is refused here, at its first use, when
@@ -71,6 +76,7 @@
     login_user: root
     login_unix_socket: "{{ _slurm_db_socket }}"
   become: true
+  when: is_dbd_host
 
 
 # Config is root's and Slurm only reads it (slurmdbd.conf, a file, is the one Slurm
@@ -274,8 +280,32 @@
   register: slurm_dbd_conf_written
   notify:
     - Restart slurmdbd
+  when: is_dbd_host
   tags:
     - config
+
+# A controller that is not the DbdHost (an HA one, which earlier versions gave a
+# slurmdbd and a database of its own that nothing pointed at): its slurmdbd stops, and
+# the file with the database password and slurmdbd's drop-in go. The MariaDB server and
+# its data stay for the operator to remove; nothing here uses them.
+- name: Retire slurmdbd from a controller that is not the DbdHost
+  when: not is_dbd_host
+  block:
+    - name: Stop slurmdbd where it is not the DbdHost
+      systemd_unit:
+        name: slurmdbd
+        state: stopped
+        enabled: false
+
+    - name: Remove slurmdbd.conf where it is not the DbdHost
+      ansible.builtin.file:
+        path: "{{ slurm_config_dir }}/slurmdbd.conf"
+        state: absent
+
+    - name: Remove slurmdbd's drop-in where it is not the DbdHost
+      systemd_dropin:
+        path: /etc/systemd/system/slurmdbd.service.d/10-start-timeout.conf
+        state: absent
 
 # cgroup.conf and gres.conf live only here: slurmctld serves them to every slurmd with
 # slurm.conf (configless).
@@ -410,6 +440,7 @@
 # here, before this run adds any account or user (the tasks below, and slurm_accounting
 # after slurmctld's restart), so only the file's own effect is judged.
 - name: Run slurmdbd on its configuration
+  when: is_dbd_host
   block:
     - name: Start slurmdbd
       systemd_unit:
@@ -470,7 +501,7 @@
   change_command:
     argv: [sacctmgr, -i, add, cluster, "{{ slurm_cluster_name }}"]
     unless: [sh, -c, 'sacctmgr -nP show cluster format=cluster | grep -qxF -- "$1"', sh, "{{ slurm_cluster_name }}"]
-  run_once: true
+  when: is_dbd_host
 
 # Without an accounting file (slurm_accounting_file), one flat account holds the users
 # named in slurm_acct_users. With a file, the slurm_accounting module below owns every
@@ -478,7 +509,9 @@
 # sacctmgr adds an account or a user to every cluster in the database by default, a
 # name retired by a rename among them.
 - name: Create account
-  when: slurm_accounting_file | length == 0
+  when:
+    - slurm_accounting_file | length == 0
+    - is_dbd_host
   change_command:
     argv: [sacctmgr, -i, add, account, "{{ slurm_acct_account }}", "cluster={{ slurm_cluster_name }}",
            Description=Compute Accounts, "Organization={{ slurm_acct_organization }}"]
@@ -496,7 +529,9 @@
     quiet: true
 
 - name: Create users
-  when: slurm_accounting_file | length == 0
+  when:
+    - slurm_accounting_file | length == 0
+    - is_dbd_host
   change_command:
     argv: [sacctmgr, -i, create, user, "{{ item }}", "account={{ slurm_acct_account }}",
            "cluster={{ slurm_cluster_name }}", adminlevel=None]
@@ -518,7 +553,9 @@
 # The slurm.conf priority settings go along so the module can refuse a QoS layout in
 # which association priority, fairshare and age could lift a job into the next tier.
 - name: Converge Slurm accounting
-  when: slurm_accounting_file | length > 0
+  when:
+    - slurm_accounting_file | length > 0
+    - is_dbd_host
   # Bounds the sacctmgr calls: a stuck slurmdbd would otherwise hang the play.
   timeout: 600
   tags:
