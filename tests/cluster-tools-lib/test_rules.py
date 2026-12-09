@@ -51,7 +51,7 @@ NOW = 1_800_000_000
 
 
 class FakeProm:
-    """Instant queries over a node_exporter textfile: NAME or NAME{label="value"}."""
+    """Instant queries over a node_exporter textfile: NAME, NAME{label="value"} or max(NAME)."""
 
     def __init__(self, text):
         from cluster_tools import prom
@@ -59,10 +59,20 @@ class FakeProm:
         self.values = prom.parse(text)
 
     def query(self, expr, at=None):
+        expr = re.sub(r"^max\((.*)\)$", r"\1", expr)  # one series each here: max is the series
         name, _, want = expr.partition("{")
         wanted = dict(re.findall(r'(\w+)="([^"]*)"', want))
         return [{"metric": dict(labels), "value": [0, value]} for (n, labels), value in self.values.items()
                 if n == name and wanted.items() <= dict(labels).items()]  # fmt: skip
+
+
+def judging(cfg):
+    """A Prometheus that publishes the I/O rule's share and slow nodes as CFG's io states
+    them (the rule's one copy, io_report.judged)."""
+    io = cfg["io"]
+    return FakeProm(
+        f"deepops_io_heavy_share {io['share']}\ndeepops_io_heavy_slow_nodes {io.get('slow_nodes', 1)}\n"
+    )
 
 
 class Registry(unittest.TestCase):
@@ -380,8 +390,8 @@ class Agreement(unittest.TestCase):
         (owner 2026-12-03: a share alone tells no one)."""
         cfg = {"io": {"share": 0.4, "minutes": 15, "mounts": ["/data", "/home"]}}
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1200)) as asked:
-            kim = rules.io("kim", cfg, object())
-            park = rules.io("park", cfg, object())
+            kim = rules.io("kim", cfg, judging(cfg))
+            park = rules.io("park", cfg, judging(cfg))
         self.assertEqual(asked.call_args.args[3], 10800, "the rule's window")
         self.assertEqual(kim.state, "warn")
         self.assertEqual(
@@ -400,9 +410,9 @@ class Agreement(unittest.TestCase):
         )
         self.assertEqual(park.state, "ok")
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(600)):
-            self.assertEqual(rules.io("kim", cfg, object()).state, "ok", "under the notice's time")
+            self.assertEqual(rules.io("kim", cfg, judging(cfg)).state, "ok", "under the notice's time")
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1200, now=False)):
-            self.assertEqual(rules.io("kim", cfg, object()).state, "ok", "nothing held now")
+            self.assertEqual(rules.io("kim", cfg, judging(cfg)).state, "ok", "nothing held now")
 
     def test_io_says_a_cancel_ahead_from_the_warnings_step(self):
         """The I/O cancel (owner 2026-12-03, by person 2026-12-04): from the warning's
@@ -410,16 +420,18 @@ class Agreement(unittest.TestCase):
         cfg = {"io": {"share": 0.25, "minutes": 15, "mounts": ["/home"], "cancel_after_hours": 1,
                       "cancel_warn_hours": 0.5, "cancel_window_hours": 3}}  # fmt: skip
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1800, proven=False)):
-            self.assertEqual(rules.io("kim", cfg, object()).state, "warn", "no proven part: no cancel ahead")
+            self.assertEqual(
+                rules.io("kim", cfg, judging(cfg)).state, "warn", "no proven part: no cancel ahead"
+            )
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1800)):
-            kim = rules.io("kim", cfg, object())
+            kim = rules.io("kim", cfg, judging(cfg))
         self.assertEqual((kim.state, kim.when), ("act", "자동 취소 대상"))
         self.assertEqual(
             kim.limit,
             "I/O 점유율 25% 이상, 응답 시간 0.1초 초과 노드 1대 이상: 누적 30분 DM 알림, 1시간 자동 취소 (최근 3시간)",
         )
         with mock.patch.object(io_report, "collect", return_value=self.io_report_of(1500)):
-            self.assertEqual(rules.io("kim", cfg, object()).state, "ok", "one DM, at the warning's step")
+            self.assertEqual(rules.io("kim", cfg, judging(cfg)).state, "ok", "one DM, at the warning's step")
 
     def test_the_io_row_says_which_cancel_is_on_report_only(self):
         """2026-12-06: a cancel the site only records for now is said as that wherever
@@ -445,9 +457,9 @@ class Agreement(unittest.TestCase):
         cfg = {"io": {"share": 0.25, "minutes": 15, "mounts": ["/home"], "cancel_after_hours": 1,
                       "cancel_warn_hours": 0.5, "cancel_window_hours": 3}}  # fmt: skip
         with mock.patch.object(io_report, "collect", return_value=data):
-            self.assertEqual(rules.io("kim", cfg, object()).state, "warn", "no node named: told only")
+            self.assertEqual(rules.io("kim", cfg, judging(cfg)).state, "warn", "no node named: told only")
             cfg["io"]["login_hosts"] = ["srv"]
-            kim = rules.io("kim", cfg, object())
+            kim = rules.io("kim", cfg, judging(cfg))
         self.assertEqual((kim.state, kim.when), ("act", "자동 취소 대상"))
 
     def test_login_reads_the_user_slice(self):
@@ -579,6 +591,7 @@ class Overview(unittest.TestCase):
                     {"root": d, "stale_days": 60}, {}, scratch_space.NOTHING_DONE, 0, False, NOW, None
                 )
                 + login_node
+                + "deepops_io_heavy_share 0.4\n"
             )
             with mock.patch.object(
                 io_report, "collect", return_value={"minutes": 15, "mounts": {}, "people": []}

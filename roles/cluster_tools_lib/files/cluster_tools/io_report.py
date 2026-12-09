@@ -151,9 +151,12 @@ def collect(prom, mounts, minutes, window=0, user=None):
     }
 
 
-# The share HEAVY judges by, as Prometheus holds it (roles/prometheus publishes the
-# site's slurm_usage_report_io_share for the record's rule).
+# The share HEAVY judges by and the slow nodes it needs at once, as Prometheus holds them
+# (roles/prometheus publishes the site's slurm_usage_report_io_share and _io_slow_nodes
+# for the record's rule): the one copy every reader of the rule takes, so the report's
+# cancel and `usage` never judge by another (2026-12-09).
 JUDGED = "deepops_io_heavy_share"
+JUDGED_NODES = "deepops_io_heavy_slow_nodes"
 
 
 def judged_share(prom):
@@ -161,6 +164,16 @@ def judged_share(prom):
     has none: its rules are older than this tool, and say nothing of who holds a disk."""
     rows = prom.query(f"max({JUDGED})")
     return float(rows[0]["value"][1]) if rows else None
+
+
+def judged(prom):
+    """{share, slow_nodes} of Prometheus' rule (JUDGED, JUDGED_NODES; one node where its
+    rules predate the count), or None when it judges nobody (judged_share)."""
+    share = judged_share(prom)
+    if share is None:
+        return None
+    rows = prom.query(f"max({JUDGED_NODES})")
+    return {"share": share, "slow_nodes": int(float(rows[0]["value"][1])) if rows else 1}
 
 
 def heavy(report, seconds):
