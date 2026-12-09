@@ -369,6 +369,21 @@ class Cleanup(Base):
         self.run_at(NOW + 15 * DAY)
         self.assertFalse(os.path.lexists(old))
 
+    def test_a_growing_list_goes_grace_days_after_its_first_notice(self):
+        """The record keeps each person's latest notice, and a person whose list grows is
+        told again a week later: with grace_days of 7 or more the latest notice was never
+        grace_days old, so nothing of a growing list ever went."""
+        self.cfg["grace_days"] = 7
+        old = self.file("alice/run1/out.bin", 70)
+        self.run_at(NOW, host=Host(told={}))  # listed and dated; the notice follows
+        self.run_at(NOW + DAY, host=Host(told={"alice": NOW + 3600}))
+        self.assertEqual(self.due()[os.path.dirname(old)]["told"], NOW + 3600)
+        self.file("alice/run2/out.bin", 70)  # the list grew: told again a week on
+        again = Host(told={"alice": NOW + 7 * DAY + 3600})
+        self.run_at(NOW + 7 * DAY + 7200, host=again)
+        self.assertFalse(os.path.exists(old), "seven days after its first notice")
+        self.assertTrue(os.path.exists(self.path("alice/run2/out.bin")), "its own notice is a week old")
+
     def test_a_folder_name_that_is_not_utf8_never_stops_the_metrics(self):
         """Its label holds the bytes as \\xNN (cluster_tools.prom): written as they came,
         anyone's folder named so stopped the textfile, and the run, every day."""

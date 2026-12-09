@@ -125,8 +125,11 @@ what is listed and what goes.)
    exported (`slurm_usage_report_purge_undelivered{scratch_host, user}`), and the
    cleanup's journal says so beside each unit it removes. Units with no notice tried yet
    stay listed past their date, counted in `scratch_space_purge_untold_files{user}`;
-   entries listed after a person's last notice are
-   told again a week later at the earliest and wait the grace period from then. While
+   entries listed after a person's last notice are told again a week later at the
+   earliest and wait the grace period from then. The record keeps each person's latest
+   notice only, so the cleanup keeps, per unit in its state file, the first notice the
+   record showed since the unit got its date: that one starts its grace period, and a
+   later notice of what was listed since never restarts it. While
    the record cannot be read (`scratch_space_purge_notice_known` 0: no Prometheus, the
    usage report not deployed) nothing is removed.
 6. With a fill level, a run that finds the filesystem at the level or under (`statvfs`,
