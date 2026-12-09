@@ -2,6 +2,8 @@
 metrics and once in the administrators' channel. 2026-11-27: a feature added since the
 app's manifest was imported failed with missing_scope at the first person who used it."""
 
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -84,6 +86,67 @@ class Scopes(unittest.TestCase):
     def test_the_needed_scopes_are_the_manifests(self):
         manifest = commands.manifest("/cluster")
         self.assertEqual(set(manifest["oauth_config"]["scopes"]["bot"]), set(commands.SCOPES))
+
+
+class AlertsOnly(unittest.TestCase):
+    """A cluster whose Slack app only posts the administrators' alerts (the second cluster
+    of a shared workspace): Alertmanager through the bot token and the first notices'
+    keeper beside it, nothing that listens, and no scope beyond what those call."""
+
+    def test_the_manifest_has_the_alert_scopes_and_nothing_that_listens(self):
+        manifest = commands.alerts_manifest("c1-alerts")
+        self.assertEqual(manifest["display_information"]["name"], "c1-alerts")
+        self.assertEqual(manifest["oauth_config"]["scopes"]["bot"], sorted(commands.ALERT_SCOPES))
+        self.assertEqual(set(manifest["features"]), {"bot_user"}, "no slash command, shortcut or Home tab")
+        self.assertFalse(manifest["settings"]["socket_mode_enabled"])
+        self.assertNotIn("event_subscriptions", manifest["settings"])
+        self.assertLessEqual(set(commands.ALERT_SCOPES), set(commands.SCOPES), "each one the bot's too")
+
+    def test_the_scopes_are_what_a_round_calls(self):
+        """One round of cluster_tools.alert_notices on a channel by #name, then by ID, its
+        Web API methods mapped through API_SCOPES; Alertmanager posts and edits
+        (chat:write)."""
+        sys.path.insert(0, str(ROOT / "tests/lib"))
+        from cluster_tools import alert_notices
+        from fake_slack import FakeChannel, poster
+
+        for channel in ("#admin", "CADMIN"):
+            ch, called = FakeChannel(), {"chat.postMessage", "chat.update"}  # Alertmanager's own
+            ts = ch.add(
+                "", attachments=[{"title": "Critical: X", "text": "*x*", "footer": alert_notices.FOOTER}]
+            )
+            ch.add("", attachments=[{"title": "Warning: Y", "text": "*y*", "footer": alert_notices.FOOTER}])
+            ch.at(ts)["reply_count"] = 1
+            slack, call, send = poster(ch), ch.call, ch.wire
+
+            def record(method, **p):
+                called.add(method)
+                return call(method, **p)
+
+            def wire(*a, **kw):
+                called.add("chat.postMessage")
+                return send(*a, **kw)
+
+            ch.call, ch.wire = record, wire
+            alert_notices.round_(slack, channel, 1500.0, set(), lambda line: None)
+            needed = set()
+            for method in called:
+                scope = commands.API_SCOPES[method]
+                needed.update(scope if isinstance(scope, tuple) else [scope] if scope else [])
+            with self.subTest(channel=channel):
+                self.assertLessEqual(needed, set(commands.ALERT_SCOPES))
+                if channel.startswith("#"):
+                    self.assertIn("conversations.list", called, "a name is looked up")
+                self.assertIn("conversations.replies", called)
+                self.assertIn("bots.info", called)
+
+    def test_the_command_prints_it(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(commands.main(["manifest", "--alerts-only", "c1-alerts"]), 0)
+        self.assertEqual(json.loads(out.getvalue()), commands.alerts_manifest("c1-alerts"))
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(commands.main(["manifest", "--alerts-only", "a", "b"]), 2)
 
 
 if __name__ == "__main__":
