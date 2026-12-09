@@ -26,7 +26,7 @@ upstreams:
       - id: srun-pmix
         text: srun launches Open MPI 5 through Slurm's PMIx plugin; "PMI-2 is not supported in Open MPI 5.0.0 and later".
         source: https://docs.open-mpi.org/en/v5.0.x/launching-apps/slurm.html
-        code: [roles/slurm/defaults/main.yml#slurm_deb_required_plugins, roles/slurm/defaults/main.yml#MpiDefault]
+        code: [roles/slurm/defaults/main.yml#slurm_required_plugins, roles/slurm/defaults/main.yml#MpiDefault]
         verdict: conforms
       - id: v5-configure-claim
         text: 'The role says "v5 removed --with-pmi/--with-slurm"; the launch page only says mpirun''s Slurm support "should always be available" (the installation docs were not read).'

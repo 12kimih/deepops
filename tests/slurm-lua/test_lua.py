@@ -13,15 +13,30 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from ansible_yaml import condition, load, render, role_defaults, same_name  # noqa: E402
+from ansible_yaml import condition, load, render, role_variables, same_name  # noqa: E402
 
 ROOT = Path(os.environ.get("DEEPOPS_TEST_ROOT", Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from repo_scan import tracked  # noqa: E402
 
-DEFAULTS = role_defaults("slurm")
-BUILD = load("roles/slurm/tasks/packages-build.yml")
+DEFAULTS = role_variables("slurm")
+SHARED = load("roles/slurm/tasks/packages-build.yml")
+# The Debian build's tasks after the shared ones: find() takes the first of a name.
+BUILD = SHARED + load("roles/slurm/tasks/packages-build-deb.yml")
+RPM = load("roles/slurm/tasks/packages-build-rpm.yml")
 VERSION = load("roles/slurm/tasks/version.yml")
+UBUNTU = {
+    "architecture": "x86_64",
+    "processor_nproc": 4,
+    "os_family": "Debian",
+    "distribution_major_version": "24",
+}
+ROCKY = {
+    "architecture": "x86_64",
+    "processor_nproc": 4,
+    "os_family": "RedHat",
+    "distribution_major_version": "9",
+}
 
 # From slurm-26.05.6/debian (the lines the build edits, and their neighbours).
 CONTROL = """Source: slurm-smd
@@ -58,7 +73,7 @@ def find(tasks, name):
 
 
 def variables(**overrides):
-    return {**DEFAULTS, "ansible_facts": {"architecture": "x86_64", "processor_nproc": 4}, **overrides}
+    return {**DEFAULTS, "ansible_facts": UBUNTU, **overrides}
 
 
 def replace(text, task_name, **overrides):
@@ -150,7 +165,8 @@ class PackageBuild(unittest.TestCase):
             sorted(listed["slurm-smd-contribs.install"]),
             [f"usr/bin/{c}" for c in ("seff", "sgather", "sjobexitmod", "sjstat", "smail")],
         )
-        self.assertIn("slurm-smd-contribs", DEFAULTS["slurm_packages_common"])
+        self.assertIn("slurm-smd-contribs", DEFAULTS["slurm_packages_common"]["Debian"])
+        self.assertIn("slurm-contribs", DEFAULTS["slurm_packages_common"]["RedHat"])
 
     def test_the_contribs_package_is_a_paragraph_of_its_own(self):
         block = render(find(BUILD, "Declare the contribs package")["blockinfile"]["block"], variables())
@@ -162,7 +178,7 @@ class PackageBuild(unittest.TestCase):
 
     def test_required_plugins_include_lua_nvml_metrics_pmix(self):
         for plugin in ("job_submit_lua.so", "gpu_nvml.so", "metrics_openmetrics.so", "mpi_pmix.so"):
-            self.assertIn(plugin, DEFAULTS["slurm_deb_required_plugins"])
+            self.assertIn(plugin, DEFAULTS["slurm_required_plugins"])
 
 
 class VersionCheck(unittest.TestCase):
@@ -200,10 +216,21 @@ class VersionCheck(unittest.TestCase):
         # dpkg-query's ${db:Status-Abbrev} is three characters: two spaces after "ii".
         for status, version in (("ii ", "26.05.6"), ("hi ", "26.05.6"), ("rc ", ""), ("un ", "")):
             line = f"{status} slurm-smd {'26.05.6-1' if version else ''}"
-            values = variables(slurm_installed_deb={"rc": 0, "stdout_lines": [line]})
-            values["_deb"] = render(note["vars"]["_deb"], values)
-            self.assertEqual(render(note["vars"]["_deb_version"], values), version, line)
+            self.assertEqual(self.installed(note, UBUNTU, [line]), version, line)
         self.assertTrue(self.allowed("26.05.6", "26.05.6", upgrade=False))
+
+    def installed(self, note, facts, lines):
+        values = variables(ansible_facts=facts, slurm_installed_pkg={"rc": 0, "stdout_lines": lines})
+        for name in ("_deb", "_versions"):
+            values[name] = render(note["vars"][name], values)
+        return render(note["vars"]["_deb_version"], values)
+
+    def test_on_the_rhel_family_only_this_roles_build_counts(self):
+        """EPEL's slurm RPM has the name of SchedMD's: the distribution's, removed."""
+        note = find(VERSION, "Note the installed Slurm")
+        self.assertEqual(self.installed(note, ROCKY, ["26.05.6-1.deepops1.el9"]), "26.05.6")
+        self.assertEqual(self.installed(note, ROCKY, ["22.05.11-1.el9"]), "")
+        self.assertEqual(self.installed(note, ROCKY, ["package slurm is not installed"]), "")
 
     def test_a_change_needs_the_upgrade_playbook(self):
         self.assertFalse(self.allowed("25.11.6", "26.05.6", upgrade=False))
@@ -228,10 +255,10 @@ class TestCleanBuild(unittest.TestCase):
     """The packages build in a container, so nothing the build host has installed (a
     retired Slurm under /usr/local linked the Perl bindings on 2026-11-20) reaches them."""
 
-    BUILD_COMMANDS = ("mk-build-deps", "dpkg-buildpackage", "debuild", "apt-get")
+    BUILD_COMMANDS = ("mk-build-deps", "dpkg-buildpackage", "debuild", "apt-get", "rpmbuild", "builddep")
 
     def test_build_commands_run_in_the_container(self):
-        for task in walk(BUILD):
+        for task in walk(BUILD + RPM):
             for module in ("command", "shell"):
                 args = task.get(module)
                 if args is None:
@@ -244,24 +271,27 @@ class TestCleanBuild(unittest.TestCase):
                     self.assertNotIn(command, text, f"{task.get('name')}: {command} runs on the host")
 
     def test_build_dependencies_are_not_installed_on_the_host(self):
-        for task in walk(BUILD):
-            apt = task.get("apt")
-            if apt and apt.get("state", "present") == "present" and apt.get("name"):
-                self.fail(f"{task.get('name')} installs {apt['name']} on the build host")
+        for task in walk(BUILD + RPM):
+            for module in ("apt", "dnf", "repo_package"):
+                args = task.get(module)
+                if args and args.get("state", "present") == "present" and args.get("name"):
+                    self.assertEqual(args["name"], "{{ _slurm_pkg.repo_tools }}", task.get("name"))
 
     def test_the_container_sees_only_the_trees_the_repository_and_the_cuda_source(self):
         task = find(BUILD, "Start the build container")
-        targets = [m["target"] for m in task["docker_container"]["mounts"]]
-        self.assertEqual(
-            targets,
-            [
-                "{{ _slurm_build_account.home }}",
-                "{{ slurm_repo_dir }}",
-                "{{ package_repos_cuda_keyring_file }}",
-                "{{ package_repos_cuda_source_file }}",
-            ],
-        )
-        self.assertTrue(all(m.get("read_only") for m in task["docker_container"]["mounts"][1:]))
+        cuda = {"Debian": ["/keyring.gpg", "/cuda.list"], "RedHat": ["/cuda.repo"]}
+        for facts, files in ((UBUNTU, cuda["Debian"]), (ROCKY, cuda["RedHat"])):
+            values = variables(
+                ansible_facts=facts,
+                _slurm_build_account={"home": "/build"},
+                slurm_repo_dir="/repo",
+                package_repos_cuda_files=cuda,
+            )
+            values["_cuda_mounts"] = render(task["vars"]["_cuda_mounts"], values)
+            mounts = render(task["docker_container"]["mounts"], values)
+            self.assertEqual([m["target"] for m in mounts], ["/build", "/repo"] + files)
+            self.assertEqual([m["source"] for m in mounts], ["/build", "/repo"] + files)
+            self.assertTrue(all(m.get("read_only") for m in mounts[1:]))
 
     def test_the_container_is_removed_however_the_build_ends(self):
         block = find(BUILD, "Build in a clean container")
@@ -272,9 +302,17 @@ class TestCleanBuild(unittest.TestCase):
 
     def test_the_build_runs_as_the_build_account(self):
         clean = find(BUILD, "Build in a clean container")
-        task = find(clean["block"], "Build the packages")["docker_container_exec"]
-        self.assertIn("_slurm_build_account.uid", task["user"])
-        self.assertEqual(task["argv"][0], "dpkg-buildpackage")
+        include = find(clean["block"], "Build the packages of the host's format")["include_tasks"]
+        self.assertEqual(include, "packages-build-{{ _slurm_pkg.format }}.yml")
+        ids = find(SHARED, "Build the packages")["vars"]["_build_ids"]
+        self.assertIn("_slurm_build_account.uid", ids)
+        deb = find(load("roles/slurm/tasks/packages-build-deb.yml"), "Build the packages")[
+            "docker_container_exec"
+        ]
+        self.assertEqual((deb["user"], deb["argv"][0]), ("{{ _build_ids }}", "dpkg-buildpackage"))
+        rpm = find(RPM, "Build the packages")["docker_container_exec"]
+        self.assertEqual(rpm["user"], "{{ _build_ids }}")
+        self.assertIn("'rpmbuild', '-ta'", rpm["argv"])
 
 
 # From pyxis-0.24.0/debian (NVIDIA's packaging: the first changelog entry and the
@@ -399,6 +437,90 @@ class NodeAccess(unittest.TestCase):
         block = load("roles/slurm/tasks/node_registered.yml")[0]["block"]
         wait = next(t for t in block if "wait_for" in t)
         self.assertEqual(wait["wait_for"]["path"], "/run/slurm/conf/slurm.conf")
+
+
+# From pyxis-0.24.0/pyxis.spec (NVIDIA's packaging: the lines the RPM build edits).
+PYXIS_SPEC = """Release:        1.%{slurm_version}%{?dist}
+BuildRequires:  make gcc slurm-devel
+%if 0%{?fedora} >= 23 || 0%{?rhel} >= 8 || 0%{?suse_version} >= 1500
+Requires:       (enroot >= 3.1.0 or enroot-hardened >= 3.1.0)
+%else
+Requires:       enroot >= 3.1.0
+%endif
+"""
+
+
+class RpmBuild(unittest.TestCase):
+    """The RHEL family's build: slurm.spec's own options and release, and pyxis.spec
+    made to name and require exactly this Slurm."""
+
+    def values(self, **overrides):
+        return variables(ansible_facts=ROCKY, cluster_tools_lib_usable_cpus=4, **overrides)
+
+    def test_the_options_slurm_spec_lists(self):
+        task = find(RPM, "Build in the container")
+        values = self.values()
+        values["_nvml"] = render(find(SHARED, "Build the packages")["vars"]["_nvml"], values)
+        options = render(task["vars"]["_rpmbuild_options"], values)
+        for name in ("cgroupv2", "hwloc", "lua", "numa", "pmix"):
+            self.assertIn(f"--with={name}", options)
+        self.assertIn("--define=_with_nvml --with-nvml=/usr/local/cuda-13.0/targets/x86_64-linux", options)
+        # slurm.spec: Release: %{rel}%{?extraver}%{?dist}, rel 1.
+        self.assertIn("--define=extraver .deepops1", options)
+
+    def test_the_packages_are_named_as_the_hosts_ask(self):
+        pkg = render(DEFAULTS["_slurm_pkg"], self.values())
+        self.assertEqual(pkg["version"], "-26.05.6-1.deepops1.el9")
+        self.assertEqual(pkg["main_file"], "slurm-26.05.6-1.deepops1.el9.x86_64.rpm")
+        self.assertEqual(
+            pkg["pyxis_file"], "nvslurm-plugin-pyxis-0.24.0-1.slurm26.05.6.1.deepops1.el9.x86_64.rpm"
+        )
+        self.assertRegex("slurm(x86-64) = 26.05.6-1.deepops1.el9", pkg["pyxis_requires"])
+        self.assertNotRegex("slurm(x86-64) = 26.05.6-1.deepops2.el9", pkg["pyxis_requires"])
+
+    def test_dnf_sees_only_this_build_in_the_repository(self):
+        repo = render(
+            DEFAULTS["_slurm_repo"],
+            self.values(slurm_repo_dir="/shared/.slurm-repo", slurm_repo_signing_pubkey_file="/k.asc"),
+        )
+        self.assertEqual(repo["uris"], "file:///shared/.slurm-repo")
+        self.assertEqual(repo["signed"], ["packages", "metadata"])
+        self.assertEqual(
+            repo["includepkgs"],
+            ["*-26.05.6-1.deepops1.el9", "nvslurm-plugin-pyxis-0.24.0-1.slurm26.05.6.1.deepops1.el9"],
+        )
+        apt = render(
+            DEFAULTS["_slurm_repo"],
+            variables(slurm_repo_dir="/shared/.slurm-repo", slurm_repo_signing_pubkey_file="/k.asc"),
+        )
+        self.assertEqual(apt["uris"], "file:/shared/.slurm-repo")
+
+    def test_pyxis_names_and_requires_exactly_this_slurm(self):
+        values = self.values()
+        out = PYXIS_SPEC
+        for name in ("Version pyxis for this Slurm", "Make pyxis depend on this Slurm"):
+            task = find(RPM, name)["replace"]
+            out = re.sub(render(task["regexp"], values), render(task["replace"], values), out, flags=re.M)
+        self.assertIn("Release:        1.slurm26.05.6.1.deepops1%{?dist}\n", out)
+        self.assertEqual(out.count("Requires:       slurm%{?_isa} = 26.05.6-1.deepops1%{?dist}\n"), 2)
+        self.assertNotIn("enroot", out)
+        self.assertIn("BuildRequires:  make gcc slurm-devel\n", out)
+
+    def test_the_distributions_slurm_goes_and_this_build_stays(self):
+        task = find(
+            load("roles/slurm/tasks/packages.yml"),
+            "Remove the distribution's Slurm, which would conflict with the packages",
+        )
+        lines = [
+            "slurm 22.05.11-1.el9",
+            "slurm-slurmd 22.05.11-1.el9",
+            "slurm-perlapi 26.05.6-1.deepops1.el9",
+            "slurmx 1-1",
+        ]
+        values = self.values(slurm_distro_installed={"stdout_lines": lines})
+        self.assertEqual(
+            render(task["vars"]["host_baseline_absent_packages"], values), ["slurm", "slurm-slurmd"]
+        )
 
 
 if __name__ == "__main__":

@@ -1,26 +1,8 @@
 ---
-- name: Install dependencies (Debian)
+- name: Install the accounting database and what manages it
   repo_package:
-    use: apt
-    update_cache: true
-    cache_valid_time: 3600
-    name: "{{ item }}"
+    name: "{{ _slurm_controller_packages[ansible_facts.os_family] }}"
     state: present
-  with_items:
-    - mariadb-server
-    - python3-pymysql
-  when: ansible_facts.os_family == "Debian"
-
-- name: Install dependencies (RedHat)
-  repo_package:
-    use: dnf
-    name: "{{ item }}"
-    state: present
-  with_items:
-    - mariadb-server
-    - python3-PyMySQL
-    - policycoreutils-python-utils
-  when: ansible_facts.os_family == "RedHat"
 
 # Earlier versions labelled all of /lib64 mysqld_db_t "so mysql reads libaio": every
 # system library then carried a database type other confined services may be denied,

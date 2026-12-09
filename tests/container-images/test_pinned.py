@@ -22,7 +22,7 @@ PINNED = re.compile(r"@sha256:[0-9a-f]{64}$")
 IMAGE_KEY = re.compile(r"^[a-z0-9_]+_(?:container|image)$")
 # Values with the suffix that are no registry image: an image built on the host from a
 # pinned Dockerfile, a firmware archive name, a build container's name.
-LOCAL = {"slurm_exporter_container", "firmware_update_container", "slurm_deb_build_container"}
+LOCAL = {"slurm_exporter_container", "firmware_update_container", "slurm_build_container"}
 # A registry image reference in text: a known registry host, or an official image name.
 LITERAL = re.compile(
     r"\b(?:nvcr\.io|docker\.io|quay\.io|ghcr\.io|gcr\.io|registry\.k8s\.io|public\.ecr\.aws)/[a-z0-9._/-]+[:@]"
