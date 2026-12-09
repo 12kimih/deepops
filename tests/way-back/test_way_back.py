@@ -29,6 +29,7 @@ import unrecorded  # noqa: E402
 # for a unit it does not know.
 SYSTEMCTL = """#!/bin/sh
 echo "systemctl $*" >> "$CALLS"
+[ "$1" = stop ] && echo "state at stop: $(cat "$STATE")" >> "$CALLS"
 [ "$1" = show ] && echo ""
 exit 0
 """
@@ -46,6 +47,7 @@ PLAY = """
     PATH: "{{ fake_bin }}:{{ lookup('env', 'PATH') }}"
     CALLS: "{{ calls }}"
     ARMED: "{{ armed }}"
+    STATE: "{{ state }}"
   vars:
     way_back_name: deepops-test-way-back
     way_back_seconds: 120
@@ -126,6 +128,49 @@ class WayBack(unittest.TestCase):
         fired = self.fire()
         self.assertNotEqual(fired.returncode, 0)
         self.assertRegex((self.kept / "rolled-back").read_text(), r"exited [1-9]")
+
+    def run_job(self, job):
+        """check, arm, a change made in the background as netplan's apply is (async,
+        poll: 0), then confirm given its job."""
+        play = (
+            (self.base / "play.yml")
+            .read_text()
+            .replace(
+                "  tasks:\n",
+                "  tasks:\n"
+                "    - ansible.builtin.include_role: {name: way_back, tasks_from: check}\n"
+                "    - ansible.builtin.include_role: {name: way_back, tasks_from: arm}\n"
+                "    - ansible.builtin.command: {argv: [sh, -c, '{{ job }}']}\n"
+                "      async: 60\n"
+                "      poll: 0\n"
+                "      register: change\n"
+                "    - ansible.builtin.include_role: {name: way_back, tasks_from: confirm}\n"
+                "      vars: {way_back_job: '{{ change.ansible_job_id }}'}\n",
+            )
+        )
+        (self.base / "job.yml").write_text(play)
+        extra = {"steps": [], "fake_bin": str(self.bin), "calls": str(self.calls), "armed": str(self.armed),
+                 "state": str(self.state), "way_back_dir": str(self.kept), "job": job}  # fmt: skip
+        return subprocess.run(
+            ["ansible-playbook", "-i", "localhost,", str(self.base / "job.yml"), "-e", json.dumps(extra)],
+            cwd=ROOT, capture_output=True, text=True, timeout=unrecorded.TIMEOUT,
+            env=unrecorded.env(ANSIBLE_ROLES_PATH=str(ROOT / "roles")),
+        )  # fmt: skip
+
+    def test_a_change_made_in_the_background_is_disarmed_only_once_it_has_finished(self):
+        # Longer than confirm's first wait (delay 5): before, the timer was stopped and the
+        # kept state dropped while the change still ran.
+        done = self.run_job(f"sleep 9; echo after > {self.state}")
+        self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
+        self.assertIn("state at stop: after", self.calls_made())
+        self.assertFalse(self.kept.exists())
+
+    def test_a_change_made_in_the_background_that_fails_leaves_the_way_back_armed(self):
+        done = self.run_job("sleep 1; exit 3")
+        self.assertNotEqual(done.returncode, 0, done.stdout[-3000:])
+        self.assertIn("The way back stays armed", " ".join(done.stdout.split()))
+        self.assertNotIn("systemctl stop deepops-test-way-back.timer", self.calls_made())
+        self.assertEqual((self.kept / "state").read_text(), "before\n")
 
     def test_a_change_that_fails_is_undone_at_once(self):
         self.ok("check", "arm")
