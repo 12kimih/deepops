@@ -14,7 +14,8 @@ class CacheError(Exception):
     """An absent or unsafe cache input."""
 
 
-def validate(cache_dir, repo_id, revision, required_files):
+def read_cache(cache_dir, repo_id, revision, required_files):
+    """The check itself, in this process: unbounded, so only validate()'s child calls it."""
     result = {
         "schema_version": 1,
         "ok": False,
@@ -85,17 +86,20 @@ def validate(cache_dir, repo_id, revision, required_files):
 
 # How long a killed check is waited for before it is left behind.
 REAP_TIMEOUT = 5
+# How long the whole check may take (--timeout's default).
+TIMEOUT = 300
 
 
-def validate_bounded(args, timeout):
-    """validate() in a child process, given TIMEOUT seconds. A read from a hung
-    storage mount blocks in the kernel, where no signal reaches it, so the bound has
-    to sit outside the process doing the reading: the child is abandoned, and the
-    answer is a failure that says why, not a validator that never returns."""
+def validate(cache_dir, repo_id, revision, required_files, timeout=TIMEOUT):
+    """The check (read_cache) in a child process, given TIMEOUT seconds: the one way in,
+    for this command and every validator that reads the cache (validate_vllm,
+    validate_finetune, validate_user_paths). A read from a hung storage mount blocks in
+    the kernel, where no signal reaches it, so the bound has to sit outside the process
+    doing the reading: the child is abandoned, and the answer is a failure that says
+    why, not a validator that never returns."""
     cmd = [sys.executable, "-I", str(Path(__file__).resolve()), "--_worker",
-           "--cache-dir", args.cache_dir, "--repo-id", args.repo_id, "--revision", args.revision]  # fmt: skip
-    for name in args.require_file:
-        cmd += ["--require-file", name]
+           f"--cache-dir={cache_dir}", f"--repo-id={repo_id}", f"--revision={revision}"]  # fmt: skip
+    cmd += [f"--require-file={name}" for name in required_files]
     child = subprocess.Popen(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace"
     )
@@ -110,13 +114,13 @@ def validate_bounded(args, timeout):
         except subprocess.TimeoutExpired:
             pass
         return {
-            "schema_version": 1, "ok": False, "repo_id": args.repo_id, "revision": args.revision,
+            "schema_version": 1, "ok": False, "repo_id": repo_id, "revision": revision,
             "snapshot_path": None, "checked_files": [],
             "errors": ["reading the cache did not finish in %ds; is its storage mount hung?" % timeout],
         }  # fmt: skip
     except ValueError:
         return {
-            "schema_version": 1, "ok": False, "repo_id": args.repo_id, "revision": args.revision,
+            "schema_version": 1, "ok": False, "repo_id": repo_id, "revision": revision,
             "snapshot_path": None, "checked_files": [], "errors": ["the cache check failed unexpectedly"],
         }  # fmt: skip
 
@@ -136,14 +140,14 @@ def main():
     )
     parser.add_argument("--json", action="store_true", help="Emit schema-versioned JSON")
     parser.add_argument(
-        "--timeout", type=int, default=300, help="seconds the whole check may take (default: 300)"
+        "--timeout", type=int, default=TIMEOUT, help=f"seconds the whole check may take (default: {TIMEOUT})"
     )
     parser.add_argument("--_worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args._worker:
-        print(json.dumps(validate(args.cache_dir, args.repo_id, args.revision, args.require_file)))
+        print(json.dumps(read_cache(args.cache_dir, args.repo_id, args.revision, args.require_file)))
         return 0
-    result = validate_bounded(args, args.timeout)
+    result = validate(args.cache_dir, args.repo_id, args.revision, args.require_file, args.timeout)
     if args.json:
         print(json.dumps(result, sort_keys=True))
     elif result["ok"]:
