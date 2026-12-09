@@ -28,7 +28,7 @@
   delay: 3
   failed_when: false
 
-- name: Check {{ container_service_reload.name }} took the configuration
+- name: Check the configuration was taken by {{ container_service_reload.name }}
   ansible.builtin.assert:
     that: _state == 'taken'
     fail_msg: >-
