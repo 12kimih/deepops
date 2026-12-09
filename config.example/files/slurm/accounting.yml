@@ -2,7 +2,9 @@
 # Slurm QoS and accounts, declared in one place. Point slurm_accounting_file at this
 # file (group_vars/slurm-cluster.yml); slurm.yml with --tags accounting makes the
 # accounting database match it, and --check --diff shows the sacctmgr commands first.
-# Entities missing here are reported, not deleted.
+# Entities missing here are reported, not deleted. Every QoS, association and account
+# setting sacctmgr has is a key (docs/slurm-cluster/accounting.md lists them); a limit
+# left out is cleared, a key the table does not know fails the run.
 #
 # Who belongs to which account comes from people.yml (slurm_accounting_users, merged
 # in as this spec's users). Without a roster, list them here instead: an account's
@@ -31,7 +33,8 @@ qos:
   high_a:
     priority: 10000
     preempt: [low]
-    grp_tres: {gres/gpu: 8}
+    grp_tres: {gres/gpu: 8}          # the team's GPUs in all
+    max_tres_per_job: {gres/gpu: 4}  # no one job takes them all
     description: Team a's guaranteed GPUs
   high_b:
     priority: 10000
@@ -57,7 +60,8 @@ accounts:
     description: All research teams
   team-a:
     parent: lab
-    qos: [high_a, low]
+    max_jobs: 16                   # running jobs per member; a member's own (people.yml
+    qos: [high_a, low]             # accounts: {team-a: {max_jobs: 4}}) wins
   team-b:
     parent: lab
     qos: [high_b, low]

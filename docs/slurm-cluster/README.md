@@ -185,6 +185,9 @@ See the comments in
 [`config.example/group_vars/slurm-cluster.yml`](../../config.example/group_vars/slurm-cluster.yml)
 for ready-to-copy examples.
 
+QoS, accounts and every association's limits are declared in the accounting file and
+applied with `sacctmgr`: [The Slurm accounting file](accounting.md).
+
 ## Prolog and Epilog
 
 The default Slurm deployment includes a collection of prolog and epilog scripts that should be modified to suit a particular system.

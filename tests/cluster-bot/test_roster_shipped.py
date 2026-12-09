@@ -18,10 +18,10 @@ import bounds  # noqa: E402
 from ansible_yaml import role_vars  # noqa: E402
 
 FILTERS = ROOT / "plugins" / "filter"
-SHIPPED = {
-    dest: source.removeprefix("plugins/filter/")
-    for dest, source in role_vars("cluster_tools_lib")["_cluster_tools_lib_roster"].items()
-}
+# {name in the bot's package: the file it is, from the repository's root}
+SHIPPED = role_vars("cluster_tools_lib")["_cluster_tools_lib_roster"]
+# What people.py loads by its file rather than imports: the table of association options.
+LOADED = {"slurm_accounting_spec.py": "plugins/module_utils/slurm_accounting_spec.py"}
 
 
 def sibling_imports(path):
@@ -38,11 +38,15 @@ def sibling_imports(path):
 class RosterShipped(unittest.TestCase):
     def test_every_module_it_imports_is_shipped_under_its_own_name(self):
         sources = set(SHIPPED.values())
-        for source in sorted(sources):
-            for name in sibling_imports(FILTERS / source):
+        for source in sorted(s for s in sources if s.startswith("plugins/filter/")):
+            for name in sibling_imports(ROOT / source):
                 with self.subTest(source=source, imports=name):
-                    self.assertIn(f"{name}.py", sources)
-                    self.assertEqual(SHIPPED.get(f"{name}.py"), f"{name}.py", "imported by its file name")
+                    self.assertIn(f"plugins/filter/{name}.py", sources)
+                    self.assertEqual(
+                        SHIPPED.get(f"{name}.py"), f"plugins/filter/{name}.py", "imported by its file name"
+                    )
+        for dest, source in LOADED.items():
+            self.assertEqual(SHIPPED.get(dest), source, "loaded beside people.py by its file name")
 
     def test_the_shipped_set_runs_without_ansible(self):
         with tempfile.TemporaryDirectory() as lib:
@@ -50,13 +54,15 @@ class RosterShipped(unittest.TestCase):
             package.mkdir()
             (package / "__init__.py").write_text("")
             for dest, source in SHIPPED.items():
-                shutil.copy(FILTERS / source, package / dest)
+                shutil.copy(ROOT / source, package / dest)
             probe = (
                 "from cluster_bot import people_roster as p\n"
                 "import datetime\n"
                 "assert p._date(datetime.date(2027, 2, 28)).isoformat() == '2027-02-28'\n"
                 "assert p._date('2027-02-28') == datetime.date(2027, 2, 28)\n"
                 "assert p.people_login_expires({'ends': '2027-02-28'}, 30) == '2027-03-30'\n"
+                "bad = {'people': {'kim': {'uid': 1001, 'accounts': {'a': {'max_jobz': 1}}}}}\n"
+                "assert any('max_jobz' in m for m in p.check(bad)), p.check(bad)\n"
                 "print('ok')\n"
             )
             env = {"PATH": os.environ.get("PATH", ""), "PYTHONPATH": lib}

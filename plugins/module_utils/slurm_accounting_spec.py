@@ -1,13 +1,24 @@
 """The accounting a spec declares, as Slurm resolves it: the one reading of a
 slurm_accounting spec (roles/slurm library/slurm_accounting converges it; scripts/docs
-site_facts states it to the users), standard library only.
+site_facts states it to the users; scripts/deepops/slurm_snapshot drafts one; the
+people roster's member options are checked with it), standard library only.
 
+    FIELDS                                    every setting a spec states: its key,
+                                              sacctmgr's name and column, its kind
     desired_qos(spec, preempted_grace_time)   {qos: its settings}
     desired_accounts(spec)                    {account: its settings, parent root by default}
     desired_users(spec, accounts, current)    {user: {associations, default_account}}
+    read(fields, row)                         sacctmgr -nP values -> the spec's values
+    changes(fields, want, have)               the `set` arguments that make HAVE WANT
+    draft(fields, values)                     values as read -> the spec's entries
+    member_problems(options, where)           what is wrong with one member's options
     inherited(account, key, accounts, current) an account's value as Slurm resolves it
     submit_caps(spec)                         each association's cap on queued jobs
 """
+
+import math
+import re
+from typing import NamedTuple
 
 # Slurm's top account: it can be declared to set its attributes and members, but it is
 # never created, deleted or re-parented.
@@ -50,6 +61,397 @@ def priority(value):
     return None if value in (None, "", -1) else int(value)
 
 
+def fmt_seconds(value):
+    """Seconds -> a Slurm time; -1 clears it."""
+    if value is None:
+        return "-1"
+    d, rem = divmod(value, 86400)
+    return f"{d}-{rem // 3600:02d}:{rem % 3600 // 60:02d}:{rem % 60:02d}"
+
+
+def fmt_minutes(value):
+    if value is None:
+        return "-1"
+    d, rem = divmod(value, 1440)
+    return f"{d}-{rem // 60:02d}:{rem % 60:02d}:00"
+
+
+def names(text):
+    return sorted(filter(None, (text or "").split(",")))
+
+
+def same_text(want, have):
+    """Slurm stores QoS and account descriptions lowercased, so compare without case."""
+    return (want or "").casefold() == (have or "").casefold()
+
+
+# --- the kinds of value ------------------------------------------------------------------
+#
+# sacctmgr(1) of the pinned release: every limit is cleared with -1 ("To clear an existing
+# value, set a new value of -1"), a TRES limit one TRES at a time ("GrpTRES=cpu=-1"); a
+# time limit is <min>, <min>:<sec>, <hr>:<min>:<sec>, <days>-<hr>:<min>:<sec> or
+# <days>-<hr>, "recorded in minutes"; a memory TRES (mem, gres/gpumem, a burst buffer)
+# is in MiB unless a K, M, G, T or P suffix says otherwise, and printed with the
+# largest exact one (slurmdb_make_tres_string_from_simple). Preempt and QosLevel are
+# cleared with an empty value ('').
+
+
+def _whole(value):
+    if isinstance(value, bool) or not isinstance(value, (int, str)) or not str(value).strip().isdigit():
+        raise ValueError(f"{value!r} is not a whole number, 0 or more (leave the key out for none)")
+    return int(value)
+
+
+def _number(value):
+    if isinstance(value, bool):
+        raise ValueError(f"{value!r} is not a number")
+    number = float(value)
+    if number < 0 or math.isnan(number):
+        raise ValueError(f"{value!r} is not a number, 0 or more (leave the key out for none)")
+    return number
+
+
+def _time(convert):
+    def want(value):
+        if isinstance(value, bool) or str(value).strip().startswith("-"):
+            raise ValueError(f"{value!r} is not a Slurm time (MM, HH:MM:SS, D-HH:MM:SS)")
+        try:
+            return convert(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"{value!r} is not a Slurm time (MM, HH:MM:SS, D-HH:MM:SS)") from None
+
+    return want
+
+
+MEMORY_UNITS = "KMGTPE"
+
+
+def memory_tres(key):
+    """Whether sacctmgr counts TRES KEY in MiB (and prints it with a unit)."""
+    key = key.lower()
+    return key in ("mem", "gres/gpumem") or key.startswith("bb/")
+
+
+def _size(value):
+    """A memory amount -> MiB: a number of MiB, or one with a K, M, G, T, P or E suffix."""
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)([KMGTPE]?)", str(value).strip(), re.I)
+    if not m or isinstance(value, bool):
+        raise ValueError(f"{value!r} is not an amount of memory (MiB, or with a K, M, G, T or P suffix)")
+    return math.ceil(float(m.group(1)) * 1024 ** (MEMORY_UNITS.index((m.group(2) or "M").upper()) - 1))
+
+
+def _size_text(mib):
+    """MiB -> the largest exact unit, as sacctmgr prints it (32768 -> 32G)."""
+    unit = 1
+    while mib and mib % 1024 == 0 and unit < len(MEMORY_UNITS) - 1:
+        mib //= 1024
+        unit += 1
+    return f"{mib}{MEMORY_UNITS[unit]}"
+
+
+def _tres_value(key, value):
+    return _size(value) if memory_tres(key) else _whole(value)
+
+
+def tres(text):
+    """'gres/gpu:a10=6,cpu=4,mem=32G' -> {'gres/gpu:a10': 6, 'cpu': 4, 'mem': 32768}.
+    NONE is no limit (a count of INFINITE64); a value it cannot read is kept as text."""
+    out = {}
+    for item in filter(None, (text or "").split(",")):
+        key, _, value = item.partition("=")
+        if value.upper() == "NONE":
+            continue
+        try:
+            out[key] = _tres_value(key, value)
+        except ValueError:
+            out[key] = value
+    return out
+
+
+def _tres_want(value):
+    if not isinstance(value, dict):
+        raise ValueError("a mapping of TRES -> limit ({gres/gpu: 8, cpu: 64, mem: 256G})")
+    out = {}
+    for key, limit in value.items():
+        try:
+            out[str(key)] = _tres_value(str(key), limit)
+        except ValueError as e:
+            raise ValueError(f"{key}: {e}") from None
+    return out
+
+
+def fmt_tres(want, have):
+    """A TRES value that sets `want` and clears keys only `have` holds (-1 clears)."""
+    want, have = want or {}, have or {}
+    merged = {**{k: -1 for k in have if k not in want}, **want}
+    return ",".join(f"{k}={v}" for k, v in sorted(merged.items()))
+
+
+def _names_want(value):
+    if isinstance(value, str) or not isinstance(value, (list, tuple)):
+        raise ValueError("a list of names")
+    return sorted(str(v) for v in value)
+
+
+def _text_want(value):
+    if isinstance(value, (dict, list)):
+        raise ValueError("a text")
+    return str(value)
+
+
+def _shares_want(value):
+    if str(value).lower() == "parent":
+        return "parent"
+    return _whole(value)
+
+
+def _close(a, b):
+    if a is None or b is None:
+        return a is b
+    return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-6)
+
+
+class Kind:
+    """How a field's value is read from sacctmgr, taken from a spec, given to `set`, and
+    written back into a draft."""
+
+    def __init__(self, name, read, want, arg, draft=lambda v: v, same=lambda a, b: a == b, tres=None):
+        self.name, self.read, self.want, self.arg, self.draft, self.same = name, read, want, arg, draft, same
+        # A TRES map ("max" a limit, "min" a minimum): its TRES must be ones slurmctld
+        # counts (AccountingStorageTRES); a typed maximum needs its total (require_gres_totals).
+        self.tres = tres
+
+    def __repr__(self):
+        return self.name
+
+
+def _or_clear(fmt=str):
+    return lambda want, _have: "-1" if want is None else fmt(want)
+
+
+def _tres_draft(value):
+    return {k: _size_text(v) if memory_tres(k) and isinstance(v, int) else v for k, v in value.items()}
+
+
+COUNT = Kind("count", int, _whole, _or_clear())
+TRES = Kind("TRES map", tres, _tres_want, fmt_tres, _tres_draft, tres="max")
+MIN_TRES = Kind("TRES map (minimum)", tres, _tres_want, fmt_tres, _tres_draft, tres="min")
+MINUTES = Kind("time (minutes)", minutes, _time(minutes), _or_clear(fmt_minutes), fmt_minutes)
+TIME = Kind("time (seconds)", seconds, _time(seconds), _or_clear(fmt_seconds), fmt_seconds)
+SECONDS = Kind("seconds", lambda t: seconds(t) or 0, _whole, _or_clear())
+NUMBER = Kind("number", float, _number, _or_clear(), same=_close)
+FLAGS = Kind(
+    "flags",
+    names,
+    _names_want,
+    lambda want, _have: ",".join(want) if want else "-1",
+    list,
+    lambda a, b: sorted(x.lower() for x in a or ()) == sorted(x.lower() for x in b or ()),
+)
+# An empty list and none are the same: no QoS (sacctmgr prints nothing for either).
+NAMES = Kind(
+    "names",
+    names,
+    _names_want,
+    lambda want, _have: ",".join(want),
+    list,
+    lambda a, b: sorted(a or ()) == sorted(b or ()),
+)
+MODE = Kind("mode", lambda t: t.lower(), lambda v: _text_want(v).lower(), lambda want, _have: want)
+NAME = Kind("name", str, _text_want, _or_clear())
+TEXT = Kind("text", str, _text_want, lambda want, _have: want, same=same_text)
+SHARES = Kind("shares", fairshare, _shares_want, _or_clear())
+
+
+class Field(NamedTuple):
+    key: str  # the spec's key
+    name: str  # sacctmgr's option: in `modify ... set <name>=` and `show ... format=<name>`
+    header: str  # the column `sacctmgr -P show` heads it with
+    kind: Kind
+    on: str  # QOS, ASSOC (an account's and a member's association) or ACCOUNT (its record)
+    default: object = None  # what Slurm holds when it is not set (None: no limit)
+    keep: bool = False  # left out of the spec: Slurm's value is left alone, not cleared
+
+
+QOS, ASSOC, ACCOUNT = "qos", "association", "account"
+
+# Every setting of a QoS, an association and an account the spec can state, as
+# sacctmgr(1) of the pinned release names it (SPECIFICATIONS FOR QOS, GENERAL
+# SPECIFICATIONS FOR ASSOCIATION BASED ENTITIES, SPECIFICATIONS FOR ACCOUNTS): the
+# module reads, compares and sets each by this table, validates the spec by it,
+# slurm_snapshot drafts and reports by it, and the docs list it
+# (docs/slurm-cluster/accounting.md). A setting sacctmgr adds is one line here. A key
+# is the option's long name in snake case (MaxTRESPU: MaxTRESPerUser, max_tres_per_user).
+# sacctmgr takes an option name by prefix, first match first: each name below is one
+# its option parser and its format parser both resolve to the option meant (MinPrioThresh:
+# "MinPrioThreshold" is too long for the QoS parser's "MinPrioThresh").
+FIELDS = (
+    Field("priority", "Priority", "Priority", COUNT, QOS, 0),
+    Field("preempt", "Preempt", "Preempt", NAMES, QOS, ()),
+    Field("preempt_mode", "PreemptMode", "PreemptMode", MODE, QOS, "cluster"),
+    Field("flags", "Flags", "Flags", FLAGS, QOS, ()),
+    Field("grp_tres", "GrpTRES", "GrpTRES", TRES, QOS),
+    Field("max_tres_per_user", "MaxTRESPU", "MaxTRESPU", TRES, QOS),
+    Field("max_wall", "MaxWall", "MaxWall", MINUTES, QOS),
+    Field("usage_factor", "UsageFactor", "UsageFactor", NUMBER, QOS, 1.0),
+    Field("grace_time", "GraceTime", "GraceTime", SECONDS, QOS, 0),
+    Field("preempt_exempt_time", "PreemptExemptTime", "PreemptExemptTime", TIME, QOS),
+    Field("grp_jobs", "GrpJobs", "GrpJobs", COUNT, QOS),
+    Field("grp_jobs_accrue", "GrpJobsAccrue", "GrpJobsAccrue", COUNT, QOS),
+    Field("grp_submit_jobs", "GrpSubmitJobs", "GrpSubmit", COUNT, QOS),
+    Field("grp_tres_mins", "GrpTRESMins", "GrpTRESMins", TRES, QOS),
+    Field("grp_tres_run_mins", "GrpTRESRunMins", "GrpTRESRunMins", TRES, QOS),
+    Field("grp_wall", "GrpWall", "GrpWall", MINUTES, QOS),
+    Field("limit_factor", "LimitFactor", "LimitFactor", NUMBER, QOS),
+    Field("max_jobs_accrue_per_account", "MaxJobsAccruePA", "MaxJobsAccruePA", COUNT, QOS),
+    Field("max_jobs_accrue_per_user", "MaxJobsAccruePU", "MaxJobsAccruePU", COUNT, QOS),
+    Field("max_jobs_per_account", "MaxJobsPA", "MaxJobsPA", COUNT, QOS),
+    Field("max_jobs_per_user", "MaxJobsPU", "MaxJobsPU", COUNT, QOS),
+    Field("max_submit_jobs_per_account", "MaxSubmitJobsPA", "MaxSubmitPA", COUNT, QOS),
+    Field("max_submit_jobs_per_user", "MaxSubmitJobsPU", "MaxSubmitPU", COUNT, QOS),
+    Field("max_tres_per_job", "MaxTRES", "MaxTRES", TRES, QOS),
+    Field("max_tres_mins_per_job", "MaxTRESMins", "MaxTRESMins", TRES, QOS),
+    Field("max_tres_per_account", "MaxTRESPA", "MaxTRESPA", TRES, QOS),
+    Field("max_tres_per_node", "MaxTRESPerNode", "MaxTRESPerNode", TRES, QOS),
+    Field("max_tres_run_mins_per_account", "MaxTRESRunMinsPA", "MaxTRESRunMinsPA", TRES, QOS),
+    Field("max_tres_run_mins_per_user", "MaxTRESRunMinsPU", "MaxTRESRunMinsPU", TRES, QOS),
+    Field("min_prio_threshold", "MinPrioThresh", "MinPrioThres", COUNT, QOS),
+    Field("min_tres_per_job", "MinTRES", "MinTRES", MIN_TRES, QOS),
+    Field("usage_threshold", "UsageThreshold", "UsageThres", NUMBER, QOS),
+    Field("description", "Description", "Descr", TEXT, QOS, keep=True),
+    Field("fairshare", "Fairshare", "Share", SHARES, ASSOC, 1),
+    Field("priority", "Priority", "Priority", COUNT, ASSOC),
+    Field("qos", "QOS", "QOS", NAMES, ASSOC, keep=True),
+    Field("max_submit_jobs", "MaxSubmitJobs", "MaxSubmit", COUNT, ASSOC),
+    Field("grp_jobs", "GrpJobs", "GrpJobs", COUNT, ASSOC),
+    Field("grp_jobs_accrue", "GrpJobsAccrue", "GrpJobsAccrue", COUNT, ASSOC),
+    Field("grp_submit_jobs", "GrpSubmitJobs", "GrpSubmit", COUNT, ASSOC),
+    Field("grp_tres", "GrpTRES", "GrpTRES", TRES, ASSOC),
+    Field("grp_tres_mins", "GrpTRESMins", "GrpTRESMins", TRES, ASSOC),
+    Field("grp_tres_run_mins", "GrpTRESRunMins", "GrpTRESRunMins", TRES, ASSOC),
+    Field("grp_wall", "GrpWall", "GrpWall", MINUTES, ASSOC),
+    Field("max_jobs", "MaxJobs", "MaxJobs", COUNT, ASSOC),
+    Field("max_jobs_accrue", "MaxJobsAccrue", "MaxJobsAccrue", COUNT, ASSOC),
+    Field("max_tres_per_job", "MaxTRES", "MaxTRES", TRES, ASSOC),
+    Field("max_tres_mins_per_job", "MaxTRESMins", "MaxTRESMins", TRES, ASSOC),
+    Field("max_tres_per_node", "MaxTRESPerNode", "MaxTRESPerNode", TRES, ASSOC),
+    Field("max_wall", "MaxWall", "MaxWall", MINUTES, ASSOC),
+    Field("default_qos", "DefaultQOS", "Def QOS", NAME, ASSOC, keep=True),
+    Field("description", "Description", "Descr", TEXT, ACCOUNT, keep=True),
+    Field("organization", "Organization", "Org", TEXT, ACCOUNT, keep=True),
+)
+
+
+def fields(on):
+    return tuple(f for f in FIELDS if f.on == on)
+
+
+def keys(*on):
+    return {f.key for f in FIELDS if f.on in on}
+
+
+# Keys an entity takes besides its fields: an account's place and members, and in an
+# account's members list, the member's name.
+ACCOUNT_KEYS = keys(ASSOC, ACCOUNT) | {"parent", "members"}
+MEMBER_KEYS = keys(ASSOC)
+# The options C(defaults) may state for every account and for every association: all but
+# QoS, which stay per account (members inherit them as Slurm does), and a description.
+DEFAULTABLE = {
+    "account": keys(ASSOC, ACCOUNT) - {"qos", "default_qos", "description"},
+    "member": keys(ASSOC) - {"qos", "default_qos"},
+}
+DOC = "docs/slurm-cluster/accounting.md"
+
+
+# The spec's own keys, and a user's under users.
+TOP_KEYS = {"qos", "accounts", "defaults", "users", "require_qos_tiers", "require_gres_totals"}
+USER_KEYS = {"accounts", "default_account"}
+
+
+def check_top(spec):
+    """A ValueError for a key the spec's top level, defaults or users do not take."""
+    for where, given, allowed in (
+        ("the spec", spec, TOP_KEYS),
+        ("defaults", spec.get("defaults") or {}, set(DEFAULTABLE)),
+        *((f"users.{u}", v or {}, USER_KEYS) for u, v in (spec.get("users") or {}).items()),
+    ):
+        unknown = sorted(set(given) - allowed, key=str)
+        if unknown:
+            raise ValueError(f"{where}: unknown key {', '.join(map(str, unknown))} (the keys: {DOC})")
+
+
+def _default(f):
+    return list(f.default) if isinstance(f.default, tuple) else f.default
+
+
+def read(entity_fields, row):
+    """{key: value} of one sacctmgr -nP row (keyed by each field's name): Slurm's
+    default where the column is empty."""
+    out = {}
+    for f in entity_fields:
+        text = row.get(f.name)
+        out[f.key] = _default(f) if text in (None, "") else f.kind.read(text)
+    return out
+
+
+def values(entity_fields, given, where, allowed):
+    """{key: value} of GIVEN (one entity of the spec): Slurm's default where it sets none.
+    A key not in ALLOWED or a value of the wrong kind is a ValueError naming WHERE."""
+    unknown = sorted(set(given) - set(allowed), key=str)
+    if unknown:
+        raise ValueError(f"{where}: unknown key {', '.join(map(str, unknown))} (the keys: {DOC})")
+    out = {}
+    for f in entity_fields:
+        value = given.get(f.key)
+        try:
+            out[f.key] = _default(f) if value is None else f.kind.want(value)
+        except (TypeError, ValueError) as e:
+            raise ValueError(f"{where}.{f.key}: {e}") from None
+    return out
+
+
+def changes(entity_fields, want, have):
+    """The `set` arguments (key=value) that make HAVE (None: a new entity, which holds
+    Slurm's defaults) WANT: a limit the spec no longer sets is cleared."""
+    out = []
+    for f in entity_fields:
+        w = want[f.key]
+        if f.keep and w is None:
+            continue
+        h = have.get(f.key, _default(f)) if have else _default(f)
+        if not f.kind.same(w, h):
+            out.append(f"{f.name.lower()}={f.kind.arg(w, h)}")
+    return out
+
+
+def draft(entity_fields, current, skip=()):
+    """The spec's entries for CURRENT (values as read): each that differs from Slurm's
+    default, in the spec's form."""
+    out = {}
+    for f in entity_fields:
+        value = current.get(f.key)
+        if f.key in skip or value is None or value in ("", [], {}) or f.kind.same(value, _default(f)):
+            continue
+        out[f.key] = f.kind.draft(value)
+    return out
+
+
+def member_problems(options, where):
+    """What is wrong with one member's association options (an account's members entry,
+    users.<name>.accounts.<account>, a person's accounts.<account> in people.yml)."""
+    if options is None:
+        return []
+    if not isinstance(options, dict):
+        return [f"{where}: a mapping of association options ({DOC})"]
+    try:
+        values(fields(ASSOC), options, where, MEMBER_KEYS)
+    except ValueError as e:
+        return [str(e)]
+    return []
+
+
 def desired_qos(spec, preempted_grace_time=None):
     """The declared QoS. A QoS another one preempts and that sets no grace_time takes
     preempted_grace_time (slurm.conf's KillWait, one value for every way a job is made
@@ -59,30 +461,11 @@ def desired_qos(spec, preempted_grace_time=None):
     out = {}
     for name, q in declared.items():
         q = q or {}
-        grace = q.get("grace_time")
-        if grace is None:
-            grace = preempted_grace_time if name in preempted and preempted_grace_time is not None else 0
-        out[name] = {
-            "priority": int(q.get("priority", 0)),
-            "preempt": sorted(q.get("preempt") or []),
-            "preempt_mode": str(q.get("preempt_mode", "cluster")).lower(),
-            "flags": sorted(q.get("flags") or []),
-            "grp_tres": {k: int(v) for k, v in (q.get("grp_tres") or {}).items()},
-            "max_tres_per_user": {k: int(v) for k, v in (q.get("max_tres_per_user") or {}).items()},
-            "max_wall": minutes(q.get("max_wall")),
-            "usage_factor": float(q.get("usage_factor", 1)),
-            "grace_time": int(grace),
-            "preempt_exempt_time": seconds(q.get("preempt_exempt_time")),
-            "description": q.get("description"),
-        }
+        out[name] = values(fields(QOS), q, f"qos.{name}", keys(QOS))
+        if q.get("grace_time") is None:
+            given = name in preempted and preempted_grace_time is not None
+            out[name]["grace_time"] = int(preempted_grace_time) if given else 0
     return out
-
-
-# The options C(defaults) may state for every account and for every association.
-DEFAULTABLE = {
-    "account": {"fairshare", "priority", "max_submit_jobs", "organization"},
-    "member": {"fairshare", "priority", "max_submit_jobs"},
-}
 
 
 def defaults(spec, kind):
@@ -103,13 +486,7 @@ def desired_accounts(spec):
         a = (a or {}) if name == ROOT else {**base, **(a or {})}
         out[name] = {
             "parent": None if name == ROOT else a.get("parent", ROOT),
-            "fairshare": fairshare(a.get("fairshare", 1)),
-            "priority": priority(a.get("priority")),
-            "qos": sorted(a["qos"]) if "qos" in a else None,
-            "default_qos": a.get("default_qos"),
-            "max_submit_jobs": priority(a.get("max_submit_jobs")),
-            "description": a.get("description"),
-            "organization": a.get("organization"),
+            **values(fields(ASSOC) + fields(ACCOUNT), a, f"accounts.{name}", ACCOUNT_KEYS),
         }
     return out
 
@@ -129,7 +506,7 @@ def inherited(account, key, accounts, current_accounts):
 
 
 def members(spec):
-    """(user, account, options) for every association the spec declares.
+    """(user, account, options, where) for every association the spec declares.
 
     From an account's members (a name or a dict) and from users.<name>.accounts.
     """
@@ -137,31 +514,30 @@ def members(spec):
     for account, a in (spec.get("accounts") or {}).items():
         for m in (a or {}).get("members") or []:
             opts = {"user": m} if isinstance(m, str) else dict(m)
-            yield opts.pop("user"), account, {**base, **opts}
+            user = opts.pop("user")
+            yield user, account, {**base, **opts}, f"accounts.{account}.members.{user}"
     declared = spec.get("accounts") or {}
     for user, u in (spec.get("users") or {}).items():
         for account, opts in ((u or {}).get("accounts") or {}).items():
             if account not in declared:
                 raise ValueError(f"users.{user}.accounts: account {account} is not declared")
-            yield user, account, {**base, **(opts or {})}
+            yield user, account, {**base, **(opts or {})}, f"users.{user}.accounts.{account}"
 
 
 def desired_users(spec, accounts, current_accounts):
     out = {}
-    for user, account, opts in members(spec):
+    for user, account, opts, where in members(spec):
         assocs = out.setdefault(user, {"associations": {}})["associations"]
         if account in assocs:
             raise ValueError(f"{user} is listed twice in {account}")
-        assocs[account] = {
-            "fairshare": fairshare(opts.get("fairshare", 1)),
-            "priority": priority(opts.get("priority")),
-            "qos": sorted(opts["qos"])
-            if "qos" in opts
-            else inherited(account, "qos", accounts, current_accounts) or [],
-            "default_qos": opts.get("default_qos")
-            or inherited(account, "default_qos", accounts, current_accounts),
-            "max_submit_jobs": priority(opts.get("max_submit_jobs")),
-        }
+        assoc = values(fields(ASSOC), opts, where, MEMBER_KEYS)
+        # A member without its own QoS or default QoS has its account's, as Slurm resolves
+        # them, declared: the module then sets what Slurm would show.
+        if assoc["qos"] is None:
+            assoc["qos"] = inherited(account, "qos", accounts, current_accounts) or []
+        if assoc["default_qos"] is None:
+            assoc["default_qos"] = inherited(account, "default_qos", accounts, current_accounts)
+        assocs[account] = assoc
     overrides = spec.get("users") or {}
     for user in set(overrides) - set(out):
         raise ValueError(f"users.{user} is not a member of any account")

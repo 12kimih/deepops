@@ -244,9 +244,10 @@ slurm_ha_state_save_location: "/sw/slurm"
 #io_fairness_user_weight: 100
 
 # --- Accounting as code (QoS, accounts, members) ----------------------------
-# Declare QoS and the account tree in one file; slurm.yml (tag accounting) applies it
-# with sacctmgr, previewable with --check --diff. Who is in which account comes from
-# the people roster (slurm_accounting_users below, merged into the file's users).
+# Declare QoS, the account tree and their limits in one file; slurm.yml (tag accounting)
+# applies it with sacctmgr, previewable with --check --diff (docs/slurm-cluster/accounting.md).
+# Who is in which account, with a member's own limits, comes from the people roster
+# (slurm_accounting_users below, merged into the file's users).
 #slurm_accounting_file: "{{ inventory_dir }}/files/slurm/accounting.yml"  # example
 #slurm_accounting_users: "{{ people | people_accounting }}"  # example
 

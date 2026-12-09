@@ -301,6 +301,11 @@ upstreams:
         verdict: open
         finding: scheduler 1.4 unverified claim (AutoDetect=nvml)
         until: 2027-01-05
+      - id: sacctmgr-limits
+        text: "Every QoS, association and account setting sacctmgr(1) lists (SPECIFICATIONS FOR QOS, GENERAL SPECIFICATIONS FOR ASSOCIATION BASED ENTITIES, SPECIFICATIONS FOR ACCOUNTS) is set by its own name; a limit is cleared with -1 (\"To clear an existing value, set a new value of -1\"), a TRES limit one TRES at a time (\"GrpTRES=cpu=-1\"), Preempt and QosLevel with an empty value; a time limit is <min>, <min>:<sec>, <hr>:<min>:<sec>, <days>-<hr>:<min>:<sec> or <days>-<hr>, recorded in minutes; GraceTime is seconds; memory TRES is MiB unless suffixed (G, T, P)."
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#doc/man/man1/sacctmgr.1
+        code: [plugins/module_utils/slurm_accounting_spec.py#FIELDS, roles/slurm/library/slurm_accounting.py#QOS_FIELDS]
+        verdict: conforms
     assumptions:
       - id: upgrade-window
         kind: other
@@ -362,6 +367,11 @@ upstreams:
         text: A preempted job gets SIGCONT and SIGTERM at once, then SIGCONT, SIGTERM and SIGKILL at its new end time after GraceTime (KillWait after); --signal is sent at preemption only with PreemptParameters=send_user_signal; batch jobs requeue with JobRequeue=1.
         source: https://slurm.schedmd.com/preempt.html
         code: [roles/slurm/defaults/main.yml#KillWait]
+      - id: sacctmgr-option-prefix
+        kind: other
+        text: "sacctmgr takes an option (set) and a format field by case-insensitive prefix, the first of its parser's list that matches: MinPrioThreshold, the man page's name, is too long for the QoS set parser's MinPrioThresh, so the table uses MinPrioThresh, which both parsers resolve; the header -P prints differs from the name for some (GrpSubmit, MaxSubmit, MaxSubmitPA, MaxSubmitPU, MinPrioThres, UsageThres, Share, Def QOS, Descr, Org)."
+        source: https://download.schedmd.com/slurm/slurm-26.05.6.tar.bz2#src/sacctmgr/qos_functions.c
+        code: [plugins/module_utils/slurm_accounting_spec.py#MinPrioThresh, scripts/deepops/slurm_snapshot.py#_SPEC.fields]
     commands:
       - {command: "sinfo; squeue --me", needs: [munge-auth]}
       - {command: "sbatch --qos=QOS --gres=gpu:TYPE:N job.sbatch", needs: [munge-auth, apt-together, cgroup-v2, gres-cores]}

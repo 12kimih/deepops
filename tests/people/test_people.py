@@ -296,6 +296,24 @@ class Check(unittest.TestCase):
         )
         self.assertTrue(self.problems(lambda r: r["people"]["bob"].update(default_account="admin")))
 
+    def test_a_members_association_options_are_the_accounting_files(self):
+        # The keys and kinds of slurm_accounting_spec.FIELDS, so a typo or a wrong value
+        # fails the check, not the deploy (or, worse, passes as no limit).
+        self.assertEqual(self.problems(lambda r: r["people"]["bob"].update(
+            accounts={"team-a": {"max_jobs": 4, "grp_tres": {"gres/gpu": 2}, "max_wall": "1-00:00:00"}})), [])  # fmt: skip
+        self.assertIn(
+            "people.bob.accounts.team-a: unknown key max_job (the keys: docs/slurm-cluster/accounting.md)",
+            self.problems(lambda r: r["people"]["bob"].update(accounts={"team-a": {"max_job": 4}})),
+        )
+        self.assertTrue(any(
+            x.startswith("people.bob.accounts.team-a.max_jobs: 'four' is not a whole number")
+            for x in self.problems(lambda r: r["people"]["bob"].update(accounts={"team-a": {"max_jobs": "four"}}))
+        ))  # fmt: skip
+        self.assertIn(
+            "people.bob.accounts.team-a: a mapping of association options (docs/slurm-cluster/accounting.md)",
+            self.problems(lambda r: r["people"]["bob"].update(accounts={"team-a": ["low"]})),
+        )
+
     def test_several_accounts_only_for_the_named_roles(self):
         # alice (admin) is in two accounts; bob gets a second one.
         def two_for_bob(r):
@@ -347,6 +365,16 @@ class ExampleConfig(unittest.TestCase):
         self.assertEqual(sorted(users), ["alice", "bob", "dave"])
         self.assertEqual(users["alice"]["default_account"], "team-a")
         self.assertEqual(users["alice"]["associations"]["admin"]["qos"], ["high_a", "low", "urgent"])
+
+    def test_a_members_limit_flows_from_the_roster(self):
+        acct = in_tree.load("roles/slurm/library/slurm_accounting.py")
+        spec = yaml.safe_load((ROOT / "config.example" / "files" / "slurm" / "accounting.yml").read_text())
+        roster = copy.deepcopy(EXAMPLE["people"])
+        roster["bob"]["accounts"] = {"team-a": {"max_jobs": 4}}
+        spec["users"] = people.people_accounting(roster)
+        users = acct.desired_users(spec, acct.desired_accounts(spec), {})
+        self.assertEqual(users["bob"]["associations"]["team-a"]["max_jobs"], 4)
+        self.assertIsNone(users["dave"]["associations"]["team-b"]["max_jobs"])
 
 
 class Edit(unittest.TestCase):

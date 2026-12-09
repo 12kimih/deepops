@@ -39,6 +39,9 @@ Generators:
                         default, protocol, setting and role, by port
   dashboards            every dashboard deepops ships (grafana_dashboard_sets): its title,
                         UID and description from its JSON, and the role that installs it
+  accounting-fields:ON  the settings of a QoS, an association or an account (ON: qos,
+                        association, account) the Slurm accounting file states: the
+                        table slurm_accounting_spec.FIELDS (plugins/module_utils)
 Only in the site's pages (deepops' are public and site-agnostic):
   setting:PATH[@HOST|@GROUP][:FORMAT]
                         a setting as the site resolves it (scripts/deepops/settings.py:
@@ -573,6 +576,28 @@ def gen_conformance(_arg, _page=None):
     return "\n".join(rows) + "\n"
 
 
+def gen_accounting_fields(on, _page=None):
+    """The accounting file's keys of entity ON, from the one table the module, its checks
+    and slurm_snapshot read (plugins/module_utils/slurm_accounting_spec.py FIELDS)."""
+    spec = importlib.util.spec_from_file_location(
+        "generate_accounting_spec", ROOT / "plugins" / "module_utils" / "slurm_accounting_spec.py"
+    )
+    table = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(table)
+    if on not in (table.QOS, table.ASSOC, table.ACCOUNT):
+        raise SystemExit(f"accounting-fields:{on}: one of {table.QOS}, {table.ASSOC}, {table.ACCOUNT}")
+    rows = ["| Key | sacctmgr | Kind | Unset |", "|---|---|---|---|"]
+    for f in table.fields(on):
+        if f.keep:
+            unset = "left as it is"
+        elif f.default in (None, ()):
+            unset = "none (cleared)"
+        else:
+            unset = f"`{f.default}`"
+        rows.append(f"| `{f.key}` | `{f.name}` | {f.kind.name} | {unset} |")
+    return "\n".join(rows) + "\n"
+
+
 def gen_os_matrix(_arg, _page=None):
     """deepops_platforms (roles/platforms/vars/main.yml): each platform, and the managed
     roles not yet ported to it."""
@@ -591,6 +616,7 @@ def gen_os_matrix(_arg, _page=None):
 
 
 GENERATORS = {
+    "accounting-fields": gen_accounting_fields,
     "os-matrix": gen_os_matrix,
     "conformance": gen_conformance,
     "components": gen_components,

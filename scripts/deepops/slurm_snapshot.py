@@ -73,17 +73,29 @@ ROOT = Path(__file__).resolve().parents[2]
 #   as delimiter (its --delimiter, for -P), and records are read by field count.
 SACCT_DELIMITER = "\x1f"
 LEGACY_DELIMITER = "|"
-ASSOC_FORMAT = (
-    "Cluster,Account,User,Partition,ParentName,Share,Priority,GrpJobs,GrpJobsAccrue,GrpSubmit,"
-    "GrpTRES,GrpTRESMins,GrpTRESRunMins,GrpWall,MaxJobs,MaxJobsAccrue,MaxSubmit,MaxTRES,MaxTRESPerNode,"
-    "MaxTRESMins,MaxWall,QOS,DefaultQOS,Comment,ID"
+
+
+def _spec_fields():
+    """The accounting table (plugins/module_utils/slurm_accounting_spec.py FIELDS)."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "slurm_snapshot_accounting_spec", ROOT / "plugins" / "module_utils" / "slurm_accounting_spec.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# Every QoS and association setting deepops' accounting file can state (its one table),
+# besides what names a row: what a draft reads, so a setting the table gains is exported.
+_SPEC = _spec_fields()
+ASSOC_FORMAT = ",".join(
+    ["Cluster", "Account", "User", "Partition", "ParentName"]
+    + [f.name for f in _SPEC.fields(_SPEC.ASSOC)]
+    + ["Comment", "ID"]
 )
-QOS_FORMAT = (
-    "Name,ID,Priority,GraceTime,Preempt,PreemptExemptTime,PreemptMode,Flags,UsageThreshold,UsageFactor,"
-    "LimitFactor,GrpTRES,GrpTRESMins,GrpTRESRunMins,GrpJobs,GrpJobsAccrue,GrpSubmit,GrpWall,MaxTRES,"
-    "MaxTRESPerNode,MaxTRESMins,MaxWall,MaxTRESPU,MaxJobsPU,MaxSubmitPU,MaxJobsAccruePU,MaxTRESRunMinsPU,"
-    "MaxTRESPA,MaxJobsPA,MaxSubmitPA,MaxJobsAccruePA,MaxTRESRunMinsPA,MinPrioThreshold,MinTRES,Description"
-)
+QOS_FORMAT = ",".join(["Name", "ID"] + [f.name for f in _SPEC.fields(_SPEC.QOS)])
 # (file name, sacctmgr arguments, whether every cluster has rows of it). -P without -n:
 # the header stays, so a file says what its columns are and survives a format change.
 SACCTMGR = [
@@ -855,6 +867,7 @@ class Draft:
         self.not_expressed = {"accounting": [], "people": [], "slurm": []}
         self.notes = []
         self.acct = accounting_module()
+        self.spec = self.acct.acct_spec  # the table, as the module reads it
         self.people = _load("plugins/filter/people.py", "people_filter")
         self.conf = _load("plugins/filter/slurm_conf.py", "slurm_conf_filter")
         from cluster_tools.slurm import hostlist  # on the path slurm_conf put it on
@@ -890,14 +903,12 @@ class Draft:
                 self.miss("accounting", f"association {r.get('User') or '(account)'}@{r['Account']} "
                           f"on partition {r['Partition']}: deepops declares associations without a partition")  # fmt: skip
         here = [r for r in here if not r.get("Partition")]
-        cur_qos = self.acct.current_qos(psv(qos, [
-            "Name", "Priority", "Preempt", "PreemptMode", "Flags", "GrpTRES", "MaxTRESPU", "MaxWall",
-            "UsageFactor", "GraceTime", "PreemptExemptTime", "Descr",
-        ]))  # fmt: skip
+        s = self.spec
+        cur_qos = self.acct.current_qos(psv(qos, ["Name"] + [f.header for f in s.fields(s.QOS)]))
         account_rows = {r["Account"]: r for r in accounts if not r.get("User")}
         cur_accounts, cur_users = self.acct.current_assocs(
-            psv(here, ["Account", "User", "ParentName", "Share", "Priority", "QOS", "Def QOS", "MaxSubmit"]),
-            psv(account_rows.values(), ["Account", "Descr", "Org"]),
+            psv(here, ["Account", "User", "ParentName"] + [f.header for f in s.fields(s.ASSOC)]),
+            psv(account_rows.values(), ["Account"] + [f.header for f in s.fields(s.ACCOUNT)]),
         )
         defaults = {
             r["User"]: r.get("Def Acct", "")
@@ -908,43 +919,18 @@ class Draft:
 
     def accounting(self):
         qos_rows, assoc_rows, cur_qos, cur_accounts, cur_users, defaults = self.current()
-        a = self.acct
+        a, s = self.acct, self.spec
         spec = {"qos": {}, "accounts": {}}
-        expressed_qos = {"Name", "ID", "Priority", "Preempt", "PreemptMode", "Flags", "GrpTRES", "MaxTRESPU",
-                         "MaxWall", "UsageFactor", "GraceTime", "PreemptExemptTime", "Descr"}  # fmt: skip
+        expressed_qos = {"Name", "ID"} | {f.header for f in s.fields(s.QOS)}
         for r in qos_rows:
             name = r["Name"]
-            q = cur_qos[name]
-            entry = {}
-            if q["priority"]:
-                entry["priority"] = q["priority"]
-            if q["preempt"]:
-                entry["preempt"] = q["preempt"]
-            if q["preempt_mode"] != "cluster":
-                entry["preempt_mode"] = q["preempt_mode"]
-            if q["flags"]:
-                entry["flags"] = q["flags"]
-            if q["grp_tres"]:
-                entry["grp_tres"] = q["grp_tres"]
-            if q["max_tres_per_user"]:
-                entry["max_tres_per_user"] = q["max_tres_per_user"]
-            if q["max_wall"] is not None:
-                entry["max_wall"] = a.fmt_minutes(q["max_wall"])
-            if q["usage_factor"] != 1.0:
-                entry["usage_factor"] = q["usage_factor"]
-            if q["grace_time"]:
-                entry["grace_time"] = q["grace_time"]
-            if q["preempt_exempt_time"] is not None:
-                entry["preempt_exempt_time"] = a.fmt_seconds(q["preempt_exempt_time"])
-            if q["description"]:
-                entry["description"] = q["description"]
-            spec["qos"][name] = entry
+            spec["qos"][name] = s.draft(s.fields(s.QOS), cur_qos[name])
             for col, value in r.items():
                 if col not in expressed_qos and value:
                     self.miss("accounting", f"qos {name}: {col}={value}")
         # Root exists in every cluster and is declared only to hold members (below).
-        expressed_assoc = {"Cluster", "Account", "User", "Partition", "ParentName", "Share", "Priority",
-                           "MaxSubmit", "QOS", "Def QOS", "ID"}  # fmt: skip
+        expressed_assoc = {"Cluster", "Account", "User", "Partition", "ParentName", "ID"}
+        expressed_assoc |= {f.header for f in s.fields(s.ASSOC)}
         for r in assoc_rows:
             for col, value in r.items():
                 if col not in expressed_assoc and value:
@@ -956,13 +942,7 @@ class Draft:
             entry = {}
             if acc["parent"] and acc["parent"] != a.ROOT:
                 entry["parent"] = acc["parent"]
-            if acc["fairshare"] != 1:
-                entry["fairshare"] = acc["fairshare"]
-            for key in ("priority", "default_qos", "max_submit_jobs", "description", "organization"):
-                if acc[key] not in (None, ""):
-                    entry[key] = acc[key]
-            if acc["qos"]:
-                entry["qos"] = acc["qos"]
+            entry.update(s.draft(s.fields(s.ASSOC) + s.fields(s.ACCOUNT), acc))
             spec["accounts"][name] = entry
         return spec, (cur_qos, cur_accounts, cur_users, defaults)
 
@@ -1017,15 +997,10 @@ class Draft:
             for acc, opts in sorted(assocs.items()):
                 if acc == a.ROOT:
                     root_members = True
-                own = {}
+                # The association's own settings (as read with wopl); its QoS below.
+                own = self.spec.draft(self.spec.fields(self.spec.ASSOC), opts, skip=("qos", "default_qos"))
                 mine = effective.get((known, acc))
                 theirs = effective.get(("", acc))
-                if opts["fairshare"] != 1:
-                    own["fairshare"] = opts["fairshare"]
-                if opts["priority"] is not None:
-                    own["priority"] = opts["priority"]
-                if opts["max_submit_jobs"] is not None:
-                    own["max_submit_jobs"] = opts["max_submit_jobs"]
                 if mine and theirs and mine[0] != theirs[0]:
                     own["qos"] = mine[0]
                 if mine and theirs and mine[1] != theirs[1] and mine[1]:
