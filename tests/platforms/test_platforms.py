@@ -134,7 +134,6 @@ class ReleaseTables(unittest.TestCase):
         for path, name in (
             ("roles/slurm/defaults/main.yml", "slurm_deb_build_images"),
             ("roles/nvidia-dgx/vars/main.yml", "dgx_ubuntu_releases"),
-            ("roles/nvidia_dcgm/defaults/main.yml", "dcgm_dgx_pkg_map"),
         ):
             with self.subTest(table=name):
                 self.assertLessEqual(self.keys(path, name), releases("Ubuntu"))

@@ -1,40 +1,18 @@
 ---
-# DGX OS ships its own DCGM (4.x on DGX OS 7). Never replace it with the
-# unversioned 3.x metapackage from the CUDA repo; converge on the package
-# DGX OS expects and remove packages from the other series first.
-- name: Gather package facts
-  ansible.builtin.package_facts:
-    manager: auto
-
-- name: Fail when this DGX OS release has no known DCGM package
-  ansible.builtin.fail:
-    msg: >-
-      No DCGM package is mapped for {{ ansible_facts.distribution }}
-      {{ ansible_facts.distribution_version }} on DGX; set dcgm_dgx_pkg_name to
-      the package shipped by this DGX OS release.
-  when: dcgm_dgx_pkg_name | length == 0
-
-- name: Collect installed DCGM packages from the other series
-  ansible.builtin.set_fact:
-    dcgm_dgx_conflicting_pkgs: >-
-      {{ (_dcgm_installed | reject('match', _dcgm_v4_re) | list)
-         if (dcgm_dgx_pkg_name is match(_dcgm_v4_re))
-         else (_dcgm_installed | select('match', _dcgm_v4_re) | list) }}
-  vars:
-    _dcgm_installed: "{{ ansible_facts.packages | select('match', '^datacenter-gpu-manager') | list }}"
-    _dcgm_v4_re: "^datacenter-gpu-manager-4(-|$)"
-
-- name: Remove DCGM packages from the other series
+# DGX OS ships DCGM 4 built for the CUDA major of its driver: dcgm_pkg_name follows the
+# DGX driver branch there (dcgm_driver_cuda_major), datacenter-gpu-manager-4-cuda13 on
+# R580, from the DGX repositories. The packages of another series go first, as on any
+# host (the 3.x one and DCGM 4 built for another CUDA major); DGX OS's DCGM stays when
+# the component goes (absent.yml).
+- name: DGX | remove the DCGM packages of another series
   ansible.builtin.include_role:
     name: host_baseline
     tasks_from: absent
   vars:
-    host_baseline_absent_packages: "{{ _dcgm_dgx_conflicting_packages }}"
-  when: dcgm_dgx_conflicting_pkgs | length > 0
+    host_baseline_absent_packages: "{{ _dcgm_other_packages }}"
 
-- name: Install the DCGM package shipped by DGX OS
+- name: DGX | install the DCGM package of the DGX driver
   repo_package:
-    name: "{{ dcgm_dgx_pkg_name }}"
+    name: "{{ dcgm_pkg_name }}"
     state: present
-  when: dcgm_dgx_pkg_name not in ansible_facts.packages
   register: dcgm_package

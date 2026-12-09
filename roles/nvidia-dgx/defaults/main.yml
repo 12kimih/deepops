@@ -29,6 +29,9 @@ dgx_redhat_install_driver: true
 dgx_redhat_install_container_runtime: true
 dgx_redhat_install_docker_ce: false
 dgx_redhat_install_cachefilesd: false
-dgx_redhat_driver_branch: "580"
+# The nvidia-driver module stream: the DGX driver branch (nvidia_dgx_driver_branch,
+# roles/nvidia_versions, which DCGM and the CUDA toolkit on a DGX follow too), with
+# -dkms appended for the DKMS stream. Another branch is refused here: set it there.
+dgx_redhat_driver_branch: "{{ nvidia_dgx_driver_branch }}"
 dgx_redhat_driver_package_branch: "{{ dgx_redhat_driver_branch | regex_replace('-dkms$', '') }}"
 dgx_redhat_use_open_kernel_modules: "{{ dgx_redhat_platform.nvswitch | default(false) }}"

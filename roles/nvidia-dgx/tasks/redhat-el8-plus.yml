@@ -49,6 +49,16 @@
     name: "@{{ dgx_redhat_platform.configuration_group }}"
     state: present
 
+- name: Check the driver stream is the DGX driver branch
+  ansible.builtin.assert:
+    that: dgx_redhat_driver_package_branch | string == nvidia_dgx_driver_branch | string
+    fail_msg: >-
+      dgx_redhat_driver_branch {{ dgx_redhat_driver_branch }} is not the DGX driver branch
+      {{ nvidia_dgx_driver_branch }}: set nvidia_dgx_driver_branch (roles/nvidia_versions),
+      which DCGM and the CUDA toolkit on a DGX follow too; dgx_redhat_driver_branch only
+      adds -dkms to it.
+    quiet: true
+
 - name: Configure Red Hat DGX driver facts
   ansible.builtin.set_fact:
     dgx_redhat_driver_profile: "{{ 'fm' if dgx_redhat_platform.nvswitch else 'default' }}"

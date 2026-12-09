@@ -41,4 +41,4 @@
     component_record_name: cuda
     component_record_action: present
     component_record_items: "{{ cuda_items }}"
-    component_record_version: "{{ cuda_version }}"
+    component_record_version: "{{ cuda_dgx_version if is_dgx.stat.exists else cuda_version }}"

@@ -249,7 +249,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | nginx_docker_cache | docker-registry-proxy | `0.8.0` | 4 requirements | `no-proxy` (containers N1, parked other) |
 | nhc | LBNL Node Health Check | `1.5.1` | 4 requirements | `cycle-claim` (scheduler S13 unverified claim, 2027-01-05 other) |
 | node_exporter | node_exporter | `v1.13.1` | 7 requirements | `tmpfiles-order-claim` (monitoring node_exporter unverified claim (tmpfiles ordering), 2027-01-05 other) |
-| nvidia-dgx | DGX OS 7 driver branch (in the driver package name) | `580` | 10 requirements | `system-packages` (nvidia X2, parked other)<br>`kernel-and-tools` (nvidia X3, parked other)<br>`driver-pinning` (nvidia X4, parked other)<br>`doca-ofed` (nvidia X8, parked other)<br>`persistenced-user` (nvidia 12.2 (persistenced as root), parked other)<br>`other-platforms` (cannot verify: the DGX Red Hat user guide was not read (nvidia section 12.1), parked other) |
+| nvidia-dgx | DGX driver branch (DGX OS 7's driver package, the Red Hat module stream) | `580` | 10 requirements | `system-packages` (nvidia X2, parked other)<br>`kernel-and-tools` (nvidia X3, parked other)<br>`driver-pinning` (nvidia X4, parked other)<br>`doca-ofed` (nvidia X8, parked other)<br>`persistenced-user` (nvidia 12.2 (persistenced as root), parked other)<br>`other-platforms` (cannot verify: the DGX Red Hat user guide was not read (nvidia section 12.1), parked other) |
 | nvidia-mig-manager | mig-parted | `0.15.2` | pending |  |
 | nvidia-network-operator | Network Operator chart | `26.10.0` | pending |  |
 | nvidia-network-operator | Kubeflow MPI Operator | `v0.8.2` | pending |  |

@@ -1,5 +1,8 @@
 ---
 dcgm_is_dgx: false
+# The CUDA major of the driver this host runs: a DGX runs the DGX driver branch
+# (nvidia_dgx_driver_branch), every other host nvidia_driver_branch (roles/nvidia_versions).
+dcgm_driver_cuda_major: "{{ nvidia_dgx_cuda_major if dcgm_is_dgx | bool else nvidia_driver_cuda_major }}"
 # The host engine's listener: the drop-in that moves it to dcgm_hostengine_socket.
 dcgm_socket_dropin: /etc/systemd/system/nvidia-dcgm.service.d/50-deepops-socket.conf
 # What the component installs, for its record (roles/component_record): every DCGM

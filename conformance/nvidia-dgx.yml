@@ -9,9 +9,8 @@
 parked:
   reason: "no DGX hosts by default: playbooks/nvidia-dgx/nvidia-dgx.yml is run by hand, no cluster playbook imports it"
 upstreams:
-  - name: "DGX OS 7 driver branch (in the driver package name)"
-    pin: roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_driver_packages
-    version_from: 'nvidia-driver-(\d+)-open'
+  - name: "DGX driver branch (DGX OS 7's driver package, the Red Hat module stream)"
+    pin: roles/nvidia_versions/defaults/main.yml#nvidia_dgx_driver_branch
     scheme: branch
     version: "580"
     roles: [nvidia-dgx]
@@ -46,15 +45,15 @@ upstreams:
         finding: nvidia X4
         until: 2027-01-05
       - id: platform-packages
-        text: Per-platform package sets (nscq, modprobe, fabricmanager, nvlsm, libnvsdm, imex, datacenter-gpu-manager-4-cuda13, nv-persistence-mode). The driver branch is written in the package name, not taken from nvidia_driver_branch.
+        text: Per-platform package sets (nscq, modprobe, fabricmanager, nvlsm, libnvsdm, imex, datacenter-gpu-manager-4-cuda13, nv-persistence-mode). The driver branch is nvidia_dgx_driver_branch, not nvidia_driver_branch; datacenter-gpu-manager-4-cuda13 is roles/nvidia_dcgm's package for that branch's CUDA major, which playbooks/nvidia-dgx/nvidia-dgx.yml runs after the DGX role.
         source: https://docs.nvidia.com/dgx/dgx-os-7-user-guide/installing_on_ubuntu.html
-        code: [roles/nvidia-dgx/defaults/main.yml#dgx_os7_install_driver, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_driver_packages, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_fabricmanager_packages, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_nvlink5_packages, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_imex_packages]
+        code: [roles/nvidia-dgx/defaults/main.yml#dgx_os7_install_driver, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_driver_packages, roles/nvidia_versions/defaults/main.yml#nvidia_dgx_driver_branch, roles/nvidia_dcgm/defaults/main.yml#dcgm_pkg_name, roles/nvidia_dcgm/tasks/install-dgx.yml#DGX | install the DCGM package of the DGX driver, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_fabricmanager_packages, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_nvlink5_packages, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_imex_packages]
         expect: {dgx_os7_install_driver: true}
         verdict: conforms
       - id: services
         text: Enable nvidia-fabricmanager (NVSwitch), nvidia-persistenced, nvidia-dcgm and nvidia-imex (GB systems).
         source: https://docs.nvidia.com/dgx/dgx-os-7-user-guide/installing_on_ubuntu.html
-        code: [roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_base_services, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_fabricmanager_services, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_imex_services, roles/nvidia-dgx/tasks/ubuntu-24.04.yml#Enable available DGX OS 7 services]
+        code: [roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_base_services, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_fabricmanager_services, roles/nvidia-dgx/vars/ubuntu-24.04.yml#dgx_os7_imex_services, roles/nvidia-dgx/tasks/ubuntu-24.04.yml#Enable available DGX OS 7 services, roles/nvidia_dcgm/tasks/present.yml#Start the nvidia-dcgm service]
         verdict: conforms
       - id: unattended-upgrades
         text: 'Disable unattended upgrades: apt purge -y unattended-upgrades.'

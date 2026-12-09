@@ -36,12 +36,16 @@ The role follows the official Red Hat DGX software guides:
 4. Optionally install the NVIDIA driver module and support packages.
 5. Optionally install the NVIDIA Container Runtime group.
 
-The default driver stream is `580`; NVSwitch systems install the
-open-kernel-module stream by default. Override the branch when a validated DGX
-release note calls for another stream:
+The driver stream is the DGX driver branch, `nvidia_dgx_driver_branch` (`580`,
+roles/nvidia_versions), which the DGX OS 7 path installs too and which DCGM and the
+CUDA toolkit on a DGX follow (`datacenter-gpu-manager-4-cuda13` and
+`cuda-toolkit-13-0` for R580, never the newer CUDA of `nvidia_driver_branch`); NVSwitch
+systems install the open-kernel-module stream by default. Change the branch there when
+a validated DGX release note calls for another stream; `dgx_redhat_driver_branch` only
+adds `-dkms` for the DKMS stream, and another branch there is refused:
 
 ```bash
--e dgx_redhat_driver_branch=580
+-e dgx_redhat_driver_branch=580-dkms
 ```
 
 RHEL subscription repository management is enabled by default only when
@@ -63,9 +67,12 @@ The role follows the DGX OS 7 guide:
    `nvidia-system-utils`, and `nvidia-system-extra`.
 3. Install `nvidia-system-station` for DGX Station and DGX Spark systems.
 4. Install kernel tools and `nvidia-peermem-loader`.
-5. Optionally install the Release 580 open GPU kernel module driver packages,
-   including Fabric Manager, NVLSM/NVSDM, or IMEX packages for the DGX platform
-   that requires them.
+5. Optionally install the open GPU kernel module driver packages of the DGX driver
+   branch (`nvidia_dgx_driver_branch`, Release 580), including Fabric Manager,
+   NVLSM/NVSDM, or IMEX packages for the DGX platform that requires them.
+6. DCGM (`datacenter-gpu-manager-4-cuda13` and the `nvidia-dcgm` service) comes from
+   roles/nvidia_dcgm, which `playbooks/nvidia-dgx/nvidia-dgx.yml` runs after the DGX
+   role (`install_dcgm: false` leaves it as it is).
 
 ## Upgrading DGX systems
 
