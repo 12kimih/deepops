@@ -146,7 +146,7 @@ class Slurm(unittest.TestCase):
         self.assertEqual(
             got,
             {"kill_wait_seconds": 45, "preempt_grace_seconds": 45, "sigkill_after_seconds": 90,
-             "resume_timeout_seconds": 600},
+             "resume_timeout_seconds": 600, "preempt_user_signal": False},
         )  # fmt: skip
         self.assertNotIn("resume_timeout_seconds", sf.PUBLIC["slurm"], "an admin timing")
 
@@ -186,6 +186,19 @@ class Slurm(unittest.TestCase):
             self.assertNotIn("default_time_seconds", got, "the partitions differ: nothing to state")
             self.assertNotIn("max_time_seconds", got, "none sets one")
         self.assertIn("default_time_seconds", sf.PUBLIC["slurm"])
+
+    def test_whether_a_preempted_job_gets_its_signal(self):
+        """Owner 2026-12-10: PreemptParameters=send_user_signal; the pages said by hand that
+        --signal never comes at a preemption."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = site(tmp)
+            (config / "files/slurm").mkdir(parents=True)
+            conf = config / "files/slurm/slurm.conf"
+            conf.write_text("ClusterName=c\n")
+            self.assertIs(sf.slurm_values(config)["preempt_user_signal"], False)
+            conf.write_text("ClusterName=c\nPreemptParameters=strict_order,send_user_signal\n")
+            self.assertIs(sf.slurm_values(config)["preempt_user_signal"], True)
+        self.assertIn("preempt_user_signal", sf.PUBLIC["slurm"])
 
     def test_without_a_site_template_the_roles(self):
         self.assertIn("kill_wait_seconds", sf.slurm_values(None))
