@@ -1,0 +1,194 @@
+"""scripts/docs/site/checks.py and docs_site.py: the fixture site, filled from config.example's
+facts, passes every check; and each check fails the page it was written for (each check's
+docstring says what went wrong on a site once)."""
+
+import io
+import sys
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sitekit  # noqa: E402
+import checks  # noqa: E402
+import docs_site  # noqa: E402
+
+
+def quiet(fn, *args, **kw):
+    with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+        return fn(*args, **kw), err.getvalue()
+
+
+class TheFixture(unittest.TestCase):
+    def test_filled_it_passes_every_check(self):
+        with sitekit.site() as root:
+            self.assertEqual(checks.run(root), [])
+            self.assertEqual(quiet(docs_site.check, root)[0], 0)
+
+    def test_the_hook_fills_what_is_stale_and_fails_that_run_as_a_formatter_does(self):
+        with sitekit.site(fill=False) as root:
+            self.assertEqual(quiet(docs_site.check, root)[0], 1, "blocks empty, no workflow")
+            self.assertEqual(quiet(docs_site.check, root, fix=True)[0], 1, "it wrote files")
+            self.assertEqual((root / docs_site.WORKFLOW_AT).read_text(), docs_site.WORKFLOW.read_text())
+            self.assertEqual(quiet(docs_site.check, root, fix=True)[0], 0, "nothing left to write")
+
+    def test_a_workflow_of_its_own_fails(self):
+        with sitekit.site() as root:
+            (root / docs_site.WORKFLOW_AT).write_text("name: mine\n")
+            self.assertIn("not deepops' docs site workflow", quiet(docs_site.check, root)[1])
+
+
+class EachCheck(unittest.TestCase):
+    """Each check on the fixture with one page changed: the problem it names."""
+
+    def problems(self, check, page, text, append=True):
+        with sitekit.site() as root:
+            path = root / page
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text((path.read_text() if append and path.exists() else "") + text)
+            return check(root, sitekit.data())
+
+    def assertNames(self, check, page, text, needle, append=True):
+        found = self.problems(check, page, text, append)
+        self.assertTrue(any(needle in p for p in found), f"{check.__name__}: {needle!r} not in {found}")
+
+    def test_a_date_outside_the_notices(self):
+        self.assertNames(
+            checks.dates_outside_news, "docs/guide/index.md", "\n2026-12-09부터 바뀝니다.\n", "a date outside"
+        )
+
+    def test_a_stale_block(self):
+        self.assertNames(checks.stale_blocks, "docs/guide/index.md",
+                         "\n<!-- BEGIN GENERATED: command:usage -->`old`<!-- END GENERATED: command:usage -->\n",
+                         "differs from data/site.json")  # fmt: skip
+
+    def test_a_rule_whose_heading_is_gone(self):
+        text = (sitekit.FIXTURE / "docs/policy/rules.md").read_text().replace("{ #gpu-idle }", "{ #idle }")
+        self.assertNames(
+            checks.rule_anchors, "docs/policy/rules.md", text, "has no heading { #gpu-idle }", append=False
+        )
+
+    def test_a_rule_the_cluster_does_not_run_needs_no_heading_and_says_nothing(self):
+        data = sitekit.data()
+        for rule in data["rules"]:
+            rule["active"] = rule["active"] and rule["id"] != "tunnel"
+        with sitekit.site() as root:
+            self.assertEqual([p for p in checks.rule_anchors(root, data) if p.startswith("tunnel:")], [])
+            page = root / "docs/policy/rules.md"
+            page.write_text(
+                page.read_text()
+                + "\n<!-- BEGIN GENERATED: rule:tunnel -->\n<!-- END GENERATED: rule:tunnel -->\n"
+            )
+            self.assertEqual(
+                checks.rules_not_run(root, data),
+                ["docs/policy/rules.md: rule:tunnel says nothing, as the cluster does not run it; "
+                 "take it and its heading off the page"],
+            )  # fmt: skip
+            news = root / "docs/news/posts/2026-01-05-example.md"
+            news.write_text(
+                news.read_text()
+                + "\n<!-- BEGIN GENERATED: rule:tunnel -->\n<!-- END GENERATED: rule:tunnel -->\n"
+            )
+            self.assertEqual(len(checks.rules_not_run(root, data)), 1, "a notice tells of its day")
+
+    def test_a_retired_command(self):
+        self.assertNames(checks.retired_commands, "docs/guide/index.md", "\n`disk-usage`로 보세요.\n",
+                         "disk-usage -> usage storage")  # fmt: skip
+        self.assertEqual(self.problems(checks.retired_commands, "docs/news/posts/2026-01-05-example.md",
+                                       "\n그때는 `disk-usage`였습니다.\n"), [], "a notice is history")  # fmt: skip
+
+    def test_a_rule_told_by_what_does_not_happen(self):
+        self.assertNames(
+            checks.direct_rules, "docs/guide/index.md", "\n잡을 종료하지는 않습니다.\n", "say what happens"
+        )
+
+    def test_a_value_typed_by_hand(self):
+        self.assertNames(checks.typed_values, "docs/guide/index.md", "\n60일 동안 쓰지 않은 파일\n", "60일")
+
+    def test_a_variable_the_cluster_sets(self):
+        self.assertNames(checks.environment_by_hand, "docs/guide/index.md", "\n```\nexport UV_CACHE_DIR=/x\n```\n",
+                         "the cluster sets it")  # fmt: skip
+
+    def test_a_stand_in_for_what_the_cluster_knows(self):
+        self.assertNames(checks.stand_ins, "docs/guide/index.md", "\n`ssh <포털 주소>`\n", "<포털 주소>")
+        self.assertEqual(self.problems(checks.stand_ins, "docs/guide/index.md", "\n`scancel <JOBID>`\n"), [])
+
+    def test_a_claim_true_for_a_while(self):
+        self.assertNames(checks.time_bound, "docs/guide/index.md", "\n포털은 준비 중입니다.\n", "준비 중")
+
+    def test_what_administrators_have(self):
+        self.assertNames(
+            checks.privilege, "docs/guide/index.md", "\nDocker는 관리자 전용입니다.\n", "관리자 전용"
+        )
+
+    def test_a_shared_path_the_cluster_does_not_have(self):
+        data = sitekit.data()
+        with sitekit.site() as root:
+            (root / "docs/guide/index.md").write_text(
+                (root / "docs/guide/index.md").read_text() + "\n`ls /sw`\n"
+            )
+            self.assertEqual(checks.shared_paths(root, data), [])
+            data["paths"]["software"] = "/opt/sw"
+            self.assertTrue(checks.shared_paths(root, data))
+
+    def test_a_date_no_page_announces(self):
+        data = dict(sitekit.data(), dates={"limits_from": "2026-12-09"})
+        with sitekit.site() as root:
+            self.assertIn("limits_from", " ".join(checks.dates_used(root, data)))
+
+    def test_a_refused_word_and_a_title_ending_a_sentence(self):
+        self.assertNames(checks.terms, "docs/guide/index.md", "\n유휴 GPU를 정리합니다.\n", "GPU 유휴 잡")
+        self.assertNames(
+            checks.terms, "docs/guide/index.md", "\n## 잡을 제출합니다\n\n본문\n", "ends a sentence"
+        )
+
+    def test_a_horizontal_rule(self):
+        self.assertNames(
+            checks.layout, "docs/guide/index.md", "\n---\n\n## 다음\n", "a heading parts a section"
+        )
+
+    def test_a_section_without_its_index(self):
+        with sitekit.site() as root:
+            toml = root / "zensical.toml"
+            toml.write_text(toml.read_text().replace('    "guide/index.md",\n', '    "guide/other.md",\n'))
+            self.assertIn("guide/index.md", " ".join(checks.navigation(root, sitekit.data())))
+
+    def test_a_notice_the_bot_cannot_post(self):
+        page = "docs/news/posts/2026-01-05-example.md"
+        text = (sitekit.FIXTURE / page).read_text().replace("대상: 모든 사용자", "대상: *모든* 사용자")
+        self.assertNames(checks.exports, page, text, "notices.json", append=False)
+
+    def test_a_broken_notice_and_a_broken_channel_guide(self):
+        self.assertNames(
+            checks.notice_format, "docs/news/posts/2026-01-06-bad.md", "no front matter\n", "front matter"
+        )
+        self.assertNames(checks.channel_guides, "slack/help.md", "\n[[nobody]]\n", "unknown placeholder")
+
+
+class ASiteWithoutAChat(unittest.TestCase):
+    """A cluster that tells people by email has no Slack channels: no channel guide, no
+    notices.json, and the rule sentences say how it does tell them."""
+
+    def test_no_chat_no_exports_of_it_and_the_rules_say_email(self):
+        import json
+
+        import blocks
+
+        with sitekit.site(fill=False) as root:
+            data = sitekit.data()
+            data["chat"]["channels"] = {}
+            data["services"]["notify"] = "email"
+            (root / "data/site.json").write_text(json.dumps(data, ensure_ascii=False))
+            (root / "slack/help.md").unlink()
+            (root / "slack").rmdir()
+            quiet(docs_site.check, root, fix=True)
+            self.assertEqual(checks.run(root), [])
+            self.assertEqual(blocks.told(data), "메일로")
+            alone = dict(data, rules=[dict(r, admins_after_seconds=None) if r["id"] == "container-outside-slurm" else r
+                                      for r in data["rules"]])  # fmt: skip
+            self.assertIn("본인에게 메일로", blocks.body(alone, "rule:container-outside-slurm"))
+            self.assertNotIn("Slack", blocks.body(data, "quota:section"))
+
+
+if __name__ == "__main__":
+    unittest.main()

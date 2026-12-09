@@ -1,5 +1,7 @@
 ---
 dependencies:
+  - role: platforms
+    vars: {platforms_role: io_fairness}
   - role: io_defaults  # io_fairness_models
   - role: nfs_common  # nfs_exports, the mounts this host serves
   - role: cluster_tools_lib  # cluster_tools.io_fairness

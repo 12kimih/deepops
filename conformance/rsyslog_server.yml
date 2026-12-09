@@ -4,11 +4,9 @@
 # of 2026-12-06 (monitoring group, rsyslog section).
 upstreams:
   - name: rsyslog (server)
-    pin: roles/rsyslog_server/meta/main.yml#galaxy_info.platforms
+    pin: roles/platforms/vars/main.yml#deepops_platforms
     scheme: distro
-    version: [Ubuntu noble]
-    unaudited: [EL 8, EL 9, Ubuntu jammy]
-    unaudited_reason: the audit read only the Ubuntu 24.04 packages
+    version: [ubuntu-24.04]
     roles: [rsyslog_server, rsyslog_defaults]
     release_notes: https://github.com/rsyslog/rsyslog/releases
     documents:
