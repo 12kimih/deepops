@@ -282,6 +282,12 @@ class Equivalence(unittest.TestCase):
                     all(d.get("same") for d in diff), [sc.slurm_conf_difference_line(d) for d in diff]
                 )
                 self.assertEqual(sc.slurm_conf_risky(diff), [])
+        # Listed all the same: slurmctld shows the value as written, and the restart's guard
+        # lets a setting change only where a difference names it (2026-12-10, ARA 1141:
+        # the pid files' spelling vanished from the list and the guard undid the switch).
+        pid = sc.slurm_conf_diff(cases[0][1], cases[0][2], "slurm.conf")
+        self.assertEqual([(d["key"], d["old"], d["new"], d.get("same")) for d in pid],
+                         [("SlurmctldPidFile", "/var/run/slurmctld/x.pid", "/run/slurmctld/x.pid", True)])  # fmt: skip
         moved = sc.slurm_conf_diff("DbdHost=m\nDbdAddr=other\n", "DbdHost=m\n", "slurmdbd.conf")
         self.assertFalse(moved[0].get("same"), "an address other than DbdHost is a change")
 

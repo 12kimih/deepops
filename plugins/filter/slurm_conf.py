@@ -295,15 +295,12 @@ def _tokens(line):
 
 
 def _canonical_value(conf, part, key, value):
-    """VALUE in one spelling of the several Slurm or the system reads alike."""
+    """VALUE as the file says it, a host list and a boolean in one form. Another spelling
+    Slurm reads alike stays as written: slurmctld shows it so (scontrol show config), and
+    the restart's guard holds a changed setting to a difference the files name; _normal
+    reads the spellings alike."""
     if key in HOSTLISTS:
         return ",".join(sorted(hostnames(value)))
-    if key.endswith("pidfile") and value.startswith("/var/run/"):
-        return "/run/" + value[len("/var/run/") :]  # /var/run is /run (FHS 3.0)
-    if key == "authinfo" and value and "=" not in value:
-        return "socket=" + value  # the old form, a bare socket (src/interfaces/auth.c)
-    if key == "jobacctgatherfrequency" and value.isdigit():
-        return "task=" + value  # a bare number is the task interval (slurm.conf(5))
     kind = {k.lower(): v["type"] for k, v in _table(conf, part).items()}.get(key)
     if kind == "boolean" and value.lower() in _TRUE | _FALSE:
         return "yes" if value.lower() in _TRUE else "no"
@@ -479,9 +476,22 @@ def _normal(conf, key, value, part="global", values=None):
             if part == "global"
             else RECORD_DEFAULTS.get(conf, {}).get(part, {}).get(key)
         )
+    if value is not None:
+        value = _spelling(key, value)
     if value is not None and conf == "slurm.conf" and key == "taskplugin":
         # read_config.c _sort_task_plugin: the "task/" prefix is optional, the order Slurm's own
         return ",".join(sorted((x[5:] if x.startswith("task/") else x) for x in value.split(",") if x))
+    return value
+
+
+def _spelling(key, value):
+    """VALUE in one spelling of the several Slurm or the system reads alike."""
+    if key.endswith("pidfile") and value.startswith("/var/run/"):
+        return "/run/" + value[len("/var/run/") :]  # /var/run is /run (FHS 3.0)
+    if key == "authinfo" and "=" not in value:
+        return "socket=" + value  # the old form, a bare socket (src/interfaces/auth.c)
+    if key == "jobacctgatherfrequency" and value.isdigit():
+        return "task=" + value  # a bare number is the task interval (slurm.conf(5))
     return value
 
 
