@@ -234,7 +234,6 @@ deepops_platforms:
       - power_policy
       - prometheus
       - prometheus-ipmi-exporter
-      - prometheus-node-exporter
       - prometheus-slurm-exporter
       - pyxis
       - raid_metrics
@@ -351,7 +350,6 @@ deepops_platforms:
       - power_policy
       - prometheus
       - prometheus-ipmi-exporter
-      - prometheus-node-exporter
       - prometheus-slurm-exporter
       - pyxis
       - raid_metrics
