@@ -461,6 +461,29 @@ class TheRun(Base):
         )
         self.assertEqual(run.state["end"], "2026-12-09T11:00")
 
+    def test_a_work_begun_near_or_past_the_end_extends_the_window_first(self):
+        """tick() was never called outside the tests: a window whose first work ran up
+        to its end began the next one with the end people read already gone."""
+
+        def long_work(work, run):
+            Stop.carried += 1
+            Stop.is_done = True
+            self.w.t = mw.when("2026-12-09T09:55")
+
+        with mock.patch.object(Stop, "carry", long_work):
+            run, chat = self.started([{"kind": "stop"}, self.move()])
+            run.tick_now()
+        self.assertIn("scontrol update ReservationName=maintenance EndTime=2026-12-09T11:00", self.words())
+        status = [t for c, _, t in chat.posts if c == "#status"]
+        self.assertEqual(status[1], mw.line_extended("`/home` 점검", mw.when("2026-12-09T11:00")))
+        self.assertEqual((run.state["end"], run.state["phase"]), ("2026-12-09T11:00", "done"))
+        # an administrator's `works` long after the end: an hour from then, not from the end
+        self.w.t = mw.when("2026-12-16T05:00")
+        (self.w.dir / "data" / "carol").mkdir(parents=True)
+        late, _ = self.started([self.move()], start="2026-12-16T02:00", end="2026-12-16T03:00")
+        late.works_now()
+        self.assertEqual(late.state["end"], "2026-12-16T06:00")
+
     def test_unarmed_works_wait_for_an_administrator_and_lapse_at_the_end(self):
         self.w.queue = [job(1, "x", "2026-12-12T00:00")]
         run, chat = self.started([{"kind": "stop"}], armed=False)

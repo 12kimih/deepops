@@ -901,9 +901,15 @@ class Run:
             self.note(f"the reservation {self.cfg['name']} was not extended: {err}")
 
     def tick(self):
-        """Called while a long step runs: a work past the window's end extends it."""
-        if self.host.now() >= self.end() - 600:
-            until = self.end() + self.cfg["extend_minutes"] * 60
+        """Called before each work (carry): a work begun within ten minutes of the
+        window's end, or past it, extends it by extend_minutes from then, and says so, so
+        the window's end people read is never one already gone while a work runs. A
+        rehearsal has no window of its own to extend."""
+        if self.rehearsal or not self.start:
+            return
+        now = self.host.now()
+        if now >= self.end() - 600:
+            until = max(self.end(), now) + self.cfg["extend_minutes"] * 60
             self.extend(until)
             self.say(line_extended(self.cfg["title"], until))
             self.metrics()
@@ -1017,11 +1023,12 @@ class Run:
         is carried only once Slurm, read again, lists none of the jobs it needs gone
         running: the cancel at the start may have failed, been refused, or left jobs
         still ending, and a work that went on regardless would move a directory under a
-        running job."""
+        running job. Between works the window's end is looked at (tick)."""
         for work in self.works:
             if work.done(self):
                 self.host.log(f"{work.label}: done already")
                 continue
+            self.tick()
             self.step(f"work {work.label}")
             try:
                 running = self.unstopped(work.needs()["jobs"])
