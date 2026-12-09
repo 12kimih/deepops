@@ -12,7 +12,8 @@ byte order (be110000), and two healthy BMCs counted as silent for it (2026-12-08
   bmc_reachability_up{target,address}            1 when a pong came back, 0 when none did
   bmc_reachability_last_success_timestamp_seconds
 
-`target` is the inventory host whose BMC it is. Python 3.9 or newer, standard library only.
+`target` is the inventory host whose BMC it is. An address is IPv4 or IPv6, each pinged
+from a socket of its own family (getaddrinfo). Python 3.9 or newer, standard library only.
 
 `bmc-reachability CONFIG PATH` writes PATH atomically.
 """
@@ -68,37 +69,56 @@ def pong_tag(data):
     return tag
 
 
-def probe(targets, timeout=1.0, attempts=3, port=RMCP_PORT, sock=None, clock=time.monotonic):
+def destination(address, port):
+    """(family, sockaddr) of ADDRESS (a literal, v4 or v6) at PORT, as getaddrinfo gives it:
+    an IPv6 BMC needs an AF_INET6 socket and its own sockaddr; None when it has none."""
+    try:
+        found = socket.getaddrinfo(address, port, type=socket.SOCK_DGRAM, flags=socket.AI_NUMERICHOST)
+    except (socket.gaierror, UnicodeError):
+        return None
+    family, _type, _proto, _name, sockaddr = found[0]
+    return family, sockaddr
+
+
+def probe(targets, timeout=1.0, attempts=3, port=RMCP_PORT, clock=time.monotonic):
     """{host: answered} for {host: address}: a ping to each one not yet answered, each round,
-    and the pongs gathered for TIMEOUT seconds after it."""
-    own = sock is None
-    if own:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    and the pongs gathered for TIMEOUT seconds after it, from one socket per address family."""
     hosts = sorted(targets)
     tags = {host: i % 256 for i, host in enumerate(hosts)}
     answered = dict.fromkeys(hosts, False)
+    places = {h: d for h in hosts if (d := destination(targets[h], port)) is not None}
+    socks = {}
     try:
+        for family in sorted({family for family, _ in places.values()}):
+            try:
+                socks[family] = socket.socket(family, socket.SOCK_DGRAM)
+            except OSError:
+                pass  # no such stack here (IPv6 off): those BMCs stay unanswered
+        # Who a pong is from: the source address recvfrom reports, as getaddrinfo wrote it.
+        sources = {(family, sockaddr[0]): h for h, (family, sockaddr) in places.items()}
         for _ in range(attempts):
-            waiting = [h for h in hosts if not answered[h]]
+            waiting = [h for h in hosts if not answered[h] and h in places and places[h][0] in socks]
             if not waiting:
                 break
             for host in waiting:
+                family, sockaddr = places[host]
                 try:
-                    sock.sendto(ping_packet(tags[host]), (targets[host], port))
+                    socks[family].sendto(ping_packet(tags[host]), sockaddr)
                 except OSError:
                     pass  # no route now: unanswered
             end = clock() + timeout
             while not all(answered.values()):
                 left = end - clock()
-                if left <= 0 or not select.select([sock], [], [], left)[0]:
+                ready = select.select(list(socks.values()), [], [], left)[0] if left > 0 else []
+                if not ready:
                     break
-                data, (source, _port) = sock.recvfrom(512)
-                tag = pong_tag(data)
-                for host in hosts:
-                    if targets[host] == source and tags[host] == tag:
+                for sock in ready:
+                    data, source = sock.recvfrom(512)
+                    host = sources.get((sock.family, source[0]))
+                    if host is not None and tags[host] == pong_tag(data):
                         answered[host] = True
     finally:
-        if own:
+        for sock in socks.values():
             sock.close()
     return answered
 

@@ -23,12 +23,12 @@ def pong(ping, iana=br.ASF_IANA, kind=br.PONG):
 
 
 class FakeBmc(threading.Thread):
-    """Answers every ping on 127.0.0.1, once WRONG pongs (another type) went first."""
+    """Answers every ping on ADDRESS (127.0.0.1), once WRONG pongs (another type) went first."""
 
-    def __init__(self, wrong=0):
+    def __init__(self, wrong=0, address="127.0.0.1", port=0):
         super().__init__(daemon=True)
-        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.sock.bind(("127.0.0.1", 0))
+        self.sock = socket.socket(socket.AF_INET6 if ":" in address else socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind((address, port))
         self.sock.settimeout(5)
         self.port, self.wrong, self.pings = self.sock.getsockname()[1], wrong, []
 
@@ -75,6 +75,23 @@ class Probe(unittest.TestCase):
             bmc.sock.close()
         self.assertEqual(got, {"node-a": True, "node-b": False})
         self.assertEqual(len(bmc.pings), 1)  # answered at the first round: not pinged again
+
+    @unittest.skipUnless(socket.has_ipv6, "no IPv6 on this host")
+    def test_an_ipv6_bmc_beside_an_ipv4_one(self):
+        """An AF_INET socket cannot send to an IPv6 address: every IPv6 BMC read as down."""
+        try:
+            six = FakeBmc(address="::1")
+        except OSError:
+            self.skipTest("no IPv6 loopback")
+        four = FakeBmc(port=six.port)
+        for bmc in (six, four):
+            bmc.start()
+        try:
+            got = br.probe({"node-a": "::1", "node-b": "127.0.0.1"}, timeout=0.3, attempts=2, port=six.port)
+        finally:
+            six.sock.close()
+            four.sock.close()
+        self.assertEqual(got, {"node-a": True, "node-b": True})
 
     def test_textfile(self):
         text = br.textfile(
