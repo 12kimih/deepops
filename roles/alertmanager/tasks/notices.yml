@@ -1,0 +1,64 @@
+---
+# Each alert group's first notice, kept in its thread (cluster_tools.alert_notices):
+# through the bot (alertmanager_slack_bot) Alertmanager edits a group's message into each
+# later notice and posts the first nowhere else. The role that turns the edits on keeps
+# what they would take away, beside Alertmanager, with the bot token alone: a cluster
+# whose Slack app only posts alerts (cluster_bot.commands ALERT_SCOPES) runs no cluster
+# bot, and a copy kept by that bot was lost wherever it did not run (the review of
+# 2026-12-10). Installed either way; run only while the bot posts.
+- name: Install the alert notices command
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ _alert_notices_command }}"
+      module: cluster_tools.alert_notices
+
+# Its tool checks it before it replaces the one in place. Not recorded for the package's
+# later releases (cluster_tools_lib tasks_from: config keeps one record per role, the
+# acknowledgements' here): a release that refused it leaves the service failing to stay
+# up, which the release's restart of its consumers names (roles/cluster_tools_lib).
+- name: Write the alert notices configuration
+  ansible.builtin.copy:
+    dest: "{{ _alert_notices_config }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ _alert_notices_cfg | to_nice_json }}\n"
+    validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.alert_notices %s"
+  notify: Restart the alert notices
+
+# The bot token Alertmanager posts with (its configuration holds it too), read by root alone.
+- name: Write the bot token for the alert notices
+  ansible.builtin.copy:
+    dest: "{{ _alert_notices_token }}"
+    owner: root
+    group: root
+    mode: "0600"
+    content: "{{ slack_bot_token }}\n"
+  no_log: true
+  notify: Restart the alert notices
+  when: alertmanager_slack_bot | bool
+
+- name: Remove the bot token while the alerts do not go through the bot
+  ansible.builtin.file:
+    path: "{{ _alert_notices_token }}"
+    state: absent
+  when: not alertmanager_slack_bot | bool
+
+- name: Install the alert notices unit
+  ansible.builtin.template:
+    src: alert-notices.service.j2
+    dest: "/etc/systemd/system/{{ _alert_notices_unit }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart the alert notices
+
+- name: Keep the first notices while the alerts go through the bot, else stop
+  systemd_unit:
+    name: "{{ _alert_notices_unit }}"
+    enabled: "{{ alertmanager_slack_bot | bool }}"
+    state: "{{ 'started' if alertmanager_slack_bot | bool else 'stopped' }}"
+    daemon_reload: true

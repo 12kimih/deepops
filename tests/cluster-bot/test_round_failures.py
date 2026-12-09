@@ -17,17 +17,15 @@ from unittest import mock
 
 import test_handlers  # noqa: F401 - the slack_bolt stand-in, before cluster_bot.app
 from test_admin_command import rendered
-from test_alerts import notice
 from test_handlers import CFG, DMs
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
-from cluster_bot import alerts, app, data, onboarding, projects, projects_blocks, state  # noqa: E402
+from cluster_bot import app, data, onboarding, projects, projects_blocks, state  # noqa: E402
 from cluster_bot.requests import Engine, Feature, Failed  # noqa: E402
 from cluster_tools import slack  # noqa: E402
-from fake_slack import FakeChannel, poster  # noqa: E402
 
 DAY = data.DAY
 
@@ -365,18 +363,6 @@ class Start(unittest.TestCase):
         delays = [first * (longest / first) ** (min(n, steps) / steps) for n in range(burst - 1)]
         self.assertLess(sum(delays), within, "a failure that stays is left failed, never retried for good")
         self.assertGreater(sum(delays), 5 * 60, "an outage of a few minutes is waited out")
-
-
-class AlertCopies(unittest.TestCase):
-    def test_a_mention_anywhere_in_a_notice_is_copied_as_text(self):
-        ch = FakeChannel()
-        ts = ch.add("", attachments=notice("Critical: X", "on n1 <!subteam^S1> look", pretext="<!here>"))
-        alerts.round_(poster(ch), "#admin", 1_800_000_000.0, set(), lambda line: None)
-        [copy] = ch.thread(ts)
-        [shown] = copy["attachments"]
-        self.assertEqual((shown["text"], shown["pretext"]), ("on n1 @S1 look", "@here"))
-        self.assertEqual(slack.mentions({"text": "", "blocks": [], "attachments": copy["attachments"]}),
-                         (False, False))  # fmt: skip
 
 
 if __name__ == "__main__":

@@ -206,8 +206,8 @@ class CallSites(unittest.TestCase):
     def test_no_play_or_template_posts_to_slack(self):
         """2026-12-01: the maintenance window posted its notice by Ansible's uri, around the
         class, the mention rule, the language and the edits; the announcement is now the
-        docs notice the bot posts. Only Alertmanager sends of its own, the bot keeping its
-        notices (cluster_bot.alerts)."""
+        docs notice the bot posts. Only Alertmanager sends of its own, its first notices kept
+        by cluster_tools.alert_notices."""
         sends = re.compile(r"slack\.com/api/chat\.(?:postMessage|update|delete)")
         own = {"roles/alertmanager/templates/alertmanager.yml.j2"}
         files = tracked("roles/**/*.yml", "roles/**/*.j2", "playbooks/**/*.yml", "scripts/**/*.sh")

@@ -1,16 +1,18 @@
-"""cluster_bot.alerts: each alert group's first notice, which Alertmanager edits away,
-copied into its thread once, as it showed, mentioning no one (owner 2026-11-29); and the
-copies that only repeated the one before them, sooner than the reminder interval (owner
-2026-12-02: once a day, not every hour), told apart for `cluster-bot tidy`."""
+"""cluster_tools.alert_notices: each alert group's first notice, which Alertmanager edits
+away, copied into its thread once, as it showed, mentioning no one (owner 2026-11-29);
+and the copies that only repeated the one before them, sooner than the reminder interval
+(owner 2026-12-02: once a day, not every hour), told apart for `cluster-bot tidy`. It
+runs on its own, beside Alertmanager (roles/alertmanager), with the bot token alone."""
 
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "roles/cluster_bot/files"),
-                str(ROOT / "tests/lib")]  # fmt: skip
-from cluster_bot import alerts  # noqa: E402
+sys.path[:0] = [str(ROOT / "roles/cluster_tools_lib/files"), str(ROOT / "tests/lib")]
+from cluster_tools import alert_notices as alerts  # noqa: E402
 from cluster_tools import slack  # noqa: E402
 from fake_slack import FakeChannel, poster  # noqa: E402
 
@@ -113,6 +115,83 @@ class Repeats(unittest.TestCase):
         record = reply(3 * HOUR, key="something kept")
         thread = [reply(0), person, webhook, record, reply(4 * HOUR)]
         self.assertEqual(self.repeats(thread), [thread[-1]["ts"]])
+
+
+class AlertCopies(unittest.TestCase):
+    def test_a_mention_anywhere_in_a_notice_is_copied_as_text(self):
+        ch = FakeChannel()
+        ts = ch.add("", attachments=notice("Critical: X", "on n1 <!subteam^S1> look", pretext="<!here>"))
+        alerts.round_(poster(ch), "#admin", 1_800_000_000.0, set(), lambda line: None)
+        [copy] = ch.thread(ts)
+        [shown] = copy["attachments"]
+        self.assertEqual((shown["text"], shown["pretext"]), ("on n1 @S1 look", "@here"))
+        self.assertEqual(slack.mentions({"text": "", "blocks": [], "attachments": copy["attachments"]}),
+                         (False, False))  # fmt: skip
+
+
+class OnItsOwn(unittest.TestCase):
+    """The service roles/alertmanager runs: its config, the token in a file of its own,
+    and a round every EVERY seconds that survives a failed one."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.token = Path(self.dir.name, "token")
+        self.token.write_text("xoxb-test\n")
+        self.cfg = Path(self.dir.name, "alert-notices.json")
+        self.cfg.write_text(json.dumps({"channel": "CADMIN", "token_file": str(self.token)}))
+        self.ch = FakeChannel()
+
+    def client(self, token):
+        self.assertEqual(token, "xoxb-test", "the file's token, stripped")
+        return poster(self.ch)
+
+    def test_rounds_copy_each_first_notice_once_and_wait_between(self):
+        ts = self.ch.add("", attachments=notice("Critical: X", "*x*"))
+        slept = []
+        status = alerts.main(
+            ["alert-notices", str(self.cfg)],
+            client=self.client,
+            sleep=slept.append,
+            clock=lambda: 1500.0,
+            rounds=3,
+        )
+        self.assertEqual(status, 0)
+        self.assertEqual(len(self.ch.thread(ts)), 1)
+        self.assertEqual(slept, [alerts.EVERY, alerts.EVERY], "between rounds, not after the last")
+
+    def test_a_failed_round_is_said_and_the_next_runs(self):
+        calls = []
+
+        def failing(slack, channel, now, done, log):
+            calls.append(channel)
+            if len(calls) == 1:
+                raise slack_error("ratelimited")
+
+        original, alerts.round_ = alerts.round_, failing
+        self.addCleanup(setattr, alerts, "round_", original)
+        status = alerts.main(
+            ["alert-notices", str(self.cfg)], client=self.client, sleep=lambda s: None, rounds=2
+        )
+        self.assertEqual((status, calls), (0, ["CADMIN", "CADMIN"]))
+        once = alerts.main(["alert-notices", str(self.cfg), "once"], client=self.client, sleep=lambda s: None)
+        self.assertEqual(once, 0)
+        calls.clear()
+        self.assertEqual(alerts.main(["alert-notices", str(self.cfg), "once"], client=self.client), 3)
+
+    def test_a_config_or_token_it_cannot_use_stops_it(self):
+        self.token.write_text("\n")
+        self.assertEqual(alerts.main(["alert-notices", str(self.cfg)], client=self.client), 2)
+        self.cfg.write_text(json.dumps({"channel": "C1", "token_file": "/nonexistent/token"}))
+        self.assertEqual(alerts.main(["alert-notices", str(self.cfg)], client=self.client), 2)
+        self.cfg.write_text(json.dumps({"channel": "C1", "token_file": str(self.token), "extra": 1}))
+        with self.assertRaises(alerts.config.ConfigError):
+            alerts.load_config(str(self.cfg))
+        self.assertEqual(alerts.main(["alert-notices"]), 2, "usage")
+
+
+def slack_error(text):
+    return slack.Error(text)
 
 
 if __name__ == "__main__":

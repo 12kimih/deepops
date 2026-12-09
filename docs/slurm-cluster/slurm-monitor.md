@@ -423,9 +423,14 @@ With `alertmanager_slack_bot: true` alerts go through the cluster's Slack bot
 (`slack_bot_token`, scope `chat:write`, invited to the channel) instead of the webhook:
 a group's one message is edited as it changes, so a resolved alert turns it green
 instead of posting a second message, and every later notice goes into its thread as sent.
-The first notice, which the edit replaces and Alertmanager posts nowhere else, the cluster
-bot copies into the thread before Alertmanager's first edit (`cluster_bot.alerts`, every
-minute, well within `group_interval`), so the thread holds every notice. A group that
+The first notice, which the edit replaces and Alertmanager posts nowhere else, is copied
+into the thread before Alertmanager's first edit by `alert-notices.service`, which the
+role runs beside Alertmanager while `alertmanager_slack_bot` is on
+(`cluster_tools.alert_notices`, every minute, well within `group_interval`; the bot
+token in a file only root reads), so the thread holds every notice. It needs nothing of
+the cluster bot: a cluster whose Slack app only posts alerts keeps every first notice
+too. One edited before the service reached it (the service down meanwhile) is said in
+its journal (`journalctl -u alert-notices`). A group that
 fires again after it resolved starts a new message, so an alert must not resolve on a
 missed scrape: every alert but `Watchdog` has `keep_firing_for`, `15m` but where said
 below (Prometheus keeps it firing that long after its condition last held;

@@ -126,14 +126,11 @@ message shows the bans now, its thread every change. A round that could not post
 records nothing, so the next tells the same changes. Nothing is cut. Its first look only learns the bans made before it; a host it cannot
 read keeps its bans on the list as last seen and is named there.
 
-Alertmanager's notices (`slack_alert_channel`) are kept whole: Alertmanager edits an
-alert group's message into each later notice, so it turns green once resolved, and posts
-the later ones in its thread, but the first notice it posts nowhere else. Every minute the
-bot reads the channel's recent messages and copies each notice Alertmanager has not
-edited yet into its own thread, as it showed (its mention left out), marked a record
-(`cluster_bot.alerts`): never edited or deleted, found again after a restart, so each is
-copied once. One edited before the bot reached it (the bot down meanwhile) is said in the
-bot's journal. Alerts reach Slack without the bot.
+Alertmanager's notices (`slack_alert_channel`) are kept whole, but not by the bot: the
+first notice of each alert group, which Alertmanager edits away, is copied into its thread
+by `alert-notices.service` beside Alertmanager (`roles/alertmanager`,
+[slurm-monitor.md](slurm-monitor.md#alertmanager)), so a cluster without the bot keeps
+it too. The bot's tidy reads the same threads (below).
 
 Every message the bot keeps up to date (the ban list, the DM log's day message) carries
 Slack's message metadata and is found in the channel's history, not only through the ts
@@ -215,7 +212,7 @@ owner's word with its date): nothing dated after that day goes, whatever it look
 (the hourly GPU posts through 2026-11-28; the disk reports of the old look through
 2026-11-26; the weekly summary's first look, in English, of 2026-11-23). In the alert channel's threads, a copy that only repeated the notice before
 it, sooner than `slack_alert_repeat_hours`, goes as well (`REPEATED`,
-`cluster_bot.alerts.repeats`); a change, the first notice's record and each day's reminder
+`cluster_tools.alert_notices.repeats`); a change, the first notice's record and each day's reminder
 stay. Slack's
 `chat.delete` acts on the token's bot's own messages alone, so only the bot's go, its
 replies after them; someone else's reply stays. An integration's message (the app's old

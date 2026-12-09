@@ -1,0 +1,35 @@
+{{ ansible_managed | comment }}
+# roles/alertmanager: each alert group's first notice kept in its Slack thread before
+# Alertmanager edits it away (cluster_tools.alert_notices), while the alerts go through
+# the bot (alertmanager_slack_bot). Root: it reads the bot token, which only root may.
+[Unit]
+Description=Keep each Alertmanager alert group's first Slack notice in its thread
+Wants=network-online.target
+After=network-online.target {{ alertmanager_svc_name }}
+# It runs cluster_tools: a new release of the package restarts it (roles/cluster_tools_lib).
+X-Imports-Cluster-Tools=yes
+# A failure that comes back is left failed, not retried for good: more than 6 starts
+# within an hour and systemd starts it no more; HostSystemdUnitFailed then names it.
+StartLimitIntervalSec=1h
+StartLimitBurst=6
+
+[Service]
+Type=simple
+ExecStart={{ _alert_notices_command }} {{ _alert_notices_config }}
+Restart=on-failure
+RestartSec=60
+# A configuration or token it cannot use (cluster_tools.exits CANNOT_RUN): no retry mends it.
+RestartPreventExitStatus=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

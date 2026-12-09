@@ -9,8 +9,8 @@ and the site's links (site.tmpl, written from its settings: each alert's dashboa
 over its own time, the alert's entry in the alert reference), so each notice reads whole
 on its own: the group's message shows the
 latest (update_message, green once resolved), its thread each later one as sent and the
-first, which the cluster bot copies there before the edit (cluster_bot.alerts, which knows
-these notices by the footer). The times are Slack's date tokens, shown in each reader's
+first, which roles/alertmanager copies there before the edit (cluster_tools.alert_notices,
+which knows these notices by the footer). The times are Slack's date tokens, shown in each reader's
 time zone. Its marks are cluster_tools.emoji.ALERT's. Every label and annotation value goes
 through slack.escape: Slack reads &, < and > as its own markup (a link, an @channel), and a
 label can hold what a user chose (a process name). */}}
