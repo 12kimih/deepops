@@ -188,6 +188,27 @@
   loop_control:
     label: "{{ item.name }} (gid {{ item.gid }})"
 
+# A member is added only where its account exists: ansible.builtin.user with a name it
+# does not find creates that account (a home, a UID from the local range), which a
+# group's member list must never do. The accounts come from the people roster or the
+# site; one listed before its account exists is named and joins at a later run.
+- name: Read the accounts the cluster groups may name
+  ansible.builtin.getent:
+    database: passwd
+  check_mode: false  # read-only
+  when: directory_groups_all | selectattr('members', 'defined') | list | length > 0
+
+- name: Name the members without an account here
+  ansible.builtin.debug:
+    msg: >-
+      No account on {{ inventory_hostname }} for {{ _missing | join(', ') }}: not added to
+      their groups until it exists.
+  vars:
+    _missing: >-
+      {{ directory_groups_all | subelements('members', {'skip_missing': true}) | map(attribute=1)
+         | reject('in', ansible_facts.getent_passwd | default({})) | unique | list }}
+  when: _missing | length > 0
+
 - name: Add members to the NIS-exported cluster groups
   ansible.builtin.user:
     name: "{{ item.1 }}"
@@ -196,6 +217,7 @@
   loop: "{{ directory_groups_all | subelements('members', {'skip_missing': true}) }}"
   loop_control:
     label: "{{ item.1 }} -> {{ item.0.name }}"
+  when: item.1 in ansible_facts.getent_passwd | default({})
 
 # `ansible.builtin.user` can only add, so removals are computed from the group's
 # current membership and applied with gpasswd. Only the groups listed in
