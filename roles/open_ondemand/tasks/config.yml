@@ -93,6 +93,24 @@
   when: open_ondemand_login == 'slack'
   tags: [people]
 
+# The map's lines take a member ID and an account alike, the first that matches winning:
+# a login spelt like another person's member ID (U0ABC123, a login may have upper case
+# letters) would make one of them the other, whichever line came first.
+- name: Check no login is another person's Slack member ID
+  ansible.builtin.assert:
+    that: _named | map(attribute='value') | list == _named | map(attribute='key') | list
+    fail_msg: >-
+      A Slack member ID of the roster is also someone else's login (among
+      {{ _named | map(attribute='value') | join(', ') }}), so the portal could not tell the
+      two apart. Neither can change: sign in with the password (open_ondemand_login: ldap).
+    quiet: true
+  vars:
+    _named: >-
+      {{ open_ondemand_login_members
+         | selectattr('value', 'in', open_ondemand_login_members | map(attribute='key') | list) | list }}
+  when: open_ondemand_login == 'slack'
+  tags: [people]
+
 - name: Write who enters the portal with Slack
   ansible.builtin.copy:
     dest: "{{ open_ondemand_login_map }}"

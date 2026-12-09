@@ -91,6 +91,17 @@ class SharedData(unittest.TestCase):
             (entry["state"], entry["requester"], entry["max_bytes"]), ("fetching", "alice", 1 << 20)
         )
 
+    def test_the_requester_is_any_login_the_roster_takes(self):
+        """plugins/filter/logins.py, shipped in the package: a dot, a capital, a digit first."""
+        for i, who in enumerate(("a.b", "Ab", "1ab")):
+            shared_data.fetch(self.cfg, "datasets", f"set{i}", "https://data.example/set.tar", "-", "1", who,
+                              1000, start=self.started.append, resolve=self.resolve)  # fmt: skip
+            self.assertEqual(shared_data.read_ledger(self.cfg)[f"datasets/set{i}"]["requester"], who)
+        for who in ("1234", ".ab", "a b", "a/b"):
+            with self.subTest(who=who), self.assertRaisesRegex(shared_data.Error, "not a login"):
+                shared_data.fetch(self.cfg, "datasets", "other", "https://data.example/set.tar", "-", "1", who,
+                                  1000, start=self.started.append, resolve=self.resolve)  # fmt: skip
+
     def test_refused_names_duplicates_and_what_overruns_the_budget(self):
         for kind, name in (
             ("datasets", "../etc"),

@@ -12,6 +12,7 @@ accounts: the bot proposes, a person reviews, the deploy applies.
 
 import datetime
 import re
+import secrets
 import time
 
 from ruamel.yaml import YAML
@@ -69,6 +70,14 @@ class RosterFeature(Feature):
             raise Failed(str(e)) from None
 
 
+def branch(kind, login):
+    """The pull request's branch for LOGIN: KIND/LOGIN, or with what a Git ref may not
+    hold (a dot: a.., a trailing ., x.lock; git-check-ref-format(1)) made "-" and a token
+    so a.b and a-b never meet."""
+    safe = re.sub(r"[^A-Za-z0-9_-]", "-", login)
+    return f"{kind}/{login}" if safe == login else f"{kind}/{safe}-{secrets.token_hex(2)}"
+
+
 class JoinFeature(RosterFeature):
     """req: user (the requested login), name, account, key (a public key line), slack."""
 
@@ -91,14 +100,16 @@ class JoinFeature(RosterFeature):
         return self._teams if self._teams is not None else self.read_teams()
 
     def decide(self, req):
-        if not re.fullmatch(self.people.LOGIN.pattern, req["user"]):
-            raise Refused("아이디는 영문 소문자로 시작하고 영문 소문자, 숫자, -, _ 만 쓸 수 있습니다")
+        why = self.people.logins.problem(req["user"])  # the roster's one rule (plugins/filter/logins.py)
+        if why:
+            raise Refused(f"아이디로 쓸 수 없는 이름입니다: {why}")
         try:
             sshkeys.parse(req["key"])
         except sshkeys.Invalid as e:
             raise Refused(str(e)) from None
-        if req["user"] in self._roster():
-            raise Refused(f"{req['user']}은(는) 이미 있는 아이디입니다")
+        taken = {self.people.logins.fold(str(n)): n for n in self._roster()}
+        if self.people.logins.fold(req["user"]) in taken:  # Ab and ab: one user to Slurm and LDAP
+            raise Refused(f"{taken[self.people.logins.fold(req['user'])]}은(는) 이미 있는 아이디입니다")
         accounts = self._accounts()
         if req["account"] not in accounts:
             raise Refused(f"{req['account']} 팀이 없습니다")
@@ -117,7 +128,7 @@ class JoinFeature(RosterFeature):
                 f"- login: {req['user']} (uid {uid})\n- account: {req['account']}\n"
                 f"- SSH key: {key.kind} {key.fingerprint}\n\n"
                 "Merge, then run `slurm-cluster.yml --tags people`.")  # fmt: skip
-        url = self._propose(f"join/{req['user']}", new, sha, f"people: add {req['user']}", body)
+        url = self._propose(branch("join", req["user"]), new, sha, f"people: add {req['user']}", body)
         return f"계정 신청 PR: {url}", {
             "url": url,
             "uid": uid,
@@ -150,7 +161,7 @@ class LeaveFeature(RosterFeature):
             raise Refused(str(e)) from None
         body = (f"Leave request from Slack (asked by {req.get('asked_by', req['user'])}): last day {req['ends']}.\n\n"
                 "Merge, then run `slurm-cluster.yml --tags people`.")  # fmt: skip
-        url = self._propose(f"leave/{req['user']}", new, sha, f"people: {req['user']} leaves", body)
+        url = self._propose(branch("leave", req["user"]), new, sha, f"people: {req['user']} leaves", body)
         return f"계정 정리 PR: {url}", {"url": url}
 
     def describe(self, req):

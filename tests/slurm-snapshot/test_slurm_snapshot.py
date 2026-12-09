@@ -476,7 +476,8 @@ Grace.H:x:1006:1006::/home/Grace.H:/bin/bash
 nobody:x:65534:65534::/:/sbin/nologin
 """
 HOMES = {"/home/alice", "/home/bob", "/home/dave"}
-# grace.h: Slurm keeps user names in lower case; the roster takes no capital or dot.
+# Grace.H, held as grace.h: slurmdbd lowered it (no PreserveCaseUser); the roster keeps
+# the login as it is, a dot and a capital included (plugins/filter/logins.py).
 
 
 class Config(unittest.TestCase):
@@ -512,7 +513,8 @@ class Config(unittest.TestCase):
 
     def test_the_roster_holds_people_with_an_association_or_a_home(self):
         people = self.roster["people"]
-        self.assertEqual(sorted(people), ["alice", "bob", "dave"])
+        self.assertEqual(sorted(people), ["Grace.H", "alice", "bob", "dave"])
+        self.assertEqual(people["Grace.H"]["accounts"], {"team-b": {}})
         self.assertEqual(people["alice"]["uid"], 1001)
         self.assertEqual(people["alice"]["name"], "Alice Example")
         # A member's own limit is the roster's, as its QoS is (people_accounting).
@@ -524,7 +526,9 @@ class Config(unittest.TestCase):
         self.assertEqual(self.summary["passwd_logins_skipped"], 1)
 
     def test_the_accounting_file_reproduces_the_database(self):
-        self.assertEqual(self.summary["accounting_commands"], 0, self.report)
+        # Only Grace.H's association, added with the login's case: slurmdbd holds grace.h.
+        self.assertEqual(self.summary["accounting_commands"], 3, self.report)
+        self.assertIn("sacctmgr -i add user Grace.H account=team-b", self.report)
         # A member's QoS and default QoS Slurm resolves from the account, the module
         # declares (alice twice, bob's default QoS): nothing changes for jobs.
         self.assertEqual(self.summary["accounting_explicit_only"], 3, self.report)
@@ -553,7 +557,7 @@ class Config(unittest.TestCase):
             "bob@team-a on partition gpu",
             "carol@team-b: Comment=moved",
             "1 Slurm user(s) with associations and no passwd entry",
-            "login Grace.H (uid 1006, 1 association(s)): not a login name the roster takes",
+            "login Grace.H (uid 1006): slurmdbd holds it as grace.h, lowered, a name no login has",
             "root: UID below 1000, not a person, with association(s) in team-a",
             "SlurmctldHost=head01: the role works it out",
             "Epilog=/etc/slurm/epilog.sh",
@@ -599,6 +603,19 @@ class Config(unittest.TestCase):
         record = conf.slurm_node_settings(host, "node03")
         self.assertEqual(record["CPUs"], 16)
         self.assertEqual(record["RealMemory"], 100000)
+
+
+class Drafted(unittest.TestCase):
+    def test_a_login_either_yaml_misreads_is_written_quoted(self):
+        """PyYAML quotes what YAML 1.1 misreads (no, on); 1e3 it leaves bare, a number to
+        the roster editor's YAML 1.2."""
+        from ruamel.yaml import YAML
+
+        logins = ["no", "on", "1e3", "2024-01-01", "a.b", "Ab"]
+        text = snap.dump_yaml({"people": {n: {"uid": 1001 + i} for i, n in enumerate(logins)}})
+        self.assertEqual(list(yaml.safe_load(text)["people"]), logins)
+        self.assertEqual(list(YAML(typ="safe", pure=True).load(text)["people"]), logins)
+        self.assertIn("\n  a.b:", text)
 
 
 if __name__ == "__main__":

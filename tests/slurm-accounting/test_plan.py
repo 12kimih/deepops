@@ -595,5 +595,33 @@ class DefaultAccount(unittest.TestCase):
                          ["modify", "user", "where", "name=eve", "cluster=c1", "set", "defaultaccount=ops"])  # fmt: skip
 
 
+class UserNames(unittest.TestCase):
+    """slurmdbd lowers a user name unless PreserveCaseUser (sacctmgr(1) "user")."""
+
+    def spec(self, *members):
+        return {"accounts": {"a": {"members": list(members)}}}
+
+    def test_upper_case_needs_preserve_case_user(self):
+        self.assertEqual(acct.user_name_problems(self.spec("a.b", "1ab", "Ab"), True), [])
+        self.assertEqual(acct.user_name_problems(self.spec("a.b", "1ab"), False), [])
+        self.assertEqual(
+            acct.user_name_problems(self.spec("Ab"), False),
+            ["Ab: slurmdbd stores user names in lower case, and ab is no login;"
+             " set Parameters=PreserveCaseUser in slurmdbd.conf (slurm_dbd_conf)"],
+        )  # fmt: skip
+
+    def test_names_equal_but_for_case_are_one_user(self):
+        self.assertEqual(
+            acct.user_name_problems(self.spec("ab", "Ab"), True),
+            ["ab and Ab differ only in case: one user in Slurm's accounting"],
+        )
+
+    def test_a_name_yaml_read_as_something_else_is_named(self):
+        self.assertEqual(
+            acct.user_name_problems(self.spec(False), True),
+            ["False is not a user name: YAML read it as bool; quote it"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

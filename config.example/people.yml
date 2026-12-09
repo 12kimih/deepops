@@ -16,6 +16,12 @@
 #
 # Someone who leaves becomes `status: left` with no roles or accounts. The entry
 # stays: it keeps the UID reserved and the deploy locks the account (files are kept).
+#
+# A login is any name useradd makes: letters of either case, digits, '.', '_' and '-',
+# such as a.b, Ab or 1ab. Logins are kept, never renamed. Refused: '-' or '.' first, a
+# number (1234, 1_000, 0x1f), more than 32 characters, and two logins equal but for
+# case, which Slurm and LDAP would make one person (docs/deepops/accounts.md, "Login
+# names"). Quote a login that YAML would read as something else: 'no', 'on', '1e3'.
 
 # Each role grants exactly one kind of access; requires names a role it implies.
 roles:

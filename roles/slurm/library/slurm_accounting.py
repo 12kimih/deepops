@@ -79,6 +79,13 @@ options:
         sum of its typed limits.
     type: list
     elements: str
+  preserve_case_user:
+    description:
+      - Whether slurmdbd.conf's Parameters has PreserveCaseUser. Without it slurmdbd stores
+        user names in lower case, so a user name with an upper case letter fails the run
+        (lowered, it names no login). Two names equal but for case always do.
+    type: bool
+    default: false
   sacctmgr:
     description: Path of the sacctmgr binary.
     type: str
@@ -99,6 +106,7 @@ from ansible.module_utils.slurm_accounting_spec import (
     desired_users,
     fields,
     members,
+    user_name_problems,
 )
 from ansible.module_utils.basic import AnsibleModule
 
@@ -397,6 +405,7 @@ def main():
             "priority_flags": {"type": "list", "elements": "str", "default": []},
             "preempted_grace_time": {"type": "int"},
             "accounting_storage_tres": {"type": "list", "elements": "str"},
+            "preserve_case_user": {"type": "bool", "default": False},
         },
         supports_check_mode=True,
     )
@@ -410,6 +419,12 @@ def main():
         errors = check_tres_limits(
             spec, module.params["accounting_storage_tres"], bool(spec.get("require_gres_totals"))
         )
+    except ValueError as exc:
+        module.fail_json(msg=str(exc))
+    if errors:
+        module.fail_json(msg="; ".join(errors))
+    try:
+        errors = user_name_problems(spec, module.params["preserve_case_user"])
     except ValueError as exc:
         module.fail_json(msg=str(exc))
     if errors:

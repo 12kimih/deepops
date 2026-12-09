@@ -21,7 +21,8 @@ group_vars:
     - {PartitionName: gpu, Nodes: "gpu[01-02]", Default: true, DefCpuPerGPU: 4, TRESBillingWeights: "CPU=0,Mem=0,GRES/gpu:gtype=1.0"}
   slurm_cgroup_conf: {CgroupPlugin: cgroup/v2, ConstrainSwapSpace: true}
   slurm_gres_conf: {AutoDetect: null}
-  slurm_dbd_conf: {PidFile: /var/run/slurmdbd/slurmdbd.pid}
+  # A site whose slurmdbd lowers user names (no PreserveCaseUser): null leaves it out.
+  slurm_dbd_conf: {PidFile: /var/run/slurmdbd/slurmdbd.pid, Parameters: null}
 hosts:
   gpu01:
     ansible_host: 192.0.2.1

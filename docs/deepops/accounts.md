@@ -33,6 +33,49 @@ Settings (AUTH in `config.example/group_vars/all.yml`):
   nobody types or chooses them. If a file is lost, a new one is made, and the directory
   and the clients take the new password on the next run.
 
+## Login names
+
+A cluster that moves onto deepops keeps its people's logins. Renaming an account would
+break its home, the owner of its files, its SSH keys, its Slurm history and the habits of
+the person who uses it. So the roster takes every name that `useradd` creates on the
+supported platforms, and refuses only a name that breaks something here. The rule is in
+one place, `plugins/filter/logins.py`. The roster check, the local accounts, the cluster
+bot's join form and the tools that take a login (`shared_data`, `move_to_owners`, the
+Slurm snapshot) all import it. Each refusal states its reason.
+
+| A login may | Because |
+|---|---|
+| hold letters of either case, digits, `.`, `_` and `-` | POSIX composes a portable user name from the portable filename character set (POSIX.1-2024 3.409, 3.265). `useradd` takes `[a-zA-Z0-9_.][a-zA-Z0-9_.-]*` on Rocky Linux 9 (shadow-utils 4.9 with Red Hat's goodname patch), Rocky Linux 10 and Ubuntu 26.04 (4.15 and later, upstream). On Ubuntu 24.04 (4.13 with Debian's relaxed-names patch) it takes more. |
+| start with a digit or `_` (`1ab`, `_svc`) | `useradd` takes both on every supported platform. |
+
+| A login may not | Because |
+|---|---|
+| hold any other character, including the trailing `$` that `useradd` allows | Outside POSIX's set, `useradd` refuses it. A trailing `$` marks a Samba machine account, not a person. |
+| start with `-` | POSIX. Every command would read it as an option. |
+| start with `.` | The home directory would be hidden (systemd's [user name rules](https://systemd.io/USER_NAMES/) call this problematic). Tools that keep a file per login, such as `ssh_rate`, treat a dot file as one of their own. |
+| be all digits (`1234`) | `useradd` and systemd refuse it, because it would be read as a UID. |
+| be a number to a program that tries a number first: digits joined by `_` (`1_000`), `0x1f`, `0b101` | Ansible's user and file modules call Python's `int()` on an owner or a group before they look the name up (`module_utils/basic.py`, `user.py`). `setquota` reads a name with `strtoul(name, 0)` (quota-tools `user2uid`). Either way the account or the limit would land on another UID. |
+| be longer than 32 characters | utmp keeps 32 (`UT_NAMESIZE`, what `who` and `last` record). `useradd` on Rocky Linux 9 refuses a longer name, and so does `adduser` on Ubuntu. |
+| equal another login except for case (`Ab` and `ab`) | Slurm's accounting compares user names without case (sacctmgr(1), `user`), and so does the directory's `uid` (RFC 4519 2.39, `caseIgnoreMatch`). The two people would be one person there. The same goes for a reserved name and for the group of a collaboration folder. |
+
+Upper case works in Slurm only with `PreserveCaseUser` in slurmdbd.conf's `Parameters`,
+which `slurm_dbd_conf_defaults` sets. Without it slurmdbd stores `Ab` as `ab`, a name that
+no login has, so the association gets no UID and every job from that person is refused.
+If a site's own `slurm_dbd_conf` `Parameters` leaves it out, the accounting tasks refuse
+any login with an upper case letter. A cluster that ran without it holds such a user in
+lower case: `slurm_snapshot.py` reports it, the deploy adds the association under the
+login's real case, and the lowered one is left unmanaged for you to revoke.
+
+The Slack portal login (`open_ondemand_login: slack`) refuses a login that matches
+another person's Slack member ID, because the portal could not tell the two apart.
+
+YAML reads some bare names as something other than text. In YAML 1.1, which Ansible
+uses, `no`, `on`, `yes` and `true` are booleans. A date (`2024-01-01`) is a date in both
+YAML versions, and `1e3` is a number in YAML 1.2, which the roster editor uses. Quote
+such a login in the roster (`'no':`, `owners: ['on']`). The roster check names any key
+that YAML did not read as text. `people.py add` and the bot quote these logins
+themselves.
+
 Every directory is a component (`docs/deepops/component-state.md`) with
 `removal: explicit`. A switch or a group never takes one away, because that would lock
 its users out. A site retires one by naming it in `deepops_component_removals`.
