@@ -160,7 +160,7 @@ def site(root):
         "host_vars/n1": "sshd_ports: [22, 2222]\n",
         "files/slurm/slurm.conf": (
             "HealthCheckInterval=300\nResumeTimeout=600\n"
-            "NodeName=n1 CPUs=8 RealMemory=1000 Gres=gpu:t:2\nNodeName=n2 CPUs=8 RealMemory=1000 Gres=gpu:t:4\n"
+            "NodeName=n1 CPUs=8 RealMemory=1000 Gres=gpu:t:2\nNodeName=n2 CPUs=8 RealMemory=1000 Gres=gpu:4\n"
             "PartitionName=p Nodes=n[1-2] MaxTime=1-00:00:00\n"
         ),
     }.items():
@@ -221,9 +221,10 @@ class SiteTests(unittest.TestCase):
         self.assertEqual(self.value("group:head"), "`n1`")
 
     def test_partitions_with_their_nodes_and_gpus(self):
+        """n2's GPUs have no type (gpu:4): they were dropped, the node shown with none."""
         table = gen.body("partitions", gen.Page("en", self.site))
-        self.assertIn("| `p` | `n1` (2), `n2` (4) | `t` 6 | 1-00:00:00 |", table)
-        self.assertIn("GPUs in all: `t` 6", table)
+        self.assertIn("| `p` | `n1` (2), `n2` (4) | `gpu` 4, `t` 2 | 1-00:00:00 |", table)
+        self.assertIn("GPUs in all: `gpu` 4, `t` 2", table)
 
     def test_a_deepops_page_takes_no_site_generator(self):
         with self.assertRaisesRegex(SystemExit, "site config's pages"):
