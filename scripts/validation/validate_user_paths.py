@@ -2108,27 +2108,75 @@ def submit_policy(text):
     return found
 
 
+# Lua's character classes (the 5.1 reference manual, 5.4.1), as what goes inside a
+# Python [...] set; the upper-case letter is the class's complement.
+LUA_CLASSES = {
+    "a": "A-Za-z",
+    "c": "\\x00-\\x1f\\x7f",
+    "d": "0-9",
+    "l": "a-z",
+    "p": re.escape("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"),
+    "s": " \\t\\n\\r\\f\\v",
+    "u": "A-Z",
+    "w": "A-Za-z0-9",
+    "x": "0-9A-Fa-f",
+}
+
+
+def _lua_set(pattern, i):
+    """(Python set, index after it) of the Lua set PATTERN[i] opens ("[%w_]", "[^a-z]"): a
+    "]" first in it is itself, %x a class, a-b a range, anything else itself."""
+    j, out = i + 1, ["["]
+    if pattern[j : j + 1] == "^":
+        out.append("^")
+        j += 1
+    first = True
+    while j < len(pattern) and (pattern[j] != "]" or first):
+        first = False
+        c = pattern[j]
+        if c == "%" and j + 1 < len(pattern):
+            name = pattern[j + 1]
+            if name.lower() in LUA_CLASSES and name.isupper():
+                raise ValueError(f"Lua pattern {pattern!r}: %{name} inside a set is not translated")
+            out.append(LUA_CLASSES.get(name, re.escape(name)))
+            j += 2
+        elif pattern[j + 1 : j + 2] == "-" and j + 2 < len(pattern) and pattern[j + 2] != "]":
+            out.append(f"{re.escape(c)}-{re.escape(pattern[j + 2])}")
+            j += 3
+        else:
+            out.append(re.escape(c))
+            j += 1
+    if j >= len(pattern):
+        raise ValueError(f"Lua pattern {pattern!r}: a set is not closed")
+    return "".join(out) + "]", j + 1
+
+
 def lua_pattern(pattern):
-    """A Python regular expression for a Lua pattern (the classes job_submit.lua uses)."""
-    classes = {
-        "a": "[A-Za-z]",
-        "d": r"\d",
-        "w": "[A-Za-z0-9]",
-        "s": r"\s",
-        "l": "[a-z]",
-        "u": "[A-Z]",
-        "p": r"[^\w\s]",
-        "x": "[0-9A-Fa-f]",
-    }
+    """A Python regular expression for a Lua pattern (job_submit.lua's QoS patterns): its
+    classes, sets and quantifiers. %b, %f and back references have no translation here
+    and raise ValueError, never a different pattern."""
     out, i = [], 0
     while i < len(pattern):
         c = pattern[i]
         if c == "%" and i + 1 < len(pattern):
-            out.append(classes.get(pattern[i + 1], re.escape(pattern[i + 1])))
+            name = pattern[i + 1]
+            if name in "bf" or name.isdigit():
+                raise ValueError(f"Lua pattern {pattern!r}: %{name} is not translated")
+            inner = LUA_CLASSES.get(name.lower())
+            if inner is None:
+                out.append(re.escape(name))
+            else:
+                out.append(f"[^{inner}]" if name.isupper() else f"[{inner}]")
             i += 2
             continue
+        if c == "[":
+            translated, i = _lua_set(pattern, i)
+            out.append(translated)
+            continue
         out.append(
-            {"-": "*?", ".": ".", "^": "^", "$": "$", "*": "*", "+": "+", "?": "?"}.get(c, re.escape(c))
+            {"-": "*?", ".": ".", "^": "^", "$": "$", "*": "*", "+": "+", "?": "?", "(": "(", ")": ")"}.get(
+                c, re.escape(c)
+            )
         )
         i += 1
     return "".join(out)
@@ -2450,7 +2498,11 @@ def tier_policy_rules(ctx):
         own = qos
         if name == "gpu_rule_interactive_qos":
             # the smoke QoS (or the default one) is none a session may run on: interactive GPU jobs are refused on it
-            refused = not interactive_qos(policy, ctx.args.qos)
+            try:
+                refused = not interactive_qos(policy, ctx.args.qos)
+            except ValueError as e:  # a pattern this cannot read: no verdict guessed
+                record(ctx, STEPS[name], "skip", str(e), "", "")
+                continue
         cmd = [argv[0], "--test-only", "--time=1", *own, *argv[1:]] + (
             ["--wrap", "true"] if argv[0] == "sbatch" else ["true"]
         )

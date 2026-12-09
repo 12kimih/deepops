@@ -699,6 +699,30 @@ local SUBMIT_HOLDS_MAX_AGE  = 1800
         self.assertFalse(re.search(vup.lua_pattern("^team"), "xteam"))
         self.assertTrue(re.search(vup.lua_pattern("^team%_%w+$"), "team_v"))
 
+    def test_lua_sets(self):
+        """A set read as literal brackets: "^[%w_]+$" matched no QoS at all."""
+        import re
+
+        for pattern, qos, matches in (
+            ("^[%w_]+$", "team_a1", True),
+            ("^[%w_]+$", "team-a", False),
+            ("^[^%d]", "low", True),
+            ("^[^%d]", "1low", False),
+            ("^gpu[a-c]$", "gpub", True),
+            ("^gpu[a-c]$", "gpud", False),
+            ("^[]x]$", "]", True),
+            ("^q[-_]%d+$", "q-12", True),
+            ("^%S+$", "a b", False),
+            ("^%u%l+$", "Urgent", True),
+            ("^a.-b$", "axxb", True),
+            ("^(team)_", "team_a", True),
+        ):
+            with self.subTest(pattern=pattern, qos=qos):
+                self.assertIs(bool(re.search(vup.lua_pattern(pattern), qos)), matches)
+        for untranslated in ("%b()", "%f[%w]x", "(a)%1", "[%W]", "[abc"):
+            with self.subTest(pattern=untranslated), self.assertRaises(ValueError):
+                vup.lua_pattern(untranslated)
+
 
 class Credentials(unittest.TestCase):
     REALMS = {
