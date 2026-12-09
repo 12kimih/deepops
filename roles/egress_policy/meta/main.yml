@@ -11,5 +11,6 @@ dependencies:
     vars: {platforms_role: egress_policy}
   - role: retired_settings  # egress_policy_inbound and its settings went to roles/ingress_policy
   - role: network_defaults  # cluster_networks
+  - role: people_defaults  # people_uid_min, people_uid_max
   - role: cluster_tools_lib  # the metrics program
   - role: prometheus_paths  # node_exporter_prom_dir

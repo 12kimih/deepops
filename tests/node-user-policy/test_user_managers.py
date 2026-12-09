@@ -17,6 +17,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 ROLE = ROOT / "roles/node_user_policy"
 DEFAULTS = yaml.safe_load((ROLE / "defaults/main.yml").read_text())
+# The range of a person's UIDs (roles/people_defaults), which the role reads.
+PEOPLE = yaml.safe_load((ROOT / "roles/people_defaults/defaults/main.yml").read_text())
 VARS = yaml.safe_load((ROLE / "vars/main.yml").read_text())
 
 FAKE_GETENT = """#!/bin/sh
@@ -39,7 +41,7 @@ class Check(unittest.TestCase):
         script = env.from_string(text).render(
             ansible_managed="test",
             _node_user_policy_manager_allow=str(self.allow),
-            node_user_policy_people_uid_min=DEFAULTS["node_user_policy_people_uid_min"],
+            people_uid_min=PEOPLE["people_uid_min"],
         )
         self.script = self.dir / "check"
         self.script.write_text(script)
@@ -93,10 +95,10 @@ class Wiring(unittest.TestCase):
 
     def test_the_alert_counts_system_accounts_as_the_role_does(self):
         rule = (ROOT / "roles/prometheus/files/rules/node-user-policy.yml").read_text()
-        digits = len(str(DEFAULTS["node_user_policy_people_uid_min"])) - 1
-        self.assertEqual(DEFAULTS["node_user_policy_people_uid_min"], 10**digits)
+        digits = len(str(PEOPLE["people_uid_min"])) - 1
+        self.assertEqual(PEOPLE["people_uid_min"], 10**digits)
         self.assertIn(f'name!~"user@[0-9]{{1,{digits}}}[.]service"', rule)
-        self.assertIn(f"UID {DEFAULTS['node_user_policy_people_uid_min']}", rule)
+        self.assertIn(f"UID {PEOPLE['people_uid_min']}", rule)
 
     def test_everyone_keeps_one_by_default_and_only_compute_nodes_are_watched(self):
         # None but on a jobs-only host (test_jobs_only evaluates it).

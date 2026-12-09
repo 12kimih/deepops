@@ -9,7 +9,7 @@ uid=${1:-}
 case $uid in
 '' | *[!0-9]*) exit 1 ;;
 esac
-[ "$uid" -lt {{ node_user_policy_people_uid_min | int }} ] && exit 0
+[ "$uid" -lt {{ people_uid_min | int }} ] && exit 0
 [ -r "$allow" ] || exit 0
 name=$(getent passwd "$uid" | cut -d: -f1)
 if [ -n "$name" ] && grep -qxF -- "$name" "$allow"; then

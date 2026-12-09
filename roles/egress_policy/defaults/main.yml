@@ -16,11 +16,12 @@ egress_policy_audit_timeout: 7d
 # Users reach the cluster's networks (cluster_networks, roles/network_defaults) on every
 # port: list every network jobs talk over there, or multi-node jobs break.
 
-# Who is a user: the uids whose outside traffic is limited ("A-B" or "N"). Below 1000
-# are root and system accounts; 60001-65535 are systemd's DynamicUser range and
-# nobody, which containerized services run as. Above 65535 are subordinate uids, which
-# a rootless container's processes run as.
-egress_policy_restricted_uids: ["1000-60000", "65536-4294967294"]
+# Who is a user: the uids whose outside traffic is limited ("A-B" or "N"): a person's
+# account (people_uid_min to people_uid_max, roles/people_defaults; below are root and
+# system accounts, above systemd's DynamicUser range and nobody, which containerized
+# services run as), and the subordinate uids above 65535, which a rootless container's
+# processes run as.
+egress_policy_restricted_uids: ["{{ people_uid_min }}-{{ people_uid_max }}", "65536-4294967294"]
 
 # Users exempt from the limits: the administrators' uids, from the people roster.
 egress_policy_exempt_uids: []

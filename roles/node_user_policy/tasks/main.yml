@@ -4,12 +4,12 @@
     that:
       - node_user_policy_jobs_only_users is not string
       - node_user_policy_jobs_only_users is iterable
-      - node_user_policy_people_uid_min | int <= node_user_policy_people_uid_max | int
+      - people_uid_min | int <= people_uid_max | int
     fail_msg: >-
       node_user_policy_jobs_only_users is a list of login names
-      ({{ node_user_policy_jobs_only_users }}), and node_user_policy_people_uid_min
-      ({{ node_user_policy_people_uid_min }}) is at most node_user_policy_people_uid_max
-      ({{ node_user_policy_people_uid_max }}).
+      ({{ node_user_policy_jobs_only_users }}), and people_uid_min
+      ({{ people_uid_min }}) is at most people_uid_max
+      ({{ people_uid_max }}).
     quiet: true
 
 - name: Restrict lingering
@@ -158,8 +158,8 @@
         # One expression, so the numbers stay numbers (cluster_tools.host_evidence reads it).
         content: >-
           {{ {'managed_by': 'roles/node_user_policy',
-              'uid_min': node_user_policy_people_uid_min | int,
-              'uid_max': node_user_policy_people_uid_max | int,
+              'uid_min': people_uid_min | int,
+              'uid_max': people_uid_max | int,
               'exempt': node_user_policy_jobs_only_users | unique | sort} | to_nice_json }}
 
 - name: Remove the rule where the host is not jobs-only
