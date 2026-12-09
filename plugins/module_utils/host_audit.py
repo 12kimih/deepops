@@ -261,12 +261,39 @@ def shadowed(path):
 DIFF_LINES = 200
 
 
+# The highest directory hidden() reads the mode of (the root; a test's own tree).
+TOP = "/"
+
+
+def hidden(path):
+    """Why a person may not be shown PATH, or None: what this report shows is what any
+    account on the host could read, so a file is shown only when its mode lets everyone
+    read it and every directory above it lets everyone through (2026-12-09: the portal's
+    login database, 0644 in a directory only its service enters, was shown whole, its
+    refresh tokens with it), and only text (a NUL byte in the first MiB: binary)."""
+    try:
+        if not os.stat(path).st_mode & stat.S_IROTH:
+            return "not readable by everyone: it may hold a secret"
+        parent = os.path.dirname(os.path.abspath(path))
+        while True:
+            if not os.stat(parent).st_mode & stat.S_IXOTH:
+                return f"in {parent}, which not everyone may enter: it may hold a secret"
+            if parent in (TOP, os.path.dirname(parent)):
+                break
+            parent = os.path.dirname(parent)
+        with open(path, "rb") as f:
+            if b"\0" in f.read(1 << 20):
+                return "binary"
+    except OSError as e:
+        return f"unreadable: {e.strerror}"
+    return None
+
+
 def copy_diffs(paths, skip=(), limit=DIFF_LINES):
     """{path: what the copy at PATH holds against the file it shadows (shadowed)}:
     {"shadows", "diff"} (a unified diff from that file to the copy, "" when equal), or
-    {"shadows", "skipped": why}. Never shown: a copy or file not readable by everyone
-    (the mode of one that may hold a secret, as every role writes its secrets) or under
-    one of SKIP (shell patterns), a binary file, a tree."""
+    {"shadows", "skipped": why}. Never shown: a copy or file hidden() keeps from a person
+    (not everyone's to read, or binary), one under one of SKIP (shell patterns), a tree."""
     out = {}
     for path in sorted(paths):
         beside = shadowed(path)
@@ -281,19 +308,17 @@ def copy_diffs(paths, skip=(), limit=DIFF_LINES):
         if any(fnmatch.fnmatchcase(p, pattern) for p in (path, beside) for pattern in skip):
             entry["skipped"] = "the site keeps it from diffs (stale_files_diff_skip)"
             continue
+        why = next(filter(None, map(hidden, (path, beside))), None)
+        if why:
+            entry["skipped"] = why
+            continue
         try:
-            if any(not os.stat(p).st_mode & stat.S_IROTH for p in (path, beside)):
-                entry["skipped"] = "not readable by everyone: it may hold a secret"
-                continue
             with open(beside, "rb") as f:
                 old = f.read(1 << 20)
             with open(path, "rb") as f:
                 new = f.read(1 << 20)
         except OSError as e:
             entry["skipped"] = f"unreadable: {e.strerror}"
-            continue
-        if b"\0" in old or b"\0" in new:
-            entry["skipped"] = "binary"
             continue
         lines = list(
             difflib.unified_diff(
@@ -437,14 +462,15 @@ def audit(config_dirs, owned, claimed):
 
 def settings_lines(paths):
     """{path: its lines that are neither blank nor a comment} of PATHS, for a person to
-    read: dpkg keeps no copy of what it shipped to compare with. A file not readable by
-    everyone is named and never shown."""
+    read: dpkg keeps no copy of what it shipped to compare with. A file hidden() keeps
+    from a person (not everyone's to read, or binary) is named, with why, and never shown."""
     out = {}
     for path in paths:
+        why = hidden(path)
+        if why:
+            out[path] = [f"({why}: never shown)"]
+            continue
         try:
-            if not os.stat(path).st_mode & stat.S_IROTH:
-                out[path] = ["(not readable by everyone: never shown)"]
-                continue
             with open(path, errors="replace") as f:
                 lines = [ln.rstrip() for ln in f.read(1 << 20).splitlines()]
         except OSError as e:

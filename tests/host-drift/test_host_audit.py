@@ -26,6 +26,12 @@ class Audit(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
+        # Everyone may enter the test's tree, read from its top (a temporary directory and
+        # what is above it are not everyone's).
+        self.tmp.chmod(0o755)
+        top = mock.patch.object(ha, "TOP", str(self.tmp))
+        top.start()
+        self.addCleanup(top.stop)
 
     def put(self, rel, text="", mode=0o644):
         path = self.tmp / rel
@@ -108,7 +114,24 @@ class Audit(unittest.TestCase):
         secret = self.put("etc/secret.conf", "password=x\n")
         os.chmod(secret, 0o600)
         self.assertEqual(ha.settings_lines([conf, secret]), {
-            conf: ["[Login]", "RemoveIPC=no"], secret: ["(not readable by everyone: never shown)"]})  # fmt: skip
+            conf: ["[Login]", "RemoveIPC=no"], secret: ["(not readable by everyone: it may hold a secret: never shown)"]})  # fmt: skip
+
+    def test_a_file_everyone_may_read_in_a_directory_not_everyone_may_enter_is_never_shown(self):
+        """2026-12-09: the portal's login database, 0644 in a directory only its service
+        enters, was shown whole, refresh tokens and all; and it was binary."""
+        db = self.put("etc/ood/dex/dex.db", "SQLite format 3\0refresh_token\n")
+        os.chmod(self.tmp / "etc/ood/dex", 0o700)
+        self.addCleanup(os.chmod, self.tmp / "etc/ood/dex", 0o755)
+        self.assertEqual(
+            ha.settings_lines([db]),
+            {
+                db: [
+                    f"(in {self.tmp}/etc/ood/dex, which not everyone may enter: it may hold a secret: never shown)"
+                ]
+            },
+        )
+        os.chmod(self.tmp / "etc/ood/dex", 0o755)
+        self.assertEqual(ha.settings_lines([db]), {db: ["(binary: never shown)"]})
 
     def test_a_copy_that_holds_nothing_the_host_needs_is_told_by_evidence(self):
         live = self.put("etc/ssh/sshd_config", "Port 22\n")

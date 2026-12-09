@@ -18,12 +18,18 @@ from ansible_yaml import render, role_defaults  # noqa: E402
 
 mod = in_tree.load("roles/stale_files/library/stale_files.py")
 pf = sys.modules["ansible.module_utils.package_files"]
+ha = sys.modules["ansible.module_utils.host_audit"]
 
 
 class Evidence(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
+        # Everyone may enter the test's tree, read from its top (host_audit.hidden).
+        self.tmp.chmod(0o755)
+        top = mock.patch.object(ha, "TOP", str(self.tmp))
+        top.start()
+        self.addCleanup(top.stop)
 
     def put(self, rel, text="", mode=0o644):
         path = self.tmp / rel
