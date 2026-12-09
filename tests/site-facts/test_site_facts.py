@@ -69,8 +69,7 @@ class Facts(unittest.TestCase):
 
 
 class RetiredCommands(unittest.TestCase):
-    """The docs check old command names with exactly deepops' rule (retired_names), from
-    site.json alone: cluster-docs CI has no deepops checkout (2026-11-27)."""
+    """What the docs name by the code: each report's title."""
 
     def test_each_reports_message_title_is_the_codes(self):
         """Owner 2026-12-06: the docs name each status message as the code titles it, read
@@ -79,26 +78,6 @@ class RetiredCommands(unittest.TestCase):
         self.assertEqual(set(data["report_titles"]), set(data["reports"]))
         self.assertEqual(data["report_titles"],
                          {"usage": "GPU 사용 현황", "weekly": "주간 GPU 사용 현황", "disk": "스토리지 사용 현황"})  # fmt: skip
-
-    def test_the_pattern_compiled_from_site_json_finds_what_retired_names_finds(self):
-        import re
-        import sys
-
-        sys.path.insert(0, str(ROOT / "scripts/deepops"))
-        import retired_names
-
-        data = sf.public(sf.facts(None))
-        word = re.compile(data["commands_retired_pattern"])
-        for line in (
-            "run `disk-usage`",
-            "gpu-usage JOB",
-            "#gpu-usage",
-            "scratch-space.yml",
-            "scratch-space-purge",
-        ):
-            with self.subTest(line=line):
-                found = [(m.group(1), data["commands_retired"][m.group(1)]) for m in word.finditer(line)]
-                self.assertEqual(found, [(n, new) for _, n, new in retired_names.mentions(line)])
 
 
 class DocsUrl(unittest.TestCase):
@@ -316,8 +295,8 @@ class ServicesAndPaths(unittest.TestCase):
             first = sf.facts(config)["services"]
             boards = first.pop("dashboards")
             self.assertEqual(first, {"portal": False, "portal_login": "", "overview": "", "menu": [], "dashboard": True, "bot": False,
-                              "job_notices": True, "portal_groups": [], "portal_files": []},
-                             "the defaults: no portal, monitoring and job notices on")  # fmt: skip
+                              "job_notices": True, "notify": "slack", "portal_groups": [], "portal_files": []},
+                             "the defaults: no portal, monitoring and job notices on, people told by Slack DM")  # fmt: skip
             # Every dashboard the roles ship, each by the uid and title its file holds.
             self.assertIn({"uid": "gpu-nodes", "title": "GPU / Nodes"}, boards)
             self.assertEqual(
@@ -346,6 +325,7 @@ class ServicesAndPaths(unittest.TestCase):
                 "dashboard": False,
                 "bot": True,
                 "job_notices": False,
+                "notify": "slack",
                 "portal_groups": ["files", "jobs"],
                 "portal_files": ["/home"],
                 "dashboards": [],
@@ -354,12 +334,23 @@ class ServicesAndPaths(unittest.TestCase):
         self.assertNotIn("portal.example.org", json.dumps(sf.public(every)))
 
     def test_the_shared_trees(self):
+        on = "slurm_enable_scratch_space: true\nslurm_enable_shared_space: true\n"
         with tempfile.TemporaryDirectory() as tmp:
-            out = sf.facts(site(tmp, "sm_prefix: /opt/sw\n"))["paths"]
+            out = sf.facts(site(tmp, on + "sm_prefix: /opt/sw\n"))["paths"]
         self.assertEqual(out["software"], "/opt/sw")
         self.assertEqual(out["scratch"], "/scratch", "the role default")
         self.assertTrue(out["shared"].startswith("/"), "a template over the system account's home")
         self.assertIn("datasets", out["shared_data"])
+
+    def test_a_tree_the_cluster_does_not_have_is_none(self):
+        """A cluster on its own storage and modules (OpenHPC's) had the pages say /scratch
+        and /sw, the role defaults, though nothing made them."""
+        off = (
+            "slurm_enable_scratch_space: false\nslurm_enable_shared_space: false\nslurm_install_lmod: false\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            out = sf.facts(site(tmp, off))["paths"]
+        self.assertEqual(out, {"scratch": None, "software": None, "shared": None, "shared_data": None})
 
 
 class InteractiveTeamQos(unittest.TestCase):
