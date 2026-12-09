@@ -17,6 +17,8 @@
     state: absent
   when: inventory_hostname not in deepops_component_registry | component_hosts(groups, 'prometheus', deepops_component_removals)
 
+# Present only on a host with GPUs (the component map's hardware: gpus, roles/facts
+# gpus.fact), the hosts Prometheus scrapes it on.
 - name: Pull the image
   ansible.builtin.include_role:
     name: container_image
@@ -28,7 +30,6 @@
     path: "{{ dcgm_exporter_config_dir }}"
     state: directory
     mode: "0755"
-  when: has_gpus
 
 - name: Copy metrics file
   ansible.builtin.copy:
@@ -37,7 +38,6 @@
     owner: "root"
     group: "root"
     mode: "0644"
-  when: has_gpus
   notify: Restart dcgm
 
 # The GPUs come through CDI (the toolkit's generated spec), not --gpus: a container
@@ -75,7 +75,6 @@
       enabled: "{{ dcgm_exporter_service_enabled }}"
       notify: [Restart dcgm]
       health_url: "http://localhost:{{ dcgm_exporter_port }}/metrics"
-  when: has_gpus
 
 - name: Record the component as present
   ansible.builtin.include_role:

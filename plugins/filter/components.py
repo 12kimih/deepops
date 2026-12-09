@@ -12,6 +12,7 @@
         retired: "why, since when"       # optional: absent everywhere (no rules, no needs)
         user: [enroot_import, ...]       # the user-path steps proving it, or false
                                          # (scripts/validation/user_paths_coverage.py)
+        hardware: gpus                   # optional: present only on a host that has it
 
 A component whose managed is false is the site's own (Docker on DGX OS, say): the map
 says unmanaged everywhere, whatever wants it, and every phase passes kept to its role.
@@ -23,6 +24,13 @@ A rule holds when its switch is on and the host is in its group (only the group'
 host with first: true). Rules of both deploys sit side by side, so a host in the Slurm
 and the Kubernetes deploy keeps what either wants. A component another present
 component needs is present too.
+
+A component with hardware: (one of HARDWARE) is present only on a host whose own facts
+(roles/facts, kept between runs by plugins/cache/inventory_facts.py) say it has that
+hardware: an exporter of GPUs or of a BMC has nothing to export elsewhere, and a host its
+role skipped while Prometheus still scraped it was an exporter down forever. The facts are
+the host's (FACTS, its ansible_local; component_hosts reads each host's from HOSTVARS), so
+every reader of the map (the role's state, Prometheus's targets) agrees on one answer.
 
 A component with removal: explicit (the driver, authentication, Slurm, MUNGE, the NFS
 server: removing them reboots nodes, locks users out or hangs every NFS client) is
@@ -45,6 +53,20 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module_utils"))
 from deepops_bool import to_bool  # noqa: E402
+
+
+# What a component's hardware: names, as a host's ansible_local facts (roles/facts) show it.
+HARDWARE = {
+    # gpus.fact: the NVIDIA GPUs on the PCI buses, whether or not a driver has them.
+    "gpus": lambda local: int((local.get("gpus") or {}).get("count") or 0) > 0,
+    # bmc.fact: a BMC the firmware declares (SMBIOS type 38, ACPI SPMI) or the kernel drives.
+    "bmc": lambda local: (local.get("bmc") or {}).get("present") is True,
+}
+
+
+def has_hardware(facts, name):
+    """Whether a host's ansible_local FACTS show hardware NAME (HARDWARE)."""
+    return HARDWARE[name](facts if isinstance(facts, dict) else {})
 
 
 def _on(value, where):
@@ -79,6 +101,8 @@ def check(registry, roles=None):
         retired_needs = [n for n in (c or {}).get("needs") or [] if "retired" in (registry.get(n) or {})]
         if retired_needs and "retired" not in (c or {}):
             problems.append(f"{name}.needs: {', '.join(retired_needs)} is retired")
+        if "hardware" in (c or {}) and (c or {})["hardware"] not in HARDWARE:
+            problems.append(f"{name}.hardware: one of {', '.join(HARDWARE)}")
         if roles and not (Path(roles) / component_role(registry, name)).is_dir():
             problems.append(f"{name}.role: no role {component_role(registry, name)}")
     return problems
@@ -89,9 +113,12 @@ def component_role(registry, name):
     return (registry[name] or {}).get("role") or name
 
 
-def components_desired(registry, groups, host, removals=()):
+def components_desired(registry, groups, host, removals=(), facts=None):
     """component -> present, absent or kept for HOST; REMOVALS names the explicit-removal
-    components the site wants absent."""
+    components the site wants absent; FACTS is the host's ansible_local, which a
+    component's hardware: is read from. Without FACTS (a reader that has none,
+    scripts/deepops/component_expected.py) hardware is not read: such a reader must not
+    take the state of a component that names it."""
     problems = check(registry)
     # The list is cluster-wide: a named component goes where no rule wants it and stays
     # where one does. Naming one that is not removal: explicit would mean nothing.
@@ -112,6 +139,12 @@ def components_desired(registry, groups, host, removals=()):
                 members = members[:1]
             if _on(rule["switch"], f"{name}.rules switch") and host in members:
                 present.add(name)
+    if facts is not None:
+        present = {
+            n
+            for n in present
+            if "hardware" not in (registry[n] or {}) or has_hardware(facts, registry[n]["hardware"])
+        }
     todo = list(present)
     while todo:
         for need in (registry[todo.pop()] or {}).get("needs") or []:
@@ -181,13 +214,33 @@ def components_order(registry):
     return order
 
 
-def component_hosts(registry, groups, component, removals=()):
+def component_hosts(registry, groups, component, removals=(), hostvars=None):
     """The hosts where COMPONENT is installed (present, or kept: an explicit-removal
     component a rule stopped wanting stays installed), in inventory order. What another
-    host serves or watches follows the same map: Prometheus scrapes each exporter there."""
+    host serves or watches follows the same map: Prometheus scrapes each exporter there.
+    A component with hardware: needs HOSTVARS, each host's facts read from it (a host
+    whose facts are unknown has none of it)."""
     hosts = list(dict.fromkeys(h for g in groups.values() for h in (g or [])))
     installed = ("present", "kept")
-    return [h for h in hosts if components_desired(registry, groups, h, removals).get(component) in installed]
+    hardware = "hardware" in (registry.get(component) or {})
+    if hardware and hostvars is None:
+        from ansible.errors import AnsibleFilterError
+
+        raise AnsibleFilterError(
+            f"component_hosts: {component} depends on each host's hardware: pass hostvars"
+        )
+
+    def facts(host):
+        if not hardware:
+            return None
+        known = hostvars[host] if host in hostvars else {}
+        return ((known.get("ansible_facts") or {}).get("ansible_local")) or {}
+
+    return [
+        h
+        for h in hosts
+        if components_desired(registry, groups, h, removals, facts(h)).get(component) in installed
+    ]
 
 
 class FilterModule:

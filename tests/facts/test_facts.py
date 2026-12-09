@@ -61,6 +61,27 @@ class Gpus(unittest.TestCase):
             self.assertEqual(fact("gpus", SYSFS_PCI=tmp), {"count": 0, "device_ids": []})
 
 
+class Bmc(unittest.TestCase):
+    """bmc.fact: the component map's hardware: bmc (plugins/filter/components.py)."""
+
+    def test_a_bmc_the_firmware_declares_or_the_kernel_drives(self):
+        for found in (
+            "sys/firmware/dmi/entries/38-0/type",
+            "sys/firmware/acpi/tables/SPMI",
+            "sys/class/ipmi/ipmi0/dev",
+            "dev/ipmi0",
+        ):
+            with self.subTest(found), tempfile.TemporaryDirectory() as tmp:
+                write(tmp, {found: "38"})
+                got = fact("bmc", SYSFS=f"{tmp}/sys", DEV=f"{tmp}/dev")
+                self.assertEqual(got, {"present": True})
+
+    def test_none_is_false(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write(tmp, {"sys/firmware/dmi/entries/1-0/type": "1"})
+            self.assertEqual(fact("bmc", SYSFS=f"{tmp}/sys", DEV=f"{tmp}/dev"), {"present": False})
+
+
 class Topology(unittest.TestCase):
     def cpus(self, tmp, layout, offline=()):
         """LAYOUT: one (package, siblings) per CPU, in CPU order."""

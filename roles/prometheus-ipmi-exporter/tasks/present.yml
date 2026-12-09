@@ -35,10 +35,17 @@
     path: /dev/ipmi0
   register: ipmi_exporter_device
 
-- name: Skip hosts without a BMC
-  ansible.builtin.debug:
-    msg: "No /dev/ipmi0 on {{ inventory_hostname }}; ipmi-exporter not installed."
-  when: not ipmi_exporter_device.stat.exists
+# Present only where the host's firmware declares a BMC (the component map's hardware:
+# bmc, roles/facts bmc.fact), where Prometheus scrapes it too. A host skipped here while
+# the map had it present was scraped all the same: an exporter down forever.
+- name: Require the IPMI device the component map expects
+  ansible.builtin.assert:
+    that: ipmi_exporter_device.stat.exists or ansible_check_mode
+    fail_msg: >-
+      {{ inventory_hostname }} declares a BMC (roles/facts bmc.fact), so ipmi_exporter is
+      present here and Prometheus scrapes it, but /dev/ipmi0 did not appear after loading
+      {{ ipmi_exporter_kernel_modules | join(', ') }}: `dmesg | grep -i ipmi` says why.
+    quiet: true
 
 - name: Install ipmi-exporter
   when: ipmi_exporter_device.stat.exists

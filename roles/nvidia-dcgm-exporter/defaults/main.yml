@@ -18,10 +18,6 @@ dcgm_exporter_svc_name: "docker.dcgm-exporter.service"
 dcgm_exporter_service_state: started
 dcgm_exporter_service_enabled: true
 
-# Whether the host has GPUs (roles/facts' ansible_facts.ansible_local.gpus), read when
-# the exporter's tasks run, after the play installed the facts.
-has_gpus: "{{ (ansible_facts.ansible_local.gpus.count | default(0) | int) > 0 }}"
-
 # The container's CPUs and memory (Docker's --cpus and --memory, roles/container_service);
 # "" for no limit.
 dcgm_exporter_max_cpu: "0.5"

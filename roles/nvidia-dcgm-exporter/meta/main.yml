@@ -3,6 +3,7 @@
 dependencies:
   - role: platforms
     vars: {platforms_role: nvidia-dcgm-exporter}
+  - role: retired_settings  # has_gpus
   - role: prometheus_paths
   - role: deploy_defaults  # the component map: where Prometheus runs
 

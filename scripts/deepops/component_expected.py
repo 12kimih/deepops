@@ -214,8 +214,8 @@ def desired(tree, config, owner_map, hosts=None):
     deepops_components in roles/deploy_defaults computes it) over the registry of TREE
     with its switches and the site's removals resolved for the host. The file's other
     variables (cluster_person_notices, which a switch may read) beat the site's, as role
-    vars do in Ansible. A component whose switch or managed needs what only the host knows
-    is left out (no state known)."""
+    vars do in Ansible. A component whose switch or managed needs what only the host knows,
+    or that names the hardware it needs (its facts say), is left out (no state known)."""
     managed = component_source._load(tree.text(component_source.MANAGED_FILE)) or {}
     registry = managed.get(component_source.REGISTRY) or {}
     derived = {k: v for k, v in managed.items() if isinstance(v, str)}
@@ -229,6 +229,8 @@ def desired(tree, config, owner_map, hosts=None):
         resolved, unknown = {}, set()
         for name, entry in registry.items():
             got = value(entry or {}, values)
+            if (entry or {}).get("hardware"):  # what the host has: only its facts say
+                unknown.add(name)
             if isinstance(got, Unchecked):
                 unknown.add(name)
                 got = {k: v for k, v in (entry or {}).items() if k not in ("rules", "managed")}

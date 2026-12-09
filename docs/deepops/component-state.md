@@ -191,6 +191,13 @@ the deploy and read their state from the map:
       rsyslog_server_state: "{{ deepops_components.rsyslog_server }}"
 ```
 
+A component that names the hardware it serves (`hardware: gpus` on the DCGM exporter,
+`hardware: bmc` on the IPMI exporter) is present only on a host whose own facts
+(`roles/facts`, kept between runs for `-l`) show that hardware. The host's play and
+Prometheus's scrape targets (`component_hosts` with `hostvars`) read the same facts, so
+an exporter is scraped exactly where it runs. `component_expected.py`, which reads no
+facts, leaves such a component's state out.
+
 A component the site manages itself (`managed: false` in its entry, such as Docker with
 `docker_install: false` on DGX OS) is `unmanaged`: every phase passes `kept` to its role.
 A playbook that needs a component on its own hosts whatever the map says

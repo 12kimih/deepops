@@ -69,7 +69,7 @@ KEEP = re.compile(
     r"ansible_(hostname|fqdn|nodename|domain|architecture|machine|system|os_family|distribution(_\w+)?"
     r"|pkg_mgr|service_mgr|virtualization_type|memtotal_mb|interfaces|default_ipv[46]|all_ipv[46]_addresses)"
 )
-KEEP_LOCAL = ("gpus", "job_scratch", "memory", "topology", "deepops_deploy")
+KEEP_LOCAL = ("gpus", "bmc", "job_scratch", "memory", "topology", "deepops_deploy")
 KEEP_INTERFACE = ("device", "ipv4", "ipv4_secondaries", "ipv6")
 
 

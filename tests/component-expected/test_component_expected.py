@@ -184,8 +184,11 @@ class Desired(unittest.TestCase):
     def test_every_registered_component_has_a_state_on_every_host(self):
         states = self.states()
         registry = component_playbooks.registry()
+        # But one present only where the host has its hardware: only the host's facts say.
+        hardware = {name for name, entry in registry.items() if (entry or {}).get("hardware")}
+        self.assertEqual(hardware, {"dcgm_exporter", "ipmi_exporter"})
         for host, row in states.items():
-            self.assertEqual(set(row), set(registry), host)
+            self.assertEqual(set(row), set(registry) - hardware, host)
             self.assertLessEqual(set(row.values()), {"present", "absent", "kept", "unmanaged"}, host)
 
 

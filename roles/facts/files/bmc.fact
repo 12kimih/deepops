@@ -1,0 +1,20 @@
+#!/bin/bash
+# {"present": true|false}: whether this host has a BMC the kernel's IPMI driver can reach:
+# the firmware declares one (an SMBIOS type 38 "IPMI Device Information" entry, or an
+# ACPI SPMI table, which is how ipmi_si finds the interface), or the driver already has
+# one (/sys/class/ipmi, /dev/ipmi0). Read before any IPMI module is loaded, so a host
+# whose modules load later (roles/prometheus-ipmi-exporter) is known at once; a VM or
+# a board without a BMC has none of these. The component map reads it
+# (plugins/filter/components.py, hardware: bmc): the IPMI exporter runs, and Prometheus
+# scrapes it, only where it says true.
+# SYSFS and DEV are the roots of /sys and /dev, for the tests.
+sys="${SYSFS:-/sys}"
+dev="${DEV:-/dev}"
+present=false
+for path in "$sys"/firmware/dmi/entries/38-* "$sys"/firmware/acpi/tables/SPMI* "$sys"/class/ipmi/ipmi* "$dev"/ipmi0; do
+    if [ -e "$path" ]; then
+        present=true
+        break
+    fi
+done
+printf '{"present": %s}\n' "$present"

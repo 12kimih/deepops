@@ -460,6 +460,47 @@ class Desired(unittest.TestCase):
         self.assertEqual(hosts(self.REG, self.GROUPS, "dep"), hosts(self.REG, self.GROUPS, "top"))
         self.assertEqual(hosts(self.REG, self.GROUPS, "cli"), ["n1", "k1"], "inventory order, either deploy")
 
+    def test_hardware_makes_a_component_present_only_where_the_host_has_it(self):
+        # The IPMI exporter's role skipped a host without /dev/ipmi0 and the DCGM
+        # exporter's one without GPUs, while the map still had Prometheus scrape both:
+        # ExporterDown fired there forever.
+        reg = {
+            "gpu": {"rules": [{"switch": True, "group": "slurm-node"}], "hardware": "gpus", "needs": ["dep"]},
+            "bmc": {"rules": [{"switch": True, "group": "k8s_cluster"}], "hardware": "bmc"},
+            "dep": {"rules": []},
+        }
+        facts = {"n1": {"gpus": {"count": 8}, "bmc": {"present": True}}, "k1": {"gpus": {"count": 0}}}
+        want = lambda host: components.components_desired(reg, self.GROUPS, host, (), facts.get(host, {}))  # noqa: E731
+        self.assertEqual((want("n1")["gpu"], want("n1")["dep"], want("n1")["bmc"]), ("present",) * 3)
+        self.assertEqual((want("k1")["bmc"], want("k1")["gpu"]), ("absent", "absent"))
+        # Without it, nothing it would have needed comes either.
+        self.assertEqual(
+            components.components_desired(reg, self.GROUPS, "n1", (), {"gpus": {"count": 0}})["dep"], "absent"
+        )
+        # The targets read each host's own facts, as its own run does; a host never seen has none.
+        hostvars = {h: {"ansible_facts": {"ansible_local": f}} for h, f in facts.items()}
+        self.assertEqual(components.component_hosts(reg, self.GROUPS, "gpu", (), hostvars), ["n1"])
+        self.assertEqual(components.component_hosts(reg, self.GROUPS, "bmc", (), hostvars), ["n1"])
+        self.assertEqual(components.component_hosts(reg, self.GROUPS, "bmc", (), {}), [])
+        with self.assertRaisesRegex(Exception, "hostvars"):
+            components.component_hosts(reg, self.GROUPS, "gpu")
+        self.assertTrue(components.check({"x": {"rules": [], "hardware": "tpu"}}))
+
+    def test_the_exporters_name_what_their_roles_need(self):
+        self.assertEqual(REGISTRY["dcgm_exporter"].get("hardware"), "gpus")
+        self.assertEqual(REGISTRY["ipmi_exporter"].get("hardware"), "bmc")
+        template = (ROOT / "roles/prometheus/templates/deepops-exporters.yml").read_text()
+        self.assertIn("deepops_component_removals, hostvars)", template)
+        desired = yaml.safe_load((ROOT / "roles/deploy_defaults/vars/main.yml").read_text())[
+            "deepops_components"
+        ]
+        self.assertIn("ansible_facts.ansible_local", desired)
+        # The roles gate on nothing else: no fact of their own that could disagree.
+        for role in ("nvidia-dcgm-exporter", "prometheus-ipmi-exporter"):
+            text = (ROOT / f"roles/{role}/tasks/present.yml").read_text()
+            self.assertNotIn("has_gpus", text)
+            self.assertNotIn("Skip hosts", text)
+
     def test_order_puts_needs_first(self):
         order = components.components_order(self.REG)
         self.assertLess(order.index("dep"), order.index("top"))
