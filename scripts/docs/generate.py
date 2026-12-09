@@ -14,7 +14,7 @@ or a table cell:
 
     runs <!-- BEGIN GENERATED: setting:submit_holds_interval:every -->every 5 minutes<!-- END GENERATED: setting:submit_holds_interval:every -->
 
-The pages are deepops' tracked *.md and, when the site config (DEEPOPS_CONFIG_DIR,
+The pages are deepops' tracked *.md (a users' docs site's left to its toolkit) and, when the site config (DEEPOPS_CONFIG_DIR,
 default config/) has them, its README.md and admin-docs/*.md. Under a commit hook the
 site is read as settings.site_rev() says (what is being committed, or its HEAD).
 
@@ -639,6 +639,13 @@ def language(text):
     return "ko" if re.search("[\uac00-\ud7a3]", text) else "en"
 
 
+def docs_site(path):
+    """Whether PATH is a page of a users' docs site (a directory above it holds a
+    zensical.toml): the docs site toolkit fills its blocks, from its data/site.json
+    (scripts/docs/site/), never this script (the toolkit's test site)."""
+    return any((d / "zensical.toml").is_file() for d in path.parents if d.is_relative_to(ROOT))
+
+
 def site_pages(root):
     return sorted(p for pattern in SITE_PAGES for p in Path(root).glob(pattern) if p.is_file())
 
@@ -680,7 +687,7 @@ def main(argv):
     args = parser.parse_args(argv)
     stale = []
     if not args.site:
-        pages = [p for p in sorted(tracked("*.md")) if p.is_file()]
+        pages = [p for p in sorted(tracked("*.md")) if p.is_file() and not docs_site(p)]
         stale, error = generate(pages, args.check, shown=lambda p: p.relative_to(ROOT))
         if error:
             print(error, file=sys.stderr)

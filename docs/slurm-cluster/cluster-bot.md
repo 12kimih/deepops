@@ -150,9 +150,9 @@ The user docs' notices: when `cluster_info.docs_url` is set, the bot reads
 each notice in `slack_channels.announce` once, on its date. A notice comes as Markdown
 (its title, lead, link and small print) and the bot renders it with
 `cluster_tools.rich`, the one renderer of every Slack text; the docs keep no converter
-of their own and check each commit with this repository's `notice-render` hook
-(`scripts/deepops/notice_render.py`), so a notice the bot could not show fails where it
-is written. A notice still published as Slack blocks is posted as it is. Every post
+of their own, and the docs site toolkit's `docs-site` hook checks each commit's notices
+with `cluster_bot.notices.check` (`scripts/docs/site/checks.py`), so a notice the bot
+could not show fails where it is written. A notice still published as Slack blocks is posted as it is. Every post
 carries `slack_announce_mention` (default @here) at the start of its closing line, the
 docs' "where to ask" sentence, read as part of it (owner 2026-12-02;
 `cluster_tools.slack.mentioning_closing`), so a notice reaches the channel's members;

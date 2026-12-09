@@ -52,7 +52,7 @@ uv run ansible-playbook -l slurm-cluster playbooks/slurm-cluster.yml
 ```
 
 How the environment works (and how the Kubernetes playbooks differ):
-[docs/deepops/ansible.md](docs/deepops/ansible.md#requirements). Helpful docs: [managing private cluster config](docs/deepops/managing-cluster-config.md)
+[docs/deepops/ansible.md](docs/deepops/ansible.md#requirements). Helpful docs: [managing private cluster config](docs/deepops/managing-cluster-config.md), [several clusters from one deepops](docs/deepops/multi-cluster.md), [a cluster's user docs site](docs/deepops/docs-site.md)
 (the `config/` + ansible-vault workflow).
 
 ### Staying current with upstream

@@ -1,5 +1,6 @@
 """The user docs' notices in the announcement channel: the docs site publishes each notice
-(notices.json next to the site, written by the docs' scripts/notices.py export), and the
+(notices.json next to the site, written by deepops' docs site toolkit,
+scripts/docs/site/notices.py), and the
 bot posts each one once, on its date, through the cluster's own Slack app. The docs
 repository holds no Slack credential.
 
@@ -11,7 +12,7 @@ The notice is Markdown, rendered here by cluster_tools.rich, the one renderer of
 text: render(notice) is what it says, a header (TITLE), the lead (MARKDOWN), a button to
 the page (LINK) and a line of small print (CONTEXT, Markdown too). check(document) says
 what of a notices.json the bot could not show as written; the docs run it on every
-commit (scripts/deepops/notice_render.py, the notice-render hook). A notice published
+commit (scripts/docs/site/checks.py, the docs-site hook). A notice published
 before the docs sent Markdown carries its own "blocks", posted as they are. Every post
 carries the channel's mention (MENTION, the config's notices.mention, which
 slack_announce_mention sets: <!here>, owner 2026-12-01), opening the notice's closing
