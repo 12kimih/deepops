@@ -2,9 +2,17 @@
 leaving their GPUs idle, people holding the shared disk while others wait).
 
     track(ids, state, now, forget, stale, back=0, held=None)  each record: since, seen, warned
-    warn_due(record, now, after, warn)                        its warning goes this run
-    cancel_due(record, now, after, warn, lead=0)              it is cancelled this run
+    warn_due(record, now, after, warn, channel=SLACK)         its warning goes this run
+    cancel_due(record, now, after, warn, lead=0, channel=SLACK, first=None)
+                                                              it is cancelled this run
     cancel(job_id, rule_id, failures, run, label=None)        find it, mark it, cancel it, read it back
+
+CHANNEL is how the cluster tells a person (cluster_tools.notices CHANNELS, the site's
+cluster_notify_medium), the one input that decides whether a step needs a notice:
+on slack the steps below; on none nobody is told, so there is no warning and no
+notice to wait for, and a record is cancelled as soon as AFTER has passed (WARN and
+LEAD, and FIRST, are not read). Every rule that cancels passes its channel here, so
+the gate is written once.
 
 A record (a job, or a person on a disk) enters a rule's ladder when its condition first
 holds (since), is warned WARN seconds before AFTER, and is cancelled once AFTER has
@@ -29,6 +37,7 @@ only.
 """
 
 from . import slurm
+from .notices import SLACK, tells
 from .slurm import Failed
 from .vocab import job_holds, rule_cancel_comment
 
@@ -55,21 +64,36 @@ def track(ids, state, now, forget, stale, back=0, held=None):
     return out
 
 
-def warn_due(record, now, after, warn):
+def warn_due(record, now, after, warn, channel=SLACK):
     """The job of RECORD is due its warning this run: AFTER and WARN (seconds) set, WARN
-    or less left before its cancel, and not warned yet, or nobody got it."""
+    or less left before its cancel, and not warned yet, or nobody got it. Never on a
+    CHANNEL that tells no one."""
+    if not tells(channel):
+        return False
     waits = not record.get("warned") or "warned" in (record.get("missed") or {})
     return bool(after > 0 and warn and now - record["since"] >= after - warn and waits)
 
 
-def cancel_due(record, now, after, warn, lead=0):
+def cancel_due(record, now, after, warn, lead=0, channel=SLACK, first=None):
     """The job of RECORD is cancelled this run: AFTER has passed since its condition
-    began, and its warning (when WARN is set) was first tried in an earlier run, LEAD
-    seconds ago or more."""
+    began, and, on a CHANNEL that tells people, its notice FIRST (a key of RECORD, when
+    the rule tells of it before its warning) was first tried in an earlier run, and its
+    warning (when WARN is set) too, LEAD seconds ago or more. On one that tells no one,
+    AFTER alone."""
     if after <= 0 or now - record["since"] < after:
         return False
+    if not tells(channel):
+        return True
+    if first is not None and not _earlier(record.get(first), now):
+        return False
     warned = record.get("warned")
-    return not warn or (warned is not None and warned < now and now - warned >= lead)
+    return not warn or (_earlier(warned, now) and now - warned >= lead)
+
+
+def _earlier(tried, now):
+    """Whether a notice first tried at TRIED (None: never) was tried before NOW, in an
+    earlier run."""
+    return tried is not None and tried < now
 
 
 def mark(record, key):

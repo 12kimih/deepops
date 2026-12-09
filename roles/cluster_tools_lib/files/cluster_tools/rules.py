@@ -18,6 +18,9 @@ every enforcer to an entry here and each measure to its enforcer on the same fix
 The thresholds are the settings the enforcers read, as the cluster_tools role renders
 them for every node (CONFIG, /etc/cluster-tools/usage.json): gpu_idle, disk, scratch,
 io, login, person_alerts, ends_dir. A part the site does not run is empty and its rule says "off".
+How the cluster tells a person (notify_medium, cluster_tools.notices CHANNELS) decides
+what a row promises: where nobody is told (none) no row says a DM or a notice comes,
+only what the enforcer does and when (owner: the published policy is the notice there).
 
 Each Row: rule (id), title (Korean, the glossary's word), mine, limit, state (ok, warn,
 act: the enforcer acts, off: not run here, elsewhere: measured only on another host, ?:
@@ -36,7 +39,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
 
-from . import dates, emoji, render, slurm
+from . import dates, emoji, notices, render, slurm
 from .config import require
 from .exits import AT_RISK, OK, UNKNOWN
 from .vocab import IO_OVER, IO_SHARE
@@ -57,6 +60,7 @@ CONFIG_OPTIONAL = {
     "person_alerts": list,
     "ends_dir": str,
     "warn_fraction": (int, float),
+    "notify_medium": str,
 }
 STATES = ("ok", "warn", "act", "off", "elsewhere", "?")
 RISKY = ("warn", "act")
@@ -155,6 +159,22 @@ BY_ID = {r.id: r for r in RULES}
 BARRED = "금지"
 MUST_STOP = f"{BARRED} (종료 필요)"
 FORBIDDEN = f"규정: {MUST_STOP}"
+
+
+def tells(cfg):
+    """Whether the cluster of CFG (the rules file) tells a person of a rule: its
+    notify_medium (a file written before it carried one: slack, as it was then)."""
+    return notices.tells(cfg.get("notify_medium", notices.SLACK))
+
+
+def action(rule, medium):
+    """RULE's action (Rule.action) on a cluster that tells a person by MEDIUM
+    (cluster_notify_medium): without its notice where nobody is told, "" for a rule
+    that then does nothing but show where one stands."""
+    steps = [a.strip() for a in rule.action.split(",")]
+    if not notices.tells(medium):
+        steps = [a for a in steps if a != "notice"]
+    return ", ".join(steps)
 
 
 def figures(rule_id, settings):
@@ -285,7 +305,9 @@ def gpu_idle(user, cfg, jobs_data, prom, now):
     if cancel:
         when = f"GPU 유휴 {cancel:g}시간에 자동 취소 ({ids})"
         return row("gpu-idle", text, limit, "act", when, jobs=[j["id"] for j in idle])
-    return row("gpu-idle", text, limit, "warn", f"알림 ({ids})", jobs=[j["id"] for j in idle])
+    # Nobody told (none): the jobs, and no notice promised.
+    when = f"알림 ({ids})" if tells(cfg) else ids
+    return row("gpu-idle", text, limit, "warn", when, jobs=[j["id"] for j in idle])
 
 
 def disk(user, cfg, prom, now):
@@ -391,7 +413,9 @@ def scratch(user, cfg, prom, now):
         return unknown("scratch-purge", NO_PROMETHEUS)
     level = rule.get("above_fill")
     over = f"{rule['root']} 사용률 {100 * level:g}% 초과 시 " if level else ""
-    limit = f"{rule['stale_days']}일 미사용 파일, {over}알림 {rule['grace_days']}일 뒤 정리"
+    # Nobody told (none): a file goes its grace days after it is listed, with no notice.
+    step = "알림" if tells(cfg) else "목록 등재"
+    limit = f"{rule['stale_days']}일 미사용 파일, {over}{step} {rule['grace_days']}일 뒤 정리"
     runs = series(prom, "scratch_space_last_success_timestamp_seconds", ())
     if not runs:  # the purge has never run: nothing is purged
         return row("scratch-purge", "", "", "off")
@@ -424,16 +448,24 @@ def scratch(user, cfg, prom, now):
     )
 
 
-def io_limit(share, notice, cancel=0, window=0, slow_at=None, report=(), nodes=1):
+def io_limit(share, notice, cancel=0, window=0, slow_at=None, report=(), nodes=1, told=True):
     """The I/O rule's levels, as the rule row says them, in figures: what holding a
     mount is (io_report.over_words: the share, the response time, SLOW_AT seconds,
     past which a node is slow, and how many NODES are), the time of it, added up within WINDOW hours, the DM
-    goes at (NOTICE seconds), and the cancel's (CANCEL hours, 0: none). REPORT: the
-    kinds of source ("job", "process") whose cancel the site only records for now."""
+    goes at (NOTICE seconds; none where nobody is TOLD), and the cancel's (CANCEL hours,
+    0: none). REPORT: the kinds of source ("job", "process") whose cancel the site only
+    records for now."""
     from . import io_report
     from .render import span
 
-    text = f"{io_report.over_words(share, slow_at, nodes)}: 누적 {span(notice)} DM 알림"
+    over = io_report.over_words(share, slow_at, nodes)
+    if not told:
+        if not cancel:
+            return over
+        text = f"{over}: 누적 {span(cancel * 3600)} 자동 취소 (최근 {span(window * 3600)})"
+        kinds = [IO_KINDS[k] for k in ("job", "process") if k in report]
+        return f"{text}, {', '.join(kinds)}: {io_report.REPORT_ONLY}" if kinds else text
+    text = f"{over}: 누적 {span(notice)} DM 알림"
     if not cancel:
         return text
     text = f"{text}, {span(cancel * 3600)} 자동 취소 (최근 {span(window * 3600)})"
@@ -469,13 +501,15 @@ def io(user, cfg, prom):
         return unknown("io-heavy", NO_PROMETHEUS)
     share, minutes = float(rule["share"]), int(rule["minutes"])
     cancel, window = float(rule.get("cancel_after_hours") or 0), float(rule.get("cancel_window_hours") or 3)
-    notice = io_report.notice_seconds(minutes, cancel, float(rule.get("cancel_warn_hours") or 0))
+    told = tells(cfg)
+    notice = io_report.notice_seconds(minutes, cancel, float(rule.get("cancel_warn_hours") or 0),
+                                      cfg.get("notify_medium", notices.SLACK))  # fmt: skip
     report = io_report.collect(prom, rule["mounts"], minutes, window * 3600, user=user)
     mine = {p["mount"]: p for p in report["people"] if p["user"] == user}
 
     def part(mount):
         limit = io_limit(share, notice, cancel, window, report["mounts"].get(mount, {}).get("slow_at"),
-                         io_report_only(rule), int(rule.get("slow_nodes") or 1))  # fmt: skip
+                         io_report_only(rule), int(rule.get("slow_nodes") or 1), told)  # fmt: skip
         p = mine.get(mount)
         if p is None:
             return Part(mount, f"{IO_SHARE} {io_report.percent(0.0)}", limit, "ok", "")
@@ -483,7 +517,7 @@ def io(user, cfg, prom):
         if p["now"] and p["held"] >= notice:
             if cancel and io_report.targets(p, share, unnamed=rule.get("login_hosts") or ()):
                 return Part(mount, figure, limit, "act", "자동 취소 대상")
-            return Part(mount, figure, limit, "warn", "알림")
+            return Part(mount, figure, limit, "warn", "알림" if told else "")
         return Part(mount, figure, limit, "ok", "")
 
     return places("io-heavy", [part(mount) for mount in sorted(rule["mounts"])])

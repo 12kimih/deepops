@@ -590,5 +590,58 @@ class Overview(unittest.TestCase):
             self.assertEqual(states["membership-end"], "act", "readable: read")
 
 
+class NobodyTold(unittest.TestCase):
+    """Where the cluster tells nobody (notify_medium none, cluster_notify_medium), usage
+    still shows each person where they stand against every rule and what the enforcer
+    does, and promises no DM and no notice."""
+
+    def test_the_actions_lose_their_notice(self):
+        self.assertEqual(rules.action(rules.BY_ID["gpu-idle"], "none"), "cancel")
+        self.assertEqual(rules.action(rules.BY_ID["gpu-idle"], "slack"), "notice, cancel")
+        self.assertEqual(rules.action(rules.BY_ID["tunnel"], "none"), "")
+        self.assertEqual(rules.action(rules.BY_ID["ssh-rate"], "none"), "refuse")
+
+    def test_an_idle_job_is_shown_without_a_notice_promised(self):
+        job = {
+            "id": "7",
+            "label": "7",
+            "user": "kim",
+            "running": True,
+            "runtime": 3 * 3600,
+            "gpus": [("g1", 0)],
+        }
+        gpu = {"util_max": {("g1", 0): 0.0}, "util": {}, "mem_gib": {}}
+        for medium, when in (("slack", "알림 (7)"), ("none", "7")):
+            cfg = {"notify_medium": medium, "gpu_idle": {"idle_hours": 2, "idle_util_threshold": 0}}
+            with self.subTest(medium=medium), \
+                    mock.patch.object(usage_report, "parse_jobs", return_value=([dict(job)], {})), \
+                    mock.patch.object(usage_report, "collect_gpus", return_value=gpu):  # fmt: skip
+                row = rules.gpu_idle("kim", cfg, {"jobs": []}, object(), NOW)
+            self.assertEqual((row.state, row.when), ("warn", when))
+
+    def test_the_io_limit_names_no_dm(self):
+        self.assertIn("DM 알림", rules.io_limit(0.25, 1800, 1, 3, 0.1))
+        alone = rules.io_limit(0.25, 900, 0, 3, 0.1, told=False)
+        cancel = rules.io_limit(0.25, 900, 1, 3, 0.1, told=False)
+        self.assertNotIn("알림", alone + cancel)
+        self.assertIn("누적 1시간 자동 취소 (최근 3시간)", cancel)
+        self.assertEqual(
+            io_report.notice_seconds(15, 1, 0.5, "none"), 900, "judged at its minutes, no warning step"
+        )
+        self.assertEqual(io_report.notice_seconds(15, 1, 0.5, "slack"), 1800)
+
+    def test_the_scratch_cleanup_goes_from_its_listing(self):
+        cfg = {
+            "notify_medium": "none",
+            "scratch": {"root": "/s", "stale_days": 60, "grace_days": 3, "above_fill": None},
+        }
+        due = {"/s/kim/a": {"user": "kim", "due": NOW + 2 * 86400, "dated": NOW, "bytes": 100}}
+        text = scratch_space.metrics(
+            {"root": "/s", "stale_days": 60}, due, scratch_space.NOTHING_DONE, 3, False, NOW, None
+        )
+        row = rules.scratch("kim", cfg, FakeProm(text), NOW)
+        self.assertEqual(row.limit, "60일 미사용 파일, 목록 등재 3일 뒤 정리")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -12,7 +12,7 @@ long they held it while others waited, and the rule's steps over that.
     dm_text(item, share, slow, window, cancel)   cancel_lines(jobs, at, after, now)
     report_lines(jobs, after)   the same of a cancel on report only
     cancelled_text(item, jobs, share, slow, window, after)
-    notice_seconds(minutes, after_hours, warn_hours) -> the time held their DM goes at
+    notice_seconds(minutes, after_hours, warn_hours, channel) -> the time held their DM goes at
     slow_words(at), over_words(share, at, nodes) -> the rule's terms, in figures
 
 Disk time is the one measure, and Prometheus does the sums (roles/prometheus rules
@@ -37,6 +37,7 @@ from collections import defaultdict
 
 from . import dates, enforcement
 from .disk_report import host_of
+from .notices import SLACK, tells
 from .render import span
 from .slack import escape
 from .vocab import IO_OVER, IO_SHARE
@@ -278,12 +279,16 @@ def source_line(source):
     return f"- {hosts} {source_name(source)}: {percent(source['share'])}"
 
 
-def notice_seconds(minutes, after_hours=0, warn_hours=0):
+def notice_seconds(minutes, after_hours=0, warn_hours=0, channel=SLACK):
     """How long a person holds a mount, added up, before their DM goes: MINUTES while
     the cancel is off; with it on (AFTER_HOURS), the warning's step, WARN_HOURS of it
     ahead of the cancel, so the one DM says both (owner 2026-12-04: a notice, then a
-    warning, then the cancel within one hour was a message too many)."""
-    return (after_hours - warn_hours) * 3600 if after_hours > 0 else minutes * 60
+    warning, then the cancel within one hour was a message too many). On a CHANNEL
+    that tells no one there is no DM and no warning: MINUTES, when holding it is
+    judged, whatever the cancel."""
+    if after_hours > 0 and tells(channel):
+        return (after_hours - warn_hours) * 3600
+    return minutes * 60
 
 
 def cancel_lines(jobs, at, after, now):
