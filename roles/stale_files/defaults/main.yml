@@ -45,30 +45,33 @@ stale_files_diff_skip: []
 # What a host keeps after its interpreters change (an OS release upgrade replaces
 # python3.10, ruby3.0, perl 5.34): their site trees under /usr/local and /var/lib/gems,
 # and the entry scripts that still name them; and libtool archives whose shared library
-# is gone, which send a later build that searches /usr/local/lib to nothing.
+# is gone, which send a later build that searches /usr/local/lib to nothing. A tree
+# stays while an interpreter of its version is in either prefix: the OS's in /usr/bin,
+# or one built from source (`make altinstall` puts python3.X in /usr/local/bin and its
+# standard library in /usr/local/lib/python3.X, the very path the first rule globs).
 stale_files_host_rules:
   - name: python of a release no longer installed
     type: runtime
     glob: /usr/local/lib/python3.*
     version: 'python(\d+\.\d+)$'
-    interpreter: /usr/bin/python{0}
+    interpreter: ["/usr/bin/python{0}", "/usr/local/bin/python{0}"]
     dirs: [/usr/local/bin]
   - name: ruby gems of a release no longer installed
     type: runtime
     glob: /var/lib/gems/*
     version: '/(\d+\.\d+)\.\d+$'
-    interpreter: /usr/bin/ruby{0}
+    interpreter: ["/usr/bin/ruby{0}", "/usr/local/bin/ruby{0}"]
     dirs: [/usr/local/bin]
   - name: perl modules of a release no longer installed
     type: runtime
     glob: /usr/local/lib/*/perl/*
     version: '/perl/(\d+\.\d+\.\d+)$'
-    interpreter: /usr/bin/perl{0}
+    interpreter: ["/usr/bin/perl{0}", "/usr/local/bin/perl{0}"]
   - name: perl modules of a release no longer installed (shared)
     type: runtime
     glob: /usr/local/share/perl/*
     version: '/perl/(\d+\.\d+\.\d+)$'
-    interpreter: /usr/bin/perl{0}
+    interpreter: ["/usr/bin/perl{0}", "/usr/local/bin/perl{0}"]
   # DCGM 3 (the datacenter-gpu-manager package) installed its bindings and samples
   # under /usr/local/dcgm; DCGM 4 (datacenter-gpu-manager-4-*) uses none of it, and a
   # removal that was not a purge, or a hand install, left the tree behind (a node with

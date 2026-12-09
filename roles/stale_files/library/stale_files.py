@@ -18,7 +18,8 @@ Each rule names its evidence, never a guess from a file name alone:
     scripts    scripts (#!) under `dirs` named one of `names` whose text matches
                `contains`
     runtime    a language runtime's tree (glob, version captured by `version`)
-               whose interpreter (`interpreter`, {0} the version) is gone, the
+               whose interpreter (`interpreter`, {0} the version; a list names every
+               place one may live, and any one there keeps the tree) is gone, the
                files pip recorded installing from it elsewhere (dist-info/RECORD:
                its console scripts), and the scripts under `dirs` whose #! names
                that interpreter
@@ -286,24 +287,32 @@ def match_rule(rule, claimed=frozenset()):
                 found.append(path)
     elif kind == "runtime":
         version = re.compile(rule["version"])
-        trees = {}  # tree -> its interpreter
+        # Every place an interpreter of the version may live: a tree is live while any
+        # one is there (a `make altinstall` Python in /usr/local/bin keeps
+        # /usr/local/lib/python3.X, whatever the OS's /usr/bin holds).
+        places = rule["interpreter"]
+        places = [places] if isinstance(places, str) else list(places)
+        if not places:
+            raise ValueError("empty interpreter: every tree would read as dead")
+        trees = {}  # tree -> the paths its interpreter may have
         for tree in glob.glob(rule["glob"]):
             m = version.search(tree)
             if m:
-                trees[tree] = rule["interpreter"].format(m.group(1))
+                trees[tree] = [place.format(m.group(1)) for place in places]
         # What a living interpreter's packages installed (pip under the new Python put a
         # working script under the old name) is never a dead tree's leftover.
         living = set()
-        for tree, interpreter in trees.items():
-            if os.path.exists(interpreter):
+        for tree, interpreters in trees.items():
+            if any(os.path.exists(i) for i in interpreters):
                 living.update(record_outside(tree))
-        for tree, interpreter in trees.items():
-            if os.path.exists(interpreter):
+        for tree, interpreters in trees.items():
+            if any(os.path.exists(i) for i in interpreters):
                 continue
             found.append(tree)
             found += [p for p in record_outside(tree) if p not in living and os.path.lexists(p)]
+            names = set(interpreters) | {os.path.basename(i) for i in interpreters}
             for path in files_in(rule.get("dirs", [])):
-                if shebang(path) in (interpreter, os.path.basename(interpreter)):
+                if shebang(path) in names:
                     found.append(path)
     elif kind == "files":
         pattern = re.compile(rule["pattern"])
