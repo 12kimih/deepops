@@ -239,6 +239,28 @@
                 | selectattr('rc', 'equalto', 1) | list }}"
       loop_control:
         label: "user@{{ item.item }}.service"
+      register: node_user_policy_managers_stopped
+
+    # Ubuntu gives a user manager 5 s to stop (user@.service.d/timeout.conf); one whose
+    # processes take longer is left failed by this stop, and a failed manager is an alert.
+    - name: Ask which stopped user managers the stop left failed
+      ansible.builtin.command:
+        argv: [systemctl, is-failed, --quiet, "user@{{ item.item.item }}.service"]
+      loop: "{{ node_user_policy_managers_stopped.results | default([]) | selectattr('changed') | list }}"
+      loop_control:
+        label: "user@{{ item.item.item }}.service"
+      register: node_user_policy_managers_failed
+      changed_when: false
+      failed_when: false  # 0 failed, anything else not
+      check_mode: false  # read-only
+
+    - name: Clear what the stop left failed
+      change_command:
+        argv: [systemctl, reset-failed, "user@{{ item.item.item.item }}.service"]
+      loop: "{{ node_user_policy_managers_failed.results | default([]) | selectattr('rc', 'defined')
+                | selectattr('rc', 'equalto', 0) | list }}"
+      loop_control:
+        label: "user@{{ item.item.item.item }}.service"
 
 - name: Remove the user manager restriction when no list is set
   when: node_user_policy_user_manager_users is none

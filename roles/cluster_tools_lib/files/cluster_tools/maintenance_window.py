@@ -289,6 +289,11 @@ class Host:
             pass
         return out
 
+    def manager_failed(self, uid):
+        """Whether the systemd manager of UID (user@UID.service) is failed."""
+        rc, out, _ = self.outcome(["systemctl", "is-failed", f"user@{uid}.service"])
+        return out.strip() == "failed"
+
     def populated(self, group, inode):
         """Whether the cgroup GROUP, still the one INODE names, holds a process."""
         try:
@@ -888,7 +893,10 @@ class Run:
         processes seen before is told to end too. They still write and remove files as
         they end: they are waited for, SESSION_WAIT seconds at most (someone who logs in
         again meanwhile finds an empty /tmp), and what is left then is killed. A session
-        opened meanwhile is another group and goes on."""
+        opened meanwhile is another group and goes on. A person's systemd manager given
+        less time to stop than its processes took (Ubuntu's user@.service: 5 s) is left
+        failed by this ending of it (2026-12-09: two people's, HostUserManagersFailed
+        for 4 h): once their processes are gone, that failure is cleared, and said."""
         if self.rehearsal:
             return
         mine, first = self.host.own_user(), self.host.first_uid()
@@ -914,6 +922,7 @@ class Run:
         while True:
             left = [u for u in ended if any(self.host.populated(g, i) for g, i in groups[u].items())]
             if not left:
+                self.clear_managers(users, ended)
                 return
             if self.host.now() >= deadline and not killed:
                 for login in left:
@@ -923,8 +932,19 @@ class Run:
                 continue
             if self.host.now() >= deadline:
                 self.note(f"processes of ended login sessions were still running: {', '.join(left)}")
+                self.clear_managers(users, [u for u in ended if u not in left])
                 return
             self.host.sleep(1)
+
+    def clear_managers(self, users, logins):
+        """The failed systemd managers of LOGINS (of USERS, [(uid, login)]), which this run
+        stopped, cleared and said."""
+        uids = dict((login, uid) for uid, login in users)
+        cleared = [login for login in logins if self.host.manager_failed(uids[login])]
+        for login in cleared:
+            self.host.outcome(["systemctl", "reset-failed", f"user@{uids[login]}.service"])
+        if cleared:
+            self.note(f"the systemd managers of {', '.join(cleared)} failed to stop in time; cleared")
 
     # the proof that people can log in again
 
