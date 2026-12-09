@@ -560,10 +560,10 @@ docker_iptables_enabled: true
 # cannot be checked at all -- confirm by behaviour with `sudo -v` on a compute node as
 # the user, rather than by reasoning about which file holds the hash.
 #cluster_sudoers_nopasswd: false
-# The administrators' local groups (sudo for the stock rule, adm to read every log;
-# wheel on the RHEL family), their members, and the roster's logins the role may take
-# out (a system account in them, syslog in adm, stays).
-#cluster_sudoers_local_groups: [sudo, adm]  # example
+# The administrators' local groups (deepops_admin_group, the stock rule's: sudo, wheel
+# on the RHEL family; adm to read every log), their members, and the roster's logins the
+# role may take out (a system account in them, syslog in adm, stays).
+#cluster_sudoers_local_groups: ["{{ deepops_admin_group }}", adm]  # example
 #cluster_sudoers_local_members: "{{ cluster_admins }}"  # example
 #cluster_sudoers_local_people: "{{ people | list }}"  # example
 # An empty member list that would take everyone out is refused unless this says it is meant.

@@ -85,7 +85,7 @@ ansible-playbook -l <one-node> playbooks/generic/cluster-sudoers.yml
 **Break-glass.** The stock `%sudo ALL=(ALL:ALL) ALL` rule in `/etc/sudoers` is left
 untouched, so a **local** account that is in the local `sudo` group *and* has a local
 password entry keeps sudo even if the directory is unreachable. Set
-`cluster_sudoers_local_groups: [sudo, adm]` (wheel on the RHEL family; adm reads every
+`cluster_sudoers_local_groups: ["{{ deepops_admin_group }}", adm]` (sudo, wheel on the RHEL family; adm reads every
 log), `cluster_sudoers_local_members` (normally the netgroup's member list) and
 `cluster_sudoers_local_people` (every login the roster names, `{{ people | list }}`), and
 the role puts the listed administrators who have a local account on each node in those

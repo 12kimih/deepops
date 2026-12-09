@@ -13,16 +13,18 @@
 - name: Look up the administrators' group
   ansible.builtin.getent:
     database: group
-    key: "{{ deploy_lock_group }}"
+    key: "{{ deepops_admin_group }}"
     fail_key: false
   when: deploy_lock_state == 'present'
 
 - name: Refuse a group this host does not have
   ansible.builtin.assert:
-    that: ansible_facts.getent_group[deploy_lock_group] is not none
+    that:
+      - deepops_admin_group | length > 0
+      - ansible_facts.getent_group[deepops_admin_group] is not none
     fail_msg: >-
-      deploy_lock_group {{ deploy_lock_group }} is no group of this host: set it to the
-      local group the administrators are in.
+      deepops_admin_group '{{ deepops_admin_group }}' is no group of this host: set it to
+      the local group the administrators are in.
     quiet: true
   when: deploy_lock_state == 'present'
 
@@ -35,7 +37,7 @@
     mode: "0644"
     content: |
       # Managed by roles/deploy_lock: the deploy locks every administrator shares.
-      d {{ deploy_lock_dir }} {{ deploy_lock_mode }} {{ deploy_lock_owner }} {{ deploy_lock_group }} -
+      d {{ deploy_lock_dir }} {{ deploy_lock_mode }} {{ deploy_lock_owner }} {{ deepops_admin_group }} -
   when: deploy_lock_state == 'present'
 
 - name: Make the lock directory now
@@ -43,7 +45,7 @@
     path: "{{ deploy_lock_dir }}"
     state: directory
     owner: "{{ deploy_lock_owner }}"
-    group: "{{ deploy_lock_group }}"
+    group: "{{ deepops_admin_group }}"
     mode: "{{ '0' ~ deploy_lock_mode }}"
   when: deploy_lock_state == 'present'
 

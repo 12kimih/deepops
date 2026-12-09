@@ -13,8 +13,9 @@
 # directory.py directory_local_leftovers), after a copy of passwd, group, shadow and
 # gshadow is kept under retire_local_accounts_backup. Homes and files stay: the numbers
 # do not change. The break-glass administrators keep their local accounts: the members
-# of the local group the stock %sudo rule grants (retire_local_accounts_keep_group,
-# roles/cluster_sudoers keeps it), and every host keeps directory_local_groups (the
+# of the local group the stock sudoers rule grants (deepops_admin_group, roles/
+# deepops_paths: sudo, wheel on the RHEL family; roles/cluster_sudoers keeps it), and
+# every host keeps directory_local_groups (the
 # Docker socket's group: a unit resolves it at boot). An account still logged in is skipped and reported;
 # run it again later.
 - hosts: "{{ hostlist | default('all') }}"
@@ -23,8 +24,8 @@
   roles:
     - role: directory_defaults  # directory_groups_all, directory_service
     - role: people_defaults  # people
+    - role: deepops_paths  # deepops_admin_group
   vars:
-    retire_local_accounts_keep_group: sudo
     retire_local_accounts_backup: /var/backups/deepops-local-accounts
     retire_local_subid_files: >-
       {{ retire_local_subid.results | default([]) | selectattr('stat.exists', 'defined')
@@ -43,6 +44,25 @@
       loop: [passwd, group]
       register: retire_local_files
 
+    # The kept group's members are the administrators' way in when the directory is down:
+    # a name the host has no group for (sudo on the RHEL family, whose rule grants wheel)
+    # would keep nobody and take every administrator's local account.
+    - name: Read the OS family, which names the administrators' group
+      ansible.builtin.setup:
+        gather_subset: ["!all", "!min", distribution]
+      when: ansible_facts.os_family is not defined
+
+    - name: Refuse an administrators' group this host does not have
+      ansible.builtin.assert:
+        that:
+          - deepops_admin_group | length > 0
+          - deepops_admin_group in retire_local_files.results[1].ansible_facts.getent_group
+        fail_msg: >-
+          deepops_admin_group '{{ deepops_admin_group }}' is no local group of {{ inventory_hostname }},
+          so no administrator's local account would be kept. Set it to the local group the
+          stock sudoers rule grants there.
+        quiet: true
+
     # rc 2: some name is not in the directory, which only keeps it local.
     - name: Ask the directory for the same names
       ansible.builtin.command:
@@ -60,7 +80,7 @@
     - name: Work out what to retire
       vars:
         retire_local_accounts_keep: >-
-          {{ (retire_local_files.results[1].ansible_facts.getent_group[retire_local_accounts_keep_group]
+          {{ (retire_local_files.results[1].ansible_facts.getent_group[deepops_admin_group]
           | default(['', '', '']))[2] | split(',') | select | list }}
       ansible.builtin.set_fact:
         retire_local_kept: "{{ retire_local_accounts_keep }}"
@@ -72,6 +92,17 @@
                retire_local_directory.results[0].stdout_lines,
                retire_local_directory.results[1].stdout_lines,
                retire_local_accounts_keep) }}
+
+    # A host with no member in it has no break-glass account to keep: taking the roster's
+    # local accounts there may leave nobody who can log in while the directory is down.
+    - name: Refuse a host whose administrators' group is empty
+      ansible.builtin.assert:
+        that: retire_local_kept | length > 0
+        fail_msg: >-
+          {{ deepops_admin_group }} has no member on {{ inventory_hostname }}, so no local
+          administrator account would be kept. Put the break-glass administrators in it first
+          (cluster_sudoers_local_groups, roles/cluster_sudoers).
+        quiet: true
 
     - name: Report what goes and what does not match
       ansible.builtin.debug:

@@ -169,7 +169,7 @@ The cluster is the system ID its inventory declares, `cluster_info.name`
 (`roles/cluster_info_defaults`): the same cluster whatever account, clone or inventory
 path a run uses. Its lock lives in `/run/deepops-locks`, which
 `playbooks/utilities/ara-server.yml` lays down once (`roles/deploy_lock`: root's,
-group the administrators' local group, `deploy_lock_group`, `sudo` or `wheel` by
+group the administrators' local group, `deepops_admin_group`, `sudo` or `wheel` by
 default, mode 3770, made again at every boot by systemd-tmpfiles). Nobody outside that
 group can enter it: flock(2) lets anyone who can open a lock file hold it, read only
 too, and so stop every deploy. A run also holds its inventory's lock in the account's
