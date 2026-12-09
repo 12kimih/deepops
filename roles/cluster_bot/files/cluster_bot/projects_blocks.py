@@ -24,13 +24,57 @@ def _option(text, value):
     return {"text": {"type": "plain_text", "text": text[:75]}, "value": value}
 
 
-def _people(proj):
+def _people(proj, most=None):
+    """Each role's logins, MOST of each at most and how many more."""
     parts = []
     for role in ROLES:
         logins = proj.get(role) or []
         if logins:
-            parts.append(f"{ROLE_NAMES[role]} {escape(', '.join(logins))}")
+            shown = logins if most is None else logins[:most]
+            if not shown:
+                parts.append(f"{ROLE_NAMES[role]} {len(logins)}명")
+                continue
+            more = f" 외 {len(logins) - len(shown)}명" if len(shown) < len(logins) else ""
+            parts.append(f"{ROLE_NAMES[role]} {escape(', '.join(shown))}{more}")
     return " / ".join(parts)
+
+
+# Slack's limit on a section's text: "Maximum length for the text in this field is 3000
+# characters" (Block Kit reference, section block). A longer one makes views.publish
+# fail, and the whole Home tab with it.
+SECTION_MAX = 3000
+
+
+def _clip(text, most):
+    """TEXT cut to MOST characters, the cut marked (None: whole; 0: nothing)."""
+    if most is None or len(text) <= most:
+        return text
+    return text[: most - 1].rstrip() + "…" if most > 1 else ""
+
+
+def _project_section(name, proj, role, root, accessory):
+    """One project's section, its purpose and member list cut short, never past
+    SECTION_MAX: a long purpose or a large project broke the Home tab."""
+    purpose, most_chars, most_people = proj.get("purpose") or "", None, None
+    while True:
+        text = f"**{escape(name)}** ({ROLE_NAMES[role]})  `{escape(root)}/{escape(name)}`\n{_people(proj, most_people)}"
+        shown = _clip(purpose, most_chars)
+        if shown:
+            text += f"\n_{escape(shown)}_"
+        block = rich.section(text, accessory=accessory)
+        # What Slack gets: mrkdwn, or the plain text rich.section falls back to.
+        if len(block["text"]["text"]) <= SECTION_MAX:
+            return block
+        # A long purpose gives way first, then the logins, each halved until it fits.
+        if len(shown) > 200:
+            most_chars = len(shown) // 2
+        elif most_people != 0:
+            largest = max(len(proj.get(r) or []) for r in ROLES)
+            most_people = (largest if most_people is None else most_people) // 2
+        elif shown:
+            most_chars = len(shown) // 2
+        else:
+            return block  # the name and the path alone: nothing left to cut
 
 
 def home(login, projects, root):
@@ -40,11 +84,8 @@ def home(login, projects, root):
     for name, proj in mine.items():
         role = role_of(proj, login)
         ops = ["manage", "purpose", "close", "leave"] if role == "owners" else ["leave"]
-        text = f"**{escape(name)}** ({ROLE_NAMES[role]})  `{escape(root)}/{escape(name)}`\n{_people(proj)}"
-        if proj.get("purpose"):
-            text += f"\n_{escape(proj['purpose'])}_"
-        blocks.append(rich.section(text, accessory={"type": "overflow", "action_id": "project.menu",
-                                     "options": [_option(MENU[op], f"{op}:{name}") for op in ops]}))  # fmt: skip
+        blocks.append(_project_section(name, proj, role, root, {"type": "overflow", "action_id": "project.menu",
+                                       "options": [_option(MENU[op], f"{op}:{name}") for op in ops]}))  # fmt: skip
     if not mine:
         blocks.append(rich.context("참여 중인 공동작업 폴더 없음"))
     blocks.append({"type": "actions", "elements": [

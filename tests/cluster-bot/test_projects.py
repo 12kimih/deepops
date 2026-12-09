@@ -184,6 +184,26 @@ class Blocks(unittest.TestCase):
         menu = next(b for b in bob if b.get("accessory", {}).get("action_id") == "project.menu")
         self.assertEqual([o["value"] for o in menu["accessory"]["options"]], ["leave:vision"])
 
+    def test_a_long_purpose_or_member_list_fits_a_section(self):
+        """Slack takes 3000 characters per section text: a long purpose or a large
+        project made the Home tab's publish fail. Both are cut short, the cut said."""
+        cases = {
+            "purpose": {"owners": ["alice"], "purpose": "& <long> " * 800},
+            "people": {"owners": ["alice"], "members": [f"member{i:04d}" for i in range(900)]},
+            "both": {"owners": ["alice"] + [f"owner{i:04d}" for i in range(400)],
+                     "viewers": [f"viewer{i:04d}" for i in range(900)], "purpose": "x_y*z " * 2000},
+        }  # fmt: skip
+        for case, proj in cases.items():
+            with self.subTest(case=case):
+                (row,) = [b for b in projects_blocks.home("alice", {"big": proj}, "/home/shared/projects")
+                          if b.get("accessory", {}).get("action_id") == "project.menu"]  # fmt: skip
+                text = row["text"]["text"]
+                self.assertLessEqual(len(text), projects_blocks.SECTION_MAX)
+                self.assertIn("/home/shared/projects/big", text)  # shown plain when mrkdwn cannot
+                self.assertTrue("…" in text or "명" in text, "the cut is said")
+        small = projects_blocks.home("alice", self.PROJECTS, "/home/shared/projects")
+        self.assertNotIn("…", json.dumps(small, ensure_ascii=False), "a small project is shown whole")
+
     def test_join_lists_only_projects_you_are_not_in(self):
         form = projects_blocks.join_form(self.PROJECTS, "alice")
         options = form["blocks"][0]["element"]["options"]
