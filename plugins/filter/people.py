@@ -62,6 +62,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import days  # noqa: E402  (plugins/filter/days.py: the one reading of a day)
+import logins  # noqa: E402  (plugins/filter/logins.py: the one rule of a login name)
 
 
 def _accounting_spec():
@@ -111,7 +112,6 @@ LIMIT_KEYS = QUOTA_KEYS + ("from",)
 # people holding a role there ({role: limits}), and whether the daily disk report shows
 # it (report: false: a guard on a host's own disk, not a place people keep data).
 SITE_KEYS = ("roles", "report")
-LOGIN = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 UID_MIN = 1000
 TOP_KEYS = {"roles", "attributes", "member_keys", "several_accounts", "reserved_logins", "projects", "people"}
 # A project's roles, most rights first: owners manage it (people, roles, purpose) and
@@ -245,8 +245,8 @@ def people_purge_targets(people, keep_days, paths=(), today=None, dated=False):
     out = []
     people_of = people_purge_dates(people, keep_days) if dated else people_purge_due(people, keep_days, today)
     for n, d in people_of.items():
-        if not LOGIN.fullmatch(n):  # an empty or odd name must never make {login} mean its parent
-            raise ValueError(f"people_purge_targets: {n!r} is not a login")
+        if not logins.valid(n):  # an empty or odd name must never make {login} mean its parent
+            raise ValueError(f"people_purge_targets: {n!r} is not a login: {logins.problem(n)}")
         out += [{"login": n, **d, "path": t.replace("{login}", n)} for t in paths]
     return out
 
@@ -383,13 +383,25 @@ def check(roster, uid_min=UID_MIN):
         problems.append("reserved_logins: must be a list of names")
         reserved = []
     uids = {}
+    reserved_folded = {logins.fold(r): r for r in reserved}
+    for first, other in logins.same_but_case(roster["people"]):
+        problems.append(
+            f"people.{other}: {first} differs only in case; Slurm's accounting and the directory"
+            " compare logins without case, so the two would be one person there"
+        )
     for name, p in roster["people"].items():
         p = p or {}
         where = f"people.{name}"
-        if not isinstance(name, str) or not LOGIN.match(name):
-            problems.append(f"{where}: not a valid login name")
+        why = logins.problem(name)
+        if why:
+            problems.append(f"{where}: not a valid login name: {why}")
         elif name in reserved:
             problems.append(f"{where}: a reserved name (reserved_logins), no one's login")
+        elif logins.fold(name) in reserved_folded:
+            problems.append(
+                f"{where}: the reserved name {reserved_folded[logins.fold(name)]} but for case (reserved_logins),"
+                " which the directory and Slurm's accounting do not tell apart"
+            )
         if not isinstance(p, dict):
             problems.append(f"{where}: must be a mapping")
             continue
@@ -480,14 +492,16 @@ def project_problems(roster, uid_min=UID_MIN):
         return ["projects: must be a mapping of name -> {gid, read_gid, owners, members, viewers, purpose}"]
     people = roster.get("people") or {}
     active = {n for n, p in people.items() if (p or {}).get("status", "active") != "left"}
-    taken_names = set(people) | set(roster.get("reserved_logins") or [])
+    # A group's name is compared without case where a login's is (the directory's cn):
+    # project vision and the own group of a login Vision would be one group there.
+    taken_names = {logins.fold(str(n)) for n in [*people, *(roster.get("reserved_logins") or [])]}
     uids = {(p or {}).get("uid") for p in people.values()}
     problems, gids = [], {}
     for name, proj in projects.items():
         where = f"projects.{name}"
         if not isinstance(name, str) or not PROJECT_NAME.match(name):
             problems.append(f"{where}: a name of lowercase letters, digits and dashes (2 to 27)")
-        elif {name, f"{name}{READ_SUFFIX}"} & taken_names:
+        elif {name, f"{name}{READ_SUFFIX}"} & taken_names:  # PROJECT_NAME is lower case
             problems.append(f"{where}: its groups ({name}, {name}{READ_SUFFIX}) need names no login has")
         if not isinstance(proj, dict):
             problems.append(f"{where}: must be a mapping")
@@ -506,12 +520,14 @@ def project_problems(roster, uid_min=UID_MIN):
                 gids[gid] = f"{name}.{key}"
         seen = {}
         for role in PROJECT_ROLES:
-            logins = proj.get(role) or []
-            if not isinstance(logins, list):
+            names = proj.get(role) or []
+            if not isinstance(names, list):
                 problems.append(f"{where}.{role}: must be a list of logins")
                 continue
-            for login in logins:
-                if login not in active:
+            for login in names:
+                if not isinstance(login, str):  # unquoted no, on, 1e3: YAML's, not a name
+                    problems.append(f"{where}.{role}: {logins.problem(login)}")
+                elif login not in active:
                     problems.append(f"{where}.{role}: {login} is not an active person of the roster")
                 if login in seen:
                     problems.append(f"{where}: {login} is listed as {seen[login]} and {role}; one role each")
@@ -556,6 +572,27 @@ class EditError(ValueError):
     """A roster edit refused: the reason, or the check's problems, one per line."""
 
 
+def plain_reads_as_text(value):
+    """Whether VALUE written bare in YAML reads back as this text both as Ansible reads it
+    (YAML 1.1: no, on and yes are booleans) and as the roster's editor does (YAML 1.2:
+    1e3 is a number); 2024-01-01 is a date to both. A login that does not is quoted."""
+    from ruamel.yaml.nodes import ScalarNode
+    from ruamel.yaml.resolver import VersionedResolver
+
+    return all(
+        str(VersionedResolver(version=v).resolve(ScalarNode, value, (True, False))) == "tag:yaml.org,2002:str"
+        for v in ((1, 1), (1, 2))
+    )
+
+
+def _text(value):
+    """VALUE (a login) to write into the roster, quoted unless plain_reads_as_text:
+    ruamel quotes only what its own YAML 1.2 would misread."""
+    from ruamel.yaml.scalarstring import SingleQuotedScalarString
+
+    return value if plain_reads_as_text(value) else SingleQuotedScalarString(value)
+
+
 def _round_trip(text):
     from ruamel.yaml import YAML  # only the editors need it, not the deploy's filters
 
@@ -572,9 +609,19 @@ def _round_trip(text):
 def _dump_checked(rt, doc, uid_min):
     import io
 
+    from ruamel.yaml import YAML
+
     out = io.StringIO()
     rt.dump(doc, out)
     problems = check(rt.load(out.getvalue()), uid_min)
+    # As the deploy reads it too: Ansible's YAML is 1.1, where a bare no or on is a boolean.
+    ansible = YAML(typ="safe", pure=True)
+    ansible.version = (1, 1)
+    try:
+        read = ansible.load(out.getvalue())
+    except Exception as exc:  # a duplicate key in 1.1's reading (on and yes, both true)
+        raise EditError(f"the roster as Ansible reads it (YAML 1.1): {exc}") from None
+    problems += [p for p in check(read, uid_min) if p not in problems]
     if problems:
         raise EditError("\n".join(problems))
     return out.getvalue()
@@ -604,7 +651,7 @@ def roster_add(text, login, account, name=None, slack=None, reserved=(), account
         entry["slack"] = slack
     entry["accounts"] = CommentedMap({account: CommentedMap()})
     entry["accounts"][account].fa.set_flow_style()
-    roster.insert(sum(1 for other in roster if str(other) < login), login, entry)
+    roster.insert(sum(1 for other in roster if str(other) < login), _text(login), entry)
     return _dump_checked(rt, doc, uid_min), uid
 
 
@@ -653,7 +700,7 @@ def _set_role(proj, name, login, role):
         if role not in proj:
             proj[role] = CommentedSeq()
             proj[role].fa.set_flow_style()
-        proj[role].append(login)
+        proj[role].append(_text(login))
         # The roles stay in their order, whatever order they were added in.
         for key in [k for k in PROJECT_ROLES if k in proj]:
             proj.move_to_end(key)
@@ -685,8 +732,8 @@ def roster_project_new(text, name, owners, purpose="", members=(), viewers=(), r
             free.append(gid)
         gid += 1
     entry = CommentedMap(gid=free[0], read_gid=free[1])
-    for role, logins in (("owners", owners), ("members", members), ("viewers", viewers)):
-        for login in logins:
+    for role, names in (("owners", owners), ("members", members), ("viewers", viewers)):
+        for login in names:
             if login not in project_people(entry):  # one role each, the first given
                 _set_role(entry, name, login, role)
     if purpose:

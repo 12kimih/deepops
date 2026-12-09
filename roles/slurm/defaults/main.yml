@@ -329,6 +329,10 @@ slurm_dbd_conf_defaults:
   PidFile: /run/slurmdbd/slurmdbd.pid
   StorageLoc: slurm_acct_db
   StorageType: accounting_storage/mysql
+  # A user name as the login is: slurmdbd otherwise lowers it (sacctmgr(1) "user"), and
+  # a login with an upper case letter, lowered, is no login (docs/deepops/accounts.md,
+  # "Login names"). A site's own Parameters must keep it, or such a login fails the run.
+  Parameters: PreserveCaseUser
 slurm_dbd_conf: {}
 # A deploy that changes these files on a running controller is held to what the change
 # says (tasks/conf-change.yml, tasks/controller_restart.yml; docs/slurm-cluster/slurm-conf.md):

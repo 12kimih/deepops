@@ -980,13 +980,21 @@ class Draft:
             if not assocs and not home:
                 skipped += 1
                 continue
-            if not self.people.LOGIN.match(login):
+            why = self.people.logins.problem(login)
+            if why:
                 self.miss(
                     "people",
                     f"login {login} (uid {p['uid']}, {len(assocs)} association(s)): not a login name the "
-                    "roster takes (plugins/filter/people.py LOGIN); its associations stay unmanaged",
+                    f"roster takes ({why}; plugins/filter/logins.py); its associations stay unmanaged",
                 )
                 continue
+            if assocs and known != login:
+                self.miss(
+                    "people",
+                    f"login {login} (uid {p['uid']}): slurmdbd holds it as {known}, lowered, a name no "
+                    "login has; deepops keeps the case (PreserveCaseUser), so the deploy adds its "
+                    f"associations as {login} and {known}'s stay unmanaged: revoke them after",
+                )
             person = {"uid": p["uid"]}
             name = p["gecos"].split(",")[0].strip()
             if name:
@@ -1327,7 +1335,19 @@ def typed(value):
 def dump_yaml(data):
     import yaml
 
-    return yaml.safe_dump(data, sort_keys=False, default_flow_style=False, allow_unicode=True, width=100)
+    plain = _load("plugins/filter/people.py", "people_filter").plain_reads_as_text
+
+    class Dumper(yaml.SafeDumper):
+        """PyYAML quotes what its YAML 1.1 misreads; a login such as 1e3, a number to the
+        roster editor's YAML 1.2, is quoted too (plugins/filter/people.py)."""
+
+    def text(dumper, value):
+        return dumper.represent_scalar("tag:yaml.org,2002:str", value, style=None if plain(value) else "'")
+
+    Dumper.add_representer(str, text)
+    return yaml.dump(
+        data, Dumper=Dumper, sort_keys=False, default_flow_style=False, allow_unicode=True, width=100
+    )
 
 
 def comment_block(title, lines):

@@ -82,8 +82,21 @@ class Accounts(unittest.TestCase):
         self.assertIn("SHA256:", body)
 
     def test_join_refuses_before_an_admin_sees_it(self):
-        for kw in ({"user": "Bad Name"}, {"user": "alice"}, {"account": "nosuch"}, {"key": "ssh-rsa AAAA"}):
+        for kw in ({"user": "Bad Name"}, {"user": "alice"}, {"account": "nosuch"}, {"key": "ssh-rsa AAAA"},
+                   {"user": "Alice"}, {"user": "1234"}, {"user": ".carl"}):  # fmt: skip
             self.assertEqual(self.join(**kw).status, "refused", kw)
+
+    def test_join_takes_the_logins_the_roster_takes(self):
+        """The roster's one rule (plugins/filter/logins.py): a dot, a capital, a leading
+        digit. The branch holds no dot: a Git ref may not end in '.' or hold '..'."""
+        for login in ("c.arl", "Carl", "1carl"):
+            held = self.join(user=login)
+            self.assertEqual(held.status, "held", (login, held.text))
+            self.assertEqual(self.engine.approve(held.key, "<@UADMIN>").status, "done", login)
+        branches = [p[1] for p in self.repo.proposed]
+        self.assertRegex(branches[0], r"^join/c-arl-[0-9a-f]{4}$")
+        self.assertEqual(branches[1:], ["join/Carl", "join/1carl"])
+        self.assertIn("Carl", accounts.load(self.repo.proposed[1][2]["people.yml"][0])["people"])
 
     def test_leave_sets_the_last_day_and_keeps_the_account(self):
         held = self.engine.submit(

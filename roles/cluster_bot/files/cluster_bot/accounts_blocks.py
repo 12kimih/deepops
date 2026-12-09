@@ -16,7 +16,7 @@ def join_form(teams):
         "blocks": [
             rich.context("공개키는 내 컴퓨터에서 `ssh-keygen -t ed25519`로 만든 `~/.ssh/id_ed25519.pub`의 내용입니다. "
                 "개인키(.pub가 없는 파일)는 절대 보내지 마세요."),
-            field("login", "아이디 (영문 소문자로 시작)", {"type": "plain_text_input"}),
+            field("login", "아이디 (영문자, 숫자, . _ -; 32자 이내)", {"type": "plain_text_input"}),
             field("name", "이름", {"type": "plain_text_input"}),
             field("team", "팀", {"type": "static_select",
                    "options": [{"text": {"type": "plain_text", "text": t}, "value": t} for t in teams]}),

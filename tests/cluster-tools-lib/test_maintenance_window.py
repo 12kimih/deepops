@@ -680,9 +680,15 @@ class Works(Base):
             {"source": "data"},
             {"home_mode": "750"},
             {"logins": {"alice": "alice"}},
+            {"logins": {str(UID): "1234"}},
+            {"logins": {str(UID): ".alice"}},
         ):
             with self.subTest(bad=bad), self.assertRaises(move_to_owners.Error):
                 move_to_owners.check({**cfg, **bad})
+        for login in ("_svc", "a.b", "Ab"):  # the roster's rule, plugins/filter/logins.py
+            self.assertEqual(
+                move_to_owners.check({**cfg, "logins": {str(UID): login}})["logins"], {str(UID): login}
+            )
         with self.assertRaises(move_to_owners.Error):
             move_to_owners.plan({**cfg, "source": "/proc/self", "home_root": str(self.w.dir / "home")})
 

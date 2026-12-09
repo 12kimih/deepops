@@ -71,6 +71,13 @@ _slurm_dbd_conf_computed:
   SlurmUser: "{{ slurm_username }}"
   StorageUser: "{{ slurm_db_username }}"
   StoragePass: "{{ slurm_db_password | required_secret('slurm_db_password') }}"
+# Whether slurmdbd keeps a user name's case (slurmdbd.conf Parameters PreserveCaseUser,
+# slurm_dbd_conf_defaults): without it a login with an upper case letter is lowered into
+# a name no login has (sacctmgr(1) "user"), so the accounting tasks refuse such a login.
+_slurm_dbd_parameters: "{{ ([slurm_dbd_conf_defaults, slurm_dbd_conf] | slurm_settings('slurmdbd.conf')).Parameters | default('') }}"
+_slurm_preserve_case_user: >-
+  {{ 'preservecaseuser' in ((_slurm_dbd_parameters.split(',') if _slurm_dbd_parameters is string
+                             else _slurm_dbd_parameters) | map('trim') | map('lower') | list) }}
 # logind's setting for jobs' shared memory (tasks/shmfix.yml).
 _slurm_logind_dropin: /etc/systemd/logind.conf.d/zz-deepops-slurm.conf
 # The Slurm repository (tasks/packages.yml, roles/package_repos tasks_from: repo): the

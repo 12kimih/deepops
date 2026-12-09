@@ -40,10 +40,13 @@ ALWAYS = ("__init__", "cli")
 def package(root=ROOT):
     """{module: path} of the package as roles/cluster_tools_lib publishes it."""
     lib = root / "roles" / "cluster_tools_lib"
-    shared = re.findall(r"plugins/module_utils/(\w+)\.py", (lib / "vars" / "main.yml").read_text())
+    # The files _cluster_tools_lib_shared_modules ships beside the package's own: from
+    # plugins/module_utils, and plugins/filter/logins.py.
+    listed = yaml_load.load((lib / "vars" / "main.yml").read_text())["_cluster_tools_lib_shared_modules"]
+    shared = [re.search(r"plugins/(?:module_utils|filter)/\w+\.py$", p).group(0) for p in listed]
     paths = [
         *(lib / "files" / PACKAGE).glob("*.py"),
-        *(root / "plugins/module_utils" / f"{n}.py" for n in shared),
+        *(root / p for p in shared),
     ]
     return {p.stem: p for p in paths}
 

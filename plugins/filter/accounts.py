@@ -23,9 +23,15 @@ directory may be writable by when what is in it stands for root's word
 roles/cluster_sudoers changes in each administrators' local group.
 """
 
-import re
+import importlib.util
+from pathlib import Path
 
-LOGIN = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+# plugins/filter/logins.py, the one rule of a login name, loaded from its file: this
+# directory on sys.path would shadow the standard library with its secrets.py.
+_spec = importlib.util.spec_from_file_location("logins", Path(__file__).resolve().parent / "logins.py")
+logins = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(logins)
+
 KEYS = {"uid", "gid", "home", "shell", "comment", "system", "create_home", "groups"}
 
 
@@ -40,8 +46,9 @@ def check(accounts, groups=None):
         return ["local_accounts must be a mapping of name -> {uid, ...}"]
     problems, uids, gids = [], {}, {}
     for name, a in accounts.items():
-        if not isinstance(name, str) or not LOGIN.match(name):
-            problems.append(f"{name}: not a valid account name")
+        why = logins.problem(name)
+        if why:
+            problems.append(f"{name}: not a valid account name: {why}")
         if not isinstance(a, dict):
             problems.append(f"{name}: must be a mapping")
             continue

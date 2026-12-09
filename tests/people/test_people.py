@@ -269,9 +269,60 @@ class Check(unittest.TestCase):
 
     def test_bad_login_name(self):
         self.assertIn(
-            "people.Bad Name: not a valid login name",
+            "people.Bad Name: not a valid login name: only letters, digits, '.', '_' and '-'"
+            " (POSIX's portable user name; useradd refuses others)",
             self.problems(lambda r: r["people"].update({"Bad Name": {"uid": 1009}})),
         )
+
+    def test_logins_a_moving_cluster_has_are_taken(self):
+        """Dots, upper case and a leading digit: what useradd creates on every supported
+        platform, kept rather than renamed (docs/deepops/accounts.md, Login names)."""
+        for i, name in enumerate(["a.b", "Ab", "1ab", "x_y-z.w", "_svc", "a" * 32]):
+            with self.subTest(name=name):
+                self.assertEqual(
+                    self.problems(lambda r, n=name, u=1100 + i: r["people"].update({n: {"uid": u}})), []
+                )
+
+    def test_logins_that_break_something_are_refused_with_the_reason(self):
+        for name, why in [
+            ("1234", "all digits"),
+            ("1_000", "a number"),
+            ("0x1f", "a number"),
+            (".ab", "starts with '.'"),
+            ("-ab", "starts with '-'"),
+            ("a" * 33, "longer than 32"),
+            ("ab$", "only letters"),
+            ("a/b", "only letters"),
+            ("a:b", "only letters"),
+        ]:
+            with self.subTest(name=name):
+                got = self.problems(lambda r, n=name: r["people"].update({n: {"uid": 1100}}))
+                self.assertTrue(
+                    any(p.startswith(f"people.{name}: not a valid login name: {why}") for p in got), got
+                )
+
+    def test_logins_equal_but_for_case_are_one_person_to_slurm_and_the_directory(self):
+        got = self.problems(lambda r: r["people"].update({"Alice": {"uid": 1100}}))
+        self.assertIn(
+            "people.Alice: alice differs only in case; Slurm's accounting and the directory"
+            " compare logins without case, so the two would be one person there",
+            got,
+        )
+
+    def test_a_key_yaml_did_not_read_as_text_says_to_quote_it(self):
+        roster = yaml.safe_load("people:\n  no: {uid: 1001}\n  0x1f: {uid: 1002}\n  'on': {uid: 1003}\n")
+        got = people.check(roster)
+        self.assertIn(
+            "people.False: not a valid login name: YAML read it as true or false (False), not a name:"
+            " write the login in quotes",
+            got,
+        )
+        self.assertIn(
+            "people.31: not a valid login name: YAML read it as a number (31), not a name:"
+            " write the login in quotes",
+            got,
+        )
+        self.assertFalse([p for p in got if p.startswith("people.on")], got)
 
     def test_unknown_key_and_role(self):
         got = self.problems(lambda r: r["people"]["bob"].update(rol=["admin"], roles=["root"]))
@@ -457,6 +508,25 @@ class Edit(unittest.TestCase):
         self.assertEqual(self.run_people("leave", str(self.roster), "alice").returncode, 0)
         self.assertIn("    " + long + "\n", self.roster.read_text())
 
+    def test_add_writes_a_login_yaml_would_misread_quoted(self):
+        """ruamel quotes only what its YAML 1.2 misreads; Ansible reads 1.1, where a bare
+        no or on is a boolean; 1e3 is a number to the editor's 1.2."""
+        text = self.before
+        for login in ("no", "on", "yes", "1e3", "1.5", "2024-01-01", "a.b", "Ab", "1ab"):
+            text, _uid = people.roster_add(text, login, "team-a", slack="U0X")
+        read = yaml.safe_load(text)
+        for login in ("no", "on", "yes", "1e3", "1.5", "2024-01-01", "a.b", "Ab", "1ab"):
+            with self.subTest(login=login):
+                self.assertIn(login, read["people"])
+        self.assertIn("  'no':\n", text)
+        self.assertIn("  a.b:\n", text, "only what needs it is quoted")
+        text = people.roster_project_new(text, "vision", ["on"], gid_min=50001)[0]
+        self.assertEqual(yaml.safe_load(text)["projects"]["vision"]["owners"], ["on"])
+
+    def test_add_refuses_a_login_equal_to_another_but_for_case(self):
+        with self.assertRaisesRegex(people.EditError, "people.alice: Alice differs only in case"):
+            people.roster_add(self.before, "Alice", "team-a", slack="U0X")
+
     def test_leave_keeps_the_uid_and_drops_access(self):
         self.assertEqual(self.run_people("leave", str(self.roster), "alice").returncode, 0)
         alice = yaml.safe_load(self.roster.read_text())["people"]["alice"]
@@ -591,6 +661,23 @@ people:
         )
         self.assertEqual(
             people.check({"reserved_logins": ["shared"], "people": {"alice": {"uid": 1001}}}), []
+        )
+        self.assertIn(
+            "people.Shared: the reserved name shared but for case (reserved_logins),"
+            " which the directory and Slurm's accounting do not tell apart",
+            people.check({"reserved_logins": ["shared"], "people": {"Shared": {"uid": 1001}}}),
+        )
+
+    def test_a_project_group_and_a_login_equal_but_for_case_are_one_group(self):
+        """The directory's group names (cn) compare without case: the project's group and
+        the own group of a login Vision would be one."""
+        roster = {
+            "people": {"Vision": {"uid": 1001}, "alice": {"uid": 1002}},
+            "projects": {"vision": {"gid": 50001, "read_gid": 50002, "owners": ["alice"]}},
+        }
+        self.assertIn(
+            "projects.vision: its groups (vision, vision-read) need names no login has",
+            people.check(roster),
         )
 
     def test_leave_with_an_end_date_keeps_the_person_active(self):

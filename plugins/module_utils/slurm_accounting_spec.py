@@ -14,6 +14,7 @@ people roster's member options are checked with it), standard library only.
     member_problems(options, where)           what is wrong with one member's options
     inherited(account, key, accounts, current) an account's value as Slurm resolves it
     submit_caps(spec)                         each association's cap on queued jobs
+    user_name_problems(spec, preserve_case)   user names slurmdbd would merge or lower
 """
 
 import math
@@ -513,7 +514,7 @@ def members(spec):
     base = defaults(spec, "member")
     for account, a in (spec.get("accounts") or {}).items():
         for m in (a or {}).get("members") or []:
-            opts = {"user": m} if isinstance(m, str) else dict(m)
+            opts = dict(m) if isinstance(m, dict) else {"user": m}
             user = opts.pop("user")
             yield user, account, {**base, **opts}, f"accounts.{account}.members.{user}"
     declared = spec.get("accounts") or {}
@@ -573,3 +574,25 @@ def submit_caps(spec):
                 own if own is not None else inherited(account, "max_submit_jobs", accounts, {})
             )
     return out
+
+
+def user_name_problems(spec, preserve_case):
+    """Why the spec's user names cannot be Slurm users as they are, one message each.
+    slurmdbd stores a user name in lower case unless its Parameters has PreserveCaseUser
+    (sacctmgr(1) "user", slurmdbd.conf(5)): lowered, Ab names no login, its association
+    gets no UID and its person's jobs are refused. Two names equal but for case are one
+    user there either way."""
+    problems, seen = [], {}
+    for user, _account, _opts in members(spec):
+        if not isinstance(user, str):  # an unquoted no or 1e3 in the file: YAML's, not a name
+            problems.append(f"{user!r} is not a user name: YAML read it as {type(user).__name__}; quote it")
+            continue
+        first = seen.setdefault(user.lower(), user)
+        if first != user:
+            problems.append(f"{first} and {user} differ only in case: one user in Slurm's accounting")
+        elif not preserve_case and user != user.lower():
+            problems.append(
+                f"{user}: slurmdbd stores user names in lower case, and {user.lower()} is no login;"
+                " set Parameters=PreserveCaseUser in slurmdbd.conf (slurm_dbd_conf)"
+            )
+    return list(dict.fromkeys(problems))

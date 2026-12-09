@@ -11,6 +11,9 @@ _cluster_tools_lib_shared_modules:
   # or a reboot (roles/host_baseline units_before.yml) and for the package's own
   # units_kept (the rolling update's reboot) and host_evidence (a unit that was stopped).
   - "{{ role_path }}/../../plugins/module_utils/unit_guard.py"
+  # logins: the one rule of a login name, the roster's (plugins/filter/people.py), for a
+  # tool that takes a login from a request (shared_data's requester).
+  - "{{ role_path }}/../../plugins/filter/logins.py"
 # Every module of the package, on the controller.
 cluster_tools_lib_modules: >-
   {{ (query('ansible.builtin.fileglob', role_path ~ '/files/cluster_tools/*.py')
@@ -24,6 +27,7 @@ _cluster_tools_lib_roster:
   days.py: plugins/filter/days.py
   # The table of a member's Slurm association options the roster check reads.
   slurm_accounting_spec.py: plugins/module_utils/slurm_accounting_spec.py
+  logins.py: plugins/filter/logins.py
 cluster_tools_lib_programs: >-
   {{ query('ansible.builtin.fileglob', role_path ~ '/../../roles/cluster_bot/files/cluster_bot/*.py')
      | map('regex_replace', '^(.*/([^/]+))$', 'cluster_bot/\2=\1') | list

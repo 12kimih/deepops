@@ -26,7 +26,7 @@ import re
 import stat
 import sys
 
-from . import config
+from . import config, logins
 from .cli import run_main
 from .exits import CANNOT_RUN, CannotRun
 
@@ -48,7 +48,7 @@ def check(cfg, where="config"):
     if not re.fullmatch(r"0[0-7]{3}", cfg["home_mode"]):
         raise Error(f"{where}: home_mode is a mode such as 0750, not {cfg['home_mode']!r}")
     for uid, login in cfg["logins"].items():
-        if not str(uid).isdigit() or not isinstance(login, str) or not _NAME.fullmatch(login):
+        if not str(uid).isdigit() or not logins.valid(login):
             raise Error(f"{where}: logins maps a UID to a login, not {uid!r}: {login!r}")
     return cfg
 

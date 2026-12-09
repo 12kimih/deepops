@@ -98,14 +98,13 @@ import urllib.parse
 import urllib.request
 from contextlib import contextmanager
 
-from . import bot_serve, cleanup, config, enforcement, proc, shared_data_adopt
+from . import bot_serve, cleanup, config, enforcement, logins, proc, shared_data_adopt
 from .cli import run_main
 from .exits import CANNOT_RUN, OK, CannotRun, NoAnswer
 from .files import write_atomic, write_textfile
 from .prom import key, render
 
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
-LOGIN = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 ARITY = {"list": (0,), "fetch": (6,), "remove": (2,)}
 CHUNK = 1 << 20
@@ -407,7 +406,7 @@ def fetch(cfg, kind, name, url, sha256, max_bytes, requester, now, start=None, r
     public_url(url, cfg["hosts"], resolve)
     if sha256 != "-" and not SHA256.fullmatch(sha256):
         raise Error("the checksum is a sha256 in hex, or -")
-    if not LOGIN.fullmatch(requester):
+    if not logins.valid(requester):
         raise Error(f"not a login: {requester!r}")
     try:
         limit = int(max_bytes)
@@ -459,7 +458,7 @@ def adopt(cfg, kind, name, source, manifest, requester, now, start=None, writer=
     KIND/NAME (shared_data_adopt), recorded as theirs; its contents are then read and
     compared by a unit of its own (verify)."""
     where = path_of(cfg, kind, name)
-    if not LOGIN.fullmatch(requester):
+    if not logins.valid(requester):
         raise Error(f"not a login: {requester!r}")
     doc = shared_data_adopt.load_manifest(manifest)
     size = sum(f["size"] for f in doc["files"].values())
